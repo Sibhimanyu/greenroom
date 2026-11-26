@@ -1,0 +1,12 @@
+2026-11-25T10:14:52Z View window: opened 'Active speaker' frame=505x369
+2026-11-25T10:14:52Z View window: created key=activeSpeaker/stage user=16782336 el=4c8480 tier=720p frame=497x333
+2026-11-25T10:16:26Z View window: activeSpeaker/stage user=16782336 el=4c8480 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-25T10:16:26Z View window: activeSpeaker/stage el=4c8480 already subscribed by userid (dataType=1); not asking again
+2026-11-25T10:16:26Z View window: subscribed by userid (no explicit ask) key=activeSpeaker/stage user=16782336 el=4c8480 tier=720p setResolution=0 others=none
+2026-11-25T10:16:26Z stage created user=16782336 el=3f0480 dataType=1 (subscribes once on screen)
+2026-11-25T10:16:26Z View window: SUBSCRIBE FAIL key=activeSpeaker/stage code=7 user=16782336 el=4c8480 requests came too quickly others=stage el=3f0480 - code 7 means slow down: waiting 8s for video before doing anything to this element (refusal 1, fresh elements so far 0/3)
+2026-11-25T10:16:26Z SUBSCRIBE FAIL code=7 user=16782336 requests came too quickly owner=stage el=3f0480 containerElements=3 others=view activeSpeaker/stage el=4c8480 - code 7 means slow down: waiting 8s for video before doing anything to this element (refusal 1, fresh elements so far 0/3)
+2026-11-25T10:16:27Z View window: video is showing despite the refusal - keeping this element key=activeSpeaker/stage el=4c8480
+2026-11-25T10:16:27Z stage user=16782336 el=3f0480 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-25T10:16:27Z stage user=16782336 el=3f0480 video is showing despite the refusal - keeping this element
+2026-11-25T10:17:12Z stage retired user=16782336 el=3f0480 - released

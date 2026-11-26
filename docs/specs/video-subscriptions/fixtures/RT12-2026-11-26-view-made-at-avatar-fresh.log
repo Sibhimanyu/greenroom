@@ -1,0 +1,10 @@
+2026-11-26T02:14:02Z Room: joined waiting room user=33555456
+2026-11-26T02:14:10Z View window: created key=activeSpeaker/stage user=33556480 el=6315c0 tier=720p frame=370x333
+2026-11-26T02:14:11Z View window: activeSpeaker/stage user=33556480 el=6315c0 render sublayers=3 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=2 (not subscribed yet)
+2026-11-26T02:14:11Z View window: activeSpeaker/stage el=6315c0 already subscribed by userid (dataType=2); not asking again
+2026-11-26T02:14:11Z View window: subscribed by userid (no explicit ask) key=activeSpeaker/stage user=33556480 el=6315c0 tier=720p setResolution=1 others=none
+2026-11-26T02:14:12Z View window: activeSpeaker/stage user=33556480 el=6315c0 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=2 1.0s after subscribing
+2026-11-26T02:14:12Z View window: render data type key=activeSpeaker/stage user=33556480 el=6315c0 type=video sublayers=4
+2026-11-26T02:14:12Z View window: subscribed while it drew an avatar: a fresh element on the next pass key=activeSpeaker/stage
+2026-11-26T02:14:13Z View window: retired key=activeSpeaker/stage user=33556480 el=6315c0 - video arrived after an avatar subscribe; fresh element while it flows
+2026-11-26T02:14:13Z View window: created key=activeSpeaker/stage user=33556480 el=7e2880 tier=720p frame=370x333

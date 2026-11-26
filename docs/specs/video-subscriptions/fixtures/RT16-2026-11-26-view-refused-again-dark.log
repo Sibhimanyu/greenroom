@@ -1,0 +1,17 @@
+2026-11-26T02:15:11Z View window: opened 'Active speaker' frame=378x369
+2026-11-26T02:15:12Z View window: created key=activeSpeaker/stage user=33556480 el=7e2280 tier=720p frame=370x333
+2026-11-26T02:15:12Z View window: activeSpeaker/stage user=33556480 el=7e2280 render sublayers=1 [NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-26T02:15:12Z View window: activeSpeaker/stage el=7e2280 already subscribed by userid (dataType=1); not asking again
+2026-11-26T02:15:12Z View window: subscribed by userid (no explicit ask) key=activeSpeaker/stage user=33556480 el=7e2280 tier=720p setResolution=0 others=none
+2026-11-26T02:15:12Z View window: SUBSCRIBE FAIL key=activeSpeaker/stage code=7 user=33556480 el=7e2280 requests came too quickly others=none - code 7 means slow down: waiting 8s for video before doing anything to this element (refusal 1, fresh elements so far 0/3)
+2026-11-26T02:15:13Z View window: activeSpeaker/stage user=33556480 el=7e2280 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 1.0s after subscribing
+2026-11-26T02:15:13Z View window: video is showing despite the refusal - keeping this element key=activeSpeaker/stage el=7e2280
+2026-11-26T02:16:02Z View window: opened 'Self view' frame=434x310
+2026-11-26T02:16:02Z View window: created key=selfView/selfView user=16778240 el=da31e0 tier=360p frame=426x274
+2026-11-26T02:16:02Z View window: selfView/selfView user=16778240 el=da31e0 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-26T02:16:02Z View window: selfView/selfView el=da31e0 already subscribed by userid (dataType=1); not asking again
+2026-11-26T02:16:02Z View window: subscribed by userid (no explicit ask) key=selfView/selfView user=16778240 el=da31e0 tier=360p setResolution=1 others=none
+2026-11-26T02:16:23Z View window: released key=selfView/selfView el=da31e0
+2026-11-26T02:16:23Z View window: window closed by hand 'Self view'
+2026-11-26T02:27:42Z View window: released key=activeSpeaker/stage el=7e2280
+2026-11-26T02:27:42Z View window: closed 'Active speaker'

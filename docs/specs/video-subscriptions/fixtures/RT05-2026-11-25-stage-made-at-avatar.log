@@ -1,0 +1,9 @@
+2026-11-25T10:14:25Z Room: joined waiting room user=16781312
+2026-11-25T10:14:34Z stage created user=16782336 el=4c95c0 dataType=2 (subscribes once on screen)
+2026-11-25T10:14:34Z stage user=16782336 el=4c95c0 render sublayers=-1 [] dataType=2 (not subscribed yet)
+2026-11-25T10:14:34Z stage el=4c95c0 already subscribed by userid (dataType=2); not asking again
+2026-11-25T10:14:34Z stage implicit subscribe user=16782336 el=4c95c0 setResolution=1 asked=4 result=0 dataType=2 sublayers=1 others=none
+2026-11-25T10:14:34Z stage user=16782336 el=4c95c0 render sublayers=1 [NSViewBackingLayer] dataType=2 0.0s after subscribing
+2026-11-25T10:14:35Z stage user=16782336 el=4c95c0 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=2 0.7s after subscribing
+2026-11-25T10:14:36Z dataTypeChanged owner=stage user=16782336 el=4c95c0 type=1 sublayers=4 - not asking again
+2026-11-25T10:14:47Z stage retired user=16782336 el=4c95c0 - released

@@ -57,6 +57,7 @@ requirement is never "verified live" because a test passed: tests prove
 | [display-changes.md](display-changes.md) | What happens when a display is plugged in or pulled out: the log line, defer or act, re-tile or leave windows | R1 to R4 |
 | [meeting-window-layout.md](meeting-window-layout.md) | The Meeting window's own arithmetic (page sizes, regions, side panel, your preview, drawers, arrows) as pure rules, quirks kept | R1 to R17 |
 | [shelved.md](shelved.md) | Features the owner has parked (code kept, not shipped): Record the Mac's own sound, with how to test it | S1 to S4 |
+| [video-subscriptions.md](video-subscriptions.md) | Plan, not built: one owner for all remote video. Zoom's real rules (evidence), the live probe, the design and its replay tests | R1 to R11 |
 
 ## Related
 

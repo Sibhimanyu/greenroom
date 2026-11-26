@@ -1,0 +1,12 @@
+2026-11-23T07:07:11Z View window: opened 'Active speaker' frame=384x288
+2026-11-23T07:07:11Z View window: created key=activeSpeaker/stage user=16782336 el=24b660 tier=720p frame=376x252
+2026-11-23T07:07:12Z View window: activeSpeaker/stage user=16782336 el=24b660 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-23T07:07:12Z event activeSpeaker -> user=16782336
+2026-11-23T07:07:13Z View window: subscribed key=activeSpeaker/stage user=16782336 el=24b660 tier=720p setResolution=0 others=none
+2026-11-23T07:07:13Z View window: SUBSCRIBE FAIL key=activeSpeaker/stage code=7 user=16782336 el=24b660 requests came too quickly others=none - code 7 means slow down: waiting 8s for video before doing anything to this element (refusal 1, fresh elements so far 0/3)
+2026-11-23T07:07:14Z View window: video is showing despite the refusal - keeping this element key=activeSpeaker/stage el=24b660
+2026-11-23T07:07:15Z event activeSpeaker -> user=16782336
+2026-11-23T07:07:15Z event activeSpeaker -> user=16778240
+2026-11-23T07:07:21Z event activeSpeaker -> user=16782336
+2026-11-23T07:07:22Z View window: released key=activeSpeaker/stage el=24b660
+2026-11-23T07:07:22Z View window: window closed by hand 'Active speaker'

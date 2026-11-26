@@ -1,0 +1,28 @@
+2026-11-25T10:19:23Z stage created user=16782336 el=2f5aa0 dataType=1 (subscribes once on screen)
+2026-11-25T10:19:24Z stage user=16782336 el=2f5aa0 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-25T10:19:24Z stage el=2f5aa0 already subscribed by userid (dataType=1); not asking again
+2026-11-25T10:19:24Z stage implicit subscribe user=16782336 el=2f5aa0 setResolution=0 asked=4 result=0 dataType=1 sublayers=4 others=view activeSpeaker/stage el=4c8480
+2026-11-25T10:19:33Z event activeSpeaker -> user=16782336
+2026-11-25T10:19:33Z event activeSpeaker -> user=16778240
+2026-11-25T10:19:45Z event activeSpeaker -> user=16782336
+2026-11-25T10:19:45Z event activeSpeaker -> user=16778240
+2026-11-25T10:20:13Z event activeSpeaker -> user=16782336
+2026-11-25T10:20:13Z event activeSpeaker -> user=16778240
+2026-11-25T10:20:20Z event activeSpeaker -> user=16782336
+2026-11-25T10:20:20Z stage retired user=16782336 el=2f5aa0 - released
+2026-11-25T10:20:23Z event activeSpeaker -> user=16782336
+2026-11-25T10:20:23Z event activeSpeaker -> user=16778240
+2026-11-25T10:20:44Z dataTypeChanged owner=other user=16778240 el=b3f960 type=2 sublayers=4
+2026-11-25T10:20:48Z event activeSpeaker -> user=16782336
+2026-11-25T10:20:48Z event activeSpeaker -> user=16778240
+2026-11-25T10:20:53Z dataTypeChanged owner=other user=16778240 el=b3f960 type=1 sublayers=4
+2026-11-25T10:20:56Z event activeSpeaker -> user=16782336
+2026-11-25T10:20:56Z event activeSpeaker -> user=16778240
+2026-11-25T10:21:13Z event activeSpeaker -> user=16782336
+2026-11-25T10:21:13Z event activeSpeaker -> user=16778240
+2026-11-25T10:21:28Z event activeSpeaker -> user=16782336
+2026-11-25T10:21:28Z event activeSpeaker -> user=16778240
+2026-11-25T10:21:52Z event activeSpeaker -> user=16782336
+2026-11-25T10:21:52Z event activeSpeaker -> user=16778240
+2026-11-25T10:21:53Z View window: released key=activeSpeaker/stage el=4c8480
+2026-11-25T10:21:53Z View window: closed 'Active speaker'

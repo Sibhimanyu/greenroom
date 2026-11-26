@@ -1,0 +1,35 @@
+2026-11-25T12:37:53Z View window: opened 'Self view' frame=586x448
+2026-11-25T12:37:53Z View window: created key=selfView/selfView user=16778240 el=62b9c0 tier=360p frame=578x412
+2026-11-25T12:37:54Z View window: selfView/selfView user=16778240 el=62b9c0 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-25T12:37:54Z View window: selfView/selfView el=62b9c0 already subscribed by userid (dataType=1); not asking again
+2026-11-25T12:37:54Z View window: subscribed by userid (no explicit ask) key=selfView/selfView user=16778240 el=62b9c0 tier=360p setResolution=1 others=none
+2026-11-25T12:37:54Z View window: released key=selfView/selfView el=62b9c0
+2026-11-25T12:37:54Z View window: closed 'Self view'
+2026-11-25T12:37:55Z View window: opened 'Self view' frame=586x448
+2026-11-25T12:37:55Z View window: created key=selfView/selfView user=16778240 el=62be40 tier=360p frame=578x412
+2026-11-25T12:37:55Z View window: selfView/selfView user=16778240 el=62be40 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-25T12:37:55Z View window: selfView/selfView el=62be40 already subscribed by userid (dataType=1); not asking again
+2026-11-25T12:37:55Z View window: subscribed by userid (no explicit ask) key=selfView/selfView user=16778240 el=62be40 tier=360p setResolution=1 others=none
+2026-11-25T12:37:56Z View window: released key=selfView/selfView el=62be40
+2026-11-25T12:37:56Z View window: closed 'Self view'
+2026-11-25T12:37:57Z View window: opened 'Self view' frame=586x448
+2026-11-25T12:37:57Z View window: created key=selfView/selfView user=16778240 el=629740 tier=360p frame=578x412
+2026-11-25T12:37:57Z View window: selfView/selfView user=16778240 el=629740 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-25T12:37:57Z View window: selfView/selfView el=629740 already subscribed by userid (dataType=1); not asking again
+2026-11-25T12:37:57Z View window: subscribed by userid (no explicit ask) key=selfView/selfView user=16778240 el=629740 tier=360p setResolution=1 others=none
+2026-11-25T12:38:00Z View window: released key=selfView/selfView el=629740
+2026-11-25T12:38:00Z View window: closed 'Self view'
+2026-11-25T12:38:01Z View window: opened 'Self view' frame=586x448
+2026-11-25T12:38:01Z View window: created key=selfView/selfView user=16778240 el=628f60 tier=360p frame=578x412
+2026-11-25T12:38:01Z View window: selfView/selfView user=16778240 el=628f60 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-25T12:38:01Z View window: selfView/selfView el=628f60 already subscribed by userid (dataType=1); not asking again
+2026-11-25T12:38:01Z View window: subscribed by userid (no explicit ask) key=selfView/selfView user=16778240 el=628f60 tier=360p setResolution=1 others=none
+2026-11-25T12:38:15Z View window: released key=selfView/selfView el=628f60
+2026-11-25T12:38:15Z View window: closed 'Self view'
+2026-11-25T12:38:16Z View window: opened 'Self view' frame=586x448
+2026-11-25T12:38:16Z View window: created key=selfView/selfView user=16778240 el=628ea0 tier=360p frame=578x412
+2026-11-25T12:38:16Z View window: selfView/selfView user=16778240 el=628ea0 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-25T12:38:16Z View window: selfView/selfView el=628ea0 already subscribed by userid (dataType=1); not asking again
+2026-11-25T12:38:16Z View window: subscribed by userid (no explicit ask) key=selfView/selfView user=16778240 el=628ea0 tier=360p setResolution=1 others=none
+2026-11-25T12:38:40Z View window: released key=selfView/selfView el=628ea0
+2026-11-25T12:38:40Z View window: closed 'Self view'

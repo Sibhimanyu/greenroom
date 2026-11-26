@@ -207,6 +207,29 @@ neighbours. Spec: `docs/specs/zoom-setup-flow.md`. Decision: `docs/adr/0003-one-
 
 **For this meeting**: a change made while a meeting is live that sets a value for the rest of that meeting only and leaves the saved value alone. It ends when the meeting ends. Every place that shows the setting shows the value in use, and a place that edits the saved value says when a for-this-meeting change is in effect. _Avoid_: override, live value, temporary setting.
 
+## Video subscriptions
+
+Words for how Greenroom asks Zoom for other people's video. Spec:
+`docs/specs/video-subscriptions.md`; decision: ADR 0005.
+
+- **Video place**: one spot that shows one person's video: the Meeting window's
+  stage, a tile, a slot in a meeting view window, a self view. A place has at most
+  one element. _Avoid_: tile (a tile is one kind of place).
+- **Element**: Zoom's render object for one place (`ZoomSDKNormalVideoElement`).
+  Only the video owner makes and cleans them.
+- **Request**: anything that asks Zoom to subscribe again: setting the user,
+  setting the resolution, subscribing or unsubscribing, cleaning an element, and a
+  resize that changes the tier. Zoom refuses a request that comes too soon after
+  another on the same element ("too frequent", code 7).
+- **Tier**: the resolution a place is given (90p, 180p, 360p, 720p). Its **size
+  tier** is the highest the place's height allows; a place never asks above it.
+- **Drawing**: our own window shows the place's picture changing. Only the drawing
+  check says it. Zoom's data type (Video or Avatar) is not drawing: it follows the
+  person's camera.
+- **Refused**: Zoom answered a request with a subscribe failure. **Dark**: no
+  refusal, but the drawing check failed. Both lead to the same recovery.
+- **Video owner**: `VideoSubscriptions`, the one module every surface asks.
+
 ## YouTube
 
 Code lives in `App/YouTube/`.

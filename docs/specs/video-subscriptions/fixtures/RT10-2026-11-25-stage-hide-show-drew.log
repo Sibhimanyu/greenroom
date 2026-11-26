@@ -1,0 +1,13 @@
+2026-11-25T20:21:12Z stage created user=16782336 el=7a6460 dataType=1 (subscribes once on screen)
+2026-11-25T20:21:13Z stage user=16782336 el=7a6460 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-25T20:21:13Z stage el=7a6460 already subscribed by userid (dataType=1); not asking again
+2026-11-25T20:21:13Z stage implicit subscribe user=16782336 el=7a6460 setResolution=0 asked=4 result=0 dataType=1 sublayers=4 others=none
+2026-11-25T20:21:14Z meeting window hidden; releasing stage and tiles
+2026-11-25T20:21:14Z stage retired user=16782336 el=7a6460 - released
+2026-11-25T20:21:17Z stage created user=16782336 el=df0840 dataType=1 (subscribes once on screen)
+2026-11-25T20:21:18Z stage user=16782336 el=df0840 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-25T20:21:18Z stage el=df0840 already subscribed by userid (dataType=1); not asking again
+2026-11-25T20:21:18Z stage implicit subscribe user=16782336 el=df0840 setResolution=0 asked=4 result=0 dataType=1 sublayers=4 others=none
+2026-11-25T20:21:20Z View window: released key=selfView/selfView el=fc9200
+2026-11-25T20:21:20Z View window: window closed by hand 'Self view'
+2026-11-25T20:21:56Z stage retired user=16782336 el=df0840 - released

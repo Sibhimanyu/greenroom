@@ -1,0 +1,28 @@
+2026-11-25T20:22:04Z View window: opened 'Active speaker' frame=513x509
+2026-11-25T20:22:04Z View window: created key=activeSpeaker/stage user=16782336 el=4af300 tier=720p frame=505x473
+2026-11-25T20:22:04Z View window: activeSpeaker/stage user=16782336 el=4af300 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-25T20:22:04Z View window: activeSpeaker/stage el=4af300 already subscribed by userid (dataType=1); not asking again
+2026-11-25T20:22:04Z View window: subscribed by userid (no explicit ask) key=activeSpeaker/stage user=16782336 el=4af300 tier=720p setResolution=0 others=none
+2026-11-25T20:22:06Z View window: released key=activeSpeaker/stage el=4af300
+2026-11-25T20:22:06Z View window: closed 'Active speaker'
+2026-11-25T20:22:07Z View window: opened 'Active speaker' frame=513x509
+2026-11-25T20:22:07Z View window: created key=activeSpeaker/stage user=16782336 el=4af5a0 tier=720p frame=505x473
+2026-11-25T20:22:08Z View window: activeSpeaker/stage user=16782336 el=4af5a0 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-25T20:22:08Z View window: activeSpeaker/stage el=4af5a0 already subscribed by userid (dataType=1); not asking again
+2026-11-25T20:22:08Z View window: subscribed by userid (no explicit ask) key=activeSpeaker/stage user=16782336 el=4af5a0 tier=720p setResolution=0 others=none
+2026-11-25T20:22:08Z View window: released key=activeSpeaker/stage el=4af5a0
+2026-11-25T20:22:08Z View window: closed 'Active speaker'
+2026-11-25T20:22:11Z View window: opened 'Active speaker' frame=513x509
+2026-11-25T20:22:11Z View window: created key=activeSpeaker/stage user=16782336 el=4ad2c0 tier=720p frame=505x473
+2026-11-25T20:22:12Z View window: activeSpeaker/stage user=16782336 el=4ad2c0 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-25T20:22:12Z View window: activeSpeaker/stage el=4ad2c0 already subscribed by userid (dataType=1); not asking again
+2026-11-25T20:22:12Z View window: subscribed by userid (no explicit ask) key=activeSpeaker/stage user=16782336 el=4ad2c0 tier=720p setResolution=0 others=none
+2026-11-25T20:22:48Z View window: opened 'Self view' frame=334x203
+2026-11-25T20:22:48Z View window: created key=selfView/selfView user=16778240 el=7a7540 tier=360p frame=326x167
+2026-11-25T20:22:49Z View window: selfView/selfView user=16778240 el=7a7540 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-25T20:22:49Z View window: selfView/selfView el=7a7540 already subscribed by userid (dataType=1); not asking again
+2026-11-25T20:22:49Z View window: subscribed by userid (no explicit ask) key=selfView/selfView user=16778240 el=7a7540 tier=360p setResolution=1 others=none
+2026-11-25T20:22:59Z View window: released key=activeSpeaker/stage el=4ad2c0
+2026-11-25T20:22:59Z View window: closed 'Active speaker'
+2026-11-25T20:22:59Z View window: released key=selfView/selfView el=7a7540
+2026-11-25T20:22:59Z View window: closed 'Self view'

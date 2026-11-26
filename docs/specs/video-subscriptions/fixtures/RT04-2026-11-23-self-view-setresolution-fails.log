@@ -1,0 +1,20 @@
+2026-11-23T04:13:21Z View window: opened 'Self view' frame=380x288
+2026-11-23T04:13:21Z View window: created key=selfView/selfView user=16778240 el=85d4a0 tier=360p frame=372x252
+2026-11-23T04:13:21Z View window: selfView/selfView user=16778240 el=85d4a0 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=2 (not subscribed yet)
+2026-11-23T04:13:21Z View window: FAILED step=setResolution code=1 key=selfView/selfView (asking again)
+2026-11-23T04:13:21Z View window: subscribed key=selfView/selfView user=16778240 el=85d4a0 tier=360p setResolution=0 others=none
+2026-11-23T04:13:23Z View window: render data type key=selfView/selfView user=16778240 el=85d4a0 type=video sublayers=4
+2026-11-23T04:13:24Z View window: render data type key=selfView/selfView user=16778240 el=85d4a0 type=avatar sublayers=4
+2026-11-23T04:13:29Z View window: render data type key=selfView/selfView user=16778240 el=85d4a0 type=video sublayers=4
+2026-11-23T04:13:31Z View window: render data type key=selfView/selfView user=16778240 el=85d4a0 type=avatar sublayers=4
+2026-11-23T04:13:33Z View window: render data type key=selfView/selfView user=16778240 el=85d4a0 type=video sublayers=4
+2026-11-23T04:14:00Z View window: released key=selfView/selfView el=85d4a0
+2026-11-23T04:14:00Z View window: window closed by hand 'Self view'
+2026-11-23T04:14:11Z View window: opened 'Self view' frame=628x486
+2026-11-23T04:14:11Z View window: created key=selfView/selfView user=16778240 el=85de60 tier=360p frame=620x450
+2026-11-23T04:14:11Z View window: selfView/selfView user=16778240 el=85de60 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-23T04:14:11Z View window: FAILED step=setResolution code=1 key=selfView/selfView (asking again)
+2026-11-23T04:14:11Z View window: subscribed key=selfView/selfView user=16778240 el=85de60 tier=360p setResolution=0 others=none
+2026-11-23T04:15:09Z View window: released key=selfView/selfView el=85de60
+2026-11-23T04:15:09Z View window: 'Self view' covered or hidden for 3s: elements released
+2026-11-23T04:15:21Z View window: closed 'Self view'

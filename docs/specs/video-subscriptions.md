@@ -4,6 +4,8 @@ One owner for every remote video picture Greenroom draws: the Meeting window's
 stage and tiles, the meeting view windows and the self views. Words follow
 [GLOSSARY.md](../../GLOSSARY.md). Statuses follow [the spec rules](README.md#status).
 
+> **Where this stands (2026-11-29):** a plan, not built. `VideoSubscriptions` and `VideoPlan` do not exist in the code. Version 1.8.4 shipped a smaller fix instead (9ee64ee: code 7 means slow down, never retire a rendering element; one shared subscribe throttle). The evidence below still holds; the design waits on the live probe run (P2) and the owner's go-ahead.
+
 Owner decision, 2026-11-26: a proper redesign. Research first, then a live probe
 meeting, then one owner for all video, built test-first. This file holds the
 evidence (step 1), the probe (step 2) and the design (step 3).
@@ -272,3 +274,375 @@ by the owner closing the window).
 
 The parser that built T1 to T3 is `docs/specs/video-subscriptions/refusals.py`
 (`python3 -I refusals.py <log> fails|elements`).
+
+## Problem
+
+Five places ask Zoom for video on their own: the Meeting window's stage
+(`stageView`), its tiles (`participantView`), the view windows (`viewVideoView`),
+the rail's self view (`makeRailSelfView`) and the self view window. Each makes its
+own elements, sets its own resolution, keeps its own `ElementWatch`, backoff and
+rebuild count, and decides alone whether its picture is "showing". They share one
+0.5 s throttle and nothing else. Each bug this month (E3.2, E3.5, E3.7, and the
+inout watch crash of 6bf9130) was patched in one place and came back in another.
+The judge of "showing" was the data type, which E3.5 proves wrong.
+
+## Goals
+
+- One module, `VideoSubscriptions`, owns every element. A surface says "show user U
+  in this view at tier T" and reads back one state. Nothing else touches
+  `ZoomSDKVideoElement`.
+- Every element makes exactly one subscription request in the normal case.
+- A picture is called drawing only when our own window shows it drawing.
+- Every case logged this week replays in a test, from the log lines.
+
+## Non-goals
+
+- Shares (`ShareViewer`) stay as they are: another element type, another limit.
+- Our own camera (`ZoomVideoSender`) is unchanged.
+- No raw data: the licence is not there (E1.6).
+- Who is on the stage (`speakerToShow`, `RecentSpeakers`, spotlight, pin) is not
+  decided here. The owner is told who; it decides how.
+
+## Design
+
+**The module.** `VideoSubscriptions` (App/Zoom/VideoSubscriptions.swift), one per
+`ZoomMeetingSDKClient`. Its interface is three calls and one value:
+
+```swift
+/// Show `user` in `host` (a view in a window) at no more than `tier`. Called on every
+/// layout pass; the same arguments again are free. A new user, host size or tier is a change.
+func show(_ place: VideoPlace, user: UInt32, in host: NSView, tier: VideoTier)
+/// The place is gone (window closed, tile off the page, person left).
+func release(_ place: VideoPlace)
+func releaseAll()
+/// What the surface draws over the host: nothing, "Waiting for video", "Camera off",
+/// "Video could not start". Published; surfaces never ask the SDK.
+func state(of place: VideoPlace) -> VideoPlaceState
+```
+
+`VideoPlace` names where a picture goes: `.stage`, `.tile(user)`,
+`.view(MeetingView, ViewSlot)`, `.railSelf`, `.selfView`. Everything else (the
+order of SDK calls, pacing, the budget, recovery, the drawing check, the log) is
+behind those calls. That is the depth: five callers lose about 900 lines of
+element code between them (the deletion test: delete the module and the pacing,
+budget and recovery reappear in every surface, as they do today).
+
+**The seams.** Inside, a pure core and two adapters:
+
+- `VideoPlan` (pure, SDK-free, AppKit-free): a reducer.
+  `mutating func step(_ event: VideoEvent, at now: Date) -> [VideoCommand]`.
+  Events: a surface's wants (show, release), SDK answers (a call's return code, a
+  refusal, a data-type change, a user's video status), drawing samples, ticks.
+  Commands: make, setResolution, setUser, show, release, sample, log. All the rules
+  below live here, and the replay tests drive it.
+- `VideoElementDriver` (protocol): performs commands and turns SDK callbacks into
+  events. Two adapters, so the seam is real: `ZoomVideoElementDriver` (the SDK and
+  the pixel check) and `ReplayVideoDriver` (tests: answers the way a fixture log
+  says Zoom answered).
+
+The container delegate (`onSubscribeUserFail`, `onRenderDataTypeChanged`) and the
+action controller's `onVideoStatusChange` send every element event to the driver,
+which finds the place by element. No other routing exists.
+
+## Requirements
+
+| R | Requirement | Phase | Status |
+| --- | --- | --- | --- |
+| R1 | One owner, `VideoSubscriptions`; the interface above | P3, P4 | planned |
+| R2 | One request per element; the request order | P3 | planned (order waits on probe P6) |
+| R3 | App-wide pacing | P3 | planned (numbers wait on probe P1, P8) |
+| R4 | One person in several places | P3 | planned (waits on probe P4) |
+| R5 | The tier policy | P3 | planned (thresholds wait on probe P2, P5) |
+| R6 | The per-place state machine and the drawing signal | P3, P4 | planned (signal waits on probe) |
+| R7 | Recovery | P3 | planned (waits on probe P7, P8) |
+| R8 | Logging | P3, P4 | planned |
+| R9 | What each surface stops doing | P5, P6 | planned |
+| R10 | Replay tests for every case logged this week | P3 | planned |
+| R11 | The live probe, DEBUG only | P1 | planned (see Probe) |
+
+**R1. One owner.** ([ADR 0005](../adr/0005-one-owner-for-video-subscriptions.md))
+- R1.1 Only `VideoSubscriptions` and its driver call `createNormalVideoElement`,
+  `cleanVideoElement`, `userid`, `setResolution`, `resize`, `subscribeVideo` or
+  `showVideo`. A source scan test fails on any other file that does
+  (`SourceScanTests`), shares excepted.
+- R1.2 A surface calls `show`, `release`, `releaseAll` and reads `state(of:)`.
+  Calling `show` again with the same arguments makes no SDK call.
+- R1.3 Each place has at most one element. The element's view is added to the host
+  by the owner and removed from it on release (no frozen last frame).
+- R1.4 The core takes `now` from its caller; it holds no timers and no SDK types.
+
+**R2. One request per element.** (E2.3, E2.4, E3.2, E3.3, E3.6)
+- R2.1 A request is any of: setting `userid`, `setResolution`, `subscribeVideo`
+  (either way), `cleanVideoElement`, and a `resize` that crosses a tier threshold
+  (R5.2). Each one is a command the log names.
+- R2.2 Making an element for a remote user is, in this order: create at the host's
+  current size, put its view in the host (the window is visible), then ONE
+  subscription. Which one waits on probe P6:
+  - if `setResolution` before `userid` returns 0 and draws (P6 "small-720p-first"),
+    the order is `setResolution(tier)`, then `userid`;
+  - if not, the tier is never set; the host's size makes the SDK choose it (R5.2),
+    and `userid` is the only request.
+- R2.3 `subscribeVideo(YES)` is never called on an element whose data type is not
+  None (E3.2: 88 of 88 refused).
+- R2.4 `setResolution` is never called after `userid` except as a deliberate tier
+  change (R5.4).
+- R2.5 The owner's own video gets no `setResolution` (39 of 39 first calls fail,
+  E3.6; own video is free, E2.1).
+- R2.6 A new person in the same place is the same element with a new `userid`
+  (one request), at most once every 2 s per place (kept from 64cc2e1).
+
+**R3. App-wide pacing.** (E2.4, E3.4, E3.10)
+- R3.1 One queue for every request in the app. A request waits until 0.5 s after
+  the previous one, app-wide. (The logs show no refusal that timing explains, so
+  this is a guard, not the fix. Probe P1 sets it; 30 ms per user in E2.4 is a
+  floor.)
+- R3.2 Two requests on the same element are at least 2 s apart, a release and the
+  next make in the same place at least 1.5 s apart (kept). Probe P1 and P8 set
+  these.
+- R3.3 Releases jump the queue: a release is never held behind a make.
+- R3.4 A request held by the queue is logged once with how long it waits.
+
+**R4. One person in several places.** (E2.5, E3.8)
+- R4.1 Allowed. Each place gets its own element; each counts against the budget.
+- R4.2 At most one place per person gets a tier above 360p: the largest host. The
+  others get at most 360p.
+- R4.3 If probe P4 shows a second element stops the first drawing ("steal"), the
+  rule becomes: one element per person, and the smaller places show the person's
+  name and avatar instead. Decided after the probe.
+
+**R5. The tier policy.** (E2.1, E2.2, E2.3, E3.3)
+- R5.1 Budget, app-wide, own video free: at most 2 places at 720p; never 1080p;
+  the smaller tiers share 34 units with 360p = 8, 180p = 2, 90p = 1. Priority
+  order as `VideoBudget` today (Active speaker and spotlight first, self view last);
+  a place already holding a tier keeps it.
+- R5.2 The size tier of a host, from its height in backing pixels: 720 px or more
+  720p, 360 or more 360p, 180 or more 180p, else 90p (E2.2; points or pixels waits
+  on probe P2). A place is never given a tier above its size tier ("a bigger
+  resolution may cause subscribing fail", E2.3). So a 333 pt Active speaker view on
+  a Retina screen gets 360p, not the 720p that was refused six times.
+- R5.3 A place's tier is the lower of its size tier, its wish (the surface's `tier`
+  argument) and what the budget has left.
+- R5.4 A tier change on a live, drawing element (a resize, a budget change) is one
+  `setResolution`, no more than once every 4 s per place, and only downward while
+  the element is not yet drawing. Probe P3 "live-change" decides whether an upward
+  change on a drawing element is safe; until then an upward change is a fresh
+  element.
+
+**R6. The per-place state machine.** (E3.5, E3.7, E3.11)
+- R6.1 States: `idle`, `requested`, `drawing`, `cameraOff`, `refused`, `waiting`,
+  `retrying`, `fresh`, `givenUp`. Each transition is one log line with its cause.
+
+  | From | Event | To |
+  | --- | --- | --- |
+  | idle | `show` | requested (element made, R2.2) |
+  | requested | the drawing check passes | drawing |
+  | requested | data type Avatar | cameraOff |
+  | requested | refusal (any code) | refused |
+  | requested | 4 s with no pass (still or dark pixels) | refused (reason "dark") |
+  | drawing | refusal, or a check fails after an event | refused |
+  | drawing, cameraOff | data type Avatar / Video | cameraOff / requested |
+  | cameraOff | data type Video, element made at avatar | fresh (R7.3) |
+  | refused | at once | waiting (W seconds, R7.1) |
+  | waiting | W over, no retry used, the refused request was `setResolution` | retrying |
+  | waiting | W over, otherwise | fresh |
+  | retrying | the drawing check passes / fails | drawing / fresh |
+  | fresh | old element released, 1.5 s later a new one made | requested |
+  | fresh | 3 fresh elements this run | givenUp |
+  | givenUp | camera status On, a new person, a size-tier change, or 60 s | fresh (a new run) |
+  | any | `release` | idle (element released) |
+
+- R6.2 The drawing signal is the pixels of our own window where the host sits:
+  an 8x8 luminance sample read with a ScreenCaptureKit screenshot of that window,
+  taken every second while a place is `requested` or `retrying` (at most 6
+  samples), and again once after any event on a `drawing` place. Drawing means two
+  samples a second apart differ by more than 1.5 per cell on average
+  (`ProbeDrawJudge`, tested). The SDK gives no frame event (E1.5, E2.6), the data
+  type follows the camera (E3.5) and the layer tree grows before any frame (E3.11),
+  so none of those can say "drawing". This choice waits on the probe: every probe
+  observe logs this verdict beside what the owner saw.
+- R6.3 If the probe shows the pixel check cannot see SDK video (a Metal layer
+  missing from the screenshot) or costs too much, the fallback is "presumed
+  drawing": data type Video and no refusal for 3 s, logged as `presumed`, never as
+  `drawing`.
+- R6.4 A place that is `requested` or `retrying` shows "Waiting for video"; `cameraOff`
+  shows the name and avatar; `givenUp` shows "Video could not start". No surface
+  decides these on its own.
+
+**R7. Recovery.** (E3.5, E3.7, T2)
+- R7.1 A refused or dark place waits W = 8 s (kept from ea7f2c9 until probe P8
+  gives the shortest wait that works), longer under a run of refusals (2, 4, 8, 16,
+  32 s, the existing backoff; never shorter than W).
+- R7.2 One retry on the same element, and only when the refused request was a
+  `setResolution`: it is asked again at the place's tier, which R5.2 has by then
+  lowered to the size tier. Any other refusal goes straight to a fresh element.
+- R7.3 An element made while the person's camera was off (data type Avatar when
+  made) is replaced by a fresh one when the video starts, once (E3.7; probe P7
+  confirms or drops it).
+- R7.4 At most 3 fresh elements per run, then `givenUp`. A run ends with drawing or
+  with `release`.
+- R7.5 Never a second `subscribeVideo(YES)` on a live element (R2.3), never a
+  rebuild of a drawing place, never a retry inside W.
+
+**R8. Logging.** One prefix, `Video:`, in `Greenroom-video.log`, key=value pairs.
+- R8.1 Every request: `Video: request place=view/activeSpeaker/stage el=7e2880
+  user=33556480 req=setResolution tier=360p rc=0 viewPx=740x666 sinceElement=0.00s
+  sinceAny=0.52s held=0.31s`.
+- R8.2 Every state change: `Video: state place=... el=... requested -> refused
+  cause=refusal code=7 sinceRequest=0.21s`.
+- R8.3 Every drawing check: `Video: check place=... samples=3 moved=4.12 verdict=drawing`.
+- R8.4 Every 30 s while any place is live: one summary line with each place, its
+  state and tier, and the budget in use.
+- R8.5 The log keeps working with `refusals.py`'s successor: the replay fixtures
+  of the next week are cut from these lines.
+
+**R9. What each surface stops doing.** Each change deletes code; nothing is moved
+beside it.
+- R9.1 Meeting window stage (`stageView`, `makeStageElement`, `retireStage`,
+  `stageWatch`, `stageBackoff`, `stageRebuilds`, `stageGaveUp`, `nextStageSwitchAt`):
+  becomes `video.show(.stage, user:, in:, tier: .p720)`.
+- R9.2 Meeting window tiles (`participantView`, `makeTile`, `retireTile`,
+  `tileWatch`, `tileBackoff`, `tileRebuilds`, `tileGaveUp`, `resolution(for:)`,
+  `pruneParticipantViews`): `video.show(.tile(id), ...)` and `release`.
+- R9.3 View windows (`ViewVideoStore`, `viewVideoView`, `makeViewElement`,
+  `subscribeIfReady`, `backOff`, `noteViewVideoFailure`, `noteViewVideoDataType`,
+  `viewVideoWaiting`): `video.show(.view(view, slot), ...)`; the black-window
+  fallback reads `state(of:)`.
+- R9.4 Rail self view and the self view window (`makeRailSelfView`): `video.show(.railSelf / .selfView, user: me, ...)`.
+- R9.5 Deleted with them: `paceSubscribe`, `subscribeThrottle`, `otherHolders`
+  (the owner knows every holder), `ElementWatch`, `ElementRecovery`,
+  `VideoArrival`, `SubscribeBackoff` (its timing moves into `VideoPlan`),
+  `meetingWindowVideoUsage` and `VideoBudget`'s external usage (one budget, one
+  owner). Their tests are replaced by `VideoPlan` tests that cite R numbers.
+- R9.6 The container delegate keeps only the routing to the driver (and the
+  probe's, in DEBUG).
+
+**R10. Replay tests.** Each logged case this week is a fixture, cut from
+`Greenroom-video.log` into `docs/specs/video-subscriptions/fixtures/` (audio events,
+speaker picks and screen names left out). A replay test feeds the fixture's surface
+wants (which place asked for whom, at which size, when) into `VideoPlan` through
+`ReplayVideoDriver`, which answers each request the way the fixture shows Zoom did
+(return codes, refusals with their timing, data types). Where the new plan makes a
+request the fixture never shows, the driver answers with the rule the evidence
+supports (E4) and the test says so. The rebuild must pass all of these:
+
+| Test | Fixture | What happened | What the rebuild must do |
+| --- | --- | --- | --- |
+| RT1 | RT01 2026-11-23 06:19:31 to 55 | stage: explicit subscribe on Video/Avatar, refused, 4 fresh elements in 20 s, all refused | no `subscribeVideo(YES)` at all (R2.3); one request; no fresh element without a refusal |
+| RT2 | RT02 2026-11-23 07:07:11 to 22 | Active speaker 720p: explicit subscribe after `userid`, refused, kept as "showing" | one request; the 376x252 view gets at most 360p (R5.2); "showing" only by the drawing check |
+| RT3 | RT03 2026-11-23 07:07:24 to 53 | stage: the same, kept as "showing" | as RT1 |
+| RT4 | RT04 2026-11-23 04:13:21 to 04:15:21 | self view: `setResolution` returned 1, asked again | no `setResolution` for own video (R2.5); no retry |
+| RT5 | RT05 2026-11-25 10:14:25 to 47 | stage made at avatar, `setResolution` 1, video 2 s later | `cameraOff`, then a fresh element when video starts (R7.3) |
+| RT6 | RT06 2026-11-25 10:14:52 to 10:17:12 | Active speaker (497x333, 720p) and a new stage element for the same person in one second: both refused | the two makes are 0.5 s apart (R3.1); the view gets 360p (R5.2); only the stage may hold 720p (R4.2) |
+| RT7 | RT07 2026-11-25 10:19:23 to 10:21:53 | stage asked while the view held the same person: accepted | allowed (R4.1); the stage keeps 720p, the view 360p |
+| RT8 | RT08 2026-11-25 20:17:53 to 20:20:36 | stage made 3 s after admission, at avatar; video 1 s later; blank for minutes (owner) | `cameraOff` then fresh (R7.3); the place never reads "drawing" without a passing check |
+| RT9 | RT09 2026-11-25 20:20:38 to 44 | Active speaker 505x473 at 720p: drew (owner) | one request, `drawing` after the check; on a 2x screen 720p is allowed (946 px) |
+| RT10 | RT10 2026-11-25 20:21:11 to 56 | Meeting window hidden and shown: stage released and made again 3 s apart, drew (owner) | release and make 1.5 s or more apart (R3.2); one request each |
+| RT11 | RT11 2026-11-25 20:22:04 to 59 | Active speaker opened and closed 3 times, 1 to 3 s apart: no refusal, drew | the same requests, no extra; nothing held longer than R3.2 needs |
+| RT12 | RT12 2026-11-26 02:14:02 to 13 | Active speaker made at avatar 8 s after the person waited; video 2 s later; fresh element | `cameraOff`, then one fresh element (R7.3) |
+| RT13 | RT13 2026-11-26 02:14:13 to 44 | the fresh element: `setResolution(720p)` on 370x333, refused, kept, dark (owner) | 360p at most (R5.2) and set before `userid` or not at all (R2.2); a refusal leads to `waiting` then a retry, never "kept" |
+| RT14 | RT14 2026-11-26 02:14:44 to 56 | closed and opened twice, 1 s apart, each refused the same way, dark | as RT13; the release-to-make gap is 1.5 s (R3.2) |
+| RT15 | RT15 2026-11-26 02:14:57 to 02:15:10 | stage made while the dark view held the person: drew (owner) | allowed (R4.1); the stage `drawing`, the view not |
+| RT16 | RT16 2026-11-26 02:15:11 to 02:27:42 | reopened, refused again, dark for 12 minutes | as RT13; after W, a retry at 360p, then fresh, then `givenUp` with "Video could not start" shown, never 12 minutes of a dark tile reading fine |
+| RT17 | RT17 2026-11-25 12:37:25 to 46 | Active speaker opened and closed 15 times in 21 s with no one else in the meeting | no element made for nobody |
+| RT18 | RT18 2026-11-25 12:37:53 to 12:38:40 | self view opened and closed 5 times, 1 to 15 s apart | one `userid` per open, no `setResolution`, every release cleans |
+
+After the live probe, its own log becomes fixtures too (one per scenario case).
+
+## Probe
+
+**R11. The live probe.** The questions E4 leaves open are settled with the real
+SDK in a real meeting, before the rebuild. Code: `App/Zoom/VideoProbeScript.swift`
+(the scenarios), `App/Zoom/VideoProbeRunner.swift` (the sequencing and the drawing
+judge), `App/Zoom/VideoProbe.swift` (the SDK side and its window). All three are
+inside `#if DEBUG`. Tests: `Tests/VideoProbeTests.swift`.
+
+- PR1 The script (`VideoProbeScript.scenarios`):
+  - PR1.1 The whole run is estimated at 10 to 15 minutes (12 today; asks counted
+    as 30 s each).
+  - PR1.2 Every scenario releases every element it makes and never uses one it has
+    not made.
+  - PR1.3 The scenarios are P0 to P9 (table below), with the gaps 8, 4, 2, 1 and
+    0.5 s and the waits 1, 4, 8 and 16 s, and the tiers 180p, 360p and 720p.
+  - PR1.4 The camera scenario (P7) asks the owner at least twice.
+  - PR1.5 Every slot fits the window's 1220x590 pt video area, side by side, never
+    overlapping.
+- PR2 The runner (`VideoProbeRunner`):
+  - PR2.1 Start runs every step up to the first wait, observe or ask; a wait is
+    measured from the moment it began, so half-second gaps are kept.
+  - PR2.2 An observe samples at once and every second, then gives one verdict.
+  - PR2.3 An ask pauses until the owner presses Done.
+  - PR2.4 Skip releases every element and starts the next scenario after 5 quiet
+    seconds (or finishes, after the last).
+  - PR2.5 Stop releases every element; nothing runs after it.
+  - PR2.6 Every log label names the scenario and the case ("P2.h333").
+- PR3 The drawing signal (`ProbeDrawJudge`): `dark` when every sample is flat and
+  dark, `drawing` when two samples differ by more than 1.5 per cell, `still` when
+  there is texture that never changes (an avatar, a name, a frozen frame),
+  `unknown` under two samples.
+- PR4 Every line starts `VideoProbe t=+<seconds>` and names the case, the slot and
+  the element: each SDK call with its return code and the gaps since the element's
+  last request and since any request; each container callback (refusal with the
+  time since the element's last request, data type, user change) and the other
+  person's video status and quality; each sample (data type, `getUserVideoSize`,
+  the layer probe, the pixel mean, spread and movement); one VERDICT per slot per
+  observe; the view's size in points and pixels, the screen's scale and name.
+- PR5 The probe compiles only in Debug: a Release build has no "VideoProbe"
+  string.
+- PR6 It makes its own elements and leaves the stage, tiles and view windows
+  alone; the container delegate hands its elements to it first. The owner closes
+  every other video surface before it starts (P0).
+
+| Scenario | What it does | Question it answers |
+| --- | --- | --- |
+| P0 Get ready | asks the owner to close the views and use the Bar; logs the meeting | baseline: what else holds video |
+| P1 Open and close quickly | one 592x333 element made, watched 3 s, released, three times at each gap 8, 4, 2, 1, 0.5 s | how fast a place may be closed and opened (R3.1, R3.2) |
+| P2 720p on small and large views | `setResolution(720p)` 1.5 s after `userid`, on views 180, 270, 333, 405, 473, 560 pt tall; then 360p at 333 | is the size threshold real, in points or pixels (E3.3, R5.2) |
+| P3 Tiers, changes and resizes | 180p and 1080p on the small view; 360p, 720p, 180p, 720p on one live element; a resize up and down | how a tier change and a resize count (R5.4) |
+| P4 One person in two places | a second element later, both at once, and at 720p plus 360p | allowed, stolen, or refused (R4) |
+| P5 Four elements at 720p | four 290x480 elements of the same person at 720p, then four at 360p | the quota codes 3 to 6 (R5.1) |
+| P6 Resolution before the user | `setResolution` before `userid`: 720p and 360p small, 360p large | the request order (R2.2) |
+| P7 Camera off, then on | made while the camera is off, then on; a fresh element while it flows; off and on again | the 20:18Z blank (R7.3) |
+| P8 Asking again after a refusal | a refusal provoked as in E3.3, then the same request after 1, 4, 8, 16 s; 360p after 4 s; a fresh element | the wait W and the retry (R7.1, R7.2) |
+| P9 A second subscribe on a live element | explicit `subscribeVideo(YES)` on a live element, NO, YES | E3.2 again, and whether NO then YES recovers |
+
+### How to run the probe (for the owner)
+
+You need: a Debug build of Greenroom from this branch, your Mac, and a phone
+signed in to Zoom (any account) with its camera on. About 15 minutes, and someone
+to hold the phone or a stand for it. Nothing here is recorded or sent anywhere
+except the log file.
+
+1. Start a meeting in the Debug build, the way you always do.
+2. Join the same meeting on the phone. Admit it from the waiting room. Turn its
+   camera on. Point it at something that moves a little (a face, a hand), not a
+   blank wall: the probe reads whether the picture changes.
+3. Close every meeting view window (Active speaker, Self view and so on) and
+   shrink the meeting to the Bar.
+4. Click any Greenroom window, then choose Debug > Video Probe… in the menu bar.
+   The probe window opens. It says who the other person is.
+5. Press Start. The window shows the scenario, the time left, and black boxes
+   where it puts video. Leave it on screen and do not move or cover it: it reads
+   its own pixels.
+6. When a grey box asks for something ("Ask the other person to turn their camera
+   OFF"), say it to the phone's holder, wait until it is done, then press Done.
+   It asks once at the start (P0) and three times in scenario 8 (P7).
+7. Skip moves on to the next scenario if one hangs. Stop ends the run; closing the
+   window stops it too.
+8. When it says Finished, end the meeting. Tell me "probe done". Every result is in
+   `~/Library/Logs/Greenroom-video.log`, on the lines starting `VideoProbe`.
+9. While it runs, note anything you see that the log cannot: a box that stays
+   black, a frozen picture, the phone's own screen saying something.
+
+If something goes wrong, press Stop, then close the window. The meeting itself is
+not touched by the probe.
+
+## Phases
+
+| Phase | Delivers | Status | Commit |
+| --- | --- | --- | --- |
+| P1 | R11: the probe, DEBUG only | in progress | |
+| P2 | The live probe run; E4's open rows answered; R2.2, R3, R4.3, R5.2, R5.4, R6.2, R7 numbers set in this spec | planned (owner) | |
+| P3 | `VideoPlan` and the replay tests RT1 to RT18 (R1.4, R2 to R8, R10), test-first | planned | |
+| P4 | `ZoomVideoElementDriver` and `VideoSubscriptions` (R1, R6.2, R8) | planned | |
+| P5 | Surfaces move to the owner, one per commit: view windows, stage, tiles, self views (R9.1 to R9.4) | planned | |
+| P6 | Old code deleted (R9.5, R9.6), the codemap and glossary updated, a live check of RT8, RT13 and RT16 with the owner | planned | |

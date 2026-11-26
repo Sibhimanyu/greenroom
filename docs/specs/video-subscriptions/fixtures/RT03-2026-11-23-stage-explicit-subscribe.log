@@ -1,0 +1,10 @@
+2026-11-23T07:07:24Z stage created user=16782336 el=248000 dataType=1 (subscribes once on screen)
+2026-11-23T07:07:24Z event activeSpeaker -> user=16782336
+2026-11-23T07:07:24Z event activeSpeaker -> user=16778240
+2026-11-23T07:07:25Z stage user=16782336 el=248000 render sublayers=4 [NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer,NSViewBackingLayer] dataType=1 (not subscribed yet)
+2026-11-23T07:07:26Z stage subscribe user=16782336 el=248000 setResolution=0 asked=4 result=0 dataType=1 sublayers=4 others=none
+2026-11-23T07:07:26Z SUBSCRIBE FAIL code=7 user=16782336 requests came too quickly owner=stage el=248000 containerElements=2 others=none - code 7 means slow down: waiting 8s for video before doing anything to this element (refusal 1, fresh elements so far 0/3)
+2026-11-23T07:07:27Z stage user=16782336 el=248000 video is showing despite the refusal - keeping this element
+2026-11-23T07:07:45Z event activeSpeaker -> user=16782336
+2026-11-23T07:07:45Z event activeSpeaker -> user=16778240
+2026-11-23T07:07:53Z stage retired user=16782336 el=248000 - released

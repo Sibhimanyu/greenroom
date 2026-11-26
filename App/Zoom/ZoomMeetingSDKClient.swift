@@ -1548,6 +1548,13 @@ extension ZoomMeetingSDKClient: ZoomSDKVideoContainerDelegate {
             reason = "reason code \(error.rawValue)"
         }
         let userID = element.userid
+        #if DEBUG
+        // The live video probe's own elements (VideoProbe.swift) are its business only.
+        if let probe = VideoProbe.shared, probe.owns(element) {
+            probe.noteRefusal(Int(error.rawValue), element: element)
+            return
+        }
+        #endif
         // A view window's element keeps its own bookkeeping (ViewVideoStore).
         if noteViewVideoFailure(element, code: Int(error.rawValue), reason: reason) { return }
         let now = Date()
@@ -1598,6 +1605,12 @@ extension ZoomMeetingSDKClient: ZoomSDKVideoContainerDelegate {
     }
 
     func onRenderUserChanged(_ element: ZoomSDKVideoElement?, user userid: UInt32) {
+        #if DEBUG
+        if let element, let probe = VideoProbe.shared, probe.owns(element) {
+            probe.noteUserChanged(userid, element: element)
+            return
+        }
+        #endif
         Self.videoLog("renderUserChanged \(element.map(Self.tag) ?? "el=nil") element=\(element?.userid ?? 0) -> user=\(userid)")
     }
 
@@ -1610,6 +1623,12 @@ extension ZoomMeetingSDKClient: ZoomSDKVideoContainerDelegate {
     /// Video arriving on an element subscribed while it drew an avatar is a
     /// reason for ONE fresh element (VideoArrival, SubscribeBackoff.swift).
     func onRenderDataTypeChanged(_ element: ZoomSDKVideoElement?, dataType type: VideoRenderDataType) {
+        #if DEBUG
+        if let element, let probe = VideoProbe.shared, probe.owns(element) {
+            probe.noteDataType(Int(type.rawValue), element: element)
+            return
+        }
+        #endif
         if let element, noteViewVideoDataType(element, type: type) { return }
         let tag = element.map(Self.tag) ?? "el=nil"
         let isVideo = type == VideoRenderDataType_Video

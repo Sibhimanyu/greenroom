@@ -47,6 +47,9 @@ extension ZoomMeetingSDKClient: ZoomSDKMeetingActionControllerDelegate {
     /// Someone's video went on or off. Only the owner's own is passed on: it is what Stop video
     /// (R49) shows, so a stop by a co-host or by Zoom itself reads correctly too.
     public func onVideoStatusChange(_ videoStatus: ZoomSDKVideoStatus, userID: UInt32) {
+        #if DEBUG
+        VideoProbe.shared?.noteVideoStatus(Int(videoStatus.rawValue), user: userID)
+        #endif
         guard userID == myUserID else { return }
         let status: OwnVideoStatus
         switch videoStatus {
@@ -94,7 +97,11 @@ extension ZoomMeetingSDKClient: ZoomSDKMeetingActionControllerDelegate {
     public func onLocalVideoOrderUpdated(_ localOrderList: [Any]) {}
     public func onFollowHostVideoOrderChanged(_ follow: Bool) {}
     public func onAllHandsLowered() { roomEvents.changed() }
-    public func onUserVideoQualityChanged(_ quality: ZoomSDKVideoQuality, userID: UInt32) {}
+    public func onUserVideoQualityChanged(_ quality: ZoomSDKVideoQuality, userID: UInt32) {
+        #if DEBUG
+        VideoProbe.shared?.noteVideoQuality(Int(quality.rawValue), user: userID)
+        #endif
+    }
     public func onChatMsgDeleteNotification(_ msgID: String, messageDeleteType: ZoomSDKChatMessageDeleteType) {}
     public func onChatStatusChangedNotification(_ status: ZoomSDKChatStatus) { roomEvents.changed() }
     public func onShareMeetingChatStatusChanged(_ start: Bool) {}

@@ -358,7 +358,7 @@ which finds the place by element. No other routing exists.
 | R8 | Logging | P3, P4 | planned |
 | R9 | What each surface stops doing | P5, P6 | planned |
 | R10 | Replay tests for every case logged this week | P3 | planned |
-| R11 | The live probe, DEBUG only | P1 | planned (see Probe) |
+| R11 | The live probe, DEBUG only | P1 | built (see Probe) |
 
 **R1. One owner.** ([ADR 0005](../adr/0005-one-owner-for-video-subscriptions.md))
 - R1.1 Only `VideoSubscriptions` and its driver call `createNormalVideoElement`,
@@ -587,7 +587,7 @@ inside `#if DEBUG`. Tests: `Tests/VideoProbeTests.swift`.
   the layer probe, the pixel mean, spread and movement); one VERDICT per slot per
   observe; the view's size in points and pixels, the screen's scale and name.
 - PR5 The probe compiles only in Debug: a Release build has no "VideoProbe"
-  string.
+  string. Checked 2026-11-26: the Release binary has 0, the Debug one 11.
 - PR6 It makes its own elements and leaves the stage, tiles and view windows
   alone; the container delegate hands its elements to it first. The owner closes
   every other video surface before it starts (P0).
@@ -640,7 +640,7 @@ not touched by the probe.
 
 | Phase | Delivers | Status | Commit |
 | --- | --- | --- | --- |
-| P1 | R11: the probe, DEBUG only | in progress | |
+| P1 | R11: the probe, DEBUG only | built | the probe commit on `video-subscriptions` |
 | P2 | The live probe run; E4's open rows answered; R2.2, R3, R4.3, R5.2, R5.4, R6.2, R7 numbers set in this spec | planned (owner) | |
 | P3 | `VideoPlan` and the replay tests RT1 to RT18 (R1.4, R2 to R8, R10), test-first | planned | |
 | P4 | `ZoomVideoElementDriver` and `VideoSubscriptions` (R1, R6.2, R8) | planned | |

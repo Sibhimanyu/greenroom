@@ -156,6 +156,12 @@ struct GreenroomApp: App {
             MenuBarActionBridge(checkForUpdates: { updaterController.checkForUpdates(nil) })
             SidebarCommands(coordinator: coordinator)
             HeresayCommands()
+            #if DEBUG
+            // The live video probe (docs/specs/video-subscriptions.md, Probe). Never in Release.
+            CommandMenu("Debug") {
+                Button("Video Probe\u{2026}") { VideoProbe.open(client: coordinator.zoomChatClient) }
+            }
+            #endif
         }
 
         Settings {

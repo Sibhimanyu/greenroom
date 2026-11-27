@@ -41,6 +41,7 @@ Record is `MeetingMode.record` (enum in CoordinatorController.swift; Create / My
 | UI/HomeTilePanelRules.swift | Pure: which sections show, camera tap/selection/order rules, `CameraTileRules` (Look tile and Just me: on / offBySetting / noDevice; a tap on offBySetting turns the camera on via `noCamera = false` + `previewCamerasChanged()`), header value, arrow-key movement; mic, record and More-tab rules. Tests: HomeTilePanelRulesTests | `CameraPanelRules`, `ScreenPanelRules`, `LayoutPanelRules`, `MicPanelRules`, `RecordPanelRules`, `MorePanelRules`, `HomeTileKeyRules` |
 | UI/DockHint.swift | Hover card with mini visual on dock chips | `DockHintPanel`, `DockHintCard`, `.dockHint` |
 | UI/PreviewCameraDrag.swift | Drag layer over live preview (move camera in output) | `PreviewCameraDragLayer`, `CroppedLivePicture` |
+| UI/HomePreviewRules.swift, WindowSeenReader.swift | Home's preview runs only while the window is seen (not covered, minimised, other Space, app hidden; stops after a 0.5 s debounce, resumes at once); `WindowSeenReader` feeds `HomePreviewRules.windowSeen`; the 2 s Home timer skips its work while unseen | `HomePreviewRules.shouldRun/windowSeen/stopDelay` |
 | UI/PreviewFrameRules.swift / PreviewOutlineRules.swift | Preview crop, camera rules, outline placement (pure) | `PreviewFrameRules`, `LayoutCameraRules`, `PreviewOutlineRules` |
 | UI/LayoutChoiceMenu.swift | "Layout: name" menu under Start, also in menu bar | `LayoutChoiceItems/Line` |
 | UI/NewScheduledMeetingSheet.swift | New scheduled meeting sheet | `NewScheduledMeetingSheet` |

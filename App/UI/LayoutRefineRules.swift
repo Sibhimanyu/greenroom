@@ -117,6 +117,26 @@ enum CanvasShareRules {
         !Visibility.everyoneSees(piece: piece, target: target).isOn
     }
 
+    // MARK: Preview: Everyone on a display that is not shared (R37.9)
+
+    /// The meeting's picture is one display. The piece rule (`Visibility.everyoneSees`) says what a
+    /// piece would be if its display were shared, and the real capture only ever takes the shared
+    /// display, so a piece on another display is never seen however the rule answers. This is what
+    /// that canvas looks like in Preview: Everyone.
+    enum EveryonePreview: Equatable {
+        case asDrawnToday, notShared
+        var fadesPieces: Bool { self == .notShared }
+        var showsSelection: Bool { self != .notShared }
+        var showsNote: Bool { self == .notShared }
+        var drawsEveryPiece: Bool { self == .notShared }
+    }
+
+    static let notSharedDisplayNote = "Not shared \u{00B7} everyone doesn't see this display"
+
+    static func everyonePreview(previewEveryone: Bool, showsSharedPicture: Bool) -> EveryonePreview {
+        previewEveryone && !showsSharedPicture ? .notShared : .asDrawnToday
+    }
+
     static func icon(_ mark: CanvasShareMark) -> VisibilitySymbol? {
         switch mark {
         case .none: return nil

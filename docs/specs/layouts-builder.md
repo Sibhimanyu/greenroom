@@ -658,6 +658,9 @@ whose `bounds` is that rect, so the camera never leaves the drawn content.
   only the chosen window's piece, filling the content rect; Whiteboard draws a white card and no pieces;
   Just me draws neither; the camera (when everyone sees it) at its rect from R37.5. It is read-only.
 - R37.8 Implemented by 58fd53b (the preview and `StageFrame`), with fdebb5a's follow-ups.
+- R37.9 With two displays, a canvas that is not the shared one draws its pieces faded as on My screen (opacity 0.5),
+  with no selection border, and one secondary line, "Not shared · everyone doesn't see this display"
+  (`CanvasShareRules.everyonePreview`). The real capture takes only the shared display, so it was never affected.
 - R37.7 For every share kind the preview's content and camera rects equal the renderer's (a test composes a
   real frame and compares `lastContentRect` and the camera's coverage with the preview's numbers).
 

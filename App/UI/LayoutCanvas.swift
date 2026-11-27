@@ -367,6 +367,18 @@ struct LayoutCanvas: View {
                     ForEach(pieces) { piece in shareMark(piece, canvas: canvas) }
                 }
 
+                if previewLook.showsNote {
+                    Text(CanvasShareRules.notSharedDisplayNote)
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: max(canvas.width - 16, 40))
+                        .position(x: canvas.width / 2, y: max(canvas.height - 12, 8))
+                        .zIndex(4)
+                        .allowsHitTesting(false)
+                }
+
                 if let selected = pieces.first(where: { $0.id == selection }), interactive(selected) {
                     ForEach(LayoutGeometry.Handle.allCases, id: \.self) { handle in
                         handleView(handle, piece: selected, canvas: canvas)
@@ -433,7 +445,7 @@ struct LayoutCanvas: View {
     private func tile(_ piece: LayoutPiece, canvas: CGSize) -> some View {
         let rect = liveRect(piece)
         let box = frame(of: rect, canvas: canvas).insetBy(dx: Self.tileInset, dy: Self.tileInset)
-        let isSelected = selection == piece.id
+        let isSelected = selection == piece.id && previewLook.showsSelection
         let isDragging = drag?.id == piece.id
         let readout = LayoutGeometry.pointSize(of: rect, display: display.size)
         let span = LayoutGeometry.cellSpan(of: rect)
@@ -459,7 +471,7 @@ struct LayoutCanvas: View {
                 if inside { hoverID = piece.id } else if hoverID == piece.id { hoverID = nil }
                 (inside ? (NSCursor.openHand) : NSCursor.arrow).set()
             }
-            .opacity(isDragging && (drag?.crossing ?? false) ? 0.35 : (hiddenFromEveryone(piece) ? 0.5 : 1))
+            .opacity(isDragging && (drag?.crossing ?? false) ? 0.35 : (hiddenFromEveryone(piece) || previewLook.fadesPieces ? 0.5 : 1))
             .allowsHitTesting(interactive(piece))
             .zIndex(isDragging ? 2 : (isSelected ? 1 : 0))
             .transition(.opacity.combined(with: .scale(scale: 0.96)))
@@ -601,7 +613,13 @@ struct LayoutCanvas: View {
 
     /// Preview: Everyone draws the meeting's picture: only what the rule turns on.
     private var drawnPieces: [LayoutPiece] {
-        previewEveryone ? pieces.filter { Visibility.everyoneSees(piece: $0, target: share).isOn } : pieces
+        guard previewEveryone, !previewLook.drawsEveryPiece else { return pieces }
+        return pieces.filter { Visibility.everyoneSees(piece: $0, target: share).isOn }
+    }
+
+    /// Preview: Everyone on a display that is not shared (R37.9): faded, no selection, one quiet line.
+    private var previewLook: CanvasShareRules.EveryonePreview {
+        CanvasShareRules.everyonePreview(previewEveryone: previewEveryone, showsSharedPicture: showsSharedPicture)
     }
 
     /// The rule for the pointer and the keyboard; the fade below never takes part in it.

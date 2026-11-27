@@ -255,3 +255,37 @@ final class ShareHintRulesTests: XCTestCase {
         }
     }
 }
+
+/// Preview: Everyone on a canvas that is not the shared display (R37.9): the meeting does not see
+/// that display at all, so whatever the piece rule says, nothing on it is "seen".
+final class EveryonePreviewCanvasRulesTests: XCTestCase {
+    private let meeting = LayoutPiece(kind: .meeting(fillsDisplay: false, startsHidden: false), rect: .full)
+
+    func testNotSharedDisplayDrawsItsPiecesFadedWithTheNote() {
+        let r = CanvasShareRules.everyonePreview(previewEveryone: true, showsSharedPicture: false)
+        XCTAssertEqual(r, .notShared)
+        XCTAssertTrue(r.fadesPieces)
+        XCTAssertFalse(r.showsSelection)
+        XCTAssertTrue(r.showsNote)
+        XCTAssertTrue(r.drawsEveryPiece)
+    }
+
+    func testSharedDisplayAndMyScreenAreUnchanged() {
+        for (preview, shared) in [(true, true), (false, true), (false, false)] {
+            let r = CanvasShareRules.everyonePreview(previewEveryone: preview, showsSharedPicture: shared)
+            XCTAssertEqual(r, .asDrawnToday)
+            XCTAssertFalse(r.fadesPieces)
+            XCTAssertTrue(r.showsSelection)
+            XCTAssertFalse(r.showsNote)
+        }
+    }
+
+    func testOnMyScreenEveryPieceIsDrawnWhateverTheRule() {
+        XCTAssertTrue(Visibility.everyoneSees(piece: meeting, target: .wholeScreen).isOn)
+        XCTAssertFalse(CanvasShareRules.everyonePreview(previewEveryone: false, showsSharedPicture: false).fadesPieces)
+    }
+
+    func testNoteWordsSayEveryoneNeverClass() {
+        XCTAssertEqual(CanvasShareRules.notSharedDisplayNote, "Not shared \u{00B7} everyone doesn't see this display")
+    }
+}

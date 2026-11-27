@@ -139,7 +139,6 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
     var onMode: (Bool) -> Void = { _ in }
     /// Where Back goes when the editor has no video to close.
     var onLeaveEdit: () -> Void = {}
-    @Binding var take: URL?
     /// The movie's width over its height; 16:9 until the player knows.
     var aspect: CGFloat = 16.0 / 9.0
     var hasVideo = true
@@ -301,22 +300,8 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
                     .font(.system(size: 13))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                Spacer(minLength: 0)
-                if model.takes.count > 1, !isEditing { takeSwitch }
             }
         }
-    }
-
-    private var takeSwitch: some View {
-        GreenroomSegmented("Take",
-                           selection: Binding(
-                            get: { take ?? model.takes.first?.id ?? URL(fileURLWithPath: "/") },
-                            set: { take = $0 }),
-                           options: model.takes.map(\.id)) { id in
-            Text(model.takes.first { $0.id == id }.map { $0.short.isEmpty ? $0.label : $0.short } ?? "")
-        }
-        .controlSize(.small)
-        .help("This session holds more than one recording or clip. Pick which one plays.")
     }
 
     // MARK: Right side
@@ -356,6 +341,47 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RailCardStyle.shape.fill(RailCardStyle.fill))
+    }
+}
+
+/// The Takes and Clips tabs: one row per video, the one playing marked. A
+/// click hands the row's id to `onPick`.
+struct SessionVideoList: View {
+    let rows: [SessionInspectorModel.Take]
+    var playing: URL?
+    var onPick: (URL) -> Void = { _ in }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 2) {
+                ForEach(rows) { row in
+                    let on = row.id == playing
+                    Button { onPick(row.id) } label: {
+                        HStack(spacing: 8) {
+                            Text(row.short.isEmpty ? row.label : row.short)
+                                .font(.system(size: 13, weight: on ? .semibold : .regular))
+                                .lineLimit(1)
+                            Spacer(minLength: 8)
+                            if let length = row.length {
+                                Text(SessionDetailRules.clock(length))
+                                    .font(.system(size: 12).monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(on ? Color.primary.opacity(0.08) : Color.clear))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(row.label)
+                    .accessibilityLabel(row.short.isEmpty ? row.label : row.short)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+        }
     }
 }
 

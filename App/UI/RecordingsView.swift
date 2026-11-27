@@ -209,6 +209,10 @@ struct RecordingsView: View {
     enum Tab: String, CaseIterable {
         case moments = "Notes"
         case transcript = "Transcript"
+        /// Every video of the session that is not a clip, and the clips: one
+        /// row each, a click plays it.
+        case takes = "Takes"
+        case clips = "Clips"
         /// What Cues offered in the class and the teacher opened or sent.
         case links = "Links"
 
@@ -217,7 +221,7 @@ struct RecordingsView: View {
             case .moments: return true
             // Analyse writes analysis-transcript.txt, so this tab can be filled
             // even when Cues is held back.
-            case .transcript: return true
+            case .transcript, .takes, .clips: return true
             case .links: return CuesAvailability.isReleased
             }
         }
@@ -413,14 +417,12 @@ struct RecordingsView: View {
                 }
             },
             onLeaveEdit: { coordinator.goBack() },
-            take: Binding(get: { selection?.url },
-                          set: { url in selection = session.takes.first { $0.url == url } }),
             aspect: stageAspect,
             hasVideo: selection != nil && player != nil,
             onTogglePlay: togglePlay,
             onPlayerKey: playerKey,
             tabs: tabs(for: session),
-            tab: $tab,
+            tab: Binding(get: { currentTab(for: session).rawValue }, set: { tab = $0 }),
             stage: { stage(for: session) },
             timeline: { timeline(for: session) },
             work: { work(for: session) },
@@ -618,20 +620,34 @@ struct RecordingsView: View {
                 model.summaryCaveat = "About \(review.analysisTarget?.lastPathComponent ?? "the longest take"), not the take playing."
             }
         }
+        model.takes = videoRows(session)
+        model.canRename = session.folder != nil
+        model.canTrash = take != nil
+        model.canEdit = take != nil
+        return model
+    }
+
+    /// One row per video of the session: takes first, then clips, each
+    /// numbered within its own kind.
+    private func videoRows(_ session: Session) -> [SessionInspectorModel.Take] {
         var takeNumber = 0, clipNumber = 0
-        model.takes = session.takes.map { take in
+        return session.takes.map { take in
             let isClip = SessionClipExporter.isClip(take.url) || session.clipFiles.contains(take)
             if isClip { clipNumber += 1 } else { takeNumber += 1 }
             return .init(id: take.url,
                          label: isClip
                             ? "Clip \u{00B7} \(take.url.deletingPathExtension().lastPathComponent)"
                             : "\(take.title) \u{00B7} \(take.sizeLabel)",
-                         short: isClip ? "Clip \(clipNumber)" : "Take \(takeNumber)")
+                         short: isClip ? "Clip \(clipNumber)" : "Take \(takeNumber)",
+                         isClip: isClip,
+                         length: thumbnails.durations[take.url].flatMap { $0 > 0 ? $0 : nil })
         }
-        model.canRename = session.folder != nil
-        model.canTrash = take != nil
-        model.canEdit = take != nil
-        return model
+    }
+
+    /// Switch the player to one of this session's videos. The one action
+    /// behind a row in Takes or Clips.
+    private func play(_ url: URL, in session: Session) {
+        selection = session.takes.first { $0.url == url }
     }
 
     private func youtubeState(_ take: Recording?) -> SessionInspectorModel.YouTube {
@@ -806,7 +822,7 @@ struct RecordingsView: View {
 
     /// The side card's content: Notes, Transcript, Links.
     @ViewBuilder private func work(for session: Session) -> some View {
-        switch Tab(rawValue: tab) ?? .moments {
+        switch currentTab(for: session) {
         case .transcript where Tab.transcript.isAvailable:
             if let folder = session.folder {
                 if FileManager.default.fileExists(atPath: SessionSummary.transcriptURL(in: folder).path) {
@@ -832,6 +848,12 @@ struct RecordingsView: View {
             } else {
                 notInFolder("transcript")
             }
+        case .takes:
+            SessionVideoList(rows: videoRows(session).filter { !$0.isClip }, playing: selection?.url,
+                             onPick: { play($0, in: session) })
+        case .clips:
+            SessionVideoList(rows: videoRows(session).filter(\.isClip), playing: selection?.url,
+                             onPick: { play($0, in: session) })
         case .links where showsLinks(session):
             linksDetail(for: session)
         default:
@@ -976,8 +998,19 @@ struct RecordingsView: View {
                                                 savedLinks: session.links.count, hasCuesFile: cuesFile)
     }
 
-    private func tabs(for session: Session) -> [String] {
-        Tab.allCases.filter { $0 == .links ? showsLinks(session) : $0.isAvailable }.map(\.rawValue)
+    private func sideTabs(for session: Session) -> [SessionSideTab] {
+        let rows = videoRows(session)
+        let clips = rows.filter(\.isClip).count
+        return SessionDetailRules.sideTabs(takeCount: rows.count - clips, clipCount: clips,
+                                           showsLinks: showsLinks(session))
+    }
+
+    private func tabs(for session: Session) -> [String] { sideTabs(for: session).map(\.rawValue) }
+
+    /// The tab on screen: the chosen one, or the first when it has gone (the
+    /// last clip was removed while Clips was open).
+    private func currentTab(for session: Session) -> Tab {
+        Tab(rawValue: SessionDetailRules.resolved(tab, in: sideTabs(for: session)).rawValue) ?? .moments
     }
 
     private func didSelect() {

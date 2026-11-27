@@ -22,6 +22,16 @@ struct SessionMoment: Identifiable, Equatable {
     var exported = false
 }
 
+/// The side panel's tabs; the raw value is the label.
+enum SessionSideTab: String, CaseIterable {
+    case notes = "Notes"
+    case transcript = "Transcript"
+    case takes = "Takes"
+    case clips = "Clips"
+    /// What Cues offered in the class and the teacher opened or sent.
+    case links = "Links"
+}
+
 enum SessionDetailRules {
     /// The right rail's width on a wide page.
     static let railWidth: CGFloat = 320
@@ -90,6 +100,23 @@ enum SessionDetailRules {
     /// first time Cues finds a link). Otherwise the row is Notes and Transcript.
     static func showsLinksTab(cuesReleased: Bool, savedLinks: Int, hasCuesFile: Bool) -> Bool {
         cuesReleased && (savedLinks > 0 || hasCuesFile)
+    }
+
+    /// The side panel's tabs, in order. Takes shows when the session holds
+    /// more than one video (takes and clips together) and has a take to go
+    /// back to, so a clip is never a dead end; Clips shows when there is at
+    /// least one. Links is the Cues rule above.
+    static func sideTabs(takeCount: Int, clipCount: Int, showsLinks: Bool) -> [SessionSideTab] {
+        var tabs: [SessionSideTab] = [.notes, .transcript]
+        if takeCount > 0, takeCount + clipCount > 1 { tabs.append(.takes) }
+        if clipCount > 0 { tabs.append(.clips) }
+        if showsLinks { tabs.append(.links) }
+        return tabs
+    }
+
+    /// The tab to draw: the chosen one if it is still shown, else the first.
+    static func resolved(_ raw: String, in shown: [SessionSideTab]) -> SessionSideTab {
+        SessionSideTab(rawValue: raw).flatMap { shown.contains($0) ? $0 : nil } ?? shown.first ?? .notes
     }
 
     /// The space bar plays and pauses the picture only when nothing is being

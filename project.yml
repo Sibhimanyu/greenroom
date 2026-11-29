@@ -483,6 +483,7 @@ targets:
       - path: App/Zoom/ZoomServerToServerClient.swift
       - path: App/Zoom/ZoomPersonalRoom.swift
       - path: App/Zoom/PersonalRoomSettingsRules.swift
+      - path: App/Zoom/MeetingEditRules.swift
       - path: App/YouTube/YouTubeOAuth.swift
       - path: App/YouTube/YouTubeRouteRules.swift
       - path: App/YouTube/YouTubeAccountChoiceRules.swift

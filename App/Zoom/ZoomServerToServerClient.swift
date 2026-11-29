@@ -208,19 +208,11 @@ enum ZoomServerToServerClient {
         return json
     }
 
-    /// PATCH /meetings/{id} with the same body the create call sends.
-    static func updateScheduledMeeting(id: Int64, _ spec: NewMeetingRequest,
-                                       accountID: String, clientID: String, clientSecret: String) async throws {
-        _ = try await meetingCall(id, method: "PATCH", body: try JSONSerialization.data(withJSONObject: spec.body()),
-                                  accountID: accountID, clientID: clientID, clientSecret: clientSecret)
-    }
-
-    /// PATCH /meetings/{id} with only `settings.waiting_room` (the personal
-    /// room's one setting). A 204 does not prove Zoom applied it: read back.
-    static func updateWaitingRoom(id: Int64, _ on: Bool,
-                                  accountID: String, clientID: String, clientSecret: String) async throws {
-        _ = try await meetingCall(id, method: "PATCH",
-                                  body: try JSONSerialization.data(withJSONObject: PersonalRoomSettingsRules.body(waitingRoom: on)),
+    /// PATCH /meetings/{id} with only what the person changed (`NewMeetingRequest.patchBody`
+    /// or `MeetingOptions.patch`). A 204 does not prove Zoom applied it: read back.
+    static func patchMeeting(id: Int64, body: [String: Any],
+                             accountID: String, clientID: String, clientSecret: String) async throws {
+        _ = try await meetingCall(id, method: "PATCH", body: try JSONSerialization.data(withJSONObject: body),
                                   accountID: accountID, clientID: clientID, clientSecret: clientSecret)
     }
 

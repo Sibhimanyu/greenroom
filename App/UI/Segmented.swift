@@ -17,7 +17,14 @@ import SwiftUI
 
 /// Lays out children at one shared width: the widest child's ideal width.
 private struct EqualWidthRow: Layout {
+    /// Take the whole offered width instead of the widest child's.
+    var fill = false
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        if fill, let offered = proposal.width, offered.isFinite {
+            let h = subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
+            return CGSize(width: offered, height: h)
+        }
         let w = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
         let h = subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
         return CGSize(width: w * CGFloat(subviews.count), height: h)
@@ -42,6 +49,9 @@ struct GreenroomSegmented<Value: Hashable, Label: View>: View {
     /// (`SegmentedMath.inset`) on all four sides of the green selection, plain
     /// primary labels, and the same solid green selection.
     var toolbar = false
+    /// Spread over the width the parent offers (a settings sheet's rows) rather
+    /// than hugging the labels. Set with `.fullWidth()`.
+    var fill = false
     /// A tooltip for one segment, or nil.
     var segmentTips: (Value) -> String? = { _ in nil }
     /// Whether a segment can be picked. A disabled one is drawn dimmed, keeps
@@ -76,7 +86,7 @@ struct GreenroomSegmented<Value: Hashable, Label: View>: View {
 
     var body: some View {
         row
-            .fixedSize()
+            .fixedSize(horizontal: !fill, vertical: true)
             // Focusable only with Full Keyboard Access on, as a native
             // segmented control is. Always-focusable made it take the
             // window's first focus and wear a green focus ring on open.
@@ -91,6 +101,13 @@ struct GreenroomSegmented<Value: Hashable, Label: View>: View {
                 }
                 .pickerStyle(.segmented)
             }
+    }
+
+    /// The control fills the width it is offered, segments equal.
+    func fullWidth() -> Self {
+        var copy = self
+        copy.fill = true
+        return copy
     }
 
     /// Makes the segments `enabled` says no to unpickable.
@@ -122,7 +139,7 @@ struct GreenroomSegmented<Value: Hashable, Label: View>: View {
     }
 
     private var row: some View {
-        EqualWidthRow {
+        EqualWidthRow(fill: fill) {
             ForEach(options, id: \.self) { option in
                 segment(option)
             }

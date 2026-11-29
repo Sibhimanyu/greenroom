@@ -391,14 +391,9 @@ final class ZoomUserAuth: ObservableObject {
         try object(try ok(try await call("GET", "/meetings/\(id)")))
     }
 
-    func updateScheduledMeeting(id: Int64, _ spec: NewMeetingRequest) async throws {
-        _ = try ok(try await call("PATCH", "/meetings/\(id)", body: try JSONSerialization.data(withJSONObject: spec.body())))
-    }
-
-    /// Same call as the Server-to-Server route: only `settings.waiting_room`.
-    func updateWaitingRoom(id: Int64, _ on: Bool) async throws {
-        _ = try ok(try await call("PATCH", "/meetings/\(id)",
-                                  body: try JSONSerialization.data(withJSONObject: PersonalRoomSettingsRules.body(waitingRoom: on))))
+    /// PATCH with only what changed; the caller reads the meeting back.
+    func patchMeeting(id: Int64, body: [String: Any]) async throws {
+        _ = try ok(try await call("PATCH", "/meetings/\(id)", body: try JSONSerialization.data(withJSONObject: body)))
     }
 
     func deleteScheduledMeeting(id: Int64) async throws {

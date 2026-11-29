@@ -21,6 +21,12 @@ delete).
   ([Zoom security enhancements](https://developers.zoom.us/docs/api/references/meeting-api-security-enhancements/))
 - So a 204 proves nothing. After saving, the meeting is read back and compared.
 
+> Extended 2026-11-29 by [meeting-edit-sheets.md](meeting-edit-sheets.md): the
+> sheet now holds more settings and shares its design with the scheduled sheet.
+> R3.3 (no passcode control) and R4.1 (body is only the waiting room) are
+> superseded; the PATCH now carries only what changed (meeting-edit-sheets R6.1)
+> and R5.2 no longer holds (a passcode can be shown, copied and set).
+
 ## Requirements
 
 ### R1. The pencil

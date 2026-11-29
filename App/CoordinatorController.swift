@@ -5073,49 +5073,43 @@ final class CoordinatorController: ObservableObject {
         return access
     }
 
-    /// What the edit sheet pre-fills from.
-    func loadMeetingForEdit(id: Int64) async throws -> NewMeetingRequest {
+    /// What an edit sheet pre-fills from: the settings, and the invite (link, passcode).
+    func loadMeetingForEdit(id: Int64) async throws -> MeetingEditLoad {
         loadSecretsIfNeeded()
-        return NewMeetingRequest.parse(try await requireZoomAccess().meetingDetails(id: id))
+        return MeetingEditLoad(json: try await requireZoomAccess().meetingDetails(id: id))
     }
 
-    /// The personal room's current waiting-room setting (the sheet's first call).
-    func loadPersonalRoomSettings(number: Int64) async throws -> PersonalRoomSettingsRules.Reading {
-        loadSecretsIfNeeded()
-        return PersonalRoomSettingsRules.read(try await requireZoomAccess().meetingDetails(id: number))
-    }
-
-    /// Sets the personal room's waiting room, then reads the room back: Zoom
-    /// answers 204 even when it keeps the old value (passcode rule, admin lock).
-    /// Throws when the call or the read-back fails; the sheet shows the words.
-    func setPersonalRoomWaitingRoom(number: Int64, on: Bool) async throws
-        -> (outcome: PersonalRoomSettingsRules.Outcome, now: PersonalRoomSettingsRules.Reading) {
+    /// Saves an edit (either sheet): PATCH with only what changed, then read the
+    /// meeting back, because Zoom answers 204 even when it keeps the old value
+    /// (passcode rule, admin lock). Returns what Zoom now says and which asked
+    /// settings it kept. `schedule` is true for a scheduled meeting (name and
+    /// time are part of the edit). Never logs or reports the passcode.
+    func saveMeetingEdit(id: Int64, original: NewMeetingRequest, request: NewMeetingRequest, schedule: Bool,
+                         label: String) async throws -> (now: MeetingEditLoad, kept: [MeetingSetting], sentence: String?) {
         loadSecretsIfNeeded()
         let access = try requireZoomAccess()
-        try await access.updateWaitingRoom(id: number, on)
-        let now: PersonalRoomSettingsRules.Reading
+        let body = schedule ? request.patchBody(from: original) : request.options.patch(from: original.options)
+        if !body.isEmpty { try await access.patchMeeting(id: id, body: body) }
+        let now: MeetingEditLoad
         do {
-            now = PersonalRoomSettingsRules.read(try await access.meetingDetails(id: number))
+            now = MeetingEditLoad(json: try await access.meetingDetails(id: id))
         } catch {
             throw PersonalRoomSettingsError.couldNotConfirm
         }
-        let outcome = PersonalRoomSettingsRules.outcome(asked: on, after: now)
-        log(outcome == .saved
-            ? "Your personal room: \(on ? "waiting room on" : "no waiting room")."
-            : "Your personal room: Zoom kept the waiting room \(now.waitingRoom ? "on" : "off").")
-        return (outcome, now)
-    }
-
-    /// Saves an edit, refreshes the list and keeps the meeting selected.
-    func updateScheduledMeeting(id: Int64, _ spec: NewMeetingRequest) async throws {
-        loadSecretsIfNeeded()
-        let access = try requireZoomAccess()
-        try await access.updateScheduledMeeting(id: id, spec)
-        if let result = try? await access.listScheduledMeetings() {
+        let kept = MeetingEditRules.kept(asked: request.options, original: original.options,
+                                         now: now.request.options, invite: now.invite)
+        let outcome = PersonalRoomSettingsRules.outcome(
+            asked: !request.studentsJoinDirectly,
+            after: .init(waitingRoom: !now.request.studentsJoinDirectly, hasPasscode: now.invite.hasPasscode,
+                         authenticatedOnly: now.invite.authenticatedOnly))
+        if schedule, let result = try? await access.listScheduledMeetings() {
             scheduledMeetings = result.meetings
+            if let meeting = scheduledMeetings.first(where: { $0.id == id }) { selectScheduledMeeting(meeting) }
         }
-        if let meeting = scheduledMeetings.first(where: { $0.id == id }) { selectScheduledMeeting(meeting) }
-        log("Saved \(spec.trimmedName).")
+        let sentence = MeetingEditRules.keptSentence(kept, waitingRoom: outcome)
+        let names = request.options.changed(from: original.options).map(\.rawValue).joined(separator: ", ")
+        log(kept.isEmpty ? "Saved \(label)." : "\(label): Zoom kept \(kept.map(\.rawValue).joined(separator: ", ")) as it was (asked: \(names)).")
+        return (now, kept, sentence)
     }
 
     /// Deletes the meeting, refreshes the list and clears the selection.

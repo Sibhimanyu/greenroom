@@ -6,17 +6,6 @@ final class PersonalRoomSettingsRulesTests: XCTestCase {
     private let meeting = ZoomServerToServerClient.ScheduledMeeting(
         id: 81234567890, topic: "Weekly", startTime: nil, isRecurring: false, joinURL: "https://zoom.us/j/81234567890")
 
-    // Spec: personal-room-settings R4.1
-    func testBodyHoldsOnlyTheWaitingRoom() throws {
-        for value in [true, false] {
-            let body = PersonalRoomSettingsRules.body(waitingRoom: value)
-            XCTAssertEqual(Set(body.keys), ["settings"])
-            let settings = try XCTUnwrap(body["settings"] as? [String: Any])
-            XCTAssertEqual(Set(settings.keys), ["waiting_room"])
-            XCTAssertEqual(settings["waiting_room"] as? Bool, value)
-        }
-    }
-
     // Spec: personal-room-settings R2.2
     func testReadsWaitingRoomAndMissingKeyIsOff() {
         XCTAssertTrue(PersonalRoomSettingsRules.read(["settings": ["waiting_room": true]]).waitingRoom)
@@ -66,7 +55,7 @@ final class PersonalRoomSettingsRulesTests: XCTestCase {
     func testSentences() {
         XCTAssertNil(PersonalRoomSettingsRules.sentence(.saved))
         XCTAssertEqual(PersonalRoomSettingsRules.sentence(.keptOnNeedsPasscode),
-                       "Zoom kept the waiting room on: a room with no waiting room needs a passcode. Add one in Zoom (Personal Room settings), then try again.")
+                       "Zoom kept the waiting room on: a room with no waiting room needs a passcode. Add a passcode below, then try again.")
         XCTAssertEqual(PersonalRoomSettingsRules.sentence(.keptAsWas),
                        "Zoom kept this setting as it was. Your Zoom account may lock it; check with your Zoom admin.")
     }

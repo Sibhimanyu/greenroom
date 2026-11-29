@@ -52,6 +52,7 @@ requirement is never "verified live" because a test passed: tests prove
 | [layouts-builder.md](layouts-builder.md) | The merged Layouts tab: layouts own the camera piece and what's shared, one rule for who sees what | R1 to R24 |
 | [meeting-setup.md](meeting-setup.md) | One owner for the layout's camera state, camera piece and share: saved before a meeting, for this meeting during one | R1 to R6 |
 | [camera-look.md](camera-look.md) | One owner for the camera look (background, picture, removal, mirror): same keys, one value, one rule for what reaches the Stage | R1 to R5 |
+| [meeting-edit-sheets.md](meeting-edit-sheets.md) | One design for the Personal room sheet and the scheduled-meeting sheet (New and Edit): grouped sections, invite with copy, join and video settings, passcode, a Once schedule; PATCH with only what changed | R1 to R8 |
 | [saved-settings.md](saved-settings.md) | One owner for the 34 settings the app keeps in UserDefaults: one declaration of key, type and default, loaded and saved through one tested module | R1 to R6 |
 | [shape-preview.md](shape-preview.md) | One owner for the live shape preview: who looks, when the picture runs and stops, what is published | R1 to R9 |
 | [display-changes.md](display-changes.md) | What happens when a display is plugged in or pulled out: the log line, defer or act, re-tile or leave windows | R1 to R4 |

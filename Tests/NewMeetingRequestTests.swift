@@ -156,3 +156,90 @@ final class ZoomScopesTests: XCTestCase {
         XCTAssertTrue(text.contains("Check Zoom setup lists them all"))
     }
 }
+
+// Spec: meeting-edit-sheets R3 (Once), R5 (create body), R6.2 (schedule in the PATCH)
+final class NewMeetingRequestOnceTests: XCTestCase {
+    private var cal: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        return c
+    }
+    private func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int) -> Date {
+        cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
+    }
+
+    func testOnceIsType2WithStartTimeZoneAndDuration() {
+        var r = NewMeetingRequest(name: " Standup ")
+        r.kind = .once
+        r.onceStart = date(2026, 12, 3, 14, 30)
+        r.durationMinutes = 45
+        let body = r.body(calendar: cal)
+        XCTAssertEqual(body["type"] as? Int, 2)
+        XCTAssertEqual(body["topic"] as? String, "Standup")
+        XCTAssertEqual(body["start_time"] as? String, "2026-12-03T14:30:00")
+        XCTAssertEqual(body["timezone"] as? String, "Asia/Kolkata")
+        XCTAssertEqual(body["duration"] as? Int, 45)
+        XCTAssertNil(body["recurrence"])
+        XCTAssertTrue(r.isValid)
+    }
+
+    func testDefaultKindStillNoFixedTimeAndWeeklyUnchanged() {
+        let r = NewMeetingRequest(name: "x")
+        XCTAssertEqual(r.kind, .noFixedTime)
+        XCTAssertFalse(r.weekly)
+        XCTAssertEqual(r.body(calendar: cal)["type"] as? Int, 3)
+    }
+
+    func testCreateBodySendsOnlyTouchedExtrasAndKeepsToday() throws {
+        var r = NewMeetingRequest(name: "x")
+        var s = try XCTUnwrap(r.body(calendar: cal)["settings"] as? [String: Any])
+        XCTAssertEqual(Set(s.keys), ["waiting_room", "join_before_host"])
+        XCTAssertNil(r.body(calendar: cal)["password"])
+        r.options.muteUponEntry = true
+        r.options.hostVideo = true
+        r.options.participantVideo = false
+        r.options.joinBeforeHost = true
+        r.options.passcode = "abc123"
+        let body = r.body(calendar: cal)
+        s = try XCTUnwrap(body["settings"] as? [String: Any])
+        XCTAssertEqual(s["mute_upon_entry"] as? Bool, true)
+        XCTAssertEqual(s["host_video"] as? Bool, true)
+        XCTAssertEqual(s["participant_video"] as? Bool, false)
+        XCTAssertEqual(s["join_before_host"] as? Bool, true)
+        XCTAssertEqual(body["password"] as? String, "abc123")
+        r.studentsJoinDirectly = false
+        XCTAssertEqual((r.body(calendar: cal)["settings"] as? [String: Any])?["join_before_host"] as? Bool, false)
+    }
+
+    func testParseLoadsAType2MeetingIntoOnce() {
+        let r = NewMeetingRequest.parse(["topic": "Demo", "type": 2, "start_time": "2026-12-03T09:00:00Z", "duration": 30,
+                                         "settings": ["waiting_room": true]], calendar: cal)
+        XCTAssertEqual(r.kind, .once)
+        XCTAssertEqual(r.durationMinutes, 30)
+        XCTAssertEqual(cal.dateComponents([.hour, .minute], from: r.onceStart).hour, 14)
+        XCTAssertFalse(r.studentsJoinDirectly)
+        XCTAssertEqual(NewMeetingRequest.parse(["type": 3]).kind, .noFixedTime)
+        XCTAssertEqual(NewMeetingRequest.parse(["type": 8]).kind, .weekly)
+        XCTAssertEqual(NewMeetingRequest.parse(["type": 4]).kind, .noFixedTime, "a personal room")
+    }
+
+    func testPatchBodyOmitsTheScheduleUnlessItChanged() throws {
+        let json: [String: Any] = ["topic": "Demo", "type": 2, "start_time": "2026-12-03T09:00:00Z", "duration": 30,
+                                   "settings": ["waiting_room": false, "mute_upon_entry": false]]
+        let original = NewMeetingRequest.parse(json, calendar: cal)
+        var r = original
+        XCTAssertTrue(r.patchBody(from: original, calendar: cal).isEmpty)
+        r.options.muteUponEntry = true
+        var patch = r.patchBody(from: original, calendar: cal)
+        XCTAssertNil(patch["topic"])
+        XCTAssertNil(patch["start_time"])
+        XCTAssertEqual((patch["settings"] as? [String: Any])?["mute_upon_entry"] as? Bool, true)
+        r = original
+        r.name = "Demo 2"
+        patch = r.patchBody(from: original, calendar: cal)
+        XCTAssertEqual(patch["topic"] as? String, "Demo 2")
+        XCTAssertEqual(patch["type"] as? Int, 2)
+        XCTAssertEqual(patch["start_time"] as? String, "2026-12-03T14:30:00")
+        XCTAssertNil(patch["settings"])
+    }
+}

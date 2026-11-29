@@ -64,20 +64,12 @@ enum ZoomRESTAccess {
         }
     }
 
-    func updateScheduledMeeting(id: Int64, _ spec: NewMeetingRequest) async throws {
+    /// PATCH /meetings/{id} with only the fields the person changed (both routes).
+    func patchMeeting(id: Int64, body: [String: Any]) async throws {
         switch self {
-        case .signedIn(let user): try await user.updateScheduledMeeting(id: id, spec)
+        case .signedIn(let user): try await user.patchMeeting(id: id, body: body)
         case .ownApps(let a, let c, let s):
-            try await ZoomServerToServerClient.updateScheduledMeeting(id: id, spec, accountID: a, clientID: c, clientSecret: s)
-        }
-    }
-
-    /// The personal room's waiting room: PATCH of that one setting.
-    func updateWaitingRoom(id: Int64, _ on: Bool) async throws {
-        switch self {
-        case .signedIn(let user): try await user.updateWaitingRoom(id: id, on)
-        case .ownApps(let a, let c, let s):
-            try await ZoomServerToServerClient.updateWaitingRoom(id: id, on, accountID: a, clientID: c, clientSecret: s)
+            try await ZoomServerToServerClient.patchMeeting(id: id, body: body, accountID: a, clientID: c, clientSecret: s)
         }
     }
 

@@ -26,11 +26,6 @@ enum PersonalRoomSettingsRules {
         case keptAsWas
     }
 
-    /// Only the waiting room: no other setting and never a passcode.
-    static func body(waitingRoom: Bool) -> [String: Any] {
-        ["settings": ["waiting_room": waitingRoom]]
-    }
-
     /// Reads GET /meetings/{PMI}. Keys: `settings.waiting_room`, a passcode in
     /// `password`, `encrypted_password` or `settings.passcode`, and
     /// `settings.meeting_authentication`. A missing key reads as off.
@@ -55,7 +50,7 @@ enum PersonalRoomSettingsRules {
         switch outcome {
         case .saved: return nil
         case .keptOnNeedsPasscode:
-            return "Zoom kept the waiting room on: a room with no waiting room needs a passcode. Add one in Zoom (Personal Room settings), then try again."
+            return "Zoom kept the waiting room on: a room with no waiting room needs a passcode. Add a passcode below, then try again."
         case .keptAsWas:
             return "Zoom kept this setting as it was. Your Zoom account may lock it; check with your Zoom admin."
         }

@@ -45,6 +45,16 @@ struct SessionDetailToolbar: ToolbarContent {
                       ? "Watch plays the recording. Edit adds the tools. Saving makes a new recording and leaves this one untouched."
                       : "No recording to edit.")
         }
+        // In Edit the title and its meta line sit in the toolbar, so the page starts with the viewer.
+        if isEditing {
+            ToolbarItem(placement: .navigation) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(model.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(model.headerMeta).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                .frame(maxWidth: 280, alignment: .leading)
+            }
+        }
         // Get feedback is its own glass capsule, a standard gap before the
         // Share / More / side panel capsule (owner, 2026-11-20).
         if !isEditing {
@@ -128,11 +138,6 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
     @State private var showShare = false
     /// The side panel is folded away, so the picture takes the page's width.
     @AppStorage("sessionPanelHidden") private var panelHidden = false
-    /// The block under the picture in Edit mode, as dragged by hand (0 = natural height; R4).
-    @AppStorage("editorBlockHeight") private var storedBlockHeight: Double = 0
-    /// What the block's content wants, measured (R3).
-    @State private var naturalBlockHeight: CGFloat?
-
     let model: SessionInspectorModel
     var actions = SessionInspectorActions()
     /// False while the report is up over this page: its toolbar and the space
@@ -196,7 +201,16 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
 
     // MARK: Layouts
 
-    private func wide(_ size: CGSize) -> some View {
+    @ViewBuilder private func wide(_ size: CGSize) -> some View {
+        if isEditing {
+            // The editor fills the page: viewer, inspector and a full-width timeline (R31 to R33).
+            EditorPage(size: size, inspectorShown: !panelHidden) { editTranscript() }
+        } else {
+            watchWide(size)
+        }
+    }
+
+    private func watchWide(_ size: CGSize) -> some View {
         let column = panelHidden
             ? size.width - gutter * 2
             : size.width - SessionDetailRules.railWidth - gutter * 3
@@ -216,9 +230,18 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
         .frame(width: size.width, height: size.height, alignment: .topLeading)
     }
 
-    private func narrow(_ size: CGSize) -> some View {
+    @ViewBuilder private func narrow(_ size: CGSize) -> some View {
+        if isEditing {
+            ScrollView { EditorNarrowPage(width: size.width, inspectorShown: !panelHidden) { editTranscript() } }
+                .pageScrollEdge()
+        } else {
+            watchNarrow(size)
+        }
+    }
+
+    private func watchNarrow(_ size: CGSize) -> some View {
         let width = size.width - gutter * 2
-        let room = max(isEditing ? 520 : 220, size.height * (isEditing ? 0.9 : 0.55))
+        let room = max(220, size.height * 0.55)
         return ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 mainColumn(available: CGSize(width: width, height: room + headerHeight + gap * 2))
@@ -234,74 +257,32 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
         .pageScrollEdge()
     }
 
-    private var editAspect: CGFloat {
-        editor.hasVideo ? SessionDetailRules.aspect(of: editor.displayVideoSize) : 16.0 / 9.0
-    }
+    /// What the column holds besides the picture and the timeline: the header and the gaps.
+    private var columnFixed: CGFloat { headerHeight + gap * 2 }
 
-    /// What the column holds besides the picture and the block: the header, the
-    /// gaps, and in Edit mode the divider's handle.
-    private var columnFixed: CGFloat { headerHeight + gap * 2 + (isEditing ? SessionDetailRules.editHandleHeight : 0) }
-
-    /// The block under the picture. Edit takes its natural height (150 to 40%
-    /// of the column, or what the divider was dragged to); Watch only needs
-    /// its play row and the moments lane. Switching modes resizes the
-    /// picture, animated.
-    private func barBlockHeight(columnHeight: CGFloat) -> CGFloat {
-        guard isEditing else { return 60 }
-        return SessionDetailRules.editBlockHeight(
-            natural: naturalBlockHeight, manual: SessionDetailRules.storedManual(storedBlockHeight),
-            columnHeight: columnHeight, fixed: columnFixed)
-    }
-
-    /// Header, picture, then the play row and the timeline right under it.
+    /// Header, picture, then the play row and the timeline right under it (Watch; the editor has its own page).
     private func mainColumn(available: CGSize) -> some View {
-        let block = barBlockHeight(columnHeight: available.height)
+        let block: CGFloat = 60
         let room = CGSize(width: available.width,
-                          height: max(SessionDetailRules.pictureMin,
-                                      available.height - headerHeight - gap * 2 - block - (isEditing ? SessionDetailRules.editHandleHeight : 0)))
-        // The shape comes from the recording itself in both modes (the editor
-        // and the watch player read the same file), so the picture is the same.
-        let shape = hasVideo ? aspect : (editor.hasVideo ? editAspect : 16.0 / 9.0)
-        let fitted = SessionDetailRules.fit(aspect: shape, in: room)
+                          height: max(SessionDetailRules.pictureMin, available.height - columnFixed - block))
+        let fitted = SessionDetailRules.fit(aspect: aspect, in: room)
         return VStack(alignment: .leading, spacing: gap) {
             header
                 .frame(height: headerHeight, alignment: .topLeading)
-            VStack(alignment: .leading, spacing: 0) {
-                picture(fitted)
-                if isEditing {
-                    EditBlockDivider(height: block, width: fitted.width,
-                                     range: SessionDetailRules.editBlockMin...SessionDetailRules.editBlockCap(
-                                        columnHeight: available.height, fixed: columnFixed),
-                                     onSet: { storedBlockHeight = Double($0) },
-                                     onReset: { storedBlockHeight = 0 })
-                        .frame(height: SessionDetailRules.editHandleHeight)
-                }
-            }
-            Group {
-                if isEditing {
-                    EditTimelineBlock()
-                } else {
-                    timeline()
-                        .frame(maxHeight: .infinity, alignment: .topLeading)
-                }
-            }
-            .frame(width: fitted.width, height: block, alignment: .topLeading)
-            .onPreferenceChange(EditBlockNaturalHeightKey.self) { height in
-                if isEditing, height > 0 { naturalBlockHeight = height }
-            }
+            picture(fitted)
+            timeline()
+                .frame(maxHeight: .infinity, alignment: .topLeading)
+                .frame(width: fitted.width, height: block, alignment: .topLeading)
         }
-        .animation(.snappy(duration: 0.3), value: isEditing)
     }
 
     @ViewBuilder private func picture(_ size: CGSize) -> some View {
-        Group {
-            if isEditing { EditStage() } else { stage() }
-        }
+        stage()
         .frame(width: size.width, height: size.height)
-        .background(hasVideo || isEditing ? Color.black : Color.primary.opacity(0.06))
+        .background(hasVideo ? Color.black : Color.primary.opacity(0.06))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay {
-            if hasVideo, !isEditing {
+            if hasVideo {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture(perform: onTogglePlay)
@@ -335,15 +316,7 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
     // MARK: Right side
 
     @ViewBuilder private func sidePanel(fillsHeight: Bool, columnWidth: CGFloat) -> some View {
-        if isEditing {
-            EditSidePanel(transcriptHere: true, transcript: editTranscript)
-                .frame(maxWidth: .infinity, maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
-                .frame(height: fillsHeight ? nil : 520)
-                .background(RailCardStyle.shape.fill(RailCardStyle.fill))
-                .clipShape(RailCardStyle.shape)
-        } else {
-            rail(fillsHeight: fillsHeight)
-        }
+        rail(fillsHeight: fillsHeight)
     }
 
     private func rail(fillsHeight: Bool) -> some View {

@@ -14,7 +14,6 @@ struct EditorTimelineView: View {
     @StateObject private var clipThumbs = MergeClipThumbnails()
 
     @State private var marks: [SessionClip] = []
-    @State private var showSelectionSpeed = false
     @State private var musicBase: (start: Double, clipStart: Double, clipEnd: Double)?
 
     private let tileHeight: CGFloat = LanePlan.videoHeight
@@ -133,23 +132,24 @@ struct EditorTimelineView: View {
         }
         a.setSelection = { range in
             vm.selection = range
-            if range != nil { vm.selectedCutID = nil }
+            if range != nil { vm.clearObjectSelections() }
         }
         a.click = { anchor in
             // A click: pick the removed stretch under it, else seek.
             if let cut = vm.cuts.first(where: { anchor >= $0.start && anchor <= $0.end }) {
-                vm.selectedCutID = cut.id
-                vm.selection = nil
+                vm.selectCut(id: cut.id)
             } else {
                 vm.selection = nil
-                vm.selectedCutID = nil
+                vm.clearObjectSelections()
                 vm.seek(to: anchor)
             }
         }
-        a.selectCut = { id in vm.selectedCutID = id; vm.selection = nil }
-        a.selectSpeed = { id in vm.selectedSpeedID = id; vm.selectedCutID = nil; vm.selectedAnnotationID = nil }
+        a.selectCut = { id in vm.selectCut(id: id) }
+        a.selectSpeed = { id in vm.selectSpeed(id: id) }
         a.setSpeed = { id, s, e in vm.setSpeedRange(id: id, start: s, end: e) }
-        a.selectNote = { id in vm.selectedAnnotationID = id; vm.selectedCutID = nil; vm.selectedSpeedID = nil }
+        a.selectNote = { id in vm.selectAnnotation(id: id) }
+        a.selectMusic = { vm.selectMusic() }
+        a.selectVoice = { vm.selectVoice(file: $0) }
         a.setNote = { id, s, e in vm.setAnnotationRange(id: id, start: s, end: e) }
         a.musicBegin = { musicBase = (vm.overlayAudioStart, vm.overlayAudioClipStart, vm.overlayAudioClipEnd) }
         a.musicEnd = { musicBase = nil }
@@ -176,39 +176,7 @@ struct EditorTimelineView: View {
             NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested,
                                  userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
         }
-        a.pill = AnyView(selectionPill)
         return a
-    }
-
-    // MARK: selection pill (Remove / Speed / Blur, until P2)
-
-    private var selectionPill: some View {
-        HStack(spacing: 2) {
-            pillButton("Remove", icon: "scissors") { vm.removeSelection() }
-                .help("Take this stretch out of the video (\u{232B})")
-            pillButton("Speed", icon: "speedometer") { showSelectionSpeed.toggle() }
-                .popover(isPresented: $showSelectionSpeed, arrowEdge: .top) {
-                    SpeedPopover(isPresented: $showSelectionSpeed)
-                        .environmentObject(vm)
-                }
-                .help("Play this stretch faster or slower")
-            pillButton("Blur", icon: VisibilitySymbol.blur.name) { vm.beginAnnotationPlacement(.blur) }
-                .help("Hide something on screen for this stretch (B)")
-        }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
-        .greenroomGlass(in: Capsule(), interactive: true)
-    }
-
-    private func pillButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
     }
 
     // MARK: thumbnails

@@ -27,18 +27,11 @@ struct EditorLayersContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Text("LAYERS")
-                    .font(.caption.weight(.bold))
-                    .tracking(1.1)
-                    .foregroundStyle(Brand.text)
-                Spacer(minLength: 8)
-                Toggle("Edit from layers", isOn: Binding(get: { usable && isOn }, set: { isOn = $0 }))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .disabled(!usable)
-                    .help("On: the picture is drawn again from the screen and camera files saved with this take. Off: the recording's own picture.")
-            }
+            Toggle("Edit from layers", isOn: Binding(get: { usable && isOn }, set: { isOn = $0 }))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .disabled(!usable)
+                .help("On: the picture is drawn again from the screen and camera files saved with this take. Off: the recording's own picture.")
             if let line {
                 Label(line, systemImage: "exclamationmark.triangle")
                     .font(.caption)
@@ -46,12 +39,6 @@ struct EditorLayersContent: View {
                     .labelStyle(.titleAndIcon)
             }
         }
-        .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(.quinary)
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.5)))
     }
 }

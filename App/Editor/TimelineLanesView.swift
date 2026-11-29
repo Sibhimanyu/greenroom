@@ -93,8 +93,9 @@ struct LaneActions {
     var setVoices: (VoiceMixSettings) -> Void = { _ in }
     var setVoicesOpen: (Bool) -> Void = { _ in }
     var announce: (String) -> Void = { _ in }
-    /// The floating Remove / Speed / Blur pill over a pick (until P2 moves them to the inspector).
-    var pill: AnyView?
+    /// A click on the music clip, or on a voice's name: the inspector shows its settings (R34).
+    var selectMusic: () -> Void = {}
+    var selectVoice: (String) -> Void = { _ in }
 }
 
 private struct ScrollXKey: PreferenceKey {
@@ -113,9 +114,9 @@ struct LaneTimeline: View {
     @State private var scrollX: CGFloat = 0
     @State private var lastScrollCenter: Double = -1
     @State private var barBase: (start: Double, end: Double)?
-    @State private var volumePopover: String?
 
-    private let pillRow: CGFloat = 28
+    /// Nothing floats above the ruler any more (the pill is the inspector's job, R35).
+    private let pillRow: CGFloat = 0
     private let handleWidth: CGFloat = 10
     private let handleInset: CGFloat = 5
     private let scrollSpace = "lanesScroll"
@@ -190,7 +191,7 @@ struct LaneTimeline: View {
                 .offset(x: axis.x(for: data.playhead), y: totalHeight / 2)
                 .id("playhead")
                 .allowsHitTesting(false)
-            selectionPill(axis: axis)
+            pickChip(axis: axis)
 
             headerColumn(plan: plan, header: header)
         }
@@ -630,7 +631,8 @@ struct LaneTimeline: View {
                         actions.musicMove(Double(value.translation.width) * perPoint)
                     }
                     .onEnded { _ in barBase = nil; actions.musicEnd() })
-            .help("Background audio: drag to move it, drag the ends to use less or more of it")
+            .onTapGesture { actions.selectMusic() }
+            .help("Background audio: click for its settings, drag to move it, drag the ends to use less or more of it")
             .offset(x: x0)
             .accessibilityElement(children: .ignore)
             .accessibilityAddTraits(.isButton)
@@ -771,15 +773,23 @@ struct LaneTimeline: View {
         .accessibilityHidden(true)
     }
 
+    /// The picked stretch's times and length on the ruler: "13:40 to 16:50 \u{00B7} 3:10".
     @ViewBuilder
-    private func selectionPill(axis: TimelineAxis) -> some View {
-        if let selection = data.selection, let pill = actions.pill {
+    private func pickChip(axis: TimelineAxis) -> some View {
+        if let selection = data.selection {
             let mid = axis.x(for: (selection.lowerBound + selection.upperBound) / 2)
-            let pillWidth: CGFloat = 244
-            pill
-                .frame(width: pillWidth)
-                .position(x: min(max(mid, axis.origin + pillWidth / 2), max(axis.origin + pillWidth / 2, axis.origin + axis.width - pillWidth / 2)),
-                          y: pillRow / 2)
+            let text = InspectorRules.rangeLine(selection.lowerBound, selection.upperBound)
+            let width: CGFloat = 168
+            Text(text)
+                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .frame(width: width, height: 16)
+                .background(Capsule().fill(Brand.buttonFill))
+                .position(x: min(max(mid, axis.origin + width / 2), max(axis.origin + width / 2, axis.origin + axis.width - width / 2)),
+                          y: 9)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
         }
     }
 
@@ -901,11 +911,7 @@ struct LaneTimeline: View {
         .frame(width: width, height: LanePlan.voiceHeight, alignment: .leading)
         .background(Color(nsColor: .windowBackgroundColor))
         .contentShape(Rectangle())
-        .onTapGesture { volumePopover = person.file }
-        .popover(isPresented: Binding(get: { volumePopover == person.file },
-                                      set: { if !$0 { volumePopover = nil } }), arrowEdge: .bottom) {
-            VoiceVolumePopover(name: person.name, volume: lane.volume) { v in update { $0.volume = v } }
-        }
+        .onTapGesture { actions.selectVoice(person.file) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(person.name)
         .accessibilityValue("Volume \(LaneWords.volume(lane.volume))\(lane.mute ? ", muted" : "")\(lane.solo ? ", solo" : "")")
@@ -1017,38 +1023,5 @@ struct LaneTimeline: View {
         points += data.joins.map(\.offset)
         points += data.marks.flatMap { [$0.start, $0.end] }
         return points
-    }
-}
-
-/// A person's volume: a slider with its number, for the header's tap.
-private struct VoiceVolumePopover: View {
-    let name: String
-    @State var volume: Double
-    let onChange: (Double) -> Void
-
-    init(name: String, volume: Double, onChange: @escaping (Double) -> Void) {
-        self.name = name
-        _volume = State(initialValue: volume)
-        self.onChange = onChange
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(name).font(.system(size: 12, weight: .semibold))
-            HStack(spacing: 10) {
-                Slider(value: $volume, in: 0...VoiceLaneSetting.maxVolume)
-                    .frame(width: 160)
-                    .accessibilityLabel("\(name) volume")
-                Text("\(Int((volume * 100).rounded()))%")
-                    .font(.system(size: 11, design: .monospaced))
-                    .monospacedDigit()
-                    .frame(width: 40, alignment: .trailing)
-            }
-            Button("Reset to 100%") { volume = 1 }
-                .controlSize(.small)
-                .disabled(abs(volume - 1) < 0.005)
-        }
-        .padding(14)
-        .onChange(of: volume) { _, new in onChange(new) }
     }
 }

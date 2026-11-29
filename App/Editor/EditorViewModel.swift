@@ -63,6 +63,12 @@ final class EditorViewModel: ObservableObject {
     /// Remove, Speed and Blur act on it; nil means "at the playhead".
     @Published var selection: ClosedRange<Double>?
     @Published var selectedSpeedID: UUID?
+    /// What else the inspector can be about (R34): the music clip, a voice (by file name), a joined video.
+    @Published var selectedMusic = false
+    @Published var selectedVoiceFile: String?
+    @Published var selectedMergeID: UUID?
+    /// The picked-stretch page of the inspector has its speed dial open (the transport's Speed button asks for it).
+    @Published var speedPanelOpen = false
     /// 1 = the whole bar fits the window; more zooms the bar in.
     @Published var timelineZoom: Double = 1
     /// ContentView's Back button asks; EditorView answers (it knows about edits).
@@ -387,13 +393,45 @@ final class EditorViewModel: ObservableObject {
     var hasSomethingToDismiss: Bool {
         selection != nil || selectedCutID != nil || selectedAnnotationID != nil
             || selectedSpeedID != nil || pendingAnnotationKind != nil || isCropping
+            || selectedMusic || selectedVoiceFile != nil || selectedMergeID != nil
     }
 
-    func dismissSelections() {
-        selection = nil
+    /// The editor's selection as plain values, for the inspector (InspectorRules).
+    var inspectorFacts: InspectorFacts {
+        var facts = InspectorFacts()
+        facts.pick = selection
+        facts.cutSelected = selectedCutID != nil
+        facts.speedSelected = selectedSpeedID != nil
+        if let id = selectedAnnotationID, let item = annotations.first(where: { $0.id == id }) {
+            facts.mark = item.kind == .blur ? .blur : item.kind == .text ? .text : .arrow
+        }
+        facts.musicSelected = selectedMusic && overlayAudioURL != nil
+        facts.voiceSelected = selectedVoiceFile != nil
+        facts.clipSelected = selectedMergeID != nil && mergeClips.contains { $0.id == selectedMergeID }
+        return facts
+    }
+
+    /// Put away what a click on an object selected (not the picked stretch).
+    func clearObjectSelections() {
+        speedPanelOpen = false
         selectedCutID = nil
         selectedAnnotationID = nil
         selectedSpeedID = nil
+        selectedMusic = false
+        selectedVoiceFile = nil
+        selectedMergeID = nil
+    }
+
+    func selectMusic() { selection = nil; clearObjectSelections(); selectedMusic = true }
+    func selectVoice(file: String) { selection = nil; clearObjectSelections(); selectedVoiceFile = file }
+    func selectMerge(id: UUID) { selection = nil; clearObjectSelections(); selectedMergeID = id }
+    func selectCut(id: UUID) { selection = nil; clearObjectSelections(); selectedCutID = id }
+    func selectSpeed(id: UUID) { selection = nil; clearObjectSelections(); selectedSpeedID = id }
+    func selectAnnotation(id: UUID) { selection = nil; clearObjectSelections(); selectedAnnotationID = id }
+
+    func dismissSelections() {
+        selection = nil
+        clearObjectSelections()
         pendingAnnotationKind = nil
         isCropping = false
     }
@@ -462,6 +500,22 @@ final class EditorViewModel: ObservableObject {
         selection = nil
     }
 
+    /// The inspector's dial for a speed change that already exists.
+    func setSpeedFactor(id: UUID, factor: Double) {
+        guard let index = speedSegments.firstIndex(where: { $0.id == id }) else { return }
+        let clamped = min(max(factor, 0.25), 8)
+        guard abs(speedSegments[index].factor - clamped) > 0.001 else { return }
+        pushUndoCoalesced()
+        speedSegments[index].factor = clamped
+    }
+
+    /// The inspector's fields for a blur, text or arrow (text, colour): one undo step per burst.
+    func editAnnotation(id: UUID, _ change: (inout EditorAnnotation) -> Void) {
+        guard let index = annotations.firstIndex(where: { $0.id == id }) else { return }
+        pushUndoCoalesced()
+        change(&annotations[index])
+    }
+
     /// Moves or resizes a speed segment (undo pushed once at drag start).
     func setSpeedRange(id: UUID, start: Double, end: Double) {
         guard let index = speedSegments.firstIndex(where: { $0.id == id }) else { return }
@@ -485,6 +539,13 @@ final class EditorViewModel: ObservableObject {
     }
 
     var trimIsSet: Bool { trimStart > 0.05 || trimEnd < duration - 0.05 }
+
+    /// Both ends back, one undo step.
+    func resetTrim() {
+        pushUndo()
+        trimStart = 0
+        trimEnd = duration
+    }
 
     func resetTrimStart() {
         pushUndo()
@@ -793,9 +854,8 @@ final class EditorViewModel: ObservableObject {
             trimEnd = duration
             cropRect = nil
             mergeClips = []
-            selectedCutID = nil
+            clearObjectSelections()
             selection = nil
-            selectedSpeedID = nil
             timelineZoom = 1
             history.clear()
             playhead = 0
@@ -997,6 +1057,13 @@ final class EditorViewModel: ObservableObject {
 
     func pushUndo() {
         history.push(snapshot())
+    }
+
+    /// For inspector controls that change a value many times in a row (a slider, typing): one undo step
+    /// per burst, as the music and the voice mix do.
+    func pushUndoCoalesced() {
+        guard !undoSuspended, hasVideo else { return }
+        history.pushCoalesced(snapshot(), at: Date())
     }
 
     func undo() {
@@ -1310,9 +1377,8 @@ final class EditorViewModel: ObservableObject {
         trimEnd = 0
         cropRect = nil
         mergeClips = []
-        selectedCutID = nil
+        clearObjectSelections()
         selection = nil
-        selectedSpeedID = nil
         annotations = []
         speedSegments = []
         history.clear()

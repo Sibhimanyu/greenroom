@@ -13,9 +13,10 @@
 //     independent; nothing is queued. If the picture stalls, the last frame
 //     keeps going out (black before the first one), so the meeting tile never
 //     falls back to the SDK's placeholder.
-//   - The SDK's offered sizes can change in the meeting (a live run went from
-//     1080p to 640x480 about 4 s after joining). `onPropertyChange` adopts the
-//     new suggestion, rebuilds the buffers and carries on without stopping.
+//   - Which size to send is decided by `MeetingVideoSizeNegotiation` (pure,
+//     docs/specs/meeting-video-size.md). This class only turns the SDK's
+//     callbacks into its events, applies the answer, schedules its quiet
+//     timeout, and persists the offer it asks to remember.
 //   - Conversion and letterboxing live in `I420Converter`, which has no SDK
 //     dependency.
 //
@@ -48,10 +49,9 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
     private var timer: DispatchSourceTimer?
     private var sender: ZoomSDKRawDataSender?
     private var sending = false
-    private var supported: [Choice] = []
-    /// Zoom's last lowered offer in this run (meeting-video-size R1).
-    private static var rememberedOffer: VideoSizeMemory.Offer?
-    private var heardSizeChange = false
+    private var negotiation = MeetingVideoSizeNegotiation(remembered: ZoomVideoSender.storedOffer())
+    private var quietWork: DispatchWorkItem?
+    private var lastHealthLook = ProcessInfo.processInfo.systemUptime
     private var chosen = Choice(width: 640, height: 360, fps: 30)
     private var converter: I420Converter?
     private var stalled = false
@@ -108,45 +108,26 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
     func onInitialize(_ sender: ZoomSDKRawDataSender?, supportedCapabilityList capabilityList: [Any]?, suggestCapability suggestCap: ZoomSDKVideoCapabilityItem?) {
         let caps = (capabilityList ?? []).compactMap { $0 as? ZoomSDKVideoCapabilityItem }
         Self.log("the SDK set up our video source (sender \(sender == nil ? "MISSING" : "present")). Offered: \(caps.isEmpty ? "(none)" : caps.map(Self.describe).joined(separator: ", ")); suggested \(suggestCap.map(Self.describe) ?? "none").")
-        let list = caps.map(Self.choice), sug = suggestCap.map(Self.choice)
+        let offer = Offer(sizes: caps.map(Self.choice), suggested: suggestCap.map(Self.choice))
         queue.async { [self] in
             self.sender = sender
-            heardSizeChange = false
-            if let sug, let start = Self.rememberedStart(list, sug) {
-                adopt(start.0, start.1, why: "first setup; Zoom lowered an earlier meeting to this, so it is used until Zoom says otherwise")
-            } else {
-                adopt(list, sug, why: "first setup")
-            }
+            feed(.setup(offer))
         }
     }
 
     func onPropertyChange(_ supportedCapabilityList: [Any]?, suggestCapability suggestCap: ZoomSDKVideoCapabilityItem?) {
         let caps = (supportedCapabilityList ?? []).compactMap { $0 as? ZoomSDKVideoCapabilityItem }
         Self.log("the SDK changed its offered sizes: \(caps.isEmpty ? "(none)" : caps.map(Self.describe).joined(separator: ", ")); suggested \(suggestCap.map(Self.describe) ?? "none").")
-        guard let suggestCap else { return }
-        let list = caps.map(Self.choice), sug = Self.choice(suggestCap)
-        queue.async { [self] in
-            heardSizeChange = true
-            Self.rememberedOffer = VideoSizeMemory.Offer(sizes: list.map(Self.size), suggested: Self.size(sug))
-            adopt(list, sug, why: "the SDK changed its suggestion")
-        }
+        let offer = Offer(sizes: caps.map(Self.choice), suggested: suggestCap.map(Self.choice))
+        queue.async { [self] in feed(.propertyChange(offer)) }
     }
 
     func onStartSend() {
         Self.log("start sending: the SDK wants frames now.")
         queue.async { [self] in
             sending = true
+            feed(.startSend)
             startTimer()
-            queue.asyncAfter(deadline: .now() + VideoSizeMemory.quietWait) { [self] in
-                guard sending, !heardSizeChange else { return }
-                guard let offer = VideoSizeMemory.offerAfterQuiet(current: Self.size(chosen), offered: supported.map(Self.size),
-                                                                   remembered: Self.rememberedOffer) else {
-                    Self.log("no size change from the SDK \(Int(VideoSizeMemory.quietWait)) s after sending started; \(chosen.width)x\(chosen.height) is small enough, kept (meeting-video-size R2).")
-                    return
-                }
-                adopt(offer.sizes.map(Self.choice), Self.choice(offer.suggested),
-                      why: "no size change from the SDK \(Int(VideoSizeMemory.quietWait)) s after sending started; Zoom would show only the centre of a larger picture (meeting-video-size R2)")
-            }
         }
     }
 
@@ -155,7 +136,14 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
             Self.log("stop sending.")
             sending = false
             timer?.cancel(); timer = nil
+            feed(.stopSend)
         }
+    }
+
+    /// Greenroom turned the host's video on (the meeting started with it off);
+    /// Zoom may then never send a size change (meeting-video-size R3).
+    func videoTurnedOnByGreenroom() {
+        queue.async { [self] in feed(.videoTurnedOnByGreenroom) }
     }
 
     func onUninitialize() {
@@ -165,32 +153,43 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
             timer?.cancel(); timer = nil
             sender = nil
             converter = nil
+            feed(.uninitialize)
         }
         DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.onReleased?() } }
     }
 
     // MARK: Size (on `queue`)
 
-    private static func size(_ c: Choice) -> VideoSizeMemory.Size { .init(width: c.width, height: c.height, fps: c.fps) }
-    private static func choice(_ z: VideoSizeMemory.Size) -> Choice { Choice(width: z.width, height: z.height, fps: z.fps) }
+    private typealias Offer = MeetingVideoSizeNegotiation.Offer
 
-    /// The remembered lower offer, when it is smaller than this setup's (R1).
-    private static func rememberedStart(_ list: [Choice], _ sug: Choice) -> ([Choice], Choice)? {
-        let setup = VideoSizeMemory.Offer(sizes: list.map(size), suggested: size(sug))
-        let r = VideoSizeMemory.startingOffer(setup: setup, remembered: rememberedOffer)
-        guard r.fromMemory else { return nil }
-        return (r.offer.sizes.map(choice), choice(r.offer.suggested))
+    /// The offer Zoom last lowered us to, kept across launches (meeting-video-size R5).
+    static let rememberedOfferKey = "meetingVideoRememberedOffer"
+    private static func storedOffer() -> Offer? {
+        UserDefaults.standard.string(forKey: rememberedOfferKey).flatMap(Offer.init(encoded:))
     }
 
-    private func adopt(_ list: [Choice], _ suggested: Choice?, why: String) {
-        supported = list
-        let pick = StageVideoSizing.choose(supported: list, suggested: suggested)
-        let changed = pick.choice != chosen
-        chosen = pick.choice
-        Self.log("size \(pick.choice.width)x\(pick.choice.height) at \(pick.choice.fps) fps (\(why)): \(pick.reason).")
+    /// Gives the machine one event and applies its answer.
+    private func feed(_ event: MeetingVideoSizeNegotiation.Event) {
+        let step = negotiation.handle(event, at: ProcessInfo.processInfo.systemUptime)
+        if !step.reason.isEmpty { Self.log(step.reason) }
+        if let warning = step.warning { Self.log(warning) }
+        if let offer = step.remember { UserDefaults.standard.set(offer.encoded, forKey: Self.rememberedOfferKey) }
+        let resized = step.send != chosen
+        chosen = step.send
         // The converter notices the new size on the next frame. The SDK is never
         // told to stop; if it was already asking for frames the timer just re-times.
-        if sending && (changed || timer == nil) { startTimer() }
+        if sending && event != .startSend && (resized || timer == nil) { startTimer() }
+        scheduleQuietTimeout()
+    }
+
+    /// Runs the machine's `.quietTimeout` when its deadline falls due.
+    private func scheduleQuietTimeout() {
+        quietWork?.cancel(); quietWork = nil
+        guard let deadline = negotiation.quietDeadline else { return }
+        let work = DispatchWorkItem { [weak self] in self?.feed(.quietTimeout) }
+        quietWork = work
+        let wait = max(0, deadline - ProcessInfo.processInfo.systemUptime)
+        queue.asyncAfter(deadline: .now() + wait + 0.001, execute: work)
     }
 
     private func startTimer() {
@@ -214,6 +213,8 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
     private func tick() {
         guard let sender else { return }
         let t0 = DispatchTime.now().uptimeNanoseconds
+        let uptime = ProcessInfo.processInfo.systemUptime
+        if uptime - lastHealthLook >= 1 { lastHealthLook = uptime; feed(.healthTick) }
 
         frameLock.lock()
         let frame = latest, arrival = latestArrival

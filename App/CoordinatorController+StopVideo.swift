@@ -49,7 +49,13 @@ extension CoordinatorController {
     }
 
     /// The one place that asks Zoom to change the owner's video (SourceScanTests allows this one call).
-    private func sendMyVideoRequest(on: Bool) -> Bool { zoomChatClient.setMyVideo(on: on) }
+    /// A start also tells the picture sender, which then makes sure it is waiting for Zoom's size change
+    /// (meeting-video-size R3: Zoom sends none when the meeting began with video off).
+    private func sendMyVideoRequest(on: Bool) -> Bool {
+        let accepted = zoomChatClient.setMyVideo(on: on)
+        if on, accepted { zoomChatClient.noteVideoTurnedOnByGreenroom() }
+        return accepted
+    }
 
     /// The camera menu's last row, the menu-bar item and the shortcut: Stop video, or Start video while
     /// stopped. In a meeting only. The answer is what the request met, for the shortcut's toast.

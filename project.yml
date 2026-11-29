@@ -358,7 +358,8 @@ targets:
       - path: App/Stage/ScreenRecovery.swift
       - path: App/Stage/CameraAimRules.swift
       - path: App/UI/WindowFrameRules.swift
-      - path: App/Zoom/VideoSizeMemory.swift
+      - path: App/Zoom/MeetingVideoSizeNegotiation.swift
+      - path: App/Zoom/I420Converter.swift
       - path: App/UI/PlayerControlRules.swift
       - path: App/UI/PopoverPlacement.swift
       - path: App/UI/MenuPanelPlacement.swift

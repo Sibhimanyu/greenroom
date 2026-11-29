@@ -214,6 +214,7 @@ enum SettingsCatalog {
         excluded("layoutLibrary.shownToEveryoneMigrated", .unset, "One-time migration marker on this Mac."),
         excluded("sessionNotesBarSpots", .unset, "Where the notes bar was dropped, per display: window positions stay on their Mac."),
         excluded("sessionNotesBarLastDisplay", .unset, "Which display the notes bar was last on: window positions stay on their Mac."),
+        excluded("meetingVideoRememberedOffer", .unset, "Internal, not a setting: the picture size Zoom last lowered this Mac\u{2019}s video to, kept so the next meeting starts at it (meeting-video-size R5)."),
         excluded("layoutLibrary.knownStarters", .unset, "Bookkeeping of which starter layouts this Mac has seen."),
         excluded("youtubeRefreshToken", .unset, "A token: each Mac connects its own account."),
         excluded("youtubeTokenApp", .unset, "Which Google app issued this Mac's token; goes with the token."),

@@ -1086,6 +1086,9 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     private var requestedStageSource: StageFrameSource?
     /// Kept alive here; the SDK holds its source delegate weakly.
     private var stageVideoSender: ZoomVideoSender?
+
+    /// Greenroom just turned the host's video on: the sender watches for Zoom's size change (meeting-video-size R3).
+    func noteVideoTurnedOnByGreenroom() { stageVideoSender?.videoTurnedOnByGreenroom() }
     /// The SDK currently holds `stageVideoSender` as its external source.
     private var stageVideoInstalled = false
     private var stageInstallTask: Task<Bool, Never>?

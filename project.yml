@@ -326,6 +326,7 @@ targets:
     sources:
       - path: Tests
       - path: App/Recording/AudioLevelMath.swift
+      - path: App/Zoom/MeetingAudioRules.swift
       - path: App/Layout/LayoutTemplate.swift
       - path: App/Layout/LayoutBuiltIns.swift
       - path: App/Layout/LayoutGeometry.swift

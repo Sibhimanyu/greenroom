@@ -2,7 +2,8 @@
 //  AudioMixer.swift
 //  Greenroom
 //
-//  Mixes the microphone and the Mac's own sound into the ONE audio stream the
+//  Mixes the microphone, the Mac's own sound and the meeting's audio (Zoom's
+//  raw mix of everyone else, docs/specs/meeting-audio.md) into the ONE audio stream the
 //  recording has. (Written for Greenroom. Recorditor keeps two audio tracks;
 //  Greenroom's players and the ported editor expect a single AAC track.)
 //
@@ -29,7 +30,7 @@ import CoreMedia
 import Foundation
 
 final class AudioMixer {
-    enum Source { case microphone, system }
+    enum Source { case microphone, system, meeting }
 
     /// One run of mixed audio: interleaved stereo Float32 at 48 kHz.
     struct Chunk: Equatable {
@@ -60,20 +61,32 @@ final class AudioMixer {
     private var out: Int64 = 0              // next grid frame to emit
     private var mic = Lane()
     private var system = Lane()
+    private var meeting = Lane()
 
     init() {}
 
     /// Drop everything; the next buffer starts a fresh grid.
     func reset() {
-        origin = nil; out = 0; mic = Lane(); system = Lane()
+        origin = nil; out = 0; mic = Lane(); system = Lane(); meeting = Lane()
     }
+
+    private subscript(source: Source) -> Lane {
+        get {
+            switch source { case .microphone: return mic; case .system: return system; case .meeting: return meeting }
+        }
+        set {
+            switch source { case .microphone: mic = newValue; case .system: system = newValue; case .meeting: meeting = newValue }
+        }
+    }
+
+    private var latestEnd: Int64 { max(mic.end, system.end, meeting.end) }
 
     /// Adds interleaved stereo samples whose first frame is stamped `time` (host seconds).
     func add(_ samples: [Float], at time: Double, from source: Source) {
         guard !samples.isEmpty else { return }
         if origin == nil { origin = time; out = 0 }
         let startFrame = Int64(((time - origin!) * Self.sampleRate).rounded())
-        var lane = source == .microphone ? mic : system
+        var lane = self[source]
         var input = samples[...]
         var start = startFrame
 
@@ -91,13 +104,13 @@ final class AudioMixer {
             }
         }
         lane.samples.append(contentsOf: input)
-        if source == .microphone { mic = lane } else { system = lane }
-        drain(until: max(mic.end, system.end) - Self.latencyFrames)
+        self[source] = lane
+        drain(until: latestEnd - Self.latencyFrames)
     }
 
     /// Emits everything still held (the last chunk padded with silence).
     func flush() {
-        let end = max(mic.end, system.end)
+        let end = latestEnd
         guard origin != nil, end > out else { return }
         let hops = (end - out + Int64(Self.hop) - 1) / Int64(Self.hop)
         drain(until: out + hops * Int64(Self.hop))
@@ -110,6 +123,7 @@ final class AudioMixer {
             var mixed = [Float](repeating: 0, count: Self.hop * 2)
             Self.mix(&mic, into: &mixed, at: out)
             Self.mix(&system, into: &mixed, at: out)
+            Self.mix(&meeting, into: &mixed, at: out)
             for i in mixed.indices { mixed[i] = min(max(mixed[i], -1), 1) }
             let chunk = Chunk(start: origin + Double(out) / Self.sampleRate, samples: mixed)
             out += hop

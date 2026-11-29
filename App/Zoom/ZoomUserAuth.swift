@@ -351,6 +351,18 @@ final class ZoomUserAuth: ObservableObject {
         }
     }
 
+    /// GET /users/me/settings (`user:read:settings`). Raw: ZoomRecordingSettingsRules reads it.
+    func userSettings() async throws -> (status: Int, body: Data) {
+        let (data, status) = try await call("GET", "/users/me/settings")
+        return (status, data)
+    }
+
+    /// PATCH /users/me/settings (`user:update:settings`); the caller reads back.
+    func patchUserSettings(_ body: [String: Any]) async throws -> (status: Int, body: Data) {
+        let (data, status) = try await call("PATCH", "/users/me/settings", body: try JSONSerialization.data(withJSONObject: body))
+        return (status, data)
+    }
+
     func startInstantMeeting(topic: String) async throws -> ZoomServerToServerClient.CreatedMeeting {
         let body = try JSONSerialization.data(withJSONObject: ["topic": topic, "type": 1])
         let json = try object(try ok(try await call("POST", "/users/me/meetings", body: body)))

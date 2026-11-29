@@ -568,6 +568,10 @@ final class CoordinatorController: ObservableObject {
     // and the session log all read `zoomRoute`, so none of them can disagree with Start.
 
     let zoomUser = ZoomUserAuth()
+    /// The "Zoom recording" group in Settings, Devices (docs/specs/zoom-recording-settings.md).
+    lazy var zoomRecordingSettings = ZoomRecordingSettingsStore(
+        access: { [unowned self] in loadSecretsIfNeeded(); return zoomAccess },
+        log: { [unowned self] in log($0) })
 
     /// Settings' choice: true = Sign in with Zoom, false = your own Zoom apps. Set at launch by
     /// `ZoomRouteChoiceRules.initialPrefersSignIn` (a saved choice carries over).

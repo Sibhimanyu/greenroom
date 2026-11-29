@@ -390,6 +390,24 @@ enum ZoomServerToServerClient {
         }
     }
 
+    /// GET or PATCH /users/me/settings (`user:read:settings:admin`, `user:update:settings:admin`).
+    /// Raw status and body: ZoomRecordingSettingsRules reads them.
+    static func userSettingsCall(method: String, body: [String: Any]?, accountID: String, clientID: String,
+                                 clientSecret: String) async throws -> (status: Int, body: Data) {
+        let payload = try body.map { try JSONSerialization.data(withJSONObject: $0) }
+        let (data, response) = try await authorized(accountID: accountID, clientID: clientID, clientSecret: clientSecret) { token in
+            var request = URLRequest(url: URL(string: "https://api.zoom.us/v2/users/me/settings")!)
+            request.httpMethod = method
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            if let payload {
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = payload
+            }
+            return request
+        }
+        return ((response as? HTTPURLResponse)?.statusCode ?? 0, data)
+    }
+
     /// The account owner's ZAK (host key token) - what startMeetingWithZAK
     /// needs to START an existing meeting as its host. The create flow
     /// gets one embedded in the fresh meeting's start_url; meetings that

@@ -25,6 +25,7 @@ struct DevicesSettingsTab: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .help("Only a recording made in a meeting has it, and Zoom allows it only for the host with Record to computer files turned on.")
+                ZoomRecordingGroup(store: coordinator.zoomRecordingSettings)
                 Toggle("Record automatically with the meeting", isOn: $coordinator.autoRecordOnStart)
                     .help("Off: press Record or \(ShortcutStore.phrase(.toggleRecording)). Files land in Documents/Greenroom.")
                 Picker("Countdown before recording", selection: $coordinator.recordingCountdownSeconds) {

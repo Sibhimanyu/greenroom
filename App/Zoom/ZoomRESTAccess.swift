@@ -48,6 +48,26 @@ enum ZoomRESTAccess {
         }
     }
 
+    /// GET /users/me/settings, raw (the "Zoom recording" group).
+    func userSettings() async throws -> (status: Int, body: Data) {
+        switch self {
+        case .signedIn(let user): return try await user.userSettings()
+        case .ownApps(let a, let c, let s):
+            return try await ZoomServerToServerClient.userSettingsCall(method: "GET", body: nil, accountID: a, clientID: c, clientSecret: s)
+        }
+    }
+
+    /// PATCH /users/me/settings with only the changed field, raw. The caller reads back.
+    func patchUserSettings(_ body: [String: Any]) async throws -> (status: Int, body: Data) {
+        switch self {
+        case .signedIn(let user): return try await user.patchUserSettings(body)
+        case .ownApps(let a, let c, let s):
+            return try await ZoomServerToServerClient.userSettingsCall(method: "PATCH", body: body, accountID: a, clientID: c, clientSecret: s)
+        }
+    }
+
+    var isOwnApps: Bool { if case .ownApps = self { return true } else { return false } }
+
     func createScheduledMeeting(_ spec: NewMeetingRequest) async throws -> ZoomServerToServerClient.CreatedScheduledMeeting {
         switch self {
         case .signedIn(let user): return try await user.createScheduledMeeting(spec)

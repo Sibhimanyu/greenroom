@@ -126,7 +126,8 @@ struct ZoomBarView: View {
                 } label: {
                     Label(copied ? "Copied" : "Copy scope", systemImage: copied ? "checkmark" : "doc.on.doc")
                 }
-                .menuStyle(.borderlessButton)
+                .menuStyle(.borderedButton)
+                .controlSize(.small)
                 .fixedSize()
                 .help("Copy a scope name to paste into Zoom\u{2019}s scope search")
                 if let second = step?.secondary {

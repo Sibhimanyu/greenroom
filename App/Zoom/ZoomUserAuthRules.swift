@@ -55,6 +55,12 @@ enum ZoomOAuth {
         "meeting:update:status", "meeting:delete:meeting",
     ]
 
+    /// The two user-level scopes the "Zoom recording" group needs (GET and PATCH
+    /// /users/me/settings). Not in `requiredScopes` on purpose: the group says so
+    /// itself when they are missing, and nobody already signed in is stopped at Start.
+    /// To use it signed in: add both to the Marketplace app, then sign in again.
+    static let settingsScopes = ["user:read:settings", "user:update:settings"]
+
     /// Zoom ignores the port for a loopback redirect but not the path.
     static let callbackPath = "/callback"
     static let preferredPort: UInt16 = 53682

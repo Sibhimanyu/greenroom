@@ -103,7 +103,7 @@ final class MeetingAudioRulesTests: XCTestCase {
         XCTAssertEqual(MeetingAudioRefusal.notHost.sentence,
                        lead + "only the host can record the meeting\u{2019}s audio.")
         XCTAssertEqual(MeetingAudioRefusal.notAllowed.sentence,
-                       lead + "Zoom didn\u{2019}t allow it. Turn on Record to computer files on zoom.us, Settings, Recording.")
+                       lead + "Zoom didn\u{2019}t allow it. Turn on Record to computer files in Settings, Devices, Recording.")
         XCTAssertEqual(MeetingAudioRefusal.wouldNotStart.sentence,
                        lead + "Zoom would not start sending it.")
         XCTAssertEqual(MeetingAudioRefusal.badFormat("it arrived at 32000 Hz, not 48000 Hz").sentence,

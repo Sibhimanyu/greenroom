@@ -160,7 +160,7 @@ final class PersonalRoomTests: XCTestCase {
         XCTAssertEqual(scope.purpose, "Read your personal room")
         XCTAssertEqual(scope.legacy, "user:read:admin")
         XCTAssertTrue(ZoomScopes.names.contains("user:read:user:admin"))
-        XCTAssertEqual(ZoomScopes.countWord, "eight")
+        XCTAssertEqual(ZoomScopes.countWord, "ten")
     }
 
     /// The signed-in route already asks for the user-level scope that covers GET /users/me.

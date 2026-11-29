@@ -24,7 +24,7 @@ final class ZoomSetupChecker: ObservableObject {
     typealias Credentials = [String]
 
     enum Check: String, CaseIterable {
-        case sdk, account, create, list, details, update, delete, host, end, personalRoom, meetings, hostToken
+        case sdk, account, create, list, details, update, delete, host, end, personalRoom, settingsRead, settingsUpdate, meetings, hostToken
         var title: String {
             if let key = ZoomScopes.Key(rawValue: rawValue) { return ZoomScopes.scope(key).checkTitle }
             switch self {

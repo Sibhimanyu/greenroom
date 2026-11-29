@@ -10,7 +10,7 @@ import Foundation
 
 enum ZoomScopes {
     enum Key: String, CaseIterable {
-        case create, list, details, update, delete, host, end, personalRoom
+        case create, list, details, update, delete, host, end, personalRoom, settingsRead, settingsUpdate
     }
 
     struct Scope: Identifiable {
@@ -32,6 +32,8 @@ enum ZoomScopes {
             case .host: "Permission to get the hosting token"
             case .end: "Permission to end meetings"
             case .personalRoom: "Permission to read your personal room"
+            case .settingsRead: "Permission to read your Zoom settings"
+            case .settingsUpdate: "Permission to change your Zoom settings"
             }
         }
     }
@@ -47,6 +49,11 @@ enum ZoomScopes {
         // GET /users/me: the personal room (PMI) pinned on Home's My Meetings list.
         // Zoom's granular-scope table, "Get a user": user:read:user / user:read:user:admin.
         Scope(key: .personalRoom, name: "user:read:user:admin", purpose: "Read your personal room", legacy: "user:read:admin"),
+        // GET / PATCH /users/me/settings: the "Zoom recording" group in Settings, Devices
+        // (docs/specs/zoom-recording-settings.md). Zoom's granular-scope table for
+        // "Get user settings" and "Update user settings".
+        Scope(key: .settingsRead, name: "user:read:settings:admin", purpose: "Read your Zoom settings", legacy: "user:read:admin"),
+        Scope(key: .settingsUpdate, name: "user:update:settings:admin", purpose: "Change your Zoom settings", legacy: "user:write:admin"),
     ]
 
     static var names: [String] { all.map(\.name) }
@@ -65,6 +72,6 @@ enum ZoomScopes {
     }
 
     static let countWord: String = {
-        ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"][all.count]
+        ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"][all.count]
     }()
 }

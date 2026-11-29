@@ -72,7 +72,7 @@ A recording made during a meeting has the Stage picture and the microphone. Othe
 - R8.1. If Zoom refuses at any step, the recording carries on with the microphone only.
 - R8.2. The coordinator logs ONE plain sentence per recording and shows it once as a notification:
   - Not the host: "Recording without the meeting's audio: only the host can record the meeting's audio."
-  - Host, or unknown, but `canStartRawRecording` refused: "Recording without the meeting's audio: Zoom didn't allow it. Turn on Record to computer files on zoom.us, Settings, Recording."
+  - Host, or unknown, but `canStartRawRecording` refused: "Recording without the meeting's audio: Zoom didn't allow it. Turn on Record to computer files in Settings, Devices, Recording."
   - Raw recording would not start, or the audio would not subscribe: "Recording without the meeting's audio: Zoom would not start sending it."
   - Zoom's audio arrived in a format Greenroom cannot mix (not 48 kHz 16-bit): "Recording without the meeting's audio: Zoom sent it in a format Greenroom cannot use."
 - R8.3. The sentences are produced by a pure function from the reason, so tests pin them.

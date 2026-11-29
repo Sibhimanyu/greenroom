@@ -94,7 +94,7 @@ enum MeetingAudioRefusal: Equatable {
         let lead = "Recording without the meeting\u{2019}s audio: "
         switch self {
         case .notHost: return lead + "only the host can record the meeting\u{2019}s audio."
-        case .notAllowed: return lead + "Zoom didn\u{2019}t allow it. Turn on Record to computer files on zoom.us, Settings, Recording."
+        case .notAllowed: return lead + "Zoom didn\u{2019}t allow it. Turn on Record to computer files in Settings, Devices, Recording."
         case .wouldNotStart: return lead + "Zoom would not start sending it."
         case .badFormat(let why): return lead + "Zoom sent it in a format Greenroom cannot use (\(why))."
         }

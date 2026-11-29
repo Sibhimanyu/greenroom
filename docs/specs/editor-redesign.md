@@ -303,3 +303,76 @@ transport has no Split (B), P3; the viewer's black panel fills its column instea
 wasted; the Edits / Transcript switch sits at the top of the inspector (the design has no home for the transcript);
 "Add a take..." still opens today's join list (P6 reshapes it); the inspector has no Save sheet change (P3). The old
 `SessionDetailRules.editBlock*` rules stay with their P0 tests though the page now uses `EditorPageRules`.
+
+
+## P3: keys and the Save sheet
+
+Design: `.context/editor-design/design.md` sections 7 and 8, row P3. Rules: `App/Editor/EditorKeyRules.swift`
+(`Tests/EditorKeyRulesTests.swift`) and `App/Editor/SaveSheetRules.swift` (`Tests/SaveSheetRulesTests.swift`,
+`Tests/ExportScalerTests.swift`); views: `EditorView.swift` (`EditorKeyMonitor`, `ExportOptionsSheet`),
+`EditorShortcutSheet.swift`.
+
+**R43. The keys.** B splits at the playhead; Shift-B arms the blur box (B was Blur); X picks the piece under the
+playhead; H hides the camera (bound, does nothing until P4); J, K, L; Up and Down; Shift-Z fits the timeline; Left and
+Right step 5 s, Shift 1 s, Option one frame; I, O, [, ], Space and Delete as before. Every edit a key makes (split,
+remove, trim, undo) goes through the undo history.
+
+**R44. Command keys.** Command-Z and Shift-Command-Z, Command-= and Command-- as before; Command-S opens the Save
+sheet when there is something to save, the same as the toolbar's Save. Nothing else in the main window uses
+Command-S (the sidebar key is Control-Command-S, which the editor leaves alone). No key is bound twice.
+
+**R45. Esc.** Esc lets go of the selection, a pending box or the crop; with none of those it does nothing. It never
+leaves the page: Back is the button and Command-[.
+
+**R46. The shortcut sheet.** ? (or Shift-/) or the transport's keyboard button opens a sheet listing every key, from
+the same table the tests read. Esc or Return closes it.
+
+**R47. When keys are ignored.** While a text field has the keyboard, while a sheet is up, when no video is loaded or
+the editor is not showing. Control makes another key; Option too, except on the arrows.
+
+**R48. J, K, L.** L plays forward and doubles on each press up to 4x (it multiplies a speed change); J does the same
+backwards; K stops. When the item cannot play in reverse (`canPlayReverse` false), J stops and steps back 5 s.
+Reverse playback stops at the start and does not skip removed stretches.
+
+**R49. Up and Down.** The playhead goes to the previous or next edit point: split, removed stretch edge, speed
+change edge, mark on the picture edge, join, trimmed end, marked clip edge. Points within 0.05 s count once.
+
+**R50. Split and X.** A split is a mark on the Video lane (white rule), kept in timeline time, in undo, not an edit
+that changes the saved video. It cannot go in a trimmed-away stretch, within 0.2 s of a stretch's end (a join) or of
+another split. X picks the piece between the splits and the stretch's ends, and Delete removes it. The lane's
+accessibility label counts the splits.
+
+**R51. The Save sheet's "For".** Sharing (default: up to 1080p, H.264), Best quality (the recorded size, H.264), Small
+file (up to 720p, HEVC), as a segmented choice. "Format and size" is a disclosure holding the format (MP4 (H.264), MP4
+(HEVC, smaller), MOV) and size (Recorded size, 1080p, 720p); a hand-made combination leaves the choice unselected.
+
+**R52. Words.** "Save the edited video", Length, Name (default "<title> (edited)"), "It becomes a new recording next
+to this one. This one stays as it is.", and under the choice what it gives and "About 1.1 GB". No em dashes. Return
+saves, Esc cancels.
+
+**R53. The choice is real.** The shorter side of the saved picture is brought down to the limit, never up, both sides
+even (`SaveSizing.outputSize`); frames are scaled on the way to the hardware writer (`FrameScaler`). The encoder's
+bitrate is `SaveSizing.bitrate`: 0.8 bits per pixel with a 3 Mbit/s floor for H.264, 60% of that with a 1.5 Mbit/s floor
+for HEVC.
+
+**R54. The estimate.** Bitrate plus 128 kbit/s audio, over the saved length, in plain words. It replaces the old
+`AVAssetExportSession` estimate, which described a different encoder.
+
+### Status of P3
+
+Built with tests: R43 to R45, R47 to R50 (key mapping, shuttle, edit points, split and piece rules), R46 (the table
+names every key, no duplicates), R51 to R54 (choices, size, bitrate, estimate, words), and the frame scaler on a real
+pixel buffer. Drawn off screen, not unit tested: the shortcut sheet, the Save sheet in every state and the page with
+splits (`scripts/render/editor-p3.sh`, light and dark).
+
+Not checked in the running app: any key press (the monitor needs a real window), J / K / L on a real long-GOP take
+(reverse, and `canPlayReverse` false), Up and Down against a real marks file, Command-S through the real menu
+(Heresay's menu commands were not read for a clash), the sheets inside a real window (Return and Esc, the
+disclosure), a real save at 1080p and 720p (scaling, bitrate, HEVC, with crop, effects and layers), and VoiceOver on
+the new controls.
+
+Differences from the design: clicking between two splits does not pick the piece (X does; the lane has one click
+action for all lanes); H does nothing (as planned); Option-Left/Right is one frame (the accessibility text's
+Option-arrow clip move is not built); Small file says "up to 720p" and HEVC uses a lower bitrate rather than a fixed
+size target; the segmented control is the app's one control, shorter than the mock; the old three-way "Original /
+1080p / 720p" is now "Recorded size / 1080p / 720p" and now really changes the file (before, only the estimate did).

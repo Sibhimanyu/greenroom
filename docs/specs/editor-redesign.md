@@ -216,3 +216,90 @@ but "Mark as a clip" is P6; take join rules and chips are P6 (joined clips keep 
 segments); the zoom controls sit in the transport row, not a separate strip; Fit has no key yet
 (P3); the Remove / Speed / Blur pill still floats above the ruler (P2). A pick's length is announced
 and not yet drawn on the ruler.
+
+
+## P2: the page and the inspector
+
+The Edit page fills the screen: a viewer top left (with the mark pill over it and a transport under it), an
+inspector on the right, the lane timeline across the full width. What is selected decides what the inspector
+shows. It replaces "Your edits", the Effects popover, the floating Remove / Speed / Blur pill and both music
+popovers. Design: `.context/editor-design/design.md` sections 1, 3, 4, 9, 10 and the owner's full-screen report
+of 2026-11-29 (a 350 pt hole beside a 850 pt column). Rules: `App/Editor/EditorPageRules.swift`
+(`Tests/EditorPageRulesTests.swift`) and `App/Editor/InspectorRules.swift` (`Tests/InspectorRulesTests.swift`);
+views: `EditorPage.swift`, `EditorInspector.swift`.
+
+**R31. A fluid page, no gap.** The viewer column is the page width minus 16 padding each side, minus the
+inspector and a 16 gap. Nothing has a fixed maximum width: at 1512, 1920 and 2560 wide the gap between the viewer
+column and the inspector is the 16 gap (never over 24). The black viewer panel fills its column; the picture
+(16:9 or the take's own shape) is the largest that fits and sits centred in it, so surplus width is black
+viewer, not a hole.
+
+**R32. The timeline spans the full width.** Under the viewer and inspector, from the left padding to the right
+padding. Its height is its natural height (measured), at least 150 and at most 40% of the page, set by the
+divider by hand when dragged (kept per Mac, double click resets), and never so tall that the viewer falls under 120.
+Past the cap the lanes scroll.
+
+**R33. The inspector's width.** 320 from 1400 wide, 280 from 1100, and under 1100 it floats over the viewer
+column (the side-panel toggle shows and hides it). Under 960 the page is the stacked, scrolling layout built from
+the same parts. The inspector's height is the viewer's plus transport.
+
+**R34. What is selected decides the inspector.** Nothing (This video), a picked stretch, a removed stretch, a
+speed change, a blur, text or arrow, the music, a voice, a joined video. A clicked object wins over a picked
+stretch. The title is the subject; the mono subtitle is its times or length. Clicking the music clip or a voice's
+name selects it.
+
+**R35. A picked stretch lists what can be done to it,** grouped by what it touches. The whole video: Remove (⌫),
+Speed (the dial, inline, with Apply and Whole video). On the picture: Blur (B), Add text, Add an arrow (each arms a
+box to drag). Esc lets go. Nothing the pill and the Effects popover did is lost. The pick's times and length are
+also drawn on the ruler.
+
+**R36. Nothing selected is "This video".** A list of the edits, each row one click to select it (trim, removed
+stretches, speed, marks on the picture, crop, music, joined videos; trim and crop have a reset); or, when nothing is
+edited, the four hints. Sound: "Use separate voices" with its line (or "No separate voices: the meeting's own sound
+is used."). Picture: "Edit from layers" with its reason line, and, only for a recording that has recorded events,
+Click ripples, Keystrokes and Auto zoom. A footer is pinned: Original, Saves as, "Saving makes a new recording.
+This one stays as it is." An Edits / Transcript switch keeps the transcript reachable.
+
+**R37. Times are fields.** A removed stretch, a speed change and a blur, text or arrow show Starts and Ends as
+fields ("13:40", "1:02:09", seconds); Return or leaving the field applies it, a bad time puts the old one back, the
+other end gives way to keep the minimum length; each commit is one undo step.
+
+**R38. The settings pages.** Removed stretch: times, Put it back. Speed: the dial (0.25 to 8, one undo step per
+drag), times, For the whole video, Remove speed (red). Blur: what it covers, times, Delete (red). Text: the words,
+colour, times. Arrow: colour, times. Music: which part, fade, repeat, volume, where it starts, Take the music out
+(red). Voice: Mute, Solo, volume 0 to 200% with reset, Only this person. Joined video: length, move earlier or
+later, take it out (red). Destructive actions are red and last.
+
+**R39. The mark pill.** On the viewer, top left, glass, always dark: Select, Blur, Text, Arrow, a divider, Crop. The
+active tool is filled (Crop while cropping, the armed mark while a box waits, else Select). Crop's overlay and the
+placement overlays are as before.
+
+**R40. The transport.** Under the viewer: back 5 s, play, forward 5 s, the time, "Saves as" when edited, then
+Remove (or Put back for a picked removed stretch), Speed (picks 10 s from the playhead when nothing is picked, then
+opens the dial), Add music... (or Music: its page), Add a take... (the join list), and the zoom controls. Under 960
+pt of column the words drop to icons with their keys. The tool row, its Trim menu (the ends and [ ] stay) and the
+audio chip are gone.
+
+**R41. Undo.** Every inspector edit goes through the P0 history: one step per commit (times, delete, remove),
+one per burst for sliders and typing (the same coalescing as the music and the voice mix).
+
+**R42. Looks and words.** Tokens only (`Brand.green`, `Brand.buttonFill` behind white words, `Brand.text` for green
+words, `EditorTheme.danger`); eyebrows are `EditorPanelHeader`; times in monospaced digits; no em dashes. Rendered
+off screen, light and dark (`scripts/render/editor-p2.sh`).
+
+### Status of P2
+
+Built with tests (`EditorPageRulesTests`, `InspectorRulesTests`): R31 to R33 (layout at 1180, 1512, 1920, 2560,
+gap at most 24, full-width timeline, heights, fold), R34 to R36, R39, R40 (labels rule) and R37 (time parsing) as
+pure rules. Built and compiling, drawn off screen but not unit tested: every inspector page and the page itself
+(`scripts/render/editor-p2.sh`: nothing selected, a range, a blur, the music at 1512 and 1180 light and dark; a
+voice, a removed stretch, a speed change, the speed dial open; 1920 and 2560 wide). Not checked in the running app:
+clicking the music clip or a voice name, typing in the time fields, the divider drag, the toolbar title (it moved
+into the toolbar's navigation slot), the floating inspector under 1100, the narrow stacked layout, glass on the mark
+pill (the render has no glass), real playback in the viewer, and Esc and Delete with the inspector open.
+
+Differences from the design: the camera group, Mark as a clip and the Take page are P4 and P6 (absent); the
+transport has no Split (B), P3; the viewer's black panel fills its column instead of leaving a margin, so no width is
+wasted; the Edits / Transcript switch sits at the top of the inspector (the design has no home for the transcript);
+"Add a take..." still opens today's join list (P6 reshapes it); the inspector has no Save sheet change (P3). The old
+`SessionDetailRules.editBlock*` rules stay with their P0 tests though the page now uses `EditorPageRules`.

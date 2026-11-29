@@ -420,8 +420,11 @@ struct SessionInspectorModel {
         let id: URL
         /// The whole name, for a tooltip.
         let label: String
-        /// What the page's small take switch says: "Take 1", "Clip 2".
+        /// What the Takes and Clips rows say: "Take 1", "Clip 2".
         var short: String = ""
+        var isClip = false
+        /// Seconds, once known.
+        var length: Double?
     }
 
     struct UploadLine {

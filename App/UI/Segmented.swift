@@ -260,6 +260,9 @@ struct GreenroomUnderlineTabs<Value: Hashable, Label: View>: View {
                 .fontWeight(on ? .semibold : .regular)
                 .foregroundStyle(on || hovered == option ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
                 .lineLimit(1)
+                // Never narrower than its own word: a long label takes its
+                // width and the short ones share the rest.
+                .fixedSize(horizontal: true, vertical: false)
                 .padding(.horizontal, 8)
                 .frame(maxWidth: .infinity)
                 .frame(height: 30)

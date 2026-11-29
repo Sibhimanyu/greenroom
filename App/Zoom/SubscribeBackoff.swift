@@ -61,11 +61,78 @@ struct ElementWatch {
     /// VideoArrival asked for this element to be replaced; the owner's next
     /// pass retires it and makes a fresh one.
     var freshPending = false
+    /// R2.7: when `userid` was set (the element's first request), and the plan
+    /// made once its view was on screen. With a plan, the only later request is
+    /// the one setResolution it may hold, at `resolutionDue`.
+    var userSetAt: Date?
+    var plan: VideoFirstAsk.Plan?
+    var resolutionDue: Date?
+    /// The last request made on this element, for the refusal that follows it.
+    var lastRequest: VideoRequestKind?
+    var lastRequestAt: Date?
+    /// R7.6: the refusal in force was code 7 with a quick retry left, and what it refused.
+    var quickRefusal = false
+    var quickRetries = 0
+    var refusedRequest: VideoRequestKind?
+
+    init(notBefore: Date = .distantPast, userSetAt: Date? = nil) {
+        self.notBefore = notBefore
+        self.userSetAt = userSetAt
+        if let userSetAt { noteRequest(.user, at: userSetAt) }
+    }
+
+    mutating func noteRequest(_ kind: VideoRequestKind, at now: Date) {
+        lastRequest = kind
+        lastRequestAt = now
+    }
+
+    /// The plan, made once the view is on screen. A `.lower` plan's setResolution
+    /// is then due at its time; a `.sizeOnly` plan asks nothing more.
+    mutating func apply(_ plan: VideoFirstAsk.Plan) {
+        self.plan = plan
+        if case .lower(_, let at) = plan { resolutionDue = at } else { resolutionDue = nil }
+    }
+
+    /// Whether the plan's setResolution is due now.
+    func resolutionIsDue(at now: Date) -> Bool {
+        guard plan != nil, let due = resolutionDue, refusedUntil == nil else { return false }
+        return now >= due
+    }
+
+    /// A new person on the same element (R2.6): one request, the `userid`. A
+    /// resolution already pinned stays; none is asked again.
+    static func afterUserSwitch(at now: Date) -> ElementWatch {
+        var w = ElementWatch(userSetAt: now)
+        w.resolutionSet = true
+        return w
+    }
+
+    /// Zoom refused the last request. Returns how long to wait before acting
+    /// (R7.6): code 7 on a setResolution means "slow down", so while quick retries
+    /// are left the wait is the per-element spacing (R3.2), not W; anything else
+    /// waits W (R7.1).
+    @discardableResult
+    mutating func noteRefusal(code: Int, at now: Date, backoffDelay: TimeInterval) -> TimeInterval {
+        subscribed = false
+        lastRefusalAt = now
+        refusedRequest = lastRequest
+        // Only a refused setResolution can be asked again on the same element; a
+        // refused `userid` waits W for a fresh element as before (R7.2), since a
+        // surface with no drawing check cannot tell whether it draws (R7.5).
+        quickRefusal = code == ElementRecovery.slowDownCode && lastRequest == .resolution
+            && quickRetries < ElementRecovery.maxQuickRetries
+        let wait = quickRefusal ? ElementRecovery.quickRetryWait : ElementRecovery.refusalWait(backoffDelay)
+        refusedUntil = now.addingTimeInterval(wait)
+        return wait
+    }
 
     /// Video is showing: whatever refused it, it got there. Not a fault.
     mutating func recoveredByVideo() {
         subscribed = true
         refusedUntil = nil
+        quickRefusal = false
+        // R7.6: drawing (or an avatar) is never asked again, not even the refused tier change.
+        resolutionDue = nil
     }
 
     /// Ask again on this same element (its one patient retry), repeating the
@@ -74,10 +141,15 @@ struct ElementWatch {
     /// subscribed by `userid` the only request made was setResolution, and that
     /// is what Zoom refused (2026-11-26 02:14Z), so it is asked again.
     mutating func readyToRetry() {
-        retried = true
+        if quickRefusal { quickRetries += 1 } else { retried = true }
+        quickRefusal = false
         subscribed = false
         refusedUntil = nil
-        if subscribedByUserID {
+        if plan != nil {
+            // R7.6: only the plan's setResolution is ever asked again; a refused
+            // `userid` is a fresh element (ElementRecovery.decide), never a retry here.
+            if refusedRequest == .resolution { resolutionDue = .distantPast }
+        } else if subscribedByUserID {
             resolutionSet = false
             resolutionTries = 0
         }
@@ -118,6 +190,8 @@ struct ElementWatch {
             w.subscribed = false
             w.refusedUntil = stored.refusedUntil
             w.lastRefusalAt = at
+            w.quickRefusal = stored.quickRefusal
+            w.refusedRequest = stored.refusedRequest
         }
         return w
     }
@@ -168,13 +242,29 @@ enum ElementRecovery {
     /// off, a fresh element would draw the same) forgets the refusal. Video or
     /// None gets one patient retry on the same element (`readyToRetry` repeats
     /// the refused request), and only then a fresh one.
-    static func decide(watch: ElementWatch, now: Date, rebuilds: Int, showing: RenderedKind = .none) -> Action {
+    ///
+    /// R7.6 (2026-11-29): a code 7 is asked again after `quickRetryWait`, up to
+    /// `maxQuickRetries` times, and only a refused setResolution is asked again on
+    /// the same element; a refused `userid` or subscribe gets a fresh element
+    /// (R7.2). An element the pixel check sees drawing (`drawing`, R6.2) is never
+    /// retried or rebuilt: the refusal is forgotten.
+    static func decide(watch: ElementWatch, now: Date, rebuilds: Int, showing: RenderedKind = .none,
+                       drawing: Bool = false) -> Action {
         guard let until = watch.refusedUntil else { return .fine }
-        if showing == .avatar { return .recovered }
+        if showing == .avatar || drawing { return .recovered }
         guard now >= until else { return .wait }
-        if !watch.retried { return .retry }
+        // A refusal of unknown kind keeps the old rule: one retry on the same element.
+        let sameElement = watch.refusedRequest.map { $0 == .resolution } ?? true
+        if watch.quickRefusal || !watch.retried, sameElement { return .retry }
         return rebuilds >= maxRebuilds ? .giveUp : .rebuild
     }
+
+    /// ZoomSDKVideoSubscribe_Fail_TooFrequentCall: "slow down".
+    static let slowDownCode = 7
+    /// R7.6: a code 7 is asked again after the per-element spacing (R3.2)...
+    static let quickRetryWait: TimeInterval = 2
+    /// ...at most this many times in a row; then the patient path (W, R7.1).
+    static let maxQuickRetries = 3
 
     /// A refusal is waited out at least this long before anything is done
     /// about it: the SDK often delivers the video anyway.

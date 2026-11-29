@@ -441,6 +441,8 @@ targets:
       - path: App/Zoom/VideoBudget.swift
       - path: App/Recording/StageEncoderRules.swift
       - path: App/Zoom/SubscribeBackoff.swift
+      - path: App/Zoom/VideoSubscriptionRules.swift
+      - path: App/Zoom/VideoDrawing.swift
       - path: App/Zoom/VideoProbeScript.swift
       - path: App/Zoom/VideoProbeRunner.swift
       - path: App/Zoom/RecentSpeakers.swift

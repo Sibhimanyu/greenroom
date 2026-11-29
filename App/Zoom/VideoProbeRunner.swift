@@ -182,56 +182,9 @@ struct VideoProbeRunner {
 
 // MARK: - The drawing signal
 
-/// A small grid of luminance values (0...255) read from our own window where a slot sits.
-struct ProbePixels: Equatable {
-    var lumas: [UInt8]
-
-    var mean: Double {
-        guard !lumas.isEmpty else { return 0 }
-        return Double(lumas.reduce(0) { $0 + Int($1) }) / Double(lumas.count)
-    }
-
-    /// Standard deviation: how much texture there is.
-    var spread: Double {
-        guard !lumas.isEmpty else { return 0 }
-        let m = mean
-        let v = lumas.reduce(0.0) { $0 + pow(Double($1) - m, 2) } / Double(lumas.count)
-        return v.squareRoot()
-    }
-
-    /// Mean absolute difference, cell by cell: how much the picture moved.
-    func difference(to other: ProbePixels) -> Double {
-        let n = min(lumas.count, other.lumas.count)
-        guard n > 0 else { return 0 }
-        var total = 0
-        for i in 0..<n { total += abs(Int(lumas[i]) - Int(other.lumas[i])) }
-        return Double(total) / Double(n)
-    }
-}
-
-enum ProbeDrawJudgement: String, Equatable {
-    /// The picture changes between samples: frames are arriving.
-    case drawing
-    /// Texture, but no change: an avatar, a name card or a frozen frame.
-    case still
-    /// Flat and dark: nothing is drawn.
-    case dark
-    /// Fewer than two samples.
-    case unknown
-}
-
-enum ProbeDrawJudge {
-    /// Below this mean and spread every sample counts as dark.
-    static let darkMean = 24.0
-    static let darkSpread = 6.0
-    /// A mean change per cell above this between two samples counts as movement.
-    static let moved = 1.5
-
-    static func decide(_ samples: [ProbePixels]) -> ProbeDrawJudgement {
-        guard samples.count >= 2 else { return .unknown }
-        if samples.allSatisfy({ $0.mean < darkMean && $0.spread < darkSpread }) { return .dark }
-        let moves = zip(samples, samples.dropFirst()).map { $0.difference(to: $1) }
-        return (moves.max() ?? 0) > moved ? .drawing : .still
-    }
-}
+// The judge now lives in VideoDrawing.swift (the live owner uses it too, R6.2);
+// the probe keeps its own names for it.
+typealias ProbePixels = VideoPixels
+typealias ProbeDrawJudgement = VideoDrawJudgement
+typealias ProbeDrawJudge = VideoDrawJudge
 #endif

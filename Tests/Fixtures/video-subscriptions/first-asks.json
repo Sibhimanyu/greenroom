@@ -1,0 +1,707 @@
+{
+ "source": "Greenroom-video.log since 2026-11-23T07:36Z, remote elements with a setResolution",
+ "units": "seconds since the element's userid (whole log seconds); codes as logged",
+ "elements": [
+  {
+   "owner": "stage",
+   "heightPt": null,
+   "wish": 720,
+   "resolution": [
+    [
+     0,
+     1
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 333,
+   "wish": 720,
+   "resolution": [
+    [
+     94,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     94,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "stage",
+   "heightPt": null,
+   "wish": 720,
+   "resolution": [
+    [
+     1,
+     0
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "stage",
+   "heightPt": null,
+   "wish": 720,
+   "resolution": [
+    [
+     0,
+     1
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 473,
+   "wish": 720,
+   "resolution": [
+    [
+     0,
+     0
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "stage",
+   "heightPt": null,
+   "wish": 720,
+   "resolution": [
+    [
+     1,
+     0
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "stage",
+   "heightPt": null,
+   "wish": 720,
+   "resolution": [
+    [
+     1,
+     0
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 473,
+   "wish": 720,
+   "resolution": [
+    [
+     0,
+     0
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 473,
+   "wish": 720,
+   "resolution": [
+    [
+     1,
+     0
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 473,
+   "wish": 720,
+   "resolution": [
+    [
+     1,
+     0
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 333,
+   "wish": 720,
+   "resolution": [
+    [
+     1,
+     1
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 333,
+   "wish": 720,
+   "resolution": [
+    [
+     2,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     2,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 333,
+   "wish": 720,
+   "resolution": [
+    [
+     0,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     0,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 333,
+   "wish": 720,
+   "resolution": [
+    [
+     0,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     0,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "stage",
+   "heightPt": null,
+   "wish": 720,
+   "resolution": [
+    [
+     1,
+     0
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 333,
+   "wish": 720,
+   "resolution": [
+    [
+     0,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     0,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 333,
+   "wish": 720,
+   "resolution": [
+    [
+     1,
+     1
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 333,
+   "wish": 720,
+   "resolution": [
+    [
+     2,
+     0
+    ],
+    [
+     10,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     2,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 333,
+   "wish": 720,
+   "resolution": [
+    [
+     1,
+     0
+    ],
+    [
+     9,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     1,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 333,
+   "wish": 720,
+   "resolution": [
+    [
+     1,
+     0
+    ],
+    [
+     9,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     1,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "stage",
+   "heightPt": null,
+   "wish": 720,
+   "resolution": [
+    [
+     1,
+     1
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 559,
+   "wish": 720,
+   "resolution": [
+    [
+     0,
+     1
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 559,
+   "wish": 720,
+   "resolution": [
+    [
+     2,
+     0
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "stage",
+   "heightPt": null,
+   "wish": 720,
+   "resolution": [
+    [
+     3,
+     0
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 559,
+   "wish": 720,
+   "resolution": [
+    [
+     0,
+     0
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "stage",
+   "heightPt": null,
+   "wish": 720,
+   "resolution": [
+    [
+     0,
+     1
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "stage",
+   "heightPt": null,
+   "wish": 720,
+   "resolution": [
+    [
+     2,
+     0
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "stage",
+   "heightPt": null,
+   "wish": 720,
+   "resolution": [
+    [
+     0,
+     1
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "stage",
+   "heightPt": null,
+   "wish": 720,
+   "resolution": [
+    [
+     2,
+     0
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "tile",
+   "heightPt": null,
+   "wish": 180,
+   "resolution": [
+    [
+     1,
+     1
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "tile",
+   "heightPt": null,
+   "wish": 180,
+   "resolution": [
+    [
+     2,
+     1
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "tile",
+   "heightPt": null,
+   "wish": 180,
+   "resolution": [
+    [
+     2,
+     0
+    ],
+    [
+     10,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     2,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "tile",
+   "heightPt": null,
+   "wish": 180,
+   "resolution": [
+    [
+     2,
+     0
+    ],
+    [
+     10,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     2,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "stage",
+   "heightPt": null,
+   "wish": 720,
+   "resolution": [
+    [
+     0,
+     0
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "stage",
+   "heightPt": null,
+   "wish": 720,
+   "resolution": [
+    [
+     1,
+     1
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "tile",
+   "heightPt": null,
+   "wish": 180,
+   "resolution": [
+    [
+     1,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     1,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "tile",
+   "heightPt": null,
+   "wish": 180,
+   "resolution": [
+    [
+     2,
+     1
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "tile",
+   "heightPt": null,
+   "wish": 180,
+   "resolution": [
+    [
+     2,
+     0
+    ],
+    [
+     10,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     2,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "stage",
+   "heightPt": null,
+   "wish": 720,
+   "resolution": [
+    [
+     0,
+     1
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "tile",
+   "heightPt": null,
+   "wish": 180,
+   "resolution": [
+    [
+     0,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     0,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "tile",
+   "heightPt": null,
+   "wish": 180,
+   "resolution": [
+    [
+     1,
+     1
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "tile",
+   "heightPt": null,
+   "wish": 180,
+   "resolution": [
+    [
+     2,
+     0
+    ],
+    [
+     10,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     2,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "view:activeSpeaker/stage",
+   "heightPt": 559,
+   "wish": 720,
+   "resolution": [
+    [
+     0,
+     0
+    ],
+    [
+     8,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     0,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "view:gallery/user",
+   "heightPt": 154,
+   "wish": 90,
+   "resolution": [
+    [
+     1,
+     0
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "view:gallery/user",
+   "heightPt": 154,
+   "wish": 90,
+   "resolution": [
+    [
+     2,
+     0
+    ]
+   ],
+   "refusals": []
+  },
+  {
+   "owner": "view:multiSpeaker/place",
+   "heightPt": 252,
+   "wish": 360,
+   "resolution": [
+    [
+     0,
+     0
+    ],
+    [
+     8,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     0,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "view:gallery/user",
+   "heightPt": 154,
+   "wish": 90,
+   "resolution": [
+    [
+     0,
+     0
+    ],
+    [
+     8,
+     0
+    ]
+   ],
+   "refusals": [
+    [
+     0,
+     7
+    ]
+   ]
+  },
+  {
+   "owner": "view:gallery/user",
+   "heightPt": 154,
+   "wish": 90,
+   "resolution": [
+    [
+     1,
+     0
+    ]
+   ],
+   "refusals": []
+  }
+ ]
+}

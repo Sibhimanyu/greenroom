@@ -25,13 +25,14 @@ struct MeetingViewPerson: Equatable, Identifiable {
     var videoOn = true
     var speaking = false
     var handUp = false
+    var recording = false
     var isHost = false
     var isCoHost = false
     var isSpotlighted = false
 
     var tile: MeetingTileModel {
         MeetingTileModel(name: name, isMe: isMe, muted: muted && hasAudio, videoOn: videoOn,
-                         speaking: speaking, handUp: handUp, selected: false)
+                         speaking: speaking, handUp: handUp, recording: recording, selected: false)
     }
 }
 

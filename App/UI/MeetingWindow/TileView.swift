@@ -136,7 +136,7 @@ final class TileView: NSView {
         chrome.apply(MeetingTileModel(name: entry.name, isMe: entry.isMyself,
                                       muted: entry.isMuted && entry.hasJoinedAudio, videoOn: entry.videoOn,
                                       speaking: entry.isTalking, handUp: entry.isRaisingHand,
-                                      selected: isSelected))
+                                      recording: entry.isRecordingLocally, selected: isSelected))
         needsLayout = true
         layoutStates()
     }

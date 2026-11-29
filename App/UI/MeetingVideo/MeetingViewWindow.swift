@@ -685,8 +685,8 @@ enum MeetingViewWindows {
 
     private static func person(_ e: ZoomMeetingSDKClient.RosterEntry) -> MeetingViewPerson {
         MeetingViewPerson(id: e.id, name: e.name, isMe: e.isMyself, muted: e.isMuted, hasAudio: e.hasJoinedAudio,
-                          videoOn: e.videoOn, speaking: e.isTalking, handUp: e.isRaisingHand, isHost: e.isHost,
-                          isCoHost: e.isCoHost, isSpotlighted: e.isSpotlighted)
+                          videoOn: e.videoOn, speaking: e.isTalking, handUp: e.isRaisingHand, recording: e.isRecordingLocally,
+                          isHost: e.isHost, isCoHost: e.isCoHost, isSpotlighted: e.isSpotlighted)
     }
 
     private static func makeSnapshot(client: ZoomMeetingSDKClient, roster: [ZoomMeetingSDKClient.RosterEntry],

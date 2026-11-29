@@ -69,6 +69,8 @@ final class MeetingControlsModel: ObservableObject {
     let coordinator: CoordinatorController
     private var timer: Timer?
     private var chatSub: AnyCancellable?
+    /// Someone asking to record the meeting: the island's Allow / Deny (participant-recording R2).
+    private var recordNotice: RecordRequestNotice?
     private var ticks = 0
     /// Incoming messages the teacher has had the chance to read.
     private var seenIncoming = 0
@@ -88,6 +90,10 @@ final class MeetingControlsModel: ObservableObject {
         }
         client.roomEvents.onChange = redraw
         client.shareViewer.onChange = redraw
+        let notice = RecordRequestNotice(events: client.recordingEvents)
+        recordNotice = notice
+        client.recordingEvents.onRequestsChanged = { notice.sync() }
+        client.recordingEvents.onNote = { coordinator.log($0 + ".") }
         client.roomEvents.onWaitingJoin = { [weak self] person, total in
             let words = WaitingRoomWords.joined(person.name, total: total)
             // A click on the island opens the Meeting window on People, wherever
@@ -112,6 +118,10 @@ final class MeetingControlsModel: ObservableObject {
         let client = coordinator.zoomChatClient
         client.roomEvents.onChange = nil
         client.roomEvents.onWaitingJoin = nil
+        client.recordingEvents.onRequestsChanged = nil
+        client.recordingEvents.onNote = nil
+        recordNotice?.sync()
+        recordNotice = nil
         client.shareViewer.onChange = nil
     }
 

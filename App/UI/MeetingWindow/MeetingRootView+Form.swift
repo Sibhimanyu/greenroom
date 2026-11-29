@@ -306,7 +306,8 @@ extension MeetingRootView {
             if entry.isHost { name += " \u{00B7} host" } else if entry.isCoHost { name += " \u{00B7} co-host" }
             stageName.stringValue = name
             stageChrome.apply(MeetingTileModel(name: entry.name, muted: entry.isMuted && entry.hasJoinedAudio,
-                                               videoOn: entry.videoOn, speaking: entry.isTalking, handUp: entry.isRaisingHand))
+                                               videoOn: entry.videoOn, speaking: entry.isTalking, handUp: entry.isRaisingHand,
+                                               recording: entry.isRecordingLocally))
         }
         updateMeetingTopBar()
     }

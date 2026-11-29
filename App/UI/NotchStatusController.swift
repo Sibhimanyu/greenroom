@@ -236,6 +236,31 @@ final class NotchStatusController {
         enqueue(.prompt(prompt))
     }
 
+    /// Swaps one prompt for another in one step, so the island never closes between
+    /// them (the record request's "and 2 more" changes while it shows). The old
+    /// prompt's handlers are dropped without running; the new one takes its place
+    /// at the front when the old one had the floor.
+    func replacePrompt(_ oldID: UUID?, with prompt: IslandPrompt,
+                       onUpload: @escaping () -> Void, onDismiss: @escaping () -> Void) {
+        var hadFloor = false
+        if let oldID {
+            hadFloor = queue.current?.id == oldID
+            queue.remove { $0.id == oldID }
+            prompts[oldID] = nil
+        }
+        prompts[prompt.id] = PromptHandlers(onUpload: onUpload, onDismiss: onDismiss)
+        if hadFloor { queue.enqueueFirst(.prompt(prompt)) } else { queue.enqueue(.prompt(prompt)) }
+        if !retracting { queue.promote() }
+        refresh()
+    }
+
+    /// Takes one prompt away without answering it (its handlers do not run).
+    func removePrompt(_ id: UUID) {
+        let gone = queue.remove { $0.id == id }
+        prompts[id] = nil
+        afterRemoval(gone)
+    }
+
     /// Takes every upload prompt away. `answered` false runs their dismiss handlers.
     func hidePrompts(answered: Bool) {
         let gone = queue.remove { if case .prompt = $0 { return true } else { return false } }
@@ -826,16 +851,18 @@ private struct NotchPillView: View {
         // The upload leaves this Mac: amber, not green (DESIGN.md). A confirm
         // ends something for other people: red, like Zoom's End.
         let confirm = prompt.style == .confirm
+        let request = prompt.style == .request
         let tint: Color = confirm ? Color(nsColor: .systemRed) : Brand.net
         return HStack(spacing: 12) {
-            Image(systemName: confirm ? "phone.down.fill" : "play.rectangle.fill")
+            Image(systemName: confirm ? "phone.down.fill" : (request ? "record.circle" : "play.rectangle.fill"))
                 .font(.system(size: confirm ? 22 : 26))
                 .foregroundStyle(tint)
                 .frame(width: 32)
             VStack(alignment: .leading, spacing: 3) {
                 Text(prompt.title)
                     .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
+                    .lineLimit(request ? 2 : 1)
+                    .fixedSize(horizontal: false, vertical: request)
                 Text(prompt.detail)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)

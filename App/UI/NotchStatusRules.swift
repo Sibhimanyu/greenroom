@@ -330,7 +330,9 @@ struct IslandPrompt: Equatable {
     /// The button that answers no; it is also what a timeout counts as.
     var dismissTitle = "Not now"
 
-    enum Style: Equatable { case upload, confirm }
+    /// `.request`: someone in the meeting asks to record it (participant-recording R2);
+    /// the title may run to two lines.
+    enum Style: Equatable { case upload, confirm, request }
 }
 
 enum IslandMessage: Equatable {

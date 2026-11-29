@@ -194,6 +194,13 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         return "el=" + String(bits & 0xFFFFFF, radix: 16)
     }
 
+    /// "1.23s", or "none".
+    static func since(_ date: Date?, _ now: Date) -> String {
+        date.map { String(format: "%.2fs", now.timeIntervalSince($0)) } ?? "none"
+    }
+
+    static func seconds(_ s: TimeInterval) -> String { String(format: "%gs", s) }
+
     /// The SDK's data type as the plain value the pure rules take.
     static func renderedKind(_ type: VideoRenderDataType) -> RenderedKind {
         type == VideoRenderDataType_Video ? .video : type == VideoRenderDataType_Avatar ? .avatar : .none
@@ -264,25 +271,66 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// code 7.
     var subscribeThrottle = SubscribeThrottle()
 
+    /// The SDK's resolution for a tier.
+    static func sdkResolution(_ tier: VideoTier) -> ZoomSDKVideoRenderResolution {
+        switch tier {
+        case .p90: return ZoomSDKVideoRenderResolution_90p
+        case .p180: return ZoomSDKVideoRenderResolution_180p
+        case .p360: return ZoomSDKVideoRenderResolution_360p
+        case .p720: return ZoomSDKVideoRenderResolution_720p
+        }
+    }
+
+    /// The tier for one of the SDK's resolutions (1080p is held as 720p, R5.1).
+    static func videoTier(_ resolution: ZoomSDKVideoRenderResolution) -> VideoTier {
+        switch resolution {
+        case ZoomSDKVideoRenderResolution_90p: return .p90
+        case ZoomSDKVideoRenderResolution_180p: return .p180
+        case ZoomSDKVideoRenderResolution_360p: return .p360
+        default: return .p720
+        }
+    }
+
+    /// The view's size in backing pixels, for the size level (R5.2) and the log.
+    static func backingSize(_ element: ZoomSDKVideoElement) -> CGSize {
+        let view = element.getVideoView()
+        return view.convertToBacking(view.bounds).size
+    }
+
     /// One paced step toward subscribing `element`. Each call makes at most one
-    /// SDK call and then waits for the next slot, so setResolution, its retry
-    /// and the subscribe are never in the same breath. Returns the subscribe
-    /// result and the setResolution code once the subscribe step was reached;
-    /// nil while it is still pacing or setting the resolution.
+    /// SDK call and then waits for the next slot. Returns the setResolution code
+    /// and the subscribe result once the element counts as subscribed; nil while
+    /// it is still pacing or setting the resolution.
+    ///
     /// `implicit` is true when the data type was not None: setting `userid`
-    /// already subscribed the element, so no subscribeVideo(true) was made and
-    /// `result` is a success the callers treat like an accepted ask.
+    /// already subscribed the element (R2.7). Then nothing more is asked unless
+    /// the plan needs a lower tier than the view's size gives, and that one
+    /// setResolution waits `VideoFirstAsk.lowerAfter` after the userid
+    /// (`paceLowering`): asked 0 to 2 s after it, Zoom refused it with code 7 in
+    /// 17 of the 18 refusals since 344e42b (E3.12). `-1` as the code: none asked.
     func paceSubscribe(_ element: ZoomSDKNormalVideoElement, watch: inout ElementWatch,
-                       asked: ZoomSDKVideoRenderResolution, label: String)
+                       wish: VideoTier, ownVideo: Bool = false, label: String)
         -> (set: Int, result: ZoomSDKError, implicit: Bool)? {
-        guard subscribeThrottle.claim(at: Date()) else { return nil }
+        let now = Date()
+        guard subscribeThrottle.claim(at: now) else { return nil }
         if element.getDataType() != VideoRenderDataType_None {
-            // Already subscribed by userid: neither setResolution nor showVideo
-            // is a subscribe call, so they share this one slot.
-            if !watch.resolutionSet {
-                let set = element.setResolution(asked)
-                watch.resolutionCode = Int(set.rawValue)
+            if watch.plan == nil, !watch.resolutionSet {
+                let px = Self.backingSize(element)
+                let userAt = watch.userSetAt ?? now
+                let plan = VideoFirstAsk.plan(wish: wish, heightPixels: Double(px.height), ownVideo: ownVideo, userSetAt: userAt)
+                watch.apply(plan)
                 watch.resolutionSet = true
+                watch.resolutionCode = -1
+                Self.videoLog("\(label) \(Self.tag(element)) plan=\(Self.describe(plan, since: userAt)) wish=\(wish.rawValue)p"
+                    + " viewPx=\(Int(px.width))x\(Int(px.height)) sinceUser=\(String(format: "%.2f", now.timeIntervalSince(userAt)))s")
+            }
+            if watch.resolutionIsDue(at: now), let tier = watch.plan?.tier {
+                let set = element.setResolution(Self.sdkResolution(tier))
+                watch.resolutionCode = Int(set.rawValue)
+                watch.resolutionDue = nil
+                watch.noteRequest(.resolution, at: now)
+                Self.videoLog("\(label) \(Self.tag(element)) request=setResolution tier=\(tier.rawValue)p rc=\(set.rawValue)"
+                    + " sinceUser=\(String(format: "%.2f", now.timeIntervalSince(watch.userSetAt ?? now)))s (asked again after a refusal)")
             }
             watch.noteSubscribedByUserID(showing: Self.renderedKind(element.getDataType()))
             Self.videoLog("\(label) \(Self.tag(element)) already subscribed by userid"
@@ -290,7 +338,8 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
             return (watch.resolutionCode, ZoomSDKError_Success, true)
         }
         if !watch.resolutionSet {
-            let set = element.setResolution(asked)
+            let set = element.setResolution(Self.sdkResolution(ownVideo ? min(wish, .p360) : wish))
+            watch.noteRequest(.resolution, at: now)
             watch.resolutionCode = Int(set.rawValue)
             if set != ZoomSDKError_Success, watch.resolutionTries < 1 {
                 watch.resolutionTries += 1
@@ -300,15 +349,42 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
             watch.resolutionSet = true
             return nil
         }
+        watch.noteRequest(.subscribe, at: now)
         return (watch.resolutionCode, element.subscribeVideo(true), false)
+    }
+
+    /// R2.7: the plan's one setResolution, once it is due and the element is
+    /// subscribed and on screen. True when it was made (the caller notes it).
+    @discardableResult
+    func paceLowering(_ element: ZoomSDKNormalVideoElement, watch: inout ElementWatch, label: String) -> Bool {
+        let now = Date()
+        guard watch.subscribed, watch.resolutionIsDue(at: now), let tier = watch.plan?.tier,
+              element.getVideoView().window?.isVisible == true, subscribeThrottle.claim(at: now) else { return false }
+        let set = element.setResolution(Self.sdkResolution(tier))
+        watch.resolutionCode = Int(set.rawValue)
+        watch.resolutionDue = nil
+        watch.noteRequest(.resolution, at: now)
+        let px = Self.backingSize(element)
+        Self.videoLog("\(label) \(Self.tag(element)) request=setResolution tier=\(tier.rawValue)p rc=\(set.rawValue)"
+            + " viewPx=\(Int(px.width))x\(Int(px.height)) sinceUser=\(String(format: "%.2f", now.timeIntervalSince(watch.userSetAt ?? now)))s")
+        return true
+    }
+
+    /// A plan in the log's words.
+    static func describe(_ plan: VideoFirstAsk.Plan, since userAt: Date) -> String {
+        switch plan {
+        case .sizeOnly(let t): return "sizeOnly(\(t.rawValue)p, no setResolution)"
+        case .lower(let t, let at): return "lower(\(t.rawValue)p at +\(String(format: "%.1f", at.timeIntervalSince(userAt)))s)"
+        }
     }
 
     /// The decision for an element. An avatar (camera off) is never retried or
     /// rebuilt, a fresh one would show the same. Video is not proof of frames:
     /// a refused element that reports it is retried, then rebuilt.
-    func recoveryAction(_ element: ZoomSDKNormalVideoElement, watch: ElementWatch, now: Date, rebuilds: Int) -> ElementRecovery.Action {
+    func recoveryAction(_ element: ZoomSDKNormalVideoElement, watch: ElementWatch, now: Date, rebuilds: Int,
+                        drawing: Bool = false) -> ElementRecovery.Action {
         ElementRecovery.decide(watch: watch, now: now, rebuilds: rebuilds,
-                               showing: Self.renderedKind(element.getDataType()))
+                               showing: Self.renderedKind(element.getDataType()), drawing: drawing)
     }
 
     /// A view rendering one participant, reused across layout passes. Made
@@ -359,21 +435,22 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
             let asked = Self.resolution(for: frame,
                                         openStreams: participantElements.count - 1,
                                         hero: hero)
-            if let (setCode, result, implicit) = paceSubscribe(existing, watch: &watch, asked: asked, label: "tile user=\(userID)") {
+            if let (setCode, result, implicit) = paceSubscribe(existing, watch: &watch, wish: Self.videoTier(asked), label: "tile user=\(userID)") {
                 if result == ZoomSDKError_Success {
                     _ = existing.showVideo(true)
                     watch.subscribed = true
                     watch.subscribedAt = now
                 } else {
                     let step = tileBackoff[userID, default: SubscribeBackoff()].failed(at: now)
-                    watch.refusedUntil = now.addingTimeInterval(ElementRecovery.refusalWait(step.delay))
-                    watch.lastRefusalAt = now
+                    watch.noteRefusal(code: Int(result.rawValue), at: now, backoffDelay: step.delay)
                 }
                 Self.videoLog("tile \(implicit ? "implicit subscribe" : "subscribe") user=\(userID) \(Self.tag(existing)) setResolution=\(setCode)"
                     + " asked=\(asked.rawValue) result=\(result.rawValue)"
                     + " dataType=\(existing.getDataType().rawValue) sublayers=\(Self.sublayers(existing))"
                     + " others=\(otherHolders(of: userID, except: existing))")
             }
+        } else if existing.getVideoView().window?.isVisible == true {
+            paceLowering(existing, watch: &watch, label: "tile user=\(userID)")
         }
         // Merged, not overwritten: a callback during the SDK calls above wrote tileWatch, not this copy.
         tileWatch[userID] = ElementWatch.merged(pass: watch, stored: tileWatch[userID] ?? ElementWatch())
@@ -395,7 +472,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         // shows the view, and calls subscribeVideo only if dataType is None.
         participantElements[userID] = element
         lastRequestedFrame[userID] = frame
-        tileWatch[userID] = ElementWatch(notBefore: notBefore)
+        tileWatch[userID] = ElementWatch(notBefore: notBefore, userSetAt: Date())
         let info = ZoomSDK.shared().getMeetingService()?
             .getMeetingActionController().getUserByUserID(userID)
         Self.videoLog("tile created user=\(userID) \(Self.tag(element))"
@@ -499,9 +576,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
             let old = stageUserID ?? 0
             element.userid = userID
             stageUserID = userID
-            var fresh = ElementWatch()
-            fresh.resolutionSet = true
-            stageWatch = fresh
+            stageWatch = ElementWatch.afterUserSwitch(at: now)
             resetStageRecovery()
             nextStageSwitchAt = now.addingTimeInterval(2)
             Self.videoLog("stage \(Self.tag(element)) switched user \(old) -> \(userID) on same element")
@@ -544,13 +619,16 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
             // Exactly the view windows' order: tier, setResolution (asked
             // twice), subscribe, then show - all at once, on screen.
             // 720p unless the view windows already hold both 720p slots (VideoBudget).
-            let tier = VideoBudget.allocate([VideoRequest(key: "stage", priority: 4, wanted: .p720, floor: .p360, current: nil)],
-                                            external: viewVideo.usage)["stage"] ?? .p360
+            let request = VideoRequest(key: "stage", priority: 4, wanted: .p720, floor: .p360, current: nil)
+            // Warm view-window elements (R12.4) give way to the stage.
+            releaseWarm(viewVideo.warm.evictions(for: [request], external: viewVideo.liveUsage),
+                        why: "the Meeting window's stage needs the budget")
+            let tier = VideoBudget.allocate([request], external: viewVideo.usage)["stage"] ?? .p360
             stageResolutionHeld = tier ?? .p360
-            let asked = stageResolutionHeld == .p720 ? ZoomSDKVideoRenderResolution_720p : ZoomSDKVideoRenderResolution_360p
+            let asked = Self.sdkResolution(stageResolutionHeld)
             // A copy across the SDK calls: a callback inside them writes stageWatch (exclusivity).
             var watch = stageWatch
-            let paced = paceSubscribe(element, watch: &watch, asked: asked, label: "stage")
+            let paced = paceSubscribe(element, watch: &watch, wish: stageResolutionHeld, label: "stage")
             stageWatch = ElementWatch.merged(pass: watch, stored: stageWatch)
             if let (setCode, result, implicit) = paced {
                 if result == ZoomSDKError_Success {
@@ -559,14 +637,17 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
                     stageWatch.subscribedAt = now
                 } else {
                     let step = stageBackoff.failed(at: now)
-                    stageWatch.refusedUntil = now.addingTimeInterval(ElementRecovery.refusalWait(step.delay))
-                    stageWatch.lastRefusalAt = now
+                    stageWatch.noteRefusal(code: Int(result.rawValue), at: now, backoffDelay: step.delay)
                 }
                 Self.videoLog("stage \(implicit ? "implicit subscribe" : "subscribe") user=\(stageUserID ?? 0) \(Self.tag(element)) setResolution=\(setCode)"
                     + " asked=\(asked.rawValue) result=\(result.rawValue)"
                     + " dataType=\(element.getDataType().rawValue) sublayers=\(Self.sublayers(element))"
                     + " others=\(otherHolders(of: element.userid, except: element))")
             }
+        } else if element.getVideoView().window?.isVisible == true {
+            var watch = stageWatch
+            paceLowering(element, watch: &watch, label: "stage user=\(stageUserID ?? 0)")
+            stageWatch = ElementWatch.merged(pass: watch, stored: stageWatch)
         }
         return element.getVideoView()
     }
@@ -589,7 +670,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         // just before the subscribe.
         stageElement = element
         stageUserID = userID
-        stageWatch = ElementWatch(notBefore: stageRetiredAt.addingTimeInterval(ElementRecovery.freshDelay))
+        stageWatch = ElementWatch(notBefore: stageRetiredAt.addingTimeInterval(ElementRecovery.freshDelay), userSetAt: Date())
         lastStageFrame = frame
         nextStageSwitchAt = Date().addingTimeInterval(2)
         Self.videoLog("stage created user=\(userID) \(Self.tag(element))"
@@ -1576,11 +1657,11 @@ extension ZoomMeetingSDKClient: ZoomSDKVideoContainerDelegate {
                 return
             }
             let step = stageBackoff.failed(at: now)
-            stageWatch.subscribed = false
-            stageWatch.refusedUntil = now.addingTimeInterval(ElementRecovery.refusalWait(step.delay))
-            stageWatch.lastRefusalAt = now
+            let refused = stageWatch.lastRequest?.rawValue ?? "unknown"
+            let wait = stageWatch.noteRefusal(code: Int(error.rawValue), at: now, backoffDelay: step.delay)
             Self.videoLog(head + " owner=stage \(Self.tag(element)) containerElements=\(elementCount) others=\(others)"
-                + " - code 7 means slow down: waiting \(Int(ElementRecovery.refusalWait(step.delay)))s for video before doing anything to this element"
+                + " refused=\(refused) sinceRequest=\(Self.since(stageWatch.lastRequestAt, now))"
+                + " - code 7 means slow down: waiting \(Self.seconds(wait)) before doing anything to this element"
                 + " (refusal \(step.attempts), fresh elements so far \(stageRebuilds)/\(ElementRecovery.maxRebuilds))")
             return
         }
@@ -1591,12 +1672,12 @@ extension ZoomMeetingSDKClient: ZoomSDKVideoContainerDelegate {
                 return
             }
             let step = tileBackoff[userID, default: SubscribeBackoff()].failed(at: now)
-            watch.subscribed = false
-            watch.refusedUntil = now.addingTimeInterval(ElementRecovery.refusalWait(step.delay))
-            watch.lastRefusalAt = now
+            let refused = watch.lastRequest?.rawValue ?? "unknown"
+            let wait = watch.noteRefusal(code: Int(error.rawValue), at: now, backoffDelay: step.delay)
             tileWatch[userID] = watch
             Self.videoLog(head + " owner=tile \(Self.tag(element)) containerElements=\(elementCount) others=\(others)"
-                + " - code 7 means slow down: waiting \(Int(ElementRecovery.refusalWait(step.delay)))s for video before doing anything to this element"
+                + " refused=\(refused) sinceRequest=\(Self.since(watch.lastRequestAt, now))"
+                + " - code 7 means slow down: waiting \(Self.seconds(wait)) before doing anything to this element"
                 + " (refusal \(step.attempts), fresh elements so far \(tileRebuilds[userID] ?? 0)/\(ElementRecovery.maxRebuilds))")
             // Only worth telling the teacher about things they can act on. A
             // too-frequent refusal is Greenroom's own pacing and recovers itself;

@@ -81,9 +81,15 @@ final class VideoBudgetTests: XCTestCase {
         XCTAssertEqual(VideoBudget.galleryPageSize(used: used), 1, "never fewer than one tile")
     }
 
-    func testGalleryTilesUnder200ptAskFor90p() {
-        XCTAssertEqual(VideoBudget.galleryTier(tileHeight: 199), .p90)
-        XCTAssertEqual(VideoBudget.galleryTier(tileHeight: 200), .p180)
+    /// 2026-11-29 15:42:25Z: a 154 pt Gallery tile asked for 90p on a Retina
+    /// screen (308 px, 180p by size) and the setResolution was refused (code 7).
+    // Spec: video-subscriptions R5.2, R2.7
+    func testGalleryTierFollowsTheSizeInPixels() {
+        XCTAssertEqual(VideoBudget.galleryTier(tileHeightPixels: 179), .p90)
+        XCTAssertEqual(VideoBudget.galleryTier(tileHeightPixels: 180), .p180)
+        XCTAssertEqual(VideoBudget.galleryTier(tileHeightPixels: 308), .p180)
+        XCTAssertEqual(VideoFirstAsk.plan(wish: VideoBudget.galleryTier(tileHeightPixels: 308), heightPixels: 308,
+                                          ownVideo: false, userSetAt: Date()), .sizeOnly(.p180))
     }
 
     func testTheSameOrderGivesTheSameAnswer() {

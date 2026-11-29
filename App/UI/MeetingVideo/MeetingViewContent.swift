@@ -224,7 +224,8 @@ final class MeetingViewContentView: NSView {
             return zip(slice, frames).map { person, local in
                 let frame = local.offsetBy(dx: galleryArea.minX, dy: galleryArea.minY)
                 return MeetingViewSlotPlan(slot: .user(person.id), person: person, frame: frame,
-                                           wanted: VideoBudget.galleryTier(tileHeight: frame.height), floor: .p90, priority: 50)
+                                           wanted: VideoBudget.galleryTier(tileHeightPixels: frame.height * (window?.backingScaleFactor ?? 2)),
+                                           floor: .p90, priority: 50)
             }
         case .selfView:
             guard let me = s.me else { return [] }

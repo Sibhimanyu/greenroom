@@ -583,7 +583,12 @@ enum MeetingViewWindows {
         }
         // Your own picture is free: it asks for a tier but never spends one.
         let paid = requests(live).filter { !$0.key.hasSuffix("/selfView") }
-        var allocation = VideoBudget.allocate(paid, external: external)
+        // Warm elements (R12) count too, below every live place: the ones that
+        // would leave a live place short, or whose person left, go first.
+        client.trimWarmViewVideo(present: Set(roster.map(\.id)), live: paid, external: external)
+        var withWarm = external
+        for (tier, n) in client.viewVideo.warm.usage.counts { for _ in 0..<n { withWarm.take(tier) } }
+        var allocation = VideoBudget.allocate(paid, external: withWarm)
         for controller in live {
             for plan in plans[controller.view] ?? [] where plan.slot == .selfView {
                 allocation[key(controller.view, plan)] = .some(.p360)
@@ -593,11 +598,12 @@ enum MeetingViewWindows {
         for controller in live {
             let view = controller.view
             let myPlans = plans[view] ?? []
+            let scale = controller.panel.backingScaleFactor
             controller.content.render(snapshot, plans: myPlans, pageSize: pageSize, tiers: allocation,
                 video: { plan, tier in
                     let id = ViewVideoKey(view: view, slot: plan.slot)
                     return client.viewVideoView(id, userID: plan.person.id,
-                                                frame: NSRect(origin: .zero, size: plan.frame.size), tier: tier)
+                                                frame: NSRect(origin: .zero, size: plan.frame.size), tier: tier, scale: scale)
                 },
                 shareView: view == .sharedScreen ? { frame in
                     let viewer = client.shareViewer
@@ -613,6 +619,8 @@ enum MeetingViewWindows {
             updatePicker(controller, snapshot: snapshot)
             checkForBlackWindow(controller, plans: myPlans, client: client)
         }
+        // R6.2, R8.6: is each new element drawing yet, and how long did it take.
+        client.checkViewVideoDrawing()
     }
 
     private static func key(_ view: MeetingView, _ plan: MeetingViewSlotPlan) -> String { "\(view.rawValue)/\(plan.slot)" }

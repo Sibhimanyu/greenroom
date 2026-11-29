@@ -21,7 +21,7 @@
 //      2  Speaker + strip                      stage 720p/360p, strip 180p
 //      3  Multi-speaker                        3 x 360p
 //      4  Meeting window                       what it already holds (external)
-//      5  Gallery                              180p, or 90p under 200pt; page = free 180p
+//      5  Gallery                              180p, or 90p under 180 px; page = free 180p
 //      6  Self view                            360p, self is free
 //
 //  A request that already holds a tier inside its own range keeps it, so a
@@ -110,9 +110,12 @@ enum VideoBudget {
         max(1, min(16, used.free(.p180)))
     }
 
-    /// A tile's size decides how much it can show: under 200pt tall a 90p stream
-    /// is plenty.
-    static func galleryTier(tileHeight: CGFloat) -> VideoTier { tileHeight < 200 ? .p90 : .p180 }
+    /// A tile's size decides how much it can show, in backing pixels, the way
+    /// the SDK sizes a view (R5.2): under
+    /// 180 px a 90p stream, else 180p. A 154 pt tile on a Retina screen is 308 px,
+    /// so the size already gives 180p and no setResolution is needed (R2.7);
+    /// asking it for 90p was a second request, refused on 2026-11-29 15:42:25Z.
+    static func galleryTier(tileHeightPixels: CGFloat) -> VideoTier { tileHeightPixels < 180 ? .p90 : .p180 }
 }
 
 /// A place in a view window that shows one person.

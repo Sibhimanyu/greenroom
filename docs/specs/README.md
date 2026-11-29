@@ -57,6 +57,7 @@ requirement is never "verified live" because a test passed: tests prove
 | [shape-preview.md](shape-preview.md) | One owner for the live shape preview: who looks, when the picture runs and stops, what is published | R1 to R9 |
 | [display-changes.md](display-changes.md) | What happens when a display is plugged in or pulled out: the log line, defer or act, re-tile or leave windows | R1 to R4 |
 | [meeting-window-layout.md](meeting-window-layout.md) | The Meeting window's own arithmetic (page sizes, regions, side panel, your preview, drawers, arrows) as pure rules, quirks kept | R1 to R17 |
+| [recording-voices-and-chat.md](recording-voices-and-chat.md) | A recording also leaves one audio file per person and the chat, lined up with the video; chat and voices panels in Recordings | R1 to R10 |
 | [shelved.md](shelved.md) | Features the owner has parked (code kept, not shipped): Record the Mac's own sound, with how to test it | S1 to S4 |
 | [video-subscriptions.md](video-subscriptions.md) | Plan, not built: one owner for all remote video. Zoom's real rules (evidence), the live probe, the design and its replay tests | R1 to R11 |
 | [personal-room-settings.md](personal-room-settings.md) | The personal room's one setting on Home: join on their own or wait in Zoom's waiting room, read back after saving because Zoom can silently refuse | R1 to R5 |

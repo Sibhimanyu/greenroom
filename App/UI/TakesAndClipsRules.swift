@@ -211,3 +211,42 @@ extension TakesAndClips {
         return parts.count > 1 ? "\(clock) \(parts[1])" : clock
     }
 }
+
+// MARK: - The link from an edited save back to its take (editor-redesign R88)
+
+/// Which take an edited save came from: the source session's folder name and the take's file name. Written into
+/// the new session's `session.json` (`editedFrom`) when the editor saves, so the source session's list can show
+/// the edited version right after its take.
+struct EditSource: Codable, Equatable {
+    var folder: String
+    var file: String
+
+    /// The link for a take that sits in a session folder directly under the recordings folder; nil for a loose
+    /// file or one from elsewhere (nothing to list it under).
+    static func of(take: URL, recordingsRoot: URL) -> EditSource? {
+        let parent = take.deletingLastPathComponent().standardizedFileURL
+        guard parent.deletingLastPathComponent().standardizedFileURL.path == recordingsRoot.standardizedFileURL.path
+        else { return nil }
+        return EditSource(folder: parent.lastPathComponent, file: take.lastPathComponent)
+    }
+}
+
+enum EditedVersions {
+    /// A saved edit somewhere in the recordings folder: its video, and where it came from.
+    struct Candidate: Equatable {
+        var url: URL
+        var date: Date
+        var length: Double?
+        var customName: String?
+        var source: EditSource
+    }
+
+    /// The edited versions of this session's takes, as list items: each is a take whose `editedFrom` is the take's
+    /// file name, so `TakesAndClips.rows` puts it right after its take (or on its own when that take is gone).
+    static func items(forFolder folderName: String, among candidates: [Candidate], stamp: (Date) -> String) -> [TakeClipItem] {
+        candidates.filter { $0.source.folder == folderName }.map { edit in
+            TakeClipItem(id: edit.url, kind: .take, date: edit.date, length: edit.length, stamp: stamp(edit.date),
+                         customName: edit.customName, clipOf: nil, editedFrom: edit.source.file)
+        }
+    }
+}

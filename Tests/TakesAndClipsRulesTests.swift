@@ -156,4 +156,45 @@ final class TakesAndClipsRulesTests: XCTestCase {
         XCTAssertEqual(TakesAndClips.clipStamp(fromFileName: "Clip 09-01-02.mp4"), "09:01:02")
         XCTAssertEqual(TakesAndClips.clipStamp(fromFileName: "Clip odd.mp4"), "odd")
     }
+
+    // MARK: R88 the link from an edited save back to its take
+
+    // Spec: editor-redesign R88
+    func testAnEditKnowsItsSourceTakeOnlyInsideASessionFolder() {
+        let root = URL(fileURLWithPath: "/r/Greenroom")
+        XCTAssertEqual(EditSource.of(take: root.appendingPathComponent("Tue class/a.mp4"), recordingsRoot: root),
+                       EditSource(folder: "Tue class", file: "a.mp4"))
+        XCTAssertNil(EditSource.of(take: root.appendingPathComponent("loose.mp4"), recordingsRoot: root))
+        XCTAssertNil(EditSource.of(take: URL(fileURLWithPath: "/elsewhere/x/a.mp4"), recordingsRoot: root))
+    }
+
+    // Spec: editor-redesign R88
+    func testTheLinkRoundTripsThroughJSON() throws {
+        let link = EditSource(folder: "Tue class", file: "a.mp4")
+        let data = try JSONEncoder().encode(link)
+        XCTAssertEqual(try JSONDecoder().decode(EditSource.self, from: data), link)
+    }
+
+    // Spec: editor-redesign R88
+    func testAnEditedSaveFromAnotherFolderListsRightAfterItsTake() {
+        let edits = [
+            EditedVersions.Candidate(url: URL(fileURLWithPath: "/r/Tue class \u{2013} Edited/a (edited).mp4"), date: at(50),
+                                     length: 2407, customName: nil, source: EditSource(folder: "Tue class", file: "a.mp4")),
+            EditedVersions.Candidate(url: URL(fileURLWithPath: "/r/Wed \u{2013} Edited/w.mp4"), date: at(55),
+                                     length: 10, customName: nil, source: EditSource(folder: "Wed", file: "w.mp4"))]
+        let extra = EditedVersions.items(forFolder: "Tue class", among: edits, stamp: { _ in "11:20 AM" })
+        XCTAssertEqual(extra.count, 1, "only this session's edits")
+        let rows = TakesAndClips.rows([take("a.mp4", 0), clip("c.mp4", 10, of: "a.mp4"), take("b.mp4", 60)] + extra)
+        XCTAssertEqual(rows.map(\.item.fileName), ["a.mp4", "c.mp4", "a (edited).mp4", "b.mp4"])
+        XCTAssertEqual(rows[2].name, "Take 1, edited")
+        XCTAssertEqual(rows[2].subtitle, "Saved 11:20 AM")
+    }
+
+    // Spec: editor-redesign R88
+    func testAnEditWhoseTakeIsGoneStandsOnItsOwn() {
+        let edits = [EditedVersions.Candidate(url: URL(fileURLWithPath: "/r/e/x.mp4"), date: at(30), length: nil,
+                                              customName: "Short version", source: EditSource(folder: "Tue", file: "gone.mp4"))]
+        let rows = TakesAndClips.rows([take("a.mp4", 0)] + EditedVersions.items(forFolder: "Tue", among: edits, stamp: { _ in "" }))
+        XCTAssertEqual(rows.map(\.name), ["Take 1", "Short version"])
+    }
 }

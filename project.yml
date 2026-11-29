@@ -383,6 +383,7 @@ targets:
       - path: App/Editor/LayerEdits.swift
       - path: App/Editor/LayerEditUIRules.swift
       - path: App/Editor/ViewerDirectRules.swift
+      - path: App/Editor/TakeJoinRules.swift
       - path: App/Editor/LayerFrameRebuilder.swift
       - path: App/Editor/LayerCompositor.swift
       - path: App/Stage/CameraEffects.swift

@@ -11,5 +11,5 @@ render zoom-bar-render zoom-bar-main.swift "$STAGE/Brand.swift" App/UI/ZoomBarVi
   App/Zoom/ZoomPage.swift App/Zoom/ZoomSetupCheckRules.swift App/Zoom/ZoomCheckActionRules.swift App/Zoom/ZoomMarketplaceGuide.swift \
   App/Zoom/ZoomStartOverRules.swift App/Zoom/ZoomGuideFlowRules.swift App/Zoom/ZoomUserAuthRules.swift App/Zoom/ZoomRouteRules.swift \
   App/Zoom/ZoomRouteChoiceRules.swift App/Zoom/ZoomSignInAvailability.swift App/Zoom/ZoomPersonalRoom.swift \
-  App/Zoom/ZoomServerToServerClient.swift App/Zoom/NewMeetingRequest.swift
+  App/Zoom/ZoomServerToServerClient.swift App/Zoom/NewMeetingRequest.swift App/Zoom/MeetingEditRules.swift App/Zoom/PersonalRoomSettingsRules.swift App/Zoom/ZoomRecordingSettingsRules.swift
 finish

@@ -53,8 +53,10 @@ design now. Builds on [personal-room-settings.md](personal-room-settings.md).
   Hide button and a copy button; "No passcode" when none. The Show / Hide
   button is a word, not an eye: the eye means "everyone sees it" (VisibilitySymbols).
 - R4.3 "When people join": the come straight in / wait choice (same words as
-  before), then "Let people in before you" (`join_before_host`), enabled only
-  with the waiting room off, and "Mute people when they join"
+  before); with "Come straight in" only, "Open the meeting before you start"
+  (`join_before_host`), captioned "Early arrivals wait until you start." when
+  off and "Early arrivals can join and talk before you arrive." when on; with
+  the waiting room it folds away (owner, 2026-11-29); then "Mute people when they join"
   (`mute_upon_entry`).
 - R4.4 "Video when the meeting starts": "Your video on" (`host_video`) and
   "Everyone's video on" (`participant_video`).

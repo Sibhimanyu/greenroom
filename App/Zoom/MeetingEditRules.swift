@@ -19,7 +19,7 @@ enum MeetingSetting: String, CaseIterable {
     var label: String {
         switch self {
         case .waitingRoom: return "When people join"
-        case .joinBeforeHost: return "Let people in before you"
+        case .joinBeforeHost: return "Open the meeting before you start"
         case .muteUponEntry: return "Mute people when they join"
         case .hostVideo: return "Your video on"
         case .participantVideo: return "Everyone\u{2019}s video on"

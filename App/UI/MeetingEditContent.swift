@@ -260,21 +260,25 @@ struct MeetingEditContent: View {
         SheetSection(title: "When people join") {
             SheetSegmentedRow(title: "When people join",
                               selection: Binding(get: { request.studentsJoinDirectly ? Self.straightIn : Self.waitForMe },
-                                                 set: { request.studentsJoinDirectly = ($0 == Self.straightIn) }),
+                                                 set: { v in withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) { request.studentsJoinDirectly = (v == Self.straightIn) } }),
                               options: [Self.straightIn, Self.waitForMe], name: { $0 },
                               note: needsPasscodeRule ? MeetingEditRules.waitingRoomRuleText
                                   : request.studentsJoinDirectly
                                   ? "No waiting room. Anyone with the link joins at once."
                                   : "Zoom\u{2019}s waiting room is on. You admit each person from Participants.",
                               noteIsWarning: needsPasscodeRule)
-            SheetDivider()
-            SheetToggleRow(label: "Let people in before you",
-                           caption: request.options.canJoinBeforeHost
-                               ? "They can join and wait together before you arrive."
-                               : "Needs the waiting room off.",
-                           isOn: Binding(get: { request.options.effectiveJoinBeforeHost },
-                                         set: { request.options.joinBeforeHost = $0 }),
-                           enabled: request.options.canJoinBeforeHost)
+            // Only with "Come straight in": with the waiting room everyone waits for you anyway, so the
+            // switch folds away rather than sitting greyed out (owner, 2026-11-29: the two read as overlapping).
+            if request.options.canJoinBeforeHost {
+                SheetDivider()
+                SheetToggleRow(label: "Open the meeting before you start",
+                               caption: request.options.effectiveJoinBeforeHost
+                                   ? "Early arrivals can join and talk before you arrive."
+                                   : "Early arrivals wait until you start.",
+                               isOn: Binding(get: { request.options.effectiveJoinBeforeHost },
+                                             set: { request.options.joinBeforeHost = $0 }))
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
             SheetDivider()
             SheetToggleRow(label: "Mute people when they join",
                            isOn: Binding(get: { request.options.muteUponEntry ?? false },

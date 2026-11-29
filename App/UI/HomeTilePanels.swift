@@ -67,16 +67,28 @@ struct HomeTilePanel<Content: View>: View {
         }
     }
 
+    private func valueText(_ value: String) -> some View {
+        Text(value)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.secondary)
+    }
+
     private var titleLines: some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                HomeTileLabel(text: title)
-                if let value {
-                    Spacer(minLength: 8)
-                    Text(value)
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+            // Title and value share a line when both fit whole; beside the art the line is
+            // narrow ("SCREEN · AT START" wrapped and cut "Whole screen" to "Whole scre..."), so
+            // then the value takes its own line under the title.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    HomeTileLabel(text: title).fixedSize()
+                    if let value {
+                        Spacer(minLength: 8)
+                        valueText(value).fixedSize()
+                    }
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    HomeTileLabel(text: title)
+                    if let value { valueText(value).lineLimit(1) }
                 }
             }
             if let summary {

@@ -147,6 +147,11 @@ private final class PopoverController {
     private var monitors: [Any] = []
     private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     private var shown = false
+    /// Every panel this controller has put on screen and not yet taken down. Normally just the
+    /// current one; a second entry means a panel was orphaned (see `present`), and the next
+    /// close sweeps it too, so no popup can be left that nothing closes.
+    private var onScreen: [Weak] = []
+    private struct Weak { weak var panel: Panel? }
 
     /// The anchor an outside click just closed. While Greenroom is inactive a
     /// press on the anchor reaches the global monitor first and closes the
@@ -239,8 +244,17 @@ private final class PopoverController {
         self.panel = panel
 
         measure()
+        // Measuring asks SwiftUI for the content's size, which can run a view update that
+        // presents for another anchor (a button that moved mid-animation, like Layouts'
+        // "Everyone sees this" changing display). That replaced this panel already; showing it
+        // now would leave a popup nothing tracks, deaf to clicks outside and Escape.
+        guard self.panel === panel else {
+            panel.contentView = nil
+            return
+        }
         window.addChildWindow(panel, ordered: .above)
         panel.orderFront(nil)
+        onScreen.append(Weak(panel: panel))
         if NSApp.isActive && window.isKeyWindow { panel.makeKey() }
         #if DEBUG
         NSLog("greenroomPopover: shown, panel.isKeyWindow=%@ (app active %@)",
@@ -257,6 +271,7 @@ private final class PopoverController {
     private enum Reason { case binding, user, replaced }
 
     private func closeCurrent(reason: Reason) {
+        sweepOrphans()
         guard let panel else { return }
         let wasKey = panel.isKeyWindow
         let anchorView = anchor
@@ -278,6 +293,17 @@ private final class PopoverController {
         }
         if wasKey { anchorWindow?.makeKey() }
         anchorWindow = nil
+    }
+
+    /// Takes down any panel still on screen that is not the current one.
+    private func sweepOrphans() {
+        for item in onScreen {
+            guard let orphan = item.panel, orphan !== panel else { continue }
+            orphan.parent?.removeChildWindow(orphan)
+            orphan.orderOut(nil)
+            orphan.contentView = nil
+        }
+        onScreen = onScreen.filter { $0.panel != nil && $0.panel === panel }
     }
 
     func reposition(anchor view: AnchorView) {

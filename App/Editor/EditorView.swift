@@ -540,6 +540,7 @@ struct EditTimelineBlock: View {
         VStack(alignment: .leading, spacing: 0) {
             EditorTimelineView()
             EditorVoicesSection(voices: vm.voices)
+            EditorLayersSection(layers: vm.layers)
         }
     }
 

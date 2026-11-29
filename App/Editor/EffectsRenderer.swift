@@ -168,6 +168,14 @@ enum EffectsRenderer {
         return composition
     }
 
+    /// The effects as a step after any picture is drawn: the picture (already at the render size) and the
+    /// FINAL time in, the picture with the effects out. "Edit from layers" draws its own pictures with a custom
+    /// compositor and applies the effects through this, in the same order as the handler compositions above.
+    static func postStep(effects: EditedEffects, size: CGSize) -> @Sendable (CIImage, Double) -> CIImage {
+        let compositor = Compositor(effects: effects, size: size)
+        return { image, t in compositor.compose(image, at: t) }
+    }
+
     static func render(input: URL, output: URL, effects: EditedEffects,
                        hevc: Bool, fileType: AVFileType,
                        onProgress: @escaping (Double) -> Void) async throws {

@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreImage
 import Foundation
 
 /// The edit as ONE AVMutableComposition: the kept pieces of the original and
@@ -38,6 +39,14 @@ enum EditComposition {
         let segmentIndex: Int
     }
 
+    /// The composition's tracks for the take's layers.
+    struct LayerTrackIDs {
+        let screen: CMPersistentTrackID
+        let camera: CMPersistentTrackID
+        let mask: CMPersistentTrackID?
+        let source: LayerSource
+    }
+
     struct Built {
         let composition: AVMutableComposition
         let infos: [SegmentInfo]
@@ -45,6 +54,10 @@ enum EditComposition {
         /// One composition track per voice file given to `build`, in that order
         /// (empty unless separate voices are on). Spec: editor-voice-tracks R3.1.
         var voiceTracks: [AVMutableCompositionTrack] = []
+        /// The take's layer tracks, when `build` was given layers (Spec: editor-layers R3.1).
+        var layerTracks: LayerTrackIDs?
+        /// Composition time to recording time for the take's layers (Spec: editor-layers R4).
+        var layerMap: LayerTimeMap?
 
         /// The segment on screen at composition time `t`.
         func segmentIndex(at t: Double) -> Int {
@@ -103,8 +116,13 @@ enum EditComposition {
     /// extra track. Every kept piece of the first url is inserted into every
     /// voice track at the same place as its picture, read from the same source
     /// range moved by the video's start time (R3.2, R4).
+    ///
+    /// `layers` (Spec: editor-layers R3): the take's screen and camera layers. Each kept piece of the FIRST
+    /// url goes into the screen, camera and (fallback) mask tracks at the same place and from the same
+    /// source range moved by the MP4's first picture time, exactly as the voices do.
     static func build(urls: [URL], pieces: [EditSequence.Piece],
-                      speed: [EditSpeedRange] = [], voices: [URL] = []) async throws -> Built {
+                      speed: [EditSpeedRange] = [], voices: [URL] = [],
+                      layers: LayerSource? = nil) async throws -> Built {
         guard !pieces.isEmpty, !urls.isEmpty else { throw BuildError.nothingToExport }
 
         struct Loaded {
@@ -173,7 +191,21 @@ enum EditComposition {
             let length = (try? await asset.load(.duration).seconds) ?? 0
             voiceTracks.append(Voice(asset: asset, source: source, duration: length, track: track))
         }
-        let videoStart: Double = separate ? await firstVideoTime(of: try await load(0).video) : 0
+        // The layers: three tracks at most, each with its asset kept alive here (R3.1).
+        struct LayerFile { let asset: AVURLAsset; let source: AVAssetTrack; let duration: Double; let track: AVMutableCompositionTrack }
+        var layerFiles: [LayerFile] = []
+        if let layers {
+            for url in [layers.screen, layers.camera] + (layers.mask.map { [$0] } ?? []) {
+                let asset = AVURLAsset(url: url)
+                guard let source = try await asset.loadTracks(withMediaType: .video).first,
+                      let track = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
+                else { throw BuildError.noVideoTrack(url.lastPathComponent) }
+                let length = (try? await asset.load(.duration).seconds) ?? 0
+                layerFiles.append(LayerFile(asset: asset, source: source, duration: length, track: track))
+            }
+        }
+        let videoStart: Double = (separate || layers != nil) ? await firstVideoTime(of: try await load(0).video) : 0
+        var layerPieces: [LayerTimeMap.Piece] = []
 
         var cursor = CMTime.zero
         var editedStarts: [Double] = []
@@ -197,6 +229,17 @@ enum EditComposition {
                 let part = CMTimeRange(start: CMTime(seconds: plan.sourceStart, preferredTimescale: 48_000),
                                        duration: CMTime(seconds: plan.duration, preferredTimescale: 48_000))
                 try voice.track.insertTimeRange(part, of: src, at: at)
+            }
+            if piece.segmentIndex == 0, !layerFiles.isEmpty {
+                layerPieces.append(.init(editedStart: editedCursor, length: range.duration.seconds, sourceStart: range.start.seconds))
+                for file in layerFiles {
+                    guard let plan = VoiceAlignment.plan(pieceStart: range.start.seconds, pieceDuration: range.duration.seconds,
+                                                         videoStart: videoStart, voiceDuration: file.duration) else { continue }
+                    let at = CMTimeAdd(cursor, CMTime(seconds: plan.lead, preferredTimescale: 600))
+                    let part = CMTimeRange(start: CMTime(seconds: plan.sourceStart, preferredTimescale: 600),
+                                           duration: CMTime(seconds: plan.duration, preferredTimescale: 600))
+                    try file.track.insertTimeRange(part, of: file.source, at: at)
+                }
             }
             if let compAudio {
                 if separate && piece.segmentIndex == 0 {
@@ -238,8 +281,14 @@ enum EditComposition {
         let infos = urls.indices.map { index in
             loaded[index]?.info ?? SegmentInfo(url: urls[index], size: canvas, transform: .identity)
         }
-        return Built(composition: composition, infos: infos, placements: placements,
-                     voiceTracks: voiceTracks.map(\.track))
+        var built = Built(composition: composition, infos: infos, placements: placements,
+                          voiceTracks: voiceTracks.map(\.track))
+        if let layers, layerFiles.count >= 2 {
+            built.layerTracks = LayerTrackIDs(screen: layerFiles[0].track.trackID, camera: layerFiles[1].track.trackID,
+                                              mask: layerFiles.count > 2 ? layerFiles[2].track.trackID : nil, source: layers)
+            built.layerMap = LayerTimeMap(pieces: layerPieces, speed: speed, videoStart: videoStart)
+        }
+        return built
     }
 
     /// Where the first picture appears on the asset's timeline. A leading empty
@@ -310,6 +359,45 @@ enum EditComposition {
         composition.renderSize = geometry.renderSize
         composition.frameDuration = CMTime(value: 1, timescale: 60)
         composition.instructions = [instruction]
+        return composition
+    }
+
+    // MARK: Layers (Spec: editor-layers R3.3)
+
+    /// The ONE video composition for "Edit from layers": the preview item and the export both call it.
+    /// A stretch of the take is rebuilt from its layers; a stretch of a joined clip is its picture, fitted.
+    /// `crop` is the editor's one crop. `post` draws the editor's effects over the result; it gets the
+    /// composition time, so the preview can map it onto the effects' own timeline.
+    static func layeredVideoComposition(for built: Built, crop: CGRect?,
+                                        post: (@Sendable (CIImage, Double) -> CIImage)? = nil,
+                                        overrides: LayerOverrides = .none) -> AVMutableVideoComposition? {
+        guard let layerIDs = built.layerTracks, let map = built.layerMap, let first = built.infos.first,
+              !built.placements.isEmpty,
+              let pictureTrack = built.composition.tracks(withMediaType: .video).first else { return nil }
+        let geometry = geometry(canvas: first.size, crop: crop)
+        guard geometry.isValid else { return nil }
+        let recipe = LayerRecipe(index: LayerSceneIndex(events: layerIDs.source.document.events), overrides: overrides,
+                                 map: map, geometry: geometry, infos: built.infos, post: post)
+
+        // Contiguous ranges that cover the whole composition: each starts where the last ended.
+        var instructions: [LayerInstruction] = []
+        var cursor = CMTime.zero
+        for (position, placement) in built.placements.enumerated() {
+            let isLast = position == built.placements.count - 1
+            let end = isLast ? built.composition.duration : CMTime(seconds: placement.end, preferredTimescale: 6000)
+            guard end > cursor else { continue }
+            let kind: LayerInstruction.Kind = placement.segmentIndex == 0
+                ? .layers(screen: layerIDs.screen, camera: layerIDs.camera, mask: layerIDs.mask)
+                : .clip(track: pictureTrack.trackID, segment: placement.segmentIndex)
+            instructions.append(LayerInstruction(timeRange: CMTimeRange(start: cursor, end: end), kind: kind, recipe: recipe))
+            cursor = end
+        }
+        guard !instructions.isEmpty else { return nil }
+        let composition = AVMutableVideoComposition()
+        composition.customVideoCompositorClass = LayerVideoCompositor.self
+        composition.renderSize = geometry.renderSize
+        composition.frameDuration = CMTime(value: 1, timescale: 30)
+        composition.instructions = instructions
         return composition
     }
 }

@@ -33,6 +33,8 @@ struct ExportRecipe {
     var voiceVolumes: [Float] = []
     /// Visual effects, all times on the FINAL exported timeline.
     var effects: EditedEffects?
+    /// "Edit from layers" (Spec: editor-layers): the take's layers, when the editor draws from them.
+    var layers: LayerSource?
 
     /// A crop, or any clip after the first, needs a transform composition.
     var needsTransformComposition: Bool {
@@ -72,6 +74,20 @@ enum VideoExporter {
         let audioPitch: AVAudioTimePitchAlgorithm =
             recipe.speedRanges.isEmpty ? .timeDomain : .spectral
         let needsTransformComposition = recipe.needsTransformComposition
+
+        // Edit from layers: ONE pass. The custom compositor rebuilds the take, applies the crop and then the
+        // effects, so there is no second pass (Spec: editor-layers R3.5).
+        if built.layerTracks != nil {
+            guard let layered = EditComposition.layeredVideoComposition(
+                for: built, crop: recipe.cropRectNormalized,
+                post: effects.map { EffectsRenderer.postStep(effects: $0, size: videoComposition.renderSize) })
+            else { throw ExportError.nothingToExport }
+            try await FastExportEngine.render(asset: composition, videoComposition: layered, audioMix: audioMix,
+                                              audioPitch: audioPitch, to: outputURL, fileType: fileType, hevc: hevc,
+                                              onProgress: onProgress)
+            onProgress(1.0)
+            return
+        }
 
         // Single pass: either the effects handler composition, the crop/merge
         // transform composition, or no composition at all (plain cuts/trim).
@@ -187,7 +203,8 @@ enum VideoExporter {
     private static func buildComposition(recipe: ExportRecipe) async throws
         -> (EditComposition.Built, AVMutableVideoComposition) {
         let built = try await EditComposition.build(urls: recipe.segmentURLs, pieces: recipe.pieces,
-                                                    speed: recipe.speedRanges, voices: recipe.voiceURLs)
+                                                    speed: recipe.speedRanges, voices: recipe.voiceURLs,
+                                                    layers: recipe.layers)
         guard let videoComposition = EditComposition.videoComposition(for: built,
                                                                       crop: recipe.cropRectNormalized)
         else { throw ExportError.nothingToExport }

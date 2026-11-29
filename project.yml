@@ -370,6 +370,9 @@ targets:
       - path: App/Editor/EditComposition.swift
       - path: App/Editor/VoiceTracksRules.swift
       - path: App/Editor/LayerRecomposeRules.swift
+      - path: App/Editor/LayerFrameRebuilder.swift
+      - path: App/Editor/LayerCompositor.swift
+      - path: App/Stage/CameraEffects.swift
       - path: App/UI/PreviewFrameRules.swift
       - path: App/UI/HomePreviewRules.swift
       - path: App/UI/MainWindow.swift

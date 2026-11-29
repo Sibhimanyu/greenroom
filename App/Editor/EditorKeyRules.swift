@@ -30,6 +30,8 @@ enum EditorKeyAction: Equatable {
     case blur
     /// H: hide the camera for the picked stretch. Bound now; it does nothing until the layer edits arrive.
     case hideCamera
+    /// An arrow with the camera or a blur box selected in the viewer: move it 1 viewer point (10 with Shift).
+    case nudge(dx: Int, dy: Int, big: Bool)
 }
 
 /// One key press, as plain values. `key` is the character without Command or Option, as the keyboard shows it
@@ -50,6 +52,8 @@ struct EditorKeyContext: Equatable {
     var editing: Bool
     /// There is a selection, a pending box or a crop for Esc to put away.
     var somethingToDismiss: Bool
+    /// The viewer has the keyboard and a camera or blur box is selected in it: the arrows move that box.
+    var nudging = false
 }
 
 enum EditorKeys {
@@ -80,6 +84,12 @@ enum EditorKeys {
             case "s": return press.shift ? nil : .save
             default: return nil
             }
+        }
+
+        if context.nudging, !press.option, [Code.left, Code.right, Code.up, Code.down].contains(press.keyCode) {
+            let dx = press.keyCode == Code.left ? -1 : (press.keyCode == Code.right ? 1 : 0)
+            let dy = press.keyCode == Code.up ? -1 : (press.keyCode == Code.down ? 1 : 0)
+            return .nudge(dx: dx, dy: dy, big: press.shift)
         }
 
         switch press.keyCode {
@@ -233,16 +243,16 @@ enum EditorShortcuts {
         EditorShortcutRow(group: "Playing", keys: ["J", "K", "L"],
                     does: "Back, pause, forward. Press J or L again for 2\u{00D7}, then 4\u{00D7}"),
         EditorShortcutRow(group: "Playing", keys: ["\u{2190}", "\u{2192}"],
-                    does: "Back or forward 5 seconds. Shift for 1 second, Option for one frame"),
+                    does: "Back or forward 5 seconds. Shift for 1 second, Option for one frame. With the camera or a blur box selected in the picture, they move it instead: 1 point, Shift for 10"),
         EditorShortcutRow(group: "Playing", keys: ["\u{2191}", "\u{2193}"],
-                    does: "Go to the previous or next edit, split, join or marked clip"),
+                    does: "Go to the previous or next edit, split, join or marked clip (or move a selected box up or down)"),
         EditorShortcutRow(group: "Picking", keys: ["I", "O"], does: "Start or end the picked stretch at the playhead"),
         EditorShortcutRow(group: "Picking", keys: ["X"], does: "Pick the piece under the playhead"),
         EditorShortcutRow(group: "Picking", keys: ["Esc"], does: "Let go of what is picked or selected"),
         EditorShortcutRow(group: "Editing", keys: ["B"], does: "Split at the playhead"),
         EditorShortcutRow(group: "Editing", keys: ["\u{21E7}B"], does: "Blur part of the picture"),
         EditorShortcutRow(group: "Editing", keys: ["H"],
-                    does: "Hide the camera for the picked stretch (it works in a later update)"),
+                    does: "Hide the camera for the picked stretch"),
         EditorShortcutRow(group: "Editing", keys: ["\u{232B}"], does: "Remove the picked stretch, or the selected edit"),
         EditorShortcutRow(group: "Editing", keys: ["["], does: "Trim the start to the playhead"),
         EditorShortcutRow(group: "Editing", keys: ["]"], does: "Trim the end to the playhead"),

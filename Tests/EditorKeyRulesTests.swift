@@ -116,8 +116,28 @@ final class EditorKeyRulesTests: XCTestCase {
             XCTAssertTrue(keys.contains(needed), "the shortcut sheet does not name \(needed)")
         }
         XCTAssertFalse(EditorShortcuts.rows.contains { $0.does.contains("\u{2014}") }, "no em dashes")
-        XCTAssertTrue(EditorShortcuts.rows.first { $0.keys.contains("H") }!.does.contains("later update"),
-                      "H is bound but says it is not working yet")
+        XCTAssertFalse(EditorShortcuts.rows.first { $0.keys.contains("H") }!.does.contains("later update"),
+                       "H works since the layer edits (P4)")
+        XCTAssertTrue(EditorShortcuts.rows.first { $0.keys.contains("\u{2190}") }!.does.contains("selected"),
+                      "the arrows' row says they move a selected box")
+    }
+
+    // Spec: editor-redesign R74
+    func testArrowsNudgeASelectedBoxInTheViewer() {
+        let box = EditorKeyContext(textFocused: false, sheetUp: false, editing: true, somethingToDismiss: true, nudging: true)
+        func press(_ code: Int, shift: Bool = false, option: Bool = false) -> EditorKeyPress {
+            EditorKeyPress(keyCode: code, key: "", shift: shift, option: option)
+        }
+        XCTAssertEqual(EditorKeys.action(for: press(123), context: box), .nudge(dx: -1, dy: 0, big: false))
+        XCTAssertEqual(EditorKeys.action(for: press(124, shift: true), context: box), .nudge(dx: 1, dy: 0, big: true))
+        XCTAssertEqual(EditorKeys.action(for: press(126), context: box), .nudge(dx: 0, dy: -1, big: false))
+        XCTAssertEqual(EditorKeys.action(for: press(125, shift: true), context: box), .nudge(dx: 0, dy: 1, big: true))
+        XCTAssertEqual(EditorKeys.action(for: press(123, option: true), context: box), .step(-EditorKeys.frame),
+                       "Option keeps its frame step")
+        XCTAssertEqual(EditorKeys.action(for: press(53), context: box), .dismiss, "Esc lets go of the box")
+        XCTAssertEqual(EditorKeys.action(for: press(123), context: free), .step(-5), "no box selected: the playhead moves")
+        let typing = EditorKeyContext(textFocused: true, sheetUp: false, editing: true, somethingToDismiss: true, nudging: true)
+        XCTAssertNil(EditorKeys.action(for: press(123), context: typing), "never while typing")
     }
 
     // Spec: editor-redesign R48

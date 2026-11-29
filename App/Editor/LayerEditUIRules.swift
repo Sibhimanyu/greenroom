@@ -276,7 +276,8 @@ enum LayerBlocks {
     /// R60: every edit as a block, in the editor's clock. `index` and `duration` find where a range has no cut-out.
     static func blocks(from set: LayerEditSet, videoStart: Double, index: LayerSceneIndex?, duration: Double,
                        cuts: [(start: Double, end: Double)], trimStart: Double, trimEnd: Double) -> [LayerBlock] {
-        set.edits.map { edit in
+        // A camera move is a diamond on the Camera lane (`CameraChanges`), not a block.
+        set.edits.filter { !CameraChanges.isChange($0) }.map { edit in
             let start = LayerEditTimes.timeline(edit.start, videoStart: videoStart)
             let end = LayerEditTimes.timeline(edit.end, videoStart: videoStart)
             let partial = index.map { !LayerEditSupport.unavailableSpans(of: edit, index: $0, duration: duration).isEmpty } ?? false
@@ -303,11 +304,14 @@ enum LayerBlocks {
     }
 
     /// R62: "Camera lane, 3 edits, 1 hidden stretch".
-    static func laneWords(_ lane: LayerLane, blocks: [LayerBlock]) -> String {
+    static func laneWords(_ lane: LayerLane, blocks: [LayerBlock], cameraMoves: Int = 0) -> String {
         let mine = blocks.filter { $0.lane == lane }
+        let moves = lane == .camera ? cameraMoves : 0
         let name = lane == .screen ? "Screen lane" : "Camera lane"
-        guard !mine.isEmpty else { return "\(name), no edits" }
-        var parts = [name, mine.count == 1 ? "1 edit" : "\(mine.count) edits"]
+        guard !mine.isEmpty || moves > 0 else { return "\(name), no edits" }
+        var parts = [name]
+        if !mine.isEmpty { parts.append(mine.count == 1 ? "1 edit" : "\(mine.count) edits") }
+        if moves > 0 { parts.append(CameraChanges.laneCount(moves)) }
         let hidden = mine.filter { $0.kind == .hideCamera }.count
         if hidden > 0 { parts.append(hidden == 1 ? "1 hidden stretch" : "\(hidden) hidden stretches") }
         return parts.joined(separator: ", ")

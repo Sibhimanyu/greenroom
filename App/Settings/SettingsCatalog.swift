@@ -130,6 +130,8 @@ enum SettingsCatalog {
         travels("recordingCountdownSeconds", .int(3)),
         travels("recordSystemAudio", .bool(false)),
         travels("includeMeetingAudio", .bool(true)),
+        travels("saveEachVoice", .bool(true)),
+        travels("saveChatWithRecording", .bool(true)),
         travels("clipBufferEnabled", .bool(true)),
         travels("browserRestoresTabs", .bool(true)),
         travels("browserSearchSuggestions", .bool(true)),

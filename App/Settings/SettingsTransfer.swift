@@ -63,6 +63,9 @@ struct SettingsTransfer: Codable, Equatable {
     var recordSystemAudio: Bool?
     /// Added with meeting-audio (docs/specs/meeting-audio.md).
     var includeMeetingAudio: Bool?
+    /// Added with recording-voices-and-chat (docs/specs/recording-voices-and-chat.md).
+    var saveEachVoice: Bool?
+    var saveChatWithRecording: Bool?
     var meetingPresets: [MeetingPreset]?
     /// Import-only (older files): decoded and folded into "Your previous layout".
     var workspaceLayout: WorkspaceLayout?

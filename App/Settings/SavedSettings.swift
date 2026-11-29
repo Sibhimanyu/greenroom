@@ -162,6 +162,11 @@ enum SavedSettings {
     static let recordingCountdownSeconds = SavedSetting.int(key: "recordingCountdownSeconds", default: 3)
     static let recordSystemAudio = SavedSetting.bool(key: "recordSystemAudio", default: false)
     static let includeMeetingAudio = SavedSetting.bool(key: "includeMeetingAudio", default: true)
+    /// One audio file per person beside the recording; needs `includeMeetingAudio`
+    /// (docs/specs/recording-voices-and-chat.md R1.1).
+    static let saveEachVoice = SavedSetting.bool(key: "saveEachVoice", default: true)
+    /// The meeting's chat beside the recording (R1.2).
+    static let saveChatWithRecording = SavedSetting.bool(key: "saveChatWithRecording", default: true)
     static let clipBufferEnabled = SavedSetting.bool(key: "clipBufferEnabled", default: true)
     static let sessionNotesEnabled = SavedSetting.bool(key: "sessionNotesEnabled", default: false)
 
@@ -195,7 +200,8 @@ enum SavedSettings {
         userDisplayName.info, className.info, micDeviceUID.info, screenCaptureDisplayUUID.info,
         copyInviteOnStart.info, meetingViewsEnabled.info,
         cameraShownOnMyScreen.info, hideSelfView.info, speakerTileShortcutEnabled.info,
-        autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info, clipBufferEnabled.info,
+        autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,
+        saveEachVoice.info, saveChatWithRecording.info, clipBufferEnabled.info,
         sessionNotesEnabled.info,
         browserRestoresTabs.info, browserSearchSuggestions.info,
         cuesEnabled.info, cuesVideoSearch.info, cuesUseModel.info, cuesSaveTranscript.info,

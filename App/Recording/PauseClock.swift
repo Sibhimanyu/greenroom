@@ -109,6 +109,14 @@ final class PauseClock {
         offset(at: time).map { time - firstFrame - $0 }
     }
 
+    /// Where the take is, in seconds from its first frame, at host time `now`:
+    /// the wall time minus the pauses. While paused it holds the moment the
+    /// pause began (docs/specs/recording-voices-and-chat.md R8.2).
+    func position(at now: Double, firstFrame: Double) -> Double {
+        let at = currentPauseBegin ?? now
+        return max(0, at - pausedSeconds(at: at) - firstFrame)
+    }
+
     private func fold() {
         // Called with the lock held. Pauses that finished long before the
         // newest timestamp can no longer matter to a sample that is still in flight.

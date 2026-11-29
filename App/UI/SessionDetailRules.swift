@@ -28,6 +28,10 @@ enum SessionSideTab: String, CaseIterable {
     case transcript = "Transcript"
     case takes = "Takes"
     case clips = "Clips"
+    /// What was typed in the meeting's chat during this take (docs/specs/recording-voices-and-chat.md R9).
+    case chat = "Chat"
+    /// This take's separate voice files.
+    case voices = "Voices"
     /// What Cues offered in the class and the teacher opened or sent.
     case links = "Links"
 }
@@ -106,10 +110,13 @@ enum SessionDetailRules {
     /// more than one video (takes and clips together) and has a take to go
     /// back to, so a clip is never a dead end; Clips shows when there is at
     /// least one. Links is the Cues rule above.
-    static func sideTabs(takeCount: Int, clipCount: Int, showsLinks: Bool) -> [SessionSideTab] {
+    static func sideTabs(takeCount: Int, clipCount: Int, showsLinks: Bool,
+                         hasChat: Bool = false, hasVoices: Bool = false) -> [SessionSideTab] {
         var tabs: [SessionSideTab] = [.notes, .transcript]
         if takeCount > 0, takeCount + clipCount > 1 { tabs.append(.takes) }
         if clipCount > 0 { tabs.append(.clips) }
+        if hasChat { tabs.append(.chat) }
+        if hasVoices { tabs.append(.voices) }
         if showsLinks { tabs.append(.links) }
         return tabs
     }
@@ -157,6 +164,11 @@ enum SessionDetailRules {
         let end = min(nextStart, starts[hi] + maxSpan, duration)
         guard end - start >= 0.15 else { return nil }
         return start...end
+    }
+
+    /// The index of the chat message at or just before `time` (R9.2).
+    static func currentMessage(starts: [Double], at time: Double) -> Int? {
+        currentLine(starts: starts, at: time)
     }
 
     /// The index of the line being spoken at `time`.

@@ -26,7 +26,7 @@ final class SavedSettingsTests: XCTestCase {
         let regex = try NSRegularExpression(pattern: #"static\s+let\s+(\w+)\s*=\s*SavedSetting\."#)
         let declared = regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).count
         XCTAssertEqual(SavedSettings.all.count, declared, "A SavedSetting is declared but not in SavedSettings.all (or the reverse)")
-        XCTAssertEqual(SavedSettings.all.count, 35)
+        XCTAssertEqual(SavedSettings.all.count, 37)
     }
 
     // Spec: saved-settings R1.2

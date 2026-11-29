@@ -63,13 +63,19 @@ final class StageEncoder {
 
     /// Creates the writer; for `.file` also opens the file for writing. The
     /// session itself starts at the first video frame.
-    init(output: Output, size: CGSize, frameRate: Int, withAudio: Bool) throws {
+    ///
+    /// `layer` swaps the recording's H.264 settings for a layer file's (docs/specs/recording-layers.md):
+    /// its codec, bitrates and container, never any audio. Everything else (the fragmented file, the crash
+    /// safety rule that a keyframe starts every fragment, no B-frames) is shared.
+    init(output: Output, size: CGSize, frameRate: Int, withAudio: Bool, layer: LayerEncoderProfile? = nil) throws {
         self.size = size
         self.frameRate = frameRate
         switch output {
         case .file(let url):
-            writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
-            writer.movieFragmentInterval = CMTime(seconds: StageEncoderRules.fragmentSeconds, preferredTimescale: 600)
+            let fileType: AVFileType = url.pathExtension.lowercased() == "mov" ? .mov : .mp4
+            writer = try AVAssetWriter(outputURL: url, fileType: fileType)
+            writer.movieFragmentInterval = CMTime(seconds: layer?.fragmentSeconds ?? StageEncoderRules.fragmentSeconds,
+                                                  preferredTimescale: 600)
             isSegmented = false
         case .segments(let interval, let start, let delegate):
             writer = AVAssetWriter(contentType: .mpeg4Movie)
@@ -84,9 +90,9 @@ final class StageEncoder {
         // Declared before `writer` is configured, but only read here: the
         // segment shape decides it (see `.segments`).
         let keyframeSeconds: Double = { if case .segments(let i, _, _) = output { return min(StageEncoderRules.keyframeSeconds, i) } else { return StageEncoderRules.keyframeSeconds } }()
-        let limit = StageEncoderRules.dataRateLimit(for: size)
+        let limit = layer?.dataRateLimit ?? StageEncoderRules.dataRateLimit(for: size)
         let keyframes = max(Int(Double(frameRate) * keyframeSeconds), 1)
-        let videoSettings: [String: Any] = [
+        let videoSettings: [String: Any] = layer.map { Self.layerSettings($0, size: size, frameRate: frameRate) } ?? [
             AVVideoCodecKey: AVVideoCodecType.h264,
             AVVideoWidthKey: Int(size.width),
             AVVideoHeightKey: Int(size.height),
@@ -118,7 +124,7 @@ final class StageEncoder {
         guard writer.canAdd(video) else { throw RecorderError.writerRejected("video input") }
         writer.add(video)
 
-        if withAudio {
+        if withAudio, layer == nil {
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC,
                 AVSampleRateKey: 48_000,
@@ -137,6 +143,57 @@ final class StageEncoder {
             throw RecorderError.writerRejected(writer.error?.localizedDescription ?? "startWriting failed")
         }
     }
+
+    /// Video settings for a layer file (R4.2, R5.1). The alpha codec is straight alpha with its own quality.
+    private static func layerSettings(_ p: LayerEncoderProfile, size: CGSize, frameRate: Int) -> [String: Any] {
+        let keyframes = max(Int(Double(frameRate) * p.keyframeSeconds), 1)
+        var compression: [String: Any] = [
+            AVVideoAverageBitRateKey: p.averageBitrate,
+            kVTCompressionPropertyKey_DataRateLimits as String: [p.dataRateLimit.bytes, p.dataRateLimit.seconds],
+            AVVideoMaxKeyFrameIntervalKey: keyframes,
+            AVVideoMaxKeyFrameIntervalDurationKey: p.keyframeSeconds,
+            AVVideoExpectedSourceFrameRateKey: frameRate,
+            AVVideoAllowFrameReorderingKey: p.allowsReordering,
+        ]
+        let codec: AVVideoCodecType
+        switch p.codec {
+        case .hevc:
+            codec = .hevc
+            compression[AVVideoProfileLevelKey] = kVTProfileLevel_HEVC_Main_AutoLevel as String
+        case .hevcWithAlpha:
+            codec = .hevcWithAlpha
+            compression[kVTCompressionPropertyKey_TargetQualityForAlpha as String] = p.targetQualityForAlpha
+            if p.straightAlpha {
+                compression[kVTCompressionPropertyKey_AlphaChannelMode as String] = kVTAlphaChannelMode_StraightAlpha as String
+            }
+        case .h264:
+            codec = .h264
+            compression[AVVideoProfileLevelKey] = AVVideoProfileLevelH264HighAutoLevel
+        }
+        return [
+            AVVideoCodecKey: codec,
+            AVVideoWidthKey: Int(size.width),
+            AVVideoHeightKey: Int(size.height),
+            AVVideoColorPropertiesKey: [
+                AVVideoColorPrimariesKey: AVVideoColorPrimaries_ITU_R_709_2,
+                AVVideoTransferFunctionKey: AVVideoTransferFunction_ITU_R_709_2,
+                AVVideoYCbCrMatrixKey: AVVideoYCbCrMatrix_ITU_R_709_2,
+            ],
+            AVVideoEncoderSpecificationKey: [kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder as String: true],
+            AVVideoCompressionPropertiesKey: compression,
+        ]
+    }
+
+    /// Starts the session at `time` instead of at the first picture appended. A layer file starts at the
+    /// MP4's first frame, so its timestamps equal the MP4's (docs/specs/recording-layers.md R7.1).
+    func start(at time: CMTime) {
+        guard !finished, startTime == nil, writer.status == .writing else { return }
+        startTime = time
+        writer.startSession(atSourceTime: time)
+    }
+
+    /// Whether the input would take a frame now (the layer queues check before they render one).
+    var isReady: Bool { !finished && writer.status == .writing && video.isReadyForMoreMediaData }
 
     /// Returns false when the frame was not written (and counts it).
     @discardableResult

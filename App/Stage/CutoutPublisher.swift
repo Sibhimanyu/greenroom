@@ -56,6 +56,12 @@ final class CutoutPublisher: NSObject {
         /// unless a background was asked for (and then only for the bubble
         /// shapes: Cutout and Presenter take their own path above).
         let background: CIImage?
+        /// The mask the look used: Vision's person mask for Cutout and Presenter, the refined one for Blur
+        /// and Image; nil when the look uses none or Vision found nobody. One component, 8 bits. The layer
+        /// recorder writes it into the camera layer's alpha (docs/specs/recording-layers.md).
+        var mask: CVPixelBuffer? = nil
+        /// When the camera captured the frame.
+        var pts: CMTime = .invalid
     }
 
     /// Called on the capture queue for every frame. Must return quickly; keep
@@ -327,7 +333,7 @@ final class CutoutPublisher: NSObject {
 
     // MARK: Per frame
 
-    private func process(_ frame: CVPixelBuffer) {
+    private func process(_ frame: CVPixelBuffer, pts: CMTime) {
         #if DEBUG
         PreviewFpsLog.count(.camera)
         #endif
@@ -369,9 +375,12 @@ final class CutoutPublisher: NSObject {
         }
 
         var background: CIImage?
+        var usedMask: CVPixelBuffer? = removing ? found : nil
         if wantsEffect {
             effectWasOn = true
-            background = CameraEffects.apply(image, maskBuffer: refiner.refine(found),
+            let refined = refiner.refine(found)
+            usedMask = refined
+            background = CameraEffects.apply(image, maskBuffer: refined,
                                              mode: effect.mode, background: effect.image)
         } else if effectWasOn {
             effectWasOn = false
@@ -379,7 +388,7 @@ final class CutoutPublisher: NSObject {
         }
 
         if !removing { notePerson(true) }
-        onFrame?(Frame(raw: frame, cutout: removing ? image : nil, background: background))
+        onFrame?(Frame(raw: frame, cutout: removing ? image : nil, background: background, mask: usedMask, pts: pts))
     }
 
     /// Whether the mask covers more than a sliver of the frame. Sampled on a
@@ -418,6 +427,6 @@ extension CutoutPublisher: AVCaptureVideoDataOutputSampleBufferDelegate {
         guard let frame = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
         // 30 fps callbacks never let this queue drain its autorelease pool, so
         // the per-frame Core Image temporaries pile up. Drain every frame.
-        autoreleasepool { process(frame) }
+        autoreleasepool { process(frame, pts: CMSampleBufferGetPresentationTimeStamp(sampleBuffer)) }
     }
 }

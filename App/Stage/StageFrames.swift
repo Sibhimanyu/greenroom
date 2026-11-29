@@ -24,6 +24,7 @@
 //   - The source holds sinks weakly. Whoever creates a sink keeps it alive.
 //
 
+import CoreImage
 import CoreMedia
 import CoreVideo
 import Foundation
@@ -63,6 +64,67 @@ final class StageSinkList {
         let live = sinks.compactMap(\.sink)
         lock.unlock()
         for sink in live { sink.stageDidRender(frame, at: time) }
+    }
+
+    var isEmpty: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return sinks.allSatisfy { $0.sink == nil }
+    }
+}
+
+// MARK: Layers (docs/specs/recording-layers.md R11)
+
+/// What one tick was drawn from, handed on right after the composite. References only: nothing here was
+/// copied or rendered on the render queue. `time` is the composite's own stamp, so a layer and the MP4 agree.
+struct StageLayerFrame {
+    var time: CMTime
+    /// The screen picture the tick drew (nil when the layout shows no content), and a number that changes
+    /// whenever a new one arrives or the whiteboard page changes.
+    var screen: CIImage?
+    var screenSeq: UInt64
+    /// The marks drawn on the screen, when there are any. The same object while they do not change.
+    var marks: CIImage?
+    /// The raw camera picture and when it was captured. Nil when the camera is not in the composite (Only me,
+    /// Off) so nothing downstream can copy one (R6.1).
+    var camera: CVPixelBuffer?
+    var cameraPTS: CMTime?
+    /// The mask the look used (the person, one component 8-bit), nil when the look uses none or found nobody.
+    var mask: CVPixelBuffer?
+    var scene: LayerScene
+}
+
+protocol StageLayerSink: AnyObject {
+    /// Called on the source's render queue, after the composite was delivered. Must return quickly.
+    func stageDidCompose(_ frame: StageLayerFrame)
+}
+
+protocol StageLayerSource: AnyObject {
+    func addLayerSink(_ sink: StageLayerSink)
+    func removeLayerSink(_ sink: StageLayerSink)
+}
+
+/// Weak list of layer sinks, like `StageSinkList`.
+final class StageLayerSinkList {
+    private struct Weak { weak var sink: StageLayerSink? }
+    private var sinks: [Weak] = []
+    private let lock = NSLock()
+
+    func add(_ sink: StageLayerSink) {
+        lock.lock(); defer { lock.unlock() }
+        sinks.removeAll { $0.sink == nil || $0.sink === sink }
+        sinks.append(Weak(sink: sink))
+    }
+
+    func remove(_ sink: StageLayerSink) {
+        lock.lock(); defer { lock.unlock() }
+        sinks.removeAll { $0.sink == nil || $0.sink === sink }
+    }
+
+    func deliver(_ frame: StageLayerFrame) {
+        lock.lock()
+        let live = sinks.compactMap(\.sink)
+        lock.unlock()
+        for sink in live { sink.stageDidCompose(frame) }
     }
 
     var isEmpty: Bool {

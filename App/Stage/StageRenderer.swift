@@ -62,6 +62,14 @@ final class StageRenderer {
         placementLock.lock(); contentRect_ = rect; placementLock.unlock()
     }
 
+    /// Where the live camera was drawn in the last composed frame, same space as `lastContentRect`; nil when
+    /// no camera drew. For the layer timeline (docs/specs/recording-layers.md R8.1).
+    private var cameraRect_: CGRect?
+    var lastCameraRect: CGRect? {
+        placementLock.lock(); defer { placementLock.unlock() }
+        return cameraRect_
+    }
+
     /// Where the last frame's cameras drew, as their own alpha (the cutout's
     /// person, the bubble's shape), in canvas coordinates; nil when no camera
     /// drew over shared content. Home's preview draws the layout outlines
@@ -140,6 +148,7 @@ final class StageRenderer {
         setContentRect(drawnContent)
         var drewCamera = false
         var coverage: CIImage?
+        var liveRect: CGRect?
         // Cameras: non-live first, live last, on top (enforceLayerOrder :962).
         if layout.showsCamera {
             var order: [(slot: Int, opacity: Double)] = []
@@ -156,6 +165,10 @@ final class StageRenderer {
             for entry in order {
                 guard let input = cameras[entry.slot], let pixels = pixels(of: input, scene: scene),
                       var layer = cameraLayer(pixels, layout: layout, content: drawnContent) else { continue }
+                if entry.slot == scene.liveSlot {
+                    let e = layer.extent   // Core Image's bottom-left, back to top-left
+                    liveRect = CGRect(x: e.minX, y: canvas.height - e.maxY, width: e.width, height: e.height)
+                }
                 if entry.opacity < 0.999 { layer = layer.withOpacity(max(0, entry.opacity)) }
                 out = layer.composited(over: out)
                 if layout.showsContent { coverage = coverage.map { layer.composited(over: $0) } ?? layer }
@@ -165,7 +178,7 @@ final class StageRenderer {
         // Nothing to show: no content is on and no camera has a picture (none
         // plugged in, or not delivering yet). The recording still needs a
         // picture, so it is a clean card instead of an empty backdrop.
-        if recordsCoverage { placementLock.lock(); cameraCoverage_ = coverage; placementLock.unlock() }
+        if recordsCoverage { placementLock.lock(); cameraCoverage_ = coverage; cameraRect_ = liveRect; placementLock.unlock() }
         if !layout.showsContent, !drewCamera, let card = audioOnlyCard {
             out = card.composited(over: out)
         }

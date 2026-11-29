@@ -51,7 +51,9 @@ final class StageStatus: ObservableObject {
 
 /// Latest picture from each input, behind one lock.
 final class StageInputBoard {
-    struct Screen { var image: CIImage; var wholeDisplay: Bool }
+    /// `seq` changes whenever a new picture arrives or the whiteboard page changes, so a layer recorder can
+    /// tell a repeated tick from a new picture without comparing pixels.
+    struct Screen { var image: CIImage; var wholeDisplay: Bool; var seq: UInt64 = 0 }
     struct Snapshot {
         var screen: Screen?
         var slotUIDs: [String]
@@ -66,6 +68,8 @@ final class StageInputBoard {
     /// screen: the snapshot hands it out in place of a captured one.
     private var whiteboardMode = false
     private var whiteboardPage: CIImage?
+    private var whiteboardSeq: UInt64 = 0
+    private var nextSeq: UInt64 = 0
     private var activeScreen: UUID?
     private var pendingScreen: UUID?
     private var slotUIDs: [String] = []
@@ -75,7 +79,7 @@ final class StageInputBoard {
     func snapshot() -> Snapshot {
         lock.lock(); defer { lock.unlock() }
         let now = ProcessInfo.processInfo.systemUptime
-        let shown = whiteboardMode ? whiteboardPage.map { Screen(image: $0, wholeDisplay: true) } : screen
+        let shown = whiteboardMode ? whiteboardPage.map { Screen(image: $0, wholeDisplay: true, seq: whiteboardSeq) } : screen
         return Snapshot(screen: shown, slotUIDs: slotUIDs, cameras: cameras,
                         cameraAge: cameraTime.mapValues { now - $0 }, whiteboardMode: whiteboardMode)
     }
@@ -99,7 +103,7 @@ final class StageInputBoard {
     }
 
     func setWhiteboard(mode: Bool) { lock.lock(); whiteboardMode = mode; lock.unlock() }
-    func setWhiteboardPage(_ page: CIImage?) { lock.lock(); whiteboardPage = page; lock.unlock() }
+    func setWhiteboardPage(_ page: CIImage?) { lock.lock(); whiteboardPage = page; nextSeq += 1; whiteboardSeq = nextSeq; lock.unlock() }
 
     func expectScreen(_ id: UUID) { lock.lock(); pendingScreen = id; lock.unlock() }
     func dropPending(_ id: UUID) { lock.lock(); if pendingScreen == id { pendingScreen = nil }; lock.unlock() }
@@ -110,17 +114,22 @@ final class StageInputBoard {
 
     func offerScreen(_ buffer: CVPixelBuffer, wholeDisplay: Bool, from id: UUID) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        if id == activeScreen { screen = Screen(image: CIImage(cvPixelBuffer: buffer), wholeDisplay: wholeDisplay); return false }
+        if id == activeScreen {
+            nextSeq += 1
+            screen = Screen(image: CIImage(cvPixelBuffer: buffer), wholeDisplay: wholeDisplay, seq: nextSeq)
+            return false
+        }
         if id == pendingScreen {
             activeScreen = id; pendingScreen = nil
-            screen = Screen(image: CIImage(cvPixelBuffer: buffer), wholeDisplay: wholeDisplay)
+            nextSeq += 1
+            screen = Screen(image: CIImage(cvPixelBuffer: buffer), wholeDisplay: wholeDisplay, seq: nextSeq)
             return true
         }
         return false
     }
 }
 
-final class StageCompositor: StageFrameSource {
+final class StageCompositor: StageFrameSource, StageLayerSource {
 
     let outputSize: CGSize
     let frameRate: Int
@@ -130,6 +139,8 @@ final class StageCompositor: StageFrameSource {
     /// Sinks that take the picture without the owner's camera (a Room screen with "Show my camera"
     /// off, R47). Rendered only while one is attached and a camera is drawn.
     private let cameralessSinks = StageSinkList()
+    /// Layer recorders (docs/specs/recording-layers.md R11): told what each tick was drawn from.
+    private let layerSinks = StageLayerSinkList()
     private let renderer: StageRenderer
     private let pool: StageBufferPool
     private let board = StageInputBoard()
@@ -174,6 +185,8 @@ final class StageCompositor: StageFrameSource {
     }
 
     func addSink(_ sink: StageFrameSink) { sinks.add(sink) }
+    func addLayerSink(_ sink: StageLayerSink) { layerSinks.add(sink) }
+    func removeLayerSink(_ sink: StageLayerSink) { layerSinks.remove(sink) }
     /// The last frame's camera alpha (StageRenderer.lastCameraCoverage).
     /// Read on the render queue from a sink, it belongs to the frame being delivered.
     var lastCameraCoverage: CIImage? { renderer.lastCameraCoverage }
@@ -391,6 +404,8 @@ final class StageCompositor: StageFrameSource {
         renderQueue.async { [self] in
             scene.layout = layout
             scene.removal = cfg.backgroundRemoval
+            scene.background = background
+            scene.backgroundImage = cfg.cameraBackgroundImage
             slotUIDs = uids
             if scene.liveSlot >= uids.count { scene.liveSlot = 0; scene.fade = nil }
         }
@@ -716,9 +731,12 @@ final class StageCompositor: StageFrameSource {
 
     private func tick() {
         let now = ProcessInfo.processInfo.systemUptime
+        #if DEBUG
+        defer { LayerCostLog.recordTick(ProcessInfo.processInfo.systemUptime - now) }
+        #endif
         let snap = board.snapshot()
         pushStatus(snap, now: now)
-        guard !sinks.isEmpty || !cameralessSinks.isEmpty else { return }
+        guard !sinks.isEmpty || !cameralessSinks.isEmpty || !layerSinks.isEmpty else { return }
         #if DEBUG
         PreviewFpsLog.count(.tick)
         #endif
@@ -752,6 +770,7 @@ final class StageCompositor: StageFrameSource {
         renderer.render(image, to: buffer)
         let stamp = CMClockGetTime(CMClockGetHostTimeClock())
         sinks.deliver(buffer, at: stamp)
+        if !layerSinks.isEmpty { deliverLayers(snap, marks: marks, stamp: stamp) }
         // R47: the picture without the owner's camera, for a Room screen with "Show my camera" off.
         // A second compose and render only while such a sink is attached and a camera is drawn
         // (after the meeting's frame, so it never delays it); otherwise it is the same frame.
@@ -761,6 +780,27 @@ final class StageCompositor: StageFrameSource {
         renderer.render(renderer.compose(scene: scene, screen: snap.screen?.image, marks: marks, cameras: [:],
                                          recordsCoverage: false), to: bare)
         cameralessSinks.deliver(bare, at: stamp)
+    }
+
+    /// The layers' view of this tick (docs/specs/recording-layers.md R11.3): references only, no copy and no
+    /// render here. The camera is left out when it is not in the composite (R6.1), and so is the screen
+    /// when the layout shows no content, so a layer never holds what the picture did not show.
+    private func deliverLayers(_ snap: StageInputBoard.Snapshot, marks: CIImage?, stamp: CMTime) {
+        let showsCamera = scene.layout.showsCamera
+        let live = slotUIDs.indices.contains(scene.liveSlot) ? snap.cameras[slotUIDs[scene.liveSlot]] : nil
+        let camera = showsCamera ? live : nil
+        let screen = scene.layout.showsContent ? snap.screen : nil
+        let cameraSize = camera.map { CGSize(width: CVPixelBufferGetWidth($0.raw), height: CVPixelBufferGetHeight($0.raw)) }
+        let layerScene = LayerScene(scene: scene, contentRect: renderer.lastContentRect,
+                                    cameraRect: showsCamera ? renderer.lastCameraRect : nil,
+                                    screenSize: screen?.image.extent.size, cameraSize: cameraSize,
+                                    whiteboardMode: snap.whiteboardMode, marksPresent: screen != nil && marks != nil,
+                                    canvas: outputSize)
+        layerSinks.deliver(StageLayerFrame(
+            time: stamp, screen: screen?.image, screenSeq: screen?.seq ?? 0,
+            marks: screen != nil ? marks : nil,
+            camera: camera?.raw, cameraPTS: camera?.pts.isValid == true ? camera?.pts : nil,
+            mask: camera?.mask, scene: layerScene))
     }
 
     private func pushStatus(_ snap: StageInputBoard.Snapshot, now: TimeInterval) {

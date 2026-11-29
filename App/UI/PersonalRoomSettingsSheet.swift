@@ -20,7 +20,7 @@ struct PersonalRoomSettingsSheet: View {
     let room: ZoomPersonalRoom
 
     @EnvironmentObject private var coordinator: CoordinatorController
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.closeMeetingWindow) private var dismiss
 
     @State private var loading = true
     @State private var loaded = false

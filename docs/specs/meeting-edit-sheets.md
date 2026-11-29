@@ -21,10 +21,11 @@ design now. Builds on [personal-room-settings.md](personal-room-settings.md).
   Save) is the primary button in `Brand.buttonFill`, dimmed while disabled.
 - R1.4 Words say "the meeting" or "everyone", never "class". The name hint is
   "e.g. Weekly team sync".
-- R1.5 A sheet sits centred top-to-bottom on the screen: the window it hangs
-  from moves so the sheet is in the middle and follows it as it grows, the
-  window's top never leaves the screen, and the window goes back where it was
-  when the sheet closes. A sheet never runs past the Dock (owner, 2026-11-29).
+- R1.5 Each panel opens in a window of its own, centred on Home and kept
+  inside the screen, like the setup guide. Home never moves and the panel
+  never runs past the Dock. One panel at a time; opening another brings the
+  open one forward. Cancel, Esc, the close button and a finished Save close
+  it (owner, 2026-11-29, pointing at the setup window).
 
 ### R2. Reading Zoom's answer
 

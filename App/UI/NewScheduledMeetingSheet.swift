@@ -32,7 +32,7 @@ struct NewScheduledMeetingSheet: View {
     @State private var confirmingDelete = false
 
     @EnvironmentObject private var coordinator: CoordinatorController
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.closeMeetingWindow) private var dismiss
 
     @State private var request = NewMeetingRequest(name: "")
     @State private var original = NewMeetingRequest(name: "")

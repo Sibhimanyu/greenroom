@@ -69,7 +69,6 @@ struct MeetingEditContent: View {
             footer
         }
         .frame(width: 520)
-        .centresSheetOnScreen()
         .onAppear { if showsSchedule && !existing { nameFocused = true } }
     }
 

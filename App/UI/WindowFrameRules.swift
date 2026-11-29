@@ -21,26 +21,6 @@ enum WindowFrameRules {
         fullScreen
     }
 
-    /// Where the parent window goes so its sheet sits centred top-to-bottom on the screen instead of
-    /// hanging below Home past the Dock (owner, 2026-11-29: "the popup window should center itself").
-    /// A sheet hangs from its parent at a fixed offset, so the parent moves up or down by the same
-    /// amount; the parent's top never leaves the visible frame. Spec: meeting-edit-sheets R1.5.
-    static func parentFrameCentringSheet(parent: NSRect, sheet: NSRect, visible: NSRect) -> NSRect {
-        let hang = parent.maxY - sheet.maxY          // parent top to sheet top
-        var sheetTop = (visible.midY + sheet.height / 2).rounded()
-        sheetTop = max(sheetTop, visible.minY + sheet.height)   // bottom on screen when it fits
-        sheetTop = min(sheetTop, visible.maxY - hang)           // the parent's top stays on screen
-        var f = parent
-        f.origin.y = sheetTop + hang - parent.height
-        return f
-    }
-
-    /// The tallest a sheet hung from `parent` can be and still end above the Dock once the parent's
-    /// top is at the top of the screen. Spec: meeting-edit-sheets R1.5.
-    static func sheetHeightCap(hang: CGFloat, visible: NSRect) -> CGFloat {
-        max(0, visible.height - hang)
-    }
-
     static func pageFrame(from home: NSRect, size: CGSize, visibleFrames: [NSRect]) -> NSRect {
         centred(on: home, size: size, in: screen(of: home, in: visibleFrames))
     }

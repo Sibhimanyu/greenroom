@@ -100,8 +100,6 @@ struct HomeView: View {
     /// The button fills the column (false: sized to its label, at the left).
     static let primaryFullWidth = true
 
-    @State private var scheduledSheet: NewScheduledMeetingSheet.Mode?
-    @State private var personalRoomSheet: ZoomPersonalRoom?
     @State private var showLive = false
     /// The window is on screen to the person (`HomePreviewRules.windowSeen`), after the stop debounce.
     @State private var windowSeen = true
@@ -1401,20 +1399,29 @@ struct HomeView: View {
                 let pencil = PersonalRoomSettingsRules.pencil(chosen: chosenScheduledEntry, isLive: isLive)
                 scheduledSquare("pencil", help: pencil.help, highlight: false, disabled: !pencil.enabled) {
                     switch chosenScheduledEntry {
-                    case .personalRoom(let room)?: personalRoomSheet = room
-                    case .meeting(let m)?: scheduledSheet = .edit(m.id)
+                    case .personalRoom(let room)?: openPersonalRoom(room)
+                    case .meeting(let m)?: openScheduled(.edit(m.id))
                     case nil: break
                     }
                 }
                 scheduledSquare("plus", help: "New scheduled meeting", highlight: noScheduledYet,
-                                disabled: isLive) { scheduledSheet = .new }
+                                disabled: isLive) { openScheduled(.new) }
             }
         }
-        .sheet(item: $scheduledSheet) { mode in
-            NewScheduledMeetingSheet(mode: mode).environmentObject(coordinator)
+    }
+
+    /// The meeting panels open in a window of their own, centred on Home (meeting-edit-sheets R1.5).
+    private func openPersonalRoom(_ room: ZoomPersonalRoom) {
+        MeetingSheetWindowController.shared.open(title: "Personal room", coordinator: coordinator) {
+            PersonalRoomSettingsSheet(room: room)
         }
-        .sheet(item: $personalRoomSheet) { room in
-            PersonalRoomSettingsSheet(room: room).environmentObject(coordinator)
+    }
+
+    private func openScheduled(_ mode: NewScheduledMeetingSheet.Mode) {
+        let title: String
+        if case .new = mode { title = "New scheduled meeting" } else { title = "Edit meeting" }
+        MeetingSheetWindowController.shared.open(title: title, coordinator: coordinator) {
+            NewScheduledMeetingSheet(mode: mode)
         }
     }
 

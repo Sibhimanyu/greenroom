@@ -58,6 +58,7 @@ requirement is never "verified live" because a test passed: tests prove
 | [meeting-window-layout.md](meeting-window-layout.md) | The Meeting window's own arithmetic (page sizes, regions, side panel, your preview, drawers, arrows) as pure rules, quirks kept | R1 to R17 |
 | [shelved.md](shelved.md) | Features the owner has parked (code kept, not shipped): Record the Mac's own sound, with how to test it | S1 to S4 |
 | [video-subscriptions.md](video-subscriptions.md) | Plan, not built: one owner for all remote video. Zoom's real rules (evidence), the live probe, the design and its replay tests | R1 to R11 |
+| [personal-room-settings.md](personal-room-settings.md) | The personal room's one setting on Home: join on their own or wait in Zoom's waiting room, read back after saving because Zoom can silently refuse | R1 to R5 |
 
 ## Related
 

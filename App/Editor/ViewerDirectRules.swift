@@ -99,6 +99,8 @@ struct CameraViewerInfo: Equatable {
     var bounds: NormRect
     /// Width over height of the camera's own picture (1 for a circle or square).
     var aspect: Double
+    /// The shape the picture is drawn in (the outline follows it).
+    var shape: WebcamShape
     /// The Cutout stands on the bottom edge and is sized by its height.
     var cutout: Bool
     /// Presenter and the full-frame talking head have a fixed picture: nothing to drag.
@@ -116,7 +118,7 @@ struct CameraViewerInfo: Equatable {
         let content = screenSize.flatMap { LayerEditSupport.contentRect(scene: scene, screenSize: $0, canvas: canvas) }
         let bounds = scene.showsContent && content != nil ? NormRect(content!, in: canvas) : NormRect(x: 0, y: 0, width: 1, height: 1)
         return CameraViewerInfo(rect: rect, bounds: bounds, aspect: LayerEditSupport.cameraAspect(of: scene),
-                                cutout: stage == .cutout, movable: scene.showsContent && shape != .presenterLarge,
+                                shape: stage, cutout: stage == .cutout, movable: scene.showsContent && shape != .presenterLarge,
                                 marginX: scene.presenceBox.rightInset, marginY: scene.presenceBox.bottomInset, canvas: canvas)
     }
 }

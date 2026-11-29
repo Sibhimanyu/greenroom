@@ -461,3 +461,63 @@ Differences from the design: the blur box has no handles on the picture (P5): "D
 is on is stored against the uncropped picture only if the overlay reports it so (not verified); the editor decides cut-away
 from the removed stretches and trims, not from the engine's `LayerTimeMap`; saving the edit file happens on every drag
 step (a small atomic write).
+
+## P5: the camera and blur boxes moved in the viewer
+
+Design: `.context/editor-design/design.md` sections 4, 5, 7, 10, row P5; mockups m3 and m4. Engine: `docs/specs/editor-layers.md`
+(placement with keyframes, `NormRect`, `LayerOverrides.resolve`). Rules: `App/Editor/ViewerDirectRules.swift`
+(`Tests/ViewerDirectRulesTests.swift`); editor state `App/Editor/EditorViewerDirect.swift`; views
+`App/Editor/EditorViewerDirectViews.swift`. Off-screen render: `scripts/render/editor-p5.sh`.
+
+**R67. One map from viewer to canvas.** `ViewerSpace` places the picture centred in the viewer, letterboxed or
+pillarboxed, and maps viewer points to canvas fractions and back at any viewer size. With a crop on, the viewer shows only
+the kept part and a point or box maps back to the whole canvas. An empty viewer maps nothing.
+
+**R68. The camera box.** The viewer knows the camera's box, bounds and aspect from the resolved scene at the playhead.
+Moving keeps it inside the screen; resizing keeps its aspect and the opposite corner and stops at the shape's limits and
+the screen's edge. A Cutout is sized by its height with its bottom pinned. Presenter and the full-frame head are not
+draggable.
+
+**R69. Snapping.** The layout's spots are its four corners inset by its margins. Within 12 pt a drag snaps to a spot
+and shows guides; one axis can snap to a margin alone; beyond 12 pt nothing snaps; Option turns snapping off. A Cutout
+snaps to the bottom corners by side only.
+
+**R70. A change at the playhead.** Letting go makes a camera change at the playhead: Jump is one keyframe, Glide two
+(old box to new over its duration, smooth in between). A change lasts until the next one or the end of the take. Jump or
+Glide and the duration (clamped) are set on its page. Removing a change lets the previous one run on. Other edits stay
+untouched and in order; the file round-trips.
+
+**R71. Near an existing change.** A drag at a playhead close to an existing change replaces that change's box instead of
+adding one.
+
+**R72. Lane and inspector.** A camera change is a diamond on the Camera lane, not a block, with words for the lane and
+the inspector ("Camera moved, At 20:00, Glide 0.8 s"). Its page has Place tiles on the layout's spots, a Size slider that
+resizes about the centre inside the screen, Jump or Glide with Takes, and Remove this change.
+
+**R73. The blur box.** A selected screen blur shows its box in the viewer with eight handles. It moves and resizes,
+each handle moving only its own edges; it cannot flip or leave the canvas; a drag in a cropped viewer lands in canvas
+fractions.
+
+**R74. Nudging.** With the viewer focused, the arrow keys move a selected camera or blur box 1 pt, Shift 10 pt, stopping
+at the bounds; a Cutout does not move vertically. Esc lets go.
+
+**R75. Words for a place.** A camera position is named by thirds ("top left", "middle right") for the size label and
+VoiceOver; the camera and the blur box are adjustable elements with their position and size as values.
+
+**R76. The mark pill stays legible.** Over a light picture the viewer's mark pill (Select, Blur, Text, Arrow, Crop) keeps a
+dark tint under its glass so its white labels read.
+
+Every drag, nudge and page change is one undo step.
+
+### Status of P5
+
+Built with tests (`ViewerDirectRulesTests`, plus nudging in `EditorKeyRulesTests`): R67 to R75. Drawn off screen, light and
+dark (`scripts/render/editor-p5.sh`): a camera change with Glide and with Jump and its diamonds on the Camera lane, a blur
+box with its handles, the mark pill over a white slide, a camera and a blur on a cropped picture. The "camera mid-drag"
+render shows the staged camera but no snap guides (the staged drag is not reaching the box in the render); the guides are
+covered by R69's tests only.
+
+Not checked: any drag, resize, nudge or Option-drag in the running app; Glide smoothness in the real preview and in a saved
+video (the rules test the in-between boxes; the engine frame tool was not run with a Glide edit); the camera's hit area over
+a real layers rebuild at full-screen size; the mark pill covering the top-left of the picture, where a camera placed there
+sits under it (move the camera from the inspector's Place tiles if the pill is in the way); VoiceOver.

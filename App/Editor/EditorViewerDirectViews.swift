@@ -12,6 +12,19 @@
 import AppKit
 import SwiftUI
 
+/// Off-screen renders only: shows the camera mid-drag at this box (fractions of the canvas), snapped as a real drag
+/// would be. The app never sets it.
+struct ViewerStagedDragKey: EnvironmentKey {
+    static let defaultValue: NormRect? = nil
+}
+
+extension EnvironmentValues {
+    var viewerStagedDrag: NormRect? {
+        get { self[ViewerStagedDragKey.self] }
+        set { self[ViewerStagedDragKey.self] = newValue }
+    }
+}
+
 /// Both boxes, laid over the picture. Claims only the boxes and their handles; every other click goes through to the
 /// annotation layers below.
 struct ViewerDirectLayer: View {
@@ -53,15 +66,18 @@ private struct ViewerCameraBox: View {
     @State private var snap: SnapResult?
     @State private var resizing = false
     @State private var hovering = false
+    @Environment(\.viewerStagedDrag) private var staged
 
     private static let coordinates = "ViewerCameraBox.picture"
 
     var body: some View {
         let current = space.viewerRect(info.rect)
-        let rect = draft ?? current
         let bounds = space.viewerRect(info.bounds)
         let margin = CGSize(width: info.marginX * space.pointsPerCanvasWidth, height: info.marginY * space.pointsPerCanvasHeight)
-        let dragging = start != nil
+        let stagedSnap = staged.map { CameraDrag.snap(space.viewerRect($0), bounds: bounds, margin: margin, cutout: info.cutout) }
+        let rect = draft ?? stagedSnap?.rect ?? current
+        let snapNow = snap ?? stagedSnap
+        let dragging = start != nil || stagedSnap != nil
         let active = hovering || dragging || selected
         ZStack(alignment: .topLeading) {
             if dragging, !resizing {
@@ -74,7 +90,7 @@ private struct ViewerCameraBox: View {
                         .offset(x: spot.rect.minX, y: spot.rect.minY)
                         .allowsHitTesting(false)
                 }
-                ForEach(Array((snap?.guides ?? []).enumerated()), id: \.offset) { _, guide in
+                ForEach(Array((snapNow?.guides ?? []).enumerated()), id: \.offset) { _, guide in
                     Rectangle().fill(Brand.green)
                         .frame(width: guide.vertical ? 1 : space.picture.width, height: guide.vertical ? space.picture.height : 1)
                         .offset(x: guide.vertical ? guide.position : space.picture.minX,
@@ -132,7 +148,7 @@ private struct ViewerCameraBox: View {
             }
 
             if active, selected || dragging {
-                label(for: rect, snapped: snap?.spot, bounds: bounds)
+                label(for: rect, snapped: snapNow?.spot, bounds: bounds)
             }
         }
         .coordinateSpace(name: Self.coordinates)

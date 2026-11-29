@@ -10,8 +10,10 @@ its centre third.
   this run was lowered by Zoom to a smaller suggestion; then that lower offer
   is used until Zoom sends a new one in this meeting. A new offer from Zoom
   always wins and is remembered.
-- R2 If Zoom sends no size change within 5 seconds of sending starting, the
-  log says which size is still in use and whether it came from memory.
+- R2 If Zoom sends no size change within 2 seconds of sending starting,
+  Greenroom lowers the picture itself: to the remembered lower offer, else to
+  640x480 (sizes offered up to 640x480). Seen every time a meeting started
+  with video off and Greenroom turned it on (12:08 and 12:28, 2026-11-29; the
+  personal room has "Your video on" off). A later offer from Zoom still wins.
 
-Not covered: the first meeting after launch has no memory (not seen to fail:
-every first meeting got the lower offer). Untested in a live meeting.
+Untested in a live meeting.

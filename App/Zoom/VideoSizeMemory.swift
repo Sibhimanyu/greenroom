@@ -31,6 +31,24 @@ enum VideoSizeMemory {
     }
 
     /// R2: seconds after sending starts with no size change from Zoom before
-    /// the log warns that the setup size is still in use.
-    static let quietWarning: TimeInterval = 5
+    /// Greenroom stops waiting for one.
+    static let quietWait: TimeInterval = 2
+
+    /// The usual size Zoom lowers us to; the picture Zoom shows of a larger
+    /// frame it was never told about is the centre crop of this size.
+    static let usualLimit = Size(width: 640, height: 480, fps: 25)
+
+    /// R2: Zoom said nothing about size `quietWait` seconds after sending
+    /// started (seen every time a meeting started with video off and
+    /// Greenroom turned it on, 2026-11-29 12:08 and 12:28). The offer to switch
+    /// to: the remembered lower offer, else the offered sizes up to 640x480
+    /// with 640x480 suggested; nil when already at or under that.
+    static func offerAfterQuiet(current: Size, offered: [Size], remembered: Offer?) -> Offer? {
+        if let remembered, remembered.suggested.area < current.area { return remembered }
+        guard current.area > usualLimit.area else { return nil }
+        var small = offered.filter { $0.area <= usualLimit.area }
+        let limit = Size(width: usualLimit.width, height: usualLimit.height, fps: current.fps)
+        if !small.contains(where: { $0.width == limit.width && $0.height == limit.height }) { small.append(limit) }
+        return Offer(sizes: small, suggested: small.first { $0.width == limit.width && $0.height == limit.height } ?? limit)
+    }
 }

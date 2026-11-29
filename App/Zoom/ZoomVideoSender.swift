@@ -137,9 +137,15 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
         queue.async { [self] in
             sending = true
             startTimer()
-            queue.asyncAfter(deadline: .now() + VideoSizeMemory.quietWarning) { [self] in
+            queue.asyncAfter(deadline: .now() + VideoSizeMemory.quietWait) { [self] in
                 guard sending, !heardSizeChange else { return }
-                Self.log("no size change from the SDK \(Int(VideoSizeMemory.quietWarning)) s after sending started; still sending \(chosen.width)x\(chosen.height) (meeting-video-size R2).")
+                guard let offer = VideoSizeMemory.offerAfterQuiet(current: Self.size(chosen), offered: supported.map(Self.size),
+                                                                   remembered: Self.rememberedOffer) else {
+                    Self.log("no size change from the SDK \(Int(VideoSizeMemory.quietWait)) s after sending started; \(chosen.width)x\(chosen.height) is small enough, kept (meeting-video-size R2).")
+                    return
+                }
+                adopt(offer.sizes.map(Self.choice), Self.choice(offer.suggested),
+                      why: "no size change from the SDK \(Int(VideoSizeMemory.quietWait)) s after sending started; Zoom would show only the centre of a larger picture (meeting-video-size R2)")
             }
         }
     }

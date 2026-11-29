@@ -12,9 +12,14 @@ let args = CommandLine.arguments
 let seconds = args.count > 1 ? Double(args[1]) ?? 120 : 120
 let outDir = URL(fileURLWithPath: args.count > 2 ? args[2] : NSTemporaryDirectory() + "greenroom-measure-layers", isDirectory: true)
 let screenMode = ProcessInfo.processInfo.environment["LAYERS_SCREEN"] ?? "busy"
-let baselineSeconds = Double(ProcessInfo.processInfo.environment["LAYERS_BASELINE"] ?? "20") ?? 20
+let baselineSeconds = ProcessInfo.processInfo.environment["LAYERS_TAKE"] == "1" ? 0
+    : Double(ProcessInfo.processInfo.environment["LAYERS_BASELINE"] ?? "20") ?? 20
 let canvas = CGSize(width: 1920, height: 1080)
 let fps = 30
+/// LAYERS_TAKE=1 (docs/specs/editor-layers.md R8.2): write a test take, not a measurement. The MP4 and the layers are drawn
+/// from one scene per moment (shape changes, an Only me stretch, Blur, a talking head, a pause) so the editor's rebuild can be
+/// compared with the MP4. Short by default, no baseline run.
+let takeMode = ProcessInfo.processInfo.environment["LAYERS_TAKE"] == "1"
 
 func say(_ s: String) { print(s); fflush(stdout) }
 func percentile(_ values: [Double], _ p: Double) -> Double {
@@ -199,12 +204,44 @@ func screenImage(_ i: Int) -> (CIImage, UInt64) {
     return (CIImage(cvPixelBuffer: screens[step % screens.count]), UInt64(step + 1))
 }
 
+/// The test take's scene at a moment: the look changes every few seconds (R8.2).
+func takeScene(_ e: Double) -> StageScene {
+    var s = StageScene()
+    s.layout.showsContent = true; s.layout.showsCamera = true
+    switch e {
+    case ..<5: s.layout.shape = .circle
+    case ..<10: s.layout.shape = .cutout                               // the shape change at 5 s: the person cut out
+    case ..<13: s.layout.shape = .circle; s.layout.showsCamera = false; s.layout.mirrorsCamera = true   // Only me
+    case ..<17: s.layout.shape = .square; s.background = .blur         // Blur behind the person
+    case ..<21: s.layout.shape = .roundedRectangle; s.layout.rightInset = 0.2; s.layout.widthFraction = 0.3
+    default: s.layout.shape = .presenterLarge                          // Presenter: the panel and the person at full height
+    }
+    return s
+}
+
+/// What the compositor hands the renderer for a camera frame under a scene (cutout and Blur as the cutout publisher makes them).
+func cameraInput(for s: StageScene, _ cam: (raw: CVPixelBuffer, mask: CVPixelBuffer)) -> StageCameraInput {
+    let raw = CIImage(cvPixelBuffer: cam.raw)
+    var input = StageCameraInput(raw: raw, cutout: nil)
+    if s.layout.shape.usesChromaKey {
+        let matte = CIImage(cvPixelBuffer: cam.mask).transformed(by: CGAffineTransform(
+            scaleX: raw.extent.width / 480, y: raw.extent.height / 272))
+        input.cutout = raw.applyingFilter("CIBlendWithMask", parameters: [
+            kCIInputBackgroundImageKey: CIImage(color: .clear).cropped(to: raw.extent), kCIInputMaskImageKey: matte])
+    } else if s.background != .normal {
+        input.background = CameraEffects.apply(raw, maskBuffer: cam.mask, mode: s.background, background: nil)
+    }
+    return input
+}
+
 /// What the compositor does each tick: compose the picture and render it for the MP4.
 func compositeTick(_ i: Int, main: StageEncoder?, at stamp: CMTime) {
     let (img, _) = screenImage(i)
-    let cam = cameras[i % cameras.count]
-    let cameraInput = StageCameraInput(raw: CIImage(cvPixelBuffer: cam.raw), cutout: nil)
-    let composed = renderer.compose(scene: scene, screen: img, cameras: [0: cameraInput])
+    let camIndex = takeMode ? (i - i / 10) % cameras.count : i % cameras.count
+    let cam = cameras[camIndex]
+    let live = takeMode ? takeScene(Double(i) / Double(fps)) : scene
+    let cameraInput = takeMode ? cameraInput(for: live, cam) : StageCameraInput(raw: CIImage(cvPixelBuffer: cam.raw), cutout: nil)
+    let composed = renderer.compose(scene: live, screen: img, cameras: [0: cameraInput])
     if let buffer = pool.make() { renderer.render(composed, to: buffer); main?.appendVideo(buffer, at: stamp) }
 }
 
@@ -229,8 +266,8 @@ var firstStamp: CMTime?
 var mainFirst: CMTime?
 // The recorder's own pause arithmetic: a pause a quarter of the way in, two seconds long (when the run is long enough).
 let clock = PauseClock()
-let pauseAt = seconds >= 20 ? seconds * 0.25 : .infinity
-let pauseFor = 2.0
+let pauseAt = takeMode ? 8.0 : (seconds >= 20 ? seconds * 0.25 : .infinity)
+let pauseFor = takeMode ? 1.0 : 2.0
 var pauseBegan: Double?
 var pausedOnce = false
 var pausedTicks = 0
@@ -252,6 +289,7 @@ let layerStats = feed(duration: seconds) { i, stamp in
     s.layout.shape = .cutout
     if elapsed > 8, elapsed < 12 { s.layout.rightInset = 0.2 }
     if elapsed > seconds * 0.6, elapsed < seconds * 0.6 + 5 { s.layout.showsCamera = false; s.layout.mirrorsCamera = true }
+    if takeMode { s = takeScene(elapsed) }                 // the same scene the MP4 was drawn with
     let showsCamera = s.layout.showsCamera
     let ls = LayerScene(scene: s, contentRect: CGRect(origin: .zero, size: canvas), cameraRect: CGRect(x: 1400, y: 700, width: 360, height: 360),
                         screenSize: CGSize(width: 1920, height: 1080), cameraSize: showsCamera ? CGSize(width: 1920, height: 1080) : nil,

@@ -396,7 +396,7 @@ enum EditComposition {
         let composition = AVMutableVideoComposition()
         composition.customVideoCompositorClass = LayerVideoCompositor.self
         composition.renderSize = geometry.renderSize
-        composition.frameDuration = CMTime(value: 1, timescale: 30)
+        composition.frameDuration = CMTime(value: 1, timescale: 60)
         composition.instructions = instructions
         return composition
     }

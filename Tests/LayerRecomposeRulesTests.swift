@@ -95,6 +95,18 @@ final class LayerRecomposeRulesTests: XCTestCase {
         XCTAssertEqual(index.scene(at: 4.999)?.shape, "circle")
     }
 
+    func testAFrameTakesAChangeMadeJustAfterItsStamp() {
+        // Spec: editor-layers R5.5: the event is stamped 5.0002, the frame it changed 5.0.
+        var t = LayerTimeline()
+        t.observe(scene(), at: 0)
+        t.observe(scene { $0.layout.shape = .square }, at: 5.0002)
+        let index = LayerSceneIndex(events: t.events)
+        XCTAssertEqual(index.scene(forFrameAt: 5.0)?.shape, "square")
+        XCTAssertEqual(index.scene(forFrameAt: 4.9667)?.shape, "circle", "the frame before is not early")
+        XCTAssertEqual(index.scene(forFrameAt: 4.9833)?.shape, "circle", "a change a frame away is never taken early")
+        XCTAssertEqual(index.scene(forFrameAt: 5.0334)?.shape, "square")
+    }
+
     func testIndexBeforeTheSnapshotIsNil() {
         // Spec: editor-layers R5.1
         let index = LayerSceneIndex(events: timeline().events)

@@ -167,27 +167,33 @@ final class LayerVideoCompositor: NSObject, AVVideoCompositing {
 
     // MARK: Frames
 
+    /// A layer frame's values as they are. The layer writers stored the picture's own values and tagged the file
+    /// BT.709, so reading the tag back would convert them a second time: the plate's blue came back lighter.
+    private static func picture(_ buffer: CVPixelBuffer) -> CIImage {
+        CIImage(cvPixelBuffer: buffer, options: [.colorSpace: NSNull()])
+    }
+
     /// The take: scene at the recording time, rebuilt, then the crop (R4, R5, R6, R7).
     private static func layered(_ request: AVAsynchronousVideoCompositionRequest, recipe: LayerRecipe, at t: Double,
                                 screen: CMPersistentTrackID, camera: CMPersistentTrackID, mask: CMPersistentTrackID?) -> CIImage {
         let geometry = recipe.geometry
         let recording = recipe.map.recordingTime(atFinal: t) ?? 0
-        let plate = request.sourceFrame(byTrackID: screen).map { CIImage(cvPixelBuffer: $0) }
+        let plate = request.sourceFrame(byTrackID: screen).map { Self.picture($0) }
         var colour: CIImage?
         var alpha: CIImage?
         if let frame = request.sourceFrame(byTrackID: camera) {
             if let mask {
-                colour = CIImage(cvPixelBuffer: frame)
+                colour = Self.picture(frame)
                 if let grey = request.sourceFrame(byTrackID: mask), let plane = LayerAlphaSplit.plane(fromGrey: grey) {
                     alpha = CIImage(cvPixelBuffer: plane)
                 }
             } else if let parts = LayerAlphaSplit.split(frame) {
-                colour = CIImage(cvPixelBuffer: parts.colour)
+                colour = Self.picture(parts.colour)
                 alpha = CIImage(cvPixelBuffer: parts.alpha)
             }
         }
         let composite: CIImage
-        if let found = recipe.index.scene(at: recording) {
+        if let found = recipe.index.scene(forFrameAt: recording) {
             let scene = recipe.overrides.apply(to: found, at: recording)
             composite = LayerFrameRebuilder.rebuild(scene: scene, plate: plate, camera: colour, alpha: alpha, renderer: recipe.renderer)
         } else {

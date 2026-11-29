@@ -8,13 +8,16 @@
 #   - bytes a minute for each layer, and that the files start at the MP4's first frame
 #
 # Usage: scripts/measure-layers.sh [seconds=120] [outdir]
+#   LAYERS_TAKE=1               write a test take instead (default 26 s, no baseline): the MP4 and its layers drawn from one
+#                               scene per moment (circle, cutout at 5 s, Only me, Blur, rounded, Presenter, a pause), for
+#                               scripts/rebuild-layers.sh (docs/specs/editor-layers.md R8.2).
 #   LAYERS_SCREEN=busy|slides   busy (default): a new screen picture every tick, the worst case.
 #                               slides: a new picture every 2 s, the usual case for a talk.
 #   LAYERS_BASELINE=20          seconds of the composite and MP4 alone first (0 skips it).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="${TMPDIR:-/tmp}"; TMP="${TMP%/}"
-SECONDS_TO_RUN="${1:-120}"
+SECONDS_TO_RUN="${1:-$([ "${LAYERS_TAKE:-}" = 1 ] && echo 26 || echo 120)}"
 OUT="${2:-$TMP/greenroom-measure-layers}"
 STAGE="$TMP/greenroom-measure-layers-stage"
 rm -rf "$STAGE"; mkdir -p "$STAGE" "$OUT"
@@ -23,7 +26,7 @@ cp scripts/measure-layers/main.swift "$STAGE/main.swift"
 if ! swiftc -O -suppress-warnings -module-name MeasureLayers \
   App/Stage/StageFrames.swift App/Stage/StageRenderer.swift App/Stage/StageFrame.swift App/Stage/StageLayout.swift \
   App/Stage/WebcamShape.swift App/Stage/PresenceGeometry.swift App/Stage/AudioOnlyCard.swift \
-  App/Stage/CameraBackgroundChoice.swift \
+  App/Stage/CameraBackgroundChoice.swift App/Stage/CameraEffects.swift App/Stage/MainPersonSelector.swift \
   App/Recording/StageEncoder.swift App/Recording/StageEncoderRules.swift App/Recording/PauseClock.swift \
   App/Recording/LayerRules.swift App/Recording/LayerTimeline.swift App/Recording/LayerCameraPixels.swift \
   App/Recording/LayerAlphaProbe.swift App/Recording/TakeLayers.swift \

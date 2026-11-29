@@ -164,6 +164,15 @@ struct LayerSceneIndex {
 
     var isEmpty: Bool { scenes.isEmpty }
 
+    /// An event is stamped with its tick's own time; the frame it changed is stamped at the nearest frame, up
+    /// to half a frame (at 30 fps) away. A frame at `t` therefore takes the scene in force half a frame later,
+    /// so the frame a change was made on shows the change (R5.5). Just under half a frame, so the next
+    /// frame's change is never taken early.
+    static let frameSlack = 1.0 / 60 - 0.0001
+
+    /// R5.5: the scene a frame stamped `t` shows.
+    func scene(forFrameAt t: Double) -> LayerScene? { scene(at: t + Self.frameSlack) }
+
     /// The scene in force at `t` (an event at exactly `t` applies); nil before the snapshot.
     func scene(at t: Double) -> LayerScene? {
         var low = 0, high = times.count

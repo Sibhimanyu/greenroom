@@ -376,3 +376,88 @@ action for all lanes); H does nothing (as planned); Option-Left/Right is one fra
 Option-arrow clip move is not built); Small file says "up to 720p" and HEVC uses a lower bitrate rather than a fixed
 size target; the segmented control is the app's one control, shorter than the mock; the old three-way "Original /
 1080p / 720p" is now "Recorded size / 1080p / 720p" and now really changes the file (before, only the estimate did).
+
+
+## P4: layer edits in the lanes and the inspector
+
+Design: `.context/editor-design/design.md` sections 2, 3, 5, 9, row P4. The engine is `docs/specs/editor-layers.md` R10 to
+R17 (`LayerEdits.swift`, not changed). Rules: `App/Editor/LayerEditUIRules.swift` (`Tests/LayerEditUIRulesTests.swift`);
+editor state `App/Editor/EditorLayerEdits.swift`; views `EditorLayerEditViews.swift`, `TimelineLanesView.swift`,
+`EditorInspector.swift`. Off-screen render: `scripts/render/editor-p4.sh`.
+
+**R55. Two clocks.** The lanes, cuts and picks are in timeline time; a layer edit is in recording time. For the take they
+differ by the MP4's first picture time (`EditorLayers.videoStart`). A stretch is cut to the take; a stretch wholly in a
+joined video has no recording time and cannot take a layer edit. An edit is never shorter than 0.15 s.
+
+**R56. Access.** `LayerAccess`: no layers, not usable (the one `LayerSourceRules` line), or usable with Edit from layers
+on or off. The Screen and Camera lanes show only when usable and on. A take that has saved layer edits opens with the
+switch on (the engine's R2.1 default stays off for takes without edits). Using any layer action while it is off turns it on
+(the first layer edit needs it).
+
+**R57. Actions on a picked stretch.** Under "The screen": Blur part of the screen. Under "The camera": Hide the camera (H),
+Change the shape (Circle, Rounded, Square, Cutout, Presenter: every shape the engine draws) and Camera background
+(Original, Blur, Picture with a menu of the bundled pictures). Each makes one `LayerEdit` for the stretch and selects its
+block. An action the take cannot do is shown disabled with the reason: no layers or unusable layers (the line), a stretch
+in a joined video, or "This take had no person cut-out here." for Cutout, Presenter, a Blur or Picture background over a
+stretch with no mask (`LayerEditSupport.unavailableSpans`). A stretch with a mask only in part stays enabled and says how
+many seconds stay as recorded.
+
+**R58. Blur on the screen.** Its box is drawn with today's placement overlay (a new `pendingLayerBlur` flag decides that
+the box goes to the screen layer, not to the finished picture). The region is stored as fractions of the picture as the
+viewer sees it; the engine maps it onto the screen plate (R14), so the camera stays sharp. Strength Soft, Strong (the
+default) or Solid (0.35, 0.7, 1). Shift-B starts it when the layers can be edited (on or off), else part of the picture as
+before; the mark pill's Blur follows the same rule. "Draw the box again" on its page replaces the region.
+
+**R59. The lanes.** Screen (blur, zoom) and Camera (hide, shape, background, placement) sit under the video. A block is
+at least 10 pt wide, shows its label from 70 pt, can be moved by its body and resized by its ends (one undo step per
+drag, 6 pt snapping is the notes lane's, not added), overlapping blocks get their own row (up to three). Faint ticks on the
+Camera lane mark where the recording itself changed the look. Edits written by the engine's kinds the UI has no controls
+for (placement, zoom) show as blocks too, with a page that says so and can delete them.
+
+**R60. A block's words.** Label ("Hidden", the shape's name, "Blurred background", "Blur", "Moved", "Zoom"), value its
+times, plus "off", "removed from the video" and "partly not possible" when true. A block whose range is partly without a
+mask carries a warning icon; one wholly cut out of the video (removed stretch or trimmed away) is drawn faint.
+
+**R61. Cut away.** A block with no kept stretch under it says "This stretch is removed from the video, so it shows
+nothing." It stays in the list for undo and a later put-back (engine R16.1).
+
+**R62. Accessibility.** Lane headers say "Camera lane, 3 edits, 1 hidden stretch"; each block is a button with its times
+as the value; the move is reachable by the adjustable action (1 s) and the inspector's time fields.
+
+**R63. Overlap.** Of two overlapping enabled edits of one kind (blurs excepted) the later in the list shows, and the
+inspector page of either says which.
+
+**R64. When there are no lanes.** One quiet line under the timeline: no layers ("No screen and camera layers with this
+take, so the picture is edited as recorded."), the unusable line, or, when usable but off, a hint to pick a stretch.
+
+**R65. A block's page.** The inspector shows the title of its kind, the times (editable fields, one undo step each), its
+settings (the shape tiles, the background choice, the strength, "Draw the box again") and Delete (also Delete key).
+
+**R66. Undo and saving.** `LayerEditSet` is a value in the undo `Snapshot`; each change is one step (a slider or tile
+burst coalesces). Every change is saved through `LayerEditStore` as `layers-edit.json`, which `EditorLayers.setEdits` does.
+An enabled edit counts as an unsaved edit, so Save lights up.
+
+### Status of P4
+
+Built with tests (28 in `LayerEditUIRulesTests`): R55 (clocks, cut to the take, clamp), R56 (access), R57 (every action,
+reasons, partial note, edits made), R58 (blur level, Shift-B target), R59 (lane plan, lane of each kind, recorded ticks),
+R60 (blocks, labels, partial), R61 (cut away), R62 (lane words, rows), R63 (overlap), R64 (lines), R65 (subject and
+title). Drawn off screen, not unit tested: the Screen and Camera lanes with a hide-camera block, a blur, a shape and a
+background, the picked-stretch inspector (enabled and with Cutout off), a selected hide, blur and partial shape page, the
+no-layers, unusable and layers-off explanations, light and dark (`scripts/render/editor-p4.sh`; the layer state is staged
+with `EditorLayers.stageForRender`, the picture is a staged stand-in).
+
+Engine check on a real rendered frame: `scripts/rebuild-layers.sh` on its synthetic test take (real encoders) lays the
+sample edit set over it. The hide-camera frame (18 s) has no camera and the screen fills the picture; the blur frames (2.5,
+3.5, 6 s) have the screen blurred and the camera sharp over it; frames no edit reaches are identical to the plain rebuild.
+That tool uses the engine's `LayerEditSet.sample`, not edits made by the editor's controls.
+
+Not checked in the running app: any click on the lanes or the inspector, a drag of a block, Shift-B and H as key presses,
+the placement overlay drawing a screen blur, the preview rebuild when the first layer edit turns Edit from layers on, undo
+and redo with the preview, a real take's mask and Cutout availability, a saved video with a layer edit, and VoiceOver.
+
+Differences from the design: the blur box has no handles on the picture (P5): "Draw the box again" replaces it; no
+"Go to the next one" or camera Place/Size/Glide page (P5); no eye toggle on the lane headers; a blur box drawn while a crop
+is on is stored against the uncropped picture only if the overlay reports it so (not verified); the editor decides cut-away
+from the removed stretches and trims, not from the engine's `LayerTimeMap`; saving the edit file happens on every drag
+step (a small atomic write).

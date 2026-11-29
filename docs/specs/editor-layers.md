@@ -141,9 +141,16 @@ Owner approved 2026-11-29. Engine only: the edit model, its file, and the compos
 
 `LayerEditSet` (`add`, `remove(id:)`, `update`, `setEnabled`, `bringToFront(id:)`, `active(at:)`, `edits(of:)`, `overrides(canvas:)`), `LayerEdit` factories (`.placement`, `.shape`, `.hideCamera`, `.blur`, `.background`, `.zoom`), `LayerEditSupport` (`cameraRect` for the starting rect, `unavailableSpans`, `isCutAway`, `hasMask`), `LayerEditStore` (`load`, `save`), and in the editor `EditorLayers.edits`, `setEdits(_:)` (saves, rebuilds the preview video composition), `editsNote`, `activeOverrides` (what the exporter gets). Debug only: `GREENROOM_SAMPLE_LAYER_EDITS=1` shows `LayerEditSet.sample` in the open take (memory only).
 
+### R18. The editor's controls (P4 of the editor redesign)
+
+The controls for R10 to R17 are built: range edits (hide the camera, shape, camera background, blur on the screen) from a
+picked stretch, blocks on Screen and Camera lanes, an inspector page per block, undo, saving through `LayerEditStore`. See
+`docs/specs/editor-redesign.md` R55 to R66. A take with saved edits opens with Edit from layers on (R2.1's off default
+applies to a take with none). The engine is unchanged.
+
 ### Not built (stage 3 later)
 
-A fade between recorded looks, moving a blur region with keyframes (blur regions hold still), a lane per edit kind in the timeline and the controls (a later UI step), screen zoom as a crop of anything but the plate.
+A fade between recorded looks, moving a blur region with keyframes (blur regions hold still), moving the camera and a blur box by dragging in the viewer (P5), screen zoom as a crop of anything but the plate.
 
 ## Phases
 

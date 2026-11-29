@@ -20,6 +20,9 @@ final class MeetingAudioProbe: NSObject, ZoomSDKAudioRawDataDelegate {
     private let lock = NSLock()
     private var helper: ZoomSDKAudioRawDataHelper?
     private var subscribed = false
+    /// We started a raw recording (Zoom hands out raw audio only while one runs). Stopped again
+    /// with the probe, so everyone's "recording" indicator goes away when logging ends.
+    private var rawRecording = false
     private var running = false
     private var logging = false
     private var tries = 0
@@ -70,6 +73,7 @@ final class MeetingAudioProbe: NSObject, ZoomSDKAudioRawDataDelegate {
             let r = h.unSubscribe()
             Self.log("A: unsubscribed at meeting end (\(Self.describe(r))).")
         }
+        stopRawRecording("at meeting end")
         OwnAudioProbe.shared.stop()
     }
 
@@ -77,8 +81,41 @@ final class MeetingAudioProbe: NSObject, ZoomSDKAudioRawDataDelegate {
         "\(ZoomMeetingSDKClient.errorName(r)) = \(r.rawValue)"
     }
 
+    /// Zoom gives raw audio only while a raw recording runs, and only to someone allowed to
+    /// record locally (the host, with Local recording on for the account). Asking without one
+    /// answered NoLicense on 2026-11-29, which proved nothing. Logs each step either way.
+    private func ensureRawRecording(attempt: Int) {
+        lock.lock(); let already = rawRecording; lock.unlock()
+        if already { return }
+        guard let rc = ZoomSDK.shared().getMeetingService()?.getRecordController() else {
+            Self.log("A: attempt \(attempt): the SDK gave no recording controller.")
+            return
+        }
+        let can = rc.canStartRawRecording()
+        Self.log("A: attempt \(attempt): can start a raw recording: \(can == ZoomSDKError_Success ? "yes" : "no (\(Self.describe(can)))").")
+        guard can == ZoomSDKError_Success else {
+            let ask = rc.isSupportRequestLocalRecordingPrivilege()
+            Self.log("A: attempt \(attempt): could ask the host for recording permission: \(ask == ZoomSDKError_Success ? "yes" : "no (\(Self.describe(ask)))"). Check zoom.us, Settings, Recording, Local recording.")
+            return
+        }
+        let r = rc.startRawRecording()
+        if r == ZoomSDKError_Success {
+            lock.lock(); rawRecording = true; lock.unlock()
+            Self.log("A: attempt \(attempt): raw recording STARTED (everyone sees Zoom's recording indicator until the probe stops it).")
+        } else {
+            Self.log("A: attempt \(attempt): starting the raw recording failed (\(Self.describe(r))).")
+        }
+    }
+
+    private func stopRawRecording(_ why: String) {
+        lock.lock(); let was = rawRecording; rawRecording = false; lock.unlock()
+        guard was, let rc = ZoomSDK.shared().getMeetingService()?.getRecordController() else { return }
+        Self.log("A: raw recording stopped \(why) (\(Self.describe(rc.stopRawRecording()))).")
+    }
+
     private func trySubscribe() {
         lock.lock(); tries += 1; let attempt = tries; lock.unlock()
+        ensureRawRecording(attempt: attempt)
         guard let controller = ZoomSDK.shared().getRawDataController() else {
             Self.log("A: subscribe attempt \(attempt): the SDK gave no raw data controller.")
             return
@@ -111,11 +148,18 @@ final class MeetingAudioProbe: NSObject, ZoomSDKAudioRawDataDelegate {
         let stillLogging = logging
         lock.unlock()
         guard stillLogging else { return }
-        if needRetry { trySubscribe() }
+        // Zoom SDK calls belong on the main thread; the timer runs on its own queue.
+        if needRetry { DispatchQueue.main.async { self.trySubscribe() } }
         if isSubscribed { report(second: n * Self.tickSeconds) }
         if n * Self.tickSeconds >= Self.windowSeconds {
-            lock.lock(); logging = false; timer?.cancel(); timer = nil; lock.unlock()
-            Self.log("A: 30 s window over; staying subscribed, no more logging.")
+            lock.lock()
+            logging = false; timer?.cancel(); timer = nil
+            let h = helper; let wasSubscribed = subscribed
+            helper = nil; subscribed = false
+            lock.unlock()
+            if wasSubscribed, let h { Self.log("A: 30 s window over; unsubscribed (\(Self.describe(h.unSubscribe()))).") }
+            else { Self.log("A: 30 s window over; no more logging.") }
+            DispatchQueue.main.async { self.stopRawRecording("after the 30 s window") }
         }
     }
 

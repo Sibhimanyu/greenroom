@@ -39,6 +39,7 @@ extension CoordinatorController {
             includeMeetingAudio: includeMeetingAudio,
             saveEachVoice: saveEachVoice,
             saveChatWithRecording: saveChatWithRecording,
+            saveLayersForEditing: saveLayersForEditing,
             meetingPresets: meetingPresets,
             layoutLibrary: layoutLibrary,
             shortcutBindings: ShortcutStore.shared.bindings,
@@ -142,6 +143,7 @@ extension CoordinatorController {
         if let value = transfer.includeMeetingAudio { includeMeetingAudio = value }
         if let value = transfer.saveEachVoice { saveEachVoice = value }
         if let value = transfer.saveChatWithRecording { saveChatWithRecording = value }
+        if let value = transfer.saveLayersForEditing { saveLayersForEditing = value }
         if let value = transfer.userDisplayName { userDisplayName = value }
         if let value = transfer.clipBufferEnabled { clipBufferEnabled = value }
         if let value = transfer.cameraDirector { cameraDirectorSettings = value }

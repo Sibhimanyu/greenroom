@@ -1714,6 +1714,14 @@ final class CoordinatorController: ObservableObject {
             Analytics.setting("save_each_voice", on: saveEachVoice)
         }
     }
+    /// Also save the screen, the camera and the layout as layers beside the recording, for editing
+    /// later (docs/specs/recording-layers.md). Read when a recording starts.
+    @Published var saveLayersForEditing: Bool {
+        didSet {
+            SavedSettings.saveLayersForEditing.save(saveLayersForEditing, to: defaults)
+            Analytics.setting("save_layers_for_editing", on: saveLayersForEditing)
+        }
+    }
     /// Also save the meeting's chat beside the recording. Read when a recording starts.
     @Published var saveChatWithRecording: Bool {
         didSet {
@@ -1774,6 +1782,7 @@ final class CoordinatorController: ObservableObject {
         includeMeetingAudio = SavedSettings.includeMeetingAudio.load(from: defaults)
         saveEachVoice = SavedSettings.saveEachVoice.load(from: defaults)
         saveChatWithRecording = SavedSettings.saveChatWithRecording.load(from: defaults)
+        saveLayersForEditing = SavedSettings.saveLayersForEditing.load(from: defaults)
         // ON by default: the point of the built-in browser is that the
         // morning's tabs are where they were left. didSet does not run in
         // init, so the controller's flag is set by hand here.

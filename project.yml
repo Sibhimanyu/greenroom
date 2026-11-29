@@ -328,6 +328,8 @@ targets:
       - path: App/Zoom/MeetingAudioRules.swift
       - path: App/Zoom/ParticipantRecordingRules.swift
       - path: App/Recording/VoiceRules.swift
+      - path: App/Recording/LayerRules.swift
+      - path: App/Recording/LayerTimeline.swift
       - path: App/Recording/ChatLogRules.swift
       - path: App/Layout/LayoutTemplate.swift
       - path: App/Layout/LayoutBuiltIns.swift

@@ -33,6 +33,10 @@ struct StageScene {
     var contentIsWholeDisplay = true
     var removal: BackgroundRemoval = .automatic
     var liveSlot = 0
+    /// Blur or an Image behind the person, and which picture. The renderer does not draw from these (the
+    /// cutout publisher already did); the layer timeline records them (docs/specs/recording-layers.md R8.1).
+    var background: CameraBackground = .normal
+    var backgroundImage = ""
     /// A crossfade in progress: the camera going out, and 0...1 progress.
     var fade: (outgoing: Int, progress: Double)?
 }

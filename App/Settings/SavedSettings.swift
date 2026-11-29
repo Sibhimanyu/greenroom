@@ -167,6 +167,9 @@ enum SavedSettings {
     static let saveEachVoice = SavedSetting.bool(key: "saveEachVoice", default: true)
     /// The meeting's chat beside the recording (R1.2).
     static let saveChatWithRecording = SavedSetting.bool(key: "saveChatWithRecording", default: true)
+    /// A screen file, a camera file and the layout beside the recording, for editing later
+    /// (docs/specs/recording-layers.md R1.1). Off by default; read when a recording starts.
+    static let saveLayersForEditing = SavedSetting.bool(key: "saveLayersForEditing", default: false)
     static let clipBufferEnabled = SavedSetting.bool(key: "clipBufferEnabled", default: true)
     static let sessionNotesEnabled = SavedSetting.bool(key: "sessionNotesEnabled", default: false)
 
@@ -201,7 +204,7 @@ enum SavedSettings {
         copyInviteOnStart.info, meetingViewsEnabled.info,
         cameraShownOnMyScreen.info, hideSelfView.info, speakerTileShortcutEnabled.info,
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,
-        saveEachVoice.info, saveChatWithRecording.info, clipBufferEnabled.info,
+        saveEachVoice.info, saveChatWithRecording.info, saveLayersForEditing.info, clipBufferEnabled.info,
         sessionNotesEnabled.info,
         browserRestoresTabs.info, browserSearchSuggestions.info,
         cuesEnabled.info, cuesVideoSearch.info, cuesUseModel.info, cuesSaveTranscript.info,

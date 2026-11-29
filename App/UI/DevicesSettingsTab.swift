@@ -20,11 +20,25 @@ struct DevicesSettingsTab: View {
                 Toggle("Keep the last 5 minutes clippable", isOn: $coordinator.clipBufferEnabled)
                     .help("The clip shortcuts (Settings \u{2192} Shortcuts) save the last minutes as a clip, recording or not. About 300 MB of memory, nothing on disk until you press.")
                 VStack(alignment: .leading, spacing: 2) {
-                    Toggle("Include the meeting\u{2019}s audio", isOn: $coordinator.includeMeetingAudio)
+                    Toggle("Include the meeting\u{2019}s audio", isOn: $coordinator.includeMeetingAudio.animatedCollapse())
                     Text("Adds everyone else\u{2019}s voices from Zoom. Zoom tells the meeting it is being recorded.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .help("Only a recording made in a meeting has it, and Zoom allows it only for the host with Record to computer files turned on.")
+                // Spec: recording-voices-and-chat R1.4 (folds away when the meeting's audio is off).
+                Collapsible(hidden: !VoiceRules.showsVoiceToggle(includeMeetingAudio: coordinator.includeMeetingAudio)) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Toggle("Save each person\u{2019}s voice separately", isOn: $coordinator.saveEachVoice)
+                        Text("One audio file for each person, lined up with the recording.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    .help("Saved next to the recording, in a folder named after it. Only people who spoke get a file.")
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle("Save the chat", isOn: $coordinator.saveChatWithRecording)
+                    Text("A readable chat file next to the recording, and the chat beside the video in Recordings.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 ZoomRecordingGroup(store: coordinator.zoomRecordingSettings)
                 Toggle("Record automatically with the meeting", isOn: $coordinator.autoRecordOnStart)
                     .help("Off: press Record or \(ShortcutStore.phrase(.toggleRecording)). Files land in Documents/Greenroom.")

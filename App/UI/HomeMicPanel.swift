@@ -67,9 +67,24 @@ struct HomeMicPanel: View {
             HomeTileSection(title: "Recording") {
                 HomeTileToggleRow(
                     title: "Include the meeting\u{2019}s audio",
-                    isOn: Binding(get: { coordinator.includeMeetingAudio }, set: { coordinator.includeMeetingAudio = $0 }),
+                    isOn: Binding(get: { coordinator.includeMeetingAudio }, set: { v in Collapse.animate { coordinator.includeMeetingAudio = v } }),
                     help: "Only a recording made in a meeting has it, and Zoom allows it only for the host with Record to computer files turned on.")
                 Text("Adds everyone else\u{2019}s voices from Zoom. Zoom tells the meeting it is being recorded.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                // Spec: recording-voices-and-chat R1.4 (folds away when the meeting's audio is off).
+                HomeTileDependents(hidden: !VoiceRules.showsVoiceToggle(includeMeetingAudio: coordinator.includeMeetingAudio)) {
+                    HomeTileToggleRow(
+                        title: "Save each person\u{2019}s voice separately",
+                        isOn: Binding(get: { coordinator.saveEachVoice }, set: { coordinator.saveEachVoice = $0 }),
+                        help: "Saved next to the recording, in a folder named after it. Only people who spoke get a file.")
+                    Text("One audio file for each person, lined up with the recording.")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                HomeTileToggleRow(
+                    title: "Save the chat",
+                    isOn: Binding(get: { coordinator.saveChatWithRecording }, set: { coordinator.saveChatWithRecording = $0 }),
+                    help: "A readable chat file next to the recording.")
+                Text("A readable chat file next to the recording, and the chat beside the video in Recordings.")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }
 

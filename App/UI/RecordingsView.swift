@@ -152,6 +152,9 @@ struct RecordingsView: View {
     @State private var selectedID: String?
     /// The take playing in the inspector - one of the selected session's.
     @State private var selection: Recording?
+    /// The playing take's kept chat and separate voices (recording-voices-and-chat R9); empty for most takes.
+    @State private var takeChat: [ChatLogEntry] = []
+    @State private var takeVoices: [VoiceEntry] = []
     @State private var search = ""
     /// What the sidebar shows. Persisted, because a teacher who marks
     /// presentations all term should not pick Reviews every morning.
@@ -213,6 +216,10 @@ struct RecordingsView: View {
         /// row each, a click plays it.
         case takes = "Takes"
         case clips = "Clips"
+        /// What was typed in the meeting's chat during this take.
+        case chat = "Chat"
+        /// This take's separate voice files.
+        case voices = "Voices"
         /// What Cues offered in the class and the teacher opened or sent.
         case links = "Links"
 
@@ -221,7 +228,7 @@ struct RecordingsView: View {
             case .moments: return true
             // Analyse writes analysis-transcript.txt, so this tab can be filled
             // even when Cues is held back.
-            case .transcript, .takes, .clips: return true
+            case .transcript, .takes, .clips, .chat, .voices: return true
             case .links: return CuesAvailability.isReleased
             }
         }
@@ -274,6 +281,7 @@ struct RecordingsView: View {
         .onChange(of: sidebarSnapshot, initial: true) { _, snapshot in sidebar.snapshot = snapshot }
         .onChange(of: selectedID) { didSelect() }
         .onChange(of: selection) { _, newSelection in
+            loadTakeExtras(newSelection)
             load(newSelection)
             review.selectedRecording = newSelection?.url
         }
@@ -854,6 +862,10 @@ struct RecordingsView: View {
         case .clips:
             SessionVideoList(rows: videoRows(session).filter(\.isClip), playing: selection?.url,
                              onPick: { play($0, in: session) })
+        case .chat where !takeChat.isEmpty:
+            SessionChatPanel(entries: takeChat, playhead: playhead, isPlaying: isPlaying, onSeek: scrub)
+        case .voices where !takeVoices.isEmpty:
+            SessionVoicesPanel(entries: takeVoices, onShow: showVoice)
         case .links where showsLinks(session):
             linksDetail(for: session)
         default:
@@ -1002,7 +1014,8 @@ struct RecordingsView: View {
         let rows = videoRows(session)
         let clips = rows.filter(\.isClip).count
         return SessionDetailRules.sideTabs(takeCount: rows.count - clips, clipCount: clips,
-                                           showsLinks: showsLinks(session))
+                                           showsLinks: showsLinks(session),
+                                           hasChat: !takeChat.isEmpty, hasVoices: !takeVoices.isEmpty)
     }
 
     private func tabs(for session: Session) -> [String] { sideTabs(for: session).map(\.rawValue) }
@@ -1011,6 +1024,19 @@ struct RecordingsView: View {
     /// last clip was removed while Clips was open).
     private func currentTab(for session: Session) -> Tab {
         Tab(rawValue: SessionDetailRules.resolved(tab, in: sideTabs(for: session)).rawValue) ?? .moments
+    }
+
+    /// Reads the take's chat and voices lists (small files beside it).
+    private func loadTakeExtras(_ recording: Recording?) {
+        takeChat = recording.map { ChatLogStore.load(for: $0.url) } ?? []
+        takeVoices = recording.map { VoiceStore.load(for: $0.url) } ?? []
+    }
+
+    /// Show in Finder for one voice file.
+    private func showVoice(_ voice: VoiceEntry) {
+        guard let take = selection else { return }
+        let file = VoiceStore.folder(for: take.url).appendingPathComponent(voice.file)
+        NSWorkspace.shared.activateFileViewerSelecting([file])
     }
 
     private func didSelect() {
@@ -1238,6 +1264,11 @@ struct RecordingsView: View {
         coordinator.log("Moved to Trash: \(folder.lastPathComponent)/\(recording.url.lastPathComponent)")
         let sidecar = SessionClipStore.sidecarURL(for: recording.url)
         try? FileManager.default.trashItem(at: sidecar, resultingItemURL: nil)
+        // Its separate voices and chat (recording-voices-and-chat R9.4).
+        for extra in [VoiceStore.folder(for: recording.url), ChatLogStore.textURL(for: recording.url),
+                      ChatLogStore.jsonURL(for: recording.url), ChatLogStore.linesURL(for: recording.url)] {
+            try? FileManager.default.trashItem(at: extra, resultingItemURL: nil)
+        }
         // Only clips cut FROM this recording. Now that clips share the
         // session folder, a blanket sweep would take clips belonging to
         // another take, or to no recording at all.

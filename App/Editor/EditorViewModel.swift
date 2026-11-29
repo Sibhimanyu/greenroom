@@ -205,19 +205,73 @@ final class EditorViewModel: ObservableObject {
             || overlayAudioURL != nil || hasAnyEnhancement
     }
 
-    /// Background audio mixed over the export (nil = none).
-    @Published var overlayAudioURL: URL?
-    @Published var overlayAudioVolume: Double = 0.8
+    /// Background audio mixed over the export (nil = none). Every one of these
+    /// is in undo (docs/specs/editor-redesign.md R2): the willSet remembers
+    /// the music as it was, one step per drag.
+    @Published var overlayAudioURL: URL? = nil {
+        willSet { musicWillChange() }
+        didSet { syncOverlayPlayerItem() }
+    }
+    @Published var overlayAudioVolume: Double = 0.8 { willSet { musicWillChange() } }
     /// Start position on the edited (exported) timeline, seconds.
-    @Published var overlayAudioStart: Double = 0
-    @Published var overlayAudioDuration: Double = 0
+    @Published var overlayAudioStart: Double = 0 { willSet { musicWillChange() } }
+    @Published var overlayAudioDuration: Double = 0 { willSet { musicWillChange() } }
     /// The part of the audio file to use.
-    @Published var overlayAudioClipStart: Double = 0
-    @Published var overlayAudioClipEnd: Double = 0
+    @Published var overlayAudioClipStart: Double = 0 { willSet { musicWillChange() } }
+    @Published var overlayAudioClipEnd: Double = 0 { willSet { musicWillChange() } }
     /// Repeat the clip until the video ends.
-    @Published var overlayAudioLoops = false
+    @Published var overlayAudioLoops = false { willSet { musicWillChange() } }
     /// Fade the placed audio in and out at its edges.
-    @Published var overlayAudioFades = true
+    @Published var overlayAudioFades = true { willSet { musicWillChange() } }
+
+    /// The music as one value (for undo).
+    var music: EditorMusic {
+        get {
+            EditorMusic(url: overlayAudioURL, volume: overlayAudioVolume, start: overlayAudioStart,
+                        duration: overlayAudioDuration, clipStart: overlayAudioClipStart,
+                        clipEnd: overlayAudioClipEnd, loops: overlayAudioLoops, fades: overlayAudioFades)
+        }
+        set {
+            overlayAudioURL = newValue.url
+            overlayAudioVolume = newValue.volume
+            overlayAudioStart = newValue.start
+            overlayAudioDuration = newValue.duration
+            overlayAudioClipStart = newValue.clipStart
+            overlayAudioClipEnd = newValue.clipEnd
+            overlayAudioLoops = newValue.loops
+            overlayAudioFades = newValue.fades
+        }
+    }
+
+    /// True while undo, redo, loading or a probe sets values that are not edits.
+    private var undoSuspended = false
+
+    private func musicWillChange() {
+        guard !undoSuspended, hasVideo else { return }
+        history.pushCoalesced(snapshot(), at: Date())
+    }
+
+    private func voicesWillChange(from old: VoiceMixSettings) {
+        guard !undoSuspended, hasVideo else { return }
+        var before = snapshot()
+        before.voices = old
+        history.pushCoalesced(before, at: Date())
+    }
+
+    private var overlayLoadedURL: URL?
+
+    /// The preview player follows `overlayAudioURL`, however it changed
+    /// (picked, removed, undone).
+    private func syncOverlayPlayerItem() {
+        guard overlayAudioURL != overlayLoadedURL else { return }
+        overlayLoadedURL = overlayAudioURL
+        if let url = overlayAudioURL {
+            overlayPlayer.replaceCurrentItem(with: AVPlayerItem(url: url))
+        } else {
+            overlayPlayer.pause()
+            overlayPlayer.replaceCurrentItem(with: nil)
+        }
+    }
 
     var overlayClipLength: Double { max(0, overlayAudioClipEnd - overlayAudioClipStart) }
     /// How long the audio occupies on the edited timeline.
@@ -612,23 +666,19 @@ final class EditorViewModel: ObservableObject {
     }
 
     func setOverlayAudio(url: URL?) {
-        overlayAudioURL = url
-        overlayAudioStart = 0
-        overlayAudioDuration = 0
-        overlayAudioClipStart = 0
-        overlayAudioClipEnd = 0
-        overlayAudioLoops = false
-        overlayAudioFades = true
+        // The first change below pushes the one undo step.
+        music = EditorMusic(url: url)
         if let url {
-            overlayPlayer.replaceCurrentItem(with: AVPlayerItem(url: url))
             Task { @MainActor in
                 let seconds = (try? await AVURLAsset(url: url).load(.duration))?.seconds ?? 0
+                // Only if it is still this file (an undo may have moved on).
+                guard overlayAudioURL == url else { return }
+                let wasSuspended = undoSuspended
+                undoSuspended = true
                 overlayAudioDuration = seconds
                 overlayAudioClipEnd = seconds
+                undoSuspended = wasSuspended
             }
-        } else {
-            overlayPlayer.pause()
-            overlayPlayer.replaceCurrentItem(with: nil)
         }
     }
 
@@ -689,11 +739,10 @@ final class EditorViewModel: ObservableObject {
     }
 
     private var timeObserver: Any?
-    private var undoStack: [Snapshot] = []
-    private var redoStack: [Snapshot] = []
+    private var history = UndoHistory<Snapshot>()
 
-    var canUndo: Bool { !undoStack.isEmpty }
-    var canRedo: Bool { !redoStack.isEmpty }
+    var canUndo: Bool { history.canUndo }
+    var canRedo: Bool { history.canRedo }
 
     var hasVideo: Bool { sourceURL != nil && duration > 0 }
 
@@ -708,11 +757,15 @@ final class EditorViewModel: ObservableObject {
         var mergeClips: [MergeClip]
         var annotations: [EditorAnnotation]
         var speedSegments: [SpeedSegment]
+        /// R2: the background music and the voice mix are in the same step.
+        var music: EditorMusic
+        var voices: VoiceMixSettings
     }
 
     private func snapshot() -> Snapshot {
         Snapshot(cuts: cuts, trimStart: trimStart, trimEnd: trimEnd, cropRect: cropRect,
-                 mergeClips: mergeClips, annotations: annotations, speedSegments: speedSegments)
+                 mergeClips: mergeClips, annotations: annotations, speedSegments: speedSegments,
+                 music: music, voices: voices.settings)
     }
 
     // MARK: loading
@@ -744,8 +797,7 @@ final class EditorViewModel: ObservableObject {
             selection = nil
             selectedSpeedID = nil
             timelineZoom = 1
-            undoStack = []
-            redoStack = []
+            history.clear()
             playhead = 0
             errorMessage = nil
             exportMessage = nil
@@ -761,6 +813,7 @@ final class EditorViewModel: ObservableObject {
             speedSegments = []
 
             voices.onChange = { [weak self] in self?.voicesChanged() }
+            voices.onSettingsChanging = { [weak self] old in self?.voicesWillChange(from: old) }
             await voices.open(take: mediaURL)
             layers.onChange = { [weak self] in self?.layersChanged() }
             layers.onEditsChange = { [weak self] in self?.applyCropPreview() }
@@ -943,23 +996,24 @@ final class EditorViewModel: ObservableObject {
     // MARK: edits
 
     func pushUndo() {
-        undoStack.append(snapshot())
-        redoStack = []
+        history.push(snapshot())
     }
 
     func undo() {
-        guard let previous = undoStack.popLast() else { return }
-        redoStack.append(snapshot())
+        guard let previous = history.undo(current: snapshot()) else { return }
         apply(previous)
     }
 
     func redo() {
-        guard let next = redoStack.popLast() else { return }
-        undoStack.append(snapshot())
+        guard let next = history.redo(current: snapshot()) else { return }
         apply(next)
     }
 
     private func apply(_ snapshot: Snapshot) {
+        undoSuspended = true
+        defer { undoSuspended = false }
+        music = snapshot.music
+        voices.settings = snapshot.voices
         cuts = snapshot.cuts
         trimStart = snapshot.trimStart
         trimEnd = snapshot.trimEnd
@@ -1232,7 +1286,9 @@ final class EditorViewModel: ObservableObject {
     /// "<source name> (edited)" — the prefill for the export's Save-as name.
     func defaultExportName() -> String {
         guard let sourceURL else { return "Recording (edited)" }
-        return sourceURL.deletingPathExtension().lastPathComponent + " (edited)"
+        // The name someone gave the take, when it has one (editor-redesign R13).
+        let named = SessionMetadata.load(in: sourceURL.deletingLastPathComponent()).name(for: sourceURL)
+        return (named ?? sourceURL.deletingPathExtension().lastPathComponent) + " (edited)"
     }
 
     /// Closes the editing session entirely — back to the empty "Load a video"
@@ -1259,8 +1315,7 @@ final class EditorViewModel: ObservableObject {
         selectedSpeedID = nil
         annotations = []
         speedSegments = []
-        undoStack = []
-        redoStack = []
+        history.clear()
         playhead = 0
         isCropping = false
         errorMessage = nil

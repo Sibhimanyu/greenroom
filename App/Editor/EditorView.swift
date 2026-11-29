@@ -517,21 +517,31 @@ struct EditToolRow: View {
 /// Play and the time, the tools in their own row, then the opened-up
 /// timeline: the same place on the page as Watch mode's one timeline, with
 /// room for the filmstrip and the lanes.
+/// How tall the block's content wants to be, reported up to the page (R3).
+struct EditBlockNaturalHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
 struct EditTimelineBlock: View {
     @EnvironmentObject private var vm: EditorViewModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            transport
-            EditToolRow()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 6)
-            // Natural height up to the block's frame; past it the lanes
-            // scroll rather than push the picture off the page.
-            ViewThatFits(in: .vertical) {
+        // The content at its own height, measured; the page gives the block
+        // that height up to 40% of itself. Past that the whole block scrolls
+        // rather than push the picture off the page (R3).
+        ScrollView(.vertical, showsIndicators: true) {
+            VStack(alignment: .leading, spacing: 0) {
+                transport
+                EditToolRow()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 6)
                 timelineAndVoices
-                ScrollView(.vertical, showsIndicators: true) { timelineAndVoices }
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .background(GeometryReader { geo in
+                Color.clear.preference(key: EditBlockNaturalHeightKey.self, value: geo.size.height)
+            })
         }
     }
 
@@ -825,13 +835,9 @@ struct EditsPanel: View {
                     }
                     .toggleStyle(.switch)
                     .controlSize(.small)
-                } else if vm.hasVideo {
-                    panelSection("RECORDED CLICKS AND KEYS") {
-                        Text("Only screen recordings have clicks and keys.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
                 }
+                // No card for a take with no recorded clicks or keys (every
+                // meeting take): it only applies to screen recordings (R6).
 
                 Text(infoLine)
                     .font(.system(size: 10, design: .monospaced))
@@ -1122,6 +1128,18 @@ final class EditorKeyMonitor {
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let key = event.charactersIgnoringModifiers ?? ""
         let command = flags.contains(.command)
+
+        // R1: Command-Z and Shift-Command-Z, the same as the toolbar's Undo and Redo.
+        if let action = EditUndo.keyAction(
+            key: key, command: command, shift: flags.contains(.shift),
+            option: flags.contains(.option), control: flags.contains(.control),
+            textFocused: window.firstResponder is NSText, sheetUp: window.attachedSheet != nil, editing: true) {
+            switch action {
+            case .undo: vm.undo()
+            case .redo: vm.redo()
+            }
+            return true
+        }
 
         if command {
             // Zoom the timeline.

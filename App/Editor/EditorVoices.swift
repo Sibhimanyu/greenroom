@@ -23,12 +23,16 @@ final class EditorVoices: ObservableObject {
         didSet {
             guard settings != oldValue else { return }
             if let folder { VoiceMixStore.save(settings, in: folder) }
+            onSettingsChanging?(oldValue)
             onChange?()
         }
     }
 
     /// Called after `settings` changes, and after a take opens or closes.
     var onChange: (() -> Void)?
+    /// Called with the settings as they were, just after a change (the editor's undo remembers them).
+    /// Not called when a take opens or closes.
+    var onSettingsChanging: ((VoiceMixSettings) -> Void)?
 
     private(set) var folder: URL?
     private var waveformTask: Task<Void, Never>?
@@ -67,10 +71,12 @@ final class EditorVoices: ObservableObject {
         var saved = VoiceMixStore.load(in: dir)
         saved.prune(to: present.map(\.file))
         // Set quietly: opening is not a change to save.
-        let previous = onChange
+        let previous = onChange, previousChanging = onSettingsChanging
         onChange = nil
+        onSettingsChanging = nil
         settings = saved
         onChange = previous
+        onSettingsChanging = previousChanging
         availability = VoiceAvailability.decide(listed: ordered.count, missing: missing, unreadable: unreadable)
         if availability.isUsable { startWaveforms(in: dir, files: present.map(\.file)) }
     }
@@ -82,10 +88,12 @@ final class EditorVoices: ObservableObject {
         entries = []
         waveforms = [:]
         availability = .none
-        let previous = onChange
+        let previous = onChange, previousChanging = onSettingsChanging
         onChange = nil
+        onSettingsChanging = nil
         settings = VoiceMixSettings()
         onChange = previous
+        onSettingsChanging = previousChanging
     }
 
     // MARK: facts from the files

@@ -369,6 +369,7 @@ targets:
       - path: App/Editor/EditSequence.swift
       - path: App/Editor/EditComposition.swift
       - path: App/Editor/VoiceTracksRules.swift
+      - path: App/Editor/EditUndoRules.swift
       - path: App/Editor/LayerRecomposeRules.swift
       - path: App/Editor/LayerEdits.swift
       - path: App/Editor/LayerFrameRebuilder.swift
@@ -468,6 +469,7 @@ targets:
       - path: App/UI/SessionsQuery.swift
       - path: App/UI/SessionTitleSuggester.swift
       - path: App/UI/SessionDetailRules.swift
+      - path: App/UI/TakesAndClipsRules.swift
       - path: App/UI/TranscriptEditRules.swift
       - path: App/UI/SessionNoteEditRules.swift
       - path: App/Screenroom/ScreenroomNote.swift

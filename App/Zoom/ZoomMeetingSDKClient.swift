@@ -57,6 +57,8 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// Render elements for the view windows, keyed by window and slot.
     let viewVideo = ViewVideoStore()
     let roomEvents = RoomEvents()
+    /// Other people's local recording: their requests and who is recording (+Recording.swift).
+    let recordingEvents = ParticipantRecordingEvents()
 
     /// Appends one line to ~/Library/Logs/Greenroom-video.log.
     ///
@@ -759,6 +761,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// the SDK says someone left, instead of when the 1s poll next notices.
     /// The freed budget slot matters as much as the stale tile.
     func noteUsersLeft(_ ids: [UInt32]) {
+        recordingEvents.usersLeft(ids)
         for id in ids {
             if let element = participantElements.removeValue(forKey: id) {
                 _ = element.subscribeVideo(false)
@@ -791,6 +794,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         releaseStage()
         shareViewer.reset()
         roomEvents.reset()
+        recordingEvents.reset()
         if let element = railSelfElement {
             _ = videoContainer?.clean(element)
             element.getVideoView().removeFromSuperview()
@@ -1830,6 +1834,8 @@ extension ZoomMeetingSDKClient: ZoomSDKMeetingServiceDelegate {
                 }
                 shareViewer.install(on: service)
                 roomEvents.install(on: service)
+                recordingEvents.onChange = { [weak self] in self?.roomEvents.changed() }
+                recordingEvents.install(on: service)
             }
         }
         switch state {

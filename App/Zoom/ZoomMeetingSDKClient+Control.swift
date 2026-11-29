@@ -44,6 +44,8 @@ extension ZoomMeetingSDKClient {
         var isRaisingHand: Bool
         var isSpotlighted: Bool
         var isPinned: Bool
+        /// Zoom says they are recording the meeting on their own computer (participant-recording R5).
+        var isRecordingLocally = false
     }
 
     private var actionController: ZoomSDKMeetingActionController? {
@@ -78,7 +80,8 @@ extension ZoomMeetingSDKClient {
                 isTalking: info.isTalking(),
                 isRaisingHand: info.isRaisingHand(),
                 isSpotlighted: spotlighted.contains(id),
-                isPinned: pinned.contains(id)
+                isPinned: pinned.contains(id),
+                isRecordingLocally: recordingEvents.recorders.isRecording(id)
             )
         }
     }

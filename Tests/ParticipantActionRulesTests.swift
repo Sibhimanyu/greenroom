@@ -54,6 +54,43 @@ final class ParticipantActionRulesTests: XCTestCase {
         XCTAssert(failures.isEmpty, failures.joined(separator: "\n"))
     }
 
+    func testAllowToRecord() {
+        // Spec: participant-recording R8.1 to R8.5
+        func v(_ role: MeetingRole, can: Bool = true) -> ViewerFacts {
+            ViewerFacts(role: role, waitingRoomAvailable: false, renameAllowed: true, canManageRecording: can)
+        }
+        func p(me: Bool = false, host: Bool = false, coHost: Bool = false, may: Bool = false) -> PersonFacts {
+            PersonFacts(isMe: me, isHost: host, isCoHost: coHost, mayRecord: may)
+        }
+        let rows: [(String, PersonFacts, ViewerFacts, [A])] = [
+            ("host on an attendee", p(), v(.host),
+             [.mute, .stopVideo, .spotlight, .pin, .rename, .allowToRecord, .makeCoHost, .makeHost, .remove]),
+            ("host on an attendee who may record", p(may: true), v(.host),
+             [.mute, .stopVideo, .spotlight, .pin, .rename, .stopAllowingToRecord, .makeCoHost, .makeHost, .remove]),
+            ("co-host on an attendee", p(), v(.coHost),
+             [.mute, .stopVideo, .spotlight, .pin, .rename, .allowToRecord, .remove]),
+            ("account has local recording off", p(), v(.host, can: false),
+             [.mute, .stopVideo, .spotlight, .pin, .rename, .makeCoHost, .makeHost, .remove]),
+            ("host on a co-host (they record by role)", p(coHost: true), v(.host),
+             [.mute, .stopVideo, .spotlight, .pin, .rename, .removeCoHost, .makeHost, .remove]),
+            ("co-host on the host", p(host: true), v(.coHost),
+             [.mute, .stopVideo, .spotlight, .pin]),
+            ("host on me", p(me: true, host: true), v(.host),
+             [.spotlight, .pin, .rename]),
+            ("attendee viewer", p(), v(.attendee), [.pin]),
+        ]
+        for (name, person, viewer, expected) in rows {
+            XCTAssertEqual(ParticipantActionRules.actions(person: person, viewer: viewer), expected, name)
+        }
+        XCTAssertEqual(A.allowToRecord.rawValue, "allowToRecord")
+        XCTAssertEqual(ParticipantActionRules.title(.allowToRecord), "Allow to record")
+        XCTAssertEqual(ParticipantActionRules.title(.stopAllowingToRecord), "Stop allowing to record")
+        XCTAssertEqual(ParticipantActionRules.sentence(.allowToRecord, name: "Ana"), "Allowed Ana to record")
+        XCTAssertEqual(ParticipantActionRules.sentence(.stopAllowingToRecord, name: "Ana"), "Stopped allowing Ana to record")
+        XCTAssertNil(ParticipantActionRules.confirmation(.allowToRecord, name: "Ana"))
+        XCTAssertNil(ParticipantActionRules.confirmation(.stopAllowingToRecord, name: "Ana"))
+    }
+
     func testQuickButton() {
         let rows: [(String, PersonFacts, ViewerFacts, A?)] = [
             ("host, unmuted attendee", person(), viewer(.host), .mute),

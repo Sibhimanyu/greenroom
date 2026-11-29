@@ -44,7 +44,8 @@ enum ParticipantActionRunner {
     static func viewer(me: Entry?, client: ZoomMeetingSDKClient) -> ViewerFacts {
         let role: MeetingRole = me?.isHost == true ? .host : (me?.isCoHost == true ? .coHost : .attendee)
         return ViewerFacts(role: role, waitingRoomAvailable: client.waitingRoomAvailable,
-                           renameAllowed: client.roomFlags().renameAllowed)
+                           renameAllowed: client.roomFlags().renameAllowed,
+                           canManageRecording: role != .attendee && client.canManageRecording)
     }
 
     /// One row of a Participants list, the hover button included.
@@ -56,7 +57,7 @@ enum ParticipantActionRunner {
         return MeetingParticipantRow(
             id: e.id, name: e.name, tags: tags, detail: e.isSpotlighted ? "spotlit" : "",
             handUp: e.isRaisingHand, muted: e.isMuted, hasAudio: e.hasJoinedAudio, cameraOff: !e.videoOn,
-            selected: selected,
+            recording: e.isRecordingLocally, selected: selected,
             quick: ParticipantActionRules.quick(person: person, viewer: viewer).map(ParticipantActionRules.shortTitle),
             hasMore: !ParticipantActionRules.actions(person: person, viewer: viewer).isEmpty)
     }
@@ -68,7 +69,10 @@ enum ParticipantActionRunner {
         let roster = client.meetingRoster()
         guard let entry = roster.first(where: { $0.id == userID }) else { return [] }
         let viewer = viewer(me: roster.first(where: \.isMyself), client: client)
-        let actions = ParticipantActionRules.actions(person: facts(entry), viewer: viewer)
+        var person = facts(entry)
+        // Read fresh at the click, like the rest of the menu (participant-recording R8.1).
+        if viewer.canManageRecording { person.mayRecord = client.mayRecordLocally(userID: userID) }
+        let actions = ParticipantActionRules.actions(person: person, viewer: viewer)
         return ParticipantActionRules.menu(actions) { run($0, on: entry, surface: surface) }
     }
 
@@ -102,6 +106,8 @@ enum ParticipantActionRunner {
         case .pin: body = { $0.pin(true, userID: id) }
         case .unpin: body = { $0.pin(false, userID: id) }
         case .lowerHand: body = { $0.lowerHand(userID: id) }
+        case .allowToRecord: body = { $0.allowLocalRecording(true, userID: id) }
+        case .stopAllowingToRecord: body = { $0.allowLocalRecording(false, userID: id) }
         case .makeCoHost: body = { $0.setCoHost(true, userID: id) }
         case .removeCoHost: body = { $0.setCoHost(false, userID: id) }
         case .putInWaitingRoom: body = { $0.putInWaitingRoom(userID: id) }

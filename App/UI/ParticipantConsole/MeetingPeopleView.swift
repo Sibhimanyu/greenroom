@@ -30,6 +30,8 @@ struct MeetingParticipantRow: Equatable, Identifiable {
     var muted = false
     var hasAudio = true
     var cameraOff = false
+    /// Zoom says they are recording the meeting on their own computer.
+    var recording = false
     var selected = false
     /// The hover button's words (Mute, Ask to unmute), or nil for none
     /// (ParticipantActionRules.quick).
@@ -233,6 +235,22 @@ struct Avatar: View {
 
 /// One person's row. `hovering` starts the row under the pointer (the
 /// off-screen render, scripts/render/people.sh, draws it that way).
+/// "REC": Zoom says this person is recording the meeting on their own computer
+/// (participant-recording R6). White on the meeting's red, so it reads at 9pt.
+struct RecordingMark: View {
+    var body: some View {
+        Text("REC")
+            .font(.system(size: 9, weight: .bold))
+            .tracking(0.4)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 5).frame(height: 14)
+            .background(MeetingTheme.red, in: Capsule())
+            .fixedSize()
+            .help("Recording this meeting on their computer")
+            .accessibilityHidden(true)
+    }
+}
+
 struct MeetingParticipantRowView: View {
     let person: MeetingParticipantRow
     let actions: MeetingParticipantsActions
@@ -253,10 +271,13 @@ struct MeetingParticipantRowView: View {
         HStack(spacing: 10) {
             Avatar(name: person.name)
             VStack(alignment: .leading, spacing: 1) {
-                (Text(person.name).foregroundColor(.white)
-                 + Text(person.tags.isEmpty ? "" : " (\(person.tags.joined(separator: ", ")))")
-                    .foregroundColor(Color.white.opacity(0.62)))
-                    .font(.system(size: 13)).lineLimit(1)
+                HStack(spacing: 6) {
+                    (Text(person.name).foregroundColor(.white)
+                     + Text(person.tags.isEmpty ? "" : " (\(person.tags.joined(separator: ", ")))")
+                        .foregroundColor(Color.white.opacity(0.62)))
+                        .font(.system(size: 13)).lineLimit(1)
+                    if person.recording { RecordingMark() }
+                }
                 if !person.detail.isEmpty {
                     Text(person.detail).font(.system(size: 11)).foregroundStyle(MeetingTheme.secondaryText)
                 }
@@ -279,7 +300,8 @@ struct MeetingParticipantRowView: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityLabel([person.name, person.tags.isEmpty ? nil : person.tags.joined(separator: ", "),
                              person.handUp ? "hand up" : nil, person.muted ? "muted" : nil,
-                             person.cameraOff ? "camera off" : nil].compactMap { $0 }.joined(separator: ", "))
+                             person.cameraOff ? "camera off" : nil,
+                             person.recording ? "recording" : nil].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAction { actions.select(person.id) }
         .accessibilityActions {
             // The hover button, for VoiceOver and the keyboard, which never hover.

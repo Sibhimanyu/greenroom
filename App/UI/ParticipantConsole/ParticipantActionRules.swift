@@ -36,6 +36,8 @@ struct PersonFacts: Equatable {
     var spotlighted = false
     var pinned = false
     var handUp = false
+    /// Zoom says they may record on their own computer (read when the menu opens).
+    var mayRecord = false
 }
 
 /// The person looking at the list.
@@ -44,11 +46,15 @@ struct ViewerFacts: Equatable {
     var waitingRoomAvailable = false
     /// "Allow participants to rename themselves" (an attendee renaming themselves).
     var renameAllowed = true
+    /// We are host or co-host and Zoom lets us change who may record
+    /// (participant-recording R8.1). False when the account has local recording off.
+    var canManageRecording = false
 }
 
 enum PersonAction: String, CaseIterable {
     case mute, askToUnmute, stopVideo, askToStartVideo
     case spotlight, removeSpotlight, pin, unpin, lowerHand, rename
+    case allowToRecord, stopAllowingToRecord
     case makeCoHost, removeCoHost, putInWaitingRoom, makeHost
     case remove
 }
@@ -76,6 +82,10 @@ enum ParticipantActionRules {
         if p.handUp { out.append(.lowerHand) }
         if protected { return out }
         out.append(.rename)
+        // Spec: participant-recording R8.1 to R8.3. Hosts and co-hosts record by their role.
+        if v.canManageRecording, !p.isHost, !p.isCoHost {
+            out.append(p.mayRecord ? .stopAllowingToRecord : .allowToRecord)
+        }
         if v.role == .host, !p.isHost { out.append(p.isCoHost ? .removeCoHost : .makeCoHost) }
         if v.waitingRoomAvailable, !p.isHost { out.append(.putInWaitingRoom) }
         if v.role == .host, !p.isHost { out.append(.makeHost) }
@@ -102,6 +112,8 @@ enum ParticipantActionRules {
         case .unpin: return "Unpin"
         case .lowerHand: return "Lower hand"
         case .rename: return "Rename\u{2026}"
+        case .allowToRecord: return "Allow to record"
+        case .stopAllowingToRecord: return "Stop allowing to record"
         case .makeCoHost: return "Make co-host"
         case .removeCoHost: return "Remove co-host"
         case .putInWaitingRoom: return "Put in waiting room"
@@ -127,6 +139,8 @@ enum ParticipantActionRules {
         case .unpin: return "pin.slash"
         case .lowerHand: return "hand.raised.slash"
         case .rename: return "pencil"
+        case .allowToRecord: return "record.circle"
+        case .stopAllowingToRecord: return "stop.circle"
         case .makeCoHost, .removeCoHost: return "person.2"
         case .putInWaitingRoom: return "door.left.hand.closed"
         case .makeHost: return "person.badge.key"
@@ -148,6 +162,8 @@ enum ParticipantActionRules {
         case .unpin: return "Unpinned \(name)"
         case .lowerHand: return "Lowered \(name)'s hand"
         case .rename: return "Renamed \(name)"
+        case .allowToRecord: return "Allowed \(name) to record"
+        case .stopAllowingToRecord: return "Stopped allowing \(name) to record"
         case .makeCoHost: return "\(name) is now a co-host"
         case .removeCoHost: return "\(name) is no longer a co-host"
         case .putInWaitingRoom: return "Sent \(name) back to the waiting room"
@@ -178,7 +194,7 @@ enum ParticipantActionRules {
         switch action {
         case .mute, .askToUnmute, .stopVideo, .askToStartVideo: return 0
         case .spotlight, .removeSpotlight, .pin, .unpin, .lowerHand, .rename: return 1
-        case .makeCoHost, .removeCoHost, .putInWaitingRoom, .makeHost: return 2
+        case .allowToRecord, .stopAllowingToRecord, .makeCoHost, .removeCoHost, .putInWaitingRoom, .makeHost: return 2
         case .remove: return 3
         }
     }

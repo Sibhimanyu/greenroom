@@ -18,6 +18,8 @@ One composition (`EditComposition`) of the kept pieces of the original and joine
 
 ### R1. The Voices section
 
+> Since P1 of the editor redesign (editor-redesign.md R15 to R24) the section is no longer a card under the timeline: the lanes are in the lane timeline (collapsed to one Voices lane by default) and the switch with its fallback line is in the side panel. The rules below about what a lane does still hold.
+
 - R1.1. When the opened take has a voices list and at least one of its files, the editor shows a "Voices" section under the timeline. A take with no voices list shows no section.
 - R1.2. The section has a switch "Use separate voices", on by default when voices exist. Off means the recording's own mixed sound, exactly as before.
 - R1.3. When on, one lane per person, the owner's first, the others in the order of `voices.json`. A lane shows the name, a small waveform, Mute, Solo and a volume slider from 0 to 200 percent, default 100 percent.

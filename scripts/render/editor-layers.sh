@@ -4,5 +4,5 @@
 # Usage: scripts/render/editor-layers.sh [outdir] (default $TMPDIR/greenroom-render/editor-layers)
 NAME=editor-layers; source "$(dirname "$0")/lib.sh"
 write_brand
-render editor-layers-render editor-layers-main.swift "$STAGE/Brand.swift" App/Editor/EditorLayersView.swift App/Editor/EditorLayers.swift App/Recording/StageEncoderRules.swift App/Editor/LayerRecomposeRules.swift App/Recording/LayerRules.swift App/Recording/LayerTimeline.swift App/Editor/EditSequence.swift App/Stage/StageFrame.swift App/Stage/StageLayout.swift App/Stage/WebcamShape.swift App/Stage/PresenceGeometry.swift App/Stage/CameraBackgroundChoice.swift App/Stage/StageRenderer.swift App/Stage/AudioOnlyCard.swift
+render editor-layers-render editor-layers-main.swift "$STAGE/Brand.swift" App/Editor/EditorLayersView.swift App/Editor/EditorLayers.swift App/Recording/StageEncoderRules.swift App/Editor/LayerRecomposeRules.swift App/Editor/LayerEdits.swift App/Recording/LayerRules.swift App/Recording/LayerTimeline.swift App/Editor/EditSequence.swift App/Stage/StageFrame.swift App/Stage/StageLayout.swift App/Stage/WebcamShape.swift App/Stage/PresenceGeometry.swift App/Stage/CameraBackgroundChoice.swift App/Stage/StageRenderer.swift App/Stage/AudioOnlyCard.swift
 finish

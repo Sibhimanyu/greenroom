@@ -35,6 +35,8 @@ struct ExportRecipe {
     var effects: EditedEffects?
     /// "Edit from layers" (Spec: editor-layers): the take's layers, when the editor draws from them.
     var layers: LayerSource?
+    /// The per-layer edits over the recorded scenes (Spec: editor-layers R11); `.none` with no edits.
+    var layerOverrides = LayerOverrides.none
 
     /// A crop, or any clip after the first, needs a transform composition.
     var needsTransformComposition: Bool {
@@ -80,7 +82,8 @@ enum VideoExporter {
         if built.layerTracks != nil {
             guard let layered = EditComposition.layeredVideoComposition(
                 for: built, crop: recipe.cropRectNormalized,
-                post: effects.map { EffectsRenderer.postStep(effects: $0, size: videoComposition.renderSize) })
+                post: effects.map { EffectsRenderer.postStep(effects: $0, size: videoComposition.renderSize) },
+                overrides: recipe.layerOverrides)
             else { throw ExportError.nothingToExport }
             try await FastExportEngine.render(asset: composition, videoComposition: layered, audioMix: audioMix,
                                               audioPitch: audioPitch, to: outputURL, fileType: fileType, hevc: hevc,

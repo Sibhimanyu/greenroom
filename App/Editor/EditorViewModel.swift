@@ -763,6 +763,7 @@ final class EditorViewModel: ObservableObject {
             voices.onChange = { [weak self] in self?.voicesChanged() }
             await voices.open(take: mediaURL)
             layers.onChange = { [weak self] in self?.layersChanged() }
+            layers.onEditsChange = { [weak self] in self?.applyCropPreview() }
             await layers.open(take: mediaURL, recordingSize: videoSize)
 
             previewSignature = []
@@ -1050,7 +1051,8 @@ final class EditorViewModel: ObservableObject {
                     post = { image, t in map(t).map { step(image, $0) } ?? image }
                 }
             }
-            item.videoComposition = EditComposition.layeredVideoComposition(for: built, crop: validCrop ? crop : nil, post: post)
+            item.videoComposition = EditComposition.layeredVideoComposition(for: built, crop: validCrop ? crop : nil, post: post,
+                                                                     overrides: layers.activeOverrides)
             return
         }
 
@@ -1149,7 +1151,8 @@ final class EditorViewModel: ObservableObject {
             voiceURLs: voices.activeURLs,
             voiceVolumes: voices.activeVolumes,
             effects: builtEffects(),
-            layers: layers.activeSource)
+            layers: layers.activeSource,
+            layerOverrides: layers.activeOverrides)
     }
 
     /// Recomputes the predicted output size for the selected format/quality.

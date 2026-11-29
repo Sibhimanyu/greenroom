@@ -174,5 +174,54 @@ let timeline = EditSequence(segments: [segment]).timeline(cuts: [(8, 10)], speed
 let edited = pass("a cut 8 to 10 s and 2x speed from 12 to 16 s", pieces: timeline.pieces, speed: timeline.speedRanges,
                   toSource: { timeline.timelineTime(forFinal: $0) }, save: false)
 ok = report(edited) && ok
+// Pass 3 (stage 3, docs/specs/editor-layers.md R10 to R17): the sample edit set laid over the take, a few frames rendered
+// with the edits and without, written for a person to look at. A frame no edit reaches must be identical to the plain one.
+func grabFrames(_ overrides: LayerOverrides, at times: [Double]) -> [Double: CGImage] {
+    guard let built = buildComposition(pieces: whole, speed: []),
+          let composition = EditComposition.layeredVideoComposition(for: built, crop: nil, overrides: overrides) else {
+        say("could not build the composition for the edits"); exit(1)
+    }
+    let generator = AVAssetImageGenerator(asset: built.composition)
+    generator.videoComposition = composition
+    generator.requestedTimeToleranceBefore = .zero; generator.requestedTimeToleranceAfter = .zero
+    generator.appliesPreferredTrackTransform = false
+    var out: [Double: CGImage] = [:]
+    for t in times {
+        if let image = try? generator.copyCGImage(at: CMTime(seconds: t, preferredTimescale: 600), actualTime: nil) { out[t] = image }
+        else { say("  no frame at \(t) s") }
+    }
+    return out
+}
+func pixels(_ image: CGImage) -> [UInt8] {
+    var data = [UInt8](repeating: 0, count: image.width * image.height * 4)
+    let ctx = CGContext(data: &data, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    return data
+}
+func writePNG(_ image: CGImage, _ url: URL) {
+    guard let d = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else { return }
+    CGImageDestinationAddImage(d, image, nil); CGImageDestinationFinalize(d)
+}
+let editDir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath + "/.context/render/layers-edits", isDirectory: true)
+try? FileManager.default.createDirectory(at: editDir, withIntermediateDirectories: true)
+let sample = LayerEditSet.sample
+say("\n== the sample edit set (\(sample.edits.count) edits) laid over the take")
+let sampleTimes: [Double] = [0.5, 2.5, 3.5, 6.0, 11.0, 13.0, 15.0, 18.0, 20.5, 22.5, 24.6]
+let plain = grabFrames(.none, at: sampleTimes)
+let withEdits = grabFrames(sample.overrides(canvas: size), at: sampleTimes)
+for t in sampleTimes {
+    guard let a = plain[t], let b = withEdits[t] else { ok = false; continue }
+    let pa = pixels(a), pb = pixels(b)
+    let differing = zip(pa, pb).filter { $0 != $1 }.count
+    let active = sample.active(at: t).map { $0.kind.rawValue }.joined(separator: ", ")
+    say("  t \(String(format: "%5.1f", t)) s  \(differing == 0 ? "identical to the plain rebuild" : "\(differing * 100 / pa.count) % of values differ")   active: \(active.isEmpty ? "none" : active)")
+    if active.isEmpty, differing != 0 { say("    FAIL: no edit is active here, the frame must not change"); ok = false }
+    if !active.isEmpty, differing == 0 { say("    FAIL: an edit is active here, the frame must change"); ok = false }
+    writePNG(b, editDir.appendingPathComponent(String(format: "t%05.1f-edited.png", t)))
+    writePNG(a, editDir.appendingPathComponent(String(format: "t%05.1f-plain.png", t)))
+}
+say("edit pictures in \(editDir.path)")
+
 say("\npictures (rebuilt and MP4 side by side) in \(outDir.path)")
 exit(ok ? 0 : 3)

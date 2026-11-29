@@ -4,7 +4,7 @@
 //
 //  The custom video compositor behind "Edit from layers" (docs/specs/editor-layers.md R3, R6, R7).
 //  Per output frame it finds the time in the take, asks the layout timeline for the scene in force
-//  (through `LayerOverrides`, where stage 3's edits will act), rebuilds the composite with
+//  (through `LayerOverrides`, where stage 3's edits act: R10 to R17), rebuilds the composite with
 //  `LayerFrameRebuilder`, applies the editor's one crop and then the editor's own effects. A stretch of a
 //  joined clip is drawn from its picture, scaled to fit, as `EditComposition.videoComposition` does.
 //
@@ -194,8 +194,9 @@ final class LayerVideoCompositor: NSObject, AVVideoCompositing {
         }
         let composite: CIImage
         if let found = recipe.index.scene(forFrameAt: recording) {
-            let scene = recipe.overrides.apply(to: found, at: recording)
-            composite = LayerFrameRebuilder.rebuild(scene: scene, plate: plate, camera: colour, alpha: alpha, renderer: recipe.renderer)
+            let resolved = recipe.overrides.resolve(found, at: recording)
+            composite = LayerFrameRebuilder.rebuild(scene: resolved.scene, plate: plate, camera: colour, alpha: alpha,
+                                                    renderer: recipe.renderer, edits: resolved)
         } else {
             composite = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: geometry.canvas))
         }

@@ -164,6 +164,10 @@ struct LayerSceneIndex {
 
     var isEmpty: Bool { scenes.isEmpty }
 
+    /// The scenes in force as (start, scene), in time order: a scene holds until the next one starts. For stage 3's
+    /// reports (where the take had a mask, docs/specs/editor-layers.md R13).
+    var spans: [(start: Double, scene: LayerScene)] { zip(times, scenes).map { ($0, $1) } }
+
     /// An event is stamped with its tick's own time; the frame it changed is stamped at the nearest frame, up
     /// to half a frame (at 30 fps) away. A frame at `t` therefore takes the scene in force half a frame later,
     /// so the frame a change was made on shows the change (R5.5). Just under half a frame, so the next
@@ -182,13 +186,6 @@ struct LayerSceneIndex {
         }
         return low == 0 ? nil : scenes[low - 1]
     }
-}
-
-/// Where stage 3's edits will act. Stage 2 changes nothing.
-struct LayerOverrides: Equatable {
-    static let none = LayerOverrides()
-
-    func apply(to scene: LayerScene, at t: Double) -> LayerScene { scene }
 }
 
 // MARK: The recorded scene as the stage's scene (R5.3, R5.4)

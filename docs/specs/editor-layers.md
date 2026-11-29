@@ -1,6 +1,6 @@
 # Editor layers: the editor re-composites a take from its layers
 
-Stage 2 of the plan in [recording-layers.md](recording-layers.md) (stage 1 saved the layers). Owner approved 2026-11-29. This stage only proves the rebuild: with "Edit from layers" on, the editor draws the take's picture from its layers and it looks the same as the recorded MP4. Stage 3 (per-layer edits) is outlined at the end and is not built here. Builds on [editor-voice-tracks.md](editor-voice-tracks.md): the same "one function builds the preview and the export" rule.
+Stage 2 of the plan in [recording-layers.md](recording-layers.md) (stage 1 saved the layers). Owner approved 2026-11-29. This stage only proves the rebuild: with "Edit from layers" on, the editor draws the take's picture from its layers and it looks the same as the recorded MP4. Stage 3 (per-layer edits, engine only) is at the end. Builds on [editor-voice-tracks.md](editor-voice-tracks.md): the same "one function builds the preview and the export" rule.
 
 ## Terms
 
@@ -46,7 +46,7 @@ Stage 1 keeps the pieces. Nothing reads them yet. Before any per-layer edit can 
 
 - R5.1. `LayerSceneIndex` folds the document's events once into the list of scenes in force and answers `scene(at: t)` by binary search. It returns the same scene as `LayerTimeline.scene(at:)` at every time, including exactly at an event's time (the event applies) and before the snapshot (nil).
 - R5.5. A frame stamped `t` takes `scene(at: t + frameSlack)`, where `frameSlack` is just under half a frame. An event is stamped with its tick's own time and the frame it changed is stamped at the nearest frame (up to half a frame away), so without the slack the frame a change was made on would show the old scene.
-- R5.2. `LayerOverrides` is the place stage 3's edits will act. In stage 2 it changes nothing: `apply(to: scene, at: t)` returns the scene it was given. The compositor always asks `overrides.apply(index.scene(at: t), at: t)`.
+- R5.2. `LayerOverrides` is the place stage 3's edits act (R10 to R17). With no edits `apply(to: scene, at: t)` returns the scene it was given. The compositor always asks `overrides.resolve(index.scene(forFrameAt: t), at: t)`.
 - R5.3. `LayerSceneMapping.stageScene(from:)` makes the `StageScene` the renderer needs: layout (shape, presence box, shows content, shows camera, mirrors), whole display, removal, background and its image, live slot 0. A crossfade (`fade`) is not rebuilt: it draws as a cut to the incoming camera (known gap).
 - R5.4. A raw word the app does not know (an old or newer file) maps to the default (circle, automatic, normal), never a crash.
 
@@ -86,9 +86,64 @@ Stage 1 keeps the pieces. Nothing reads them yet. Before any per-layer edit can 
 - The first 0.7 s of a take is two independent encoders (H.264 MP4, HEVC layers) still finding their rate: 30 to 35 dB in the test take, then 37 to 41 dB.
 - Frames are compared with the MP4 frame showing at the same time. An event is stamped with its tick, a frame at the nearest frame, so a change is taken half a frame early (R5.5).
 
-## Stage 3 outline (not built)
+## Stage 3: per-layer edits (engine)
 
-Per-layer edits are overrides on the per-time scene: a list of `LayerEdit` values (each a time range and a change) saved beside `layers.json` in `layer-edits.json`, folded by `LayerOverrides.apply(to:at:)` after the scene lookup. The change kinds: move or resize the camera (presence box), shape change (shape, camera shape), blur regions on the plate (a CI blur over a rect before the plate is placed), hide the camera for a stretch (`showsCamera` false). Each needs no new layer file and no new compositor: the compositor already asks for the scene at each time. A timeline lane per edit kind, and an "undo" through the editor's existing snapshots. The plate is not re-fitted: a screen zoom is the editor's existing auto-zoom.
+Owner approved 2026-11-29. Engine only: the edit model, its file, and the compositor applying it. The editor's controls are a later step; the model API below is what they call. Code: `App/Editor/LayerEdits.swift` (pure, Foundation and CoreGraphics), the hook in `LayerCompositor`, the drawing in `LayerFrameRebuilder`.
+
+### R10. The model
+
+- R10.1. A `LayerEdit` has an `id`, a `kind` (`cameraPlacement`, `cameraShape`, `hideCamera`, `blurRegion`, `cameraBackground`, `screenZoom`), a `start` and `end` and `enabled`. A `LayerEditSet` is the ordered list. Both are values and Equatable, so the editor keeps a history by keeping older values.
+- R10.2. Rects are normalized: fractions of the canvas (placement, blur) or of the screen picture (zoom), top-left origin. `NormRect.rect(in:)` and `NormRect(_:in:)` convert to and from pixels.
+- R10.3. Times are on the recording clock (seconds from the take's first frame, pauses removed), so an edit survives cuts and speed changes. An edit is active when it is enabled and `start <= t < end`.
+- R10.4. Placement and zoom hold keyframes (time, rect). Before the first stop the first rect holds, after the last the last, between two stops the rects blend with the edit's ease (`linear` or `easeInOut`, smoothstep). One stop holds still. No stops: the edit changes nothing.
+
+### R11. Laying the edits over the scene
+
+- R11.1. `LayerOverrides.resolve(scene, at: t)` returns the recorded scene with the active edits laid over it, plus the screen's blur regions and zoom (`LayerResolved`). With no active edit the scene is returned untouched.
+- R11.2. The order is the list's order. Of the edits of one kind that are active, the last in the list wins (shape, background, placement, zoom). Blur regions all apply, in order. Different kinds do not conflict.
+- R11.3. The result goes through `LayerFrameRebuilder.rebuild` and `StageRenderer.compose`, the same path as stage 2. The preview and the export both get `overrides` through `layeredVideoComposition`, so they cannot differ.
+- R11.4. Placement turns the rect into the scene's presence box, by the shape in force: the box is kept by its centre, its size comes from the rect's width (the Cutout: its height, flush with the bottom), the picture keeps its own aspect. Outside any placement edit the recorded box stands. The renderer still keeps the box inside the drawn screen. Presenter and the full-frame talking head have a fixed picture: placement changes nothing there.
+
+### R12. Camera shape
+
+- R12.1. A shape edit sets the scene's shape (circle, rounded, square, cutout, presenter). What the camera layer's alpha is used for is worked out again from the new look.
+- R12.2. Cutout and Presenter need the person cut out: the camera layer's alpha holds the mask when the take had one (recorded `alpha` is not `none`), or the recorded removal is a green screen that the renderer keys from the raw picture. Otherwise the recorded shape stays for that moment.
+- R12.3. `LayerEditSupport.unavailableSpans(of:index:duration:)` lists the stretches of an edit's range where it cannot do what it says (no mask), for the UI to say so. Empty for the other edits and for a bubble shape.
+
+### R13. Hide the camera, zoom the screen
+
+- R13.1. Hide camera sets the scene's camera off (and the owner's mirror off). It beats the camera edits of the same range, which stay in the list.
+- R13.2. The scene rules do the rest: the Presenter panel gives way to the whole screen (`StageFrame.usesPresenterPanel`), as the live compositor does with the camera off. A talking head with the camera hidden draws the Audio only card.
+- R13.5. Screen zoom shows a part of the screen picture, scaled back to the screen's size before it is placed. Only the rect's width (the zoom, 0.1 to 1) and centre count: the screen's shape is kept and the part stays inside the screen (`LayerEditMath.zoomRect`). Marks and anything else on the plate zoom with it.
+
+### R14. Blur regions
+
+- R14.1. A region (fractions of the canvas, as the viewer sees it) is mapped onto the screen layer: the part that lies on the drawn screen (`StageFrame.contentRect`, which follows the Presenter panel, window margins and bars), taken back to the screen picture's pixels (`LayerEditMath.screenRect`), or to the plate by adding the scene's `plateRect` (`plateRect`). A region that misses the screen does nothing.
+- R14.2. The blur is on the screen layer only, before the screen is placed: the camera is never blurred. Several regions are active at once. Strength 0 to 1 (clamped). Style `blur` (Gaussian) or `pixelate`.
+
+### R15. Camera background
+
+- R15.1. A background edit sets the mode (`Normal` is "none", `Blur`, `Image` with the picture's name) and the camera's `CameraEffects` run again with the layer's alpha as the mask. Cutout and Presenter have their own removal and ignore it.
+- R15.2. Blur and Image need the mask; with none at that moment the recorded background stays. Normal needs nothing.
+
+### R16. Through cuts and speed
+
+- R16.1. The compositor maps each frame's composition time to recording time (R4) before it asks for the edits, so an edit on cut-away time is simply never asked for. `LayerEditSupport.isCutAway(_:by:)` says so for the UI; the edit stays in the list for undo and a later un-cut.
+- R16.2. Speed and joined clips move nothing: an edit covers the same recording frames at any speed. A joined clip's stretch has no recording time and shows no edits.
+
+### R17. The file
+
+- R17.1. The edits are saved as `layers-edit.json` inside the take's `T layers/` folder, atomically, and only when they change. The layer files and `layers.json` are never written. An empty list removes the file. Opening a take reads it and writes nothing (R1.4).
+- R17.2. The file has a `version` (1). A file of another version is not used: no edits and one line (`LayerEditStore.Loaded.note`); the file is left as it is. A field a newer writer left out takes its default.
+- R17.3. A file that does not decode is no edits and one line. An edit of a kind this version does not know is left out and the rest stay.
+
+### Model API (what the editor calls)
+
+`LayerEditSet` (`add`, `remove(id:)`, `update`, `setEnabled`, `bringToFront(id:)`, `active(at:)`, `edits(of:)`, `overrides(canvas:)`), `LayerEdit` factories (`.placement`, `.shape`, `.hideCamera`, `.blur`, `.background`, `.zoom`), `LayerEditSupport` (`cameraRect` for the starting rect, `unavailableSpans`, `isCutAway`, `hasMask`), `LayerEditStore` (`load`, `save`), and in the editor `EditorLayers.edits`, `setEdits(_:)` (saves, rebuilds the preview video composition), `editsNote`, `activeOverrides` (what the exporter gets). Debug only: `GREENROOM_SAMPLE_LAYER_EDITS=1` shows `LayerEditSet.sample` in the open take (memory only).
+
+### Not built (stage 3 later)
+
+A fade between recorded looks, moving a blur region with keyframes (blur regions hold still), a lane per edit kind in the timeline and the controls (a later UI step), screen zoom as a crop of anything but the plate.
 
 ## Phases
 
@@ -99,6 +154,7 @@ Per-layer edits are overrides on the per-time scene: a list of `LayerEdit` value
 | P3 | Rebuilder, compositor, composition and exporter wiring (R3, R6, R7) | built, rebuild check run | compositor commit |
 | P4 | The editor switch and row (R1, R2) | built, needs a real take | editor commit |
 | P5 | Test take and the rebuild check (R8) | built, run | tool commit |
+| P6 | Stage 3 engine: edit model, file, compositor (R10 to R17) | built, rebuild tool renders a sample set | stage 3 commit |
 
 ## Measured
 

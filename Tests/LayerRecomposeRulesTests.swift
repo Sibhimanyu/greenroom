@@ -115,8 +115,8 @@ final class LayerRecomposeRulesTests: XCTestCase {
         XCTAssertNil(LayerSceneIndex(events: []).scene(at: 3))
     }
 
-    func testStageTwoOverridesChangeNothing() {
-        // Spec: editor-layers R5.2
+    func testNoEditsChangeNothing() {
+        // Spec: editor-layers R5.2, R11.1
         let s = scene()
         XCTAssertEqual(LayerOverrides.none.apply(to: s, at: 12), s)
     }

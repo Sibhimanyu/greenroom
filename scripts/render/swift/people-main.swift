@@ -9,10 +9,10 @@ let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let outDir = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."
 
-let host = ViewerFacts(role: .host, waitingRoomAvailable: true, renameAllowed: true)
-func row(_ id: UInt32, _ name: String, tags: [String] = [], facts: PersonFacts) -> MeetingParticipantRow {
+let host = ViewerFacts(role: .host, waitingRoomAvailable: true, renameAllowed: true, canManageRecording: true)
+func row(_ id: UInt32, _ name: String, tags: [String] = [], facts: PersonFacts, recording: Bool = false) -> MeetingParticipantRow {
     MeetingParticipantRow(id: id, name: name, tags: tags, handUp: facts.handUp, muted: facts.muted,
-                          hasAudio: facts.hasAudio, cameraOff: !facts.videoOn,
+                          hasAudio: facts.hasAudio, cameraOff: !facts.videoOn, recording: recording,
                           quick: ParticipantActionRules.quick(person: facts, viewer: host).map(ParticipantActionRules.shortTitle),
                           hasMore: !ParticipantActionRules.actions(person: facts, viewer: host).isEmpty)
 }
@@ -20,7 +20,7 @@ let me = PersonFacts(isMe: true, isHost: true)
 let ana = PersonFacts()
 let ben = PersonFacts(muted: true, videoOn: false, handUp: true)
 let cy = PersonFacts(hasAudio: false)
-let rows = [row(1, "Sibhimanyu V", tags: ["Host", "me"], facts: me), row(2, "Ana Ruiz", facts: ana),
+let rows = [row(1, "Sibhimanyu V", tags: ["Host", "me"], facts: me), row(2, "Ana Ruiz", facts: ana, recording: true),
             row(3, "Ben Okafor", facts: ben), row(4, "Cy Tran", facts: cy)]
 
 func save(_ view: some View, _ size: NSSize, _ name: String) {
@@ -75,6 +75,7 @@ hostState.handsUp = 1
 hostState.waitingRoomOn = true
 save(HStack(alignment: .top, spacing: 12) {
     MenuSample(title: "Ana (attendee)", entries: ParticipantActionRules.menu(ParticipantActionRules.actions(person: ana, viewer: host)) { _ in })
+    MenuSample(title: "Ben (may record)", entries: ParticipantActionRules.menu(ParticipantActionRules.actions(person: PersonFacts(mayRecord: true), viewer: host)) { _ in })
     MenuSample(title: "You (host)", entries: ParticipantActionRules.menu(ParticipantActionRules.actions(person: me, viewer: host)) { _ in })
     MenuSample(title: "Footer \u{2026}", entries: MeetingMenus.participantsHost(hostState, ParticipantsHostMenuActions()))
-}.padding(12), NSSize(width: 720, height: 420), "people-menus")
+}.padding(12), NSSize(width: 940, height: 420), "people-menus")

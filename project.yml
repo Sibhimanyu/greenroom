@@ -373,6 +373,7 @@ targets:
       - path: App/Editor/EditComposition.swift
       - path: App/Editor/VoiceTracksRules.swift
       - path: App/Editor/EditUndoRules.swift
+      - path: App/Editor/TimelineLaneRules.swift
       - path: App/Editor/LayerRecomposeRules.swift
       - path: App/Editor/LayerEdits.swift
       - path: App/Editor/LayerFrameRebuilder.swift

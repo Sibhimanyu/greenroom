@@ -310,6 +310,9 @@ final class TimelineLaneRulesTests: XCTestCase {
         XCTAssertEqual(LaneWords.range(1560, 1800), "26:00 to 30:00")
         XCTAssertEqual(LaneWords.videoLane(removed: 2, speeds: 1, joins: 0), "Video lane, 2 removed stretches, 1 speed change")
         XCTAssertEqual(LaneWords.videoLane(removed: 0, speeds: 0, joins: 0), "Video lane")
+        // Spec: editor-redesign R50
+        XCTAssertEqual(LaneWords.videoLane(removed: 0, speeds: 0, joins: 0, splits: 2), "Video lane, 2 splits")
+        XCTAssertEqual(LaneWords.videoLane(removed: 1, speeds: 0, joins: 0, splits: 1), "Video lane, 1 split, 1 removed stretch")
         XCTAssertEqual(LaneWords.voicesLane(people: 8), "Voices lane, 8 people")
         XCTAssertEqual(LaneWords.voicesValue(open: false, summary: "Lena muted", separate: true), "Collapsed. Lena muted")
         XCTAssertEqual(LaneWords.voicesValue(open: true, summary: nil, separate: true), "Expanded")

@@ -403,8 +403,9 @@ enum LaneWords {
     private static func count(_ n: Int, _ one: String, _ many: String) -> String { n == 1 ? "1 \(one)" : "\(n) \(many)" }
 
     /// "Video lane, 2 removed stretches, 1 speed change".
-    static func videoLane(removed: Int, speeds: Int, joins: Int) -> String {
+    static func videoLane(removed: Int, speeds: Int, joins: Int, splits: Int = 0) -> String {
         var parts = ["Video lane"]
+        if splits > 0 { parts.append(count(splits, "split", "splits")) }
         if removed > 0 { parts.append(count(removed, "removed stretch", "removed stretches")) }
         if speeds > 0 { parts.append(count(speeds, "speed change", "speed changes")) }
         if joins > 0 { parts.append(count(joins, "joined clip", "joined clips")) }

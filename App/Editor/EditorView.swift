@@ -43,6 +43,9 @@ struct EditorSupport: ViewModifier {
                 ExportOptionsSheet()
                     .environmentObject(vm)
             }
+            .sheet(isPresented: $vm.showShortcuts) {
+                EditorShortcutSheet(done: { vm.showShortcuts = false })
+            }
             .sheet(isPresented: Binding(get: { chrome.savedPlaybackURL != nil },
                                         set: { if !$0 { chrome.savedPlaybackURL = nil } })) {
                 if let url = chrome.savedPlaybackURL {
@@ -56,8 +59,8 @@ struct EditorSupport: ViewModifier {
             } message: {
                 Text("Your trims, removed stretches, effects and extra clips will be lost unless you save them first.")
             }
-            // Back (the page's button, \u{2318}[, Esc, or the Watch switch)
-            // arrives here as a request.
+            // Back (the page's button, \u{2318}[, or the Watch switch)
+            // arrives here as a request. Esc is not Back (R45).
             .onChange(of: vm.backRequests) { _, _ in handleBack() }
             .onAppear { chrome.keyMonitor.install(vm: vm) }
             .onDisappear { chrome.keyMonitor.remove() }
@@ -319,52 +322,36 @@ final class EditorKeyMonitor {
         guard vm.hasVideo, vm.savedExportURL == nil, !vm.isExporting,
               let window = event.window,
               window.styleMask.contains(.titled), window.attachedSheet == nil,
-              window.title == "Greenroom",
-              !(window.firstResponder is NSText) else { return false }
+              window.title == "Greenroom" else { return false }
 
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        let key = event.charactersIgnoringModifiers ?? ""
-        let command = flags.contains(.command)
-
-        // R1: Command-Z and Shift-Command-Z, the same as the toolbar's Undo and Redo.
-        if let action = EditUndo.keyAction(
-            key: key, command: command, shift: flags.contains(.shift),
-            option: flags.contains(.option), control: flags.contains(.control),
-            textFocused: window.firstResponder is NSText, sheetUp: window.attachedSheet != nil, editing: true) {
-            switch action {
-            case .undo: vm.undo()
-            case .redo: vm.redo()
-            }
-            return true
+        let press = EditorKeyPress(keyCode: Int(event.keyCode), key: event.charactersIgnoringModifiers ?? "",
+                             command: flags.contains(.command), shift: flags.contains(.shift),
+                             option: flags.contains(.option), control: flags.contains(.control))
+        // R47: not while a text field has the keys or a sheet is up.
+        let context = EditorKeyContext(textFocused: window.firstResponder is NSText, sheetUp: window.attachedSheet != nil,
+                                 editing: true, somethingToDismiss: vm.hasSomethingToDismiss)
+        guard let action = EditorKeys.action(for: press, context: context) else {
+            // R45: Esc with nothing to let go of does nothing (no beep, and it never leaves the page).
+            return press.keyCode == 53 && !context.textFocused
         }
 
-        if command {
-            // Zoom the timeline.
-            guard !flags.contains(.option), !flags.contains(.control) else { return false }
-            if key == "=" || key == "+" {
-                vm.timelineZoom = TimelineZoom.stepIn(vm.timelineZoom)
-                return true
-            }
-            if key == "-" {
-                vm.timelineZoom = TimelineZoom.stepOut(vm.timelineZoom)
-                return true
-            }
-            return false
-        }
-        guard !flags.contains(.control), !flags.contains(.option) else { return false }
-        let shift = flags.contains(.shift)
-
-        switch event.keyCode {
-        case 49:   // space
-            vm.togglePlay()
-            return true
-        case 123:  // left
-            vm.step(by: shift ? -1 : -5)
-            return true
-        case 124:  // right
-            vm.step(by: shift ? 1 : 5)
-            return true
-        case 51, 117:  // delete, forward delete
+        switch action {
+        case .undo: vm.undo()
+        case .redo: vm.redo()
+        case .zoomIn: vm.timelineZoom = TimelineZoom.stepIn(vm.timelineZoom)
+        case .zoomOut: vm.timelineZoom = TimelineZoom.stepOut(vm.timelineZoom)
+        case .fit: vm.timelineZoom = TimelineZoom.fit
+        case .save:
+            // The same as the toolbar's Save: quiet until there is something to save.
+            if vm.hasUnsavedEdits { vm.showExportOptions = true }
+        case .shortcuts: vm.showShortcuts = true
+        case .playPause: vm.togglePlay()
+        case .step(let seconds): vm.step(by: seconds)
+        case .shuttle(let key): vm.shuttle(key)
+        case .previousEdit: vm.jumpToEdit(forward: false)
+        case .nextEdit: vm.jumpToEdit(forward: true)
+        case .remove:
             if vm.selection != nil {
                 vm.removeSelection()
             } else if vm.selectedCutID != nil {
@@ -376,123 +363,109 @@ final class EditorKeyMonitor {
             } else {
                 return false
             }
-            return true
-        case 53:   // escape
-            if vm.hasSomethingToDismiss {
-                vm.dismissSelections()
-            } else {
-                vm.backRequests += 1
-            }
-            return true
-        default:
-            break
-        }
-
-        guard !shift else { return false }
-        switch key {
-        case "[":
-            vm.setTrimStartToPlayhead()
-        case "]":
-            vm.setTrimEndToPlayhead()
-        case "i":
-            vm.setSelectionStart(to: vm.playhead)
-        case "o":
-            vm.setSelectionEnd(to: vm.playhead)
-        case "b":
-            vm.beginAnnotationPlacement(.blur)
-        default:
-            return false
+        case .dismiss: vm.dismissSelections()
+        case .trimStart: vm.setTrimStartToPlayhead()
+        case .trimEnd: vm.setTrimEndToPlayhead()
+        case .pickStart: vm.setSelectionStart(to: vm.playhead)
+        case .pickEnd: vm.setSelectionEnd(to: vm.playhead)
+        case .split: vm.splitAtPlayhead()
+        case .pickPiece: vm.pickPieceAtPlayhead()
+        case .blur: vm.beginAnnotationPlacement(.blur)
+        case .hideCamera: break   // bound now; the camera edits arrive with the layer edits
         }
         return true
     }
 }
 
-/// Format + quality picker with a live output-size estimate.
+/// The Save sheet (docs/specs/editor-redesign.md R51 to R54): the length, the name, what it is for, and the
+/// format and size for anyone who wants to choose them by hand. Return saves, Esc cancels.
 struct ExportOptionsSheet: View {
     @EnvironmentObject private var vm: EditorViewModel
+    @State private var byHand = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Label("Save Video", systemImage: "square.and.arrow.down")
-                .font(.title3.bold())
+        ExportOptionsContent(
+            length: SessionDetailRules.clock(vm.editedDuration), name: $vm.exportName,
+            choice: Binding(get: { vm.saveFor }, set: { vm.saveFor = $0 }),
+            format: $vm.exportFormat, size: $vm.exportQuality,
+            estimate: vm.estimatedSizeWord, byHand: $byHand,
+            cancel: { vm.showExportOptions = false },
+            save: {
+                vm.showExportOptions = false
+                vm.exportPanelAndRun()
+            })
+    }
+}
+
+/// The Save sheet from plain values (the off-screen render draws this).
+struct ExportOptionsContent: View {
+    let length: String
+    @Binding var name: String
+    @Binding var choice: SaveFor?
+    @Binding var format: ExportFormat
+    @Binding var size: ExportQuality
+    let estimate: String?
+    @Binding var byHand: Bool
+    var cancel: () -> Void = {}
+    var save: () -> Void = {}
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Save the edited video")
+                .font(.title3.weight(.bold))
 
             HStack {
-                Text("Edited length")
-                    .foregroundStyle(.secondary)
+                Text("Length").foregroundStyle(.secondary)
                 Spacer()
-                Text(TimeFormatting.clock(vm.editedDuration))
-                    .font(.system(.callout, design: .monospaced))
+                Text(length)
+                    .font(.system(.body, design: .monospaced).weight(.medium))
             }
-            .font(.callout)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("SAVE AS")
-                    .font(.caption2.bold())
-                    .foregroundStyle(.secondary)
-                TextField("File name", text: $vm.exportName)
+                Text("Name").font(.callout).foregroundStyle(.secondary)
+                TextField("File name", text: $name)
                     .textFieldStyle(.greenroom)
-                Text("Saved as its own recording in Greenroom, in a new \u{201C}\u{2013} Edited\u{201D} folder next to the original.")
-                    .font(.caption2)
+                Text("It becomes a new recording next to this one. This one stays as it is.")
+                    .font(.callout)
                     .foregroundStyle(.secondary)
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("FORMAT")
-                    .font(.caption2.bold())
+                Text("For").font(.callout).foregroundStyle(.secondary)
+                GreenroomSegmented("For", selection: $choice, options: SaveFor.allCases.map { Optional($0) }) { option in
+                    Text(option?.title ?? "")
+                }
+                Text(choice?.line(estimate: estimate)
+                     ?? "Format and size are set by hand." + (estimate.map { " About \($0)." } ?? ""))
+                    .font(.callout)
                     .foregroundStyle(.secondary)
-                Picker("", selection: $vm.exportFormat) {
-                    ForEach(ExportFormat.allCases) { format in
-                        Text(format.rawValue).tag(format)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            DisclosureGroup("Format and size", isExpanded: $byHand) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Picker("Format", selection: $format) {
+                        ForEach(ExportFormat.allCases) { Text($0.rawValue).tag($0) }
                     }
+                    .pickerStyle(.radioGroup)
+                    .labelsHidden()
+                    GreenroomSegmented("Size", selection: $size, options: Array(ExportQuality.allCases)) { Text($0.rawValue) }
                 }
-                .pickerStyle(.radioGroup)
-                .labelsHidden()
+                .padding(.top, 8)
             }
 
-            VStack(alignment: .leading, spacing: 6) {
-                Text("QUALITY")
-                    .font(.caption2.bold())
-                    .foregroundStyle(.secondary)
-                GreenroomSegmented("Quality", selection: $vm.exportQuality, options: Array(ExportQuality.allCases)) { quality in
-                    Text(quality.rawValue)
-                }
-            }
-
-            HStack {
-                Label("Estimated file size", systemImage: "internaldrive")
-                    .foregroundStyle(.secondary)
+            HStack(spacing: 10) {
                 Spacer()
-                Text(vm.estimatedSizeText)
-                    .font(.system(.callout, design: .monospaced).weight(.bold))
-                    .foregroundStyle(EditorTheme.accent)
-            }
-            .font(.callout)
-            .padding(12)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.05)))
-
-            Text("The estimate comes from the encoder; the actual size varies slightly with content complexity.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-
-            HStack {
-                Spacer()
-                Button("Cancel") {
-                    vm.showExportOptions = false
-                }
-                .keyboardShortcut(.escape, modifiers: [])
-                Button("Save") {
-                    vm.showExportOptions = false
-                    vm.exportPanelAndRun()
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.return, modifiers: [])
+                Button("Cancel", action: cancel)
+                    .buttonStyle(EditorButtonStyle(kind: .secondary, height: 34))
+                    .keyboardShortcut(.cancelAction)
+                Button("Save", action: save)
+                    .buttonStyle(EditorButtonStyle(kind: .primary, height: 34))
+                    .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
+        .padding(24)
         .frame(width: 430)
-        .onAppear { vm.updateExportEstimate() }
-        .onChange(of: vm.exportFormat) { _, _ in vm.updateExportEstimate() }
-        .onChange(of: vm.exportQuality) { _, _ in vm.updateExportEstimate() }
     }
 }
 

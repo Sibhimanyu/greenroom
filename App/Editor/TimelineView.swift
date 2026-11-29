@@ -66,6 +66,7 @@ struct EditorTimelineView: View {
                          trimStart: clip.trimStart, trimEnd: clip.trimEnd, current: vm.playingMergeIndex == index,
                          tiles: LaneTiles(images: strip?.images ?? [:], count: strip?.count ?? 0))
         }
+        d.splits = vm.splits
         d.mainTiles = LaneTiles(images: thumbs.images, count: thumbs.count)
         d.marks = marks.filter { $0.endSeconds > $0.startSeconds }.map {
             .init(id: $0.id, start: $0.startSeconds, end: min($0.endSeconds, vm.duration), label: "Clip \u{00B7} \($0.durationLabel)")

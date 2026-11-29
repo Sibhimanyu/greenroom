@@ -41,7 +41,7 @@ final class InspectorRulesTests: XCTestCase {
         XCTAssertEqual(Set(actions), Set(InspectorRules.PickAction.allCases))
         XCTAssertEqual(InspectorRules.pickSections.first?.actions, [.remove, .speed])
         XCTAssertEqual(InspectorRules.key(.remove), "\u{232B}")
-        XCTAssertEqual(InspectorRules.key(.blur), "B")
+        XCTAssertEqual(InspectorRules.key(.blur), "\u{21E7}B")
     }
 
     // Spec: editor-redesign R35

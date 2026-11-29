@@ -94,6 +94,13 @@ final class EditorViewModel: ObservableObject {
         }
     }
     @Published var selectedCutID: UUID?
+    /// Split marks on the Video lane, in timeline time (B). They divide the video into pieces X can pick; they do
+    /// not change what is saved, so they are not "unsaved edits", but they are in undo.
+    @Published var splits: [Double] = []
+    /// The J / K / L shuttle: a signed multiple of the normal rate (0 = not shuttling, 1 = normal play).
+    @Published private(set) var shuttleSpeed = 0
+    /// The shortcut sheet (?) is showing.
+    @Published var showShortcuts = false
     @Published var isCropping = false {
         didSet { applyCropPreview() }
     }
@@ -196,13 +203,32 @@ final class EditorViewModel: ObservableObject {
     // Export options dialog state.
     @Published var showExportOptions = false
     @Published var exportFormat: ExportFormat = .mp4
-    @Published var exportQuality: ExportQuality = .original
+    @Published var exportQuality: ExportQuality = .fullHD
     /// File name for the export (no extension) — shown as "Save as" in the
     /// export sheet, prefilled from the source video.
     @Published var exportName = ""
-    @Published var estimatedSizeText = "—"
     private var exportTask: Task<Void, Never>?
-    private var estimateTask: Task<Void, Never>?
+
+    /// The Save sheet's "For" choice as the format and size amount to (nil when they were set by hand).
+    var saveFor: SaveFor? {
+        get {
+            SaveFor.matching(hevc: exportFormat.isHEVC, mov: exportFormat == .mov, maxHeight: exportQuality.maxHeight)
+        }
+        set {
+            guard let choice = newValue else { return }
+            exportFormat = choice.hevc ? .mp4HEVC : .mp4
+            exportQuality = .matching(maxHeight: choice.maxHeight)
+        }
+    }
+
+    /// "1.1 GB": what Save will make, from the encoder's own bitrate over the saved length (R54). nil with no video.
+    var estimatedSizeWord: String? {
+        guard hasVideo else { return nil }
+        let picture = cropRect.map { Self.croppedRenderSize($0, of: videoSize) } ?? videoSize
+        return SaveWords.size(bytes: SaveSizing.estimatedBytes(
+            width: picture.width, height: picture.height, hevc: exportFormat.isHEVC, seconds: editedDuration,
+            hasAudio: true, maxHeight: exportQuality.maxHeight))
+    }
 
     /// Any edit state worth warning about before closing the video.
     var hasUnsavedEdits: Bool {
@@ -821,12 +847,13 @@ final class EditorViewModel: ObservableObject {
         /// R2: the background music and the voice mix are in the same step.
         var music: EditorMusic
         var voices: VoiceMixSettings
+        var splits: [Double]
     }
 
     private func snapshot() -> Snapshot {
         Snapshot(cuts: cuts, trimStart: trimStart, trimEnd: trimEnd, cropRect: cropRect,
                  mergeClips: mergeClips, annotations: annotations, speedSegments: speedSegments,
-                 music: music, voices: voices.settings)
+                 music: music, voices: voices.settings, splits: splits)
     }
 
     // MARK: loading
@@ -871,6 +898,8 @@ final class EditorViewModel: ObservableObject {
             pendingAnnotationKind = nil
             selectedAnnotationID = nil
             speedSegments = []
+            splits = []
+            shuttleSpeed = 0
 
             voices.onChange = { [weak self] in self?.voicesChanged() }
             voices.onSettingsChanging = { [weak self] old in self?.voicesWillChange(from: old) }
@@ -965,23 +994,37 @@ final class EditorViewModel: ObservableObject {
                 self.playhead = min(max(time.seconds, 0), self.timelineDuration)
                 guard self.isPlaying else {
                     self.activePreviewRate = 1
+                    // Paused, not just waiting to start: the shuttle is over.
+                    if self.player.timeControlStatus == .paused { self.shuttleSpeed = 0 }
                     return
                 }
-                guard self.previewEdits else {
-                    if abs(Double(self.player.rate) - 1) > 0.01 {
-                        self.player.defaultRate = 1
-                        self.player.rate = 1
-                    }
+                // J: playing backwards. The preview does not skip cuts or follow speed here; it stops at the start.
+                if self.shuttleSpeed < 0 {
                     self.activePreviewRate = 1
+                    if self.playhead <= 0.05 {
+                        self.player.pause()
+                        self.shuttleSpeed = 0
+                    }
+                    return
+                }
+                let shuttle = Double(max(self.shuttleSpeed, 1))
+                guard self.previewEdits else {
+                    if abs(Double(self.player.rate) - shuttle) > 0.01 {
+                        self.player.defaultRate = Float(shuttle)
+                        self.player.rate = Float(shuttle)
+                    }
+                    self.activePreviewRate = shuttle
                     return
                 }
 
                 // Live speed preview: the player runs faster inside a speed
                 // span (pitch preserved via the item's algorithm).
                 let playhead = self.playhead
-                let factor = self.speedSegments.first(where: {
+                let baseFactor = self.speedSegments.first(where: {
                     playhead >= $0.start && playhead < $0.end
                 })?.factor ?? 1
+                // A speed change and a held L multiply.
+                let factor = baseFactor * shuttle
                 self.activePreviewRate = factor
                 if abs(Double(self.player.rate) - factor) > 0.01 {
                     // defaultRate too, so play()/resume keeps the speed
@@ -1019,8 +1062,12 @@ final class EditorViewModel: ObservableObject {
         guard hasVideo else { return }
         if player.timeControlStatus == .playing {
             player.pause()
+            shuttleSpeed = 0
             return
         }
+        // Back to the normal rate after a J or L (a reverse default rate would play backwards).
+        shuttleSpeed = 0
+        player.defaultRate = 1
         if isAtEffectiveEnd {
             // Finished everything: restart from the beginning.
             seek(to: previewEdits ? (timeline.firstKeptStart ?? 0) : 0)
@@ -1051,6 +1098,94 @@ final class EditorViewModel: ObservableObject {
 
     func step(by seconds: Double) {
         seek(to: playhead + seconds)
+    }
+
+    // MARK: keys (R43 to R50)
+
+    /// J, K and L: shuttle. A video that cannot play in reverse steps back instead (`Shuttle`).
+    func shuttle(_ key: ShuttleKey) {
+        guard hasVideo else { return }
+        let playing = player.timeControlStatus != .paused
+        let result = Shuttle.press(key, speed: playing ? (shuttleSpeed != 0 ? shuttleSpeed : 1) : 0,
+                                   canPlayReverse: player.currentItem?.canPlayReverse ?? false)
+        switch result.action {
+        case .pause:
+            player.pause()
+            shuttleSpeed = 0
+        case .stepBack(let seconds):
+            player.pause()
+            shuttleSpeed = 0
+            step(by: -seconds)
+        case .play(let multiple):
+            shuttleSpeed = multiple
+            if multiple < 0 {
+                player.defaultRate = Float(multiple)
+                player.rate = Float(multiple)
+            } else {
+                if !playing {
+                    // Same start as Space: from the top after the end, past a trimmed-away start.
+                    if isAtEffectiveEnd {
+                        seek(to: previewEdits ? (timeline.firstKeptStart ?? 0) : 0)
+                    } else if previewEdits, let first = timeline.firstKeptStart, playhead < first {
+                        seek(to: first)
+                    }
+                }
+                player.defaultRate = Float(multiple)
+                player.rate = Float(multiple)
+            }
+        }
+    }
+
+    /// The stretches that are not trimmed away: the original's, then each joined clip's, in timeline time.
+    var keptSpans: [ClosedRange<Double>] {
+        var spans = [trimStart...max(trimStart, trimEnd)]
+        for (index, clip) in mergeClips.enumerated() {
+            let base = mergeOffset(upTo: index)
+            spans.append((base + clip.trimStart)...(base + max(clip.trimStart, clip.trimEnd)))
+        }
+        return spans
+    }
+
+    /// B: a split mark at the playhead. One undo step.
+    @discardableResult
+    func splitAtPlayhead() -> Bool {
+        guard hasVideo, let marked = SplitRules.add(at: playhead, to: splits, keptSpans: keptSpans) else { return false }
+        pushUndo()
+        splits = marked
+        return true
+    }
+
+    /// X: pick the piece of the video under the playhead (between splits, joins and the trimmed ends).
+    func pickPieceAtPlayhead() {
+        guard hasVideo, let piece = SplitRules.piece(at: playhead, splits: splits, keptSpans: keptSpans) else { return }
+        clearObjectSelections()
+        selection = piece
+    }
+
+    /// Every place an edit starts or ends: splits, removed stretches, speed changes, marks on the picture, joins,
+    /// trimmed ends and marked clips.
+    private var editPoints: [Double] {
+        var points = splits
+        for cut in cuts { points += [cut.start, cut.end] }
+        for segment in speedSegments { points += [segment.start, segment.end] }
+        for note in annotations { points += [note.start, note.end] }
+        for index in mergeClips.indices { points.append(mergeOffset(upTo: index)) }
+        if trimStart > 0.05 { points.append(trimStart) }
+        if trimEnd < duration - 0.05 { points.append(trimEnd) }
+        if let url = sourceURL {
+            for clip in SessionClipStore.load(for: url) where clip.endSeconds > clip.startSeconds {
+                points += [clip.startSeconds, min(clip.endSeconds, duration)]
+            }
+        }
+        return points.filter { $0 >= 0 && $0 <= timelineDuration }
+    }
+
+    /// Up and down: the playhead goes to the previous or next of those.
+    func jumpToEdit(forward: Bool) {
+        guard hasVideo else { return }
+        let points = EditPoints.sorted(editPoints)
+        let target = forward ? EditPoints.next(after: playhead, in: points) : EditPoints.previous(before: playhead, in: points)
+        if let target { seek(to: target) }
     }
 
     // MARK: edits
@@ -1088,6 +1223,7 @@ final class EditorViewModel: ObservableObject {
         mergeClips = snapshot.mergeClips
         annotations = snapshot.annotations
         speedSegments = snapshot.speedSegments
+        splits = snapshot.splits
         selection = nil
         if let selected = selectedCutID, !cuts.contains(where: { $0.id == selected }) {
             selectedCutID = nil
@@ -1276,29 +1412,10 @@ final class EditorViewModel: ObservableObject {
             layerOverrides: layers.activeOverrides)
     }
 
-    /// Recomputes the predicted output size for the selected format/quality.
-    func updateExportEstimate() {
-        estimateTask?.cancel()
-        guard let recipe = currentRecipe() else { return }
-        estimatedSizeText = "Estimating…"
-        let preset = exportQuality.preset(hevc: exportFormat.isHEVC)
-        let fileType = exportFormat.fileType
-        estimateTask = Task { [weak self] in
-            do {
-                let bytes = try await VideoExporter.estimatedSize(recipe: recipe, preset: preset, fileType: fileType)
-                guard !Task.isCancelled else { return }
-                self?.estimatedSizeText = "≈ " + ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
-            } catch {
-                guard !Task.isCancelled else { return }
-                self?.estimatedSizeText = "Unavailable"
-            }
-        }
-    }
-
     func exportPanelAndRun() {
         guard sourceURL != nil, let recipe = currentRecipe() else { return }
         let format = exportFormat
-        let preset = exportQuality.preset(hevc: format.isHEVC)
+        let maxHeight = exportQuality.maxHeight
         // The "Save as" name comes from the export sheet; the file lands in a
         // NEW session folder next to the original (EditorConfig), so the edit
         // is its own recording and the original is never touched.
@@ -1323,7 +1440,8 @@ final class EditorViewModel: ObservableObject {
         exportTask = Task {
             do {
                 try await VideoExporter.export(recipe: recipe, to: outputURL,
-                                               preset: preset, fileType: format.fileType) { [weak self] fraction in
+                                               hevc: format.isHEVC, maxHeight: maxHeight,
+                                               fileType: format.fileType) { [weak self] fraction in
                     Task { @MainActor in
                         self?.exportProgress = fraction
                     }
@@ -1381,6 +1499,9 @@ final class EditorViewModel: ObservableObject {
         selection = nil
         annotations = []
         speedSegments = []
+        splits = []
+        shuttleSpeed = 0
+        showShortcuts = false
         history.clear()
         playhead = 0
         isCropping = false

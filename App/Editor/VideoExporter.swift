@@ -60,11 +60,12 @@ enum VideoExporter {
         }
     }
 
+    /// `maxHeight` brings the picture's shorter side down to that many pixels in the file that is written (nil keeps
+    /// the recorded size); `hevc` picks the codec (docs/specs/editor-redesign.md R53).
     static func export(recipe: ExportRecipe, to outputURL: URL,
-                       preset: String, fileType: AVFileType,
+                       hevc: Bool, maxHeight: Int?, fileType: AVFileType,
                        onProgress: @escaping (Double) -> Void) async throws {
         let effects = (recipe.effects?.isEmpty ?? true) ? nil : recipe.effects
-        let hevc = preset.contains("HEVC")
         let (built, videoComposition) = try await buildComposition(recipe: recipe)
         let composition = built.composition
         let audioMix = try await audioMix(recipe: recipe, built: built)
@@ -87,7 +88,7 @@ enum VideoExporter {
             else { throw ExportError.nothingToExport }
             try await FastExportEngine.render(asset: composition, videoComposition: layered, audioMix: audioMix,
                                               audioPitch: audioPitch, to: outputURL, fileType: fileType, hevc: hevc,
-                                              onProgress: onProgress)
+                                              maxHeight: maxHeight, onProgress: onProgress)
             onProgress(1.0)
             return
         }
@@ -111,6 +112,7 @@ enum VideoExporter {
                                               to: outputURL,
                                               fileType: fileType,
                                               hevc: hevc,
+                                              maxHeight: maxHeight,
                                               onProgress: onProgress)
             onProgress(1.0)
             return
@@ -130,24 +132,11 @@ enum VideoExporter {
                                           hevc: hevc,
                                           onProgress: { onProgress($0 * 0.6) })
         try await EffectsRenderer.render(input: editedURL, output: outputURL,
-                                         effects: effects!, hevc: hevc,
+                                         effects: effects!, hevc: hevc, maxHeight: maxHeight,
                                          fileType: fileType) { fraction in
             onProgress(0.6 + fraction * 0.4)
         }
         onProgress(1.0)
-    }
-
-    /// Predicted output size for the chosen preset/container — shown in the
-    /// export dialog before the user commits.
-    static func estimatedSize(recipe: ExportRecipe, preset: String, fileType: AVFileType) async throws -> Int64 {
-        let (built, videoComposition) = try await buildComposition(recipe: recipe)
-        guard let session = AVAssetExportSession(asset: built.composition, presetName: preset) else {
-            throw ExportError.sessionFailed
-        }
-        session.videoComposition = videoComposition
-        session.audioMix = try await audioMix(recipe: recipe, built: built)
-        session.outputFileType = fileType
-        return try await session.estimatedOutputFileLengthInBytes
     }
 
     /// The whole audio mix: the voices' balance (from `EditComposition`, the
@@ -217,27 +206,32 @@ enum VideoExporter {
 
 // MARK: - Export options
 
+/// How big the saved picture is: the Save sheet's "Format and size" choices (the "For" choice sets them together).
 enum ExportQuality: String, CaseIterable, Identifiable {
-    case original = "Original"
+    case original = "Recorded size"
     case fullHD = "1080p"
     case hd = "720p"
 
     var id: String { rawValue }
 
-    func preset(hevc: Bool) -> String {
+    /// The shorter side is brought down to this many pixels; never up. nil keeps the recorded size.
+    var maxHeight: Int? {
         switch self {
-        case .original: return hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality
-        case .fullHD: return hevc ? AVAssetExportPresetHEVC1920x1080 : AVAssetExportPreset1920x1080
-        // AVFoundation has no 720p HEVC preset — 1080p HEVC is the closest.
-        case .hd: return hevc ? AVAssetExportPresetHEVC1920x1080 : AVAssetExportPreset1280x720
+        case .original: nil
+        case .fullHD: 1080
+        case .hd: 720
         }
+    }
+
+    static func matching(maxHeight: Int?) -> ExportQuality {
+        allCases.first { $0.maxHeight == maxHeight } ?? .original
     }
 }
 
 enum ExportFormat: String, CaseIterable, Identifiable {
-    case mp4 = "MP4 · H.264 — most compatible"
-    case mp4HEVC = "MP4 · HEVC — smaller file"
-    case mov = "MOV · QuickTime"
+    case mp4 = "MP4 (H.264)"
+    case mp4HEVC = "MP4 (HEVC, smaller)"
+    case mov = "MOV"
 
     var id: String { rawValue }
     var isHEVC: Bool { self == .mp4HEVC }
@@ -265,6 +259,7 @@ enum FastExportEngine {
                        to outputURL: URL,
                        fileType: AVFileType,
                        hevc: Bool,
+                       maxHeight: Int? = nil,
                        onProgress: @escaping (Double) -> Void) async throws {
         let duration = try await asset.load(.duration).seconds
         let videoTracks = try await asset.loadTracks(withMediaType: .video)
@@ -275,6 +270,11 @@ enum FastExportEngine {
         var size = videoComposition?.renderSize ?? naturalSize
         size.width -= size.width.truncatingRemainder(dividingBy: 2)
         size.height -= size.height.truncatingRemainder(dividingBy: 2)
+        // The size to write: the "For" choice's limit on the shorter side (R53). Frames are scaled on the way in.
+        let target = SaveSizing.outputSize(width: size.width, height: size.height, maxHeight: maxHeight)
+        let scaler: FrameScaler? = Int(size.width) == target.width && Int(size.height) == target.height
+            ? nil : FrameScaler(width: target.width, height: target.height)
+        let writtenSize = scaler == nil ? size : CGSize(width: target.width, height: target.height)
         let audioTracks = try await asset.loadTracks(withMediaType: .audio)
 
         let reader = try AVAssetReader(asset: asset)
@@ -316,11 +316,11 @@ enum FastExportEngine {
 
         try? FileManager.default.removeItem(at: outputURL)
         let writer = try AVAssetWriter(outputURL: outputURL, fileType: fileType)
-        let bitrate = max(3_000_000, Int(size.width * size.height * EditorConfig.bitsPerPixel))
+        let bitrate = SaveSizing.bitrate(width: Int(writtenSize.width), height: Int(writtenSize.height), hevc: hevc)
         let videoInput = AVAssetWriterInput(mediaType: .video, outputSettings: [
             AVVideoCodecKey: hevc ? AVVideoCodecType.hevc : .h264,
-            AVVideoWidthKey: Int(size.width),
-            AVVideoHeightKey: Int(size.height),
+            AVVideoWidthKey: Int(writtenSize.width),
+            AVVideoHeightKey: Int(writtenSize.height),
             AVVideoCompressionPropertiesKey: [
                 AVVideoAverageBitRateKey: bitrate,
                 // 2s GOP, matching the recorder: exported files scrub fast.
@@ -360,11 +360,12 @@ enum FastExportEngine {
             group.enter()
             let videoQueue = DispatchQueue(label: "export.video")
             let videoPair = Box((videoOutput, videoInput))
+            let scalerBox = Box(scaler)
             videoInput.requestMediaDataWhenReady(on: videoQueue) {
                 let (output, input) = videoPair.value
                 while input.isReadyForMoreMediaData {
                     if let sample = output.copyNextSampleBuffer() {
-                        input.append(sample)
+                        input.append(scalerBox.value?.scaled(sample) ?? sample)
                         if duration > 0 {
                             let t = CMSampleBufferGetPresentationTimeStamp(sample).seconds
                             onProgress(min(0.98, t / duration))

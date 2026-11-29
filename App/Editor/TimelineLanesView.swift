@@ -54,6 +54,8 @@ struct LaneTimelineData {
     var notes: [Note] = []
     var joins: [Join] = []
     var marks: [Mark] = []
+    /// Split marks (B), timeline seconds.
+    var splits: [Double] = []
     var music: Music?
     var voices: Voices?
     var mainTiles = LaneTiles()
@@ -305,12 +307,30 @@ struct LaneTimeline: View {
 
             ForEach(data.joins) { join in joinSegment(join, axis: axis, top: top) }
 
+            ForEach(Array(data.splits.enumerated()), id: \.offset) { _, time in
+                splitMark(at: axis.x(for: time), top: top, height: height)
+            }
+
             ForEach(data.speeds) { speed in
                 speedBadge(speed, axis: axis, top: top)
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(LaneWords.videoLane(removed: data.cuts.count, speeds: data.speeds.count, joins: data.joins.count))
+        .accessibilityLabel(LaneWords.videoLane(removed: data.cuts.count, speeds: data.speeds.count,
+                                                joins: data.joins.count, splits: data.splits.count))
+    }
+
+    /// A split (B): a white rule with a dark edge so it reads over any picture, and a notch at each end. Not a hit
+    /// target: X picks the piece, a click moves the playhead as anywhere else.
+    private func splitMark(at x: CGFloat, top: CGFloat, height: CGFloat) -> some View {
+        ZStack {
+            Rectangle().fill(Color.black.opacity(0.55)).frame(width: 4, height: height)
+            Rectangle().fill(Color.white).frame(width: 2, height: height)
+        }
+        .frame(width: 4, height: height)
+        .offset(x: x - 2, y: top)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private func joinSegment(_ join: LaneTimelineData.Join, axis: TimelineAxis, top: CGFloat) -> some View {
@@ -1022,6 +1042,7 @@ struct LaneTimeline: View {
         points += data.cuts.flatMap { [$0.start, $0.end] }
         points += data.joins.map(\.offset)
         points += data.marks.flatMap { [$0.start, $0.end] }
+        points += data.splits
         return points
     }
 }

@@ -177,7 +177,7 @@ enum EffectsRenderer {
     }
 
     static func render(input: URL, output: URL, effects: EditedEffects,
-                       hevc: Bool, fileType: AVFileType,
+                       hevc: Bool, maxHeight: Int? = nil, fileType: AVFileType,
                        onProgress: @escaping (Double) -> Void) async throws {
         let asset = AVURLAsset(url: input)
         guard let track = try await asset.loadTracks(withMediaType: .video).first else {
@@ -193,6 +193,7 @@ enum EffectsRenderer {
                                           to: output,
                                           fileType: fileType,
                                           hevc: hevc,
+                                          maxHeight: maxHeight,
                                           onProgress: onProgress)
     }
 

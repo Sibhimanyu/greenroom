@@ -14,7 +14,7 @@ enum EditorConfig {
     static let frameRate = 30
 
     /// Export quality, bits per pixel per frame (Recorditor: 0.5 / 0.8 / 1.2).
-    static let bitsPerPixel = 0.8
+    static let bitsPerPixel = SaveSizing.bitsPerPixel
 
     /// The suffix on an edit's session folder.
     static let editedSuffix = "\u{2013} Edited"   // en dash

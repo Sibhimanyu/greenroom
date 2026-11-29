@@ -151,7 +151,7 @@ struct EditorMarkPill: View {
         let active = InspectorRules.activeTool(pending: pending, cropping: vm.isCropping)
         HStack(spacing: 2) {
             tool(.select, "cursorarrow", "Pick and click things", active)
-            tool(.blur, VisibilitySymbol.blur.name, "Blur part of the picture: choose it, then drag a box", active)
+            tool(.blur, VisibilitySymbol.blur.name, "Blur part of the picture (\u{21E7}B): choose it, then drag a box", active)
             tool(.text, "textformat", "Add text: choose it, then drag a box", active)
             tool(.arrow, "arrow.up.right", "Add an arrow: choose it, then drag from tail to tip", active)
             Rectangle().fill(Color.white.opacity(0.35)).frame(width: 1, height: 16).padding(.horizontal, 4)
@@ -219,6 +219,7 @@ struct EditorTransport: View {
                 verbs
             }
             Spacer(minLength: 0)
+            iconButton("keyboard", "Keyboard shortcuts (?)", "Keyboard shortcuts") { vm.showShortcuts = true }
             TimelineZoomControls(zoom: $vm.timelineZoom)
         }
         .frame(maxHeight: .infinity)
@@ -283,6 +284,10 @@ struct EditorTransport: View {
     private var verbs: some View {
         HStack(spacing: 8) {
             Divider().frame(height: 20)
+            verb("Split", "scissors", key: "B", enabled: vm.hasVideo,
+                 help: "Split the video at the playhead (B). Pick the piece under the playhead with X.") {
+                vm.splitAtPlayhead()
+            }
             verb(putBack ? "Put back" : "Remove", putBack ? "arrow.uturn.backward.square" : "minus.square", key: "\u{232B}",
                  enabled: putBack || vm.selection != nil,
                  help: putBack ? "Put the picked removed stretch back in the video (\u{232B})"

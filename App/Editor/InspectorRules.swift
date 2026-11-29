@@ -121,7 +121,7 @@ enum InspectorRules {
     static func key(_ action: PickAction) -> String {
         switch action {
         case .remove: "\u{232B}"
-        case .blur: "B"
+        case .blur: "\u{21E7}B"
         default: ""
         }
     }

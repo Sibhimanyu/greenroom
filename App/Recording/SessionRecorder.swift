@@ -51,6 +51,17 @@ final class SessionRecorder: StageFrameSink {
     /// `appendMeetingAudio`; docs/specs/meeting-audio.md). Read when a recording
     /// or the buffer starts.
     var recordsMeetingAudio = false
+    /// Also save one AAC file per person beside the recording (docs/specs/recording-voices-and-chat.md).
+    /// Needs `recordsMeetingAudio`; Zoom's one-way streams arrive through `appendVoice`, the
+    /// owner's voice is the microphone. Read when a recording starts.
+    var recordsVoices = false
+    /// The owner's name for "<name> (you).m4a", and their Zoom user id for `voices.json`.
+    var voiceOwnerName = ""
+    var voiceOwnerUserID: UInt32 = 0
+    /// Asks the app for a person's display name (any queue may answer).
+    var voiceNameLookup: TakeVoices.NameLookup = { _, done in done(nil) }
+    /// Also keep the chat (`appendChat`). Read when a recording starts.
+    var recordsChat = false
     /// Where a clip-buffer save lands. Defaults to the recording's folder,
     /// then the temporary folder. Set it to the session folder.
     var clipBufferFolder: URL?
@@ -97,6 +108,11 @@ final class SessionRecorder: StageFrameSink {
     /// Present while system sound is on; owns the mix of it and the microphone.
     private var mixer: AudioMixer?
     private var mixerLogged = false
+    /// The take's separate voices, its chat and the timer that keeps voice files growing. On `queue`.
+    private var voices: TakeVoices?
+    private var voiceTimer: DispatchSourceTimer?
+    private var chatEntries: [ChatLogEntry] = []
+    private var chatURL: URL?
 
     private var recording: StageEncoder?
     private var recordingURL_: URL?
@@ -148,8 +164,7 @@ final class SessionRecorder: StageFrameSink {
     }
     /// Called with `lock` held.
     private func fileSeconds(first: CMTime) -> Double {
-        let at = recordingClock.currentPauseBegin ?? Self.hostSeconds()
-        return max(0, at - recordingClock.pausedSeconds(at: at) - first.seconds)
+        recordingClock.position(at: Self.hostSeconds(), firstFrame: first.seconds)
     }
 
     /// The recording is paused (the file is not growing; the meeting, if any, is untouched).
@@ -223,11 +238,21 @@ final class SessionRecorder: StageFrameSink {
         // Async, never sync: this is called from the main thread, and the
         // queue may be busy. Frames only start once `recordingActive` is set
         // below, and their handlers queue behind this block.
+        let wantsVoices = recordsVoices && recordsMeetingAudio
+        let wantsChat = recordsChat
+        let ownerName = voiceOwnerName, ownerID = voiceOwnerUserID, lookup = voiceNameLookup
         queue.async { [self] in
             recording = encoder
             recordingHadAudio = withAudio
             lastDiskCheck = .distantPast
             sizeMismatches = 0
+            chatEntries = []
+            chatURL = wantsChat ? url : nil
+            if wantsVoices {
+                voices = TakeVoices(folder: VoiceStore.folder(for: url), ownerName: ownerName,
+                                    ownerUserID: ownerID, queue: queue, lookup: lookup, log: log)
+                startVoiceTimer()
+            }
         }
         lock.lock()
         recordingActive = true
@@ -275,14 +300,21 @@ final class SessionRecorder: StageFrameSink {
         closePause()
         syncPlumbing()
 
-        let encoder: StageEncoder? = await withCheckedContinuation { cont in
+        let taken: (StageEncoder?, DetachedTake) = await withCheckedContinuation { cont in
             queue.async { [self] in
                 // The mixer holds back the last 150 ms; hand them over first.
                 mixer?.flush()
-                let e = recording; recording = nil; cont.resume(returning: e)
+                let e = recording; recording = nil
+                let detached = detachTake()
+                cont.resume(returning: (e, detached))
             }
         }
-        guard let encoder else { await announceEnd(nil); return nil }
+        let encoder = taken.0, detached = taken.1
+        guard let encoder else {
+            await Self.closeTake(detached, seconds: 0, log: log)
+            await announceEnd(nil)
+            return nil
+        }
         let closed = await encoder.finish()
         if !closed {
             log("The recording file did not finish closing within \(Int(StageEncoder.finishTimeout)) s; carrying on. The file is written in fragments, so it still plays.")
@@ -295,6 +327,11 @@ final class SessionRecorder: StageFrameSink {
         if let failure = encoder.failure { log("The recording hit a problem (\(failure)); what was written so far is kept.") }
         guard written > 0 else {
             try? FileManager.default.removeItem(at: url)
+            await Self.closeTake(detached, seconds: 0, log: log)
+            try? FileManager.default.removeItem(at: VoiceStore.folder(for: url))
+            for u in [ChatLogStore.textURL(for: url), ChatLogStore.jsonURL(for: url), ChatLogStore.linesURL(for: url)] {
+                try? FileManager.default.removeItem(at: u)
+            }
             log("Recording stopped before any picture arrived; nothing was saved.")
             await announceEnd(nil)
             return nil
@@ -313,6 +350,8 @@ final class SessionRecorder: StageFrameSink {
         if recordingHadAudio, encoder.audioWritten == 0 {
             line += " No microphone sound arrived, so the file is silent."
         }
+        let kept = await Self.closeTake(detached, seconds: seconds, log: log)
+        if kept > 0 { line += " Saved \(kept) separate voice\(kept == 1 ? "" : "s")." }
         log(line)
         await announceEnd(url)
         return url
@@ -457,6 +496,7 @@ final class SessionRecorder: StageFrameSink {
                 let first = encoder.startTime == nil
                 if encoder.appendVideo(frame, at: mapped), first {
                     lock.lock(); firstFrameTime = mapped; lock.unlock()
+                    voices?.setFirstFrame(mapped.seconds)
                 }
             }
             if let failure = encoder.failure {
@@ -531,14 +571,61 @@ final class SessionRecorder: StageFrameSink {
         }
     }
 
+    /// One person's voice from Zoom's one-way stream (never the local user): interleaved stereo
+    /// Float32 at 48 kHz, first frame stamped on the host clock. Any queue; hops to the writer
+    /// queue. Needs `recordsVoices`. Paused audio is dropped, like every other audio.
+    func appendVoice(userID: UInt32, _ samples: [Float], at time: Double) {
+        guard recordsVoices else { return }
+        lock.lock(); let wanted = recordingActive; lock.unlock()
+        guard wanted else { return }
+        queue.async { [weak self] in
+            guard let self, let voices = self.voices, let moved = self.recordingClock.offset(at: time) else { return }
+            voices.add(.user(userID), stereo: samples, at: time - moved)
+        }
+    }
+
+    /// The meeting's audio feed is not running: no separate voices for this take
+    /// (docs/specs/recording-voices-and-chat.md R2.1). Whatever was started is deleted.
+    func dropVoices() {
+        recordsVoices = false
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.voiceTimer?.cancel(); self.voiceTimer = nil
+            self.voices?.discard()
+            self.voices = nil
+        }
+    }
+
+    /// One chat message, in or out. `positionMs` is set here: the take's position now (the
+    /// moment a pause began, during one; 0 before the first frame). Needs `recordsChat`.
+    func appendChat(_ message: ChatLogEntry) {
+        guard recordsChat else { return }
+        lock.lock()
+        let wanted = recordingActive
+        var entry = message
+        entry.positionMs = recordingActive && firstFrameTime != nil
+            ? Int(fileSeconds(first: firstFrameTime!) * 1000) : 0
+        lock.unlock()
+        guard wanted else { return }
+        queue.async { [weak self] in
+            guard let self, let url = self.chatURL else { return }
+            self.chatEntries.append(entry)
+            ChatLogStore.append(entry, for: url)
+        }
+    }
+
     /// Microphone buffer, on `queue`. With system sound on it goes through the
     /// mixer; without, straight to the writers as it always did.
     private func handleMicrophone(_ buffer: CMSampleBuffer) {
-        if let mixer {
+        if mixer != nil || voices != nil {
             if let converted = AudioMixer.floats(from: buffer) {
-                mixer.add(converted.samples, at: converted.time, from: .microphone)
+                mixer?.add(converted.samples, at: converted.time, from: .microphone)
+                // The owner's own file: the microphone, moved by the pauses like the MP4's audio.
+                if let voices, let moved = recordingClock.offset(at: converted.time) {
+                    voices.add(.owner, stereo: converted.samples, at: converted.time - moved)
+                }
             }
-            return
+            if mixer != nil { return }
         }
         route(audio: buffer)
     }
@@ -565,6 +652,44 @@ final class SessionRecorder: StageFrameSink {
         }
     }
 
+    // MARK: Voices and chat at the end of a take
+
+    /// What `stop` and an unexpected stop take off the queue: the voices to close and the chat to write.
+    struct DetachedTake {
+        var voices: TakeVoices?
+        var chat: [ChatLogEntry] = []
+        var chatURL: URL?
+    }
+
+    /// On `queue`. Takes the voices and chat; stops the timer. The chat is written here (small).
+    private func detachTake() -> DetachedTake {
+        voiceTimer?.cancel(); voiceTimer = nil
+        let taken = DetachedTake(voices: voices, chat: chatEntries, chatURL: chatURL)
+        voices = nil; chatEntries = []; chatURL = nil
+        if let url = taken.chatURL { ChatLogStore.finish(taken.chat, for: url) }
+        return taken
+    }
+
+    /// Closes the voice files (padded to `seconds`); returns how many were kept.
+    @discardableResult
+    private static func closeTake(_ take: DetachedTake, seconds: Double, log: (String) -> Void) async -> Int {
+        guard let voices = take.voices else { return 0 }
+        return await voices.finish(totalSeconds: seconds).count
+    }
+
+    /// Every few seconds, pad each voice to just behind the take's position.
+    private func startVoiceTimer() {
+        voiceTimer?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 5, repeating: 5)
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.voices?.tick(position: self.elapsed)
+        }
+        voiceTimer = timer
+        timer.resume()
+    }
+
     private func bufferActive_() -> Bool { lock.lock(); defer { lock.unlock() }; return bufferActive }
 
     private func freeBytes() -> Int64? {
@@ -576,10 +701,13 @@ final class SessionRecorder: StageFrameSink {
 
     private func endUnexpectedly(_ message: String, encoder: StageEncoder) {
         lock.lock(); recordingActive = false; lock.unlock()
+        let detached = detachTake()
         closePause()
         log(message)
         Task { [weak self] in
             await encoder.finish()
+            let seconds = encoder.startTime.flatMap { start in encoder.lastVideoTime.map { $0.seconds - start.seconds } } ?? 0
+            await Self.closeTake(detached, seconds: seconds, log: { _ in })
             self?.syncPlumbing()
             await self?.announceEnd(self?.recordingURL)
             self?.onUnexpectedStop?(message)

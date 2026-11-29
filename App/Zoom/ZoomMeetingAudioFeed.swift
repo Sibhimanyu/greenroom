@@ -10,6 +10,11 @@
 //  "this meeting is being recorded" prompt. Our own voice is the microphone's
 //  job; the one-way streams are never used (they would double voices).
 //
+//  The one-way streams (one per person, docs/specs/recording-voices-and-chat.md)
+//  are handed on separately and only when `onVoiceSamples` is set: the same
+//  conversion, one stamp clock per user id, the local user left out (the
+//  recorder uses Greenroom's own microphone for that voice).
+//
 //  Zoom types stay in this file. The recorder gets plain stereo Float32 at
 //  48 kHz and a host-clock stamp. Calls into the SDK are main-thread; the
 //  audio callbacks arrive on SDK threads and only copy and hand on.
@@ -26,6 +31,10 @@ final class ZoomMeetingAudioFeed: NSObject, ZoomSDKAudioRawDataDelegate {
     /// Stereo Float32 at 48 kHz and the host-clock seconds of its first frame.
     /// Called on an SDK thread; never block in it.
     var onSamples: (([Float], Double) -> Void)?
+    /// One person's voice (never the local user's): their Zoom user id, stereo Float32 at
+    /// 48 kHz and the host-clock seconds of its first frame. SDK thread; never block in it.
+    /// Set only when separate voices are wanted; nil costs nothing.
+    var onVoiceSamples: ((UInt32, [Float], Double) -> Void)?
     /// Zoom's audio could not be used after the feed started (called once per start). SDK thread.
     var onUnusable: ((MeetingAudioRefusal) -> Void)?
 
@@ -38,6 +47,8 @@ final class ZoomMeetingAudioFeed: NSObject, ZoomSDKAudioRawDataDelegate {
     private var running = false
     private var clock = MeetingAudioClock()
     private var reportedUnusable = false
+    private var voiceClocks: [UInt32: MeetingAudioClock] = [:]
+    private var localUserID: UInt32?
 
     var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return running }
 
@@ -65,7 +76,8 @@ final class ZoomMeetingAudioFeed: NSObject, ZoomSDKAudioRawDataDelegate {
             stopRawRecording()
             return .wouldNotStart
         }
-        lock.lock(); clock.reset(); reportedUnusable = false; running = true; lock.unlock()
+        let me = ZoomSDK.shared().getMeetingService()?.getMeetingActionController().getMyself()?.getUserID()
+        lock.lock(); clock.reset(); reportedUnusable = false; voiceClocks = [:]; localUserID = me; running = true; lock.unlock()
         found.delegate = self
         let subscribed = found.subscribe()
         guard subscribed == ZoomSDKError_Success else {
@@ -125,7 +137,25 @@ final class ZoomMeetingAudioFeed: NSObject, ZoomSDKAudioRawDataDelegate {
         }
     }
 
-    func onOneWayAudioRawDataReceived(_ data: ZoomSDKAudioRawData?, userID: UInt32) {}
+    func onOneWayAudioRawDataReceived(_ data: ZoomSDKAudioRawData?, userID: UInt32) {
+        guard let handler = onVoiceSamples, let data, let buffer = data.getBuffer() else { return }
+        lock.lock()
+        let wanted = running && userID != localUserID
+        lock.unlock()
+        guard wanted else { return }
+        // A format the mixed stream accepted is accepted here; a bad block is just skipped.
+        guard case .success(let samples) = MeetingAudioPCM.floats(
+            bytes: UnsafeRawBufferPointer(start: buffer, count: Int(data.getBufferLen())),
+            sampleRate: data.getSampleRate(), channels: data.getChannelNum()) else { return }
+        let arrival = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+        lock.lock()
+        guard running else { lock.unlock(); return }
+        var voiceClock = voiceClocks[userID] ?? MeetingAudioClock()
+        let stamp = voiceClock.stamp(arrival: arrival, frames: samples.count / 2)
+        voiceClocks[userID] = voiceClock
+        lock.unlock()
+        handler(userID, samples, stamp)
+    }
     func onOneWayAudioRawDataReceived(_ data: ZoomSDKAudioRawData?, nodeID: UInt32) {}
     func onShareAudioRawDataReceived(_ data: ZoomSDKAudioRawData?) {}
     func onShareAudioRawDataReceived(_ data: ZoomSDKAudioRawData?, userID: UInt32) {}

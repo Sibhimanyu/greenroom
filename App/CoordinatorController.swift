@@ -1706,6 +1706,21 @@ final class CoordinatorController: ObservableObject {
             Analytics.setting("include_meeting_audio", on: includeMeetingAudio)
         }
     }
+    /// Also save one audio file per person beside the recording (needs `includeMeetingAudio`;
+    /// docs/specs/recording-voices-and-chat.md). Read when a recording starts.
+    @Published var saveEachVoice: Bool {
+        didSet {
+            SavedSettings.saveEachVoice.save(saveEachVoice, to: defaults)
+            Analytics.setting("save_each_voice", on: saveEachVoice)
+        }
+    }
+    /// Also save the meeting's chat beside the recording. Read when a recording starts.
+    @Published var saveChatWithRecording: Bool {
+        didSet {
+            SavedSettings.saveChatWithRecording.save(saveChatWithRecording, to: defaults)
+            Analytics.setting("save_chat_with_recording", on: saveChatWithRecording)
+        }
+    }
     /// What recordings use: the stored switch, forced off while the feature
     /// is shelved (Release builds), whatever an old default or an imported
     /// settings file says.
@@ -1757,6 +1772,8 @@ final class CoordinatorController: ObservableObject {
         recordingCountdownSeconds = SavedSettings.recordingCountdownSeconds.load(from: defaults)
         recordSystemAudio = SavedSettings.recordSystemAudio.load(from: defaults)
         includeMeetingAudio = SavedSettings.includeMeetingAudio.load(from: defaults)
+        saveEachVoice = SavedSettings.saveEachVoice.load(from: defaults)
+        saveChatWithRecording = SavedSettings.saveChatWithRecording.load(from: defaults)
         // ON by default: the point of the built-in browser is that the
         // morning's tabs are where they were left. didSet does not run in
         // init, so the controller's flag is set by hand here.
@@ -1835,6 +1852,11 @@ final class CoordinatorController: ObservableObject {
             .sink { [weak self] _ in
                 Task { @MainActor in self?.chatSessionDidEnd() }
             }
+            .store(in: &cancellables)
+
+        // The meeting's chat, kept with a recording (docs/specs/recording-voices-and-chat.md R8).
+        zoomChatBridge.$messages
+            .sink { [weak self] messages in self?.forwardChat(messages) }
             .store(in: &cancellables)
 
         cameraDirector.$slotSights
@@ -2777,6 +2799,8 @@ final class CoordinatorController: ObservableObject {
     private(set) var recordingStartedAt: Date?
     /// The refusal sentence for the meeting's audio was shown for this recording.
     private var meetingAudioRefusalShown = false
+    /// Chat messages already seen, so a recording keeps only what arrives after it begins.
+    private var chatSeen = Set<String>()
 
     /// Records the composited picture (screen + webcam bubble/cutout) with
     /// SessionRecorder - the same picture the meeting gets, so what's
@@ -3332,6 +3356,14 @@ final class CoordinatorController: ObservableObject {
             meetingLive: phase.stageLive, recordOnly: recordOnlyActive,
             settingOn: includeMeetingAudio, recording: true)
         recorder.recordsMeetingAudio = wantsMeetingAudio
+        // Separate voices and the chat (docs/specs/recording-voices-and-chat.md).
+        recorder.recordsVoices = VoiceRules.wantsVoices(meetingAudioWanted: wantsMeetingAudio, saveEachVoice: saveEachVoice)
+        recorder.voiceOwnerName = zoomChatClient.myName ?? ""
+        recorder.voiceOwnerUserID = zoomChatClient.myUserID ?? 0
+        recorder.voiceNameLookup = { [weak self] id, done in
+            DispatchQueue.main.async { MainActor.assumeIsolated { done(self?.zoomChatClient.participantName(userID: id)) } }
+        }
+        recorder.recordsChat = saveChatWithRecording && phase.stageLive && !recordOnlyActive
         meetingAudioRefusalShown = false
         try recorder.start(in: folder)
         if wantsMeetingAudio { startMeetingAudio(for: recorder) }
@@ -3354,6 +3386,9 @@ final class CoordinatorController: ObservableObject {
     private func startMeetingAudio(for recorder: SessionRecorder) {
         let feed = zoomChatClient.audioFeed
         feed.onSamples = { [weak recorder] samples, time in recorder?.appendMeetingAudio(samples, at: time) }
+        feed.onVoiceSamples = recorder.recordsVoices
+            ? { [weak recorder] id, samples, time in recorder?.appendVoice(userID: id, samples, at: time) }
+            : nil
         feed.onUnusable = { [weak self] refusal in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.reportMeetingAudioRefusal(refusal) } }
         }
@@ -3364,14 +3399,35 @@ final class CoordinatorController: ObservableObject {
 
     /// Lets Zoom's audio go: unsubscribes and stops the raw recording. Safe when nothing runs.
     private func stopMeetingAudio() {
+        zoomChatClient.audioFeed.onVoiceSamples = nil
         zoomChatClient.audioFeed.stop()
+    }
+
+    /// Hands a new chat message to the recording, which stamps its position in the take.
+    private func forwardChat(_ messages: [ChatMessage]) {
+        for message in messages where chatSeen.insert(message.id).inserted {
+            guard let recorder, recorder.isRecording, recorder.recordsChat else { continue }
+            recorder.appendChat(ChatLogEntry(
+                id: message.id,
+                sender: message.isOutgoing ? "You" : message.senderName,
+                fromMe: message.isOutgoing,
+                isPrivate: message.privateTo != nil,
+                recipient: message.isOutgoing ? message.privateTo : nil,
+                text: message.content,
+                files: message.attachment.map { [$0.name] } ?? [],
+                time: message.timestamp,
+                positionMs: 0))
+        }
     }
 
     private func reportMeetingAudioRefusal(_ refusal: MeetingAudioRefusal) {
         // After a refusal the feed is off, so the second report of one recording is a repeat.
         guard !meetingAudioRefusalShown else { return }
         meetingAudioRefusalShown = true
+        zoomChatClient.audioFeed.onVoiceSamples = nil
         zoomChatClient.audioFeed.stop()
+        // Separate voices only run with the feed (R2.1): without it, none of them.
+        recorder?.dropVoices()
         log(refusal.sentence)
         Notifier.post(title: "Recording without the meeting\u{2019}s audio", body: refusal.sentence)
     }

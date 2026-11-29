@@ -128,6 +128,10 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
     @State private var showShare = false
     /// The side panel is folded away, so the picture takes the page's width.
     @AppStorage("sessionPanelHidden") private var panelHidden = false
+    /// The block under the picture in Edit mode, as dragged by hand (0 = natural height; R4).
+    @AppStorage("editorBlockHeight") private var storedBlockHeight: Double = 0
+    /// What the block's content wants, measured (R3).
+    @State private var naturalBlockHeight: CGFloat?
 
     let model: SessionInspectorModel
     var actions = SessionInspectorActions()
@@ -234,16 +238,27 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
         editor.hasVideo ? SessionDetailRules.aspect(of: editor.displayVideoSize) : 16.0 / 9.0
     }
 
-    /// The block under the picture. Edit needs room for the tools, the
-    /// filmstrip and the lanes; Watch only for its play row and the moments
-    /// lane, so the picture takes the rest. Switching modes resizes the
+    /// What the column holds besides the picture and the block: the header, the
+    /// gaps, and in Edit mode the divider's handle.
+    private var columnFixed: CGFloat { headerHeight + gap * 2 + (isEditing ? SessionDetailRules.editHandleHeight : 0) }
+
+    /// The block under the picture. Edit takes its natural height (150 to 40%
+    /// of the column, or what the divider was dragged to); Watch only needs
+    /// its play row and the moments lane. Switching modes resizes the
     /// picture, animated.
-    private var barBlockHeight: CGFloat { isEditing ? 250 : 60 }
+    private func barBlockHeight(columnHeight: CGFloat) -> CGFloat {
+        guard isEditing else { return 60 }
+        return SessionDetailRules.editBlockHeight(
+            natural: naturalBlockHeight, manual: SessionDetailRules.storedManual(storedBlockHeight),
+            columnHeight: columnHeight, fixed: columnFixed)
+    }
 
     /// Header, picture, then the play row and the timeline right under it.
     private func mainColumn(available: CGSize) -> some View {
+        let block = barBlockHeight(columnHeight: available.height)
         let room = CGSize(width: available.width,
-                          height: max(120, available.height - headerHeight - gap * 2 - barBlockHeight))
+                          height: max(SessionDetailRules.pictureMin,
+                                      available.height - headerHeight - gap * 2 - block - (isEditing ? SessionDetailRules.editHandleHeight : 0)))
         // The shape comes from the recording itself in both modes (the editor
         // and the watch player read the same file), so the picture is the same.
         let shape = hasVideo ? aspect : (editor.hasVideo ? editAspect : 16.0 / 9.0)
@@ -251,7 +266,17 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
         return VStack(alignment: .leading, spacing: gap) {
             header
                 .frame(height: headerHeight, alignment: .topLeading)
-            picture(fitted)
+            VStack(alignment: .leading, spacing: 0) {
+                picture(fitted)
+                if isEditing {
+                    EditBlockDivider(height: block, width: fitted.width,
+                                     range: SessionDetailRules.editBlockMin...SessionDetailRules.editBlockCap(
+                                        columnHeight: available.height, fixed: columnFixed),
+                                     onSet: { storedBlockHeight = Double($0) },
+                                     onReset: { storedBlockHeight = 0 })
+                        .frame(height: SessionDetailRules.editHandleHeight)
+                }
+            }
             Group {
                 if isEditing {
                     EditTimelineBlock()
@@ -260,7 +285,10 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
                         .frame(maxHeight: .infinity, alignment: .topLeading)
                 }
             }
-            .frame(width: fitted.width, height: barBlockHeight, alignment: .topLeading)
+            .frame(width: fitted.width, height: block, alignment: .topLeading)
+            .onPreferenceChange(EditBlockNaturalHeightKey.self) { height in
+                if isEditing, height > 0 { naturalBlockHeight = height }
+            }
         }
         .animation(.snappy(duration: 0.3), value: isEditing)
     }
@@ -341,47 +369,6 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(RailCardStyle.shape.fill(RailCardStyle.fill))
-    }
-}
-
-/// The Takes and Clips tabs: one row per video, the one playing marked. A
-/// click hands the row's id to `onPick`.
-struct SessionVideoList: View {
-    let rows: [SessionInspectorModel.Take]
-    var playing: URL?
-    var onPick: (URL) -> Void = { _ in }
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 2) {
-                ForEach(rows) { row in
-                    let on = row.id == playing
-                    Button { onPick(row.id) } label: {
-                        HStack(spacing: 8) {
-                            Text(row.short.isEmpty ? row.label : row.short)
-                                .font(.system(size: 13, weight: on ? .semibold : .regular))
-                                .lineLimit(1)
-                            Spacer(minLength: 8)
-                            if let length = row.length {
-                                Text(SessionDetailRules.clock(length))
-                                    .font(.system(size: 12).monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(on ? Color.primary.opacity(0.08) : Color.clear))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(row.label)
-                    .accessibilityLabel(row.short.isEmpty ? row.label : row.short)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
-            }
-        }
     }
 }
 
@@ -763,5 +750,57 @@ struct SessionSummaryNote: View {
         }
         .buttonStyle(.plain)
         .help("Open the report")
+    }
+}
+
+// MARK: - The divider between the picture and the block
+
+/// A drag handle: up makes the block taller, down shorter, within `range`.
+/// Double-click goes back to the natural height; arrow keys work while it has
+/// focus (docs/specs/editor-redesign.md R4).
+struct EditBlockDivider: View {
+    let height: CGFloat
+    let width: CGFloat
+    let range: ClosedRange<CGFloat>
+    var onSet: (CGFloat) -> Void
+    var onReset: () -> Void
+    @State private var dragStart: CGFloat?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        ZStack {
+            Capsule()
+                .fill(Color.primary.opacity(focused ? 0.5 : 0.2))
+                .frame(width: 36, height: 3)
+        }
+        .frame(width: width, height: 10)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
+        }
+        .gesture(DragGesture(minimumDistance: 2)
+            .onChanged { value in
+                let start = dragStart ?? height
+                dragStart = start
+                onSet(min(range.upperBound, max(range.lowerBound, start - value.translation.height)))
+            }
+            .onEnded { _ in dragStart = nil })
+        .simultaneousGesture(TapGesture(count: 2).onEnded { onReset() })
+        .focusable()
+        .focused($focused)
+        .focusEffectDisabled()
+        .onKeyPress(.upArrow) { onSet(min(range.upperBound, height + 20)); return .handled }
+        .onKeyPress(.downArrow) { onSet(max(range.lowerBound, height - 20)); return .handled }
+        .help("Drag to make the timeline taller or shorter. Double-click for its natural height.")
+        .accessibilityElement()
+        .accessibilityLabel("Timeline height")
+        .accessibilityValue("\(Int(height)) points")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: onSet(min(range.upperBound, height + 20))
+            case .decrement: onSet(max(range.lowerBound, height - 20))
+            @unknown default: break
+            }
+        }
     }
 }

@@ -26,8 +26,9 @@ struct SessionMoment: Identifiable, Equatable {
 enum SessionSideTab: String, CaseIterable {
     case notes = "Notes"
     case transcript = "Transcript"
-    case takes = "Takes"
-    case clips = "Clips"
+    /// Every video of the session in one list: takes in time order, each
+    /// take's clips under it (docs/specs/editor-redesign.md R7).
+    case takesAndClips = "Takes and clips"
     /// What was typed in the meeting's chat during this take (docs/specs/recording-voices-and-chat.md R9).
     case chat = "Chat"
     /// This take's separate voice files.
@@ -56,6 +57,34 @@ enum SessionDetailRules {
         if byWidth.height <= available.height { return byWidth }
         return CGSize(width: available.height * ratio, height: available.height)
     }
+
+    // MARK: The block under the picture in Edit mode (docs/specs/editor-redesign.md R3, R4)
+
+    static let editBlockMin: CGFloat = 150
+    static let editBlockMaxFraction: CGFloat = 0.4
+    static let pictureMin: CGFloat = 120
+    /// The divider's handle between the picture and the block.
+    static let editHandleHeight: CGFloat = 10
+    /// Used until the content has been measured.
+    static let editBlockFallback: CGFloat = 250
+
+    /// The tallest the block may be: 40% of the column, and never so tall that
+    /// the picture falls under 120. `fixed` is what else is in the column
+    /// (header, gaps, the handle). Never below the minimum.
+    static func editBlockCap(columnHeight: CGFloat, fixed: CGFloat) -> CGFloat {
+        max(editBlockMin, min(columnHeight * editBlockMaxFraction, columnHeight - fixed - pictureMin))
+    }
+
+    /// The block's height: as chosen by hand when it was (R4), else as tall as
+    /// its content (R3), kept between 150 and the cap.
+    static func editBlockHeight(natural: CGFloat?, manual: CGFloat?, columnHeight: CGFloat, fixed: CGFloat) -> CGFloat {
+        let cap = editBlockCap(columnHeight: columnHeight, fixed: fixed)
+        let wanted = manual ?? natural ?? editBlockFallback
+        return min(cap, max(editBlockMin, wanted))
+    }
+
+    /// The stored by-hand height, when there is one (0 or less means none).
+    static func storedManual(_ stored: Double) -> CGFloat? { stored > 0 ? CGFloat(stored) : nil }
 
     /// The movie's shape from its presentation size; 16:9 until it is known.
     static func aspect(of size: CGSize) -> CGFloat {
@@ -106,15 +135,14 @@ enum SessionDetailRules {
         cuesReleased && (savedLinks > 0 || hasCuesFile)
     }
 
-    /// The side panel's tabs, in order. Takes shows when the session holds
-    /// more than one video (takes and clips together) and has a take to go
-    /// back to, so a clip is never a dead end; Clips shows when there is at
-    /// least one. Links is the Cues rule above.
+    /// The side panel's tabs, in order. "Takes and clips" shows when the
+    /// session holds more than one video: two takes, or any clip (a clip file
+    /// always sits beside a take or on its own, and the list is how to go
+    /// back to the take). Links is the Cues rule above.
     static func sideTabs(takeCount: Int, clipCount: Int, showsLinks: Bool,
                          hasChat: Bool = false, hasVoices: Bool = false) -> [SessionSideTab] {
         var tabs: [SessionSideTab] = [.notes, .transcript]
-        if takeCount > 0, takeCount + clipCount > 1 { tabs.append(.takes) }
-        if clipCount > 0 { tabs.append(.clips) }
+        if clipCount > 0 || takeCount > 1 { tabs.append(.takesAndClips) }
         if hasChat { tabs.append(.chat) }
         if hasVoices { tabs.append(.voices) }
         if showsLinks { tabs.append(.links) }

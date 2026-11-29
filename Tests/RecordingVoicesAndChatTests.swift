@@ -345,7 +345,7 @@ final class SessionTabsForVoicesAndChatTests: XCTestCase {
         let both = SessionDetailRules.sideTabs(takeCount: 1, clipCount: 0, showsLinks: false, hasChat: true, hasVoices: true)
         XCTAssertEqual(both.map(\.rawValue), ["Notes", "Transcript", "Chat", "Voices"])
         let chat = SessionDetailRules.sideTabs(takeCount: 2, clipCount: 1, showsLinks: true, hasChat: true, hasVoices: false)
-        XCTAssertEqual(chat.map(\.rawValue), ["Notes", "Transcript", "Takes", "Clips", "Chat", "Links"])
+        XCTAssertEqual(chat.map(\.rawValue), ["Notes", "Transcript", "Takes and clips", "Chat", "Links"])
     }
 
     // Spec: recording-voices-and-chat R9.2

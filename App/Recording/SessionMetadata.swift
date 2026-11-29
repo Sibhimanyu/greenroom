@@ -41,6 +41,11 @@ struct SessionMetadata: Codable {
     }
 
     var title: String?
+    /// The names someone gave this session's takes and clips, by file name
+    /// (docs/specs/editor-redesign.md R12). No file is renamed on disk; a take
+    /// or clip with no entry shows its default name. Optional so a folder
+    /// written before this existed still reads.
+    var names: [String: String]?
     /// The Thriveni course this session belongs to, when something reliable
     /// says so. Nothing writes it yet (the post sheet is a mock and does not
     /// know its session); the suggested title reads it when present.
@@ -143,6 +148,28 @@ struct SessionMetadata: Codable {
         // The same link opened and then sent is one entry with the later action.
         metadata.links.removeAll { $0.url == url }
         metadata.links.append(Link(kind: kind, title: title, url: url, action: action, at: Date()))
+        metadata.save(in: folder)
+    }
+
+    /// The name someone gave this take or clip, if any.
+    func name(for file: URL) -> String? { names?[file.lastPathComponent] }
+
+    /// Names a take or clip (an empty name goes back to its default) in the
+    /// folder it sits in. Loose legacy files at the root have no session.json and keep their defaults.
+    static func setName(_ typed: String, for file: URL) {
+        let folder = file.deletingLastPathComponent()
+        guard folder != SessionFolders.recordingsDirectory else { return }
+        var metadata = load(in: folder)
+        metadata.names = TakeNames.setting(typed, for: file.lastPathComponent, in: metadata.names)
+        metadata.save(in: folder)
+    }
+
+    /// The take or clip went to the Trash: forget its name.
+    static func forgetName(for file: URL) {
+        let folder = file.deletingLastPathComponent()
+        var metadata = load(in: folder)
+        guard metadata.names?[file.lastPathComponent] != nil else { return }
+        metadata.names = TakeNames.removing(file.lastPathComponent, from: metadata.names)
         metadata.save(in: folder)
     }
 

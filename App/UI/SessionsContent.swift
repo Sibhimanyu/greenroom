@@ -416,17 +416,6 @@ struct SessionInspectorModel {
         case analysed(engine: String, when: Date, leavesMac: Bool)
     }
 
-    struct Take: Identifiable, Hashable {
-        let id: URL
-        /// The whole name, for a tooltip.
-        let label: String
-        /// What the Takes and Clips rows say: "Take 1", "Clip 2".
-        var short: String = ""
-        var isClip = false
-        /// Seconds, once known.
-        var length: Double?
-    }
-
     struct UploadLine {
         let title: String
         let url: String
@@ -446,7 +435,8 @@ struct SessionInspectorModel {
     /// Said under the summary when it describes a different take.
     var summaryCaveat: String?
     var upload: UploadLine?
-    var takes: [Take] = []
+    /// The name someone gave the take or clip on screen, when there is one.
+    var takeName: String?
     var canRename: Bool = true
     var canTrash: Bool = true
     /// The selected take has a video the editor can open.
@@ -460,6 +450,7 @@ struct SessionInspectorModel {
         var parts = ["\(SessionsFormat.day(date, now: Date())) \(SessionsFormat.time(date))"]
         if let duration { parts.append(SessionsFormat.length(duration)) }
         parts.append(kind.label)
+        if let takeName { parts.append(takeName) }
         return parts.joined(separator: " \u{00B7} ")
     }
 }

@@ -85,6 +85,8 @@ struct RecordingsView: View {
         var kind: String?
         /// The analysis has run here: analysis.json or an exported report.
         var isAnalysed = false
+        /// The names given to this session's takes and clips, by file name (session.json).
+        var names: [String: String] = [:]
         var id: String { folder?.path ?? "__loose__" }
 
         /// Which half of the app made this.
@@ -212,10 +214,9 @@ struct RecordingsView: View {
     enum Tab: String, CaseIterable {
         case moments = "Notes"
         case transcript = "Transcript"
-        /// Every video of the session that is not a clip, and the clips: one
-        /// row each, a click plays it.
-        case takes = "Takes"
-        case clips = "Clips"
+        /// Every video of the session in one list, each take's clips under it
+        /// (docs/specs/editor-redesign.md R7). A click plays it.
+        case takesAndClips = "Takes and clips"
         /// What was typed in the meeting's chat during this take.
         case chat = "Chat"
         /// This take's separate voice files.
@@ -228,7 +229,7 @@ struct RecordingsView: View {
             case .moments: return true
             // Analyse writes analysis-transcript.txt, so this tab can be filled
             // even when Cues is held back.
-            case .transcript, .takes, .clips, .chat, .voices: return true
+            case .transcript, .takesAndClips, .chat, .voices: return true
             case .links: return CuesAvailability.isReleased
             }
         }
@@ -628,28 +629,51 @@ struct RecordingsView: View {
                 model.summaryCaveat = "About \(review.analysisTarget?.lastPathComponent ?? "the longest take"), not the take playing."
             }
         }
-        model.takes = videoRows(session)
+        model.takeName = take.flatMap { session.names[$0.url.lastPathComponent] }
         model.canRename = session.folder != nil
         model.canTrash = take != nil
         model.canEdit = take != nil
         return model
     }
 
-    /// One row per video of the session: takes first, then clips, each
-    /// numbered within its own kind.
-    private func videoRows(_ session: Session) -> [SessionInspectorModel.Take] {
-        var takeNumber = 0, clipNumber = 0
-        return session.takes.map { take in
-            let isClip = SessionClipExporter.isClip(take.url) || session.clipFiles.contains(take)
-            if isClip { clipNumber += 1 } else { takeNumber += 1 }
-            return .init(id: take.url,
-                         label: isClip
-                            ? "Clip \u{00B7} \(take.url.deletingPathExtension().lastPathComponent)"
-                            : "\(take.title) \u{00B7} \(take.sizeLabel)",
-                         short: isClip ? "Clip \(clipNumber)" : "Take \(takeNumber)",
-                         isClip: isClip,
-                         length: thumbnails.durations[take.url].flatMap { $0 > 0 ? $0 : nil })
+    /// The session's videos as plain values for the one list: takes (and the clips
+    /// cut from their marks) with the names people gave them.
+    private func takeClipItems(_ session: Session) -> [TakeClipItem] {
+        let takes = session.recordings.sorted { $0.date < $1.date }
+        let owners = takes.map { take in
+            (take: take.url.lastPathComponent,
+             clipFiles: take.clips.map { SessionClipExporter.clipFileName(for: $0) })
         }
+        let takeItems = takes.map { take in
+            TakeClipItem(id: take.url, kind: .take, date: take.date,
+                         length: thumbnails.durations[take.url].flatMap { $0 > 0 ? $0 : nil },
+                         stamp: take.date.formatted(date: .omitted, time: .shortened),
+                         customName: session.names[take.url.lastPathComponent],
+                         clipOf: nil, editedFrom: nil)
+        }
+        let clipItems = session.clipFiles.map { clip in
+            TakeClipItem(id: clip.url, kind: .clip, date: clip.date,
+                         length: thumbnails.durations[clip.url].flatMap { $0 > 0 ? $0 : nil },
+                         stamp: TakesAndClips.clipStamp(fromFileName: clip.url.lastPathComponent),
+                         customName: session.names[clip.url.lastPathComponent],
+                         clipOf: TakesAndClips.owner(ofClipFile: clip.url.lastPathComponent, takes: owners),
+                         editedFrom: nil)
+        }
+        return takeItems + clipItems
+    }
+
+    private func takeClipRows(_ session: Session) -> [TakeClipRow] {
+        TakesAndClips.rows(takeClipItems(session))
+    }
+
+    /// Names a take or clip (empty goes back to the default) and shows it at once; the
+    /// next scan reads the same thing from session.json.
+    private func rename(_ url: URL, to typed: String, in session: Session) {
+        SessionMetadata.setName(typed, for: url)
+        if let index = sessions.firstIndex(where: { $0.id == session.id }) {
+            sessions[index].names = TakeNames.setting(typed, for: url.lastPathComponent, in: sessions[index].names) ?? [:]
+        }
+        reload()
     }
 
     /// Switch the player to one of this session's videos. The one action
@@ -856,12 +880,18 @@ struct RecordingsView: View {
             } else {
                 notInFolder("transcript")
             }
-        case .takes:
-            SessionVideoList(rows: videoRows(session).filter { !$0.isClip }, playing: selection?.url,
-                             onPick: { play($0, in: session) })
-        case .clips:
-            SessionVideoList(rows: videoRows(session).filter(\.isClip), playing: selection?.url,
-                             onPick: { play($0, in: session) })
+        case .takesAndClips:
+            SessionTakesList(
+                rows: takeClipRows(session), playing: selection?.url,
+                exportable: Set(session.recordings.filter { !$0.clips.isEmpty }.map(\.url)),
+                actions: TakeRowActions(
+                    onPick: { play($0, in: session) },
+                    onRename: { rename($0, to: $1, in: session) },
+                    onReveal: { NSWorkspace.shared.activateFileViewerSelecting([$0]) },
+                    onTrash: { url in confirmingDelete = session.takes.first { $0.url == url } },
+                    onExportClips: { url in
+                        if let take = session.recordings.first(where: { $0.url == url }) { exportAll(for: take) }
+                    }))
         case .chat where !takeChat.isEmpty:
             SessionChatPanel(entries: takeChat, playhead: playhead, isPlaying: isPlaying, onSeek: scrub)
         case .voices where !takeVoices.isEmpty:
@@ -1011,11 +1041,9 @@ struct RecordingsView: View {
     }
 
     private func sideTabs(for session: Session) -> [SessionSideTab] {
-        let rows = videoRows(session)
-        let clips = rows.filter(\.isClip).count
-        return SessionDetailRules.sideTabs(takeCount: rows.count - clips, clipCount: clips,
-                                           showsLinks: showsLinks(session),
-                                           hasChat: !takeChat.isEmpty, hasVoices: !takeVoices.isEmpty)
+        SessionDetailRules.sideTabs(takeCount: session.recordings.count, clipCount: session.clipFiles.count,
+                                    showsLinks: showsLinks(session),
+                                    hasChat: !takeChat.isEmpty, hasVoices: !takeVoices.isEmpty)
     }
 
     private func tabs(for session: Session) -> [String] { sideTabs(for: session).map(\.rawValue) }
@@ -1234,6 +1262,7 @@ struct RecordingsView: View {
         let exported = SessionClipExporter.exportURL(for: clip, from: recording.url)
         if FileManager.default.fileExists(atPath: exported.path) {
             try? FileManager.default.trashItem(at: exported, resultingItemURL: nil)
+            SessionMetadata.forgetName(for: exported)
         }
         reload()
     }
@@ -1260,6 +1289,7 @@ struct RecordingsView: View {
     private func trashTake(_ recording: Recording) throws {
         let folder = recording.url.deletingLastPathComponent()
         try FileManager.default.trashItem(at: recording.url, resultingItemURL: nil)
+        SessionMetadata.forgetName(for: recording.url)   // R12: its name goes with it
         // Logged, so a missing recording can always be traced to a delete.
         coordinator.log("Moved to Trash: \(folder.lastPathComponent)/\(recording.url.lastPathComponent)")
         let sidecar = SessionClipStore.sidecarURL(for: recording.url)
@@ -1277,6 +1307,7 @@ struct RecordingsView: View {
         for clip in recording.clips {
             let exported = SessionClipExporter.exportURL(for: clip, from: recording.url)
             try? FileManager.default.trashItem(at: exported, resultingItemURL: nil)
+            SessionMetadata.forgetName(for: exported)
         }
         trashEmptySessionFolder(folder)
     }
@@ -1460,7 +1491,8 @@ struct RecordingsView: View {
                            clipFiles: clips,
                            links: metadata.links.sorted { $0.at < $1.at },
                            kind: metadata.kind,
-                           isAnalysed: isAnalysed)
+                           isAnalysed: isAnalysed,
+                           names: metadata.names ?? [:])
         }
 
         // Everything recorded before sessions had folders.

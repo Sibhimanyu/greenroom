@@ -191,6 +191,7 @@ enum SettingsCatalog {
         excluded("sessionsNeed", .unset, "View state of this Mac's Sessions page."),
         excluded("sessionsSidebarHidden", .unset, "View state of this Mac's window."),
         excluded("sessionPanelHidden", .unset, "View state of this Mac's window."),
+        excluded("editorBlockHeight", .unset, "View state of this Mac's window."),
         excluded("NSWindow Frame *", .unset, "Window positions; screens differ per Mac. Keys are built at run time."),
         excluded("recordingControlBar.frame", .unset, "Window position; screens differ per Mac."),
         excluded("meetingControlBar.collapsed", .unset, "Window state of this Mac's control bar."),

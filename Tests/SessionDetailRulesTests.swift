@@ -112,28 +112,28 @@ final class SessionDetailRulesTests: XCTestCase {
         XCTAssertEqual(tabs(), ["Notes", "Transcript"])
     }
 
-    func testTwoTakesShowTakesButNotClips() {
-        XCTAssertEqual(tabs(takes: 2), ["Notes", "Transcript", "Takes"])
+    func testTwoTakesShowTheOneList() {
+        XCTAssertEqual(tabs(takes: 2), ["Notes", "Transcript", "Takes and clips"])
     }
 
     func testATakeAndAClipShowBothSoThereIsAWayBackToTheTake() {
-        XCTAssertEqual(tabs(takes: 1, clips: 1), ["Notes", "Transcript", "Takes", "Clips"])
-        XCTAssertEqual(tabs(takes: 2, clips: 3), ["Notes", "Transcript", "Takes", "Clips"])
+        XCTAssertEqual(tabs(takes: 1, clips: 1), ["Notes", "Transcript", "Takes and clips"])
+        XCTAssertEqual(tabs(takes: 2, clips: 3), ["Notes", "Transcript", "Takes and clips"])
     }
 
-    func testClipsOnlyHasNoEmptyTakesTab() {
-        XCTAssertEqual(tabs(takes: 0, clips: 2), ["Notes", "Transcript", "Clips"])
-        XCTAssertEqual(tabs(takes: 0, clips: 1), ["Notes", "Transcript", "Clips"])
+    func testClipsOnlyStillShowsTheOneList() {
+        XCTAssertEqual(tabs(takes: 0, clips: 2), ["Notes", "Transcript", "Takes and clips"])
+        XCTAssertEqual(tabs(takes: 0, clips: 1), ["Notes", "Transcript", "Takes and clips"])
     }
 
     func testLinksStaysLastWhenShown() {
-        XCTAssertEqual(tabs(takes: 1, clips: 1, links: true), ["Notes", "Transcript", "Takes", "Clips", "Links"])
+        XCTAssertEqual(tabs(takes: 1, clips: 1, links: true), ["Notes", "Transcript", "Takes and clips", "Links"])
         XCTAssertEqual(tabs(links: true), ["Notes", "Transcript", "Links"])
     }
 
     func testAGoneTabFallsBackToTheFirst() {
         let shown = SessionDetailRules.sideTabs(takeCount: 1, clipCount: 0, showsLinks: false)
-        XCTAssertEqual(SessionDetailRules.resolved("Clips", in: shown), .notes)
+        XCTAssertEqual(SessionDetailRules.resolved("Takes and clips", in: shown), .notes)
         XCTAssertEqual(SessionDetailRules.resolved("Transcript", in: shown), .transcript)
         XCTAssertEqual(SessionDetailRules.resolved("nonsense", in: shown), .notes)
     }
@@ -214,5 +214,37 @@ final class SessionDetailRulesTests: XCTestCase {
     func testTranscriptSitsBesideThePictureOnlyWhenThereIsRoom() {
         XCTAssertTrue(SessionDetailRules.transcriptBeside(columnWidth: 700))
         XCTAssertFalse(SessionDetailRules.transcriptBeside(columnWidth: 600))
+    }
+
+    // Spec: editor-redesign R3
+    func testBlockTakesItsNaturalHeightWithinTheBounds() {
+        func h(_ natural: CGFloat?, manual: CGFloat? = nil, column: CGFloat = 800) -> CGFloat {
+            SessionDetailRules.editBlockHeight(natural: natural, manual: manual, columnHeight: column, fixed: 100)
+        }
+        XCTAssertEqual(h(200), 200)
+        XCTAssertEqual(h(60), 150, "never shorter than 150")
+        XCTAssertEqual(h(900), 320, "never taller than 40% of the column")
+        XCTAssertEqual(h(nil), 250, "before it is measured")
+    }
+
+    // Spec: editor-redesign R3, R4
+    func testTheCapLeavesThePictureItsMinimum() {
+        // 40% of 400 is 160, but 400 - 100 - 120 leaves only 180 - fine; at 330 the picture wins.
+        XCTAssertEqual(SessionDetailRules.editBlockCap(columnHeight: 400, fixed: 100), 160)
+        XCTAssertEqual(SessionDetailRules.editBlockCap(columnHeight: 330, fixed: 100), 150, "the minimum holds even then")
+        XCTAssertEqual(SessionDetailRules.editBlockCap(columnHeight: 1000, fixed: 100), 400)
+    }
+
+    // Spec: editor-redesign R4
+    func testAHandChosenHeightWinsButStaysInBounds() {
+        func h(_ manual: CGFloat?) -> CGFloat {
+            SessionDetailRules.editBlockHeight(natural: 200, manual: manual, columnHeight: 800, fixed: 100)
+        }
+        XCTAssertEqual(h(260), 260)
+        XCTAssertEqual(h(40), 150)
+        XCTAssertEqual(h(700), 320)
+        XCTAssertEqual(h(nil), 200, "double-click on the handle goes back to natural")
+        XCTAssertNil(SessionDetailRules.storedManual(0))
+        XCTAssertEqual(SessionDetailRules.storedManual(240), 240)
     }
 }

@@ -28,6 +28,10 @@ final class EditorVoices: ObservableObject {
         }
     }
 
+    /// R15: whether the Voices lane is opened into one lane per person. A view choice kept per take
+    /// (`editor-view.json` beside the mix); not an edit, so not in undo.
+    @Published private(set) var lanesOpen = false
+
     /// Called after `settings` changes, and after a take opens or closes.
     var onChange: (() -> Void)?
     /// Called with the settings as they were, just after a change (the editor's undo remembers them).
@@ -40,6 +44,12 @@ final class EditorVoices: ObservableObject {
 
     /// R3: separate voices are used when they are all there and the switch is on.
     var isActive: Bool { availability.isUsable && settings.useSeparate }
+
+    func setLanesOpen(_ open: Bool) {
+        guard open != lanesOpen else { return }
+        lanesOpen = open
+        if let folder { LaneViewState.save(LaneViewState(voicesOpen: open), in: folder) }
+    }
 
     /// The files to put under the video, in lane order (empty unless active).
     var activeURLs: [URL] {
@@ -68,6 +78,7 @@ final class EditorVoices: ObservableObject {
 
         folder = dir
         entries = present
+        lanesOpen = LaneViewState.load(in: dir).voicesOpen
         var saved = VoiceMixStore.load(in: dir)
         saved.prune(to: present.map(\.file))
         // Set quietly: opening is not a change to save.
@@ -86,6 +97,7 @@ final class EditorVoices: ObservableObject {
         waveformTask = nil
         folder = nil
         entries = []
+        lanesOpen = false
         waveforms = [:]
         availability = .none
         let previous = onChange, previousChanging = onSettingsChanging

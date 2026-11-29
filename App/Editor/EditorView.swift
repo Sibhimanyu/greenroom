@@ -545,12 +545,23 @@ struct EditTimelineBlock: View {
         }
     }
 
-    /// The timeline, then the take's voices under it (nothing when it has none).
+    /// The lane timeline (voices, music and layers' switches live in the side panel).
     private var timelineAndVoices: some View {
         VStack(alignment: .leading, spacing: 0) {
-            EditorTimelineView()
-            EditorVoicesSection(voices: vm.voices)
-            EditorLayersSection(layers: vm.layers)
+            EditorTimelineView(voices: vm.voices)
+            laneNotes
+        }
+    }
+
+    /// One quiet line under the lanes when voices cannot be used. The switches for voices and
+    /// layers are in the side panel (EditorSwitchesCard).
+    @ViewBuilder private var laneNotes: some View {
+        if case .fallback(let line) = vm.voices.availability {
+            Label(line, systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.top, 6)
         }
     }
 
@@ -612,8 +623,43 @@ struct EditTimelineBlock: View {
                     .truncationMode(.tail)
                     .layoutPriority(-1)
             }
+            TimelineZoomControls(zoom: $vm.timelineZoom)
         }
         .frame(height: 32)
+    }
+}
+
+/// Zoom for the lane timeline: out, a log slider, in, and Fit (R22).
+struct TimelineZoomControls: View {
+    @Binding var zoom: Double
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Button { zoom = TimelineZoom.stepOut(zoom) } label: {
+                Image(systemName: "minus.magnifyingglass").frame(width: 24, height: 24).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Zoom out (\u{2318}-)")
+            .accessibilityLabel("Zoom out")
+            Slider(value: Binding(get: { TimelineZoom.slider(forZoom: zoom) },
+                                  set: { zoom = TimelineZoom.zoom(forSlider: $0) }), in: 0...1)
+                .controlSize(.small)
+                .frame(width: 90)
+                .accessibilityLabel("Timeline zoom")
+                .accessibilityValue(TimelineZoom.label(zoom))
+            Button { zoom = TimelineZoom.stepIn(zoom) } label: {
+                Image(systemName: "plus.magnifyingglass").frame(width: 24, height: 24).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Zoom in (\u{2318}=)")
+            .accessibilityLabel("Zoom in")
+            Button("Fit") { zoom = TimelineZoom.fit }
+                .controlSize(.small)
+                .disabled(TimelineZoom.isFit(zoom))
+                .help("Show the whole video")
+                .accessibilityLabel("Fit the whole timeline")
+        }
+        .fixedSize()
     }
 }
 
@@ -823,6 +869,10 @@ struct EditsPanel: View {
                         .help("Background audio volume")
                     }
                 }
+
+                // The two switches that used to be cards under the picture (P1).
+                EditorVoicesSection(voices: vm.voices)
+                EditorLayersSection(layers: vm.layers)
 
                 if vm.hasRecordedEvents {
                     panelSection("RECORDED CLICKS AND KEYS") {
@@ -1145,11 +1195,11 @@ final class EditorKeyMonitor {
             // Zoom the timeline.
             guard !flags.contains(.option), !flags.contains(.control) else { return false }
             if key == "=" || key == "+" {
-                vm.timelineZoom = min(16, vm.timelineZoom * 2)
+                vm.timelineZoom = TimelineZoom.stepIn(vm.timelineZoom)
                 return true
             }
             if key == "-" {
-                vm.timelineZoom = max(1, vm.timelineZoom / 2)
+                vm.timelineZoom = TimelineZoom.stepOut(vm.timelineZoom)
                 return true
             }
             return false

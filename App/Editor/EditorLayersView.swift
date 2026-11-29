@@ -53,6 +53,5 @@ struct EditorLayersContent: View {
                 .fill(.quinary)
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.5)))
-        .padding(.top, 8)
     }
 }

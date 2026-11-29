@@ -1265,7 +1265,9 @@ struct RecordingsView: View {
         let sidecar = SessionClipStore.sidecarURL(for: recording.url)
         try? FileManager.default.trashItem(at: sidecar, resultingItemURL: nil)
         // Its separate voices and chat (recording-voices-and-chat R9.4).
-        for extra in [VoiceStore.folder(for: recording.url), ChatLogStore.textURL(for: recording.url),
+        // And its layers (recording-layers R3.4).
+        for extra in [VoiceStore.folder(for: recording.url), LayerStore.folder(for: recording.url),
+                      ChatLogStore.textURL(for: recording.url),
                       ChatLogStore.jsonURL(for: recording.url), ChatLogStore.linesURL(for: recording.url)] {
             try? FileManager.default.trashItem(at: extra, resultingItemURL: nil)
         }

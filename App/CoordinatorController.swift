@@ -916,7 +916,9 @@ final class CoordinatorController: ObservableObject {
     /// Stop video (R49): Zoom's own video is off, so nothing goes to the meeting, not even the screen.
     /// Not a camera state. Written only from Zoom's video-status callback (`noteOwnVideoStatus`) and at
     /// Start and the end (`applySetupEvent`): CoordinatorController+StopVideo.swift.
-    @Published var videoStopped = false
+    @Published var videoStopped = false {
+        didSet { if videoStopped != oldValue { noteLayerVideoStopped() } }
+    }
     /// R49.13: the owner pressed Stop video in this meeting / Greenroom already asked Zoom to start the
     /// video once at join. Both clear at Start and at the end (`noteSetupMoment`).
     var ownerStoppedVideoThisMeeting = false
@@ -948,7 +950,7 @@ final class CoordinatorController: ObservableObject {
         case .start: noteSetupMoment(.start)
         case .snapBack: noteSetupMoment(.snapBack)
         case .meetingEnded: noteSetupMoment(.end)
-        case .layoutSwitched: noteSetupMoment(.layoutSwitch)
+        case .layoutSwitched: noteSetupMoment(.layoutSwitch); noteLayerLayoutSwitch()
         case .keep, .reset: break
         }
     }
@@ -995,7 +997,7 @@ final class CoordinatorController: ObservableObject {
         let effect = meetingSetup.followLibrary(oldActiveID: oldActiveID, library: layoutLibrary,
                                                 fallback: setupFallback, meetingLive: setupMeetingLive)
         applySetupEffect(effect, before: before)
-        if layoutLibrary.activeID != oldActiveID { noteSetupMoment(.layoutSwitch) }
+        if layoutLibrary.activeID != oldActiveID { noteSetupMoment(.layoutSwitch); noteLayerLayoutSwitch() }
     }
 
     /// Writes what the module says was saved into the active layout (which persists it), then tells the
@@ -1003,6 +1005,7 @@ final class CoordinatorController: ObservableObject {
     private func applySetupEffect(_ effect: MeetingSetup.Effect, before: MeetingSetup) {
         if !effect.saved.isEmpty { writeSavedSetup(effect.saved) }
         guard !effect.inUse.isEmpty else { return }
+        defer { noteLayerSetup(effect.inUse) }
         if effect.inUse.contains(.share) {
             let old = before.share, new = meetingSetup.share
             targetBeforeWhiteboard = WhiteboardOpenRules.remembered(
@@ -1918,6 +1921,8 @@ final class CoordinatorController: ObservableObject {
     }
 
     private var cancellables = Set<AnyCancellable>()
+    /// The take's layer timeline listens to the stage's share label while a take with layers runs.
+    var layerEventCancellables = Set<AnyCancellable>()
 
     // MARK: The main window steps aside while live
 
@@ -2089,7 +2094,7 @@ final class CoordinatorController: ObservableObject {
     var presenceFeedInstalled = false
     var presenceCancellables = Set<AnyCancellable>()
     /// Films the stage. Made with a session; nil outside one.
-    private var recorder: SessionRecorder?
+    private(set) var recorder: SessionRecorder?
     /// Clicks and keys of the running recording; see `wireInputEvents`.
     private let inputEvents = InputEventTracker()
     /// The cameras the stage holds right now, while a session runs. Nil means
@@ -2648,6 +2653,7 @@ final class CoordinatorController: ObservableObject {
             // once held "Ending\u{2026}" up for a minute. Quit still waits for it.
             if isRecording, let rec = recorder {
                 stopMeetingAudio()
+                stopLayerEvents()
                 apply(.takeFinishingAtMeetingEnd)
                 savingTask = Task { [weak self] in
                     let url = await rec.stop()
@@ -2852,10 +2858,12 @@ final class CoordinatorController: ObservableObject {
         guard isRecording, !isSavingRecording, let recorder else { return }
         if isRecordingPaused {
             guard recorder.resume() else { return }
+            noteLayerPause(false)
             apply(.takeResumed)
             log("Recording resumed.")
         } else {
             guard recorder.pause() else { return }
+            noteLayerPause(true)
             apply(.takePaused)
             log("Recording paused \u{2014} nothing is being saved until you resume.")
         }
@@ -3288,6 +3296,7 @@ final class CoordinatorController: ObservableObject {
                 if isRecording {
                     apply(.takeFinishing)
                     stopMeetingAudio()
+                    stopLayerEvents()
                     let url = await recorder?.stop()
                     apply(.takeSaved)
                     Analytics.track(.recordingEnd, [
@@ -3373,8 +3382,11 @@ final class CoordinatorController: ObservableObject {
             DispatchQueue.main.async { MainActor.assumeIsolated { done(self?.zoomChatClient.participantName(userID: id)) } }
         }
         recorder.recordsChat = saveChatWithRecording && phase.stageLive && !recordOnlyActive
+        // A screen file, a camera file and the layout (docs/specs/recording-layers.md). Meetings and Record-only both.
+        recorder.recordsLayers = saveLayersForEditing
         meetingAudioRefusalShown = false
         try recorder.start(in: folder)
+        startLayerEvents(recorder)
         if wantsMeetingAudio { startMeetingAudio(for: recorder) }
         apply(.takeBegan)
         recordingStartedAt = Date()
@@ -3813,6 +3825,7 @@ final class CoordinatorController: ObservableObject {
         if isRecording {
             apply(.takeFinishing)
             stopMeetingAudio()
+            stopLayerEvents()
             let stopped = await recorder?.stop()
             apply(.takeSaved)
             if let url = stopped {

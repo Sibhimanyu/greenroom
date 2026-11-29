@@ -39,6 +39,13 @@ struct DevicesSettingsTab: View {
                     Text("A readable chat file next to the recording, and the chat beside the video in Recordings.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                // Spec: recording-layers R1.2
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle("Save layers for editing", isOn: $coordinator.saveLayersForEditing)
+                    Text("A screen file, a camera file and the layout, for editing later. About 3 GB more an hour.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .help("Saved next to the recording, in a folder named after it. Read when a recording starts. Only me and Off never put your camera in it.")
                 ZoomRecordingGroup(store: coordinator.zoomRecordingSettings)
                 Toggle("Record automatically with the meeting", isOn: $coordinator.autoRecordOnStart)
                     .help("Off: press Record or \(ShortcutStore.phrase(.toggleRecording)). Files land in Documents/Greenroom.")

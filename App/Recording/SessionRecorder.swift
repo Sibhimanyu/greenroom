@@ -36,7 +36,7 @@ import AVFoundation
 import CoreMedia
 import Foundation
 
-final class SessionRecorder: StageFrameSink {
+final class SessionRecorder: StageFrameSink, StageLayerSink {
 
     // MARK: Configuration
 
@@ -60,6 +60,9 @@ final class SessionRecorder: StageFrameSink {
     var voiceOwnerUserID: UInt32 = 0
     /// Asks the app for a person's display name (any queue may answer).
     var voiceNameLookup: TakeVoices.NameLookup = { _, done in done(nil) }
+    /// Also keep the screen, the camera and the layout as layers beside the recording, for editing later
+    /// (docs/specs/recording-layers.md). Needs a source that is a `StageLayerSource`. Read when a recording starts.
+    var recordsLayers = false
     /// Also keep the chat (`appendChat`). Read when a recording starts.
     var recordsChat = false
     /// Where a clip-buffer save lands. Defaults to the recording's folder,
@@ -84,6 +87,8 @@ final class SessionRecorder: StageFrameSink {
     static let minimumFreeBytes: Int64 = 200_000_000
 
     private let source: StageFrameSource
+    /// The stage, when it can also give layers (R2.2). SessionRecorder compiles with StageFrames.swift alone.
+    private var layerSource: StageLayerSource? { source as? StageLayerSource }
     private let queue = DispatchQueue(label: "greenroom.recorder.writer", qos: .userInitiated)
     private let mic = MicrophoneTap()
 
@@ -111,6 +116,11 @@ final class SessionRecorder: StageFrameSink {
     /// The take's separate voices, its chat and the timer that keeps voice files growing. On `queue`.
     private var voices: TakeVoices?
     private var voiceTimer: DispatchSourceTimer?
+    /// The take's layers, on `queue`; `layersActive` and the hop counters are under `lock`.
+    private var layers: TakeLayers?
+    private var layersActive = false
+    private var pendingLayerHops = 0
+    private var handOffDrops = 0
     private var chatEntries: [ChatLogEntry] = []
     private var chatURL: URL?
 
@@ -240,6 +250,7 @@ final class SessionRecorder: StageFrameSink {
         // below, and their handlers queue behind this block.
         let wantsVoices = recordsVoices && recordsMeetingAudio
         let wantsChat = recordsChat
+        let wantsLayers = LayerRules.wantsLayers(setting: recordsLayers, fullTake: true, hasLayerSource: layerSource != nil)
         let ownerName = voiceOwnerName, ownerID = voiceOwnerUserID, lookup = voiceNameLookup
         queue.async { [self] in
             recording = encoder
@@ -248,6 +259,15 @@ final class SessionRecorder: StageFrameSink {
             sizeMismatches = 0
             chatEntries = []
             chatURL = wantsChat ? url : nil
+            if wantsLayers {
+                let made = TakeLayers(folder: LayerStore.folder(for: url), takeName: url.lastPathComponent,
+                                      canvas: source.outputSize, frameRate: source.frameRate,
+                                      freeBytes: { [weak self] in self?.freeBytes() }, log: log)
+                layers = made
+                #if DEBUG
+                LayerCostLog.start(layers: made, mainDropped: { [weak self] in self?.droppedFrames ?? 0 })
+                #endif
+            }
             if wantsVoices {
                 voices = TakeVoices(folder: VoiceStore.folder(for: url), ownerName: ownerName,
                                     ownerUserID: ownerID, queue: queue, lookup: lookup, log: log)
@@ -259,8 +279,12 @@ final class SessionRecorder: StageFrameSink {
         recordingURL_ = url
         firstFrameTime = nil
         droppedBusy = 0
+        layersActive = wantsLayers
+        pendingLayerHops = 0
+        handOffDrops = 0
         lock.unlock()
         syncPlumbing()
+        if wantsLayers { layerSource?.addLayerSink(self) }
         if let started = onRecordingStarted {
             if Thread.isMainThread { MainActor.assumeIsolated { started() } }
             else { DispatchQueue.main.async { MainActor.assumeIsolated { started() } } }
@@ -311,10 +335,13 @@ final class SessionRecorder: StageFrameSink {
         }
         let encoder = taken.0, detached = taken.1
         guard let encoder else {
+            detached.layers?.discard()
             await Self.closeTake(detached, seconds: 0, log: log)
             await announceEnd(nil)
             return nil
         }
+        // The layers close beside the MP4, on their own clock (R10.4).
+        let layersTask: Task<TakeLayers.Summary, Never>? = detached.layers.map { l in Task { await l.finish() } }
         let closed = await encoder.finish()
         if !closed {
             log("The recording file did not finish closing within \(Int(StageEncoder.finishTimeout)) s; carrying on. The file is written in fragments, so it still plays.")
@@ -325,10 +352,12 @@ final class SessionRecorder: StageFrameSink {
         let notReady = encoder.videoNotReady
         let seconds = encoder.startTime.flatMap { start in encoder.lastVideoTime.map { $0.seconds - start.seconds } } ?? 0
         if let failure = encoder.failure { log("The recording hit a problem (\(failure)); what was written so far is kept.") }
+        let layerSummary = await layersTask?.value
         guard written > 0 else {
             try? FileManager.default.removeItem(at: url)
             await Self.closeTake(detached, seconds: 0, log: log)
             try? FileManager.default.removeItem(at: VoiceStore.folder(for: url))
+            try? FileManager.default.removeItem(at: LayerStore.folder(for: url))
             for u in [ChatLogStore.textURL(for: url), ChatLogStore.jsonURL(for: url), ChatLogStore.linesURL(for: url)] {
                 try? FileManager.default.removeItem(at: u)
             }
@@ -352,6 +381,9 @@ final class SessionRecorder: StageFrameSink {
         }
         let kept = await Self.closeTake(detached, seconds: seconds, log: log)
         if kept > 0 { line += " Saved \(kept) separate voice\(kept == 1 ? "" : "s")." }
+        if let layerSummary, layerSummary.kept {
+            line += " Saved layers: \(layerSummary.screen.frames) screen and \(layerSummary.camera.frames) camera frames."
+        }
         log(line)
         await announceEnd(url)
         return url
@@ -481,6 +513,42 @@ final class SessionRecorder: StageFrameSink {
         }
     }
 
+    // MARK: StageLayerSink (docs/specs/recording-layers.md)
+
+    /// On the render queue: a lock, a counter, and a hop to the writer queue. The hop is behind the frame's own
+    /// `stageDidRender`, so the MP4's first frame is known before the layers decide about the same tick.
+    func stageDidCompose(_ frame: StageLayerFrame) {
+        lock.lock()
+        guard recordingActive, layersActive else { lock.unlock(); return }
+        if pendingLayerHops >= 3 { handOffDrops += 1; lock.unlock(); return }
+        pendingLayerHops += 1
+        lock.unlock()
+        queue.async { [self] in
+            handle(layers: frame)
+            lock.lock(); pendingLayerHops -= 1; lock.unlock()
+        }
+    }
+
+    /// On `queue`. The tick is moved by the same pauses as the MP4's frame, so both carry the same timestamp (R7).
+    private func handle(layers frame: StageLayerFrame) {
+        guard let layers else { return }
+        lock.lock(); let behind = handOffDrops; handOffDrops = 0; lock.unlock()
+        for _ in 0..<behind { layers.noteHandOffDrop() }
+        let moved = recordingClock.offset(at: frame.time.seconds)
+        layers.offer(frame, mapped: moved.map { PauseClock.shifted(frame.time, by: $0) })
+    }
+
+    /// A moment for the layout timeline (camera state, layout switch, share, pause), stamped with the take's
+    /// position now, the chat's clock (R8.3). Any queue. Does nothing without layers.
+    func noteLayerEvent(_ type: String, _ fields: [String: LayerValue] = [:]) {
+        lock.lock()
+        let wanted = recordingActive && layersActive
+        let t = recordingActive && firstFrameTime != nil ? fileSeconds(first: firstFrameTime!) : 0
+        lock.unlock()
+        guard wanted else { return }
+        queue.async { [weak self] in self?.layers?.note(type, fields: fields, at: t) }
+    }
+
     private func handle(_ frame: CVPixelBuffer, at time: CMTime) {
         let width = CVPixelBufferGetWidth(frame), height = CVPixelBufferGetHeight(frame)
         guard CGFloat(width) == source.outputSize.width, CGFloat(height) == source.outputSize.height else {
@@ -497,6 +565,7 @@ final class SessionRecorder: StageFrameSink {
                 if encoder.appendVideo(frame, at: mapped), first {
                     lock.lock(); firstFrameTime = mapped; lock.unlock()
                     voices?.setFirstFrame(mapped.seconds)
+                    layers?.setFirstFrame(mapped)
                 }
             }
             if let failure = encoder.failure {
@@ -659,13 +728,22 @@ final class SessionRecorder: StageFrameSink {
         var voices: TakeVoices?
         var chat: [ChatLogEntry] = []
         var chatURL: URL?
+        var layers: TakeLayers?
     }
 
     /// On `queue`. Takes the voices and chat; stops the timer. The chat is written here (small).
     private func detachTake() -> DetachedTake {
         voiceTimer?.cancel(); voiceTimer = nil
-        let taken = DetachedTake(voices: voices, chat: chatEntries, chatURL: chatURL)
+        let taken = DetachedTake(voices: voices, chat: chatEntries, chatURL: chatURL, layers: layers)
         voices = nil; chatEntries = []; chatURL = nil
+        if layers != nil {
+            layers = nil
+            lock.lock(); layersActive = false; lock.unlock()
+            layerSource?.removeLayerSink(self)
+            #if DEBUG
+            LayerCostLog.stop()
+            #endif
+        }
         if let url = taken.chatURL { ChatLogStore.finish(taken.chat, for: url) }
         return taken
     }
@@ -705,7 +783,9 @@ final class SessionRecorder: StageFrameSink {
         closePause()
         log(message)
         Task { [weak self] in
+            let layersTask: Task<TakeLayers.Summary, Never>? = detached.layers.map { l in Task { await l.finish() } }
             await encoder.finish()
+            _ = await layersTask?.value
             let seconds = encoder.startTime.flatMap { start in encoder.lastVideoTime.map { $0.seconds - start.seconds } } ?? 0
             await Self.closeTake(detached, seconds: seconds, log: { _ in })
             self?.syncPlumbing()

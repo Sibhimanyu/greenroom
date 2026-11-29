@@ -72,6 +72,15 @@ enum ZoomRESTAccess {
         }
     }
 
+    /// The personal room's waiting room: PATCH of that one setting.
+    func updateWaitingRoom(id: Int64, _ on: Bool) async throws {
+        switch self {
+        case .signedIn(let user): try await user.updateWaitingRoom(id: id, on)
+        case .ownApps(let a, let c, let s):
+            try await ZoomServerToServerClient.updateWaitingRoom(id: id, on, accountID: a, clientID: c, clientSecret: s)
+        }
+    }
+
     func deleteScheduledMeeting(id: Int64) async throws {
         switch self {
         case .signedIn(let user): try await user.deleteScheduledMeeting(id: id)

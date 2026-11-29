@@ -8,7 +8,8 @@
 //  `display_name`) and pinned first. Starting it is the same as any scheduled
 //  meeting: the PMI number with a fresh ZAK. The host needs no passcode and
 //  skips the waiting room, so nothing special happens at Start. It is the
-//  account's room, so Greenroom never edits or deletes it.
+//  account's room, so Greenroom never renames, reschedules or deletes it; the
+//  one thing it sets is the waiting room (PersonalRoomSettingsRules).
 //
 //  Scopes: GET /users/{userId} takes `user:read:user:admin` (Server-to-Server,
 //  in ZoomScopes) or `user:read:user` (the sign-in, already in
@@ -113,7 +114,8 @@ enum ScheduledEntry: Identifiable, Equatable, Hashable {
         }
     }
 
-    /// The personal room is the account's: no Edit, so no Delete either.
+    /// Whether the full scheduled-meeting editor (and Delete) applies. The personal
+    /// room has only its waiting-room sheet.
     var canEdit: Bool {
         if case .meeting = self { return true }
         return false

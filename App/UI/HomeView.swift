@@ -101,6 +101,7 @@ struct HomeView: View {
     static let primaryFullWidth = true
 
     @State private var scheduledSheet: NewScheduledMeetingSheet.Mode?
+    @State private var personalRoomSheet: ZoomPersonalRoom?
     @State private var showLive = false
     /// The window is on screen to the person (`HomePreviewRules.windowSeen`), after the stop debounce.
     @State private var windowSeen = true
@@ -1309,12 +1310,6 @@ struct HomeView: View {
         ScheduledListRules.chosen(digits: coordinator.meetingNumberDigits, in: coordinator.scheduledEntries)
     }
 
-    /// The chosen entry when it is a scheduled meeting Greenroom may edit.
-    private var selectedScheduledMeeting: ZoomServerToServerClient.ScheduledMeeting? {
-        if case .meeting(let m) = chosenScheduledEntry { return m }
-        return nil
-    }
-
     private var hasS2SCredentials: Bool {
         coordinator.zoomHostingReady
     }
@@ -1387,13 +1382,15 @@ struct HomeView: View {
         HStack(spacing: 8) {
             scheduledPicker
             if hasS2SCredentials {
-                // The personal room is the account's: never edited or deleted here.
-                scheduledSquare("pencil",
-                                help: chosenScheduledEntry?.canEdit == false
-                                    ? "Your personal room is set in Zoom, not here" : "Edit this meeting",
-                                highlight: false,
-                                disabled: isLive || selectedScheduledMeeting == nil) {
-                    if let m = selectedScheduledMeeting { scheduledSheet = .edit(m.id) }
+                // The personal room opens its one-setting sheet (waiting room); it is
+                // never renamed, rescheduled or deleted here.
+                let pencil = PersonalRoomSettingsRules.pencil(chosen: chosenScheduledEntry, isLive: isLive)
+                scheduledSquare("pencil", help: pencil.help, highlight: false, disabled: !pencil.enabled) {
+                    switch chosenScheduledEntry {
+                    case .personalRoom(let room)?: personalRoomSheet = room
+                    case .meeting(let m)?: scheduledSheet = .edit(m.id)
+                    case nil: break
+                    }
                 }
                 scheduledSquare("plus", help: "New scheduled meeting", highlight: noScheduledYet,
                                 disabled: isLive) { scheduledSheet = .new }
@@ -1401,6 +1398,9 @@ struct HomeView: View {
         }
         .sheet(item: $scheduledSheet) { mode in
             NewScheduledMeetingSheet(mode: mode).environmentObject(coordinator)
+        }
+        .sheet(item: $personalRoomSheet) { room in
+            PersonalRoomSettingsSheet(room: room).environmentObject(coordinator)
         }
     }
 

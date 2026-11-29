@@ -5079,6 +5079,33 @@ final class CoordinatorController: ObservableObject {
         return NewMeetingRequest.parse(try await requireZoomAccess().meetingDetails(id: id))
     }
 
+    /// The personal room's current waiting-room setting (the sheet's first call).
+    func loadPersonalRoomSettings(number: Int64) async throws -> PersonalRoomSettingsRules.Reading {
+        loadSecretsIfNeeded()
+        return PersonalRoomSettingsRules.read(try await requireZoomAccess().meetingDetails(id: number))
+    }
+
+    /// Sets the personal room's waiting room, then reads the room back: Zoom
+    /// answers 204 even when it keeps the old value (passcode rule, admin lock).
+    /// Throws when the call or the read-back fails; the sheet shows the words.
+    func setPersonalRoomWaitingRoom(number: Int64, on: Bool) async throws
+        -> (outcome: PersonalRoomSettingsRules.Outcome, now: PersonalRoomSettingsRules.Reading) {
+        loadSecretsIfNeeded()
+        let access = try requireZoomAccess()
+        try await access.updateWaitingRoom(id: number, on)
+        let now: PersonalRoomSettingsRules.Reading
+        do {
+            now = PersonalRoomSettingsRules.read(try await access.meetingDetails(id: number))
+        } catch {
+            throw PersonalRoomSettingsError.couldNotConfirm
+        }
+        let outcome = PersonalRoomSettingsRules.outcome(asked: on, after: now)
+        log(outcome == .saved
+            ? "Your personal room: \(on ? "waiting room on" : "no waiting room")."
+            : "Your personal room: Zoom kept the waiting room \(now.waitingRoom ? "on" : "off").")
+        return (outcome, now)
+    }
+
     /// Saves an edit, refreshes the list and keeps the meeting selected.
     func updateScheduledMeeting(id: Int64, _ spec: NewMeetingRequest) async throws {
         loadSecretsIfNeeded()

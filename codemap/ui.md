@@ -46,6 +46,7 @@ Record is `MeetingMode.record` (enum in CoordinatorController.swift; Create / My
 | UI/PreviewFrameRules.swift / PreviewOutlineRules.swift | Preview crop, camera rules, outline placement (pure) | `PreviewFrameRules`, `LayoutCameraRules`, `PreviewOutlineRules` |
 | UI/LayoutChoiceMenu.swift | "Layout: name" menu under Start, also in menu bar | `LayoutChoiceItems/Line` |
 | UI/NewScheduledMeetingSheet.swift | New scheduled meeting sheet | `NewScheduledMeetingSheet` |
+| UI/PersonalRoomSettingsSheet.swift, UI/PersonalRoomSettingsContent.swift | Personal room sheet (waiting room only), opened by the My Meetings pencil; content is stateless for renders | `PersonalRoomSettingsSheet`, `PersonalRoomSettingsContent` |
 | UI/ScheduledPickerField.swift | The closed face of Home's My Meetings picker (symbol, chosen entry or placeholder, the personal room's "Always the same link" note when it fits whole, chevron); HomeView's `scheduledPicker` builds the menu (personal room pinned first with its note and tooltip; Edit disabled for it) | `ScheduledPickerField` |
 | UI/AnalysisSetupPanel.swift | "Feedback settings" sheet (More settings... target, Done only) | `AnalysisSetupPanel` |
 | UI/AnalysisProgressViews.swift | Get feedback popover: Ready (steps, choices, Start) crossfading to progress; ring | `AnalysisRunPopover`, `AnalysisReadyView`, `AnalysisProgressPopover`, `AnalysisRing` |

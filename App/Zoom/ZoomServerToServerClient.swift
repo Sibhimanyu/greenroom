@@ -215,6 +215,15 @@ enum ZoomServerToServerClient {
                                   accountID: accountID, clientID: clientID, clientSecret: clientSecret)
     }
 
+    /// PATCH /meetings/{id} with only `settings.waiting_room` (the personal
+    /// room's one setting). A 204 does not prove Zoom applied it: read back.
+    static func updateWaitingRoom(id: Int64, _ on: Bool,
+                                  accountID: String, clientID: String, clientSecret: String) async throws {
+        _ = try await meetingCall(id, method: "PATCH",
+                                  body: try JSONSerialization.data(withJSONObject: PersonalRoomSettingsRules.body(waitingRoom: on)),
+                                  accountID: accountID, clientID: clientID, clientSecret: clientSecret)
+    }
+
     /// DELETE /meetings/{id}.
     static func deleteScheduledMeeting(id: Int64, accountID: String, clientID: String, clientSecret: String) async throws {
         _ = try await meetingCall(id, method: "DELETE", body: nil,

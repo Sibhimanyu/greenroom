@@ -529,9 +529,17 @@ struct EditTimelineBlock: View {
             // Natural height up to the block's frame; past it the lanes
             // scroll rather than push the picture off the page.
             ViewThatFits(in: .vertical) {
-                EditorTimelineView()
-                ScrollView(.vertical, showsIndicators: true) { EditorTimelineView() }
+                timelineAndVoices
+                ScrollView(.vertical, showsIndicators: true) { timelineAndVoices }
             }
+        }
+    }
+
+    /// The timeline, then the take's voices under it (nothing when it has none).
+    private var timelineAndVoices: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            EditorTimelineView()
+            EditorVoicesSection(voices: vm.voices)
         }
     }
 

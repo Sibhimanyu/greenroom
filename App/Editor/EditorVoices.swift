@@ -1,0 +1,143 @@
+//
+//  EditorVoices.swift
+//  Greenroom
+//
+//  The editor's view of a take's separate voices (docs/specs/editor-voice-tracks.md):
+//  which files exist and can be read, the saved Mute / Solo / volume settings,
+//  and each voice's waveform. The rules are in VoiceTracksRules.swift; this
+//  object only gathers facts (off the main thread) and holds the result.
+//
+import AVFoundation
+import Foundation
+
+@MainActor
+final class EditorVoices: ObservableObject {
+    /// R1.1 / R7: no section, usable, or one line saying why the recording's own sound is used.
+    @Published private(set) var availability: VoiceAvailability = .none
+    /// The take's voices, owner first, that have a file (R1.3).
+    @Published private(set) var entries: [VoiceEntry] = []
+    /// R1.4: normalised peaks per file name, once computed.
+    @Published private(set) var waveforms: [String: [Float]] = [:]
+    /// R1.2, R2, R5: what the person chose; saved on every change.
+    @Published var settings = VoiceMixSettings() {
+        didSet {
+            guard settings != oldValue else { return }
+            if let folder { VoiceMixStore.save(settings, in: folder) }
+            onChange?()
+        }
+    }
+
+    /// Called after `settings` changes, and after a take opens or closes.
+    var onChange: (() -> Void)?
+
+    private(set) var folder: URL?
+    private var waveformTask: Task<Void, Never>?
+    static let waveformBuckets = 240
+
+    /// R3: separate voices are used when they are all there and the switch is on.
+    var isActive: Bool { availability.isUsable && settings.useSeparate }
+
+    /// The files to put under the video, in lane order (empty unless active).
+    var activeURLs: [URL] {
+        guard isActive, let folder else { return [] }
+        return entries.map { folder.appendingPathComponent($0.file) }
+    }
+
+    /// One volume per active file (R2, R3.3).
+    var activeVolumes: [Float] { isActive ? settings.volumes(for: entries.map(\.file)) : [] }
+
+    /// Looks at the take's voices folder: the list, whether each file is there
+    /// and can be read, the saved settings. Never throws; trouble is a line.
+    func open(take: URL) async {
+        close()
+        let dir = VoiceStore.folder(for: take)
+        guard let data = try? Data(contentsOf: VoiceStore.listURL(in: dir)),
+              let listed = VoiceStore.decode(data), !listed.isEmpty else {
+            availability = .none
+            return
+        }
+        let ordered = VoiceLaneOrder.sorted(listed)
+        let present = ordered.filter { FileManager.default.fileExists(atPath: dir.appendingPathComponent($0.file).path) }
+        let missing = ordered.count - present.count
+        var unreadable = 0
+        for entry in present where !(await Self.canRead(dir.appendingPathComponent(entry.file))) { unreadable += 1 }
+
+        folder = dir
+        entries = present
+        var saved = VoiceMixStore.load(in: dir)
+        saved.prune(to: present.map(\.file))
+        // Set quietly: opening is not a change to save.
+        let previous = onChange
+        onChange = nil
+        settings = saved
+        onChange = previous
+        availability = VoiceAvailability.decide(listed: ordered.count, missing: missing, unreadable: unreadable)
+        if availability.isUsable { startWaveforms(in: dir, files: present.map(\.file)) }
+    }
+
+    func close() {
+        waveformTask?.cancel()
+        waveformTask = nil
+        folder = nil
+        entries = []
+        waveforms = [:]
+        availability = .none
+        let previous = onChange
+        onChange = nil
+        settings = VoiceMixSettings()
+        onChange = previous
+    }
+
+    // MARK: facts from the files
+
+    /// R7.1: a file is readable when it has an audio track with a length.
+    nonisolated static func canRead(_ url: URL) async -> Bool {
+        let asset = AVURLAsset(url: url)
+        guard let tracks = try? await asset.loadTracks(withMediaType: .audio), !tracks.isEmpty,
+              let length = try? await asset.load(.duration).seconds, length.isFinite, length > 0 else { return false }
+        return true
+    }
+
+    /// R1.4: one pass per file, off the main thread, kept in memory only.
+    private func startWaveforms(in dir: URL, files: [String]) {
+        waveformTask = Task { [weak self] in
+            for file in files {
+                if Task.isCancelled { return }
+                let peaks = await Self.peaks(of: dir.appendingPathComponent(file), buckets: Self.waveformBuckets)
+                if Task.isCancelled { return }
+                guard let peaks else { continue }
+                self?.waveforms[file] = WaveformBuckets.normalised(peaks)
+            }
+        }
+    }
+
+    nonisolated static func peaks(of url: URL, buckets: Int) async -> [Float]? {
+        await Task.detached(priority: .utility) { () -> [Float]? in
+            let asset = AVURLAsset(url: url)
+            guard let track = try? await asset.loadTracks(withMediaType: .audio).first,
+                  let seconds = try? await asset.load(.duration).seconds, seconds > 0,
+                  let reader = try? AVAssetReader(asset: asset) else { return nil }
+            let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+                AVFormatIDKey: kAudioFormatLinearPCM,
+                AVLinearPCMBitDepthKey: 32,
+                AVLinearPCMIsFloatKey: true,
+                AVLinearPCMIsNonInterleaved: false,
+                AVSampleRateKey: VoiceRules.sampleRate,
+                AVNumberOfChannelsKey: 1,
+            ])
+            reader.add(output)
+            guard reader.startReading() else { return nil }
+            var buckets = WaveformBuckets(totalFrames: Int(seconds * Double(VoiceRules.sampleRate)), buckets: buckets)
+            while !Task.isCancelled, let sample = output.copyNextSampleBuffer() {
+                guard let block = CMSampleBufferGetDataBuffer(sample) else { continue }
+                let length = CMBlockBufferGetDataLength(block)
+                var floats = [Float](repeating: 0, count: length / MemoryLayout<Float>.size)
+                let status = floats.withUnsafeMutableBytes {
+                    CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: length, destination: $0.baseAddress!)
+                }
+                if status == kCMBlockBufferNoErr { buckets.add(floats) }
+            }
+            return Task.isCancelled ? nil : buckets.peaks
+        }.value
+    }
+}

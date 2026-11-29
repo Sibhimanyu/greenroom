@@ -107,6 +107,27 @@ final class EditorViewModel: ObservableObject {
         return located.index - 1
     }
 
+    // MARK: separate voices
+    /// The take's separate voices: files, saved Mute / Solo / volume, waveforms
+    /// (Spec: editor-voice-tracks). The preview and the export both read their
+    /// voices and volumes from here.
+    let voices = EditorVoices()
+
+    /// A voice setting changed: a new mode builds the one preview composition
+    /// again; a new balance only replaces the audio mix on the playing item (R3.4, R3.5).
+    private func voicesChanged() {
+        rebuildPreviewItemIfNeeded()
+        applyVoiceMix()
+    }
+
+    /// The preview's audio mix: the voices' balance, from the same function the export uses.
+    private func applyVoiceMix() {
+        guard let item = player.currentItem, let built = previewBuilt else { return }
+        let volumes = voices.activeVolumes
+        guard volumes.count == built.voiceTracks.count else { return }
+        item.audioMix = EditComposition.audioMix(for: built, volumes: volumes)
+    }
+
     // MARK: the one timeline
     private static let mainSegmentID = UUID()
     /// The original plus every joined clip, with their trims.
@@ -728,6 +749,9 @@ final class EditorViewModel: ObservableObject {
             selectedAnnotationID = nil
             speedSegments = []
 
+            voices.onChange = { [weak self] in self?.voicesChanged() }
+            await voices.open(take: mediaURL)
+
             previewSignature = []
             previewBuildTask?.cancel()
             await buildPreviewItem()
@@ -752,6 +776,7 @@ final class EditorViewModel: ObservableObject {
 
     private func currentPreviewSignature() -> [String] {
         sequence.segments.map { "\($0.url.path)|\($0.fileDuration)" }
+            + voices.activeURLs.map { "voice|\($0.path)" }
     }
 
     /// The file list changed (a clip joined, removed or moved): build the one
@@ -774,12 +799,14 @@ final class EditorViewModel: ObservableObject {
         do {
             let built = try await EditComposition.build(
                 urls: segments.map(\.url),
-                pieces: EditComposition.wholeFilePieces(fileDurations: segments.map(\.fileDuration)))
+                pieces: EditComposition.wholeFilePieces(fileDurations: segments.map(\.fileDuration)),
+                voices: voices.activeURLs)
             guard !Task.isCancelled, signature == currentPreviewSignature() else { return }
             previewBuilt = built
             let wasPlaying = player.timeControlStatus == .playing
             let item = AVPlayerItem(asset: built.composition)
             item.audioTimePitchAlgorithm = .spectral
+            item.audioMix = EditComposition.audioMix(for: built, volumes: voices.activeVolumes)
             player.replaceCurrentItem(with: item)
             applyCropPreview()
             playhead = min(max(playhead, 0), timelineDuration)
@@ -1090,6 +1117,8 @@ final class EditorViewModel: ObservableObject {
                                           fades: overlayAudioFades)
             },
             speedRanges: editedSpeedRanges(),
+            voiceURLs: voices.activeURLs,
+            voiceVolumes: voices.activeVolumes,
             effects: builtEffects())
     }
 
@@ -1179,6 +1208,7 @@ final class EditorViewModel: ObservableObject {
         player.pause()
         player.replaceCurrentItem(with: nil)
         sourceURL = nil
+        voices.close()
         previewBuildTask?.cancel()
         previewBuilt = nil
         previewSignature = []

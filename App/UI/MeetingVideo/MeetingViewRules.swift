@@ -260,6 +260,19 @@ struct MeetingTilePlan: Equatable {
     }
 }
 
+/// The Multi-speaker window's places nobody fills yet (docs/specs/video-subscriptions.md
+/// R13). Each keeps its place and says what it waits for: the layout never moves
+/// when someone speaks (a resize can cross a size tier, a request, R2.1), and a
+/// dark place with no words read as broken video (owner, 2026-11-29).
+enum MultiSpeakerEmptyPlaces {
+    static let text = "Waiting for someone to speak"
+
+    /// The places with nobody in them, left to right.
+    static func indices(placeCount: Int, filled: Set<Int>) -> [Int] {
+        (0..<max(0, placeCount)).filter { !filled.contains($0) }
+    }
+}
+
 // MARK: - Rectangles
 
 /// Where tiles go. AppKit coordinates (origin bottom left); index 0 is the top

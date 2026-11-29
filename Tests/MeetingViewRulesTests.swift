@@ -3,6 +3,17 @@ import XCTest
 /// Speaker / Gallery / Multi-speaker, the share layouts, the split, the two
 /// filters and who gets a tile (MeetingViewRules.swift).
 final class MeetingViewRulesTests: XCTestCase {
+    /// 2026-11-29 15:41:46Z: Multi-speaker with two places and one speaker so
+    /// far; the second place was a dark tile with no words.
+    // Spec: video-subscriptions R13
+    func testEmptyMultiSpeakerPlacesSayWhatTheyWaitFor() {
+        XCTAssertEqual(MultiSpeakerEmptyPlaces.indices(placeCount: 2, filled: [0]), [1])
+        XCTAssertEqual(MultiSpeakerEmptyPlaces.indices(placeCount: 3, filled: [1]), [0, 2])
+        XCTAssertEqual(MultiSpeakerEmptyPlaces.indices(placeCount: 3, filled: [0, 1, 2]), [])
+        XCTAssertEqual(MultiSpeakerEmptyPlaces.indices(placeCount: 0, filled: []), [])
+        XCTAssertEqual(MultiSpeakerEmptyPlaces.text, "Waiting for someone to speak")
+    }
+
 
     private func people(_ spec: [(UInt32, Bool)]) -> [MeetingTileCandidate] {
         spec.map { MeetingTileCandidate(id: $0.0, videoOn: $0.1) }

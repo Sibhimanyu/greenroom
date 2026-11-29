@@ -292,12 +292,22 @@ final class MeetingViewContentView: NSView {
         let area = self.area
         let gap = MeetingTheme.tileGap
         let width = (area.width - gap * CGFloat(s.placeCount - 1)) / CGFloat(s.placeCount)
-        for index in 0..<s.placeCount where s.places[index] == nil {
+        for index in MultiSpeakerEmptyPlaces.indices(placeCount: s.placeCount, filled: Set(s.places.keys)) {
             let ghost = NSView(frame: NSRect(x: (area.minX + CGFloat(index) * (width + gap)).rounded(), y: area.minY,
                                              width: width.rounded(), height: area.height))
             ghost.wantsLayer = true
             ghost.layer?.backgroundColor = MeetingTheme.tileNS.cgColor
             ghost.layer?.cornerRadius = MeetingTheme.tileRadius
+            // R13: the place says what it waits for, in the window's quiet line style.
+            let words = NSTextField(wrappingLabelWithString: MultiSpeakerEmptyPlaces.text)
+            words.font = .systemFont(ofSize: 13, weight: .medium)
+            words.textColor = MeetingTheme.secondaryTextNS
+            words.alignment = .center
+            words.frame = NSRect(x: 12, y: ghost.bounds.midY - 20, width: max(0, ghost.bounds.width - 24), height: 40)
+            words.autoresizingMask = [.width, .minYMargin, .maxYMargin]
+            ghost.addSubview(words)
+            ghost.setAccessibilityElement(true)
+            ghost.setAccessibilityLabel(MultiSpeakerEmptyPlaces.text)
             addSubview(ghost, positioned: .below, relativeTo: failure)
             ghosts.append(ghost)
         }

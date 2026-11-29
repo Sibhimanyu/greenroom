@@ -64,7 +64,11 @@ enum PresenceVisibility {
 
     /// How often the coordinator re-reads the world (seconds): quicker while a
     /// window is followed, so the bubble keeps up with a window being dragged.
-    static func pollInterval(shareKind: ShareKind, bubbleUp: Bool) -> TimeInterval {
-        bubbleUp && (shareKind == .app || shareKind == .window) ? 0.25 : 1
+    /// 0 means "do not poll": with no meeting or recording up the bubble cannot
+    /// show (`Inputs.live`), and the coordinator's change and screen
+    /// notifications wake it when something starts.
+    static func pollInterval(shareKind: ShareKind, bubbleUp: Bool, live: Bool = true) -> TimeInterval {
+        guard live else { return 0 }
+        return bubbleUp && (shareKind == .app || shareKind == .window) ? 0.25 : 1
     }
 }

@@ -64,4 +64,12 @@ final class PresenceVisibilityTests: XCTestCase {
         XCTAssertEqual(PresenceVisibility.pollInterval(shareKind: .window, bubbleUp: false), 1)
         XCTAssertEqual(PresenceVisibility.pollInterval(shareKind: .display, bubbleUp: true), 1)
     }
+    func testDoesNotPollWhileNothingIsLive() {
+        for kind in [PresenceVisibility.ShareKind.window, .app, .display, .whiteboard, .nothing] {
+            XCTAssertEqual(PresenceVisibility.pollInterval(shareKind: kind, bubbleUp: false, live: false), 0)
+            XCTAssertEqual(PresenceVisibility.pollInterval(shareKind: kind, bubbleUp: true, live: false), 0)
+        }
+        XCTAssertEqual(PresenceVisibility.pollInterval(shareKind: .window, bubbleUp: true, live: true), 0.25)
+        XCTAssertEqual(PresenceVisibility.pollInterval(shareKind: .display, bubbleUp: false, live: true), 1)
+    }
 }

@@ -364,6 +364,7 @@ targets:
       - path: App/Editor/EditSequence.swift
       - path: App/Editor/EditComposition.swift
       - path: App/UI/PreviewFrameRules.swift
+      - path: App/UI/HomePreviewRules.swift
       - path: App/UI/MainWindow.swift
       - path: App/UI/LayoutAppOrdering.swift
       - path: App/Settings/SettingsTransfer.swift

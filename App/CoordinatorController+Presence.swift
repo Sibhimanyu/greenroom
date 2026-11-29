@@ -52,12 +52,29 @@ extension CoordinatorController {
             .publisher(for: NSApplication.didChangeScreenParametersNotification)
             .sink { [weak self] _ in self?.schedulePresenceRefresh() }
             .store(in: &presenceCancellables)
+        updatePresenceTimer()
+    }
+
+    /// Runs the 0.25 s poll only while a meeting or recording is up (`PresenceVisibility.pollInterval`
+    /// is 0 otherwise). Called from every refresh, which the change notifications trigger, so it
+    /// starts again as soon as something goes live.
+    private func updatePresenceTimer() {
+        let wanted = PresenceVisibility.pollInterval(shareKind: presenceShareKind,
+                                                     bubbleUp: presenceBubble.isVisible,
+                                                     live: phase.isCameraBusy) > 0
+        if !wanted {
+            presenceTimer?.invalidate()
+            presenceTimer = nil
+            return
+        }
+        guard presenceTimer == nil else { return }
         presenceTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 self.presenceTicks &+= 1
                 let every = PresenceVisibility.pollInterval(shareKind: self.presenceShareKind,
-                                                            bubbleUp: self.presenceBubble.isVisible)
+                                                            bubbleUp: self.presenceBubble.isVisible,
+                                                            live: self.phase.isCameraBusy)
                 if every <= 0.25 || self.presenceTicks % 4 == 0 { self.refreshPresenceBubble() }
             }
         }
@@ -88,6 +105,7 @@ extension CoordinatorController {
     /// Shows, moves or hides the bubble to match the stage. Idempotent; reads
     /// current values, so call it after a change has landed (see above).
     func refreshPresenceBubble() {
+        updatePresenceTimer()
         RecorderVisibility.cameraState = cameraState   // Only me is never recordable by other apps (R6.5)
         let layout = makeStageConfiguration().normalizedLayout
         let kind = presenceShareKind

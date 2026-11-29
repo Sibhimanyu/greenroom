@@ -77,6 +77,7 @@ The in-process "class picture" pipeline (it replaced OBS in 1.3.0). `StageCompos
 - Fix the aim-a-camera readout -> `CameraProbe` (it must stay independent of the compositor).
 - Add a new consumer of frames -> implement `StageFrameSink`, `stage.addSink`, keep a strong reference; follow the rules in `StageFrames.swift`.
 - Change preview refresh rate/size -> `StagePreviewSink` (rate rule: `PreviewRate` in App/UI/PreviewFrameRules.swift; `meetingLive` is set by the coordinator). Measure with `log stream --predicate 'category == "preview-fps"'` (Debug).
+- Presence poll: `PresenceVisibility.pollInterval` is 0 (timer stopped) when no meeting/recording is live; `updatePresenceTimer` in `CoordinatorController+Presence.swift` restarts it from refreshes.
 - Change presence-bubble maths (clamp, size steps) -> `PresenceGeometry`; when it shows -> `PresenceVisibility.decide`.
 - List attached cameras/mics/displays by stored ID -> `LocalDeviceResolver`.
 - Change the no-picture card -> `AudioOnlyCard.image(size:)`.

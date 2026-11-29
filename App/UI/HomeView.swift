@@ -102,6 +102,9 @@ struct HomeView: View {
 
     @State private var scheduledSheet: NewScheduledMeetingSheet.Mode?
     @State private var showLive = false
+    /// The window is on screen to the person (`HomePreviewRules.windowSeen`), after the stop debounce.
+    @State private var windowSeen = true
+    @State private var pauseTask: Task<Void, Never>?
     /// The live preview was asked for but no picture came, even after one
     /// automatic restart: the card says so and offers Try again.
     @State private var previewStalled = false
@@ -180,26 +183,46 @@ struct HomeView: View {
             refreshShareLists()
             if coordinator.stageLive { startMeter() }
             // The card opens with Home (owner, 2026-11-16), so its picture is live too.
-            if previewShown { startLive() }
+            if previewShown, windowSeen { startLive() }
         }
         .onDisappear {
+            pauseTask?.cancel()
             stopLive()
             meter?.stop()
         }
         // The camera runs while the card is open on Home, and stops when it
         // folds (or Home goes away, or a start begins).
-        .onChange(of: previewShown) { _, shown in if shown { startLive() } else { stopLive() } }
+        .onChange(of: previewShown) { _, shown in if shown, windowSeen { startLive() } else { stopLive() } }
         .onChange(of: coordinator.isRunning) { _, running in
-            if running { stopLive() } else if previewShown, coordinator.mainPage.isHome { startLive() }
+            if running { stopLive() } else if previewShown, coordinator.mainPage.isHome, windowSeen { startLive() }
         }
         .onChange(of: coordinator.mainPage.isHome) { _, home in
-            if !home { stopLive() } else if previewShown, !coordinator.isRunning { startLive() }
+            if !home { stopLive() } else if previewShown, !coordinator.isRunning, windowSeen { startLive() }
         }
+        // A covered, minimised, other-Space or hidden window lets the camera go (onDisappear does not
+        // fire for those). Stopping waits a beat so a brief occlusion does not thrash the camera;
+        // being seen again starts it at once.
+        .background(WindowSeenReader { seen in
+            pauseTask?.cancel()
+            if seen {
+                windowSeen = true
+                if HomePreviewRules.shouldRun(homeShown: coordinator.mainPage.isHome, previewShown: previewShown,
+                                              sessionRunning: coordinator.isRunning, windowSeen: true) { startLive() }
+            } else {
+                pauseTask = Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: UInt64(HomePreviewRules.stopDelay * 1_000_000_000))
+                    guard !Task.isCancelled else { return }
+                    windowSeen = false
+                    stopLive()
+                }
+            }
+        })
         .onChange(of: coordinator.stageLive) { _, live in
             if live { startMeter() } else { meter?.stop() }
         }
         .onChange(of: coordinator.shareTarget.kind) { _, _ in refreshShareLists() }
         .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
+            guard windowSeen else { return }
             refreshPermissions()
             refreshShareLists()
             keepPreviewHonest()
@@ -565,7 +588,9 @@ struct HomeView: View {
     /// again if something else let go of it (owner, 2026-11-16: after a
     /// meeting ended the card stayed on the drawing).
     private func keepPreviewHonest() {
-        guard previewShown, coordinator.mainPage.isHome, !isLive, !coordinator.isStopping else { return }
+        guard HomePreviewRules.shouldRun(homeShown: coordinator.mainPage.isHome, previewShown: previewShown,
+                                         sessionRunning: coordinator.isRunning, windowSeen: windowSeen),
+              !isLive, !coordinator.isStopping else { return }
         if !showLive {
             startLive()
         } else if !coordinator.isShowingPreview(for: .home(previewID)) {

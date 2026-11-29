@@ -20,7 +20,7 @@ extension CoordinatorController {
     func performZoomCheckAction(_ action: ZoomCheckAction, kind: ZoomCheckKind) {
         // Marketplace places open in the Zoom window, at the exact page once the app's ID is known.
         if let url = action.url(ids: zoomCheckIDs) {
-            zoomAssist.open(url, part: action.zoomPart)
+            zoomAssist.open(for: action, url: url, missingScopes: ZoomCheckSummary.missingScopes(zoomSetupChecker.lines))
             return
         }
         switch action {

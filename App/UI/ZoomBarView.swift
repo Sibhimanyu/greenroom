@@ -37,6 +37,9 @@ struct ZoomBarView: View {
     var onCopyScopes: () -> Void = {}
     var onSignIn: () -> Void = {}
     var onAct: () -> Void = {}
+    /// A purpose step's second button (Check again) and its Copy scope menu (R20); a name, or all of them at once.
+    var onSecondary: () -> Void = {}
+    var onCopyName: (String?) -> Void = { _ in }
     var onOpenInSafari: () -> Void = {}
     var onSignOut: () -> Void = {}
     /// "Step n of 8 \u{00B7} title\u{2026}" while Set up for me runs; the bar then shows it with Stop instead of the step's button.
@@ -115,6 +118,23 @@ struct ZoomBarView: View {
                 .controlSize(.small)
                 .fixedSize()
                 .help("Opens Zoom Marketplace, which asks you to sign in")
+        } else if let names = step?.copyable, !names.isEmpty {
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(names, id: \.self) { name in Button(name) { onCopyName(name) } }
+                    if names.count > 1 { Divider(); Button("Copy all") { onCopyName(nil) } }
+                } label: {
+                    Label(copied ? "Copied" : "Copy scope", systemImage: copied ? "checkmark" : "doc.on.doc")
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Copy a scope name to paste into Zoom\u{2019}s scope search")
+                if let second = step?.secondary {
+                    Button(second, action: onSecondary).controlSize(.small).fixedSize()
+                }
+            }
+        } else if let second = step?.secondary {
+            Button(second, action: onSecondary).controlSize(.small).fixedSize()
         } else if step?.number == 6 {
             Button(action: onCopyScopes) {
                 Label(copied ? "Copied" : "Copy scopes", systemImage: copied ? "checkmark" : "doc.on.doc")
@@ -139,7 +159,7 @@ struct ZoomBarView: View {
                 Text(text).font(.callout).foregroundStyle(.secondary)
             }
             .fixedSize()
-        } else if let label = step?.cta.buttonLabel {
+        } else if let label = step?.buttonText {
             Button(label, action: onAct)
                 .buttonStyle(.borderedProminent)
                 .tint(Brand.buttonFill)

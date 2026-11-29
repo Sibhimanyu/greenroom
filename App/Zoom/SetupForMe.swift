@@ -61,6 +61,15 @@ final class SetupForMe {
     private var checks: [ZoomApp: AppCheck] = [:]
     private var attempts: [Int: Int] = [:]
 
+    /// The apps the setup page already shows Done (`ZoomGuideStartRules.doneApps`): the flow does not start at their steps.
+    var knownDone: () -> Set<ZoomApp> = { [] }
+
+    /// Starts the session with what the app already knows (R21): the remembered app IDs and the last check.
+    func seed(evidence seeded: Evidence, checks seededChecks: [ZoomApp: AppCheck]) {
+        evidence = seeded
+        checks = seededChecks
+    }
+
     /// Told each time the flow picks a step (the bar shows "Step n of 8 · title…").
     var onStep: (SetupStep) -> Void = { _ in }
 
@@ -94,7 +103,7 @@ final class SetupForMe {
 
     private func facts(_ snapshot: ZoomPageSnapshot?) -> SetupFacts {
         SetupFacts(evidence: evidence, stored: [.meeting: keys.keys(for: .meeting), .hosting: keys.keys(for: .hosting)],
-                   checks: checks, snapshot: snapshot, answers: answers)
+                   checks: checks, snapshot: snapshot, answers: answers, doneApps: knownDone())
     }
 
     /// What a finished plan means: settings changed (keys copied before are stale), or keys copied (stored now).
@@ -230,6 +239,21 @@ final class SetupForMe {
             return .handedOver(step, why: "That one is yours to do.")
         }
         return nil
+    }
+
+    /// Runs one plan at the page the window is on (a purpose step's button, R20); nil when it finished, else why it stopped.
+    /// The caller runs the check afterwards.
+    func run(plan: ActionPlan) async -> String? {
+        stopRequested = false
+        _ = await refresh()
+        switch await actor.run(plan) {
+        case .done(let captured):
+            apply(plan, captured)
+            pendingCheck = false
+            return nil
+        case .stopped(.cancelled): return "Stopped."
+        case .stopped(let reason): return reason.words
+        }
     }
 
     /// Forget what was learned about one app (the person chose a different one, or started over).

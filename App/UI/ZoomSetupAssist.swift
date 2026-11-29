@@ -54,11 +54,68 @@ final class ZoomSetupAssist: ObservableObject {
         window.onRefresh = { [weak self] in self?.refresh() }
         window.onAct = { [weak self] in self?.act() }
         window.onStop = { [weak self] in self?.stopSetUpForMe() }
+        window.onSecondary = { [weak self] in self?.checkPurpose() }
+        window.onClosed = { [weak self] in self?.purpose = nil }
     }
 
-    /// Opens the Zoom window beside the guide, at `url` (Created apps when nil).
+    /// Opens the Zoom window beside the guide, at `url` (Created apps when nil). The guided flow runs; any purpose
+    /// from a check line ends (Guide me, Set up for me and the rest are not that purpose). `part` is kept for callers;
+    /// what the window shows follows from the session's own evidence (`ZoomGuideStartRules`), not from it.
     func open(_ url: URL?, part: ZoomGuidePart? = nil) {
+        purpose = nil
+        show(url)
+    }
+
+    private func show(_ url: URL?) {
         ZoomMarketplaceWindow.shared.show(url: url ?? ZoomMarketplaceGuide.builderURL, guideWindow: OnboardingWindowController.shared.guideWindow)
+    }
+
+    // MARK: A check line's purpose (R20)
+
+    private var purpose: ZoomPurposeState? {
+        didSet { if purpose != oldValue { showStep() } }
+    }
+
+    /// A check line's button opened the window at `url`: the bar and the card show what the line asked for.
+    func open(for action: ZoomCheckAction, url: URL, missingScopes: [String]) {
+        purpose = ZoomPurposeRules.start(action, missingScopes: missingScopes, ids: state.ids)
+        show(url)
+        showStep()
+    }
+
+    /// The purpose's main button: close when done, go to its page, or run its plan and then check.
+    private func actOnPurpose(_ p: ZoomPurposeState) {
+        if p.finished { purpose = nil; ZoomMarketplaceWindow.shared.close(); return }
+        switch ZoomPurposeRules.step(p, address: state.page).cta {
+        case .goTo(let place, _):
+            Task { @MainActor in _ = await ZoomMarketplaceWindow.shared.perform(.navigate(place)) }
+        case .doThisStep(let plan):
+            guard let session = makeSession() else { return }
+            working = true; showStep()
+            Task { @MainActor in
+                let why = await session.run(plan: plan)
+                await recheckPurpose(failedWith: why)
+            }
+        default:
+            break
+        }
+    }
+
+    /// The purpose's Check again.
+    private func checkPurpose() {
+        guard purpose != nil, !working else { return }
+        working = true; showStep()
+        Task { @MainActor in await recheckPurpose(failedWith: nil) }
+    }
+
+    private func recheckPurpose(failedWith why: String?) async {
+        defer { working = false; showStep() }
+        guard let coordinator, let p = purpose else { return }
+        let lines = await CoordinatorZoomChecker(coordinator: coordinator).run()
+        guard var next = purpose, next.appID == p.appID else { return }   // it ended while the check ran
+        next = ZoomPurposeRules.checked(next, lines: lines)
+        if let why, !next.finished { next.note = why }
+        purpose = next
     }
 
     static func part(of app: ZoomOwnApp) -> ZoomGuidePart { app == .sdk ? .meetingApp : .hostingApp }
@@ -84,6 +141,13 @@ final class ZoomSetupAssist: ObservableObject {
                            checker: CoordinatorZoomChecker(coordinator: coordinator), answers: answers)
         s.onStep = { [weak self] step in self?.stepChanged(step) }
         s.onForgotApp = { [weak self] app in self?.appGone(app) }
+        // Start from what the app knows (R21), not from an empty session that would begin at "Create the meeting app".
+        s.seed(evidence: ZoomGuideStartRules.seed(ids: state.ids),
+               checks: ZoomGuideStartRules.seedChecks(lines: coordinator.zoomSetupChecker.lines))
+        s.knownDone = { [weak self, weak coordinator] in
+            guard let self, let coordinator else { return [] }
+            return ZoomGuideStartRules.doneApps(coordinator.zoomGuideFacts, ids: self.state.ids)
+        }
         session = s
         return s
     }
@@ -97,6 +161,7 @@ final class ZoomSetupAssist: ObservableObject {
     private func showStep() {
         var shown = stepNow
         if let note = handoverNote { shown?.status = note }
+        if let p = purpose { shown = ZoomPurposeRules.step(p, address: state.page) }
         ZoomMarketplaceWindow.shared.present(step: shown, signedIn: session?.evidence.signedIn, working: working)
     }
 
@@ -112,6 +177,7 @@ final class ZoomSetupAssist: ObservableObject {
 
     /// The bar's or the card's button: do what the current step says (the guided "Do this step").
     private func act() {
+        if let p = purpose { if !working { actOnPurpose(p) }; return }
         guard let step = stepNow, !working, let session = makeSession() else { return }
         switch step.cta {
         case .backToGreenroom:
@@ -144,6 +210,8 @@ final class ZoomSetupAssist: ObservableObject {
         state = next
         defaults.set(next.ids.meeting, forKey: Self.meetingKey)
         defaults.set(next.ids.hosting, forKey: Self.hostingKey)
+        // Away from the purpose's app: the purpose ends and the guided step shows.
+        if let p = purpose { purpose = p.after(page: page) }
     }
 
     /// The person cleared a part's keys by hand and the window is not on that app: forget its ID.
@@ -199,7 +267,7 @@ final class ZoomSetupAssist: ObservableObject {
             write(app, Dictionary(uniqueKeysWithValues: fields(app, coordinator).keys.map { ($0, "") }), coordinator)
         }
         removedBackup = [:]
-        session = nil; stepNow = nil; handoverNote = nil
+        session = nil; stepNow = nil; handoverNote = nil; purpose = nil
         var next = state
         next.ids = ZoomAppIDs()
         next.removed = []
@@ -293,6 +361,7 @@ final class ZoomSetupAssist: ObservableObject {
 
     func startSetUpForMe(_ info: InfoValues, buildNew: Set<ZoomApp>) {
         guard let coordinator, let run = makeSession() else { return }
+        purpose = nil
         coordinator.loadSecretsIfNeeded()
         answers.info = info
         answers.buildNew = buildNew

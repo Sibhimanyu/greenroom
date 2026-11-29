@@ -48,6 +48,10 @@ final class ZoomMarketplaceWindow: NSObject, ObservableObject, WKNavigationDeleg
     var onRefresh: () -> Void = {}
     /// The card's or the bar's button: do what the current step's call to action says.
     var onAct: () -> Void = {}
+    /// A purpose step's Check again (R20).
+    var onSecondary: () -> Void = {}
+    /// The window closed (a purpose ends with it).
+    var onClosed: () -> Void = {}
     /// Stop pressed while Set up for me runs, or the window closed during it.
     var onStop: () -> Void = {}
 
@@ -163,6 +167,7 @@ final class ZoomMarketplaceWindow: NSObject, ObservableObject, WKNavigationDeleg
         resumeLoadWaiter()
         if autopilotOn { onStop() }
         autopilotLine = nil
+        onClosed()
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: "route")
         webView?.configuration.userContentController.removeScriptMessageHandler(forName: "coach", contentWorld: .defaultClient)
         #if DEBUG
@@ -193,6 +198,15 @@ final class ZoomMarketplaceWindow: NSObject, ObservableObject, WKNavigationDeleg
     func copyScopes() {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(ZoomScopes.names.joined(separator: "\n"), forType: .string)
+        copied = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.copied = false }
+    }
+
+    /// A purpose step's Copy scope menu: one name, or all of them one per line (nil).
+    func copyName(_ name: String?) {
+        let text = name ?? (step?.copyable ?? []).joined(separator: "\n")
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
         copied = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in self?.copied = false }
     }
@@ -624,7 +638,8 @@ private struct ZoomWindowView: View {
                         tipsOn: $window.tipsOn, loadFailed: window.loadFailed, copied: window.copied, address: window.location,
                         onBack: { window.goBack() }, onForward: { window.goForward() }, onReload: { window.reload() },
                         onCopyScopes: { window.copyScopes() }, onSignIn: { window.goToSignIn() },
-                        onAct: { window.onAct() }, onOpenInSafari: { window.openInSafari() },
+                        onAct: { window.onAct() }, onSecondary: { window.onSecondary() }, onCopyName: { window.copyName($0) },
+                        onOpenInSafari: { window.openInSafari() },
                         onSignOut: { window.signOut() },
                         autopilot: window.autopilotLine, onStop: { window.onStop() })
             Divider()

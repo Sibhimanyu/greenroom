@@ -59,8 +59,9 @@ design now. Builds on [personal-room-settings.md](personal-room-settings.md).
   off and "Early arrivals can join and talk before you arrive." when on; with
   the waiting room it folds away (owner, 2026-11-29); then "Mute people when they join"
   (`mute_upon_entry`).
-- R4.4 "Video when the meeting starts": "Your video on" (`host_video`) and
-  "Everyone's video on" (`participant_video`).
+- R4.4 "Video when the meeting starts": "Everyone's video on" (`participant_video`)
+  only. There is no "Your video on": Greenroom always sends your picture, and
+  sets `host_video` true itself before a start (docs/specs/meeting-video-size.md R6).
 - R4.5 Join before host is sent as off whenever the waiting room is on.
 
 ### R5. Creating

@@ -287,10 +287,8 @@ struct MeetingEditContent: View {
 
     private var videoSection: some View {
         SheetSection(title: "Video when the meeting starts") {
-            SheetToggleRow(label: "Your video on",
-                           isOn: Binding(get: { request.options.hostVideo ?? false },
-                                         set: { request.options.hostVideo = $0 }))
-            SheetDivider()
+            // No "Your video on": Greenroom always sends your picture, and sets the meeting to start with it on
+            // (docs/specs/meeting-video-size.md R6).
             SheetToggleRow(label: "Everyone\u{2019}s video on",
                            isOn: Binding(get: { request.options.participantVideo ?? false },
                                          set: { request.options.participantVideo = $0 }))

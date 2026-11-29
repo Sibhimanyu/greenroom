@@ -586,6 +586,29 @@ final class CoordinatorController: ObservableObject {
         }
     }
 
+    /// meeting-video-size R6: as a meeting is started from Greenroom, make sure it starts with the host's video
+    /// on (Greenroom always sends its picture; a meeting that starts with video off makes Zoom skip the size
+    /// change). Reads the meeting, patches only when `host_video` is not true. Waits at most 4 s and never
+    /// blocks the start: any failure is logged and the start goes on.
+    func ensureHostVideoBeforeStart(meetingNumber: String) async {
+        guard let id = HostVideoRules.meetingID(meetingNumber) else { return }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { @MainActor [weak self] in
+                guard let self, let access = self.zoomAccess else { return }
+                do {
+                    guard HostVideoRules.needsTurningOn(try await access.meetingDetails(id: id)) else { return }
+                    try await access.patchMeeting(id: id, body: HostVideoRules.patchBody)
+                    self.log(HostVideoRules.turnedOnLine)
+                } catch {
+                    self.log(HostVideoRules.failedLine(error.localizedDescription))
+                }
+            }
+            group.addTask { try? await Task.sleep(nanoseconds: 4_000_000_000) }
+            await group.next()
+            group.cancelAll()
+        }
+    }
+
     /// Settings' choice: true = Sign in with Zoom, false = your own Zoom apps. Set at launch by
     /// `ZoomRouteChoiceRules.initialPrefersSignIn` (a saved choice carries over).
     @Published var zoomPrefersSignIn: Bool = false {
@@ -2402,6 +2425,8 @@ final class CoordinatorController: ObservableObject {
                         ])
                     }
                     mark(.creating, .done)
+                    await ensureHostVideoBeforeStart(meetingNumber: meeting.number)
+                    try Task.checkCancellation()
                     mark(.meeting, .active)
                     try await hostAllInOne(meeting: meeting)
                 case .join:

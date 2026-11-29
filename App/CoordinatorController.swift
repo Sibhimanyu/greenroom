@@ -2798,6 +2798,9 @@ final class CoordinatorController: ObservableObject {
     /// every timer and note position uses; it is the same clock as the file.
     func recordingElapsed(at now: Date = Date()) -> TimeInterval? {
         guard isRecording, let started = recordingStartedAt else { return nil }
+        // The file's own clock once its first frame is written (first frame to now, minus
+        // pauses): what the saved file will say. Until then, the time since Record.
+        if let ms = recorder?.elapsedMilliseconds { return TimeInterval(ms) / 1000 }
         return max(0, now.timeIntervalSince(started) - (recorder?.pausedSeconds ?? 0))
     }
 

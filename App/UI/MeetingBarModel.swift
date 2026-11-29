@@ -12,8 +12,8 @@
 //  by the owner on 2026-11-13 after "some of the buttons don't even make sense":
 //
 //   - every icon that is not universal carries a word (Meeting, Draw);
-//   - one timer, the class time, inside the REC pill, whose hover help gives
-//     the recording's own length;
+//   - one timer inside the REC pill, the recording's own length (it matches the
+//     file), whose hover help gives the meeting time;
 //   - End is the only red control (the REC dot is a signal, not a control);
 //   - what is used rarely folds into the REC menu and the More menu, and
 //     nothing is lost.
@@ -103,9 +103,9 @@ enum MeetingBarModel {
     struct RecordPill: Equatable {
         /// "REC", "Paused", "Record", "Starting\u{2026}", "Saving\u{2026}".
         var label: String
-        /// The class time, while a recording runs. Nil otherwise.
+        /// The recording's length, while a recording runs. Nil otherwise.
         var time: String?
-        /// Hover help: the recording's own length beside the class time.
+        /// Hover help: the recording's own length beside the meeting time.
         var help: String
         /// What VoiceOver says.
         var spoken: String
@@ -117,20 +117,21 @@ enum MeetingBarModel {
         var isButton = false
     }
 
-    /// The pill carries ONE timer, the class time. The recording's length is in
-    /// the hover help ("Recording 1:29 \u{00B7} class 1:38"), so two clocks are
-    /// never on screen unexplained.
+    /// The pill carries ONE timer: while recording, the recording's own length, so it
+    /// matches the file (owner, 2026-11-29; it was the meeting's time, which ran ahead of
+    /// the file by however late Record was pressed). The meeting time is in the hover help
+    /// ("Recording 1:29 \u{00B7} meeting 1:38"), so two clocks are never on screen unexplained.
     static func recordPill(_ phase: MeetingBarRecordPhase, classSeconds: TimeInterval,
                            recordingSeconds: TimeInterval) -> RecordPill {
         let cls = clock(classSeconds), rec = clock(recordingSeconds)
         switch phase {
         case .recording:
-            return RecordPill(label: "REC", time: cls,
+            return RecordPill(label: "REC", time: rec,
                               help: "Recording \(rec) \u{00B7} meeting \(cls)",
-                              spoken: "Recording. Meeting time \(cls). Recording length \(rec). Menu",
+                              spoken: "Recording, \(rec). Meeting time \(cls). Menu",
                               showsDot: true, dotIsLive: true, hasMenu: true)
         case .paused:
-            return RecordPill(label: "Paused", time: cls,
+            return RecordPill(label: "Paused", time: rec,
                               help: "Recording paused at \(rec) \u{00B7} meeting \(cls)",
                               spoken: "Recording paused at \(rec). Meeting time \(cls). Menu",
                               showsDot: true, dotIsLive: false, hasMenu: true)

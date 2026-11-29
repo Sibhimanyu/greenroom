@@ -10,18 +10,21 @@ final class MeetingBarModelTests: XCTestCase {
 
     // The REC pill: one timer
 
-    func testRecordingPillShowsTheClassTimeAndHoversTheRecordingLength() {
+    // Owner, 2026-11-29: the number beside REC must match the file. It showed the meeting's time,
+    // which runs ahead of the recording by however late Record was pressed (and, with auto-record,
+    // by the join and the countdown). The meeting time moves to the hover help.
+    func testRecordingPillShowsTheRecordingLengthAndHoversTheMeetingTime() {
         let p = M.recordPill(.recording, classSeconds: 98, recordingSeconds: 89)
         XCTAssertEqual(p.label, "REC")
-        XCTAssertEqual(p.time, "1:38")
+        XCTAssertEqual(p.time, "1:29")
         XCTAssertEqual(p.help, "Recording 1:29 \u{00B7} meeting 1:38")
         XCTAssertTrue(p.showsDot && p.dotIsLive && p.hasMenu)
     }
 
-    func testPausedPillStopsPulsingAndSaysPaused() {
+    func testPausedPillStopsPulsingAndHoldsTheRecordingLength() {
         let p = M.recordPill(.paused, classSeconds: 98, recordingSeconds: 89)
         XCTAssertEqual(p.label, "Paused")
-        XCTAssertEqual(p.time, "1:38")
+        XCTAssertEqual(p.time, "1:29")
         XCTAssertTrue(p.showsDot)
         XCTAssertFalse(p.dotIsLive)
         XCTAssertTrue(p.help.contains("1:29") && p.help.contains("1:38"))

@@ -22,6 +22,8 @@ enum InspectorSubject: Equatable {
     case music
     case voice
     case clip
+    /// A layer edit on the Screen or Camera lane (R59 to R63).
+    case layer(LayerEditKind)
 }
 
 /// The editor's selection, as plain values.
@@ -33,11 +35,13 @@ struct InspectorFacts: Equatable {
     var musicSelected = false
     var voiceSelected = false
     var clipSelected = false
+    var layerEdit: LayerEditKind?
 }
 
 enum InspectorRules {
     static func subject(_ facts: InspectorFacts) -> InspectorSubject {
         if let mark = facts.mark { return .mark(mark) }
+        if let kind = facts.layerEdit { return .layer(kind) }
         if facts.speedSelected { return .speed }
         if facts.cutSelected { return .cut }
         if facts.musicSelected { return .music }
@@ -59,6 +63,7 @@ enum InspectorRules {
         case .music: "Music"
         case .voice: "Voice"
         case .clip: "Joined video"
+        case .layer(let kind): LayerBlocks.title(kind)
         }
     }
 

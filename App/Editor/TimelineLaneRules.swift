@@ -88,7 +88,7 @@ enum TimelineRuler {
 // MARK: - Which lanes, how tall (R15, R16, R17, R19)
 
 enum LaneKind: Equatable {
-    case clips, video, notes, voices, music
+    case clips, video, notes, screen, camera, voices, music
 }
 
 /// The lane stack under the ruler, top to bottom, with a gap between lanes.
@@ -101,6 +101,9 @@ struct LanePlan: Equatable {
     static let voicesHeight: CGFloat = 28
     static let voiceHeight: CGFloat = 26
     static let musicHeight: CGFloat = 28
+    /// The Screen and Camera lanes (R59): one row of blocks, taller with overlapping edits.
+    static let layerRowHeight: CGFloat = 22
+    static let layerLaneMinHeight: CGFloat = 28
     static let gap: CGFloat = 2
     /// The open voices list scrolls past this height: five people.
     static let voiceListCap: CGFloat = 5 * voiceHeight + 4 * gap
@@ -135,6 +138,11 @@ struct LanePlan: Equatable {
 
     static func voiceListHeight(count: Int) -> CGFloat { min(voiceListCap, voiceContent(count: count)) }
 
+    /// A layer lane holding `rows` rows of blocks (0 or 1 rows: the minimum).
+    static func layerLaneHeight(rows: Int) -> CGFloat {
+        rows <= 1 ? layerLaneMinHeight : CGFloat(rows) * layerRowHeight + CGFloat(rows - 1) * gap
+    }
+
     static func noteHeight(rows: Int) -> CGFloat {
         rows > 0 ? CGFloat(rows) * noteRowHeight + CGFloat(rows - 1) * gap : 0
     }
@@ -142,11 +150,17 @@ struct LanePlan: Equatable {
     /// - hasClips: the take has marked clips (the Clips lane only shows then).
     /// - noteRows: rows for blur / text / arrow bars (0: no lane).
     /// - voiceCount: people with a voice lane (0: none; the take's own sound plays).
-    static func make(hasClips: Bool, noteRows: Int, voiceCount: Int, voicesOpen: Bool) -> LanePlan {
+    /// - layerRows: the rows of Screen and Camera blocks, or nil when those lanes are not shown (R59).
+    static func make(hasClips: Bool, noteRows: Int, voiceCount: Int, voicesOpen: Bool,
+                     layerRows: (screen: Int, camera: Int)? = nil) -> LanePlan {
         var items: [(LaneKind, CGFloat)] = []
         if hasClips { items.append((.clips, clipsHeight)) }
         items.append((.video, videoHeight))
         if noteRows > 0 { items.append((.notes, noteHeight(rows: noteRows))) }
+        if let layerRows {
+            items.append((.screen, layerLaneHeight(rows: layerRows.screen)))
+            items.append((.camera, layerLaneHeight(rows: layerRows.camera)))
+        }
         let open = voicesOpen && voiceCount > 0
         if voiceCount > 0 {
             items.append((.voices, voicesHeight + (open ? gap + voiceListHeight(count: voiceCount) : 0)))

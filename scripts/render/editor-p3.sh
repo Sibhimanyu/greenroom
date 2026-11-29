@@ -12,7 +12,7 @@ printf 'import SwiftUI\nenum Collapse { static var animation: Animation? { nil }
 cat > "$STAGE/Stubs.swift" <<'SWIFT'
 import SwiftUI
 enum SessionFolders { static var recordingsDirectory: URL { FileManager.default.temporaryDirectory.appendingPathComponent("gr-render-recs") } }
-struct SessionMetadata { var title: String?; var kind: String?
+struct SessionMetadata { var title: String?; var kind: String?; var names: [String: String]?; var editedFrom: EditSource?
   static func load(in: URL) -> SessionMetadata { SessionMetadata() }
   func name(for: URL) -> String? { nil }
   func save(in: URL) {} }
@@ -35,7 +35,8 @@ DEPS="App/Recording/StageEncoderRules.swift App/Recording/LayerRules.swift App/R
  App/Stage/StageFrame.swift App/Stage/StageLayout.swift App/Stage/WebcamShape.swift App/Stage/PresenceGeometry.swift
  App/Stage/CameraBackgroundChoice.swift App/Stage/StageRenderer.swift App/Stage/AudioOnlyCard.swift App/Recording/VoiceRules.swift
  App/Stage/CameraState.swift App/Stage/CameraEffects.swift App/Stage/MainPersonSelector.swift App/Recording/SessionThumbnails.swift
- App/Recording/SessionClips.swift
+ App/Recording/SessionClips.swift App/Recording/SessionClipExporter.swift
+ App/UI/TakesAndClipsRules.swift App/UI/GreenroomPopover.swift App/UI/PopoverPlacement.swift
  App/UI/Glass.swift App/UI/VisibilitySymbols.swift App/UI/SessionDetailRules.swift App/UI/Fields.swift App/UI/Segmented.swift App/UI/SegmentedMath.swift"
 render editor-p3-render editor-p3-main.swift "$STAGE/Brand.swift" "$STAGE/Stubs.swift" "$STAGE/CollapseStub.swift" App/Editor/*.swift $DEPS
 finish

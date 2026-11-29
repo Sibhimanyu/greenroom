@@ -38,6 +38,8 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// mode) rather than joining one - decides whether leaving should end
     /// the meeting for everyone.
     private(set) var isHosting = false
+    /// Zoom's raw mixed audio for the recording (docs/specs/meeting-audio.md).
+    let audioFeed = ZoomMeetingAudioFeed()
 
     /// True once initSDK has run in this process. The SDK always starts in
     /// custom-UI mode, so Greenroom's own meeting window is what shows the
@@ -1358,10 +1360,9 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
             joinParam.displayName = displayName
             joinParam.isNoVideo = !enableMedia
             joinParam.isNoAudio = !enableMedia
-            #if DEBUG
+            // The meeting's audio in the recording (docs/specs/meeting-audio.md) is 48 kHz stereo.
             joinParam.isAudioRawDataStereo = true
             joinParam.audioRawdataSamplingRate = ZoomSDKAudioRawdataSamplingRate_48K
-            #endif
             joinParam.onBehalfToken = onBehalfToken
 
             let result = meetingService.joinMeeting(joinParam)
@@ -1467,10 +1468,8 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
             startParam.userType = SDKUserType_APIUser
             startParam.isNoVideo = !enableMedia
             startParam.isNoAudio = !enableMedia
-            #if DEBUG
-            startParam.isAudioRawDataStereo = true   // audio probe: ask for 48 kHz stereo raw audio
+            startParam.isAudioRawDataStereo = true   // the meeting's audio in the recording: 48 kHz stereo
             startParam.audioRawdataSamplingRate = ZoomSDKAudioRawdataSamplingRate_48K
-            #endif
 
             let result = meetingService.startMeeting(withZAK: startParam)
             if result != ZoomSDKError_Success {
@@ -1796,15 +1795,12 @@ extension ZoomMeetingSDKClient: ZoomSDKMeetingServiceDelegate {
         // so a "no" after sign-in may be wrong. Log it again here, once.
         if state == ZoomSDKMeetingStatus_InMeeting {
             checkRawVideoLicence(when: "in meeting")
-            #if DEBUG
-            MeetingAudioProbe.shared.start()   // diagnostic only; compiled out of Release
-            #endif
         }
-        #if DEBUG
+        // Backstop: the recording's own stop lets the meeting's audio go first, but an end
+        // that comes from Zoom must not leave a raw recording or a subscription behind.
         if state == ZoomSDKMeetingStatus_Disconnecting || state == ZoomSDKMeetingStatus_Ended || state == ZoomSDKMeetingStatus_Failed {
-            MeetingAudioProbe.shared.stop()
+            audioFeed.stop()
         }
-        #endif
         // Claim the video container as early as the SDK will give it to us.
         //
         // Zoom's own custom-UI guidance is explicit: build the custom UI on

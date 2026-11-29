@@ -1,0 +1,133 @@
+//
+//  ZoomMeetingAudioFeed.swift
+//  Greenroom
+//
+//  Everyone else's voices for the recording (docs/specs/meeting-audio.md).
+//  Zoom hands out raw audio only while a raw recording runs, and only to a
+//  host with "Record to computer files" on. So `start()` asks, in this order:
+//  can we record, start the raw recording, get the audio helper, subscribe.
+//  What comes back is Zoom's MIXED stream: everyone except us, plus Zoom's
+//  "this meeting is being recorded" prompt. Our own voice is the microphone's
+//  job; the one-way streams are never used (they would double voices).
+//
+//  Zoom types stay in this file. The recorder gets plain stereo Float32 at
+//  48 kHz and a host-clock stamp. Calls into the SDK are main-thread; the
+//  audio callbacks arrive on SDK threads and only copy and hand on.
+//
+//  Pause is the recorder's business: the raw recording keeps running, because
+//  stopping and starting it would announce the recording to the meeting again.
+//
+
+import Foundation
+import CoreMedia
+import ZoomSDK
+
+final class ZoomMeetingAudioFeed: NSObject, ZoomSDKAudioRawDataDelegate {
+    /// Stereo Float32 at 48 kHz and the host-clock seconds of its first frame.
+    /// Called on an SDK thread; never block in it.
+    var onSamples: (([Float], Double) -> Void)?
+    /// Zoom's audio could not be used after the feed started (called once per start). SDK thread.
+    var onUnusable: ((MeetingAudioRefusal) -> Void)?
+
+    // Main-thread state.
+    private var helper: ZoomSDKAudioRawDataHelper?
+    private var rawRecording = false
+
+    // SDK-thread state.
+    private let lock = NSLock()
+    private var running = false
+    private var clock = MeetingAudioClock()
+    private var reportedUnusable = false
+
+    var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return running }
+
+    /// Main thread. Nil when the audio is flowing; otherwise why it is not
+    /// (and nothing is left running).
+    @discardableResult
+    func start(isHost: Bool?) -> MeetingAudioRefusal? {
+        if isRunning { return nil }
+        guard let record = ZoomSDK.shared().getMeetingService()?.getRecordController() else { return .wouldNotStart }
+        let can = record.canStartRawRecording()
+        guard can == ZoomSDKError_Success else {
+            Self.note("can start a raw recording: no (\(ZoomMeetingSDKClient.errorName(can)) = \(can.rawValue)).")
+            return .whenZoomRefuses(isHost: isHost)
+        }
+        let started = record.startRawRecording()
+        guard started == ZoomSDKError_Success else {
+            Self.note("starting the raw recording failed (\(ZoomMeetingSDKClient.errorName(started)) = \(started.rawValue)).")
+            return .wouldNotStart
+        }
+        rawRecording = true
+        var found: ZoomSDKAudioRawDataHelper?
+        let got = ZoomSDK.shared().getRawDataController()?.getAudioRawDataHelper(&found) ?? ZoomSDKError_Uninit
+        guard got == ZoomSDKError_Success, let found else {
+            Self.note("no audio helper (\(ZoomMeetingSDKClient.errorName(got)) = \(got.rawValue)).")
+            stopRawRecording()
+            return .wouldNotStart
+        }
+        lock.lock(); clock.reset(); reportedUnusable = false; running = true; lock.unlock()
+        found.delegate = self
+        let subscribed = found.subscribe()
+        guard subscribed == ZoomSDKError_Success else {
+            Self.note("subscribing to the audio was refused (\(ZoomMeetingSDKClient.errorName(subscribed)) = \(subscribed.rawValue)).")
+            lock.lock(); running = false; lock.unlock()
+            stopRawRecording()
+            return .wouldNotStart
+        }
+        helper = found
+        Self.note("on: the meeting\u{2019}s audio is being recorded.")
+        return nil
+    }
+
+    /// Main thread. Safe to call again and when nothing runs.
+    func stop() {
+        lock.lock(); running = false; lock.unlock()
+        if let helper {
+            let r = helper.unSubscribe()
+            Self.note("off: unsubscribed (\(ZoomMeetingSDKClient.errorName(r))).")
+            self.helper = nil
+        }
+        stopRawRecording()
+    }
+
+    private func stopRawRecording() {
+        guard rawRecording else { return }
+        rawRecording = false
+        let r = ZoomSDK.shared().getMeetingService()?.getRecordController().stopRawRecording()
+        if let r { Self.note("off: raw recording stopped (\(ZoomMeetingSDKClient.errorName(r))).") }
+    }
+
+    private static func note(_ message: String) {
+        ZoomMeetingSDKClient.logLicenceLine("Meeting audio: \(message)")
+    }
+
+    // MARK: ZoomSDKAudioRawDataDelegate (SDK threads)
+
+    func onMixedAudioRawDataReceived(_ data: ZoomSDKAudioRawData?) {
+        guard let data, let buffer = data.getBuffer() else { return }
+        let length = Int(data.getBufferLen())
+        let converted = MeetingAudioPCM.floats(bytes: UnsafeRawBufferPointer(start: buffer, count: length),
+                                               sampleRate: data.getSampleRate(),
+                                               channels: data.getChannelNum())
+        let arrival = CMClockGetTime(CMClockGetHostTimeClock()).seconds
+        lock.lock()
+        guard running else { lock.unlock(); return }
+        switch converted {
+        case .success(let samples):
+            let stamp = clock.stamp(arrival: arrival, frames: samples.count / 2)
+            lock.unlock()
+            onSamples?(samples, stamp)
+        case .failure(let why):
+            let first = !reportedUnusable
+            reportedUnusable = true
+            lock.unlock()
+            if first { onUnusable?(.badFormat(why.words)) }
+        }
+    }
+
+    func onOneWayAudioRawDataReceived(_ data: ZoomSDKAudioRawData?, userID: UInt32) {}
+    func onOneWayAudioRawDataReceived(_ data: ZoomSDKAudioRawData?, nodeID: UInt32) {}
+    func onShareAudioRawDataReceived(_ data: ZoomSDKAudioRawData?) {}
+    func onShareAudioRawDataReceived(_ data: ZoomSDKAudioRawData?, userID: UInt32) {}
+    func onOneWayInterpreterAudioRawDataReceived(_ data: ZoomSDKAudioRawData, strLanguageName languageName: String) {}
+}

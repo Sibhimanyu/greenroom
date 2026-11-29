@@ -25,8 +25,8 @@
 //  the paused time (`PauseClock`), so the file is one continuous take. The
 //  clip buffer skips paused time too: the pause means "do not keep this", and
 //  the buffer is what a clip shortcut would otherwise hand back. System sound
-//  (`appendSystemAudio`) is mixed with the microphone into the one audio
-//  track by `AudioMixer`.
+//  (`appendSystemAudio`) and the meeting's audio (`appendMeetingAudio`) are
+//  mixed with the microphone into the one audio track by `AudioMixer`.
 //
 //  No app-only dependencies: this file and its siblings compile with
 //  StageFrames.swift alone, which is how they are measured.
@@ -47,6 +47,10 @@ final class SessionRecorder: StageFrameSink {
     /// Also record the Mac's own sound (the coordinator feeds it through
     /// `appendSystemAudio`). Read when a recording or the buffer starts.
     var recordsSystemAudio = false
+    /// Also record everyone else's voices (Zoom's raw mixed audio, fed through
+    /// `appendMeetingAudio`; docs/specs/meeting-audio.md). Read when a recording
+    /// or the buffer starts.
+    var recordsMeetingAudio = false
     /// Where a clip-buffer save lands. Defaults to the recording's folder,
     /// then the temporary folder. Set it to the session folder.
     var clipBufferFolder: URL?
@@ -210,8 +214,8 @@ final class SessionRecorder: StageFrameSink {
         let encoder = try StageEncoder(output: .file(url), size: source.outputSize,
                                        frameRate: source.frameRate, withAudio: withAudio)
         if microphoneUID != nil, !MicrophoneTap.isAuthorized {
-            log(recordsSystemAudio
-                ? "Recording without the microphone \u{2014} Greenroom does not have microphone permission. The Mac\u{2019}s sound is still recorded."
+            log(recordsSystemAudio || recordsMeetingAudio
+                ? "Recording without the microphone \u{2014} Greenroom does not have microphone permission. The other sound you asked for is still recorded."
                 : "Recording without sound \u{2014} Greenroom does not have microphone permission.")
         }
         recordingClock.reset()
@@ -238,9 +242,9 @@ final class SessionRecorder: StageFrameSink {
         }
     }
 
-    /// Sound is wanted when the microphone can be heard or the Mac's sound is on.
+    /// Sound is wanted when the microphone can be heard, or the Mac's sound or the meeting's audio is on.
     private var wantsAudio: Bool {
-        (microphoneUID != nil && MicrophoneTap.isAuthorized) || recordsSystemAudio
+        (microphoneUID != nil && MicrophoneTap.isAuthorized) || recordsSystemAudio || recordsMeetingAudio
     }
 
     /// A pause still open when the recording ends must not carry on into the clip buffer.
@@ -394,7 +398,7 @@ final class SessionRecorder: StageFrameSink {
         if needed, !micRunning, microphoneUID != nil { micRunning = true; micOn = true }
         else if !needed, micRunning { micRunning = false; micOff = true }
         let uid = microphoneUID
-        let wantsMixer = needed && recordsSystemAudio
+        let wantsMixer = needed && (recordsSystemAudio || recordsMeetingAudio)
         lock.unlock()
         queue.async { [self] in
             if wantsMixer, mixer == nil {
@@ -510,6 +514,20 @@ final class SessionRecorder: StageFrameSink {
                 return
             }
             mixer.add(converted.samples, at: converted.time, from: .system)
+        }
+    }
+
+    /// Everyone else's voices from Zoom: interleaved stereo Float32 at 48 kHz, its
+    /// first frame stamped on the host clock. Any queue (the Zoom thread calls it);
+    /// copies nothing more and hops to the writer queue. Needs `recordsMeetingAudio`
+    /// and a running recording. While paused the samples are dropped by `PauseClock`
+    /// like every other audio, so the file has no gap.
+    func appendMeetingAudio(_ samples: [Float], at time: Double) {
+        guard recordsMeetingAudio else { return }
+        lock.lock(); let wanted = recordingActive || bufferActive; lock.unlock()
+        guard wanted else { return }
+        queue.async { [weak self] in
+            self?.mixer?.add(samples, at: time, from: .meeting)
         }
     }
 

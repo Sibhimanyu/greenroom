@@ -26,7 +26,7 @@ final class SavedSettingsTests: XCTestCase {
         let regex = try NSRegularExpression(pattern: #"static\s+let\s+(\w+)\s*=\s*SavedSetting\."#)
         let declared = regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).count
         XCTAssertEqual(SavedSettings.all.count, declared, "A SavedSetting is declared but not in SavedSettings.all (or the reverse)")
-        XCTAssertEqual(SavedSettings.all.count, 34)
+        XCTAssertEqual(SavedSettings.all.count, 35)
     }
 
     // Spec: saved-settings R1.2
@@ -75,6 +75,7 @@ final class SavedSettingsTests: XCTestCase {
         XCTAssertEqual(SavedSettings.autoRecordOnStart.load(from: d), false)
         XCTAssertEqual(SavedSettings.recordingCountdownSeconds.load(from: d), 3)
         XCTAssertEqual(SavedSettings.recordSystemAudio.load(from: d), false)
+        XCTAssertEqual(SavedSettings.includeMeetingAudio.load(from: d), true)   // Spec: meeting-audio R1.1
         XCTAssertEqual(SavedSettings.className.load(from: d), "")
         XCTAssertEqual(SavedSettings.clipBufferEnabled.load(from: d), true)
         XCTAssertEqual(SavedSettings.copyInviteOnStart.load(from: d), true)
@@ -115,6 +116,7 @@ final class SavedSettingsTests: XCTestCase {
         d.set(true, forKey: "autoRecordOnStart")
         d.set(10, forKey: "recordingCountdownSeconds")
         d.set(true, forKey: "recordSystemAudio")
+        d.set(false, forKey: "includeMeetingAudio")
         d.set("Period 3", forKey: "className")
         d.set(false, forKey: "clipBufferEnabled")
         d.set(false, forKey: "copyInviteOnStart")
@@ -150,6 +152,7 @@ final class SavedSettingsTests: XCTestCase {
         XCTAssertEqual(SavedSettings.autoRecordOnStart.load(from: d), true)
         XCTAssertEqual(SavedSettings.recordingCountdownSeconds.load(from: d), 10)
         XCTAssertEqual(SavedSettings.recordSystemAudio.load(from: d), true)
+        XCTAssertEqual(SavedSettings.includeMeetingAudio.load(from: d), false)
         XCTAssertEqual(SavedSettings.className.load(from: d), "Period 3")
         XCTAssertEqual(SavedSettings.clipBufferEnabled.load(from: d), false)
         XCTAssertEqual(SavedSettings.copyInviteOnStart.load(from: d), false)

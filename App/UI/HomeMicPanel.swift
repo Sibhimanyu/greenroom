@@ -64,6 +64,15 @@ struct HomeMicPanel: View {
                 }
             }
 
+            HomeTileSection(title: "Recording") {
+                HomeTileToggleRow(
+                    title: "Include the meeting\u{2019}s audio",
+                    isOn: Binding(get: { coordinator.includeMeetingAudio }, set: { coordinator.includeMeetingAudio = $0 }),
+                    help: "Only a recording made in a meeting has it, and Zoom allows it only for the host with Record to computer files turned on.")
+                Text("Adds everyone else\u{2019}s voices from Zoom. Zoom tells the meeting it is being recorded.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+
             #if DEBUG
             if Shelved.macSound {
                 HomeTileToggleRow(

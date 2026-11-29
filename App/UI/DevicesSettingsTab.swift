@@ -19,6 +19,12 @@ struct DevicesSettingsTab: View {
             Section("Recording") {
                 Toggle("Keep the last 5 minutes clippable", isOn: $coordinator.clipBufferEnabled)
                     .help("The clip shortcuts (Settings \u{2192} Shortcuts) save the last minutes as a clip, recording or not. About 300 MB of memory, nothing on disk until you press.")
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle("Include the meeting\u{2019}s audio", isOn: $coordinator.includeMeetingAudio)
+                    Text("Adds everyone else\u{2019}s voices from Zoom. Zoom tells the meeting it is being recorded.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .help("Only a recording made in a meeting has it, and Zoom allows it only for the host with Record to computer files turned on.")
                 Toggle("Record automatically with the meeting", isOn: $coordinator.autoRecordOnStart)
                     .help("Off: press Record or \(ShortcutStore.phrase(.toggleRecording)). Files land in Documents/Greenroom.")
                 Picker("Countdown before recording", selection: $coordinator.recordingCountdownSeconds) {

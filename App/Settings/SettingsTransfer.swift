@@ -61,6 +61,8 @@ struct SettingsTransfer: Codable, Equatable {
     /// Added with phase 4 of the Recorditor port.
     var recordingCountdownSeconds: Int?
     var recordSystemAudio: Bool?
+    /// Added with meeting-audio (docs/specs/meeting-audio.md).
+    var includeMeetingAudio: Bool?
     var meetingPresets: [MeetingPreset]?
     /// Import-only (older files): decoded and folded into "Your previous layout".
     var workspaceLayout: WorkspaceLayout?

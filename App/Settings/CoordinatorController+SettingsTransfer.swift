@@ -36,6 +36,7 @@ extension CoordinatorController {
             autoRecordOnStart: autoRecordOnStart,
             recordingCountdownSeconds: recordingCountdownSeconds,
             recordSystemAudio: recordSystemAudio,
+            includeMeetingAudio: includeMeetingAudio,
             meetingPresets: meetingPresets,
             layoutLibrary: layoutLibrary,
             shortcutBindings: ShortcutStore.shared.bindings,
@@ -136,6 +137,7 @@ extension CoordinatorController {
         if let value = transfer.recordSystemAudio {
             recordSystemAudio = Shelved.effectiveMacSound(stored: value, macSoundAvailable: Shelved.macSound)
         }
+        if let value = transfer.includeMeetingAudio { includeMeetingAudio = value }
         if let value = transfer.userDisplayName { userDisplayName = value }
         if let value = transfer.clipBufferEnabled { clipBufferEnabled = value }
         if let value = transfer.cameraDirector { cameraDirectorSettings = value }

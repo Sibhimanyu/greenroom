@@ -80,6 +80,7 @@ final class CoordinatorController: ObservableObject {
         // The recorder is the authority on whether a recording is live.
         let recordStart = Date()
         if isRecording, let recorder {
+            zoomChatClient.audioFeed.stop()
             if let url = await Self.boundedStop(recorder, seconds: 8) {
                 _ = adoptPendingClips(recordedAt: url.path)
                 Notifier.post(title: "Recording saved",
@@ -1679,6 +1680,15 @@ final class CoordinatorController: ObservableObject {
             if sceneInUse, let stage { stage.update(makeStageConfiguration()) }
         }
     }
+    /// Also record everyone else's voices from Zoom (its raw mixed audio), mixed with
+    /// the microphone, when a recording runs in a meeting. On by default. Zoom tells the
+    /// meeting it is being recorded; docs/specs/meeting-audio.md. Read when a recording starts.
+    @Published var includeMeetingAudio: Bool {
+        didSet {
+            SavedSettings.includeMeetingAudio.save(includeMeetingAudio, to: defaults)
+            Analytics.setting("include_meeting_audio", on: includeMeetingAudio)
+        }
+    }
     /// What recordings use: the stored switch, forced off while the feature
     /// is shelved (Release builds), whatever an old default or an imported
     /// settings file says.
@@ -1729,6 +1739,7 @@ final class CoordinatorController: ObservableObject {
         clipBufferEnabled = SavedSettings.clipBufferEnabled.load(from: defaults)
         recordingCountdownSeconds = SavedSettings.recordingCountdownSeconds.load(from: defaults)
         recordSystemAudio = SavedSettings.recordSystemAudio.load(from: defaults)
+        includeMeetingAudio = SavedSettings.includeMeetingAudio.load(from: defaults)
         // ON by default: the point of the built-in browser is that the
         // morning's tabs are where they were left. didSet does not run in
         // init, so the controller's flag is set by hand here.
@@ -2584,6 +2595,7 @@ final class CoordinatorController: ObservableObject {
             // the cameras can go away at once; waiting for the writer here
             // once held "Ending\u{2026}" up for a minute. Quit still waits for it.
             if isRecording, let rec = recorder {
+                stopMeetingAudio()
                 apply(.takeFinishingAtMeetingEnd)
                 savingTask = Task { [weak self] in
                     let url = await rec.stop()
@@ -2742,6 +2754,8 @@ final class CoordinatorController: ObservableObject {
     /// For the recording_end duration band, and read by the notes bar to time
     /// a note into the tape (SessionNotes). Never written anywhere.
     private(set) var recordingStartedAt: Date?
+    /// The refusal sentence for the meeting's audio was shown for this recording.
+    private var meetingAudioRefusalShown = false
 
     /// Records the composited picture (screen + webcam bubble/cutout) with
     /// SessionRecorder - the same picture the meeting gets, so what's
@@ -3219,6 +3233,7 @@ final class CoordinatorController: ObservableObject {
             do {
                 if isRecording {
                     apply(.takeFinishing)
+                    stopMeetingAudio()
                     let url = await recorder?.stop()
                     apply(.takeSaved)
                     Analytics.track(.recordingEnd, [
@@ -3292,7 +3307,13 @@ final class CoordinatorController: ObservableObject {
         guard !isSavingRecording else { throw RecorderError.stillSaving }
         recorder.microphoneUID = micDeviceUID
         recorder.recordsSystemAudio = recordsMacSound
+        let wantsMeetingAudio = MeetingAudioRules.shouldStart(
+            meetingLive: phase.stageLive, recordOnly: recordOnlyActive,
+            settingOn: includeMeetingAudio, recording: true)
+        recorder.recordsMeetingAudio = wantsMeetingAudio
+        meetingAudioRefusalShown = false
         try recorder.start(in: folder)
+        if wantsMeetingAudio { startMeetingAudio(for: recorder) }
         apply(.takeBegan)
         recordingStartedAt = Date()
         Analytics.track(.recordingStart)
@@ -3302,6 +3323,36 @@ final class CoordinatorController: ObservableObject {
         // bar's GR also flips to a REC glyph via isRecording.
         Notifier.post(title: "Recording started",
                       body: "Greenroom is recording the composite. \(ShortcutStore.phrase(.toggleRecording)) stops it.")
+    }
+
+    // MARK: The meeting's audio in a recording (docs/specs/meeting-audio.md)
+
+    /// Starts Zoom's raw mixed audio and feeds it to the recorder. Main thread. If Zoom
+    /// refuses at any step the recording carries on with the microphone only, and the
+    /// person is told once, in one sentence, in the log and as a notification.
+    private func startMeetingAudio(for recorder: SessionRecorder) {
+        let feed = zoomChatClient.audioFeed
+        feed.onSamples = { [weak recorder] samples, time in recorder?.appendMeetingAudio(samples, at: time) }
+        feed.onUnusable = { [weak self] refusal in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.reportMeetingAudioRefusal(refusal) } }
+        }
+        if let refusal = feed.start(isHost: zoomChatClient.endsForAll) {
+            reportMeetingAudioRefusal(refusal)
+        }
+    }
+
+    /// Lets Zoom's audio go: unsubscribes and stops the raw recording. Safe when nothing runs.
+    private func stopMeetingAudio() {
+        zoomChatClient.audioFeed.stop()
+    }
+
+    private func reportMeetingAudioRefusal(_ refusal: MeetingAudioRefusal) {
+        // After a refusal the feed is off, so the second report of one recording is a repeat.
+        guard !meetingAudioRefusalShown else { return }
+        meetingAudioRefusalShown = true
+        zoomChatClient.audioFeed.stop()
+        log(refusal.sentence)
+        Notifier.post(title: "Recording without the meeting\u{2019}s audio", body: refusal.sentence)
     }
 
     // MARK: Record mode - get ready, then record, as often as you like
@@ -3675,6 +3726,7 @@ final class CoordinatorController: ObservableObject {
         var saved: String?
         if isRecording {
             apply(.takeFinishing)
+            stopMeetingAudio()
             let stopped = await recorder?.stop()
             apply(.takeSaved)
             if let url = stopped {
@@ -5361,6 +5413,7 @@ final class CoordinatorController: ObservableObject {
     /// would, and says so.
     private func recorderStoppedItself(_ message: String) {
         guard isRecording else { return }
+        stopMeetingAudio()
         apply(.recorderStoppedItself)
         Analytics.track(.recordingEnd, [
             .durationBand: Analytics.band(seconds: recordingStartedAt.map { Date().timeIntervalSince($0) } ?? 0)

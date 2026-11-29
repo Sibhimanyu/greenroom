@@ -129,6 +129,7 @@ enum SettingsCatalog {
         travels("autoRecordOnStart", .bool(false)),
         travels("recordingCountdownSeconds", .int(3)),
         travels("recordSystemAudio", .bool(false)),
+        travels("includeMeetingAudio", .bool(true)),
         travels("clipBufferEnabled", .bool(true)),
         travels("browserRestoresTabs", .bool(true)),
         travels("browserSearchSuggestions", .bool(true)),

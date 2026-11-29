@@ -64,6 +64,7 @@ Nothing makes the four agree. `autoRecordOnStart` shows the cost: a comment in `
 | `recordingCountdownSeconds` | `recordingCountdownSeconds` | Int | `3` | nothing |
 | `recordSystemAudio` | `recordSystemAudio` | Bool | `false` | analytics, recorder flag, rebuilds a running capture |
 | `className` | `className` | String | `""` | nothing |
+| `includeMeetingAudio` | `includeMeetingAudio` | Bool | `true` | analytics (added by [meeting-audio.md](meeting-audio.md)) |
 | `clipBufferEnabled` | `clipBufferEnabled` | Bool | `true` | analytics |
 | `copyInviteOnStart` | `copyInviteOnStart` | Bool | `true` | no property: a view's `@AppStorage`, read by `copyInviteWhenReady` |
 | `sessionNotesEnabled` | `sessionNotesEnabled` | Bool | `false` | no property: a view's `@AppStorage` |

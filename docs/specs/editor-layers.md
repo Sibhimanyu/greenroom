@@ -32,7 +32,7 @@ Stage 1 keeps the pieces. Nothing reads them yet. Before any per-layer edit can 
 - R3.1. `EditComposition.build(..., layers:)` adds the layer tracks to the same `AVMutableComposition` the picture and sound are in: the screen track, the camera track, and the mask track for the fallback.
 - R3.2. Each kept piece of the take goes into every layer track at the same place as its picture, from the same source range moved by the MP4's first picture time (`firstVideoTime`, the rule voices use: `VoiceAlignment.plan`). Speed is baked in by the same `scaleTimeRange`, so the layer tracks scale with the picture.
 - R3.3. `EditComposition.layeredVideoComposition` is the one function that makes the video composition for layers. The preview item (`applyCropPreview`) and the export (`VideoExporter`) both call it. It takes the crop and a `post` step, the editor's own effects (R6), so neither path has a private copy.
-- R3.4. With layers on, the take's own pieces of the MP4 picture are not put in the picture track (the layers replace them) and joined clips' pieces are. Each stretch of the composition says which tracks it needs.
+- R3.4. With layers on, the picture track still holds every kept piece (so the composition's length and the joined clips are as before), but a stretch of the take names only the layer tracks as its required sources, so the MP4's own picture is not decoded there. A stretch of a joined clip names the picture track.
 - R3.5. With layers on the export is one pass, also when there is a crop and effects (the effects are in the same compositor, R6). With layers off the export keeps its one or two passes.
 
 ### R4. Time mapping
@@ -45,6 +45,7 @@ Stage 1 keeps the pieces. Nothing reads them yet. Before any per-layer edit can 
 ### R5. The scene at a time
 
 - R5.1. `LayerSceneIndex` folds the document's events once into the list of scenes in force and answers `scene(at: t)` by binary search. It returns the same scene as `LayerTimeline.scene(at:)` at every time, including exactly at an event's time (the event applies) and before the snapshot (nil).
+- R5.5. A frame stamped `t` takes `scene(at: t + frameSlack)`, where `frameSlack` is just under half a frame. An event is stamped with its tick's own time and the frame it changed is stamped at the nearest frame (up to half a frame away), so without the slack the frame a change was made on would show the old scene.
 - R5.2. `LayerOverrides` is the place stage 3's edits will act. In stage 2 it changes nothing: `apply(to: scene, at: t)` returns the scene it was given. The compositor always asks `overrides.apply(index.scene(at: t), at: t)`.
 - R5.3. `LayerSceneMapping.stageScene(from:)` makes the `StageScene` the renderer needs: layout (shape, presence box, shows content, shows camera, mirrors), whole display, removal, background and its image, live slot 0. A crossfade (`fade`) is not rebuilt: it draws as a cut to the incoming camera (known gap).
 - R5.4. A raw word the app does not know (an old or newer file) maps to the default (circle, automatic, normal), never a crash.
@@ -53,7 +54,7 @@ Stage 1 keeps the pieces. Nothing reads them yet. Before any per-layer edit can 
 
 - R6.1. `LayerFrameRebuilder.rebuild` is pure on a `LayerScene` and images: it calls `StageRenderer.compose(scene:screen:marks:cameras:)` with marks nil (they are in the plate), exactly as `StageCompositor` does.
 - R6.2. The screen: the plate cropped to `plateRect` (integer pixels, `LayerPlateCrop.cropRect`), so the renderer fits the picture the way it did at recording. No plate rect (nothing shared): no screen.
-- R6.3. The camera: the frame's colour with alpha forced to 1 is the raw picture. `LayerCameraUse` decides from the scene's `alpha` word:
+- R6.3. The camera: the decoded frame is split on the CPU into the raw picture (alpha 255, colour untouched) and the alpha plane (R6.5). `LayerCameraUse` decides from the scene's `alpha` word:
   - `cutout`: the cutout is the raw picture with the layer's alpha as mask over clear (colour times alpha), as `CutoutPublisher` makes it.
   - `backgroundEffect`: `CameraEffects.apply` with the layer's alpha as the mask, the recorded mode and the recorded image.
   - `none`: the raw picture only (a bubble, Original, or a green screen, which the renderer keys again from the raw picture).
@@ -80,7 +81,10 @@ Stage 1 keeps the pieces. Nothing reads them yet. Before any per-layer edit can 
 - A custom Image background is read from `CameraBackgroundLibrary` on this Mac. If the file is gone the rebuild blurs (what `CameraEffects` does with no picture). Copying it into the layers folder at stop is not done.
 - A frame of another size than the camera file's first frame is cropped back by the recorded size, not rescaled.
 - Marks that were drawn on a window share are in the plate, so they cannot be moved apart from the screen (by design).
-- The rebuild draws at 60 fps output over 30 fps layers (the editor's frame duration), so each layer frame is shown twice, as the MP4 picture is today.
+- The layered video composition has a 60 fps frame grid (the editor's frame duration today). At a 30 fps grid two layer frames sometimes fell into one slot and one was dropped (738 of 749 frames in the test take); at 60 every layer frame comes out (749 of 749).
+- The layer pictures are read as the values that were stored, with no colour conversion (the writers tagged the files BT.709 and stored the picture's own values; reading the tag back lightened the plate's blue by about 5 dB of PSNR). A real camera's frames were tagged by the camera at recording; if it was a wide-gamut space, the rebuild's colours can differ a little from the MP4's. Only a real take shows this.
+- The first 0.7 s of a take is two independent encoders (H.264 MP4, HEVC layers) still finding their rate: 30 to 35 dB in the test take, then 37 to 41 dB.
+- Frames are compared with the MP4 frame showing at the same time. An event is stamped with its tick, a frame at the nearest frame, so a change is taken half a frame early (R5.5).
 
 ## Stage 3 outline (not built)
 
@@ -98,4 +102,23 @@ Per-layer edits are overrides on the per-time scene: a list of `LayerEdit` value
 
 ## Measured
 
-(Filled in from the run of `scripts/rebuild-layers.sh`.)
+`scripts/rebuild-layers.sh`, 2026-11-29, Apple M5 Pro, macOS 27.2.1. The test take (`LAYERS_TAKE=1 scripts/measure-layers.sh`): 25 s, 1920x1080, 30 fps, a busy synthetic screen (new picture every tick, text, the worst case for a codec) and a noisy camera with a swaying person and mask, real encoders (H.264 MP4, HEVC screen, HEVC-with-alpha camera). Looks: circle 0 to 5 s, Cutout from 5 s (the shape change), Only me 9 to 12 s, Blur behind the person in a square 12 to 16 s, rounded 16 to 20 s, Presenter 20 s on; a 1 s pause at 8 s. The rebuild goes through the editor's real `EditComposition.build` and `layeredVideoComposition` (custom compositor, decoded layer files), every frame compared with the decoded MP4 frame showing at the same time.
+
+| Look | Frames | Min dB | Median dB | Mean dB |
+| --- | --- | --- | --- | --- |
+| Circle bubble | 150 | 30.5 (first 0.7 s) | 37.6 | 37.1 |
+| Cutout | 120 | 36.8 | 38.1 | 38.5 |
+| Only me (no camera) | 90 | 36.9 | 39.1 | 39.1 |
+| Square, Blur behind the person | 120 | 37.0 | 38.7 | 38.7 |
+| Rounded rectangle, moved | 120 | 35.2 | 37.6 | 37.5 |
+| Presenter | 149 | 34.0 | 40.4 | 39.7 |
+
+Sampled times (first frame of each look, then about every half second): t 0.00 s 31.9, 0.50 s 34.7, 1.50 s 37.5, 5.00 s 38.0 (Cutout begins), 9.00 s 38.1 (Only me), 12.00 s 37.5 (Blur), 16.03 s 37.8, 20.03 s 34.0 (Presenter's first frame), 24.53 s 40.3. After the first 0.7 s, 1 frame of 728 is under 35 dB (34.0 dB at 20.03 s). The first 0.7 s: worst 30.5, mean 33.8 (encoder start-up, see R9). 749 of 749 frames came out; the 1 s pause left no gap that the MP4 did not have.
+
+The same take with a cut (8 s to 10 s) and a 2x stretch (12 s to 16 s), the export's own time mapping, each rebuilt frame compared with the MP4 frame the take's `EditTimeline` says it should show: the looks and numbers are the same (mean 38.5 dB after 0.7 s, 2 frames of 666 under 35 dB: one is the Presenter first frame, the other the cut boundary frame, where the tool's reference mapping and the composition differ by one frame). The rebuild ran at 108 to 137 frames a second on this Mac.
+
+The unit test (`LayerFrameRebuilderTests`, no codec) holds each of bubble, rounded, square, Cutout, Presenter, Blur, a 4:3 screen, a window share, a talking head and screen only at 35 dB or more against the composite.
+
+## What only a real take can confirm
+
+A real take with layers: the colours (the camera's own tags, R9), a real Vision mask for Blur and Cutout edges, a real window share and marks, a long take's speed on the owner's Mac, a custom background picture, a camera of another size mid-take, a Director crossfade (rebuilt as a cut), and the switch in the app (the preview with the rebuilt picture, an export with a crop and effects). The switch and its row were rendered off screen only; the app was not launched.

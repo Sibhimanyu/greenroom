@@ -43,6 +43,7 @@ Read `DESIGN.md` before any visual change.
 | Analysis, transcripts, the report, exports | screenroom | `App/Screenroom/ScreenroomReviewController.swift` |
 | What a take saves besides the MP4 (separate voices, chat, screen and camera layers, the layout timeline) | recording | `App/Recording/TakeLayers.swift`, `TakeVoices.swift`, `LayerRules.swift` |
 | Trimming/editing a recording, its separate voices | editor | `App/Editor/EditorViewModel.swift`, `App/UI/SessionDetailContent.swift`, `App/Editor/EditorVoices.swift` |
+| Editor re-compositing a take from its layers ("Edit from layers"), stage 3 layer edits | editor | `App/Editor/LayerRecomposeRules.swift`, `LayerCompositor.swift`, `LayerFrameRebuilder.swift`, `EditorLayers.swift` |
 | Cues / prompter cards | cues | `App/Cues/CuesController.swift`, `CoordinatorController+Cues.swift` |
 | Home, Record view, Sessions pages | ui | `App/UI/ContentView.swift`, `HomeView`, `RecordingsView` |
 | Settings tabs and rows | ui | `App/UI/SettingsView.swift`, `SettingsKit.swift` |
@@ -63,7 +64,7 @@ Read `DESIGN.md` before any visual change.
 - `GLOSSARY.md` holds the agreed words for layouts and visibility; use them in code and UI text.
 - `docs/adr/` records decisions that are hard to reverse; read it before reopening one.
 - `scripts/check.sh`: generate, Debug build and the full tests in one command; `scripts/run-debug.sh`: quit all Greenroom and open this worktree's Debug build.
-- `scripts/render/`: off-screen PNG renders of Layouts, Home panels and light/dark, for UI review without launching the app (`scripts/render/layouts.sh [outdir]`, `home-panels.sh`, `appearance.sh`, `meeting-topbar.sh`, `people.sh`, `self-view.sh`, `stop-video.sh`, `bar-menu.sh`, `scheduled.sh`, `zoom-settings.sh`, `zoom-guide.sh`, `zoom-bar.sh`, `zoom-coach.sh`, `zoom-page.sh`, `youtube.sh`, `youtube-guide.sh`, `voices-chat.sh`, `zoom-purpose.sh`). Also `editor-voices.sh`. Also `record-request.sh`. Also `tile-rec.sh`.
+- `scripts/render/`: off-screen PNG renders of Layouts, Home panels and light/dark, for UI review without launching the app (`scripts/render/layouts.sh [outdir]`, `home-panels.sh`, `appearance.sh`, `meeting-topbar.sh`, `people.sh`, `self-view.sh`, `stop-video.sh`, `bar-menu.sh`, `scheduled.sh`, `zoom-settings.sh`, `zoom-guide.sh`, `zoom-bar.sh`, `zoom-coach.sh`, `zoom-page.sh`, `youtube.sh`, `youtube-guide.sh`, `voices-chat.sh`, `zoom-purpose.sh`). Also `editor-voices.sh`, `editor-layers.sh`. Also `record-request.sh`. Also `tile-rec.sh`.
 - Building alongside another agent: use `scripts/check.sh` (its own derived-data path under `.build/`), never the shared default DerivedData.
 - `Greenroom.xcodeproj` is generated: edit `project.yml` and run `xcodegen generate`.
   `Vendor/ZoomSDK` is gitignored; worktrees need it symlinked in.

@@ -212,6 +212,7 @@ struct ContentView: View {
                 resizeWindow(animated: false)
                 Self.centreWindow()
                 seedingAspect = false
+                if let window = Self.window { Self.setHomeFixed(!onPage, window) }
             }
         }
         // The things that change the window's height. All grow it DOWNWARD
@@ -435,6 +436,8 @@ struct ContentView: View {
 
         homeMounted = true
         pageMounted = true
+        // Home is a fixed size; pages can be resized (owner, 2026-11-29).
+        if !isHome, let window { Self.setHomeFixed(false, window) }
         if !inFlight {
             homeOpacity = isHome ? 0 : 1
             pageOpacity = isHome ? 1 : 0
@@ -453,6 +456,7 @@ struct ContentView: View {
             }
         }
         func finish() {
+            if isHome, let window { Self.setHomeFixed(true, window) }
             homePin = nil
             pagePin = nil
             if let window { Self.setToolbarItemsAlpha(1, in: window, duration: Self.toolbarFadeIn) }
@@ -592,6 +596,15 @@ struct ContentView: View {
     /// its height for the state; on a page, the drag floor - not the page's
     /// opening size, which the user may shrink below.
     private var floorHeight: CGFloat { onPage ? Self.pageMinHeight : preferredWindowHeight }
+
+    /// Home cannot be dragged to another size or zoomed (owner, 2026-11-29: back from Sessions it came
+    /// back stretched, and Home has one right size). Pages can. Greenroom still sets the frame itself.
+    /// Full screen is left alone.
+    static func setHomeFixed(_ fixed: Bool, _ window: NSWindow) {
+        guard !window.styleMask.contains(.fullScreen) else { return }
+        if fixed { window.styleMask.remove(.resizable) } else { window.styleMask.insert(.resizable) }
+        window.standardWindowButton(.zoomButton)?.isEnabled = !fixed
+    }
     private var floorWidth: CGFloat {
         onPage ? Self.pageMinWidth
             : previewShown ? expandedWidth : Self.collapsedWindowWidth
@@ -631,11 +644,10 @@ struct ContentView: View {
             width = animated ? max(content.width, Self.pageWidth) : Self.pageWidth
         } else if previewChange {
             // The card opening or closing moves only the right edge.
-            width = previewShown ? max(content.width, expandedWidth)
-                : max(Self.collapsedWindowWidth, content.width - HomeView.previewExtraWidth(aspect: pictureAspect))
+            width = previewShown ? expandedWidth : Self.collapsedWindowWidth
         } else {
-            width = returningHome ? PreviewFrameRules.returnWidth(remembered: homeWidth, current: content.width, floor: floorWidth)
-                : animated ? content.width : Self.defaultWindowWidth
+            // Home is one fixed size: its width for the preview state, whatever it was before.
+            width = floorWidth
         }
         if let visible { width = min(width, visible.width) }
         // The content view is full-size: it runs under the title bar, so
@@ -759,7 +771,9 @@ struct ContentView: View {
         let delta = HomeView.previewExtraWidth(aspect: new) - HomeView.previewExtraWidth(aspect: old)
         guard abs(delta) >= 1 else { return }
         let content = window.contentRect(forFrameRect: window.frame)
-        var width = max(content.width + delta, expandedWidth)
+        // Home's one size for the new picture shape (Home is not resizable).
+        var width = expandedWidth
+        _ = content
         let visible = (window.screen ?? NSScreen.main)?.visibleFrame
         if let visible { width = min(width, visible.width) }
         // About the centre, as the preview opening and closing are, so a hide

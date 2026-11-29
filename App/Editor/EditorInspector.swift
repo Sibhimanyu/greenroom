@@ -65,7 +65,7 @@ struct InspectorPage: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(InspectorRules.title(subject))
+            Text(title)
                 .font(.system(size: 18, weight: .heavy))
                 .tracking(-0.3)
                 .lineLimit(1)
@@ -78,6 +78,19 @@ struct InspectorPage: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
+    }
+
+    /// A joined take and a marked clip are titled by their own name (P6, m10).
+    private var title: String {
+        switch subject {
+        case .clip:
+            return vm.mergeClips.first(where: { $0.id == vm.selectedMergeID }).map { vm.joinSource(for: $0.url).name }
+                ?? InspectorRules.title(subject)
+        case .markedClip:
+            return vm.selectedMarked?.placed.label ?? InspectorRules.title(subject)
+        default:
+            return InspectorRules.title(subject)
+        }
     }
 
     private var subtitle: String {
@@ -101,7 +114,11 @@ struct InspectorPage: View {
         case .voice:
             return voiceName ?? ""
         case .clip:
-            return vm.mergeClips.first(where: { $0.id == vm.selectedMergeID })?.url.lastPathComponent ?? ""
+            guard let index = vm.mergeClips.firstIndex(where: { $0.id == vm.selectedMergeID }) else { return "" }
+            return vm.joinedTakeLine(index: index)
+        case .markedClip:
+            guard let marked = vm.selectedMarked else { return "" }
+            return "\(vm.joinSource(for: marked.take).name) \u{00B7} \(InspectorRules.rangeLine(marked.placed.start, marked.placed.end))"
         case .layer:
             if let change = vm.selectedCameraChange {
                 return "At \(LaneWords.clock(LayerEditTimes.timeline(change.time, videoStart: vm.layers.videoStart))) \u{00B7} \(CameraChanges.style(change))"
@@ -155,7 +172,8 @@ struct InspectorPage: View {
         case .mark: MarkSections()
         case .music: MusicSections()
         case .voice: VoiceSections()
-        case .clip: ClipSections()
+        case .clip: JoinedTakeSections()
+        case .markedClip: MarkedClipSections()
         case .layer: LayerEditSections(layers: vm.layers)
         }
     }
@@ -429,7 +447,11 @@ private struct PickSections: View {
     var body: some View {
         ForEach(Array(InspectorRules.pickSections.enumerated()), id: \.element.title) { offset, section in
             // The screen and the camera (P4) sit between the whole video and the picture.
-            if offset == 1 { LayerPickSections(layers: vm.layers) }
+            if offset == 1 {
+                // P6 (R87): mark the stretch as a clip of its take, right after what acts on the whole video.
+                MarkAsClipSection()
+                LayerPickSections(layers: vm.layers)
+            }
             InspectorSection(title: section.title) {
                 ForEach(section.actions, id: \.self) { action in
                     row(action)
@@ -754,37 +776,3 @@ private struct VoiceSections: View {
     }
 }
 
-// MARK: - A joined video
-
-private struct ClipSections: View {
-    @EnvironmentObject private var vm: EditorViewModel
-
-    var body: some View {
-        if let index = vm.mergeClips.firstIndex(where: { $0.id == vm.selectedMergeID }) {
-            let clip = vm.mergeClips[index]
-            InspectorSection(title: "This video") {
-                Text(clip.isTrimmed
-                     ? "\(TimeFormatting.clock(clip.trimmedDuration)) of \(TimeFormatting.clock(clip.duration)), trimmed"
-                     : TimeFormatting.clock(clip.duration))
-                    .font(.callout).foregroundStyle(.secondary)
-                Text("Joined after the video, number \(index + 1) of \(vm.mergeClips.count). Drag its ends on the timeline to trim it; [ and ] trim at the playhead.")
-                    .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            InspectorSection(title: "Order") {
-                InspectorRow(icon: "chevron.up", title: "Move earlier", enabled: index > 0) {
-                    vm.moveMergeClip(id: clip.id, up: true)
-                }
-                InspectorRow(icon: "chevron.down", title: "Move later", enabled: index < vm.mergeClips.count - 1) {
-                    vm.moveMergeClip(id: clip.id, up: false)
-                }
-            }
-            InspectorSection(title: "Remove") {
-                DestructiveRow(title: "Take it out of the video", icon: "trash") {
-                    vm.removeMergeClip(id: clip.id)
-                    vm.selectedMergeID = nil
-                }
-            }
-        }
-    }
-}

@@ -32,6 +32,10 @@ struct SessionDetailToolbar: ToolbarContent {
     var onRedo: () -> Void = {}
     var onSave: () -> Void = {}
     var onShare: () -> Void = {}
+    /// While editing (P6, R77): the line under the title and the session's takes to switch to.
+    var takeLine: String?
+    var takeRows: [TakeSwitch.Row] = []
+    var onPickTake: (URL) -> Void = { _ in }
     @Binding var panelHidden: Bool
 
     var body: some ToolbarContent {
@@ -50,7 +54,7 @@ struct SessionDetailToolbar: ToolbarContent {
             ToolbarItem(placement: .navigation) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(model.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text(model.headerMeta).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    EditorTakeSwitcher(line: takeLine ?? model.headerMeta, rows: takeRows, onPick: onPickTake)
                 }
                 .frame(maxWidth: 280, alignment: .leading)
             }
@@ -185,6 +189,8 @@ struct SessionDetailPage<Stage: View, Timeline: View, Work: View, Transcript: Vi
                     onUndo: { editor.undo() }, onRedo: { editor.redo() },
                     onSave: { editor.showExportOptions = true },
                     onShare: { showShare.toggle() },
+                    takeLine: editor.takeLine, takeRows: editor.takeSwitchRows,
+                    onPickTake: { editor.requestTakeSwitch(to: $0) },
                     panelHidden: $panelHidden)
             }
         }

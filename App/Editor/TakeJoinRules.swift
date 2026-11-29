@@ -25,7 +25,9 @@ struct JoinSource: Equatable, Identifiable {
     var depth = 0
     var date: Date = .distantPast
     var hasLayers = false
-    var hasVoices = false
+    /// How many separate voices it saved (0 for none).
+    var voiceCount = 0
+    var hasVoices: Bool { voiceCount > 0 }
     var id: URL { url }
 }
 
@@ -169,6 +171,11 @@ enum JoinChips {
     /// "Take 2 · 10:34 AM", or just the name when there is no time to show.
     static func label(name: String, stamp: String) -> String {
         stamp.isEmpty ? name : "\(name) \u{00B7} \(stamp)"
+    }
+
+    /// The joined take's page line: "10:34 AM \u{00B7} 6:12 \u{00B7} after Take 1".
+    static func pageLine(stamp: String, length: Double, after: String) -> String {
+        [stamp, clock(length), "after \(after)"].filter { !$0.isEmpty }.joined(separator: " \u{00B7} ")
     }
 
     /// One chip per join. The edited take has none: it is first, cannot be moved or taken out, because the saved
@@ -348,7 +355,7 @@ enum ClipRow {
     static func detail(_ action: Action, exported: Bool) -> String {
         switch action {
         case .saveAsVideo:
-            exported ? "Already saved next to the take. Show it in Finder."
+            exported ? "Saved next to the take."
                      : "A new file next to the take, copied as recorded: no quality lost."
         case .removeStretch: "Take it out of this edit."
         }
@@ -389,9 +396,9 @@ enum ClipRow {
     static func markReason(_ check: MarkCheck) -> String? {
         switch check {
         case .ok: nil
-        case .crossesJoin: "The stretch runs over a join. Pick it inside one take."
+        case .crossesJoin: "It runs over a join: pick inside one take."
         case .tooShort: "Pick at least a second."
-        case .notATake: "This is a clip file. Marks belong to a take."
+        case .notATake: "A clip file: marks belong to a take."
         }
     }
 

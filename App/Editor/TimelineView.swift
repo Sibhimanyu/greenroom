@@ -14,7 +14,6 @@ struct EditorTimelineView: View {
     @StateObject private var thumbs = TimelineThumbnails()
     @StateObject private var clipThumbs = MergeClipThumbnails()
 
-    @State private var marks: [SessionClip] = []
     @State private var musicBase: (start: Double, clipStart: Double, clipEnd: Double)?
 
     private let tileHeight: CGFloat = LanePlan.videoHeight
@@ -32,9 +31,6 @@ struct EditorTimelineView: View {
                 clipThumbs.sync(clips: vm.mergeClips.map {
                     (id: $0.id, url: $0.url, duration: $0.duration, count: clipThumbCount(for: $0))
                 })
-            }
-            .task(id: vm.sourceURL) {
-                marks = vm.sourceURL.map { SessionClipStore.load(for: $0) } ?? []
             }
     }
 
@@ -74,9 +70,16 @@ struct EditorTimelineView: View {
         d.cameraMarks = vm.cameraMarks
         d.selectedLayerEdit = vm.selectedLayerEditID
         d.mainTiles = LaneTiles(images: thumbs.images, count: thumbs.count)
-        d.marks = marks.filter { $0.endSeconds > $0.startSeconds }.map {
-            .init(id: $0.id, start: $0.startSeconds, end: min($0.endSeconds, vm.duration), label: "Clip \u{00B7} \($0.durationLabel)")
+        // P6: every take's marks on the one Clips row, and a chip at each join (R81, R85).
+        d.marks = vm.placedMarks.map {
+            .init(id: $0.id, start: $0.start, end: $0.end, label: $0.label, selected: vm.selectedMarkID == $0.id)
         }
+        let selectedJoin = vm.mergeClips.firstIndex { $0.id == vm.selectedMergeID }
+        d.chips = vm.joinChips.map {
+            .init(index: $0.index, label: $0.label, offset: $0.offset, selected: selectedJoin == $0.index,
+                  canMoveEarlier: $0.canMoveEarlier, canMoveLater: $0.canMoveLater)
+        }
+        d.stretches = vm.joinStretches
         if vm.overlayAudioURL != nil, vm.overlayClipLength > 0 {
             let start = vm.timelineTime(forEdited: vm.overlayAudioStart)
             let end = vm.timelineTime(forEdited: min(vm.overlayAudioStart + vm.overlayEffectiveLength, vm.totalEditedDuration))
@@ -157,6 +160,13 @@ struct EditorTimelineView: View {
         a.selectNote = { id in vm.selectAnnotation(id: id) }
         a.selectMusic = { vm.selectMusic() }
         a.selectVoice = { vm.selectVoice(file: $0) }
+        a.selectMark = { vm.selectMarkedClip(id: $0) }
+        a.selectJoin = { index in
+            vm.selectJoin(index: index)
+            vm.seek(to: vm.mergeOffset(upTo: index) + (vm.mergeClips.indices.contains(index) ? vm.mergeClips[index].trimStart : 0) + 0.01)
+        }
+        a.moveJoin = { vm.moveJoin(index: $0, earlier: $1) }
+        a.takeOutJoin = { vm.takeOutJoin(index: $0) }
         a.setNote = { id, s, e in vm.setAnnotationRange(id: id, start: s, end: e) }
         a.selectLayerEdit = { vm.selectLayerEdit(id: $0) }
         a.setLayerEdit = { id, s, e in vm.setLayerEditRange(id: id, start: s, end: e) }

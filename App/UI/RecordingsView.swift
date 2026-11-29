@@ -87,6 +87,8 @@ struct RecordingsView: View {
         var isAnalysed = false
         /// The names given to this session's takes and clips, by file name (session.json).
         var names: [String: String] = [:]
+        /// A session saved from the editor: the session and take it came from (session.json, editor-redesign R88).
+        var editedFrom: EditSource?
         var id: String { folder?.path ?? "__loose__" }
 
         /// Which half of the app made this.
@@ -659,7 +661,26 @@ struct RecordingsView: View {
                          clipOf: TakesAndClips.owner(ofClipFile: clip.url.lastPathComponent, takes: owners),
                          editedFrom: nil)
         }
-        return takeItems + clipItems
+        return takeItems + clipItems + editedItems(of: session)
+    }
+
+    /// Edits saved from this session's takes: each is its own session folder that names its source take
+    /// (`editedFrom`), listed right after that take (editor-redesign R88).
+    private func editedItems(of session: Session) -> [TakeClipItem] {
+        guard let folder = session.folder else { return [] }
+        let candidates = sessions.compactMap { other -> EditedVersions.Candidate? in
+            guard let source = other.editedFrom, let take = other.primaryTake else { return nil }
+            return EditedVersions.Candidate(url: take.url, date: take.date,
+                                            length: thumbnails.durations[take.url].flatMap { $0 > 0 ? $0 : nil },
+                                            customName: other.names[take.url.lastPathComponent], source: source)
+        }
+        return EditedVersions.items(forFolder: folder.lastPathComponent, among: candidates,
+                                    stamp: { $0.formatted(date: .omitted, time: .shortened) })
+    }
+
+    /// The session a video in the list lives in: this one, or an edited version's own session.
+    private func owningSession(of url: URL) -> Session? {
+        sessions.first { $0.takes.contains { $0.url == url } }
     }
 
     private func takeClipRows(_ session: Session) -> [TakeClipRow] {
@@ -791,6 +812,11 @@ struct RecordingsView: View {
         actions.edit = {
             guard let take else { return }
             let at = playhead
+            // The take switcher (editor-redesign R78): Watch follows to the take now being edited.
+            editor.onSwitchTake = { url in
+                if let next = session.takes.first(where: { $0.url == url }) { selection = next }
+                Task { await editor.load(url: url) }
+            }
             coordinator.mainPage = .editor(session.id)
             Task {
                 await editor.load(url: take.url)
@@ -885,10 +911,13 @@ struct RecordingsView: View {
                 rows: takeClipRows(session), playing: selection?.url,
                 exportable: Set(session.recordings.filter { !$0.clips.isEmpty }.map(\.url)),
                 actions: TakeRowActions(
-                    onPick: { play($0, in: session) },
+                    onPick: { url in
+                        // An edited version is its own session: open its page.
+                        if let other = owningSession(of: url), other.id != session.id { open(other.id) } else { play(url, in: session) }
+                    },
                     onRename: { rename($0, to: $1, in: session) },
                     onReveal: { NSWorkspace.shared.activateFileViewerSelecting([$0]) },
-                    onTrash: { url in confirmingDelete = session.takes.first { $0.url == url } },
+                    onTrash: { url in confirmingDelete = allRecordings.first { $0.url == url } },
                     onExportClips: { url in
                         if let take = session.recordings.first(where: { $0.url == url }) { exportAll(for: take) }
                     }))
@@ -1492,7 +1521,8 @@ struct RecordingsView: View {
                            links: metadata.links.sorted { $0.at < $1.at },
                            kind: metadata.kind,
                            isAnalysed: isAnalysed,
-                           names: metadata.names ?? [:])
+                           names: metadata.names ?? [:],
+                           editedFrom: metadata.editedFrom)
         }
 
         // Everything recorded before sessions had folders.

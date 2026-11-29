@@ -59,6 +59,18 @@ struct EditorSupport: ViewModifier {
             } message: {
                 Text("Your trims, removed stretches, effects and extra clips will be lost unless you save them first.")
             }
+            // P6 (R78): another take picked in the switcher while there are edits.
+            .confirmationDialog("Edit another take?",
+                                isPresented: Binding(get: { vm.pendingTakeSwitch != nil },
+                                                     set: { if !$0 { vm.pendingTakeSwitch = nil } })) {
+                Button("Keep Editing", role: .cancel) { vm.pendingTakeSwitch = nil }
+                Button("Discard and Switch", role: .destructive) {
+                    if let url = vm.pendingTakeSwitch { vm.switchTake(to: url) }
+                }
+                Button("Save\u{2026}") { vm.pendingTakeSwitch = nil; vm.showExportOptions = true }
+            } message: {
+                Text("Your edits to this take will be lost unless you save them first.")
+            }
             // Back (the page's button, \u{2318}[, or the Watch switch)
             // arrives here as a request. Esc is not Back (R45).
             .onChange(of: vm.backRequests) { _, _ in handleBack() }
@@ -365,6 +377,9 @@ final class EditorKeyMonitor {
                 vm.removeSpeedSegment(id: id)
             } else if let id = vm.selectedLayerEditID {
                 if vm.selectedCameraChange != nil { vm.removeCameraChange(id: id) } else { vm.removeLayerEdit(id: id) }
+            } else if let index = vm.mergeClips.firstIndex(where: { $0.id == vm.selectedMergeID }) {
+                // P6 (R82): Delete on a selected joined take takes it out of the edit; the file stays.
+                vm.takeOutJoin(index: index)
             } else {
                 return false
             }

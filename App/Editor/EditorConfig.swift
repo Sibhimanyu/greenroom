@@ -61,6 +61,8 @@ enum EditorConfig {
         // The edit is the same kind of session: a Recording stays a Recording
         // (it showed as "Meeting" when kind was left out, owner 2026-11-24).
         if inSession { metadata.kind = SessionMetadata.load(in: parent).kind }
+        // The take it came from, so that session's list shows this edit right after it (editor-redesign R88).
+        metadata.editedFrom = EditSource.of(take: source, recordingsRoot: SessionFolders.recordingsDirectory)
         metadata.save(in: folder)
     }
 }

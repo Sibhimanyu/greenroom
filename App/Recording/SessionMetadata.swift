@@ -46,6 +46,10 @@ struct SessionMetadata: Codable {
     /// or clip with no entry shows its default name. Optional so a folder
     /// written before this existed still reads.
     var names: [String: String]?
+    /// For a session saved from the editor: the session folder and take it was edited from
+    /// (docs/specs/editor-redesign.md R88), so that session's list shows this edit right after its take.
+    /// Optional: older edits and every recorded session have none.
+    var editedFrom: EditSource?
     /// The Thriveni course this session belongs to, when something reliable
     /// says so. Nothing writes it yet (the post sheet is a mock and does not
     /// know its session); the suggested title reads it when present.

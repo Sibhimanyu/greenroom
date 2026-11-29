@@ -31,7 +31,13 @@ struct LaneTimelineData {
         var current = false
         var tiles = LaneTiles()
     }
-    struct Mark: Identifiable { var id: UUID; var start: Double; var end: Double; var label: String }
+    struct Mark: Identifiable { var id: UUID; var start: Double; var end: Double; var label: String; var selected = false }
+    /// P6: a join's chip on the Clips row ("Take 2 \u{00B7} 10:34 AM") at its join point, and the rule through every lane.
+    struct Chip: Identifiable {
+        var index: Int; var label: String; var offset: Double
+        var selected = false; var canMoveEarlier = false; var canMoveLater = false
+        var id: Int { index }
+    }
     struct Music { var start: Double; var end: Double; var name: String; var loops: Bool }
     struct Voices {
         var people: [LaneVoice]
@@ -54,6 +60,10 @@ struct LaneTimelineData {
     var notes: [Note] = []
     var joins: [Join] = []
     var marks: [Mark] = []
+    /// P6: one chip per join, and what each piece fills on the Screen, Camera and Voices lanes.
+    var chips: [Chip] = []
+    var stretches: [JoinStretches.Stretch] = []
+    var joinedStretches: [JoinStretches.Stretch] { stretches.filter { $0.piece > 0 } }
     /// Split marks (B), timeline seconds.
     var splits: [Double] = []
     var music: Music?
@@ -76,7 +86,7 @@ struct LaneTimelineData {
     }
 
     func plan() -> LanePlan {
-        LanePlan.make(hasClips: !marks.isEmpty, noteRows: noteRows.count,
+        LanePlan.make(hasClips: !marks.isEmpty || !chips.isEmpty, noteRows: noteRows.count,
                       voiceCount: voices?.people.count ?? 0, voicesOpen: voices?.open ?? false,
                       layerRows: layersShown ? (layerRows(in: .screen).count, layerRows(in: .camera).count) : nil)
     }
@@ -112,6 +122,30 @@ struct LaneActions {
     /// A click on the music clip, or on a voice's name: the inspector shows its settings (R34).
     var selectMusic: () -> Void = {}
     var selectVoice: (String) -> Void = { _ in }
+    /// P6: a marked clip, and a join's chip (select, move a place, take out of the edit).
+    var selectMark: (UUID) -> Void = { _ in }
+    var selectJoin: (Int) -> Void = { _ in }
+    var moveJoin: (_ index: Int, _ earlier: Bool) -> Void = { _, _ in }
+    var takeOutJoin: (Int) -> Void = { _ in }
+}
+
+/// Diagonal lines: a stretch of a lane that is empty on purpose (a joined take with no layers or voices there).
+struct LaneHatch: View {
+    var color: Color = Color.primary.opacity(0.16)
+    var body: some View {
+        Canvas { context, size in
+            var path = Path()
+            var offset: CGFloat = -size.height
+            while offset < size.width {
+                path.move(to: CGPoint(x: offset, y: size.height))
+                path.addLine(to: CGPoint(x: offset + size.height, y: 0))
+                offset += 7
+            }
+            context.stroke(path, with: .color(color), lineWidth: 1)
+        }
+        .background(Color.primary.opacity(0.04))
+        .clipped()
+    }
 }
 
 private struct ScrollXKey: PreferenceKey {
@@ -202,6 +236,7 @@ struct LaneTimeline: View {
             trimShades(axis: axis, totalHeight: totalHeight)
             removedBands(axis: axis, plan: plan, totalHeight: totalHeight)
             selectionBand(axis: axis, totalHeight: totalHeight)
+            joinRules(axis: axis, totalHeight: totalHeight)
             trimHandles(axis: axis, plan: plan)
             playhead(axis: axis, totalHeight: totalHeight)
             Color.clear
@@ -274,11 +309,13 @@ struct LaneTimeline: View {
                 .foregroundStyle(Brand.text)
                 .padding(.horizontal, 5)
                 .frame(width: x1 - x0, height: LanePlan.clipsHeight, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Brand.green.opacity(0.16)))
+                .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Brand.green.opacity(mark.selected ? 0.32 : 0.16)))
                 .overlay(alignment: .leading) { Rectangle().fill(Brand.green).frame(width: 2) }
+                .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .strokeBorder(mark.selected ? Brand.green : Color.clear, lineWidth: 1.5))
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    actions.setSelection(mark.start...mark.end)
+                    actions.selectMark(mark.id)
                     actions.announce(LaneWords.picked(mark.start...mark.end))
                 }
                 .offset(x: x0, y: top)
@@ -286,9 +323,59 @@ struct LaneTimeline: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityLabel(mark.label)
                 .accessibilityValue(LaneWords.range(mark.start, mark.end))
-                .accessibilityHint("Picks this stretch")
+                .accessibilityHint("Picks this stretch and shows the clip's page")
+            }
+            ForEach(data.chips) { chip in joinChip(chip, axis: axis, top: top) }
+        }
+    }
+
+    /// A join's chip: its name and time, just after the join point. A click selects the joined take (its page lists
+    /// the order); the menu moves it a place or takes it out of the edit (R81, R82).
+    private func joinChip(_ chip: LaneTimelineData.Chip, axis: TimelineAxis, top: CGFloat) -> some View {
+        // Ends at its join (as in m10), over the piece before it, and never wider than that piece: a long name is cut.
+        let x = axis.x(for: chip.offset)
+        let previous = data.chips.last { $0.offset < chip.offset }.map { axis.x(for: $0.offset) } ?? axis.origin
+        let room = max(28, x - previous - 8)
+        return Text(chip.label)
+            .font(.system(size: 10, weight: .bold))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .foregroundStyle(Color(nsColor: .windowBackgroundColor))
+            .padding(.horizontal, 7)
+            .frame(height: LanePlan.clipsHeight - 2)
+            .background(Capsule().fill(chip.selected ? Brand.buttonFill : Color.primary.opacity(0.85)))
+            .contentShape(Capsule())
+            .onTapGesture { actions.selectJoin(chip.index) }
+            .contextMenu {
+                Button("Move earlier") { actions.moveJoin(chip.index, true) }.disabled(!chip.canMoveEarlier)
+                Button("Move later") { actions.moveJoin(chip.index, false) }.disabled(!chip.canMoveLater)
+                Divider()
+                Button("Take out of this edit") { actions.takeOutJoin(chip.index) }
+            }
+            .frame(width: room, alignment: .trailing)
+            .offset(x: x - room - 4, y: top + 1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(chip.selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityLabel(chip.label)
+            .accessibilityValue("Joined at \(LaneWords.clock(chip.offset))")
+            .accessibilityAction(named: "Move earlier") { if chip.canMoveEarlier { actions.moveJoin(chip.index, true) } }
+            .accessibilityAction(named: "Move later") { if chip.canMoveLater { actions.moveJoin(chip.index, false) } }
+            .accessibilityAction(named: "Take out of this edit") { actions.takeOutJoin(chip.index) }
+            .help("Joined here. Click to see this take; right-click to move it or take it out.")
+    }
+
+    /// The 3 pt rule at each join, through every lane.
+    private func joinRules(axis: TimelineAxis, totalHeight: CGFloat) -> some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(data.chips) { chip in
+                Rectangle()
+                    .fill(Color.primary.opacity(0.6))
+                    .frame(width: 3, height: totalHeight - LanePlan.ruler)
+                    .offset(x: axis.x(for: chip.offset) - 1.5, y: pillRow + LanePlan.ruler)
             }
         }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     // MARK: Video
@@ -374,14 +461,10 @@ struct LaneTimeline: View {
                     }
                     .frame(width: w, height: height, alignment: .leading)
                 }
-                if w > 26 {
-                    VStack(spacing: 1) {
-                        Text("\(join.index + 1)").font(.system(size: 11, weight: .bold))
-                        if w > 70 {
-                            Text(LaneWords.clock(join.trimEnd - join.trimStart)).font(.system(size: 9, design: .monospaced))
-                        }
-                    }
-                    .foregroundStyle(.primary)
+                // The join's chip on the Clips row names it (P6); the strip shows only its kept length.
+                if w > 70, join.tiles.count == 0 {
+                    Text(LaneWords.clock(join.trimEnd - join.trimStart)).font(.system(size: 9, design: .monospaced))
+                        .foregroundStyle(.primary)
                 }
             }
             .frame(width: w, height: height)
@@ -495,6 +578,26 @@ struct LaneTimeline: View {
             let top = laneTop(plan, kind)
             let mine = data.layerBlocks(in: lane)
             let packed = data.layerRows(in: lane)
+            // Each joined take's stretch (R83): hatched; "No layers" or "As recorded" on the Screen lane.
+            ForEach(data.joinedStretches, id: \.piece) { stretch in
+                let x0 = axis.x(for: stretch.start)
+                let width = max(2, axis.x(for: stretch.end) - x0)
+                let height = plan.row(kind)?.height ?? 0
+                LaneHatch()
+                    .frame(width: width, height: height)
+                    .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .overlay(alignment: .leading) {
+                        if lane == .screen, let label = JoinStretches.pictureLabel(stretch.picture),
+                           LaneLayout.showsLabel(barWidth: width) {
+                            Text(label).font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                                .lineLimit(1).padding(.leading, 8)
+                        }
+                    }
+                    .offset(x: x0, y: top)
+                    .allowsHitTesting(false)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(JoinStretches.pictureLabel(stretch.picture) ?? "")
+            }
             if lane == .camera {
                 // Where the recording itself changed the look: faint ticks, so a person sees why the camera jumps.
                 ForEach(Array(data.recordedChanges.enumerated()), id: \.offset) { _, time in
@@ -660,6 +763,10 @@ struct LaneTimeline: View {
                 .opacity(separate ? 1 : 0.5)
                 .offset(x: axis.origin, y: top)
                 .accessibilityHidden(true)
+            // Each joined take plays its own meeting sound here (R84).
+            ForEach(data.joinedStretches, id: \.piece) { stretch in
+                meetingSound(stretch, axis: axis, height: LanePlan.voicesHeight).offset(y: top)
+            }
             if voices.open {
                 voiceList(voices: voices, volumes: volumes, axis: axis, plan: plan, header: header,
                           top: top + LanePlan.voicesHeight + LanePlan.gap, mainWidth: mainWidth)
@@ -682,6 +789,14 @@ struct LaneTimeline: View {
                             .frame(width: mainWidth, height: LanePlan.voiceHeight)
                             .offset(x: axis.origin)
                             .accessibilityHidden(true)
+                        // This person's lane is empty over each joined take (R84).
+                        ForEach(data.joinedStretches, id: \.piece) { stretch in
+                            LaneHatch()
+                                .frame(width: max(2, axis.x(for: stretch.end) - axis.x(for: stretch.start)),
+                                       height: LanePlan.voiceHeight)
+                                .offset(x: axis.x(for: stretch.start))
+                                .accessibilityHidden(true)
+                        }
                         voiceHeader(person: person, settings: voices.settings, heard: heard, width: header)
                             .offset(x: scrollX)
                     }
@@ -693,6 +808,27 @@ struct LaneTimeline: View {
         .offset(y: top)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("People")
+    }
+
+    /// A joined take's own mixed sound, on the Voices lane for its stretch only.
+    private func meetingSound(_ stretch: JoinStretches.Stretch, axis: TimelineAxis, height: CGFloat) -> some View {
+        let x0 = axis.x(for: stretch.start) + 2
+        let width = max(4, axis.x(for: stretch.end) - x0 - 2)
+        return HStack(spacing: 4) {
+            Image(systemName: "speaker.wave.2.fill").font(.system(size: 9))
+            if LaneLayout.showsLabel(barWidth: width) {
+                Text(JoinStretches.meetingSound).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+            }
+        }
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 6)
+        .frame(width: width, height: height - 6, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Color.primary.opacity(0.10)))
+        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.primary.opacity(0.18), lineWidth: 0.5))
+        .offset(x: x0, y: 3)
+        .allowsHitTesting(false)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(JoinStretches.meetingSound)
     }
 
     // MARK: Music

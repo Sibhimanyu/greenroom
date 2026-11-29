@@ -110,6 +110,13 @@ final class TakeJoinRulesTests: XCTestCase {
         XCTAssertEqual(chips.map(\.offset), [2930, 3302])
     }
 
+    // Spec: editor-redesign R81
+    func testAJoinedTakesPageSaysWhenItWasRecordedAndWhatItFollows() {
+        XCTAssertEqual(JoinChips.pageLine(stamp: "10:34 AM", length: 372, after: "Take 1"),
+                       "10:34 AM \u{00B7} 6:12 \u{00B7} after Take 1")
+        XCTAssertEqual(JoinChips.pageLine(stamp: "", length: 65, after: "Take 2"), "1:05 \u{00B7} after Take 2")
+    }
+
     // Spec: editor-redesign R82
     func testChipsMoveWithinTheJoinsOnly() {
         let chips = JoinChips.chips([.init(name: "A", stamp: "", offset: 10), .init(name: "B", stamp: "", offset: 20),
@@ -204,7 +211,7 @@ final class TakeJoinRulesTests: XCTestCase {
     func testAMarkedClipOffersSaveThenRemove() {
         XCTAssertEqual(ClipRow.actions.map(ClipRow.title), ["Save as its own video", "Remove this stretch"])
         XCTAssertTrue(ClipRow.detail(.saveAsVideo, exported: false).contains("no quality lost"))
-        XCTAssertTrue(ClipRow.detail(.saveAsVideo, exported: true).contains("Finder"))
+        XCTAssertEqual(ClipRow.detail(.saveAsVideo, exported: true), "Saved next to the take.")
     }
 
     // Spec: editor-redesign R87
@@ -218,7 +225,7 @@ final class TakeJoinRulesTests: XCTestCase {
         XCTAssertEqual(ClipRow.markCheck(pick: 0...100, pieces: pieces, isTake: isTake), .ok(piece: 0, startMs: 0, endMs: 100_000),
                        "a stretch ending on the join is inside the first take")
         XCTAssertNil(ClipRow.markReason(.ok(piece: 0, startMs: 0, endMs: 1)))
-        XCTAssertEqual(ClipRow.markReason(.crossesJoin), "The stretch runs over a join. Pick it inside one take.")
+        XCTAssertEqual(ClipRow.markReason(.crossesJoin), "It runs over a join: pick inside one take.")
     }
 
     // Spec: editor-redesign R87
@@ -226,5 +233,21 @@ final class TakeJoinRulesTests: XCTestCase {
         let ended = at(60)
         let marked = ClipRow.markedAt(takeEnded: ended, takeLength: 3600, markEnd: 600)
         XCTAssertEqual(marked, at(10))
+    }
+}
+
+/// The inspector's pages for P6 subjects (docs/specs/editor-redesign.md R81, R86).
+final class TakeJoinInspectorTests: XCTestCase {
+    // Spec: editor-redesign R86
+    func testAClickedMarkedClipWinsOverItsPickedStretch() {
+        XCTAssertEqual(InspectorRules.subject(InspectorFacts(pick: 10...20, markedClip: true)), .markedClip)
+        XCTAssertEqual(InspectorRules.subject(InspectorFacts(pick: 10...20)), .pick)
+        XCTAssertEqual(InspectorRules.title(.markedClip), "Marked clip")
+    }
+
+    // Spec: editor-redesign R81
+    func testAJoinedTakeIsCalledATake() {
+        XCTAssertEqual(InspectorRules.title(.clip), "Joined take")
+        XCTAssertEqual(InspectorRules.subject(InspectorFacts(pick: 10...20, clipSelected: true, markedClip: true)), .clip)
     }
 }

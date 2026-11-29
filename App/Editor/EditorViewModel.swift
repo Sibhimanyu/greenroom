@@ -67,6 +67,23 @@ final class EditorViewModel: ObservableObject {
     @Published var selectedMusic = false
     @Published var selectedVoiceFile: String?
     @Published var selectedMergeID: UUID?
+    /// P6: a marked clip on the Clips row was clicked (the stretch is picked too); its page offers Save as its own
+    /// video and Remove this stretch.
+    @Published var selectedMarkID: UUID?
+    /// P6: this session's takes and clips, in the Watch list's order and with its names (EditorTakes.swift).
+    @Published var sessionSources: [JoinSource] = []
+    /// P6: other recordings that can be joined, newest first.
+    @Published var otherSources: [JoinSource] = []
+    /// P6: each piece's marked clips (`<take>.clips.json`), by file.
+    @Published var marksByURL: [URL: [SessionClip]] = [:]
+    /// P6: a take picked in the switcher while there are edits: the page asks to save or discard first.
+    @Published var pendingTakeSwitch: URL?
+    /// P6: the "Add a take..." list is open (the transport's button, or the joined take's page).
+    @Published var joinListOpen = false
+    /// P6: Save as its own video, per marked clip.
+    @Published var clipSaves: [UUID: ClipSaveState] = [:]
+    /// P6: what opens another take for editing (the session page sets it: it also moves Watch to that take).
+    var onSwitchTake: ((URL) -> Void)?
     /// The picked-stretch page of the inspector has its speed dial open (the transport's Speed button asks for it).
     @Published var speedPanelOpen = false
     /// 1 = the whole bar fits the window; more zooms the bar in.
@@ -91,6 +108,7 @@ final class EditorViewModel: ObservableObject {
             timelineInputsChanged()
             if playhead > timelineDuration { playhead = timelineDuration }
             rebuildPreviewItemIfNeeded()
+            loadMissingMarks()
         }
     }
     @Published var selectedCutID: UUID?
@@ -453,6 +471,7 @@ final class EditorViewModel: ObservableObject {
         facts.musicSelected = selectedMusic && overlayAudioURL != nil
         facts.voiceSelected = selectedVoiceFile != nil
         facts.clipSelected = selectedMergeID != nil && mergeClips.contains { $0.id == selectedMergeID }
+        facts.markedClip = selectedMarkID != nil && selection != nil
         facts.layerEdit = selectedLayerEditID.flatMap { layers.edits.edit(id: $0)?.kind }
         return facts
     }
@@ -466,6 +485,7 @@ final class EditorViewModel: ObservableObject {
         selectedMusic = false
         selectedVoiceFile = nil
         selectedMergeID = nil
+        selectedMarkID = nil
         selectedLayerEditID = nil
         cameraBoxSelected = false
         viewerHasFocus = false
@@ -917,6 +937,8 @@ final class EditorViewModel: ObservableObject {
             exportMessage = nil
             lastExportURL = nil
             exportName = defaultExportName()
+            pendingTakeSwitch = nil
+            refreshTakes()
             recordingEvents = RecordingEvents.load(for: url)
             showClickRipples = false
             showKeystrokes = false
@@ -1530,6 +1552,11 @@ final class EditorViewModel: ObservableObject {
         cropRect = nil
         mergeClips = []
         clearObjectSelections()
+        pendingTakeSwitch = nil
+        sessionSources = []
+        otherSources = []
+        marksByURL = [:]
+        clipSaves = [:]
         pendingLayerBlur = false
         redrawLayerBlurID = nil
         selection = nil

@@ -22,6 +22,8 @@ enum InspectorSubject: Equatable {
     case music
     case voice
     case clip
+    /// A marked clip on the Clips row, clicked (its stretch is picked too) (R86).
+    case markedClip
     /// A layer edit on the Screen or Camera lane (R59 to R63).
     case layer(LayerEditKind)
 }
@@ -35,6 +37,7 @@ struct InspectorFacts: Equatable {
     var musicSelected = false
     var voiceSelected = false
     var clipSelected = false
+    var markedClip = false
     var layerEdit: LayerEditKind?
 }
 
@@ -47,6 +50,7 @@ enum InspectorRules {
         if facts.musicSelected { return .music }
         if facts.voiceSelected { return .voice }
         if facts.clipSelected { return .clip }
+        if facts.markedClip { return .markedClip }
         if facts.pick != nil { return .pick }
         return .nothing
     }
@@ -62,7 +66,8 @@ enum InspectorRules {
         case .mark(.arrow): "Arrow"
         case .music: "Music"
         case .voice: "Voice"
-        case .clip: "Joined video"
+        case .clip: "Joined take"
+        case .markedClip: "Marked clip"
         case .layer(let kind): LayerBlocks.title(kind)
         }
     }

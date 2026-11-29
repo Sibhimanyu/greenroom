@@ -204,8 +204,6 @@ struct EditorMarkPill: View {
 /// and the zoom (R40). Under 960 pt of column the words drop to icons with their keys.
 struct EditorTransport: View {
     @EnvironmentObject private var vm: EditorViewModel
-    @StateObject private var library = EditorRecordingLibrary()
-    @State private var showJoin = false
     let columnWidth: CGFloat
 
     private var labels: Bool { EditorPageRules.transportShowsLabels(columnWidth: columnWidth) }
@@ -260,8 +258,8 @@ struct EditorTransport: View {
                     .fixedSize()
                     .help("The length of the video Save will make")
             }
-            if let index = vm.playingMergeIndex {
-                Text("Joined video \(index + 1)")
+            if let index = vm.playingMergeIndex, vm.mergeClips.indices.contains(index) {
+                Text(vm.joinSource(for: vm.mergeClips[index].url).name)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Brand.text)
                     .padding(.horizontal, 8).padding(.vertical, 3)
@@ -315,8 +313,10 @@ struct EditorTransport: View {
                 verb("Music", "music.note", enabled: true, help: "The music's settings") { vm.selectMusic() }
             }
             verb("Add a take\u{2026}", "plus.rectangle.on.rectangle", enabled: vm.hasVideo,
-                 help: "Add videos after this one: browse files, or pick from your recordings") { showJoin.toggle() }
-                .popover(isPresented: $showJoin, arrowEdge: .bottom) { joinPopover }
+                 help: "Join another take after this one: this session's takes first, then other recordings") {
+                vm.joinListOpen.toggle()
+            }
+            .greenroomPopover(isPresented: $vm.joinListOpen) { JoinListView(onDone: { vm.joinListOpen = false }).environmentObject(vm) }
         }
     }
 
@@ -347,60 +347,6 @@ struct EditorTransport: View {
         .accessibilityLabel(title)
     }
 
-    // MARK: join
-
-    private var joinPopover: some View {
-        VStack(spacing: 0) {
-            Button {
-                showJoin = false
-                vm.addMergeClipPanel()
-            } label: {
-                Label("Browse Files\u{2026}", systemImage: "folder.fill")
-                    .fontWeight(.semibold)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12).padding(.vertical, 10)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if !library.items.isEmpty {
-                Divider()
-                Text("Your Recordings")
-                    .font(.caption.bold()).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 12).padding(.vertical, 6)
-                ScrollView {
-                    VStack(spacing: 1) {
-                        ForEach(library.items) { item in
-                            Button {
-                                showJoin = false
-                                vm.addMergeClips(urls: [item.url])
-                            } label: {
-                                HStack(spacing: 8) {
-                                    EditorRecordingThumb(url: item.url)
-                                        .frame(width: 56, height: 32)
-                                        .clipShape(RoundedRectangle(cornerRadius: 4))
-                                    Text(item.name).lineLimit(1).truncationMode(.middle)
-                                    Spacer(minLength: 6)
-                                    EditorRecordingDuration(url: item.url)
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
-                                .padding(.horizontal, 10).padding(.vertical, 4)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.bottom, 6)
-                }
-                .frame(height: 320)
-            }
-        }
-        .frame(width: 400)
-        .padding(.vertical, 6)
-        // The library is only refreshed by the editor's empty state; coming straight from a recording it
-        // would still be empty here.
-        .task { library.refresh() }
-    }
 }
 
 // MARK: - The lanes

@@ -9,5 +9,5 @@ stage_layouts
 # MeetingMenuPanel logs through the coordinator.
 printf 'enum CoordinatorController { static func sessionLog(_ s: String) {} }\n' > "$STAGE/LogStub.swift"
 render bar-menu-render bar-menu-main.swift $LAYOUT_FILES "$STAGE/LogStub.swift" \
-  App/UI/MeetingMenuPanel.swift App/UI/MenuPanelPlacement.swift
+  App/UI/MeetingMenuPanel.swift
 finish

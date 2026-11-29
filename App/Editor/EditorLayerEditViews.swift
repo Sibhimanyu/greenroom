@@ -44,11 +44,13 @@ struct LayerPickSections: View {
     }
 
     private var shapeReason: String? {
+        guard layers.access.isUsable else { return nil }   // one reason, under the screen row
         let states = LayerPickRules.shapes.map { vm.layerActionState(.shape($0)) }
         return states.compactMap(\.reason).first ?? states.compactMap(\.note).first
     }
 
     private var backgroundReason: String? {
+        guard layers.access.isUsable else { return nil }
         let states = LayerPickRules.backdrops.map { vm.layerActionState(.background($0)) }
         return states.compactMap(\.reason).first ?? states.compactMap(\.note).first
     }
@@ -59,7 +61,8 @@ struct LayerPickSections: View {
             InspectorRow(icon: icon, title: LayerPickRules.name(action),
                          detail: LayerPickRules.detail(action, access: layers.access),
                          key: LayerPickRules.key(action), enabled: state.enabled, action: run)
-            reasonLine(state.reason ?? state.note)
+            // Not usable: the one reason is shown once, under the first row.
+            if layers.access.isUsable || action == .blurScreen { reasonLine(state.reason ?? state.note) }
         }
     }
 

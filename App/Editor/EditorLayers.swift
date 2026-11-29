@@ -89,6 +89,17 @@ final class EditorLayers: ObservableObject {
 #endif
     }
 
+    /// Off-screen renders only (scripts/render/editor-p4.sh): shows the editor's layer controls for a take that has no
+    /// layer files, by setting what `open(take:)` would have found. Calls no callbacks, writes nothing, never read by the app.
+    func stageForRender(_ found: LayerAvailability, on: Bool, edits staged: LayerEditSet = LayerEditSet(),
+                        sceneIndex staged_index: LayerSceneIndex? = nil, videoStart start: Double = 0) {
+        availability = found
+        editFromLayers = on
+        edits = staged
+        sceneIndex = staged_index
+        videoStart = start
+    }
+
     private static func firstPictureTime(of take: URL) async -> Double {
         guard let track = try? await AVURLAsset(url: take).loadTracks(withMediaType: .video).first else { return 0 }
         return await EditComposition.firstVideoTime(of: track)

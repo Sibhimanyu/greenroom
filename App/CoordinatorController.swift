@@ -571,7 +571,20 @@ final class CoordinatorController: ObservableObject {
     /// The "Zoom recording" group in Settings, Devices (docs/specs/zoom-recording-settings.md).
     lazy var zoomRecordingSettings = ZoomRecordingSettingsStore(
         access: { [unowned self] in loadSecretsIfNeeded(); return zoomAccess },
+        includeMeetingAudio: { [unowned self] in includeMeetingAudio },
         log: { [unowned self] in log($0) })
+
+    /// R8: as Start is pressed, before the meeting begins, make sure the account lets the raw
+    /// recording run (the meeting's audio needs it). Waits at most 4 s so Start is never held up.
+    func ensureZoomLocalRecordingBeforeStart() async {
+        guard includeMeetingAudio else { return }
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { @MainActor [weak self] in _ = await self?.zoomRecordingSettings.ensureLocalRecording() }
+            group.addTask { try? await Task.sleep(nanoseconds: 4_000_000_000) }
+            await group.next()
+            group.cancelAll()
+        }
+    }
 
     /// Settings' choice: true = Sign in with Zoom, false = your own Zoom apps. Set at launch by
     /// `ZoomRouteChoiceRules.initialPrefersSignIn` (a saved choice carries over).
@@ -2337,6 +2350,10 @@ final class CoordinatorController: ObservableObject {
                 // Instant start: the REST create has been running beside the
                 // picture; wait for it under its own island step. A scheduled
                 // start marks Creating meeting and Meeting inside joinAllInOne.
+                // R8 (zoom-recording-settings): every kind of start (instant, scheduled, the
+                // personal room) gets Record to computer files on before the meeting begins.
+                await ensureZoomLocalRecordingBeforeStart()
+                try Task.checkCancellation()
                 if meetingMode == .create { mark(.creating, .active) }
                 switch meetingMode {
                 case .create:

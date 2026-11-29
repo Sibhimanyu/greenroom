@@ -173,6 +173,26 @@ final class ZoomRecordingSettingsRulesTests: XCTestCase {
         XCTAssertEqual(Rules.localCaption, "Needed to record the meeting\u{2019}s audio.")
     }
 
+    // Spec: zoom-recording-settings R8. Owner, 2026-11-29: on is always better for Greenroom and off
+    // gives nothing back, so there is no switch; Greenroom turns it on when the meeting's audio is wanted.
+    func testTurnsLocalRecordingOnOnlyWhenOffAndTheMeetingsAudioIsWanted() {
+        XCTAssertTrue(Rules.turnsOnLocalRecording(.init(localRecording: false, voicePrompt: nil), includeMeetingAudio: true))
+        XCTAssertFalse(Rules.turnsOnLocalRecording(.init(localRecording: true, voicePrompt: nil), includeMeetingAudio: true))
+        XCTAssertFalse(Rules.turnsOnLocalRecording(.init(localRecording: false, voicePrompt: nil), includeMeetingAudio: false))
+        // Zoom did not say: never guess.
+        XCTAssertFalse(Rules.turnsOnLocalRecording(.init(localRecording: nil, voicePrompt: nil), includeMeetingAudio: true))
+    }
+
+    // Spec: zoom-recording-settings R8.3
+    func testLockedOffShowsOneLineWhileReady() {
+        var m = ZoomRecordingSettingsModel()
+        m.loadFinished(.reading(.init(localRecording: false, voicePrompt: .noOne)))
+        XCTAssertNil(m.message)
+        m.localLockedOff = true
+        XCTAssertEqual(m.message, Rules.lockedOffSentence)
+        XCTAssertTrue(Rules.lockedOffSentence.contains("Record to computer files"))
+    }
+
     // Spec: zoom-recording-settings R6.1, R6.2, R6.3
     func testScopeListHasTheTwoSettingsScopes() {
         let read = ZoomScopes.scope(.settingsRead)

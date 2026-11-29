@@ -33,13 +33,8 @@ struct ZoomRecordingGroupView: View {
                 }
             }
             if model.showsControls {
-                VStack(alignment: .leading, spacing: 2) {
-                    Toggle(Rules.localTitle, isOn: Binding(
-                        get: { model.shownLocalRecording },
-                        set: { onChange(.localRecording($0)) }))
-                        .disabled(!model.localEnabled)
-                    Text(Rules.localCaption).font(.caption).foregroundStyle(.secondary)
-                }
+                // No "Record to computer files" switch: Greenroom keeps it on itself while the
+                // meeting's audio is wanted (R8); a line below says so only if Zoom kept it off.
                 Picker(Rules.voiceTitle, selection: Binding(
                     get: { model.shownVoicePrompt },
                     set: { onChange(.voicePrompt($0)) })) {

@@ -82,3 +82,12 @@ The group is always in exactly one of: loading, ready, notConnected, missingPerm
 ## What only the owner can confirm
 
 Add the two scopes to the Zoom app first (see the report). Then: the toggle really changes zoom.us Settings, Recording; a change the account admin locked shows the kept sentence.
+
+## R8. Record to computer files is kept on, not shown (owner, 2026-11-29)
+
+The owner: on is always better for Greenroom, and off gives nothing back, so the switch goes.
+
+- R8.1 There is no "Record to computer files" switch in the group. While "Include the meeting's audio" is on, Greenroom reads the account's `recording.local_recording` and, only when Zoom says false, sends `{"recording":{"local_recording":true}}` and reads it back. Never on a guess (a missing value is left alone). Status: built.
+- R8.2 It runs when the group loads, and as Start is pressed for every kind of start, before the meeting begins, waiting at most 4 seconds so Start is never held up. One log line says it was turned on. The person is never asked. Status: built.
+- R8.3 When Zoom keeps it off after the change, the group shows one line: "Zoom keeps Record to computer files off, so recordings can't include the meeting's audio. Your Zoom admin may have locked it." Status: built.
+- R8.4 "Play voice prompt for" stays: it is a real preference. Status: built.

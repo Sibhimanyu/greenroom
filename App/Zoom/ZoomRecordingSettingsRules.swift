@@ -105,6 +105,13 @@ enum ZoomRecordingSettingsRules {
     static let groupCaption = "Your Zoom account\u{2019}s settings, the same as on zoom.us."
     static let localTitle = "Record to computer files"
     static let localCaption = "Needed to record the meeting\u{2019}s audio."
+    /// R8: Greenroom keeps local recording on itself (there is no switch). Shown only when Zoom kept it off.
+    static let lockedOffSentence = "Zoom keeps Record to computer files off, so recordings can\u{2019}t include the meeting\u{2019}s audio. Your Zoom admin may have locked it."
+
+    /// R8.1: turn it on when the meeting's audio is wanted and Zoom says it is off (never on a guess).
+    static func turnsOnLocalRecording(_ reading: Reading, includeMeetingAudio: Bool) -> Bool {
+        includeMeetingAudio && reading.localRecording == false
+    }
     static let voiceTitle = "Play voice prompt for"
     static let permissionLine = "Greenroom needs permission to read and change your Zoom settings."
     static let notConnectedLine = "Connect Zoom to change these here."
@@ -128,6 +135,8 @@ struct ZoomRecordingSettingsModel: Equatable {
     var state: State = .loading
     /// What Zoom last said.
     var reading = Rules.Reading()
+    /// Greenroom asked Zoom to turn local recording on and Zoom kept it off (R8.3).
+    var localLockedOff = false
 
     /// nil: no Zoom connection to ask.
     mutating func loadFinished(_ answer: Rules.Answer?) {
@@ -196,7 +205,7 @@ struct ZoomRecordingSettingsModel: Equatable {
         case .notConnected: return Rules.notConnectedLine
         case .failed(let why): return why
         case .kept(let sentence): return sentence
-        default: return nil
+        default: return localLockedOff ? Rules.lockedOffSentence : nil
         }
     }
 

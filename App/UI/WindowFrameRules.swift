@@ -13,12 +13,12 @@ enum WindowFrameRules {
         screen(of: home, in: visibleFrames) ?? home
     }
 
-    /// Whether the window's size is the person's to keep, so Greenroom must not resize it. Real full screen
-    /// always is. A zoomed window is only when the person zoomed Home and nothing is changing page: a page
-    /// Greenroom filled reads as zoomed too, and going back Home from it must give Home its size back.
+    /// Whether the window's size is the person's to keep, so Greenroom must not resize it. Only real full
+    /// screen. Home cannot be resized or zoomed (it has one size), and a filled page reads as zoomed, so a
+    /// zoomed window is never the person's: at launch macOS can restore a page's filled frame onto Home,
+    /// which then stayed huge and locked (owner, 2026-11-29 17:01).
     static func keepsUserSize(fullScreen: Bool, zoomed: Bool, onPage: Bool, returningHome: Bool) -> Bool {
-        if fullScreen { return true }
-        return zoomed && !onPage && !returningHome
+        fullScreen
     }
 
     static func pageFrame(from home: NSRect, size: CGSize, visibleFrames: [NSRect]) -> NSRect {

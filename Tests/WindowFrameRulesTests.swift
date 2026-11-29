@@ -222,8 +222,8 @@ final class PreviewToggleFrameTests: XCTestCase {
         // A page filled by Greenroom reads as zoomed: going back Home must still resize.
         XCTAssertFalse(WindowFrameRules.keepsUserSize(fullScreen: false, zoomed: true, onPage: false, returningHome: true))
         XCTAssertFalse(WindowFrameRules.keepsUserSize(fullScreen: false, zoomed: true, onPage: true, returningHome: false))
-        // Home the person zoomed themselves, not changing page: theirs.
-        XCTAssertTrue(WindowFrameRules.keepsUserSize(fullScreen: false, zoomed: true, onPage: false, returningHome: false))
+        // Home cannot be zoomed by the person, so a zoomed Home is a restored page frame: never kept.
+        XCTAssertFalse(WindowFrameRules.keepsUserSize(fullScreen: false, zoomed: true, onPage: false, returningHome: false))
         XCTAssertFalse(WindowFrameRules.keepsUserSize(fullScreen: false, zoomed: false, onPage: false, returningHome: false))
     }
 }

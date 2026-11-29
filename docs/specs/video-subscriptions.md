@@ -4,7 +4,7 @@ One owner for every remote video picture Greenroom draws: the Meeting window's
 stage and tiles, the meeting view windows and the self views. Words follow
 [GLOSSARY.md](../../GLOSSARY.md). Statuses follow [the spec rules](README.md#status).
 
-> **Where this stands (2026-11-29):** a plan, not built. `VideoSubscriptions` and `VideoPlan` do not exist in the code. Version 1.8.4 shipped a smaller fix instead (9ee64ee: code 7 means slow down, never retire a rendering element; one shared subscribe throttle). The evidence below still holds; the design waits on the live probe run (P2) and the owner's go-ahead.
+> **Where this stands (2026-11-29, evening):** the one owner (`VideoSubscriptions`, `VideoPlan`) is still a plan. Built on the existing per-surface code, from the owner's report "the video load up time is sometimes too long": the first ask is the `userid` alone and a tier change waits 4 s (R2.7, E3.12), a code 7 is asked again after 2 s instead of 8 s and never on an element the pixels show drawing (R7.6), closed windows keep their elements warm for 60 s (R12), empty Multi-speaker places say "Waiting for someone to speak" (R13), and every view-window element logs its time to the first drawing (R8.6, `scripts/video-first-drawing.py`). The pure rules are in `App/Zoom/VideoSubscriptionRules.swift` and `VideoDrawing.swift`; see [Status, 2026-11-29](#status-2026-11-29). Version 1.8.4 shipped 9ee64ee before that (code 7 means slow down; one shared subscribe throttle).
 
 Owner decision, 2026-11-26: a proper redesign. Research first, then a live probe
 meeting, then one owner for all video, built test-first. This file holds the
@@ -191,11 +191,41 @@ appear before any subscribe (2026-11-16 17:27:55Z) and on every dark element
 above. (proven) The view's `layer.contents` signature (`layerProbe`, ea7f2c9) has
 never been logged in a meeting. (open; probe)
 
+**E3.12 The refused request is the setResolution made 0 to 2 s after the
+`userid`, and the same request 8 s later is accepted.** (2026-11-29 evening, from
+the log up to 15:42Z, 3,697 lines; fixtures in
+`Tests/Fixtures/video-subscriptions/first-asks.json`, cut by
+`scripts/extract-video-first-ask-fixtures.py`, replayed by
+`VideoFirstAskReplayTests`.) Since 344e42b, 48 remote elements (view windows,
+stage, tiles) made a setResolution. There were 18 refusals, all code 7:
+- 17 came in the same second as a setResolution that returned 0. 16 of those were
+  asked 0, 1 or 2 s after the element's `userid` (whole log seconds, so under
+  3 s); the 17th (T2 #89) at 94 s, in the same second as a new stage element for
+  the same person (T2 #90, the 18th, the only refusal of a `userid` alone).
+  (proven)
+- A setResolution that failed at once (returned 1: own video, or an avatar)
+  was never followed by a refusal. (proven)
+- The refused setResolution asked again on the same element 8 to 10 s after the
+  `userid`, the same tier, was accepted 10 times out of 10, including 720p on the
+  370x333 pt Active speaker view that E3.4 said was too small for it. (proven)
+- Accepted at 0 to 2 s: 24 setResolutions, mostly where the tier asked matched the
+  view's size (the 473 pt Active speaker, the stage). (proven; that a matching
+  tier is no switch is guessed, E2.4)
+So E3.4's reading (the size decides, not the timing) does not hold: the size
+decides whether a setResolution is a switch at all, and the timing decides
+whether a switch is refused. Zoom counts the `userid` and a setResolution as two
+subscription requests and refuses the second when it comes too soon. (guessed
+from the above; the window lies between 3 and 8 s, P8 would measure it)
+What this cost (`scripts/video-first-drawing.py --since 2026-11-23T07:36`): of 23
+view-window elements, 12 drew after the first request (about 1 s); 6 were refused
+and drew only after the 8 s wait (8 to 10 s); 5 were closed by the owner while
+still refused.
+
 ### E4. Answers
 
 | Question | Answer | Mark |
 | --- | --- | --- |
-| What code 7 means | Zoom saw a second subscription request for an element (or user) too soon. Counted: setting `userid`, `subscribeVideo`, a resolution switch, and an unsubscribe. A `setResolution` that matches the size the SDK already chose is not a switch. | documented (E1.3, E2.4), proven for explicit asks (E3.2) and for 720p on small views (E3.3); the window length is not known |
+| What code 7 means | Zoom saw a second subscription request for an element (or user) too soon. Counted: setting `userid`, `subscribeVideo`, a resolution switch, and an unsubscribe. A `setResolution` that matches the size the SDK already chose is not a switch. Asked 0 to 2 s after the `userid` a switch is refused; asked 8 s after, accepted. | documented (E1.3, E2.4), proven for explicit asks (E3.2) and for setResolution right after `userid` (E3.12); the window is between 3 and 8 s |
 | Per-client 720p/1080p limits | 1 x 1080p, or 2 x 720p, never 1080p with 720p. | documented (E2.1) |
 | Total subscriptions | 4 x 360p, 17 x 180p, 34 x 90p, weighted (360p = 8 x 90p, 180p = 2 x 90p); own video is free. | documented (E2.1); the shared pool is guessed |
 | One user in two elements | Allowed; each counts against the limits. | documented (E2.5), proven to draw (E3.8) |
@@ -359,6 +389,13 @@ which finds the place by element. No other routing exists.
 | R9 | What each surface stops doing | P5, P6 | planned |
 | R10 | Replay tests for every case logged this week | P3 | planned |
 | R11 | The live probe, DEBUG only | P1 | built (see Probe) |
+| R2.7 | The first ask is the `userid`; a tier change waits 4 s | fix | built |
+| R5.2 | The size tier in backing pixels, never asked above it | fix | built (pixels or points still waits on P2) |
+| R6.2, R6.3 | The drawing check for view windows, and its presumed fallback | fix | built |
+| R7.6 | Code 7 is asked again after 2 s, never on a drawing element | fix | built |
+| R8.6 | Time to the first drawing, logged and summarised | fix | built |
+| R12 | Warm elements for closed windows | fix | built |
+| R13 | Empty Multi-speaker places | fix | built |
 
 **R1. One owner.** ([ADR 0005](../adr/0005-one-owner-for-video-subscriptions.md))
 - R1.1 Only `VideoSubscriptions` and its driver call `createNormalVideoElement`,
@@ -390,6 +427,23 @@ which finds the place by element. No other routing exists.
   E3.6; own video is free, E2.1).
 - R2.6 A new person in the same place is the same element with a new `userid`
   (one request), at most once every 2 s per place (kept from 64cc2e1).
+- R2.7 (2026-11-29, E3.12; replaces R2.2's open question for elements whose data
+  type is not None when on screen) An element's first request is the `userid`,
+  set when it is made: the view's size picks the tier (R5.2). Once the view is in
+  a visible window the place gets a plan (`VideoFirstAsk.plan`):
+  - the size tier is at or below the place's tier (R5.3): nothing more is ever
+    asked (`sizeOnly`). The Active speaker at 333 pt (666 px, 360p) and the
+    Multi-speaker place at 252 pt (504 px, 360p) are this case;
+  - the size tier is above it (the budget wants less, or the view is 850 px or
+    taller, 1080p, R5.1): one setResolution down to the place's tier, no earlier
+    than `lowerAfter` = 4 s after the `userid` (`lower`). Until then the element
+    draws at its size tier.
+  - Own video: `sizeOnly`, never a setResolution (R2.5).
+  The explicit path (data type None on screen: setResolution, then
+  `subscribeVideo`) is unchanged (R2.3). Gallery tiles wish 180p from 180 px tall
+  (`VideoBudget.galleryTier(tileHeightPixels:)`), so a 154 pt tile on a Retina
+  screen is `sizeOnly`. Applies to the view windows, the Meeting window's stage and
+  its tiles. Tests: `VideoSubscriptionRulesTests`, `VideoFirstAskReplayTests`.
 
 **R3. App-wide pacing.** (E2.4, E3.4, E3.10)
 - R3.1 One queue for every request in the app. A request waits until 0.5 s after
@@ -415,9 +469,10 @@ which finds the place by element. No other routing exists.
   the smaller tiers share 34 units with 360p = 8, 180p = 2, 90p = 1. Priority
   order as `VideoBudget` today (Active speaker and spotlight first, self view last);
   a place already holding a tier keeps it.
-- R5.2 The size tier of a host, from its height in backing pixels: 720 px or more
+- R5.2 The size tier of a host, from its height in backing pixels: 850 px or more
+  1080p (a level only, never kept, R5.1), 720 px or more
   720p, 360 or more 360p, 180 or more 180p, else 90p (E2.2; points or pixels waits
-  on probe P2). A place is never given a tier above its size tier ("a bigger
+  on probe P2; `VideoSizeLevel`). A place is never given a tier above its size tier ("a bigger
   resolution may cause subscribing fail", E2.3). So a 333 pt Active speaker view on
   a Retina screen gets 360p, not the 720p that was refused six times.
 - R5.3 A place's tier is the lower of its size tier, its wish (the surface's `tier`
@@ -464,6 +519,14 @@ which finds the place by element. No other routing exists.
   missing from the screenshot) or costs too much, the fallback is "presumed
   drawing": data type Video and no refusal for 3 s, logged as `presumed`, never as
   `drawing`.
+- R6.5 (2026-11-29, built for the view windows only) The check of R6.2 runs once a
+  second from the view windows' tick while an element's data type is Video and it
+  is not known to draw, at most `VideoDrawWatch.maxSamples` = 10 samples per run.
+  Only our own window is read, and only when screen recording is already allowed
+  (`CGPreflightScreenCaptureAccess`, which never asks). Drawing means movement
+  between two lit samples (a dark place turning into an avatar is not video). A
+  refusal starts a new run. Without the pixels, R6.3's presumed is logged.
+  `ZoomMeetingSDKClient+VideoDraw.swift`, `VideoDrawWatch`.
 - R6.4 A place that is `requested` or `retrying` shows "Waiting for video"; `cameraOff`
   shows the name and avatar; `givenUp` shows "Video could not start". No surface
   decides these on its own.
@@ -471,7 +534,8 @@ which finds the place by element. No other routing exists.
 **R7. Recovery.** (E3.5, E3.7, T2)
 - R7.1 A refused or dark place waits W = 8 s (kept from ea7f2c9 until probe P8
   gives the shortest wait that works), longer under a run of refusals (2, 4, 8, 16,
-  32 s, the existing backoff; never shorter than W).
+  32 s, the existing backoff; never shorter than W). Since 2026-11-29 W is for
+  real refusals and for a code 7 after its quick retries are used (R7.6).
 - R7.2 One retry on the same element, and only when the refused request was a
   `setResolution`: it is asked again at the place's tier, which R5.2 has by then
   lowered to the size tier. Any other refusal goes straight to a fresh element.
@@ -482,6 +546,19 @@ which finds the place by element. No other routing exists.
   with `release`.
 - R7.5 Never a second `subscribeVideo(YES)` on a live element (R2.3), never a
   rebuild of a drawing place, never a retry inside W.
+- R7.6 (2026-11-29, E3.12; amends R7.1 and R7.5 for code 7) Code 7 means "slow
+  down", not "no". After a code 7 the place waits `quickRetryWait` = 2 s (R3.2's
+  per-element spacing), not W, at most `maxQuickRetries` = 3 times in a row; then
+  the patient path (W = 8 s, R7.1). Real refusals (any other code) wait W as
+  before. What is asked again depends on what was refused (the element's last
+  request, `ElementWatch.refusedRequest`): only a refused setResolution takes the
+  quick path, asked again on the same element. A refused `userid` or subscribe
+  waits W and then gets a fresh element (R7.2), because the stage and the tiles
+  have no drawing check and a drawing place is never rebuilt (R7.5); it happened
+  once since 344e42b (T2 #90). An element
+  the pixel check sees drawing (R6.5) is never retried or rebuilt, and its refused
+  tier change is not asked again; the refusal is forgotten and logged. Each
+  refusal line names `refused=` and `sinceRequest=`.
 
 **R8. Logging.** One prefix, `Video:`, in `Greenroom-video.log`, key=value pairs.
 - R8.1 Every request: `Video: request place=view/activeSpeaker/stage el=7e2880
@@ -494,6 +571,15 @@ which finds the place by element. No other routing exists.
   state and tier, and the budget in use.
 - R8.5 The log keeps working with `refusals.py`'s successor: the replay fixtures
   of the next week are cut from these lines.
+- R8.6 (2026-11-29, built for the view windows) Time to video. Each view-window
+  element logs once `first drawing key=... after=1.84s via=pixels reused=false
+  requests=1 refusals=0 tier=360p viewPx=...`, the seconds from made (or taken
+  back warm) to the first drawing verdict; `presumed video ... via=dataType` for
+  the fallback; `no drawing seen` when a run of samples ends without one. Each plan
+  logs `plan=sizeOnly(...)` or `plan=lower(...)` with `viewPx` and `sinceUser`.
+  `scripts/video-first-drawing.py [log] [--since ...]` summarises them per window
+  kind (median, p90, max) and, for logs from before, estimates the time to the
+  last request Zoom did not refuse.
 
 **R9. What each surface stops doing.** Each change deletes code; nothing is moved
 beside it.
@@ -547,6 +633,39 @@ supports (E4) and the test says so. The rebuild must pass all of these:
 | RT18 | RT18 2026-11-25 12:37:53 to 12:38:40 | self view opened and closed 5 times, 1 to 15 s apart | one `userid` per open, no `setResolution`, every release cleans |
 
 After the live probe, its own log becomes fixtures too (one per scenario case).
+
+**R12. Warm elements.** (2026-11-29; built for the view windows) Opening the same
+window again, or another showing the same person, should not ask Zoom again.
+`WarmVideoPool` (pure, `VideoSubscriptionRules.swift`), held by `ViewVideoStore`.
+- R12.1 When a window closes or hides, or a place leaves its window (a Gallery
+  page turn, a Multi-speaker place emptied), an element that was showing video
+  (drawing, or presumed) and is not refused or given up is parked: its view leaves
+  every window, it stays subscribed, nothing is asked. Anything else is released
+  as before. A warm element that Zoom refuses is released.
+- R12.2 A place for the same person whose plan would hold exactly the warm
+  element's tier takes it back with no request (the size and the budget must give
+  the same tier: a different tier would be a setResolution on a drawing element,
+  and upward ones wait on probe P3, R5.4). Logged `reused warm`.
+- R12.3 Released after `WarmVideo.keepFor` = 60 s, when the person leaves the
+  meeting, at the meeting's end, and beyond `WarmVideo.maxEntries` = 6 (the oldest
+  first).
+- R12.4 Warm elements count against the R5 budget at the tier they hold, below
+  every live place: when a live place (a view window's, or the Meeting window's
+  stage) would get less than it would with no warm elements, the oldest warm ones
+  are released until it does not. They are not lowered to a smaller tier while
+  warm: that would be a request on close and a refused-or-new element on reopen.
+- R12.5 Moving an element into another window is not proven to keep it drawing
+  (the Meeting window does it on a form change, never checked). A reused element
+  that a whole run of samples (R6.5) never sees drawing is replaced by a fresh one.
+- Tests: `WarmVideoPoolTests`, `VideoSubscriptionRulesTests.testReusedElementThatNeverDrawsIsReplaced`.
+
+**R13. Empty Multi-speaker places.** (2026-11-29; owner report: one tile with
+video, the other blank) When fewer people have spoken than the window has places,
+the empty places keep their place and show "Waiting for someone to speak" in the
+window's quiet line style (13 pt medium, `MeetingTheme.secondaryTextNS`).
+Chosen over using only the filled places: the layout never moves when someone
+speaks, so no place is resized across a size tier (a request, R2.1) and no
+picture jumps. `MultiSpeakerEmptyPlaces`, `MeetingViewRulesTests`.
 
 ## Probe
 
@@ -635,6 +754,24 @@ except the log file.
 
 If something goes wrong, press Stop, then close the window. The meeting itself is
 not touched by the probe.
+
+## Status, 2026-11-29
+
+Built and tested (CHECK OK), not yet seen in a meeting:
+
+| Rule | Where | Needs a live meeting to confirm |
+| --- | --- | --- |
+| R2.7 first ask | `VideoFirstAsk`, `paceSubscribe`/`paceLowering` (view windows, stage, tiles) | that a `sizeOnly` element draws at once (as the 473 pt cases did); that a `lower` setResolution 4 s after the `userid` is accepted; that a 1080p-sized view for 4 s does not refuse another 720p place |
+| R7.6 quick retry | `ElementWatch.noteRefusal`, `ElementRecovery.decide` | that a code 7 asked again 2 s later is accepted (the logs show only 8 s) |
+| R6.5, R8.6 drawing check, time to video | `ZoomMeetingSDKClient+VideoDraw.swift`, `VideoDrawWatch` | that the window screenshot sees the SDK's Metal layer (R6.3); run `scripts/video-first-drawing.py --since <meeting>` after it |
+| R12 warm elements | `WarmVideoPool`, `parkViewVideo`, `takeWarmViewElement` | that an element moved to another window keeps drawing (R12.5 replaces it if not) |
+| R13 empty places | `MultiSpeakerEmptyPlaces`, `MeetingViewContent.layoutGhosts` | how it looks |
+
+Expected time to video, from the log (E3.12): before, about 1 s when nothing was
+refused and 8 to 10 s for the half that were; after, about 1 s for both, since
+the refused request is not made in the first seconds and a refusal costs 2 s, not
+8. Not covered: the Meeting window's stage and tiles get R2.7 and R7.6 but no
+drawing check or time-to-video line; the full owner (R1, R9) is still a plan.
 
 ## Phases
 

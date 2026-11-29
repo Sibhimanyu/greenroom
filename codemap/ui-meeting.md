@@ -40,9 +40,9 @@ Greenroom's own meeting UI (Zoom runs in custom-UI mode, the only mode: the SDK 
 ### MeetingVideo/ (view windows)
 | path | owns | key types |
 |---|---|---|
-| MeetingVideo/MeetingViewWindow.swift (705) | One panel per view; registry and one-second tick; video budget, cover/release rules, black-window fallback, Spotlight pick | `MeetingViewPanel`, `MeetingViewWindowController`, `MeetingViewWindows` (`configure`, open/close, `menuState`, `pickerMenuEntries`, `owns`) |
-| MeetingVideo/MeetingViewContent.swift | What a view window draws from a snapshot | `MeetingViewSnapshot`, `MeetingViewSlotPlan`, `MeetingViewContentView`, `ShareChoice` |
-| MeetingVideo/MeetingViewRules.swift | Pure: modes, share layouts, split, prefs, tile filter/plan, grid/strip maths | `MeetingViewMode`, `MeetingShareLayout`, `MeetingSplit`, `MeetingViewPrefs`, `MeetingTilePlan`, `MeetingVideoLayout.gallery/strip/multiSpeaker` |
+| MeetingVideo/MeetingViewWindow.swift (705) | One panel per view; registry and one-second tick; video budget (warm elements counted and trimmed, video-subscriptions R12), cover/release rules (closing parks elements warm), the drawing check (`checkViewVideoDrawing`), black-window fallback, Spotlight pick | `MeetingViewPanel`, `MeetingViewWindowController`, `MeetingViewWindows` (`configure`, open/close, `menuState`, `pickerMenuEntries`, `owns`) |
+| MeetingVideo/MeetingViewContent.swift | What a view window draws from a snapshot; Multi-speaker's empty places say "Waiting for someone to speak" (`layoutGhosts`, R13); Gallery tiles wish their tier from their height in pixels | `MeetingViewSnapshot`, `MeetingViewSlotPlan`, `MeetingViewContentView`, `ShareChoice` |
+| MeetingVideo/MeetingViewRules.swift | Pure: modes, share layouts, split, prefs, tile filter/plan, grid/strip maths, empty Multi-speaker places | `MeetingViewMode`, `MeetingShareLayout`, `MeetingSplit`, `MeetingViewPrefs`, `MeetingTilePlan`, `MeetingVideoLayout.gallery/strip/multiSpeaker`, `MultiSpeakerEmptyPlaces` |
 | MeetingVideo/VideoTiles.swift | Tile = SDK video view + chrome; right-click Spotlight; a tile of the owner (the Self view window) wears the "You" tile's look (`SelfViewRules.tile`: corner mark, Video stopped name) | `MeetingViewPerson`, `MeetingVideoTile` |
 | MeetingVideo/HandsUpPanel.swift | Hands up list (waiting room on top) | `HandsUpContent`, `HandsUpPanel`, `HandsUpView` |
 | MeetingVideo/ShowOnShareViews.swift | The eye switch only (the amber edge, its label and the one-time island toast were removed 2026-11-25) | `ShowOnShareSwitch` |

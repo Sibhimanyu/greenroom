@@ -21,6 +21,10 @@ design now. Builds on [personal-room-settings.md](personal-room-settings.md).
   Save) is the primary button in `Brand.buttonFill`, dimmed while disabled.
 - R1.4 Words say "the meeting" or "everyone", never "class". The name hint is
   "e.g. Weekly team sync".
+- R1.5 A sheet sits centred top-to-bottom on the screen: the window it hangs
+  from moves so the sheet is in the middle and follows it as it grows, the
+  window's top never leaves the screen, and the window goes back where it was
+  when the sheet closes. A sheet never runs past the Dock (owner, 2026-11-29).
 
 ### R2. Reading Zoom's answer
 

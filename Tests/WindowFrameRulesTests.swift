@@ -226,4 +226,37 @@ final class PreviewToggleFrameTests: XCTestCase {
         XCTAssertFalse(WindowFrameRules.keepsUserSize(fullScreen: false, zoomed: true, onPage: false, returningHome: false))
         XCTAssertFalse(WindowFrameRules.keepsUserSize(fullScreen: false, zoomed: false, onPage: false, returningHome: false))
     }
+
+    // Spec: meeting-edit-sheets R1.5
+    func testATallSheetMovesHomeUpSoTheSheetIsCentred() {
+        let visible = NSRect(x: 0, y: 80, width: 1600, height: 820)       // Dock at the bottom
+        let home = NSRect(x: 200, y: 380, width: 1100, height: 440)       // top at 820
+        let sheet = NSRect(x: 430, y: 60, width: 640, height: 700)       // top 760: hangs 60 below Home, bottom under the Dock
+        let f = WindowFrameRules.parentFrameCentringSheet(parent: home, sheet: sheet, visible: visible)
+        let movedSheetTop = sheet.maxY + (f.maxY - home.maxY)
+        XCTAssertLessThanOrEqual(f.maxY, visible.maxY)
+        XCTAssertGreaterThanOrEqual(movedSheetTop - sheet.height, visible.minY)
+        XCTAssertEqual(f.size, home.size)
+        XCTAssertEqual(f.minX, home.minX)
+    }
+
+    // Spec: meeting-edit-sheets R1.5
+    func testAShortSheetIsCentredTopToBottom() {
+        let visible = NSRect(x: 0, y: 0, width: 1920, height: 1080)
+        let home = NSRect(x: 600, y: 100, width: 600, height: 400)       // low on the screen
+        let sheet = NSRect(x: 640, y: 140, width: 520, height: 300)       // hangs 60 below the top
+        let f = WindowFrameRules.parentFrameCentringSheet(parent: home, sheet: sheet, visible: visible)
+        let movedSheet = sheet.offsetBy(dx: 0, dy: f.minY - home.minY)
+        XCTAssertEqual(movedSheet.midY, visible.midY, accuracy: 1)
+    }
+
+    // Spec: meeting-edit-sheets R1.5
+    func testTheParentsTopNeverLeavesTheScreen() {
+        let visible = NSRect(x: 0, y: 0, width: 1920, height: 1080)
+        let home = NSRect(x: 600, y: 300, width: 600, height: 400)
+        let sheet = NSRect(x: 640, y: -360, width: 520, height: 1000)     // taller than fits below the hang
+        let f = WindowFrameRules.parentFrameCentringSheet(parent: home, sheet: sheet, visible: visible)
+        XCTAssertEqual(f.maxY, visible.maxY)
+        XCTAssertEqual(WindowFrameRules.sheetHeightCap(hang: 60, visible: visible), 1020)
+    }
 }

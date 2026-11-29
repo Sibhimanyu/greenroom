@@ -428,6 +428,8 @@ targets:
       - path: App/Zoom/ZoomRouteChoiceRules.swift
       - path: App/Zoom/ZoomSignInAvailability.swift
       - path: App/Zoom/ZoomGuideFlowRules.swift
+      - path: App/Zoom/ZoomGuideStartRules.swift
+      - path: App/Zoom/ZoomPurposeRules.swift
       - path: App/Zoom/ZoomProfile.swift
       - path: App/Zoom/ZoomSetupCheckRules.swift
       - path: App/Zoom/ZoomCheckActionRules.swift

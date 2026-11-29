@@ -141,6 +141,13 @@ struct SetupStep: Equatable {
     var place: ZoomMarketplacePage?
     var status: String?
     var cta: CallToAction
+    /// A purpose step (`ZoomPurposeRules`) words its main button itself, offers a second one, and lists names to copy.
+    var label: String? = nil
+    var secondary: String? = nil
+    var copyable: [String] = []
+
+    /// The main button's words: the step's own, else the call to action's.
+    var buttonText: String? { label ?? cta.buttonLabel }
 }
 
 extension CallToAction {
@@ -183,7 +190,7 @@ extension SetupStep {
 
     /// What the coach draws for this step.
     var coach: CoachDrawing {
-        CoachDrawing(control: cta.control, counter: counter, title: title, why: why, status: status ?? cta.instruction, button: cta.buttonLabel)
+        CoachDrawing(control: cta.control, counter: counter, title: title, why: why, status: status ?? cta.instruction, button: buttonText)
     }
 }
 
@@ -266,6 +273,9 @@ struct SetupFacts: Equatable {
     var checkRunning = false
     var snapshot: ZoomPageSnapshot?
     var answers = SetupAnswers()
+    /// Apps the setup page already shows Done (`ZoomGuideStartRules.doneApps`): done for every step of theirs
+    /// unless the latest valid check names a fix for that step.
+    var doneApps: Set<ZoomApp> = []
 }
 
 /// What Check Zoom setup says to fix in one app, in the places Zoom keeps them.
@@ -392,6 +402,7 @@ enum ZoomSetupFlow {
             if c.passed { return true }
             if let fix = fix(ofStep: n), c.fixes.contains(fix) { return false }
         }
+        if f.doneApps.contains(app) { return true }
         let a = e.app(app)
         switch n {
         case 1: return a.id != nil

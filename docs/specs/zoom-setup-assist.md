@@ -213,6 +213,30 @@ Owner live tests, 2026-11-27. **Name dialog:** Do this step carries on through Z
 
 Status: built (`ZoomActorRulesTests`, `ZoomCoachRulesTests`, `ZoomKeyReaderScriptTests`; the actor harness covers a mock of the S2S credentials rows, the hover card, the Information page and the name dialog); untested live (the real S2S pages were not reachable from this account when checked).
 
+### R20. A check line's button opens the Zoom window with a purpose
+
+Bug 2026-11-29 (owner, with screenshots). Settings > Zoom > Check Zoom setup listed two missing scopes on the Hosting app, and **Open Scopes page** opened the Zoom window at the right page (the Hosting app's Scopes, "Add scopes" visible) while its bar and card said "Step 1 of 8 \u00B7 Create the meeting app". The setup page said "Meeting app: Done". Cause: `performZoomCheckAction` passed `action.zoomPart` to `ZoomSetupAssist.open(_:part:)`, which ignored it, and the guided flow then picked its step from a brand new session with no evidence, so it started at step 1. Owner: "the guide is stray, not aligned with what we are trying to do."
+
+Now the window can be opened FROM a check line, with a **purpose** (`ZoomPurpose`, pure `ZoomPurposeRules`). While a purpose is active the bar and the card show the purpose's step instead of the derived guided step:
+- **Missing scopes** (Open Scopes page): title "Add 2 permissions to the Hosting app" (the count of the missing names; "Add 1 permission" for one); body "Missing: <the exact names>. Click Add scopes, search each name, tick it, click Done, then Save."; the bar has **Copy scope** (a menu: each name, and "Copy all"), the green **Add them for me** (the existing Set up for me scope step, `ZoomSetupFlow.scopesPlan(missing:)`, for just those names; it needs the Scopes page, so away from it the button is **Open Scopes**) and **Check again**.
+- **App Credentials** (Open App Credentials): "Copy the keys from the Hosting app" (or Meeting app), button **Copy them for me** (the existing keys plan for that app) and Check again.
+- **Activation** (Open the app, Server-to-Server): "Turn on the Hosting app", button **Turn it on for me** (the existing Activate plan) and Check again. The General app's "Open the app" has no purpose of its own.
+- No purpose is made without a known app ID (the window then goes to Created apps and the normal guided flow runs).
+
+**Check again** runs Check Zoom setup. When nothing is left the card says "Done. Greenroom has the permissions." (keys: "Done. Greenroom has the keys."; activation: "Done. The app is on.") with **Close**, which closes the window and leaves the Settings page as it was. When something is left the card keeps the purpose, lists what is still missing (scopes) or says what Zoom still reports (the check line's detail).
+
+The purpose ends, and the normal guided flow takes over, when: the person goes to a page of another app or to a page with no app (Created apps, the other kind of app, sign-in), after it has first arrived at its own app's page (the window may still show the old page for a moment); the person presses Set up for me or Guide me; or the window closes. A purpose never shows "Create the meeting app".
+
+**Show me where** (`.showGuide(.s2sScopes)`) opens the setup guide (not the Zoom window) at the Hosting app's scope list inside "Enter the keys yourself" (`ZoomConnect.opensManual`, `ZoomGuideFlowRules.part(for:)`); it was checked and stays as is.
+
+### R21. The guided flow never starts at a part that is Done
+
+The same bug without a purpose: with the Meeting app "Done" on the setup page, "Guide me" or a Zoom window opened any other way started at step 1. The flow's session starts empty, so `ZoomSetupFlow.step(for:)` saw no app and no keys. Now the session starts with what the app already knows (`ZoomGuideStartRules`, pure): the remembered app IDs seeded into the evidence (so "create the app" is done for an app whose ID is known), the last Check Zoom setup's lines seeded as the session's checks (`seedChecks`), and the apps whose keys are all filled and whose ID is known passed in as `SetupFacts.doneApps`, which count as done for every step of that app unless the latest valid check names a fix for that step (so a check that found missing scopes lands on "Add the permissions", and a part showing "Needs a fix" is steered by the check's own fix). The first step shown is therefore the first of a part that is not Done. An app with no known ID is never skipped (its steps need the address).
+
+Acceptance: `ZoomPurposeRulesTests` (purpose from action, step content and counts, the buttons, Check again outcomes, when the purpose ends), `ZoomGuideStartRulesTests` (seed, done apps, the step the flow returns with the Meeting app Done, a check fix still wins), and `ZoomCheckActionRulesTests`/`ZoomGuideFlowRulesTests` rows for Show me where. Off-screen renders: `scripts/render/zoom-purpose.sh`.
+
+Status: built; untested live.
+
 ## Plan
 
 1. Pure rules first, red then green: R2, R4 URLs, R3, R5 decide, R1 placement, R7.

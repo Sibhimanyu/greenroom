@@ -7,6 +7,7 @@
 //  LayerRecomposeRules.swift; this object gathers the facts off the main thread and holds the answer.
 //  The switch is not saved (R2.1): every take opens with it off.
 //
+import AVFoundation
 import Foundation
 
 @MainActor
@@ -25,6 +26,15 @@ final class EditorLayers: ObservableObject {
     @Published private(set) var edits = LayerEditSet()
     /// One line when the saved edits could not be used (R17.3).
     @Published private(set) var editsNote: String?
+    /// Editing facts (P4), read when a take opens: where the take's first picture sits on the MP4's clock (the gap
+    /// between the editor's clock and the layers' clock, `LayerEditTimes`), and the scenes the recording went
+    /// through (for "no person cut-out here" and the ticks on the Camera lane).
+    private(set) var videoStart = 0.0
+    private(set) var sceneIndex: LayerSceneIndex?
+
+    /// What the editor's controls see: no layers, not usable, or usable with the switch on or off.
+    var access: LayerAccess { LayerAccess(availability, on: editFromLayers) }
+
     /// Called after the edits changed (the preview's video composition is made again).
     var onEditsChange: (() -> Void)?
 
@@ -62,11 +72,26 @@ final class EditorLayers: ObservableObject {
             let loaded = await Task.detached(priority: .userInitiated) { LayerEditStore.load(in: folder) }.value
             edits = loaded.set
             editsNote = loaded.note
+            sceneIndex = LayerSceneIndex(events: found.source?.document.events ?? [])
+            videoStart = await Self.firstPictureTime(of: take)
+            // P4: a take that already has layer edits shows them (the lanes are on), without a rebuild of its own:
+            // `load` builds the preview item right after.
+            if !loaded.set.isEmpty {
+                let previous = onChange
+                onChange = nil
+                editFromLayers = true
+                onChange = previous
+            }
         }
 #if DEBUG
         // Debug only: GREENROOM_SAMPLE_LAYER_EDITS=1 shows the sample edit set (memory only, never saved).
         if found.isUsable, ProcessInfo.processInfo.environment["GREENROOM_SAMPLE_LAYER_EDITS"] == "1" { edits = .sample }
 #endif
+    }
+
+    private static func firstPictureTime(of take: URL) async -> Double {
+        guard let track = try? await AVURLAsset(url: take).loadTracks(withMediaType: .video).first else { return 0 }
+        return await EditComposition.firstVideoTime(of: track)
     }
 
     func close() {
@@ -77,5 +102,7 @@ final class EditorLayers: ObservableObject {
         availability = .none
         edits = LayerEditSet()
         editsNote = nil
+        videoStart = 0
+        sceneIndex = nil
     }
 }

@@ -10,6 +10,7 @@ import SwiftUI
 struct EditorTimelineView: View {
     @EnvironmentObject private var vm: EditorViewModel
     @ObservedObject var voices: EditorVoices
+    @ObservedObject var layers: EditorLayers
     @StateObject private var thumbs = TimelineThumbnails()
     @StateObject private var clipThumbs = MergeClipThumbnails()
 
@@ -67,6 +68,10 @@ struct EditorTimelineView: View {
                          tiles: LaneTiles(images: strip?.images ?? [:], count: strip?.count ?? 0))
         }
         d.splits = vm.splits
+        d.layersShown = vm.layerAccess.lanesShown
+        d.layerBlocks = vm.layerBlocks
+        d.recordedChanges = vm.layerRecordedChanges
+        d.selectedLayerEdit = vm.selectedLayerEditID
         d.mainTiles = LaneTiles(images: thumbs.images, count: thumbs.count)
         d.marks = marks.filter { $0.endSeconds > $0.startSeconds }.map {
             .init(id: $0.id, start: $0.startSeconds, end: min($0.endSeconds, vm.duration), label: "Clip \u{00B7} \($0.durationLabel)")
@@ -152,6 +157,8 @@ struct EditorTimelineView: View {
         a.selectMusic = { vm.selectMusic() }
         a.selectVoice = { vm.selectVoice(file: $0) }
         a.setNote = { id, s, e in vm.setAnnotationRange(id: id, start: s, end: e) }
+        a.selectLayerEdit = { vm.selectLayerEdit(id: $0) }
+        a.setLayerEdit = { id, s, e in vm.setLayerEditRange(id: id, start: s, end: e) }
         a.musicBegin = { musicBase = (vm.overlayAudioStart, vm.overlayAudioClipStart, vm.overlayAudioClipEnd) }
         a.musicEnd = { musicBase = nil }
         a.musicMove = { delta in

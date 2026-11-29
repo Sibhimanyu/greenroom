@@ -102,6 +102,9 @@ struct InspectorPage: View {
             return voiceName ?? ""
         case .clip:
             return vm.mergeClips.first(where: { $0.id == vm.selectedMergeID })?.url.lastPathComponent ?? ""
+        case .layer:
+            guard let b = vm.layerBlocks.first(where: { $0.id == vm.selectedLayerEditID }) else { return "" }
+            return InspectorRules.rangeLine(b.start, b.end)
         }
     }
 
@@ -150,6 +153,7 @@ struct InspectorPage: View {
         case .music: MusicSections()
         case .voice: VoiceSections()
         case .clip: ClipSections()
+        case .layer: LayerEditSections(layers: vm.layers)
         }
     }
 }
@@ -297,7 +301,7 @@ struct TimeTextField: View {
 }
 
 /// A destructive action: red, last in its page.
-private struct DestructiveRow: View {
+struct DestructiveRow: View {
     let title: String
     let icon: String
     var key = "\u{232B}"
@@ -420,7 +424,9 @@ private struct PickSections: View {
     @EnvironmentObject private var vm: EditorViewModel
 
     var body: some View {
-        ForEach(InspectorRules.pickSections, id: \.title) { section in
+        ForEach(Array(InspectorRules.pickSections.enumerated()), id: \.element.title) { offset, section in
+            // The screen and the camera (P4) sit between the whole video and the picture.
+            if offset == 1 { LayerPickSections(layers: vm.layers) }
             InspectorSection(title: section.title) {
                 ForEach(section.actions, id: \.self) { action in
                     row(action)
@@ -439,7 +445,8 @@ private struct PickSections: View {
 
     private func row(_ action: InspectorRules.PickAction) -> some View {
         InspectorRow(icon: icon(action), title: InspectorRules.name(action), detail: InspectorRules.detail(action),
-                     key: InspectorRules.key(action)) {
+                     // Shift-B blurs the screen instead when the layers can be edited (P4).
+                     key: action == .blur && vm.layerAccess.isUsable ? "" : InspectorRules.key(action)) {
             switch action {
             case .remove: vm.removeSelection()
             case .speed: vm.speedPanelOpen.toggle()

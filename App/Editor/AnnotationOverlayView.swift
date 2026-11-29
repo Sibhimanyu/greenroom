@@ -90,7 +90,7 @@ struct AnnotationPlacementOverlay: View {
 
     private var placementHint: String {
         switch vm.pendingAnnotationKind {
-        case .blur: return "Drag over the area to blur"
+        case .blur: return vm.pendingLayerBlur ? "Drag over the part of the screen to blur" : "Drag over the area to blur"
         case .text: return "Drag where the note should sit"
         case .arrow: return "Drag from the arrow's tail to its tip"
         case nil: return ""

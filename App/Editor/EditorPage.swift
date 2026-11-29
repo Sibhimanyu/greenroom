@@ -169,11 +169,13 @@ struct EditorMarkPill: View {
         let on = tool == active
         return Button {
             switch tool {
-            case .select: vm.pendingAnnotationKind = nil; vm.isCropping = false
-            case .blur: vm.beginAnnotationPlacement(.blur)
+            case .select: vm.pendingAnnotationKind = nil; vm.pendingLayerBlur = false; vm.isCropping = false
+            case .blur:
+                if LayerPickRules.blurTarget(access: vm.layerAccess) == .screen { vm.beginScreenBlur() }
+                else { vm.beginAnnotationPlacement(.blur) }
             case .text: vm.beginAnnotationPlacement(.text)
             case .arrow: vm.beginAnnotationPlacement(.arrow)
-            case .crop: vm.pendingAnnotationKind = nil; vm.isCropping.toggle()
+            case .crop: vm.pendingAnnotationKind = nil; vm.pendingLayerBlur = false; vm.isCropping.toggle()
             }
         } label: {
             HStack(spacing: 5) {
@@ -419,7 +421,7 @@ struct EditorLanesPanel: View {
 
     private var lanes: some View {
         VStack(alignment: .leading, spacing: 0) {
-            EditorTimelineView(voices: vm.voices)
+            EditorTimelineView(voices: vm.voices, layers: vm.layers)
             laneNote
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -428,14 +430,22 @@ struct EditorLanesPanel: View {
         })
     }
 
-    /// One quiet line under the lanes when voices cannot be used. The switches are in the inspector.
+    /// Quiet lines under the lanes: why there are no Screen and Camera lanes (R64), and when voices cannot be used.
+    /// The switches are in the inspector.
     @ViewBuilder private var laneNote: some View {
-        if case .fallback(let line) = vm.voices.availability {
-            Label(line, systemImage: "exclamationmark.triangle")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-                .padding(.top, 6)
+        VStack(alignment: .leading, spacing: 3) {
+            if let line = LayerWords.timelineLine(vm.layerAccess) {
+                Label(line, systemImage: vm.layerAccess == .usable(on: false) ? "square.stack.3d.up" : "square.stack.3d.up.slash")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if case .fallback(let line) = vm.voices.availability {
+                Label(line, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
+        .padding(.horizontal, 10)
+        .padding(.top, 6)
     }
 }

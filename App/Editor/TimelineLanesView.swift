@@ -59,6 +59,15 @@ struct LaneTimelineData {
     var music: Music?
     var voices: Voices?
     var mainTiles = LaneTiles()
+    /// P4: the Screen and Camera lanes. Shown while the layers are usable and in use; the blocks are layer edits in
+    /// the editor's clock, the ticks are where the recording itself changed the look.
+    var layersShown = false
+    var layerBlocks: [LayerBlock] = []
+    var recordedChanges: [Double] = []
+    var selectedLayerEdit: UUID?
+
+    func layerBlocks(in lane: LayerLane) -> [LayerBlock] { layerBlocks.filter { $0.lane == lane } }
+    func layerRows(in lane: LayerLane) -> (rows: [UUID: Int], count: Int) { LayerBlocks.rows(layerBlocks(in: lane)) }
 
     var noteRows: (rows: [UUID: Int], count: Int) {
         LaneRows.pack(notes.map { (id: $0.id, start: $0.start, end: $0.end) })
@@ -66,7 +75,8 @@ struct LaneTimelineData {
 
     func plan() -> LanePlan {
         LanePlan.make(hasClips: !marks.isEmpty, noteRows: noteRows.count,
-                      voiceCount: voices?.people.count ?? 0, voicesOpen: voices?.open ?? false)
+                      voiceCount: voices?.people.count ?? 0, voicesOpen: voices?.open ?? false,
+                      layerRows: layersShown ? (layerRows(in: .screen).count, layerRows(in: .camera).count) : nil)
     }
 }
 
@@ -87,6 +97,8 @@ struct LaneActions {
     var setSpeed: (UUID, Double, Double) -> Void = { _, _, _ in }
     var selectNote: (UUID) -> Void = { _ in }
     var setNote: (UUID, Double, Double) -> Void = { _, _, _ in }
+    var selectLayerEdit: (UUID) -> Void = { _ in }
+    var setLayerEdit: (UUID, Double, Double) -> Void = { _, _, _ in }
     var musicMove: (_ deltaSeconds: Double) -> Void = { _ in }
     var musicTrim: (_ lead: Bool, _ deltaSeconds: Double) -> Void = { _, _ in }
     var musicBegin: () -> Void = {}
@@ -179,6 +191,8 @@ struct LaneTimeline: View {
             clipsLane(axis: axis, plan: plan)
             videoLane(axis: axis, plan: plan)
             notesLane(axis: axis, plan: plan)
+            layerLane(.screen, axis: axis, plan: plan)
+            layerLane(.camera, axis: axis, plan: plan)
             voicesLanes(axis: axis, plan: plan, header: header)
             musicLane(axis: axis, plan: plan)
 
@@ -455,6 +469,59 @@ struct LaneTimeline: View {
                     .accessibilityLabel(note.label)
                     .accessibilityValue(LaneWords.range(note.start, note.end))
                     .accessibilityAdjustableAction { direction in nudge(direction, start: note.start, end: note.end) { actions.setNote(note.id, $0, $1) } }
+            }
+        }
+    }
+
+    // MARK: Screen and Camera (P4)
+
+    private func layerIcon(_ block: LayerBlock) -> String {
+        switch block.kind {
+        case .hideCamera: VisibilitySymbol.everyoneSees(false).name
+        case .cameraShape: "person.crop.circle"
+        case .cameraBackground: "photo"
+        case .cameraPlacement: "arrow.up.left.and.arrow.down.right"
+        case .blurRegion: VisibilitySymbol.blur.name
+        case .screenZoom: "plus.magnifyingglass"
+        }
+    }
+
+    @ViewBuilder
+    private func layerLane(_ lane: LayerLane, axis: TimelineAxis, plan: LanePlan) -> some View {
+        let kind: LaneKind = lane == .screen ? .screen : .camera
+        if plan.row(kind) != nil {
+            let top = laneTop(plan, kind)
+            let mine = data.layerBlocks(in: lane)
+            let packed = data.layerRows(in: lane)
+            if lane == .camera {
+                // Where the recording itself changed the look: faint ticks, so a person sees why the camera jumps.
+                ForEach(Array(data.recordedChanges.enumerated()), id: \.offset) { _, time in
+                    Rectangle().fill(Color.primary.opacity(0.18))
+                        .frame(width: 1, height: plan.row(kind)?.height ?? 0)
+                        .offset(x: axis.x(for: time), y: top)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            ForEach(mine) { block in
+                let row = CGFloat(packed.rows[block.id] ?? 0)
+                let rowTop = packed.count <= 1 ? (LanePlan.layerLaneMinHeight - LanePlan.layerRowHeight) / 2
+                                               : row * (LanePlan.layerRowHeight + LanePlan.gap)
+                bar(start: block.start, end: block.end, axis: axis, height: LanePlan.layerRowHeight,
+                    fill: lane == .screen ? Brand.green.opacity(0.55) : Color.primary.opacity(0.22),
+                    foreground: .primary, icon: block.partial ? "exclamationmark.triangle" : layerIcon(block),
+                    label: block.label, selected: data.selectedLayerEdit == block.id,
+                    onSelect: { actions.selectLayerEdit(block.id) },
+                    onChange: { actions.setLayerEdit(block.id, $0, $1) })
+                    .opacity(block.enabled && !block.cutAway ? 1 : 0.45)
+                    .offset(x: axis.x(for: block.start), y: top + rowTop)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel(block.label)
+                    .accessibilityValue(LayerBlocks.value(block))
+                    .accessibilityAdjustableAction { direction in
+                        nudge(direction, start: block.start, end: block.end) { actions.setLayerEdit(block.id, $0, $1) }
+                    }
             }
         }
     }
@@ -827,6 +894,14 @@ struct LaneTimeline: View {
                 plainHeader("On screen", icon: "pencil.and.outline", height: rows.height, width: header)
                     .offset(y: laneTop(plan, .notes))
             }
+            if let rows = plan.row(.screen) {
+                plainHeader("Screen", icon: VisibilitySymbol.share.name, height: rows.height, width: header, words: LayerBlocks.laneWords(.screen, blocks: data.layerBlocks))
+                    .offset(y: laneTop(plan, .screen))
+            }
+            if let rows = plan.row(.camera) {
+                plainHeader("Camera", icon: "person.crop.circle", height: rows.height, width: header, words: LayerBlocks.laneWords(.camera, blocks: data.layerBlocks))
+                    .offset(y: laneTop(plan, .camera))
+            }
             if let voices = data.voices {
                 voicesHeader(voices: voices, width: header).offset(y: laneTop(plan, .voices))
             }
@@ -837,7 +912,7 @@ struct LaneTimeline: View {
         .offset(x: scrollX)
     }
 
-    private func plainHeader(_ title: String, icon: String, height: CGFloat, width: CGFloat) -> some View {
+    private func plainHeader(_ title: String, icon: String, height: CGFloat, width: CGFloat, words: String? = nil) -> some View {
         HStack(spacing: 8) {
             Image(systemName: icon).font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 16)
             Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1)
@@ -851,7 +926,7 @@ struct LaneTimeline: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title == "Video"
                             ? LaneWords.videoLane(removed: data.cuts.count, speeds: data.speeds.count, joins: data.joins.count)
-                            : "\(title) lane")
+                            : (words ?? "\(title) lane"))
     }
 
     /// The combined Voices lane's header: a disclosure, the name and head count, and the summary of

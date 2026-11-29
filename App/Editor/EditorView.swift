@@ -360,6 +360,8 @@ final class EditorKeyMonitor {
                 vm.removeAnnotation(id: id)
             } else if let id = vm.selectedSpeedID {
                 vm.removeSpeedSegment(id: id)
+            } else if let id = vm.selectedLayerEditID {
+                vm.removeLayerEdit(id: id)
             } else {
                 return false
             }
@@ -370,8 +372,11 @@ final class EditorKeyMonitor {
         case .pickEnd: vm.setSelectionEnd(to: vm.playhead)
         case .split: vm.splitAtPlayhead()
         case .pickPiece: vm.pickPieceAtPlayhead()
-        case .blur: vm.beginAnnotationPlacement(.blur)
-        case .hideCamera: break   // bound now; the camera edits arrive with the layer edits
+        case .blur:
+            // R58: the screen's blur when the layers can be edited, else part of the finished picture.
+            if LayerPickRules.blurTarget(access: vm.layerAccess) == .screen { vm.beginScreenBlur() }
+            else { vm.beginAnnotationPlacement(.blur) }
+        case .hideCamera: vm.hideCameraForPick()
         }
         return true
     }

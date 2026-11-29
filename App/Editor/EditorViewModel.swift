@@ -149,6 +149,7 @@ final class EditorViewModel: ObservableObject {
 
     /// The switch changed: the one preview item is built again, with or without the layer tracks (R2.4).
     private func layersChanged() {
+        objectWillChange.send()
         rebuildPreviewItemIfNeeded()
     }
 
@@ -234,7 +235,7 @@ final class EditorViewModel: ObservableObject {
     var hasUnsavedEdits: Bool {
         !cuts.isEmpty || cropRect != nil || !mergeClips.isEmpty
             || trimStart > 0.05 || trimEnd < duration - 0.05
-            || overlayAudioURL != nil || hasAnyEnhancement
+            || overlayAudioURL != nil || hasAnyEnhancement || hasLayerEdits
     }
 
     /// Background audio mixed over the export (nil = none). Every one of these
@@ -348,6 +349,11 @@ final class EditorViewModel: ObservableObject {
     @Published var pendingAnnotationKind: EditedEffects.Annotation.Kind?
     /// The annotation currently selected on the player (move/reshape/edit).
     @Published var selectedAnnotationID: UUID?
+    /// P4: the layer edit (a block on the Screen or Camera lane) the inspector shows.
+    @Published var selectedLayerEditID: UUID?
+    /// P4: the box being drawn is for a blur of the SCREEN layer (a new one, or a new box for `redrawLayerBlurID`).
+    @Published var pendingLayerBlur = false
+    var redrawLayerBlurID: UUID?
 
     struct SpeedSegment: Identifiable, Equatable {
         let id: UUID
@@ -368,11 +374,14 @@ final class EditorViewModel: ObservableObject {
 
     func beginAnnotationPlacement(_ kind: EditedEffects.Annotation.Kind) {
         isCropping = false
+        pendingLayerBlur = false
+        redrawLayerBlurID = nil
         pendingAnnotationKind = kind
     }
 
     func placeAnnotation(rect: CGRect) {
         guard let kind = pendingAnnotationKind else { return }
+        if pendingLayerBlur { placeLayerBlur(rect: rect); return }
         pendingAnnotationKind = nil
         // Blur/text boxes lose the drag direction; arrows keep it (tail→tip).
         let shaped = kind == .arrow ? rect : rect.standardized
@@ -419,7 +428,7 @@ final class EditorViewModel: ObservableObject {
     var hasSomethingToDismiss: Bool {
         selection != nil || selectedCutID != nil || selectedAnnotationID != nil
             || selectedSpeedID != nil || pendingAnnotationKind != nil || isCropping
-            || selectedMusic || selectedVoiceFile != nil || selectedMergeID != nil
+            || selectedMusic || selectedVoiceFile != nil || selectedMergeID != nil || selectedLayerEditID != nil
     }
 
     /// The editor's selection as plain values, for the inspector (InspectorRules).
@@ -434,6 +443,7 @@ final class EditorViewModel: ObservableObject {
         facts.musicSelected = selectedMusic && overlayAudioURL != nil
         facts.voiceSelected = selectedVoiceFile != nil
         facts.clipSelected = selectedMergeID != nil && mergeClips.contains { $0.id == selectedMergeID }
+        facts.layerEdit = selectedLayerEditID.flatMap { layers.edits.edit(id: $0)?.kind }
         return facts
     }
 
@@ -446,6 +456,7 @@ final class EditorViewModel: ObservableObject {
         selectedMusic = false
         selectedVoiceFile = nil
         selectedMergeID = nil
+        selectedLayerEditID = nil
     }
 
     func selectMusic() { selection = nil; clearObjectSelections(); selectedMusic = true }
@@ -459,6 +470,8 @@ final class EditorViewModel: ObservableObject {
         selection = nil
         clearObjectSelections()
         pendingAnnotationKind = nil
+        pendingLayerBlur = false
+        redrawLayerBlurID = nil
         isCropping = false
     }
 
@@ -848,12 +861,14 @@ final class EditorViewModel: ObservableObject {
         var music: EditorMusic
         var voices: VoiceMixSettings
         var splits: [Double]
+        /// P4: the layer edits (a value type) are in the same step.
+        var layerEdits: LayerEditSet
     }
 
     private func snapshot() -> Snapshot {
         Snapshot(cuts: cuts, trimStart: trimStart, trimEnd: trimEnd, cropRect: cropRect,
                  mergeClips: mergeClips, annotations: annotations, speedSegments: speedSegments,
-                 music: music, voices: voices.settings, splits: splits)
+                 music: music, voices: voices.settings, splits: splits, layerEdits: layers.edits)
     }
 
     // MARK: loading
@@ -896,7 +911,10 @@ final class EditorViewModel: ObservableObject {
             autoZoom = false
             annotations = []
             pendingAnnotationKind = nil
+            pendingLayerBlur = false
+            redrawLayerBlurID = nil
             selectedAnnotationID = nil
+            selectedLayerEditID = nil
             speedSegments = []
             splits = []
             shuttleSpeed = 0
@@ -905,7 +923,7 @@ final class EditorViewModel: ObservableObject {
             voices.onSettingsChanging = { [weak self] old in self?.voicesWillChange(from: old) }
             await voices.open(take: mediaURL)
             layers.onChange = { [weak self] in self?.layersChanged() }
-            layers.onEditsChange = { [weak self] in self?.applyCropPreview() }
+            layers.onEditsChange = { [weak self] in self?.objectWillChange.send(); self?.applyCropPreview() }
             await layers.open(take: mediaURL, recordingSize: videoSize)
 
             previewSignature = []
@@ -1224,6 +1242,7 @@ final class EditorViewModel: ObservableObject {
         annotations = snapshot.annotations
         speedSegments = snapshot.speedSegments
         splits = snapshot.splits
+        layers.setEdits(snapshot.layerEdits)
         selection = nil
         if let selected = selectedCutID, !cuts.contains(where: { $0.id == selected }) {
             selectedCutID = nil
@@ -1233,6 +1252,9 @@ final class EditorViewModel: ObservableObject {
         }
         if let selected = selectedSpeedID, !speedSegments.contains(where: { $0.id == selected }) {
             selectedSpeedID = nil
+        }
+        if let selected = selectedLayerEditID, layers.edits.edit(id: selected) == nil {
+            selectedLayerEditID = nil
         }
     }
 
@@ -1496,6 +1518,8 @@ final class EditorViewModel: ObservableObject {
         cropRect = nil
         mergeClips = []
         clearObjectSelections()
+        pendingLayerBlur = false
+        redrawLayerBlurID = nil
         selection = nil
         annotations = []
         speedSegments = []

@@ -376,6 +376,9 @@ targets:
       - path: App/Editor/TimelineLaneRules.swift
       - path: App/Editor/EditorPageRules.swift
       - path: App/Editor/InspectorRules.swift
+      - path: App/Editor/EditorKeyRules.swift
+      - path: App/Editor/SaveSheetRules.swift
+      - path: App/Editor/ExportScaler.swift
       - path: App/Editor/LayerRecomposeRules.swift
       - path: App/Editor/LayerEdits.swift
       - path: App/Editor/LayerFrameRebuilder.swift

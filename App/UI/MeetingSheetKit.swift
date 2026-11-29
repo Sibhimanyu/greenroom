@@ -10,6 +10,7 @@
 //  (Cancel is a plain secondary button, the action is the brand-filled
 //  primary).
 //
+import AppKit
 import SwiftUI
 
 /// A group of rows under a small heading, on one rounded card.
@@ -151,15 +152,36 @@ struct CopyButton: View {
     }
 }
 
-/// Scrolls, but is only as tall as its content up to `maxHeight`.
+/// Scrolls, but is exactly as tall as its content up to `maxHeight`. A bare ScrollView has no
+/// height of its own, so in a sheet it collapsed to a sliver with everything behind a scroll
+/// (owner, 2026-11-29). The content is measured and the scroll area takes that height.
 struct FittingScroll<Content: View>: View {
     var maxHeight: CGFloat = 520
     @ViewBuilder let content: () -> Content
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
-        ScrollView { content() }
-            .frame(maxHeight: maxHeight)
+        ScrollView {
+            content()
+                .background(GeometryReader { proxy in
+                    Color.clear.preference(key: FittingScrollHeight.self, value: proxy.size.height)
+                })
+        }
+        .onPreferenceChange(FittingScrollHeight.self) { contentHeight = $0 }
+        .frame(height: contentHeight > 0 ? min(contentHeight, maxHeight) : maxHeight)
     }
+
+    /// The tallest a sheet's scroll area may be on this screen: the visible height less the
+    /// sheet's header, footer and the window's title bar, never under 320.
+    static func screenCap(reserved: CGFloat = 240) -> CGFloat {
+        let visible = NSScreen.main?.visibleFrame.height ?? 800
+        return max(320, visible - reserved)
+    }
+}
+
+private struct FittingScrollHeight: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
 /// Cancel and the action. Cancel is a plain bordered button in primary text

@@ -1326,7 +1326,7 @@ struct HomeView: View {
                 } else if !hasS2SCredentials {
                     Button("Set up Zoom in Settings \u{2192} Zoom") { coordinator.openZoomSettings() }
                 } else {
-                    Text("No scheduled meetings on this Zoom account. Schedule one in Zoom, then Refresh.")
+                    Text("No scheduled meetings yet")
                 }
             } else {
                 ForEach(entries) { entry in
@@ -1341,7 +1341,8 @@ struct HomeView: View {
             }
             Divider()
             Button("Refresh") { coordinator.refreshScheduledMeetings() }
-            Text(MeetingMode.scheduledHelp)
+            // No long note here: a menu never wraps, so one long line made the whole menu that
+            // wide (owner, 2026-11-29). The note is the picker's hover help instead.
         } label: {
             ScheduledPickerField(chosen: chosen, placeholder: scheduledPlaceholder, height: Self.fieldHeight)
         }
@@ -1350,7 +1351,7 @@ struct HomeView: View {
         .menuIndicator(.hidden)
         .disabled(isLive)
         .opacity(isLive ? 0.6 : 1)
-        .help(chosen?.canEdit == false ? ZoomPersonalRoom.help : "Choose one of the meetings scheduled on your Zoom account")
+        .help(chosen?.canEdit == false ? ZoomPersonalRoom.help : MeetingMode.scheduledHelp)
         .accessibilityLabel("Meeting")
     }
 

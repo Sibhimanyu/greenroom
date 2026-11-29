@@ -36,7 +36,8 @@ struct MeetingEditContent: View {
     /// Draws the "Copied" state (renders only).
     var showCopied = false
     /// The tallest the scrolling part gets before it scrolls (a render passes more to show everything).
-    var scrollCap: CGFloat = 520
+    /// The scroll area's tallest; by default as tall as the screen allows.
+    var scrollCap: CGFloat = FittingScroll<EmptyView>.screenCap()
     var onDelete: (() -> Void)?
     let onCancel: () -> Void
     let onSave: () -> Void

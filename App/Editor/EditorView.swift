@@ -164,6 +164,8 @@ struct EditStage: View {
                         CropOverlayView(containerSize: geo.size)
                     }
                     AnnotationPreviewOverlay(containerSize: geo.size)
+                    // P5: the camera and a selected blur box, dragged on the picture.
+                    ViewerDirectLayer(containerSize: geo.size)
                     if abs(vm.activePreviewRate - 1) > 0.01 {
                         VStack {
                             HStack {
@@ -330,7 +332,8 @@ final class EditorKeyMonitor {
                              option: flags.contains(.option), control: flags.contains(.control))
         // R47: not while a text field has the keys or a sheet is up.
         let context = EditorKeyContext(textFocused: window.firstResponder is NSText, sheetUp: window.attachedSheet != nil,
-                                 editing: true, somethingToDismiss: vm.hasSomethingToDismiss)
+                                 editing: true, somethingToDismiss: vm.hasSomethingToDismiss,
+                                 nudging: vm.isNudging)
         guard let action = EditorKeys.action(for: press, context: context) else {
             // R45: Esc with nothing to let go of does nothing (no beep, and it never leaves the page).
             return press.keyCode == 53 && !context.textFocused
@@ -361,7 +364,7 @@ final class EditorKeyMonitor {
             } else if let id = vm.selectedSpeedID {
                 vm.removeSpeedSegment(id: id)
             } else if let id = vm.selectedLayerEditID {
-                vm.removeLayerEdit(id: id)
+                if vm.selectedCameraChange != nil { vm.removeCameraChange(id: id) } else { vm.removeLayerEdit(id: id) }
             } else {
                 return false
             }
@@ -377,6 +380,7 @@ final class EditorKeyMonitor {
             if LayerPickRules.blurTarget(access: vm.layerAccess) == .screen { vm.beginScreenBlur() }
             else { vm.beginAnnotationPlacement(.blur) }
         case .hideCamera: vm.hideCameraForPick()
+        case .nudge(let dx, let dy, let big): vm.nudgeSelectedBox(dx: dx, dy: dy, big: big)
         }
         return true
     }

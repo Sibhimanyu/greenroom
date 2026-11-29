@@ -108,7 +108,8 @@ extension EditorViewModel {
         redrawLayerBlurID = nil
         let box = rect.standardized
         guard box.width > 0.01, box.height > 0.01 else { return }
-        let region = NormRect(x: box.minX, y: box.minY, width: box.width, height: box.height)
+        // The overlay reports fractions of the picture as shown; with the crop on that is part of the canvas.
+        let region = ViewerSpace.region(fromShown: box, crop: shownCrop)
         if let again, layers.edits.edit(id: again) != nil {
             pushUndo()
             mutateLayerEdit(id: again) { $0.region = region }
@@ -123,6 +124,11 @@ extension EditorViewModel {
         selection = nil
         clearObjectSelections()
         selectedLayerEditID = id
+        // A diamond on the Camera lane: the playhead goes to it and the camera shows its ring in the viewer.
+        if let change = layers.edits.edit(id: id).flatMap(CameraChanges.change(from:)) {
+            cameraBoxSelected = true
+            seek(to: LayerEditTimes.timeline(change.time, videoStart: layers.videoStart))
+        }
     }
 
     /// An inspector control that changes a value many times (the strength, a tile): one undo step per burst.

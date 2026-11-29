@@ -103,6 +103,9 @@ struct InspectorPage: View {
         case .clip:
             return vm.mergeClips.first(where: { $0.id == vm.selectedMergeID })?.url.lastPathComponent ?? ""
         case .layer:
+            if let change = vm.selectedCameraChange {
+                return "At \(LaneWords.clock(LayerEditTimes.timeline(change.time, videoStart: vm.layers.videoStart))) \u{00B7} \(CameraChanges.style(change))"
+            }
             guard let b = vm.layerBlocks.first(where: { $0.id == vm.selectedLayerEditID }) else { return "" }
             return InspectorRules.rangeLine(b.start, b.end)
         }

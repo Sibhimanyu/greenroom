@@ -71,6 +71,7 @@ struct EditorTimelineView: View {
         d.layersShown = vm.layerAccess.lanesShown
         d.layerBlocks = vm.layerBlocks
         d.recordedChanges = vm.layerRecordedChanges
+        d.cameraMarks = vm.cameraMarks
         d.selectedLayerEdit = vm.selectedLayerEditID
         d.mainTiles = LaneTiles(images: thumbs.images, count: thumbs.count)
         d.marks = marks.filter { $0.endSeconds > $0.startSeconds }.map {

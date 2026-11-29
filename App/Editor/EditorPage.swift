@@ -159,6 +159,9 @@ struct EditorMarkPill: View {
         }
         .padding(4)
         .environment(\.colorScheme, .dark)
+        // R76: glass has nothing to darken on a light picture (a white slide), and the labels are white. A dark tint
+        // under the glass keeps them legible over any picture, and is the whole backdrop where glass is not drawn.
+        .background(Capsule().fill(Color.black.opacity(0.45)))
         .greenroomGlass(in: Capsule(), interactive: true)
         .opacity(vm.hasVideo ? 1 : 0.4)
         .disabled(!vm.hasVideo)

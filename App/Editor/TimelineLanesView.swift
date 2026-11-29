@@ -64,6 +64,8 @@ struct LaneTimelineData {
     var layersShown = false
     var layerBlocks: [LayerBlock] = []
     var recordedChanges: [Double] = []
+    /// P5: the camera changes, as diamonds on the Camera lane.
+    var cameraMarks: [CameraMark] = []
     var selectedLayerEdit: UUID?
 
     func layerBlocks(in lane: LayerLane) -> [LayerBlock] { layerBlocks.filter { $0.lane == lane } }
@@ -503,6 +505,9 @@ struct LaneTimeline: View {
                         .accessibilityHidden(true)
                 }
             }
+            if lane == .camera {
+                ForEach(data.cameraMarks) { mark in cameraDiamond(mark, axis: axis, top: top, height: plan.row(kind)?.height ?? 0) }
+            }
             ForEach(mine) { block in
                 let row = CGFloat(packed.rows[block.id] ?? 0)
                 let rowTop = packed.count <= 1 ? (LanePlan.layerLaneMinHeight - LanePlan.layerRowHeight) / 2
@@ -524,6 +529,34 @@ struct LaneTimeline: View {
                     }
             }
         }
+    }
+
+    /// A camera change: a diamond at its time (R72), with a short tail for a Glide. 24 pt to hit, 11 pt drawn.
+    private func cameraDiamond(_ mark: CameraMark, axis: TimelineAxis, top: CGFloat, height: CGFloat) -> some View {
+        let x = axis.x(for: mark.time)
+        let tail = mark.glide ? max(0, axis.x(for: mark.time + mark.duration) - x) : 0
+        return ZStack(alignment: .leading) {
+            if tail > 2 {
+                Capsule().fill(Color.primary.opacity(mark.selected ? 0.5 : 0.3)).frame(width: tail, height: 2)
+                    .offset(x: 0)
+            }
+            Rectangle()
+                .fill(mark.selected ? Brand.green : Color.primary.opacity(0.65))
+                .overlay(Rectangle().strokeBorder(mark.selected ? Color.white : Color.clear, lineWidth: 1.5))
+                .frame(width: 11, height: 11)
+                .rotationEffect(.degrees(45))
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+                .offset(x: -12)
+        }
+        .frame(height: 24)
+        .offset(x: x, y: top + (height - 24) / 2)
+        .onTapGesture { actions.selectLayerEdit(mark.id) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(mark.selected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityLabel("Camera move")
+        .accessibilityValue(mark.value)
+        .help("A camera change. Click to edit it.")
     }
 
     /// One draggable bar: the body moves it, the ends resize it. Drawn at its own size; the caller offsets it.
@@ -899,7 +932,7 @@ struct LaneTimeline: View {
                     .offset(y: laneTop(plan, .screen))
             }
             if let rows = plan.row(.camera) {
-                plainHeader("Camera", icon: "person.crop.circle", height: rows.height, width: header, words: LayerBlocks.laneWords(.camera, blocks: data.layerBlocks))
+                plainHeader("Camera", icon: "person.crop.circle", height: rows.height, width: header, words: LayerBlocks.laneWords(.camera, blocks: data.layerBlocks, cameraMoves: data.cameraMarks.count))
                     .offset(y: laneTop(plan, .camera))
             }
             if let voices = data.voices {

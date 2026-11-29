@@ -376,6 +376,6 @@ enum LayerWords {
     static let hiddenNote = "The camera is not drawn here, so the screen fills the picture."
     static let cutAwayNote = "This stretch is removed from the video, so it shows nothing. It stays here in case you put it back."
     static let blurNote = "Covers the shared screen only. The camera stays sharp on top."
-    static let blurBoxNote = "Drag out a new box on the picture to move it."
+    static let blurBoxNote = "Or drag the box and its handles on the picture. This draws a new box."
     static let unusedNote = "Made by an earlier version of Greenroom or a file. It still shows in the video; its settings are not editable here."
 }

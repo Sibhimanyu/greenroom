@@ -354,6 +354,15 @@ final class EditorViewModel: ObservableObject {
     /// P4: the box being drawn is for a blur of the SCREEN layer (a new one, or a new box for `redrawLayerBlurID`).
     @Published var pendingLayerBlur = false
     var redrawLayerBlurID: UUID?
+    /// P5: the camera bubble is selected in the viewer (ring and handles; its camera change, if one is in force, is the
+    /// inspector's page).
+    @Published var cameraBoxSelected = false
+    /// P5: the viewer has the keyboard: the arrows move the selected camera or blur box instead of the playhead.
+    @Published var viewerHasFocus = false
+    /// P5: the viewer's picture frame (the nudge is 1 viewer point), set by the viewer layer; not published.
+    var viewerContainerSize = CGSize.zero
+    /// P5: the next camera change a drag makes is a Glide (the last choice on a change's page).
+    var lastChangeGlide = false
 
     struct SpeedSegment: Identifiable, Equatable {
         let id: UUID
@@ -429,6 +438,7 @@ final class EditorViewModel: ObservableObject {
         selection != nil || selectedCutID != nil || selectedAnnotationID != nil
             || selectedSpeedID != nil || pendingAnnotationKind != nil || isCropping
             || selectedMusic || selectedVoiceFile != nil || selectedMergeID != nil || selectedLayerEditID != nil
+            || cameraBoxSelected
     }
 
     /// The editor's selection as plain values, for the inspector (InspectorRules).
@@ -457,6 +467,8 @@ final class EditorViewModel: ObservableObject {
         selectedVoiceFile = nil
         selectedMergeID = nil
         selectedLayerEditID = nil
+        cameraBoxSelected = false
+        viewerHasFocus = false
     }
 
     func selectMusic() { selection = nil; clearObjectSelections(); selectedMusic = true }

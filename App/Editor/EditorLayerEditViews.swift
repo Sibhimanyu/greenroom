@@ -169,7 +169,9 @@ struct LayerEditSections: View {
     @ObservedObject var layers: EditorLayers
 
     var body: some View {
-        if let edit = vm.selectedLayerEdit, let block = vm.layerBlocks.first(where: { $0.id == edit.id }) {
+        if let change = vm.selectedCameraChange {
+            CameraChangeSections(change: change, layers: layers)
+        } else if let edit = vm.selectedLayerEdit, let block = vm.layerBlocks.first(where: { $0.id == edit.id }) {
             settings(edit, block)
             if let note = LayerBlocks.overlapLine(id: edit.id, in: layers.edits) { footnote(note) }
             if block.cutAway { footnote(LayerWords.cutAwayNote) }
@@ -250,5 +252,80 @@ struct LayerEditSections: View {
                 footnote(LayerWords.unusedNote)
             }
         }
+    }
+}
+
+// MARK: - A camera change (P5, R72)
+
+/// The page of a diamond on the Camera lane: where the camera goes (Place tiles, Size), how it gets there (Jump or
+/// Glide and its length), Go to, Remove. The keyboard and VoiceOver path for everything a drag does.
+struct CameraChangeSections: View {
+    @EnvironmentObject private var vm: EditorViewModel
+    let change: CameraChange
+    @ObservedObject var layers: EditorLayers
+
+    private enum Way: String, CaseIterable { case jump = "Jump", glide = "Glide" }
+
+    var body: some View {
+        let info = vm.cameraInfo(atRecording: change.time).map { i -> CameraViewerInfo in var o = i; o.rect = change.rect; return o }
+        InspectorSection(title: "Camera") {
+            footnote(CameraChanges.spanLine(change, takeEnd: vm.takeEndRecording, videoStart: layers.videoStart, clock: LaneWords.clock))
+        }
+        if let info {
+            InspectorSection(title: "Place") {
+                HStack(spacing: 5) {
+                    ForEach(CameraPlace.spotNames, id: \.self) { name in
+                        let on = CameraPlace.rect(spot: name, for: info) != nil
+                        Button { vm.placeCameraChange(id: change.id, spot: name) } label: {
+                            Text(name).font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+                                .frame(maxWidth: .infinity, minHeight: 28)
+                                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!on)
+                        .opacity(on ? 1 : 0.4)
+                        .help(on ? "Put the camera in the \(name.lowercased()) spot" : "A cutout stands on the bottom edge")
+                        .accessibilityLabel(name)
+                    }
+                }
+                HStack {
+                    Text("Size").font(.system(size: 12))
+                    Slider(value: Binding(get: { CameraPlace.sizeValue(info) },
+                                          set: { vm.sizeCameraChange(id: change.id, widthFraction: $0) }),
+                           in: CameraPlace.sizeRange(cutout: info.cutout))
+                        .controlSize(.small)
+                        .accessibilityLabel("Camera size")
+                    Text("\(CameraWords.pixels(CameraPlace.sizeValue(info), canvas: info.canvas)) px")
+                        .font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        InspectorSection(title: "How it moves") {
+            GreenroomSegmented("How it moves", selection: Binding(get: { change.glide ? Way.glide : Way.jump },
+                                                                   set: { vm.setCameraChangeStyle(id: change.id, glide: $0 == .glide, duration: change.duration) }),
+                               options: Way.allCases) { Text($0.rawValue) }
+                .controlSize(.small)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if change.glide {
+                HStack {
+                    Text("Takes").font(.system(size: 12))
+                    Slider(value: Binding(get: { change.duration },
+                                          set: { vm.setCameraChangeStyle(id: change.id, glide: true, duration: $0) }),
+                           in: CameraChanges.glideRange)
+                        .controlSize(.small)
+                        .accessibilityLabel("Glide length")
+                    Text(CameraChanges.seconds(change.duration)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                }
+            }
+            footnote("A change starts at the playhead and lasts until the next diamond on the Camera lane. Jump is instant; Glide moves over the time you choose.")
+        }
+        InspectorSection(title: "Remove") {
+            DestructiveRow(title: "Remove this change", icon: "trash") { vm.removeCameraChange(id: change.id) }
+        }
+    }
+
+    private func footnote(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 }

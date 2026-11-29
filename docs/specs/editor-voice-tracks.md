@@ -75,10 +75,10 @@ One composition (`EditComposition`) of the kept pieces of the original and joine
 
 | Phase | Delivers | Status | Commit |
 | --- | --- | --- | --- |
-| P1 | This spec | built | spec commit |
-| P2 | Pure rules with tests (R2, R4, R5, R7, waveform buckets) | built | rules commit |
-| P3 | Composition, mix, preview and export wiring (R3, R4, R6) | built, needs a real take | composition commit |
-| P4 | The Voices section, saving, waveforms, render (R1, R5, R7) | built | section commit |
+| P1 | This spec | built | f1a5a01 |
+| P2 | Pure rules with tests (R2, R4, R5, R7, waveform buckets) | built | 0c3761e |
+| P3 | Composition, mix, preview and export wiring (R3, R4, R6) | built, needs a real take | d3dc26c |
+| P4 | The Voices section, saving, waveforms, render (R1, R5, R7) | built, needs a real take | a8cf497 |
 
 ## What only a real recording can confirm
 

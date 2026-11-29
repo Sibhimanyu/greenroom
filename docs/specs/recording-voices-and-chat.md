@@ -101,10 +101,16 @@ Why a folder for voices and sidecars for chat: a take can have up to 16 voices; 
 
 | Phase | Delivers | Status | Commit |
 | --- | --- | --- | --- |
-| P1 | This spec | planned | spec commit |
-| P2 | Pure rules with tests (R1.4, R4, R5, R7, R8.2, R8.5, R8.6, R9.1) | planned | |
-| P3 | Settings, voice writer, chat log, recorder and coordinator wiring (R1, R2, R3, R6, R8) | planned | |
-| P4 | Recordings panels, trash, render (R9) | planned | |
+| P1 | This spec | built | fc611ee |
+| P2 | Pure rules with tests (R1.4, R4, R5, R7, R8.2, R8.5, R8.6, R9.1) | built | pure commit |
+| P3 | Settings, voice writer, chat log, recorder and coordinator wiring (R1, R2, R3, R6, R8) | built, needs a live meeting | wiring commit |
+| P4 | Recordings panels, trash, render (R9) | built | panels commit |
+
+## Notes from building
+
+- Names: the recorder asks the coordinator (`voiceNameLookup`, main thread, `participantName(userID:)`) the first time it hears a user id; blocks wait for the answer, then are written in order. No name means "Guest".
+- A file is written by AVAssetWriter with the real-time flag. A block the writer cannot take (not ready) is dropped and the next block refills the gap with silence, so the file never drifts.
+- Checked off screen with a harness (owner and two voices, one silent): both kept files were exactly the take's length, the silent one was deleted, first heard 2000 ms as fed.
 
 ## What only a live meeting can confirm
 

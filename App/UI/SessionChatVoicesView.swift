@@ -17,6 +17,8 @@ struct SessionChatPanel: View {
     var onSeek: (Double) -> Void = { _ in }
 
     private var starts: [Double] { entries.map { Double($0.positionMs) / 1000 } }
+    /// One width for every row, wide enough for "1:01:00" when the take runs past an hour.
+    private var clockWidth: CGFloat { entries.contains { $0.positionMs >= 3_600_000 } ? 54 : 38 }
     private var current: Int? { SessionDetailRules.currentMessage(starts: starts, at: playhead) }
 
     var body: some View {
@@ -43,7 +45,7 @@ struct SessionChatPanel: View {
                 Text(ChatLogRules.clock(ms: entry.positionMs))
                     .font(.system(size: 11).monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .frame(width: 38, alignment: .leading)
+                    .frame(width: clockWidth, alignment: .leading)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         Text(entry.sender).font(.system(size: 13, weight: .semibold)).lineLimit(1)
@@ -95,10 +97,9 @@ struct SessionVoicesPanel: View {
                                     .font(.system(size: 11)).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 8)
-                            Button { onShow(entry) } label: {
-                                Image(systemName: "folder")
-                            }
+                            Button("Show in Finder") { onShow(entry) }
                             .buttonStyle(.borderless)
+                            .font(.system(size: 12))
                             .help("Show \(entry.file) in Finder")
                             .accessibilityLabel("Show \(entry.name) in Finder")
                         }

@@ -31,6 +31,9 @@ final class MeetingSheetWindowController: NSObject, NSWindowDelegate {
     static let shared = MeetingSheetWindowController()
 
     private var window: NSWindow?
+    /// The person dragged the panel: stop re-centring it.
+    private var movedByPerson = false
+    private var placing = false
 
     func open<Content: View>(title: String, coordinator: CoordinatorController, @ViewBuilder content: () -> Content) {
         if let window {
@@ -51,16 +54,37 @@ final class MeetingSheetWindowController: NSObject, NSWindowDelegate {
         made.titlebarAppearsTransparent = true
         made.isReleasedWhenClosed = false
         made.delegate = self
-        let main = MainWindow.current
-        let anchor = main?.isVisible == true ? main?.frame : nil
-        if let visible = (main?.screen ?? NSScreen.main)?.visibleFrame {
-            made.setFrame(OnboardingPlacement.frame(size: made.frame.size, anchor: anchor, visible: visible), display: false)
-        } else {
-            made.center()
-        }
         WindowFrost.install(in: made, solid: .windowBackgroundColor)
         window = made
+        movedByPerson = false
+        place(made)
         made.makeKeyAndOrderFront(nil)
+    }
+
+    /// Centred on Home and inside the screen at its current size. The panel
+    /// measures its scroll area after it appears and grows, so this runs again
+    /// on every resize until the person moves it (it once opened small, then
+    /// grew down past the Dock).
+    private func place(_ w: NSWindow) {
+        let main = MainWindow.current
+        let anchor = main?.isVisible == true ? main?.frame : nil
+        guard let visible = (main?.screen ?? NSScreen.main)?.visibleFrame else { w.center(); return }
+        let target = OnboardingPlacement.frame(size: w.frame.size, anchor: anchor, visible: visible)
+        guard target != w.frame else { return }
+        placing = true
+        w.setFrame(target, display: true)
+        placing = false
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        guard let w = notification.object as? NSWindow, w == window, !movedByPerson else { return }
+        place(w)
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        guard let w = notification.object as? NSWindow, w == window, !placing else { return }
+        // setFrame from SwiftUI's own resize also moves the origin; only a drag counts.
+        if NSEvent.pressedMouseButtons != 0 { movedByPerson = true }
     }
 
     func close() {

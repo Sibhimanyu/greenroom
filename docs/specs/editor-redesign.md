@@ -16,7 +16,7 @@ dashes in UI text.
 | P3 | Keys: split, J/K/L, X, arrows between edits, shortcut sheet, Save sheet "For" | | planned |
 | P4 | Stage 3 data and range edits | | planned |
 | P5 | Direct manipulation of the camera and blur in the viewer | | planned |
-| P6 | Takes and clips inside the editor (take switcher, "Add a take..." with the session's takes first) | | planned |
+| P6 | Takes and clips inside the editor (take switcher, "Add a take..." with the session's takes first, join chips, per-take lanes, the Clips row, the edited save's link back to its take) | R77 to R90 | built, tests green, rendered off screen, not checked live (see Status of P6) |
 
 Requirements for P2 to P6 are written when each phase starts.
 
@@ -521,3 +521,94 @@ Not checked: any drag, resize, nudge or Option-drag in the running app; Glide sm
 video (the rules test the in-between boxes; the engine frame tool was not run with a Glide edit); the camera's hit area over
 a real layers rebuild at full-screen size; the mark pill covering the top-left of the picture, where a camera placed there
 sits under it (move the camera from the inspector's Place tiles if the pill is in the way); VoiceOver.
+
+## P6: takes and clips inside the editor
+
+Design: `.context/editor-design/design.md` section 6 (Takes and clips), section 8, row P6; mockups m9 and m10. Rules:
+`App/Editor/TakeJoinRules.swift` (`Tests/TakeJoinRulesTests.swift`) and `EditSource` / `EditedVersions` in
+`App/UI/TakesAndClipsRules.swift` (`Tests/TakesAndClipsRulesTests.swift`); glue `App/Editor/EditorTakes.swift`; views
+`App/Editor/EditorTakesViews.swift`. Off-screen render: `scripts/render/editor-p6.sh`.
+
+**R77. The line under the title.** While editing, the toolbar's line under the session's title says which take is open
+and how long the timeline is: "Take 1 · 48:50" for a session of one take, "Take 1 of 2 · 48:50" with more
+("Warm-up, 1 of 2" for a typed name), "Take 1 and Take 2 · 55:02" with one take joined, "Take 1 and 2 more" with more.
+
+**R78. The take switcher.** With more than one take the line is a button; it opens, below it, the session's takes in time
+order with their names, time and length, the open one ticked. Picking the open take does nothing; picking another opens it
+at once when there are no edits, else asks "Edit another take?" (Keep Editing, Discard and Switch, Save...), as Back does.
+Watch follows to the take being edited.
+
+**R79. Add a take.** The transport's "Add a take..." lists this session's takes and clips first, in the Watch page's order
+and with its names (clips under their take), then other recordings newest first (a file of this session is listed once),
+then "Browse files...". The take being edited reads "Editing" and joined ones "In this edit"; neither can be picked again.
+
+**R80. Add all takes in order.** With two or more of this session's other takes not yet joined, "Add all takes in order"
+heads the list and joins them in the order they were recorded, as one undo step.
+
+**R81. Join chips.** Each joined take is a chip on the Clips row ("Take 2 · 10:34 AM", its typed name when it has one),
+ending at its join point, never wider than the piece before it, with a 3 pt rule through every lane. A click selects it: the
+inspector's page is titled with its name, says "10:34 AM · 6:12 · after Take 1", and lists "In this edit".
+
+**R82. Order and taking out.** A join moves a place earlier or later from its chip's menu or its page, or by dragging rows of
+"In this edit". The edited take is first and never moves; nothing moves above it. "Take out of this edit" (chip menu, page,
+or Delete with it selected) removes it from the edit and never deletes the file. Each is one undo step.
+
+**R83. Layers per take.** Over a joined take the Screen and Camera lanes are hatched; the Screen lane says "No layers" (it
+saved none) or "As recorded" (it saved layers, which a join does not rebuild). The joined take plays its picture as recorded.
+Layer edits and camera changes belong to the edited take: they are drawn and kept only inside its stretch and stop at the join.
+
+**R84. Voices per take.** Over a joined take the Voices lane shows one "Meeting sound" stretch (its own mixed sound, outside
+the voice mix) and each person's lane is hatched, empty. Mute, Solo and volume act on the edited take's voices only. The
+joined take's page says in plain words whether it has layers and voices.
+
+**R85. The Clips row across takes.** Every piece's marked clips (`<take>.clips.json`) sit on the Clips row at their place,
+cut to their take, named by their clip file's typed name, else "Clip · 2:10".
+
+**R86. A marked clip's page.** Clicking a marked clip picks its stretch and shows its page: "Save as its own video" (the
+existing lossless exporter, next to the take; "Show in Finder" once saved) and "Remove this stretch".
+
+**R87. Mark as a clip.** A picked stretch's page offers "Mark as a clip" when the stretch is at least a second, inside one
+piece, and that piece is a take; otherwise it says why ("It runs over a join: pick inside one take."). It writes a mark to
+that take's `<take>.clips.json`, dated as the hotkey's marks are (the take's start plus the mark's end). It is a note on the
+take, not part of undo.
+
+**R88. The edited save's link.** Saving an edit writes the source take's identity into the new session's `session.json`
+(`editedFrom`: the source folder's name and the take's file name) when the take sits in a session folder. The source
+session's Watch list shows that edit right after its take and its clips ("Take 1, edited", "Saved 11:20 AM", scissors);
+picking it opens the edit's own session. An edit whose take is gone stands on its own.
+
+**R89. Names.** The switcher, the Add a take list, the chips, the joined take's page and the Clips row use the names typed
+on the Watch page (`session.json` `names`), the same defaults ("Take 2") and the same order.
+
+**R90. Undo.** Joining, Add all, moving, dragging, taking out and the joins' trims each go through the P0 history as one
+step. Switching takes clears the history with the edits (after the question). Mark as a clip and Save as its own video are
+not edits and are not undone.
+
+### Status of P6
+
+Built with tests (31 new: `TakeJoinRulesTests` 25 + 2 inspector, `TakesAndClipsRulesTests` 4): R77, R78 (rows and the
+ask/switch decision), R79, R80, R81 (labels, page line), R82 (move and drag rules), R83 and R84 (stretches, labels, words),
+R85, R86 (subject and words), R87 (check, reasons, date), R88 (the link, its JSON, the list order). R89 and R90 follow from
+the code (names come from the same `TakesAndClips.rows`; every join change calls `pushUndo` once) and are not unit tested.
+
+Drawn off screen, light and dark (`scripts/render/editor-p6.sh`, a staged session: the synthetic 48-minute take plus two
+short slide takes made with ffmpeg; never a real recording): the Add a take list on one take and with two joined, three
+takes on one timeline with chips, the hatched "No layers" stretch, the "Meeting sound" stretch and empty voice lanes, a
+joined take's page, the switcher open, a marked clip's page, Mark as a clip offered and refused over a join, the Watch list
+with "Take 1, edited" after Take 1. Popovers are drawn in place (the real ones are AppKit panels).
+
+Not checked in the running app: the switcher popover from the real toolbar and switching takes (including the question and
+Watch following), any click or drag on chips, the "In this edit" drag, Delete on a join, Add all, Save as its own video,
+Mark as a clip writing a file, a real save writing `editedFrom` and the source session then listing it, VoiceOver.
+
+Differences from the design:
+- A joined take does not use its own layers or separate voices: it plays its picture as recorded and its mixed sound on
+  one track (the engine change to rebuild layers and mix per-take voices across joins is not built). The lanes say so
+  ("As recorded", "Meeting sound", empty person lanes) rather than matching people across takes by `userID`.
+- "Edit only this clip" (a trim to the mark) is not on the marked clip's page.
+- Chat ticks on the Clips row are not drawn (the design calls them later).
+- Moving a join does not move the cuts, speed changes or annotations that sit over it (they are kept in timeline time, as
+  before P6).
+- `scripts/render/editor-p1.sh` and `editor-layers.sh` did not compile before P6 (they miss files the lanes and layers need
+  since P4 and P5); they were left as they were.
+

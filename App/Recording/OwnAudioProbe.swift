@@ -116,10 +116,18 @@ final class OwnAudioProbe: NSObject, SCStreamOutput, SCStreamDelegate {
         ticks += 1
         let n = ticks, count = buffers, m = meter, f = format
         buffers = 0; meter.reset()
-        if n >= 6 { logging = false; timer?.cancel(); timer = nil }
+        // At 30 s the stream closes too: while it is open macOS marks every Greenroom window as
+        // being captured (the sharing pill in each title bar), for no reason once logging is done.
+        var done: SCStream?
+        if n >= 6 { logging = false; timer?.cancel(); timer = nil; done = stream; stream = nil }
         lock.unlock()
         Self.log("B @\(n * 5)s: \(count) audio buffers\(count > 0 ? " (\(f))" : ""), \(count > 0 ? m.summary : "nothing arrived").")
-        if n >= 6 { Self.log("B: 30 s window over; stream stays up, no more logging.") }
+        if n >= 6, let done {
+            Task {
+                do { try await done.stopCapture(); Self.log("B: 30 s window over; stream stopped.") }
+                catch { Self.log("B: stopping the stream failed: \(error.localizedDescription)") }
+            }
+        }
     }
 
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {

@@ -227,7 +227,7 @@ final class MeetingControlsModel: ObservableObject {
             cameras: cameras,
             pick: { [weak self] state in
                 guard let self else { return }
-                self.coordinator.setLiveCameraState(state)
+                self.coordinator.pickCameraState(state)
                 self.refresh()
             },
             toggleVideo: { [weak self] in self?.toggleStopVideo() })

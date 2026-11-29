@@ -178,4 +178,15 @@ final class StopVideoRulesTests: XCTestCase {
     func testRefusedAutoStartLogsOnePlainLine() {
         XCTAssertEqual(R.autoStartRefusedLine, "Zoom started the meeting with your video off and refused to start it. Video stopped; use Start video.")
     }
+
+    // Owner, 2026-11-29: after Stop video, picking "Everyone & me" in "Who sees my camera" left the
+    // video stopped; only the menu's Start video brought it back. A pick in a meeting means "show me
+    // this way", so it starts the video too. Nothing to start when video is not stopped or no meeting.
+    func testPickingACameraStateStartsStoppedVideo() {
+        for state in CameraState.allCases {
+            XCTAssertTrue(StopVideoRules.pickStartsVideo(videoStopped: true, inMeeting: true), "\(state)")
+        }
+        XCTAssertFalse(StopVideoRules.pickStartsVideo(videoStopped: false, inMeeting: true))
+        XCTAssertFalse(StopVideoRules.pickStartsVideo(videoStopped: true, inMeeting: false))
+    }
 }

@@ -65,6 +65,15 @@ extension CoordinatorController {
         return .asked(request, accepted: accepted)
     }
 
+    /// A pick from "Who sees my camera" (bar, toolbar): the state, and, while video is stopped, the video
+    /// back on as that state (StopVideoRules.pickStartsVideo).
+    func pickCameraState(_ state: CameraState) {
+        setLiveCameraState(state)
+        if StopVideoRules.pickStartsVideo(videoStopped: videoStopped, inMeeting: zoomChatClient.myUserID != nil) {
+            toggleStopVideo()
+        }
+    }
+
     /// The one camera button's click (bar, Meeting toolbar, the "You" tile's hover button). Stopped, it
     /// starts the video again, back as the camera state that is active; otherwise today's click (R6.6).
     /// The camera shortcut keeps `toggleLiveCameraState`: it is unchanged.

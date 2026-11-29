@@ -123,6 +123,10 @@ enum StopVideoRules {
 
     /// Stopped, a click starts the video again (never a camera-state change). Otherwise the camera
     /// state's own click (R6.6). The camera shortcut does not come through here: it is unchanged.
+    /// Picking a camera state from "Who sees my camera" while video is stopped starts it again, as that
+    /// state (owner, 2026-11-29: the pick changed nothing anyone could see, which read as broken).
+    static func pickStartsVideo(videoStopped: Bool, inMeeting: Bool) -> Bool { videoStopped && inMeeting }
+
     static func press(state: CameraState, lastOn: CameraState, noCameraAllowed: Bool, videoStopped: Bool) -> CameraButtonPress {
         if videoStopped { return .startVideo }
         return .cameraState(CameraStateSession.clickTarget(current: state, lastOn: lastOn, noCameraAllowed: noCameraAllowed))
@@ -137,7 +141,7 @@ enum StopVideoRules {
         return MeetingBarModel.IconCell(
             symbol: symbol.name,
             help: "\(stoppedWords). Everyone sees your name; nothing is sent, not even your screen. "
-                + "Click to start video again as \(state.name); the arrow chooses who sees your camera.",
+                + "Click to start video again as \(state.name), or choose who sees your camera from the arrow, which starts it too.",
             spoken: "\(stoppedWords). Click to start video as \(state.name)",
             on: false, symbolBadge: symbol.badge, tint: symbol.tint)
     }

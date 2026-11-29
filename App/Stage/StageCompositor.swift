@@ -84,6 +84,15 @@ final class StageInputBoard {
                         cameraAge: cameraTime.mapValues { now - $0 }, whiteboardMode: whiteboardMode)
     }
 
+    /// R10 (shape-preview): whether cameras are chosen, and seconds since the freshest one sent a frame
+    /// (nil when none has yet).
+    func cameraFreshness() -> (hasSlots: Bool, freshestAge: TimeInterval?) {
+        lock.lock(); defer { lock.unlock() }
+        let now = ProcessInfo.processInfo.systemUptime
+        let ages = slotUIDs.compactMap { cameraTime[$0].map { now - $0 } }
+        return (!slotUIDs.isEmpty, ages.min())
+    }
+
     func setSlots(_ uids: [String]) {
         lock.lock(); defer { lock.unlock() }
         slotUIDs = uids
@@ -190,6 +199,8 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
     /// The last frame's camera alpha (StageRenderer.lastCameraCoverage).
     /// Read on the render queue from a sink, it belongs to the frame being delivered.
     var lastCameraCoverage: CIImage? { renderer.lastCameraCoverage }
+    /// Shape-preview R10: are cameras chosen, and how fresh is the newest camera frame. Any thread.
+    var cameraFreshness: (hasSlots: Bool, freshestAge: TimeInterval?) { board.cameraFreshness() }
     func removeSink(_ sink: StageFrameSink) { sinks.remove(sink); cameralessSinks.remove(sink) }
     /// The picture without the owner's camera: the same content and layout, the camera's place left empty.
     func addCameralessSink(_ sink: StageFrameSink) { cameralessSinks.add(sink) }

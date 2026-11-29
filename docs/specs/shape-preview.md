@@ -98,3 +98,10 @@ Acceptance: `opensScreenPermission(rebuild:, capturesScreen:, granted:)` is true
 | P4 | Codemaps, `check.sh` green | built | see git log |
 
 Not verified in a real session: attach, release and revival need the real compositor, so they are covered by the full suite and a Debug build, then by the owner trying Home and Settings → Layouts by hand.
+
+## R10. A camera that sends nothing restarts the preview (owner, 2026-11-29)
+
+Coming back from another desktop, the preview's screen returned but the camera bubble stayed empty until the owner swiped away and back.
+
+- R10.1 The camera is stalled when cameras are chosen and the freshest one has sent no frame for more than 2.5 s (or none yet). Status: built (tested).
+- R10.2 While Home's card is live and its picture flows, it checks every 3 s; a stalled camera restarts the preview, only when the preview owns a running picture (never a session's). One log line says so. After a restart it waits 10 s before trying again, so a dead camera never loops. Status: built (restart verified only by tests and the build; needs the real case).

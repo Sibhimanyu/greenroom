@@ -3943,6 +3943,8 @@ final class CoordinatorController: ObservableObject {
     private func attachPreview() { preview.attach() }
     private func resumePreviewIfWanted() { preview.sessionEnded() }
     func revivePreviewIfStalled(evenIfRunning: Bool = false) { preview.reviveIfStalled(evenIfRunning: evenIfRunning) }
+    /// Shape-preview R10: restarts the preview when the chosen camera sends nothing. True when it did.
+    @discardableResult func repairPreviewCameraIfStalled() -> Bool { preview.repairStalledCamera() }
     private func publishPreviewFrame(_ frame: NSImage?, mask: NSImage? = nil) { preview.publish(frame, mask: mask) }
 
 

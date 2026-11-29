@@ -517,6 +517,19 @@ struct HomeView: View {
             previewStalled = true
         }
         .onChange(of: liveFrameReady) { _, ready in if ready { previewStalled = false } }
+        // Shape-preview R10: the screen can come back while the camera does not (back from another
+        // desktop). Every 3 s while the card is live, an empty camera restarts the picture, once per
+        // stall: after a restart it waits 10 s before trying again, so a dead camera never loops.
+        .task(id: showLive) {
+            guard showLive else { return }
+            while !Task.isCancelled, showLive {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard !Task.isCancelled, showLive, liveFrameReady else { continue }
+                if coordinator.repairPreviewCameraIfStalled() {
+                    try? await Task.sleep(nanoseconds: 10_000_000_000)
+                }
+            }
+        }
         .frame(width: size.width, height: size.height)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)

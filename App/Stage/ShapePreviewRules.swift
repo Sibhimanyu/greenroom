@@ -109,6 +109,20 @@ struct ShapePreviewState: Equatable {
 
     /// Someone waits on the preview but no picture is coming. `evenIfRunning`:
     /// Home waited seconds with no frame from a stage that says it is running.
+    /// R10: how long the chosen cameras may send nothing while the preview runs before it restarts.
+    static let cameraStallSeconds: TimeInterval = 2.5
+
+    /// R10.1: cameras are chosen and the freshest one sent nothing for longer than the limit (or never).
+    static func cameraStalled(hasCameraSlots: Bool, freshestCameraAge: TimeInterval?) -> Bool {
+        hasCameraSlots && (freshestCameraAge ?? .infinity) > cameraStallSeconds
+    }
+
+    /// R10.2: restart for a stalled camera only when the preview owns a running picture (never a session's).
+    func cameraRepairAction(cameraBusy: Bool, stageRunning: Bool) -> ReviveAction {
+        guard isWanted, !cameraBusy, stageRunning, attached else { return .none }
+        return .restart
+    }
+
     func reviveAction(cameraBusy: Bool, stageRunning: Bool, evenIfRunning: Bool) -> ReviveAction {
         guard isWanted, !cameraBusy else { return .none }
         if stageRunning, attached, aspect != nil || !evenIfRunning { return .none }

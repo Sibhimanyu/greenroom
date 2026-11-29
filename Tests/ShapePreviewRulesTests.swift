@@ -189,4 +189,28 @@ final class ShapePreviewRulesTests: XCTestCase {
                            rebuild && captures && !granted)
         } } }
     }
+
+    // Spec: shape-preview R10 (owner, 2026-11-29: back from another desktop, the bubble stayed empty
+    // while the screen came back). The camera is stalled when cameras are chosen and none has sent a
+    // frame for longer than the limit; then the preview restarts even though the screen flows.
+    func testCameraStallNeedsChosenCamerasAndAnOldOrMissingFrame() {
+        XCTAssertFalse(ShapePreviewState.cameraStalled(hasCameraSlots: false, freshestCameraAge: nil))
+        XCTAssertTrue(ShapePreviewState.cameraStalled(hasCameraSlots: true, freshestCameraAge: nil))
+        XCTAssertFalse(ShapePreviewState.cameraStalled(hasCameraSlots: true, freshestCameraAge: 0.1))
+        XCTAssertFalse(ShapePreviewState.cameraStalled(hasCameraSlots: true,
+                                                       freshestCameraAge: ShapePreviewState.cameraStallSeconds))
+        XCTAssertTrue(ShapePreviewState.cameraStalled(hasCameraSlots: true,
+                                                      freshestCameraAge: ShapePreviewState.cameraStallSeconds + 0.1))
+    }
+
+    // Spec: shape-preview R10.2
+    func testCameraRepairOnlyWhenThePreviewOwnsTheCamera() {
+        var s = ShapePreviewState()
+        XCTAssertEqual(s.cameraRepairAction(cameraBusy: false, stageRunning: true), .none)   // nobody looking
+        _ = s.open(.layoutsCamera)
+        s.markAttached()
+        XCTAssertEqual(s.cameraRepairAction(cameraBusy: false, stageRunning: true), .restart)
+        XCTAssertEqual(s.cameraRepairAction(cameraBusy: true, stageRunning: true), .none)    // a session owns it
+        XCTAssertEqual(s.cameraRepairAction(cameraBusy: false, stageRunning: false), .none)  // the picture is not up
+    }
 }

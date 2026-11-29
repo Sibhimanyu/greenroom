@@ -141,6 +141,25 @@ final class ShapePreviewController {
         attach()
     }
 
+    /// R10: the picture runs but the chosen camera sends nothing (seen coming back from another desktop:
+    /// the screen returned, the bubble stayed empty). Restart once; the caller asks again only after the
+    /// camera has recovered or stalled anew.
+    @discardableResult
+    func repairStalledCamera() -> Bool {
+        guard let host, let stage = host.previewStage else { return false }
+        let running = stage.status.isRunning
+        let fresh = stage.cameraFreshness
+        guard ShapePreviewState.cameraStalled(hasCameraSlots: fresh.hasSlots, freshestCameraAge: fresh.freshestAge),
+              state.cameraRepairAction(cameraBusy: host.previewCameraBusy, stageRunning: running) == .restart
+        else { return false }
+        StageScreenSource.log("Preview: the camera sent nothing for \(Int(ShapePreviewState.cameraStallSeconds.rounded())) s; starting it again.")
+        if state.attached { stage.removeSink(sink) }
+        state.markDetached()
+        host.previewStopStage()
+        attach()
+        return true
+    }
+
     // MARK: Publishing
 
     func publish(_ frame: NSImage?, mask: NSImage? = nil) {

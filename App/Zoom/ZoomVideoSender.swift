@@ -49,6 +49,9 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
     private var sender: ZoomSDKRawDataSender?
     private var sending = false
     private var supported: [Choice] = []
+    /// Zoom's last lowered offer in this run (meeting-video-size R1).
+    private static var rememberedOffer: VideoSizeMemory.Offer?
+    private var heardSizeChange = false
     private var chosen = Choice(width: 640, height: 360, fps: 30)
     private var converter: I420Converter?
     private var stalled = false
@@ -108,7 +111,12 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
         let list = caps.map(Self.choice), sug = suggestCap.map(Self.choice)
         queue.async { [self] in
             self.sender = sender
-            adopt(list, sug, why: "first setup")
+            heardSizeChange = false
+            if let sug, let start = Self.rememberedStart(list, sug) {
+                adopt(start.0, start.1, why: "first setup; Zoom lowered an earlier meeting to this, so it is used until Zoom says otherwise")
+            } else {
+                adopt(list, sug, why: "first setup")
+            }
         }
     }
 
@@ -117,7 +125,11 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
         Self.log("the SDK changed its offered sizes: \(caps.isEmpty ? "(none)" : caps.map(Self.describe).joined(separator: ", ")); suggested \(suggestCap.map(Self.describe) ?? "none").")
         guard let suggestCap else { return }
         let list = caps.map(Self.choice), sug = Self.choice(suggestCap)
-        queue.async { [self] in adopt(list, sug, why: "the SDK changed its suggestion") }
+        queue.async { [self] in
+            heardSizeChange = true
+            Self.rememberedOffer = VideoSizeMemory.Offer(sizes: list.map(Self.size), suggested: Self.size(sug))
+            adopt(list, sug, why: "the SDK changed its suggestion")
+        }
     }
 
     func onStartSend() {
@@ -125,6 +137,10 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
         queue.async { [self] in
             sending = true
             startTimer()
+            queue.asyncAfter(deadline: .now() + VideoSizeMemory.quietWarning) { [self] in
+                guard sending, !heardSizeChange else { return }
+                Self.log("no size change from the SDK \(Int(VideoSizeMemory.quietWarning)) s after sending started; still sending \(chosen.width)x\(chosen.height) (meeting-video-size R2).")
+            }
         }
     }
 
@@ -148,6 +164,17 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
     }
 
     // MARK: Size (on `queue`)
+
+    private static func size(_ c: Choice) -> VideoSizeMemory.Size { .init(width: c.width, height: c.height, fps: c.fps) }
+    private static func choice(_ z: VideoSizeMemory.Size) -> Choice { Choice(width: z.width, height: z.height, fps: z.fps) }
+
+    /// The remembered lower offer, when it is smaller than this setup's (R1).
+    private static func rememberedStart(_ list: [Choice], _ sug: Choice) -> ([Choice], Choice)? {
+        let setup = VideoSizeMemory.Offer(sizes: list.map(size), suggested: size(sug))
+        let r = VideoSizeMemory.startingOffer(setup: setup, remembered: rememberedOffer)
+        guard r.fromMemory else { return nil }
+        return (r.offer.sizes.map(choice), choice(r.offer.suggested))
+    }
 
     private func adopt(_ list: [Choice], _ suggested: Choice?, why: String) {
         supported = list

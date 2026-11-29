@@ -68,6 +68,7 @@ requirement is never "verified live" because a test passed: tests prove
 | [meeting-audio.md](meeting-audio.md) | Everyone's voices in a meeting recording: Zoom's raw mixed audio fed to the recorder beside the microphone, one setting, plain refusal sentences, how pause works | R1 to R9 |
 | [zoom-recording-settings.md](zoom-recording-settings.md) | Change the Zoom account's Record to computer files and voice prompt from Settings, Devices, with the scopes, permission states and read-back | R1 to R7 |
 | [participant-recording.md](participant-recording.md) | Other people recording the meeting on their own computer: answer their requests (Allow or Deny on the island, queued, 60 s means no), a REC mark in People and on tiles, Allow to record in the People menu | R1 to R8 |
+| [meeting-video-size.md](meeting-video-size.md) | The picture sent to Zoom starts at the last size Zoom lowered it to, so a missing size change cannot leave a full-HD picture that Zoom shows cropped | R1 to R2 |
 
 ## Related
 

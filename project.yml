@@ -380,6 +380,7 @@ targets:
       - path: App/Stage/ShareTarget.swift
       - path: App/Stage/ScreenWindowRules.swift
       - path: App/Layout/AppCatalog.swift
+      - path: App/Layout/AppPickerRules.swift
       - path: App/Layout/WorkspaceLayout.swift
       - path: App/ShortcutModel.swift
       - path: App/MeetingBarPlacement.swift

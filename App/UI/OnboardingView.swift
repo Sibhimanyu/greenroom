@@ -242,7 +242,6 @@ struct OnboardingView: View {
     // bound straight to the coordinator, so they persist immediately and
     // Settings shows the same values.
 
-    @State private var setupApps: [AppInfo] = []
 
     private var setupMainSize: CGSize {
         DisplayResolver.mainDisplayScreen()?.visibleFrame.size ?? CGSize(width: 1440, height: 875)
@@ -271,16 +270,15 @@ struct OnboardingView: View {
 
                 if let template = chosenTemplate {
                     if let appID = template.firstAppBundleID {
-                        Picker("Working app", selection: Binding(
-                            get: { appID },
-                            set: { newID in
-                                var edited = template
-                                edited.replaceApp(appID, with: newID)
-                                coordinator.layoutLibrary.update(edited)
-                            })) {
-                            ForEach(setupAppChoices(including: appID)) { app in
-                                Text(app.name).tag(app.bundleID)
-                            }
+                        LabeledContent("Working app") {
+                            AppPickerButton(
+                                selectedID: appID,
+                                fallbackName: AppCatalog.displayName(forBundleID: appID) ?? appID,
+                                choose: { newID in
+                                    var edited = template
+                                    edited.replaceApp(appID, with: newID)
+                                    coordinator.layoutLibrary.update(edited)
+                                })
                         }
                         Text("Your reading, slides or notes open beside the meeting.")
                             .font(.caption)
@@ -315,17 +313,8 @@ struct OnboardingView: View {
         .id(SetupPage.layout)
         .onAppear {
             LayoutIcons.reset()
-            setupApps = AppCatalog.installedAndRunning()
+            AppPickerCatalog.shared.refreshIfStale()
         }
-    }
-
-    /// The installed apps, plus the layout's own app when it is not among them
-    /// (an import from another Mac), so the picker never shows a blank.
-    private func setupAppChoices(including bundleID: String) -> [AppInfo] {
-        guard !setupApps.contains(where: { $0.bundleID == bundleID }) else { return setupApps }
-        let missing = AppInfo(bundleID: bundleID,
-                              name: AppCatalog.displayName(forBundleID: bundleID) ?? bundleID, url: nil)
-        return [missing] + setupApps
     }
 
     private func chooseLayout(_ id: UUID?) {

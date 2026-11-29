@@ -96,11 +96,12 @@ struct LayoutSettingsTab: View {
             meetingNotes: meetingNotes,
             selectCamera: $coordinator.layoutsCameraRequested)
         .onAppear {
-            apps = AppCatalog.installedAndRunning()
+            AppPickerCatalog.shared.refreshIfStale()
             displays = DisplayResolver.connectedDisplays()
             hasAccessibilityPermission = AppWindowManager.hasAccessibilityPermission
             LayoutIcons.reset()
         }
+        .onReceive(AppPickerCatalog.shared.$apps) { apps = $0 }
         .onReceive(permissionTick) { _ in
             hasAccessibilityPermission = AppWindowManager.hasAccessibilityPermission
         }
@@ -1321,21 +1322,15 @@ struct LayoutPageContent: View {
         let taken = Set(template.allPieces.compactMap { $0.kind.app?.bundleID }).subtracting([app.bundleID])
         // Row 1: which app, and for a browser its website.
         HStack(alignment: .firstTextBaseline, spacing: 16) {
-            Picker("App", selection: Binding(
-                get: { app.bundleID },
-                set: { new in update(piece.id) { $0.kind = .app(AppPiece(bundleID: new, url: app.url,
-                                                                        opensAtStart: app.opensAtStart,
-                                                                        closesOnStop: app.closesOnStop)) } })) {
-                if !apps.contains(where: { $0.bundleID == app.bundleID }) {
-                    Text("\(name) (not on this Mac)").tag(app.bundleID)
-                }
-                ForEach(apps.filter { !taken.contains($0.bundleID) }) { info in
-                    Label { Text(info.name) } icon: {
-                        if let icon = LayoutIcons.menuIcon(info.bundleID) { Image(nsImage: icon) }
-                    }
-                    .tag(info.bundleID)
-                }
-            }
+            AppPickerButton(
+                selectedID: app.bundleID,
+                fallbackName: "\(name) (not on this Mac)",
+                excluded: taken,
+                choose: { new in
+                    update(piece.id) { $0.kind = .app(AppPiece(bundleID: new, url: app.url,
+                                                               opensAtStart: app.opensAtStart,
+                                                               closesOnStop: app.closesOnStop)) }
+                })
             .frame(maxWidth: 280)
             .help(PieceInspectorRules.tooltip(for: piece.kind))
             if isBrowser {

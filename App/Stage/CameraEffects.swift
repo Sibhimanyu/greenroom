@@ -111,12 +111,19 @@ enum CameraEffects {
     /// background: a frame is never passed through unblurred.
     static func apply(_ cam: CIImage, maskBuffer: CVPixelBuffer?,
                       mode: CameraBackground, background: CIImage?) -> CIImage {
+        apply(cam, maskImage: maskBuffer.map { CIImage(cvPixelBuffer: $0) }, mode: mode, background: background)
+    }
+
+    /// The same with the mask as a picture (one grey channel, any size, origin at 0): the editor rebuilds a
+    /// take from its camera layer's alpha (docs/specs/editor-layers.md R6.3).
+    static func apply(_ cam: CIImage, maskImage: CIImage?,
+                      mode: CameraBackground, background: CIImage?) -> CIImage {
         guard mode != .normal else { return cam }
         let extent = cam.extent
 
         var mask: CIImage
-        if let maskBuffer {
-            mask = CIImage(cvPixelBuffer: maskBuffer)
+        if let maskImage {
+            mask = maskImage
             mask = mask.transformed(by: CGAffineTransform(
                 scaleX: extent.width / mask.extent.width,
                 y: extent.height / mask.extent.height))

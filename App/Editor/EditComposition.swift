@@ -42,6 +42,9 @@ enum EditComposition {
         let composition: AVMutableComposition
         let infos: [SegmentInfo]
         let placements: [Placement]
+        /// One composition track per voice file given to `build`, in that order
+        /// (empty unless separate voices are on). Spec: editor-voice-tracks R3.1.
+        var voiceTracks: [AVMutableCompositionTrack] = []
 
         /// The segment on screen at composition time `t`.
         func segmentIndex(at t: Double) -> Int {
@@ -93,8 +96,15 @@ enum EditComposition {
 
     /// Builds the tracks. `pieces` index into `urls`; `speed` is on the edited
     /// domain (what the pieces add up to) and is baked in with scaleTimeRange.
+    ///
+    /// `voices` (Spec: editor-voice-tracks R3.1): the voice files of the FIRST
+    /// url's take. When given, each becomes its own audio track and the first
+    /// url's own audio is left out; joined clips keep their own sound on one
+    /// extra track. Every kept piece of the first url is inserted into every
+    /// voice track at the same place as its picture, read from the same source
+    /// range moved by the video's start time (R3.2, R4).
     static func build(urls: [URL], pieces: [EditSequence.Piece],
-                      speed: [EditSpeedRange] = []) async throws -> Built {
+                      speed: [EditSpeedRange] = [], voices: [URL] = []) async throws -> Built {
         guard !pieces.isEmpty, !urls.isEmpty else { throw BuildError.nothingToExport }
 
         struct Loaded {
@@ -141,10 +151,29 @@ enum EditComposition {
         // No sound track at all when none of the kept files has any; a file
         // without sound among files with sound gets silence.
         var hasSound = false
-        for piece in pieces where try await load(piece.segmentIndex).audio != nil { hasSound = true }
+        let separate = !voices.isEmpty
+        for piece in pieces where !(separate && piece.segmentIndex == 0) {
+            if try await load(piece.segmentIndex).audio != nil { hasSound = true }
+        }
         let compAudio = hasSound
             ? composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
             : nil
+
+        // The voices: one track each, plus their length (R4.3) and where the
+        // video really starts on the MP4's timeline (R4.1).
+        // The asset stays here: a track does not keep its asset alive.
+        struct Voice { let asset: AVURLAsset; let source: AVAssetTrack?; let duration: Double; let track: AVMutableCompositionTrack }
+        var voiceTracks: [Voice] = []
+        for url in voices {
+            guard let track = composition.addMutableTrack(withMediaType: .audio,
+                                                          preferredTrackID: kCMPersistentTrackID_Invalid)
+            else { throw BuildError.sessionFailed }
+            let asset = AVURLAsset(url: url)
+            let source = try? await asset.loadTracks(withMediaType: .audio).first
+            let length = (try? await asset.load(.duration).seconds) ?? 0
+            voiceTracks.append(Voice(asset: asset, source: source, duration: length, track: track))
+        }
+        let videoStart: Double = separate ? await firstVideoTime(of: try await load(0).video) : 0
 
         var cursor = CMTime.zero
         var editedStarts: [Double] = []
@@ -158,8 +187,21 @@ enum EditComposition {
             guard available.seconds > 0.01 else { continue }
             let range = CMTimeRange(start: start, duration: CMTimeMinimum(wanted, available))
             try compVideo.insertTimeRange(range, of: source.video, at: cursor)
+            for voice in voiceTracks where piece.segmentIndex == 0 {
+                guard let src = voice.source,
+                      let plan = VoiceAlignment.plan(pieceStart: range.start.seconds,
+                                                     pieceDuration: range.duration.seconds,
+                                                     videoStart: videoStart, voiceDuration: voice.duration)
+                else { continue }
+                let at = CMTimeAdd(cursor, CMTime(seconds: plan.lead, preferredTimescale: 48_000))
+                let part = CMTimeRange(start: CMTime(seconds: plan.sourceStart, preferredTimescale: 48_000),
+                                       duration: CMTime(seconds: plan.duration, preferredTimescale: 48_000))
+                try voice.track.insertTimeRange(part, of: src, at: at)
+            }
             if let compAudio {
-                if let audio = source.audio {
+                if separate && piece.segmentIndex == 0 {
+                    compAudio.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: range.duration))
+                } else if let audio = source.audio {
                     try compAudio.insertTimeRange(range, of: audio, at: cursor)
                 } else {
                     compAudio.insertEmptyTimeRange(CMTimeRange(start: cursor, duration: range.duration))
@@ -196,7 +238,41 @@ enum EditComposition {
         let infos = urls.indices.map { index in
             loaded[index]?.info ?? SegmentInfo(url: urls[index], size: canvas, transform: .identity)
         }
-        return Built(composition: composition, infos: infos, placements: placements)
+        return Built(composition: composition, infos: infos, placements: placements,
+                     voiceTracks: voiceTracks.map(\.track))
+    }
+
+    /// Where the first picture appears on the asset's timeline. A leading empty
+    /// edit (an MP4 whose video starts late) shows up as an empty first segment,
+    /// while the track's own `timeRange.start` stays 0, so the segments are what
+    /// tell. 0 for an ordinary file. Spec: editor-voice-tracks R4.1.
+    static func firstVideoTime(of track: AVAssetTrack) async -> Double {
+        guard let segments = try? await track.load(.segments),
+              let first = segments.first(where: { !$0.isEmpty }) else { return 0 }
+        let start = first.timeMapping.target.start.seconds
+        return start.isFinite ? max(0, start) : 0
+    }
+
+    /// One volume per voice track, as audio-mix parameters. The preview and the
+    /// export both take their voices' balance from here (Spec: editor-voice-tracks
+    /// R3.3). `volumes` is in the order of the files given to `build`.
+    static func voiceMixParameters(for built: Built, volumes: [Float]) -> [AVMutableAudioMixInputParameters] {
+        zip(built.voiceTracks, volumes).map { track, volume in
+            let parameters = AVMutableAudioMixInputParameters(track: track)
+            parameters.setVolume(volume, at: .zero)
+            return parameters
+        }
+    }
+
+    /// The whole audio mix: the voices' balance plus any extra parameters (the
+    /// background music's). Nil when there is nothing to set.
+    static func audioMix(for built: Built, volumes: [Float],
+                         extra: [AVAudioMixInputParameters] = []) -> AVAudioMix? {
+        let parameters: [AVAudioMixInputParameters] = voiceMixParameters(for: built, volumes: volumes) + extra
+        guard !parameters.isEmpty else { return nil }
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = parameters
+        return mix
     }
 
     /// Where a segment's picture goes on the render: its own orientation, then

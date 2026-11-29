@@ -27,6 +27,10 @@ struct ExportRecipe {
     let cropRectNormalized: CGRect?
     let overlayAudio: OverlayAudio?
     var speedRanges: [SpeedRange] = []
+    /// Separate voices (Spec: editor-voice-tracks R3, R6): the take's voice files and
+    /// one volume each, in the same order. Empty = the original's own sound.
+    var voiceURLs: [URL] = []
+    var voiceVolumes: [Float] = []
     /// Visual effects, all times on the FINAL exported timeline.
     var effects: EditedEffects?
 
@@ -57,8 +61,9 @@ enum VideoExporter {
                        onProgress: @escaping (Double) -> Void) async throws {
         let effects = (recipe.effects?.isEmpty ?? true) ? nil : recipe.effects
         let hevc = preset.contains("HEVC")
-        let (composition, videoComposition) = try await buildComposition(recipe: recipe)
-        let audioMix = try await overlayAudioMix(recipe: recipe, composition: composition)
+        let (built, videoComposition) = try await buildComposition(recipe: recipe)
+        let composition = built.composition
+        let audioMix = try await audioMix(recipe: recipe, built: built)
         try? FileManager.default.removeItem(at: outputURL)
 
         // Everything renders through the hardware reader→writer engine now —
@@ -116,20 +121,28 @@ enum VideoExporter {
     /// Predicted output size for the chosen preset/container — shown in the
     /// export dialog before the user commits.
     static func estimatedSize(recipe: ExportRecipe, preset: String, fileType: AVFileType) async throws -> Int64 {
-        let (composition, videoComposition) = try await buildComposition(recipe: recipe)
-        guard let session = AVAssetExportSession(asset: composition, presetName: preset) else {
+        let (built, videoComposition) = try await buildComposition(recipe: recipe)
+        guard let session = AVAssetExportSession(asset: built.composition, presetName: preset) else {
             throw ExportError.sessionFailed
         }
         session.videoComposition = videoComposition
-        session.audioMix = try await overlayAudioMix(recipe: recipe, composition: composition)
+        session.audioMix = try await audioMix(recipe: recipe, built: built)
         session.outputFileType = fileType
         return try await session.estimatedOutputFileLengthInBytes
     }
 
-    /// Mixes the optional background-audio file over the whole edited video
-    /// (trimmed to the video's length, at the chosen volume).
-    private static func overlayAudioMix(recipe: ExportRecipe,
-                                        composition: AVMutableComposition) async throws -> AVAudioMix? {
+    /// The whole audio mix: the voices' balance (from `EditComposition`, the
+    /// same function the preview uses) and the optional background music.
+    private static func audioMix(recipe: ExportRecipe, built: EditComposition.Built) async throws -> AVAudioMix? {
+        let overlay = try await overlayParameters(recipe: recipe, composition: built.composition)
+        return EditComposition.audioMix(for: built, volumes: recipe.voiceVolumes,
+                                        extra: overlay.map { [$0] } ?? [])
+    }
+
+    /// Adds the optional background-audio file over the whole edited video
+    /// (trimmed to the video's length) and returns its volume and fades.
+    private static func overlayParameters(recipe: ExportRecipe,
+                                          composition: AVMutableComposition) async throws -> AVMutableAudioMixInputParameters? {
         guard let overlay = recipe.overlayAudio else { return nil }
         let asset = AVURLAsset(url: overlay.url)
         guard let sourceTrack = try await asset.loadTracks(withMediaType: .audio).first,
@@ -166,21 +179,19 @@ enum VideoExporter {
                                          timeRange: CMTimeRange(start: overlayEnd - fade, duration: fade))
             }
         }
-        let mix = AVMutableAudioMix()
-        mix.inputParameters = [parameters]
-        return mix
+        return parameters
     }
 
     /// The whole edit as one composition (kept pieces of every segment, speed
     /// baked in) and the layer-instruction composition that places each clip.
     private static func buildComposition(recipe: ExportRecipe) async throws
-        -> (AVMutableComposition, AVMutableVideoComposition) {
+        -> (EditComposition.Built, AVMutableVideoComposition) {
         let built = try await EditComposition.build(urls: recipe.segmentURLs, pieces: recipe.pieces,
-                                                    speed: recipe.speedRanges)
+                                                    speed: recipe.speedRanges, voices: recipe.voiceURLs)
         guard let videoComposition = EditComposition.videoComposition(for: built,
                                                                       crop: recipe.cropRectNormalized)
         else { throw ExportError.nothingToExport }
-        return (built.composition, videoComposition)
+        return (built, videoComposition)
     }
 }
 

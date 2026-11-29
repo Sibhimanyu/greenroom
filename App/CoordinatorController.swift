@@ -596,7 +596,10 @@ final class CoordinatorController: ObservableObject {
             group.addTask { @MainActor [weak self] in
                 guard let self, let access = self.zoomAccess else { return }
                 do {
-                    guard HostVideoRules.needsTurningOn(try await access.meetingDetails(id: id)) else { return }
+                    guard HostVideoRules.needsTurningOn(try await access.meetingDetails(id: id)) else {
+                        self.log(HostVideoRules.alreadyOnLine)
+                        return
+                    }
                     try await access.patchMeeting(id: id, body: HostVideoRules.patchBody)
                     self.log(HostVideoRules.turnedOnLine)
                 } catch {
@@ -4129,6 +4132,11 @@ final class CoordinatorController: ObservableObject {
             // The personal room starts the same way: its PMI with a fresh ZAK.
             // The host needs no passcode and skips the waiting room.
             log(ScheduledListRules.startLine(digits: meetingNumberDigits, room: personalRoom))
+            // meeting-video-size R6: scheduled meetings and the personal room start here, not through
+            // the create path, so they need the host-video step too (the 13:17 personal room started with
+            // video off because this was missing).
+            await ensureHostVideoBeforeStart(meetingNumber: meetingNumberDigits)
+            try Task.checkCancellation()
             let zak: String
             if let prefetched = validPrefetchedZAK() {
                 // Warmed when the meeting was picked from the Scheduled

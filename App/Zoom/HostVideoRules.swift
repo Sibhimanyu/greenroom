@@ -27,5 +27,6 @@ enum HostVideoRules {
     }
 
     static let turnedOnLine = "Set the meeting to start with your video on, because Greenroom always sends your picture."
+    static let alreadyOnLine = "The meeting already starts with your video on."
     static func failedLine(_ why: String) -> String { "Couldn\u{2019}t set the meeting to start with video on (\(why)); starting anyway." }
 }

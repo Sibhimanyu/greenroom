@@ -67,6 +67,7 @@ All drawing is `StageCompositor.tick()` on `renderQueue` (30 fps). After it deli
 
 - R6.1. While the camera state is Only me or Off (the camera is not in the composite: `showsCamera` is false), the camera layer's frames are fully transparent and hold no camera pixels. The frame handed to the layer sinks carries no camera buffer in that case, so nothing downstream can copy one.
 - R6.2. A look that removes the background and finds nobody writes alpha 0, not the room.
+- R6.3. Likewise the screen layer: while the layout shows no content, the layer sink frame carries no screen picture and the plate is the empty backdrop.
 
 ### R7. Alignment and pauses
 
@@ -78,7 +79,7 @@ All drawing is `StageCompositor.tick()` on `renderQueue` (30 fps). After it deli
 
 - R8.1. The first event is a `snapshot` at t 0 with every field of `LayerScene`. After that `scene` events hold only the fields that changed, written when they change. Fields: `shape, cameraShape, presenceBox (widthFraction, rightInset, bottomInset, cutoutHeightFraction, cutoutRightInset), showsContent, showsCamera, mirrorsCamera, contentIsWholeDisplay, removal, background, backgroundImage, liveSlot, fade, contentRect, cameraRect, plateRect, screenSourceSize, cameraSourceSize, cameraSourceRect, whiteboardMode, marksPresent, alpha (cutout, backgroundEffect, none)`.
 - R8.2. `scene` events are made per tick on the screen queue from the frame's `LayerScene`; the time is the tick's mapped timestamp minus the first frame's.
-- R8.3. The coordinator adds events through `recorder.noteLayerEvent`, stamped with `recordingClock.position` (the chat's clock): `cameraState` (raw value and name), `layoutSwitched` (id and name), `videoStopped`, `share` (what is shared, and the app a slide show moved to), `pausedHere` (when a pause begins and when it ends). Events are kept in time order, and equal times keep the order they arrived in. The snapshot is always first.
+- R8.3. The coordinator adds events through `recorder.noteLayerEvent`, stamped with `recordingClock.position` (the chat's clock): `cameraState` (raw value and name), `cameraPiece` (shape), `layoutSwitched` (id and name), `videoStopped`, `share` (what is shared, and the app a slide show moved to), `pausedHere` (when a pause begins and when it ends). Events are kept in time order, and equal times keep the order they arrived in. The snapshot is always first.
 - R8.4. `LayerTimeline.scene(at: t)` returns the full scene in force at `t` by folding the snapshot and the later changes. It is what stage 2 reads.
 - R8.5. Every event is appended to `layers.jsonl` as it happens. At the end `layers.json` is written and `layers.jsonl` removed.
 
@@ -90,7 +91,7 @@ All drawing is `StageCompositor.tick()` on `renderQueue` (30 fps). After it deli
   firstFramePTS,
   tracks: { screen: {file, codec, size, frames, repeated, dropped, status},
             camera: {file, codec, alpha, size, status, reason?, maskFile?} },
-  events: [ {t, type: snapshot|scene|cameraState|videoStopped|layoutSwitched|share|pausedHere, ...} ] }
+  events: [ {t, type: snapshot|scene|cameraState|cameraPiece|videoStopped|layoutSwitched|share|pausedHere, ...} ] }
 ```
 
 - R9.1. `status` is `ok`, `failed` or `off`. `failed` carries a one-sentence `reason`.
@@ -127,15 +128,39 @@ All drawing is `StageCompositor.tick()` on `renderQueue` (30 fps). After it deli
 
 | Phase | Delivers | Status | Commit |
 | --- | --- | --- | --- |
-| P1 | This spec | built | spec commit |
-| P2 | Pure rules, timeline and tests (R1.1, R3.1, R3.2, R4.2, R5.2 rules, R6, R7, R8, R9, R10.2, R10.3) | planned | pure commit |
-| P3 | Stage hooks and the encoder generalised (R11) | planned | hooks commit |
-| P4 | `TakeLayers` writers, recorder, coordinator events, setting and Settings row, trash (R1 to R10, R12) | planned | wiring commit |
-| P5 | Measurement harness and numbers (R13) | planned | harness commit |
+| P1 | This spec | built | 0cad382 |
+| P2 | Pure rules, timeline and tests (R1.1, R3.1, R3.2, R4.1 geometry, R4.2 numbers, R5.2 rule, R6, R7 gate, R8, R9, R10.2, R10.3) | built | b3197e7 |
+| P3 | Stage hooks and the encoder generalised (R11) | built | 3c8c71d |
+| P4 | `TakeLayers` writers, recorder, coordinator events, setting and Settings row, trash (R1 to R10, R12) | built, needs a real take | 2ed2819 |
+| P5 | Measurement harness and numbers (R13) | built, run | harness commit |
+| Later | R14, the rebuild-frame PSNR tool | deferred to stage 2 | none |
 
 ## Measured
 
-To be filled in by the harness run (see R13.2).
+`scripts/measure-layers.sh`, 2026-11-29, Apple M5 Pro, macOS 27.2.1. Synthetic but real-looking sources: a scrolling text screen (new picture every tick, the worst case, or a new one every 2 s, the usual talk) and a noisy 1080p camera with a swaying person and a mask. 30 fps. The composite and the H.264 MP4 run in the same process in every run, so the CPU shows what the layers add. The hardware encoders run outside the process, so their cost is not in the CPU figure.
+
+| What | Busy screen, 120 s | Slides, 60 s |
+| --- | --- | --- |
+| Hardware HEVC-with-alpha session | yes | yes |
+| Straight alpha keeps RGB where alpha is 0 (decoded, wrote B50 G100 R200 A0) | yes (B49 G100 R199 A0) | yes |
+| Camera format chosen | `camera.mov` | `camera.mov` |
+| Screen layer: append latency p50 / p95 | 2.1 / 2.9 ms | 0.1 / 0.1 ms (repeats) |
+| Camera layer: append latency p50 / p95 | 3.0 / 4.4 ms | 2.6 / 4.3 ms |
+| Screen layer: frames, repeated, dropped | 3539, 0, 0 | 1739, 1709, 0 |
+| Camera layer: frames, repeated, dropped | 3537, 485, 2 | 1737, 305, 2 |
+| MP4 not-ready drops | 0 | 0 |
+| Process CPU, composite and MP4 alone | 15% of one core | 15% |
+| Process CPU, with both layers | 34% of one core | 28% |
+| `screen.mp4` | 29.5 MB a minute (3.9 Mbps) | 8.8 MB a minute |
+| `camera.mov` | 38.2 MB a minute (5.1 Mbps) | 36.1 MB a minute |
+| The MP4 itself | 25.8 MB a minute | 19.7 MB a minute |
+
+What it shows:
+
+- Every layer file's first frame is the MP4's first frame (first PTS 0.0000 in all of them), and each holds the MP4's frame count less the camera's two start-up drops. A 2 s pause left no gap in any file (largest gap between frames 48 ms for the MP4 and the screen, 100 ms for the camera where two frames were dropped at the start).
+- A 5 s stretch with the camera turned Only me gave 149 fully transparent frames with no colour in them; an outside-the-person pixel kept its room colour at alpha 0 (B108 G119 R80 A0), an inside pixel was opaque.
+- Both layers together cost 45 to 68 MB a minute, 2.7 to 4.1 GB an hour. The Settings caption says "about 3 GB". The camera is the bigger half, because the person and the room are moving the whole time. A real camera is calmer than the synthetic one, so this is the upper end.
+- The first camera picture waits about 100 ms for its encoder to be made; the two ticks that arrive meanwhile are dropped, so two camera frames are missing at the start of a take. The screen layer starts clean.
 
 ## What only a real take can confirm
 

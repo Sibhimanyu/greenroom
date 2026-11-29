@@ -41,6 +41,7 @@ Read `DESIGN.md` before any visual change.
 | Window placement, layouts, displays | layout | `App/Layout/LayoutEngine.swift`, `LayoutTemplate`, `LayoutResolver` |
 | Recording, pause, clips, files on disk | recording | `App/Recording/SessionRecorder.swift`, `SessionFolders` |
 | Analysis, transcripts, the report, exports | screenroom | `App/Screenroom/ScreenroomReviewController.swift` |
+| What a take saves besides the MP4 (separate voices, chat, screen and camera layers, the layout timeline) | recording | `App/Recording/TakeLayers.swift`, `TakeVoices.swift`, `LayerRules.swift` |
 | Trimming/editing a recording, its separate voices | editor | `App/Editor/EditorViewModel.swift`, `App/UI/SessionDetailContent.swift`, `App/Editor/EditorVoices.swift` |
 | Cues / prompter cards | cues | `App/Cues/CuesController.swift`, `CoordinatorController+Cues.swift` |
 | Home, Record view, Sessions pages | ui | `App/UI/ContentView.swift`, `HomeView`, `RecordingsView` |

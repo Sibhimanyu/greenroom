@@ -24,6 +24,16 @@ One recording file, made while a session is up. It is **none**, **rolling**,
 the session's state: a meeting can run with no take, and **saving can outlive
 the session** (End Session stops the tape and closes the file in the background).
 
+## Layers
+
+One input of a take's picture saved on its own, beside the MP4, so a later edit
+can move or change it: **the screen layer** (the shared screen and marks on the
+dark backdrop, called the plate) and **the camera layer** (the owner's camera,
+with the person cut out in its alpha channel when the look uses one), plus **the
+layout timeline** (what the layout was doing at every moment). Off by default
+("Save layers for editing"). The camera layer is empty while the camera is Only
+me or Off. Spec: `docs/specs/recording-layers.md`.
+
 ## Settings file
 
 The one JSON file Settings -> Transfer exports and imports (`App/Settings/`).

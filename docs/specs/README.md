@@ -64,6 +64,7 @@ requirement is never "verified live" because a test passed: tests prove
 | [personal-room-settings.md](personal-room-settings.md) | The personal room's one setting on Home: join on their own or wait in Zoom's waiting room, read back after saving because Zoom can silently refuse | R1 to R5 |
 | [meeting-audio.md](meeting-audio.md) | Everyone's voices in a meeting recording: Zoom's raw mixed audio fed to the recorder beside the microphone, one setting, plain refusal sentences, how pause works | R1 to R9 |
 | [zoom-recording-settings.md](zoom-recording-settings.md) | Change the Zoom account's Record to computer files and voice prompt from Settings, Devices, with the scopes, permission states and read-back | R1 to R7 |
+| [participant-recording.md](participant-recording.md) | Other people recording the meeting on their own computer: answer their requests (Allow or Deny on the island, queued, 60 s means no), a REC mark in People and on tiles, Allow to record in the People menu | R1 to R8 |
 
 ## Related
 

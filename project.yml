@@ -326,6 +326,7 @@ targets:
     sources:
       - path: Tests
       - path: App/Zoom/MeetingAudioRules.swift
+      - path: App/Zoom/ParticipantRecordingRules.swift
       - path: App/Recording/VoiceRules.swift
       - path: App/Recording/ChatLogRules.swift
       - path: App/Layout/LayoutTemplate.swift

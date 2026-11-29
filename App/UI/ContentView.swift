@@ -428,7 +428,8 @@ struct ContentView: View {
         transitionToken += 1
         let token = transitionToken
         let window = Self.window
-        let resizes = window.map { !$0.styleMask.contains(.fullScreen) && !$0.isZoomed } ?? false
+        // A filled page reads as zoomed; only real full screen keeps its size across a page change.
+        let resizes = window.map { !$0.styleMask.contains(.fullScreen) } ?? false
         let moving = resizes && !reduceMotion
         let inFlight = homePin != nil || pagePin != nil || homeMounted == pageMounted
 
@@ -653,9 +654,8 @@ struct ContentView: View {
         // grows down and right from Home's saved frame, shifted only by what
         // would leave the screen; Back returns to that saved frame exactly.
         if onPage {
-            let movedOnPage = WindowFrameRules.moved(from: pageSettledFrame, to: window.frame)
-            let anchor = (movedOnPage ? nil : homeFrame) ?? window.frame
-            return WindowFrameRules.pageFrame(from: anchor, size: size, visibleFrames: visibleFrames)
+            // Sessions, watching and editing fill the screen Home is on (owner, 2026-11-29).
+            return WindowFrameRules.filledPageFrame(from: homeFrame ?? window.frame, visibleFrames: visibleFrames)
         }
         if previewChange {
             if previewShown {
@@ -795,7 +795,8 @@ struct ContentView: View {
         // ours. Resizing here shrank the window to a page's 1180x760 and left
         // the rest of the display black. The content fills what it is given;
         // only the drag floors follow the page.
-        if window.styleMask.contains(.fullScreen) || window.isZoomed {
+        if WindowFrameRules.keepsUserSize(fullScreen: window.styleMask.contains(.fullScreen), zoomed: window.isZoomed,
+                                          onPage: onPage, returningHome: returningHome) {
             heldMinHeight = floorHeight
             heldMinWidth = floorWidth
             return

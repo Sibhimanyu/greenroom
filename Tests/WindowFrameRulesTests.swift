@@ -206,4 +206,24 @@ final class PreviewToggleFrameTests: XCTestCase {
         XCTAssertFalse(PreviewFrameRules.awaitingContent(capturesScreen: false, presenter: false, content: nil))
         XCTAssertFalse(PreviewFrameRules.awaitingContent(capturesScreen: true, presenter: true, content: nil))
     }
+
+    // Owner, 2026-11-29: Sessions, watching and editing fill the screen; Home comes back at its own size.
+    func testPagesFillTheVisibleFrameOfTheScreenHomeIsOn() {
+        let left = NSRect(x: 0, y: 0, width: 1512, height: 950)
+        let right = NSRect(x: 1512, y: 0, width: 1920, height: 1050)
+        let home = NSRect(x: 1700, y: 300, width: 800, height: 500)
+        XCTAssertEqual(WindowFrameRules.filledPageFrame(from: home, visibleFrames: [left, right]), right)
+        XCTAssertEqual(WindowFrameRules.filledPageFrame(from: home, visibleFrames: []), home)
+    }
+
+    func testOnlyRealFullScreenOrAUserZoomedHomeKeepsItsSize() {
+        // Real full screen is always the person's.
+        XCTAssertTrue(WindowFrameRules.keepsUserSize(fullScreen: true, zoomed: false, onPage: true, returningHome: true))
+        // A page filled by Greenroom reads as zoomed: going back Home must still resize.
+        XCTAssertFalse(WindowFrameRules.keepsUserSize(fullScreen: false, zoomed: true, onPage: false, returningHome: true))
+        XCTAssertFalse(WindowFrameRules.keepsUserSize(fullScreen: false, zoomed: true, onPage: true, returningHome: false))
+        // Home the person zoomed themselves, not changing page: theirs.
+        XCTAssertTrue(WindowFrameRules.keepsUserSize(fullScreen: false, zoomed: true, onPage: false, returningHome: false))
+        XCTAssertFalse(WindowFrameRules.keepsUserSize(fullScreen: false, zoomed: false, onPage: false, returningHome: false))
+    }
 }

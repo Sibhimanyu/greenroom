@@ -7,6 +7,20 @@ enum WindowFrameRules {
     /// 2026-11-14: a centred Home must open a centred Sessions), then sits
     /// inside the visible frame of the screen Home is on, moved only by the
     /// overflow at an edge.
+    /// Sessions, watching and editing fill the visible frame (menu bar to Dock) of the screen Home is on
+    /// (owner, 2026-11-29). Not macOS full screen: no Space of its own.
+    static func filledPageFrame(from home: NSRect, visibleFrames: [NSRect]) -> NSRect {
+        screen(of: home, in: visibleFrames) ?? home
+    }
+
+    /// Whether the window's size is the person's to keep, so Greenroom must not resize it. Real full screen
+    /// always is. A zoomed window is only when the person zoomed Home and nothing is changing page: a page
+    /// Greenroom filled reads as zoomed too, and going back Home from it must give Home its size back.
+    static func keepsUserSize(fullScreen: Bool, zoomed: Bool, onPage: Bool, returningHome: Bool) -> Bool {
+        if fullScreen { return true }
+        return zoomed && !onPage && !returningHome
+    }
+
     static func pageFrame(from home: NSRect, size: CGSize, visibleFrames: [NSRect]) -> NSRect {
         centred(on: home, size: size, in: screen(of: home, in: visibleFrames))
     }

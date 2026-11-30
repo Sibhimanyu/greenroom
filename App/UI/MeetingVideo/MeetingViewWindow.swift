@@ -559,8 +559,8 @@ enum MeetingViewWindows {
         }
         updateShareOwnership()
 
-        // The budget: everyone but the gallery first, then the gallery gets a page
-        // as big as the 180p streams left.
+        // The budget: everyone but the gallery first, then the gallery gets the
+        // page GalleryPage.choose gives for the units left (R2a, R5.5).
         let external = client.meetingWindowVideoUsage()
         var plans: [MeetingView: [MeetingViewSlotPlan]] = [:]
         func requests(_ views: [MeetingViewWindowController]) -> [VideoRequest] {
@@ -573,13 +573,14 @@ enum MeetingViewWindows {
         }
         let first = live.filter { $0.view != .gallery }
         for controller in first { plans[controller.view] = controller.content.slotPlans(snapshot) }
-        var pageSize = 16
+        var pageSize = GalleryPage.steps.last ?? 1
         if let gallery = live.first(where: { $0.view == .gallery }) {
             let chosen = VideoBudget.allocate(requests(first).filter { !$0.key.hasSuffix("/selfView") }, external: external)
             var used = external
             for case let tier? in chosen.values { used.take(tier) }
-            pageSize = VideoBudget.galleryPageSize(used: used)
-            plans[.gallery] = gallery.content.slotPlans(snapshot, pageSize: pageSize)
+            let free = VideoBudget.smallUnitsFree(used: used)
+            pageSize = gallery.content.galleryChoice(others: snapshot.others.count, freeUnits: free).count
+            plans[.gallery] = gallery.content.slotPlans(snapshot, pageSize: pageSize, freeUnits: free)
         }
         // Your own picture is free: it asks for a tier but never spends one.
         let paid = requests(live).filter { !$0.key.hasSuffix("/selfView") }

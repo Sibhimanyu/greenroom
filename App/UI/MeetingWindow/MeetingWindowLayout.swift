@@ -27,28 +27,24 @@ enum MeetingWindowLayout {
 
     // MARK: Pages
 
-    /// People per page in Gallery, from the grid's real size, in a few steps so a
-    /// page does not change by one on every few pixels of resize.
+    /// People per page in Gallery and their tier, from the grid's real size and the
+    /// budget units free: the rule the Gallery view window shares (GalleryPage).
+    /// Judged in points: this window's elements are sized in points.
+    static func galleryChoice(width: CGFloat, height: CGFloat, freeUnits: Int) -> GalleryPage.Choice {
+        GalleryPage.choose(size: CGSize(width: width, height: height), scale: 1, freeUnits: freeUnits)
+    }
+
+    /// The same with the whole budget free (the layout's own limit, R2/R2a).
     static func galleryPageSize(width: CGFloat, height: CGFloat) -> Int {
-        guard width > 0, height > 0 else { return 9 }
-        // ~260x150 is the smallest tile a face and a name label stay legible in.
-        let fits = Int(width / 260) * Int(height / 150)
-        switch fits {
-        case ..<2: return 1
-        case ..<4: return 2
-        case ..<6: return 4
-        case ..<9: return 6
-        case ..<12: return 9
-        default: return 12
-        }
+        galleryChoice(width: width, height: height, freeUnits: VideoBudget.sharedUnits).count
     }
 
     static func pageSize(mode: Mode, galleryWidth: CGFloat, galleryHeight: CGFloat,
-                         stripCapacity: Int, largeCount: Int) -> Int {
+                         stripCapacity: Int, largeCount: Int, freeUnits: Int = VideoBudget.sharedUnits) -> Int {
         switch mode {
         case .speaker: return stripCapacity
         case .multiSpeaker: return max(1, largeCount) + stripCapacity
-        case .gallery: return galleryPageSize(width: galleryWidth, height: galleryHeight)
+        case .gallery: return galleryChoice(width: galleryWidth, height: galleryHeight, freeUnits: freeUnits).count
         }
     }
 

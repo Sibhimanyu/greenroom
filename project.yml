@@ -477,6 +477,7 @@ targets:
       - path: App/UI/MeetingViewsMenu.swift
       - path: App/UI/SessionSelection.swift
       - path: App/UI/MeetingVideo/MeetingViewRules.swift
+      - path: App/UI/MeetingVideo/GalleryPageRules.swift
       - path: App/Recording/PauseClock.swift
       - path: App/Recording/AudioMixer.swift
       - path: App/Recording/ScreenAnnotation.swift

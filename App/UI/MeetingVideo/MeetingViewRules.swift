@@ -282,12 +282,12 @@ enum MeetingVideoLayout {
     /// dependency on AppKit.
     static let defaultGap: CGFloat = 4
 
-    /// The grid that gives 16:9 tiles the most area. Tiles are 16:9 like the
-    /// pictures they hold, packed with `gap` between them and centred in `size`,
-    /// the last row centred too.
-    static func gallery(count: Int, in size: CGSize, gap: CGFloat = defaultGap) -> [CGRect] {
-        guard count > 0, size.width > 0, size.height > 0 else { return [] }
-        var best: (cols: Int, rows: Int, w: CGFloat, h: CGFloat) = (1, count, 0, 0)
+    /// The grid shape that gives `count` 16:9 tiles the most area in `size`:
+    /// columns, rows and the tile's size.
+    static func gridShape(count: Int, in size: CGSize, gap: CGFloat = defaultGap)
+        -> (cols: Int, rows: Int, w: CGFloat, h: CGFloat) {
+        var best: (cols: Int, rows: Int, w: CGFloat, h: CGFloat) = (1, max(1, count), 0, 0)
+        guard count > 0, size.width > 0, size.height > 0 else { return best }
         for cols in 1...count {
             let rows = Int(ceil(Double(count) / Double(cols)))
             let maxW = (size.width - gap * CGFloat(cols - 1)) / CGFloat(cols)
@@ -296,6 +296,15 @@ enum MeetingVideoLayout {
             let w = min(maxW, maxH * 16 / 9), h = w * 9 / 16
             if w * h > best.w * best.h { best = (cols, rows, w, h) }
         }
+        return best
+    }
+
+    /// The grid that gives 16:9 tiles the most area. Tiles are 16:9 like the
+    /// pictures they hold, packed with `gap` between them and centred in `size`,
+    /// the last row centred too.
+    static func gallery(count: Int, in size: CGSize, gap: CGFloat = defaultGap) -> [CGRect] {
+        guard count > 0, size.width > 0, size.height > 0 else { return [] }
+        let best = gridShape(count: count, in: size, gap: gap)
         let gridHeight = CGFloat(best.rows) * best.h + CGFloat(best.rows - 1) * gap
         let top = (size.height + gridHeight) / 2
         var out: [CGRect] = []

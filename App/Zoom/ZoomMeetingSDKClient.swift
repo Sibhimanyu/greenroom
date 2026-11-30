@@ -433,9 +433,13 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         }
         if ElementRecovery.mayAsk(watch: watch, gaveUp: tileGaveUp.contains(userID), now: now),
            existing.getVideoView().window?.isVisible == true {
-            let asked = Self.resolution(for: frame,
+            var asked = Self.resolution(for: frame,
                                         openStreams: participantElements.count - 1,
                                         hero: hero)
+            // A full Gallery page that cannot afford 180p each asks 90p (R5.5).
+            if !hero, galleryTileCeiling == .p90, asked == ZoomSDKVideoRenderResolution_180p {
+                asked = ZoomSDKVideoRenderResolution_90p
+            }
             if let (setCode, result, implicit) = paceSubscribe(existing, watch: &watch, wish: Self.videoTier(asked), label: "tile user=\(userID)") {
                 if result == ZoomSDKError_Success {
                     _ = existing.showVideo(true)
@@ -720,9 +724,22 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         if stageElement != nil, stageResolutionHeld != .p360 { usage.take(.p720) }
         else if stageElement != nil { usage.take(.p360) }
         for (id, _) in participantElements {
-            usage.take((lastRequestedFrame[id]?.height ?? 0) < 200 ? .p90 : .p180)
+            usage.take((lastRequestedFrame[id]?.height ?? 0) < 200 || galleryTileCeiling == .p90 ? .p90 : .p180)
         }
         return usage
+    }
+
+    /// The tier the Meeting window's Gallery tiles may not go above: 90p when a
+    /// page of 180p would need more than the shared units left (R5.5). Set by the
+    /// window when it lays the page out.
+    var galleryTileCeiling: VideoTier = .p180
+
+    /// The shared units left for the Meeting window's Gallery page: what the view
+    /// windows hold (warm included) and its own stage at 360p come first (R5.1).
+    func meetingGalleryFreeUnits() -> Int {
+        var used = viewVideo.usage
+        if stageElement != nil, stageResolutionHeld == .p360 { used.take(.p360) }
+        return VideoBudget.smallUnitsFree(used: used)
     }
 
     /// The tier the Meeting window's stage was given when it was made.

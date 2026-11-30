@@ -11,12 +11,8 @@ import Combine
 @MainActor
 extension MeetingRootView {
 
-    /// How many students fit on one page before the carousel appears. Fixed
-    /// rather than computed from the area: a page size that changed as people
-    /// joined would reshuffle faces mid-lesson, which is exactly when a teacher
-    /// is relying on their position.
     /// How many students fit before the carousel appears, derived from the grid's
-    /// real size rather than fixed.
+    /// real size and the budget units free rather than fixed (GalleryPage, R2a).
     ///
     /// It was a flat 9, which on a small window meant nine unreadable slivers and
     /// on a large one wasted room. Quantised into a few steps rather than computed
@@ -26,7 +22,9 @@ extension MeetingRootView {
         // Speaker view's filmstrip is one row, as many as fit; Multi-speaker adds its large tiles.
         let area = gridHost.bounds
         return MeetingWindowLayout.pageSize(mode: layoutMode, galleryWidth: area.width, galleryHeight: area.height,
-                                            stripCapacity: stripCapacity, largeCount: plan.large.count)
+                                            stripCapacity: stripCapacity, largeCount: plan.large.count,
+                                            freeUnits: ParticipantGridWindowController.sdk?.meetingGalleryFreeUnits()
+                                                ?? VideoBudget.sharedUnits)
     }
 
     /// The view as the layout rules name it.
@@ -175,6 +173,15 @@ extension MeetingRootView {
     }
 
     func layoutTiles() {
+        // The Gallery's tile tier follows the page the rule chose (R5.5).
+        if let sdk = ParticipantGridWindowController.sdk {
+            if layoutMode == .gallery {
+                let free = sdk.meetingGalleryFreeUnits()
+                sdk.galleryTileCeiling = GalleryPage.tier(natural: .p180, count: pageRoster.count, freeUnits: free)
+            } else {
+                sdk.galleryTileCeiling = .p180
+            }
+        }
         if isMultiMode { layoutMultiSpeaker(); return }
         if isSpeakerMode { layoutFilmstrip(); return }
         let visible = pageRoster

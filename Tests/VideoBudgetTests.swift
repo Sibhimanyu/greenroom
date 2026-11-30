@@ -72,15 +72,6 @@ final class VideoBudgetTests: XCTestCase {
         XCTAssertEqual(r["a"], .some(.p360))
     }
 
-    func testGalleryPageSizeIsTheFree180pStreamsCappedAt16() {
-        XCTAssertEqual(VideoBudget.galleryPageSize(used: VideoUsage()), 16)
-        var used = VideoUsage()
-        for _ in 0..<10 { used.take(.p180) }
-        XCTAssertEqual(VideoBudget.galleryPageSize(used: used), 7)
-        for _ in 0..<7 { used.take(.p180) }
-        XCTAssertEqual(VideoBudget.galleryPageSize(used: used), 1, "never fewer than one tile")
-    }
-
     /// 2026-11-29 15:42:25Z: a 154 pt Gallery tile asked for 90p on a Retina
     /// screen (308 px, 180p by size) and the setResolution was refused (code 7).
     // Spec: video-subscriptions R5.2, R2.7

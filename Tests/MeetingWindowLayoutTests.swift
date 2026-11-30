@@ -27,7 +27,7 @@ final class MeetingWindowLayoutTests: XCTestCase {
         XCTAssertEqual(L.galleryPageSize(width: 520, height: 450), 6)
         XCTAssertEqual(L.galleryPageSize(width: 780, height: 450), 9)
         XCTAssertEqual(L.galleryPageSize(width: 1040, height: 450), 12)
-        XCTAssertEqual(L.galleryPageSize(width: 1300, height: 600), 12)
+        XCTAssertEqual(L.galleryPageSize(width: 1300, height: 450), 12)
     }
 
     // Spec: meeting-window-layout R3

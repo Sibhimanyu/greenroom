@@ -170,7 +170,23 @@ final class MeetingViewContentView: NSView {
 
     // MARK: Step 1: where the tiles go
 
-    func slotPlans(_ s: MeetingViewSnapshot, pageSize: Int = 16) -> [MeetingViewSlotPlan] {
+    /// The Gallery's page for the units the budget leaves it (GalleryPage). When
+    /// everyone fits on one page the grid has the whole area; with more than one
+    /// page the pager's reserve comes off the height first.
+    func galleryChoice(others: Int, freeUnits: Int) -> GalleryPage.Choice {
+        let area = self.area
+        let scale = window?.backingScaleFactor ?? 2
+        let whole = GalleryPage.choose(size: area.size, scale: scale, freeUnits: freeUnits)
+        guard others > whole.count else { return whole }
+        return GalleryPage.choose(size: CGSize(width: area.width, height: max(0, area.height - Self.pagerReserve)),
+                                  scale: scale, freeUnits: freeUnits)
+    }
+
+    /// The height the pager takes off the Gallery when there is more than one page.
+    static let pagerReserve: CGFloat = 34
+
+    func slotPlans(_ s: MeetingViewSnapshot, pageSize: Int = GalleryPage.steps.last ?? 1,
+                   freeUnits: Int = VideoBudget.sharedUnits) -> [MeetingViewSlotPlan] {
         let area = self.area
         guard area.width > 0, area.height > 0 else { return [] }
         switch view {
@@ -218,13 +234,15 @@ final class MeetingViewContentView: NSView {
             let pages = max(1, Int(ceil(Double(s.others.count) / Double(size))))
             let current = min(page, pages - 1)
             let slice = Array(s.others.dropFirst(current * size).prefix(size))
-            let reserved: CGFloat = pages > 1 ? 34 : 0
+            let reserved: CGFloat = pages > 1 ? Self.pagerReserve : 0
             let galleryArea = NSRect(x: area.minX, y: area.minY + reserved, width: area.width, height: max(0, area.height - reserved))
             let frames = MeetingVideoLayout.gallery(count: slice.count, in: galleryArea.size)
             return zip(slice, frames).map { person, local in
                 let frame = local.offsetBy(dx: galleryArea.minX, dy: galleryArea.minY)
                 return MeetingViewSlotPlan(slot: .user(person.id), person: person, frame: frame,
-                                           wanted: VideoBudget.galleryTier(tileHeightPixels: frame.height * (window?.backingScaleFactor ?? 2)),
+                                           wanted: GalleryPage.tier(
+                                               natural: VideoBudget.galleryTier(tileHeightPixels: frame.height * (window?.backingScaleFactor ?? 2)),
+                                               count: slice.count, freeUnits: freeUnits),
                                            floor: .p90, priority: 50)
             }
         case .selfView:
@@ -240,7 +258,7 @@ final class MeetingViewContentView: NSView {
     /// `tiers` is VideoBudget's answer by plan key; a nil tier means the budget is
     /// spent and the tile shows its person without video for now. `video` gives
     /// the view for a slot at a tier; `shareView` the shared screen's view.
-    func render(_ s: MeetingViewSnapshot, plans: [MeetingViewSlotPlan], pageSize: Int = 16,
+    func render(_ s: MeetingViewSnapshot, plans: [MeetingViewSlotPlan], pageSize: Int = GalleryPage.steps.last ?? 1,
                 tiers: [String: VideoTier?],
                 video: (MeetingViewSlotPlan, VideoTier) -> NSView?,
                 shareView: ((NSRect) -> NSView?)? = nil) {

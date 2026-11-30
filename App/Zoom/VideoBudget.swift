@@ -21,7 +21,7 @@
 //      2  Speaker + strip                      stage 720p/360p, strip 180p
 //      3  Multi-speaker                        3 x 360p
 //      4  Meeting window                       what it already holds (external)
-//      5  Gallery                              180p, or 90p under 180 px; page = free 180p
+//      5  Gallery                              180p, or 90p under 180 px; page = GalleryPage.choose (free units)
 //      6  Self view                            360p, self is free
 //
 //  A request that already holds a tier inside its own range keeps it, so a
@@ -41,6 +41,16 @@ enum VideoTier: Int, Comparable, CaseIterable {
         case .p360: return 4
         case .p180: return 17
         case .p90: return 34
+        }
+    }
+
+    /// What one stream costs of the 34 shared units (R5.1); 720p has its own quota.
+    var sharedUnits: Int {
+        switch self {
+        case .p720: return 0
+        case .p360: return 8
+        case .p180: return 2
+        case .p90: return 1
         }
     }
 
@@ -104,11 +114,15 @@ enum VideoBudget {
         return result
     }
 
-    /// The most Gallery tiles on a page: one per free 180p stream, at most 16
-    /// (Zoom's own gallery page), and always at least one.
-    static func galleryPageSize(used: VideoUsage) -> Int {
-        max(1, min(16, used.free(.p180)))
+    /// The shared units left for 360p, 180p and 90p streams (R5.1): 34 in all,
+    /// 360p = 8, 180p = 2, 90p = 1. 720p places have their own quota and cost
+    /// none of them. The Gallery's page is sized from this (GalleryPage).
+    static func smallUnitsFree(used: VideoUsage) -> Int {
+        let spent = VideoTier.allCases.reduce(0) { $0 + used.count($1) * $1.sharedUnits }
+        return max(0, sharedUnits - spent)
     }
+
+    static let sharedUnits = 34
 
     /// A tile's size decides how much it can show, in backing pixels, the way
     /// the SDK sizes a view (R5.2): under

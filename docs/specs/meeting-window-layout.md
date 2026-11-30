@@ -20,8 +20,16 @@ The window is narrow when its width is below 900. At exactly 900 it is not narro
 Status: built.
 
 ### R2. Gallery page size
-Gallery shows as many people per page as fit at about 260 by 150 each: `Int(width / 260) * Int(height / 150)`. Fewer than 2 gives 1 person, fewer than 4 gives 2, fewer than 6 gives 4, fewer than 9 gives 6, fewer than 12 gives 9, otherwise 12. A grid with no width or no height gives 9.
-Status: built.
+Gallery shows as many people per page as fit at about 260 by 150 each: `Int(width / 260) * Int(height / 150)`. Fewer than 2 gives 1 person, fewer than 4 gives 2, fewer than 6 gives 4, fewer than 9 gives 6, fewer than 12 gives 9, otherwise 12 (R2a continues the table past 12). A grid with no width or no height gives 9.
+Status: built (the table up to 12 is unchanged; `Tests/GalleryPageRulesTests` keeps the old breakpoints).
+
+### R2a. Big monitors: pages past 12, up to the video budget
+Owner decision, 2026-11-30: on a big monitor show as many people at once as fit, up to what Zoom's video budget allows (about 16 at 180p, up to 34 at 90p small tiles). Not name-only tiles. One rule, `GalleryPage.choose` (`App/UI/MeetingVideo/GalleryPageRules.swift`), serves the Meeting window's Gallery and the Gallery view window.
+- R2a.1 The steps are 1, 2, 4, 6, 9, 12, 16, 20, 25, 30, 34 (34 is the budget's ceiling). A step is allowed when `Int(width / 260) * Int(height / 150)` is at least that step (so R2's table is the same rule up to 12).
+- R2a.2 The tile height of that step's best 16:9 grid (`MeetingVideoLayout.gridShape`) decides the tier as in video-subscriptions R5.2 and R5.5: 90p under 180 pixels tall, else 180p. The Meeting window judges in points (its elements are sized in points), the Gallery view window in backing pixels.
+- R2a.3 The page is the largest allowed step whose tier fits the free shared units (video-subscriptions R5.5). A step that fits only at 90p draws 90p. Never fewer than 1.
+- R2a.4 The free units are what is left after everything that outranks the Gallery (video-subscriptions R5.1) and the warm pool (R12.4), so a Gallery next to other windows gets a smaller page.
+Status: built. Needs a live meeting: that Zoom delivers 30+ small streams at once.
 
 ### R3. Speaker and Multi-speaker page size
 Speaker lists as many people as the strip holds. Multi-speaker lists its large tiles (at least 1) plus what the strip holds.

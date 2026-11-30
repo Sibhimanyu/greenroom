@@ -394,6 +394,7 @@ which finds the place by element. No other routing exists.
 | R6.2, R6.3 | The drawing check for view windows, and its presumed fallback | fix | built |
 | R7.6 | Code 7 is asked again after 2 s, never on a drawing element | fix | built |
 | R8.6 | Time to the first drawing, logged and summarised | fix | built |
+| R5.5 | Gallery page and tier from the free shared units (owner, 2026-11-30) | fix | built |
 | R12 | Warm elements for closed windows | fix | built |
 | R13 | Empty Multi-speaker places | fix | built |
 
@@ -482,6 +483,18 @@ which finds the place by element. No other routing exists.
   the element is not yet drawing. Probe P3 "live-change" decides whether an upward
   change on a drawing element is safe; until then an upward change is a fresh
   element.
+
+- R5.5 The Gallery's page and tier (owner decision, 2026-11-30: on a big monitor
+  show as many people as fit, up to the budget, not name-only tiles). The
+  shared units left for 360p, 180p and 90p are `34 - 8 x (360p held) - 2 x (180p
+  held) - (90p held)`, never below 0; 720p places cost none (`VideoBudget.smallUnitsFree`).
+  The Gallery page is the largest step of 1, 2, 4, 6, 9, 12, 16, 20, 25, 30, 34 that
+  the grid holds (meeting-window-layout R2a) and whose tier fits: the tile's size
+  tier (R5.2) at 2 units each, or 90p at 1 unit each when 180p would not fit. So
+  a page of up to 16 draws 180p, up to 34 draws 90p. Everything above it in the
+  R5.1 order (and warm elements, R12.4) spends first; the Gallery takes what is
+  left. Both Gallery surfaces use `GalleryPage.choose`; a short last page keeps
+  180p when it fits. Replaces the old cap of 16 (free 180p streams) and 12.
 
 **R6. The per-place state machine.** (E3.5, E3.7, E3.11)
 - R6.1 States: `idle`, `requested`, `drawing`, `cameraOff`, `refused`, `waiting`,

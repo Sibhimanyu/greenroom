@@ -395,6 +395,7 @@ which finds the place by element. No other routing exists.
 | R7.6 | Code 7 is asked again after 2 s, never on a drawing element | fix | built |
 | R8.6 | Time to the first drawing, logged and summarised | fix | built |
 | R5.5 | Gallery page and tier from the free shared units (owner, 2026-11-30) | fix | built |
+| R5.6 to R5.9 | Focus order: the window in front gets the budget first (owner, 2026-11-30) | fix | built (needs a live meeting) |
 | R12 | Warm elements for closed windows | fix | built |
 | R13 | Empty Multi-speaker places | fix | built |
 
@@ -468,8 +469,10 @@ which finds the place by element. No other routing exists.
 **R5. The tier policy.** (E2.1, E2.2, E2.3, E3.3)
 - R5.1 Budget, app-wide, own video free: at most 2 places at 720p; never 1080p;
   the smaller tiers share 34 units with 360p = 8, 180p = 2, 90p = 1. Priority
-  order as `VideoBudget` today (Active speaker and spotlight first, self view last);
-  a place already holding a tier keeps it.
+  order as `VideoBudget` today (Active speaker and spotlight first, self view last)
+  within one window; between windows the focus order of R5.6 comes first.
+  A place already holding a tier keeps it, within its own window (R5.7): a focus
+  change may lower the windows behind it, which is its point.
 - R5.2 The size tier of a host, from its height in backing pixels: 850 px or more
   1080p (a level only, never kept, R5.1), 720 px or more
   720p, 360 or more 360p, 180 or more 180p, else 90p (E2.2; points or pixels waits
@@ -495,6 +498,30 @@ which finds the place by element. No other routing exists.
   R5.1 order (and warm elements, R12.4) spends first; the Gallery takes what is
   left. Both Gallery surfaces use `GalleryPage.choose`; a short last page keeps
   180p when it fits. Replaces the old cap of 16 (free 180p streams) and 12.
+
+- R5.6 Focus order (owner decision, 2026-11-30, option A: "the window you're
+  looking at gets the video budget first; windows behind drop to small or paused
+  video"). View windows are ranked `front` (the key window, else the frontmost on
+  screen), `visible` (the rest with something showing, front to back by z-order),
+  `behind` (minimised, not on this desktop, or under 5% uncovered by other
+  windows; ordered by the old R5.1 view order). `FocusRules.order`.
+- R5.7 Windows are served in that order, one after another (`FocusBudget`): each
+  at the tiers it wants (own priority order inside it), the Gallery's page chosen
+  by `GalleryPage.choose` from the shared units left at its turn (R5.5). So a
+  full-screen Gallery in front gets up to 34 tiles whatever Active speaker and
+  Multi-speaker behind it held. Seen first in the class simulator: Gallery behind
+  Multi-speaker (3 x 360p) got 9 tiles.
+- R5.8 A window that is `behind` asks for 90p only (a held 720p place stays: 720p
+  costs none of the 34 shared units, and it comes back with no new request); when
+  the units are gone it gets no stream. A place without a stream shows the name
+  card with "Paused while another window is in front" (no last frame kept: the
+  element is released). The Meeting window's elements are `external` usage and
+  count first, whichever window is in front.
+- R5.9 No thrash: a new order is used once it has held 1 s (`FocusDebounce`; the
+  tick is 1 s, so a mouse pass is ignored); a window opening or closing re-plans
+  at once. Each change is the existing path: one tier change per element, R3
+  queue and spacing, R5.4. When focus returns, the window asks for its tiers
+  again, through the warm pool where it holds the element (R12.2).
 
 **R6. The per-place state machine.** (E3.5, E3.7, E3.11)
 - R6.1 States: `idle`, `requested`, `drawing`, `cameraOff`, `refused`, `waiting`,

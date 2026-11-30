@@ -173,6 +173,10 @@ struct CrashSummaryInput {
 }
 
 enum CrashSummary {
+    /// What the take recovery writes to the session log at launch
+    /// (`CrashRecoveryRules.recoveredNote`; a test keeps the two equal).
+    static let recoveredPhrase = "Recovered after the app stopped unexpectedly"
+
     static let sessionLines = 150
     static let videoLines = 80
     /// One report's text. Heresay's own sheet holds 2,000, so this goes through
@@ -233,6 +237,11 @@ enum CrashSummary {
             }
         } else {
             out.append("A recording was in progress: no")
+        }
+        // The launch-time take recovery says what it kept, a moment after this launch began.
+        for line in i.sessionLog where line.contains(Self.recoveredPhrase) {
+            guard let at = LogStamp.parse(line), at >= i.nextLaunch.addingTimeInterval(-1) else { continue }
+            out.append("Take recovery at this launch: " + LogRedaction.redact(line.drop(while: { $0 != " " }).dropFirst().description))
         }
 
         if let d {

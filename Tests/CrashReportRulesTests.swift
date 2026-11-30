@@ -157,6 +157,16 @@ final class CrashReportRulesTests: XCTestCase {
         XCTAssertTrue(CrashSummary.build(input(digest: d)).contains("_$ss18_fatalErrorMessageyys12StaticStringV_AA_AA_SutF + 420"))
     }
     // Spec: crash-reports R4
+    func testSummaryQuotesTheTakeRecoveryOfThisLaunch() {
+        XCTAssertEqual(CrashSummary.recoveredPhrase, CrashRecoveryRules.recoveredNote)
+        var i = input(digest: digest(), take: "2026-11-29 21-09-16.mp4")
+        i.sessionLog.append(stamp(401) + " " + CrashRecoveryRules.logSentence(take: "2026-11-29 21-09-16.mp4", seconds: 203))
+        i.sessionLog.append(stamp(-500) + " Recovered after the app stopped unexpectedly: an older run (about 5 s kept).")
+        let text = CrashSummary.build(i)
+        XCTAssertTrue(text.contains("Take recovery at this launch: Recovered after the app stopped unexpectedly: 2026-11-29 21-09-16.mp4 (about 203 s kept)."))
+        XCTAssertFalse(text.contains("an older run"), "only this launch\u{2019}s recovery is quoted")
+    }
+    // Spec: crash-reports R4
     func testSummaryWhenNothingWasLive() {
         var i = input(digest: digest())
         i.sessionLog = [stamp(1) + " Screen: First frame: whole screen"]

@@ -354,6 +354,7 @@ final class MenuBarStatusItem: NSObject {
 /// ~/Library/Logs/Greenroom-menubar.log, one ISO-time line per event, appended.
 enum MenuBarLog {
     static func write(_ line: String) {
+        AppLog.mirror(line, to: .menubar)
         let url = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs/Greenroom-menubar.log")
         let text = "\(ISO8601DateFormatter().string(from: Date())) \(line)\n"

@@ -67,6 +67,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// gives no clue which of createNormalVideoElement, setResolution,
     /// subscribeVideo or showVideo actually refused.
     static func videoLog(_ message: String) {
+        AppLog.mirror(message, to: .video)
         let line = "\(ISO8601DateFormatter().string(from: Date())) \(message)\n"
         let url = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Logs/Greenroom-video.log")

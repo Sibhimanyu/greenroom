@@ -185,6 +185,7 @@ enum SettingsCatalog {
         // Stays on this Mac.
         excluded("analyticsEnabled", .bool(true), "Consent. Each Mac asks itself."),
         excluded("hasCompletedOnboarding", .bool(false), "A new Mac runs onboarding."),
+        excluded("crashReport.answeredRun", .unset, "Which crash of this Mac the person already answered; another Mac's crash is its own."),
         excluded("watchPlayerVolume", .unset, "Per Mac listening level."),
         excluded("sessionsShow", .unset, "View state of this Mac's Sessions page."),
         excluded("sessionsSort", .unset, "View state of this Mac's Sessions page."),

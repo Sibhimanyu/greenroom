@@ -5589,6 +5589,7 @@ final class CoordinatorController: ObservableObject {
     /// stream of text that says WHY was both invisible to the teacher and gone
     /// the moment the app quit. Every diagnosis of a stalled start starts here.
     static func sessionLog(_ message: String) {
+        AppLog.mirror(message, to: .session)
         let stamp = ISO8601DateFormatter()
         stamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let line = "\(stamp.string(from: Date())) \(message)\n"

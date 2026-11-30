@@ -126,3 +126,12 @@ Not covered: the harness uses the real `StageEncoder` (take MP4 and the layer pr
 ## What only a real crash can confirm
 
 A real power cut (the disk's own cache), a crash inside the Zoom SDK, and recovery on a take recorded by a build from before this change.
+
+### R13. One bad audio buffer never ends the take
+A recording stopped by itself on 2026-11-30 01:48:53Z ("The operation could not be completed", AVFoundation's
+generic writer failure) 14 s into a second take in the same meeting. The audio path did not check that buffers
+move forward in time; an audio buffer that starts before the previous one ended makes the writer fail the
+whole file. `StageEncoder.appendAudio` now drops such a buffer and counts it. A writer failure is logged with
+its domain, code and underlying errors, the last video time, how far audio reached and how many overlapping
+buffers were dropped, so the next one says why.
+Status: built; the cause is not proven (the guard and the log are the fix until a failure line says otherwise).

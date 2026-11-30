@@ -49,6 +49,9 @@ final class StageEncoder {
 
     private(set) var startTime: CMTime?
     private(set) var lastVideoTime: CMTime?
+    /// Where the last written audio buffer ended, and how many overlapping ones were dropped (R13).
+    private(set) var lastAudioEnd: CMTime?
+    private(set) var audioOverlapDropped = 0
     private(set) var framesWritten = 0
     private(set) var videoNotReady = 0
     private(set) var audioNotReady = 0
@@ -56,7 +59,24 @@ final class StageEncoder {
     private var finished = false
 
     var failure: String? {
-        writer.status == .failed ? (writer.error?.localizedDescription ?? "the writer failed") : nil
+        writer.status == .failed
+            ? Self.describe(writer.error) + " (last video \(lastVideoTime.map { String(format: "%.3f", $0.seconds) } ?? "none"), audio to \(lastAudioEnd.map { String(format: "%.3f", $0.seconds) } ?? "none"), \(audioOverlapDropped) overlapping audio dropped)"
+            : nil
+    }
+
+    /// The writer's error with its domain, code and underlying errors, so a failure in the log says why
+    /// ("The operation could not be completed" alone did not, 2026-11-30).
+    static func describe(_ error: Error?) -> String {
+        guard let error else { return "the writer failed" }
+        var parts = [error.localizedDescription]
+        var e: NSError? = error as NSError
+        var depth = 0
+        while let n = e, depth < 4 {
+            parts.append("[\(n.domain) \(n.code)]")
+            e = n.userInfo[NSUnderlyingErrorKey] as? NSError
+            depth += 1
+        }
+        return parts.joined(separator: " ")
     }
 
     static func videoBitrate(for size: CGSize) -> Int { StageEncoderRules.averageBitrate(for: size) }
@@ -219,9 +239,15 @@ final class StageEncoder {
     /// the first picture, and a recording timecode is measured from there.
     func appendAudio(_ buffer: CMSampleBuffer) {
         guard !finished, let audio, let start = startTime, writer.status == .writing else { return }
-        guard CMSampleBufferGetPresentationTimeStamp(buffer) >= start else { return }
+        let pts = CMSampleBufferGetPresentationTimeStamp(buffer)
+        guard pts >= start else { return }
+        // A buffer that starts before the last one ended makes the writer fail the whole file
+        // (AVFoundation -11800): drop it and count it instead (crash-safe-recording R13).
+        if let lastEnd = lastAudioEnd, pts < lastEnd { audioOverlapDropped += 1; return }
         guard audio.isReadyForMoreMediaData, audio.append(buffer) else { audioNotReady += 1; return }
         audioWritten += 1
+        let duration = CMSampleBufferGetDuration(buffer)
+        lastAudioEnd = duration.isValid && duration > .zero ? pts + duration : pts
     }
 
     /// How long `finish` waits for the writer to close the file before it lets go.

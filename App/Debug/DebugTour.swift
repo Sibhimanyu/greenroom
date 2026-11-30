@@ -268,6 +268,7 @@ enum DebugTour {
     /// (2026-11-16). Unlike every other command these DO start things:
     ///   live what=record app=<bundle id> [title=...]  a Record-view take of one window
     ///   live what=stopRecord                          stops the take, no question
+    ///   live what=toggleRecord                        the meeting's REC button: stop or start a take
     ///   live what=meeting                             a new meeting (Create mode), no one invited
     ///   live what=end                                 ends the session, no question
     ///   live what=size to=window|bar             moves the live meeting
@@ -293,6 +294,9 @@ enum DebugTour {
             if savedMode == nil { savedMode = c.meetingMode }
             c.meetingMode = .record
             c.start()
+        case "toggleRecord":
+            // The REC button inside a live meeting: stop or start the take, no countdown.
+            c.toggleRecording(withCountdown: false)
         case "stopRecord":
             c.stopRecordingSession()
             putBack(c) // the owner's own choices come back at once: a relaunch forgets what was saved

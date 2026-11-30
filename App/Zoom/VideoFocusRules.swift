@@ -143,3 +143,8 @@ enum FocusBudget {
         return result
     }
 }
+
+enum VideoPausedWords {
+    /// On the name card of a place whose stream is paused because another window is in front (R5.8).
+    static let behind = "Paused while another window is in front"
+}

@@ -268,6 +268,8 @@ enum MeetingViewWindows {
     static var onChanged: (() -> Void)?
 
     static let coverRelease: TimeInterval = 3
+    /// Which window is in front, held for a second before the budget follows it (R5.9).
+    private static var focusDebounce = FocusDebounce()
     static let noVideoAfter: TimeInterval = 6
     static let openSpacing: UInt64 = 500_000_000
 
@@ -391,6 +393,7 @@ enum MeetingViewWindows {
         handStamps = HandStamps()
         meetingWindowOnly = false
         hiddenTogether = false
+        focusDebounce.reset()
     }
 
     /// The layout wants this view in this rectangle: (re)place it, open it if it is
@@ -559,37 +562,43 @@ enum MeetingViewWindows {
         }
         updateShareOwnership()
 
-        // The budget: everyone but the gallery first, then the gallery gets the
-        // page GalleryPage.choose gives for the units left (R2a, R5.5).
+        // The budget, window by window in focus order (R5.6, R5.7): the window in
+        // front first, then the others front to back, the ones behind last and
+        // capped. The Gallery's page is chosen from the units left at its turn
+        // (R2a, R5.5). The order is debounced so a mouse pass does not re-plan (R5.9).
         let external = client.meetingWindowVideoUsage()
+        let byID = Dictionary(uniqueKeysWithValues: live.map { (String(describing: $0.view.rawValue), $0) })
+        let observed = FocusRules.order(VideoFocus.windows(live, tieBreak: order))
+        let focus = focusDebounce.settle(observed, now: now)
         var plans: [MeetingView: [MeetingViewSlotPlan]] = [:]
-        func requests(_ views: [MeetingViewWindowController]) -> [VideoRequest] {
-            views.flatMap { controller in
-                (plans[controller.view] ?? []).map { plan in
-                    VideoRequest(key: key(controller.view, plan), priority: plan.priority, wanted: plan.wanted,
-                                 floor: plan.floor, current: client.viewVideo.tier(of: ViewVideoKey(view: controller.view, slot: plan.slot)))
-                }
-            }
-        }
-        let first = live.filter { $0.view != .gallery }
-        for controller in first { plans[controller.view] = controller.content.slotPlans(snapshot) }
         var pageSize = GalleryPage.steps.last ?? 1
-        if let gallery = live.first(where: { $0.view == .gallery }) {
-            let chosen = VideoBudget.allocate(requests(first).filter { !$0.key.hasSuffix("/selfView") }, external: external)
-            var used = external
-            for case let tier? in chosen.values { used.take(tier) }
-            let free = VideoBudget.smallUnitsFree(used: used)
-            pageSize = gallery.content.galleryChoice(others: snapshot.others.count, freeUnits: free).count
-            plans[.gallery] = gallery.content.slotPlans(snapshot, pageSize: pageSize, freeUnits: free)
+        func requests(_ controller: MeetingViewWindowController) -> [VideoRequest] {
+            (plans[controller.view] ?? []).map { plan in
+                VideoRequest(key: key(controller.view, plan), priority: plan.priority, wanted: plan.wanted,
+                             floor: plan.floor, current: client.viewVideo.tier(of: ViewVideoKey(view: controller.view, slot: plan.slot)))
+            }.filter { !$0.key.hasSuffix("/selfView") }
         }
-        // Your own picture is free: it asks for a tier but never spends one.
-        let paid = requests(live).filter { !$0.key.hasSuffix("/selfView") }
+        _ = FocusBudget.allocate(order: focus, external: external) { id, free in
+            guard let controller = byID[id] else { return [] }
+            if controller.view == .gallery {
+                pageSize = controller.content.galleryChoice(others: snapshot.others.count, freeUnits: free).count
+                plans[.gallery] = controller.content.slotPlans(snapshot, pageSize: pageSize, freeUnits: free)
+            } else {
+                plans[controller.view] = controller.content.slotPlans(snapshot)
+            }
+            return requests(controller)
+        }
+        let rankOf = Dictionary(uniqueKeysWithValues: focus.map { ($0.id, $0.rank) })
         // Warm elements (R12) count too, below every live place: the ones that
         // would leave a live place short, or whose person left, go first.
+        let paid = focus.compactMap { byID[$0.id] }.flatMap(requests)
         client.trimWarmViewVideo(present: Set(roster.map(\.id)), live: paid, external: external)
         var withWarm = external
         for (tier, n) in client.viewVideo.warm.usage.counts { for _ in 0..<n { withWarm.take(tier) } }
-        var allocation = VideoBudget.allocate(paid, external: withWarm)
+        var allocation = FocusBudget.allocate(order: focus, external: withWarm) { id, _ in
+            byID[id].map(requests) ?? []
+        }.tiers
+        // Your own picture is free: it asks for a tier but never spends one.
         for controller in live {
             for plan in plans[controller.view] ?? [] where plan.slot == .selfView {
                 allocation[key(controller.view, plan)] = .some(.p360)
@@ -600,7 +609,8 @@ enum MeetingViewWindows {
             let view = controller.view
             let myPlans = plans[view] ?? []
             let scale = controller.panel.backingScaleFactor
-            controller.content.render(snapshot, plans: myPlans, pageSize: pageSize, tiers: allocation,
+            let behind = rankOf[String(describing: view.rawValue)] == .behind
+            controller.content.render(snapshot, plans: myPlans, pageSize: pageSize, tiers: allocation, pausedBehind: behind,
                 video: { plan, tier in
                     let id = ViewVideoKey(view: view, slot: plan.slot)
                     return client.viewVideoView(id, userID: plan.person.id,

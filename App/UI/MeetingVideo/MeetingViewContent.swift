@@ -255,11 +255,12 @@ final class MeetingViewContentView: NSView {
 
     // MARK: Step 2: lay out, then ask for the video
 
+    /// `pausedBehind`: this window is behind another, so a place without a stream says so (R5.8).
     /// `tiers` is VideoBudget's answer by plan key; a nil tier means the budget is
     /// spent and the tile shows its person without video for now. `video` gives
     /// the view for a slot at a tier; `shareView` the shared screen's view.
     func render(_ s: MeetingViewSnapshot, plans: [MeetingViewSlotPlan], pageSize: Int = GalleryPage.steps.last ?? 1,
-                tiers: [String: VideoTier?],
+                tiers: [String: VideoTier?], pausedBehind: Bool = false,
                 video: (MeetingViewSlotPlan, VideoTier) -> NSView?,
                 shareView: ((NSRect) -> NSView?)? = nil) {
         lastSnapshot = s
@@ -283,8 +284,11 @@ final class MeetingViewContentView: NSView {
             guard let tile = tiles[plan.slot] else { continue }
             if let tier = tiers[planKey(plan)] ?? nil {
                 tile.attach(video: video(plan, tier))
+                tile.setPausedBehind(false)
             } else {
                 tile.detachVideo()
+                // R5.8: a window behind that lost its stream says why (name card, no last frame).
+                tile.setPausedBehind(pausedBehind && plan.person.videoOn)
             }
         }
         renderLists(s)

@@ -46,6 +46,8 @@ final class MeetingVideoTile: NSView {
     private var video: NSView?
     private let chrome = MeetingTileChrome(frame: .zero)
     private let mark = SelfViewMarkView()
+    private var pausedBehind = false
+    private let pausedNote = NSTextField(wrappingLabelWithString: VideoPausedWords.behind)
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -55,6 +57,11 @@ final class MeetingVideoTile: NSView {
         layer?.masksToBounds = true
         addSubview(chrome)
         addSubview(mark)
+        pausedNote.font = .systemFont(ofSize: 11, weight: .medium)
+        pausedNote.textColor = MeetingTheme.secondaryTextNS
+        pausedNote.alignment = .center
+        pausedNote.isHidden = true
+        addSubview(pausedNote)
     }
 
     required init?(coder: NSCoder) { nil }
@@ -85,6 +92,14 @@ final class MeetingVideoTile: NSView {
         addSubview(newVideo, positioned: .below, relativeTo: chrome)
     }
 
+    /// "Paused while another window is in front" over the name card (R5.8).
+    func setPausedBehind(_ paused: Bool) {
+        guard pausedBehind != paused else { return }
+        pausedBehind = paused
+        setAccessibilityLabel(paused ? VideoPausedWords.behind : nil)
+        needsLayout = true
+    }
+
     func detachVideo() {
         video?.removeFromSuperview()
         video = nil
@@ -94,6 +109,9 @@ final class MeetingVideoTile: NSView {
         super.layout()
         video?.frame = videoBounds
         chrome.frame = bounds
+        let noteWidth = max(0, bounds.width - 16)
+        pausedNote.isHidden = !pausedBehind || bounds.height < 90 || noteWidth < 100
+        pausedNote.frame = NSRect(x: 8, y: bounds.height * 0.22 - 16, width: noteWidth, height: 32)
         // Top left as on the "You" tile, after the hand badge when the hand is up (MeetingTileChrome's place).
         let small = bounds.height < 150
         let inset: CGFloat = small ? 5 : 8

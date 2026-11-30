@@ -444,6 +444,7 @@ targets:
       - path: App/Zoom/MeetingShareRules.swift
       - path: App/Zoom/MeetingRoomLedgers.swift
       - path: App/Zoom/VideoBudget.swift
+      - path: App/Zoom/VideoFocusRules.swift
       - path: App/Recording/StageEncoderRules.swift
       - path: App/Zoom/SubscribeBackoff.swift
       - path: App/Zoom/VideoSubscriptionRules.swift

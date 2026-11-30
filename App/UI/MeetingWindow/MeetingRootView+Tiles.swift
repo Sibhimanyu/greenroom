@@ -177,7 +177,9 @@ extension MeetingRootView {
         if let sdk = ParticipantGridWindowController.sdk {
             if layoutMode == .gallery {
                 let free = sdk.meetingGalleryFreeUnits()
-                sdk.galleryTileCeiling = GalleryPage.tier(natural: .p180, count: pageRoster.count, freeUnits: free)
+                let tier = GalleryPage.tier(natural: .p180, count: pageRoster.count, freeUnits: free)
+                sdk.yieldWarmForMeetingGallery(units: pageRoster.count * tier.sharedUnits)
+                sdk.galleryTileCeiling = tier
             } else {
                 sdk.galleryTileCeiling = .p180
             }

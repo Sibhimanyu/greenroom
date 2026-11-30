@@ -735,11 +735,23 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     var galleryTileCeiling: VideoTier = .p180
 
     /// The shared units left for the Meeting window's Gallery page: what the view
-    /// windows hold (warm included) and its own stage at 360p come first (R5.1).
+    /// windows hold LIVE and its own stage at 360p come first (R5.1). Warm
+    /// elements (R12) do not shrink the page: they yield. Counting them made the
+    /// page grow a minute after a view window closed, reshuffling faces.
     func meetingGalleryFreeUnits() -> Int {
-        var used = viewVideo.usage
+        var used = viewVideo.liveUsage
         if stageElement != nil, stageResolutionHeld == .p360 { used.take(.p360) }
         return VideoBudget.smallUnitsFree(used: used)
+    }
+
+    /// The Meeting window's Gallery page needs `units`: warm view elements that
+    /// would push the total past the shared units are released first (R12.4).
+    func yieldWarmForMeetingGallery(units: Int) {
+        guard !viewVideo.warm.isEmpty else { return }
+        var used = viewVideo.usage
+        if stageElement != nil, stageResolutionHeld == .p360 { used.take(.p360) }
+        guard VideoBudget.smallUnitsFree(used: used) < units else { return }
+        releaseWarm(viewVideo.warm.drain(), why: "the Meeting window's Gallery page needs the budget")
     }
 
     /// The tier the Meeting window's stage was given when it was made.

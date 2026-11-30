@@ -498,6 +498,13 @@ which finds the place by element. No other routing exists.
   R5.1 order (and warm elements, R12.4) spends first; the Gallery takes what is
   left. Both Gallery surfaces use `GalleryPage.choose`; a short last page keeps
   180p when it fits. Replaces the old cap of 16 (free 180p streams) and 12.
+  R5.5.1 The Meeting window's Gallery counts only what the view windows hold
+  live, not warm elements: warm elements yield to its page and are released
+  when the page needs their units (`meetingGalleryFreeUnits`,
+  `yieldWarmForMeetingGallery`). Otherwise its page grew a minute after a view
+  window closed, reshuffling faces. The subscribe path itself is unchanged: only
+  the tier asked for (90p instead of 180p on a full page) differs, through the
+  same paced first ask (R2.7, R3).
 
 - R5.6 Focus order (owner decision, 2026-11-30, option A: "the window you're
   looking at gets the video budget first; windows behind drop to small or paused

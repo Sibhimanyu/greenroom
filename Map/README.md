@@ -1,6 +1,6 @@
 # Map: how Greenroom works
 
-An interactive map of the app, for engineers and for teammates who do not read code. One self-contained page, `Map/index.html`, opens by double-click with no network.
+An interactive map of the app, for engineers and for teammates who do not read code. One self-contained page, `docs/map.html`, opens by double-click with no network.
 
 ## Use it
 
@@ -13,7 +13,7 @@ The page draws diagrams in the same visual language as the site's flow diagrams 
 - Plain / Engineer switch: Plain uses everyday words and hides every file and type name. Engineer adds codemap text, "to change it, go to" lines, gotchas, file lists and type names, and swaps each box's subtitle.
 - Search (`/`): areas, parts, and in Engineer mode file and type names. Enter jumps to the match.
 - Breadcrumbs `Overview > Area > Flow`; Esc steps back (search, part, flow, area). Wheel/trackpad scroll pans, Ctrl or Cmd + scroll (pinch) zooms, drag pans, `-`, `+` and Fit in the corner. Diagrams scale to fit the window.
-- For screenshots: `index.html?area=zoom`, `?flow=press-start&step=6`, `&mode=eng` open a view directly.
+- For screenshots: `map.html?area=zoom`, `?flow=press-start&step=6`, `&mode=eng` open a view directly.
 
 ## Regenerate
 
@@ -21,7 +21,7 @@ From the repo root:
 
     node Map/build.mjs
 
-Plain Node 18+, nothing to install. It reads `AGENTS.md`, `codemap/*.md`, `App/**/*.swift`, `Map/data/*.json` and `Map/template.html`, and writes `Map/index.html`. It prints the counts, any Swift file it could not place (they go in an "Other" part), and warnings. A non-zero exit means a warning needs fixing.
+Plain Node 18+, nothing to install. It reads `AGENTS.md`, `codemap/*.md`, `App/**/*.swift`, `Map/data/*.json` and `Map/template.html`, and writes `docs/map.html`. It prints the counts, any Swift file it could not place (they go in an "Other" part), and warnings. A non-zero exit means a warning needs fixing.
 
 ## What is generated and what is written by hand
 
@@ -77,4 +77,4 @@ Arrows are routed automatically around the boxes; leave empty grid cells where a
 - `template.html`: the page (styles, script). Tokens follow `DESIGN.md`.
 - `data/plain.json`, `data/flows.json`, `data/overview.json`: hand-written.
 - `vendor/`: nothing is vendored now, see `vendor/README.md`.
-- `index.html`: generated output.
+- `docs/map.html`: generated output, published with the site (GitHub Pages serves `docs/`).

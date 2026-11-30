@@ -59,6 +59,7 @@
   .btn:hover { background: var(--green-hover); transform: translateY(-1px); }
   .textlink { font-weight: 600; font-size: 15px; color: var(--ink); }
   .textlink:hover { color: var(--green); }
+  .map-link { margin: 18px 0 0; }
   .textlink .arrow { display: inline-block; transition: transform .2s; }
   .textlink:hover .arrow { transform: translateX(3px); }
 
@@ -407,6 +408,7 @@
       </div>
       <figcaption>Everything Greenroom does is determined by your <strong>settings</strong>: which app to open, the layout, the webcam shape, your Zoom credentials. Change the settings and you change the script. It makes judgements in four places, all on this Mac: Cues, Get feedback, camera switching and class summaries. In <strong>Cues</strong>, your microphone becomes text on this Mac (Apple's speech model or whisper, the thick green stream — it never leaves), word patterns pick out the books, videos, topics, people and places you named, and the short search phrase is what crosses (the thin amber line). In <strong>Get feedback</strong>, a recording you made earlier is transcribed and counted on this Mac, only when you press Get feedback; the one part that can leave is the agent you bring, which reads that session's folder and sends whatever it sends to its own service. That line is drawn without “HTTPS” because it is the agent's connection, not Greenroom's. Greenroom holds <strong>two entitlements: camera and microphone</strong> — and no others. Screen Recording is a separate permission macOS asks for: Greenroom uses it to put your shared screen into the class picture, in a meeting and in Record. Getting feedback on a recording reads a file already on this Mac. The screen, the camera and the picture they make never leave this Mac except as the video the meeting receives, through Zoom's SDK, which runs inside Greenroom. <strong>Pages you open</strong> exists only when <em>Greenroom Browser</em> is your main app: that window is Apple's WebKit (the engine inside Safari) running in Greenroom's process, so the sites you visit load from Greenroom rather than from Chrome. Its history is one local file, its cookies live in WebKit's standard store, and nothing about your browsing is reported anywhere.</figcaption>
     </figure>
+    <p class="map-link"><a class="textlink" href="map.html">Explore every part of the app, and play what happens step by step, in the interactive map <span class="arrow">→</span></a></p>
   </div>
 </section>
 

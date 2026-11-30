@@ -1,11 +1,11 @@
 #!/usr/bin/env node
-// Generates Map/index.html: the interactive "how Greenroom works" map.
+// Generates docs/map.html: the interactive "how Greenroom works" map.
 // Plain Node, no npm install. Run from the repo root:  node Map/build.mjs
 //
 // Reads:  AGENTS.md, codemap/*.md, App/**/*.swift (declared types and who mentions them),
 //         Map/data/plain.json, Map/data/flows.json, Map/data/overview.json (hand-written),
 //         Map/template.html
-// Writes: Map/index.html (JS and data inlined, opens by double-click, no network; no libraries)
+// Writes: docs/map.html (JS and data inlined, opens by double-click, no network; no libraries)
 
 import fs from 'node:fs';
 import path from 'node:path';
@@ -419,7 +419,7 @@ for (const k of Object.keys(plain.areas || {})) if (!AREAS.some((a) => a.id === 
     ids.add(b.id);
     if (!KINDS.includes(b.kind)) warn(`overview ${b.id}: kind must be one of ${KINDS.join('|')}`);
     if (!ZONES.includes(b.zone)) warn(`overview ${b.id}: zone must be mac|internet`);
-    if ((b.zone === 'internet') !== (b.col === overview.netCol)) warn(`overview ${b.id}: internet boxes (and only they) sit in column ${overview.netCol}`);
+    if (!b.band && (b.zone === 'internet') !== (b.col === overview.netCol)) warn(`overview ${b.id}: internet boxes (and only they) sit in column ${overview.netCol}`);
     if (!AREAS.some((a) => a.id === b.area)) warn(`overview ${b.id}: unknown area ${b.area}`);
     if (b.part && !partIds.has(b.part)) warn(`overview ${b.id}: unknown part ${b.part}`);
     if (b.part && partList.find((p) => p.id === b.part)?.area !== b.area) warn(`overview ${b.id}: part ${b.part} is not in area ${b.area}`);
@@ -477,12 +477,12 @@ const data = {
 const json = JSON.stringify(data).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 let html = fs.readFileSync(path.join(MAP, 'template.html'), 'utf8');
 html = html.replace('/*__DATA__*/null', () => json);
-fs.writeFileSync(path.join(MAP, 'index.html'), html);
+fs.writeFileSync(path.join(ROOT, 'docs', 'map.html'), html);
 
 // ---------------------------------------------------------------- report
 
 const countBy = (arr, f) => arr.reduce((m, x) => ((m[f(x)] = (m[f(x)] || 0) + 1), m), {});
-console.log(`Map/index.html written (${(html.length / 1024).toFixed(0)} KB)`);
+console.log(`docs/map.html written (${(html.length / 1024).toFixed(0)} KB)`);
 console.log(`Swift files: ${files.length}; placed: ${files.length - unplaced.length}; unplaced: ${unplaced.length}`);
 for (const u of unplaced) console.log(`  UNPLACED -> Other: ${u}`);
 console.log(`Areas: ${areasOut.length}; parts: ${partsOut.length}; area edges: ${data.areaEdges.length}; part edges: ${data.partEdges.length}`);

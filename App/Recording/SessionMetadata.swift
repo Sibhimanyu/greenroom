@@ -54,6 +54,9 @@ struct SessionMetadata: Codable {
     /// says so. Nothing writes it yet (the post sheet is a mock and does not
     /// know its session); the suggested title reads it when present.
     var course: String?
+    /// Takes that were recovered after the app stopped unexpectedly, by file name, with when
+    /// (docs/specs/crash-safe-recording.md R9). Optional so older folders still read.
+    var recovered: [String: Date]?
     var uploads: [Upload] = []
     var links: [Link] = []
 

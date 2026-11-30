@@ -75,6 +75,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // See ScreenroomWhisper.resolvedBinary for why a view must never be
         // the first to ask.
         DispatchQueue.global(qos: .utility).async { _ = ScreenroomWhisper.resolvedBinary }
+        // A take that never ended (a crash, a force-quit, a power cut) is finished before anything records
+        // (docs/specs/crash-safe-recording.md R11). Off the main thread; does nothing when all is well.
+        Task.detached(priority: .utility) { await CrashRecovery.run(log: { CoordinatorController.sessionLog($0) }) }
         MainActor.assumeIsolated {
             // The Sessions page opens on this, so its window can grow without
             // waiting on a walk of the recordings folder.

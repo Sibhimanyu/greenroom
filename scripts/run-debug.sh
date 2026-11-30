@@ -26,7 +26,7 @@ if [ "${1:-}" = "--force" ]; then shift; else
   LOG="$HOME/Library/Logs/Greenroom-session.log"
   if [ -f "$LOG" ] && pgrep -x Greenroom >/dev/null; then
     last_start=$(grep -nE "Starting the picture|Meeting is live|Recording… \(|Recording\.\.\. \(" "$LOG" | tail -1 | cut -d: -f1)
-    last_end=$(grep -nE "Session ended|Recording stopped|Recording saved|Meeting status: Ended" "$LOG" | tail -1 | cut -d: -f1)
+    last_end=$(grep -nE "Session ended|Recording stopped|Recording saved|Recording kept|The recording stopped|Meeting over|Meeting status: Ended" "$LOG" | tail -1 | cut -d: -f1)
     if [ -n "$last_start" ] && [ "${last_start:-0}" -gt "${last_end:-0}" ]; then
       echo "A meeting or recording is running in Greenroom: not quitting it. Relaunch once it has ended (or pass --force)." >&2
       exit 2

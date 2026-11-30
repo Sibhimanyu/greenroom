@@ -18,6 +18,8 @@ Everything that turns the Stage's composited picture into files on disk, plus th
 | `App/Recording/LayerCameraPixels.swift` | Builds one camera-layer picture with vImage: copy, overwrite the alpha channel with the scaled mask (straight alpha), clear, or the fallback's grey mask picture; other sizes centred, never scaled | `LayerCameraPixels` (`fill`, `clear`, `fillMaskPicture`, `placement`, `markStraight`) |
 | `App/Recording/LayerAlphaProbe.swift` | Picks the camera format once per run: a hardware HEVC-with-alpha session can be made, and a test file written like the layer keeps the colour under alpha 0 | `LayerAlphaProbe` (`result()`, `run()`, `canMakeHardwareSession`, `straightAlphaIsKept`) |
 | `App/Recording/LayerCostLog.swift` | DEBUG only: the `layers-cost` os_log line every 10 s (tick p95, MP4 busy drops, per layer frames/repeats/drops/queue p95, file growth, CPU) | `LayerCostLog` |
+| `App/Recording/CrashRecoveryRules.swift` | Pure (tested, docs/specs/crash-safe-recording.md): `TakeMarker`/`TakeMarkerStore` (`take-in-progress.json`, written at take start, removed once every file is closed), `CrashRecoveryRules.needsRecovery` (which takes), `LayerRecovery` (live `layers.jsonl` + file facts -> `layers.json`), `VoiceRecovery` (voice files -> `voices.json`), the log sentence, the events flush rule | `RecoveryFacts`, `LayerFileFact`, `VoiceFileFact` |
+| `App/Recording/CrashRecovery.swift` | The runner, called once at launch from `AppDelegate.applicationDidFinishLaunching` (detached, utility): per session folder, finds unfinished takes, asks AVFoundation if each file reads, writes the finals (chat, layers, voices list, adopts pending clips), marks `SessionMetadata.recovered`, logs, removes the marker. Never touches a video, layer or voice file | `CrashRecovery.run`, `.recover(folder:log:)`, `.readableSeconds` |
 | `App/Recording/ChatLogRules.swift` | Pure (tested): one kept chat message, its readable line, `chat.jsonl` (appended live) / `chat.json` / `chat.txt` beside the take | `ChatLogEntry`, `ChatLogRules`, `ChatLogStore` |
 | `App/Recording/AudioMixer.swift` | Mixes mic + system sound + the meeting's audio (three lanes, `Source` .microphone/.system/.meeting) onto a 48 kHz grid by host-clock timestamp; emits 10 ms chunks | `AudioMixer` (`add(_:at:from:)`, `flush()`, `onChunk`), `AudioMixer.floats(from:)`, `.sampleBuffer(samples:at:)` |
 | `App/Recording/MicrophoneTap.swift` | `AVCaptureSession` reader of the chosen mic (CoreAudio uid), 48 kHz stereo float out | `MicrophoneTap` (`start(uid:completion:)`, `stop()`, `isAuthorized`, `onSamples`, `StartResult`) |
@@ -63,7 +65,8 @@ On disk (root is `~/Documents/Greenroom`, `SessionFolders.recordingsDirectory`):
   <recording> layers/               screen.mp4, camera.mov (or camera.mp4 + mask.mp4), layers.json; layers.jsonl while recording
   Clip <stamp>.mp4                  exported clips, beside the recording (no clips/ subfolder)
   Replay <stamp>.mp4                raw buffer dump, trimmed into a Clip
-  session.json                      SessionMetadata
+  session.json                      SessionMetadata (`recovered` = takes finished by crash recovery)
+  take-in-progress.json             marker while a take runs; a leftover one means the app stopped (CrashRecovery)
   transcript.txt cues.txt           written by Cues ("stamp<TAB>text")
   analysis-transcript.txt           written by Analyse ("[m:ss] text"); see screenroom.md
   summary.md ...                    other Cues/Screenroom files
@@ -74,7 +77,8 @@ Threading: `SessionRecorder` flags read by the render queue sit behind `lock` (`
 
 ## To change X, go to Y
 
-- Bitrate, peak cap, keyframe/fragment seconds, AAC rate: `StageEncoderRules` (tested); profile and the rest: `StageEncoder.init`. Keyframe and fragment intervals must stay equal (crash safety). Crash check: a swiftc harness over `SessionRecorder` + synthetic frames, `kill -9` at 20 s, recovered 18 s (2 s fragment lost).
+- Bitrate, peak cap, keyframe/fragment seconds, AAC rate: `StageEncoderRules` (tested); profile and the rest: `StageEncoder.init`. Keyframe and fragment intervals must stay equal (crash safety). Crash check: `scripts/crash-test.sh` (real `StageEncoder` + `TakeVoices`, `kill -9` at six points, then the real recovery): at most 2.07 s lost per file.
+- Crash safety (what a take writes live vs at the end, the marker, recovery): `docs/specs/crash-safe-recording.md`. Voice files are fragmented every 1 s (`VoiceRules.fragmentSeconds`) and padded every 0.5 s (`padTickSeconds`); the layers' live file starts with `header` and `first` lines (`LayerStore.headerEvent`); clicks and keys are saved every 5 s (`InputEventTracker.flushIfDue`). A new file a take writes at the end needs a live twin and a rule in `CrashRecovery`.
 - Recording file name or collision suffix: `SessionRecorder.fileName(for:prefix:)` and `start(in:)`.
 - Folder naming, stamp format, name sanitising (60 chars, `/ : \`): `SessionFolders.sessionFolderName`, `sanitizedClassName`, `sessionStampFormatter`; uniqueness `uniqueSessionFolder`.
 - Disk-space thresholds (4 GB critical / 12 GB low) and the mid-record 200 MB auto-stop: `SessionFolders.SpaceLevel`, `SessionRecorder.minimumFreeBytes`.

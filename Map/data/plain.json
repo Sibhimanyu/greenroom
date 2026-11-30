@@ -1,0 +1,394 @@
+{
+  "areas": {
+    "app-core": {
+      "name": "The brain",
+      "text": "The part that runs everything else. It starts and ends the meeting, handles keyboard shortcuts, remembers your settings and holds a few small helpers."
+    },
+    "ui": {
+      "name": "Main window and settings",
+      "text": "Everything you see in the main Greenroom window: Home, the Record view, your past sessions and their reports, Settings, and the small menu bar and status surfaces."
+    },
+    "ui-meeting": {
+      "name": "The meeting window",
+      "text": "What you see while a meeting is on: the window with everyone's video, its toolbar, the people list and the extra windows you can open for one person or a shared screen."
+    },
+    "zoom": {
+      "name": "Talking to Zoom",
+      "text": "Greenroom runs Zoom's meeting software inside itself. This part starts meetings, shows everyone's video and shares, handles chat, and walks you through connecting your Zoom account."
+    },
+    "stage": {
+      "name": "The picture everyone sees",
+      "text": "Builds the single picture the meeting receives as your camera, mixing your screen and your camera, and chooses the look of your camera."
+    },
+    "layout": {
+      "name": "Where windows go",
+      "text": "Decides where your apps, the meeting and the chat sit on your screens, and moves them there. It also copes when you plug in or remove a screen."
+    },
+    "recording": {
+      "name": "Recording",
+      "text": "Saves the meeting to your Mac: the video, the sound, the chat and the folder they all live in. It also rescues a recording if Greenroom stops unexpectedly."
+    },
+    "cues": {
+      "name": "Link cards",
+      "text": "Listens to you during a meeting and, when you mention a book, a tool or a word, shows a card with a link you can share."
+    },
+    "screenroom": {
+      "name": "Feedback on a recording",
+      "text": "Reads a finished recording, turns the speech into text and builds a report on how the session went, which you can export."
+    },
+    "editor": {
+      "name": "The editor",
+      "text": "Where you trim and polish a recording: cut, change speed, blur, add music, work on each voice and save a new version."
+    },
+    "build": {
+      "name": "Building and releasing",
+      "text": "Not part of the app you run. This is how Greenroom is built, tested and released, plus the public website and the design rules."
+    }
+  },
+  "parts": {
+    "app-core/coordinator": {
+      "name": "The conductor",
+      "text": "The one place the screens ask when they want something done. It sequences starting, stopping, recording and everything in between."
+    },
+    "app-core/start-end": {
+      "name": "Starting and ending",
+      "text": "The rules for what shows on screen while a meeting starts, and how it ends cleanly, including what to do when a start fails."
+    },
+    "app-core/app-shell": {
+      "name": "App start-up and updates",
+      "text": "Opens the app, checks for new versions, sends notifications and decides when the main window shows or hides."
+    },
+    "app-core/meeting-rules": {
+      "name": "How the meeting bar behaves",
+      "text": "Small decisions about where the floating meeting bar sits, when it shrinks, and how the meeting window changes shape."
+    },
+    "app-core/meeting-surface": {
+      "name": "Which meeting screen is in charge",
+      "text": "Keeps track of whether the meeting is shown in the floating bar or in the meeting window, so there is always one."
+    },
+    "app-core/shortcuts": {
+      "name": "Keyboard shortcuts",
+      "text": "Remembers your shortcuts, listens for them anywhere on your Mac and makes sure none clash with other apps."
+    },
+    "app-core/settings-data": {
+      "name": "Saved settings",
+      "text": "Stores your choices, and lets you export them to another Mac or import them back."
+    },
+    "app-core/account": {
+      "name": "Sign-in placeholder and usage counts",
+      "text": "A stand-in sign-in that does not use the internet yet, and a small set of anonymous usage counts. No meeting contents are in them."
+    },
+    "app-core/audio": {
+      "name": "Microphone helpers",
+      "text": "Shows how loud your microphone is, and tidies the text made from speech."
+    },
+    "app-core/browser": {
+      "name": "Built-in browser and Chrome",
+      "text": "A small web browser inside Greenroom, and the helper that places Chrome windows where a layout wants them."
+    },
+    "app-core/debug": {
+      "name": "Developer tools",
+      "text": "Tools for the people building Greenroom. They are not in the released app."
+    },
+    "app-core/youtube-signin": {
+      "name": "YouTube sign-in",
+      "text": "Connects your YouTube account and chooses how to sign in."
+    },
+    "app-core/youtube-upload": {
+      "name": "YouTube upload",
+      "text": "Sends a finished recording to YouTube and explains in words if something goes wrong."
+    },
+    "app-core/crash-reports": {
+      "name": "Problem reports",
+      "text": "Keeps Greenroom's activity log and hides private details from it before a problem report is sent."
+    },
+    "ui/main-window": {
+      "name": "The main window",
+      "text": "The frame around Home, Record and Sessions: the sidebar, how the window moves and how it stacks with other windows."
+    },
+    "ui/onboarding": {
+      "name": "First-run welcome",
+      "text": "The steps that introduce Greenroom the first time you open it."
+    },
+    "ui/home": {
+      "name": "Home and Record",
+      "text": "The Home page where you choose what to share and press Start, and the Record view for recording without a meeting."
+    },
+    "ui/camera-ui": {
+      "name": "Camera and microphone controls",
+      "text": "Where you pick your camera, its look and shape, your microphone, and how your camera bubble appears."
+    },
+    "ui/layout-ui": {
+      "name": "Layout screens",
+      "text": "The screens where you design a layout: add apps, arrange them on a canvas and pick which one is in use."
+    },
+    "ui/scheduling": {
+      "name": "Scheduled meetings and rooms",
+      "text": "The sheets for creating or editing a scheduled meeting and for your personal meeting room."
+    },
+    "ui/sessions": {
+      "name": "Past sessions and reports",
+      "text": "The list of your past recordings, each session's page with its chat, transcript and takes, and the player."
+    },
+    "ui/settings": {
+      "name": "Settings",
+      "text": "The Settings window and each of its tabs."
+    },
+    "ui/zoom-ui": {
+      "name": "Zoom set-up screens",
+      "text": "The guided screens that connect your Zoom account and check that everything works."
+    },
+    "ui/menu-bar": {
+      "name": "Menu bar and status strip",
+      "text": "The menu bar icon, the small status strip at the top of the screen and the floating bar."
+    },
+    "ui/chat-ui": {
+      "name": "Chat window",
+      "text": "The window where you read and send messages in the meeting chat."
+    },
+    "ui/sharing": {
+      "name": "Choosing what to share",
+      "text": "The pop-outs for choosing which window is shared and showing what is visible to everyone."
+    },
+    "ui/marks-ui": {
+      "name": "Drawing on the screen",
+      "text": "The tools for drawing on your shared screen and the whiteboard."
+    },
+    "ui/components": {
+      "name": "Shared building blocks",
+      "text": "The common pieces every screen reuses: glass surfaces, pop-overs, toggles, toasts and sheets."
+    },
+    "ui-meeting/window": {
+      "name": "The meeting window",
+      "text": "The window with everyone's video tiles and the side panel. It changes shape to suit your layout."
+    },
+    "ui-meeting/toolbar": {
+      "name": "Meeting toolbar",
+      "text": "The row of buttons for mute, video, share and leaving, plus the floating control bar."
+    },
+    "ui-meeting/menus": {
+      "name": "Meeting menus",
+      "text": "The menus opened from the toolbar, such as views and presenting."
+    },
+    "ui-meeting/view-windows": {
+      "name": "Extra video windows",
+      "text": "Separate windows that show one person, a shared screen or a gallery."
+    },
+    "ui-meeting/people": {
+      "name": "People list and controls",
+      "text": "Who is in the meeting, with the actions the host can take on each person and requests to record."
+    },
+    "ui-meeting/self-view": {
+      "name": "Your own view",
+      "text": "How you see yourself, and what happens when you stop your video."
+    },
+    "ui-meeting/tiles": {
+      "name": "Video tiles and theme",
+      "text": "How each person's tile is drawn, and the colours and look of the meeting window."
+    },
+    "zoom/sdk-client": {
+      "name": "Zoom meeting engine",
+      "text": "The wrapper around Zoom's meeting software. It signs in, starts and leaves meetings and carries out host actions like mute or admit."
+    },
+    "zoom/video-in": {
+      "name": "Other people's video and shares",
+      "text": "Brings other people's video and shared screens into Greenroom's windows, within a budget so it stays smooth."
+    },
+    "zoom/video-out": {
+      "name": "Sending your picture to Zoom",
+      "text": "Turns Greenroom's picture into what Zoom accepts as a camera, and agrees on a size with Zoom."
+    },
+    "zoom/audio": {
+      "name": "Meeting sound",
+      "text": "Collects everyone's voices from the meeting so they can go into the recording."
+    },
+    "zoom/chat": {
+      "name": "Meeting chat",
+      "text": "Reads and sends the meeting's chat messages and files."
+    },
+    "zoom/setup-flow": {
+      "name": "Zoom set-up and checks",
+      "text": "Walks you through connecting Zoom, reads the Zoom website for you and checks that each step worked."
+    },
+    "zoom/signin": {
+      "name": "Zoom sign-in and keys",
+      "text": "Signs you in to Zoom or uses your own Zoom app keys, and keeps secrets safe on this Mac."
+    },
+    "zoom/rest": {
+      "name": "Creating and listing meetings",
+      "text": "Creates, lists, edits and ends meetings by talking to Zoom's web service."
+    },
+    "zoom/room-rules": {
+      "name": "Who is in the room",
+      "text": "Small rules about the people in the meeting: hands up order, who spoke lately and who may share."
+    },
+    "stage/compositor": {
+      "name": "The picture mixer",
+      "text": "Combines your screen, your camera and any extras into one picture, many times a second."
+    },
+    "stage/screen": {
+      "name": "Screen capture",
+      "text": "Captures your screen and recovers if a window disappears."
+    },
+    "stage/share-target": {
+      "name": "Which window is shared",
+      "text": "Works out which window or screen is shared, and follows a slide show as it moves."
+    },
+    "stage/cameras": {
+      "name": "Cameras",
+      "text": "Finds your cameras, remembers which is which and handles a camera going away."
+    },
+    "stage/looks": {
+      "name": "Camera looks and cut-out",
+      "text": "Backgrounds, blur, shapes and cutting you out from your background."
+    },
+    "stage/director": {
+      "name": "Switching between cameras",
+      "text": "Chooses which camera to show when you use more than one."
+    },
+    "stage/presence": {
+      "name": "Camera bubble",
+      "text": "The small bubble with your face over your shared screen: where it sits and when it shows."
+    },
+    "layout/templates": {
+      "name": "Layout designs",
+      "text": "The saved designs: which apps, the meeting and your camera go where."
+    },
+    "layout/setups": {
+      "name": "Meeting setups",
+      "text": "Saved sets of choices for a kind of meeting, which you can start from."
+    },
+    "layout/engine": {
+      "name": "Working out the placement",
+      "text": "Turns a layout design into real positions on your actual screens, and places the windows."
+    },
+    "layout/displays": {
+      "name": "Your screens",
+      "text": "Notices when a screen is plugged in or removed."
+    },
+    "layout/windows": {
+      "name": "Moving windows",
+      "text": "Opens and moves your apps' windows, including the main window."
+    },
+    "layout/app-picker": {
+      "name": "List of your apps",
+      "text": "The list of apps you can put in a layout."
+    },
+    "layout/editor-rules": {
+      "name": "Layout editing rules",
+      "text": "The rules for editing a layout, including undo."
+    },
+    "layout/room-screen": {
+      "name": "Meeting on another screen",
+      "text": "Shows the meeting on a screen of its own, such as a room display."
+    },
+    "recording/recorder": {
+      "name": "The recorder",
+      "text": "Writes the picture and sound to a file, handles pause, and keeps the last few minutes ready for a clip."
+    },
+    "recording/folders": {
+      "name": "Where recordings are kept",
+      "text": "Names and organises each session's folder, its summary, thumbnails and clips."
+    },
+    "recording/crash": {
+      "name": "Rescue after a crash",
+      "text": "When Greenroom closes unexpectedly, it makes the unfinished recording playable again on the next open."
+    },
+    "recording/layers": {
+      "name": "Separate layers and voices",
+      "text": "Saves your screen, camera and each voice separately, so they can be edited on their own later."
+    },
+    "recording/marks": {
+      "name": "Drawings and clicks",
+      "text": "Keeps your drawings on the screen and notes where you clicked and typed."
+    },
+    "cues/controller": {
+      "name": "Link cards controller",
+      "text": "Starts and stops the link cards and decides when to show them."
+    },
+    "cues/hearing": {
+      "name": "Listening",
+      "text": "Listens to your microphone and turns your words into text on your Mac."
+    },
+    "cues/detect": {
+      "name": "Spotting things to look up",
+      "text": "Notices when you mention a book, a person, a tool or a word to define."
+    },
+    "cues/cards": {
+      "name": "Finding links and showing cards",
+      "text": "Looks each thing up on public sources and shows the card."
+    },
+    "screenroom/report": {
+      "name": "The review and its report",
+      "text": "The screen that shows a recording's report and its notes."
+    },
+    "screenroom/export": {
+      "name": "Exporting a report",
+      "text": "Saves the report or a video of it to share."
+    },
+    "screenroom/analysis": {
+      "name": "Working out how it went",
+      "text": "Looks at the recording and scores things like pace, clarity and presence."
+    },
+    "screenroom/transcribe": {
+      "name": "Turning speech into text",
+      "text": "Turns the sound into text on your Mac, and installs the speech model it needs."
+    },
+    "editor/page": {
+      "name": "The editing page",
+      "text": "The page where you edit, with its player, shortcuts and layout."
+    },
+    "editor/timeline": {
+      "name": "The timeline",
+      "text": "The strip of your recording where you cut, split and undo."
+    },
+    "editor/inspector": {
+      "name": "Details of what is selected",
+      "text": "The side panel showing the choices for whatever you selected."
+    },
+    "editor/takes": {
+      "name": "Takes and clips",
+      "text": "Switching between takes, joining them and marking a stretch as a clip."
+    },
+    "editor/voices": {
+      "name": "Each voice",
+      "text": "Working on every person's voice on its own."
+    },
+    "editor/layers": {
+      "name": "Screen and camera layers",
+      "text": "Re-arranging the screen and camera of a recording after the fact."
+    },
+    "editor/viewer": {
+      "name": "Drawing on the picture",
+      "text": "The overlays on the player: cropping, arrows and marks."
+    },
+    "editor/export": {
+      "name": "Effects and saving",
+      "text": "Applies the effects and saves your edited recording at the size you choose."
+    },
+    "build/project": {
+      "name": "The project and its parts",
+      "text": "The recipe for building Greenroom and the outside pieces it depends on."
+    },
+    "build/tests": {
+      "name": "Tests",
+      "text": "Automatic checks that the rules and flows still work after a change."
+    },
+    "build/scripts": {
+      "name": "Helper scripts",
+      "text": "Commands for building, testing, making pictures of screens and releasing."
+    },
+    "build/site": {
+      "name": "The public website",
+      "text": "The Greenroom website and the plans and notes behind it."
+    },
+    "build/design": {
+      "name": "Design rules and words",
+      "text": "The rules for how Greenroom looks, and the agreed words used throughout."
+    },
+    "build/map": {
+      "name": "This map",
+      "text": "The page you are looking at. It is rebuilt from the project's notes and code whenever someone runs its generator."
+    }
+  }
+}

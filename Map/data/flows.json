@@ -1,0 +1,124 @@
+[
+  {
+    "id": "press-start",
+    "title": "I press Start",
+    "plainTitle": "I press Start",
+    "intro": "Starting a brand-new meeting as the host, from the press of Start until the meeting is live. Scheduled meetings and the personal room follow the same path, except that they fetch a host key instead of creating a meeting (joinAllInOne).",
+    "steps": [
+      {
+        "part": "app-core/coordinator",
+        "plain": "You press Start. Greenroom checks that nothing else is running and that Zoom is set up well enough to start a meeting.",
+        "engineer": "CoordinatorController.start() guards on phase.canStart, routes Record mode to startRecordingFlow(), then refuses with refuseStart(...) if the SDK is not ready or the route lacks scopes.",
+        "ref": "App/CoordinatorController.swift:2267"
+      },
+      {
+        "part": "app-core/start-end",
+        "plain": "Greenroom notes that a meeting is starting, so buttons and shortcuts will not start a second one.",
+        "engineer": "start() calls apply(.meetingStartRequested); the SessionPhase reducer bumps startID and sets kind = .meeting, running = true (CoordinatorController.swift:2303).",
+        "ref": "App/SessionPhase.swift:160"
+      },
+      {
+        "part": "app-core/start-end",
+        "plain": "The home window steps aside. A small status strip at the top of the screen shows each step as it happens, with a Cancel button.",
+        "engineer": "beginStartChoreography() (CoordinatorController.swift:300) hides Home via mainWindowVisibility.handle(.startBegan); StartChoreography.surfaces(.starting) is island only, no bar.",
+        "ref": "App/StartChoreography.swift:34"
+      },
+      {
+        "part": "recording/folders",
+        "plain": "Greenroom picks a fresh folder on this Mac for everything this meeting will save.",
+        "engineer": "start() names the take with SessionFolders.uniqueSessionFolder(named:in:) so two starts in one minute never share a folder (CoordinatorController.swift:2338). The folder is created later, by the recorder.",
+        "ref": "App/Recording/SessionFolders.swift:60"
+      },
+      {
+        "part": "layout/engine",
+        "plain": "If your layout uses apps, Greenroom opens them right away, so you see something happen the moment you press Start.",
+        "engineer": "Inside startTask, when the template has an App piece with opensAtStart, layoutEngine.openApps(template, hidden:) runs first (CoordinatorController.swift:2378).",
+        "ref": "App/Layout/LayoutEngine.swift:185"
+      },
+      {
+        "part": "stage/compositor",
+        "plain": "Greenroom brings up the picture the meeting will see: your screen and camera combined. It waits for the first finished picture, and stops with a clear reason if none comes.",
+        "engineer": "runPipeline() calls buildScene(), which creates the SessionRecorder, calls stage.start(configuration) (CoordinatorController.swift:5451) and polls up to 8 s for a first frame (StartChoreography.pictureFailure).",
+        "ref": "App/Stage/StageCompositor.swift:312"
+      },
+      {
+        "part": "zoom/sdk-client",
+        "plain": "Greenroom tells Zoom to use this picture as your camera.",
+        "engineer": "runPipeline() calls zoomChatClient.useStageVideo(stage); it applies at once if the SDK is already authed, else right after sign-in (CoordinatorController.swift:5373).",
+        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:1214"
+      },
+      {
+        "part": "recording/recorder",
+        "plain": "As soon as the picture exists, Greenroom starts keeping the last few minutes, so you can save a clip even if you never press Record.",
+        "engineer": "armClipBuffer() calls recorder.armClipBuffer(seconds: SessionFolders.clipBufferSeconds) (CoordinatorController.swift:2404, 2873) when the clip buffer setting is on.",
+        "ref": "App/Recording/SessionRecorder.swift:400"
+      },
+      {
+        "part": "zoom/sdk-client",
+        "plain": "Zoom's meeting software, which runs inside Greenroom, signs in. This was warming up alongside the picture so it does not slow the start.",
+        "engineer": "prefetchSDKAuth() (an async let beside runPipeline) calls ensureReady(signer:), which is idempotent and de-duplicates with the later call in hostAllInOne.",
+        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:1032"
+      },
+      {
+        "part": "zoom/signin",
+        "plain": "Greenroom asks Zoom to create a new meeting and gets back its number and the host key.",
+        "engineer": "prepareMeetingIfNeeded() (started beside the picture) runs createMeetingViaAPI(), which calls ZoomRESTAccess.startInstantMeeting(topic:); the route is either Sign in with Zoom or your own Server-to-Server app (CoordinatorController.swift:5139).",
+        "ref": "App/Zoom/ZoomRESTAccess.swift:18"
+      },
+      {
+        "part": "zoom/video-out",
+        "plain": "Greenroom makes sure the new meeting starts with the host's video switched on, and switches it on if it is not. It waits at most four seconds and never blocks the start.",
+        "engineer": "ensureHostVideoBeforeStart(meetingNumber:) reads the meeting, and PATCHes host_video only when HostVideoRules.needsTurningOn(details) is true (CoordinatorController.swift:593, called at :2431).",
+        "ref": "App/Zoom/HostVideoRules.swift:16"
+      },
+      {
+        "part": "app-core/coordinator",
+        "plain": "Before opening the meeting, Greenroom waits until Zoom confirms it accepted the picture. If Zoom refuses, the start stops with the reason.",
+        "engineer": "hostAllInOne calls ensurePictureInstalled(), which awaits zoomChatClient.awaitStageVideo() under a 25 s withStartTimeout and throws videoInstallFailed otherwise.",
+        "ref": "App/CoordinatorController.swift:5386"
+      },
+      {
+        "part": "zoom/sdk-client",
+        "plain": "Greenroom starts the meeting as the host, with your camera and microphone on, and waits until Zoom says you are in.",
+        "engineer": "startAsHost(meetingNumber:zak:displayName:enableMedia:) builds ZoomSDKStartMeetingUseZakElements and calls meetingService.startMeeting(withZAK:); onMeetingStatusChange resolves the continuation at InMeeting (called at CoordinatorController.swift:4084).",
+        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:1566"
+      },
+      {
+        "part": "zoom/chat",
+        "plain": "The meeting's chat is connected, so messages sent from Greenroom go out as you.",
+        "engineer": "hostAllInOne attaches the chat model with zoomChatBridge.attach(to: chatController()) once startAsHost returns (CoordinatorController.swift:4087).",
+        "ref": "App/Zoom/ZoomChatBridge.swift:145"
+      },
+      {
+        "part": "app-core/coordinator",
+        "plain": "Once the meeting is live, Greenroom copies the invitation link to your clipboard so you can paste it straight into a message. You can turn this off in Settings.",
+        "engineer": "copyInviteWhenReady() polls up to 20 times at 0.5 s for meetingFacts.joinURL, then calls MeetingControlsModel.copyInviteLink() (MeetingControls.swift:331); skipped when SavedSettings.copyInviteOnStart is off.",
+        "ref": "App/CoordinatorController.swift:4390"
+      },
+      {
+        "part": "layout/engine",
+        "plain": "If your layout arranges windows, Greenroom now puts the meeting and chat where the layout says, and brings your main app forward.",
+        "engineer": "Only when sessionArranges: presentMeetingSurfaces(trigger: .start) calls placeCustomSurfaces, which calls layoutEngine.placeMeetingAndChat(template, hidden:, trigger:); finalizeLayout() then activates the largest App piece (CoordinatorController.swift:4094).",
+        "ref": "App/Layout/LayoutEngine.swift:282"
+      },
+      {
+        "part": "ui-meeting/toolbar",
+        "plain": "The floating control bar appears, and the status strip at the top folds away. The meeting is live.",
+        "engineer": "start() sends MeetingSurface.wentLive(layoutPlacesMeeting:) to MeetingSurfaceOwner, then MeetingControlBarController.install(coordinator:model:) builds the bar (CoordinatorController.swift:2453, 2468); finishStartReadiness(liveConfirmed:) clears the island (:2522).",
+        "ref": "App/UI/MeetingControls.swift:1106"
+      },
+      {
+        "part": "cues/controller",
+        "plain": "If link cards (Cues) are switched on, Greenroom starts listening for things worth looking up. This only ever happens while a meeting is live.",
+        "engineer": "start() calls startCuesIfEnabled() (CoordinatorController.swift:2477); it returns early unless CuesAvailability.isReleased, cuesEnabled and macOS 26 all hold.",
+        "ref": "App/Cues/CoordinatorController+Cues.swift:77"
+      },
+      {
+        "part": "recording/recorder",
+        "plain": "If you chose to record automatically, the recording starts now, and Greenroom checks that a picture actually reached the file within five seconds.",
+        "engineer": "When autoRecordOnStart is set, start() calls toggleRecording(withCountdown: false) (CoordinatorController.swift:2486) which reaches SessionRecorder.start(in:) from beginRecording() (:3363); StartChoreography.recordingStep(...) is the five-second proof (StartChoreography.swift:183).",
+        "ref": "App/Recording/SessionRecorder.swift:223"
+      }
+    ]
+  }
+]

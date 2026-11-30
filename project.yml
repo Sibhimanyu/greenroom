@@ -345,8 +345,6 @@ targets:
       - path: App/Layout/DisplayChangeRules.swift
       - path: App/CrashReport/LogSeverityRules.swift
       - path: App/CrashReport/LogRedaction.swift
-      - path: App/CrashReport/CrashIPS.swift
-      - path: App/CrashReport/CrashReportRules.swift
       - path: App/Layout/StrandedWindowRule.swift
       - path: App/UI/WindowStackRules.swift
       - path: App/Browser/BrowserChromeDrag.swift

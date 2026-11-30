@@ -16,7 +16,6 @@ struct ContentView: View {
     @EnvironmentObject private var coordinator: CoordinatorController
     @EnvironmentObject private var editor: EditorViewModel
     /// The crash prompt (docs/specs/crash-reports.md R5).
-    @ObservedObject private var crashReports = CrashReportCenter.shared
     @Environment(\.openSettings) private var openSettings
     /// Hidden by default: the log is diagnostic detail, opened when something
     /// needs explaining. Not persisted - each launch starts compact.
@@ -186,11 +185,6 @@ struct ContentView: View {
             YouTubeUploadSheet(draft: draft)
                 .environmentObject(coordinator)
         }
-        // After a crash: offer once to report it, with the logs (R5).
-        .sheet(item: Binding(get: { crashReports.offer },
-                             set: { if $0 == nil, crashReports.offer != nil { crashReports.notNow() } })) { offer in
-            CrashReportSheet(center: crashReports, offer: offer)
-        }
         // Control-Command-S, the system's own sidebar key, which the single
         // View menu item (SidebarCommands) no longer carries. Present but
         // invisible: the menu shows one item.
@@ -208,7 +202,6 @@ struct ContentView: View {
         // covers the first-ever open, so the size is asserted on appear.
         .onAppear {
             SessionNotes.shared.attach(coordinator)
-            CrashReportCenter.shared.start(coordinator: coordinator)
             coordinator.warmUpForStart()
             // A recreated window knows the picture's shape already: place it
             // at that width from the start, not at the display's.

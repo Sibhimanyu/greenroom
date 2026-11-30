@@ -55,9 +55,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// work and quietly misses the earliest part of the session, which is also
     /// where launch crashes happen.
     func applicationWillFinishLaunching(_ notification: Notification) {
-        // Before anything that could crash: note this run, and whether the last
-        // one ended without quitting (docs/specs/crash-reports.md R2).
-        MainActor.assumeIsolated { CrashReportCenter.shared.launch() }
         startAnalytics()
         // Secrets: read the Keychain item once and finish the one-time move
         // out of UserDefaults (it runs earlier if something asks first).
@@ -136,8 +133,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        // A quit, not a crash: the next launch finds no marker and asks nothing.
-        RunMarkerStore.clearMarker()
         MainActor.assumeIsolated {
             CoordinatorController.shared?.zoomChatClient.shutdown()
         }

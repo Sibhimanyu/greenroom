@@ -114,9 +114,9 @@ struct GreenroomApp: App {
             url: URL(string: "https://heresay-sibhi.web.app")!,
             // Steps: "What's going on?" rows, then the text (owner's pick, 2026-11-24).
             style: HeresayStyle(layout: .steps),
-            // Not .crash: Greenroom asks about a crash itself, with its own logs
-            // in the report (CrashReportCenter, docs/specs/crash-reports.md R6).
-            nudge: [.clicks, .circles, .stalled]
+            // .crash included: after a crash Heresay's own prompt offers the report, and
+            // Greenroom's redacted log errors reach it through AppLog (docs/specs/crash-reports.md).
+            nudge: .all
         )
     }
 

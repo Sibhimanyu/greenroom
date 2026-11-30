@@ -44,7 +44,7 @@ website (GitHub Pages) and the home of plan/design `.md` files.
 | `CLAUDE.md` / `AGENTS.md` | Agent rules: gstack skill routing, DESIGN.md rule, Heresay flow | |
 | `dist/` | Release outputs (gitignored): `Greenroom-<ver>.zip`, `.dmg` | wiped by each `release.sh` run |
 | `.sparkle-tools/` | Sparkle CLI tools (`generate_appcast`, `generate_keys`), fetched on first release, gitignored | |
-| `Map/` | Interactive "how Greenroom works" map: `node Map/build.mjs` regenerates `Map/index.html` (self-contained, opens by double-click) from `AGENTS.md`, `codemap/*.md` and `App/**/*.swift`, plus hand-written `Map/data/plain.json` (plain-words text per area and part) and `Map/data/flows.json` (step-by-step flows); part grouping rules are `PARTS` in `Map/build.mjs`; see `Map/README.md` | `build.mjs`, `template.html`, `vendor/cytoscape.min.js` |
+| `Map/` | Interactive "how Greenroom works" map: `node Map/build.mjs` regenerates `Map/index.html` (self-contained, opens by double-click) from `AGENTS.md`, `codemap/*.md` and `App/**/*.swift`, plus hand-written `Map/data/plain.json` (plain-words text per area and part), `Map/data/overview.json` (the one hand-gridded overview diagram) and `Map/data/flows.json` (step-by-step flows); part grouping rules are `PARTS` in `Map/build.mjs`; see `Map/README.md` | `build.mjs`, `template.html` (SVG diagrams in the site's flow-diagram style, with its own orthogonal router; no libraries) |
 | `.context/` | Scratch/evidence area (screenshots, one-off scripts); not source. Render harnesses worth keeping go in `scripts/render/` | |
 
 ## How it fits

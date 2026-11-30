@@ -9,115 +9,738 @@
         "part": "app-core/coordinator",
         "plain": "You press Start. Greenroom checks that nothing else is running and that Zoom is set up well enough to start a meeting.",
         "engineer": "CoordinatorController.start() guards on phase.canStart, routes Record mode to startRecordingFlow(), then refuses with refuseStart(...) if the SDK is not ready or the route lacks scopes.",
-        "ref": "App/CoordinatorController.swift:2267"
+        "ref": "App/CoordinatorController.swift:2267",
+        "title": "You press Start",
+        "sub": "checks nothing else runs and Zoom is ready",
+        "kind": "input",
+        "subEng": "CoordinatorController.start()"
       },
       {
         "part": "app-core/start-end",
         "plain": "Greenroom notes that a meeting is starting, so buttons and shortcuts will not start a second one.",
         "engineer": "start() calls apply(.meetingStartRequested); the SessionPhase reducer bumps startID and sets kind = .meeting, running = true (CoordinatorController.swift:2303).",
-        "ref": "App/SessionPhase.swift:160"
+        "ref": "App/SessionPhase.swift:160",
+        "title": "Mark the meeting as starting",
+        "sub": "no second start from a button or key",
+        "subEng": "SessionPhase: meetingStartRequested"
       },
       {
         "part": "app-core/start-end",
         "plain": "The home window steps aside. A small status strip at the top of the screen shows each step as it happens, with a Cancel button.",
         "engineer": "beginStartChoreography() (CoordinatorController.swift:300) hides Home via mainWindowVisibility.handle(.startBegan); StartChoreography.surfaces(.starting) is island only, no bar.",
-        "ref": "App/StartChoreography.swift:34"
+        "ref": "App/StartChoreography.swift:34",
+        "title": "Home steps aside",
+        "sub": "a status strip shows each step",
+        "subEng": "StartChoreography.surfaces(.starting)"
       },
       {
         "part": "recording/folders",
         "plain": "Greenroom picks a fresh folder on this Mac for everything this meeting will save.",
         "engineer": "start() names the take with SessionFolders.uniqueSessionFolder(named:in:) so two starts in one minute never share a folder (CoordinatorController.swift:2338). The folder is created later, by the recorder.",
-        "ref": "App/Recording/SessionFolders.swift:60"
+        "ref": "App/Recording/SessionFolders.swift:60",
+        "title": "Pick a session folder",
+        "sub": "one fresh folder for everything saved",
+        "kind": "data",
+        "subEng": "SessionFolders.uniqueSessionFolder"
       },
       {
         "part": "layout/engine",
         "plain": "If your layout uses apps, Greenroom opens them right away, so you see something happen the moment you press Start.",
         "engineer": "Inside startTask, when the template has an App piece with opensAtStart, layoutEngine.openApps(template, hidden:) runs first (CoordinatorController.swift:2378).",
-        "ref": "App/Layout/LayoutEngine.swift:185"
+        "ref": "App/Layout/LayoutEngine.swift:185",
+        "title": "Open your apps",
+        "sub": "so you see something happen at once",
+        "subEng": "LayoutEngine.openApps"
       },
       {
         "part": "stage/compositor",
         "plain": "Greenroom brings up the picture the meeting will see: your screen and camera combined. It waits for the first finished picture, and stops with a clear reason if none comes.",
         "engineer": "runPipeline() calls buildScene(), which creates the SessionRecorder, calls stage.start(configuration) (CoordinatorController.swift:5451) and polls up to 8 s for a first frame (StartChoreography.pictureFailure).",
-        "ref": "App/Stage/StageCompositor.swift:312"
+        "ref": "App/Stage/StageCompositor.swift:312",
+        "title": "Bring up the picture",
+        "sub": "screen and camera in one, first frame awaited",
+        "subEng": "StageCompositor.start"
       },
       {
         "part": "zoom/sdk-client",
         "plain": "Greenroom tells Zoom to use this picture as your camera.",
         "engineer": "runPipeline() calls zoomChatClient.useStageVideo(stage); it applies at once if the SDK is already authed, else right after sign-in (CoordinatorController.swift:5373).",
-        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:1214"
+        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:1214",
+        "title": "Give Zoom the picture",
+        "sub": "it goes out as your camera",
+        "subEng": "useStageVideo(stage)"
       },
       {
         "part": "recording/recorder",
         "plain": "As soon as the picture exists, Greenroom starts keeping the last few minutes, so you can save a clip even if you never press Record.",
         "engineer": "armClipBuffer() calls recorder.armClipBuffer(seconds: SessionFolders.clipBufferSeconds) (CoordinatorController.swift:2404, 2873) when the clip buffer setting is on.",
-        "ref": "App/Recording/SessionRecorder.swift:400"
+        "ref": "App/Recording/SessionRecorder.swift:400",
+        "title": "Keep the recent minutes",
+        "sub": "so a clip can be saved without Record",
+        "subEng": "SessionRecorder.armClipBuffer"
       },
       {
         "part": "zoom/sdk-client",
         "plain": "Zoom's meeting software, which runs inside Greenroom, signs in. This was warming up alongside the picture so it does not slow the start.",
         "engineer": "prefetchSDKAuth() (an async let beside runPipeline) calls ensureReady(signer:), which is idempotent and de-duplicates with the later call in hostAllInOne.",
-        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:1032"
+        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:1032",
+        "title": "Zoom: sign in",
+        "sub": "a signed pass, then the meeting software signs in",
+        "zone": "internet",
+        "kind": "external",
+        "subEng": "ensureReady(signer:)"
       },
       {
         "part": "zoom/signin",
         "plain": "Greenroom asks Zoom to create a new meeting and gets back its number and the host key.",
         "engineer": "prepareMeetingIfNeeded() (started beside the picture) runs createMeetingViaAPI(), which calls ZoomRESTAccess.startInstantMeeting(topic:); the route is either Sign in with Zoom or your own Server-to-Server app (CoordinatorController.swift:5139).",
-        "ref": "App/Zoom/ZoomRESTAccess.swift:18"
+        "ref": "App/Zoom/ZoomRESTAccess.swift:18",
+        "title": "Zoom: create the meeting",
+        "sub": "gets the meeting number and host key",
+        "zone": "internet",
+        "kind": "external",
+        "subEng": "ZoomRESTAccess.startInstantMeeting"
       },
       {
         "part": "zoom/video-out",
         "plain": "Greenroom makes sure the new meeting starts with the host's video switched on, and switches it on if it is not. It waits at most four seconds and never blocks the start.",
         "engineer": "ensureHostVideoBeforeStart(meetingNumber:) reads the meeting, and PATCHes host_video only when HostVideoRules.needsTurningOn(details) is true (CoordinatorController.swift:593, called at :2431).",
-        "ref": "App/Zoom/HostVideoRules.swift:16"
+        "ref": "App/Zoom/HostVideoRules.swift:16",
+        "title": "Host video on",
+        "sub": "asks Zoom, turns it on if it is off",
+        "subEng": "HostVideoRules.needsTurningOn"
       },
       {
         "part": "app-core/coordinator",
         "plain": "Before opening the meeting, Greenroom waits until Zoom confirms it accepted the picture. If Zoom refuses, the start stops with the reason.",
         "engineer": "hostAllInOne calls ensurePictureInstalled(), which awaits zoomChatClient.awaitStageVideo() under a 25 s withStartTimeout and throws videoInstallFailed otherwise.",
-        "ref": "App/CoordinatorController.swift:5386"
+        "ref": "App/CoordinatorController.swift:5386",
+        "title": "Wait for Zoom to accept",
+        "sub": "the start stops with the reason if refused",
+        "subEng": "awaitStageVideo()"
       },
       {
         "part": "zoom/sdk-client",
         "plain": "Greenroom starts the meeting as the host, with your camera and microphone on, and waits until Zoom says you are in.",
         "engineer": "startAsHost(meetingNumber:zak:displayName:enableMedia:) builds ZoomSDKStartMeetingUseZakElements and calls meetingService.startMeeting(withZAK:); onMeetingStatusChange resolves the continuation at InMeeting (called at CoordinatorController.swift:4084).",
-        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:1566"
+        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:1566",
+        "title": "Zoom: start as host",
+        "sub": "camera and mic on, waits until you are in",
+        "zone": "internet",
+        "kind": "external",
+        "subEng": "startAsHost(meetingNumber:zak:)"
       },
       {
         "part": "zoom/chat",
         "plain": "The meeting's chat is connected, so messages sent from Greenroom go out as you.",
         "engineer": "hostAllInOne attaches the chat model with zoomChatBridge.attach(to: chatController()) once startAsHost returns (CoordinatorController.swift:4087).",
-        "ref": "App/Zoom/ZoomChatBridge.swift:145"
+        "ref": "App/Zoom/ZoomChatBridge.swift:145",
+        "title": "Connect the chat",
+        "sub": "messages go out as you",
+        "subEng": "ZoomChatBridge.attach"
       },
       {
         "part": "app-core/coordinator",
         "plain": "Once the meeting is live, Greenroom copies the invitation link to your clipboard so you can paste it straight into a message. You can turn this off in Settings.",
         "engineer": "copyInviteWhenReady() polls up to 20 times at 0.5 s for meetingFacts.joinURL, then calls MeetingControlsModel.copyInviteLink() (MeetingControls.swift:331); skipped when SavedSettings.copyInviteOnStart is off.",
-        "ref": "App/CoordinatorController.swift:4390"
+        "ref": "App/CoordinatorController.swift:4390",
+        "title": "Copy the invite link",
+        "sub": "to your clipboard, can be turned off",
+        "subEng": "MeetingControlsModel.copyInviteLink"
       },
       {
         "part": "layout/engine",
         "plain": "If your layout arranges windows, Greenroom now puts the meeting and chat where the layout says, and brings your main app forward.",
         "engineer": "Only when sessionArranges: presentMeetingSurfaces(trigger: .start) calls placeCustomSurfaces, which calls layoutEngine.placeMeetingAndChat(template, hidden:, trigger:); finalizeLayout() then activates the largest App piece (CoordinatorController.swift:4094).",
-        "ref": "App/Layout/LayoutEngine.swift:282"
+        "ref": "App/Layout/LayoutEngine.swift:282",
+        "title": "Place the windows",
+        "sub": "meeting and chat where the layout says",
+        "subEng": "LayoutEngine.placeMeetingAndChat"
       },
       {
         "part": "ui-meeting/toolbar",
         "plain": "The floating control bar appears, and the status strip at the top folds away. The meeting is live.",
         "engineer": "start() sends MeetingSurface.wentLive(layoutPlacesMeeting:) to MeetingSurfaceOwner, then MeetingControlBarController.install(coordinator:model:) builds the bar (CoordinatorController.swift:2453, 2468); finishStartReadiness(liveConfirmed:) clears the island (:2522).",
-        "ref": "App/UI/MeetingControls.swift:1106"
+        "ref": "App/UI/MeetingControls.swift:1106",
+        "title": "Control bar appears",
+        "sub": "the meeting is live",
+        "subEng": "MeetingControlBarController.install"
       },
       {
         "part": "cues/controller",
         "plain": "If link cards (Cues) are switched on, Greenroom starts listening for things worth looking up. This only ever happens while a meeting is live.",
         "engineer": "start() calls startCuesIfEnabled() (CoordinatorController.swift:2477); it returns early unless CuesAvailability.isReleased, cuesEnabled and macOS 26 all hold.",
-        "ref": "App/Cues/CoordinatorController+Cues.swift:77"
+        "ref": "App/Cues/CoordinatorController+Cues.swift:77",
+        "title": "Start listening for cues",
+        "sub": "only if link cards are on",
+        "subEng": "startCuesIfEnabled()"
       },
       {
         "part": "recording/recorder",
         "plain": "If you chose to record automatically, the recording starts now, and Greenroom checks that a picture actually reached the file within five seconds.",
         "engineer": "When autoRecordOnStart is set, start() calls toggleRecording(withCountdown: false) (CoordinatorController.swift:2486) which reaches SessionRecorder.start(in:) from beginRecording() (:3363); StartChoreography.recordingStep(...) is the five-second proof (StartChoreography.swift:183).",
-        "ref": "App/Recording/SessionRecorder.swift:223"
+        "ref": "App/Recording/SessionRecorder.swift:223",
+        "title": "Start recording",
+        "sub": "if automatic, then checks the file grows",
+        "subEng": "toggleRecording(withCountdown: false)"
+      }
+    ]
+  },
+  {
+    "id": "someone-video",
+    "title": "Someone else's video shows up",
+    "plainTitle": "Someone else's video shows up",
+    "intro": "From Zoom saying another person's camera is on, through asking Zoom for their video (one shared pace for every request, and what happens when Zoom says slow down), to their tile drawing in the meeting window. The view windows (Gallery and the others) follow the same asking rules with their own bookkeeping.",
+    "steps": [
+      {
+        "part": "zoom/sdk-client",
+        "plain": "Greenroom keeps asking Zoom who is in the meeting and whether each person's camera is on. Zoom's answer for someone else's camera is read from that list, not announced.",
+        "engineer": "meetingRoster() builds a RosterEntry per participant with videoOn: info.isVideoOn(); onVideoStatusChange only passes on the owner's own status, so others' cameras are learned by this poll.",
+        "ref": "App/Zoom/ZoomMeetingSDKClient+Control.swift:75",
+        "title": "Zoom lists who is on",
+        "sub": "who is in, whose camera is on",
+        "subEng": "meetingRoster() / videoOn"
+      },
+      {
+        "part": "ui-meeting/window",
+        "plain": "Once a second the meeting window refreshes and reads that list again, so a person whose camera just came on is noticed within a moment.",
+        "engineer": "ParticipantGridWindowController.refresh(on:session:form:) is the one-second poll; it calls client.meetingRoster(), drops yourself, and hands the roster to root.update(...) with a videoProvider closure.",
+        "ref": "App/UI/MeetingWindow/ParticipantGridWindowController.swift:282",
+        "title": "Window checks once a second",
+        "sub": "a new camera is noticed quickly",
+        "subEng": "ParticipantGridWindowController.refresh"
+      },
+      {
+        "part": "ui-meeting/window",
+        "plain": "The window decides who gets a tile and where, using the view you picked and whether you hide people without video.",
+        "engineer": "MeetingRootView.update calls rebuildPlan(), which maps the roster to MeetingTileCandidate(videoOn:) and builds a MeetingTilePlan (stage, listed, large).",
+        "ref": "App/UI/MeetingWindow/MeetingRootView+Tiles.swift:56",
+        "title": "Decide who gets a tile",
+        "sub": "uses your view and the hide-no-video choice",
+        "subEng": "rebuildPlan() / MeetingTilePlan"
+      },
+      {
+        "part": "ui-meeting/window",
+        "plain": "Only the people on the page you are looking at get a tile. Everyone else is not asked for video, so a big meeting does not mean dozens of live streams.",
+        "engineer": "syncTiles() works from pageRoster only: tiles off the page are detached and removed, new people get a TileView(userID:) added to gridHost.",
+        "ref": "App/UI/MeetingWindow/MeetingRootView+Tiles.swift:75",
+        "title": "Only this page gets tiles",
+        "sub": "no video asked for the rest",
+        "subEng": "syncTiles() / pageRoster"
+      },
+      {
+        "part": "ui-meeting/window",
+        "plain": "Greenroom lays the tiles out first and only then asks for the pictures, because a picture asked for into a zero-size space never draws.",
+        "engineer": "update() runs layoutEverything() and then attachVideo(videoProvider); attachVideo calls the provider for each page tile with a non-empty bounds and the tile's videoBounds.",
+        "ref": "App/UI/MeetingWindow/MeetingRootView+Tiles.swift:120",
+        "title": "Lay out, then ask",
+        "sub": "a picture asked into no space never draws",
+        "subEng": "layoutEverything() then attachVideo"
+      },
+      {
+        "part": "zoom/sdk-client",
+        "plain": "For a person with no picture yet, Greenroom makes a fresh empty video slot for them and names whose video it should show. It does not ask Zoom for anything else yet.",
+        "engineer": "participantView(userID:frame:) finds no element and calls makeTile: createNormalVideoElement, element.userid = userID (which already subscribes on macOS), stores participantElements and an ElementWatch(userSetAt:).",
+        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:465",
+        "title": "Make an empty video slot",
+        "sub": "named for the person, nothing asked yet",
+        "subEng": "participantView / makeTile"
+      },
+      {
+        "part": "ui-meeting/window",
+        "plain": "The empty video slot is placed inside the person's tile, under their name and badges.",
+        "engineer": "TileView.attach(video:) removes any old view, sets autoresizingMask and frame, and adds the SDK's video view below the scrim.",
+        "ref": "App/UI/MeetingWindow/TileView.swift:67",
+        "title": "Put the slot in the tile",
+        "sub": "under their name and badges",
+        "subEng": "TileView.attach(video:)",
+        "kind": "data"
+      },
+      {
+        "part": "zoom/video-in",
+        "plain": "On a later refresh, once the tile is really on screen, Greenroom is allowed to ask. A slot that was refused, or is waiting its turn, is not allowed to ask again.",
+        "engineer": "participantView calls ElementRecovery.mayAsk(watch:gaveUp:now:): not already subscribed, no refusal pending, not given up, past notBefore; it also needs the video view's window to be visible.",
+        "ref": "App/Zoom/SubscribeBackoff.swift:276",
+        "title": "Check it may ask now",
+        "sub": "not refused, not waiting its turn",
+        "subEng": "ElementRecovery.mayAsk"
+      },
+      {
+        "part": "zoom/sdk-client",
+        "plain": "Greenroom picks how sharp a picture to ask for from the tile size and how many streams Zoom already allows. A full page of small tiles asks for the smallest size.",
+        "engineer": "participantView computes asked = Self.resolution(for:openStreams:hero:), lowered to 90p when galleryTileCeiling == .p90, then calls paceSubscribe(existing, watch:&watch, wish: Self.videoTier(asked), ...).",
+        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:436",
+        "title": "Pick a picture size",
+        "sub": "from the tile size and open streams",
+        "subEng": "Self.resolution(for:openStreams:hero:)"
+      },
+      {
+        "part": "zoom/sdk-client",
+        "plain": "Every request to Zoom for video, from any tile, the main speaker or any view window, goes through one shared timer that lets one request out every half second. This is so requests never arrive in a burst.",
+        "engineer": "paceSubscribe begins with guard subscribeThrottle.claim(at:) on the single ZoomMeetingSDKClient.subscribeThrottle (SubscribeThrottle.spacing = 0.5 s); nil is returned while waiting. paceLowering uses the same claim.",
+        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:316",
+        "title": "One request every half second",
+        "sub": "a shared timer, never a burst",
+        "subEng": "subscribeThrottle.claim (0.5 s)"
+      },
+      {
+        "part": "zoom/sdk-client",
+        "plain": "If giving the person's name to the slot already started their video, Greenroom asks nothing more, except one small size change a few seconds later if the size is wrong. Otherwise it sets the size, then asks for the video in a later turn.",
+        "engineer": "paceSubscribe: dataType != None means subscribed by userid (implicit, VideoFirstAsk.plan, one setResolution after lowerAfter via resolutionIsDue); dataType None sets the resolution first, then subscribeVideo(true) on a later claim.",
+        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:317",
+        "title": "Ask Zoom for the video",
+        "sub": "set the size, then ask in a later turn",
+        "subEng": "paceSubscribe: subscribe",
+        "zone": "internet",
+        "kind": "external",
+        "arrow": "net"
+      },
+      {
+        "part": "zoom/sdk-client",
+        "plain": "When Zoom accepts, the tile is switched to show the video and Greenroom notes it as asked and done. If the answer is no, it starts a wait and does not push again.",
+        "engineer": "On result == ZoomSDKError_Success: showVideo(true), watch.subscribed = true, subscribedAt = now; else tileBackoff[userID].failed(at:) and watch.noteRefusal(code:at:backoffDelay:). Merged into tileWatch afterwards.",
+        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:444",
+        "title": "Show the video",
+        "sub": "Zoom accepted, or a wait starts",
+        "subEng": "showVideo(true) / tileBackoff.failed"
+      },
+      {
+        "part": "zoom/sdk-client",
+        "plain": "Zoom can also say no a moment after saying yes. The most common no is code 7, which means slow down. Greenroom logs it and does not treat it as a broken picture.",
+        "engineer": "onSubscribeUserFail (ZoomSDKVideoContainerDelegate) maps the reason (TooFrequentCall = \"requests came too quickly\"); a refusal for a tile goes through the owner=tile branch, ignoring a repeat of the same refusal.",
+        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:1698",
+        "title": "Zoom says slow down",
+        "sub": "code 7, not treated as a broken picture",
+        "subEng": "onSubscribeUserFail (TooFrequentCall)",
+        "zone": "internet",
+        "kind": "external",
+        "arrow": "net"
+      },
+      {
+        "part": "zoom/video-in",
+        "plain": "On slow down, Greenroom waits and leaves the slot alone. If only the picture size was refused, it asks again after about two seconds, up to three times. Any other refusal waits at least eight seconds.",
+        "engineer": "ElementWatch.noteRefusal: code == ElementRecovery.slowDownCode (7) with lastRequest == .resolution sets quickRefusal and waits quickRetryWait (2 s, maxQuickRetries 3); otherwise refusalWait(backoffDelay) = max(backoff 2..32 s, refusalGrace 8 s).",
+        "ref": "App/Zoom/SubscribeBackoff.swift:115",
+        "title": "Wait, then try again",
+        "sub": "size refusals retry after about 2 s",
+        "subEng": "ElementWatch.noteRefusal"
+      },
+      {
+        "part": "zoom/video-in",
+        "plain": "When the wait ends, Greenroom decides. If the person is already drawing or just has no camera picture, it forgets the refusal and keeps the slot. A slot that is drawing is never thrown away.",
+        "engineer": "ElementRecovery.decide: refusedUntil nil is .fine; showing == .avatar or drawing is .recovered; before the deadline .wait; a quick or first refusal of a resolution is .retry on the same element; else .rebuild up to maxRebuilds, then .giveUp.",
+        "ref": "App/Zoom/SubscribeBackoff.swift:251",
+        "title": "Decide what to do",
+        "sub": "keep a drawing slot, never throw it away",
+        "subEng": "ElementRecovery.decide"
+      },
+      {
+        "part": "zoom/sdk-client",
+        "plain": "Only a slot that really never got video is replaced with a fresh one, after a short pause, and at most a few times. If the camera later comes on, Greenroom tries again from scratch.",
+        "engineer": "participantView on .retry calls watch.readyToRetry(); on .rebuild bumps tileRebuilds, retireTile(...) and makeTile(notBefore: now + ElementRecovery.freshDelay); .giveUp sets tileGaveUp, cleared by onRenderDataTypeChanged when video arrives.",
+        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:417",
+        "title": "Replace a dead slot",
+        "sub": "only one that never got video",
+        "subEng": "retireTile / makeTile(notBefore:)"
+      },
+      {
+        "part": "zoom/sdk-client",
+        "plain": "When Zoom says the video really started, Greenroom just notes it and does not ask again, because asking twice is what Zoom refuses. If video arrives on a slot that was started while only a picture of initials showed, it makes one fresh slot.",
+        "engineer": "onRenderDataTypeChanged for a tile logs \"not asking again\" when isVideo && subscribed; ElementWatch.noteDataType (VideoArrival.decide) can set freshPending so participantView retires and remakes the element once.",
+        "ref": "App/Zoom/ZoomMeetingSDKClient.swift:1742",
+        "title": "Zoom says video started",
+        "sub": "noted, and not asked for again",
+        "subEng": "onRenderDataTypeChanged",
+        "zone": "internet",
+        "kind": "external",
+        "arrow": "net"
+      },
+      {
+        "part": "ui-meeting/view-windows",
+        "plain": "The extra view windows (Gallery, Active speaker and the others) tick once a second too. Each place in them asks for the same person's video through the same rules, with a budget for how many streams each window may use.",
+        "engineer": "MeetingViewWindows.tick() reads meetingRoster(), allocates tiers by FocusBudget, and renders each controller with a video closure calling client.viewVideoView(ViewVideoKey, userID:frame:tier:scale:).",
+        "ref": "App/UI/MeetingVideo/MeetingViewWindow.swift:616",
+        "title": "View windows do the same",
+        "sub": "Gallery and the others tick each second",
+        "subEng": "MeetingViewWindows.tick() / FocusBudget"
+      },
+      {
+        "part": "zoom/video-in",
+        "plain": "Inside a view window, the video asks use the same shared half-second timer. If Zoom says slow down there, the place waits, and its picture is checked on screen before anything is replaced.",
+        "engineer": "subscribeIfReady calls paceSubscribe (same subscribeThrottle) and backOff on a failed subscribe; noteViewVideoFailure logs \"code 7 means slow down\", records noteRefusal and relies on entry.draw.drawing so a drawing element is never retired.",
+        "ref": "App/Zoom/ZoomMeetingSDKClient+ViewVideo.swift:350",
+        "title": "Same timer in view windows",
+        "sub": "slow down means wait there too",
+        "subEng": "subscribeIfReady / noteViewVideoFailure"
+      }
+    ]
+  },
+  {
+    "id": "crash-mid-recording",
+    "title": "The app crashes mid-recording",
+    "plainTitle": "The app crashes mid-recording",
+    "intro": "A take is being recorded when Greenroom crashes, is force-quit or loses power. What was already saved on disk, and what the next launch does to finish the take so it shows up in Sessions.",
+    "steps": [
+      {
+        "part": "recording/recorder",
+        "plain": "When a recording starts, Greenroom saves the video in small self-contained pieces, about every two seconds, instead of one big file that is only usable once it is closed.",
+        "engineer": "StageEncoder.init with .file(url) sets AVAssetWriter.movieFragmentInterval to StageEncoderRules.fragmentSeconds (2 s), so the take is a fragmented MP4. Keyframes are every 2 s too (the two intervals must stay equal).",
+        "ref": "App/Recording/StageEncoder.swift:97",
+        "title": "Save video in pieces",
+        "sub": "a piece every two seconds",
+        "subEng": "StageEncoder: movieFragmentInterval 2 s",
+        "stream": true
+      },
+      {
+        "part": "recording/crash",
+        "plain": "Before any video is written, Greenroom drops a small note in the session folder saying: a recording is running, this is its file, and this copy of Greenroom owns it.",
+        "engineer": "SessionRecorder.start(in:) calls TakeMarkerStore.write(TakeMarker(file:startedAt:pid:)) to take-in-progress.json, atomically, before the first media is written.",
+        "ref": "App/Recording/CrashRecoveryRules.swift:29",
+        "title": "Leave a note in the folder",
+        "sub": "a recording is running, and who owns it",
+        "subEng": "TakeMarkerStore.write (take-in-progress.json)",
+        "kind": "data"
+      },
+      {
+        "part": "recording/layers",
+        "plain": "Each person's voice is also saved as its own file, in even smaller pieces (every second), so a voice file that never got closed still plays.",
+        "engineer": "TakeVoices sets writer.movieFragmentInterval to VoiceRules.fragmentSeconds (1 s) for each separate voice .m4a; quiet voices are padded with silence every 0.5 s so each fragment closes on time.",
+        "ref": "App/Recording/TakeVoices.swift:172",
+        "title": "Save each voice in pieces",
+        "sub": "a piece every second",
+        "subEng": "TakeVoices: VoiceRules.fragmentSeconds",
+        "stream": true
+      },
+      {
+        "part": "recording/marks",
+        "plain": "Clicks and key presses shown on the recording are saved to disk every few seconds while it runs, not only at the end.",
+        "engineer": "InputEventTracker.flushIfDue asks CrashRecoveryRules.shouldFlushEvents(changed:secondsSinceLast:) and rewrites the .events.json sidecar at most every 5 s.",
+        "ref": "App/Recording/InputEventTracker.swift:79",
+        "title": "Save clicks and keys",
+        "sub": "every few seconds, not only at the end",
+        "subEng": "InputEventTracker.flushIfDue (5 s)"
+      },
+      {
+        "part": "recording/recorder",
+        "plain": "Only when the recording stops cleanly does Greenroom remove the note. If the app dies first, the note stays behind.",
+        "engineer": "SessionRecorder.takeClosed(_:) removes the marker via TakeMarkerStore.remove(in:); it is called after the files are closed on a normal stop, an unexpected stop and an empty take.",
+        "ref": "App/Recording/SessionRecorder.swift:757",
+        "title": "Remove the note on clean stop",
+        "sub": "if the app dies first, it stays",
+        "subEng": "SessionRecorder.takeClosed"
+      },
+      {
+        "part": "recording/crash",
+        "plain": "The crash happens. Everything saved in pieces stays playable; at most the last two seconds of the video, and about a second of a voice, are lost. The files that are only written at the end (chat summary, layout of the layers, voices list) are missing.",
+        "engineer": "No code runs: the marker, the fragmented take.mp4, layers.jsonl, chat.jsonl and the voice .m4a files are left on disk. scripts/crash-test.sh (kill -9 at six points) measured at most 2.07 s lost per file.",
+        "ref": "App/Recording/CrashRecoveryRules.swift:72",
+        "title": "The crash",
+        "sub": "at most the last two seconds are lost",
+        "subEng": "no code runs; marker and fragments stay",
+        "kind": "input"
+      },
+      {
+        "part": "app-core/app-shell",
+        "plain": "You open Greenroom again. Before anything can record, it quietly checks your recordings in the background, without holding up the window.",
+        "engineer": "AppDelegate.applicationDidFinishLaunching starts Task.detached(priority: .utility) { await CrashRecovery.run(log:) } with CoordinatorController.sessionLog as the logger.",
+        "ref": "App/AppDelegate.swift:80",
+        "title": "You open Greenroom again",
+        "sub": "a quiet check starts in the background",
+        "subEng": "CrashRecovery.run (Task.detached)",
+        "kind": "input"
+      },
+      {
+        "part": "recording/crash",
+        "plain": "It looks through every session folder on your Mac for a recording that never finished: either the leftover note, or files that are only half finished.",
+        "engineer": "CrashRecovery.run walks the session folders; recover(folder:) reads the marker with TakeMarkerStore.read, checks whether its pid is still alive (kill(pid, 0)) and gathers RecoveryFacts for each take .mp4.",
+        "ref": "App/Recording/CrashRecovery.swift:30",
+        "title": "Look for unfinished recordings",
+        "sub": "leftover note or half-finished files",
+        "subEng": "CrashRecovery.run / recover(folder:)"
+      },
+      {
+        "part": "recording/crash",
+        "plain": "A recording is only treated as crashed if nothing is still running it. A recording that is live right now in another copy of Greenroom is left alone, and a finished one is never touched.",
+        "engineer": "CrashRecoveryRules.needsRecovery(facts) is false when hasMarker && markerOwnerRuns; otherwise true for a marker, chat.jsonl without chat.json, layers.jsonl without layers.json, or voice files without voices.json.",
+        "ref": "App/Recording/CrashRecoveryRules.swift:72",
+        "title": "Is anything still running it?",
+        "sub": "a live one is left alone",
+        "subEng": "CrashRecoveryRules.needsRecovery"
+      },
+      {
+        "part": "recording/crash",
+        "plain": "Greenroom asks macOS whether the saved video can still be played, and how many seconds of it survived.",
+        "engineer": "CrashRecovery.readableSeconds(_:) loads AVURLAsset.duration and returns nil when the file cannot be read; the take file itself is never rewritten or deleted.",
+        "ref": "App/Recording/CrashRecovery.swift:79",
+        "title": "Can the video still play?",
+        "sub": "ask macOS how many seconds survived",
+        "subEng": "readableSeconds / AVURLAsset"
+      },
+      {
+        "part": "recording/crash",
+        "plain": "It finishes the small files that were only meant to be written at the end: the chat log is turned into its final files, the layers' layout is rebuilt from what was saved as it went, and the list of voices is rebuilt from the voice files.",
+        "engineer": "recover(folder:) calls ChatLogStore.finish([], for: take), SessionClipStore.adoptPending, rebuildLayers (LayerRecovery.document from layers.jsonl and the layer files, then LayerStore.writeFinal) and rebuildVoices (VoiceRecovery.entries, VoiceStore.save).",
+        "ref": "App/Recording/CrashRecovery.swift:57",
+        "title": "Finish the end-only files",
+        "sub": "chat, layers layout and voices list",
+        "subEng": "ChatLogStore.finish / rebuildLayers",
+        "kind": "data"
+      },
+      {
+        "part": "recording/folders",
+        "plain": "The recording is marked as recovered in that session's details, so Greenroom remembers it came back after the app stopped unexpectedly.",
+        "engineer": "recover(folder:) writes the take's name and the time into SessionMetadata.recovered and saves it with SessionMetadata.save(in:).",
+        "ref": "App/Recording/SessionMetadata.swift:59",
+        "title": "Mark it as recovered",
+        "sub": "remembered in the session details",
+        "subEng": "SessionMetadata.recovered",
+        "kind": "data"
+      },
+      {
+        "part": "app-core/crash-reports",
+        "plain": "One sentence goes into Greenroom's log, saying which recording was recovered and about how many seconds were kept.",
+        "engineer": "CrashRecovery.recover calls log(CrashRecoveryRules.logSentence(take:seconds:)); the logger is CoordinatorController.sessionLog, written to ~/Library/Logs/Greenroom-session.log and mirrored via AppLog.",
+        "ref": "App/CrashReport/AppLog.swift:25",
+        "title": "Write one line in the log",
+        "sub": "which recording, and seconds kept",
+        "subEng": "AppLog / sessionLog"
+      },
+      {
+        "part": "recording/crash",
+        "plain": "Last, Greenroom throws away the leftover note, so the same recording is not recovered twice.",
+        "engineer": "recover(folder:) ends with TakeMarkerStore.remove(in: folder) when a marker exists and its owner is not running.",
+        "ref": "App/Recording/CrashRecovery.swift:73",
+        "title": "Throw away the note",
+        "sub": "so it is never recovered twice",
+        "subEng": "TakeMarkerStore.remove"
+      },
+      {
+        "part": "ui/sessions",
+        "plain": "The recovered recording appears in Sessions like any other, and you can watch it, edit it or share it.",
+        "engineer": "SessionsIndex.read(_:) lists a session folder's video files by extension and builds the row from SessionMetadata and SessionSummary; nothing special-cases a recovered take.",
+        "ref": "App/UI/SessionsIndex.swift:106",
+        "title": "It shows up in Sessions",
+        "sub": "watch, edit or share like any other",
+        "subEng": "SessionsIndex.read"
+      },
+      {
+        "part": "app-core/app-shell",
+        "plain": "Greenroom does not build its own crash-report question. It hands that to its feedback tool, which, after a crash, offers to send a report along with Greenroom's cleaned-up log.",
+        "engineer": "Heresay.configure(..., nudge: .all) in GreenroomApp.init; the .crash nudge makes Heresay's own prompt offer the report, and AppLog.mirror feeds it redacted log errors (docs/specs/crash-reports.md).",
+        "ref": "App/GreenroomApp.swift:118",
+        "title": "Report offer is not ours",
+        "sub": "the feedback tool asks about the crash",
+        "subEng": "Heresay.configure(nudge: .all)"
+      }
+    ]
+  },
+  {
+    "id": "record-then-edit",
+    "title": "I record, then edit",
+    "plainTitle": "I record, then edit",
+    "intro": "Recording a take, stopping it, opening it from Sessions in the editor, making an edit (a trim, or editing from the saved screen and camera layers) and saving it as a new video linked back to the take it came from. The original take is never changed.",
+    "steps": [
+      {
+        "part": "recording/recorder",
+        "plain": "When a recording begins, Greenroom makes a new file for it and writes a small note saying a recording is in progress, so a crash can be cleaned up next time.",
+        "engineer": "SessionRecorder.start(in:) creates the take's .mp4 (unique name per take) and calls TakeMarkerStore.write(TakeMarker(...)) before any media is written (crash-safe-recording R2).",
+        "ref": "App/Recording/SessionRecorder.swift:248",
+        "title": "Start a file and a note",
+        "sub": "a new file, and a recording-in-progress note",
+        "subEng": "SessionRecorder.start / TakeMarkerStore.write",
+        "kind": "data"
+      },
+      {
+        "part": "recording/recorder",
+        "plain": "If you chose to keep the screen and camera as separate pieces, Greenroom starts saving each one on its own, beside the main recording.",
+        "engineer": "On the writer queue, start(in:) builds a TakeLayers(folder: LayerStore.folder(for: url), ...) when LayerRules.wantsLayers(setting: recordsLayers, ...) is true. It writes screen.mp4 and the camera files into '<take> layers/'.",
+        "ref": "App/Recording/SessionRecorder.swift:265",
+        "title": "Save screen and camera apart",
+        "sub": "each on its own, beside the main file",
+        "subEng": "TakeLayers (screen.mp4, camera)",
+        "stream": true
+      },
+      {
+        "part": "recording/recorder",
+        "plain": "When the meeting's sound is available, Greenroom also starts a separate sound file for each person, so voices can be adjusted one by one later.",
+        "engineer": "With recordsVoices && recordsMeetingAudio, start(in:) creates TakeVoices(folder: VoiceStore.folder(for: url), ...) and startVoiceTimer() pads each voice to the take's position every VoiceRules.padTickSeconds.",
+        "ref": "App/Recording/SessionRecorder.swift:274",
+        "title": "Save each voice apart",
+        "sub": "one sound file per person",
+        "subEng": "TakeVoices / startVoiceTimer",
+        "stream": true
+      },
+      {
+        "part": "recording/recorder",
+        "plain": "While recording, chat messages are saved along with the moment they arrived.",
+        "engineer": "appendChat(_:) stamps ChatLogEntry.positionMs from the take's file time and appends to the chat log through ChatLogStore.append (<take>.chat.jsonl).",
+        "ref": "App/Recording/SessionRecorder.swift:675",
+        "title": "Save chat with its time",
+        "sub": "each message stamped as it arrives",
+        "subEng": "appendChat / ChatLogStore.append"
+      },
+      {
+        "part": "app-core/coordinator",
+        "plain": "You press Stop. Greenroom stops the recording and waits for every file to be finished and closed.",
+        "engineer": "stopRecordingSession() runs finishTake(), which applies .takeFinishing, stops the meeting audio and layer events, then awaits recorder?.stop() and applies .takeSaved.",
+        "ref": "App/CoordinatorController.swift:3857",
+        "title": "You press Stop",
+        "sub": "wait for every file to close",
+        "subEng": "stopRecordingSession / finishTake",
+        "kind": "input"
+      },
+      {
+        "part": "recording/layers",
+        "plain": "The screen and camera pieces are closed, and a small layout note is saved saying what was on screen at each moment.",
+        "engineer": "TakeLayers.finish() drains both queues, finishes the screen, camera and mask encoders, then LayerStore.writeFinal(doc, in: folder) writes layers.json (the layout timeline).",
+        "ref": "App/Recording/TakeLayers.swift:457",
+        "title": "Close the pieces",
+        "sub": "and save a layout note",
+        "subEng": "TakeLayers.finish / LayerStore.writeFinal",
+        "kind": "data"
+      },
+      {
+        "part": "recording/recorder",
+        "plain": "The separate voices are padded to the full length and listed, the chat is saved, and the in-progress note is removed. The take is now complete.",
+        "engineer": "SessionRecorder.stop() calls closeTake(detached, seconds:), which runs TakeVoices.finish(totalSeconds:) and VoiceStore.save into voices.json. takeClosed(url) removes the marker, then announceEnd(url) fires.",
+        "ref": "App/Recording/SessionRecorder.swift:386",
+        "title": "Finish voices and chat",
+        "sub": "list voices, drop the note",
+        "subEng": "closeTake / VoiceStore.save",
+        "kind": "data"
+      },
+      {
+        "part": "app-core/coordinator",
+        "plain": "Greenroom attaches any clip marks you made to the finished recording and tells you it was saved.",
+        "engineer": "finishTake() calls adoptPendingClips(recordedAt:) (SessionClipStore.adoptPending), logs 'Recording saved' and posts a Notifier notice; stopRecordingSession() then calls recordingFinished(path:).",
+        "ref": "App/CoordinatorController.swift:3860",
+        "title": "Attach clip marks",
+        "sub": "and tell you it was saved",
+        "subEng": "adoptPendingClips / recordingFinished"
+      },
+      {
+        "part": "ui/sessions",
+        "plain": "In Sessions, you pick the recording and press Edit. The editor page opens and loads that recording, at the spot where you were watching.",
+        "engineer": "inspectorActions(session).edit sets coordinator.mainPage = .editor(session.id), then Task { await editor.load(url: take.url) } and editor.seek(to:) to the Watch playhead.",
+        "ref": "App/UI/RecordingsView.swift:812",
+        "title": "Press Edit in Sessions",
+        "sub": "the editor opens at your spot",
+        "subEng": "coordinator.mainPage = .editor",
+        "kind": "input"
+      },
+      {
+        "part": "editor/page",
+        "plain": "The editor reads the recording's length and picture size and starts with no edits.",
+        "engineer": "EditorViewModel.load(url:) loads the AVURLAsset duration and video track, sets sourceURL, duration and videoSize, and resets cuts, trimStart/trimEnd, cropRect, mergeClips and history.",
+        "ref": "App/Editor/EditorViewModel.swift:908",
+        "title": "Read length and size",
+        "sub": "starts with no edits",
+        "subEng": "EditorViewModel.load(url:)"
+      },
+      {
+        "part": "editor/voices",
+        "plain": "The editor looks for the separate voices saved with this recording and checks that their files are all there and can be played.",
+        "engineer": "load(url:) awaits voices.open(take:); EditorVoices.open reads voices.json through VoiceStore, filters missing files, counts unreadable ones and sets availability = VoiceAvailability.decide(...).",
+        "ref": "App/Editor/EditorVoices.swift:65",
+        "title": "Look for the voices",
+        "sub": "check their files are there and play",
+        "subEng": "EditorVoices.open / voices.json"
+      },
+      {
+        "part": "editor/layers",
+        "plain": "The editor also checks whether the saved screen and camera pieces are usable. If they are, you can choose to edit from them. If not, it says why.",
+        "engineer": "load(url:) awaits layers.open(take:recordingSize:); it runs LayerSourceRules.inspect(take:recordingSize:) off the main thread, which reads layers.json and looks for the layer files. The switch editFromLayers starts off.",
+        "ref": "App/Editor/LayerRecomposeRules.swift:68",
+        "title": "Check the layer pieces",
+        "sub": "usable, or says why not",
+        "subEng": "LayerSourceRules.inspect"
+      },
+      {
+        "part": "editor/page",
+        "plain": "You make a simple edit, for example trimming the start of the video to where the playhead is.",
+        "engineer": "setTrimStartToPlayhead() locates the playhead with sequence.locate(timeline:), calls pushUndo() (one undo step) and sets trimStart. Cuts work the same way through addCut(start:end:).",
+        "ref": "App/Editor/EditorViewModel.swift:526",
+        "title": "You make an edit",
+        "sub": "for example trim to the playhead",
+        "subEng": "setTrimStartToPlayhead / pushUndo",
+        "kind": "input"
+      },
+      {
+        "part": "editor/layers",
+        "plain": "You can also turn on editing from the screen and camera pieces. The preview is then rebuilt from those pieces, so you can change the layout after the fact.",
+        "engineer": "Setting EditorLayers.editFromLayers fires onChange, which calls EditorViewModel.layersChanged() and rebuilds the one preview item. EditorLayers.activeSource then returns the LayerSource.",
+        "ref": "App/Editor/EditorLayers.swift:17",
+        "title": "Edit from the pieces",
+        "sub": "the preview is rebuilt from them",
+        "subEng": "EditorLayers.editFromLayers"
+      },
+      {
+        "part": "editor/export",
+        "plain": "You press Save and choose what the video is for: sharing, best quality or a small file. Greenroom shows the size it expects.",
+        "engineer": "ExportOptionsSheet binds a SaveFor choice through vm.saveFor (which sets exportFormat and exportQuality) and shows vm.estimatedSizeWord. Save calls vm.exportPanelAndRun().",
+        "ref": "App/Editor/SaveSheetRules.swift:14",
+        "title": "You press Save",
+        "sub": "sharing, best quality or small file",
+        "subEng": "ExportOptionsSheet / SaveFor",
+        "kind": "input"
+      },
+      {
+        "part": "editor/page",
+        "plain": "Greenroom gathers everything about the edit and creates a new folder for the saved video, next to the original, which stays untouched.",
+        "engineer": "exportPanelAndRun() builds currentRecipe() (ExportRecipe with pieces, crop, speed, voiceURLs, voiceVolumes, effects, layers and layerOverrides), then EditorConfig.makeEditedSessionFolder(for: originalURL) creates the '– Edited' folder.",
+        "ref": "App/Editor/EditorViewModel.swift:1471",
+        "title": "Make the Edited folder",
+        "sub": "next to the original, untouched",
+        "subEng": "makeEditedSessionFolder / ExportRecipe",
+        "kind": "data"
+      },
+      {
+        "part": "editor/export",
+        "plain": "Greenroom writes the new video. When you chose edit-from-layers, it rebuilds each frame from the screen and camera pieces as it writes.",
+        "engineer": "VideoExporter.export(recipe:to:hevc:maxHeight:fileType:) builds the composition and audio mix. With built.layerTracks it uses EditComposition.layeredVideoComposition in one FastExportEngine.render pass.",
+        "ref": "App/Editor/VideoExporter.swift:84",
+        "title": "Write the new video",
+        "sub": "from the pieces if you chose that",
+        "subEng": "VideoExporter.export / FastExportEngine",
+        "stream": true
+      },
+      {
+        "part": "editor/export",
+        "plain": "If you chose a smaller size, each frame is shrunk on its way into the file, and the file's quality level is set to match that size.",
+        "engineer": "FastExportEngine.render uses SaveSizing.outputSize(...maxHeight:) and creates a FrameScaler (VTPixelTransferSession, in ExportScaler.swift) when the size differs; the encoder bitrate comes from SaveSizing.bitrate(width:height:hevc:).",
+        "ref": "App/Editor/VideoExporter.swift:276",
+        "title": "Shrink to the chosen size",
+        "sub": "each frame, with matching quality",
+        "subEng": "FrameScaler / SaveSizing",
+        "stream": true
+      },
+      {
+        "part": "editor/page",
+        "plain": "The new folder gets a name that says it is an edited version and which recording it came from.",
+        "engineer": "EditorConfig.writeMetadata(forEditIn:source:) saves session.json with the title '<original> – Edited' and editedFrom = EditSource.of(take: source, recordingsRoot:).",
+        "ref": "App/Editor/EditorConfig.swift:65",
+        "title": "Name it as edited",
+        "sub": "says which recording it came from",
+        "subEng": "writeMetadata: editedFrom",
+        "kind": "data"
+      },
+      {
+        "part": "editor/page",
+        "plain": "The editor closes the video and offers the saved file in a small pop-up.",
+        "engineer": "On success exportPanelAndRun() calls closeVideo() and sets savedExportURL = outputURL, which shows EditorSavedPopup. On cancel or failure the new folder is removed.",
+        "ref": "App/Editor/EditorViewModel.swift:1510",
+        "title": "Offer the saved file",
+        "sub": "the editor closes the video",
+        "subEng": "savedExportURL / EditorSavedPopup"
+      },
+      {
+        "part": "ui/sessions",
+        "plain": "The Sessions list refreshes, and the edited video appears right after the recording it came from.",
+        "engineer": "RecordingsView .onChange(of: editor.savedExportURL) calls reload(). TakesAndClipsRules sorts an item whose editedFrom matches a take straight after that take.",
+        "ref": "App/UI/RecordingsView.swift:326",
+        "title": "Sessions refreshes",
+        "sub": "the edit sits right after its original",
+        "subEng": "RecordingsView.reload / editedFrom"
       }
     ]
   }

@@ -15,7 +15,8 @@
 //  which runs after the take has been detached from it. Mono 48 kHz AAC at 64
 //  kbps: one microphone is one channel (Zoom's stereo is a copy of it), it is
 //  half the size of stereo, and 48 kHz is what Zoom sends, so nothing is
-//  resampled.
+//  resampled. Written in 1 s fragments (crash-safe-recording R1): a crash
+//  loses the last piece, not the file.
 //
 
 import AVFoundation
@@ -69,7 +70,10 @@ final class TakeVoices {
     private var folderMade = false
     private var discarded = false
     private static let maxHeld = 500
-    private static let silence = [Float](repeating: 0, count: VoiceRules.sampleRate)
+    /// Silence is encoded in 100 ms blocks: a fragment closes when the next block passes its edge, so small blocks
+    /// keep a quiet voice's last fragment close behind the take (crash-safe-recording R1).
+    private static let silenceBlock = VoiceRules.sampleRate / 10
+    private static let silence = [Float](repeating: 0, count: silenceBlock)
 
     init(folder: URL, ownerName: String, ownerUserID: UInt32, queue: DispatchQueue,
          lookup: @escaping NameLookup, log: @escaping (String) -> Void) {
@@ -163,6 +167,9 @@ final class TakeVoices {
         v.url = url
         do {
             let writer = try AVAssetWriter(outputURL: url, fileType: .m4a)
+            // Crash safety (docs/specs/crash-safe-recording.md R1): a header, then a self-contained piece every
+            // 1 s, so a file that was never closed still plays up to its last finished piece.
+            writer.movieFragmentInterval = CMTime(seconds: VoiceRules.fragmentSeconds, preferredTimescale: 600)
             let input = AVAssetWriterInput(mediaType: .audio, outputSettings: [
                 AVFormatIDKey: kAudioFormatMPEG4AAC,
                 AVSampleRateKey: VoiceRules.sampleRate,
@@ -211,8 +218,8 @@ final class TakeVoices {
     private func append(silence frames: Int, to v: Voice, input: AVAssetWriterInput, cursor: inout Int) -> Bool {
         var left = frames
         while left > 0 {
-            let n = min(left, VoiceRules.sampleRate)
-            let chunk = n == VoiceRules.sampleRate ? Self.silence : Array(Self.silence[0..<n])
+            let n = min(left, Self.silenceBlock)
+            let chunk = n == Self.silenceBlock ? Self.silence : Array(Self.silence[0..<n])
             guard append(chunk, to: v, input: input, cursor: &cursor) else { return false }
             left -= n
         }
@@ -266,8 +273,8 @@ final class TakeVoices {
             let deadline = Date().addingTimeInterval(10)
             while left > 0, writer.status == .writing, Date() < deadline {
                 if input.isReadyForMoreMediaData {
-                    let n = min(left, VoiceRules.sampleRate)
-                    let chunk = n == VoiceRules.sampleRate ? Self.silence : Array(Self.silence[0..<n])
+                    let n = min(left, Self.silenceBlock)
+                    let chunk = n == Self.silenceBlock ? Self.silence : Array(Self.silence[0..<n])
                     if let buffer = Self.monoBuffer(chunk, atFrame: cursor), input.append(buffer) {
                         cursor += n; left -= n
                     } else { break }

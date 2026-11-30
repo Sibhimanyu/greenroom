@@ -34,6 +34,6 @@ struct RecordingEvents: Codable, Equatable {
 
     func save(for videoURL: URL) {
         guard !isEmpty, let data = try? JSONEncoder().encode(self) else { return }
-        try? data.write(to: Self.sidecarURL(for: videoURL))
+        try? data.write(to: Self.sidecarURL(for: videoURL), options: .atomic)
     }
 }

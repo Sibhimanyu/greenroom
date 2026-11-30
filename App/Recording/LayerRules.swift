@@ -78,6 +78,18 @@ enum LayerStore {
         return true
     }
 
+    /// R3 (crash-safe-recording): the first line of a live file, so a crash still leaves the canvas and frame rate.
+    static func headerEvent(canvas: LayerSize, frameRate: Int) -> LayerEvent {
+        LayerEvent(t: 0, type: "header", fields: ["canvasWidth": .number(canvas.width),
+                                                  "canvasHeight": .number(canvas.height),
+                                                  "frameRate": .number(Double(frameRate))])
+    }
+
+    /// The MP4's first frame, on the take's clock, once it is known.
+    static func firstFrameEvent(seconds: Double) -> LayerEvent {
+        LayerEvent(t: 0, type: "first", fields: ["pts": .number(seconds)])
+    }
+
     /// The events of a live file, in the order they were written; lines that do not decode are skipped.
     static func readLines(_ url: URL) -> [LayerEvent] {
         guard let text = try? String(contentsOf: url, encoding: .utf8) else { return [] }

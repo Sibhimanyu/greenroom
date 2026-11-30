@@ -331,6 +331,7 @@ targets:
       - path: App/Recording/LayerRules.swift
       - path: App/Recording/LayerTimeline.swift
       - path: App/Recording/ChatLogRules.swift
+      - path: App/Recording/CrashRecoveryRules.swift
       - path: App/Layout/LayoutTemplate.swift
       - path: App/Layout/LayoutBuiltIns.swift
       - path: App/Layout/LayoutGeometry.swift

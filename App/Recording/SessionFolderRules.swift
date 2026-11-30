@@ -36,7 +36,7 @@ enum SessionFolderRules {
 
     private static func isDisposable(_ url: URL, fileManager: FileManager) -> Bool {
         let name = url.lastPathComponent
-        if name.hasSuffix(".events.json") { return true }
+        if name.hasSuffix(".events.json") || name == TakeMarkerStore.fileName { return true }
         if name == "notes.jsonl" {
             let size = (try? fileManager.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value
             return size == 0

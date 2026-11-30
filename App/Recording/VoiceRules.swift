@@ -18,6 +18,11 @@ enum VoiceRules {
     /// R3.4: a block whose loudest sample is under this counts as silence (about -60 dBFS).
     static let silencePeak: Float = 0.001
     static let sampleRate = 48_000
+    /// crash-safe-recording R1: a voice file is written in pieces this long. Half the take's 2 s: a quiet voice
+    /// is only padded to a second behind the take, so its last piece would otherwise trail by up to 4 s.
+    static let fragmentSeconds: Double = 1
+    /// How often each voice is padded with silence up to just behind the take's position.
+    static let padTickSeconds: Double = 0.5
     /// R5.3, R5.4: a difference this small (1 ms) is the same instant, not a gap or an overlap.
     static let toleranceFrames = 48
 

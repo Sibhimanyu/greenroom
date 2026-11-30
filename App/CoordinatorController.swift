@@ -5492,7 +5492,8 @@ final class CoordinatorController: ObservableObject {
                     guard let recorder, !recorder.isPaused else { return nil }
                     return recorder.elapsedMilliseconds.map { Double($0) / 1000 }
                 },
-                locate: { [weak stage] point in stage?.videoPosition(ofGlobalPoint: point) })
+                locate: { [weak stage] point in stage?.videoPosition(ofGlobalPoint: point) },
+                videoURL: { [weak recorder] in recorder?.recordingURL })
         }
         recorder.onRecordingEnded = { [weak self] url in
             self?.inputEvents.stopAndSave(nextTo: url)

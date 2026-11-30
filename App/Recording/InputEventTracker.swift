@@ -20,6 +20,12 @@ final class InputEventTracker {
     nonisolated init() {}
 
     private var monitors: [Any] = []
+    /// Crash safety (docs/specs/crash-safe-recording.md R4): the sidecar is rewritten every few seconds while the
+    /// take runs, so a crash loses seconds of clicks and keys, not all of them.
+    private var flushTimer: Timer?
+    private var flushURL: () -> URL? = { nil }
+    private var lastFlush = Date()
+    private var flushedCount = 0
     private var events = RecordingEvents()
     private var elapsed: () -> Double? = { nil }
     private var locate: (CGPoint) -> CGPoint? = { _ in nil }
@@ -30,12 +36,19 @@ final class InputEventTracker {
     /// so times after a pause line up with the file. Phase 4 done.
     /// Returns false when nothing is being tracked (no Accessibility).
     @discardableResult
-    func start(elapsed: @escaping () -> Double?, locate: @escaping (CGPoint) -> CGPoint?) -> Bool {
+    func start(elapsed: @escaping () -> Double?, locate: @escaping (CGPoint) -> CGPoint?,
+               videoURL: @escaping () -> URL? = { nil }) -> Bool {
         stopMonitors()
         events = RecordingEvents()
+        flushedCount = 0
         guard AXIsProcessTrusted() else { return false }
         self.elapsed = elapsed
         self.locate = locate
+        flushURL = videoURL
+        lastFlush = Date()
+        flushTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.flushIfDue() }
+        }
 
         if let clickMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
@@ -61,7 +74,18 @@ final class InputEventTracker {
         events = RecordingEvents()
     }
 
+    private func flushIfDue() {
+        let count = events.clicks.count + events.keys.count
+        guard CrashRecoveryRules.shouldFlushEvents(changed: count != flushedCount,
+                                                   secondsSinceLast: Date().timeIntervalSince(lastFlush)),
+              let url = flushURL() else { return }
+        events.save(for: url)
+        flushedCount = count
+        lastFlush = Date()
+    }
+
     private func stopMonitors() {
+        flushTimer?.invalidate(); flushTimer = nil
         for monitor in monitors { NSEvent.removeMonitor(monitor) }
         monitors = []
     }

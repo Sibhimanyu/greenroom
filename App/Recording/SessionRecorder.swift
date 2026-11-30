@@ -244,6 +244,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
                 : "Recording without sound \u{2014} Greenroom does not have microphone permission.")
         }
         recordingClock.reset()
+        // Crash safety (docs/specs/crash-safe-recording.md R2): say a take is running before any media is written.
+        TakeMarkerStore.write(TakeMarker(file: url.lastPathComponent, startedAt: Date(), pid: getpid()), in: folder)
 
         // Async, never sync: this is called from the main thread, and the
         // queue may be busy. Frames only start once `recordingActive` is set
@@ -337,6 +339,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         guard let encoder else {
             detached.layers?.discard()
             await Self.closeTake(detached, seconds: 0, log: log)
+            Self.takeClosed(url)
             await announceEnd(nil)
             return nil
         }
@@ -362,6 +365,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
                 try? FileManager.default.removeItem(at: u)
             }
             log("Recording stopped before any picture arrived; nothing was saved.")
+            Self.takeClosed(url)
             await announceEnd(nil)
             return nil
         }
@@ -385,6 +389,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
             line += " Saved layers: \(layerSummary.screen.frames) screen and \(layerSummary.camera.frames) camera frames."
         }
         log(line)
+        Self.takeClosed(url)
         await announceEnd(url)
         return url
     }
@@ -748,6 +753,11 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         return taken
     }
 
+    /// R2: the take's files are all closed and final: the next launch has nothing to recover.
+    private static func takeClosed(_ recording: URL) {
+        TakeMarkerStore.remove(in: recording.deletingLastPathComponent())
+    }
+
     /// Closes the voice files (padded to `seconds`); returns how many were kept.
     @discardableResult
     private static func closeTake(_ take: DetachedTake, seconds: Double, log: (String) -> Void) async -> Int {
@@ -755,11 +765,11 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         return await voices.finish(totalSeconds: seconds).count
     }
 
-    /// Every few seconds, pad each voice to just behind the take's position.
+    /// Every half second (crash-safe-recording R1), pad each voice to just behind the take's position.
     private func startVoiceTimer() {
         voiceTimer?.cancel()
         let timer = DispatchSource.makeTimerSource(queue: queue)
-        timer.schedule(deadline: .now() + 5, repeating: 5)
+        timer.schedule(deadline: .now() + VoiceRules.padTickSeconds, repeating: VoiceRules.padTickSeconds)
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             self.voices?.tick(position: self.elapsed)
@@ -788,6 +798,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
             _ = await layersTask?.value
             let seconds = encoder.startTime.flatMap { start in encoder.lastVideoTime.map { $0.seconds - start.seconds } } ?? 0
             await Self.closeTake(detached, seconds: seconds, log: { _ in })
+            if let url = self?.recordingURL { Self.takeClosed(url) }
             self?.syncPlumbing()
             await self?.announceEnd(self?.recordingURL)
             self?.onUnexpectedStop?(message)

@@ -1,0 +1,205 @@
+//
+//  CrashRecoveryRules.swift
+//  Greenroom
+//
+//  The pure parts of crash-safe recording (docs/specs/crash-safe-recording.md): the marker a
+//  running take leaves in its folder, which takes need recovery at the next launch, the layers'
+//  layout and the voices list rebuilt from what a crash left, and the sentences. Foundation
+//  only (plus the layer and voice value types); the tests compile this file as it is.
+//  `CrashRecovery` is the thin runner that reads files and calls these.
+//
+
+import Foundation
+
+// MARK: The marker (R2)
+
+/// `take-in-progress.json`: written before any media, removed once the take is fully closed.
+struct TakeMarker: Codable, Equatable {
+    var file: String
+    var startedAt: Date
+    var pid: Int32
+}
+
+enum TakeMarkerStore {
+    static let fileName = "take-in-progress.json"
+
+    static func url(in folder: URL) -> URL { folder.appendingPathComponent(fileName) }
+
+    @discardableResult
+    static func write(_ marker: TakeMarker, in folder: URL) -> Bool {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        guard let data = try? e.encode(marker) else { return false }
+        return (try? data.write(to: url(in: folder), options: .atomic)) != nil
+    }
+
+    static func read(in folder: URL) -> TakeMarker? {
+        guard let data = try? Data(contentsOf: url(in: folder)) else { return nil }
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return try? d.decode(TakeMarker.self, from: data)
+    }
+
+    static func remove(in folder: URL) { try? FileManager.default.removeItem(at: url(in: folder)) }
+}
+
+// MARK: Which takes need recovery (R5)
+
+/// What the runner saw beside one take.
+struct RecoveryFacts: Equatable {
+    var hasMarker = false
+    var markerOwnerRuns = false
+    var chatLines = false
+    var chatFinal = false
+    var layersLive = false
+    var layersFinal = false
+    var voiceFiles = false
+    var voicesList = false
+}
+
+enum CrashRecoveryRules {
+    static let recoveredNote = "Recovered after the app stopped unexpectedly"
+    /// R4: how often a running take saves its clicks and keys.
+    static let eventsFlushSeconds: Double = 5
+    /// R10: the only files recovery ever removes, each after what it held is safe in its final file.
+    static let removableAfterRecovery = [TakeMarkerStore.fileName, LayerStore.liveName, "chat.jsonl", "pending-clips.json"]
+
+    /// R2: a marker whose process is running belongs to a take being recorded right now.
+    static func isOwnedByLiveProcess(markerPID: Int32, selfPID: Int32, isRunning: (Int32) -> Bool) -> Bool {
+        markerPID != selfPID && isRunning(markerPID)
+    }
+
+    static func needsRecovery(_ f: RecoveryFacts) -> Bool {
+        if f.hasMarker && f.markerOwnerRuns { return false }
+        return f.hasMarker
+            || (f.chatLines && !f.chatFinal)
+            || (f.layersLive && !f.layersFinal)
+            || (f.voiceFiles && !f.voicesList)
+    }
+
+    static func shouldFlushEvents(changed: Bool, secondsSinceLast: Double) -> Bool {
+        changed && secondsSinceLast >= eventsFlushSeconds
+    }
+
+    static func logSentence(take: String, seconds: Double?) -> String {
+        guard let seconds else {
+            return "\(recoveredNote): \(take) (the video could not be read; it is left as it is)."
+        }
+        return "\(recoveredNote): \(take) (about \(Int(seconds.rounded())) s kept)."
+    }
+}
+
+// MARK: The layers' layout (R3, R6)
+
+struct LayerFileFact: Equatable {
+    var name: String
+    /// Nil when the file could not be read.
+    var seconds: Double?
+}
+
+enum LayerRecovery {
+    struct Parts: Equatable {
+        var canvas: LayerSize?
+        var frameRate: Int?
+        var firstFramePTS: Double?
+        var events: [LayerEvent]
+    }
+
+    /// Takes the header and first-frame lines out; the rest are the timeline's events.
+    static func split(_ lines: [LayerEvent]) -> Parts {
+        var parts = Parts(events: [])
+        for line in lines {
+            switch line.type {
+            case "header":
+                if case .number(let w)? = line.fields["canvasWidth"], case .number(let h)? = line.fields["canvasHeight"] {
+                    parts.canvas = LayerSize(width: w, height: h)
+                }
+                if case .number(let r)? = line.fields["frameRate"] { parts.frameRate = Int(r) }
+            case "first":
+                if case .number(let t)? = line.fields["pts"] { parts.firstFramePTS = t }
+            default:
+                parts.events.append(line)
+            }
+        }
+        return parts
+    }
+
+    /// The same document a normal end writes, from the live lines and what the files show.
+    /// Nil when there is no canvas size to be had: the live file is then left as it is.
+    static func document(take: String, lines: [LayerEvent], files: [LayerFileFact],
+                         fallbackCanvas: LayerSize?, fallbackFrameRate: Int?) -> LayerDocument? {
+        let parts = split(lines)
+        guard let canvas = parts.canvas ?? fallbackCanvas else { return nil }
+        var doc = LayerDocument(take: take, canvas: canvas, frameRate: parts.frameRate ?? fallbackFrameRate ?? 30,
+                                firstFramePTS: parts.firstFramePTS ?? 0)
+        // Time order, equal times keep their order, the snapshot stays first (as `LayerTimeline.insert`).
+        let ordered = parts.events.enumerated().sorted {
+            if $0.element.type == "snapshot" || $1.element.type == "snapshot" {
+                if $0.element.type == $1.element.type { return $0.offset < $1.offset }
+                return $0.element.type == "snapshot"
+            }
+            return $0.element.t != $1.element.t ? $0.element.t < $1.element.t : $0.offset < $1.offset
+        }.map(\.element)
+        doc.events = ordered
+
+        func fact(_ name: String) -> LayerFileFact? { files.first { $0.name == name } }
+        func info(_ f: LayerFileFact, codec: String, alpha: Bool?, mask: String?) -> LayerTrackInfo {
+            let ok = (f.seconds ?? 0) > 0
+            return LayerTrackInfo(file: f.name, codec: codec, alpha: alpha, size: canvas,
+                                  status: ok ? "ok" : "failed",
+                                  reason: ok ? nil : "the app stopped before this file could be read",
+                                  maskFile: mask)
+        }
+        if let screen = fact(LayerStore.screenName) {
+            doc.tracks.screen = info(screen, codec: LayerEncoderRules.screen.codec.rawValue, alpha: nil, mask: nil)
+        }
+        if let alpha = fact(LayerStore.cameraAlphaName) {
+            doc.tracks.camera = info(alpha, codec: LayerEncoderRules.camera.codec.rawValue, alpha: true, mask: nil)
+        } else if let plain = fact(LayerStore.cameraName) {
+            doc.tracks.camera = info(plain, codec: LayerEncoderRules.cameraPlain.codec.rawValue, alpha: false,
+                                     mask: LayerStore.maskName)
+        }
+        return doc
+    }
+}
+
+// MARK: The voices list (R7)
+
+struct VoiceFileFact: Equatable {
+    var file: String
+    /// Nil when the file could not be read.
+    var seconds: Double?
+}
+
+enum VoiceRecovery {
+    /// A listed voice per readable file. An entry already in `voices.json` wins; entries whose file
+    /// is gone or unreadable are dropped. The owner first, then by name.
+    static func entries(files: [VoiceFileFact], existing: [VoiceEntry]) -> [VoiceEntry] {
+        var out: [VoiceEntry] = []
+        for f in files {
+            guard let seconds = f.seconds, seconds > 0 else { continue }
+            if let known = existing.first(where: { $0.file == f.file }) { out.append(known); continue }
+            let stem = (f.file as NSString).deletingPathExtension
+            out.append(VoiceEntry(name: name(fromStem: stem), userID: 0, file: f.file, firstHeardMs: 0, secondsHeard: seconds))
+        }
+        return out.sorted {
+            let a = isOwner($0.file), b = isOwner($1.file)
+            if a != b { return a }
+            return stem($0.file).localizedCaseInsensitiveCompare(stem($1.file)) == .orderedAscending
+        }
+    }
+
+    private static func stem(_ file: String) -> String { (file as NSString).deletingPathExtension }
+    private static func isOwner(_ file: String) -> Bool { stem(file).hasSuffix(" (you)") }
+
+    /// "Priya (2)" is Priya; "Sam (you)" is Sam.
+    static func name(fromStem stem: String) -> String {
+        var s = stem
+        if s.hasSuffix(" (you)") { s.removeLast(" (you)".count); return s }
+        if s.hasSuffix(")"), let open = s.range(of: " (", options: .backwards),
+           Int(s[open.upperBound..<s.index(before: s.endIndex)]) != nil {
+            s.removeSubrange(open.lowerBound...)
+        }
+        return s
+    }
+}

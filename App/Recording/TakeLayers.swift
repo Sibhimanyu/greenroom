@@ -118,6 +118,9 @@ final class TakeLayers {
         self.freeBytes = freeBytes
         self.log = log
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Crash safety (crash-safe-recording R3): the live file opens with what `layers.json` needs besides the events.
+        LayerStore.appendLine(LayerStore.headerEvent(canvas: LayerSize(canvas), frameRate: frameRate),
+                              to: folder.appendingPathComponent(LayerStore.liveName))
         // Chosen at the start of the take: the probe takes a third of a second, so it runs now, on the camera
         // layer's queue, and the first camera picture finds the answer ready.
         cameraQueue.async { [self] in format = LayerAlphaProbe.result().format }
@@ -127,8 +130,14 @@ final class TakeLayers {
 
     /// The MP4's first frame, on the take's paused-adjusted clock. Layer files start here.
     func setFirstFrame(_ time: CMTime) {
-        lock.lock(); defer { lock.unlock() }
-        if firstFrame == nil { firstFrame = time }
+        lock.lock()
+        let isFirst = firstFrame == nil
+        if isFirst { firstFrame = time }
+        lock.unlock()
+        if isFirst {
+            LayerStore.appendLine(LayerStore.firstFrameEvent(seconds: time.seconds),
+                                  to: folder.appendingPathComponent(LayerStore.liveName))
+        }
     }
 
     /// A moment from the coordinator, at `t` seconds into the take (R8.3).

@@ -134,6 +134,9 @@ final class MeetingRootView: NSView {
     /// Who the stage shows: spotlight, then a local pin, then whoever speaks.
     var stageSpeakerID: UInt32?
 
+    /// R19.11: "Your screen" is pinned to the stage in this window only (nothing is sent to Zoom).
+    var ownSharePinned = false
+
     // Shared screens (phase 2). A share takes the stage and forces Speaker; Gallery
     // gets a chip that says whose screen it is and brings it back.
     var shareVideo: NSView?

@@ -233,4 +233,13 @@ final class HomeTileMetricsTests: XCTestCase {
         XCTAssertTrue(HomeTileMetrics.rowFits(tileWidth: HomeTileMetrics.tileWidth(count: 2), count: 2))
         XCTAssertTrue(HomeTileMetrics.rowFits(tileWidth: 147, count: 2))
     }
+
+    // Spec: studio-recording R19.10
+    func testSeparateChannelsToggleFoldsAwayWhileShareIsOff() {
+        XCTAssertTrue(ScreenPanelRules.showsSeparateChannels(sharing: true))
+        XCTAssertFalse(ScreenPanelRules.showsSeparateChannels(sharing: false), "nothing to separate")
+        XCTAssertEqual(ScreenPanelRules.separateChannelsTitle, "Send my camera and screen separately")
+        XCTAssertEqual(ScreenPanelRules.separateChannelsCaption,
+                       "Everyone gets your camera and your screen as a normal Zoom screen share. Your recording is unchanged.")
+    }
 }

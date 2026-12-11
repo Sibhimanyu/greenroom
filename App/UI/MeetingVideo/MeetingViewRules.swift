@@ -182,6 +182,27 @@ struct MeetingTileCandidate: Equatable {
     var videoOn: Bool
 }
 
+/// The owner's outgoing share as one more tile among the people (studio-recording R19.11): present
+/// only while the share channel runs, labelled "Your screen", treated like a person's tile, never sent
+/// to Zoom. Its id is outside any Zoom user id.
+enum OwnShareTileRules {
+    static let id: UInt32 = 0xFFFF_FF01
+    static let label = "Your screen"
+
+    static func isOwn(_ id: UInt32) -> Bool { id == Self.id }
+
+    /// The others, then the own share last while it runs. It always has a picture, so
+    /// "Hide participants with video off" never hides it.
+    static func candidates(_ others: [MeetingTileCandidate], running: Bool) -> [MeetingTileCandidate] {
+        running ? others + [MeetingTileCandidate(id: id, videoOn: true)] : others
+    }
+
+    /// Who the stage would show: the pinned own share while it runs, else Zoom's choice.
+    static func stageChoice(zoom: UInt32?, running: Bool, pinned: Bool) -> UInt32? {
+        running && pinned ? id : zoom
+    }
+}
+
 enum MeetingTileFilter {
     static let emptyNote = "Everyone else has video off"
 

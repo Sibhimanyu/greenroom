@@ -47,19 +47,44 @@ extension MeetingRootView {
     /// Who the gallery or the filmstrip lists: everyone, or everyone but the
     /// person already on the stage.
     var listed: [ZoomMeetingSDKClient.RosterEntry] {
-        let byID = Dictionary(roster.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var entries = roster
+        if ownShareRunning { entries.append(ownShareEntry) }
+        let byID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return plan.listed.compactMap { byID[$0] }
     }
 
     /// Settles who has a tile and where, from the roster, the view, the two
     /// filters and the recent speakers. Cheap; called whenever any of them moves.
     func rebuildPlan() {
-        let others = roster.map { MeetingTileCandidate(id: $0.id, videoOn: $0.videoOn) }
-        let choice = roster.first(where: \.isSpotlighted)?.id ?? roster.first(where: \.isPinned)?.id ?? featuredSpeaker
+        let others = OwnShareTileRules.candidates(roster.map { MeetingTileCandidate(id: $0.id, videoOn: $0.videoOn) },
+                                                  running: ownShareRunning)
+        let zoomChoice = roster.first(where: \.isSpotlighted)?.id ?? roster.first(where: \.isPinned)?.id ?? featuredSpeaker
+        let choice = OwnShareTileRules.stageChoice(zoom: zoomChoice, running: ownShareRunning, pinned: ownSharePinned)
         let sharing = sharedNow != nil && !shareBeside
         plan = MeetingTilePlan.make(others: others, mode: viewMode, hideNoVideo: hideNoVideo, stageChoice: choice,
                                     recentSpeakers: recentIDs, shareOnStage: sharing)
         stageSpeakerID = plan.stage
+    }
+
+    /// R19.11: the share channel is running, so "Your screen" is a tile.
+    var ownShareRunning: Bool { OwnShareFeed.shared.isRunning }
+
+    /// "Your screen" was pinned or let go: who is on the stage, and where the one picture view lives, change now.
+    func ownSharePinChanged() {
+        rebuildPlan()
+        syncTiles()
+        layoutEverything()
+        if let provider = lastVideoProvider { attachVideo(provider) }
+        attachStage()
+        updateMeetingChrome()
+    }
+
+    /// A stand-in roster entry for the tile: video on, nobody talking, nothing to mute.
+    var ownShareEntry: ZoomMeetingSDKClient.RosterEntry {
+        ZoomMeetingSDKClient.RosterEntry(id: OwnShareTileRules.id, name: OwnShareTileRules.label, isMyself: false,
+                                         isHost: false, isCoHost: false, videoOn: true, isMuted: false,
+                                         hasJoinedAudio: false, isTalking: false, isRaisingHand: false,
+                                         isSpotlighted: false, isPinned: ownSharePinned)
     }
 
     /// The tracker takes who is talking now and the people the filter leaves.
@@ -88,12 +113,18 @@ extension MeetingRootView {
                 let made = TileView(userID: entry.id)
                 made.onSelect = { [weak self] id in
                     guard let self else { return }
+                    // "Your screen" is not a person: a click pins it to the stage here, or lets it go.
+                    if OwnShareTileRules.isOwn(id) {
+                        self.ownSharePinned.toggle()
+                        self.ownSharePinChanged()
+                        return
+                    }
                     // Clicking the selected tile clears it, so there is always a
                     // way back to the room-wide controls without a Done button.
                     self.selected = (self.selected == id) ? nil : id
                     self.selectionChanged()
                 }
-                made.onSpotlightInWindow = { [weak self] id in
+                made.onSpotlightInWindow = OwnShareTileRules.isOwn(entry.id) ? nil : { [weak self] id in
                     guard let name = self?.roster.first(where: { $0.id == id })?.name else { return }
                     MeetingViewWindows.spotlight(userID: id, name: name)
                 }
@@ -121,12 +152,16 @@ extension MeetingRootView {
         lastVideoProvider = videoProvider
         for entry in pageRoster {
             guard let tile = tiles[entry.id], !tile.bounds.isEmpty else { continue }
+            if OwnShareTileRules.isOwn(entry.id) {
+                tile.attach(video: OwnShareFeed.shared.view)
+                continue
+            }
             tile.attach(video: videoProvider(entry.id, tile.videoBounds))
         }
     }
 
     /// Who is on screen right now, for the caller's stream pruning.
-    var visibleIDs: Set<UInt32> { Set(pageRoster.map(\.id)) }
+    var visibleIDs: Set<UInt32> { Set(pageRoster.map(\.id)).subtracting([OwnShareTileRules.id]) }
 
     /// The self view, in its own render element so it never contends with the
     /// speaker window for one NSView.

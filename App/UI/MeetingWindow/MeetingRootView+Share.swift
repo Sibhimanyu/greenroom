@@ -47,6 +47,22 @@ extension MeetingRootView {
             }
             return
         }
+        // R19.11: the pinned "Your screen" fills the stage from our own frames.
+        if isSpeakerMode, stageSpeakerID == OwnShareTileRules.id, ownShareRunning {
+            if stageVideo !== OwnShareFeed.shared.view {
+                stageVideo?.removeFromSuperview()
+                OwnShareFeed.shared.view.removeFromSuperview()
+                if let tile = tiles[OwnShareTileRules.id] { tile.detachVideo() }
+                let view = OwnShareFeed.shared.view
+                view.autoresizingMask = [.width, .height]
+                stageHost.addSubview(view, positioned: .below, relativeTo: stageScrim)
+                stageVideo = view
+                lastReleaseStage?()
+            }
+            OwnShareFeed.shared.view.frame = stageHost.bounds
+            return
+        }
+        if stageVideo === OwnShareFeed.shared.view { stageVideo = nil }   // a tile has it now (or nobody)
         guard isSpeakerMode, let id = stageSpeakerID, let provider = lastStageProvider else {
             stageVideo?.removeFromSuperview()
             stageVideo = nil

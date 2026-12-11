@@ -2182,7 +2182,7 @@ final class CoordinatorController: ObservableObject {
     /// R14.4: the meeting gets the program instead of the Stage. Off by default, every meeting.
     @Published var sendProgramToMeeting = false
     /// R19: how the share channel stands, and the two pictures that travel apart (CoordinatorController+Channels.swift).
-    @Published var shareChannelState = ChannelRules.ShareChannelState.idle
+    @Published var shareChannelState = ChannelRules.ShareChannelState.idle { didSet { syncOwnShareFeed() } }
     var cameraOnlyCompositor: ChannelCompositor?
     var sharePlateCompositor: ChannelCompositor?
     /// R13.4: the 0.3 s cross-fade between shots.

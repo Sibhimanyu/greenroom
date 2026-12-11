@@ -352,4 +352,36 @@ final class MeetingSelfTileTests: XCTestCase {
             XCTAssertLessThanOrEqual(me.maxX, size.width)
         }
     }
+
+    // Spec: studio-recording R19.11
+    func testOwnShareTileIsListedLastOnlyWhileTheChannelRuns() {
+        let others = [MeetingTileCandidate(id: 1, videoOn: true), MeetingTileCandidate(id: 2, videoOn: false)]
+        XCTAssertEqual(OwnShareTileRules.candidates(others, running: false), others)
+        let with = OwnShareTileRules.candidates(others, running: true)
+        XCTAssertEqual(with.map(\.id), [1, 2, OwnShareTileRules.id])
+        XCTAssertTrue(with.last!.videoOn, "a share always has a picture")
+        XCTAssertEqual(OwnShareTileRules.label, "Your screen")
+        XCTAssertTrue(OwnShareTileRules.isOwn(OwnShareTileRules.id))
+        XCTAssertFalse(OwnShareTileRules.isOwn(1))
+    }
+
+    // Spec: studio-recording R19.11
+    func testOwnShareTileSurvivesHideNoVideoAndIsAGalleryTile() {
+        let others = OwnShareTileRules.candidates([MeetingTileCandidate(id: 1, videoOn: false)], running: true)
+        let plan = MeetingTilePlan.make(others: others, mode: .gallery, hideNoVideo: true, stageChoice: nil,
+                                        recentSpeakers: [], shareOnStage: false)
+        XCTAssertEqual(plan.rest, [OwnShareTileRules.id])
+    }
+
+    // Spec: studio-recording R19.11
+    func testPinningTheOwnShareFillsTheStageOnlyWhileRunning() {
+        XCTAssertEqual(OwnShareTileRules.stageChoice(zoom: 7, running: true, pinned: true), OwnShareTileRules.id)
+        XCTAssertEqual(OwnShareTileRules.stageChoice(zoom: 7, running: true, pinned: false), 7)
+        XCTAssertEqual(OwnShareTileRules.stageChoice(zoom: 7, running: false, pinned: true), 7, "gone when the channel stops")
+        let others = OwnShareTileRules.candidates([MeetingTileCandidate(id: 7, videoOn: true)], running: true)
+        let plan = MeetingTilePlan.make(others: others, mode: .speaker, hideNoVideo: false,
+                                        stageChoice: OwnShareTileRules.id, recentSpeakers: [], shareOnStage: false)
+        XCTAssertEqual(plan.stage, OwnShareTileRules.id)
+        XCTAssertEqual(plan.rest, [7])
+    }
 }

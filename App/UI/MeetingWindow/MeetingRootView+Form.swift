@@ -301,6 +301,9 @@ extension MeetingRootView {
         if shareOnStage, let now = sharedNow {
             stageName.stringValue = "\(now.name)\u{2019}s screen"
             stageChrome.apply(MeetingTileModel(name: stageName.stringValue))
+        } else if stageSpeakerID == OwnShareTileRules.id, ownShareRunning {
+            stageName.stringValue = OwnShareTileRules.label
+            stageChrome.apply(MeetingTileModel(name: OwnShareTileRules.label))
         } else if let id = stageSpeakerID, let entry = roster.first(where: { $0.id == id }) {
             var name = entry.name
             if entry.isHost { name += " \u{00B7} host" } else if entry.isCoHost { name += " \u{00B7} co-host" }

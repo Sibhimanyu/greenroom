@@ -88,6 +88,15 @@ extension CoordinatorController {
         applyMeetingFeed()
     }
 
+    /// R19.11: the Meeting window's "Your screen" tile is fed from the share plate while the channel runs.
+    func syncOwnShareFeed() {
+        if case .running = shareChannelState, let plate = sharePlateCompositor {
+            OwnShareFeed.shared.start(source: plate)
+        } else {
+            OwnShareFeed.shared.stop()
+        }
+    }
+
     /// With the stage (and the meeting): the share stopped, both pictures let go.
     func tearDownChannels() {
         zoomChatClient.stopShareChannel()

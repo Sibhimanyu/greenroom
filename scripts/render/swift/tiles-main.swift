@@ -41,13 +41,14 @@ struct DockRow: View {
 struct SharePanel: View {
     let sharing: Bool
     var camera: CameraTileRules.State = .on
+    var separate = false
     static let start: ShareTarget = { var t = ShareTarget(); t.kind = .display; return t }()
     var body: some View {
         let share = SharePopoutRules.settingShared(sharing, in: Self.start)
         SharePopout(context: .thisMeeting, share: share, value: ShareHintRules.tileLabel(kind: share.kind, appName: ""),
                     windows: [], cameraState: camera, moreTitle: "More screen settings\u{2026}", more: {},
                     setupLine: "For this meeting", pickTile: { _ in }, setShared: { _ in }, pickWindow: { _ in },
-                    setFollows: { _ in })
+                    setFollows: { _ in }, separateChannels: .constant(separate))
     }
 }
 
@@ -107,6 +108,9 @@ for dark in [false, true] {
     shoot(DockRow(sharing: false), "dock-share-off", dark: dark)
     shoot(SharePanel(sharing: true), "share-panel-on", dark: dark)
     shoot(SharePanel(sharing: false), "share-panel-off", dark: dark)
+    // Spec: studio-recording R19.10 (the separate-channels toggle, off and on; folded away with share off above)
+    shoot(SharePanel(sharing: true, separate: false), "share-panel-separate-off", dark: dark)
+    shoot(SharePanel(sharing: true, separate: true), "share-panel-separate-on", dark: dark)
     shoot(SharePanel(sharing: true, camera: .noDevice), "share-panel-no-camera", dark: dark)
     shoot(CameraPanel(sharing: true), "camera-panel-share-on", dark: dark)
     shoot(CameraPanel(sharing: true, shape: .cutout), "camera-panel-share-on-cutout", dark: dark)

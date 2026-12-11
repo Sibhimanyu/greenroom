@@ -69,11 +69,11 @@ extension MeetingRootView {
             }
         }
         let inGrid = gridHost.convert(event.locationInWindow, from: nil)
-        if let (id, _) = tiles.first(where: { !$0.value.isHidden && $0.value.frame.contains(inGrid) }) {
+        if let (id, _) = tiles.first(where: { !$0.value.isHidden && !OwnShareTileRules.isOwn($0.key) && $0.value.frame.contains(inGrid) }) {
             return .person(id, isMyself: ParticipantGridWindowController.myEntry?.id == id)
         }
         if isSpeakerMode, !shareOnStage, !selfCardShown, !stageHost.isHidden,
-           stageHost.frame.contains(point), let id = stageSpeakerID {
+           stageHost.frame.contains(point), let id = stageSpeakerID, !OwnShareTileRules.isOwn(id) {
             // The roster here leaves you out: someone not in it is you (or gone).
             let isMyself = ParticipantGridWindowController.myEntry?.id == id || !roster.contains(where: { $0.id == id })
             return .person(id, isMyself: isMyself)

@@ -106,9 +106,12 @@ extension CoordinatorController {
 
     /// Runs while the live shot, the open panel or the backup (not built yet) needs it.
     func syncDirectorFeed() {
-        guard program != nil else { stopDirectorFeed(); return }
+        guard program != nil else { stopDirectorFeed(); refreshRecordPermission(); return }
         let needed = DirectorRules.needsPeopleFeed(shot: shot, panelOpen: directorPanelOpen, backupOn: false)
-        guard needed else { stopDirectorFeed(); return }
+        guard needed else { stopDirectorFeed(); refreshRecordPermission(); return }
+        // R16.1, R16.3: as a participant the feed waits for the host; it starts when the rules allow.
+        refreshRecordPermission()
+        guard recordPermission.feedsMayRun else { stopDirectorFeed(); return }
         if directorTimer == nil {
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.directorTick() }

@@ -26,6 +26,11 @@ struct RecordingPanelState: Equatable {
     var fades = true
     /// The program exists (a meeting's picture is being made); until then the preview waits.
     var hasProgram = true
+    /// R16.2, R16.4, R16.5: why the other people are not in the picture; nil when nothing is wrong.
+    var permissionSentence: String?
+    /// R16.4: show Ask again (refused, and a minute since the last ask).
+    var offersAskAgain = false
+    var canAskAgain = false
 }
 
 struct RecordingPanelActions {
@@ -35,6 +40,7 @@ struct RecordingPanelActions {
     var setCorner: (Corner) -> Void = { _ in }
     var setSend: (Bool) -> Void = { _ in }
     var setFades: (Bool) -> Void = { _ in }
+    var askAgain: () -> Void = {}
     var close: () -> Void = {}
 }
 
@@ -88,6 +94,7 @@ struct RecordingPanelView: View {
             preview
             shotRow
             speakerLine
+            permissionLine
             Collapsible(hidden: row.isEmpty) {
                 choices(row.isEmpty ? heldRow : row)
                     .padding(.top, 2)
@@ -271,6 +278,26 @@ struct RecordingPanelView: View {
         .help(R.cornerName(corner))
         .accessibilityLabel(R.cornerName(corner))
         .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    // MARK: Permission (R16)
+
+    /// The sentence about asking the host, and Ask again when the host said no.
+    @ViewBuilder private var permissionLine: some View {
+        if let sentence = s.permissionSentence {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(sentence).font(.system(size: 11)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if s.offersAskAgain {
+                    Button("Ask again") { model.actions.askAgain() }
+                        .controlSize(.small)
+                        .disabled(!s.canAskAgain)
+                        .help("Ask the host to allow recording again. Once a minute at most.")
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
     }
 
     // MARK: Switches

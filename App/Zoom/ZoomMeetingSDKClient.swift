@@ -1461,10 +1461,12 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// rule wants for meetings hosted outside the account that owns this
     /// SDK app (see ZoomOAuthClient.obfToken). Optional: same-account
     /// joins work without one.
+    /// `zak` is the signed-in user's Zoom access key (studio-recording R16.6); nothing in the app
+    /// holds one for a joining user yet, so no caller passes it.
     /// `enableMedia: true` is the all-in-one client mode - joins as the
     /// user with camera and mic live, rather than as a hidden chat-only
     /// participant.
-    func join(meetingNumber: String, password: String, displayName: String = "Greenroom Chat", onBehalfToken: String? = nil, enableMedia: Bool = false) async throws {
+    func join(meetingNumber: String, password: String, displayName: String = "Greenroom Chat", onBehalfToken: String? = nil, zak: String? = nil, enableMedia: Bool = false) async throws {
         guard let number = Int64(ZoomMeetingLinkParser.digits(meetingNumber)) else {
             throw ZoomMeetingSDKError.invalidMeetingNumber
         }
@@ -1488,6 +1490,8 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
             joinParam.isAudioRawDataStereo = true
             joinParam.audioRawdataSamplingRate = ZoomSDKAudioRawdataSamplingRate_48K
             joinParam.onBehalfToken = onBehalfToken
+            // Studio recording R16.6: the signed-in user's own key, when Greenroom has one.
+            joinParam.zak = zak
 
             let result = meetingService.joinMeeting(joinParam)
             if result != ZoomSDKError_Success {

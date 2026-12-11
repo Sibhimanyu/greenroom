@@ -39,6 +39,9 @@ final class ParticipantRecordingEvents: NSObject, ZoomSDKMeetingRecordDelegate {
     var onRequestsChanged: (() -> Void)?
     /// Something worth a line in the status log.
     var onNote: ((String) -> Void)?
+    /// Our own permission to record changed, or our role did (studio-recording R16.3, R16.5).
+    /// The coordinator's `RecordPermissionRules` takes these; this is the one delegate, not a second.
+    var onPrivilege: ((RecordPermissionRules.Event) -> Void)?
 
     static func log(_ message: String) { ZoomMeetingSDKClient.videoLog("Record: \(message)") }
 
@@ -148,9 +151,24 @@ final class ParticipantRecordingEvents: NSObject, ZoomSDKMeetingRecordDelegate {
     func onRecord2MP4Done(_ success: Bool, path recordPath: String) {}
     func onRecord2MP4Progressing(_ percentage: Int32) {}
     func onCloudRecordingStatus(_ status: ZoomSDKRecordingStatus) {}
-    func onRecordPrivilegeChange(_ canRec: Bool) { onChange?() }
+    /// Spec: studio-recording R16.3, R16.5. Our own right to record changed.
+    func onRecordPrivilegeChange(_ canRec: Bool) {
+        Self.log("record privilege now \(canRec ? "granted" : "not granted")")
+        onPrivilege?(canRec ? .privilegeGranted : .privilegeRevoked)
+        onChange?()
+    }
     func onCustomizedRecordingSourceReceived(_ helper: CustomizedRecordingLayoutHelper) {}
-    func onLocalRecordingPrivilegeRequest(_ status: ZoomSDKRequestLocalRecordingStatus) {}
+    /// Spec: studio-recording R16.3, R16.4. The host's answer to our ask. Silence is a no.
+    func onLocalRecordingPrivilegeRequest(_ status: ZoomSDKRequestLocalRecordingStatus) {
+        Self.log("our ask to record: status=\(status.rawValue)")
+        switch status {
+        case ZoomSDKRequestLocalRecordingStatus_Granted: onPrivilege?(.privilegeGranted)
+        default: onPrivilege?(.privilegeDenied)
+        }
+    }
+
+    /// Our role changed (made co-host, host handed over): the rules re-read it.
+    func noteRoleChange(_ role: RecordPermissionRules.Role) { onPrivilege?(.roleChanged(role)) }
     func onCloudRecordingStorageFull(_ gracePeriodDate: time_t) {}
     func onRequestCloudRecordingResponse(_ status: ZoomSDKRequestStartCloudRecordingStatus) {}
     func onStartCloudRecordingRequested(_ handler: ZoomSDKRequestStartCloudRecordingHandler?) {}
@@ -180,5 +198,33 @@ extension ZoomMeetingSDKClient {
     /// Spec: participant-recording R8.6.
     func allowLocalRecording(_ allow: Bool, userID: UInt32) -> Bool {
         recordController?.allowLocalRecording(allow, user: userID) == ZoomSDKError_Success
+    }
+}
+
+// MARK: - Asking the host to let us record (studio-recording R16)
+
+extension ZoomMeetingSDKClient {
+
+    /// Host, co-host or participant, as Zoom says right now.
+    var recordRole: RecordPermissionRules.Role {
+        if endsForAll { return .host }
+        let me = ZoomSDK.shared().getMeetingService()?.getMeetingActionController().getMyself()
+        return me?.getUserRole() == UserRole_CoHost ? .cohost : .participant
+    }
+
+    /// `canStartRawRecording` and `isSupportRequestLocalRecordingPrivilege`, asked once.
+    func recordProbe() -> (canStart: Bool, supportAsk: Bool) {
+        let controller = recordController
+        return (controller?.canStartRawRecording() == ZoomSDKError_Success,
+                controller?.isSupportRequestLocalRecordingPrivilege() == ZoomSDKError_Success)
+    }
+
+    /// Sends the ask; the host sees Zoom's Allow/Deny and the answer comes back through
+    /// `ParticipantRecordingEvents.onPrivilege`. False when Zoom would not send it.
+    @discardableResult
+    func requestRecordingPrivilege() -> Bool {
+        let r = recordController?.requestLocalRecordingPrivilege()
+        ParticipantRecordingEvents.log("ask the host to allow recording: \(r.map { ZoomMeetingSDKClient.errorName($0) } ?? "no controller")")
+        return r == ZoomSDKError_Success
     }
 }

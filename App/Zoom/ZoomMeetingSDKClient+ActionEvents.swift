@@ -79,10 +79,10 @@ extension ZoomMeetingSDKClient: ZoomSDKMeetingActionControllerDelegate {
         onParticipantCountChanged?()
     }
     public func onUserInfoUpdate(_ userID: UInt32) {}
-    public func onHostChange(_ userID: UInt32) { roomEvents.changed() }
+    public func onHostChange(_ userID: UInt32) { roomEvents.changed(); recordingEvents.noteRoleChange(recordRole) }
     public func onVirtualNameTagStatusChanged(_ bOn: Bool, userID: UInt32) {}
     public func onVirtualNameTagRosterInfoUpdated(_ userID: UInt32) {}
-    public func onMeetingCoHostChanged(_ userID: UInt32, isCoHost: Bool) { roomEvents.changed() }
+    public func onMeetingCoHostChanged(_ userID: UInt32, isCoHost: Bool) { roomEvents.changed(); recordingEvents.noteRoleChange(recordRole) }
     public func onSpotlightVideoUserChange(_ spotlightedUserList: [Any]?) {}
     /// A hand goes up or down: the People panel and the toolbar's count redraw
     /// now, not at the next one-second poll.

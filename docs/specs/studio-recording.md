@@ -200,6 +200,32 @@ the main feature.
 - R15.1. Each cut is noted in the take's layer timeline (`noteLayerEvent`) with the shot and its
   choices, so the editor can show and later change it.
 
+### R16. When someone else hosts (owner, 2026-12-11)
+
+Evidence (Zoom staff on devforum, Zoom OBF FAQ): raw data needs host, co-host, or "allowed to
+record local files". A participant asks with `requestLocalRecordingPrivilege`; the host gets
+Zoom's Allow/Deny prompt. Joining a meeting on another Zoom account needs the user's ZAK or an
+OBF token (since 2026-03-02).
+
+- R16.1. When the owner is in a meeting as a participant (not host, not co-host) and something
+  needs raw data (a take with meeting audio, voices, a drawn shot, the panel's previews, the
+  backup), Greenroom asks once: `canStartRawRecording`; if not allowed and
+  `isSupportRequestLocalRecordingPrivilege` says yes, `requestLocalRecordingPrivilege`.
+- R16.2. While waiting, the Shots panel and the island say "Waiting for the host to allow
+  recording." Shots that need other people show name cards; My stage keeps working.
+- R16.3. When the host allows (the record delegate's privilege-changed callback), the meeting
+  audio feed and the people feed start without the owner doing anything. Being made co-host
+  counts as allowed.
+- R16.4. When the host says no, or Zoom does not support asking, one sentence: "The host did not
+  allow recording, so only your own picture and sound are recorded." No automatic re-ask; the
+  panel offers "Ask again" (at most once a minute).
+- R16.5. If permission is taken away mid-take, the feeds stop, the take carries on with My stage
+  and the owner's microphone, and one sentence is logged and shown.
+- R16.6. Joining another account's meeting passes the signed-in user's ZAK when Greenroom has one
+  (R16 evidence). Without one, the join is tried as today and Zoom's refusal gets a plain message.
+- R16.7. Host-only controls (waiting room, mute others, lock) are hidden or disabled as a
+  participant, as today; nothing in the director assumes host.
+
 ## Phases
 
 | Phase | Delivers | Status |
@@ -211,4 +237,5 @@ the main feature.
 | P4 | Setting, coordinator wiring, Recordings and editor show the files. R1, R10 | not started |
 | P5 | Pure director rules, tested: `DirectorRules` (shot model, shot geometry for 1920x1080, grid cells, corner placement, speaker dwell, fade timing, the send-to-meeting routing, R11.2 surface rule). R11.2, R13, R14.3, R14.4 | built, tests pass |
 | P6 | `ProgramCompositor` in `App/Stage`: second renderer drawing the live shot from P2 frames and Stage sources; recorder and (optionally) `ZoomVideoSender` take frames from it. Share Nothing. R11.1, R12, R13.2, R14.4, R15 | built, tests pass; not tried live (no shot drawn from real Zoom frames yet); review fixes: no shot events on My stage, layers relayed behind their program frame, merged frames counted in the drop line, Share Nothing keeps the window (go-live, close, tile, minimise), one shared people feed |
+| P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |
 | P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). R14.6 done (2026-12-11): on the Meeting window the panel is a side panel (`MeetingSidePanel.shots`, Meeting toolbar Shots cell, first into More when narrow); on the Bar it is the floating panel from a "Recording Panel" item in the Share menu; the Bar has no new button and is back to 713pt (cap 720). The shortcut opens the host the live surface uses and a surface change moves an open panel. Keys 1 to 6 work in the floating panel only. Renders: `scripts/render/recording-panel.sh` (floating and side) |

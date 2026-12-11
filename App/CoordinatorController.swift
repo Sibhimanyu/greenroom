@@ -1914,6 +1914,15 @@ final class CoordinatorController: ObservableObject {
             }
             .store(in: &cancellables)
 
+        // Studio recording R16: the host's answer, and our role, reach the rules through the one record delegate.
+        zoomChatClient.recordingEvents.onPrivilege = { [weak self] event in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.recordPermissionEvent(event) } }
+        }
+        zoomChatClient.$isJoined
+            .removeDuplicates()
+            .sink { [weak self] _ in Task { @MainActor in self?.refreshRecordPermission() } }
+            .store(in: &cancellables)
+
         // The meeting's chat, kept with a recording (docs/specs/recording-voices-and-chat.md R8).
         zoomChatBridge.$messages
             .sink { [weak self] messages in self?.forwardChat(messages) }
@@ -2168,6 +2177,13 @@ final class CoordinatorController: ObservableObject {
     var directorTimer: Timer?
     /// The director's listener on Zoom's people feed (shared with the debug probe).
     var directorFeedToken: Int?
+    /// Recording as a participant (studio-recording R16): the rules for asking the host.
+    /// Nothing that needs Zoom's raw data starts until these say allowed.
+    @Published var recordPermission = RecordPermissionRules()
+    /// The island's "Waiting for the host" prompt, while one shows.
+    var recordPermissionPrompt: UUID?
+    /// The take wants Zoom's meeting audio and is waiting for permission (or lost it mid-take).
+    var meetingAudioWaiting = false
     /// The camera as a floating bubble on the shared display (CoordinatorController+Presence.swift).
     let presenceBubble = PresenceBubble()
     /// "Hide my bubble" in the control bar and the Meeting window: the floating
@@ -3532,6 +3548,15 @@ final class CoordinatorController: ObservableObject {
     /// refuses at any step the recording carries on with the microphone only, and the
     /// person is told once, in one sentence, in the log and as a notification.
     private func startMeetingAudio(for recorder: SessionRecorder) {
+        // Studio recording R16.1: as a participant, the audio waits for the host's yes.
+        meetingAudioWaiting = true
+        refreshRecordPermission()
+        if recordPermission.feedsMayRun { launchMeetingAudio(for: recorder) }
+    }
+
+    /// Permission is there (host, co-host or allowed): start Zoom's raw audio and feed the recorder.
+    func launchMeetingAudio(for recorder: SessionRecorder) {
+        meetingAudioWaiting = false
         let feed = zoomChatClient.audioFeed
         feed.onSamples = { [weak recorder] samples, time in recorder?.appendMeetingAudio(samples, at: time) }
         feed.onVoiceSamples = recorder.recordsVoices
@@ -3547,6 +3572,14 @@ final class CoordinatorController: ObservableObject {
 
     /// Lets Zoom's audio go: unsubscribes and stops the raw recording. Safe when nothing runs.
     private func stopMeetingAudio() {
+        haltMeetingAudio()
+        meetingAudioWaiting = false
+        // The need for Zoom's raw data may be over; the rules hear about it once the take has wound down.
+        DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.refreshRecordPermission() } }
+    }
+
+    /// The feed off, whatever the reason; the take carries on.
+    func haltMeetingAudio() {
         zoomChatClient.audioFeed.onVoiceSamples = nil
         zoomChatClient.audioFeed.stop()
     }

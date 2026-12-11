@@ -119,7 +119,6 @@ struct HomeView: View {
     @State private var walkingWindows = false
     @State private var screenAllowed = StageCompositor.screenRecordingGranted
     @State private var cameraAccess = AVCaptureDevice.authorizationStatus(for: .video)
-    @State private var lookOpen = false
     @State private var cameraOpen = false
     @State private var shareOpen = false
     @State private var layoutOpen = false
@@ -237,7 +236,7 @@ struct HomeView: View {
         // DebugTour `popup name=`: opens one dock popup, as its button does.
         .onReceive(NotificationCenter.default.publisher(for: .debugTourPopup)) { note in
             let name = note.userInfo?["name"] as? String ?? ""
-            lookOpen = name == "look"; cameraOpen = name == "camera"; shareOpen = name == "share"
+            cameraOpen = name == "camera"; shareOpen = name == "share"
             layoutOpen = name == "layout"; recordOpen = name == "record"; micOpen = name == "mic"
             moreOpen = name == "more"
         }
@@ -714,7 +713,6 @@ struct HomeView: View {
     /// amber dot; recording with the meeting lights its button green.
     private var setupSection: some View {
         HStack(spacing: 2) {
-            lookControl
             shareChip
             cameraChip
             micChip
@@ -821,45 +819,8 @@ struct HomeView: View {
         .disabled(disabled)
     }
 
-    /// Look: the shapes as swatches in a popover, one click each.
-    private var lookControl: some View {
-        let state = CameraTileRules.state(cameraIsOff: coordinator.cameraIsOff, deviceCount: cameras.count)
-        return Button {
-            if CameraTileRules.tapTurnsCameraOn(state) { turnCameraOn() }
-            lookOpen.toggle()
-        } label: {
-            dockLabel(symbol: CameraTileRules.symbol(state, onSymbol: Self.symbol(for: coordinator.webcamShape)),
-                      symbolBadge: CameraTileRules.badge(state),
-                      value: CameraTileRules.value(state, onValue: coordinator.webcamShape.label))
-        }
-        .buttonStyle(DockButtonStyle())
-        .disabled(!CameraTileRules.isEnabled(state))
-        .greenroomPopover(isPresented: $lookOpen) { lookPicker }
-        // The panel explains itself (header line, value), so no hover card.
-        // To bring a tile's hover card back, add `.dockHint(DockHintContent(...))` here.
-        .help(state == .noDevice ? CameraTileRules.noDeviceHelp
-              : state == .offBySetting ? CameraTileRules.offHelp
-              : "Look: how you appear over what you share.")
-        .accessibilityLabel("Look")
-        .accessibilityValue(coordinator.webcamShape.label)
-    }
-
-    private var lookPicker: some View {
-        HomeTilePanel(
-            title: "Look", summary: "How you appear over what you share.", value: coordinator.webcamShape.label,
-            setupLine: coordinator.homeSetupLine(.cameraPiece),
-            moreTitle: "More look settings\u{2026}", onMore: { lookOpen = false; openCameraSettings() },
-            width: nil
-        ) {
-            CameraShapeTiles(selected: coordinator.webcamShape, autofocus: true) { shape in
-                coordinator.webcamShape = shape
-                lookOpen = false
-            }
-        }
-    }
-
     /// Share target: what is shared ("Everyone sees this" in Layouts), as a panel (HomeScreenPanel):
-    /// four choice tiles, displays, windows by app, slide-show follow.
+    /// the Share switch (off is just me), three choice tiles, displays, windows by app, slide-show follow.
     private var shareChip: some View {
         Button { shareOpen.toggle() } label: {
             dockLabel(symbol: Self.symbol(for: coordinator.shareTarget.kind), value: shareValue,
@@ -873,7 +834,7 @@ struct HomeView: View {
                             more: { shareOpen = false; openCameraSettings() },
                             close: { shareOpen = false })
         }
-        // The panel explains itself, so no hover card (see lookControl).
+        // The panel explains itself, so no hover card.
         .help(shareGone ? SetupSummary.shareGoneHelp
               : problem("screen") ? "Screen: Greenroom needs Screen Recording permission to share. The line under the dock opens it."
               : "Screen: what everyone sees behind you.")
@@ -884,6 +845,7 @@ struct HomeView: View {
     /// This meeting only (the camera state's live change); the saved default is untouched.
     private func turnCameraOn() { coordinator.turnCameraOnFromHome() }
 
+    /// The one camera tile (R18.5): who sees it, the cameras, switching, and the Look (shape, background, mirror).
     /// Camera: the same list and the same rule as Settings -> Devices' cards.
     /// The tile's icon: no camera connected, else the camera state's own (R17.3).
     private var chipMeaning: VisibilitySymbol {
@@ -908,7 +870,7 @@ struct HomeView: View {
                 openSettingsTab("devices")
             }
         }
-        // The panel explains itself, so no hover card (see lookControl).
+        // The panel explains itself, so no hover card.
         .help(coordinator.videoStopped ? "\(StopVideoRules.stoppedWords). \(StopVideoRules.stopNote)"
               : cameras.isEmpty && !coordinator.cameraIsOff ? SetupSummary.cameraMissingHelp
               : coordinator.cameraIsOff ? "Camera: \(coordinator.cameraState.name). \(coordinator.cameraState.detail)"
@@ -935,7 +897,7 @@ struct HomeView: View {
                 openSettingsTab("devices")
             }
         }
-        // The panel explains itself, so no hover card (see lookControl).
+        // The panel explains itself, so no hover card.
         .help("Microphone: \(name). Which microphone everyone hears, and the recording takes.")
         .accessibilityLabel("Microphone")
         .accessibilityValue(name)
@@ -983,7 +945,7 @@ struct HomeView: View {
                 }
             }, close: { layoutOpen = false })
         }
-        // The panel explains itself, so no hover card (see lookControl).
+        // The panel explains itself, so no hover card.
         .help(coordinator.layoutChoiceLocked ? "Layout: \(LayoutPanelRules.lockedNote)"
               : "Layout: where Start puts the meeting, the chat and your apps.")
         .accessibilityLabel("Layout")
@@ -1006,7 +968,7 @@ struct HomeView: View {
                 openSettingsTab("devices")
             }
         }
-        // The panel explains itself, so no hover card (see lookControl).
+        // The panel explains itself, so no hover card.
         .help(on ? SetupSummary.autoRecordHelp : "Recording starts when you press Record.")
         .accessibilityLabel("Record")
         .accessibilityValue(on ? "With the meeting" : "When I press it")
@@ -1036,12 +998,10 @@ struct HomeView: View {
                     openSettings()
                 })
         }
-        // The panel explains itself, so no hover card (see lookControl).
+        // The panel explains itself, so no hover card.
         .help("More: every other setting, camera, layouts, shortcuts, Zoom, YouTube and more.")
         .accessibilityLabel("More settings")
     }
-
-    private static func symbol(for shape: WebcamShape) -> String { CameraShapeTiles.symbol(for: shape) }
 
     private static func symbol(for kind: ShareTarget.Kind) -> String {
         switch kind {

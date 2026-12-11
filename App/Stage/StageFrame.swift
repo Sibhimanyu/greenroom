@@ -41,15 +41,15 @@ enum StageFrame {
         showsCamera && shape.isPresenterStyle
     }
 
-    /// With nothing shared the camera is the picture, so a bubble shape gives way to the full frame;
-    /// Cutout and Presenter keep their removal.
+    /// With nothing shared the camera is the picture, so every shape gives way to the plain full frame
+    /// (R18.7; Cutout and Presenter no longer keep their removal: their choices are hidden with share off).
     static func cameraShape(_ shape: WebcamShape, showsContent: Bool) -> WebcamShape {
-        showsContent || shape.usesChromaKey ? shape : .square
+        showsContent ? shape : .square
     }
 
-    /// Whether the camera fills the output (nothing shared, no removal look).
+    /// Whether the camera fills the output (nothing shared).
     static func cameraFillsFrame(shape: WebcamShape, showsContent: Bool) -> Bool {
-        !showsContent && !shape.usesChromaKey
+        !showsContent
     }
 
     /// The full-frame camera: its picture aspect-fitted in the whole output.

@@ -2,8 +2,8 @@
 //  HomeScreenPanel.swift
 //
 //  The Screen tile's popover on Home: the shared SharePopout (SharePopout.swift) in the
-//  `.thisMeeting` context, wired to the coordinator's live share. Four choice tiles
-//  (whole screen, a window, whiteboard, just my camera), the displays when
+//  `.thisMeeting` context, wired to the coordinator's live share. Three choice tiles
+//  (whole screen, a window, whiteboard) under a Share switch (off is just me, R18), the displays when
 //  there are two or more, the open windows grouped by app, the slide-show
 //  switch, and a plain note when the picked window has gone. Built only from
 //  what exists (ShareTarget, DisplayResolver, screenCaptureDisplayUUID); what
@@ -44,6 +44,7 @@ struct HomeScreenPanel: View {
             moreTitle: "More screen settings\u{2026}", more: more,
             setupLine: coordinator.homeSetupLine(.share),
             pickTile: pickTile,
+            setShared: setShared,
             pickWindow: pickWindow,
             pickDisplay: { id in
                 coordinator.screenCaptureDisplayUUID = id
@@ -65,11 +66,16 @@ struct HomeScreenPanel: View {
     }
 
     private func pickTile(_ tile: ScreenPanelRules.Tile) {
-        let cameraState = CameraTileRules.state(cameraIsOff: coordinator.cameraIsOff, deviceCount: cameraCount)
-        // Same live change as the Look tile: Just me turns the camera on for this meeting only.
-        if tile == .camera, CameraTileRules.justMeTurnsCameraOn(cameraState) { coordinator.turnCameraOnFromHome() }
         guard let next = SharePopoutRules.applying(tile, to: coordinator.shareTarget) else { return }
         guard next.kind != share.kind else { return }
         coordinator.shareTarget = next
+    }
+
+    /// Off needs a camera on screen: from camera-off-by-setting it turns the camera on for this meeting only,
+    /// the same live change as the Camera tile. On restores the last choice.
+    private func setShared(_ on: Bool) {
+        let cameraState = CameraTileRules.state(cameraIsOff: coordinator.cameraIsOff, deviceCount: cameraCount)
+        if !on, CameraTileRules.shareOffTurnsCameraOn(cameraState) { coordinator.turnCameraOnFromHome() }
+        coordinator.shareTarget = SharePopoutRules.settingShared(on, in: coordinator.shareTarget)
     }
 }

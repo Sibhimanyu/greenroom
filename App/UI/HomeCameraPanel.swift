@@ -1,9 +1,9 @@
 //
 //  HomeCameraPanel.swift
 //
-//  The Camera tile's popover: every connected camera as a row, the switch to
-//  the camera you are facing, its tuning (only with two or more cameras
-//  chosen), and a footer into Settings -> Webcam. Built only from settings
+//  The Camera tile's popover, the one camera tile (R18.5): every connected camera as a row, the switch
+//  to the camera you are facing, its tuning (only with two or more cameras chosen), the Look (shape,
+//  background; the shape folds away while share is off) and Mirror, and a footer into Settings. Built only from settings
 //  that already exist (CameraDirectorSettings); what shows is decided by
 //  CameraPanelRules. Shell: HomeTilePanels.swift.
 //
@@ -109,6 +109,19 @@ struct HomeCameraPanel: View {
                         pick: { coordinator.cameraDirectorSettings.transition = CameraTransition.allCases[$0] })
                 }
             }
+
+            // The look: the shape is saved with the active layout, the background is the one camera look.
+            // Both are the same settings as Settings > Layouts, one click from Start (R18.5).
+            HomeCameraLookSection(
+                sharing: SharePopoutRules.isSharing(coordinator.shareTarget),
+                shape: coordinator.webcamShape,
+                pickShape: { coordinator.webcamShape = $0 },
+                look: CameraLookModel(
+                    background: $coordinator.cameraBackground,
+                    backgroundImage: $coordinator.cameraBackgroundImage,
+                    removal: $coordinator.backgroundRemoval,
+                    mirror: $coordinator.cameraMirror,
+                    chooseImage: { coordinator.chooseCameraBackgroundImage() }))
 
             // The same setting as the Camera look in Settings > Layouts, one click from Start.
             HomeTileToggleRow(title: CameraLookRules.mirrorTitle, isOn: $coordinator.cameraMirror,

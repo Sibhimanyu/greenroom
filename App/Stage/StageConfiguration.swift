@@ -31,7 +31,10 @@ struct StageConfiguration: Equatable {
     var normalizedLayout: StageLayout {
         var l = layout
         if share.sharesNothing { l.showsContent = false }
-        if !l.showsContent { l.showsCamera = true }
+        if !l.showsContent {
+            l.showsCamera = true
+            l.shape = l.cameraShape   // R18.7: the removal and background rules read the shape the picture really uses
+        }
         return l
     }
 }

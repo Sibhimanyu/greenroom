@@ -22,7 +22,7 @@ struct StageLayout: Equatable {
     var mirrorsCamera = false
 
     /// With nothing shared the camera IS the picture, so bubble shapes give
-    /// way to the full frame; Cutout and Presenter keep their removal (`StageFrame.cameraShape`).
+    /// way to the full frame (`StageFrame.cameraShape`, R18.7).
     var cameraShape: WebcamShape { StageFrame.cameraShape(shape, showsContent: showsContent) }
 
     /// The camera must be open: drawn for everyone, or mirrored for the owner.

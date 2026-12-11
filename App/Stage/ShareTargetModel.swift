@@ -50,8 +50,11 @@ struct ShareTarget: Codable, Equatable {
     }
 
     var kind: Kind = .display
-    /// Just my camera: nothing shared, the camera fills the picture.
+    /// Share off (R18): nothing shared, the camera fills the picture.
     var sharesNothing: Bool { kind == .nothing }
+    /// What was shared before share went off, so turning it back on restores it (R18.2). Only
+    /// meaningful while `kind == .nothing`; `SharePopoutRules.settingShared` is the one writer.
+    var kindBeforeOff: Kind?
     /// The app for `.app` and `.window`.
     var appBundleID: String = ""
     /// Kept so a saved app that is not running can still be named.
@@ -64,7 +67,7 @@ struct ShareTarget: Codable, Equatable {
     var followsSlideShow: Bool = true
 
     private enum CodingKeys: String, CodingKey {
-        case kind, appBundleID, appName, windowTitle, followsSlideShow
+        case kind, appBundleID, appName, windowTitle, followsSlideShow, kindBeforeOff
     }
 
     init() {}
@@ -77,5 +80,6 @@ struct ShareTarget: Codable, Equatable {
         appName = try c.decodeIfPresent(String.self, forKey: .appName) ?? ""
         windowTitle = try c.decodeIfPresent(String.self, forKey: .windowTitle) ?? ""
         followsSlideShow = try c.decodeIfPresent(Bool.self, forKey: .followsSlideShow) ?? true
+        kindBeforeOff = try c.decodeIfPresent(Kind.self, forKey: .kindBeforeOff)
     }
 }

@@ -42,8 +42,10 @@ struct SharePopout: View {
     var more: (() -> Void)?
     /// Home: where the share lives ("Saved to ...", "For this meeting"). Layouts shows its own row instead.
     var setupLine: String?
-    /// Whole screen, Whiteboard or Just me was picked (A window opens the list instead).
+    /// Whole screen or Whiteboard was picked (A window opens the list instead).
     let pickTile: (ScreenPanelRules.Tile) -> Void
+    /// The Share switch (R18.1): the host decides what off and on change.
+    let setShared: (Bool) -> Void
     let pickWindow: (SharePopoutWindow) -> Void
     var pickDisplay: (String) -> Void = { _ in }
     let setFollows: (Bool) -> Void
@@ -69,7 +71,6 @@ struct SharePopout: View {
         case .screen: return VisibilitySymbol.share.name
         case .window: return "macwindow"
         case .whiteboard: return "scribble"
-        case .camera: return VisibilitySymbol.shareNothing.name
         }
     }
 
@@ -78,13 +79,13 @@ struct SharePopout: View {
         case .screen: return "Whole screen"
         case .window: return "A window"
         case .whiteboard: return "Whiteboard"
-        case .camera: return "Just me"
         }
     }
 
     var body: some View {
         let tiles = ScreenPanelRules.Tile.allCases
         let selectedTile = ScreenPanelRules.tile(for: SharePopoutRules.shareKind(effective.kind))
+        let sharing = SharePopoutRules.isSharing(share)
         HomeTilePanel(
             title: SharePopoutRules.title(context), summary: "What everyone sees behind you.", value: value,
             setupLine: setupLine, art: art, moreTitle: moreTitle, onMore: more
@@ -93,17 +94,25 @@ struct SharePopout: View {
                 switch section {
                 case .share:
                     HomeTileSection(title: "Share") {
-                        HomeTileChoiceRow(
-                            choices: tiles.map {
-                                HomeTileChoice(id: $0.rawValue, title: title($0), symbol: symbol($0),
-                                               selected: $0 == selectedTile,
-                                               enabled: ScreenPanelRules.tileEnabled($0, camera: cameraState))
-                            },
-                            autofocus: true
-                        ) { tap(tiles[$0]) }
-                        if cameraState == .noDevice {
-                            Text(CameraTileRules.justMeNoDeviceHint)
+                        HomeTileToggleRow(
+                            title: SharePopoutRules.toggleTitle,
+                            isOn: Binding(get: { sharing }, set: toggle),
+                            help: SharePopoutRules.toggleHelp)
+                            .disabled(!SharePopoutRules.toggleEnabled(sharing: sharing, camera: cameraState))
+                        if SharePopoutRules.showsNoDeviceHint(sharing: sharing, camera: cameraState) {
+                            Text(CameraTileRules.shareOffNoDeviceHint)
                                 .font(.system(size: 11)).foregroundStyle(.secondary)
+                        }
+                        // The tiles fold away with share off; the last choice comes back with the switch.
+                        HomeTileDependents(hidden: !SharePopoutRules.showsChoices(sharing: sharing)) {
+                            HomeTileChoiceRow(
+                                choices: tiles.map {
+                                    HomeTileChoice(id: $0.rawValue, title: title($0), symbol: symbol($0),
+                                                   selected: $0 == selectedTile)
+                                },
+                                tileWidth: HomeTileMetrics.tileWidth(count: tiles.count),
+                                autofocus: true
+                            ) { tap(tiles[$0]) }
                         }
                     }
                 case .gone:
@@ -136,8 +145,15 @@ struct SharePopout: View {
         }
     }
 
+    private func toggle(_ on: Bool) {
+        guard SharePopoutRules.toggleEnabled(sharing: !on, camera: cameraState) else { return }
+        Collapse.animate {
+            browsing = false
+            setShared(on)
+        }
+    }
+
     private func tap(_ tile: ScreenPanelRules.Tile) {
-        guard ScreenPanelRules.tileEnabled(tile, camera: cameraState) else { return }
         if tile == .window { Collapse.animate { browsing = true }; return }
         // The rows that depend on the pick (shared display, windows, slide shows) fold with the same animation.
         Collapse.animate {

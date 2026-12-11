@@ -3,7 +3,7 @@
 //  Greenroom
 //
 //  The Present menu as data: what the class sees (the whole screen,
-//  one window, the whiteboard, just the camera), how you look over it, and the
+//  one window, the whiteboard; or Stop sharing for just you), how you look over it, and the
 //  window layout. The same list opens from the floating control bar's Share
 //  cell, the meeting window's Share button and the menu bar, so a person in a
 //  live class can change any of it without going back to Home.
@@ -54,6 +54,8 @@ enum PresentMenu {
 
     struct Actions {
         var pickKind: (Kind) -> Void = { _ in }
+        /// Stop sharing (false) or Share again (true): off remembers what was shared (R18.2).
+        var setShared: (Bool) -> Void = { _ in }
         var pickDisplay: (String) -> Void = { _ in }
         var pickWindow: (WindowChoice) -> Void = { _ in }
         var pickShape: (String) -> Void = { _ in }
@@ -61,6 +63,8 @@ enum PresentMenu {
     }
 
     static let cameraOffNote = "No camera is picked, so there is no look to choose."
+    static let stopSharingTitle = "Stop sharing"
+    static let shareAgainTitle = "Share again"
     static let noCameraNote = "No camera is picked, so there would be nothing to show."
 
     static func entries(_ s: State, _ a: Actions) -> [MenuEntry] {
@@ -90,15 +94,22 @@ enum PresentMenu {
         out.append(.submenu("One window", checked: s.kind == .window, windows))
 
         out.append(.item("Whiteboard", checked: s.kind == .whiteboard) { a.pickKind(.whiteboard) })
-        out.append(.item("Just my camera", checked: s.kind == .nothing, enabled: !s.cameraOff,
-                         note: s.cameraOff ? noCameraNote : nil) { a.pickKind(.nothing) })
+        // Share off is just me (R18.4): one row for the off state, no "Just my camera" choice.
+        if s.kind == .nothing {
+            out.append(.item(shareAgainTitle) { a.setShared(true) })
+        } else {
+            out.append(.item(stopSharingTitle, enabled: !s.cameraOff,
+                             note: s.cameraOff ? noCameraNote : nil) { a.setShared(false) })
+        }
 
-        // Look.
+        // Look: the shapes only make sense over something shared, so they fold away with share off (R18.8).
         out.append(.separator)
-        out.append(.submenu("Look", enabled: !s.cameraOff, note: s.cameraOff ? cameraOffNote : nil,
-                            s.shapes.map { shape in
-            .item(shape.title, checked: s.shapeID == shape.id) { a.pickShape(shape.id) }
-        }))
+        if s.kind != .nothing {
+            out.append(.submenu("Look", enabled: !s.cameraOff, note: s.cameraOff ? cameraOffNote : nil,
+                                s.shapes.map { shape in
+                .item(shape.title, checked: s.shapeID == shape.id) { a.pickShape(shape.id) }
+            }))
+        }
 
         // Layout: only where it can apply.
         if s.layoutsAvailable, s.liveLayoutID != nil, !s.layouts.isEmpty {

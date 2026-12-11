@@ -75,6 +75,9 @@ struct LayoutCameraModel {
     /// The meeting sees the camera (CameraState.everyoneSees). With `cameraOff` this
     /// is "Only everyone": drawn with a dashed outline.
     var everyoneSees = true
+    /// This layout's saved share is off (just me): the shape only makes sense over a screen, so the
+    /// inspector folds its shape tiles away (R18.6); the saved shape is kept.
+    var sharesNothing = false
     /// A drag step: the compositor only (no @Published write, no defaults).
     var onStep: (PresenceBox) -> Void
     /// The drag ended: persist once.

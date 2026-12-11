@@ -244,6 +244,61 @@ meeting is needed for R16 (owner reverses the 2026-11-16 "guest join out of scop
   Zoom gets one plain sentence (reuse `MeetingEndWords`/join error words; error 63 has one).
 - R17.6. Recording, Shots and the ask-the-host flow (R16) work the same in a joined meeting.
 
+### R18. Share off is just me; one camera tile (owner, 2026-12-11)
+
+"Just my camera" was a fourth share choice and the look had its own Home tile. Both go: share gets an
+on/off, and the camera has one tile. Share off is `ShareTarget.kind == .nothing`. It is not *Stop
+video* (Zoom's own video off) and not the camera state *Off* (GLOSSARY.md).
+
+- R18.1. The Share pop-out (Home, and Layouts' "Everyone sees this", one view) has a **Share
+  something** switch above the tiles. Off is just me: nothing is shared and the camera fills the
+  picture. There is no "Just me" / "Just my camera" choice anywhere: the tile is gone from the pop-out
+  (`ScreenPanelRules.Tile` is screen, window, whiteboard) and from the in-meeting Present menu.
+- R18.2. Turning share on restores the last choice (whole screen, a window, whiteboard). The target
+  keeps it as `kindBeforeOff`, saved with the target; `SharePopoutRules.settingShared` is the one
+  writer. With nothing remembered, on is the whole screen; a remembered window with no app named
+  falls back to the whole screen. Off twice keeps the first memory.
+- R18.3. The tiles fold away (animated) with the switch off; the dependents (displays, windows, slide
+  shows) already end with the kind. Off needs a camera device: with none, the switch cannot be turned
+  off and one line says why: "Turning share off needs a camera. None is connected." Turning it on never
+  needs a camera. A camera that is only off by setting is turned on for this meeting by turning share
+  off, as Just me did.
+- R18.4. In-meeting menu (Present, on the bar, the Meeting window and the menu bar): while sharing, a
+  **Stop sharing** row after the share choices (greyed with "No camera is picked, so there would be
+  nothing to show." when the camera state is Off); while off, **Share again** in its place. Picking a
+  screen, window or whiteboard while off turns sharing on with that choice.
+- R18.5. One camera tile. The Look tile is removed from the Home dock (Screen, Camera, Mic, Layout,
+  Record, More: `HomeDockRules.tiles`). The Camera pop-out holds who sees my camera, the cameras and
+  switching, then **Look**: Shape (Rounded, Circle, Square, Cutout, Presenter), Background (Normal,
+  Blur, Image) or, for Cutout and Presenter, their removal, then Mirror and Stop video. Same settings as
+  Settings > Layouts. The dock has no number keys (only arrows inside a panel), so nothing was remapped;
+  `HomeDockRules` pins the order and that `look` is not a tile.
+- R18.6. With share off, Shape and the removal choice fold away (animated), never grey; Background
+  stays (`CameraLookPanelRules.sections`). Values are kept, only hidden, and come back with share. The
+  in-meeting **Look** submenu (shapes only) is hidden while off. Settings > Layouts' camera inspector
+  folds its shape tiles when that layout's saved share is off.
+- R18.7. So the hidden choices have no effect: with nothing shared the camera is always the plain full
+  frame whatever the saved shape (`StageFrame.cameraShape`, `StageConfiguration.normalizedLayout`).
+  This replaces R37's "Cutout and Presenter keep their removal" under Just me.
+- R18.8. Off keeps the Meeting window and never the Bar. Unchanged: `MeetingSurface` keys off
+  `shareTarget.sharesNothing`, which is the same state the switch writes.
+
+## Zoom dependencies (2026-12-11)
+
+What waits on Zoom, and what does not. Owner decision: build everything now; sign-in and
+cross-account joining come later.
+
+- **Waits on the Marketplace review** (resubmitted 2026-12-11, In review): Sign in with Zoom for
+  other accounts, and joining meetings on another Zoom account (R16.6, R17.5; live test gave
+  error 63, UnableToJoinExternalMeeting).
+- **Separate from that review:** the session log says "Raw video licence: no (NoLicense = 21)" at
+  every sign-in. If Zoom refuses raw video, other people's cameras and the share never arrive
+  (P2 feed), so drawn shots show name cards and the per-person files have no picture. Voices and
+  the owner's own picture are unaffected. First live check: host a meeting, Debug → People Video
+  Probe. If refused, the owner decides whether to ask Zoom to enable raw data.
+- **Not affected:** hosting your own meetings, My stage, voices, chat, R11 and R18, joining
+  meetings on your own account.
+
 ## Phases
 
 | Phase | Delivers | Status |
@@ -255,6 +310,7 @@ meeting is needed for R16 (owner reverses the 2026-11-16 "guest join out of scop
 | P4 | Setting, coordinator wiring, Recordings and editor show the files. R1, R10 | not started |
 | P5 | Pure director rules, tested: `DirectorRules` (shot model, shot geometry for 1920x1080, grid cells, corner placement, speaker dwell, fade timing, the send-to-meeting routing, R11.2 surface rule). R11.2, R13, R14.3, R14.4 | built, tests pass |
 | P6 | `ProgramCompositor` in `App/Stage`: second renderer drawing the live shot from P2 frames and Stage sources; recorder and (optionally) `ZoomVideoSender` take frames from it. Share Nothing. R11.1, R12, R13.2, R14.4, R15 | built, tests pass; not tried live (no shot drawn from real Zoom frames yet); review fixes: no shot events on My stage, layers relayed behind their program frame, merged frames counted in the drop line, Share Nothing keeps the window (go-live, close, tile, minimise), one shared people feed |
+| P10 | Share off is just me; one camera tile. R18 | built, tests pass; not tried live. Pure: `SharePopoutRules.settingShared`, `CameraLookPanelRules`, `HomeDockRules`, `PresentMenu` (Stop sharing / Share again). `ScreenPanelRules.Tile.camera` and the Home Look tile are gone; `HomeCameraLookSection` is the Look part of the Camera pop-out. Stage: share off is always the plain full frame (R18.7). Renders: `scripts/render/tiles.sh` |
 | P9 | Join a meeting from Home. R17 | built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |
 | P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). R14.6 done (2026-12-11): on the Meeting window the panel is a side panel (`MeetingSidePanel.shots`, Meeting toolbar Shots cell, first into More when narrow); on the Bar it is the floating panel from a "Recording Panel" item in the Share menu; the Bar has no new button and is back to 713pt (cap 720). The shortcut opens the host the live surface uses and a surface change moves an open panel. Keys 1 to 6 work in the floating panel only. Renders: `scripts/render/recording-panel.sh` (floating and side) |

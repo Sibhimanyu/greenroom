@@ -1,0 +1,114 @@
+// Off-screen render for studio-recording R18 (scripts/render/tiles.sh). Sample data only: no app launch, no camera,
+// no footage. The accessory activation policy never takes focus. The share pop-out and the Look section are the real
+// views; the rest of the Camera pop-out is rebuilt from the same shared components.
+import SwiftUI
+import AppKit
+
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let outDir = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."
+func spin(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
+
+struct SampleRow: Identifiable { var id: String; var symbol: String }
+
+struct DockRow: View {
+    let sharing: Bool
+    var body: some View {
+        // The Look tile is gone: Screen, Camera, Mic, Layout, Record, More (HomeDockRules.tiles).
+        let share = SharePopoutRules.settingShared(sharing, in: ShareTarget())
+        HStack(spacing: 2) {
+            ForEach(HomeDockRules.tiles, id: \.rawValue) { tile in
+                Button {} label: {
+                    switch tile {
+                    case .share:
+                        DockFace(symbol: sharing ? VisibilitySymbol.share.name : VisibilitySymbol.shareNothing.name,
+                                 value: ShareHintRules.tileLabel(kind: share.kind, appName: ""), lit: false, warn: false, meter: nil)
+                    case .camera: DockFace(symbol: VisibilitySymbol.camera(.everyoneAndMe).name, value: "MacBook Pro", lit: false, warn: false, meter: nil)
+                    case .microphone: DockFace(symbol: "mic", value: "Mic", lit: false, warn: false, meter: nil)
+                    case .layout: DockFace(symbol: "rectangle.split.2x1", value: "Teach", lit: false, warn: false, meter: nil)
+                    case .record: DockFace(symbol: "record.circle", value: "Auto-rec", lit: true, warn: false, meter: nil)
+                    case .more: DockFace(symbol: "ellipsis", value: "More", lit: false, warn: false, meter: nil)
+                    }
+                }.buttonStyle(DockButtonStyle())
+            }
+        }
+        .padding(6).frame(width: 470)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.quinary.opacity(0.7)))
+        .padding(16)
+    }
+}
+
+struct SharePanel: View {
+    let sharing: Bool
+    var camera: CameraTileRules.State = .on
+    static let start: ShareTarget = { var t = ShareTarget(); t.kind = .display; return t }()
+    var body: some View {
+        let share = SharePopoutRules.settingShared(sharing, in: Self.start)
+        SharePopout(context: .thisMeeting, share: share, value: ShareHintRules.tileLabel(kind: share.kind, appName: ""),
+                    windows: [], cameraState: camera, moreTitle: "More screen settings\u{2026}", more: {},
+                    setupLine: "For this meeting", pickTile: { _ in }, setShared: { _ in }, pickWindow: { _ in },
+                    setFollows: { _ in })
+    }
+}
+
+struct CameraPanel: View {
+    let sharing: Bool
+    var shape: WebcamShape = .circle
+    @State var mirror = true
+    @State var background = CameraBackground.blur
+    @State var image = CameraBackgroundPreset.defaultChoice
+    @State var removal = BackgroundRemoval.automatic
+    var body: some View {
+        HomeTilePanel(title: "Camera", summary: "Which camera you appear on.", value: "MacBook Pro",
+                      setupLine: "For this meeting", moreTitle: "More camera settings\u{2026}", onMore: {}) {
+            HomeTileSection(title: "Who sees my camera") {
+                HomeTileChoiceRow(choices: CameraState.allCases.map {
+                    HomeTileChoice(id: $0.raw, title: $0.name, symbol: VisibilitySymbol.camera($0).name,
+                                   selected: $0 == .everyoneAndMe, badge: VisibilitySymbol.camera($0).badge) },
+                                  labelLines: 2, pick: { _ in })
+            }
+            HomeTileSection(title: "Cameras") {
+                let rows = [("MacBook Pro Camera", "laptopcomputer"), ("Studio Display Camera", "display")].map { SampleRow(id: $0.0, symbol: $0.1) }
+                HomeTileList(rows: rows, selected: { $0.id == rows[0].id }, pick: { _ in }) { row, keyed in
+                    HomeTileListRow(symbol: row.symbol, title: row.id, selected: row.id == rows[0].id, keyFocused: keyed) {}
+                }
+            }
+            HomeCameraLookSection(sharing: sharing, shape: shape, pickShape: { _ in },
+                                  look: CameraLookModel(background: $background, backgroundImage: $image,
+                                                        removal: $removal, mirror: $mirror, chooseImage: {}))
+            HomeTileToggleRow(title: CameraLookRules.mirrorTitle, isOn: $mirror)
+        }
+    }
+}
+
+func shoot<V: View>(_ v: V, _ file: String, dark: Bool) {
+    let win = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 800, height: 900), styleMask: [.titled], backing: .buffered, defer: false)
+    let want = NSAppearance(named: dark ? .darkAqua : .aqua)
+    let host = NSHostingView(rootView: v.background(Color(nsColor: .windowBackgroundColor)))
+    win.contentView = host
+    win.appearance = want
+    NSAppearance.current = want
+    win.orderBack(nil)
+    spin(0.8)
+    host.layoutSubtreeIfNeeded()
+    let fit = host.fittingSize
+    win.setContentSize(fit); spin(0.5); host.layoutSubtreeIfNeeded()
+    let b = host.bounds
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(b.width * 2), pixelsHigh: Int(b.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    rep.size = b.size
+    host.cacheDisplay(in: b, to: rep)
+    try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(outDir)/\(file)-\(dark ? "dark" : "light").png"))
+    print("wrote \(file)-\(dark ? "dark" : "light") \(Int(b.width))x\(Int(b.height))")
+    win.orderOut(nil)
+}
+
+for dark in [false, true] {
+    shoot(DockRow(sharing: true), "dock-share-on", dark: dark)
+    shoot(DockRow(sharing: false), "dock-share-off", dark: dark)
+    shoot(SharePanel(sharing: true), "share-panel-on", dark: dark)
+    shoot(SharePanel(sharing: false), "share-panel-off", dark: dark)
+    shoot(SharePanel(sharing: true, camera: .noDevice), "share-panel-no-camera", dark: dark)
+    shoot(CameraPanel(sharing: true), "camera-panel-share-on", dark: dark)
+    shoot(CameraPanel(sharing: true, shape: .cutout), "camera-panel-share-on-cutout", dark: dark)
+    shoot(CameraPanel(sharing: false, shape: .cutout), "camera-panel-share-off", dark: dark)
+}

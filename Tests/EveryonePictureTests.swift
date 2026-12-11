@@ -111,14 +111,15 @@ final class EveryonePictureTests: XCTestCase {
     }
 
     // R37: StageFrame owns the Just me fallback: with nothing shared the camera is the square full frame.
-    func testJustMeFallbackIsSquareAndFullFrameUnlessItNeedsARemovalLook() {
+    func testJustMeFallbackIsSquareAndFullFrame() {
         XCTAssertEqual(StageFrame.cameraShape(.circle, showsContent: false), .square)
         XCTAssertEqual(StageFrame.cameraShape(.roundedRectangle, showsContent: false), .square)
         XCTAssertEqual(StageFrame.cameraShape(.circle, showsContent: true), .circle)
-        XCTAssertEqual(StageFrame.cameraShape(.cutout, showsContent: false), .cutout)
-        XCTAssertEqual(StageFrame.cameraShape(.presenterLarge, showsContent: false), .presenterLarge)
+        // Spec: studio-recording R18.7 (was: Cutout and Presenter keep their removal): share off is the plain full frame.
+        XCTAssertEqual(StageFrame.cameraShape(.cutout, showsContent: false), .square)
+        XCTAssertEqual(StageFrame.cameraShape(.presenterLarge, showsContent: false), .square)
         XCTAssertTrue(StageFrame.cameraFillsFrame(shape: .circle, showsContent: false))
-        XCTAssertFalse(StageFrame.cameraFillsFrame(shape: .cutout, showsContent: false))
+        XCTAssertTrue(StageFrame.cameraFillsFrame(shape: .cutout, showsContent: false))
         XCTAssertFalse(StageFrame.cameraFillsFrame(shape: .circle, showsContent: true))
         rectsEqual(StageFrame.fullFrameCameraRect(aspect: 1), CGRect(x: 420, y: 0, width: 1080, height: 1080), 0.01)
         rectsEqual(StageFrame.fullFrameCameraRect(aspect: 16.0 / 9), CGRect(x: 0, y: 0, width: 1920, height: 1080), 0.01)

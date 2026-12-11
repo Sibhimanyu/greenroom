@@ -36,12 +36,13 @@ struct CameraInspector: View {
             header
             whoSeesRow
             notes.view(.cameraState)
-            if let piece { shapeRow(piece) }
+            if let piece { Collapsible(hidden: camera.sharesNothing) { shapeRow(piece) } }
             notes.view(.cameraPiece)
             if let look = camera.look {
                 // The saved piece's shape, not the live one: the look follows the tiles above.
                 Collapsible(hidden: !lookOpen) {
-                    CameraLookContent(look: look, shape: piece?.wrappedValue.shape ?? camera.shape).padding(.top, 2)
+                    CameraLookContent(look: look, shape: CameraLookPanelRules.effectiveShape(
+                        sharing: !camera.sharesNothing, saved: piece?.wrappedValue.shape ?? camera.shape)).padding(.top, 2)
                 }
             }
         }

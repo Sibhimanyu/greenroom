@@ -24,7 +24,7 @@
 //                 drives the notch status pill with sample data only; nothing starts.
 //    film page=home|sessions [secs=1]  films the page change (DebugFilm.swift).
 //    tree         dump the main window's view tree to <dir>/tree.txt.
-//    popup name=look|camera|share|layout|record|mic|more|none  opens that Home dock
+//    popup name=camera|share|layout|record|mic|more|none  opens that Home dock
 //                 popup (the same @State its button toggles); `none` closes it.
 //    popupScroll y=<points> [steps=20]  scrolls the open popup's NSScrollView to y
 //                 from the top in `steps` runloop-spaced steps; returns the

@@ -167,7 +167,7 @@ struct HomeTileChoiceRow: View {
                         Image(systemName: choice.symbol)
                             .font(.system(size: 22, weight: .regular))
                             .symbolBadge(choice.badge, size: 13)
-                            .frame(width: 58, height: 40)
+                            .frame(width: min(58, tileWidth - 6), height: 40)
                         Text(choice.title)
                             .font(.system(size: 11, weight: choice.selected ? .semibold : .regular))
                             .foregroundStyle(choice.selected ? .primary : .secondary)

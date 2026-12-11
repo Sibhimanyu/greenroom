@@ -59,7 +59,7 @@ final class SharePopoutRulesTests: XCTestCase {
     // R32.4
     func testTilesSetTheKindAndKeepTheRest() {
         var s = ShareTarget(); s.kind = .window; s.appBundleID = "a.b"; s.appName = "Notes"; s.followsSlideShow = false
-        for (tile, kind) in [(ScreenPanelRules.Tile.screen, ShareTarget.Kind.display), (.whiteboard, .whiteboard), (.camera, .nothing)] {
+        for (tile, kind) in [(ScreenPanelRules.Tile.screen, ShareTarget.Kind.display), (.whiteboard, .whiteboard)] {
             let out = SharePopoutRules.applying(tile, to: s)
             XCTAssertEqual(out?.kind, kind)
             XCTAssertEqual(out?.appBundleID, "a.b"); XCTAssertEqual(out?.followsSlideShow, false)

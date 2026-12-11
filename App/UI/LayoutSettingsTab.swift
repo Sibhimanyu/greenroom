@@ -36,6 +36,7 @@ struct LayoutSettingsTab: View {
                                  cameraOff: !Visibility.cameraOnMyScreen(state: coordinator.savedCameraState).isOn,
                                  // The one rule decides who sees the camera (R6.1), under this layout's own share.
                                  everyoneSees: Visibility.cameraEveryoneSees(state: coordinator.savedCameraState, target: shownTarget).isOn,
+                                 sharesNothing: coordinator.meetingSetup.saved.share.sharesNothing,
                                  onStep: { coordinator.previewPlacementStep($0) },
                                  onCommit: { coordinator.commitPreviewPlacement($0, source: .settingsLayouts) },
                                  state: coordinator.savedCameraState,
@@ -1432,6 +1433,7 @@ struct LayoutSharePopout: View {
             windows: apps.map { SharePopoutWindow(id: $0.bundleID, bundleID: $0.bundleID, appName: $0.name, title: "") },
             sharedDisplay: sharedDisplay,
             pickTile: { tile in if let next = SharePopoutRules.applying(tile, to: share) { set(next) } },
+            setShared: { on in set(SharePopoutRules.settingShared(on, in: share)) },
             pickWindow: { w in set(SharePopoutRules.picking(bundleID: w.bundleID, appName: w.appName, title: "", in: share)) },
             setFollows: { on in var next = share; next.followsSlideShow = on; set(next) })
     }

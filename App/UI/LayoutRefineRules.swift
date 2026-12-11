@@ -66,11 +66,52 @@ enum SharePopoutRules {
         switch tile {
         case .screen: out.kind = .display
         case .whiteboard: out.kind = .whiteboard
-        case .camera: out.kind = .nothing
         case .window: return nil
         }
         return out
     }
+
+    // MARK: Share off (R18)
+
+    /// Sharing something. Off is "just me": the camera fills the picture.
+    static func isSharing(_ share: ShareTarget) -> Bool { !share.sharesNothing }
+
+    /// The share with sharing turned on or off. Off remembers what was shared; on restores it (a saved
+    /// One app reads back as the whole screen; a window with no app named has nothing to restore, so
+    /// it becomes the whole screen). With nothing remembered, on is the whole screen. Already in the
+    /// asked state is a no-op, so the memory is never overwritten by a second off.
+    static func settingShared(_ on: Bool, in share: ShareTarget) -> ShareTarget {
+        var out = share
+        if on {
+            guard share.sharesNothing else { return share }
+            var kind = share.kindBeforeOff ?? .display
+            if kind == .app { kind = .display }
+            if kind == .window, share.appBundleID.isEmpty { kind = .display }
+            out.kind = kind
+            out.kindBeforeOff = nil
+        } else {
+            guard !share.sharesNothing else { return share }
+            out.kindBeforeOff = share.kind
+            out.kind = .nothing
+        }
+        return out
+    }
+
+    /// The switch cannot turn share off with no camera device (the picture would be an empty backdrop).
+    static func toggleEnabled(sharing: Bool, camera: CameraTileRules.State) -> Bool {
+        !sharing || CameraTileRules.shareOffEnabled(camera)
+    }
+
+    /// The one plain line saying why.
+    static func showsNoDeviceHint(sharing: Bool, camera: CameraTileRules.State) -> Bool {
+        sharing && camera == .noDevice
+    }
+
+    /// The tiles (screen, window, whiteboard) and what hangs off them fold away while share is off.
+    static func showsChoices(sharing: Bool) -> Bool { sharing }
+
+    static let toggleTitle = "Share something"
+    static let toggleHelp = "Off shows just you: nothing is shared and your camera fills the picture."
 
     static func picking(bundleID: String, appName: String, title: String, in share: ShareTarget) -> ShareTarget {
         var out = share

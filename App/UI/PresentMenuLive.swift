@@ -53,6 +53,10 @@ extension CoordinatorController {
             target.kind = k
             self.shareTarget = target
         }
+        a.setShared = { [weak self] on in
+            guard let self else { return }
+            self.shareTarget = SharePopoutRules.settingShared(on, in: self.shareTarget)
+        }
         a.pickDisplay = { [weak self] id in
             guard let self else { return }
             self.screenCaptureDisplayUUID = id

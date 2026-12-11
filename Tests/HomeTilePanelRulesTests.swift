@@ -153,16 +153,8 @@ final class ScreenLayoutPanelRulesTests: XCTestCase {
     func testScreenTilesMapKinds() {
         XCTAssertEqual(ScreenPanelRules.tile(for: .app), .screen)
         XCTAssertEqual(ScreenPanelRules.tile(for: .display), .screen)
-        XCTAssertEqual(ScreenPanelRules.tile(for: .nothing), .camera)
-        // Just me: off by setting is one click from on; only no device blocks it.
-        XCTAssertTrue(ScreenPanelRules.tileEnabled(.camera, camera: .offBySetting))
-        XCTAssertTrue(ScreenPanelRules.tileEnabled(.camera, camera: .on))
-        XCTAssertFalse(ScreenPanelRules.tileEnabled(.camera, camera: .noDevice))
-        XCTAssertTrue(ScreenPanelRules.tileEnabled(.window, camera: .noDevice))
-        XCTAssertTrue(CameraTileRules.justMeTurnsCameraOn(.offBySetting))
-        XCTAssertFalse(CameraTileRules.justMeTurnsCameraOn(.on))
-        XCTAssertFalse(CameraTileRules.justMeTurnsCameraOn(.noDevice))
-        XCTAssertEqual(CameraTileRules.justMeNoDeviceHint, "Just me needs a camera. None is connected.")
+        // Spec: studio-recording R18.1: no Just me tile; share off is a switch (ShareOffTests).
+        XCTAssertNil(ScreenPanelRules.tile(for: .nothing))
     }
 
     func testScreenSections() {

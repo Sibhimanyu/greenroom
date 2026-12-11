@@ -7,6 +7,30 @@
 //
 import Foundation
 
+/// The Home dock, left to right (R18.5): Look is not a tile, it lives in the Camera panel. The raw
+/// values are the names `DebugTour popup name=` opens. The dock has no number keys; arrows move
+/// inside a panel (`HomeTileKeyRules`).
+enum HomeDockRules {
+    enum Tile: String, CaseIterable { case share, camera, microphone = "mic", layout, record, more }
+    static let tiles: [Tile] = [.share, .camera, .microphone, .layout, .record, .more]
+}
+
+/// What the Camera panel's Look part shows (R18.5, R18.6). Shape (and Cutout and Presenter's removal)
+/// only make sense over a screen, so they fold away while share is off; Background stays. Values are
+/// kept, only hidden.
+enum CameraLookPanelRules {
+    enum Section: Equatable { case shape, background, removal }
+
+    static func sections(sharing: Bool, shape: WebcamShape) -> [Section] {
+        guard sharing else { return [.background] }
+        return [.shape, CameraLookRules.showsBackground(shape: shape) ? .background : .removal]
+    }
+
+    /// The shape the controls should read as: with share off the camera is the plain full frame
+    /// (`StageFrame.cameraShape`), so Background shows whatever the saved shape is.
+    static func effectiveShape(sharing: Bool, saved: WebcamShape) -> WebcamShape { sharing ? saved : .square }
+}
+
 /// Arrow-key movement through a row of choices.
 enum HomeTileKeyRules {
     /// The next index after `delta` steps, clamped to the ends (no wrap: the
@@ -119,11 +143,11 @@ enum CameraTileRules {
 
     static func isEnabled(_ state: State) -> Bool { state != .noDevice }
 
-    /// Just me (the Screen panel) needs a camera on screen: from the off-by-setting
-    /// state a click turns it on, so only a missing device blocks it.
-    static func justMeEnabled(_ state: State) -> Bool { isEnabled(state) }
-    static func justMeTurnsCameraOn(_ state: State) -> Bool { tapTurnsCameraOn(state) }
-    static let justMeNoDeviceHint = "Just me needs a camera. None is connected."
+    /// Share off (R18) needs a camera on screen: from the off-by-setting state a click turns it on,
+    /// so only a missing device blocks it.
+    static func shareOffEnabled(_ state: State) -> Bool { isEnabled(state) }
+    static func shareOffTurnsCameraOn(_ state: State) -> Bool { tapTurnsCameraOn(state) }
+    static let shareOffNoDeviceHint = "Turning share off needs a camera. None is connected."
 
     static func value(_ state: State, onValue: String) -> String {
         switch state {
@@ -287,23 +311,19 @@ enum MorePanelRules {
 /// What the Screen panel shows. Kinds come from `SetupSummary.ShareKind` so
 /// this file stays free of ShareTarget (AppKit).
 enum ScreenPanelRules {
-    /// The four things the SHARE row offers. "One app" is not offered: a saved
-    /// one is read back as the whole screen.
-    enum Tile: String, CaseIterable { case screen, window, whiteboard, camera }
+    /// The three things the SHARE row offers. "One app" is not offered: a saved one is read back as
+    /// the whole screen. There is no "just me" tile (R18.1): share off is the switch above them.
+    enum Tile: String, CaseIterable { case screen, window, whiteboard }
     enum Section: Hashable { case share, gone, permission, displays, windows, follow }
 
-    static func tile(for kind: SetupSummary.ShareKind) -> Tile {
+    /// The tile a kind lights; nil while nothing is shared.
+    static func tile(for kind: SetupSummary.ShareKind) -> Tile? {
         switch kind {
         case .display, .app: return .screen
         case .window: return .window
         case .whiteboard: return .whiteboard
-        case .nothing: return .camera
+        case .nothing: return nil
         }
-    }
-
-    /// "Just my camera" with no camera device would be an empty backdrop; a camera that is only off by setting is turned on by the click.
-    static func tileEnabled(_ tile: Tile, camera: CameraTileRules.State) -> Bool {
-        tile != .camera || CameraTileRules.justMeEnabled(camera)
     }
 
     static func capturesScreen(_ kind: SetupSummary.ShareKind) -> Bool {

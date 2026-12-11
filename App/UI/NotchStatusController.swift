@@ -231,6 +231,13 @@ final class NotchStatusController {
         afterRemoval(gone)
     }
 
+    /// Takes one toast away without running its action.
+    func removeToast(_ id: UUID) {
+        let gone = queue.remove { $0.id == id }
+        toastActions[id] = nil
+        afterRemoval(gone)
+    }
+
     func showPrompt(_ prompt: IslandPrompt, onUpload: @escaping () -> Void, onDismiss: @escaping () -> Void) {
         prompts[prompt.id] = PromptHandlers(onUpload: onUpload, onDismiss: onDismiss)
         enqueue(.prompt(prompt))
@@ -852,9 +859,10 @@ private struct NotchPillView: View {
         // ends something for other people: red, like Zoom's End.
         let confirm = prompt.style == .confirm
         let request = prompt.style == .request
+        let warning = prompt.style == .warning
         let tint: Color = confirm ? Color(nsColor: .systemRed) : Brand.net
         return HStack(spacing: 12) {
-            Image(systemName: confirm ? "phone.down.fill" : (request ? "record.circle" : "play.rectangle.fill"))
+            Image(systemName: confirm ? "phone.down.fill" : (request ? "record.circle" : (warning ? "mic.slash.fill" : "play.rectangle.fill")))
                 .font(.system(size: confirm ? 22 : 26))
                 .foregroundStyle(tint)
                 .frame(width: 32)

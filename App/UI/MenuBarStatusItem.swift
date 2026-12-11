@@ -191,9 +191,8 @@ final class MenuBarStatusItem: NSObject {
                 out.append(MenuBarProblem(fix: .cameraPrivacy, text: "Camera: not allowed"))
             }
         }
-        let m = AVCaptureDevice.authorizationStatus(for: .audio)
-        if m == .denied || m == .restricted {
-            out.append(MenuBarProblem(fix: .micPrivacy, text: "Mic: not allowed"))
+        if let text = SoundCheckRules.pillProblem(coordinator.soundVerdict) {
+            out.append(MenuBarProblem(fix: .micPrivacy, text: text))
         }
         if coordinator.shareTarget.kind.capturesScreen, !StageCompositor.screenRecordingGranted {
             out.append(MenuBarProblem(fix: .screenPrivacy, text: "Screen: permission needed"))
@@ -338,7 +337,7 @@ final class MenuBarStatusItem: NSObject {
                 // Settings -> Zoom, or the setup guide when that is where the fix is.
                 coordinator.openZoomFix()
             case .cameraPrivacy: openPrivacy("Privacy_Camera")
-            case .micPrivacy: openPrivacy("Privacy_Microphone")
+            case .micPrivacy: coordinator.fixMicrophone()
             case .screenPrivacy: openPrivacy("Privacy_ScreenCapture")
             }
         }

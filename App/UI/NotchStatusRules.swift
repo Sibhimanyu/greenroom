@@ -332,7 +332,8 @@ struct IslandPrompt: Equatable {
 
     /// `.request`: someone in the meeting asks to record it (participant-recording R2);
     /// the title may run to two lines.
-    enum Style: Equatable { case upload, confirm, request }
+    /// `.warning`: something is wrong and the take goes on (the microphone sends no sound); amber, with a mic-slash icon.
+    enum Style: Equatable { case upload, confirm, request, warning }
 }
 
 enum IslandMessage: Equatable {

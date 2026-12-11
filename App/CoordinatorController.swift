@@ -1904,6 +1904,8 @@ final class CoordinatorController: ObservableObject {
             }
             .store(in: &cancellables)
 
+        startSoundCheck()
+
         // Sign in with Zoom changes (signing in, signed in, out) redraw whatever shows the coordinator.
         zoomUser.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
@@ -2124,6 +2126,20 @@ final class CoordinatorController: ObservableObject {
     private(set) var recorder: SessionRecorder?
     /// What the recorder's microphone is doing (running on which device, no permission, none found, failed, off).
     @Published private(set) var micState: MicState = .off
+    /// The honest microphone status: permission, what the recorder's mic does, and whether sound arrives
+    /// (SoundCheckRules). Set once a second by `soundTick` (CoordinatorController+SoundCheck.swift) and
+    /// only when it changes. Home's and the menu bar's Mic pill read it.
+    @Published var soundVerdict: SoundVerdict = .ready
+    /// The microphone's recent level in 10 dB steps below full scale (0 = near full, 7 = under -70), nil when it is not running.
+    /// Published only when the step changes, so it does not redraw views every second.
+    @Published var micLevelBand: Int?
+    /// Sound-check bookkeeping (the extension owns it).
+    var soundTimer: Timer?
+    var soundGate = SoundWarningGate()
+    var soundToastID: UUID?
+    var soundLiveSince: Date?
+    /// Record mode told the person about a silent mic for this take; the general warnings stay quiet after that.
+    var recordPromptShown = false
     /// Clicks and keys of the running recording; see `wireInputEvents`.
     private let inputEvents = InputEventTracker()
     /// The cameras the stage holds right now, while a session runs. Nil means
@@ -3596,6 +3612,9 @@ final class CoordinatorController: ObservableObject {
                         startReadiness.steps[0].state = .done
                         action = flow.handle(.pictureReady)
                     case .countdown:
+                        // The one place the recorder flow asks for the microphone (before the take, so it has an audio track).
+                        await askForMicrophoneIfNeeded()
+                        try Task.checkCancellation()
                         let finished = await runRecordingCountdown()
                         try Task.checkCancellation()
                         action = flow.handle(finished ? .countdownFinished : .cancelled)
@@ -3607,6 +3626,7 @@ final class CoordinatorController: ObservableObject {
                     case .finish:
                         // Every step settled: the island's "Live" beat, then it folds.
                         finishStartReadiness(liveConfirmed: isRecording)
+                        checkRecordModeSound()
                         break run
                     case .putAway:
                         log("Recording cancelled.")

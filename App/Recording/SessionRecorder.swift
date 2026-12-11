@@ -151,6 +151,20 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     private var micFellBack = false
     private var micState: MicState = .off
     private var micPoll: DispatchSourceTimer?
+    /// Sample arrival, for the sound check. Its own lock: the tap's queue writes it for every buffer.
+    private let flowLock = NSLock()
+    private var flowRunningSince: Double?
+    private var flowLastSample: Double?
+    private var flowLastLoud: Double?
+    private var flowLevelAt = 0.0
+    private var flowLevelDB: Double?
+    /// The take's own sample bookkeeping (gaps in the microphone), reset at each take start.
+    private var takeOn = false
+    private var takeLastSample = 0.0
+    private var takeSamples = 0
+    private var takeGapSeconds = 0.0
+    /// What the last finished take's sound was like, in words (nil when it was fine). Read after `stop()`.
+    private(set) var lastTakeSoundNote: String?
     private var micFailures = 0
     private var micLastAttempt = Date.distantPast
     private var attached = false
@@ -163,6 +177,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         self._microphoneUID = microphoneUID
         self.log = log
         mic.onSamples = { [weak self] buffer in
+            self?.noteMicSample(buffer)
             self?.queue.async { [weak self] in self?.handleMicrophone(buffer) }
         }
         mic.onEvent = { [weak self] event in self?.micEvent(event) }
@@ -308,6 +323,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         pendingLayerHops = 0
         handOffDrops = 0
         lock.unlock()
+        beginTakeSoundCheck()
         refreshMicAtTakeStart()
         syncPlumbing()
         if wantsLayers { layerSource?.addLayerSink(self) }
@@ -347,6 +363,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         guard was else { return nil }
         defer { lock.withLock { stopping = false } }
         guard let url else { await announceEnd(nil); return nil }
+        let soundFacts = endTakeSoundCheck()
+        lock.withLock { lastTakeSoundNote = nil }
         closePause()
         syncPlumbing()
 
@@ -406,6 +424,12 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         }
         if recordingHadAudio, encoder.audioWritten == 0 {
             line += " No microphone sound arrived, so the file is silent."
+            lock.withLock { lastTakeSoundNote = "Recording has no sound \u{2014} check your microphone." }
+        } else if microphoneUID != nil,
+                  let note = SoundCheckRules.endOfTakeNote(hadAudioTrack: recordingHadAudio, micSentSound: soundFacts.sent,
+                                                           gapSeconds: soundFacts.gap, takeSeconds: seconds) {
+            line += " " + note
+            lock.withLock { lastTakeSoundNote = note }
         }
         let kept = await Self.closeTake(detached, seconds: seconds, log: log)
         if kept > 0 { line += " Saved \(kept) separate voice\(kept == 1 ? "" : "s")." }
@@ -522,7 +546,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         if micOn, let uid {
             mic.start(uid: uid) { [weak self] result in self?.micStarted(result, generation: generation) }
         }
-        if micOff { mic.stop(); setMicState(.off) }
+        if micOff { mic.stop(); flowLock.withLock { flowRunningSince = nil }; setMicState(.off) }
         updateMicPoll()
     }
 
@@ -536,8 +560,70 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         micRunning = outcome.isRunning
         if case .failed = outcome.state { micFailures += 1; micLastAttempt = Date() } else { micFailures = 0 }
         lock.unlock()
+        flowLock.withLock {
+            flowRunningSince = outcome.isRunning ? Self.hostSeconds() : nil
+            flowLastSample = nil; flowLastLoud = nil; flowLevelDB = nil
+        }
         setMicState(outcome.state)
         updateMicPoll()
+    }
+
+    // MARK: Sound check (sample arrival and level)
+
+    /// Every microphone buffer, on the tap's queue. Cheap: a lock and a clock read; the level only about ten times a second.
+    private func noteMicSample(_ buffer: CMSampleBuffer) {
+        let now = Self.hostSeconds()
+        let wantLevel: Bool = flowLock.withLock {
+            flowLastSample = now
+            if takeOn {
+                if now - takeLastSample > SoundCheckRules.gapThreshold { takeGapSeconds += now - takeLastSample }
+                takeLastSample = now
+                takeSamples += 1
+            }
+            if flowRunningSince == nil { flowRunningSince = now }
+            guard now - flowLevelAt >= 0.1 else { return false }
+            flowLevelAt = now
+            return true
+        }
+        guard wantLevel else { return }
+        var peak: Float = 0
+        if let converted = AudioMixer.floats(from: buffer) {
+            for v in converted.samples { peak = max(peak, abs(v)) }
+        }
+        let dB = SoundCheckRules.decibels(peak: peak)
+        flowLock.withLock {
+            flowLevelDB = dB
+            if SoundCheckRules.isLoud(dB: dB) { flowLastLoud = now }
+        }
+    }
+
+    /// How sound is arriving right now; nil while the microphone is not running.
+    func micFlow() -> (secondsWithoutSamples: TimeInterval, secondsQuiet: TimeInterval, levelDB: Double?, gotSamples: Bool)? {
+        let now = Self.hostSeconds()
+        return flowLock.withLock {
+            guard let since = flowRunningSince else { return nil }
+            return (now - max(flowLastSample ?? since, since), now - max(flowLastLoud ?? since, since), flowLevelDB, flowLastSample != nil)
+        }
+    }
+
+    private func beginTakeSoundCheck() {
+        flowLock.withLock {
+            takeOn = true
+            takeLastSample = Self.hostSeconds()
+            takeSamples = 0
+            takeGapSeconds = 0
+        }
+    }
+
+    /// At stop: did the microphone send anything, and how long was it silent in between or at the end.
+    private func endTakeSoundCheck() -> (sent: Bool, gap: TimeInterval) {
+        let now = Self.hostSeconds()
+        return flowLock.withLock {
+            takeOn = false
+            var gap = takeGapSeconds
+            if now - takeLastSample > SoundCheckRules.gapThreshold { gap += now - takeLastSample }
+            return (takeSamples > 0, gap)
+        }
     }
 
     /// Publishes and logs a change of state (once per change, so a poll that keeps failing stays quiet).
@@ -567,7 +653,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         micGeneration += 1
         micFailures = 0
         lock.unlock()
-        if had { mic.stop() }
+        if had { mic.stop(); flowLock.withLock { flowRunningSince = Self.hostSeconds(); flowLastSample = nil; flowLastLoud = nil } }
         syncPlumbing()
     }
 
@@ -621,6 +707,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
                 micRunning = false; micStarting = false; micGeneration += 1
                 lock.unlock()
                 mic.stop()
+                flowLock.withLock { flowRunningSince = nil }
                 setMicState(.noDevice)
                 updateMicPoll()
             }

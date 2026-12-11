@@ -119,7 +119,6 @@ struct HomeView: View {
     @State private var walkingWindows = false
     @State private var screenAllowed = StageCompositor.screenRecordingGranted
     @State private var cameraAccess = AVCaptureDevice.authorizationStatus(for: .video)
-    @State private var micAccess = AVCaptureDevice.authorizationStatus(for: .audio)
     @State private var lookOpen = false
     @State private var cameraOpen = false
     @State private var shareOpen = false
@@ -1082,8 +1081,8 @@ struct HomeView: View {
             let blocked = cameraAccess == .denied || cameraAccess == .restricted
             items.append(ReadinessItem(id: "camera", title: "Camera", problem: blocked ? "Camera: not allowed" : nil))
         }
-        let micBlocked = micAccess == .denied || micAccess == .restricted
-        items.append(ReadinessItem(id: "mic", title: "Mic", problem: micBlocked ? "Mic: not allowed" : nil))
+        // The honest verdict: never-asked is not Ready, and while the recorder's mic runs it must be sending sound.
+        items.append(ReadinessItem(id: "mic", title: "Mic", problem: SoundCheckRules.pillProblem(coordinator.soundVerdict)))
         if coordinator.shareTarget.kind.capturesScreen {
             items.append(ReadinessItem(id: "screen", title: "Screen", problem: screenAllowed ? nil : "Screen: permission needed"))
         }
@@ -1154,7 +1153,7 @@ struct HomeView: View {
             // Settings -> Zoom, or the setup guide when that is where the fix is.
             coordinator.openZoomFix()
         case .cameraPrivacy: Self.openPrivacy("Privacy_Camera")
-        case .micPrivacy: Self.openPrivacy("Privacy_Microphone")
+        case .micPrivacy: coordinator.fixMicrophone()
         case .screenPrivacy: Self.openPrivacy("Privacy_ScreenCapture")
         }
     }
@@ -1455,7 +1454,6 @@ struct HomeView: View {
     private func refreshPermissions() {
         screenAllowed = StageCompositor.screenRecordingGranted
         cameraAccess = AVCaptureDevice.authorizationStatus(for: .video)
-        micAccess = AVCaptureDevice.authorizationStatus(for: .audio)
     }
 
     /// Both lists, whatever is picked now: the Share menu offers every app and

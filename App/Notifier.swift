@@ -35,4 +35,17 @@ enum Notifier {
             }
         }
     }
+
+    /// Like `post`, but never asks: when notifications were not answered yet it says nothing. For warnings
+    /// that arrive mid-meeting, where a permission prompt would be the worst possible interruption.
+    static func postIfAlreadyAllowed(title: String, body: String) {
+        let center = UNUserNotificationCenter.current()
+        center.getNotificationSettings { settings in
+            guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+        }
+    }
 }

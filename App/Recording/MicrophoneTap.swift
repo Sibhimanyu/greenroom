@@ -19,10 +19,20 @@
 //
 
 import AVFoundation
+import CoreAudio
 import Foundation
 
 final class MicrophoneTap: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate {
-    enum StartResult { case running, denied, noDevice, failed(String) }
+    typealias StartResult = MicStartOutcome
+
+    /// Things that happen to a running tap. Delivered on the tap's control queue.
+    enum Event {
+        case defaultInputChanged      // the system's input device moved
+        case deviceLost(String)       // unplugged, or the session hit a runtime error
+    }
+
+    /// Set once before `start`.
+    var onEvent: ((Event) -> Void)?
 
     /// Called on the tap's own queue for every buffer. Must return quickly.
     var onSamples: ((CMSampleBuffer) -> Void)?
@@ -32,6 +42,17 @@ final class MicrophoneTap: NSObject, AVCaptureAudioDataOutputSampleBufferDelegat
     private let sampleQueue = DispatchQueue(label: "greenroom.recorder.mic.samples", qos: .userInitiated)
     private let controlQueue = DispatchQueue(label: "greenroom.recorder.mic.control")
     private var configuredUID: String?
+    private var watchedDevice: AVCaptureDevice?
+    private var observers: [NSObjectProtocol] = []
+    private var defaultListener: AudioObjectPropertyListenerBlock?
+    private let stateLock = NSLock()
+    private var _activeDeviceUID: String?
+
+    /// The uid of the device the tap is reading now (nil when stopped).
+    var activeDeviceUID: String? { stateLock.withLock { _activeDeviceUID } }
+
+    /// Today's system input, by uid.
+    static var systemDefaultUID: String? { AVCaptureDevice.default(for: .audio)?.uniqueID }
 
     static var isAuthorized: Bool { AVCaptureDevice.authorizationStatus(for: .audio) == .authorized }
 
@@ -76,16 +97,69 @@ final class MicrophoneTap: NSObject, AVCaptureAudioDataOutputSampleBufferDelegat
             session.commitConfiguration()
             session.startRunning()
             configuredUID = uid
-            completion(session.isRunning ? .running : .failed("session did not start"))
+            if session.isRunning {
+                stateLock.withLock { _activeDeviceUID = device.uniqueID }
+                watch(device)
+                completion(.running(device.localizedName))
+            } else {
+                completion(.failed("session did not start"))
+            }
         }
     }
 
     func stop() {
         controlQueue.async { [self] in
+            unwatch()
+            stateLock.withLock { _activeDeviceUID = nil }
             output.setSampleBufferDelegate(nil, queue: nil)
             if session.isRunning { session.stopRunning() }
             for input in session.inputs { session.removeInput(input) }
         }
+    }
+
+    // MARK: Watching (control queue)
+
+    private func watch(_ device: AVCaptureDevice) {
+        unwatch()
+        watchedDevice = device
+        let center = NotificationCenter.default
+        observers.append(center.addObserver(forName: AVCaptureDevice.wasDisconnectedNotification,
+                                            object: device, queue: nil) { [weak self] _ in
+            self?.controlQueue.async { self?.lost("\(device.localizedName) was unplugged") }
+        })
+        observers.append(center.addObserver(forName: AVCaptureSession.runtimeErrorNotification,
+                                            object: session, queue: nil) { [weak self] note in
+            let why = (note.userInfo?[AVCaptureSessionErrorKey] as? NSError)?.localizedDescription ?? "capture error"
+            self?.controlQueue.async { self?.lost(why) }
+        })
+        var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                                                 mScope: kAudioObjectPropertyScopeGlobal,
+                                                 mElement: kAudioObjectPropertyElementMain)
+        let block: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
+            guard let self else { return }
+            self.controlQueue.async { self.onEvent?(.defaultInputChanged) }
+        }
+        defaultListener = block
+        AudioObjectAddPropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, controlQueue, block)
+    }
+
+    private func unwatch() {
+        for o in observers { NotificationCenter.default.removeObserver(o) }
+        observers = []
+        watchedDevice = nil
+        if let block = defaultListener {
+            var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
+                                                     mScope: kAudioObjectPropertyScopeGlobal,
+                                                     mElement: kAudioObjectPropertyElementMain)
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(kAudioObjectSystemObject), &address, controlQueue, block)
+            defaultListener = nil
+        }
+    }
+
+    private func lost(_ why: String) {
+        guard watchedDevice != nil else { return }
+        stateLock.withLock { _activeDeviceUID = nil }
+        onEvent?(.deviceLost(why))
     }
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,

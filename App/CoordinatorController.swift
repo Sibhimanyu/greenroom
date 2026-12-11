@@ -1345,8 +1345,9 @@ final class CoordinatorController: ObservableObject {
     @Published var micDeviceUID: String {
         didSet {
             SavedSettings.micDeviceUID.save(micDeviceUID, to: defaults)
-            // The meeting can switch microphones mid-class; the recording's
-            // source is rebuilt at the next Start, like the other sources.
+            // The meeting can switch microphones mid-class, and the recorder's
+            // own microphone follows it right away.
+            recorder?.microphoneUID = micDeviceUID
             if isRunning, zoomChatClient.didInit { applyMeetingMicrophone() }
         }
     }
@@ -2121,6 +2122,8 @@ final class CoordinatorController: ObservableObject {
     var presenceCancellables = Set<AnyCancellable>()
     /// Films the stage. Made with a session; nil outside one.
     private(set) var recorder: SessionRecorder?
+    /// What the recorder's microphone is doing (running on which device, no permission, none found, failed, off).
+    @Published private(set) var micState: MicState = .off
     /// Clicks and keys of the running recording; see `wireInputEvents`.
     private let inputEvents = InputEventTracker()
     /// The cameras the stage holds right now, while a session runs. Nil means
@@ -3923,6 +3926,7 @@ final class CoordinatorController: ObservableObject {
         zoomChatClient.useStageVideo(nil)
         recorder?.disarmClipBuffer()
         recorder = nil
+        micState = .off
         lastCameraLive = nil
         applySetupEvent(.meetingEnded)
         stopStage()
@@ -5438,6 +5442,9 @@ final class CoordinatorController: ObservableObject {
         })
         recorder.onUnexpectedStop = { [weak self] message in
             Task { @MainActor in self?.recorderStoppedItself(message) }
+        }
+        recorder.onMicState = { [weak self] state in
+            MainActor.assumeIsolated { self?.micState = state }
         }
         recorder.recordsSystemAudio = recordsMacSound
         stage.onSystemAudio = { [weak recorder] buffer in recorder?.appendSystemAudio(buffer) }

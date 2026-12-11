@@ -43,7 +43,14 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     /// The microphone, as a CoreAudio uid (`AVCaptureDevice.uniqueID`); empty
     /// is the system's input, nil is no audio at all. Read when a recording
     /// or the buffer starts,, like the other sources.
-    var microphoneUID: String?
+    var microphoneUID: String? {
+        didSet {
+            guard MicRules.deviceChangeNeedsRestart(old: oldValue, new: microphoneUID) else { return }
+            microphoneChanged()
+        }
+    }
+    /// Called on the main thread when `micState` changes. The coordinator publishes it.
+    var onMicState: ((MicState) -> Void)?
     /// Also record the Mac's own sound (the coordinator feeds it through
     /// `appendSystemAudio`). Read when a recording or the buffer starts.
     var recordsSystemAudio = false
@@ -131,6 +138,12 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     private var bufferSeconds = 300
     private var lastDiskCheck = Date.distantPast
     private var micRunning = false
+    private var micStarting = false
+    /// Bumped for every start attempt; an answer from an older attempt is ignored.
+    private var micGeneration = 0
+    private var micFellBack = false
+    private var micState: MicState = .off
+    private var micPoll: DispatchSourceTimer?
     private var attached = false
     private var recordingHadAudio = false
     private var sizeMismatches = 0
@@ -143,6 +156,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         mic.onSamples = { [weak self] buffer in
             self?.queue.async { [weak self] in self?.handleMicrophone(buffer) }
         }
+        mic.onEvent = { [weak self] event in self?.micEvent(event) }
     }
 
     private static func hostSeconds() -> Double { CMClockGetTime(CMClockGetHostTimeClock()).seconds }
@@ -285,6 +299,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         pendingLayerHops = 0
         handOffDrops = 0
         lock.unlock()
+        refreshMicAtTakeStart()
         syncPlumbing()
         if wantsLayers { layerSource?.addLayerSink(self) }
         if let started = onRecordingStarted {
@@ -471,9 +486,17 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         var attach = false, detach = false, micOn = false, micOff = false
         if needed, !attached { attached = true; attach = true }
         else if !needed, attached { attached = false; detach = true }
-        if needed, !micRunning, microphoneUID != nil { micRunning = true; micOn = true }
-        else if !needed, micRunning { micRunning = false; micOff = true }
-        let uid = microphoneUID
+        // Marked running only once the tap says so (see `micStarted`): a
+        // refused start must stay retryable. `micStarting` keeps two callers
+        // from opening it at once.
+        let configured = microphoneUID != nil
+        if MicRules.shouldStart(needed: needed, configured: configured, running: micRunning || micStarting) {
+            micStarting = true; micOn = true; micGeneration += 1
+        } else if MicRules.shouldStop(needed: needed, running: micRunning || micStarting) {
+            micRunning = false; micStarting = false; micOff = true; micGeneration += 1
+        }
+        let uid = MicRules.effectiveUID(chosen: microphoneUID, fellBack: micFellBack)
+        let generation = micGeneration
         let wantsMixer = needed && (recordsSystemAudio || recordsMeetingAudio)
         lock.unlock()
         queue.async { [self] in
@@ -488,16 +511,135 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         if attach { source.addSink(self) }
         if detach { source.removeSink(self) }
         if micOn, let uid {
-            mic.start(uid: uid) { [weak self] result in
-                switch result {
-                case .running: break
-                case .denied: self?.log("Microphone permission is off, so recordings and clips have no sound.")
-                case .noDevice: self?.log("No microphone found, so recordings and clips have no sound.")
-                case .failed(let why): self?.log("The microphone would not start (\(why)).")
-                }
+            mic.start(uid: uid) { [weak self] result in self?.micStarted(result, generation: generation) }
+        }
+        if micOff { mic.stop(); setMicState(.off) }
+        updateMicPoll()
+    }
+
+    // MARK: Microphone upkeep
+
+    private func micStarted(_ result: MicStartOutcome, generation: Int) {
+        let outcome = MicRules.outcome(result)
+        lock.lock()
+        guard generation == micGeneration else { lock.unlock(); return }   // a newer attempt owns the answer
+        micStarting = false
+        micRunning = outcome.isRunning
+        lock.unlock()
+        setMicState(outcome.state)
+        updateMicPoll()
+    }
+
+    /// Publishes and logs a change of state (once per change, so a poll that keeps failing stays quiet).
+    private func setMicState(_ new: MicState) {
+        lock.lock()
+        let changed = micState != new
+        micState = new
+        lock.unlock()
+        guard changed else { return }
+        if let line = MicRules.logLine(for: new) { log(line) }
+        let callback = onMicState
+        DispatchQueue.main.async { callback?(new) }
+    }
+
+    /// The current state, for callers that want it now.
+    var currentMicState: MicState { lock.withLock { micState } }
+
+    /// Drops the running flag and starts again with whatever is configured now.
+    private func restartMic() {
+        lock.lock()
+        let had = micRunning || micStarting
+        micRunning = false; micStarting = false
+        micGeneration += 1
+        lock.unlock()
+        if had { mic.stop() }
+        syncPlumbing()
+    }
+
+    /// Every take: forget an earlier fall-back (the chosen mic may be back), and
+    /// re-resolve "System default" in case it moved while nothing was listening.
+    /// A tap that is not running is started by the `syncPlumbing` that follows.
+    private func refreshMicAtTakeStart() {
+        lock.lock()
+        let wasFallback = micFellBack
+        micFellBack = false
+        let uid = MicRules.effectiveUID(chosen: microphoneUID, fellBack: false)
+        let open = micRunning || micStarting
+        lock.unlock()
+        let moved = MicRules.restartAtTakeStart(effectiveUID: uid, activeDeviceUID: mic.activeDeviceUID,
+                                                defaultUID: MicrophoneTap.systemDefaultUID)
+        if open, wasFallback || moved { restartMic() }
+    }
+
+    /// The chosen microphone changed (the coordinator sets `microphoneUID`): follow it now if the tap is open.
+    private func microphoneChanged() {
+        lock.lock()
+        micFellBack = false
+        let open = micRunning || micStarting
+        lock.unlock()
+        if open { log("Microphone changed, moving the recording's microphone."); restartMic() }
+        else { syncPlumbing() }
+    }
+
+    private func micEvent(_ event: MicrophoneTap.Event) {
+        lock.lock()
+        let uid = MicRules.effectiveUID(chosen: microphoneUID, fellBack: micFellBack)
+        let chosen = microphoneUID, fellBack = micFellBack
+        lock.unlock()
+        switch event {
+        case .defaultInputChanged:
+            guard MicRules.followsDefault(effectiveUID: uid) else { return }
+            log("The system microphone changed, following it.")
+            restartMic()
+        case .deviceLost(let why):
+            switch MicRules.lossResponse(chosen: chosen, fellBack: fellBack) {
+            case .useSystemDefault:
+                log("The microphone was lost (\(why)); using the system microphone instead.")
+                lock.lock(); micFellBack = true; lock.unlock()
+                restartMic()
+            case .giveUp:
+                log("The microphone was lost (\(why)) and none is available; will keep looking.")
+                lock.lock()
+                micRunning = false; micStarting = false; micGeneration += 1
+                lock.unlock()
+                mic.stop()
+                setMicState(.noDevice)
+                updateMicPoll()
             }
         }
-        if micOff { mic.stop() }
+    }
+
+    /// A slow timer (2 s) that exists only while the microphone is wanted and
+    /// not running. It retries once macOS reports permission, or a device has
+    /// come back. Never prompts.
+    private func updateMicPoll() {
+        lock.lock()
+        let needed = recordingActive || bufferActive
+        let want = MicRules.shouldPoll(needed: needed, configured: microphoneUID != nil,
+                                       running: micRunning || micStarting)
+        let has = micPoll != nil
+        lock.unlock()
+        if want, !has {
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.schedule(deadline: .now() + 2, repeating: 2, leeway: .milliseconds(500))
+            timer.setEventHandler { [weak self] in self?.micPollTick() }
+            lock.lock(); micPoll = timer; lock.unlock()
+            timer.resume()
+        } else if !want, has {
+            lock.lock(); let timer = micPoll; micPoll = nil; lock.unlock()
+            timer?.cancel()
+        }
+    }
+
+    private func micPollTick() {
+        let auth: MicAuth
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: auth = .authorized
+        case .notDetermined: auth = .notDetermined
+        default: auth = .denied
+        }
+        guard MicRules.retryDue(state: currentMicState, auth: auth) else { return }
+        syncPlumbing()
     }
 
     // MARK: StageFrameSink

@@ -3,6 +3,14 @@
     <channel>
         <title>Greenroom</title>
         <item>
+            <title>1.12.0</title>
+            <pubDate>Fri, 11 Dec 2026 14:35:58 +0530</pubDate>
+            <sparkle:version>61</sparkle:version>
+            <sparkle:shortVersionString>1.12.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/Sibhimanyu/greenroom/releases/download/v1.12.0/Greenroom-1.12.0.zip" length="311002024" type="application/octet-stream" sparkle:edSignature="HzO2HtmixJ7wfPLy4EAlbEgDeFzC9y/hbsEvi0xrtK/rIOsZN+QwRM8g5msLR8RjI93mMba/xqxIj4glcp0QBQ=="/>
+        </item>
+        <item>
             <title>1.11.0</title>
             <pubDate>Mon, 30 Nov 2026 08:15:55 +0530</pubDate>
             <sparkle:version>60</sparkle:version>
@@ -17,14 +25,6 @@
             <sparkle:shortVersionString>1.10.9</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <enclosure url="https://github.com/Sibhimanyu/greenroom/releases/download/v1.10.9/Greenroom-1.10.9.zip" length="307749020" type="application/octet-stream" sparkle:edSignature="ZSDuCUfy86v4fWAtl5I7OOOhoD2AePR76hk/OKXr6zgXGM0gpXB7zSFS67bnZrANZ+9XAD31TTqPhFbcr3MbBg=="/>
-        </item>
-        <item>
-            <title>1.10.8</title>
-            <pubDate>Fri, 27 Nov 2026 17:03:28 +0530</pubDate>
-            <sparkle:version>58</sparkle:version>
-            <sparkle:shortVersionString>1.10.8</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/Sibhimanyu/greenroom/releases/download/v1.10.8/Greenroom-1.10.8.zip" length="307740784" type="application/octet-stream" sparkle:edSignature="XWvonFW0NfP8axqAcR1MPTopvSr72dM0mI2S04TYGcs0r7wMMCBsD+QUgsLFiMjfIUAkB70FjECw2SyGg2LxCQ=="/>
         </item>
     </channel>
 </rss>

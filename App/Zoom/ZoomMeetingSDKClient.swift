@@ -40,6 +40,8 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     private(set) var isHosting = false
     /// Zoom's raw mixed audio for the recording (docs/specs/meeting-audio.md).
     let audioFeed = ZoomMeetingAudioFeed()
+    /// Each other person's video and the share as plain frames (studio recording, P2).
+    let peopleFeed = ZoomPeopleVideoFeed()
 
     /// True once initSDK has run in this process. The SDK always starts in
     /// custom-UI mode, so Greenroom's own meeting window is what shows the
@@ -1918,6 +1920,7 @@ extension ZoomMeetingSDKClient: ZoomSDKMeetingServiceDelegate {
         // that comes from Zoom must not leave a raw recording or a subscription behind.
         if state == ZoomSDKMeetingStatus_Disconnecting || state == ZoomSDKMeetingStatus_Ended || state == ZoomSDKMeetingStatus_Failed {
             audioFeed.stop()
+            peopleFeed.stop()
         }
         // Claim the video container as early as the SDK will give it to us.
         //

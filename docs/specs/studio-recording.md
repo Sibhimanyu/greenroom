@@ -131,8 +131,8 @@ pair them. The owner's own camera and screen stay in `<take> layers/`.
 
 | Phase | Delivers | Status |
 |---|---|---|
-| P0 | DEBUG probe: subscribe raw video for every other person + the share in a live meeting, log size, fps, refusals, and the Meeting window's own tiles' tier and drawing. Sets R3.3, R6.1. Needs the owner and a live meeting. | not started |
+| P0 | DEBUG probe: subscribe raw video for every other person + the share in a live meeting, log size, fps, refusals, and the Meeting window's own tiles' tier and drawing. Sets R3.3, R6.1. Needs the owner and a live meeting. | probe built, needs a live meeting |
 | P1 | Pure rules, tested: `PeopleRules` (names, tiers, bitrate, alignment, gap/hold/card decisions), `PeopleTimeline` (camera-on spans, share spans), `PeopleStore` (`people.json`/`.jsonl`). R3.3, R3.4, R4, R5.1, R6.1, R7.3, R8 | built, tests pass |
-| P2 | `ZoomPeopleVideoFeed` in `App/Zoom`: one renderer per person + one for the share, plain frames out (`PeopleFrame`: userID, CVPixelBuffer, host time). R2, R5.3, R6 | not started |
+| P2 | `ZoomPeopleVideoFeed` in `App/Zoom`: one renderer per person + one for the share, plain frames out (`PeopleFrame`: userID, CVPixelBuffer, host time). R2, R5.3, R6 | built, not tried live |
 | P3 | `TakePeople` in `App/Recording`: writers, name cards, alignment, finish; wired into `SessionRecorder` like `TakeVoices`. R4, R5, R7, R9 | not started |
 | P4 | Setting, coordinator wiring, Recordings and editor show the files. R1, R10 | not started |

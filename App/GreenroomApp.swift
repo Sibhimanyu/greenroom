@@ -162,6 +162,7 @@ struct GreenroomApp: App {
             // The live video probe (docs/specs/video-subscriptions.md, Probe). Never in Release.
             CommandMenu("Debug") {
                 Button("Video Probe\u{2026}") { VideoProbe.open(client: coordinator.zoomChatClient) }
+                Button("People Video Probe\u{2026}") { PeopleVideoProbe.toggle(client: coordinator.zoomChatClient) }
             }
             #endif
         }

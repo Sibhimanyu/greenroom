@@ -185,6 +185,9 @@ enum SettingsCatalog {
         // Stays on this Mac.
         excluded("analyticsEnabled", .bool(true), "Consent. Each Mac asks itself."),
         excluded("hasCompletedOnboarding", .bool(false), "A new Mac runs onboarding."),
+        excluded("setupResumePermission", .unset, "The permission step the setup guide reopens on after Screen Recording relaunches this copy; per Mac, used once."),
+        excluded("setupFailedProof", .unset, "Which permissions the setup guide last found allowed but not working on this Mac; each Mac proves its own."),
+        excluded("setupScreenReopened", .bool(false), "Whether this Mac already reopened Greenroom for Screen Recording; per Mac."),
         excluded("watchPlayerVolume", .unset, "Per Mac listening level."),
         excluded("sessionsShow", .unset, "View state of this Mac's Sessions page."),
         excluded("sessionsSort", .unset, "View state of this Mac's Sessions page."),

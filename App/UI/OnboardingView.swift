@@ -7,7 +7,7 @@
 //  fast path) and the permission prompts macOS will throw at them. Nothing
 //  needs installing: Greenroom makes the picture and runs the meeting
 //  itself. Detects live state wherever possible (credentials present,
-//  Accessibility granted) instead of just
+//  Accessibility granted, each permission proven live) instead of just
 //  instructing. Reopenable anytime from the main window's ? button.
 //
 import SwiftUI
@@ -23,7 +23,8 @@ struct OnboardingView: View {
     @State private var importStatusIsError = false
     /// A deep link into the YouTube step, handed to `YouTubeGuideStep`, which clears it.
     @State private var youtubeJump: YouTubeGuideSpot?
-    @State private var permissionDetailsExpanded = false
+    /// The permission step to open on (from a fix or a relaunch), read once when the permissions page is built.
+    @State private var permissionStart: SetupPermission?
     /// A deep link into the Zoom step, handed to `ZoomGuideStep`, which clears it.
     @State private var zoomJump: ZoomGuideSpot?
 
@@ -35,7 +36,7 @@ struct OnboardingView: View {
             case .welcome: "Welcome"
             case .zoom: "Zoom"
             case .layout: "Layout"
-            case .permissions: "Access"
+            case .permissions: "Permissions"
             case .youtube: "YouTube"
             case .cues: "Cues"
             case .ready: "Finish"
@@ -111,7 +112,8 @@ struct OnboardingView: View {
         }
         .onAppear { goToGuideSpot() }
         .onChange(of: coordinator.zoomGuideSpot) { _, _ in goToGuideSpot() }
-        .onAppear { goToYouTubeSpot() }
+        .onAppear { goToYouTubeSpot(); goToPermissionSpot() }
+        .onChange(of: coordinator.setupGuideSpot) { _, _ in goToPermissionSpot() }
         .onChange(of: coordinator.youtubeGuideSpot) { _, _ in goToYouTubeSpot() }
         .sheet(isPresented: showZoomChecks) { zoomCheckPanel }
     }
@@ -165,6 +167,14 @@ struct OnboardingView: View {
         step = .zoom
         // The step may not exist yet; it reads the spot when it appears.
         DispatchQueue.main.async { zoomJump = spot }
+    }
+
+    /// A fix or a relaunch asked for a permission step: the permissions page, on that step.
+    private func goToPermissionSpot() {
+        guard let spot = coordinator.setupGuideSpot else { return }
+        coordinator.setupGuideSpot = nil
+        permissionStart = spot
+        step = .permissions
     }
 
     /// Settings -> YouTube's "Set up… / Edit setup…": the YouTube step, own-app part open.
@@ -323,40 +333,13 @@ struct OnboardingView: View {
     }
 
     private var permissionsStep: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                stepHeader("Let Greenroom arrange your workspace", "Accessibility lets Greenroom position your meeting windows. You can grant it now.")
-                StatusRow(ok: ZoomWindowManager.hasAccessibilityPermission,
-                          title: "Arrange windows",
-                          detail: ZoomWindowManager.hasAccessibilityPermission
-                            ? "Accessibility is granted. Your windows can be tiled automatically."
-                            : "Allow Greenroom in System Settings → Privacy & Security → Accessibility.",
-                          actionTitle: ZoomWindowManager.hasAccessibilityPermission ? nil : "Open System Settings…") {
-                    ZoomWindowManager.promptForAccessibilityPermission()
-                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
-                }
-                DisclosureGroup("What will macOS ask me later?", isExpanded: $permissionDetailsExpanded) {
-                    VStack(alignment: .leading, spacing: 16) {
-                        guideRow(VisibilitySymbol.screenRecordingPermission.name, "Screen recording", "Asked the first time your screen goes behind you, on Start or in Settings → Layouts. Quit and reopen Greenroom after allowing it.", symbol: true)
-                        guideRow(VisibilitySymbol.cameraOn.name, "Camera and microphone", "Asked when you first connect to a meeting. You join muted, with the camera off.", symbol: true)
-                        guideRow("globe", "Browser automation", "Asked when Greenroom first arranges your browser window.", symbol: true)
-                    }
-                    .padding(.top, 16)
-                }
-                Text("You control these permissions in System Settings and can revoke them anytime.")
-                    .font(.callout).foregroundStyle(.secondary)
-                Link(destination: AppLinks.safety) {
-                    Label("See what Greenroom can access", systemImage: "lock.shield")
-                }
-                .font(.callout)
-                Spacer(minLength: 0)
-                Divider()
-                Text("Next are two optional features. Skip them to review your setup, or explore them now.")
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 8)
-        }
-        .id(SetupPage.permissions)
+        PermissionSetupView(
+            model: PermissionSetupModel(browserBundleID: { [coordinator] in coordinator.browserBundleInUse },
+                                        log: { [coordinator] in coordinator.log($0) }),
+            start: permissionStart,
+            inMeeting: coordinator.phase.isSessionUp,
+            finish: { step = .youtube })
+        .id("permissions-" + (permissionStart?.rawValue ?? ""))
     }
 
     private var readyStep: some View {
@@ -369,7 +352,7 @@ struct OnboardingView: View {
                         .font(.callout).foregroundStyle(.red)
                 }
                 summaryRow("Meeting layout", detail: "\(chosenTemplate?.name ?? "None") \u{00B7} \(coordinator.webcamShape.label)", page: .layout)
-                summaryRow("Accessibility", detail: ZoomWindowManager.hasAccessibilityPermission ? "Window arrangement allowed" : "Allow window arrangement in System Settings", page: .permissions)
+                summaryRow("Permissions", detail: permissionSummary, page: .permissions)
                 Divider()
                 Text("Your first meeting").font(.headline)
                 Text("Choose New or My Meetings on the main screen, then press Start Meeting. To record without a meeting, choose Record.")
@@ -381,6 +364,12 @@ struct OnboardingView: View {
             .padding(.horizontal, 8)
         }
         .id(SetupPage.ready)
+    }
+
+    private var permissionSummary: String {
+        let gaps = coordinator.setupGaps
+        if gaps.isEmpty { return "Microphone, camera, screen and window arrangement are allowed" }
+        return "Still needed: " + gaps.map { SetupStepRules.title($0) }.joined(separator: ", ")
     }
 
     private func summaryRow(_ title: String, detail: String, page: SetupPage) -> some View {
@@ -544,35 +533,6 @@ struct OnboardingView: View {
         }
     }
 }
-
-/// One detected-state row: a live check/warning icon, what it means, and
-/// (when something's missing) the button that fixes it.
-private struct StatusRow: View {
-    let ok: Bool
-    let title: String
-    let detail: String
-    let actionTitle: String?
-    let action: () -> Void
-
-    var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: ok ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(ok ? Brand.text : Brand.netText)
-                .font(.title3)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer()
-            if let actionTitle {
-                Button(actionTitle, action: action)
-            }
-        }
-        .padding(12)
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 10))
-    }
-}
-
 
 /// The onboarding layout choice: the shared choice tile around the same
 /// thumbnail Settings shows. Settings' `LayoutCard` (owned by the Settings

@@ -1055,13 +1055,14 @@ struct HomeView: View {
 
     // MARK: Readiness
 
-    private enum Fix { case zoomSettings, cameraPrivacy, micPrivacy, screenPrivacy }
+    private enum Fix { case zoomSettings, cameraPrivacy, micPrivacy, screenPrivacy, finishSetup }
 
     private func fixFor(_ id: String) -> Fix {
         switch id {
         case "zoom": return .zoomSettings
         case "camera": return .cameraPrivacy
         case "mic": return .micPrivacy
+        case "setup": return .finishSetup
         default: return .screenPrivacy
         }
     }
@@ -1077,14 +1078,23 @@ struct HomeView: View {
             let missing = mode == .create ? (sdk || host) : sdk
             items.append(ReadinessItem(id: "zoom", title: "Zoom", problem: missing ? (ZoomRouteWords.homeProblem(coordinator.zoomRoute) ?? "Zoom: sign in") : coordinator.zoomRouteAttention))
         }
-        if !coordinator.cameraIsOff {
+        // Camera, microphone, Screen Recording and Accessibility are asked and proven in the setup guide: when any
+        // of them is not Allowed and working, one "Finish setup" opens the guide on the first of them.
+        let gaps = coordinator.setupGaps
+        let covered = Set(gaps)
+        if !coordinator.cameraIsOff, !covered.contains(.camera) {
             let blocked = cameraAccess == .denied || cameraAccess == .restricted
             items.append(ReadinessItem(id: "camera", title: "Camera", problem: blocked ? "Camera: not allowed" : nil))
         }
         // The honest verdict: never-asked is not Ready, and while the recorder's mic runs it must be sending sound.
-        items.append(ReadinessItem(id: "mic", title: "Mic", problem: SoundCheckRules.pillProblem(coordinator.soundVerdict)))
-        if coordinator.shareTarget.kind.capturesScreen {
+        if !covered.contains(.microphone) {
+            items.append(ReadinessItem(id: "mic", title: "Mic", problem: SoundCheckRules.pillProblem(coordinator.soundVerdict)))
+        }
+        if coordinator.shareTarget.kind.capturesScreen, !covered.contains(.screenRecording) {
             items.append(ReadinessItem(id: "screen", title: "Screen", problem: screenAllowed ? nil : "Screen: permission needed"))
+        }
+        if !gaps.isEmpty {
+            items.append(ReadinessItem(id: "setup", title: "Setup", problem: "Finish setup"))
         }
         return items
     }
@@ -1152,15 +1162,10 @@ struct HomeView: View {
         case .zoomSettings:
             // Settings -> Zoom, or the setup guide when that is where the fix is.
             coordinator.openZoomFix()
-        case .cameraPrivacy: Self.openPrivacy("Privacy_Camera")
+        case .cameraPrivacy: coordinator.openSetup(at: .camera)
         case .micPrivacy: coordinator.fixMicrophone()
-        case .screenPrivacy: Self.openPrivacy("Privacy_ScreenCapture")
-        }
-    }
-
-    private static func openPrivacy(_ pane: String) {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
-            NSWorkspace.shared.open(url)
+        case .screenPrivacy: coordinator.openSetup(at: .screenRecording)
+        case .finishSetup: coordinator.openSetup(at: coordinator.setupGaps.first)
         }
     }
 

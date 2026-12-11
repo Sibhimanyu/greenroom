@@ -336,16 +336,10 @@ final class MenuBarStatusItem: NSObject {
             case .zoomSettings:
                 // Settings -> Zoom, or the setup guide when that is where the fix is.
                 coordinator.openZoomFix()
-            case .cameraPrivacy: openPrivacy("Privacy_Camera")
+            case .cameraPrivacy: coordinator.openSetup(at: .camera)
             case .micPrivacy: coordinator.fixMicrophone()
-            case .screenPrivacy: openPrivacy("Privacy_ScreenCapture")
+            case .screenPrivacy: coordinator.openSetup(at: .screenRecording)
             }
-        }
-    }
-
-    private func openPrivacy(_ pane: String) {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
-            NSWorkspace.shared.open(url)
         }
     }
 }

@@ -330,6 +330,7 @@ targets:
       - path: App/Recording/VoiceRules.swift
       - path: App/Recording/MicRules.swift
       - path: App/Recording/SoundCheckRules.swift
+      - path: App/UI/SetupStepRules.swift
       - path: App/Recording/LayerRules.swift
       - path: App/Recording/LayerTimeline.swift
       - path: App/Recording/ChatLogRules.swift

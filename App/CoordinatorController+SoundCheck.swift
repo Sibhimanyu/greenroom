@@ -128,19 +128,54 @@ extension CoordinatorController {
     // MARK: Setting the microphone up
 
     /// The one place "Set up" / "Fix" for the microphone goes (Home's pill, the menu bar, the island).
-    /// Part 3 (the permissions guide) redirects this one function.
+    /// What the setup guide can fix (never asked, turned off, no sound from an allowed mic) opens the guide on
+    /// its Microphone step; a missing or broken device is macOS's Sound pane.
     func fixMicrophone(for verdict: SoundVerdict? = nil) {
         let verdict = verdict ?? soundVerdict
         switch verdict {
-        case .notAskedYet:
-            // macOS answers once; after that the pane is the only place.
-            AVCaptureDevice.requestAccess(for: .audio) { _ in }
-        case .permissionOff:
-            Self.openSystemSettings("x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")
-        case .noDevice, .notSendingSound, .failed, .silent, .ready:
+        case .notAskedYet, .permissionOff, .notSendingSound:
+            openSetup(at: .microphone)
+        case .noDevice, .failed, .silent, .ready:
             // Which input Greenroom's microphone follows is set in Settings; macOS's own input list is where a dead one shows.
             Self.openSystemSettings("x-apple.systempreferences:com.apple.Sound-Settings.extension")
         }
+    }
+
+    /// Opens the setup guide on a permission step (camera, screen and accessibility fixes go here too).
+    func openSetup(at step: SetupPermission?) {
+        setupGuideSpot = step
+        presentOnboarding()
+    }
+
+    /// The browser Greenroom's active layout arranges, when there is one (the guide's Browser step exists
+    /// only then). The built-in browser needs no permission.
+    var browserBundleInUse: String? {
+        guard let id = layoutLibrary.active?.firstAppBundleID,
+              AppCatalog.isBrowser(id), !AppCatalog.isBuiltInBrowser(id) else { return nil }
+        return id
+    }
+
+    /// The required permission steps that are not Allowed and working, in the guide's order. The flags are
+    /// macOS's; a failure is only what the guide last proved (or the recorder's mic, which is no sound).
+    var setupGaps: [SetupPermission] {
+        func av(_ type: AVMediaType) -> PermissionFlag {
+            switch AVCaptureDevice.authorizationStatus(for: type) {
+            case .notDetermined: return .notAsked
+            case .denied, .restricted: return .denied
+            default: return .allowed
+            }
+        }
+        let asked = { (step: SetupPermission) in self.defaults.bool(forKey: "setupAsked.\(step.rawValue)") }
+        let flags: [SetupPermission: PermissionFlag] = [
+            .microphone: av(.audio), .camera: av(.video),
+            .screenRecording: CGPreflightScreenCaptureAccess() ? .allowed : (asked(.screenRecording) ? .denied : .notAsked),
+            .accessibility: AXIsProcessTrusted() ? .allowed : (asked(.accessibility) ? .denied : .notAsked),
+        ]
+        var failed = Set((defaults.stringArray(forKey: SetupStepRules.failedProofKey) ?? []).compactMap(SetupStepRules.resume))
+        // The proof lives while the guide runs; flags that are now fine clear stale failures.
+        failed = failed.filter { flags[$0] == .allowed }
+        if soundVerdict == .notSendingSound { failed.insert(.microphone) }
+        return SetupStepRules.homeGaps(flags: flags, failedProof: failed)
     }
 
     private static func openSystemSettings(_ address: String) {

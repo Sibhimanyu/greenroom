@@ -521,6 +521,10 @@ final class CoordinatorController: ObservableObject {
     @Published var zoomGuideSpot: ZoomGuideSpot?
     /// Where Settings -> YouTube's "Set up… / Edit setup…" asked the guide to open; cleared once used.
     @Published var youtubeGuideSpot: YouTubeGuideSpot?
+    /// The permission step a fix (Home's "Finish setup", a Mic / Camera / Screen pill, the island) asked the
+    /// guide to open on; the guide jumps there and clears it. Also set at launch when the guide was closed by a
+    /// relaunch for Screen Recording (SetupStepRules.resumeKey).
+    @Published var setupGuideSpot: SetupPermission?
 
     func completeOnboarding() {
         showOnboarding = false
@@ -1768,7 +1772,7 @@ final class CoordinatorController: ObservableObject {
     /// The app whose slide show the screen capture has moved to, while it has
     /// (phase 6); drives the quiet "Following Keynote's slide show" line.
     @Published private(set) var followingSlideShowApp: String?
-    private let defaults = UserDefaults.standard
+    let defaults = UserDefaults.standard
 
     init() {
         defer {
@@ -1848,6 +1852,12 @@ final class CoordinatorController: ObservableObject {
         meetingMode = SavedSettings.meetingMode.load(from: defaults)
         meetingPresets = SavedSettings.meetingPresets.load(from: defaults)
         showOnboarding = !defaults.bool(forKey: "hasCompletedOnboarding")
+        // Screen Recording applies after a relaunch: the guide comes back on that step, once.
+        if let resume = SetupStepRules.resume(defaults.string(forKey: SetupStepRules.resumeKey)) {
+            setupGuideSpot = resume
+            showOnboarding = true
+            defaults.removeObject(forKey: SetupStepRules.resumeKey)   // once: a refusal does not reopen the guide every launch
+        }
         sdkClientID = SavedSettings.sdkClientID.load(from: defaults)
         sdkClientSecret = "" // loaded lazily via loadSecretsIfNeeded() - never at launch
         s2sAccountID = SavedSettings.s2sAccountID.load(from: defaults)

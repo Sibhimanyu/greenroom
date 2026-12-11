@@ -122,6 +122,16 @@ enum ChromeWindowManager {
         return output.contains("closed") ? "Closed the \(appName) window Start opened." : nil
     }
 
+    /// The setup guide's harmless proof that Greenroom may control `bundleID`: counts its windows. Nil on
+    /// success; (-1743, ...) when Automation is off. Never opens the browser: when it is not running there is
+    /// nothing to ask about, and the answer is (-600, ...).
+    static func checkAutomation(bundleID: String) async -> (code: Int, message: String)? {
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty else {
+            return (-600, "not running")
+        }
+        return await runAppleScript("tell application id \"\(bundleID)\" to count windows", timeout: 10)
+    }
+
     /// Re-tiles Chrome's existing front window to its slice WITHOUT
     /// creating a new window or touching its URL - the "snap back" case
     /// after the user has dragged things around. No-op when Chrome isn't

@@ -223,6 +223,7 @@ enum SettingsCatalog {
         excluded("zoomUserProfile", .unset, "An account: each Mac signs in itself."),
         excluded("zoomUserGrantedScopes", .unset, "An account: each Mac signs in itself."),
         excluded("zoomUserClientID", .unset, "An account: each Mac signs in itself."),
+        excluded("zoomS2SAccountIdentity", .unset, "Read from Zoom on this Mac: who sent a report."),
         excluded("account.mock.preset", .unset, "Debug account mock."),
         excluded("account.mock.signedIn", .unset, "Debug account mock."),
         excluded("GreenroomRawVideoSpike", .bool(false), "A debug switch."),

@@ -261,7 +261,7 @@ final class CoordinatorController: ObservableObject {
             // REST create (instant start) or the host-key fetch (scheduled start).
             // A scheduled start with a warm host key has nothing to wait for.
             let skipped = (step == .tiling && !sessionArranges) || (step == .recording && !autoRecordOnStart)
-                || (step == .creating && meetingMode == .join && validPrefetchedZAK() != nil)
+                || (step == .creating && (guestJoin != nil || (meetingMode == .join && validPrefetchedZAK() != nil)))
             return .init(label: label, state: skipped ? .skipped : .pending)
         })
     }
@@ -2371,13 +2371,37 @@ final class CoordinatorController: ObservableObject {
     ///  4. The chat window tiled to the remaining slice
     /// Prerequisites are checked up front so a missing credential fails
     /// fast instead of after the cameras have already opened.
+    /// A meeting joined by number and link from Home (studio-recording R17). Set by `joinMeeting`,
+    /// held for the whole session (End reads Leave, the join steps differ), cleared when it ends.
+    struct GuestJoin: Equatable { var number: String; var passcode: String }
+    private(set) var guestJoin: GuestJoin?
+    /// What this start does, whatever mode Home is in: a join by link is its own thing and never
+    /// reads or changes the saved mode.
+    private var startMode: MeetingMode { guestJoin != nil ? .join : meetingMode }
+
+    /// Join somebody else's meeting (R17.3): the Start sequence with a join in place of the host start.
+    func joinMeeting(_ request: JoinRules.Request) {
+        // Spec: studio-recording R17.3
+        guard phase.canStart else { return }
+        guestJoin = GuestJoin(number: request.number, passcode: request.passcode)
+        beginStart()
+    }
+
+    /// Home's Start, the menu bar's and the shortcut: always the mode Home is in, never a join.
     func start() {
+        guard phase.canStart else { return }
+        guestJoin = nil
+        beginStart()
+    }
+
+    /// The Start sequence for either: a host start (`start`) or a join by link (`joinMeeting`).
+    private func beginStart() {
         // Full lifecycle guard, not just the transition: the UI disables
         // the button mid-session, but the global hotkey has no disabled
         // state - without the extra checks it could stack a second
         // meeting onto a live session.
         guard phase.canStart else { return }
-        if meetingMode == .record {
+        if startMode == .record {
             startRecordingFlow()
             return
         }
@@ -2385,7 +2409,7 @@ final class CoordinatorController: ObservableObject {
 
         // Greenroom's own Zoom client sends the picture, so it is needed for
         // every meeting, created or joined.
-        if meetingMode != .record, !zoomSDKReady {
+        if startMode != .record, !zoomSDKReady {
             let why = zoomSDKAuthChoice == .notFinished
                 ? ZoomCredentialRules.notFinishedText
                 : zoomRouteMissingText
@@ -2393,11 +2417,12 @@ final class CoordinatorController: ObservableObject {
             return
         }
         // The permission gap belongs to the sign-in; your own Zoom apps don't need it.
-        if meetingMode != .record, zoomRoute.usesGreenroomApp, zoomNeedsMorePermission {
+        // Not for a join: that gap is about the REST scopes (hosting, lists); a join needs only the SDK.
+        if startMode != .record, guestJoin == nil, zoomRoute.usesGreenroomApp, zoomNeedsMorePermission {
             refuseStart("\(zoomAttentionTitle). Settings (\u{2318},) \u{2192} Zoom \u{2192} Sign in again, then press Start.")
             return
         }
-        switch meetingMode {
+        switch startMode {
         case .record:
             return
         case .create:
@@ -2406,7 +2431,8 @@ final class CoordinatorController: ObservableObject {
                 return
             }
         case .join:
-            guard !meetingNumberDigits.isEmpty else {
+            // A meeting joined by link carries its own number (studio-recording R17).
+            guard guestJoin != nil || !meetingNumberDigits.isEmpty else {
                 refuseStart("Choose a scheduled meeting first.")
                 return
             }
@@ -2453,7 +2479,7 @@ final class CoordinatorController: ObservableObject {
             in: SessionFolders.recordingsDirectory)
         // Shape only. No meeting number, no preset name - see Analytics.swift.
         Analytics.track(.sessionStart, [
-            .mode: meetingMode == .join ? "join" : "start",
+            .mode: startMode == .join ? "join" : "start",
             .displays: String(NSScreen.screens.count),
             .mainApp: sessionTemplate.flatMap { template in
                 layoutEngine.resolve(template).apps.first?.piece.kind.app.map { Analytics.mainAppKind(bundleID: $0.bundleID) }
@@ -2527,10 +2553,11 @@ final class CoordinatorController: ObservableObject {
                 // start marks Creating meeting and Meeting inside joinAllInOne.
                 // R8 (zoom-recording-settings): every kind of start (instant, scheduled, the
                 // personal room) gets Record to computer files on before the meeting begins.
-                await ensureZoomLocalRecordingBeforeStart()
+                // Not for a join: that setting is the owner's own account's, for meetings they host.
+                if guestJoin == nil { await ensureZoomLocalRecordingBeforeStart() }
                 try Task.checkCancellation()
-                if meetingMode == .create { mark(.creating, .active) }
-                switch meetingMode {
+                if startMode == .create { mark(.creating, .active) }
+                switch startMode {
                 case .create:
                     // The SDK IS the meeting client: one participant (you),
                     // hosting directly, sending Greenroom's own picture, chat
@@ -2546,7 +2573,11 @@ final class CoordinatorController: ObservableObject {
                     mark(.meeting, .active)
                     try await hostAllInOne(meeting: meeting)
                 case .join:
-                    try await joinAllInOne()
+                    if let guest = guestJoin {
+                        try await joinByLink(guest)
+                    } else {
+                        try await joinAllInOne()
+                    }
                 case .record:
                     break // routed to startRecordingFlow before any of this
                 }
@@ -2558,7 +2589,8 @@ final class CoordinatorController: ObservableObject {
                     throw NSError(domain: "Greenroom", code: 31, userInfo: [NSLocalizedDescriptionKey: reason])
                 }
                 mark(.meeting, .done)
-                noteStartOutcome(route: route, crossAccountRefusal: false)
+                // A join says nothing about whether the owner's account can host (the Home warning).
+                if guestJoin == nil { noteStartOutcome(route: route, crossAccountRefusal: false) }
                 // The island has carried the start since the click; the floating bar
                 // first appears now, live. It is the surface unless the layout places a
                 // Meeting window piece (owner, 2026-11-26), whoever is already in the
@@ -2661,8 +2693,14 @@ final class CoordinatorController: ObservableObject {
                     return
                 }
                 let crossAccount = (error as? ZoomMeetingSDKError)?.isCrossAccountRejection ?? false
-                noteStartOutcome(route: route, crossAccountRefusal: crossAccount)
-                let failure = ZoomRefusalRules.startFailure(error.localizedDescription, crossAccount: crossAccount, route: route)
+                let failure: (message: String, fix: StartFailureFix?)
+                if guestJoin != nil {
+                    // R17.5: one plain sentence, no route line, no hosting advice.
+                    failure = (JoinRules.refusal(error.localizedDescription, crossAccount: crossAccount), nil)
+                } else {
+                    noteStartOutcome(route: route, crossAccountRefusal: crossAccount)
+                    failure = ZoomRefusalRules.startFailure(error.localizedDescription, crossAccount: crossAccount, route: route)
+                }
                 let message = failure.message
                 log("Failed: \(message)")
                 Analytics.failure("start")
@@ -2821,6 +2859,8 @@ final class CoordinatorController: ObservableObject {
             await tearDownStage()
             log("Session ended \u{2014} the camera and screen capture are off.")
             apply(.meetingTornDown)
+            // A failed start keeps its join for Try again; start() clears it for anything new.
+            if failure == nil { guestJoin = nil }
             warmUpForStart()
             sessionTemplate = nil
             // A for-this-meeting change does not outlast it (`applySetupEvent(.meetingEnded)` in tearDownStage).
@@ -4229,12 +4269,7 @@ final class CoordinatorController: ObservableObject {
         defer { isConnectingChat = false }
 
         log("Starting the meeting in Greenroom's built-in Zoom client\u{2026}")
-        try await zoomChatClient.ensureReady(signer: signer)
-        await settleBeforeJoining()
-
-        try await ensurePictureInstalled()
-        reportMeetingVideo()
-        applyMeetingMicrophone()
+        try await prepareMeetingClient(signer: signer)
 
         let name = userDisplayName.isEmpty ? NSFullUserName() : userDisplayName
         try await zoomChatClient.startAsHost(meetingNumber: meeting.number, zak: zak, displayName: name, enableMedia: true)
@@ -4245,6 +4280,59 @@ final class CoordinatorController: ObservableObject {
         if let template = sessionTemplate { layoutEngine.openChat(template, meetingHidden: speakerTileQuickHidden) }
         log("Meeting is live \u{2014} you're hosting from Greenroom.")
         copyInviteWhenReady()
+
+        if sessionArranges {
+            presentMeetingSurfaces(trigger: .start)
+            finalizeLayout()
+            startPlacementFinished = true
+        }
+    }
+
+    /// What every meeting needs before the SDK connects, hosted or joined: the SDK ready, the display
+    /// quiet, Greenroom's picture installed as the camera, its size and the microphone told to Zoom.
+    private func prepareMeetingClient(signer: ZoomMeetingSDKClient.Signer) async throws {
+        try await zoomChatClient.ensureReady(signer: signer)
+        await settleBeforeJoining()
+
+        try await ensurePictureInstalled()
+        reportMeetingVideo()
+        applyMeetingMicrophone()
+    }
+
+    /// Studio recording R17: joins somebody else's meeting by number, as the owner (their Zoom
+    /// display name, camera and microphone live). Same preparation as a host start; the host-only
+    /// steps are not run: no host-video PATCH (`ensureHostVideoBeforeStart`), no personal-room
+    /// settings, no invite-link copy, no local-recording account setting, and no remembered
+    /// "your account was refused" (that is about hosting). The owner's ZAK goes with the join
+    /// when there is one (R17.5); without one it is tried as is and Zoom's answer is the message.
+    private func joinByLink(_ guest: GuestJoin) async throws {
+        // Spec: studio-recording R17.3, R17.5
+        let signer = try zoomSDKSigner()
+        isConnectingChat = true
+        defer { isConnectingChat = false }
+
+        log("Joining a meeting in Greenroom's built-in Zoom client\u{2026}")
+        try await prepareMeetingClient(signer: signer)
+
+        let name = userDisplayName.isEmpty ? NSFullUserName() : userDisplayName
+        var zak: String?
+        if let access = zoomAccess {
+            zak = try? await withStartTimeout(10, step: "Getting your Zoom key",
+                                              advice: "Check your Zoom account in Settings \u{2192} Zoom.") {
+                try await access.fetchZAK()
+            }
+            if zak == nil { log("No Zoom key for this account; joining without one.") }
+        }
+        try Task.checkCancellation()
+        mark(.meeting, .active)
+        try await zoomChatClient.join(meetingNumber: guest.number, password: guest.passcode,
+                                      displayName: name, zak: zak, enableMedia: true)
+
+        if let controller = zoomChatClient.chatController() {
+            zoomChatBridge.attach(to: controller)
+        }
+        if let template = sessionTemplate { layoutEngine.openChat(template, meetingHidden: speakerTileQuickHidden) }
+        log("Joined the meeting \u{2014} you're a participant.")
 
         if sessionArranges {
             presentMeetingSurfaces(trigger: .start)
@@ -4266,12 +4354,7 @@ final class CoordinatorController: ObservableObject {
         defer { isConnectingChat = false }
 
         log("Starting meeting \(meetingNumber) in Greenroom's built-in Zoom client\u{2026}")
-        try await zoomChatClient.ensureReady(signer: signer)
-        await settleBeforeJoining()
-
-        try await ensurePictureInstalled()
-        reportMeetingVideo()
-        applyMeetingMicrophone()
+        try await prepareMeetingClient(signer: signer)
 
         let name = userDisplayName.isEmpty ? NSFullUserName() : userDisplayName
 
@@ -4875,7 +4958,8 @@ final class CoordinatorController: ObservableObject {
         if phase.isRecordMode {
             s.kind = .recordOnly
         } else {
-            s.kind = LiveExit.meetingKind(createdHere: meetingMode == .create, endsForAll: zoomChatClient.endsForAll)
+            s.kind = LiveExit.meetingKind(createdHere: startMode == .create, endsForAll: zoomChatClient.endsForAll,
+                                          joinedByLink: guestJoin != nil)
         }
         s.isRecording = isRecording
         s.canShrink = zoomChatClient.didInit && meetingWindowOpen
@@ -5100,7 +5184,7 @@ final class CoordinatorController: ObservableObject {
             for _ in 0..<50 where phase.isStartOrStopInFlight {
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
-            if lastStartWasRecordFlow { startRecordingFlow() } else { start() }
+            if lastStartWasRecordFlow { startRecordingFlow() } else { beginStart() }
         }
     }
 
@@ -5160,7 +5244,7 @@ final class CoordinatorController: ObservableObject {
     /// lets in start()). nil in join mode - the guard at the use site is
     /// unreachable by construction.
     private func prepareMeetingIfNeeded() async throws -> ZoomServerToServerClient.CreatedMeeting? {
-        guard meetingMode == .create else { return nil }
+        guard startMode == .create else { return nil }
         // Both are network calls to Zoom. The clean-up is a courtesy and is
         // dropped if slow; the creation is the step the whole start needs.
         // They run side by side: Zoom's one-live-meeting rule only bites when

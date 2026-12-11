@@ -78,8 +78,10 @@ enum LiveExit {
     /// created is ended for everyone (also over REST); any other is ended for everyone exactly when the
     /// SDK's leave would (`ZoomMeetingSDKClient.endsForAll`: started as host - Scheduled, your personal
     /// room - or host right now). Owner, 2026-11-27: a personal room said "Leave" and ended for all.
-    static func meetingKind(createdHere: Bool, endsForAll: Bool) -> LiveExitState.Kind {
-        createdHere || endsForAll ? .host : .participant
+    /// A meeting joined by link (`joinedByLink`, studio-recording R17.4) is always a participant's Leave.
+    static func meetingKind(createdHere: Bool, endsForAll: Bool, joinedByLink: Bool = false) -> LiveExitState.Kind {
+        if joinedByLink { return .participant }
+        return createdHere || endsForAll ? .host : .participant
     }
 
 

@@ -435,6 +435,8 @@ targets:
       - path: App/Stage/ShareTargetModel.swift
       - path: App/Stage/WebcamShape.swift
       - path: App/LiveExitRules.swift
+      - path: App/JoinRules.swift
+      - path: App/Zoom/ZoomMeetingLinkParser.swift
       - path: App/MainWindowVisibility.swift
       - path: App/StartChoreography.swift
       - path: App/Zoom/MeetingEndWords.swift

@@ -1174,8 +1174,18 @@ struct HomeView: View {
     @ViewBuilder private var actionRow: some View {
         if isLive {
             liveRow
-        } else {
+        } else if mode == .record {
             primaryButton
+        } else {
+            // Spec: studio-recording R17.1: a quiet secondary action beside Start.
+            HStack(spacing: 8) {
+                primaryButton
+                HomeJoinAction(height: Self.largeControlHeight, disabled: !coordinator.phase.canStart) {
+                    MeetingSheetWindowController.shared.open(title: "Join a meeting", coordinator: coordinator) {
+                        JoinMeetingSheet()
+                    }
+                }
+            }
         }
     }
 

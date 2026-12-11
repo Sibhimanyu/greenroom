@@ -226,6 +226,24 @@ OBF token (since 2026-03-02).
 - R16.7. Host-only controls (waiting room, mute others, lock) are hidden or disabled as a
   participant, as today; nothing in the director assumes host.
 
+### R17. Join a meeting (owner, 2026-12-11)
+
+Greenroom only starts its own meetings today; `join(...)` has no caller. Joining someone else's
+meeting is needed for R16 (owner reverses the 2026-11-16 "guest join out of scope" call for this).
+
+- R17.1. Home has a quiet secondary action **Join a meeting** beside Start. It opens a small
+  sheet with one field: "Paste the meeting link or number", an optional passcode field (shown
+  only when the pasted text carries none), and Join.
+- R17.2. The link is read by the existing `ZoomMeetingLinkParser` (number and passcode). A bad
+  link says "That doesn't look like a Zoom meeting link." under the field; Join stays disabled.
+- R17.3. Join runs the same preparation as Start (SDK ready, picture installed, settle), then
+  `join` with the owner's Zoom display name. Our Stage is our camera, as when hosting.
+- R17.4. After joining, the same live surfaces as a hosted meeting. Host-only controls are hidden
+  or disabled (R16.7). End reads **Leave** and only leaves.
+- R17.5. A ZAK is passed when Greenroom has one for the signed-in user (R16.6). A refusal from
+  Zoom gets one plain sentence (reuse `MeetingEndWords`/join error words; error 63 has one).
+- R17.6. Recording, Shots and the ask-the-host flow (R16) work the same in a joined meeting.
+
 ## Phases
 
 | Phase | Delivers | Status |
@@ -237,5 +255,6 @@ OBF token (since 2026-03-02).
 | P4 | Setting, coordinator wiring, Recordings and editor show the files. R1, R10 | not started |
 | P5 | Pure director rules, tested: `DirectorRules` (shot model, shot geometry for 1920x1080, grid cells, corner placement, speaker dwell, fade timing, the send-to-meeting routing, R11.2 surface rule). R11.2, R13, R14.3, R14.4 | built, tests pass |
 | P6 | `ProgramCompositor` in `App/Stage`: second renderer drawing the live shot from P2 frames and Stage sources; recorder and (optionally) `ZoomVideoSender` take frames from it. Share Nothing. R11.1, R12, R13.2, R14.4, R15 | built, tests pass; not tried live (no shot drawn from real Zoom frames yet); review fixes: no shot events on My stage, layers relayed behind their program frame, merged frames counted in the drop line, Share Nothing keeps the window (go-live, close, tile, minimise), one shared people feed |
+| P9 | Join a meeting from Home. R17 | built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |
 | P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). R14.6 done (2026-12-11): on the Meeting window the panel is a side panel (`MeetingSidePanel.shots`, Meeting toolbar Shots cell, first into More when narrow); on the Bar it is the floating panel from a "Recording Panel" item in the Share menu; the Bar has no new button and is back to 713pt (cap 720). The shortcut opens the host the live surface uses and a surface change moves an open panel. Keys 1 to 6 work in the floating panel only. Renders: `scripts/render/recording-panel.sh` (floating and side) |

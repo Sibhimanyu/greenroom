@@ -38,6 +38,9 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// mode) rather than joining one - decides whether leaving should end
     /// the meeting for everyone.
     private(set) var isHosting = false
+    /// Joined by number and link (studio-recording R17), not started as host: `leave()` only leaves,
+    /// even if Zoom makes this user host on arrival.
+    private(set) var joinedAsGuest = false
     /// Zoom's raw mixed audio for the recording (docs/specs/meeting-audio.md).
     let audioFeed = ZoomMeetingAudioFeed()
     /// Each other person's video and the share as plain frames (studio recording, P2).
@@ -1461,8 +1464,8 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// rule wants for meetings hosted outside the account that owns this
     /// SDK app (see ZoomOAuthClient.obfToken). Optional: same-account
     /// joins work without one.
-    /// `zak` is the signed-in user's Zoom access key (studio-recording R16.6); nothing in the app
-    /// holds one for a joining user yet, so no caller passes it.
+    /// `zak` is the signed-in user's Zoom access key (studio-recording R16.6, R17.5); the coordinator's
+    /// join path passes the one `zoomAccess.fetchZAK()` gives, when it has one.
     /// `enableMedia: true` is the all-in-one client mode - joins as the
     /// user with camera and mic live, rather than as a hidden chat-only
     /// participant.
@@ -1470,6 +1473,9 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         guard let number = Int64(ZoomMeetingLinkParser.digits(meetingNumber)) else {
             throw ZoomMeetingSDKError.invalidMeetingNumber
         }
+        lastEnd = nil
+        leaveRequested = false
+        joinedAsGuest = false
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             guard let meetingService = ZoomSDK.shared().getMeetingService() else {
                 continuation.resume(throwing: ZoomMeetingSDKError.meetingServiceUnavailable)
@@ -1500,6 +1506,8 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
             }
             // On success, onMeetingStatusChange below resolves this, not here.
         }
+        // Studio recording R17.4: a meeting joined by number is somebody else's. Leave only leaves.
+        joinedAsGuest = true
     }
 
     /// Forces a specific camera
@@ -1579,6 +1587,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         }
         lastEnd = nil
         leaveRequested = false
+        joinedAsGuest = false
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             guard let meetingService = ZoomSDK.shared().getMeetingService() else {
                 continuation.resume(throwing: ZoomMeetingSDKError.meetingServiceUnavailable)
@@ -1625,7 +1634,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// What `leave()` will do right now: end for everyone (started as host, or host now) or just leave.
     /// The End / Leave words read this so they always match the action.
     var endsForAll: Bool {
-        isHosting || (ZoomSDK.shared().getMeetingService()?.getMeetingActionController().getMyself()?.isHost() ?? false)
+        !joinedAsGuest && (isHosting || (ZoomSDK.shared().getMeetingService()?.getMeetingActionController().getMyself()?.isHost() ?? false))
     }
 
     @discardableResult
@@ -1639,11 +1648,13 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         // given away mid-meeting -> just leave, as before).
         let isHostNow = ZoomSDK.shared().getMeetingService()?
             .getMeetingActionController().getMyself()?.isHost() ?? false
-        let cmd = (isHosting || isHostNow) ? LeaveMeetingCmd_End : LeaveMeetingCmd_Leave
+        let cmd = JoinRules.leaveEndsMeeting(joinedByLink: joinedAsGuest, hostNow: isHosting || isHostNow)
+            ? LeaveMeetingCmd_End : LeaveMeetingCmd_Leave
         leaveRequested = true
         ZoomSDK.shared().getMeetingService()?.leaveMeeting(with: cmd)
         isJoined = false
         isHosting = false
+        joinedAsGuest = false
         return cmd == LeaveMeetingCmd_End
     }
 }

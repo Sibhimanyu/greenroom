@@ -108,6 +108,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// greenroom://zoom/callback and greenroom://zoom/connect (the website's pages).
+    func application(_ application: NSApplication, open urls: [URL]) {
+        MainActor.assumeIsolated {
+            for url in urls where url.scheme?.lowercased() == "greenroom" {
+                CoordinatorController.shared?.handleZoomURL(url)
+            }
+        }
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         MainActor.assumeIsolated {
             guard let coordinator = CoordinatorController.shared else { return .terminateNow }

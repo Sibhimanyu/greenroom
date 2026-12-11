@@ -870,6 +870,22 @@ final class CoordinatorController: ObservableObject {
         }
     }
     func cancelZoomSignIn() { zoomUser.cancelSignIn() }
+
+    /// A greenroom://zoom/... address reached the app: Zoom's sign-in coming
+    /// back through the website page, or the website's "Connect Greenroom to
+    /// Zoom" button.
+    func handleZoomURL(_ url: URL) {
+        switch ZoomDeepLink.route(url) {
+        case .callback:
+            zoomUser.handleCallback(url)
+        case .connect:
+            bringMainWindowForward()
+            // While the sign-in is "coming soon" the button only brings Greenroom forward.
+            if !ZoomSignInAvailability.isComingSoon, zoomUser.phase == .signedOut { signInWithZoom() }
+        case .unknown:
+            Self.sessionLog("Zoom: ignored an address Greenroom does not know")
+        }
+    }
     /// Returns true when Zoom confirmed the revoke, false when only the local copy was deleted.
     func signOutOfZoom() async -> Bool {
         let revoked = await zoomUser.signOut()

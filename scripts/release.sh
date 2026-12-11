@@ -123,7 +123,7 @@ else
   echo "Download buttons left on the previous DMG (this release is zip-only)."
 fi
 
-git add project.yml docs/appcast.xml docs/*.html
+git add project.yml docs/appcast.xml docs/*.html docs/*/*.html
 git commit -m "Version $VERSION"
 git push
 

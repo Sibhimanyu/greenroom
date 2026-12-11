@@ -61,9 +61,11 @@ enum ZoomOAuth {
     /// To use it signed in: add both to the Marketplace app, then sign in again.
     static let settingsScopes = ["user:read:settings", "user:update:settings"]
 
-    /// Zoom ignores the port for a loopback redirect but not the path.
-    static let callbackPath = "/callback"
-    static let preferredPort: UInt16 = 53682
+    /// Where Zoom sends the browser after sign-in: a static page on the
+    /// website (Zoom's review forbids loopback redirects) that hands the code
+    /// to the app through its `greenroom://` address. The authorize URL and
+    /// the code exchange use this identical string.
+    static let redirectURI = "https://sibhimanyu.github.io/greenroom/zoom/callback.html"
     /// How long the browser tab gets before Greenroom stops waiting.
     static let signInTimeout: TimeInterval = 300
 
@@ -78,8 +80,6 @@ enum ZoomOAuth {
     /// it can't tell. The owner can fill it in (Zoom web portal, Account
     /// Profile) to make the check exact; nothing else reads it.
     static let appOwnerAccountID = ""
-
-    static func redirectURI(port: UInt16) -> String { "http://127.0.0.1:\(port)\(callbackPath)" }
 }
 
 // MARK: - PKCE
@@ -152,7 +152,24 @@ enum ZoomAuthRequest {
     }
 }
 
-// MARK: - The browser's callback
+// MARK: - The app's own addresses
+
+enum ZoomDeepLink {
+    enum Route: Equatable { case callback, connect, unknown }
+
+    /// greenroom://zoom/callback (the website page's hand-off) and
+    /// greenroom://zoom/connect (the Direct Landing page's button).
+    static func route(_ url: URL) -> Route {
+        guard url.scheme?.lowercased() == "greenroom", url.host?.lowercased() == "zoom" else { return .unknown }
+        switch url.path {
+        case "/callback": return .callback
+        case "/connect": return .connect
+        default: return .unknown
+        }
+    }
+}
+
+// MARK: - The callback
 
 enum ZoomCallback {
     enum Outcome: Equatable {
@@ -162,29 +179,25 @@ enum ZoomCallback {
         case refused(error: String, description: String?)
         /// The redirect carried a state other than the one Greenroom sent.
         case stateMismatch
-        /// Not the redirect at all (a favicon probe, another path).
+        /// A callback arrived but no sign-in was waiting for one.
+        case noPendingSignIn
+        /// Not the callback at all (another address, or no code or error in it).
         case notCallback
     }
 
-    /// `target` is the request target of the HTTP request line, for example
-    /// "/callback?code=abc&state=xyz".
-    static func parse(target: String, expectedState: String) -> Outcome {
-        guard let components = URLComponents(string: "http://127.0.0.1\(target)"),
-              components.path == ZoomOAuth.callbackPath else { return .notCallback }
+    /// `expectedState` is the state of the one pending sign-in, nil when none is waiting.
+    static func parse(url: URL, expectedState: String?) -> Outcome {
+        guard ZoomDeepLink.route(url) == .callback,
+              let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return .notCallback }
         let items = components.queryItems ?? []
         func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
         guard value("code") != nil || value("error") != nil else { return .notCallback }
+        guard let expectedState else { return .noPendingSignIn }
         // The state is checked before anything else is believed, errors included.
         guard value("state") == expectedState else { return .stateMismatch }
         if let error = value("error") { return .refused(error: error, description: value("error_description")) }
         if let code = value("code"), !code.isEmpty { return .code(code) }
         return .notCallback
-    }
-
-    /// "GET /callback?x=y HTTP/1.1" to "/callback?x=y".
-    static func requestTarget(fromRequest request: String) -> String {
-        let line = request.split(separator: "\r\n", omittingEmptySubsequences: true).first.map(String.init) ?? ""
-        return line.split(separator: " ").dropFirst().first.map(String.init) ?? ""
     }
 }
 

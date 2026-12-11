@@ -21,6 +21,6 @@ cd "$REPO_DIR"
 
 sed -i '' -E \
   "s#releases/download/v[0-9.]+/Greenroom-[0-9.]+\.(zip|dmg)#releases/download/v$VERSION/Greenroom-$VERSION.$EXT#g" \
-  docs/*.html
+  docs/*.html docs/*/*.html
 
-echo "Download buttons -> v$VERSION $EXT ($(grep -l "Greenroom-$VERSION.$EXT" docs/*.html | wc -l | tr -d ' ') pages)"
+echo "Download buttons -> v$VERSION $EXT ($(grep -l "Greenroom-$VERSION.$EXT" docs/*.html docs/*/*.html | wc -l | tr -d ' ') pages)"

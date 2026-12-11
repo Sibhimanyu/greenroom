@@ -37,7 +37,7 @@ struct ZoomPersonalRoom: Equatable, Hashable {
 
     /// Who the account is, from the same GET /users/me answer. Plain strings
     /// (either may be empty); it never depends on the account having a PMI.
-    struct Account: Equatable {
+    struct Account: Equatable, Codable {
         let name: String
         let email: String
         var isEmpty: Bool { name.isEmpty && email.isEmpty }

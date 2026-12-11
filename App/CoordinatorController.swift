@@ -836,6 +836,7 @@ final class CoordinatorController: ObservableObject {
         guard !phase.isInMeeting else { return }
         loadSecretsIfNeeded()
         zoomSetupChecker.run(client: zoomChatClient) { [weak self] in self?.zoomSetupCredentials ?? [] }
+        refreshZoomAccount()
     }
     func checkZoomSignIn() {
         zoomSignInChecker.run(user: zoomUser, endpoint: ZoomOAuth.sdkSignatureEndpoint, refused: zoomRefusedAccounts)
@@ -885,15 +886,22 @@ final class CoordinatorController: ObservableObject {
     // lazily like the SDK secret.
 
     @Published var s2sAccountID: String {
-        didSet { SavedSettings.s2sAccountID.save(s2sAccountID, to: defaults) }
+        didSet {
+            SavedSettings.s2sAccountID.save(s2sAccountID, to: defaults)
+            if s2sAccountID != oldValue { zoomAccount = nil }
+        }
     }
     @Published var s2sClientID: String {
-        didSet { SavedSettings.s2sClientID.save(s2sClientID, to: defaults) }
+        didSet {
+            SavedSettings.s2sClientID.save(s2sClientID, to: defaults)
+            if s2sClientID != oldValue { zoomAccount = nil }
+        }
     }
     @Published var s2sClientSecret: String {
         didSet {
             guard !isRestoringSecret else { return }
             SecretStore.set(s2sClientSecret, forKey: "zoomS2SClientSecret")
+            if s2sClientSecret != oldValue { zoomAccount = nil }
         }
     }
 
@@ -1914,9 +1922,18 @@ final class CoordinatorController: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
 
+        // The own-apps identity stored at the last /users/me answer, kept only while the
+        // own-apps credentials are still complete; reports are named from launch, not from Home.
+        if ownS2SComplete, let data = defaults.data(forKey: Self.zoomAccountKey),
+           let stored = try? JSONDecoder().decode(ZoomPersonalRoom.Account.self, from: data), !stored.isEmpty {
+            zoomAccount = stored
+        } else {
+            defaults.removeObject(forKey: Self.zoomAccountKey)
+        }
+
         // Heresay reports say who sent them: the Sign in with Zoom profile when signed in
         // (fires once at launch for a restored sign-in), else the own-apps account from
-        // GET /users/me (once Home first loads the list), else nobody.
+        // GET /users/me (stored, so it holds from launch), else nobody.
         zoomUser.$profile
             .combineLatest($zoomAccount)
             .sink { profile, account in
@@ -1969,6 +1986,10 @@ final class CoordinatorController: ObservableObject {
 
         cameraDirector.log = { [weak self] line in self?.log(line) }
         wireDrawing()
+        // Own-apps credentials are in but no identity is stored yet: ask once, in the background.
+        if zoomAccount == nil && ownS2SComplete && !zoomUser.isSignedIn {
+            Task { @MainActor [weak self] in self?.refreshZoomAccount() }
+        }
     }
 
     private var cancellables = Set<AnyCancellable>()
@@ -5180,7 +5201,30 @@ final class CoordinatorController: ObservableObject {
     @Published private(set) var personalRoom: ZoomPersonalRoom?
     /// Who the own-Zoom-apps account is (GET /users/me, read with the room); nil until
     /// that answers and after sign-out. Feeds Heresay's sender when Sign in with Zoom is not used.
-    @Published private(set) var zoomAccount: ZoomPersonalRoom.Account?
+    @Published private(set) var zoomAccount: ZoomPersonalRoom.Account? {
+        didSet {
+            if let zoomAccount, let data = try? JSONEncoder().encode(zoomAccount) {
+                defaults.set(data, forKey: Self.zoomAccountKey)
+            } else {
+                defaults.removeObject(forKey: Self.zoomAccountKey)
+            }
+        }
+    }
+    static let zoomAccountKey = "zoomS2SAccountIdentity"
+
+    /// Reads GET /users/me on the own-apps route so Heresay knows the sender without Home's list.
+    /// Called at launch (nothing stored yet), by Check Zoom setup, and by the list load. A failure
+    /// keeps whatever is stored; only a successful answer replaces it.
+    func refreshZoomAccount() {
+        loadSecretsIfNeeded()
+        guard zoomRESTSource == .ownApps, let access = zoomAccess else { return }
+        Task {
+            switch await access.personalRoom() {
+            case .room(_, let account), .noRoom(let account): zoomAccount = account
+            case .missingScope, .failed: break
+            }
+        }
+    }
     @Published private(set) var isLoadingScheduled = false
 
     /// What the My Meetings picker lists: the personal room first, then the meetings.

@@ -127,6 +127,69 @@ pair them. The owner's own camera and screen stay in `<take> layers/`.
 - R10.1. No person track is made unless Zoom's recording notice is showing (R2.1 guarantees it).
 - R10.2. Trash removes `people/` with the take.
 
+## The recording director (owner direction, 2026-12-11)
+
+The owner wants to direct the recording live, like a control room, not only save files per
+person. R1 to R10 above become the optional backup ("keep each person's file"); the director is
+the main feature.
+
+### R11. Sharing nothing
+- R11.1. The share choices gain **Nothing**: the meeting gets only the owner's camera (the Stage
+  draws the camera piece full frame, no screen capture runs).
+- R11.3. Nothing is picked from the same share menu as any other share, at any time in the
+  meeting; it is never a start option.
+- R11.2. While the share is Nothing, the live surface is the Meeting window, never the Bar
+  (GLOSSARY: Meeting surfaces). Choosing a screen share again returns to today's rule.
+
+### R12. The program
+- R12.1. **The program** (new term) is the picture the recording takes. It is built by its own
+  renderer from sources: each other person's camera and the meeting's share (P2 feed), the
+  owner's camera, the owner's screen, and the Stage picture as a whole ("My stage").
+- R12.2. There is no director on/off and nothing to set up before a meeting (owner, 2026-12-11).
+  The program always exists in a meeting and the take's MP4 always records it. Its default shot
+  is **My stage**, which passes the Stage frame through unchanged, so a host who never opens the
+  panel gets exactly today's recording.
+- R12.4. Everything changes at any moment, mid-meeting and mid-take, with no new file and no
+  gap: the shot, the share (including Nothing and back), the owner's camera, Send to the meeting
+  too, and the per-person backup. A backup switched on mid-take starts each person's file at that
+  moment, padded with a card from the take's start (R4.3).
+- R12.5. Zoom's person and share feeds (P2) run only while they are needed: the live shot uses
+  a person or the share, the panel is open (its previews), or the backup is on
+  (`DirectorRules.needsPeopleFeed`). With My stage, panel closed and backup off, no extra Zoom
+  subscription is made.
+- R12.3. The program is 1920x1080 at 30 fps, like the Stage, and never blocks the Stage's render
+  queue.
+
+### R13. Shots
+- R13.1. A **shot** is one arrangement of sources. The shots:
+  - **Active speaker**: whoever Zoom says is speaking, full frame; follows changes.
+  - **One person**: a chosen person, full frame.
+  - **Share + camera**: the share (the meeting's, or the owner's screen) full frame, with a chosen
+    person's camera in a corner (corner and size chosen, default bottom right, 25% width).
+  - **Side by side**: two chosen people, halves.
+  - **Everyone**: a grid of every camera that is on (1, 2, 4, 6, 9 cells; pages never).
+  - **My stage**: the Stage picture as it is today.
+- R13.2. A source with no picture (camera off, left, no share) shows a name card in its place,
+  never black.
+- R13.3. Active speaker holds a person at least `DirectorRules.speakerDwell` (2 s) before cutting
+  to another, so a cough does not cut. The owner's own voice counts as a speaker.
+- R13.4. Changing shot cuts with a 0.3 s cross-fade; a switch on the panel turns fades off.
+
+### R14. The panel
+- R14.1. **The recording panel** (new): a floating `.greenroomGlass` panel opened from the Bar,
+  the Meeting window toolbar and a shortcut (⌃⌥⌘P, checked against `ShortcutModel` for overlap).
+- R14.2. It shows the live program preview, one button per shot (the live one marked with
+  `Brand.green`), and the choices a shot needs (who, which corner).
+- R14.3. Number keys 1 to 6 pick shots while the panel is key.
+- R14.4. **Send to the meeting too** switch, default off. Off: the meeting gets the Stage as
+  today. On: the meeting gets the program instead of the Stage, through the same
+  `ZoomVideoSender` (only the source of frames changes).
+- R14.5. The panel works without a take running, so the owner can line up a shot before Record.
+
+### R15. The timeline of shots
+- R15.1. Each cut is noted in the take's layer timeline (`noteLayerEvent`) with the shot and its
+  choices, so the editor can show and later change it.
+
 ## Phases
 
 | Phase | Delivers | Status |
@@ -134,5 +197,8 @@ pair them. The owner's own camera and screen stay in `<take> layers/`.
 | P0 | DEBUG probe: subscribe raw video for every other person + the share in a live meeting, log size, fps, refusals, and the Meeting window's own tiles' tier and drawing. Sets R3.3, R6.1. Needs the owner and a live meeting. | probe built, needs a live meeting |
 | P1 | Pure rules, tested: `PeopleRules` (names, tiers, bitrate, alignment, gap/hold/card decisions), `PeopleTimeline` (camera-on spans, share spans), `PeopleStore` (`people.json`/`.jsonl`). R3.3, R3.4, R4, R5.1, R6.1, R7.3, R8 | built, tests pass |
 | P2 | `ZoomPeopleVideoFeed` in `App/Zoom`: one renderer per person + one for the share, plain frames out (`PeopleFrame`: userID, CVPixelBuffer, host time). R2, R5.3, R6 | built, not tried live |
-| P3 | `TakePeople` in `App/Recording`: writers, name cards, alignment, finish; wired into `SessionRecorder` like `TakeVoices`. R4, R5, R7, R9 | not started |
+| P3 | `TakePeople` in `App/Recording`: writers, name cards, alignment, finish; wired into `SessionRecorder` like `TakeVoices`. R4, R5, R7, R9. Now the optional backup; after P5 to P7. | not started |
 | P4 | Setting, coordinator wiring, Recordings and editor show the files. R1, R10 | not started |
+| P5 | Pure director rules, tested: `DirectorRules` (shot model, shot geometry for 1920x1080, grid cells, corner placement, speaker dwell, fade timing, the send-to-meeting routing, R11.2 surface rule). R11.2, R13, R14.3, R14.4 | built, tests pass |
+| P6 | `ProgramCompositor` in `App/Stage`: second renderer drawing the live shot from P2 frames and Stage sources; recorder and (optionally) `ZoomVideoSender` take frames from it. Share Nothing. R11.1, R12, R13.2, R14.4, R15 | not started |
+| P7 | The recording panel UI, opening points, shortcut. R14 | not started |

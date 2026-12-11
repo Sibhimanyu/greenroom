@@ -77,6 +77,19 @@ struct MeetingSurface: Hashable {
         layoutPlacesMeeting ? .wentLiveOnWindow : .wentLiveOnBar
     }
 
+    /// R11.2 (docs/specs/studio-recording.md): while the share is Nothing the live
+    /// surface is the Meeting window, whatever the layout says.
+    static func wentLive(layoutPlacesMeeting: Bool, sharesNothing: Bool) -> Event {
+        wentLive(layoutPlacesMeeting: layoutPlacesMeeting || sharesNothing)
+    }
+
+    /// R11.2: the surface to show given the model's answer; never the Bar while
+    /// the share is Nothing. Nil stays nil (not live).
+    static func resolvedSurface(_ answer: Surface?, sharesNothing: Bool) -> Surface? {
+        guard let answer else { return nil }
+        return sharesNothing ? .window : answer
+    }
+
     // MARK: Answers
 
     /// Nothing holds the window down.

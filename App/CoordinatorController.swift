@@ -84,7 +84,7 @@ final class CoordinatorController: ObservableObject {
             if let url = await Self.boundedStop(recorder, seconds: 8) {
                 _ = adoptPendingClips(recordedAt: url.path)
                 Notifier.post(title: "Recording saved",
-                              body: "\(url.lastPathComponent) \u{2014} in Documents/Greenroom.")
+                              body: savedBody("\(url.lastPathComponent) \u{2014} in Documents/Greenroom."))
             }
             apply(.takeDroppedAtQuit)
         } else if let saving = savingTask {
@@ -2140,6 +2140,8 @@ final class CoordinatorController: ObservableObject {
     var soundLiveSince: Date?
     /// Record mode told the person about a silent mic for this take; the general warnings stay quiet after that.
     var recordPromptShown = false
+    /// Ends a Record-mode pre-check prompt that is waiting for an answer (the start was cancelled meanwhile).
+    var soundPromptCancel: (() -> Void)?
     /// Clicks and keys of the running recording; see `wireInputEvents`.
     private let inputEvents = InputEventTracker()
     /// The cameras the stage holds right now, while a session runs. Nil means
@@ -2713,7 +2715,7 @@ final class CoordinatorController: ObservableObject {
                         let marks = self.adoptPendingClips(recordedAt: url.path)
                         self.log("Recording saved: \(url.path)" + (marks > 0 ? " (\(marks) clip\(marks == 1 ? "" : "s") marked)" : ""))
                         Notifier.post(title: "Recording saved",
-                                      body: "\(url.lastPathComponent) \u{2014} in Documents/Greenroom.")
+                                      body: savedBody("\(url.lastPathComponent) \u{2014} in Documents/Greenroom."))
                         saved = url.path
                     } else {
                         self.log("Recording stopped, but no picture was written \u{2014} nothing was saved.")
@@ -2930,7 +2932,7 @@ final class CoordinatorController: ObservableObject {
     /// Counts down on screen, then returns true; false when it was cancelled
     /// (Esc, Cancel, the start shortcut again, or the session ending). Returns
     /// at once with true when the countdown is Off.
-    private func runRecordingCountdown() async -> Bool {
+    private func runRecordingCountdown(announceGo: Bool = true) async -> Bool {
         let seconds = recordingCountdownSeconds
         guard seconds > 0 else { return true }
         let token = UUID()
@@ -2944,7 +2946,7 @@ final class CoordinatorController: ObservableObject {
         if finished {
             countdownToken = nil
             // "Recording" on the island for a beat, then it retracts.
-            NotchStatusController.shared.countdownGo()
+            if announceGo { NotchStatusController.shared.countdownGo() }
         }
         recordingCountdown = nil
         return finished
@@ -3356,9 +3358,9 @@ final class CoordinatorController: ObservableObject {
                         log("Recording saved: \(path)" + (marks > 0 ? " (\(marks) clip\(marks == 1 ? "" : "s") marked)" : ""))
                         recordingFinished(path: path)
                         Notifier.post(title: "Recording saved",
-                                      body: marks > 0
+                                      body: savedBody(marks > 0
                                         ? "\(url.lastPathComponent) \u{2014} \(marks) clip\(marks == 1 ? "" : "s") marked."
-                                        : "\(url.lastPathComponent) \u{2014} in Documents/Greenroom.")
+                                        : "\(url.lastPathComponent) \u{2014} in Documents/Greenroom."))
                     } else {
                         log("Recording stopped.")
                     }
@@ -3615,18 +3617,34 @@ final class CoordinatorController: ObservableObject {
                         // The one place the recorder flow asks for the microphone (before the take, so it has an audio track).
                         await askForMicrophoneIfNeeded()
                         try Task.checkCancellation()
-                        let finished = await runRecordingCountdown()
+                        // The microphone opens now, so sound is checked during the countdown (never the meeting start).
+                        let probeStart = startSoundProbe()
+                        let finished = await runRecordingCountdown(announceGo: false)
                         try Task.checkCancellation()
+                        if finished, let probeStart {
+                            switch await preCheckRecordSound(since: probeStart) {
+                            case .ok, .recordAnyway:
+                                break
+                            case .fix(let verdict):
+                                fixMicrophone(for: verdict)
+                                log("Recording not started: the microphone sends no sound.")
+                                action = flow.handle(.cancelled)
+                                continue run
+                            case .cancelled:
+                                throw CancellationError()
+                            }
+                        }
+                        if finished, recordingCountdownSeconds > 0 { NotchStatusController.shared.countdownGo() }
                         action = flow.handle(finished ? .countdownFinished : .cancelled)
                     case .beginTake:
                         startReadiness.steps[1].state = .active
                         try await beginTakeOrThrow()
+                        recorder?.setMicProbe(false)   // the take holds the microphone now
                         startReadiness.steps[1].state = .done
                         action = flow.handle(.takeStarted)
                     case .finish:
                         // Every step settled: the island's "Live" beat, then it folds.
                         finishStartReadiness(liveConfirmed: isRecording)
-                        checkRecordModeSound()
                         break run
                     case .putAway:
                         log("Recording cancelled.")
@@ -3660,6 +3678,7 @@ final class CoordinatorController: ObservableObject {
     /// Puts the half-started picture away exactly as Stop would, so the next try
     /// begins clean and no camera stays open behind an abandoned attempt.
     private func abandonRecordFlow() async {
+        recorder?.setMicProbe(false)
         discardEmptySessionFolder()
         sessionFolder = nil
         sessionStartedAt = nil
@@ -3884,7 +3903,7 @@ final class CoordinatorController: ObservableObject {
                 let marks = adoptPendingClips(recordedAt: path)
                 log("Recording saved: \(path)" + (marks > 0 ? " (\(marks) clip\(marks == 1 ? "" : "s") marked)" : ""))
                 Notifier.post(title: "Recording saved",
-                              body: "\(url.lastPathComponent) \u{2014} in Documents/Greenroom.")
+                              body: savedBody("\(url.lastPathComponent) \u{2014} in Documents/Greenroom."))
                 saved = path
             } else {
                 log("Recording stopped, but no picture was written \u{2014} nothing was saved.")

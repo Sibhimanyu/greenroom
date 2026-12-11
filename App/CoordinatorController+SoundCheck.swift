@@ -13,9 +13,9 @@
 //  Where it shows:
 //   - Home's and the menu bar's Mic pill (`soundVerdict`, `SoundCheckRules.pillProblem`).
 //   - The island, while a take runs or a meeting is live (a toast you can click to fix).
-//   - Record mode: a prompt on the island, "Fix" / "Record anyway", right after the take begins
-//     when no sound arrives within `preCheckWait`. The island's start status outranks prompts, so
-//     it can only show once the start has finished; the take keeps rolling meanwhile.
+//   - Record mode: a real pre-check. The microphone opens when the countdown begins; if no sound has
+//     arrived when it ends (or within `preCheckWait` of opening), the island holds the take and
+//     asks "Fix" (cancels the start) or "Record anyway". The island's start status steps aside for it.
 //
 import AppKit
 import AVFoundation
@@ -67,7 +67,7 @@ extension CoordinatorController {
 
         let now = Date()
         let live = isRecording || (phase.stageLive && !phase.isRecordMode)
-        if live { if soundLiveSince == nil { soundLiveSince = now } } else { soundLiveSince = nil; recordPromptShown = false }
+        if live { if soundLiveSince == nil { soundLiveSince = now } } else { if soundLiveSince != nil { recordPromptShown = false }; soundLiveSince = nil }
         let pastGrace = isRecording || soundLiveSince.map { now.timeIntervalSince($0) >= SoundCheckRules.meetingGrace } == true
         let active = live && pastGrace && !recordPromptShown
         applyWarning(soundGate.feed(verdict, now: ProcessInfo.processInfo.systemUptime, active: active), verdict: verdict)
@@ -147,6 +147,13 @@ extension CoordinatorController {
         if let url = URL(string: address) { NSWorkspace.shared.open(url) }
     }
 
+    /// The "Recording saved" notification's body, with the take's sound note (no audio track, mic never sent
+    /// sound, dropouts) added when there is one.
+    func savedBody(_ base: String) -> String {
+        guard let note = recorder?.lastTakeSoundNote else { return base }
+        return base + " " + note
+    }
+
     // MARK: Record mode
 
     /// Record mode is the one place the recorder flow asks for the microphone: a take with no permission
@@ -157,34 +164,63 @@ extension CoordinatorController {
         _ = await AVCaptureDevice.requestAccess(for: .audio)
     }
 
-    /// After a Record-mode take begins: wait up to `preCheckWait` (plus the mic's own start) for the first
-    /// samples. Never blocks the take. No sound: the island asks, "Fix" or "Record anyway".
-    func checkRecordModeSound() {
-        recordPromptShown = false
-        Task { @MainActor [weak self] in
-            let startedAt = Date()
-            while let self, self.isRecording, self.recordOnlyActive {
-                let flow = self.recorder?.micFlow()
-                if flow?.gotSamples == true { return }
-                let verdict = self.currentSoundVerdict(noSamplesAfter: SoundCheckRules.preCheckWait)
-                let micTried = self.micState != .off
-                if SoundCheckRules.isProblem(verdict), micTried {
-                    self.showRecordSoundPrompt(verdict)
-                    return
-                }
-                if Date().timeIntervalSince(startedAt) > SoundCheckRules.preCheckWait + 2.5 { return }
-                try? await Task.sleep(nanoseconds: 100_000_000)
-            }
-        }
+    /// Opens the microphone for the pre-check (no take, no clip buffer). Returns when it opened, or nil
+    /// when there is no recorder or the microphone is turned off in Settings (nothing to check).
+    func startSoundProbe() -> Date? {
+        guard let recorder, micDeviceUID != nil else { return nil }
+        recorder.microphoneUID = micDeviceUID
+        recorder.setMicProbe(true)
+        return Date()
     }
 
-    private func showRecordSoundPrompt(_ verdict: SoundVerdict) {
-        recordPromptShown = true
-        log("Microphone check: \(SoundCheckRules.recordPromptTitle) (\(Self.soundLogLine(verdict))).")
+    enum PreCheckAnswer: Equatable { case ok, recordAnyway, fix(SoundVerdict), cancelled }
+
+    /// Record mode's pre-check, between the countdown and the take. Samples seen during the countdown pass
+    /// at once; a short or missing countdown gets up to `preCheckWait` from when the mic opened. No sound:
+    /// the island holds the take and asks, "Fix" (cancels the start) or "Record anyway".
+    func preCheckRecordSound(since probeStart: Date) async -> PreCheckAnswer {
+        var verdict = SoundVerdict.notSendingSound
+        while !Task.isCancelled {
+            if recorder?.micFlow()?.gotSamples == true { return .ok }
+            let v = currentSoundVerdict(noSamplesAfter: SoundCheckRules.preCheckWait)
+            // A problem is believed once the microphone has really been tried (the state moved off "off").
+            if SoundCheckRules.isProblem(v), micState != .off { verdict = v; break }
+            // The microphone never answered at all: treat it as sending nothing.
+            if Date().timeIntervalSince(probeStart) > SoundCheckRules.preCheckWait + 2.5 { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        if Task.isCancelled { return .cancelled }
+        log("Microphone check before recording: \(Self.soundLogLine(verdict))")
+        let answer = await askAboutRecordSound(verdict)
+        if answer == .recordAnyway { recordPromptShown = true }   // no second warning for this take
+        return answer
+    }
+
+    private func askAboutRecordSound(_ verdict: SoundVerdict) async -> PreCheckAnswer {
+        // The island's start status outranks a prompt, so it steps aside; the next step re-opens it.
+        NotchStatusController.shared.clear()
         let prompt = IslandPrompt(title: SoundCheckRules.recordPromptTitle, detail: SoundCheckRules.recordPromptDetail,
-                                  help: nil, uploadTitle: "Fix", style: .warning, dismissTitle: "Record anyway")
-        NotchStatusController.shared.showPrompt(prompt,
-            onUpload: { [weak self] in self?.fixMicrophone(for: verdict) },
-            onDismiss: { })
+                                  help: nil, uploadTitle: "Fix", timeout: 600, style: .warning, dismissTitle: "Record anyway")
+        final class Once { var done = false }
+        let once = Once()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { (cont: CheckedContinuation<PreCheckAnswer, Never>) in
+                let finish: (PreCheckAnswer) -> Void = { [weak self] answer in
+                    guard !once.done else { return }
+                    once.done = true
+                    self?.soundPromptCancel = nil
+                    cont.resume(returning: answer)
+                }
+                soundPromptCancel = {
+                    NotchStatusController.shared.removePrompt(prompt.id)
+                    finish(.cancelled)
+                }
+                NotchStatusController.shared.showPrompt(prompt,
+                    onUpload: { finish(.fix(verdict)) },
+                    onDismiss: { finish(.recordAnyway) })
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.soundPromptCancel?() }
+        }
     }
 }

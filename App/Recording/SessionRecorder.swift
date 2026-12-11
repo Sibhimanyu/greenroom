@@ -145,6 +145,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     private var bufferSeconds = 300
     private var lastDiskCheck = Date.distantPast
     private var micRunning = false
+    /// The microphone is wanted for a check before any take or buffer needs it (Record mode's pre-check).
+    private var micProbe = false
     private var micStarting = false
     /// Bumped for every start attempt; an answer from an older attempt is ignored.
     private var micGeneration = 0
@@ -516,6 +518,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         // stop that is closing the microphone on another thread.
         lock.lock()
         let needed = recordingActive || bufferActive
+        let micNeeded = needed || micProbe
         var attach = false, detach = false, micOn = false, micOff = false
         if needed, !attached { attached = true; attach = true }
         else if !needed, attached { attached = false; detach = true }
@@ -523,9 +526,9 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         // refused start must stay retryable. `micStarting` keeps two callers
         // from opening it at once.
         let configured = microphoneUID != nil
-        if MicRules.shouldStart(needed: needed, configured: configured, running: micRunning || micStarting) {
+        if MicRules.shouldStart(needed: micNeeded, configured: configured, running: micRunning || micStarting) {
             micStarting = true; micOn = true; micGeneration += 1
-        } else if MicRules.shouldStop(needed: needed, running: micRunning || micStarting) {
+        } else if MicRules.shouldStop(needed: micNeeded, running: micRunning || micStarting) {
             micRunning = false; micStarting = false; micOff = true; micGeneration += 1
         }
         let uid = MicRules.effectiveUID(chosen: microphoneUID, fellBack: micFellBack)
@@ -604,6 +607,16 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
             guard let since = flowRunningSince else { return nil }
             return (now - max(flowLastSample ?? since, since), now - max(flowLastLoud ?? since, since), flowLevelDB, flowLastSample != nil)
         }
+    }
+
+    /// Opens (or lets go of) the microphone with no take and no clip buffer, to check that sound arrives
+    /// before a take rolls. A take that starts meanwhile keeps the same open mic.
+    func setMicProbe(_ on: Bool) {
+        lock.lock()
+        let changed = micProbe != on
+        micProbe = on
+        lock.unlock()
+        if changed { syncPlumbing() }
     }
 
     private func beginTakeSoundCheck() {
@@ -719,7 +732,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     /// come back. Never prompts.
     private func updateMicPoll() {
         lock.lock()
-        let needed = recordingActive || bufferActive
+        let needed = recordingActive || bufferActive || micProbe
         let want = MicRules.shouldPoll(needed: needed, configured: microphoneUID != nil,
                                        running: micRunning || micStarting)
         var stale: DispatchSourceTimer?

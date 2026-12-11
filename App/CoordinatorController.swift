@@ -870,6 +870,7 @@ final class CoordinatorController: ObservableObject {
         let revoked = await zoomUser.signOut()
         scheduledMeetings = []
         personalRoom = nil
+        zoomAccount = nil
         prefetchedZAK = nil
         return revoked
     }
@@ -1913,16 +1914,25 @@ final class CoordinatorController: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
 
-        // Heresay reports say who sent them: the Zoom name and email while signed in
-        // (this fires once at launch for a restored sign-in), cleared on sign-out.
+        // Heresay reports say who sent them: the Sign in with Zoom profile when signed in
+        // (fires once at launch for a restored sign-in), else the own-apps account from
+        // GET /users/me (once Home first loads the list), else nobody.
         zoomUser.$profile
-            .sink { profile in
-                let name = profile?.name.trimmingCharacters(in: .whitespaces) ?? ""
-                let email = profile?.email.trimmingCharacters(in: .whitespaces) ?? ""
-                if name.isEmpty && email.isEmpty {
+            .combineLatest($zoomAccount)
+            .sink { profile, account in
+                func clean(_ s: String?) -> String? {
+                    let t = s?.trimmingCharacters(in: .whitespaces) ?? ""
+                    return t.isEmpty ? nil : t
+                }
+                var name = clean(profile?.name), email = clean(profile?.email)
+                if name == nil && email == nil {
+                    name = clean(account?.name)
+                    email = clean(account?.email)
+                }
+                if name == nil && email == nil {
                     Heresay.identify()
                 } else {
-                    Heresay.identify(label: name.isEmpty ? nil : name, email: email.isEmpty ? nil : email)
+                    Heresay.identify(label: name, email: email)
                 }
             }
             .store(in: &cancellables)
@@ -5168,6 +5178,9 @@ final class CoordinatorController: ObservableObject {
     /// The account's personal room (PMI), pinned first on the My Meetings list.
     /// nil without the scope or a PMI: the list works without it.
     @Published private(set) var personalRoom: ZoomPersonalRoom?
+    /// Who the own-Zoom-apps account is (GET /users/me, read with the room); nil until
+    /// that answers and after sign-out. Feeds Heresay's sender when Sign in with Zoom is not used.
+    @Published private(set) var zoomAccount: ZoomPersonalRoom.Account?
     @Published private(set) var isLoadingScheduled = false
 
     /// What the My Meetings picker lists: the personal room first, then the meetings.
@@ -5186,8 +5199,12 @@ final class CoordinatorController: ObservableObject {
         Task {
             // Its own call, so a missing user scope never costs the list.
             switch await access.personalRoom() {
-            case .room(let room): personalRoom = room
-            case .noRoom: personalRoom = nil
+            case .room(let room, let account):
+                personalRoom = room
+                zoomAccount = account
+            case .noRoom(let account):
+                personalRoom = nil
+                zoomAccount = account
             case .missingScope:
                 personalRoom = nil
                 log("Your personal room isn\u{2019}t listed: Zoom didn\u{2019}t allow reading it. Check Zoom setup shows the permission to add.")

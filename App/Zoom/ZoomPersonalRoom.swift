@@ -35,18 +35,33 @@ struct ZoomPersonalRoom: Equatable, Hashable {
     static let note = "Always the same link"
     static let help = "Your Zoom account\u{2019}s fixed meeting room. Anyone with the link can try to join while it\u{2019}s open, so keep the waiting room or a passcode on in Zoom."
 
-    /// What GET /users/me said about the room.
+    /// Who the account is, from the same GET /users/me answer. Plain strings
+    /// (either may be empty); it never depends on the account having a PMI.
+    struct Account: Equatable {
+        let name: String
+        let email: String
+        var isEmpty: Bool { name.isEmpty && email.isEmpty }
+    }
+
+    /// What GET /users/me said about the room, and about whose account it is.
     enum Lookup: Equatable {
-        case room(ZoomPersonalRoom)
+        case room(ZoomPersonalRoom, Account)
         /// Answered, but no PMI (Zoom sometimes sends pmi 0).
-        case noRoom
+        case noRoom(Account)
         /// The token lacks the scope: no entry; Check Zoom setup names it.
         case missingScope
         case failed(String)
 
         var room: ZoomPersonalRoom? {
-            if case .room(let room) = self { return room }
+            if case .room(let room, _) = self { return room }
             return nil
+        }
+
+        var account: Account? {
+            switch self {
+            case .room(_, let account), .noRoom(let account): return account
+            case .missingScope, .failed: return nil
+            }
         }
     }
 
@@ -71,6 +86,19 @@ struct ZoomPersonalRoom: Equatable, Hashable {
         return ZoomPersonalRoom(number: number, joinURL: url, hostName: name)
     }
 
+    /// The account's name and email from a GET /users/me body. The name is the
+    /// display name, or first and last when that is empty.
+    static func account(user json: [String: Any]) -> Account {
+        let first = json["first_name"] as? String ?? ""
+        let last = json["last_name"] as? String ?? ""
+        let display = (json["display_name"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        let name = display.isEmpty
+            ? [first, last].filter { !$0.isEmpty }.joined(separator: " ")
+            : display
+        let email = (json["email"] as? String ?? "").trimmingCharacters(in: .whitespaces)
+        return Account(name: name.trimmingCharacters(in: .whitespaces), email: email)
+    }
+
     /// One HTTP answer from GET /users/me, as the list needs it.
     static func lookup(status: Int, body: Data) -> Lookup {
         let text = String(decoding: body, as: UTF8.self)
@@ -81,7 +109,8 @@ struct ZoomPersonalRoom: Equatable, Hashable {
         guard let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else {
             return .failed("Zoom\u{2019}s answer wasn\u{2019}t a user.")
         }
-        return parse(user: json).map(Lookup.room) ?? .noRoom
+        let account = account(user: json)
+        return parse(user: json).map { Lookup.room($0, account) } ?? .noRoom(account)
     }
 
     /// The number as Zoom writes it: 354 247 1135 (10 digits), 978 9194 3927 (11), 123 456 789 (9).

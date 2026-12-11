@@ -377,7 +377,7 @@ enum ZoomServerToServerClient {
     /// The account's personal room (PMI) from GET /users/me. Never throws: a
     /// missing `user:read:user:admin` scope or any failure just means no entry.
     static func personalRoom(accountID: String, clientID: String, clientSecret: String) async -> ZoomPersonalRoom.Lookup {
-        guard let url = URL(string: "https://api.zoom.us/v2/users/me") else { return .noRoom }
+        guard let url = URL(string: "https://api.zoom.us/v2/users/me") else { return .failed("Bad URL") }
         do {
             let (data, response) = try await authorized(accountID: accountID, clientID: clientID, clientSecret: clientSecret) { token in
                 var request = URLRequest(url: url)

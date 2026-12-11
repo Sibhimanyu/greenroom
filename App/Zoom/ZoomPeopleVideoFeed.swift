@@ -51,15 +51,46 @@ extension PeopleTier {
 }
 
 final class ZoomPeopleVideoFeed {
-    /// A frame, on an SDK thread. Never block in it.
-    var onFrame: ((PeopleFrame) -> Void)?
-    /// A person's camera turned on (true) or off (false). SDK thread.
-    var onCameraChange: ((UInt32, Bool) -> Void)?
-    /// Zoom would not give this person's (or the share's) video after all retries,
-    /// with why. Called once per source, on the main thread.
-    var onRefused: ((UInt32, String) -> Void)?
-    /// A frame that could not be copied (no buffer, odd planes). SDK thread.
-    var onDropped: ((UInt32) -> Void)?
+    /// One user of the feed (the director, the debug probe). Several may listen at once; the feed
+    /// runs while any does.
+    struct Listener {
+        /// A frame, on an SDK thread. Never block in it.
+        var onFrame: ((PeopleFrame) -> Void)?
+        /// A person's camera turned on (true) or off (false). SDK thread.
+        var onCameraChange: ((UInt32, Bool) -> Void)?
+        /// Zoom would not give this person's (or the share's) video after all retries,
+        /// with why. Called once per source, on the main thread.
+        var onRefused: ((UInt32, String) -> Void)?
+        /// A frame that could not be copied (no buffer, odd planes). SDK thread.
+        var onDropped: ((UInt32) -> Void)?
+    }
+
+    private var book = ListenerBook<Listener>()
+
+    /// Main thread. Adds a listener; the first one starts the feed. Keep the token to remove it.
+    func addListener(_ listener: Listener) -> Int {
+        lock.lock()
+        let added = book.add(listener)
+        lock.unlock()
+        if added.isFirst { start() }
+        return added.token
+    }
+
+    /// Main thread. Removes a listener; the last one stops the feed (renderers destroyed).
+    /// A token already gone (the feed was stopped) does nothing.
+    func removeListener(_ token: Int) {
+        lock.lock()
+        let last = book.remove(token)
+        lock.unlock()
+        if last { stop() }
+    }
+
+    func hasListener(_ token: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return book.contains(token)
+    }
+
+    private var listeners: [Listener] { lock.lock(); defer { lock.unlock() }; return book.values }
 
     fileprivate final class Track: NSObject, ZoomSDKRendererDelegate {
         let id: UInt32
@@ -73,8 +104,8 @@ final class ZoomPeopleVideoFeed {
 
         init(id: UInt32, isShare: Bool, feed: ZoomPeopleVideoFeed) { self.id = id; self.isShare = isShare; self.feed = feed }
 
-        func onSubscribedUserDataOn() { if !isShare { feed?.onCameraChange?(id, true) } }
-        func onSubscribedUserDataOff() { if !isShare { feed?.onCameraChange?(id, false) } }
+        func onSubscribedUserDataOn() { if !isShare { feed?.listeners.forEach { $0.onCameraChange?(id, true) } } }
+        func onSubscribedUserDataOff() { if !isShare { feed?.listeners.forEach { $0.onCameraChange?(id, false) } } }
         func onRawDataReceived(_ data: ZoomSDKYUVRawDataI420?) { feed?.receive(data, from: self) }
         func onSubscribedUserLeft() {}
         func onRendererBeDestroyed() {}
@@ -94,17 +125,18 @@ final class ZoomPeopleVideoFeed {
 
     var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return running }
 
-    /// Main thread. Frames flow once `sync` names someone.
-    func start() {
+    /// Frames flow once `sync` names someone.
+    private func start() {
         guard !started else { return }
         started = true
         lock.lock(); running = true; lock.unlock()
         Self.note("on.")
     }
 
-    /// Main thread. Safe to call again and when nothing runs.
+    /// Main thread. Stops the feed for everyone and forgets every listener (the meeting ended). Safe to call
+    /// again and when nothing runs.
     func stop() {
-        lock.lock(); running = false; pool = nil; poolSize = (0, 0); lock.unlock()
+        lock.lock(); running = false; book.removeAll(); pool = nil; poolSize = (0, 0); lock.unlock()
         guard started || !people.isEmpty || share != nil else { return }
         started = false
         for track in Array(people.values) { release(track) }
@@ -184,7 +216,7 @@ final class ZoomPeopleVideoFeed {
         if track.attempts > PeopleRules.retryLimit {
             guard !track.gaveUp else { return }
             track.gaveUp = true
-            onRefused?(track.id, why)
+            listeners.forEach { $0.onRefused?(track.id, why) }
             return
         }
         let work = DispatchWorkItem { [weak self, weak track] in
@@ -218,7 +250,7 @@ final class ZoomPeopleVideoFeed {
     fileprivate func receive(_ data: ZoomSDKYUVRawDataI420?, from track: Track) {
         guard isRunning, let data, let y = data.getYBuffer(), let u = data.getUBuffer(), let v = data.getVBuffer() else { return }
         let width = Int(data.getStreamWidth()), height = Int(data.getStreamHeight())
-        guard width > 0, height > 0 else { onDropped?(track.id); return }
+        guard width > 0, height > 0 else { listeners.forEach { $0.onDropped?(track.id) }; return }
         // The header (ZoomSDKRenderer.h) has no stride or linesize accessor, only `getBufferLen`, so a
         // padded frame can only be told apart by its length. Refuse it rather than copy it skewed.
         guard DirectorRules.i420IsTightlyPacked(width: width, height: height, bufferLength: Int(data.getBufferLen())) else {
@@ -226,7 +258,7 @@ final class ZoomPeopleVideoFeed {
                 loggedPadding = true
                 Self.note("frame \(width)x\(height) has buffer length \(data.getBufferLen()), not tightly packed; dropped.")
             }
-            onDropped?(track.id); return
+            listeners.forEach { $0.onDropped?(track.id) }; return
         }
         let arrival = CMClockGetTime(CMClockGetHostTimeClock())
 
@@ -247,7 +279,7 @@ final class ZoomPeopleVideoFeed {
 
         var buffer: CVPixelBuffer?
         guard let source, CVPixelBufferPoolCreatePixelBuffer(nil, source, &buffer) == kCVReturnSuccess, let buffer else {
-            onDropped?(track.id); return
+            listeners.forEach { $0.onDropped?(track.id) }; return
         }
         CVPixelBufferLockBaseAddress(buffer, [])
         Self.copyPlane(from: y, width: width, rows: height, into: buffer, plane: 0)
@@ -256,8 +288,9 @@ final class ZoomPeopleVideoFeed {
         Self.copyPlane(from: v, width: cw, rows: ch, into: buffer, plane: 2)
         CVPixelBufferUnlockBaseAddress(buffer, [])
 
-        onFrame?(PeopleFrame(userID: track.id, isShare: track.isShare, pixelBuffer: buffer,
-                             hostTime: arrival, width: width, height: height))
+        let frame = PeopleFrame(userID: track.id, isShare: track.isShare, pixelBuffer: buffer,
+                                hostTime: arrival, width: width, height: height)
+        for l in listeners { l.onFrame?(frame) }
     }
 
     private static func copyPlane(from source: UnsafeMutablePointer<CChar>, width: Int, rows: Int, into buffer: CVPixelBuffer, plane: Int) {

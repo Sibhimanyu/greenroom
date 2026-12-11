@@ -2166,6 +2166,8 @@ final class CoordinatorController: ObservableObject {
     /// The recording panel (P7) is open; its previews need the people feed (R12.5).
     @Published var directorPanelOpen = false { didSet { if oldValue != directorPanelOpen { syncDirectorFeed() } } }
     var directorTimer: Timer?
+    /// The director's listener on Zoom's people feed (shared with the debug probe).
+    var directorFeedToken: Int?
     /// The camera as a floating bubble on the shared display (CoordinatorController+Presence.swift).
     let presenceBubble = PresenceBubble()
     /// "Hide my bubble" in the control bar and the Meeting window: the floating
@@ -2417,7 +2419,8 @@ final class CoordinatorController: ObservableObject {
         speakerTileQuickHidden = sessionTemplate.map { layoutEngine.startsHidden($0) } ?? false
         // The Meeting window opens at Start only where the layout places a Meeting
         // piece; otherwise the Bar is the surface (MeetingSurface.wentLive).
-        meetingWindowWanted = layoutPlacesMeeting
+        meetingWindowWanted = MeetingSurface.windowWantedAtStart(layoutPlacesMeeting: layoutPlacesMeeting,
+                                                                 sharesNothing: shareTarget.sharesNothing)
         MeetingViewWindows.reset()
         MeetingViewWindows.layoutActive = sessionArranges
         if let template = sessionTemplate, !layoutEngine.viewPieces(template).isEmpty {
@@ -2549,7 +2552,8 @@ final class CoordinatorController: ObservableObject {
                 if !sessionArranges {
                     ensureMeetingControls()
                     // The follow loop still runs: it feeds the window once it is asked for.
-                    meetingWindowWanted = false
+                    // Nothing shared: the window is the surface, so it stays wanted (R11.2).
+                    meetingWindowWanted = shareTarget.sharesNothing
                     startCustomUIGridFollow()
                 }
                 // The bar is the surface of last resort, so a live meeting always has

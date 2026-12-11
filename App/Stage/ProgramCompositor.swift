@@ -26,10 +26,13 @@
 //     card (R13.2).
 //   - the Stage as a whole: the Stage frame.
 //
-//  Layers (docs/specs/recording-layers.md) still come from the Stage: this class
-//  is a `StageLayerSource` that hands the recorder's layer sink to the Stage, so
-//  a layer and the MP4 frame of one tick keep the same stamp (the program frame
-//  carries the Stage frame's own time).
+//  Layers (docs/specs/recording-layers.md) still come from the Stage's own layer feed,
+//  but the recorder takes them from here: this class is a `StageLayerSource` and
+//  relays each `StageLayerFrame` to its own layer sinks. On My stage the relay is
+//  immediate (same queue and order as before the program existed). On a drawn shot
+//  it is queued behind the program frame of the same tick on the program queue, so a
+//  layer never reaches the writer before its own MP4 frame. The layer keeps the
+//  Stage's stamp, and the program frame carries the same time.
 //
 //  The program attaches to the Stage only while it has a sink of its own, so a
 //  Stage with nothing to feed keeps its early return.
@@ -41,7 +44,7 @@ import CoreMedia
 import CoreVideo
 import Foundation
 
-final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSource, StageLayerSink {
+final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSource, StageLayerSink, StageDropCounting {
     typealias Upstream = StageFrameSource & StageLayerSource
 
     let outputSize = DirectorRules.programSize
@@ -55,6 +58,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
 
     private weak var upstream: Upstream?
     private let sinks = StageSinkList()
+    private let layerSinks = StageLayerSinkList()
     private let queue = DispatchQueue(label: "greenroom.stage.program", qos: .userInteractive)
     private let context: CIContext
     private let pool: StageBufferPool?
@@ -79,8 +83,9 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private var onCamera: [UInt32] = []
     private var names: [UInt32: String] = [:]
     private var ownerName = "You"
-    private var busy = false
-    private var dirty = false
+    private var backlog = RenderBacklog()
+    /// The newest Stage tick was drawn here (not passed through): its layer waits behind the picture.
+    private var tickWasDrawn = false
 
     // Render queue only.
     private var cards: [String: CIImage] = [:]
@@ -110,8 +115,12 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
 
     // MARK: StageLayerSource (handed to the Stage)
 
-    func addLayerSink(_ sink: StageLayerSink) { upstream?.addLayerSink(sink) }
-    func removeLayerSink(_ sink: StageLayerSink) { upstream?.removeLayerSink(sink) }
+    func addLayerSink(_ sink: StageLayerSink) { layerSinks.add(sink); syncAttachment() }
+    func removeLayerSink(_ sink: StageLayerSink) { layerSinks.remove(sink); syncAttachment() }
+
+    /// Frames the program never drew because a newer Stage frame replaced them while it was busy
+    /// (R12.3). Always 0 on My stage, which forwards every frame. Any thread.
+    var framesMerged: Int { lock.lock(); defer { lock.unlock() }; return backlog.merged }
 
     // MARK: Controls (any thread)
 
@@ -127,7 +136,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let shown = dwell.shown
         lock.unlock()
         syncAttachment()
-        onCut?(next, shown)
+        if DirectorRules.notesShotEvent(.shotChanged, shot: next) { onCut?(next, shown) }
     }
 
     var currentShot: Shot { lock.lock(); defer { lock.unlock() }; return shot }
@@ -167,7 +176,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let cut = feedDwell(now: now)
         let shotNow = shot
         lock.unlock()
-        if let cut { onCut?(shotNow, cut) }
+        if let cut, DirectorRules.notesShotEvent(.speakerChanged, shot: shotNow) { onCut?(shotNow, cut) }
     }
 
     /// Detach from the Stage and drop everything held.
@@ -184,9 +193,10 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private func syncAttachment() {
         lock.lock()
         let wantsStage = !sinks.isEmpty
-        // The owner's camera and screen come from the Stage's layer feed, wanted whenever a drawn shot
-        // (or a fade out of one) may use them; My stage alone never asks the Stage for it.
-        let wantsLayers = wantsStage && (shot != .myStage || fadeFrom != nil)
+        // The Stage's layer feed is wanted whenever a drawn shot (or a fade out of one) may use the owner's
+        // camera and screen, and whenever a layer sink of ours (the recorder) needs it relayed; My stage
+        // with no such sink never asks the Stage for it.
+        let wantsLayers = wantsStage && (shot != .myStage || fadeFrom != nil || !layerSinks.isEmpty)
         let attachStage = wantsStage && !attachedToStage
         let detachStage = !wantsStage && attachedToStage
         let attachLayers = wantsLayers && !layersAttached
@@ -215,22 +225,35 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     func stageDidRender(_ frame: CVPixelBuffer, at time: CMTime) {
         lock.lock()
         latestStage = (frame, time)
-        if shot == .myStage, fadeFrom == nil, !busy {
+        if shot == .myStage, fadeFrom == nil, !backlog.isBusy {
             // The default: the Stage's buffer, handed on as it is.
+            tickWasDrawn = false
             lock.unlock()
             sinks.deliver(frame, at: time)
             return
         }
-        if busy { dirty = true; lock.unlock(); return }
-        busy = true
+        tickWasDrawn = true
+        let arrival = backlog.arrive()
         lock.unlock()
-        queue.async { [self] in renderLoop() }
+        if arrival == .render { queue.async { [self] in renderLoop() } }
     }
 
     // MARK: StageLayerSink (the Stage's render queue)
 
     func stageDidCompose(_ frame: StageLayerFrame) {
-        lock.lock(); layerFrame = frame; lock.unlock()
+        lock.lock()
+        layerFrame = frame
+        let drawn = tickWasDrawn
+        lock.unlock()
+        switch DirectorRules.layerRelay(tickWasDrawn: drawn) {
+        case .now:
+            layerSinks.deliver(frame)
+        case .afterProgramFrame:
+            // The program queue is serial: this block runs after the render pass its own tick started
+            // (or the pass already running that takes this tick's frame as the newest), so the layer
+            // follows the picture, or follows its drop.
+            queue.async { [self] in layerSinks.deliver(frame) }
+        }
     }
 
     // MARK: Render (own queue)
@@ -239,10 +262,9 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         while true {
             renderOnce()
             lock.lock()
-            if dirty { dirty = false; lock.unlock(); continue }
-            busy = false
+            let again = backlog.finished()
             lock.unlock()
-            return
+            if !again { return }
         }
     }
 

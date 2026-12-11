@@ -46,7 +46,7 @@ enum MeetingSurfaceOwner {
     /// Tells the model, then draws what it says.
     static func send(_ event: MeetingSurface.Event) {
         let before = model
-        model.apply(event)
+        model.apply(event, sharesNothing: coordinator?.shareTarget.sharesNothing ?? false)
         guard model != before else { return }
         if model.isSettling { armSettle() } else { disarmSettle() }
         if model.isMorphing { queueMorphFinishIfNoneRuns() }

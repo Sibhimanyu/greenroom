@@ -305,6 +305,73 @@ final class DirectorRulesTests: XCTestCase {
         XCTAssertEqual(Set(Shot.allShotsForTest.map(\.timelineName)).count, 6)
     }
 
+    // MARK: P6 review fixes
+
+    func testShotEventsStaySilentOnTheDefaultPath() {
+        // Spec: studio-recording R12.2 (My stage: the layer timeline is exactly as before)
+        typealias C = DirectorRules.ShotEventCause
+        XCTAssertFalse(DirectorRules.notesShotEvent(.speakerChanged, shot: .myStage))
+        XCTAssertFalse(DirectorRules.notesShotEvent(.takeStart, shot: .myStage))
+        XCTAssertTrue(DirectorRules.notesShotEvent(.shotChanged, shot: .myStage))
+        XCTAssertTrue(DirectorRules.notesShotEvent(.speakerChanged, shot: .activeSpeaker))
+        XCTAssertFalse(DirectorRules.notesShotEvent(.speakerChanged, shot: .everyone))
+        XCTAssertFalse(DirectorRules.notesShotEvent(.speakerChanged, shot: .onePerson(3)))
+        XCTAssertTrue(DirectorRules.notesShotEvent(.takeStart, shot: .everyone))
+        XCTAssertTrue(DirectorRules.notesShotEvent(.takeStart, shot: .activeSpeaker))
+    }
+
+    func testRenderBacklogCountsOnlyFramesLost() {
+        // Spec: studio-recording R12.3 (the program never blocks the Stage; what it skips is counted)
+        var b = RenderBacklog()
+        XCTAssertFalse(b.isBusy)
+        XCTAssertEqual(b.arrive(), .render)
+        XCTAssertTrue(b.isBusy)
+        XCTAssertEqual(b.arrive(), .waitsForNext)   // kept for the next pass: not lost
+        XCTAssertEqual(b.merged, 0)
+        XCTAssertEqual(b.arrive(), .replacesWaiting) // the waiting one is never drawn: lost
+        XCTAssertEqual(b.arrive(), .replacesWaiting)
+        XCTAssertEqual(b.merged, 2)
+        XCTAssertTrue(b.finished())                  // one more pass for the newest
+        XCTAssertTrue(b.isBusy)
+        XCTAssertFalse(b.finished())
+        XCTAssertFalse(b.isBusy)
+        XCTAssertEqual(b.arrive(), .render)
+        XCTAssertEqual(b.merged, 2)
+    }
+
+    func testLayersFollowTheirOwnPictureOnDrawnShots() {
+        // Spec: studio-recording R12.2 (My stage keeps today's order), R15 (a layer never beats its picture)
+        XCTAssertEqual(DirectorRules.layerRelay(tickWasDrawn: false), .now)
+        XCTAssertEqual(DirectorRules.layerRelay(tickWasDrawn: true), .afterProgramFrame)
+    }
+
+    func testDropWordsIncludeTheProgram() {
+        // Spec: studio-recording R12.3
+        XCTAssertEqual(DirectorRules.dropReasons(busy: 0, programBusy: 0, notReady: 0), [])
+        XCTAssertEqual(DirectorRules.dropReasons(busy: 2, programBusy: 0, notReady: 1),
+                       ["2 because the picture arrived faster than it could be handed over", "1 because the encoder was not ready"])
+        XCTAssertEqual(DirectorRules.dropReasons(busy: 0, programBusy: 3, notReady: 0),
+                       ["3 because the program picture was still being drawn"])
+    }
+
+    func testListenerBookStartsOnFirstStopsOnLast() {
+        // Spec: studio-recording P2/P6 (the probe and the director share one feed)
+        var book = ListenerBook<String>()
+        let a = book.add("director")
+        XCTAssertTrue(a.isFirst)
+        let b = book.add("probe")
+        XCTAssertFalse(b.isFirst)
+        XCTAssertNotEqual(a.token, b.token)
+        XCTAssertEqual(book.values.sorted(), ["director", "probe"])
+        XCTAssertFalse(book.remove(a.token))
+        XCTAssertFalse(book.contains(a.token))
+        XCTAssertTrue(book.contains(b.token))
+        XCTAssertFalse(book.remove(a.token))   // already gone: nothing changes
+        XCTAssertTrue(book.remove(b.token))
+        XCTAssertTrue(book.isEmpty)
+        XCTAssertTrue(book.add("again").isFirst)
+    }
+
     func testNothingShareNeverCollapses() {
         // Spec: studio-recording R11.2
         XCTAssertFalse(MeetingSurface.mayCollapse(sharesNothing: true))

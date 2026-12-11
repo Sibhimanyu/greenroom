@@ -27,6 +27,7 @@ final class PeopleVideoProbe {
     }
 
     private var client: ZoomMeetingSDKClient?
+    private var feedToken: Int?
     private var timer: Timer?
     private let lock = NSLock()
     private var stats: [UInt32: Stats] = [:]   // key: user id, or share source id
@@ -44,14 +45,15 @@ final class PeopleVideoProbe {
         guard !client.meetingRoster().isEmpty else { Self.log("not in a meeting"); return }
         self.client = client
         let feed = client.peopleFeed
-        feed.onFrame = { [weak self] f in self?.with(f.userID, share: f.isShare) { $0.frames += 1; $0.width = f.width; $0.height = f.height } }
-        feed.onDropped = { [weak self] id in self?.with(id, share: nil) { $0.dropped += 1 } }
-        feed.onCameraChange = { [weak self] id, on in self?.with(id, share: false) { $0.cameraOn = on } }
-        feed.onRefused = { [weak self] id, why in
+        var mine = ZoomPeopleVideoFeed.Listener()
+        mine.onFrame = { [weak self] f in self?.with(f.userID, share: f.isShare) { $0.frames += 1; $0.width = f.width; $0.height = f.height } }
+        mine.onDropped = { [weak self] id in self?.with(id, share: nil) { $0.dropped += 1 } }
+        mine.onCameraChange = { [weak self] id, on in self?.with(id, share: false) { $0.cameraOn = on } }
+        mine.onRefused = { [weak self] id, why in
             self?.with(id, share: nil) { $0.refusals += 1 }
             Self.log("user/source \(id) refused for good: \(why)")
         }
-        feed.start()
+        feedToken = feed.addListener(mine)
         syncNow()
         windowStart = Date()
         Self.log("started")
@@ -62,10 +64,9 @@ final class PeopleVideoProbe {
 
     private func stop() {
         timer?.invalidate(); timer = nil
-        if let feed = client?.peopleFeed {
-            feed.stop()
-            feed.onFrame = nil; feed.onDropped = nil; feed.onCameraChange = nil; feed.onRefused = nil
-        }
+        // Only this probe's listener goes; the feed stops by itself when it was the last one.
+        if let feed = client?.peopleFeed, let token = feedToken { feed.removeListener(token) }
+        feedToken = nil
         lock.lock(); stats = [:]; shareIDs = []; lock.unlock()
         client = nil
         Self.log("stopped")

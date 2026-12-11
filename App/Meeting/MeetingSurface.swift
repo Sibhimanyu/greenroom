@@ -93,6 +93,12 @@ struct MeetingSurface: Hashable {
     /// R11.2: nothing sends the live surface down to the Bar while the share is Nothing.
     static func mayCollapse(sharesNothing: Bool) -> Bool { !sharesNothing }
 
+    /// R11.2: the Meeting window is wanted from the first moment live: the layout places one, or the
+    /// share is Nothing (so the follow loop opens it and nothing sends it to the Bar meanwhile).
+    static func windowWantedAtStart(layoutPlacesMeeting: Bool, sharesNothing: Bool) -> Bool {
+        layoutPlacesMeeting || sharesNothing
+    }
+
     // MARK: Answers
 
     /// Nothing holds the window down.
@@ -147,7 +153,10 @@ struct MeetingSurface: Hashable {
 
     // MARK: Events
 
-    mutating func apply(_ event: Event) {
+    /// `sharesNothing` (R11.2): while the share is Nothing the window is the surface, so nothing that
+    /// would put it away is taken: a code close, the speaker tile's hide, a minimise (which just
+    /// minimises the window, no Bar), a collapse, the close sheet's shrink. Going live lands on the window.
+    mutating func apply(_ event: Event, sharesNothing: Bool = false) {
         if event == .sessionEnded || event == .closeEnd || event == .closeLeave {
             self = MeetingSurface()
             return
@@ -160,6 +169,15 @@ struct MeetingSurface: Hashable {
         }
         guard phase != .idle else { return }
 
+        if !Self.mayCollapse(sharesNothing: sharesNothing) {
+            switch event {
+            case .collapse, .windowClosedByCode, .tileHidden, .minimised: return
+            case .closeShrink: askingToClose = false; return
+            case .toggle where windowIsUp: return
+            default: break
+            }
+        }
+
         let before = surface
         var kind = Change.immediate
 
@@ -167,7 +185,7 @@ struct MeetingSurface: Hashable {
         case .wentLiveOnBar, .wentLiveOnWindow:
             guard phase == .starting else { return }
             phase = .live
-            collapsed = event == .wentLiveOnBar
+            collapsed = event == .wentLiveOnBar && Self.mayCollapse(sharesNothing: sharesNothing)
             closedByCode = false
             kind = .morph
         case .collapse:

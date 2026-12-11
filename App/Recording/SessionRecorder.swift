@@ -116,6 +116,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     private var bufferActive = false
     private var pendingFrames = 0
     private var droppedBusy = 0
+    /// The source's own count of frames it merged away (the program), at this take's start.
+    private var mergedAtStart = 0
     /// The file's first frame, in the paused-adjusted clock (its own timestamp
     /// minus the pauses before it), so `now - paused - firstFrameTime` is the
     /// position in the file.
@@ -245,7 +247,12 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     /// Frames lost so far in this recording because the encoder was behind.
     var droppedFrames: Int {
         lock.lock(); defer { lock.unlock() }
-        return droppedBusy
+        return droppedBusy + mergedByTheSource
+    }
+
+    /// Frames the source (the program) lost on its way here since this take began. Under `lock`.
+    private var mergedByTheSource: Int {
+        max(0, ((source as? StageDropCounting)?.framesMerged ?? 0) - mergedAtStart)
     }
 
     /// The name of a recording (`yyyy-MM-dd HH-mm-ss`), the same shape the
@@ -322,6 +329,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         recordingURL_ = url
         firstFrameTime = nil
         droppedBusy = 0
+        mergedAtStart = (source as? StageDropCounting)?.framesMerged ?? 0
         layersActive = wantsLayers
         pendingLayerHops = 0
         handOffDrops = 0
@@ -397,6 +405,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
 
         let written = encoder.framesWritten
         let busy = lock.withLock { droppedBusy }
+        let programBusy = lock.withLock { mergedByTheSource }
         let notReady = encoder.videoNotReady
         let seconds = encoder.startTime.flatMap { start in encoder.lastVideoTime.map { $0.seconds - start.seconds } } ?? 0
         if let failure = encoder.failure { log("The recording hit a problem (\(failure)); what was written so far is kept.") }
@@ -415,14 +424,12 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
             return nil
         }
         var line = "Recording stopped: \(written) frames over \(Int(seconds.rounded())) s."
-        let lost = busy + notReady
+        let lost = busy + programBusy + notReady
         if lost == 0 {
             line += " No frames were dropped."
         } else {
             line += " Dropped \(lost) frame\(lost == 1 ? "" : "s")"
-            var why: [String] = []
-            if busy > 0 { why.append("\(busy) because the picture arrived faster than it could be handed over") }
-            if notReady > 0 { why.append("\(notReady) because the encoder was not ready") }
+            let why = DirectorRules.dropReasons(busy: busy, programBusy: programBusy, notReady: notReady)
             line += " (\(why.joined(separator: ", ")))."
         }
         if recordingHadAudio, encoder.audioWritten == 0 {

@@ -280,4 +280,48 @@ final class MeetingSurfaceTests: XCTestCase {
             XCTAssertEqual(settled.surface, settled.windowIsUp ? .window : .bar)
         }
     }
+
+    // MARK: Share Nothing (studio-recording R11.2)
+
+    private func liveNothing(onBar: Bool = false) -> M {
+        var m = M()
+        m.apply(.startBegan)
+        m.apply(onBar ? .wentLiveOnBar : .wentLiveOnWindow, sharesNothing: true)
+        m.apply(.morphFinished, sharesNothing: true); m.apply(.settleElapsed, sharesNothing: true)
+        return m
+    }
+
+    func testGoingLiveOnNothingOpensTheWindowEvenFromTheBarEvent() {
+        XCTAssertEqual(liveNothing(onBar: true).surface, .window)
+        XCTAssertEqual(liveNothing().surface, .window)
+        XCTAssertTrue(M.windowWantedAtStart(layoutPlacesMeeting: false, sharesNothing: true))
+        XCTAssertFalse(M.windowWantedAtStart(layoutPlacesMeeting: false, sharesNothing: false))
+        XCTAssertTrue(M.windowWantedAtStart(layoutPlacesMeeting: true, sharesNothing: false))
+    }
+
+    func testNothingRefusesEveryWayDownToTheBar() {
+        for e: M.Event in [.collapse, .windowClosedByCode, .tileHidden, .minimised, .closeShrink, .toggle] {
+            var m = liveNothing()
+            if e == .closeShrink { m.apply(.closeRequested, sharesNothing: true) }
+            m.apply(e, sharesNothing: true)
+            XCTAssertEqual(m.surface, .window, "\(e)")
+            XCTAssertEqual(m.visible, [.window], "\(e)")
+        }
+        // The same events with a real share still collapse (today's rule).
+        for e: M.Event in [.collapse, .windowClosedByCode, .tileHidden, .minimised] {
+            var m = liveWindow(); m.apply(e)
+            XCTAssertEqual(m.surface, .bar, "\(e)")
+        }
+    }
+
+    func testNothingNeverLeavesNoSurface() {
+        for onBar in [false, true] {
+            for e in M.Event.allCases where ![.sessionEnded, .closeEnd, .closeLeave, .startBegan].contains(e) {
+                var m = liveNothing(onBar: onBar)
+                m.apply(e, sharesNothing: true)
+                XCTAssertNotNil(m.surface, "\(e)")
+                XCTAssertFalse(m.visible.isEmpty, "\(e)")
+            }
+        }
+    }
 }

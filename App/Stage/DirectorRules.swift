@@ -250,6 +250,96 @@ enum DirectorRules {
         if panelOpen || backupOn { return true }
         return shot != .myStage
     }
+
+    // MARK: The layer timeline's shot events (R12.2, R15.1)
+
+    /// Why a `shot` event on the take's layer timeline might be written.
+    enum ShotEventCause { case shotChanged, speakerChanged, takeStart }
+
+    /// R12.2: with the default shot, My stage, the timeline is exactly as before the program existed, so
+    /// nothing is noted there but a change of shot. Otherwise: a change of shot always; the shown speaker
+    /// changing only while the shot is Active speaker (the only shot it moves); a take's start only when the
+    /// shot is not My stage (the take then begins on a shot that is worth knowing).
+    static func notesShotEvent(_ cause: ShotEventCause, shot: Shot) -> Bool {
+        switch cause {
+        case .shotChanged: return true
+        case .speakerChanged: return shot == .activeSpeaker
+        case .takeStart: return shot != .myStage
+        }
+    }
+
+    // MARK: Layers beside the program (R12.2, R15)
+
+    enum LayerRelay: Equatable { case now, afterProgramFrame }
+
+    /// A Stage layer frame goes on to the recorder at once when its tick's picture went on untouched (My
+    /// stage: same queue, same order as before). When the picture was drawn on the program's own queue,
+    /// the layer waits behind it, so it never reaches the writer before its own MP4 frame.
+    static func layerRelay(tickWasDrawn: Bool) -> LayerRelay { tickWasDrawn ? .afterProgramFrame : .now }
+
+    // MARK: Drops in the end-of-take line (R12.3)
+
+    /// The reasons the end-of-take line gives, in plain words, for the counts that are not zero.
+    static func dropReasons(busy: Int, programBusy: Int, notReady: Int) -> [String] {
+        var why: [String] = []
+        if busy > 0 { why.append("\(busy) because the picture arrived faster than it could be handed over") }
+        if programBusy > 0 { why.append("\(programBusy) because the program picture was still being drawn") }
+        if notReady > 0 { why.append("\(notReady) because the encoder was not ready") }
+        return why
+    }
+}
+
+/// The program's render queue as a rule: one frame is drawn at a time; the newest waits; a newer one
+/// than the waiting one replaces it, and the replaced frame is lost (`merged`), never drawn.
+struct RenderBacklog: Equatable {
+    enum Arrival: Equatable { case render, waitsForNext, replacesWaiting }
+
+    private(set) var isBusy = false
+    private var waiting = false
+    /// Frames that were never drawn because a newer one took their place.
+    private(set) var merged = 0
+
+    mutating func arrive() -> Arrival {
+        if !isBusy { isBusy = true; return .render }
+        if waiting { merged += 1; return .replacesWaiting }
+        waiting = true
+        return .waitsForNext
+    }
+
+    /// One draw ended. True when a waiting frame needs another pass.
+    mutating func finished() -> Bool {
+        if waiting { waiting = false; return true }
+        isBusy = false
+        return false
+    }
+}
+
+/// Listeners of one shared feed, by token: the feed starts on the first and stops on the last, so two
+/// users (the director, the debug probe) never clear each other's callbacks.
+struct ListenerBook<Listener> {
+    private var entries: [Int: Listener] = [:]
+    private var next = 1
+
+    var isEmpty: Bool { entries.isEmpty }
+    var values: [Listener] { Array(entries.values) }
+    func contains(_ token: Int) -> Bool { entries[token] != nil }
+
+    mutating func add(_ listener: Listener) -> (token: Int, isFirst: Bool) {
+        let first = entries.isEmpty
+        let token = next
+        next += 1
+        entries[token] = listener
+        return (token, first)
+    }
+
+    /// True only when this removal emptied the book (the feed then stops).
+    @discardableResult
+    mutating func remove(_ token: Int) -> Bool {
+        guard entries.removeValue(forKey: token) != nil else { return false }
+        return entries.isEmpty
+    }
+
+    mutating func removeAll() { entries = [:] }
 }
 
 /// R13.3: the shown speaker stays at least `speakerDwell` after being cut to;

@@ -122,10 +122,9 @@ extension CoordinatorController {
     private func stopDirectorFeed() {
         directorTimer?.invalidate()
         directorTimer = nil
-        let feed = zoomChatClient.peopleFeed
-        if feed.isRunning {
-            feed.stop()
-            feed.onFrame = nil
+        if let token = directorFeedToken {
+            zoomChatClient.peopleFeed.removeListener(token)
+            directorFeedToken = nil
         }
         program?.clearPeople()
     }
@@ -136,12 +135,18 @@ extension CoordinatorController {
         let roster = zoomChatClient.meetingRoster()
         let feed = zoomChatClient.peopleFeed
         guard !roster.isEmpty else {
-            if feed.isRunning { feed.stop(); program.clearPeople() }
+            if let token = directorFeedToken {
+                feed.removeListener(token)
+                directorFeedToken = nil
+                program.clearPeople()
+            }
             return
         }
-        if !feed.isRunning {
-            feed.onFrame = { [weak program] frame in program?.offer(frame) }
-            feed.start()
+        // The feed may have been stopped under us (the meeting ended): listen again.
+        if directorFeedToken.map({ feed.hasListener($0) }) != true {
+            var mine = ZoomPeopleVideoFeed.Listener()
+            mine.onFrame = { [weak program] frame in program?.offer(frame) }
+            directorFeedToken = feed.addListener(mine)
         }
         let others = roster.filter { !$0.isMyself }
         feed.sync(people: others.map(\.id), shareSourceID: zoomChatClient.shareViewer.current?.sourceID)

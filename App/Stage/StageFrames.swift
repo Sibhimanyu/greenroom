@@ -93,6 +93,13 @@ struct StageLayerFrame {
     var scene: LayerScene
 }
 
+/// A source that can lose frames before they reach a sink (the program merges frames while it draws).
+/// The recorder adds the count to its end-of-take drop line.
+protocol StageDropCounting: AnyObject {
+    /// Frames lost so far since the source was made. Never goes down.
+    var framesMerged: Int { get }
+}
+
 protocol StageLayerSink: AnyObject {
     /// Called on the source's render queue, after the composite was delivered. Must return quickly.
     func stageDidCompose(_ frame: StageLayerFrame)

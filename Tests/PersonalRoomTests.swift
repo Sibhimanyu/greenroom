@@ -34,6 +34,27 @@ final class PersonalRoomTests: XCTestCase {
         XCTAssertEqual(room?.meetingNumber, "3542471135")
     }
 
+    func testAccountReadsNameAndEmail() {
+        var json = usersMe
+        json["email"] = "jill@example.com"
+        XCTAssertEqual(ZoomPersonalRoom.account(user: json),
+                       ZoomPersonalRoom.Account(name: "Jill Chill", email: "jill@example.com"))
+        json["display_name"] = ""
+        XCTAssertEqual(ZoomPersonalRoom.account(user: json).name, "Jill Chill")
+    }
+
+    /// The identity must survive an account with no PMI.
+    func testAccountSurvivesNoPmi() throws {
+        var json = usersMe
+        json["pmi"] = 0
+        json["email"] = "jill@example.com"
+        let body = try JSONSerialization.data(withJSONObject: json)
+        let lookup = ZoomPersonalRoom.lookup(status: 200, body: body)
+        XCTAssertNil(lookup.room)
+        XCTAssertEqual(lookup.account, ZoomPersonalRoom.Account(name: "Jill Chill", email: "jill@example.com"))
+        XCTAssertTrue(ZoomPersonalRoom.account(user: [:]).isEmpty)
+    }
+
     func testNameFallsBackToFirstAndLast() {
         var json = usersMe
         json["display_name"] = ""
@@ -73,7 +94,7 @@ final class PersonalRoomTests: XCTestCase {
     func testLookupReadsA200Answer() throws {
         let body = try JSONSerialization.data(withJSONObject: usersMe)
         XCTAssertEqual(ZoomPersonalRoom.lookup(status: 200, body: body),
-                       .room(ZoomPersonalRoom.parse(user: usersMe)!))
+                       .room(ZoomPersonalRoom.parse(user: usersMe)!, ZoomPersonalRoom.account(user: usersMe)))
     }
 
     // MARK: List order

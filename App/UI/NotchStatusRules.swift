@@ -329,6 +329,9 @@ struct IslandPrompt: Equatable {
     var style: Style = .upload
     /// The button that answers no; it is also what a timeout counts as.
     var dismissTitle = "Not now"
+    /// A plain "Cancel" (a third button, and Esc while the prompt shows). When set, a timeout or any
+    /// unanswered removal also counts as Cancel, never as the dismiss button.
+    var cancelTitle: String?
 
     /// `.request`: someone in the meeting asks to record it (participant-recording R2);
     /// the title may run to two lines.

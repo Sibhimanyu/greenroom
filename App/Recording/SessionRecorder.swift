@@ -162,7 +162,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     private var flowLevelDB: Double?
     /// The take's own sample bookkeeping (gaps in the microphone), reset at each take start.
     private var takeOn = false
-    private var takeLastSample = 0.0
+    /// Nil until the take's first sample: the mic's opening time is not a dropout.
+    private var takeLastSample: Double?
     private var takeSamples = 0
     private var takeGapSeconds = 0.0
     /// What the last finished take's sound was like, in words (nil when it was fine). Read after `stop()`.
@@ -577,13 +578,14 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     private func noteMicSample(_ buffer: CMSampleBuffer) {
         let now = Self.hostSeconds()
         let wantLevel: Bool = flowLock.withLock {
+            // Not running (stopped, or reopening): a late buffer must not revive the reading.
+            guard flowRunningSince != nil else { return false }
             flowLastSample = now
             if takeOn {
-                if now - takeLastSample > SoundCheckRules.gapThreshold { takeGapSeconds += now - takeLastSample }
+                if let gap = SoundCheckRules.gapSeconds(lastSample: takeLastSample, now: now) { takeGapSeconds += gap }
                 takeLastSample = now
                 takeSamples += 1
             }
-            if flowRunningSince == nil { flowRunningSince = now }
             guard now - flowLevelAt >= 0.1 else { return false }
             flowLevelAt = now
             return true
@@ -609,20 +611,26 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         }
     }
 
+    /// A take or the clip buffer needs the microphone (a probe does not count).
+    var needsMic: Bool { lock.withLock { recordingActive || bufferActive } }
+
     /// Opens (or lets go of) the microphone with no take and no clip buffer, to check that sound arrives
     /// before a take rolls. A take that starts meanwhile keeps the same open mic.
     func setMicProbe(_ on: Bool) {
         lock.lock()
         let changed = micProbe != on
         micProbe = on
+        let closed = !(micRunning || micStarting)
         lock.unlock()
+        // A fresh probe starts from "off": an old failure must not pass for this attempt's answer.
+        if changed, on, closed { setMicState(.off) }
         if changed { syncPlumbing() }
     }
 
     private func beginTakeSoundCheck() {
         flowLock.withLock {
             takeOn = true
-            takeLastSample = Self.hostSeconds()
+            takeLastSample = nil
             takeSamples = 0
             takeGapSeconds = 0
         }
@@ -634,7 +642,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         return flowLock.withLock {
             takeOn = false
             var gap = takeGapSeconds
-            if now - takeLastSample > SoundCheckRules.gapThreshold { gap += now - takeLastSample }
+            if let tail = SoundCheckRules.gapSeconds(lastSample: takeLastSample, now: now) { gap += tail }
             return (takeSamples > 0, gap)
         }
     }
@@ -666,7 +674,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         micGeneration += 1
         micFailures = 0
         lock.unlock()
-        if had { mic.stop(); flowLock.withLock { flowRunningSince = Self.hostSeconds(); flowLastSample = nil; flowLastLoud = nil } }
+        // No reading while it reopens: `micStarted` starts it again.
+        if had { mic.stop(); flowLock.withLock { flowRunningSince = nil; flowLastSample = nil; flowLastLoud = nil } }
         syncPlumbing()
     }
 

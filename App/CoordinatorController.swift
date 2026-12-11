@@ -2149,7 +2149,7 @@ final class CoordinatorController: ObservableObject {
     var soundToastID: UUID?
     var soundLiveSince: Date?
     /// Record mode told the person about a silent mic for this take; the general warnings stay quiet after that.
-    var recordPromptShown = false
+    var recordPrompt = PreCheckPromptState()
     /// Ends a Record-mode pre-check prompt that is waiting for an answer (the start was cancelled meanwhile).
     var soundPromptCancel: (() -> Void)?
     /// Clicks and keys of the running recording; see `wireInputEvents`.
@@ -3604,6 +3604,7 @@ final class CoordinatorController: ObservableObject {
         ])
         startReadiness = .init(steps: RecordStartFlow.stepLabels.map { .init(label: $0, state: .pending) })
 
+        recordPrompt.flowBegan()
         startTask = Task {
             var flow = RecordStartFlow()
             var action = flow.handle(.begin)
@@ -3688,6 +3689,7 @@ final class CoordinatorController: ObservableObject {
     /// Puts the half-started picture away exactly as Stop would, so the next try
     /// begins clean and no camera stays open behind an abandoned attempt.
     private func abandonRecordFlow() async {
+        recordPrompt.flowAbandoned()
         recorder?.setMicProbe(false)
         discardEmptySessionFolder()
         sessionFolder = nil

@@ -30,6 +30,18 @@ enum SoundVerdict: Equatable {
     case failed(String)
 }
 
+enum PreCheckStep: Equatable { case pass, problem(SoundVerdict), waiting, timedOut }
+enum PromptUnattended: Equatable { case cancel, recordAnyway }
+
+/// Whether Record mode's "Record anyway" has silenced the general warnings for this take.
+struct PreCheckPromptState: Equatable {
+    private(set) var silencing = false
+    mutating func flowBegan() { silencing = false }
+    mutating func recordAnywayChosen() { silencing = true }
+    mutating func flowAbandoned() { silencing = false }
+    mutating func liveEnded() { silencing = false }
+}
+
 struct SoundInput: Equatable {
     var permission: MicPermission
     var micState: MicState
@@ -75,6 +87,40 @@ enum SoundCheckRules {
             if let quiet = input.secondsQuiet, quiet >= silenceAfter { return .silent }
             return .ready
         }
+    }
+
+    /// While the mic is reopening (running, but the recorder has no reading yet) there is no verdict: the last one holds.
+    static func heldVerdict(previous: SoundVerdict, input: SoundInput) -> SoundVerdict {
+        if case .running = input.micState, input.permission == .authorized, input.secondsWithoutSamples == nil { return previous }
+        return verdict(input)
+    }
+
+    /// Whether the general warnings (island toast, notification) may run right now. Only when the recorder
+    /// needs the mic (a take or the clip buffer); a live meeting with nothing recording has no sound to lose.
+    static func warningActive(takeRunning: Bool, meetingLive: Bool, secondsLive: TimeInterval,
+                              recorderNeedsMic: Bool, promptShown: Bool) -> Bool {
+        guard recorderNeedsMic, !promptShown else { return false }
+        return takeRunning || (meetingLive && secondsLive >= meetingGrace)
+    }
+
+    /// One look of Record mode's pre-check loop.
+    static func preCheckStep(gotSamples: Bool, verdict: SoundVerdict, micState: MicState, sinceProbe: TimeInterval) -> PreCheckStep {
+        if gotSamples { return .pass }
+        // A problem is believed once the microphone has really been tried (the state moved off "off").
+        if isProblem(verdict), micState != .off { return .problem(verdict) }
+        // The microphone never answered at all: treat it as sending nothing.
+        if sinceProbe > preCheckWait + 2.5 { return .timedOut }
+        return .waiting
+    }
+
+    /// An unattended Record prompt abandons the start; it never records on its own.
+    static let answerWhenUnattended = PromptUnattended.cancel
+    static let promptTimeout: TimeInterval = 600
+
+    /// Seconds of gap since the last sample, nil when it is not worth counting or no sample came yet.
+    static func gapSeconds(lastSample: Double?, now: Double) -> Double? {
+        guard let last = lastSample, now - last > gapThreshold else { return nil }
+        return now - last
     }
 
     static func isLoud(dB: Double) -> Bool { dB > silenceFloorDB }

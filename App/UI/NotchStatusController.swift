@@ -37,6 +37,7 @@ final class NotchStatusModel: ObservableObject {
     var onCancelStart: (() -> Void)?
     var onUpload: ((UUID) -> Void)?
     var onNotNow: ((UUID) -> Void)?
+    var onPromptCancel: ((UUID) -> Void)?
     var onToastTap: ((UUID) -> Void)?
 }
 
@@ -54,6 +55,9 @@ final class NotchStatusController {
     private struct PromptHandlers {
         var onUpload: () -> Void
         var onDismiss: () -> Void
+        var onCancel: (() -> Void)?
+        /// What an unattended end (timeout, removal unanswered) does: Cancel when there is one.
+        var unattended: () -> Void { onCancel ?? onDismiss }
     }
 
     private let model = NotchStatusModel()
@@ -78,11 +82,14 @@ final class NotchStatusController {
     private var prompts: [UUID: PromptHandlers] = [:]
     private var toastActions: [UUID: () -> Void] = [:]
     private var escMonitors: [Any] = []
+    /// A prompt with a Cancel button that Esc answers while it shows.
+    private var escPromptID: UUID?
 
     init() {
         model.onCancelCountdown = { [weak self] in self?.cancelCountdown() }
         model.onUpload = { [weak self] id in self?.answerPrompt(id, upload: true) }
         model.onNotNow = { [weak self] id in self?.answerPrompt(id, upload: false) }
+        model.onPromptCancel = { [weak self] id in self?.answerPrompt(id, cancel: true) }
         model.onToastTap = { [weak self] id in self?.tapToast(id) }
         // A permission dialog takes the app out of front mid-morph, and the
         // spring can freeze half drawn. Land it again once focus moves.
@@ -191,6 +198,7 @@ final class NotchStatusController {
     }
 
     private func cancelCountdown() {
+        if let id = escPromptID { answerPrompt(id, cancel: true); return }
         pendingCancel?()
     }
 
@@ -213,6 +221,7 @@ final class NotchStatusController {
     }
 
     private func removeMonitors() {
+        guard escPromptID == nil else { return }   // a prompt that Esc answers keeps listening
         for monitor in escMonitors { NSEvent.removeMonitor(monitor) }
         escMonitors = []
     }
@@ -238,8 +247,10 @@ final class NotchStatusController {
         afterRemoval(gone)
     }
 
-    func showPrompt(_ prompt: IslandPrompt, onUpload: @escaping () -> Void, onDismiss: @escaping () -> Void) {
-        prompts[prompt.id] = PromptHandlers(onUpload: onUpload, onDismiss: onDismiss)
+    func showPrompt(_ prompt: IslandPrompt, onUpload: @escaping () -> Void, onDismiss: @escaping () -> Void,
+                    onCancel: (() -> Void)? = nil) {
+        prompts[prompt.id] = PromptHandlers(onUpload: onUpload, onDismiss: onDismiss, onCancel: onCancel)
+        if onCancel != nil { escPromptID = prompt.id; installMonitors() }
         enqueue(.prompt(prompt))
     }
 
@@ -265,6 +276,7 @@ final class NotchStatusController {
     func removePrompt(_ id: UUID) {
         let gone = queue.remove { $0.id == id }
         prompts[id] = nil
+        releaseEsc(for: [id])
         afterRemoval(gone)
     }
 
@@ -272,8 +284,9 @@ final class NotchStatusController {
     func hidePrompts(answered: Bool) {
         let gone = queue.remove { if case .prompt = $0 { return true } else { return false } }
         let handlers = gone.compactMap { prompts.removeValue(forKey: $0.id) }
+        releaseEsc(for: gone.map(\.id))
         afterRemoval(gone)
-        if !answered { for h in handlers { h.onDismiss() } }
+        if !answered { for h in handlers { h.unattended() } }
     }
 
     /// Everything but the start's status, for the debug tour's restore.
@@ -284,16 +297,26 @@ final class NotchStatusController {
         goTask = nil
         removeMonitors()
         pendingCancel = nil
+        escPromptID = nil
+        removeMonitors()
         queue.setCountdown(nil)
         clear()
         refresh()
     }
 
-    private func answerPrompt(_ id: UUID, upload: Bool) {
+    private func answerPrompt(_ id: UUID, upload: Bool = false, cancel: Bool = false) {
         guard queue.finish(id) else { return }
         let handlers = prompts.removeValue(forKey: id)
+        releaseEsc(for: [id])
         afterFinish()
-        if upload { handlers?.onUpload() } else { handlers?.onDismiss() }
+        if cancel { (handlers?.onCancel ?? handlers?.onDismiss)?() }
+        else if upload { handlers?.onUpload() } else { handlers?.onDismiss() }
+    }
+
+    private func releaseEsc(for ids: [UUID]) {
+        guard let id = escPromptID, ids.contains(id) else { return }
+        escPromptID = nil
+        if pendingCancel == nil { removeMonitors() }
     }
 
     private func tapToast(_ id: UUID) {
@@ -307,8 +330,9 @@ final class NotchStatusController {
         guard queue.finish(id) else { return }
         toastActions[id] = nil
         let handlers = prompts.removeValue(forKey: id)
+        releaseEsc(for: [id])
         afterFinish()
-        handlers?.onDismiss()
+        handlers?.unattended()
     }
 
     private func enqueue(_ message: IslandMessage) {
@@ -879,6 +903,15 @@ private struct NotchPillView: View {
                     .fixedSize(horizontal: false, vertical: confirm)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            if let cancelTitle = prompt.cancelTitle {
+                Button { model.onPromptCancel?(prompt.id) } label: {
+                    Text(cancelTitle)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.white.opacity(0.75))
+                        .padding(.horizontal, 8).padding(.vertical, 5)
+                }
+                .buttonStyle(.plain)
+            }
             Button { model.onNotNow?(prompt.id) } label: {
                 Text(prompt.dismissTitle)
                     .font(.system(size: 12, weight: .medium))

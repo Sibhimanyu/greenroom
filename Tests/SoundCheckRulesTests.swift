@@ -160,4 +160,70 @@ final class SoundCheckRulesTests: XCTestCase {
         XCTAssertNil(SoundCheckRules.endOfTakeNote(hadAudioTrack: true, micSentSound: true, gapSeconds: 0, takeSeconds: 60))
         XCTAssertNil(SoundCheckRules.endOfTakeNote(hadAudioTrack: true, micSentSound: true, gapSeconds: 1.5, takeSeconds: 60))
     }
+
+    // MARK: Review fixes
+
+    func testReopeningMicGivesNoVerdictAndKeepsTheLastOne() {
+        let reopening = SoundInput(permission: .authorized, micState: .running(deviceName: "Mic"),
+                                   secondsWithoutSamples: nil, secondsQuiet: nil)
+        XCTAssertEqual(SoundCheckRules.heldVerdict(previous: .ready, input: reopening), .ready)
+        XCTAssertEqual(SoundCheckRules.heldVerdict(previous: .notSendingSound, input: reopening), .notSendingSound)
+        let flowing = SoundInput(permission: .authorized, micState: .running(deviceName: "Mic"),
+                                 secondsWithoutSamples: 5, secondsQuiet: 5)
+        XCTAssertEqual(SoundCheckRules.heldVerdict(previous: .ready, input: flowing), .notSendingSound)
+        let off = SoundInput(permission: .authorized, micState: .off, secondsWithoutSamples: nil, secondsQuiet: nil)
+        XCTAssertEqual(SoundCheckRules.heldVerdict(previous: .notSendingSound, input: off), .ready)
+    }
+
+    func testWarningsOnlyWhenTheRecorderNeedsTheMic() {
+        func active(take: Bool = false, live: Bool = false, secs: TimeInterval = 10, needs: Bool, shown: Bool = false) -> Bool {
+            SoundCheckRules.warningActive(takeRunning: take, meetingLive: live, secondsLive: secs, recorderNeedsMic: needs, promptShown: shown)
+        }
+        XCTAssertTrue(active(take: true, needs: true))
+        XCTAssertTrue(active(live: true, needs: true))
+        XCTAssertFalse(active(live: true, needs: false), "live meeting, nothing recording: no toast")
+        XCTAssertFalse(active(live: true, secs: 1, needs: true), "inside the grace")
+        XCTAssertFalse(active(take: true, needs: true, shown: true), "the pre-check already told them")
+        XCTAssertFalse(active(needs: true))
+    }
+
+    func testPreCheckSteps() {
+        func step(got: Bool = false, _ v: SoundVerdict = .ready, _ s: MicState = .off, _ t: TimeInterval = 0) -> PreCheckStep {
+            SoundCheckRules.preCheckStep(gotSamples: got, verdict: v, micState: s, sinceProbe: t)
+        }
+        XCTAssertEqual(step(got: true), .pass)
+        XCTAssertEqual(step(), .waiting)
+        // A problem only counts once the microphone has answered (state moved off "off").
+        XCTAssertEqual(step(.permissionOff, .off, 1), .waiting)
+        XCTAssertEqual(step(.noDevice, .noDevice, 1), .problem(.noDevice))
+        XCTAssertEqual(step(.notSendingSound, .running(deviceName: "Mic"), 2), .problem(.notSendingSound))
+        XCTAssertEqual(step(.ready, .running(deviceName: "Mic"), 1), .waiting)
+        XCTAssertEqual(step(.ready, .off, SoundCheckRules.preCheckWait + 2.6), .timedOut)
+    }
+
+    func testAPromptNobodyAnswersCancelsTheStart() {
+        XCTAssertEqual(SoundCheckRules.answerWhenUnattended, .cancel)
+        XCTAssertEqual(SoundCheckRules.promptTimeout, 600)
+    }
+
+    func testRecordPromptMemoryResetsWhenTheStartFails() {
+        var m = PreCheckPromptState()
+        XCTAssertFalse(m.silencing)
+        m.recordAnywayChosen()
+        XCTAssertTrue(m.silencing)
+        m.flowAbandoned()   // beginTake threw
+        XCTAssertFalse(m.silencing)
+        m.recordAnywayChosen()
+        m.flowBegan()       // the next start
+        XCTAssertFalse(m.silencing)
+        m.recordAnywayChosen()
+        m.liveEnded()
+        XCTAssertFalse(m.silencing)
+    }
+
+    func testGapsCountFromTheFirstSample() {
+        XCTAssertNil(SoundCheckRules.gapSeconds(lastSample: nil, now: 100))
+        XCTAssertEqual(SoundCheckRules.gapSeconds(lastSample: 98, now: 100), 2)
+        XCTAssertNil(SoundCheckRules.gapSeconds(lastSample: 99.5, now: 100))
+    }
 }

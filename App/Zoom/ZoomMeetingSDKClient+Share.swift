@@ -61,6 +61,9 @@ final class ShareViewer: NSObject, ZoomSDKASControllerDelegate, ZoomSDKShareCont
 
     /// A share began or ended: redraw now rather than at the next poll.
     var onChange: (() -> Void)?
+    /// Our own share ended, or Zoom said it could not start one (the share channel, studio-recording R19).
+    var onSelfShareEnded: (() -> Void)?
+    var onFailedToStart: (() -> Void)?
     /// A user's name, for the chip. Set by the client.
     var nameFor: (UInt32) -> String? = { _ in nil }
 
@@ -221,7 +224,7 @@ final class ShareViewer: NSObject, ZoomSDKASControllerDelegate, ZoomSDKShareCont
                  + " user=\(shareInfo.userID) contentType=\(shareInfo.contentType.rawValue)")
         switch shareInfo.status {
         case ZoomSDKShareStatus_SelfBegin: selfSharing = true
-        case ZoomSDKShareStatus_SelfEnd: selfSharing = false
+        case ZoomSDKShareStatus_SelfEnd: selfSharing = false; onSelfShareEnded?()
         case ZoomSDKShareStatus_OtherBegin: note(shareInfo, began: true)
         case ZoomSDKShareStatus_OtherEnd: note(shareInfo, began: false)
         case ZoomSDKShareStatus_Disconnected:
@@ -241,6 +244,7 @@ final class ShareViewer: NSObject, ZoomSDKASControllerDelegate, ZoomSDKShareCont
 
     func onFailedToStartShare() {
         Self.log("failed to start share")
+        onFailedToStart?()
         onChange?()
     }
 

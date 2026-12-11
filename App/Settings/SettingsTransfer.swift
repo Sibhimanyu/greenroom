@@ -68,6 +68,8 @@ struct SettingsTransfer: Codable, Equatable {
     var saveChatWithRecording: Bool?
     /// Added with recording-layers (docs/specs/recording-layers.md).
     var saveLayersForEditing: Bool?
+    /// Added with studio-recording R19.
+    var sendCameraAndScreenSeparately: Bool?
     var meetingPresets: [MeetingPreset]?
     /// Import-only (older files): decoded and folded into "Your previous layout".
     var workspaceLayout: WorkspaceLayout?

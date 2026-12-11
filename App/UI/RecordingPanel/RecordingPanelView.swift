@@ -23,6 +23,12 @@ struct RecordingPanelState: Equatable {
     var paused = false
     var saving = false
     var sendToMeeting = false
+    /// R19: camera and screen go to the meeting as two pictures; whether "Send to the meeting too" is
+    /// offered with them (it is not), the one line why, and the sentence after Zoom refused the share.
+    var separateChannels = false
+    var offersSend = true
+    var sendHiddenReason: String?
+    var channelFallback: String?
     var fades = true
     /// The program exists (a meeting's picture is being made); until then the preview waits.
     var hasProgram = true
@@ -39,6 +45,7 @@ struct RecordingPanelActions {
     var setSecond: (UInt32?) -> Void = { _ in }
     var setCorner: (Corner) -> Void = { _ in }
     var setSend: (Bool) -> Void = { _ in }
+    var setSeparate: (Bool) -> Void = { _ in }
     var setFades: (Bool) -> Void = { _ in }
     var askAgain: () -> Void = {}
     var close: () -> Void = {}
@@ -304,11 +311,25 @@ struct RecordingPanelView: View {
 
     private var switches: some View {
         VStack(alignment: .leading, spacing: 8) {
+            // R19.5: with separate channels on, the single-picture switch is hidden, with one line why.
             VStack(alignment: .leading, spacing: 2) {
-                HomeTileToggleRow(title: "Send to the meeting too",
-                                  isOn: Binding(get: { s.sendToMeeting }, set: { model.actions.setSend($0) }),
-                                  help: R.sendCaption)
-                Text(R.sendCaption).font(.system(size: 11)).foregroundStyle(.secondary)
+                if s.offersSend {
+                    HomeTileToggleRow(title: "Send to the meeting too",
+                                      isOn: Binding(get: { s.sendToMeeting }, set: { model.actions.setSend($0) }),
+                                      help: R.sendCaption)
+                    Text(R.sendCaption).font(.system(size: 11)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let why = s.sendHiddenReason {
+                    Text(why).font(.system(size: 11)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                HomeTileToggleRow(title: "Send my camera and screen separately",
+                                  isOn: Binding(get: { s.separateChannels }, set: { model.actions.setSeparate($0) }),
+                                  help: R.separateCaption)
+                Text(s.channelFallback ?? R.separateCaption).font(.system(size: 11))
+                    .foregroundStyle(s.channelFallback == nil ? .secondary : .primary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HomeTileToggleRow(title: "Fades",

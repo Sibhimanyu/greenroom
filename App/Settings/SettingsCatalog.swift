@@ -133,6 +133,7 @@ enum SettingsCatalog {
         travels("saveEachVoice", .bool(true)),
         travels("saveChatWithRecording", .bool(true)),
         travels("saveLayersForEditing", .bool(false)),
+        travels("sendCameraAndScreenSeparately", .bool(false)),
         travels("clipBufferEnabled", .bool(true)),
         travels("browserRestoresTabs", .bool(true)),
         travels("browserSearchSuggestions", .bool(true)),

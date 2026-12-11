@@ -22,6 +22,9 @@ enum RecordingPanelRules {
     /// The one line under the switch (R14.4).
     static let sendCaption = "Everyone in the meeting sees this picture instead of yours."
 
+    /// R19.1: the choice, in Settings and in the panel.
+    static let separateCaption = "Everyone gets your camera and your screen as a normal Zoom screen share. Your recording is unchanged."
+
     // MARK: Where it lives (R14.6)
 
     enum Host: Equatable { case sidePanel, floating }

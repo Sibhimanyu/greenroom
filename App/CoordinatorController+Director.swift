@@ -30,6 +30,7 @@ extension CoordinatorController {
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.noteLayerShot(shot, speaker: speaker) } }
         }
         program = made
+        wireChannelEvents()
         shot = .myStage
         sendProgramToMeeting = false
         zoomChatClient.onActiveAudio = { [weak self] ids in
@@ -53,6 +54,7 @@ extension CoordinatorController {
         shotChoices = ShotChoices()
         sendProgramToMeeting = false
         directorPanelOpen = false
+        tearDownChannels()
     }
 
     // MARK: Choices (any time, mid-meeting and mid-take, R12.4)
@@ -76,12 +78,17 @@ extension CoordinatorController {
 
     /// The meeting's picture: the Stage, or the program when asked (`DirectorRules.meetingSource`).
     /// The recorder always takes the program (`DirectorRules.recorderSource`), set when it is made.
+    /// R19: with "Send my camera and screen separately" the camera channel carries the camera alone and
+    /// a share channel carries the screen (`ChannelRules.plan`).
     func applyMeetingFeed() {
         guard let stage else { return }
-        switch DirectorRules.meetingSource(sendToMeeting: sendProgramToMeeting) {
+        let plan = channelPlan
+        switch plan.cameraCarries {
         case .stage: zoomChatClient.useStageVideo(stage)
         case .program: zoomChatClient.useStageVideo(program ?? stage)
+        case .cameraOnly: zoomChatClient.useStageVideo(channelCompositor(.cameraOnly, for: stage) ?? stage)
         }
+        syncShareChannel(plan)
     }
 
     // MARK: The take's timeline (R15.1)

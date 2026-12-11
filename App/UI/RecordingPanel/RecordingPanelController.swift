@@ -228,6 +228,11 @@ final class RecordingPanelController {
         next.paused = c.isRecordingPaused
         next.saving = c.isSavingRecording
         next.sendToMeeting = c.sendProgramToMeeting
+        let channels = c.channelPlan
+        next.separateChannels = c.sendCameraAndScreenSeparately
+        next.offersSend = channels.offersSendToMeeting
+        next.sendHiddenReason = channels.sendHiddenReason
+        next.channelFallback = channels.fallbackSentence
         next.fades = c.directorFades
         next.hasProgram = c.program != nil
         next.permissionSentence = c.recordPermission.sentence
@@ -251,6 +256,7 @@ final class RecordingPanelController {
         a.setSecond = { [weak self] id in self?.change { $0.second = id } }
         a.setCorner = { [weak self] corner in self?.change { $0.corner = corner } }
         a.setSend = { [weak self] on in self?.coordinator?.setSendProgramToMeeting(on); self?.refresh() }
+        a.setSeparate = { [weak self] on in self?.coordinator?.sendCameraAndScreenSeparately = on; self?.refresh() }
         a.askAgain = { [weak self] in self?.coordinator?.askRecordPermissionAgain(); self?.refresh() }
         a.setFades = { [weak self] on in self?.coordinator?.setDirectorFades(on); self?.refresh() }
         a.close = { [weak self] in self?.close() }

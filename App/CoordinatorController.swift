@@ -1055,6 +1055,7 @@ final class CoordinatorController: ObservableObject {
             requestShapeApply(rebuild: new.kind != old.kind)
             refreshCaptureDisplay()
             applyShareNothingSurface(old: old, new: new)
+            shareChangedForChannels(old: old, new: new)
         }
         if effect.inUse.contains(.cameraPiece) {
             let old = before.cameraPiece, new = meetingSetup.cameraPiece
@@ -1767,6 +1768,15 @@ final class CoordinatorController: ObservableObject {
             Analytics.setting("save_layers_for_editing", on: saveLayersForEditing)
         }
     }
+    /// R19.1: the meeting gets the camera and the shared screen as two pictures. Changes at any time (CoordinatorController+Channels.swift).
+    @Published var sendCameraAndScreenSeparately: Bool {
+        didSet {
+            guard oldValue != sendCameraAndScreenSeparately else { return }
+            SavedSettings.sendCameraAndScreenSeparately.save(sendCameraAndScreenSeparately, to: defaults)
+            Analytics.setting("send_camera_and_screen_separately", on: sendCameraAndScreenSeparately)
+            separateChannelsChanged()
+        }
+    }
     /// Also save the meeting's chat beside the recording. Read when a recording starts.
     @Published var saveChatWithRecording: Bool {
         didSet {
@@ -1828,6 +1838,7 @@ final class CoordinatorController: ObservableObject {
         saveEachVoice = SavedSettings.saveEachVoice.load(from: defaults)
         saveChatWithRecording = SavedSettings.saveChatWithRecording.load(from: defaults)
         saveLayersForEditing = SavedSettings.saveLayersForEditing.load(from: defaults)
+        sendCameraAndScreenSeparately = SavedSettings.sendCameraAndScreenSeparately.load(from: defaults)
         // ON by default: the point of the built-in browser is that the
         // morning's tabs are where they were left. didSet does not run in
         // init, so the controller's flag is set by hand here.
@@ -2170,6 +2181,10 @@ final class CoordinatorController: ObservableObject {
     @Published var shotChoices = ShotChoices()
     /// R14.4: the meeting gets the program instead of the Stage. Off by default, every meeting.
     @Published var sendProgramToMeeting = false
+    /// R19: how the share channel stands, and the two pictures that travel apart (CoordinatorController+Channels.swift).
+    @Published var shareChannelState = ChannelRules.ShareChannelState.idle
+    var cameraOnlyCompositor: ChannelCompositor?
+    var sharePlateCompositor: ChannelCompositor?
     /// R13.4: the 0.3 s cross-fade between shots.
     @Published var directorFades = true
     /// The recording panel (P7) is open; its previews need the people feed (R12.5).

@@ -170,6 +170,9 @@ enum SavedSettings {
     /// A screen file, a camera file and the layout beside the recording, for editing later
     /// (docs/specs/recording-layers.md R1.1). Off by default; read when a recording starts.
     static let saveLayersForEditing = SavedSetting.bool(key: "saveLayersForEditing", default: false)
+    /// Zoom gets the camera and the shared screen as two pictures, the screen as a normal Zoom share
+    /// (docs/specs/studio-recording.md R19.1). Off by default: one picture, as before.
+    static let sendCameraAndScreenSeparately = SavedSetting.bool(key: "sendCameraAndScreenSeparately", default: false)
     static let clipBufferEnabled = SavedSetting.bool(key: "clipBufferEnabled", default: true)
     static let sessionNotesEnabled = SavedSetting.bool(key: "sessionNotesEnabled", default: false)
 
@@ -204,7 +207,7 @@ enum SavedSettings {
         copyInviteOnStart.info, meetingViewsEnabled.info,
         cameraShownOnMyScreen.info, hideSelfView.info, speakerTileShortcutEnabled.info,
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,
-        saveEachVoice.info, saveChatWithRecording.info, saveLayersForEditing.info, clipBufferEnabled.info,
+        saveEachVoice.info, saveChatWithRecording.info, saveLayersForEditing.info, sendCameraAndScreenSeparately.info, clipBufferEnabled.info,
         sessionNotesEnabled.info,
         browserRestoresTabs.info, browserSearchSuggestions.info,
         cuesEnabled.info, cuesVideoSearch.info, cuesUseModel.info, cuesSaveTranscript.info,

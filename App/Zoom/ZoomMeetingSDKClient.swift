@@ -59,6 +59,12 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// happens in the room: waiting room, reactions (+Room.swift). Both are
     /// SDK delegates, so they are objects the client owns rather than extensions.
     let shareViewer = ShareViewer()
+    /// Our own screen share through the external share source (studio-recording R19), and the
+    /// state `ZoomMeetingSDKClient+ShareChannel.swift` keeps for it.
+    let shareSender = ZoomShareSender()
+    var shareChannelActive = false
+    /// The meeting is up (Zoom said InMeeting). The coordinator starts the share channel from here.
+    var onJoined: (() -> Void)?
     /// Render elements for the view windows, keyed by window and slot.
     let viewVideo = ViewVideoStore()
     let roomEvents = RoomEvents()
@@ -1940,6 +1946,7 @@ extension ZoomMeetingSDKClient: ZoomSDKMeetingServiceDelegate {
         if state == ZoomSDKMeetingStatus_Disconnecting || state == ZoomSDKMeetingStatus_Ended || state == ZoomSDKMeetingStatus_Failed {
             audioFeed.stop()
             peopleFeed.stop()
+            stopShareChannel()   // R19.7: no stuck share when the meeting ends
         }
         // Claim the video container as early as the SDK will give it to us.
         //
@@ -1981,6 +1988,7 @@ extension ZoomMeetingSDKClient: ZoomSDKMeetingServiceDelegate {
             joinCompletion = nil
             onParticipantCountChanged?()
             scheduleJoinVideoRead()
+            onJoined?()
         case ZoomSDKMeetingStatus_Disconnecting:
             // Transitional, not terminal - it sits between InMeeting and Ended,
             // and the SDK also passes through it while tearing the PREVIOUS

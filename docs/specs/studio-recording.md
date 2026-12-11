@@ -283,6 +283,33 @@ video* (Zoom's own video off) and not the camera state *Off* (GLOSSARY.md).
 - R18.8. Off keeps the Meeting window and never the Bar. Unchanged: `MeetingSurface` keys off
   `shareTarget.sharesNothing`, which is the same state the switch writes.
 
+### R19. Camera and screen as separate Zoom channels (owner, 2026-12-11)
+
+Today the meeting gets one picture: the Stage (screen with the camera composited on it) as the
+owner's camera. The SDK also takes a custom screen share (`ZoomSDKRawDataShareSourceController`
+`setExternalShareSource`, `ZoomSDKShareSender sendShareFrame`), so the two can travel apart.
+
+- R19.1. A choice **Send my camera and screen separately**, default off (today's single picture).
+  It can change mid-meeting (R12.4).
+- R19.2. When on and something is shared: the camera channel (`ZoomVideoSender`) carries the
+  camera alone, full frame, with the owner's Look (background, blur; no shape, no cutout); the
+  share channel carries the shared screen, window or whiteboard, with drawings, through the
+  external share source, as a Zoom screen share.
+- R19.3. When on and share is off (Just me): no share channel; the camera channel carries the
+  camera as today's Just me.
+- R19.4. The recording does not change: the program (R12) still records, and My stage is still the
+  local composite (screen plus camera piece). Separate channels only change what Zoom receives.
+- R19.5. Send to the meeting too (R14.4) is only offered while separate channels are off (it
+  replaces the single picture); with separate channels on it is hidden, with one line why.
+- R19.6. Starting the share channel asks Zoom to start a share as the owner. If Zoom refuses
+  (another person is sharing and the meeting allows one sharer, or no permission), the meeting
+  falls back to today's single picture and one plain sentence says why.
+- R19.7. Turning it off, or the meeting ending, stops the share channel cleanly (no stuck share).
+- R19.8. Share frames are sent at the screen's own size up to 1920x1080 (letterboxed, never
+  stretched), at most 15 fps, never blocking the Stage's render queue.
+- R19.9. First live check (P11 probe): whether `setExternalShareSource` works without the raw data
+  licence (the camera channel does today).
+
 ## Zoom dependencies (2026-12-11)
 
 What waits on Zoom, and what does not. Owner decision: build everything now; sign-in and
@@ -311,6 +338,7 @@ cross-account joining come later.
 | P5 | Pure director rules, tested: `DirectorRules` (shot model, shot geometry for 1920x1080, grid cells, corner placement, speaker dwell, fade timing, the send-to-meeting routing, R11.2 surface rule). R11.2, R13, R14.3, R14.4 | built, tests pass |
 | P6 | `ProgramCompositor` in `App/Stage`: second renderer drawing the live shot from P2 frames and Stage sources; recorder and (optionally) `ZoomVideoSender` take frames from it. Share Nothing. R11.1, R12, R13.2, R14.4, R15 | built, tests pass; not tried live (no shot drawn from real Zoom frames yet); review fixes: no shot events on My stage, layers relayed behind their program frame, merged frames counted in the drop line, Share Nothing keeps the window (go-live, close, tile, minimise), one shared people feed |
 | P10 | Share off is just me; one camera tile. R18 | built, tests pass; not tried live. Pure: `SharePopoutRules.settingShared`, `CameraLookPanelRules`, `HomeDockRules`, `PresentMenu` (Stop sharing / Share again). `ScreenPanelRules.Tile.camera` and the Home Look tile are gone; `HomeCameraLookSection` is the Look part of the Camera pop-out. Stage: share off is always the plain full frame (R18.7). Renders: `scripts/render/tiles.sh` |
+| P11 | Separate camera and share channels: pure routing rules, external share source sender, the choice, fallback. R19 | built, tests pass; not tried live (R19.9 probe needs a meeting). `ChannelRules` is pure; `ChannelCompositor` draws the camera-only and share-plate pictures from the Stage's layer feed (no second Stage render); `ZoomShareSender` + `ZoomMeetingSDKClient+ShareChannel` start the share with `setExternalShareSource` and stop it with `stopShare`. Choice: Settings > Devices > Recording and the Shots panel; saved as `sendCameraAndScreenSeparately`. A Cutout or Presenter look sends the plain camera on the camera channel (no cutout, R19.2). Log: "Share channel:" lines in `~/Library/Logs/Greenroom-video.log` |
 | P9 | Join a meeting from Home. R17 | built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |
 | P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). R14.6 done (2026-12-11): on the Meeting window the panel is a side panel (`MeetingSidePanel.shots`, Meeting toolbar Shots cell, first into More when narrow); on the Bar it is the floating panel from a "Recording Panel" item in the Share menu; the Bar has no new button and is back to 713pt (cap 720). The shortcut opens the host the live surface uses and a surface change moves an open panel. Keys 1 to 6 work in the floating panel only. Renders: `scripts/render/recording-panel.sh` (floating and side) |

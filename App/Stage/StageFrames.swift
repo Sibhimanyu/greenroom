@@ -90,6 +90,10 @@ struct StageLayerFrame {
     var cameraPTS: CMTime?
     /// The mask the look used (the person, one component 8-bit), nil when the look uses none or found nobody.
     var mask: CVPixelBuffer?
+    /// The camera with Blur or an Image behind the person (the Look's background), a reference to what the
+    /// Stage already made; nil while the background is Normal or the shape draws its own cutout.
+    /// Studio recording R19.2 reads it for the camera-only picture.
+    var cameraLook: CIImage? = nil
     var scene: LayerScene
 }
 

@@ -49,6 +49,7 @@ extension CoordinatorController {
     /// Once, at init. A one-second timer that only reads and publishes on change.
     func startSoundCheck() {
         guard soundTimer == nil else { return }
+        pruneSetupFailures(atLaunch: true)
         let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.soundTick() }
         }
@@ -58,6 +59,7 @@ extension CoordinatorController {
     }
 
     private func soundTick() {
+        pruneSetupFailures()
         let verdict = currentSoundVerdict()
         if verdict != soundVerdict {
             log(Self.soundLogLine(verdict))   // once per change
@@ -158,9 +160,8 @@ extension CoordinatorController {
         return id
     }
 
-    /// The required permission steps that are not Allowed and working, in the guide's order. The flags are
-    /// macOS's; a failure is only what the guide last proved (or the recorder's mic, which is no sound).
-    var setupGaps: [SetupPermission] {
+    /// What macOS says for the four required permissions (never prompts).
+    private func setupFlags() -> [SetupPermission: PermissionFlag] {
         func av(_ type: AVMediaType) -> PermissionFlag {
             switch AVCaptureDevice.authorizationStatus(for: type) {
             case .notDetermined: return .notAsked
@@ -169,16 +170,57 @@ extension CoordinatorController {
             }
         }
         let asked = { (step: SetupPermission) in self.defaults.bool(forKey: "setupAsked.\(step.rawValue)") }
-        let flags: [SetupPermission: PermissionFlag] = [
+        return [
             .microphone: av(.audio), .camera: av(.video),
             .screenRecording: CGPreflightScreenCaptureAccess() ? .allowed : (asked(.screenRecording) ? .denied : .notAsked),
             .accessibility: AXIsProcessTrusted() ? .allowed : (asked(.accessibility) ? .denied : .notAsked),
         ]
-        var failed = Set((defaults.stringArray(forKey: SetupStepRules.failedProofKey) ?? []).compactMap(SetupStepRules.resume))
-        // The proof lives while the guide runs; flags that are now fine clear stale failures.
-        failed = failed.filter { flags[$0] == .allowed }
+    }
+
+    /// A meeting, a Record session, a take or the clip buffer holds the devices: the setup guide opens no
+    /// second capture of them.
+    var setupBusy: Bool { phase.isSessionUp || isRecording || (recorder?.needsMic ?? false) }
+
+    /// Whether the running session is delivering for a permission right now (mic samples reaching the
+    /// recorder, a fresh Stage camera frame, a screen picture from the capture).
+    func setupRunningProof(_ step: SetupPermission) -> Bool {
+        switch step {
+        case .microphone: return recorder?.micFlow()?.gotSamples == true
+        case .camera: return (stage?.cameraFreshness.freshestAge).map { $0 < 3 } ?? false
+        case .screenRecording: return stage?.status.screenLive == true
+        case .accessibility, .notifications, .browser: return false
+        }
+    }
+
+    private var setupWorking: Set<SetupPermission> {
+        Set(SetupPermission.allCases.filter(setupRunningProof))
+    }
+
+    private var savedSetupFailures: Set<SetupPermission> {
+        Set((defaults.stringArray(forKey: SetupStepRules.failedProofKey) ?? []).compactMap(SetupStepRules.resume))
+    }
+
+    /// The used, required permission steps that are not Allowed and working, in the guide's order. The flags
+    /// are macOS's; a failure is only what the guide last proved (or the recorder's mic, which is no sound),
+    /// and never one the real thing has since disproved.
+    var setupGaps: [SetupPermission] {
+        let flags = setupFlags()
+        var failed = SetupStepRules.standingFailures(savedSetupFailures, flags: flags, working: setupWorking)
         if soundVerdict == .notSendingSound { failed.insert(.microphone) }
-        return SetupStepRules.homeGaps(flags: flags, failedProof: failed)
+        let used = SetupStepRules.usedSteps(cameraOff: cameraIsOff, capturesScreen: shareTarget.kind.capturesScreen,
+                                            layoutMovesWindows: layoutLibrary.active?.movesWindows ?? false)
+        return SetupStepRules.homeGaps(flags: flags, failedProof: failed, used: used)
+    }
+
+    /// Writes the saved failures back without the ones that no longer stand (the real thing works, or the flag
+    /// changed). Once a second from the sound ticker; cheap when nothing changed.
+    private func pruneSetupFailures(atLaunch: Bool = false) {
+        let saved = savedSetupFailures
+        guard !saved.isEmpty else { return }
+        let flags = setupFlags()
+        let kept = atLaunch ? SetupStepRules.failuresAtLaunch(saved, flags: flags)
+                            : SetupStepRules.standingFailures(saved, flags: flags, working: setupWorking)
+        if kept != saved { defaults.set(kept.map(\.rawValue).sorted(), forKey: SetupStepRules.failedProofKey) }
     }
 
     private static func openSystemSettings(_ address: String) {

@@ -31,6 +31,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
         guard show else {
             if let window {
                 self.window = nil
+                PermissionSetupModel.active?.end()
                 window.delegate = nil
                 window.close()
             }
@@ -67,6 +68,7 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         guard let closing = notification.object as? NSWindow, closing == window else { return }
         window = nil
+        PermissionSetupModel.active?.end()   // the view may never see its disappearance
         // The red button is Close setup.
         if coordinator?.showOnboarding == true { coordinator?.completeOnboarding() }
     }

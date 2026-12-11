@@ -57,7 +57,7 @@ struct PermissionSetupView: View {
                             .font(.caption)
                         if step == model.current { Text(SetupStepRules.title(step)).font(.caption.weight(.semibold)) }
                     }
-                    .foregroundStyle(step == model.current ? Color.primary : (s == .allowed ? Brand.green : Color.secondary))
+                    .foregroundStyle(step == model.current ? Color.primary : (s == .allowed ? Brand.text : Color.secondary))
                     .padding(.horizontal, 8).frame(height: 24)
                     .background(Capsule().fill(step == model.current ? Color.secondary.opacity(0.18) : .clear))
                 }
@@ -111,7 +111,7 @@ struct PermissionSetupView: View {
                 .font(.system(size: 10, weight: .bold))
             Text(SetupStepRules.chipWords(s)).font(.system(size: 11.5, weight: .medium))
         }
-        .foregroundStyle(good ? Brand.green : (bad ? Brand.netText : Color.secondary))
+        .foregroundStyle(good ? Brand.text : (bad ? Brand.netText : Color.secondary))
         .padding(.horizontal, 10).frame(height: 26)
         .background(Capsule().fill((good ? Brand.green : (bad ? Brand.net : Color.secondary)).opacity(0.14)))
         .accessibilityElement(children: .ignore)
@@ -132,6 +132,16 @@ struct PermissionSetupView: View {
     // MARK: Proof
 
     @ViewBuilder private var proof: some View {
+        if [.microphone, .camera, .screenRecording].contains(model.current), model.currentProvenByRunning {
+            Label("Working in the meeting that is running.", systemImage: "checkmark.circle").font(.callout).foregroundStyle(.secondary)
+        } else if [.microphone, .camera, .screenRecording].contains(model.current), state == .allowedNotChecked {
+            EmptyView()
+        } else {
+            liveProof
+        }
+    }
+
+    @ViewBuilder private var liveProof: some View {
         switch model.current {
         case .microphone where model.flags[.microphone] == .allowed:
             VStack(alignment: .leading, spacing: 6) {
@@ -190,7 +200,7 @@ struct PermissionSetupView: View {
                 }
             case .none:
                 if state == .allowed, step == .notifications, !model.testSent {
-                    Button("Send a test notification") { model.grant(.notifications) }
+                    Button("Send a test notification") { model.grant(.notifications) }.disabled(inMeeting)
                 }
             }
             Spacer()
@@ -204,13 +214,13 @@ struct PermissionSetupView: View {
             Button("Back") { if index > 0 { model.enter(steps[index - 1]) } }
                 .disabled(index == 0)
             Spacer()
-            if state != .allowed {
+            if state != .allowed, state != .allowedNotChecked {
                 Button(SetupStepRules.isRequired(model.current) ? "Skip for now" : "Skip") { advance() }
                     .help(SetupStepRules.isRequired(model.current) ? "Home keeps a Finish setup button until this works." : "You can allow this later.")
             }
             Button(index == steps.count - 1 ? "Done with permissions" : "Continue") { advance() }
                 .buttonStyle(.borderedProminent)
-                .disabled(state != .allowed)
+                .disabled(state != .allowed && state != .allowedNotChecked)
         }
     }
 

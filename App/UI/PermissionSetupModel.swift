@@ -24,6 +24,10 @@ final class PermissionSetupModel: ObservableObject {
     @Published private(set) var proven: Set<SetupPermission> = []
     @Published private(set) var failed: Set<SetupPermission> = []
     @Published private(set) var proofStart: [SetupPermission: Date] = [:]
+    /// Steps left unchecked on purpose because a meeting holds the device (flag only, "Check after the meeting").
+    @Published private(set) var deferred: Set<SetupPermission> = []
+    /// Steps proven by the running meeting or take rather than by a probe of the guide's own.
+    @Published private(set) var provenByRunning: Set<SetupPermission> = []
     @Published private(set) var now = Date()
     /// Mic level 0...1 for the bar, the device's name, a camera thumbnail, a screen picture.
     @Published private(set) var level: Double = 0
@@ -37,17 +41,42 @@ final class PermissionSetupModel: ObservableObject {
     private let defaults: UserDefaults
     private let browserBundleID: () -> String?
     private let log: (String) -> Void
+    /// A meeting, a take or the clip buffer holds the devices: the guide opens no second capture then.
+    private let busy: () -> Bool
+    /// Whether the running session is delivering for a step (mic samples, a camera frame, a screen picture).
+    private let runningProof: (SetupPermission) -> Bool
+    /// The microphone the recorder uses ("" is the system's input).
+    private let micUID: () -> String
+    private var lastBrowserPoll: Date?
+    /// The model on screen, so the window closing can stop its probes without waiting for the view.
+    private(set) static weak var active: PermissionSetupModel?
     private var mic: SetupMicProbe?
     private var camera: SetupCameraProbe?
     private var timer: Timer?
     private var activeObserver: NSObjectProtocol?
     private var screenGrabbing = false
 
-    init(defaults: UserDefaults = .standard, browserBundleID: @escaping () -> String?, log: @escaping (String) -> Void) {
+    init(defaults: UserDefaults = .standard, browserBundleID: @escaping () -> String?, log: @escaping (String) -> Void,
+         busy: @escaping () -> Bool = { false }, runningProof: @escaping (SetupPermission) -> Bool = { _ in false },
+         micUID: @escaping () -> String = { "" }) {
         self.defaults = defaults
         self.browserBundleID = browserBundleID
         self.log = log
+        self.busy = busy
+        self.runningProof = runningProof
+        self.micUID = micUID
     }
+
+    deinit {
+        // The view or the window may be gone without end() having run: never leave a capture or a timer behind.
+        mic?.stop(); camera?.stop()
+        if let timer { DispatchQueue.main.async { timer.invalidate() } }
+        if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
+    }
+
+    var inMeeting: Bool { busy() }
+    /// The current step was proven by the running session, not by a probe of the guide's own.
+    var currentProvenByRunning: Bool { provenByRunning.contains(current) }
 
     var browserInUse: Bool { browserBundleID() != nil }
     var steps: [SetupPermission] { SetupStepRules.steps(browserInUse: browserInUse) }
@@ -57,6 +86,7 @@ final class PermissionSetupModel: ObservableObject {
     func proof(_ step: SetupPermission) -> SetupProof {
         if proven.contains(step) { return .proven }
         if failed.contains(step) { return .failed }
+        if deferred.contains(step) { return .notChecked }
         return .waiting(seconds: proofStart[step].map { now.timeIntervalSince($0) } ?? 0)
     }
 
@@ -67,7 +97,8 @@ final class PermissionSetupModel: ObservableObject {
     // MARK: Entering and leaving
 
     func begin() {
-        refresh()
+        Self.active = self
+        refresh(force: true)
         activeObserver = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification,
                                                                 object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.restartProof() }
@@ -81,6 +112,7 @@ final class PermissionSetupModel: ObservableObject {
     }
 
     func end() {
+        if Self.active === self { Self.active = nil }
         timer?.invalidate(); timer = nil
         if let activeObserver { NotificationCenter.default.removeObserver(activeObserver) }
         activeObserver = nil
@@ -88,21 +120,31 @@ final class PermissionSetupModel: ObservableObject {
     }
 
     func enter(_ step: SetupPermission) {
+        let left = current
         stopProbes()
+        // The step being left: a check still pending is forgotten (its timeout must not run on in the
+        // background and read as a failure); a proven or really failed step keeps its result.
+        if left != step, SetupStepRules.afterLeaving(proven: proven.contains(left), failed: failed.contains(left)) == .resetToFlag {
+            proofStart[left] = nil
+            deferred.remove(left)
+        }
         current = step
         level = 0; deviceName = nil; thumbnail = nil; screenPicture = nil; problem = nil
         if step != .notifications { testSent = false }
         // A test notification already sent stays proven; the other proofs run again.
         if !(step == .notifications && testSent) { proven.remove(step) }
-        failed.remove(step); proofStart[step] = nil
-        refresh()
+        failed.remove(step); proofStart[step] = nil; deferred.remove(step); provenByRunning.remove(step)
+        refresh(force: true)
         startProofIfPossible()
     }
 
     /// Greenroom came back to the front: the person may have changed a switch.
     private func restartProof() {
-        refresh()
-        if state(current) != .allowed { proven.remove(current); failed.remove(current); proofStart[current] = nil; stopProbes(); startProofIfPossible() }
+        refresh(force: true)
+        if state(current) != .allowed {
+            proven.remove(current); failed.remove(current); proofStart[current] = nil; deferred.remove(current)
+            stopProbes(); startProofIfPossible()
+        }
     }
 
     private func tick() {
@@ -110,13 +152,17 @@ final class PermissionSetupModel: ObservableObject {
         let before = flags[current]
         refresh()
         if flags[current] != before { enter(current); return }
+        if busy(), mic != nil || camera != nil {
+            // A meeting started while a probe ran: let the device go at once.
+            stopProbes(); proofStart[current] = nil
+        }
         startProofIfPossible()
         saveFailures()
     }
 
     // MARK: Flags
 
-    func refresh() {
+    func refresh(force: Bool = false) {
         flags[.microphone] = Self.avFlag(AVCaptureDevice.authorizationStatus(for: .audio))
         flags[.camera] = Self.avFlag(AVCaptureDevice.authorizationStatus(for: .video))
         flags[.screenRecording] = CGPreflightScreenCaptureAccess() ? .allowed : (asked(.screenRecording) ? .denied : .notAsked)
@@ -131,12 +177,19 @@ final class PermissionSetupModel: ObservableObject {
             }
             Task { @MainActor in self?.flags[.notifications] = flag }
         }
-        if let bundle = browserBundleID() {
-            let answer = SetupBrowserProbe.answer(bundleID: bundle, ask: false)
-            switch answer {
-            case .allowed: flags[.browser] = .allowed
-            case .denied: flags[.browser] = .denied
-            case .notAsked, .notRunning: flags[.browser] = .notAsked
+        // The Automation answer is a slow call: only on the Browser step, off the main thread, every 2 s at most.
+        if let bundle = browserBundleID(),
+           SetupStepRules.browserPollDue(current: current, secondsSinceLast: force ? nil : lastBrowserPoll.map { Date().timeIntervalSince($0) }) {
+            lastBrowserPoll = Date()
+            Task.detached { [weak self] in
+                let answer = SetupBrowserProbe.answer(bundleID: bundle, ask: false)
+                await MainActor.run {
+                    switch answer {
+                    case .allowed: self?.flags[.browser] = .allowed
+                    case .denied: self?.flags[.browser] = .denied
+                    case .notAsked, .notRunning: self?.flags[.browser] = .notAsked
+                    }
+                }
             }
         }
     }
@@ -155,8 +208,21 @@ final class PermissionSetupModel: ObservableObject {
     // MARK: Proofs
 
     private func startProofIfPossible() {
-        guard flags[current] == .allowed, proofStart[current] == nil else { return }
-        if proofStart[current] == nil { proofStart[current] = Date() }
+        guard flags[current] == .allowed else { return }
+        switch SetupStepRules.proofPlan(current, busy: busy(), runningProof: runningProof(current)) {
+        case .useRunningSession:
+            proven.insert(current); provenByRunning.insert(current); deferred.remove(current); failed.remove(current)
+            return
+        case .checkAfterMeeting:
+            if !proven.contains(current) { deferred.insert(current) }
+            return
+        case .runProbe:
+            break
+        }
+        deferred.remove(current)
+        if provenByRunning.remove(current) != nil { proven.remove(current) }   // the meeting ended: prove it again for real
+        guard proofStart[current] == nil else { return }
+        proofStart[current] = Date()
         switch current {
         case .microphone: startMic()
         case .camera: startCamera()
@@ -173,7 +239,7 @@ final class PermissionSetupModel: ObservableObject {
         probe.onLevel = { [weak self] peak in
             Task { @MainActor in self?.heard(peak: peak) }
         }
-        probe.start(uid: "") { [weak self] outcome in
+        probe.start(uid: micUID()) { [weak self] outcome in
             Task { @MainActor in
                 guard let self, self.mic === probe else { return }
                 switch outcome {
@@ -249,10 +315,10 @@ final class PermissionSetupModel: ObservableObject {
     private func saveFailures() {
         var set = Set((defaults.stringArray(forKey: SetupStepRules.failedProofKey) ?? []).compactMap(SetupStepRules.resume))
         for step in SetupPermission.allCases where SetupStepRules.isRequired(step) {
-            switch state(step) {
-            case .allowedNotWorking: set.insert(step)
-            case .allowed: set.remove(step)
-            default: if step == current, flags[step] != .allowed { set.remove(step) }
+            switch SetupStepRules.failureChange(isCurrent: step == current, flag: flags[step] ?? .notAsked, state: state(step)) {
+            case .record: set.insert(step)
+            case .clear: set.remove(step)
+            case .keep: break
             }
         }
         defaults.set(set.map(\.rawValue).sorted(), forKey: SetupStepRules.failedProofKey)
@@ -268,7 +334,6 @@ final class PermissionSetupModel: ObservableObject {
             AVCaptureDevice.requestAccess(for: .video) { [weak self] _ in Task { @MainActor in self?.enter(.camera) } }
         case .screenRecording:
             markAsked(.screenRecording)
-            defaults.set(SetupPermission.screenRecording.rawValue, forKey: SetupStepRules.resumeKey)
             _ = CGRequestScreenCaptureAccess()
             refresh()
         case .accessibility:
@@ -296,7 +361,6 @@ final class PermissionSetupModel: ObservableObject {
     }
 
     func openSettings(_ step: SetupPermission) {
-        if step == .screenRecording { defaults.set(step.rawValue, forKey: SetupStepRules.resumeKey) }
         if let url = URL(string: SetupStepRules.settingsAddress(step)) { NSWorkspace.shared.open(url) }
     }
 
@@ -305,14 +369,20 @@ final class PermissionSetupModel: ObservableObject {
     }
 
     /// macOS applies Screen Recording only to a new process: reopen this copy and come back to the step.
+    /// The reopen is a helper that waits for this process to be gone (AppDelegate starts it once the quit is
+    /// really going ahead), so a cancelled quit reopens nothing and only one copy ever opens.
     func quitAndReopen() {
         defaults.set(SetupPermission.screenRecording.rawValue, forKey: SetupStepRules.resumeKey)
         defaults.set(true, forKey: "setupScreenReopened")
-        let path = Bundle.main.bundleURL.path
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = ["-c", "sleep 1; /usr/bin/open -n \"$0\"", path]
-        try? process.run()
+        defaults.synchronize()   // the quit may be an _exit
+        AppReopen.requested = true
+        // A quit that was cancelled leaves nothing behind.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120) { [defaults] in
+            guard AppReopen.requested else { return }
+            AppReopen.requested = false
+            defaults.removeObject(forKey: SetupStepRules.resumeKey)
+            defaults.removeObject(forKey: "setupScreenReopened")
+        }
         NSApp.terminate(nil)
     }
 
@@ -321,5 +391,22 @@ final class PermissionSetupModel: ObservableObject {
 
     func forgetResumeIfDone() {
         if state(.screenRecording) == .allowed { defaults.removeObject(forKey: SetupStepRules.resumeKey) }
+    }
+}
+
+/// A reopen asked for by the guide, carried out when the quit is really happening.
+enum AppReopen {
+    static var requested = false
+
+    /// From applicationWillTerminate, before the process exits: a helper shell waits for this pid to be gone,
+    /// then opens this bundle once.
+    static func launchIfRequested() {
+        guard requested else { return }
+        requested = false
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = SetupStepRules.reopenArguments(pid: ProcessInfo.processInfo.processIdentifier,
+                                                           bundlePath: Bundle.main.bundleURL.path)
+        try? process.run()
     }
 }

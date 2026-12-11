@@ -28,6 +28,8 @@ enum SetupProof: Equatable {
     case proven
     /// The check ended with nothing (a failed grab, an app that refused).
     case failed
+    /// Not checked on purpose (a meeting holds the device); the flag is all there is.
+    case notChecked
 }
 
 enum SetupStepState: Equatable {
@@ -37,11 +39,13 @@ enum SetupStepState: Equatable {
     case allowed
     case off
     case allowedNotWorking
+    /// Allowed by the flag, left unchecked while a meeting runs.
+    case allowedNotChecked
 }
 
 enum SetupStepRules {
     /// "A few seconds": how long a flag that says yes may go without proof before it is called broken.
-    static let proofTimeout: TimeInterval = 4
+    static let proofTimeout: TimeInterval = 10
 
     /// The key the guide saves the step it should reopen on (Screen Recording applies after a relaunch).
     static let resumeKey = "setupResumePermission"
@@ -68,6 +72,7 @@ enum SetupStepRules {
             switch proof {
             case .proven: return .allowed
             case .failed: return .allowedNotWorking
+            case .notChecked: return .allowedNotChecked
             case .waiting(let seconds): return seconds >= proofTimeout ? .allowedNotWorking : .checking
             }
         }
@@ -80,12 +85,13 @@ enum SetupStepRules {
         case .allowed: return "Allowed"
         case .off: return "Off"
         case .allowedNotWorking: return "Allowed but not working"
+        case .allowedNotChecked: return "Allowed, not checked"
         }
     }
 
     /// A required step that is not Allowed and working is a gap. Checking is not a verdict yet.
     static func needsAttention(_ step: SetupPermission, _ state: SetupStepState) -> Bool {
-        isRequired(step) && state != .allowed && state != .checking
+        isRequired(step) && state != .allowed && state != .checking && state != .allowedNotChecked
     }
 
     /// The first required step that needs attention (where "Finish setup" opens), nil when all is well.
@@ -93,13 +99,78 @@ enum SetupStepRules {
         steps(browserInUse: browserInUse).first { needsAttention($0, states[$0] ?? .notAsked) }
     }
 
-    /// Home's "Finish setup": the required steps whose flag is not yes, or whose last proof failed.
+    /// The required steps this setup actually uses: the microphone always, the camera unless it is off,
+    /// Screen Recording when the share target captures the screen, Accessibility when the active layout
+    /// moves windows. Home never counts a permission nothing needs.
+    static func usedSteps(cameraOff: Bool, capturesScreen: Bool, layoutMovesWindows: Bool) -> Set<SetupPermission> {
+        var used: Set<SetupPermission> = [.microphone]
+        if !cameraOff { used.insert(.camera) }
+        if capturesScreen { used.insert(.screenRecording) }
+        if layoutMovesWindows { used.insert(.accessibility) }
+        return used
+    }
+
+    /// Home's "Finish setup": the used, required steps whose flag is not yes, or whose last proof failed.
     /// (A flag that says yes with no proof on record is not nagged about: only a failure is news.)
-    static func homeGaps(flags: [SetupPermission: PermissionFlag], failedProof: Set<SetupPermission>) -> [SetupPermission] {
+    static func homeGaps(flags: [SetupPermission: PermissionFlag], failedProof: Set<SetupPermission>,
+                         used: Set<SetupPermission>) -> [SetupPermission] {
         SetupPermission.allCases.filter { step in
-            guard isRequired(step) else { return false }
+            guard isRequired(step), used.contains(step) else { return false }
             return (flags[step] ?? .notAsked) != .allowed || failedProof.contains(step)
         }
+    }
+
+    // MARK: Proof and failures
+
+    enum ProofPlan: Equatable { case runProbe, useRunningSession, checkAfterMeeting }
+
+    /// Where a step's proof comes from. While a meeting (or a take, or the clip buffer) holds the device,
+    /// the guide never opens a second capture of it: the running session is the proof when it is delivering,
+    /// otherwise the flag is all there is, until the meeting ends.
+    static func proofPlan(_ step: SetupPermission, busy: Bool, runningProof: Bool) -> ProofPlan {
+        guard busy, [.microphone, .camera, .screenRecording].contains(step) else { return .runProbe }
+        return runningProof ? .useRunningSession : .checkAfterMeeting
+    }
+
+    enum AfterLeaving: Equatable { case keep, resetToFlag }
+
+    /// A step left mid-check goes back to its flag state, its timeout forgotten. Proven or really failed stays.
+    static func afterLeaving(proven: Bool, failed: Bool) -> AfterLeaving { proven || failed ? .keep : .resetToFlag }
+
+    enum FailureChange: Equatable { case record, clear, keep }
+
+    /// What to do with a step's saved failure. Only the step on screen can record one (a timeout is only a
+    /// timeout while someone watched it); a working step, or one whose flag is not yes, clears it.
+    static func failureChange(isCurrent: Bool, flag: PermissionFlag, state: SetupStepState) -> FailureChange {
+        if flag != .allowed { return .clear }
+        switch state {
+        case .allowedNotWorking: return isCurrent ? .record : .keep
+        case .allowed: return .clear
+        default: return .keep
+        }
+    }
+
+    /// Saved failures that still stand: the flag is yes, and the real thing is not working now.
+    static func standingFailures(_ saved: Set<SetupPermission>, flags: [SetupPermission: PermissionFlag],
+                                 working: Set<SetupPermission>) -> Set<SetupPermission> {
+        saved.filter { flags[$0] == .allowed && !working.contains($0) }
+    }
+
+    /// At launch: a flag that is not yes shows as its own gap, and Screen Recording is the one that a
+    /// relaunch fixes, so neither carries a saved failure over.
+    static func failuresAtLaunch(_ saved: Set<SetupPermission>, flags: [SetupPermission: PermissionFlag]) -> Set<SetupPermission> {
+        standingFailures(saved, flags: flags, working: [.screenRecording])
+    }
+
+    /// The Automation answer is a slow call: only on the Browser step, never faster than every 2 seconds.
+    static func browserPollDue(current: SetupPermission, secondsSinceLast: TimeInterval?) -> Bool {
+        current == .browser && (secondsSinceLast.map { $0 >= 2 } ?? true)
+    }
+
+    /// `/bin/sh` arguments that wait for this process to be gone, then open the app once (no `-n`).
+    /// The path is passed as an argument, never spliced into the script.
+    static func reopenArguments(pid: Int32, bundlePath: String) -> [String] {
+        ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"", bundlePath, String(pid)]
     }
 
     /// The saved step name read back, ignoring anything unknown.
@@ -116,7 +187,7 @@ enum SetupStepRules {
         case .notAsked: return .ask
         case .off: return .openSettings
         case .allowedNotWorking: return .openSettingsAndFinder
-        case .checking, .allowed: return .none
+        case .checking, .allowed, .allowedNotChecked: return .none
         }
     }
 
@@ -179,6 +250,7 @@ enum SetupStepRules {
     static func stateNote(_ step: SetupPermission, _ state: SetupStepState) -> String? {
         switch state {
         case .notAsked, .allowed: return nil
+        case .allowedNotChecked: return "Check after the meeting."
         case .checking:
             switch step {
             case .microphone: return "Say something."

@@ -335,7 +335,10 @@ struct OnboardingView: View {
     private var permissionsStep: some View {
         PermissionSetupView(
             model: PermissionSetupModel(browserBundleID: { [coordinator] in coordinator.browserBundleInUse },
-                                        log: { [coordinator] in coordinator.log($0) }),
+                                        log: { [coordinator] in coordinator.log($0) },
+                                        busy: { [coordinator] in coordinator.setupBusy },
+                                        runningProof: { [coordinator] in coordinator.setupRunningProof($0) },
+                                        micUID: { [coordinator] in coordinator.micDeviceUID }),
             start: permissionStart,
             inMeeting: coordinator.phase.isSessionUp,
             finish: { step = .youtube })

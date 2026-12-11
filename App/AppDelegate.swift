@@ -136,6 +136,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated {
             CoordinatorController.shared?.zoomChatClient.shutdown()
         }
+        // A reopen asked for by the setup guide (Screen Recording): the helper waits for this exit.
+        AppReopen.launchIfRequested()
         // Belt and braces on top of the SDK shutdown above: whatever
         // teardown the Zoom SDK's ~80 dylibs still run at process exit
         // SEGV'd reliably (zVideoUIBridge/viper destructors - see the

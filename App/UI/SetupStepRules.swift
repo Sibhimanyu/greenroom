@@ -78,6 +78,13 @@ enum SetupStepRules {
         }
     }
 
+    /// The same, per step. Notifications is optional and macOS offers no stronger signal than its flag, so
+    /// an allowed flag is Allowed (the test notification is a button, not a gate): it never reads Checking.
+    static func state(_ step: SetupPermission, flag: PermissionFlag, proof: SetupProof) -> SetupStepState {
+        if step == .notifications, flag == .allowed { return .allowed }
+        return state(flag: flag, proof: proof)
+    }
+
     static func chipWords(_ state: SetupStepState) -> String {
         switch state {
         case .notAsked: return "Not asked"

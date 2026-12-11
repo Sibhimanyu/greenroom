@@ -341,6 +341,7 @@ struct OnboardingView: View {
                                         micUID: { [coordinator] in coordinator.micDeviceUID }),
             start: permissionStart,
             inMeeting: coordinator.phase.isSessionUp,
+            back: { step = .layout },
             finish: { step = .youtube })
         .id("permissions-" + (permissionStart?.rawValue ?? ""))
     }
@@ -489,12 +490,14 @@ struct OnboardingView: View {
                     .help("Go to \(page.title)")
                 }
             }
+            // The Permissions page carries its own Back / Skip / Continue, so the guide shows none here.
+            if step != .permissions {
             HStack(spacing: 12) {
                 Button("Back") {
                     if let previous = SetupPage(rawValue: step.rawValue - 1) { step = previous }
                 }
                 .disabled(step == .welcome)
-                if step.isOptional || step == .permissions {
+                if step.isOptional {
                     Button("Skip optional features") { step = .ready }
                 } else if step == .zoom, let note = zoomFooterNote {
                     Text(note).font(.caption).foregroundStyle(.secondary)
@@ -510,6 +513,7 @@ struct OnboardingView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
+            }
             }
         }
     }

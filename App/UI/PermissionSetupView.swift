@@ -15,14 +15,18 @@ struct PermissionSetupView: View {
     let inMeeting: Bool
     /// Where the section's last step leads (the guide's next page).
     let finish: () -> Void
+    /// Where Back on the first step leads (the guide's previous page).
+    let back: () -> Void
 
-    init(model: @autoclosure @escaping () -> PermissionSetupModel, start: SetupPermission?, inMeeting: Bool, finish: @escaping () -> Void) {
+    init(model: @autoclosure @escaping () -> PermissionSetupModel, start: SetupPermission?, inMeeting: Bool,
+         back: @escaping () -> Void, finish: @escaping () -> Void) {
         _model = StateObject(wrappedValue: {
             let m = model()
             if let start { m.enter(start) }
             return m
         }())
         self.inMeeting = inMeeting
+        self.back = back
         self.finish = finish
     }
 
@@ -199,7 +203,7 @@ struct PermissionSetupView: View {
                     }
                 }
             case .none:
-                if state == .allowed, step == .notifications, !model.testSent {
+                if state == .allowed, step == .notifications {
                     Button("Send a test notification") { model.grant(.notifications) }.disabled(inMeeting)
                 }
             }
@@ -211,8 +215,7 @@ struct PermissionSetupView: View {
 
     private var navigation: some View {
         HStack(spacing: 12) {
-            Button("Back") { if index > 0 { model.enter(steps[index - 1]) } }
-                .disabled(index == 0)
+            Button("Back") { if index > 0 { model.enter(steps[index - 1]) } else { back() } }
             Spacer()
             if state != .allowed, state != .allowedNotChecked {
                 Button(SetupStepRules.isRequired(model.current) ? "Skip for now" : "Skip") { advance() }

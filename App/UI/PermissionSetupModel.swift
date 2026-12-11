@@ -91,7 +91,7 @@ final class PermissionSetupModel: ObservableObject {
     }
 
     func state(_ step: SetupPermission) -> SetupStepState {
-        SetupStepRules.state(flag: flags[step] ?? .notAsked, proof: proof(step))
+        SetupStepRules.state(step, flag: flags[step] ?? .notAsked, proof: proof(step))
     }
 
     // MARK: Entering and leaving
@@ -228,7 +228,7 @@ final class PermissionSetupModel: ObservableObject {
         case .camera: startCamera()
         case .screenRecording: startScreen()
         case .accessibility: break   // AXIsProcessTrusted is the proof; refresh() sets it
-        case .notifications: break   // proven by the test notification
+        case .notifications: break   // the allowed flag is the whole answer (SetupStepRules.state)
         case .browser: startBrowserCheck()
         }
     }
@@ -344,11 +344,7 @@ final class PermissionSetupModel: ObservableObject {
                 Task { @MainActor in
                     guard let self else { return }
                     self.refresh()
-                    if granted {
-                        Notifier.postIfAlreadyAllowed(title: "Greenroom notifications work", body: "You\u{2019}ll hear about it here if a recording loses sound.")
-                        self.testSent = true
-                        self.proven.insert(.notifications)
-                    }
+                    if granted { self.sendTest() }
                 }
             }
         case .browser:
@@ -358,6 +354,12 @@ final class PermissionSetupModel: ObservableObject {
                 await MainActor.run { [weak self] in self?.enter(.browser) }
             }
         }
+    }
+
+    private func sendTest() {
+        guard !busy() else { return }
+        Notifier.postIfAlreadyAllowed(title: "Greenroom notifications work", body: "You\u{2019}ll hear about it here if a recording loses sound.")
+        testSent = true
     }
 
     func openSettings(_ step: SetupPermission) {

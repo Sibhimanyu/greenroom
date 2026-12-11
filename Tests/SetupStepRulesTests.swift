@@ -188,4 +188,38 @@ final class SetupStepRulesTests: XCTestCase {
         XCTAssertFalse(args[1].contains("/A b"))   // the path is an argument, never spliced into the script
         XCTAssertEqual(Array(args.suffix(2)), ["/A b/Greenroom.app", "123"])
     }
+
+    // MARK: Nothing waits forever
+
+    func testNotificationsAllowedFlagIsEnoughToBeAllowed() {
+        for proof in [SetupProof.waiting(seconds: 0), .waiting(seconds: 99), .notChecked, .proven] {
+            XCTAssertEqual(SetupStepRules.state(.notifications, flag: .allowed, proof: proof), .allowed)
+        }
+        XCTAssertEqual(SetupStepRules.state(.notifications, flag: .denied, proof: .proven), .off)
+        XCTAssertEqual(SetupStepRules.state(.notifications, flag: .notAsked, proof: .proven), .notAsked)
+    }
+
+    func testStepStateForOtherStepsStillNeedsProof() {
+        for step in SetupPermission.allCases where step != .notifications {
+            XCTAssertEqual(SetupStepRules.state(step, flag: .allowed, proof: .waiting(seconds: 0)), .checking)
+        }
+    }
+
+    func testAlreadyAllowedStepStartsItsProbeOrResolvesOnEntry() {
+        for step in SetupPermission.allCases {
+            let state = SetupStepRules.state(step, flag: .allowed, proof: .waiting(seconds: 0))
+            if state == .checking {
+                XCTAssertEqual(SetupStepRules.proofPlan(step, busy: false, runningProof: false), .runProbe, "\(step)")
+            } else {
+                XCTAssertEqual(state, .allowed, "\(step)")
+            }
+        }
+    }
+
+    func testEveryWaitingStepTimesOut() {
+        for step in SetupPermission.allCases where step != .notifications {
+            XCTAssertEqual(SetupStepRules.state(step, flag: .allowed, proof: .waiting(seconds: SetupStepRules.proofTimeout)),
+                           .allowedNotWorking, "\(step)")
+        }
+    }
 }

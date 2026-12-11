@@ -10,6 +10,7 @@
 import Foundation
 import Combine
 import AppKit
+import Heresay
 import UniformTypeIdentifiers
 
 @MainActor
@@ -1910,6 +1911,20 @@ final class CoordinatorController: ObservableObject {
         // So does "Check Zoom setup" (the setup guide reads it through the coordinator).
         zoomSetupChecker.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        // Heresay reports say who sent them: the Zoom name and email while signed in
+        // (this fires once at launch for a restored sign-in), cleared on sign-out.
+        zoomUser.$profile
+            .sink { profile in
+                let name = profile?.name.trimmingCharacters(in: .whitespaces) ?? ""
+                let email = profile?.email.trimmingCharacters(in: .whitespaces) ?? ""
+                if name.isEmpty && email.isEmpty {
+                    Heresay.identify()
+                } else {
+                    Heresay.identify(label: name.isEmpty ? nil : name, email: email.isEmpty ? nil : email)
+                }
+            }
             .store(in: &cancellables)
 
         // Countdown, control bar and border follow the recording's state. The

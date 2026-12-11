@@ -49,5 +49,16 @@ its centre third.
   for over 3 s, one line starting "WARNING:" and naming meeting-video-size R7
   goes to the session log (once per setup), so the next occurrence can be
   diagnosed from the log alone.
+- R8 Low quality, said out loud (owner, 2026-12-11: "why is the clarity so low?").
+  Every meeting since 2026-11-29 set up at up to 1920x1080, then Zoom took it back
+  to 320x180/640x480 a few seconds after joining, so everyone saw 640x360 with bars.
+  R8.1 Before every connect Greenroom turns on Zoom's own HD video switch
+  (`enableCatchHDVideo(true)`, persisted by the SDK, off by default) and logs what
+  it reads back.
+  R8.2 When, in a meeting, Zoom's offer has nothing 720 tall or more
+  (`MeetingVideoQualityRules`), one island toast per meeting says the picture is
+  low quality and where to turn on HD video in the Zoom account, and one log line
+  names the size. The account's HD setting (and plan) is Zoom's to decide;
+  Greenroom cannot read it reliably, so Zoom's offer is the evidence.
 
 Untested in a live meeting.

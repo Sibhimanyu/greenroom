@@ -66,6 +66,15 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
     /// no longer installed and installs it again at the next start.
     var onReleased: (@MainActor () -> Void)?
 
+    /// Called on the main queue with the tallest size Zoom offers, at setup and at every change
+    /// (meeting-video-size R8); 0 when it offered nothing.
+    var onOffer: (@MainActor (Int) -> Void)?
+
+    private func reportOffer(_ caps: [ZoomSDKVideoCapabilityItem]) {
+        let tallest = caps.map { Int($0.getHeight()) }.max() ?? 0
+        DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.onOffer?(tallest) } }
+    }
+
     /// Forget the newest frame: the next meeting starts on black, not on the
     /// last picture of the previous class.
     func resetPicture() {
@@ -109,6 +118,7 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
         let caps = (capabilityList ?? []).compactMap { $0 as? ZoomSDKVideoCapabilityItem }
         Self.log("the SDK set up our video source (sender \(sender == nil ? "MISSING" : "present")). Offered: \(caps.isEmpty ? "(none)" : caps.map(Self.describe).joined(separator: ", ")); suggested \(suggestCap.map(Self.describe) ?? "none").")
         let offer = Offer(sizes: caps.map(Self.choice), suggested: suggestCap.map(Self.choice))
+        reportOffer(caps)
         queue.async { [self] in
             self.sender = sender
             feed(.setup(offer))
@@ -119,6 +129,7 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
         let caps = (supportedCapabilityList ?? []).compactMap { $0 as? ZoomSDKVideoCapabilityItem }
         Self.log("the SDK changed its offered sizes: \(caps.isEmpty ? "(none)" : caps.map(Self.describe).joined(separator: ", ")); suggested \(suggestCap.map(Self.describe) ?? "none").")
         let offer = Offer(sizes: caps.map(Self.choice), suggested: suggestCap.map(Self.choice))
+        reportOffer(caps)
         queue.async { [self] in feed(.propertyChange(offer)) }
     }
 

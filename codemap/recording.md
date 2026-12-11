@@ -122,3 +122,7 @@ Threading: `SessionRecorder` flags read by the render queue sit behind `lock` (`
 - Annotation and whiteboard windows are Greenroom windows, so display share excludes them; what reaches the picture is the second copy drawn by `AnnotationMarksRenderer` into the Stage. Do not draw into the capture by other means.
 - Summaries need macOS 26 (`@available(macOS 26.0, *)`, `FoundationModels`); on-device only by design (never send a class's transcript off-device).
 - Screen Recording and Microphone permission failures degrade to logged messages (no sound / blank picture), not thrown errors.
+
+## Fed by the program (studio-recording P6)
+
+`SessionRecorder(source:)` is built with `coordinator.program ?? stage` (`buildScene`). The program (`App/Stage/ProgramCompositor.swift`) is a sink on the Stage and a `StageFrameSource` of the same 1920x1080 size; on its default shot, My stage, it forwards the Stage's buffer and time unchanged. It is also a `StageLayerSource` that hands the recorder's layer sink to the Stage, so layers still come from the Stage and keep the MP4 frame's stamp. Each cut is a layer event `shot` (`CoordinatorController.noteLayerShot`: shot, people, corner, speaker).

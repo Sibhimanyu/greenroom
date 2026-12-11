@@ -14,8 +14,10 @@
 //  SOURCE id. Calls into the SDK are main-thread; `onRawDataReceived` arrives
 //  on SDK threads and only copies and hands on, never blocking.
 //
-//  Zoom's I420 frames carry no row stride, so rows are taken as tightly packed
-//  (stride = width, chroma = (width + 1) / 2). The frame's own millisecond
+//  Zoom's I420 frames carry no row stride (the SDK header has no stride accessor),
+//  so rows are taken as tightly packed (stride = width, chroma = (width + 1) / 2);
+//  `getBufferLen` is checked against that (`DirectorRules.i420IsTightlyPacked`) and a
+//  frame that does not fit is dropped and said once. The frame's own millisecond
 //  timestamp is not used: it is Zoom's clock, not ours.
 //
 
@@ -88,6 +90,7 @@ final class ZoomPeopleVideoFeed {
     private var running = false
     private var pool: CVPixelBufferPool?
     private var poolSize = (width: 0, height: 0)
+    private var loggedPadding = false
 
     var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return running }
 
@@ -216,6 +219,15 @@ final class ZoomPeopleVideoFeed {
         guard isRunning, let data, let y = data.getYBuffer(), let u = data.getUBuffer(), let v = data.getVBuffer() else { return }
         let width = Int(data.getStreamWidth()), height = Int(data.getStreamHeight())
         guard width > 0, height > 0 else { onDropped?(track.id); return }
+        // The header (ZoomSDKRenderer.h) has no stride or linesize accessor, only `getBufferLen`, so a
+        // padded frame can only be told apart by its length. Refuse it rather than copy it skewed.
+        guard DirectorRules.i420IsTightlyPacked(width: width, height: height, bufferLength: Int(data.getBufferLen())) else {
+            if !loggedPadding {
+                loggedPadding = true
+                Self.note("frame \(width)x\(height) has buffer length \(data.getBufferLen()), not tightly packed; dropped.")
+            }
+            onDropped?(track.id); return
+        }
         let arrival = CMClockGetTime(CMClockGetHostTimeClock())
 
         lock.lock()

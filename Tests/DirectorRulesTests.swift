@@ -274,6 +274,43 @@ final class DirectorRulesTests: XCTestCase {
         XCTAssertTrue(DirectorRules.needsPeopleFeed(shot: .shareAndCamera(personID: nil, corner: .bottomRight, widthFraction: 0.25), panelOpen: false, backupOn: false))
     }
 
+    // MARK: P6 helpers
+
+    func testI420PackingCheck() {
+        // Spec: studio-recording R2 (the P2 copy assumes rows are tightly packed)
+        XCTAssertTrue(DirectorRules.i420IsTightlyPacked(width: 640, height: 360, bufferLength: 640 * 360 * 3 / 2))
+        // Odd sizes round the chroma up: 5x3 is 15 + 2 * (3 * 2).
+        XCTAssertTrue(DirectorRules.i420IsTightlyPacked(width: 5, height: 3, bufferLength: 27))
+        XCTAssertFalse(DirectorRules.i420IsTightlyPacked(width: 5, height: 3, bufferLength: 22))
+        // A padded buffer is refused, an unreported length (0) is trusted.
+        XCTAssertFalse(DirectorRules.i420IsTightlyPacked(width: 640, height: 360, bufferLength: 704 * 360 * 3 / 2))
+        XCTAssertTrue(DirectorRules.i420IsTightlyPacked(width: 640, height: 360, bufferLength: 0))
+    }
+
+    func testPeopleOrderPutsRecentSpeakersFirst() {
+        // Spec: studio-recording R13.1 (people most recent speaker first)
+        XCTAssertEqual(DirectorRules.peopleOrder(onCamera: [1, 2, 3, 4], recentSpeakers: [3, 9, 2]), [3, 2, 1, 4])
+        XCTAssertEqual(DirectorRules.peopleOrder(onCamera: [4, 1], recentSpeakers: []), [4, 1])
+        XCTAssertEqual(DirectorRules.peopleOrder(onCamera: [], recentSpeakers: [1]), [])
+        XCTAssertEqual(DirectorRules.peopleOrder(onCamera: [1, 2], recentSpeakers: [2, 2, 1]), [2, 1])
+    }
+
+    func testShotTimelineNamesAndPeople() {
+        // Spec: studio-recording R15.1
+        XCTAssertEqual(Shot.myStage.timelineName, "myStage")
+        XCTAssertEqual(Shot.sideBySide(3, 4).timelineName, "sideBySide")
+        XCTAssertEqual(Shot.sideBySide(3, 4).people, [3, 4])
+        XCTAssertEqual(Shot.shareAndCamera(personID: nil, corner: .topLeft, widthFraction: 0.25).people, [])
+        XCTAssertEqual(Shot.onePerson(7).people, [7])
+        XCTAssertEqual(Set(Shot.allShotsForTest.map(\.timelineName)).count, 6)
+    }
+
+    func testNothingShareNeverCollapses() {
+        // Spec: studio-recording R11.2
+        XCTAssertFalse(MeetingSurface.mayCollapse(sharesNothing: true))
+        XCTAssertTrue(MeetingSurface.mayCollapse(sharesNothing: false))
+    }
+
     // MARK: Surface
 
     func testNothingShareKeepsTheMeetingWindow() {
@@ -284,5 +321,12 @@ final class DirectorRulesTests: XCTestCase {
         XCTAssertEqual(MeetingSurface.resolvedSurface(MeetingSurface.Surface.bar, sharesNothing: true), .window)
         XCTAssertEqual(MeetingSurface.resolvedSurface(MeetingSurface.Surface.bar, sharesNothing: false), .bar)
         XCTAssertNil(MeetingSurface.resolvedSurface(nil, sharesNothing: true))
+    }
+}
+
+private extension Shot {
+    static var allShotsForTest: [Shot] {
+        [.activeSpeaker, .onePerson(1), .shareAndCamera(personID: nil, corner: .bottomRight, widthFraction: 0.25),
+         .sideBySide(1, 2), .everyone, .myStage]
     }
 }

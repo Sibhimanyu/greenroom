@@ -1054,6 +1054,7 @@ final class CoordinatorController: ObservableObject {
             // Choosing a screen-based tile is asking for the screen: the permission pane opens once (requestShapeApply).
             requestShapeApply(rebuild: new.kind != old.kind)
             refreshCaptureDisplay()
+            applyShareNothingSurface(old: old, new: new)
         }
         if effect.inUse.contains(.cameraPiece) {
             let old = before.cameraPiece, new = meetingSetup.cameraPiece
@@ -2151,6 +2152,20 @@ final class CoordinatorController: ObservableObject {
     /// Settings previews. Made when something needs it, dropped (and its
     /// cameras let go) when nothing does.
     var stage: StageCompositor?
+    // Studio recording: the program and what the director panel sets (CoordinatorController+Director.swift).
+    /// The picture the recording takes (and the meeting too when `sendProgramToMeeting`). Made with the stage.
+    var program: ProgramCompositor?
+    /// The live shot. My stage = today's recording passed through (R12.2).
+    @Published var shot: Shot = .myStage
+    /// What the shots that need a choice have chosen (R14.2).
+    @Published var shotChoices = ShotChoices()
+    /// R14.4: the meeting gets the program instead of the Stage. Off by default, every meeting.
+    @Published var sendProgramToMeeting = false
+    /// R13.4: the 0.3 s cross-fade between shots.
+    @Published var directorFades = true
+    /// The recording panel (P7) is open; its previews need the people feed (R12.5).
+    @Published var directorPanelOpen = false { didSet { if oldValue != directorPanelOpen { syncDirectorFeed() } } }
+    var directorTimer: Timer?
     /// The camera as a floating bubble on the shared display (CoordinatorController+Presence.swift).
     let presenceBubble = PresenceBubble()
     /// "Hide my bubble" in the control bar and the Meeting window: the floating
@@ -2245,6 +2260,7 @@ final class CoordinatorController: ObservableObject {
         if let stage { return stage }
         guard let made = StageCompositor() else { return nil }
         stage = made
+        makeProgram(for: made)
         pushWhiteboardPage(to: made)
         stageObservers.removeAll()
         made.status.$personInView.removeDuplicates()
@@ -2277,6 +2293,7 @@ final class CoordinatorController: ObservableObject {
         RoomScreen.setCompositor(nil)
         guard let stage else { return }
         preview.stageStopped()
+        tearDownProgram()
         stage.stop()
         self.stage = nil
         applySetupEvent(.meetingEnded)
@@ -2527,7 +2544,8 @@ final class CoordinatorController: ObservableObject {
                 // first appears now, live. It is the surface unless the layout places a
                 // Meeting window piece (owner, 2026-11-26), whoever is already in the
                 // meeting; the Bar's Meeting button and \u{2303}\u{2325}\u{2318}H open the window on demand.
-                MeetingSurfaceOwner.send(MeetingSurface.wentLive(layoutPlacesMeeting: layoutPlacesMeeting))
+                MeetingSurfaceOwner.send(MeetingSurface.wentLive(layoutPlacesMeeting: layoutPlacesMeeting,
+                                                                  sharesNothing: shareTarget.sharesNothing))
                 if !sessionArranges {
                     ensureMeetingControls()
                     // The follow loop still runs: it feeds the window once it is asked for.
@@ -4649,6 +4667,8 @@ final class CoordinatorController: ObservableObject {
     /// bar's visibility.
     private func move(from: MeetingSize, to wanted: MeetingSize, step: MeetingCollapse.Step,
                       context: MeetingCollapseContext) {
+        // R11.2: sharing Nothing never goes down to the Bar.
+        if wanted == .bar, !MeetingSurface.mayCollapse(sharesNothing: shareTarget.sharesNothing) { return }
         // R16. Where the bar cannot be built, the meeting stays as it is.
         switch MeetingCollapse.plan(from: from, wanted: wanted, barInstalled: MeetingControlBarController.isInstalled) {
         case .collapse:
@@ -4861,6 +4881,10 @@ final class CoordinatorController: ObservableObject {
                     MeetingSurfaceOwner.send(.closeLeave)
                     self.stop() // otherwise leaves
                 case .shrinkToControlBar:
+                    guard MeetingSurface.mayCollapse(sharesNothing: self.shareTarget.sharesNothing) else {
+                        MeetingSurfaceOwner.send(.closeCancel)   // R11.2: Nothing keeps the window
+                        return
+                    }
                     // The shrink reads where the meeting is before it tells the model.
                     self.shrinkMeetingToBar()
                     MeetingSurfaceOwner.send(.closeShrink)
@@ -5501,7 +5525,7 @@ final class CoordinatorController: ObservableObject {
         try await buildScene()
         // Installed before the meeting opens: it applies at once if the SDK is
         // already signed in, and right after sign-in if it is not.
-        zoomChatClient.useStageVideo(stage)
+        applyMeetingFeed()
         apply(.meetingPictureUp)
 
         if cameraDirectorSettings.isUsable {
@@ -5564,7 +5588,7 @@ final class CoordinatorController: ObservableObject {
             throw NSError(domain: "Greenroom", code: 11, userInfo: [NSLocalizedDescriptionKey: reason])
         }
 
-        let recorder = SessionRecorder(source: stage, microphoneUID: micDeviceUID, log: { [weak self] line in
+        let recorder = SessionRecorder(source: program ?? stage, microphoneUID: micDeviceUID, log: { [weak self] line in
             Task { @MainActor in self?.log(line) }
         })
         recorder.onUnexpectedStop = { [weak self] message in

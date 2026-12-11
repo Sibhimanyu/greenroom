@@ -200,5 +200,5 @@ the main feature.
 | P3 | `TakePeople` in `App/Recording`: writers, name cards, alignment, finish; wired into `SessionRecorder` like `TakeVoices`. R4, R5, R7, R9. Now the optional backup; after P5 to P7. | not started |
 | P4 | Setting, coordinator wiring, Recordings and editor show the files. R1, R10 | not started |
 | P5 | Pure director rules, tested: `DirectorRules` (shot model, shot geometry for 1920x1080, grid cells, corner placement, speaker dwell, fade timing, the send-to-meeting routing, R11.2 surface rule). R11.2, R13, R14.3, R14.4 | built, tests pass |
-| P6 | `ProgramCompositor` in `App/Stage`: second renderer drawing the live shot from P2 frames and Stage sources; recorder and (optionally) `ZoomVideoSender` take frames from it. Share Nothing. R11.1, R12, R13.2, R14.4, R15 | not started |
+| P6 | `ProgramCompositor` in `App/Stage`: second renderer drawing the live shot from P2 frames and Stage sources; recorder and (optionally) `ZoomVideoSender` take frames from it. Share Nothing. R11.1, R12, R13.2, R14.4, R15 | built, tests pass; not tried live (no shot drawn from real Zoom frames yet) |
 | P7 | The recording panel UI, opening points, shortcut. R14 | not started |

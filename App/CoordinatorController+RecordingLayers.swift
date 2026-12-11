@@ -22,6 +22,7 @@ extension CoordinatorController {
         noteLayerLayoutSwitch()
         recorder.noteLayerEvent("videoStopped", ["stopped": .bool(videoStopped)])
         noteLayerShare()
+        noteLayerShot(shot, speaker: nil)
         // The share's label and the slide-show follow arrive from the stage's own status.
         Publishers.CombineLatest(stage.status.$shareLabel, stage.status.$followingApp)
             .dropFirst()

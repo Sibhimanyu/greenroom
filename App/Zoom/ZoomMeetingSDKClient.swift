@@ -789,7 +789,11 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         return recentSpeakers.occupied.map { (place: $0.slot, userID: $0.userID) }
     }
 
+    /// The raw active-audio ids as Zoom reports them, for the program's active-speaker shot.
+    var onActiveAudio: (([UInt32]) -> Void)?
+
     func noteActiveAudio(_ ids: [UInt32]) {
+        onActiveAudio?(ids)
         recentSpeakers.heard(ids, selfID: myUserID, now: Date())
         sawSpeakerEvents = true
         // Silence keeps the last speaker; several at once keeps the first.

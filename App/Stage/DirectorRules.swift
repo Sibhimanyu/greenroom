@@ -38,6 +38,28 @@ enum Shot: Codable, Equatable {
         }
     }
 
+    /// The stable name written to the take's timeline (R15.1).
+    var timelineName: String {
+        switch self {
+        case .activeSpeaker: return "activeSpeaker"
+        case .onePerson: return "onePerson"
+        case .shareAndCamera: return "shareAndCamera"
+        case .sideBySide: return "sideBySide"
+        case .everyone: return "everyone"
+        case .myStage: return "myStage"
+        }
+    }
+
+    /// The Zoom users the shot names, in order.
+    var people: [UInt32] {
+        switch self {
+        case .onePerson(let a): return [a]
+        case .shareAndCamera(let id, _, _): return id.map { [$0] } ?? []
+        case .sideBySide(let a, let b): return [a, b]
+        case .activeSpeaker, .everyone, .myStage: return []
+        }
+    }
+
     /// The number key, 1 to 6 (R14.3).
     var key: Int {
         switch self {
@@ -203,6 +225,24 @@ enum DirectorRules {
 
     /// R12.2: the program always exists; with My stage it is the Stage frame passed through.
     static let recorderSource: DirectorFeed = .program
+
+    /// P2's copy takes Zoom's I420 rows as tightly packed (the SDK header has no
+    /// stride accessor). The buffer length is the check: Y of w*h plus two
+    /// chroma planes of ceil(w/2)*ceil(h/2). 0 means the SDK reported none.
+    static func i420IsTightlyPacked(width: Int, height: Int, bufferLength: Int) -> Bool {
+        guard bufferLength > 0 else { return true }
+        return bufferLength == width * height + 2 * ((width + 1) / 2) * ((height + 1) / 2)
+    }
+
+    /// R13.1: the people with a camera on, those who spoke most recently first
+    /// (recent speakers who are not on camera are left out), the rest in their order.
+    static func peopleOrder(onCamera: [UInt32], recentSpeakers: [UInt32]) -> [UInt32] {
+        let on = Set(onCamera)
+        var out: [UInt32] = []
+        for id in recentSpeakers where on.contains(id) && !out.contains(id) { out.append(id) }
+        for id in onCamera where !out.contains(id) { out.append(id) }
+        return out
+    }
 
     /// Whether the people feed (P2) must run: the shot draws a person or the
     /// share, the panel is open (previews), or the backup files are on.

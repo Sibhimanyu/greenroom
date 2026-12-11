@@ -90,6 +90,9 @@ struct MeetingSurface: Hashable {
         return sharesNothing ? .window : answer
     }
 
+    /// R11.2: nothing sends the live surface down to the Bar while the share is Nothing.
+    static func mayCollapse(sharesNothing: Bool) -> Bool { !sharesNothing }
+
     // MARK: Answers
 
     /// Nothing holds the window down.

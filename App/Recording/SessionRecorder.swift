@@ -44,11 +44,18 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     /// is the system's input, nil is no audio at all. Read when a recording
     /// or the buffer starts,, like the other sources.
     var microphoneUID: String? {
-        didSet {
-            guard MicRules.deviceChangeNeedsRestart(old: oldValue, new: microphoneUID) else { return }
+        get { micUIDLock.withLock { _microphoneUID } }
+        set {
+            let old = micUIDLock.withLock { () -> String? in
+                let o = _microphoneUID; _microphoneUID = newValue; return o
+            }
+            guard MicRules.deviceChangeNeedsRestart(old: old, new: newValue) else { return }
             microphoneChanged()
         }
     }
+    /// Backing store for `microphoneUID`: its own lock (never `lock`, which callers hold while reading it).
+    private let micUIDLock = NSLock()
+    private var _microphoneUID: String?
     /// Called on the main thread when `micState` changes. The coordinator publishes it.
     var onMicState: ((MicState) -> Void)?
     /// Also record the Mac's own sound (the coordinator feeds it through
@@ -144,6 +151,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     private var micFellBack = false
     private var micState: MicState = .off
     private var micPoll: DispatchSourceTimer?
+    private var micFailures = 0
+    private var micLastAttempt = Date.distantPast
     private var attached = false
     private var recordingHadAudio = false
     private var sizeMismatches = 0
@@ -151,7 +160,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
 
     init(source: StageFrameSource, microphoneUID: String? = "", log: @escaping (String) -> Void = { _ in }) {
         self.source = source
-        self.microphoneUID = microphoneUID
+        self._microphoneUID = microphoneUID
         self.log = log
         mic.onSamples = { [weak self] buffer in
             self?.queue.async { [weak self] in self?.handleMicrophone(buffer) }
@@ -525,6 +534,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         guard generation == micGeneration else { lock.unlock(); return }   // a newer attempt owns the answer
         micStarting = false
         micRunning = outcome.isRunning
+        if case .failed = outcome.state { micFailures += 1; micLastAttempt = Date() } else { micFailures = 0 }
         lock.unlock()
         setMicState(outcome.state)
         updateMicPoll()
@@ -539,7 +549,11 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         guard changed else { return }
         if let line = MicRules.logLine(for: new) { log(line) }
         let callback = onMicState
-        DispatchQueue.main.async { callback?(new) }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            // Publish what is current, not what this dispatch saw, so out-of-order hops cannot leave a stale state.
+            callback?(self.lock.withLock { self.micState })
+        }
     }
 
     /// The current state, for callers that want it now.
@@ -551,6 +565,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         let had = micRunning || micStarting
         micRunning = false; micStarting = false
         micGeneration += 1
+        micFailures = 0
         lock.unlock()
         if had { mic.stop() }
         syncPlumbing()
@@ -563,6 +578,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         lock.lock()
         let wasFallback = micFellBack
         micFellBack = false
+        micFailures = 0
         let uid = MicRules.effectiveUID(chosen: microphoneUID, fellBack: false)
         let open = micRunning || micStarting
         lock.unlock()
@@ -575,6 +591,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     private func microphoneChanged() {
         lock.lock()
         micFellBack = false
+        micFailures = 0
         let open = micRunning || micStarting
         lock.unlock()
         if open { log("Microphone changed, moving the recording's microphone."); restartMic() }
@@ -589,6 +606,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         switch event {
         case .defaultInputChanged:
             guard MicRules.followsDefault(effectiveUID: uid) else { return }
+            if let active = mic.activeDeviceUID, active == MicrophoneTap.systemDefaultUID { return }
             log("The system microphone changed, following it.")
             restartMic()
         case .deviceLost(let why):
@@ -617,18 +635,22 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         let needed = recordingActive || bufferActive
         let want = MicRules.shouldPoll(needed: needed, configured: microphoneUID != nil,
                                        running: micRunning || micStarting)
-        let has = micPoll != nil
-        lock.unlock()
-        if want, !has {
+        var stale: DispatchSourceTimer?
+        var fresh: DispatchSourceTimer?
+        if want, micPoll == nil {
             let timer = DispatchSource.makeTimerSource(queue: queue)
             timer.schedule(deadline: .now() + 2, repeating: 2, leeway: .milliseconds(500))
             timer.setEventHandler { [weak self] in self?.micPollTick() }
-            lock.lock(); micPoll = timer; lock.unlock()
-            timer.resume()
-        } else if !want, has {
-            lock.lock(); let timer = micPoll; micPoll = nil; lock.unlock()
-            timer?.cancel()
+            stale = micPoll       // nil here; kept so any replaced timer is always cancelled
+            micPoll = timer
+            fresh = timer
+        } else if !want, let timer = micPoll {
+            stale = timer
+            micPoll = nil
         }
+        lock.unlock()
+        stale?.cancel()
+        fresh?.resume()
     }
 
     private func micPollTick() {
@@ -638,7 +660,10 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         case .notDetermined: auth = .notDetermined
         default: auth = .denied
         }
-        guard MicRules.retryDue(state: currentMicState, auth: auth) else { return }
+        lock.lock()
+        let failures = micFailures, since = Date().timeIntervalSince(micLastAttempt)
+        lock.unlock()
+        guard MicRules.retryDue(state: currentMicState, auth: auth, failures: failures, sinceLastAttempt: since) else { return }
         syncPlumbing()
     }
 

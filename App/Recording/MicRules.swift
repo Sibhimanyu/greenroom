@@ -60,7 +60,19 @@ enum MicRules {
 
     /// On a poll tick: is another attempt worth making? Without permission it is
     /// not (the attempt would only be refused again) until the status flips.
-    static func retryDue(state: MicState, auth: MicAuth) -> Bool { auth == .authorized }
+    /// While the state is `.failed` the attempts back off (see `retryDelay`); a missing
+    /// permission or device is retried on every tick once permission is granted.
+    static func retryDue(state: MicState, auth: MicAuth, failures: Int = 0, sinceLastAttempt: TimeInterval = .infinity) -> Bool {
+        guard auth == .authorized else { return false }
+        if case .failed = state { return sinceLastAttempt >= retryDelay(failures: failures) }
+        return true
+    }
+
+    /// 2 s, 4 s, 8 s ... capped at 30 s after consecutive failed starts; 0 with none.
+    static func retryDelay(failures: Int) -> TimeInterval {
+        guard failures > 0 else { return 0 }
+        return min(30, 2 * pow(2, Double(min(failures, 6) - 1)))
+    }
 
     /// The uid to open: the chosen one, or the system's input (empty) after the
     /// chosen one was lost. nil means no microphone at all.
@@ -70,7 +82,7 @@ enum MicRules {
     }
 
     static func lossResponse(chosen: String?, fellBack: Bool) -> MicLossResponse {
-        guard let chosen, !chosen.isEmpty, !fellBack else { return .giveUp }
+        guard let chosen, !fellBack || chosen.isEmpty else { return .giveUp }
         return .useSystemDefault
     }
 

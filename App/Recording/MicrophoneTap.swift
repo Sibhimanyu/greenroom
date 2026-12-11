@@ -43,6 +43,8 @@ final class MicrophoneTap: NSObject, AVCaptureAudioDataOutputSampleBufferDelegat
     private let controlQueue = DispatchQueue(label: "greenroom.recorder.mic.control")
     private var configuredUID: String?
     private var watchedDevice: AVCaptureDevice?
+    /// Identifies the current watch; a notification from an earlier one is ignored (control queue).
+    private var watchToken = 0
     private var observers: [NSObjectProtocol] = []
     private var defaultListener: AudioObjectPropertyListenerBlock?
     private let stateLock = NSLock()
@@ -122,15 +124,16 @@ final class MicrophoneTap: NSObject, AVCaptureAudioDataOutputSampleBufferDelegat
     private func watch(_ device: AVCaptureDevice) {
         unwatch()
         watchedDevice = device
+        let token = watchToken
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: AVCaptureDevice.wasDisconnectedNotification,
                                             object: device, queue: nil) { [weak self] _ in
-            self?.controlQueue.async { self?.lost("\(device.localizedName) was unplugged") }
+            self?.controlQueue.async { self?.lost("\(device.localizedName) was unplugged", token: token) }
         })
         observers.append(center.addObserver(forName: AVCaptureSession.runtimeErrorNotification,
                                             object: session, queue: nil) { [weak self] note in
             let why = (note.userInfo?[AVCaptureSessionErrorKey] as? NSError)?.localizedDescription ?? "capture error"
-            self?.controlQueue.async { self?.lost(why) }
+            self?.controlQueue.async { self?.lost(why, token: token) }
         })
         var address = AudioObjectPropertyAddress(mSelector: kAudioHardwarePropertyDefaultInputDevice,
                                                  mScope: kAudioObjectPropertyScopeGlobal,
@@ -144,6 +147,7 @@ final class MicrophoneTap: NSObject, AVCaptureAudioDataOutputSampleBufferDelegat
     }
 
     private func unwatch() {
+        watchToken += 1
         for o in observers { NotificationCenter.default.removeObserver(o) }
         observers = []
         watchedDevice = nil
@@ -156,8 +160,9 @@ final class MicrophoneTap: NSObject, AVCaptureAudioDataOutputSampleBufferDelegat
         }
     }
 
-    private func lost(_ why: String) {
-        guard watchedDevice != nil else { return }
+    private func lost(_ why: String, token: Int) {
+        guard token == watchToken, watchedDevice != nil else { return }
+        unwatch()      // one loss, one event: the second notification for the same loss finds nothing watched
         stateLock.withLock { _activeDeviceUID = nil }
         onEvent?(.deviceLost(why))
     }

@@ -50,6 +50,25 @@ final class MicRulesTests: XCTestCase {
         XCTAssertTrue(MicRules.retryDue(state: .off, auth: .authorized))
     }
 
+    func testRetryBacksOffWhileFailedWithPermission() {
+        let failed = MicState.failed(reason: "x")
+        XCTAssertEqual(MicRules.retryDelay(failures: 0), 0)
+        XCTAssertEqual(MicRules.retryDelay(failures: 1), 2)
+        XCTAssertEqual(MicRules.retryDelay(failures: 2), 4)
+        XCTAssertEqual(MicRules.retryDelay(failures: 3), 8)
+        XCTAssertEqual(MicRules.retryDelay(failures: 4), 16)
+        XCTAssertEqual(MicRules.retryDelay(failures: 5), 30)
+        XCTAssertEqual(MicRules.retryDelay(failures: 500), 30)
+        XCTAssertFalse(MicRules.retryDue(state: failed, auth: .authorized, failures: 3, sinceLastAttempt: 7))
+        XCTAssertTrue(MicRules.retryDue(state: failed, auth: .authorized, failures: 3, sinceLastAttempt: 8))
+        XCTAssertFalse(MicRules.retryDue(state: failed, auth: .denied, failures: 3, sinceLastAttempt: 100))
+    }
+
+    func testPermissionArrivingRetriesPromptlyDespiteBackoff() {
+        XCTAssertTrue(MicRules.retryDue(state: .noPermission, auth: .authorized, failures: 6, sinceLastAttempt: 0))
+        XCTAssertTrue(MicRules.retryDue(state: .noDevice, auth: .authorized, failures: 6, sinceLastAttempt: 0))
+    }
+
     func testEffectiveUIDFallsBackToSystemDefault() {
         XCTAssertEqual(MicRules.effectiveUID(chosen: "abc", fellBack: false), "abc")
         XCTAssertEqual(MicRules.effectiveUID(chosen: "abc", fellBack: true), "")
@@ -60,7 +79,8 @@ final class MicRulesTests: XCTestCase {
     func testLossOfChosenMicFallsBackOnce() {
         XCTAssertEqual(MicRules.lossResponse(chosen: "abc", fellBack: false), .useSystemDefault)
         XCTAssertEqual(MicRules.lossResponse(chosen: "abc", fellBack: true), .giveUp)
-        XCTAssertEqual(MicRules.lossResponse(chosen: "", fellBack: false), .giveUp)
+        XCTAssertEqual(MicRules.lossResponse(chosen: "", fellBack: false), .useSystemDefault)
+        XCTAssertEqual(MicRules.lossResponse(chosen: nil, fellBack: false), .giveUp)
     }
 
     func testDefaultChangeMattersOnlyWhenFollowingDefault() {

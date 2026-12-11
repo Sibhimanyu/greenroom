@@ -141,6 +141,9 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
 
     var currentShot: Shot { lock.lock(); defer { lock.unlock() }; return shot }
 
+    /// Who Active speaker is showing right now (after the dwell); nil before anyone spoke. Any thread.
+    var shownSpeaker: UInt32? { lock.lock(); defer { lock.unlock() }; return dwell.shown }
+
     /// Who is in the room with a camera on, their names, and the owner's name. From the roster.
     func setPeople(onCamera ids: [UInt32], names: [UInt32: String], ownerName: String) {
         lock.lock()

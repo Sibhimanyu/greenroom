@@ -177,7 +177,7 @@ the main feature.
 
 ### R14. The panel
 - R14.1. **The recording panel** (new): a floating `.greenroomGlass` panel opened from the Bar,
-  the Meeting window toolbar and a shortcut (⌃⌥⌘P, checked against `ShortcutModel` for overlap).
+  the Meeting window toolbar and a shortcut (⌃⌥⌘T: ⌃⌥⌘P is already Pause, found when checked against `ShortcutModel`).
 - R14.2. It shows the live program preview, one button per shot (the live one marked with
   `Brand.green`), and the choices a shot needs (who, which corner).
 - R14.3. Number keys 1 to 6 pick shots while the panel is key.
@@ -201,4 +201,4 @@ the main feature.
 | P4 | Setting, coordinator wiring, Recordings and editor show the files. R1, R10 | not started |
 | P5 | Pure director rules, tested: `DirectorRules` (shot model, shot geometry for 1920x1080, grid cells, corner placement, speaker dwell, fade timing, the send-to-meeting routing, R11.2 surface rule). R11.2, R13, R14.3, R14.4 | built, tests pass |
 | P6 | `ProgramCompositor` in `App/Stage`: second renderer drawing the live shot from P2 frames and Stage sources; recorder and (optionally) `ZoomVideoSender` take frames from it. Share Nothing. R11.1, R12, R13.2, R14.4, R15 | built, tests pass; not tried live (no shot drawn from real Zoom frames yet); review fixes: no shot events on My stage, layers relayed behind their program frame, merged frames counted in the drop line, Share Nothing keeps the window (go-live, close, tile, minimise), one shared people feed |
-| P7 | The recording panel UI, opening points, shortcut. R14 | not started |
+| P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). Opening points: Meeting toolbar Shots cell (first into More when narrow) and a Shots icon on the Bar (bar 713 to 747pt). Panel renders: `scripts/render/recording-panel.sh` |

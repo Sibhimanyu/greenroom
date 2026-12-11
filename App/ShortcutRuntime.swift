@@ -119,6 +119,9 @@ final class ShortcutRuntime {
                 c.togglePauseRecording()
             case .toggleDrawing:
                 c.toggleDrawing()
+            case .toggleRecordingPanel:
+                // From the keyboard it must not take the keyboard from the app in front.
+                RecordingPanelController.shared.toggle(takeKey: false)
             case .clip1: c.markClip(minutes: 1)
             case .clip2: c.markClip(minutes: 2)
             case .clip5: c.markClip(minutes: 5)

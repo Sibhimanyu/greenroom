@@ -15,7 +15,7 @@ final class MeetingToolbarLayoutTests: XCTestCase {
 
     func testEverythingFitsWhenThereIsRoom() {
         let wide = fit(1600)
-        XCTAssertEqual(wide.visible, [.mute, .video, .security, .people, .chat, .react, .share, .draw, .notes, .record])
+        XCTAssertEqual(wide.visible, [.mute, .video, .security, .people, .chat, .react, .share, .draw, .notes, .record, .shots])
         XCTAssertTrue(wide.overflow.isEmpty)
         XCTAssertTrue(wide.showsClock)
     }
@@ -27,18 +27,18 @@ final class MeetingToolbarLayoutTests: XCTestCase {
 
     func testGroupsReadLikeTheBar_you_class_teaching_recording() {
         XCTAssertEqual(specs(host: true).map(\.id),
-                       [.mute, .video, .security, .people, .chat, .react, .share, .draw, .notes, .record])
-        XCTAssertEqual(specs(host: true).map(\.group), [0, 0, 1, 1, 1, 1, 2, 2, 2, 3])
+                       [.mute, .video, .security, .people, .chat, .react, .share, .draw, .notes, .record, .shots])
+        XCTAssertEqual(specs(host: true).map(\.group), [0, 0, 1, 1, 1, 1, 2, 2, 2, 3, 3])
     }
 
     func testDrawIsOnTheToolbarAndGoesBeforeTheClock() {
         XCTAssertTrue(fit(1600).visible.contains(.draw))
         let all = specs(host: true)
-        let core = all.filter { ![.notes, .record, .react].contains($0.id) }
+        let core = all.filter { ![.notes, .record, .react, .shots].contains($0.id) }
         XCTAssertTrue(core.contains { $0.id == .draw })
         // One short of the core: Draw leaves first, the clock still shows.
         let f = fit(L.required(items: core, showsClock: true) - 1)
-        XCTAssertEqual(f.overflow, [.react, .draw, .notes, .record])
+        XCTAssertEqual(f.overflow, [.react, .draw, .notes, .record, .shots])
         XCTAssertTrue(f.showsClock)
     }
 
@@ -59,22 +59,36 @@ final class MeetingToolbarLayoutTests: XCTestCase {
                        "one point short must give something up")
     }
 
-    func testNotesGoFirstThenRecordThenReact() {
+    // The recording panel's button is the first thing More takes: it never costs another control its place.
+    func testShotsGoBeforeEverythingElse() {
         let all = specs(host: true)
         let need = L.required(items: all, showsClock: true)
-        XCTAssertEqual(fit(need - 1).overflow, [.notes])
+        XCTAssertEqual(fit(need - 1).overflow, [.shots])
+        XCTAssertTrue(fit(need - 1).visible.contains(.notes))
+        // And with it gone, the bar is exactly what it was before the button existed.
+        let before = all.filter { $0.id != .shots }
+        XCTAssertEqual(fit(L.required(items: before, showsClock: true)).overflow, [.shots])
+    }
+
+    func testNotesGoFirstThenRecordThenReact() {
+        // Without the Shots button, which has its own test above.
+        let all = specs(host: true).filter { $0.id != .shots }
+        func overflow(_ items: [ToolbarItemSpec]) -> [ToolbarItemID] {
+            L.fit(specs: all, width: L.required(items: items, showsClock: true) - 1).overflow
+        }
+        XCTAssertEqual(overflow(all), [.notes])
         let withoutNotes = all.filter { $0.id != .notes }
-        XCTAssertEqual(fit(L.required(items: withoutNotes, showsClock: true) - 1).overflow, [.notes, .record])
+        XCTAssertEqual(overflow(withoutNotes), [.notes, .record])
         let without2 = withoutNotes.filter { $0.id != .record }
-        XCTAssertEqual(fit(L.required(items: without2, showsClock: true) - 1).overflow, [.react, .notes, .record])
+        XCTAssertEqual(overflow(without2), [.react, .notes, .record])
     }
 
     func testTheClockGoesBeforeSecurityAndChat() {
         let all = specs(host: true)
-        let core = all.filter { ![.notes, .record, .react, .draw].contains($0.id) }
+        let core = all.filter { ![.notes, .record, .react, .draw, .shots].contains($0.id) }
         let narrow = fit(L.required(items: core, showsClock: true) - 1)
         XCTAssertFalse(narrow.showsClock)
-        XCTAssertEqual(narrow.overflow, [.react, .draw, .notes, .record])
+        XCTAssertEqual(narrow.overflow, [.react, .draw, .notes, .record, .shots])
         XCTAssertTrue(narrow.visible.contains(.security) && narrow.visible.contains(.chat))
     }
 
@@ -88,7 +102,7 @@ final class MeetingToolbarLayoutTests: XCTestCase {
         for width in stride(from: CGFloat(100), through: 1700, by: 7) {
             let f = fit(width)
             XCTAssertEqual(Set(f.visible + f.overflow), Set(specs(host: true).map(\.id)))
-            XCTAssertEqual(f.visible.count + f.overflow.count, 10)
+            XCTAssertEqual(f.visible.count + f.overflow.count, 11)
         }
     }
 

@@ -50,6 +50,8 @@ struct MeetingToolbarState {
     var notesOn = false
     /// The drawing tools are open over the shared screen.
     var drawing = false
+    /// The recording panel is open.
+    var shotsOpen = false
     /// There is a screen to draw on (the bar greys Draw the same way).
     var canDraw = true
     var clock = "0:00"
@@ -91,6 +93,8 @@ struct MeetingToolbarActions {
     var togglePause: () -> Void = {}
     var toggleNotes: () -> Void = {}
     var toggleDraw: () -> Void = {}
+    /// Opens or closes the recording panel (R14.1).
+    var toggleShots: () -> Void = {}
     var stopSharing: () -> Void = {}
     /// End: the first press arms, the second ends (CoordinatorController.confirmAndStop).
     var end: () -> Void = {}
@@ -273,6 +277,10 @@ struct MeetingToolbarBar: View {
                 .opacity(!state.canDraw && !state.drawing ? 0.4 : 1)
         case .notes:
             cell(symbol: "note.text", caption: "Notes", on: state.notesOn, action: actions.toggleNotes)
+        case .shots:
+            cell(symbol: "film.stack", caption: "Shots", on: state.shotsOpen,
+                 help: state.shotsOpen ? "Close the recording panel" : "Choose the shots for the recording",
+                 action: actions.toggleShots)
         }
     }
 
@@ -325,6 +333,7 @@ struct MeetingToolbarBar: View {
             return .item(state.drawing ? "Close Drawing Tools" : "Draw on the Screen",
                          checked: state.drawing, enabled: state.canDraw || state.drawing, actions.toggleDraw)
         case .notes: return .item("Notes", checked: state.notesOn, actions.toggleNotes)
+        case .shots: return .item("Recording Panel", checked: state.shotsOpen, actions.toggleShots)
         }
     }
 

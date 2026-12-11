@@ -23,6 +23,16 @@ final class ShortcutModelTests: XCTestCase {
         XCTAssertNil(b.combo(for: .layout(nil)))
     }
 
+    // R14.1 asked for P, but P is Pause (taken). T is free of every other default and every reserved combo.
+    func testRecordingPanelHasItsOwnDefault() {
+        let combo = ShortcutBindings().combo(for: .action(.toggleRecordingPanel))
+        XCTAssertEqual(combo, .controlOptionCommand(kVK_ANSI_T))
+        XCTAssertNil(ReservedShortcuts.reason(for: combo!))
+        let others = ShortcutAction.allCases.filter { $0 != .toggleRecordingPanel }.compactMap(\.defaultCombo)
+        XCTAssertFalse(others.contains(combo!), "no other default uses it")
+        XCTAssertEqual(ShortcutAction.toggleRecordingPanel.scope, .global)
+    }
+
     func testRoundTripKeepsCombosAndCleared() throws {
         var b = ShortcutBindings()
         let combo = KeyCombo(keyCode: UInt32(kVK_ANSI_M), modifiers: KeyCombo.control | KeyCombo.option)
@@ -117,7 +127,7 @@ final class ShortcutModelTests: XCTestCase {
                 XCTAssertNil(ReservedShortcuts.reason(for: d), "\(action) default \(d.glyphs) is refused")
             }
         }
-        XCTAssertEqual(seen.count, 12, "eleven before, and Stop video's Control-Option-Command-V (R49)")
+        XCTAssertEqual(seen.count, 13, "eleven before, Stop video's Control-Option-Command-V (R49), and the recording panel's T")
     }
 
     func testRecorderRules() {
@@ -195,7 +205,7 @@ final class ShortcutModelTests: XCTestCase {
     func testGroupsMatchThePage() {
         let groups = ShortcutCatalog.grouped(layouts: [])
         XCTAssertEqual(groups.map(\.group.title), ["Session", "Meeting", "Layout", "Greenroom"])
-        XCTAssertEqual(groups[0].slots.count, 8)
+        XCTAssertEqual(groups[0].slots.count, 9)
         XCTAssertEqual(groups[1].slots.count, 11 + MeetingView.allCases.count, "the eleven meeting actions and one per view")
     }
 

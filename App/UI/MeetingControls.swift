@@ -557,6 +557,7 @@ struct MeetingToolbarView: View {
         s.notesOn = notes.effectiveEnabled
         s.drawing = coordinator.isDrawing
         s.canDraw = coordinator.canDraw
+        s.shotsOpen = coordinator.directorPanelOpen
         let host = coordinator.liveExitState.kind == .host
         s.endsForAll = host
         s.endName = host ? LiveExitChoice.endMeetingForAll.title : LiveExitChoice.leaveMeeting.title
@@ -581,6 +582,7 @@ struct MeetingToolbarView: View {
         a.togglePause = { coordinator.togglePauseRecording() }
         a.toggleNotes = notes.toggle
         a.toggleDraw = { coordinator.toggleDrawing() }
+        a.toggleShots = { RecordingPanelController.shared.toggle() }
         a.stopSharing = model.stopShare
         // Asks first, through the same two-step as the bar's End.
         a.end = { coordinator.confirmAndStop() }
@@ -954,6 +956,7 @@ private struct MeetingControlBarView: View {
         s.recordingSeconds = coordinator.recordingElapsed() ?? 0
         s.drawing = coordinator.isDrawing
         s.canDraw = coordinator.canDraw
+        s.shotsOpen = coordinator.directorPanelOpen
         s.chatOpen = model.chatOpen
         s.notesOpen = notes.effectiveEnabled
         s.hasViews = MeetingViewPieces.enabled
@@ -980,6 +983,7 @@ private struct MeetingControlBarView: View {
         a.toggleChat = model.toggleChat
         a.people = model.showPeople
         a.toggleDraw = { coordinator.toggleDrawing() }
+        a.toggleShots = { RecordingPanelController.shared.toggle() }
         a.togglePause = { coordinator.togglePauseRecording() }
         a.startRecording = { coordinator.toggleRecording() }
         a.stopRecording = { coordinator.confirmStopRecording() }

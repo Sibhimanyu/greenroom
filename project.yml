@@ -330,6 +330,7 @@ targets:
       - path: App/Recording/VoiceRules.swift
       - path: App/Recording/PeopleRules.swift
       - path: App/Stage/DirectorRules.swift
+      - path: App/UI/RecordingPanel/RecordingPanelRules.swift
       - path: App/Stage/I420Conversion.swift
       - path: App/Recording/MicRules.swift
       - path: App/Recording/SoundCheckRules.swift

@@ -11,7 +11,7 @@
 //
 //      you | the class | teaching | recording | More ...... clock  End
 //      Mute+caret  Camera+caret | Security  People  Chat  React |
-//      Share+caret  Draw  Notes | Record  Pause | More
+//      Share+caret  Draw  Notes | Record  Pause  Shots | More
 //
 //  One run, centred on the window: the same gap between any two controls, a
 //  wider one with a hairline between groups, so nothing floats loose. The
@@ -23,7 +23,7 @@ import CoreGraphics
 import Foundation
 
 enum ToolbarItemID: String, CaseIterable {
-    case mute, video, security, people, chat, react, share, draw, notes, record
+    case mute, video, security, people, chat, react, share, draw, notes, record, shots
 }
 
 struct ToolbarItemSpec: Equatable {
@@ -82,6 +82,8 @@ enum MeetingToolbarLayout {
             .init(id: .draw, group: 2, width: cell, keep: 4),
             .init(id: .notes, group: 2, width: cell, keep: 1),
             .init(id: .record, group: 3, width: recording ? cell * 2 + gap : cell, keep: 2),
+            // The recording panel's button: first to go into More, so it never costs another control its place.
+            .init(id: .shots, group: 3, width: cell, keep: 0),
         ]
         return out
     }

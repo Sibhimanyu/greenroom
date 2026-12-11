@@ -249,6 +249,7 @@ enum ShortcutAction: String, CaseIterable {
     case toggleRecording = "record"
     case togglePause = "pause"
     case toggleDrawing = "draw"
+    case toggleRecordingPanel = "recordingPanel"
     case clip1 = "clip1"
     case clip2 = "clip2"
     case clip5 = "clip5"
@@ -287,7 +288,7 @@ enum ShortcutAction: String, CaseIterable {
     var group: ShortcutGroup {
         if meetingView != nil { return .meeting }
         switch self {
-        case .startClass, .endSession, .toggleRecording, .togglePause, .toggleDrawing, .clip1, .clip2, .clip5: return .classGroup
+        case .startClass, .endSession, .toggleRecording, .togglePause, .toggleDrawing, .toggleRecordingPanel, .clip1, .clip2, .clip5: return .classGroup
         case .toggleMic, .toggleCamera, .toggleVideoStopped, .toggleChat, .toggleNotes, .showMeetingWindow,
              .toggleMeetingBar, .shrinkMeeting, .shrinkToBar, .cycleMeetingView, .toggleMeeting: return .meeting
         case .snapBack: return .layout
@@ -304,6 +305,7 @@ enum ShortcutAction: String, CaseIterable {
         case .toggleRecording: return "Start or stop recording"
         case .togglePause: return "Pause or resume recording"
         case .toggleDrawing: return "Draw on the screen"
+        case .toggleRecordingPanel: return "Show or hide the recording panel"
         case .clip1: return "Clip the last minute"
         case .clip2: return "Clip the last 2 minutes"
         case .clip5: return "Clip the last 5 minutes"
@@ -333,6 +335,7 @@ enum ShortcutAction: String, CaseIterable {
         case .toggleRecording: return "Starts a recording when nothing is live (with the countdown); during a meeting or a recording it starts or stops the recording."
         case .togglePause: return "Pauses the recording file only. The meeting carries on, and the file picks up with no gap."
         case .toggleDrawing: return "Opens the drawing tools over the screen you share, or closes them. Marks show in the meeting and the recording."
+        case .toggleRecordingPanel: return "The shots for the recording: who is on screen, and what the meeting sees."
         case .clip1: return "Saves a clip of what just happened, the last minute."
         case .clip2: return "Saves a clip of what just happened, the last 2 minutes."
         case .clip5: return "Saves a clip of what just happened, the last 5 minutes."
@@ -362,6 +365,7 @@ enum ShortcutAction: String, CaseIterable {
         case .toggleRecording: return "record.circle"
         case .togglePause: return "pause.circle"
         case .toggleDrawing: return "pencil.tip.crop.circle"
+        case .toggleRecordingPanel: return "film.stack"
         case .clip1, .clip2, .clip5: return "scissors"
         case .toggleMic: return "mic.fill"
         case .toggleCamera: return VisibilitySymbol.cameraOn.name
@@ -408,6 +412,9 @@ enum ShortcutAction: String, CaseIterable {
         case .toggleRecording: return .controlOptionCommand(kVK_ANSI_R)
         case .togglePause: return .controlOptionCommand(kVK_ANSI_P)
         case .toggleDrawing: return .controlOptionCommand(kVK_ANSI_D)
+        // The recording panel (studio-recording R14.1). The spec said P, but P is Pause; T is free
+        // (checked against every default above and ReservedShortcuts).
+        case .toggleRecordingPanel: return .controlOptionCommand(kVK_ANSI_T)
         case .snapBack: return .controlOptionCommand(kVK_ANSI_S)
         // The yellow traffic light's key, in the meeting window only (scope
         // .meetingWindow): no global hotkey, so no other app loses Command-M.

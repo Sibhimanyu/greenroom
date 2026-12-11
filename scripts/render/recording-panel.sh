@@ -2,6 +2,7 @@
 # The recording panel (studio recording, R14) off screen, sample data: four fake names, a
 # grey stand-in for the program preview, Share + camera selected; light, dark, and two more
 # shots (Everyone while recording with the choices folded away, Side by side).
+# Also the Meeting window side-panel version (side-panel-*.png), at its real 320 pt width.
 # Usage: scripts/render/recording-panel.sh [outdir]
 # (default $TMPDIR/greenroom-render/recording-panel)
 NAME=recording-panel; source "$(dirname "$0")/lib.sh"

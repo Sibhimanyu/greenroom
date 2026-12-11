@@ -186,6 +186,16 @@ the main feature.
   `ZoomVideoSender` (only the source of frames changes).
 - R14.5. The panel works without a take running, so the owner can line up a shot before Record.
 
+- R14.6. (Owner, 2026-12-11.) Where the panel lives follows the live surface:
+  - On the Meeting window (always so while sharing Nothing, R11.2), the shot controls are a
+    side panel INSIDE the Meeting window, opened and closed like the existing side panels
+    (People, Chat), from a toolbar button. No separate window.
+  - On the Bar (the owner shares a screen), the same controls open as the floating panel, from
+    an item in one of the Bar's existing menus. The Bar gets no new button and stays under its
+    720 pt width cap.
+  - One view, two hosts: the same SwiftUI content in both places; state lives in the coordinator,
+    so switching surface mid-meeting keeps the shot and choices.
+
 ### R15. The timeline of shots
 - R15.1. Each cut is noted in the take's layer timeline (`noteLayerEvent`) with the shot and its
   choices, so the editor can show and later change it.
@@ -201,4 +211,4 @@ the main feature.
 | P4 | Setting, coordinator wiring, Recordings and editor show the files. R1, R10 | not started |
 | P5 | Pure director rules, tested: `DirectorRules` (shot model, shot geometry for 1920x1080, grid cells, corner placement, speaker dwell, fade timing, the send-to-meeting routing, R11.2 surface rule). R11.2, R13, R14.3, R14.4 | built, tests pass |
 | P6 | `ProgramCompositor` in `App/Stage`: second renderer drawing the live shot from P2 frames and Stage sources; recorder and (optionally) `ZoomVideoSender` take frames from it. Share Nothing. R11.1, R12, R13.2, R14.4, R15 | built, tests pass; not tried live (no shot drawn from real Zoom frames yet); review fixes: no shot events on My stage, layers relayed behind their program frame, merged frames counted in the drop line, Share Nothing keeps the window (go-live, close, tile, minimise), one shared people feed |
-| P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). Opening points: Meeting toolbar Shots cell (first into More when narrow) and a Shots icon on the Bar (bar 713 to 747pt). Panel renders: `scripts/render/recording-panel.sh` |
+| P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). R14.6 done (2026-12-11): on the Meeting window the panel is a side panel (`MeetingSidePanel.shots`, Meeting toolbar Shots cell, first into More when narrow); on the Bar it is the floating panel from a "Recording Panel" item in the Share menu; the Bar has no new button and is back to 713pt (cap 720). The shortcut opens the host the live surface uses and a surface change moves an open panel. Keys 1 to 6 work in the floating panel only. Renders: `scripts/render/recording-panel.sh` (floating and side) |

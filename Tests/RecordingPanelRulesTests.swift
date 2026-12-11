@@ -120,3 +120,61 @@ final class RecordingPanelRulesTests: XCTestCase {
         XCTAssertFalse(R.sendCaption.lowercased().contains("class"))
     }
 }
+
+// Spec: studio-recording R14.6, where the panel lives follows the live surface.
+extension RecordingPanelRulesTests {
+    // Spec: studio-recording R14.6
+    func testTheHostFollowsTheLiveSurface() {
+        XCTAssertEqual(R.host(surfaceIsWindow: true), .sidePanel)
+        XCTAssertEqual(R.host(surfaceIsWindow: false), .floating)
+    }
+
+    // Spec: studio-recording R14.6
+    func testTheShortcutOpensTheHostForTheSurface() {
+        XCTAssertEqual(R.toggle(surfaceIsWindow: true, sideOpen: false, floatingOpen: false),
+                       .init(openSide: true))
+        XCTAssertEqual(R.toggle(surfaceIsWindow: false, sideOpen: false, floatingOpen: false),
+                       .init(openFloating: true))
+    }
+
+    // Spec: studio-recording R14.6
+    func testTheShortcutClosesWhatIsOpenOnThatSurface() {
+        XCTAssertEqual(R.toggle(surfaceIsWindow: true, sideOpen: true, floatingOpen: false), .init(closeSide: true))
+        XCTAssertEqual(R.toggle(surfaceIsWindow: false, sideOpen: false, floatingOpen: true), .init(closeFloating: true))
+    }
+
+    // Spec: studio-recording R14.6
+    func testTheShortcutNeverLeavesBothOpen() {
+        // The other host is still open (it missed a surface change): close it and open the right one.
+        XCTAssertEqual(R.toggle(surfaceIsWindow: true, sideOpen: false, floatingOpen: true),
+                       .init(openSide: true, closeFloating: true))
+        XCTAssertEqual(R.toggle(surfaceIsWindow: false, sideOpen: true, floatingOpen: false),
+                       .init(closeSide: true, openFloating: true))
+    }
+
+    // Spec: studio-recording R14.6
+    func testASurfaceChangeMovesTheOpenPanelToTheOtherHost() {
+        XCTAssertEqual(R.surfaceChanged(surfaceIsWindow: false, sideOpen: true, floatingOpen: false),
+                       .init(closeSide: true, openFloating: true))
+        XCTAssertEqual(R.surfaceChanged(surfaceIsWindow: true, sideOpen: false, floatingOpen: true),
+                       .init(openSide: true, closeFloating: true))
+    }
+
+    // Spec: studio-recording R14.6
+    func testASurfaceChangeLeavesAClosedPanelAndARightPlacedOneAlone() {
+        XCTAssertTrue(R.surfaceChanged(surfaceIsWindow: false, sideOpen: false, floatingOpen: false).isNothing)
+        XCTAssertTrue(R.surfaceChanged(surfaceIsWindow: true, sideOpen: true, floatingOpen: false).isNothing)
+        XCTAssertTrue(R.surfaceChanged(surfaceIsWindow: false, sideOpen: false, floatingOpen: true).isNothing)
+    }
+
+    // Spec: studio-recording R14.6
+    func testShotButtonsWrapToTheWidthTheyAreGiven() {
+        XCTAssertEqual(R.shotColumns(width: 408), 6, "the floating panel keeps one row")
+        XCTAssertEqual(R.shotColumns(width: 296), 3, "the side panel is 320 wide less its padding")
+        XCTAssertEqual(R.shotColumns(width: 200), 2)
+        XCTAssertEqual(R.shotColumns(width: 0), 2)
+        for width in stride(from: 100.0, through: 600.0, by: 10.0) {
+            XCTAssertEqual(6 % R.shotColumns(width: width), 0, "a whole number of rows at \(width)")
+        }
+    }
+}

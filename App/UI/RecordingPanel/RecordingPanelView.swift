@@ -48,20 +48,42 @@ final class RecordingPanelModel: ObservableObject {
     var actions = RecordingPanelActions()
 }
 
+/// The two hosts of the one view (R14.6): the floating glass panel beside the Bar, and the
+/// Meeting window's side panel, which sits on the window's own frost with its own header.
+enum RecordingPanelStyle { case floating, side }
+
 struct RecordingPanelView: View {
     @ObservedObject var model: RecordingPanelModel
     @ObservedObject var feed: RecordingPreviewFeed
+    var style: RecordingPanelStyle = .floating
     /// The choices row keeps its last content while it folds away.
     @State private var heldRow = RecordingPanelRules.ChoiceRow()
 
     static let width: CGFloat = 440
     private static let pad: CGFloat = 16
+    /// What the side panel's column gives the content: its width less the padding both sides.
+    static let sideContentWidth: CGFloat = MeetingTheme.sidePanelWidth - 2 * pad
+    private var contentWidth: CGFloat { (style == .side ? Self.sideContentWidth : Self.width - 2 * Self.pad) }
+    private var side: Bool { style == .side }
     private typealias R = RecordingPanelRules
 
     private var s: RecordingPanelState { model.state }
     private var row: R.ChoiceRow { R.choiceRow(for: s.shot) }
 
     var body: some View {
+        if side {
+            ScrollView { content.frame(width: Self.sideContentWidth) }
+                .scrollIndicators(.automatic)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        } else {
+            content
+                .frame(width: Self.width)
+                .greenroomGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(maxHeight: .infinity, alignment: .top)
+        }
+    }
+
+    private var content: some View {
         VStack(spacing: 12) {
             preview
             shotRow
@@ -74,9 +96,6 @@ struct RecordingPanelView: View {
             switches
         }
         .padding(Self.pad)
-        .frame(width: Self.width)
-        .greenroomGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .frame(maxHeight: .infinity, alignment: .top)
         .onChange(of: row) { _, now in if !now.isEmpty { heldRow = now } }
         .onAppear { if !row.isEmpty { heldRow = row } }
     }
@@ -95,7 +114,7 @@ struct RecordingPanelView: View {
         .aspectRatio(16.0 / 9.0, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(alignment: .topLeading) { tag.padding(8) }
-        .overlay(alignment: .topTrailing) { closeButton.padding(8) }
+        .overlay(alignment: .topTrailing) { if !side { closeButton.padding(8) } }
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
         .accessibilityLabel("Program preview")
     }
@@ -126,7 +145,8 @@ struct RecordingPanelView: View {
     // MARK: Shots
 
     private var shotRow: some View {
-        HStack(spacing: 4) {
+        let columns = R.shotColumns(width: contentWidth)
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns), spacing: 4) {
             ForEach(R.buttons, id: \.key) { shot in shotButton(shot) }
         }
     }
@@ -174,8 +194,17 @@ struct RecordingPanelView: View {
 
     // MARK: Choices
 
-    private func choices(_ row: R.ChoiceRow) -> some View {
-        HStack(spacing: 8) {
+    @ViewBuilder private func choices(_ row: R.ChoiceRow) -> some View {
+        if side {
+            // 288 pt cannot hold two pickers and a corner side by side: one under the other.
+            VStack(alignment: .leading, spacing: 8) { choiceItems(row) }
+        } else {
+            HStack(spacing: 8) { choiceItems(row) }.frame(height: 34)
+        }
+    }
+
+    @ViewBuilder private func choiceItems(_ row: R.ChoiceRow) -> some View {
+        Group {
             if row.firstPerson {
                 personPicker(title: row.secondPerson ? "First" : (row.corner ? "Camera" : "Who"),
                              selected: s.choices.person, allowsNone: row.corner) { model.actions.setPerson($0) }
@@ -184,12 +213,11 @@ struct RecordingPanelView: View {
                 personPicker(title: "Second", selected: s.choices.second, allowsNone: false) { model.actions.setSecond($0) }
             }
             if row.corner {
-                Spacer(minLength: 0)
+                if !side { Spacer(minLength: 0) }
                 cornerPicker
             }
-            if !row.corner { Spacer(minLength: 0) }
+            if !row.corner && !side { Spacer(minLength: 0) }
         }
-        .frame(height: 34)
     }
 
     private func personPicker(title: String, selected: UInt32?, allowsNone: Bool,
@@ -199,11 +227,12 @@ struct RecordingPanelView: View {
             Text(title).font(.system(size: 11)).foregroundStyle(.secondary)
             HStack(spacing: 4) {
                 Text(name).font(.system(size: 12)).lineLimit(1)
+                if side { Spacer(minLength: 0) }
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 8)
             .frame(height: 26)
-            .frame(maxWidth: 150)
+            .frame(maxWidth: side ? .infinity : 150, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.07)))
             .overlay {
                 MenuPopUpOverlay(label: "\(title): \(name)", below: true) {

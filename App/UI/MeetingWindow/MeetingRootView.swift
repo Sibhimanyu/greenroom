@@ -223,6 +223,8 @@ final class MeetingRootView: NSView {
     lazy var sidePanelClose = MeetingBarButton { [weak self] in self?.controls?.sidePanel = nil }
 
     var chatHost: NSView?
+    /// The recording panel in the side column (hosted on first use).
+    var shotsHost: NSView?
 
     let peopleView = MeetingPeopleView(frame: .zero)
 

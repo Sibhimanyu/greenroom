@@ -9,6 +9,7 @@
 //  this file as it is.
 //
 
+import CoreGraphics
 import Foundation
 
 struct PanelPerson: Equatable, Identifiable {
@@ -20,6 +21,58 @@ enum RecordingPanelRules {
 
     /// The one line under the switch (R14.4).
     static let sendCaption = "Everyone in the meeting sees this picture instead of yours."
+
+    // MARK: Where it lives (R14.6)
+
+    enum Host: Equatable { case sidePanel, floating }
+
+    /// The Meeting window carries the panel as a side panel; the Bar, as the floating panel.
+    static func host(surfaceIsWindow: Bool) -> Host { surfaceIsWindow ? .sidePanel : .floating }
+
+    /// What to do to the two hosts, as one value, so no caller can leave both open.
+    struct Opening: Equatable {
+        var openSide = false
+        var closeSide = false
+        var openFloating = false
+        var closeFloating = false
+        var isNothing: Bool { self == Opening() }
+    }
+
+    /// The shortcut: open the host the live surface uses, or close it when it is open.
+    /// A stray open copy on the other host is closed in the same step.
+    static func toggle(surfaceIsWindow: Bool, sideOpen: Bool, floatingOpen: Bool) -> Opening {
+        var out = Opening()
+        switch host(surfaceIsWindow: surfaceIsWindow) {
+        case .sidePanel:
+            if sideOpen { out.closeSide = true } else { out.openSide = true }
+            out.closeFloating = floatingOpen
+        case .floating:
+            if floatingOpen { out.closeFloating = true } else { out.openFloating = true }
+            out.closeSide = sideOpen
+        }
+        return out
+    }
+
+    /// The surface changed while the panel was open: it moves to the other host, so the
+    /// shot and choices (which live in the coordinator) carry over. A closed panel stays closed.
+    static func surfaceChanged(surfaceIsWindow: Bool, sideOpen: Bool, floatingOpen: Bool) -> Opening {
+        var out = Opening()
+        switch host(surfaceIsWindow: surfaceIsWindow) {
+        case .sidePanel:
+            if floatingOpen { out.closeFloating = true; out.openSide = !sideOpen }
+        case .floating:
+            if sideOpen { out.closeSide = true; out.openFloating = !floatingOpen }
+        }
+        return out
+    }
+
+    /// How many shot buttons sit in a row at this width: all six in the floating panel, three in
+    /// the side panel, two when squeezed. Always a divisor of six, so the last row is full.
+    static func shotColumns(width: CGFloat) -> Int {
+        if width >= 400 { return 6 }
+        if width >= 270 { return 3 }
+        return 2
+    }
 
     // MARK: The shot buttons
 

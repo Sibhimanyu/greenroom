@@ -216,8 +216,6 @@ struct MeetingBarActions {
     /// The people count: opens the Participants list in a small window beside the bar.
     var people: () -> Void = {}
     var toggleDraw: () -> Void = {}
-    /// Opens or closes the recording panel (R14.1).
-    var toggleShots: () -> Void = {}
     var togglePause: () -> Void = {}
     /// Record, one click, while nothing is recording.
     var startRecording: () -> Void = {}
@@ -280,7 +278,6 @@ struct MeetingBarContent: View {
             BarDivider()
             BarPresentButton(entries: a.presentMenu)
             drawButton
-            shotsButton
             notesButton
             BarDivider()
             chatButton
@@ -463,13 +460,6 @@ struct MeetingBarContent: View {
             spoken: name, action: a.toggleDraw)
             .disabled(!s.canDraw && !s.drawing)
             .opacity(!s.canDraw && !s.drawing ? 0.45 : 1)
-    }
-
-    private var shotsButton: some View {
-        BarIconButton(
-            symbol: "film.stack", width: L.shots, on: s.shotsOpen,
-            help: help(s.shotsOpen ? "Close the recording panel" : "Choose the shots for the recording", .toggleRecordingPanel),
-            spoken: s.shotsOpen ? "Close recording panel" : "Recording panel", action: a.toggleShots)
     }
 
     private var chatButton: some View {

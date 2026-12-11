@@ -207,8 +207,8 @@ final class MeetingBarModelTests: XCTestCase {
         XCTAssertEqual(L.width(videoButtons: true) - L.width(videoButtons: false),
                        L.meeting + L.icon + 2 * L.spacing)  // Meeting, and the Views icon beside it
         // One camera button (mic + camera + a small arrow) brought the bar back under 720: it was 739 with two cells.
-        // The recording panel's button (studio-recording R14.1) added one icon: 713 + 34 = 747.
-        XCTAssertLessThan(L.width(videoButtons: true), 760)
+        // Studio recording R14.6: the recording panel adds nothing to the bar (its item is in the Share menu).
+        XCTAssertLessThan(L.width(videoButtons: true), 720)
     }
 
     func testTheBarHasOneCameraCellAfterTheMic() {

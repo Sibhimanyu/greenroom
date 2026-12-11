@@ -72,7 +72,11 @@ extension MeetingRootView {
             sidePanelHost.addSubview(sidePanelDivider, positioned: .above, relativeTo: nil)
         }
         // Zoom's panel headers: "Participants (N)" and "Chat".
-        sidePanelTitle.stringValue = panel == .chat ? "Chat" : "Participants (\(roster.count + 1))"
+        switch panel {
+        case .chat: sidePanelTitle.stringValue = "Chat"
+        case .people: sidePanelTitle.stringValue = "Participants (\(roster.count + 1))"
+        case .shots: sidePanelTitle.stringValue = "Shots"
+        }
         sidePanelTitle.sizeToFit()
         let parts = MeetingWindowLayout.sidePanelParts(size: sidePanelHost.bounds.size, titleSize: sidePanelTitle.frame.size)
         sidePanelDivider.frame = parts.divider
@@ -93,10 +97,26 @@ extension MeetingRootView {
             }
             chatHost?.isHidden = false
             chatHost?.frame = body
+            shotsHost?.isHidden = true
+            queueScroll.isHidden = true
+            peopleView.isHidden = true
+        case .shots:
+            // The recording panel's own view, in the window's column (studio-recording R14.6).
+            if shotsHost == nil {
+                let panel = RecordingPanelController.shared
+                let host = FirstMouseHostingView(rootView: RecordingPanelView(model: panel.model, feed: panel.feed, style: .side)
+                    .tint(Brand.green))
+                sidePanelHost.addSubview(host)
+                shotsHost = host
+            }
+            shotsHost?.isHidden = false
+            shotsHost?.frame = body
+            chatHost?.isHidden = true
             queueScroll.isHidden = true
             peopleView.isHidden = true
         case .people:
             chatHost?.isHidden = true
+            shotsHost?.isHidden = true
             peopleView.isHidden = false
             // The needs block and Cues sit at the top, taking what they want up
             // to under half the panel and scrolling inside that; the roster has

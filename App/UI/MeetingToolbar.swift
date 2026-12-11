@@ -279,7 +279,7 @@ struct MeetingToolbarBar: View {
             cell(symbol: "note.text", caption: "Notes", on: state.notesOn, action: actions.toggleNotes)
         case .shots:
             cell(symbol: "film.stack", caption: "Shots", on: state.shotsOpen,
-                 help: state.shotsOpen ? "Close the recording panel" : "Choose the shots for the recording",
+                 help: state.shotsOpen ? "Close the shots panel" : "Choose the shots for the recording",
                  action: actions.toggleShots)
         }
     }
@@ -333,7 +333,7 @@ struct MeetingToolbarBar: View {
             return .item(state.drawing ? "Close Drawing Tools" : "Draw on the Screen",
                          checked: state.drawing, enabled: state.canDraw || state.drawing, actions.toggleDraw)
         case .notes: return .item("Notes", checked: state.notesOn, actions.toggleNotes)
-        case .shots: return .item("Recording Panel", checked: state.shotsOpen, actions.toggleShots)
+        case .shots: return .item("Shots", checked: state.shotsOpen, actions.toggleShots)
         }
     }
 

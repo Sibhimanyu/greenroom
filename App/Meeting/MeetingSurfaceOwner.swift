@@ -51,6 +51,8 @@ enum MeetingSurfaceOwner {
         if model.isSettling { armSettle() } else { disarmSettle() }
         if model.isMorphing { queueMorphFinishIfNoneRuns() }
         MeetingControlBarController.render()
+        // An open recording panel follows the surface to its other host (studio-recording R14.6).
+        RecordingPanelController.shared.surfaceChanged()
     }
 
     // MARK: Settle

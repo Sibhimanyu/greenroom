@@ -60,8 +60,6 @@ struct MeetingBarSnapshot: Equatable {
     var recordingSeconds: TimeInterval = 0
     var drawing = false
     var canDraw = true
-    /// The recording panel is open (its icon is lit).
-    var shotsOpen = false
     var chatOpen = false
     /// The notes bar is open (the Notes icon is lit).
     var notesOpen = false
@@ -276,7 +274,7 @@ enum MeetingBarModel {
 
 /// The bar's size, from its cells, so the panel and the content cannot disagree.
 /// Left to right: grip, Collapse, Meeting, Views, | mic, camera (with its arrow), | REC pill and
-/// pause, | Share, Draw, Shots, Notes, | chat, people, | End. Share opens the Present menu: what the
+/// pause, | Share, Draw, Notes, | chat, people, | End. Share opens the Present menu: what the
 /// class sees, your look, the layout.
 enum MeetingBarLayout {
     static let height: CGFloat = 44
@@ -297,8 +295,6 @@ enum MeetingBarLayout {
     static let recCell: CGFloat = recPill + pause
     /// Draw and Share are icon-only, the width of the mic and camera.
     static let draw: CGFloat = icon
-    /// The recording panel button, icon-only like Draw.
-    static let shots: CGFloat = icon
     static let present: CGFloat = icon
     static let people: CGFloat = 46
     static let end: CGFloat = 52
@@ -311,7 +307,7 @@ enum MeetingBarLayout {
     static func cells(videoButtons: Bool) -> [CGFloat] {
         var out: [CGFloat] = [grip, icon]
         if videoButtons { out += [meeting, icon] }
-        out += [divider, icon, camera, divider, recCell, divider, present, draw, shots, icon, divider,
+        out += [divider, icon, camera, divider, recCell, divider, present, draw, icon, divider,
                 icon, people, divider, end]
         return out
     }

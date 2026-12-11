@@ -21,7 +21,7 @@ import Combine
 // MARK: - State
 
 /// Which panel the meeting window's right column shows. One at a time.
-enum MeetingSidePanel: Equatable { case chat, people }
+enum MeetingSidePanel: Equatable { case chat, people, shots }
 
 /// What the controls show. The SDK has no change callbacks for your own mic and
 /// camera, so they are polled once a second, as the participant panel does.
@@ -58,7 +58,10 @@ final class MeetingControlsModel: ObservableObject {
     @Published private(set) var waitingPeople: [WaitingPerson] = []
     /// The meeting window's right column. Lives here so the toolbar button and
     /// the window it opens a panel in cannot disagree about which is showing.
-    @Published var sidePanel: MeetingSidePanel?
+    /// `.shots` is the recording panel (studio-recording R14.6); the controller feeds it while it shows.
+    @Published var sidePanel: MeetingSidePanel? {
+        didSet { RecordingPanelController.shared.sidePanelChanged(isShots: sidePanel == .shots) }
+    }
     /// Drives the two clocks; the views redraw on it.
     @Published private(set) var now = Date()
 
@@ -557,7 +560,7 @@ struct MeetingToolbarView: View {
         s.notesOn = notes.effectiveEnabled
         s.drawing = coordinator.isDrawing
         s.canDraw = coordinator.canDraw
-        s.shotsOpen = coordinator.directorPanelOpen
+        s.shotsOpen = model.sidePanel == .shots
         let host = coordinator.liveExitState.kind == .host
         s.endsForAll = host
         s.endName = host ? LiveExitChoice.endMeetingForAll.title : LiveExitChoice.leaveMeeting.title
@@ -582,7 +585,7 @@ struct MeetingToolbarView: View {
         a.togglePause = { coordinator.togglePauseRecording() }
         a.toggleNotes = notes.toggle
         a.toggleDraw = { coordinator.toggleDrawing() }
-        a.toggleShots = { RecordingPanelController.shared.toggle() }
+        a.toggleShots = { RecordingPanelController.shared.toggleSide() }
         a.stopSharing = model.stopShare
         // Asks first, through the same two-step as the bar's End.
         a.end = { coordinator.confirmAndStop() }
@@ -956,7 +959,6 @@ private struct MeetingControlBarView: View {
         s.recordingSeconds = coordinator.recordingElapsed() ?? 0
         s.drawing = coordinator.isDrawing
         s.canDraw = coordinator.canDraw
-        s.shotsOpen = coordinator.directorPanelOpen
         s.chatOpen = model.chatOpen
         s.notesOpen = notes.effectiveEnabled
         s.hasViews = MeetingViewPieces.enabled
@@ -983,7 +985,6 @@ private struct MeetingControlBarView: View {
         a.toggleChat = model.toggleChat
         a.people = model.showPeople
         a.toggleDraw = { coordinator.toggleDrawing() }
-        a.toggleShots = { RecordingPanelController.shared.toggle() }
         a.togglePause = { coordinator.togglePauseRecording() }
         a.startRecording = { coordinator.toggleRecording() }
         a.stopRecording = { coordinator.confirmStopRecording() }
@@ -1001,7 +1002,17 @@ private struct MeetingControlBarView: View {
                                               countdown: coordinator.recordingCountdown != nil)
             return MeetingBarModel.recordMenu(phase, bindings, r)
         }
-        a.presentMenu = { coordinator.presentMenuEntries() }
+        // The Bar is the live surface, so the recording panel is the floating one (R14.6).
+        a.presentMenu = { [bindings = shortcuts.bindings] in
+            coordinator.presentMenuEntries() + [
+                .separator,
+                .item("Recording Panel", checked: RecordingPanelController.shared.isOpen,
+                      note: "Choose the shots for the recording",
+                      shortcut: bindings.combo(for: .action(.toggleRecordingPanel))) {
+                    RecordingPanelController.shared.toggleFloating()
+                },
+            ]
+        }
         a.toggleNotes = { notes.toggle() }
         a.viewsMenu = { model.viewsMenu() }
         a.collapse = { MeetingControlBarController.setCollapsed(true) }

@@ -62,7 +62,8 @@ final class VisibilitySymbolsTests: XCTestCase {
         XCTAssertEqual(VisibilitySymbol.showOnScreen.symbol, "rectangle.dashed")
         XCTAssertEqual(VisibilitySymbol.screenRecordingPermission.symbol, "rectangle.dashed.badge.record")
         XCTAssertEqual(VisibilitySymbol.blur.symbol, "aqi.medium")
-        XCTAssertEqual(VisibilitySymbol.shareNothing.symbol, "video")
+        // Spec: studio-recording R18.1: share off reads as "not sharing", never a second camera button.
+        XCTAssertEqual(VisibilitySymbol.shareNothing.symbol, "rectangle.on.rectangle.slash")
         XCTAssertEqual(VisibilitySymbol.hideMeetingWindow.symbol, "rectangle.slash")
         let all: [VisibilitySymbol] = [.share, .stopShare, .showOnScreen, .screenRecordingPermission, .blur,
                                        .shareNothing, .hideMeetingWindow, .cameraOn, .cameraOff,

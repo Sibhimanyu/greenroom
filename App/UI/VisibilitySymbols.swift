@@ -67,7 +67,8 @@ enum VisibilitySymbol: Equatable {
         case .showOnScreen: return "rectangle.dashed"
         // SF Symbols 4 (macOS 13): dots thinning out, like a blur.
         case .blur: return "aqi.medium"
-        case .shareNothing: return "video"
+        // Share off ("Just me"): the share struck through, so the dock never shows two camera tiles (R18.1).
+        case .shareNothing: return "rectangle.on.rectangle.slash"
         // SF Symbols (macOS 12+): a rectangle struck through, "this window out of the way".
         case .hideMeetingWindow: return "rectangle.slash"
         case .screenRecordingPermission: return "rectangle.dashed.badge.record"

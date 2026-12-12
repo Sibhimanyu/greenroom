@@ -38,6 +38,52 @@ final class LayoutMigrationTests: XCTestCase {
         XCTAssertEqual(FreshInstallDefaults.share(cameraAvailable: true).kind, .nothing)
     }
 
+    // MARK: Every launch (studio-recording R23.7 to R23.9)
+
+    private func ownedLibrary() -> (LayoutLibrary, UUID) {
+        var lib = LayoutLibrary(templates: LayoutLibrary.starters())
+        var mine = LayoutTemplate(name: "Raj San Mode copy")
+        var share = ShareTarget(); share.kind = .window; share.appBundleID = "com.apple.Safari"
+        mine.share = share
+        lib.templates.append(mine)
+        lib.activeID = mine.id
+        return (lib, mine.id)
+    }
+
+    // Spec: studio-recording R23.7: at launch the active layout is Leave my windows alone, whatever was saved.
+    func testLaunchMakesLeaveMyWindowsAloneActive() {
+        let (lib, _) = ownedLibrary()
+        let out = LaunchDefaults.applying(to: lib, cameraAvailable: true)
+        XCTAssertEqual(out.active?.starter, LayoutLibrary.leaveAlone)
+    }
+
+    // Spec: studio-recording R23.7: the library is kept: every layout stays, and the person's own layout keeps its share.
+    func testLaunchKeepsEveryLayoutAndItsOwnShare() {
+        let (lib, id) = ownedLibrary()
+        let out = LaunchDefaults.applying(to: lib, cameraAvailable: true)
+        XCTAssertEqual(out.templates.count, lib.templates.count)
+        XCTAssertEqual(out.template(id: id), lib.template(id: id))
+    }
+
+    // Spec: studio-recording R23.8: share is off at launch, remembering the last real kind; no camera keeps it on.
+    func testLaunchTurnsShareOffAndRemembersTheLastKind() {
+        var (lib, _) = ownedLibrary()
+        var wb = ShareTarget(); wb.kind = .whiteboard
+        let i = lib.templates.firstIndex { $0.starter == LayoutLibrary.leaveAlone }!
+        lib.templates[i].share = wb
+        let out = LaunchDefaults.applying(to: lib, cameraAvailable: true)
+        let share = out.template(id: lib.templates[i].id)?.share
+        XCTAssertEqual(share?.kind, .nothing)
+        XCTAssertEqual(share?.kindBeforeOff, .whiteboard)
+        let noCam = LaunchDefaults.applying(to: lib, cameraAvailable: false)
+        XCTAssertEqual(noCam.active?.share?.kind, .whiteboard)
+    }
+
+    // Spec: studio-recording R23.9: auto-record is off at launch.
+    func testLaunchTurnsAutoRecordOff() {
+        XCTAssertFalse(LaunchDefaults.autoRecord)
+    }
+
     // Spec: studio-recording R23.6: a saved share target is a saved value; it is never replaced by the default.
     func testASavedShareTargetIsNotOverwrittenByTheDefault() throws {
         var saved = ShareTarget(); saved.kind = .window; saved.appBundleID = "com.apple.Safari"

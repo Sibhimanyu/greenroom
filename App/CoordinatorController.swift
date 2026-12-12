@@ -1825,6 +1825,10 @@ final class CoordinatorController: ObservableObject {
             saved: .migrated(noCamera: CameraDirectorSettings.load().noCamera,
                              shownOnMyScreen: SavedSettings.cameraShownOnMyScreen.stored(in: defaults)),
             defaults: defaults, save: { [store = defaults] in $0.save(to: store) })
+        // studio-recording R23.7/R23.8: every launch starts with no layout and share off. The library is kept;
+        // only the active layout and Leave my windows alone's own share change. A failed save is logged by `save`.
+        library = LaunchDefaults.applying(to: library, cameraAvailable: !LocalDeviceResolver.availableCameras().isEmpty)
+        _ = library.save(to: defaults)
         layoutLibrary = library
         // meeting-setup R2.4: the one owner is built from the active layout's saved values. A layout that
         // saves nothing (and a library with no active layout) resolves to the old keys, which are import-only (R6.1).
@@ -1883,7 +1887,9 @@ final class CoordinatorController: ObservableObject {
         screenCaptureDisplayUUID = SavedSettings.screenCaptureDisplayUUID.load(from: defaults)
         // On unless the teacher turned it off; Macs that stored the old default
         // (off) are flipped once, so the new default actually reaches them.
-        autoRecordOnStart = SavedSettings.autoRecordOnStart.load(from: defaults)
+        // R23.9: auto-record starts off at every launch; a change this run is saved as usual.
+        autoRecordOnStart = LaunchDefaults.autoRecord
+        SavedSettings.autoRecordOnStart.save(LaunchDefaults.autoRecord, to: defaults)
         meetingMode = SavedSettings.meetingMode.load(from: defaults)
         meetingPresets = SavedSettings.meetingPresets.load(from: defaults)
         showOnboarding = !defaults.bool(forKey: "hasCompletedOnboarding")

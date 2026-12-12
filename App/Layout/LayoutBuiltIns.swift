@@ -225,3 +225,23 @@ enum FreshInstallDefaults {
         return cameraAvailable ? SharePopoutRules.settingShared(false, in: whole) : whole
     }
 }
+
+/// What every launch starts with (studio-recording R23.7 to R23.9). Pure. The person's changes stand for the
+/// run; the next launch begins here again. The layout library itself is never edited beyond which layout is active
+/// and Leave my windows alone's own share.
+enum LaunchDefaults {
+    /// Auto-record starts off (R23.9).
+    static let autoRecord = false
+
+    /// Leave my windows alone active (R23.7) with share off (R23.8), keeping the last real kind it remembers.
+    /// With no camera the share stays on, as on a fresh install (R23.5). Other layouts are returned untouched.
+    static func applying(to library: LayoutLibrary, cameraAvailable: Bool) -> LayoutLibrary {
+        var out = library
+        guard let i = out.templates.firstIndex(where: { $0.starter == LayoutLibrary.leaveAlone }) else { return out }
+        out.activeID = out.templates[i].id
+        let current = out.templates[i].share ?? ShareTarget()
+        out.templates[i].share = cameraAvailable ? SharePopoutRules.settingShared(false, in: current)
+                                                 : SharePopoutRules.settingShared(true, in: current)
+        return out
+    }
+}

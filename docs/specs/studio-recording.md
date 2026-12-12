@@ -438,10 +438,17 @@ owner's camera. The SDK also takes a custom screen share (`ZoomSDKRawDataShareSo
   turning share on restores it), set on Leave my windows alone's own share.
 - R23.5. With no camera device the share default falls back to the whole screen (`FreshInstallDefaults.share`):
   share off needs a camera (R18.3), and with none the picture would be an empty backdrop.
-- R23.6. Defaults apply only where nothing is saved: a saved auto-record value, a saved `shareTarget`, or an existing
-  layout library (including one from an older build with legacy layout settings) is never changed.
+- R23.6. On a fresh install the defaults apply only where nothing is saved: a saved auto-record value, a saved
+  `shareTarget`, or an existing layout library (including one from an older build with legacy layout settings) is
+  never changed by the install path. R23.7 to R23.9 then apply at every launch.
+- R23.7. (2026-12-13) At every launch the active layout is Leave my windows alone ("no layout"), whatever was
+  saved. The layout library is kept: every saved layout stays, pickable, with its own settings and share.
+- R23.8. At every launch share is off on Leave my windows alone's own share, remembering the last real kind it
+  held so turning share on restores it. With no camera device it stays on (R23.5). Changes made during a run stand
+  until the next launch. `LaunchDefaults.applying(to:cameraAvailable:)`, called from `CoordinatorController.init`.
+- R23.9. At every launch auto-record is off (`LaunchDefaults.autoRecord`); the stored value is rewritten to off.
 
-Status (2026-12-12, P15): R23.1 to R23.6 built; tests `ShareOffTests` (order), `LayoutMigrationTests` (layout, share,
+Status (2026-12-13, P15): R23.1 to R23.9 built (R23.7 to R23.9: tests `LayoutMigrationTests` "Every launch"); tests `ShareOffTests` (order), `LayoutMigrationTests` (layout, share,
 no-camera fallback, saved values kept), `SavedSettingsTests` (auto-record). Render: `.context/dock/`.
 
 ## Zoom dependencies (2026-12-11)
@@ -476,7 +483,7 @@ cross-account joining come later.
 | P12 | The Shots panel as a control room: preview tiles renderer, tile list rules, grid UI, hover, gear, the "is sharing" button. R20 | built 2026-12-12, check.sh green; untested live (CPU of the previews unmeasured) |
 | P13 | Overlays: chat (window, live comments) and reactions drawn into the program. R21 | built 2026-12-12, check.sh green; renders in `.context/overlays/`; untried in a live meeting (real Zoom reaction callback and live frame cost unmeasured) |
 | P14 | Moderation of the overlays: queue, approve/skip, hide, word filter. R22 | built 2026-12-12, check.sh green; renders in `.context/moderation/`; untried in a live meeting (see the R22 status for the keyboard and popover-field caveats) |
-| P15 | Home row starts with camera and mic; fresh installs start with no layout, no auto-record, share off. R23 | built 2026-12-12, check.sh green; render `scripts/render/tiles.sh` into `.context/dock/` |
+| P15 | Home row starts with camera and mic; every launch starts with no layout, no auto-record, share off. R23 | built 2026-12-12, check.sh green; render `scripts/render/tiles.sh` into `.context/dock/` |
 | P9 | Join a meeting from Home. R17 | built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |
 | P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). R14.6 done (2026-12-11): on the Meeting window the panel is a side panel (`MeetingSidePanel.shots`, Meeting toolbar Shots cell, first into More when narrow); on the Bar it is the floating panel from a "Recording Panel" item in the Share menu; the Bar has no new button and is back to 713pt (cap 720). The shortcut opens the host the live surface uses and a surface change moves an open panel. Keys 1 to 6 work in the floating panel only. Renders: `scripts/render/recording-panel.sh` (floating and side) |

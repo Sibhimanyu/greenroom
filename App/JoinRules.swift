@@ -13,6 +13,14 @@
 //
 import Foundation
 
+/// The one switch for Join a meeting (R17.7). Off until Zoom's Marketplace approval allows joining meetings on
+/// other accounts. The code behind it (`JoinRules`, `JoinMeetingSheet`, `joinMeeting`, `HomeJoinAction`) stays.
+enum JoinFeature {
+    static let isEnabled = false
+    /// Home's "Join a meeting" beside Start.
+    static var showsHomeEntry: Bool { isEnabled }
+}
+
 enum JoinRules {
 
     // MARK: The link (R17.2)

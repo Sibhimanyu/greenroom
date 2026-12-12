@@ -1140,9 +1140,11 @@ struct HomeView: View {
             // Spec: studio-recording R17.1: a quiet secondary action beside Start.
             HStack(spacing: 8) {
                 primaryButton
-                HomeJoinAction(height: Self.largeControlHeight, disabled: !coordinator.phase.canStart) {
-                    MeetingSheetWindowController.shared.open(title: "Join a meeting", coordinator: coordinator) {
-                        JoinMeetingSheet()
+                if JoinFeature.showsHomeEntry {
+                    HomeJoinAction(height: Self.largeControlHeight, disabled: !coordinator.phase.canStart) {
+                        MeetingSheetWindowController.shared.open(title: "Join a meeting", coordinator: coordinator) {
+                            JoinMeetingSheet()
+                        }
                     }
                 }
             }

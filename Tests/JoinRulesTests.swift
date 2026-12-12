@@ -81,4 +81,10 @@ final class JoinRulesTests: XCTestCase {
         XCTAssertEqual(external, "Zoom would not let this account join a meeting on another Zoom account.")
         XCTAssertFalse(external.contains("\n"))
     }
+
+    // Spec: studio-recording R17.7: Join a meeting is hidden until the Marketplace approval; one switch brings it back.
+    func testJoinEntryIsHiddenUntilZoomApproves() {
+        XCTAssertFalse(JoinFeature.isEnabled)
+        XCTAssertFalse(JoinFeature.showsHomeEntry)
+    }
 }

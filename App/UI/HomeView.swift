@@ -101,6 +101,10 @@ struct HomeView: View {
     static let primaryFullWidth = true
 
     @State private var showLive = false
+    /// Meeting or Recording (R25). Remembered for the run only (`PreviewModeMemory`), never saved.
+    @State private var previewMode = PreviewModeMemory.mode
+    /// The plain camera and the screen for the drawn boards (R25), only while a board needs them.
+    @StateObject private var modeFeeds = PreviewModeFeeds()
     /// The window is on screen to the person (`HomePreviewRules.windowSeen`), after the stop debounce.
     @State private var windowSeen = true
     @State private var pauseTask: Task<Void, Never>?
@@ -175,6 +179,9 @@ struct HomeView: View {
             if held != pictureAspect { pictureAspect = held }
             if aspectKnown { coordinator.lastPictureAspect = held }
         }
+        .onChange(of: board) { _, _ in syncModeFeeds() }
+        .onChange(of: liveFrameReady) { _, _ in syncModeFeeds() }
+        .onChange(of: windowSeen) { _, _ in syncModeFeeds() }
         .onAppear {
             coordinator.loadSecretsIfNeeded()
             refreshDevices()
@@ -187,6 +194,7 @@ struct HomeView: View {
         }
         .onDisappear {
             pauseTask?.cancel()
+            modeFeeds.stop()
             stopLive()
             meter?.stop()
             barListening = false
@@ -279,7 +287,7 @@ struct HomeView: View {
         .frame(height: Self.columnHeight)
     }
 
-    static let eyebrowHeight: CGFloat = 14
+    static let eyebrowHeight: CGFloat = 22
     static let eyebrowGap: CGFloat = 6
     static let footerHeight: CGFloat = 20
     /// Always reserved, so the picture does not change size when the row comes or goes.
@@ -290,18 +298,38 @@ struct HomeView: View {
     /// space is kept either way, so the picture does not jump).
     @ViewBuilder private var eyebrow: some View {
         if liveFrameReady {
-            HStack(spacing: 6) {
-                Circle().fill(.red).frame(width: 6, height: 6)
-                Text("LIVE PREVIEW")
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .tracking(0.8)
-                    .foregroundStyle(Brand.text)
-            }
-            .accessibilityElement(children: .combine)
+            PreviewEyebrow(mode: modeBinding)
             .transition(.opacity)
         } else {
             Color.clear
         }
+    }
+
+    private var modeBinding: Binding<PreviewMode> {
+        Binding(get: { previewMode }, set: { previewMode = $0; PreviewModeMemory.mode = $0; syncModeFeeds() })
+    }
+
+    // MARK: The two modes (R25)
+
+    private var previewCamera: PreviewCamera {
+        if cameras.isEmpty || cameraAccess == .denied || cameraAccess == .restricted { return .noDevice }
+        return coordinator.cameraIsOff ? .videoOff : .live
+    }
+
+    private var modeInputs: PreviewModeRules.Inputs {
+        PreviewModeRules.Inputs(
+            camera: previewCamera, sharing: !coordinator.shareTarget.sharesNothing,
+            screenReady: coordinator.shareTarget.kind == .whiteboard || screenAllowed,
+            startingShot: coordinator.startingShot, overlays: coordinator.overlaySettings)
+    }
+
+    private var board: PreviewBoard { PreviewModeRules.board(previewMode, modeInputs) }
+
+    /// Attach the plain camera and the screen only while the board in view draws them, and only while the card is live.
+    private func syncModeFeeds() {
+        let b = board
+        let on = showLive && windowSeen && liveFrameReady && !b.isLiveStage
+        modeFeeds.sync(stage: on ? coordinator.stage : nil, needsCamera: b.needsCameraFeed, needsScreen: b.needsScreenFeed)
     }
 
     /// Under the picture, before Start only: is the microphone hearing me (R27).
@@ -499,9 +527,16 @@ struct HomeView: View {
             // nothing else ever flashes between (owner, 2026-11-24).
             Color.black
             if liveFrameReady {
-                CroppedLivePicture(feed: coordinator.shapePreview, crop: previewCrop)
-                layoutOverlay
-                cameraDragLayer
+                let board = board
+                if board.isLiveStage {
+                    // R25.3: My stage is the Stage picture, as before.
+                    CroppedLivePicture(feed: coordinator.shapePreview, crop: previewCrop)
+                    if board.showsOutlines { layoutOverlay }
+                    if board.allowsCameraDrag { cameraDragLayer }
+                } else {
+                    PreviewBoardView(board: board, camera: modeFeeds.camera, screen: modeFeeds.screen)
+                }
+                if board.isLiveStage, let marks = board.overlays { PreviewOverlayMarksView(marks: marks) }
             } else if showLive, previewStalled {
                 HStack(spacing: 8) {
                     Text("The preview didn\u{2019}t start")
@@ -569,7 +604,7 @@ struct HomeView: View {
         .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: liveFrameReady)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(showLive ? "Live preview of the picture" : "Picture people will see: \(lookText)")
+        .accessibilityLabel(showLive ? "Live preview. \(PreviewModeRules.summary(previewMode, modeInputs))" : "Picture people will see: \(lookText)")
     }
 
     /// What the card says in words, for VoiceOver and the tooltip.
@@ -619,6 +654,7 @@ struct HomeView: View {
     /// again if something else let go of it (owner, 2026-11-16: after a
     /// meeting ended the card stayed on the drawing).
     private func keepPreviewHonest() {
+        syncModeFeeds()
         guard HomePreviewRules.shouldRun(homeShown: coordinator.mainPage.isHome, previewShown: previewShown,
                                          sessionRunning: coordinator.isRunning, windowSeen: windowSeen),
               !isLive, !coordinator.isStopping else { return }
@@ -658,6 +694,7 @@ struct HomeView: View {
     private func stopLive() {
         guard showLive else { return }
         showLive = false
+        modeFeeds.stop()
         coordinator.stopShapePreview(for: .home(previewID))
     }
 
@@ -1700,4 +1737,10 @@ private struct CameraOpenMask: View {
             Color.white
         }
     }
+}
+
+/// R25.1: the preview's mode for the run of the app. Not saved: every launch opens on Meeting.
+@MainActor
+enum PreviewModeMemory {
+    static var mode = PreviewMode.default
 }

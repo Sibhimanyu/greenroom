@@ -634,6 +634,38 @@ Status (2026-12-13, P16): R24.1 to R24.10 built; tests `StudioStartRulesTests`, 
 dock-recording-off); the Settings > Studio page itself is not rendered (no Settings render script; its form is the
 real controls). Not tried live.
 
+### R25. Home's live preview has two modes: Meeting and Recording (owner, 2026-12-13)
+
+Owner: the preview header gets a small switch so Home can show what the MEETING gets and what the RECORDING starts on.
+(The owner first proposed Meeting / Recording / You; under R29 "You" duplicates the old view, so two modes.)
+
+- R25.1. A segmented switch **Meeting · Recording** (`GreenroomSegmented`, capped to the width left) beside the red dot and
+  the "LIVE PREVIEW" label (link green, never the lime, `Brand.link`). Default Meeting. Remembered for the run of the app only
+  (`PreviewModeMemory`), never saved. The card keeps its size and shape in both modes (no window jump on a switch).
+- R25.2. **Meeting** = what everyone in the meeting gets under R29: the plain camera as one video tile ("Your camera") or, with
+  the camera Off / Only me, a "Video off" card, with no device a "No camera" card. While sharing, the screen large ("Your screen")
+  and the camera a small separate tile beside it, as Zoom shows a share, both labelled. Never the workspace outlines, the camera
+  drag, the chat or the reactions (those are the recording's). With Screen Recording off the screen tile is a "No screen" card
+  that says where to allow it (the whiteboard needs no permission).
+- R25.3. **Recording** = what the recording starts on, the starting shot of Settings > Studio. My stage is today's live Stage
+  picture (camera look applied) with the workspace outlines and the camera drag, exactly as before. The other shots are drawn from
+  `DirectorRules.layout` with nobody joined: Everyone is your camera plus a "A guest" name card, Active speaker is a "Whoever is
+  speaking" name card, Share + camera is your screen with the camera in the corner (a "No share" card when nothing is shared;
+  the "No screen" card without permission). A camera that is not live leaves its cell out, as the director does. No labels on the
+  recording's picture.
+- R25.4. With the chat and reactions switch on (`OverlaySettings`), Recording draws placeholders for them where they will sit
+  (a chat window or two live-comment bubbles in the chosen corner, a reaction mark on the other side). Nothing in Meeting.
+- R25.5. Cost: the Stage preview (frame rate, size) is untouched. The plain camera (15 fps, 640 wide) and the screen (10 fps,
+  960 wide) are separate `ChannelCompositor`s with their own preview sinks (`PreviewModeFeeds`), attached only while the board in
+  view draws them and the card is live and seen, and dropped on a switch, on hide and when Home goes away. They never touch
+  the compositors the meeting is sent from.
+- Pure: `PreviewModeRules` (`board`, `meeting`, `recording`, `summary`; tests `PreviewModeRulesTests`). Drawing:
+  `PreviewModeViews.swift` (`PreviewEyebrow`, `PreviewBoardView`, `PreviewOverlayMarksView`). Render: `scripts/render/preview-modes.sh`
+  (sample pictures only, never a real frame).
+
+Status (2026-12-13, P23): built, check.sh green; renders `.context/preview-modes/`; not tried live (the plain camera and the
+screen pictures need a running preview with a camera). The camera drag and the outlines now live under Recording / My stage.
+
 ### R26. Arrange my windows: an off state for workspaces, and "workspace" in the app (owner, 2026-12-13)
 
 - R26.1. Home's Layout pop-out becomes the Workspace pop-out and starts with a switch, "Arrange my windows", shaped like the Share
@@ -751,6 +783,7 @@ cross-account joining come later.
 | P17 | Camera pop-out is a switch and sources; "Who sees my camera" removed; the look moves to Settings > Studio. R18.10 | built 2026-12-13, check.sh green; renders `.context/dock/` (camera-panel-*, studio-look-*); not tried live |
 | P22 | State audit fixes. R30 | built 2026-12-13, check.sh green; **not tried live** (Zoom's real video stop on camera Off, the shared-window-closed watch, side-panel keys). Pure: `StateAuditRules.swift` (`ShareStopRules`, `ShareEndRules`, `SharedWindowRules`, `ShotsShortcutRules`), `StopVideoRules.requestToMatch`/`joinAction`, `OverlayIndicator`, `RecordingPanelRules.panelKey`/`floatingHeight`, `MicPanelRules.recordingSection` |
 | P21 | One model: Zoom gets the plain camera and a separate share, the studio mixes only the recording. R29 | built 2026-12-13, check.sh green; **not tried live** (the external share and the plain camera need a meeting). Replaces P11's choice and R14.4's switch. Pure: `ChannelRules` (`plan`, `cameraPicture`, `stateAfterShareChange`, `recordsRefusal`, `refusalSentence`) |
+| P23 | Home's live preview: Meeting and Recording. R25 | built 2026-12-13, check.sh green; renders `.context/preview-modes/`; **not tried live**. Pure: `PreviewModeRules`; drawing `PreviewModeViews`; feeds `PreviewModeFeeds` |
 | P20 | Raw video and remote shares for the people feed: one raw-recording owner, retry that never gives up, shares found by asking. R28 | built 2026-12-13, check.sh green; **needs a live meeting** (the NoLicense link to raw recording is a hypothesis). Pure: `RawRecordingLedger`, `SubscribeRetry`, `ShareReconcile` in `App/Zoom/RawDataRules.swift` |
 | P19 | Microphone bar under Home's live preview. R27 | built 2026-12-13, check.sh green; not tried live. Pure: `MicBarRules`; view `HomeMicBar.swift` (`MicBarView`, `LiveMicBar`); `HomeView.syncMicBar` starts and stops the shared `MicLevelMonitor`. Render: `scripts/render/tiles.sh` |
 | P9 | Join a meeting from Home. R17 | **hidden until the Marketplace approval (R17.7, `JoinFeature.isEnabled`)**; built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |

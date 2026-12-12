@@ -408,6 +408,7 @@ targets:
       - path: App/Stage/CameraEffects.swift
       - path: App/UI/PreviewFrameRules.swift
       - path: App/UI/HomePreviewRules.swift
+      - path: App/UI/PreviewModeRules.swift
       - path: App/UI/MainWindow.swift
       - path: App/UI/LayoutAppOrdering.swift
       - path: App/Settings/SettingsTransfer.swift

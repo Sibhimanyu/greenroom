@@ -377,8 +377,7 @@ video* (Zoom's own video off) and not the camera state *Off* (GLOSSARY.md).
   needs a camera. A camera that is only off by setting is turned on for this meeting by turning share
   off, as Just me did.
 - R18.4. In-meeting menu (Present, on the bar, the Meeting window and the menu bar): while sharing, a
-  **Stop sharing** row after the share choices (greyed with "No camera is picked, so there would be
-  nothing to show." when the camera state is Off); while off, **Share again** in its place. Picking a
+  **Stop sharing** row after the share choices (always allowed, R30.10; it was greyed with the camera Off); while off, **Share again** in its place. Picking a
   screen, window or whiteboard while off turns sharing on with that choice.
 - R18.5. One camera tile. The Look tile is removed from the Home dock (Screen, Camera, Mic, Layout,
   Record, More: `HomeDockRules.tiles`). The Camera pop-out holds who sees my camera, the cameras and
@@ -400,7 +399,7 @@ video* (Zoom's own video off) and not the camera state *Off* (GLOSSARY.md).
   When the person closes the Meeting window (red light, Command-W, or Shrink in the close sheet), whatever
   the share state, the Bar comes up (`MeetingSurface.Event.windowClosedByPerson`; `closeShrink` is no longer
   refused on Just me). Reopening the window (Bar, menu bar, Dock) follows the existing surface rules. The Bar on
-  Just me offers the Share menu's "Share again" and share choices (`PresentMenuSpec`) and the Recording Panel
+  Just me offers the Share menu's "Share again" and share choices (`PresentMenuSpec`) and the Shots
   item (floating Shots panel).
 
 - R18.10. (Owner, 2026-12-13.) "Who sees my camera" is gone everywhere (Home's Camera pop-out, the Layouts camera
@@ -469,7 +468,7 @@ others saw a cutout (the Stage composite was being sent as the camera, R19.3).
 - R29.1. What Zoom gets as video is always the plain camera (`ChannelCompositor.cameraOnly`, drawn from the
   raw camera, full frame): never the Stage or the program, and never a shape, cutout, background, blur or the
   screen. The camera look settings (shape, cutout, background, mirror) affect only the recording. Camera off
-  (Off, Only me, no device) sends the name card a camera that is off shows, as a camera that is off does.
+  (Off, Only me, no device) is Zoom's real video stop since R30.1 (the name card is only the fallback when Zoom refuses the stop).
   (`ChannelRules.cameraPicture`.)
 - R29.2. While the person shares (whole screen, window or whiteboard), the screen goes as a real Zoom share
   through the external share source (`ZoomShareSender`, R19.8 sizes). Stopping the share stops that share;
@@ -496,6 +495,74 @@ others saw a cutout (the Stage composite was being sent as the camera, R19.3).
   before); not detected separately.
 
 Status (2026-12-13, P21): built; tests `ChannelRulesTests`.
+
+### R30. State audit fixes (owner, 2026-12-13)
+
+The owner's standing rule: think through the trivial states. Nothing is shown that cannot apply, there are no dead ends,
+nothing leaks between meetings. An audit of the R29 build found these; each is fixed. Pure rules: `StateAuditRules.swift`,
+and the files named below. Tests: `StateAuditRulesTests` and the suites noted.
+
+- R30.1. Camera Off and Zoom's video are one thing. The camera button (Bar, Meeting toolbar, the "You" tile), its
+  shortcut, the camera menu's "Stop video", the menu-bar item and Home's Camera switch all ask Zoom for a real video stop
+  or start (`setMyVideo`) and move the camera state with it, so the recording agrees (`StopVideoRules.requestToMatch`,
+  `cameraFollowing`, `joinAction`; coordinator `syncVideoToCameraState`). Zoom's own callback (a co-host stopping the video)
+  moves the camera state too. A camera that is Off joins with video off and is never auto-started. The button wears Zoom's
+  red video.slash whenever video is off, its caption is "Stop video" or "Start video", and its arrow menu has the cameras and
+  Stop video only (no "Who sees my camera"). A refused stop leaves the camera state as asked and logs it; the plain-camera
+  picture then falls back to the name card (`ChannelRules.cameraPicture`), so R29.1's card is now only that fallback. A screen
+  share is its own Zoom share and goes on with video off (the menu note says so). Recording with the camera off: My stage
+  shows the screen alone if sharing, else the "Audio only" card (the Stage already draws it).
+- R30.2. Smaller, More > Shrink, Command-M and the collapse shortcut are the person's own ask: with share off they go to
+  the Bar like a close (`MeetingSurface.Event.collapseByPerson`, never refused). The first-time shrink tip is marked done
+  only when the meeting really moved (`MeetingShrinkTip.markedDoneAfter`).
+- R30.3. The Shots side panel in the Meeting window takes the keys its badges show (1 to 9, S, Return, Delete) while it is
+  open, the Meeting window is key and no text field has focus (`RecordingPanelRules.panelKey`, `sidePanelTakesKeys`). A key
+  that would do nothing is not taken.
+- R30.5. Keys are pinned by identity: 1 Active speaker, 2 Everyone, 3 My stage, whatever the grid order and whoever joins or
+  shares; the rest take 4 to 9 in grid order (`ShotTileRules.pinnedKeys`). Side by side is the same shot in either order.
+- R30.6. The overlay style stays a saved start setting (Settings > Studio) that carries into every meeting, so while chat or
+  reactions are on the recording the Meeting toolbar's Shots button (a chat mark, and a count while approve-first holds
+  messages) and the Bar's Share cell (the mark, its help and the Shots menu item's note) say so
+  (`OverlayIndicator.line`: "Chat on the recording . 2 waiting"). The panel's caption no longer says the meeting might see it.
+- R30.7. The Share menu (Bar, Meeting window, menu bar) has no Layout submenu: Layout is chosen on Home, and a pick there
+  silently changed the share.
+- R30.8. The shared screen ends while the program is on Share + camera: the recording cuts to Active speaker (My stage when
+  alone), logged and noted on the take's `shot` event as `reason: shareEnded` (`ShareEndRules`, checked once a second by
+  `stateWatchTick`, which covers someone else's share and the owner's own).
+- R30.9. Share off with the camera Off is allowed (`Visibility.cameraEveryoneSees` no longer forces the camera in for Just
+  me; the Camera pop-out's switch and the Share pop-out's off switch no longer turn each other on). Zoom's video is off and
+  the recording shows the "Audio only" card. Unchanged: with no camera device the share switch cannot be turned off (R18.3).
+- R30.10. "Stop sharing" is always allowed (no grey, no "No camera is picked" note); the Look submenu still greys with the camera off.
+- R30.12. The Shots shortcut with no live meeting opens Settings > Studio (`ShotsShortcutRules`); the panel needs a meeting.
+- R30.13. The Mic pop-out's recording switches read only at a take's start: during a take one line says "Applies from the next
+  recording", and in a Record session (no meeting) the whole section is hidden (`MicPanelRules.recordingSection`).
+- R30.14. Zoom refused our share because another was running: it is tried again when their share ends
+  (`ChannelRules.retriesAfterOtherShareEnded`).
+- R30.15. Stop Share (toolbar, Share menu, the pill's menu) is share off while the person shares through Greenroom, so the
+  Zoom share, the Stage and the recording all follow; only Zoom's own display share stops the SDK's way (`ShareStopRules`).
+- R30.16. One name: "Shots" everywhere in the UI (the Bar's Share menu item, its close and gear labels, the shortcut's name).
+- R30.17. The floating Shots panel is capped to the screen's visible height (a margin each side, floor 240 pt) and scrolls
+  (`RecordingPanelRules.floatingHeight`); it is pulled back on screen when a saved frame hangs off a smaller one. In the side
+  panel the chat list is flexible (72 to 250 pt) and the tile grid keeps two rows.
+- R30.18. The program tag reads "Preview" when nothing records; the red outline (the program's and the live tile's) is only
+  while a take rolls. The live tile is outlined in the brand green otherwise.
+- R30.19. Settings > Devices says under the auto-record switch: "Turns off each time Greenroom opens." (R23.9).
+- R30.20. The Share pop-out's "More screen settings..." opens Settings > Layouts with no camera piece selected
+  (`SettingsTabs.shareID`), not the camera piece.
+- R30.21. (new) The shared window closes, or its app quits (two looks a second apart find it gone,
+  `SharedWindowRules`): the Zoom share stops and share is off, with the toast "The shared window closed, so sharing
+  stopped." Share again restores the whole screen (the window is gone). The recording follows R30.8.
+- R30.22. Lower list. Active speaker skips someone whose camera is off when anyone's camera is on (the most recent speaker
+  with a camera, else the owner's); only when nobody's is on does the speaker's own name card show. Alone in the meeting the
+  grid shows only shots that differ (My stage; with a share also You and Share + You), never four of you; My stage keeps
+  key 3. No microphone has one wording, "No microphone" (the Mic pop-out's header, the Look line, the mic bar, the Meeting
+  menu's audio list: `MicPanelRules.noMicrophone`).
+
+Skipped or left as they were: item 4 (moot, R29), 11 (Camera pop-out reworked in R18.10). The Layouts camera inspector and
+`CameraStateSession.clickTarget` (the old click rule) are unchanged and no longer used by the camera button.
+
+Status (2026-12-13, P22): built, check.sh green; not tried live (the real video stop, the window-closed watch and the
+side-panel keys need a meeting and a screen).
 
 ### R23. Home row order and fresh-install defaults (owner, 2026-12-12)
 
@@ -656,9 +723,10 @@ cross-account joining come later.
 | P15 | Home row starts with camera and mic; every launch starts with no layout, no auto-record, share off. R23 | built 2026-12-12, check.sh green; render `scripts/render/tiles.sh` into `.context/dock/` |
 | P16 | Settings > Studio, the lite Recording pop-out, links without lime. R24 | built 2026-12-13, check.sh green; renders `.context/dock/`; not tried live. Pure: `StudioStartRules` (`StartingShot`, `StudioSettingsRules`, `RecordLiteRules`). Switchers capped at their offered width (R24.9, `SegmentedMath.rowWidth`) |
 | P17 | Camera pop-out is a switch and sources; "Who sees my camera" removed; the look moves to Settings > Studio. R18.10 | built 2026-12-13, check.sh green; renders `.context/dock/` (camera-panel-*, studio-look-*); not tried live |
+| P22 | State audit fixes. R30 | built 2026-12-13, check.sh green; **not tried live** (Zoom's real video stop on camera Off, the shared-window-closed watch, side-panel keys). Pure: `StateAuditRules.swift` (`ShareStopRules`, `ShareEndRules`, `SharedWindowRules`, `ShotsShortcutRules`), `StopVideoRules.requestToMatch`/`joinAction`, `OverlayIndicator`, `RecordingPanelRules.panelKey`/`floatingHeight`, `MicPanelRules.recordingSection` |
 | P21 | One model: Zoom gets the plain camera and a separate share, the studio mixes only the recording. R29 | built 2026-12-13, check.sh green; **not tried live** (the external share and the plain camera need a meeting). Replaces P11's choice and R14.4's switch. Pure: `ChannelRules` (`plan`, `cameraPicture`, `stateAfterShareChange`, `recordsRefusal`, `refusalSentence`) |
 | P20 | Raw video and remote shares for the people feed: one raw-recording owner, retry that never gives up, shares found by asking. R28 | built 2026-12-13, check.sh green; **needs a live meeting** (the NoLicense link to raw recording is a hypothesis). Pure: `RawRecordingLedger`, `SubscribeRetry`, `ShareReconcile` in `App/Zoom/RawDataRules.swift` |
 | P19 | Microphone bar under Home's live preview. R27 | built 2026-12-13, check.sh green; not tried live. Pure: `MicBarRules`; view `HomeMicBar.swift` (`MicBarView`, `LiveMicBar`); `HomeView.syncMicBar` starts and stops the shared `MicLevelMonitor`. Render: `scripts/render/tiles.sh` |
 | P9 | Join a meeting from Home. R17 | **hidden until the Marketplace approval (R17.7, `JoinFeature.isEnabled`)**; built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |
-| P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). R14.6 done (2026-12-11): on the Meeting window the panel is a side panel (`MeetingSidePanel.shots`, Meeting toolbar Shots cell, first into More when narrow); on the Bar it is the floating panel from a "Recording Panel" item in the Share menu; the Bar has no new button and is back to 713pt (cap 720). The shortcut opens the host the live surface uses and a surface change moves an open panel. Keys 1 to 6 work in the floating panel only. Renders: `scripts/render/recording-panel.sh` (floating and side) |
+| P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). R14.6 done (2026-12-11): on the Meeting window the panel is a side panel (`MeetingSidePanel.shots`, Meeting toolbar Shots cell, first into More when narrow); on the Bar it is the floating panel from a "Shots" item in the Share menu; the Bar has no new button and is back to 713pt (cap 720). The shortcut opens the host the live surface uses and a surface change moves an open panel. Keys 1 to 6 work in the floating panel only. Renders: `scripts/render/recording-panel.sh` (floating and side) |

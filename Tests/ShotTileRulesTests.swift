@@ -93,15 +93,51 @@ final class ShotTileRulesTests: XCTestCase {
                                         "Share + Ben", "Share + Cy", "Share + Me", "Ben + Cy"])
     }
 
-    // Spec: studio-recording R20.2
+    // Spec: studio-recording R20.2, R30.5
     func testKeysAreOneToNineThenNone() {
         let t = tiles(others: [ana, ben, cy], sharer: .some(10), recent: [11, 12])
-        XCTAssertEqual(t.first?.key, 1)
-        XCTAssertEqual(t.prefix(9).map(\.key), (1...9).map { Optional($0) })
-        XCTAssertTrue(t.dropFirst(9).allSatisfy { $0.key == nil })
+        // The three standing shots hold keys 1 to 3 wherever the grid puts them (the sharer's tile leads it, R20.8).
+        XCTAssertEqual(t.first?.label, "Share + Ana")
+        XCTAssertEqual(t.first?.key, 4)
+        XCTAssertEqual(t.filter { $0.key != nil }.compactMap(\.key).sorted(), Array(1...9))
+        XCTAssertTrue(t.filter { $0.key == nil }.count == t.count - 9)
+        XCTAssertEqual(R.tile(forKey: 1, in: t)?.label, "Active speaker")
+        XCTAssertEqual(R.tile(forKey: 2, in: t)?.label, "Everyone")
+        XCTAssertEqual(R.tile(forKey: 3, in: t)?.label, "My stage")
         XCTAssertEqual(R.tile(forKey: 5, in: t)?.label, "Ana")
         XCTAssertNil(R.tile(forKey: 10, in: t))
         XCTAssertNil(R.tile(forKey: 0, in: t))
+    }
+
+    // Spec: studio-recording R30.5: someone sharing or joining mid-take never renumbers the three standing shots.
+    func testTheStandingShotsKeepTheirKeysWhoeverJoinsOrShares() {
+        for others in [[ana], [ana, ben], [ana, ben, cy]] {
+            for sharer in [UInt32??.none, .some(10), .some(SpeakerDwell.owner)] {
+                let t = tiles(others: others, sharer: sharer)
+                XCTAssertEqual(R.tile(forKey: 1, in: t)?.shot, .activeSpeaker)
+                XCTAssertEqual(R.tile(forKey: 2, in: t)?.shot, .everyone)
+                XCTAssertEqual(R.tile(forKey: 3, in: t)?.shot, .myStage)
+            }
+        }
+    }
+
+    // Spec: studio-recording R30.5
+    func testSideBySideIsTheSameShotInEitherOrder() {
+        XCTAssertTrue(R.sameShot(.sideBySide(10, 11), .sideBySide(11, 10)))
+        XCTAssertTrue(R.sameShot(.sideBySide(10, 11), .sideBySide(10, 11)))
+        XCTAssertFalse(R.sameShot(.sideBySide(10, 11), .sideBySide(10, 12)))
+        // The tile for A + B is live when the program is on B + A.
+        XCTAssertTrue(tiles(recent: [10, 11], live: .sideBySide(11, 10)).last!.isLive)
+    }
+
+    // Spec: studio-recording R30 (lower list): alone there are no four identical tiles.
+    func testAloneShowsOnlyShotsThatDiffer() {
+        let noShare = tiles(others: [])
+        XCTAssertEqual(noShare.map(\.label), ["My stage"], "alone and not sharing, My stage is already your camera")
+        let sharing = tiles(others: [], sharer: .some(SpeakerDwell.owner))
+        XCTAssertEqual(sharing.map(\.label), ["My stage", "Me", "Share + Me"])
+        XCTAssertEqual(sharing.first?.key, 3, "My stage keeps its key when others join later")
+        XCTAssertEqual(Set(sharing.map(\.id)).count, sharing.count)
     }
 
     // Spec: studio-recording R20.2

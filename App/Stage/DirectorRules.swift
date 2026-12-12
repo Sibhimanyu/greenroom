@@ -211,9 +211,18 @@ enum DirectorRules {
         id == SpeakerDwell.owner ? .ownerCamera : .person(id)
     }
 
+    /// R30 (lower list): a speaker with their camera off is skipped for someone whose camera is on, if anyone's is
+    /// (the most recent speaker with a camera first, else the owner's). Only when nobody has a camera on does the
+    /// speaker's own name card show.
     private static func speakerSource(_ s: DirectorSources) -> ProgramSource {
-        if s.speaker == SpeakerDwell.owner { return .ownerCamera }
-        if let id = s.speaker { return .person(id) }
+        if let id = s.speaker {
+            let hasPicture = id == SpeakerDwell.owner ? s.ownerCameraOn : s.people.contains(id)
+            if !hasPicture {
+                if let first = s.people.first { return .person(first) }
+                if s.ownerCameraOn { return .ownerCamera }
+            }
+            return id == SpeakerDwell.owner ? .ownerCamera : .person(id)
+        }
         if let first = s.people.first { return .person(first) }
         return s.ownerCameraOn ? .ownerCamera : .stage
     }

@@ -83,14 +83,19 @@ struct BarLabelledButton: View {
 struct BarPresentButton: View {
     var width: CGFloat = MeetingBarLayout.present
     var entries: () -> [MenuEntry]
-    static let help = "What everyone sees, your look and the layout"
+    /// R30.6: chat or reactions are on the recording. The Bar has no Shots button, so the Share cell wears the mark
+    /// and says it in its help; the Shots item in its menu says it too.
+    var overlay: OverlayIndicator.Line?
+    static let help = "What everyone sees and your look"
 
     var body: some View {
+        let help = overlay.map { "\(Self.help). \($0.text)" } ?? Self.help
         BarIconButton(symbol: VisibilitySymbol.share.name, width: width,
-                      help: Self.help, spoken: "Share. What everyone sees, your look and the layout",
-                      action: {})
-            .overlay { MenuPopUpOverlay(label: "Share. What everyone sees, your look and the layout", entries: entries) }
-            .help(Self.help)
+                      symbolBadge: overlay == nil ? nil : "bubble.left.fill",
+                      help: help, spoken: "Share. What everyone sees and your look",
+                      value: overlay?.text, action: {})
+            .overlay { MenuPopUpOverlay(label: "Share. What everyone sees and your look", entries: entries) }
+            .help(help)
     }
 }
 
@@ -276,7 +281,7 @@ struct MeetingBarContent: View {
             BarDivider()
             recordCell
             BarDivider()
-            BarPresentButton(entries: a.presentMenu)
+            BarPresentButton(entries: a.presentMenu, overlay: s.overlay)
             drawButton
             notesButton
             BarDivider()

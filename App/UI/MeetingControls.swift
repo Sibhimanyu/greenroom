@@ -556,6 +556,9 @@ struct MeetingToolbarView: View {
         s.drawing = coordinator.isDrawing
         s.canDraw = coordinator.canDraw
         s.shotsOpen = model.sidePanel == .shots
+        let overlay = coordinator.overlayIndicator
+        s.overlayLine = overlay?.text
+        s.overlayWaiting = overlay?.waiting ?? 0
         let host = coordinator.liveExitState.kind == .host
         s.endsForAll = host
         s.endName = host ? LiveExitChoice.endMeetingForAll.title : LiveExitChoice.leaveMeeting.title
@@ -943,6 +946,7 @@ private struct MeetingControlBarView: View {
         s.cameraOn = model.cameraOn
         s.cameraState = coordinator.cameraState
         s.videoStopped = coordinator.videoStopped
+        s.overlay = coordinator.overlayIndicator
         s.videoButtons = model.videoButtons
         s.unread = model.unread
         s.participants = model.participantCount
@@ -1001,8 +1005,8 @@ private struct MeetingControlBarView: View {
         a.presentMenu = { [bindings = shortcuts.bindings] in
             coordinator.presentMenuEntries() + [
                 .separator,
-                .item("Recording Panel", checked: RecordingPanelController.shared.isOpen,
-                      note: "Choose the shots for the recording",
+                .item("Shots", checked: RecordingPanelController.shared.isOpen,
+                      note: coordinator.overlayIndicator?.text ?? "Choose the shots for the recording",
                       shortcut: bindings.combo(for: .action(.toggleRecordingPanel))) {
                     RecordingPanelController.shared.toggleFloating()
                 },

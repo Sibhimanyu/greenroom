@@ -51,6 +51,8 @@ struct MeetingBarSnapshot: Equatable {
     var cameraState = CameraState.everyoneAndMe
     /// Stop video (R49): Zoom's own video is off; nothing goes to the meeting.
     var videoStopped = false
+    /// R30.6: chat or reactions are on the recording (and how many messages wait for Show); nil when nothing is.
+    var overlay: OverlayIndicator.Line?
     /// Greenroom's own meeting window exists, so there is a "Meeting" button.
     var videoButtons = true
     var unread = 0

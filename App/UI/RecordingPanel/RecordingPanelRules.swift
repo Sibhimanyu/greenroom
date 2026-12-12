@@ -24,7 +24,22 @@ enum RecordingPanelRules {
     /// R21: under the overlay choices.
     static let approveCaption = "New chat waits in the Chat strip until you press Show. Off: it shows as it arrives."
     static let filterCaption = "Messages with an offensive word or one of yours are held back, never shown unless you choose."
-    static let overlayCaption = "Only messages to everyone appear, never private ones. The meeting sees them too when you send it this picture."
+    /// R29.4: the meeting never sees the program, so the caption no longer says it might.
+    static let overlayCaption = "Only messages to everyone appear, never private ones. They are on the recording only."
+
+    // MARK: Size (R30.17)
+
+    /// The floating panel is never taller than the screen's visible height less a margin each side; taller content
+    /// scrolls. A floor keeps it usable on a very small screen.
+    static func floatingHeight(needed: CGFloat, visibleHeight: CGFloat, margin: CGFloat = 24, floor: CGFloat = 240) -> CGFloat {
+        min(needed, max(floor, visibleHeight - 2 * margin))
+    }
+
+    /// The side panel's tile grid keeps at least two rows of tiles; the chat list gives way first, down to a few
+    /// lines, and no taller than its full height.
+    static func sideGridMinHeight(tileHeight: CGFloat, gap: CGFloat) -> CGFloat { 2 * tileHeight + gap }
+    static let chatListMinHeight: CGFloat = 72
+
 
     // MARK: Where it lives (R14.6)
 
@@ -104,14 +119,36 @@ enum RecordingPanelRules {
         return n
     }
 
+    /// What a key press does in the panel (R20.2, R20.8, R22.2), in the order the floating panel always tried them.
+    enum PanelKey: Equatable {
+        case shot(Int)
+        case cutToShare
+        case chat(ChatModerationRules.Key)
+    }
+
+    static func panelKey(characters: String?, keyCode: UInt16, holdsChordModifier: Bool) -> PanelKey? {
+        if let n = shotKey(characters: characters, holdsChordModifier: holdsChordModifier) { return .shot(n) }
+        if ShotTileRules.isCutToShareKey(characters: characters, holdsChordModifier: holdsChordModifier) { return .cutToShare }
+        if let k = ChatModerationRules.key(keyCode: keyCode, holdsChordModifier: holdsChordModifier) { return .chat(k) }
+        return nil
+    }
+
+    /// R30.3: the side panel in the Meeting window takes the same keys as the floating panel, but only while it is
+    /// open, the Meeting window is the key window, and no text field has focus (typing in Chat or a filter field is
+    /// never a shot key).
+    static func sidePanelTakesKeys(sideOpen: Bool, meetingWindowIsKey: Bool, textFieldFocused: Bool) -> Bool {
+        sideOpen && meetingWindowIsKey && !textFieldFocused
+    }
+
     // MARK: Words
 
-    /// R20.1: the tag over the program: REC (red border) during a take, LIVE otherwise.
+    /// R20.1, R30.18: the tag over the program: REC (red border) only while a take records, Preview otherwise (nothing
+    /// is being recorded, so nothing says LIVE and nothing is red).
     /// The tag over the preview, from the take the coordinator already publishes.
     static func tag(recording: Bool, paused: Bool, saving: Bool) -> (text: String, live: Bool) {
         if saving { return ("Saving", false) }
         if recording { return paused ? ("Paused", false) : ("REC", true) }
-        return ("LIVE", false)
+        return ("Preview", false)
     }
 
     /// Under Active speaker: who is on screen for it. Nil before anyone has spoken.

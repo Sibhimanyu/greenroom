@@ -89,6 +89,30 @@ struct OverlayFrame: Equatable {
     var now: TimeInterval = 0
 }
 
+/// R30.6: the overlay style is a saved start setting (Settings > Studio) that carries into every meeting, so
+/// whenever chat or reactions are on the recording the owner can see it, on the Shots button and on the Bar.
+enum OverlayIndicator {
+    struct Line: Equatable {
+        /// "Chat on the recording", "Reactions on the recording", "Chat and reactions on the recording",
+        /// with " \u{00B7} 2 waiting" while approve-first holds messages.
+        var text: String
+        /// Messages waiting for Show (0 unless the chat is on and approve-first holds them).
+        var waiting: Int
+    }
+
+    /// nil when nothing is on the recording.
+    static func line(settings: OverlaySettings, waiting: Int) -> Line? {
+        let chat = settings.chatStyle != .off
+        let reactions = settings.reactionsOn
+        guard chat || reactions else { return nil }
+        var text = chat && reactions ? "Chat and reactions on the recording"
+                 : chat ? "Chat on the recording" : "Reactions on the recording"
+        let held = chat && settings.approveFirst ? max(0, waiting) : 0
+        if held > 0 { text += " \u{00B7} \(held) waiting" }
+        return Line(text: text, waiting: held)
+    }
+}
+
 enum OverlayRules {
 
     // MARK: Which messages (R21.2)

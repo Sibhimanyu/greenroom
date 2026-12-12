@@ -56,12 +56,25 @@ enum ShotTileRules {
     /// Side by side for the two most recent speakers still in the meeting.
     static func tiles(others: [PanelPerson], owner: PanelPerson, share: Share?, recentSpeakers: [UInt32],
                       live: Shot, corner: Corner, widthFraction: Double) -> [ShotTile] {
+        let everybody = others + [owner]
+        // R30 (lower list): alone in the meeting there is nobody to switch between, so only the shots that differ.
+        // Active speaker and Everyone would all be you. My stage; then You only when it differs from My stage, that
+        // is while a screen is shared (alone and not sharing, My stage is already your camera).
+        if others.isEmpty {
+            var alone: [(id: String, shot: Shot, label: String)] = [("myStage", .myStage, "My stage")]
+            if share != nil {
+                alone.append(("one-\(owner.id)", .onePerson(owner.id), owner.name))
+                alone.append(("share-\(owner.id)",
+                              .shareAndCamera(personID: owner.id, corner: corner, widthFraction: widthFraction),
+                              "Share + \(owner.name)"))
+            }
+            return numbered(alone, live: live)
+        }
         var shots: [(id: String, shot: Shot, label: String)] = [
             ("activeSpeaker", .activeSpeaker, "Active speaker"),
             ("everyone", .everyone, "Everyone"),
             ("myStage", .myStage, "My stage"),
         ]
-        let everybody = others + [owner]
         for p in everybody { shots.append(("one-\(p.id)", .onePerson(p.id), p.name)) }
         if let share {
             var order = everybody
@@ -88,15 +101,32 @@ enum ShotTileRules {
         if pair.count == 2 {
             shots.append(("side-\(pair[0].id)-\(pair[1].id)", .sideBySide(pair[0].id, pair[1].id), "\(pair[0].name) + \(pair[1].name)"))
         }
-        return shots.enumerated().map { i, t in
-            ShotTile(id: t.id, shot: t.shot, label: t.label, key: i < keyCount ? i + 1 : nil,
-                     isLive: sameShot(t.shot, live))
+        return numbered(shots, live: live)
+    }
+
+    /// R30.5: the three standing shots keep their keys whatever the grid order or who is in the meeting
+    /// (1 Active speaker, 2 Everyone, 3 My stage); the rest take 4 to 9 in the order they sit.
+    private static func numbered(_ shots: [(id: String, shot: Shot, label: String)], live: Shot) -> [ShotTile] {
+        var next = pinnedKeys.count + 1
+        return shots.map { t in
+            let key: Int?
+            if let pinned = pinnedKeys[t.id] { key = pinned }
+            else if next <= keyCount { key = next; next += 1 }
+            else { key = nil }
+            return ShotTile(id: t.id, shot: t.shot, label: t.label, key: key, isLive: sameShot(t.shot, live))
         }
     }
 
-    /// The same arrangement of sources; a Share + camera tile is live whatever its corner and size.
+    /// R30.5
+    static let pinnedKeys: [String: Int] = ["activeSpeaker": 1, "everyone": 2, "myStage": 3]
+
+    /// The same arrangement of sources; a Share + camera tile is live whatever its corner and size, and Side by
+    /// side is the same pair in either order (R30.5).
     static func sameShot(_ a: Shot, _ b: Shot) -> Bool {
         if case .shareAndCamera(let p, _, _) = a, case .shareAndCamera(let q, _, _) = b { return p == q }
+        if case .sideBySide(let a1, let a2) = a, case .sideBySide(let b1, let b2) = b {
+            return (a1 == b1 && a2 == b2) || (a1 == b2 && a2 == b1)
+        }
         return a == b
     }
 

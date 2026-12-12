@@ -90,6 +90,9 @@ struct RecordingPanelView: View {
     @ObservedObject var feed: RecordingPreviewFeed
     let previews: ShotPreviewStore
     var style: RecordingPanelStyle = .floating
+    /// The floating panel's own height is capped to the screen (R30.17): its content then scrolls. The probes that
+    /// measure the full height leave it off.
+    var scrolls = false
     /// The held-by-the-filter list starts open (the off-screen render shows it so).
     var heldStartsOpen = false
     @State private var gearOpen = false
@@ -129,6 +132,12 @@ struct RecordingPanelView: View {
         if side {
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        } else if scrolls {
+            ScrollView(.vertical) { content.frame(width: Self.width) }
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(width: Self.width)
+                .greenroomGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(maxHeight: .infinity, alignment: .top)
         } else {
             content
                 .frame(width: Self.width)
@@ -191,8 +200,8 @@ struct RecordingPanelView: View {
     private var closeButton: some View {
         Button { model.actions.close() } label: { chip("xmark") }
             .buttonStyle(PressScaleStyle(scale: 0.9))
-            .help("Close the recording panel (Esc)")
-            .accessibilityLabel("Close the recording panel")
+            .help("Close Shots (Esc)")
+            .accessibilityLabel("Close Shots")
     }
 
     /// R20.6: chat, reactions and Fades (R29.4: the send-to-the-meeting switches are gone).
@@ -200,7 +209,7 @@ struct RecordingPanelView: View {
         Button { gearOpen.toggle() } label: { chip("gearshape.fill") }
             .buttonStyle(PressScaleStyle(scale: 0.9))
             .help("Chat and reactions on the recording, and fades")
-            .accessibilityLabel("Recording panel settings")
+            .accessibilityLabel("Shots settings")
             .popover(isPresented: $gearOpen, arrowEdge: .bottom) {
                 switches.padding(14).frame(width: Self.gearWidth)
             }
@@ -261,7 +270,10 @@ struct RecordingPanelView: View {
             .overlay { enlargedPreview }
         }
         .frame(height: side ? nil : Self.floatingGridHeight)
-        .frame(maxHeight: side ? .infinity : nil)
+        // R30.17: in the side panel the grid keeps at least two rows and takes what the chat list does not need.
+        .frame(minHeight: side ? R.sideGridMinHeight(tileHeight: tileHeight, gap: Self.gap) : nil,
+               maxHeight: side ? .infinity : nil)
+        .layoutPriority(side ? 1 : 0)
         .onChange(of: visibleIDs) { _, ids in model.actions.setVisible(Set(ids)) }
         .onAppear { model.actions.setVisible(Set(visibleIDs)) }
     }
@@ -273,7 +285,7 @@ struct RecordingPanelView: View {
         } label: {
             ShotTileFace(tile: tile, picture: previews.box(for: tile.id),
                          subtitle: tile.shot == .activeSpeaker ? s.speakerName : nil,
-                         width: tileWidth, height: tileHeight)
+                         width: tileWidth, height: tileHeight, recording: tagInfo.live)
         }
         .buttonStyle(PressScaleStyle(scale: 0.97))
         .onHover { inside in hover(tile.id, inside) }
@@ -311,7 +323,7 @@ struct RecordingPanelView: View {
             let w = min(contentWidth, ShotTileRules.previewSize.width)
             ShotTileFace(tile: tile, picture: previews.box(for: id),
                          subtitle: tile.shot == .activeSpeaker ? s.speakerName : nil,
-                         width: w, height: (w * 9 / 16).rounded(), large: true)
+                         width: w, height: (w * 9 / 16).rounded(), large: true, recording: tagInfo.live)
                 .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
                 .allowsHitTesting(false)
                 .transition(.opacity)
@@ -426,7 +438,10 @@ extension RecordingPanelView {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .frame(height: Self.chatListHeight)
+                // Floating: a fixed window, so the panel's height depends only on whether the strip is there.
+                // Side: flexible, so a short column keeps its tile grid (R30.17).
+                .frame(minHeight: side ? R.chatListMinHeight : Self.chatListHeight,
+                       maxHeight: Self.chatListHeight)
             }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.06)))
@@ -585,6 +600,8 @@ struct ShotTileFace: View {
     let width: CGFloat
     let height: CGFloat
     var large = false
+    /// A take is rolling: only then is the live tile outlined in red (R30.18); otherwise it is outlined in the brand green.
+    var recording = false
 
     var body: some View {
         ZStack {
@@ -614,7 +631,8 @@ struct ShotTileFace: View {
             }
         }
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .strokeBorder(tile.isLive ? MeetingTheme.red : Color.primary.opacity(0.12), lineWidth: tile.isLive ? 2.5 : 0.5))
+            .strokeBorder(tile.isLive ? (recording ? MeetingTheme.red : Brand.green) : Color.primary.opacity(0.12),
+                          lineWidth: tile.isLive ? 2.5 : 0.5))
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }

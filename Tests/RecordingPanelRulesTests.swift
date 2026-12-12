@@ -31,7 +31,7 @@ final class RecordingPanelRulesTests: XCTestCase {
     }
 
     func testTheTagFollowsTheTake() {
-        XCTAssertEqual(R.tag(recording: false, paused: false, saving: false).text, "LIVE")
+        XCTAssertEqual(R.tag(recording: false, paused: false, saving: false).text, "Preview", "R30.18")
         XCTAssertFalse(R.tag(recording: false, paused: false, saving: false).live)
         XCTAssertEqual(R.tag(recording: true, paused: false, saving: false).text, "REC")
         XCTAssertTrue(R.tag(recording: true, paused: false, saving: false).live)

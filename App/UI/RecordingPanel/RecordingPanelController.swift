@@ -50,6 +50,10 @@ final class RecordingPanelController {
     static let shared = RecordingPanelController()
 
     private var panel: RecordingPanel?
+    /// The panel's full height with everything showing; the window is capped to the screen (R30.17).
+    private var fullHeight: CGFloat = 0
+    /// R30.3: shot keys in the Meeting window's side panel.
+    private var sideKeyMonitor: Any?
     let model = RecordingPanelModel()
     let feed = RecordingPreviewFeed()
     let previews = ShotPreviewStore()
@@ -107,7 +111,49 @@ final class RecordingPanelController {
     func sidePanelChanged(isShots: Bool) {
         guard isShots != sideOpen else { return }
         sideOpen = isShots
-        if isShots { startFeeding() } else if !isOpen { stopFeeding() }
+        if isShots { startFeeding(); installSideKeys() } else { removeSideKeys(); if !isOpen { stopFeeding() } }
+    }
+
+    /// R30.3: the side panel shows the same key badges as the floating one (1 to 9, S, Return, Delete), so it takes
+    /// the same keys, while it is open, the Meeting window is key and no text field has focus.
+    private func installSideKeys() {
+        guard sideKeyMonitor == nil else { return }
+        sideKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.handleSideKey(event) else { return event }
+            return nil
+        }
+    }
+
+    private func removeSideKeys() {
+        if let monitor = sideKeyMonitor { NSEvent.removeMonitor(monitor) }
+        sideKeyMonitor = nil
+    }
+
+    private func handleSideKey(_ event: NSEvent) -> Bool {
+        let window = ParticipantGridWindowController.meetingWindow
+        let editing = event.window?.firstResponder is NSText   // a field's editor (Chat, a filter word) is an NSText
+        guard RecordingPanelRules.sidePanelTakesKeys(sideOpen: sideOpen, meetingWindowIsKey: window != nil && event.window === window,
+                                                    textFieldFocused: editing) else { return false }
+        let chord = !event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+        guard let key = RecordingPanelRules.panelKey(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode,
+                                                     holdsChordModifier: chord) else { return false }
+        // Only a key that does something is taken; the rest keep their meaning in the Meeting window.
+        switch key {
+        case .shot(let n): guard ShotTileRules.tile(forKey: n, in: model.state.tiles) != nil else { return false }
+        case .cutToShare: guard model.state.banner != nil else { return false }
+        case .chat: guard !model.state.chat.waiting.isEmpty else { return false }
+        }
+        perform(key)
+        return true
+    }
+
+    /// One key, from either host.
+    private func perform(_ key: RecordingPanelRules.PanelKey) {
+        switch key {
+        case .shot(let n): pickKey(n)
+        case .cutToShare: actions.cutToShare()
+        case .chat(let k): coordinator?.chatKey(k); refresh()
+        }
     }
 
     private func apply(_ opening: RecordingPanelRules.Opening, takeKey: Bool) {
@@ -129,6 +175,7 @@ final class RecordingPanelController {
         self.panel = panel
         refresh()
         if panel.frame.origin == .zero { place(panel) }
+        applyHeightCap()
         if takeKey { panel.makeKeyAndOrderFront(nil) } else { panel.orderFrontRegardless() }
         startFeeding()
     }
@@ -190,7 +237,8 @@ final class RecordingPanelController {
         measuring.state.permissionSentence = "The host has not allowed recording yet. Greenroom asked, and will use the other people when they say yes."
         measuring.state.banner = ShotTileRules.Banner(text: "Someone is sharing \u{00B7} Cut to it", shot: .myStage)
         let probe = NSHostingView(rootView: RecordingPanelView(model: measuring, feed: RecordingPreviewFeed(), previews: ShotPreviewStore()).tint(Brand.green))
-        let size = NSSize(width: RecordingPanelView.width, height: ceil(probe.fittingSize.height))
+        fullHeight = ceil(probe.fittingSize.height)
+        let size = NSSize(width: RecordingPanelView.width, height: cappedHeight())
 
         let panel = RecordingPanel(contentRect: NSRect(origin: .zero, size: size),
                                    styleMask: [.nonactivatingPanel, .borderless],
@@ -204,7 +252,7 @@ final class RecordingPanelController {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.setFrameAutosaveName("RecordingPanel")
-        let host = FirstMouseHost(rootView: RecordingPanelView(model: model, feed: feed, previews: previews).tint(Brand.green))
+        let host = FirstMouseHost(rootView: RecordingPanelView(model: model, feed: feed, previews: previews, scrolls: true).tint(Brand.green))
         panel.contentView = host
         panel.setContentSize(size)
         panel.onShotKey = { [weak self] key in self?.pickKey(key) }
@@ -212,6 +260,32 @@ final class RecordingPanelController {
         panel.onEscape = { [weak self] in self?.close() }
         panel.onChatKey = { [weak self] key in self?.coordinator?.chatKey(key); self?.refresh() }
         return panel
+    }
+
+    /// R30.17: never taller than the screen's visible height (less a margin each side); taller content scrolls.
+    private func cappedHeight() -> CGFloat {
+        let visible = (panel?.screen ?? NSScreen.main)?.visibleFrame.height ?? 10_000
+        return RecordingPanelRules.floatingHeight(needed: fullHeight, visibleHeight: visible)
+    }
+
+    /// The same, when the panel opens (a saved frame may be on a smaller screen than the last time).
+    private func applyHeightCap() {
+        guard let panel else { return }
+        let height = cappedHeight()
+        guard abs(panel.frame.height - height) > 0.5 else { return }
+        let top = panel.frame.maxY
+        panel.setContentSize(NSSize(width: RecordingPanelView.width, height: height))
+        panel.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: top))
+        keepOnScreen(panel)
+    }
+
+    /// A frame saved on a bigger screen can hang off a smaller one: pull it back inside the visible area.
+    private func keepOnScreen(_ panel: NSPanel) {
+        guard let area = (panel.screen ?? NSScreen.main)?.visibleFrame else { return }
+        var frame = panel.frame
+        frame.origin.y = min(max(frame.origin.y, area.minY), max(area.minY, area.maxY - frame.height))
+        frame.origin.x = min(max(frame.origin.x, area.minX), max(area.minX, area.maxX - frame.width))
+        if frame != panel.frame { panel.setFrame(frame, display: true) }
     }
 
     /// The Chat strip (R22.2) is there only while the chat overlay is on, so the floating panel is taller
@@ -226,10 +300,11 @@ final class RecordingPanelController {
         let probeModel = RecordingPanelModel()
         probeModel.state = measuring
         let probe = NSHostingView(rootView: RecordingPanelView(model: probeModel, feed: RecordingPreviewFeed(), previews: ShotPreviewStore()).tint(Brand.green))
-        let height = ceil(probe.fittingSize.height)
+        fullHeight = ceil(probe.fittingSize.height)
         let top = panel.frame.maxY
-        panel.setContentSize(NSSize(width: RecordingPanelView.width, height: height))
+        panel.setContentSize(NSSize(width: RecordingPanelView.width, height: cappedHeight()))
         panel.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: top))
+        keepOnScreen(panel)
     }
 
     private final class FirstMouseHost<Content: View>: NSHostingView<Content> {

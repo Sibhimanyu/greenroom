@@ -104,7 +104,7 @@ extension MeetingRootView {
             // The recording panel's own view, in the window's column (studio-recording R14.6).
             if shotsHost == nil {
                 let panel = RecordingPanelController.shared
-                let host = FirstMouseHostingView(rootView: RecordingPanelView(model: panel.model, feed: panel.feed, style: .side)
+                let host = FirstMouseHostingView(rootView: RecordingPanelView(model: panel.model, feed: panel.feed, previews: panel.previews, style: .side)
                     .tint(Brand.green))
                 sidePanelHost.addSubview(host)
                 shotsHost = host

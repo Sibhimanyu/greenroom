@@ -6,14 +6,15 @@
 //  studio-recording.md, R14, R14.6). One SwiftUI view, one model: on the Meeting window it
 //  is a side panel inside the window (MeetingSidePanel.shots, hosted by MeetingRootView);
 //  on the Bar it is a floating, non-activating glass panel that can still become key, so
-//  the number keys 1 to 6 pick shots while it is key (R14.3) and a hotkey open never takes
+//  the number keys 1 to 9 (and S, R20.8) cut while it is key (R20.3) and a hotkey open never takes
 //  the keyboard from the app in front. The Meeting toolbar's Shots cell opens the side
 //  panel, the Bar's Share menu the floating one, the shortcut whichever the live surface
 //  uses; a surface change moves an open panel to the other host (state lives in the
 //  coordinator, so the shot and choices carry over).
 //
 //  While either is open it tells the coordinator (`directorPanelOpen`, so the people feed
-//  runs for its previews, R12.5) and takes a ~10 fps picture of the program.
+//  runs for its previews, R12.5), takes a ~10 fps picture of the program, and runs a
+//  `ShotPreviewRenderer` for the tiles in the scroll range (R20.5).
 //  It works with no take running (R14.5).
 //
 import AppKit
@@ -22,6 +23,7 @@ import SwiftUI
 
 final class RecordingPanel: NSPanel {
     var onShotKey: ((Int) -> Void)?
+    var onCutToShare: (() -> Void)?
     var onEscape: (() -> Void)?
     override var canBecomeKey: Bool { true }
 
@@ -29,6 +31,8 @@ final class RecordingPanel: NSPanel {
         let chord = !event.modifierFlags.intersection([.command, .control, .option]).isEmpty
         if let key = RecordingPanelRules.shotKey(characters: event.charactersIgnoringModifiers, holdsChordModifier: chord) {
             onShotKey?(key)
+        } else if ShotTileRules.isCutToShareKey(characters: event.charactersIgnoringModifiers, holdsChordModifier: chord) {
+            onCutToShare?()
         } else if event.keyCode == 53 {
             onEscape?()
         } else {
@@ -44,6 +48,9 @@ final class RecordingPanelController {
     private var panel: RecordingPanel?
     let model = RecordingPanelModel()
     let feed = RecordingPreviewFeed()
+    let previews = ShotPreviewStore()
+    private var renderer: ShotPreviewRenderer?
+    private var visibleTiles: Set<String> = []
     /// The side panel is showing in the Meeting window (MeetingControlsModel.sidePanel == .shots).
     private(set) var sideOpen = false
     private var feeding = false
@@ -174,11 +181,11 @@ final class RecordingPanelController {
 
     private func makePanel() -> RecordingPanel {
         ensureActions()
-        // Measure the tallest form (two pickers showing) so the window never has to resize.
+        // Measure with the permission line showing (two lines), so the window never has to resize.
         let measuring = RecordingPanelModel()
-        measuring.state.shot = .sideBySide(1, 2)
-        measuring.state.people = [PanelPerson(id: 1, name: "A"), PanelPerson(id: 2, name: "B")]
-        let probe = NSHostingView(rootView: RecordingPanelView(model: measuring, feed: RecordingPreviewFeed()).tint(Brand.green))
+        measuring.state.permissionSentence = "The host has not allowed recording yet. Greenroom asked, and will use the other people when they say yes."
+        measuring.state.banner = ShotTileRules.Banner(text: "Someone is sharing \u{00B7} Cut to it", shot: .myStage)
+        let probe = NSHostingView(rootView: RecordingPanelView(model: measuring, feed: RecordingPreviewFeed(), previews: ShotPreviewStore()).tint(Brand.green))
         let size = NSSize(width: RecordingPanelView.width, height: ceil(probe.fittingSize.height))
 
         let panel = RecordingPanel(contentRect: NSRect(origin: .zero, size: size),
@@ -193,10 +200,11 @@ final class RecordingPanelController {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.setFrameAutosaveName("RecordingPanel")
-        let host = FirstMouseHost(rootView: RecordingPanelView(model: model, feed: feed).tint(Brand.green))
+        let host = FirstMouseHost(rootView: RecordingPanelView(model: model, feed: feed, previews: previews).tint(Brand.green))
         panel.contentView = host
         panel.setContentSize(size)
-        panel.onShotKey = { [weak self] key in self?.actions.pickShot(key) }
+        panel.onShotKey = { [weak self] key in self?.pickKey(key) }
+        panel.onCutToShare = { [weak self] in self?.actions.cutToShare() }
         panel.onEscape = { [weak self] in self?.close() }
         return panel
     }
@@ -217,13 +225,20 @@ final class RecordingPanelController {
     private func refresh() {
         guard let c = coordinator else { return }
         let roster = c.zoomChatClient.meetingRoster()
-        let others = roster.filter { !$0.isMyself }.map { PanelPerson(id: $0.id, name: $0.name) }
+        let others = roster.filter { !$0.isMyself }.map { PanelPerson(id: $0.id, name: $0.name, cameraOn: $0.videoOn) }
         let owner = roster.first(where: \.isMyself)?.name ?? "You"
         var next = RecordingPanelState()
         next.shot = c.shot
         next.choices = RecordingPanelRules.choices(c.shotChoices, showing: c.shot)
         next.people = others
         next.speakerName = RecordingPanelRules.speakerCaption(speaker: c.program?.shownSpeaker, ownerName: owner, people: others)
+        // R20.2, R20.8: the tiles and the "is sharing" button.
+        let share = currentShare(c)
+        next.tiles = ShotTileRules.tiles(others: others, owner: PanelPerson(id: SpeakerDwell.owner, name: owner),
+                                         share: share, recentSpeakers: c.program?.recentSpeakerIDs ?? [],
+                                         live: c.shot, corner: next.choices.corner, widthFraction: next.choices.widthFraction)
+        next.banner = ShotTileRules.banner(others: others, share: share, live: c.shot,
+                                           corner: next.choices.corner, widthFraction: next.choices.widthFraction)
         next.recording = c.isRecording
         next.paused = c.isRecordingPaused
         next.saving = c.isSavingRecording
@@ -238,39 +253,71 @@ final class RecordingPanelController {
         next.permissionSentence = c.recordPermission.sentence
         next.offersAskAgain = c.recordPermission.offersAskAgain
         next.canAskAgain = c.recordPermission.canAskAgain(now: Date())
-        if next != model.state { model.state = next }
+        if next != model.state {
+            let idsChanged = next.tiles.map(\.id) != model.state.tiles.map(\.id)
+            model.state = next
+            if idsChanged { previews.prune(keeping: Set(next.tiles.map(\.id))) }
+            pushRequests()
+        }
+    }
+
+    /// Someone else's share (Zoom's), or the owner's own screen share while the meeting runs.
+    private func currentShare(_ c: CoordinatorController) -> ShotTileRules.Share? {
+        if let theirs = c.zoomChatClient.shareViewer.current { return .init(sharerID: theirs.userID) }
+        if !c.shareTarget.sharesNothing && c.program != nil && c.zoomChatClient.shareViewer.selfSharing {
+            return .init(sharerID: SpeakerDwell.owner)
+        }
+        return nil
+    }
+
+    /// R20.5: the renderer draws only the tiles the grid says are in its scroll range.
+    private func pushRequests() {
+        renderer?.setRequests(model.state.tiles.filter { visibleTiles.contains($0.id) }
+            .map { ShotPreviewRenderer.Request(id: $0.id, shot: $0.shot) })
+    }
+
+    /// R20.3: cut to a tile's shot. Share + camera uses the last corner.
+    private func cut(to tile: ShotTile) {
+        guard let c = coordinator else { return }
+        c.setShot(tile.shot)
+        refresh()
+    }
+
+    private func pickKey(_ key: Int) {
+        guard let tile = ShotTileRules.tile(forKey: key, in: model.state.tiles) else { return }
+        cut(to: tile)
     }
 
     private var actions: RecordingPanelActions {
         var a = RecordingPanelActions()
-        a.pickShot = { [weak self] key in
-            guard let self, let c = self.coordinator else { return }
-            let people = self.model.state.people
-            let base = RecordingPanelRules.choices(c.shotChoices, showing: c.shot)
-            guard let picked = RecordingPanelRules.pick(key: key, choices: base, people: people) else { return }
-            c.shotChoices = picked.choices
-            c.setShot(picked.shot)
+        a.pickTile = { [weak self] id in
+            guard let self, let tile = self.model.state.tiles.first(where: { $0.id == id }) else { return }
+            self.cut(to: tile)
+        }
+        a.cutToShare = { [weak self] in
+            guard let self, let banner = self.model.state.banner, let c = self.coordinator else { return }
+            c.setShot(banner.shot)
             self.refresh()
         }
-        a.setPerson = { [weak self] id in self?.change { $0.person = id } }
-        a.setSecond = { [weak self] id in self?.change { $0.second = id } }
-        a.setCorner = { [weak self] corner in self?.change { $0.corner = corner } }
+        a.setCorner = { [weak self] corner in
+            guard let self, let c = self.coordinator else { return }
+            var choices = RecordingPanelRules.choices(c.shotChoices, showing: c.shot)
+            choices.corner = corner
+            c.shotChoices = choices
+            if let live = RecordingPanelRules.cornered(live: c.shot, corner: corner) { c.setShot(live) }
+            self.refresh()
+        }
+        a.setVisible = { [weak self] ids in
+            guard let self, ids != self.visibleTiles else { return }
+            self.visibleTiles = ids
+            self.pushRequests()
+        }
         a.setSend = { [weak self] on in self?.coordinator?.setSendProgramToMeeting(on); self?.refresh() }
         a.setSeparate = { [weak self] on in self?.coordinator?.sendCameraAndScreenSeparately = on; self?.refresh() }
         a.askAgain = { [weak self] in self?.coordinator?.askRecordPermissionAgain(); self?.refresh() }
         a.setFades = { [weak self] on in self?.coordinator?.setDirectorFades(on); self?.refresh() }
         a.close = { [weak self] in self?.close() }
         return a
-    }
-
-    /// A picker changed: keep it, and when its shot is live, change the live shot (R12.4).
-    private func change(_ edit: (inout ShotChoices) -> Void) {
-        guard let c = coordinator else { return }
-        var choices = RecordingPanelRules.choices(c.shotChoices, showing: c.shot)
-        edit(&choices)
-        c.shotChoices = choices
-        if let live = RecordingPanelRules.rebuilt(live: c.shot, choices: choices) { c.setShot(live) }
-        refresh()
     }
 
     // MARK: The preview picture
@@ -286,9 +333,17 @@ final class RecordingPanelController {
         program.addSink(made)
         sink = made
         sinkProgram = program
+        let previewer = ShotPreviewRenderer(program: program)
+        previewer.onPictures = { [weak self] pictures in self?.previews.publish(pictures) }
+        renderer = previewer
+        pushRequests()
+        previewer.start()
     }
 
     private func detachPreview() {
+        renderer?.stop()
+        renderer = nil
+        previews.clear()
         if let sink, let sinkProgram { sinkProgram.removeSink(sink) }
         sink = nil
         sinkProgram = nil

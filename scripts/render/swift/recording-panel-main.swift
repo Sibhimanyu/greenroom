@@ -1,4 +1,6 @@
-// Off-screen render of the recording panel (RecordingPanelView) with sample data: a fake
+// Off-screen render of the Shots control room (RecordingPanelView, studio-recording R20) with sample
+// data: a fake roster of four, one sharing, one tile live, a take running; every picture a
+// flat colour stand-in (never a real camera or person). The old description: a fake
 // roster of four, a plain grey stand-in for the program preview (never a real camera or
 // person), Share + camera selected. Light and dark, plus a folded-choices variant while recording,
 // and the Meeting window's side-panel version (the side column at its real 320 pt width, under
@@ -25,12 +27,45 @@ func placeholder() -> NSImage {
     return image
 }
 
-func save(_ state: RecordingPanelState, dark: Bool, _ name: String) {
+/// A flat colour 16:9 stand-in for a tile's picture, a different hue per tile.
+func swatch(_ i: Int) -> CGImage {
+    let size = NSSize(width: 320, height: 180)
+    let image = NSImage(size: size)
+    image.lockFocus()
+    NSColor(hue: CGFloat(i % 9) / 9, saturation: 0.25, brightness: 0.5, alpha: 1).setFill(); NSRect(origin: .zero, size: size).fill()
+    NSColor(white: 1, alpha: 0.18).setFill(); NSRect(x: 40, y: 30, width: 150, height: 100).fill()
+    image.unlockFocus()
+    return image.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+}
+
+let owner = PanelPerson(id: SpeakerDwell.owner, name: "Sam (you)")
+
+/// Four participants; Cy (13) shares; `live` is the shot on air; `recording` a take running.
+func state(live: Shot, recording: Bool) -> RecordingPanelState {
+    var st = RecordingPanelState()
+    st.shot = live
+    st.people = people
+    st.speakerName = "Ben Okafor"
+    st.recording = recording
+    let share = ShotTileRules.Share(sharerID: 13)
+    st.tiles = ShotTileRules.tiles(others: people, owner: owner, share: share, recentSpeakers: [12, 11],
+                                   live: live, corner: .bottomRight, widthFraction: 0.25)
+    st.banner = ShotTileRules.banner(others: people, share: share, live: live, corner: .bottomRight, widthFraction: 0.25)
+    return st
+}
+
+func store(_ st: RecordingPanelState) -> ShotPreviewStore {
+    let previews = ShotPreviewStore()
+    for (i, t) in st.tiles.enumerated() { previews.box(for: t.id).image = swatch(i) }
+    return previews
+}
+
+func save(_ st: RecordingPanelState, dark: Bool, _ name: String) {
     let model = RecordingPanelModel()
-    model.state = state
+    model.state = st
     let feed = RecordingPreviewFeed()
     feed.picture = placeholder()
-    let panel = RecordingPanelView(model: model, feed: feed).tint(Brand.green)
+    let panel = RecordingPanelView(model: model, feed: feed, previews: store(st)).tint(Brand.green)
     let pad: CGFloat = 28
     let backdrop = LinearGradient(colors: dark ? [Color(white: 0.16), Color(white: 0.26)] : [Color(white: 0.82), Color(white: 0.94)],
                                   startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -62,31 +97,18 @@ func render<V: View>(_ view: V, size: NSSize, dark: Bool, _ name: String) {
 
 final class OffscreenWindow: NSWindow { override var canBecomeKey: Bool { true } }
 
-var shareCamera = RecordingPanelState()
-shareCamera.shot = .shareAndCamera(personID: 11, corner: .topRight, widthFraction: 0.25)
-shareCamera.choices = RecordingPanelRules.choices(ShotChoices(), showing: shareCamera.shot)
-shareCamera.people = people
-shareCamera.speakerName = "Ben Okafor"
-save(shareCamera, dark: false, "recording-panel-light")
-save(shareCamera, dark: true, "recording-panel-dark")
 
-var everyone = shareCamera
-everyone.shot = .everyone
-everyone.recording = true
-everyone.sendToMeeting = true
-everyone.fades = false
-save(everyone, dark: true, "recording-panel-dark-everyone-rec")
+// A take running, Ben's camera on air (the banner is up: Cy is sharing).
+let onAir = state(live: .onePerson(11), recording: true)
+save(onAir, dark: false, "recording-panel-light")
+save(onAir, dark: true, "recording-panel-dark")
+// Not recording, on Share + Cy: no banner, the Share tile outlined.
+let sharing = state(live: .shareAndCamera(personID: 13, corner: .bottomRight, widthFraction: 0.25), recording: false)
+save(sharing, dark: false, "recording-panel-light-sharing-live")
 
-var side = shareCamera
-side.shot = .sideBySide(11, 13)
-side.choices = RecordingPanelRules.choices(ShotChoices(), showing: side.shot)
-save(side, dark: false, "recording-panel-light-side-by-side")
-
-// The side panel (R14.6): the column's header (title and close, as MeetingRootView draws them)
-// over RecordingPanelView(style: .side) at MeetingTheme.sidePanelWidth.
-func saveSide(_ state: RecordingPanelState, dark: Bool, height: CGFloat, _ name: String) {
+func saveSide(_ st: RecordingPanelState, dark: Bool, height: CGFloat, _ name: String) {
     let model = RecordingPanelModel()
-    model.state = state
+    model.state = st
     let feed = RecordingPreviewFeed()
     feed.picture = placeholder()
     let width = MeetingTheme.sidePanelWidth
@@ -98,14 +120,13 @@ func saveSide(_ state: RecordingPanelState, dark: Bool, height: CGFloat, _ name:
         }
         .padding(.horizontal, 16).frame(height: 44)
         Divider().opacity(0.5)
-        RecordingPanelView(model: model, feed: feed, style: .side).tint(Brand.green)
+        RecordingPanelView(model: model, feed: feed, previews: store(st), style: .side).tint(Brand.green)
     }
     .frame(width: width, height: height)
     .background(dark ? Color(white: 0.13) : Color(white: 0.95))
     render(column, size: NSSize(width: width, height: height), dark: dark, name)
 }
 
-saveSide(shareCamera, dark: false, height: 760, "side-panel-light")
-saveSide(shareCamera, dark: true, height: 760, "side-panel-dark")
-saveSide(everyone, dark: true, height: 560, "side-panel-dark-everyone-rec")
-saveSide(side, dark: false, height: 760, "side-panel-light-side-by-side")
+saveSide(onAir, dark: false, height: 760, "side-panel-light")
+saveSide(onAir, dark: true, height: 760, "side-panel-dark")
+saveSide(sharing, dark: false, height: 760, "side-panel-light-sharing-live")

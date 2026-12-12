@@ -1,0 +1,152 @@
+//
+//  ShotTileRules.swift
+//  Greenroom
+//
+//  The pure decisions behind the Shots panel as a control room (docs/specs/
+//  studio-recording.md, R20): which tiles there are and in what order, their
+//  labels and number keys, which one is live, how many columns a width gets, how
+//  long a hover waits, and which tiles are in the scroll range (only those get a
+//  preview drawn). Foundation and CoreGraphics only (with DirectorRules and
+//  RecordingPanelRules); the tests compile this file as it is.
+//
+
+import CoreGraphics
+import Foundation
+
+/// One tile: one concrete shot, ready to cut to.
+struct ShotTile: Equatable, Identifiable {
+    let id: String
+    let shot: Shot
+    /// "Active speaker", "Priya", "Share + Arun", "Priya + Arun".
+    let label: String
+    /// 1 to 9; nil after the ninth tile (click only).
+    let key: Int?
+    let isLive: Bool
+
+    /// Share + camera keeps a corner, changed from the tile's right-click menu (R20.3).
+    var hasCorner: Bool {
+        if case .shareAndCamera = shot { return true }
+        return false
+    }
+}
+
+enum ShotTileRules {
+
+    /// R20.4
+    static let hoverDelay: TimeInterval = 0.5
+    static func hoverShows(after seconds: TimeInterval) -> Bool { seconds >= hoverDelay }
+
+    /// R20.5: a preview is at most this big and this slow; the program itself stays 30 fps.
+    static let previewSize = CGSize(width: 320, height: 180)
+    static let previewFramesPerSecond = 5
+
+    /// R20.2: the keys 1 to 9.
+    static let keyCount = 9
+
+    /// Whether a share exists, and whose it is (`SpeakerDwell.owner` for the owner's own screen;
+    /// nil when it is not known whose).
+    struct Share: Equatable {
+        var sharerID: UInt32?
+    }
+
+    // MARK: The tiles (R20.2)
+
+    /// Active speaker, Everyone, My stage; then One person for each other participant and the owner;
+    /// then, while a share exists, Share + camera for each of them (the sharer's camera first); then
+    /// Side by side for the two most recent speakers still in the meeting.
+    static func tiles(others: [PanelPerson], owner: PanelPerson, share: Share?, recentSpeakers: [UInt32],
+                      live: Shot, corner: Corner, widthFraction: Double) -> [ShotTile] {
+        var shots: [(id: String, shot: Shot, label: String)] = [
+            ("activeSpeaker", .activeSpeaker, "Active speaker"),
+            ("everyone", .everyone, "Everyone"),
+            ("myStage", .myStage, "My stage"),
+        ]
+        let everybody = others + [owner]
+        for p in everybody { shots.append(("one-\(p.id)", .onePerson(p.id), p.name)) }
+        if let share {
+            var order = everybody
+            if let sharer = share.sharerID, let at = order.firstIndex(where: { $0.id == sharer }) {
+                order.insert(order.remove(at: at), at: 0)
+            }
+            for p in order {
+                shots.append(("share-\(p.id)",
+                              .shareAndCamera(personID: p.id, corner: corner, widthFraction: widthFraction),
+                              "Share + \(p.name)"))
+            }
+        }
+        // R20.8: someone else's share tile leads the whole grid.
+        if let share, let sharer = share.sharerID, sharer != owner.id,
+           let at = shots.firstIndex(where: { $0.id == "share-\(sharer)" }) {
+            shots.insert(shots.remove(at: at), at: 0)
+        }
+        var pair: [PanelPerson] = []
+        for id in recentSpeakers {
+            guard let person = everybody.first(where: { $0.id == id }), !pair.contains(where: { $0.id == id }) else { continue }
+            pair.append(person)
+            if pair.count == 2 { break }
+        }
+        if pair.count == 2 {
+            shots.append(("side-\(pair[0].id)-\(pair[1].id)", .sideBySide(pair[0].id, pair[1].id), "\(pair[0].name) + \(pair[1].name)"))
+        }
+        return shots.enumerated().map { i, t in
+            ShotTile(id: t.id, shot: t.shot, label: t.label, key: i < keyCount ? i + 1 : nil,
+                     isLive: sameShot(t.shot, live))
+        }
+    }
+
+    /// The same arrangement of sources; a Share + camera tile is live whatever its corner and size.
+    static func sameShot(_ a: Shot, _ b: Shot) -> Bool {
+        if case .shareAndCamera(let p, _, _) = a, case .shareAndCamera(let q, _, _) = b { return p == q }
+        return a == b
+    }
+
+    // MARK: Someone starts sharing (R20.8)
+
+    struct Banner: Equatable {
+        let text: String
+        let shot: Shot
+    }
+
+    /// The key that presses the banner is a plain S.
+    static func isCutToShareKey(characters: String?, holdsChordModifier: Bool) -> Bool {
+        !holdsChordModifier && characters?.lowercased() == "s"
+    }
+
+    /// "Priya is sharing · Cut to it" while someone else shares and the program is not already on a
+    /// shot of that share (any Share + camera). Gone when the share ends. The owner's own share has none.
+    static func banner(others: [PanelPerson], share: Share?, live: Shot, corner: Corner, widthFraction: Double) -> Banner? {
+        guard let share, let sharer = share.sharerID, let person = others.first(where: { $0.id == sharer }) else { return nil }
+        if case .shareAndCamera = live { return nil }
+        return Banner(text: "\(person.name) is sharing \u{00B7} Cut to it",
+                      shot: .shareAndCamera(personID: sharer, corner: corner, widthFraction: widthFraction))
+    }
+
+    static func tile(forKey key: Int, in tiles: [ShotTile]) -> ShotTile? {
+        guard key >= 1, key <= keyCount else { return nil }
+        return tiles.first { $0.key == key }
+    }
+
+    // MARK: Width and scroll (R20.7, R20.5)
+
+    /// 2 columns in the side panel (288 pt of content), 3 in the floating panel (408 pt), 4 when wider.
+    static func columns(width: CGFloat) -> Int {
+        if width >= 520 { return 4 }
+        if width >= 340 { return 3 }
+        return 2
+    }
+
+    /// The tile indices whose rows touch the viewport: `scrollOffset` is how far the grid has scrolled
+    /// (0 at the top). Only these get a preview drawn.
+    static func visible(count: Int, columns: Int, rowHeight: CGFloat, spacing: CGFloat,
+                        scrollOffset: CGFloat, viewportHeight: CGFloat) -> Range<Int> {
+        guard count > 0, columns > 0, viewportHeight > 0, rowHeight > 0 else { return 0..<0 }
+        let stride = rowHeight + spacing
+        let top = max(scrollOffset, 0)
+        let bottom = top + viewportHeight
+        let rows = (count + columns - 1) / columns
+        let first = max(0, Int(((top - rowHeight) / stride).rounded(.down)) + 1)
+        let last = min(rows - 1, Int((bottom / stride).rounded(.up)) - 1)
+        guard first <= last else { return 0..<0 }
+        return (first * columns)..<min(count, (last + 1) * columns)
+    }
+}

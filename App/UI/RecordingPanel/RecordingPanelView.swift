@@ -2,11 +2,13 @@
 //  RecordingPanelView.swift
 //  Greenroom
 //
-//  The recording panel's picture (docs/specs/studio-recording.md, R14), drawn from
-//  plain values so the off-screen render (scripts/render/recording-panel.sh) can
-//  fill it with sample data: the live program preview with its take tag, one
-//  button per shot with its number key, the choices the selected shot needs
-//  (folded away when it needs none), and the two switches. It floats over
+//  The Shots panel as a control room (docs/specs/studio-recording.md, R20), drawn from
+//  plain values so the off-screen render (scripts/render/recording-panel.sh) can fill it
+//  with sample data: the program large on top (red border and REC during a take, LIVE
+//  otherwise), a "<Name> is sharing" button when someone else shares (R20.8), the grid of
+//  live shot tiles (click or number key cuts; live tile outlined in red; right-click on a
+//  Share + camera tile for its corner; 0.5 s hover enlarges), and a gear for the switches
+//  (R20.6). Only the tiles in the scroll range ask for a picture (R20.5). It floats over
 //  content, so it is glass (DESIGN.md, Glass); text uses semantic styles.
 //
 import SwiftUI
@@ -17,6 +19,10 @@ struct RecordingPanelState: Equatable {
     var choices = ShotChoices()
     /// Everyone else in the meeting, in roster order.
     var people: [PanelPerson] = []
+    /// R20.2: the tiles, in order.
+    var tiles: [ShotTile] = []
+    /// R20.8
+    var banner: ShotTileRules.Banner?
     /// Who Active speaker is showing right now.
     var speakerName: String?
     var recording = false
@@ -40,10 +46,14 @@ struct RecordingPanelState: Equatable {
 }
 
 struct RecordingPanelActions {
-    var pickShot: (Int) -> Void = { _ in }
-    var setPerson: (UInt32?) -> Void = { _ in }
-    var setSecond: (UInt32?) -> Void = { _ in }
+    /// A tile (by id) or its number key was pressed: cut to it (R20.3).
+    var pickTile: (String) -> Void = { _ in }
+    /// R20.8: the "is sharing" button.
+    var cutToShare: () -> Void = {}
+    /// R20.3: the corner of Share + camera, from a tile's menu.
     var setCorner: (Corner) -> Void = { _ in }
+    /// R20.5: the tiles in the scroll range, so only they are drawn.
+    var setVisible: (Set<String>) -> Void = { _ in }
     var setSend: (Bool) -> Void = { _ in }
     var setSeparate: (Bool) -> Void = { _ in }
     var setFades: (Bool) -> Void = { _ in }
@@ -51,7 +61,7 @@ struct RecordingPanelActions {
     var close: () -> Void = {}
 }
 
-/// The newest preview picture. Its own object so a frame redraws only the picture.
+/// The newest picture of the program. Its own object so a frame redraws only the picture.
 final class RecordingPreviewFeed: ObservableObject {
     @Published var picture: NSImage?
 }
@@ -68,12 +78,20 @@ enum RecordingPanelStyle { case floating, side }
 struct RecordingPanelView: View {
     @ObservedObject var model: RecordingPanelModel
     @ObservedObject var feed: RecordingPreviewFeed
+    let previews: ShotPreviewStore
     var style: RecordingPanelStyle = .floating
-    /// The choices row keeps its last content while it folds away.
-    @State private var heldRow = RecordingPanelRules.ChoiceRow()
+    @State private var gearOpen = false
+    @State private var heldBanner: ShotTileRules.Banner?
+    @State private var scrollOffset: CGFloat = 0
+    @State private var viewport: CGFloat = 0
+    @State private var hoverTask: Task<Void, Never>?
+    @State private var enlarged: String?
 
     static let width: CGFloat = 440
+    /// The floating panel's grid is a fixed window onto the tiles (3 rows of the 3 columns).
+    static let floatingGridHeight: CGFloat = 262
     private static let pad: CGFloat = 16
+    private static let gap: CGFloat = 8
     /// What the side panel's column gives the content: its width less the padding both sides.
     static let sideContentWidth: CGFloat = MeetingTheme.sidePanelWidth - 2 * pad
     private var contentWidth: CGFloat { (style == .side ? Self.sideContentWidth : Self.width - 2 * Self.pad) }
@@ -81,12 +99,20 @@ struct RecordingPanelView: View {
     private typealias R = RecordingPanelRules
 
     private var s: RecordingPanelState { model.state }
-    private var row: R.ChoiceRow { R.choiceRow(for: s.shot) }
+    private var columns: Int { ShotTileRules.columns(width: contentWidth) }
+    private var tileWidth: CGFloat { (contentWidth - Self.gap * CGFloat(columns - 1)) / CGFloat(columns) }
+    private var tileHeight: CGFloat { (tileWidth * 9 / 16).rounded() }
+
+    /// R20.5: the tiles whose rows touch the grid's viewport.
+    private var visibleIDs: [String] {
+        let range = ShotTileRules.visible(count: s.tiles.count, columns: columns, rowHeight: tileHeight, spacing: Self.gap,
+                                          scrollOffset: scrollOffset, viewportHeight: viewport)
+        return range.map { s.tiles[$0].id }
+    }
 
     var body: some View {
         if side {
-            ScrollView { content.frame(width: Self.sideContentWidth) }
-                .scrollIndicators(.automatic)
+            content
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         } else {
             content
@@ -98,26 +124,25 @@ struct RecordingPanelView: View {
 
     private var content: some View {
         VStack(spacing: 12) {
-            preview
-            shotRow
-            speakerLine
+            program
             permissionLine
-            Collapsible(hidden: row.isEmpty) {
-                choices(row.isEmpty ? heldRow : row)
-                    .padding(.top, 2)
+            Collapsible(hidden: s.banner == nil) {
+                if let b = s.banner ?? heldBanner { bannerButton(b) }
             }
-            Divider().opacity(0.5)
-            switches
+            grid
         }
         .padding(Self.pad)
-        .onChange(of: row) { _, now in if !now.isEmpty { heldRow = now } }
-        .onAppear { if !row.isEmpty { heldRow = row } }
+        .onChange(of: s.banner) { _, now in if now != nil { heldBanner = now } }
+        .onAppear { heldBanner = s.banner }
     }
 
-    // MARK: Preview
+    // MARK: The program (R20.1)
 
-    private var preview: some View {
-        ZStack {
+    private var tagInfo: (text: String, live: Bool) { R.tag(recording: s.recording, paused: s.paused, saving: s.saving) }
+
+    private var program: some View {
+        let onTake = tagInfo.live
+        return ZStack {
             RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.08))
             if let picture = feed.picture, s.hasProgram {
                 Image(nsImage: picture).resizable().aspectRatio(contentMode: .fill)
@@ -128,27 +153,47 @@ struct RecordingPanelView: View {
         .aspectRatio(16.0 / 9.0, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(alignment: .topLeading) { tag.padding(8) }
-        .overlay(alignment: .topTrailing) { if !side { closeButton.padding(8) } }
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
-        .accessibilityLabel("Program preview")
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 6) {
+                gearButton
+                if !side { closeButton }
+            }
+            .padding(8)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .strokeBorder(onTake ? MeetingTheme.red : Color.primary.opacity(0.12), lineWidth: onTake ? 3 : 0.5))
+        .accessibilityLabel("Program preview, \(tagInfo.text)")
+    }
+
+    private func chip(_ name: String) -> some View {
+        Image(systemName: name).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+            .frame(width: 22, height: 22)
+            .background(Color.black.opacity(0.6), in: Circle())
+            .contentShape(Circle())
     }
 
     private var closeButton: some View {
-        Button { model.actions.close() } label: {
-            Image(systemName: "xmark").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                .frame(width: 20, height: 20)
-                .background(Color.black.opacity(0.6), in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(PressScaleStyle(scale: 0.9))
-        .help("Close the recording panel (Esc)")
-        .accessibilityLabel("Close the recording panel")
+        Button { model.actions.close() } label: { chip("xmark") }
+            .buttonStyle(PressScaleStyle(scale: 0.9))
+            .help("Close the recording panel (Esc)")
+            .accessibilityLabel("Close the recording panel")
+    }
+
+    /// R20.6: Send to the meeting too, Fades and separate channels.
+    private var gearButton: some View {
+        Button { gearOpen.toggle() } label: { chip("gearshape.fill") }
+            .buttonStyle(PressScaleStyle(scale: 0.9))
+            .help("Send to the meeting, fades and channels")
+            .accessibilityLabel("Recording panel settings")
+            .popover(isPresented: $gearOpen, arrowEdge: .bottom) {
+                switches.padding(14).frame(width: 300)
+            }
     }
 
     private var tag: some View {
-        let t = R.tag(recording: s.recording, paused: s.paused, saving: s.saving)
+        let t = tagInfo
         return HStack(spacing: 5) {
-            Circle().fill(t.live ? Color.red : Color.white.opacity(0.5)).frame(width: 7, height: 7)
+            Circle().fill(t.live ? MeetingTheme.red : Color.white.opacity(0.5)).frame(width: 7, height: 7)
             Text(t.text).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
@@ -156,135 +201,105 @@ struct RecordingPanelView: View {
         .accessibilityElement(children: .combine)
     }
 
-    // MARK: Shots
+    // MARK: Someone is sharing (R20.8)
 
-    private var shotRow: some View {
-        let columns = R.shotColumns(width: contentWidth)
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns), spacing: 4) {
-            ForEach(R.buttons, id: \.key) { shot in shotButton(shot) }
-        }
-    }
-
-    private func shotButton(_ shot: Shot) -> some View {
-        let live = s.shot.key == shot.key
-        let available = R.isAvailable(key: shot.key, people: s.people)
-        return Button { model.actions.pickShot(shot.key) } label: {
-            VStack(spacing: 3) {
-                Image(systemName: R.symbol(for: shot)).font(.system(size: 15, weight: .semibold))
-                    .frame(height: 20)
-                Text(shot.label).font(.system(size: 11, weight: live ? .semibold : .regular))
-                    .multilineTextAlignment(.center).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-                    .frame(height: 28, alignment: .top)
-                Text("\(shot.key)").font(.system(size: 10, design: .monospaced))
-                    .foregroundStyle(live ? Color.white.opacity(0.85) : Color.secondary)
+    private func bannerButton(_ b: ShotTileRules.Banner) -> some View {
+        Button { model.actions.cutToShare() } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "rectangle.inset.bottomtrailing.filled").font(.system(size: 13, weight: .semibold))
+                Text(b.text).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 0)
+                Text("S").font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(Color.white.opacity(0.25), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
             }
-            .foregroundStyle(live ? Color.white : Color.primary)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 12).padding(.vertical, 10)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(live ? Brand.green : Color.primary.opacity(0.07)))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Brand.green))
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(PressScaleStyle(scale: 0.96))
-        .disabled(!available)
-        .opacity(available ? 1 : 0.4)
-        .help(available ? "\(shot.label) (\(shot.key))" : (R.unavailableReason(key: shot.key) ?? shot.label))
-        .accessibilityLabel(shot.label)
-        .accessibilityValue("Key \(shot.key)")
-        .accessibilityAddTraits(live ? .isSelected : [])
+        .buttonStyle(PressScaleStyle(scale: 0.98))
+        .help("Cut to their share, with their camera on top (S)")
+        .accessibilityLabel(b.text)
+        .accessibilityValue("Key S")
     }
 
-    /// Under Active speaker: who it shows. The line is always there, so nothing jumps.
-    private var speakerLine: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "waveform").font(.system(size: 10, weight: .semibold))
-            Text(s.speakerName ?? "Nobody speaking yet").font(.system(size: 11)).lineLimit(1)
+    // MARK: The tiles (R20.2, R20.7)
+
+    private var grid: some View {
+        GeometryReader { geo in
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(tileWidth), spacing: Self.gap), count: columns), spacing: Self.gap) {
+                    ForEach(s.tiles) { tile in tileButton(tile) }
+                }
+                .frame(width: contentWidth, alignment: .leading)
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: GridOffsetKey.self, value: -g.frame(in: .named("shotGrid")).minY)
+                })
+            }
+            .coordinateSpace(name: "shotGrid")
+            .onPreferenceChange(GridOffsetKey.self) { scrollOffset = $0 }
+            .onAppear { viewport = geo.size.height }
+            .onChange(of: geo.size.height) { _, h in viewport = h }
+            .overlay { enlargedPreview }
         }
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.top, -6)
-        .accessibilityLabel("Active speaker: \(s.speakerName ?? "nobody yet")")
+        .frame(height: side ? nil : Self.floatingGridHeight)
+        .frame(maxHeight: side ? .infinity : nil)
+        .onChange(of: visibleIDs) { _, ids in model.actions.setVisible(Set(ids)) }
+        .onAppear { model.actions.setVisible(Set(visibleIDs)) }
     }
 
-    // MARK: Choices
-
-    @ViewBuilder private func choices(_ row: R.ChoiceRow) -> some View {
-        if side {
-            // 288 pt cannot hold two pickers and a corner side by side: one under the other.
-            VStack(alignment: .leading, spacing: 8) { choiceItems(row) }
-        } else {
-            HStack(spacing: 8) { choiceItems(row) }.frame(height: 34)
+    private func tileButton(_ tile: ShotTile) -> some View {
+        Button {
+            hoverTask?.cancel(); enlarged = nil
+            model.actions.pickTile(tile.id)
+        } label: {
+            ShotTileFace(tile: tile, picture: previews.box(for: tile.id),
+                         subtitle: tile.shot == .activeSpeaker ? s.speakerName : nil,
+                         width: tileWidth, height: tileHeight)
         }
-    }
-
-    @ViewBuilder private func choiceItems(_ row: R.ChoiceRow) -> some View {
-        Group {
-            if row.firstPerson {
-                personPicker(title: row.secondPerson ? "First" : (row.corner ? "Camera" : "Who"),
-                             selected: s.choices.person, allowsNone: row.corner) { model.actions.setPerson($0) }
-            }
-            if row.secondPerson {
-                personPicker(title: "Second", selected: s.choices.second, allowsNone: false) { model.actions.setSecond($0) }
-            }
-            if row.corner {
-                if !side { Spacer(minLength: 0) }
-                cornerPicker
-            }
-            if !row.corner && !side { Spacer(minLength: 0) }
-        }
-    }
-
-    private func personPicker(title: String, selected: UInt32?, allowsNone: Bool,
-                              pick: @escaping (UInt32?) -> Void) -> some View {
-        let name = s.people.first { $0.id == selected }?.name ?? (allowsNone ? "No camera" : "Choose")
-        return HStack(spacing: 6) {
-            Text(title).font(.system(size: 11)).foregroundStyle(.secondary)
-            HStack(spacing: 4) {
-                Text(name).font(.system(size: 12)).lineLimit(1)
-                if side { Spacer(minLength: 0) }
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 26)
-            .frame(maxWidth: side ? .infinity : 150, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.07)))
-            .overlay {
-                MenuPopUpOverlay(label: "\(title): \(name)", below: true) {
-                    var entries: [MenuEntry] = []
-                    if allowsNone { entries.append(.item("No camera", checked: selected == nil) { pick(nil) }) }
-                    entries += s.people.map { p in .item(p.name, checked: p.id == selected) { pick(p.id) } }
-                    return entries
+        .buttonStyle(PressScaleStyle(scale: 0.97))
+        .onHover { inside in hover(tile.id, inside) }
+        .contextMenu {
+            if tile.hasCorner {
+                ForEach(Corner.allCases, id: \.self) { corner in
+                    Button { model.actions.setCorner(corner) } label: {
+                        if s.choices.corner == corner { Label(R.cornerName(corner), systemImage: "checkmark") }
+                        else { Text(R.cornerName(corner)) }
+                    }
                 }
             }
         }
+        .help(tile.key.map { "\(tile.label) (\($0))" } ?? tile.label)
+        .accessibilityLabel(tile.label)
+        .accessibilityValue(tile.key.map { "Key \($0)" } ?? "")
+        .accessibilityAddTraits(tile.isLive ? .isSelected : [])
     }
 
-    /// Four corners as a tiny screen; the chosen corner is filled.
-    private var cornerPicker: some View {
-        HStack(spacing: 6) {
-            Text("Corner").font(.system(size: 11)).foregroundStyle(.secondary)
-            VStack(spacing: 2) {
-                HStack(spacing: 2) { cornerCell(.topLeft); cornerCell(.topRight) }
-                HStack(spacing: 2) { cornerCell(.bottomLeft); cornerCell(.bottomRight) }
+    /// R20.4: after 0.5 s on a tile, a larger copy of it over the grid.
+    private func hover(_ id: String, _ inside: Bool) {
+        hoverTask?.cancel()
+        if inside {
+            hoverTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: UInt64(ShotTileRules.hoverDelay * 1_000_000_000))
+                if !Task.isCancelled { enlarged = id }
             }
-            .padding(3)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.primary.opacity(0.07)))
+        } else if enlarged == id {
+            enlarged = nil
         }
     }
 
-    private func cornerCell(_ corner: Corner) -> some View {
-        let on = s.choices.corner == corner
-        return Button { model.actions.setCorner(corner) } label: {
-            RoundedRectangle(cornerRadius: 3, style: .continuous)
-                .fill(on ? Brand.green : Color.primary.opacity(0.18))
-                .frame(width: 20, height: 9)
-                .padding(2)
-                .contentShape(Rectangle())
+    @ViewBuilder private var enlargedPreview: some View {
+        if let id = enlarged, let tile = s.tiles.first(where: { $0.id == id }) {
+            let w = min(contentWidth, ShotTileRules.previewSize.width)
+            ShotTileFace(tile: tile, picture: previews.box(for: id),
+                         subtitle: tile.shot == .activeSpeaker ? s.speakerName : nil,
+                         width: w, height: (w * 9 / 16).rounded(), large: true)
+                .shadow(color: .black.opacity(0.35), radius: 12, y: 4)
+                .allowsHitTesting(false)
+                .transition(.opacity)
         }
-        .buttonStyle(.plain)
-        .help(R.cornerName(corner))
-        .accessibilityLabel(R.cornerName(corner))
-        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     // MARK: Permission (R16)
@@ -336,5 +351,52 @@ struct RecordingPanelView: View {
                               isOn: Binding(get: { s.fades }, set: { model.actions.setFades($0) }),
                               help: "A short cross-fade when the shot changes.")
         }
+    }
+}
+
+private struct GridOffsetKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+/// One tile's picture with its label and key; the live one has a red outline (R20.3).
+struct ShotTileFace: View {
+    let tile: ShotTile
+    @ObservedObject var picture: TilePicture
+    var subtitle: String?
+    let width: CGFloat
+    let height: CGFloat
+    var large = false
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.1))
+            if let image = picture.image {
+                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fill)
+            }
+        }
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(alignment: .bottomLeading) {
+            VStack(alignment: .leading, spacing: 0) {
+                Text(tile.label).font(.system(size: large ? 12 : 10, weight: .semibold)).lineLimit(1)
+                if let subtitle { Text(subtitle).font(.system(size: large ? 11 : 9)).lineLimit(1).opacity(0.8) }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 6).padding(.vertical, 3)
+            .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .padding(4)
+        }
+        .overlay(alignment: .topLeading) {
+            if let key = tile.key {
+                Text("\(key)").font(.system(size: 9, weight: .semibold, design: .monospaced)).foregroundStyle(.white)
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .padding(4)
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .strokeBorder(tile.isLive ? MeetingTheme.red : Color.primary.opacity(0.12), lineWidth: tile.isLive ? 2.5 : 0.5))
+        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }

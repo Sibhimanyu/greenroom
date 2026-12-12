@@ -196,6 +196,60 @@ the main feature.
   - One view, two hosts: the same SwiftUI content in both places; state lives in the coordinator,
     so switching surface mid-meeting keeps the shot and choices.
 
+### R20. The Shots panel as a control room (owner, 2026-12-12)
+
+Replaces the R14.2 layout (six labelled buttons plus a choices row). R14.1, R14.4–R14.6 stand.
+
+- R20.1. Top: the program, large, with a red border and "REC" while a take runs ("LIVE" when not
+  recording but the panel is open). It is what the take records right now.
+- R20.2. Below: a grid of live preview tiles, one per concrete shot, in this order: Active speaker,
+  Everyone, My stage, then one "One person" tile per other participant (and the owner's camera),
+  then one "Share + camera" tile per person while a share exists (the sharer's camera first),
+  then Side by side for the two most recent speakers. Each tile shows its own picture as it would
+  record, its name ("Priya", "Share + Arun", "Priya + Arun") and its key (1–9).
+- R20.3. One click on a tile, or its number key, cuts the program to it (no preview-then-take
+  step). The live tile has a red outline. There is no separate choices row: who is in a shot is
+  the tile itself. The corner of Share + camera keeps its last value (default bottom right) and
+  is changed from the tile's right-click menu.
+- R20.4. Hovering a tile for 0.5 s shows a larger preview of it over the grid.
+- R20.5. Previews are small (at most 320x180) and slow (5 fps), rendered off the Stage and program
+  queues; the program itself stays 30 fps. Tiles off screen are not rendered. A source with no
+  picture shows its name card (R13.2).
+- R20.6. Send to the meeting too, Fades and separate channels (R19) move behind a gear button in
+  the panel's header.
+- R20.7. Width: the Meeting window side panel shows 2 tile columns, the floating panel 3 or 4; the
+  pure rule picks columns from width.
+
+- R20.8. (Owner, 2026-12-12.) When someone else starts sharing, the panel shows a prominent
+  "Priya is sharing · Cut to it" button at the top, above the grid (key S). One press cuts to Share +
+  camera with the sharer's own camera on top. It stays until the share ends or the program is on a
+  shot of that share. The Share + camera tile for the sharer also moves to the front of the grid.
+
+### R21. Overlays: chat and reactions on the recording (owner, 2026-12-12)
+
+The program (R12) gets layers on top of whatever shot is live, like a streaming studio.
+
+- R21.1. **Chat overlay**, choice in the panel's gear: Off (default), **Chat window** (a glass
+  panel in a corner listing the latest messages, name and text, newest at the bottom, at most 6
+  lines), or **Live comments** (each new message rises from the bottom-left as a bubble, holds 6 s,
+  fades and drifts up; at most 4 on screen). Corner/side choosable for both.
+- R21.2. Only messages sent to everyone appear; private (direct) messages never do. A message
+  longer than 140 characters is cut with an ellipsis.
+- R21.3. **Reactions overlay**, on/off (default on when the chat overlay is on): Zoom reactions
+  float up from the bottom-right with the sender's name, 3 s each, at most 6 at once.
+- R21.4. Overlays are drawn into the program, so the recording has them, and the meeting too when
+  Send to the meeting too is on. They never change the separate chat file (recording-voices-and-chat).
+- R21.5. The panel's preview tiles show the overlays too, so what you cut to is what records.
+- R21.6. Each overlay change is noted in the layer timeline (R15) with its style, so the editor can
+  later show or redo it.
+- R21.7. Drawing follows DESIGN.md: system font, glass-like dark plate, readable at 1080p from a
+  phone-size playback (text at least 28 px tall in the 1920x1080 frame). No brand green on text.
+
+Status (2026-12-12): R20.1 to R20.8 built, rules tested (`ShotTileRulesTests`), renders in
+`.context/control-room/`; not tried in a live meeting. Note: the tile for the owner's own camera uses
+`SpeakerDwell.owner` as the person id (`DirectorRules.personSource`), which also lands in the timeline's
+`people` for such a shot.
+
 ### R15. The timeline of shots
 - R15.1. Each cut is noted in the take's layer timeline (`noteLayerEvent`) with the shot and its
   choices, so the editor can show and later change it.
@@ -351,6 +405,8 @@ cross-account joining come later.
 | P6 | `ProgramCompositor` in `App/Stage`: second renderer drawing the live shot from P2 frames and Stage sources; recorder and (optionally) `ZoomVideoSender` take frames from it. Share Nothing. R11.1, R12, R13.2, R14.4, R15 | built, tests pass; not tried live (no shot drawn from real Zoom frames yet); review fixes: no shot events on My stage, layers relayed behind their program frame, merged frames counted in the drop line, Share Nothing keeps the window (go-live, close, tile, minimise), one shared people feed |
 | P10 | Share off is just me; one camera tile. R18 | built, tests pass; not tried live. Pure: `SharePopoutRules.settingShared`, `CameraLookPanelRules`, `HomeDockRules`, `PresentMenu` (Stop sharing / Share again). `ScreenPanelRules.Tile.camera` and the Home Look tile are gone; `HomeCameraLookSection` is the Look part of the Camera pop-out. Stage: share off is always the plain full frame (R18.7). Renders: `scripts/render/tiles.sh` |
 | P11 | Separate camera and share channels: pure routing rules, external share source sender, the choice, fallback. R19 | built, tests pass; not tried live (R19.9 probe needs a meeting). `ChannelRules` is pure; `ChannelCompositor` draws the camera-only and share-plate pictures from the Stage's layer feed (no second Stage render); `ZoomShareSender` + `ZoomMeetingSDKClient+ShareChannel` start the share with `setExternalShareSource` and stop it with `stopShare`. Choice: Settings > Devices > Recording and the Shots panel; saved as `sendCameraAndScreenSeparately`. A Cutout or Presenter look sends the plain camera on the camera channel (no cutout, R19.2). Log: "Share channel:" lines in `~/Library/Logs/Greenroom-video.log`. Also: the choice on Home's share panel (R19.10) and the "Your screen" tile in the Meeting window (R19.11, `OwnShareFeed`) |
+| P12 | The Shots panel as a control room: preview tiles renderer, tile list rules, grid UI, hover, gear, the "is sharing" button. R20 | built 2026-12-12, check.sh green; untested live (CPU of the previews unmeasured) |
+| P13 | Overlays: chat (window, live comments) and reactions drawn into the program. R21 | not started |
 | P9 | Join a meeting from Home. R17 | built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |
 | P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). R14.6 done (2026-12-11): on the Meeting window the panel is a side panel (`MeetingSidePanel.shots`, Meeting toolbar Shots cell, first into More when narrow); on the Bar it is the floating panel from a "Recording Panel" item in the Share menu; the Bar has no new button and is back to 713pt (cap 720). The shortcut opens the host the live surface uses and a surface change moves an open panel. Keys 1 to 6 work in the floating panel only. Renders: `scripts/render/recording-panel.sh` (floating and side) |

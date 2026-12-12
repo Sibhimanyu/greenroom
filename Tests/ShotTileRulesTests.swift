@@ -1,0 +1,190 @@
+import XCTest
+
+// Spec: studio-recording R20, the Shots panel as a control room (tile order, keys, columns, hover, visibility).
+final class ShotTileRulesTests: XCTestCase {
+    private typealias R = ShotTileRules
+    private let ana = PanelPerson(id: 10, name: "Ana")
+    private let ben = PanelPerson(id: 11, name: "Ben")
+    private let cy = PanelPerson(id: 12, name: "Cy")
+    private let me = PanelPerson(id: SpeakerDwell.owner, name: "Me")
+
+    private func tiles(others: [PanelPerson]? = nil, sharer: UInt32?? = .none, recent: [UInt32] = [], live: Shot = .myStage,
+                       corner: Corner = .bottomRight) -> [ShotTile] {
+        let share: R.Share? = sharer.map { R.Share(sharerID: $0) }
+        return R.tiles(others: others ?? [ana, ben], owner: me, share: share, recentSpeakers: recent,
+                       live: live, corner: corner, widthFraction: 0.25)
+    }
+
+    // Spec: studio-recording R20.2
+    func testNoShareAndNoSpeakersGivesTheFixedThenThePeople() {
+        let t = tiles()
+        XCTAssertEqual(t.map(\.label), ["Active speaker", "Everyone", "My stage", "Ana", "Ben", "Me"])
+        XCTAssertEqual(t.map(\.shot), [.activeSpeaker, .everyone, .myStage, .onePerson(10), .onePerson(11), .onePerson(SpeakerDwell.owner)])
+    }
+
+    // Spec: studio-recording R20.2
+    func testAShareAddsOneShareTilePerPersonSharerFirst() {
+        let t = tiles(sharer: .some(11))
+        let labels = t.map(\.label)
+        XCTAssertEqual(Array(labels.suffix(2)), ["Share + Ana", "Share + Me"])
+        XCTAssertEqual(labels.first, "Share + Ben", "R20.8: the sharer's tile leads the grid")
+        XCTAssertEqual(t.last?.shot, .shareAndCamera(personID: SpeakerDwell.owner, corner: .bottomRight, widthFraction: 0.25))
+    }
+
+    // Spec: studio-recording R20.2
+    func testTheOwnerSharingPutsTheOwnersCameraFirst() {
+        let t = tiles(sharer: .some(SpeakerDwell.owner))
+        XCTAssertEqual(Array(t.map(\.label).suffix(3)), ["Share + Me", "Share + Ana", "Share + Ben"])
+    }
+
+    // Spec: studio-recording R20.2
+    func testNoShareNoShareTiles() {
+        XCTAssertFalse(tiles().contains { if case .shareAndCamera = $0.shot { return true } else { return false } })
+    }
+
+    // Spec: studio-recording R20.8
+    func testBannerNamesTheSharerAndCutsToTheirShare() {
+        let b = R.banner(others: [ana, ben], share: .init(sharerID: 11), live: .myStage, corner: .topLeft, widthFraction: 0.25)
+        XCTAssertEqual(b?.text, "Ben is sharing \u{00B7} Cut to it")
+        XCTAssertEqual(b?.shot, .shareAndCamera(personID: 11, corner: .topLeft, widthFraction: 0.25))
+    }
+
+    // Spec: studio-recording R20.8
+    func testBannerStaysUntilTheShareEndsOrTheProgramIsOnIt() {
+        let live = Shot.shareAndCamera(personID: nil, corner: .topLeft, widthFraction: 0.25)
+        XCTAssertNil(R.banner(others: [ana], share: .init(sharerID: 10), live: live, corner: .bottomRight, widthFraction: 0.25))
+        XCTAssertNil(R.banner(others: [ana], share: nil, live: .everyone, corner: .bottomRight, widthFraction: 0.25))
+        XCTAssertNotNil(R.banner(others: [ana], share: .init(sharerID: 10), live: .onePerson(10), corner: .bottomRight, widthFraction: 0.25))
+    }
+
+    // Spec: studio-recording R20.8
+    func testNoBannerForTheOwnersShareOrAnUnknownSharer() {
+        XCTAssertNil(R.banner(others: [ana], share: .init(sharerID: SpeakerDwell.owner), live: .myStage, corner: .bottomRight, widthFraction: 0.25))
+        XCTAssertNil(R.banner(others: [ana], share: .init(sharerID: nil), live: .myStage, corner: .bottomRight, widthFraction: 0.25))
+        XCTAssertNil(R.banner(others: [ana], share: .init(sharerID: 99), live: .myStage, corner: .bottomRight, widthFraction: 0.25))
+    }
+
+    // Spec: studio-recording R20.8
+    func testTheBannerKeyIsAPlainS() {
+        XCTAssertTrue(R.isCutToShareKey(characters: "s", holdsChordModifier: false))
+        XCTAssertTrue(R.isCutToShareKey(characters: "S", holdsChordModifier: false))
+        XCTAssertFalse(R.isCutToShareKey(characters: "s", holdsChordModifier: true))
+        XCTAssertFalse(R.isCutToShareKey(characters: "a", holdsChordModifier: false))
+    }
+
+    // Spec: studio-recording R20.2
+    func testSideBySideIsTheTwoMostRecentSpeakersInTheRoom() {
+        let t = tiles(others: [ana, ben, cy], recent: [12, 99, 10, 11])
+        XCTAssertEqual(t.last?.label, "Cy + Ana", "99 left the meeting")
+        XCTAssertEqual(t.last?.shot, .sideBySide(12, 10))
+    }
+
+    // Spec: studio-recording R20.2
+    func testSideBySideNeedsTwoSpeakersAndCountsTheOwner() {
+        XCTAssertFalse(tiles(recent: [10]).contains { $0.label.contains(" + ") })
+        XCTAssertEqual(tiles(recent: [SpeakerDwell.owner, 11]).last?.label, "Me + Ben")
+        XCTAssertEqual(tiles(recent: [10, 10, 11]).last?.label, "Ana + Ben", "the same speaker twice is one speaker")
+    }
+
+    // Spec: studio-recording R20.2
+    func testTheOrderIsFixedThenOneThenShareThenSide() {
+        let t = tiles(others: [ana, ben, cy], sharer: .some(10), recent: [11, 12])
+        XCTAssertEqual(t.map(\.label), ["Share + Ana", "Active speaker", "Everyone", "My stage", "Ana", "Ben", "Cy", "Me",
+                                        "Share + Ben", "Share + Cy", "Share + Me", "Ben + Cy"])
+    }
+
+    // Spec: studio-recording R20.2
+    func testKeysAreOneToNineThenNone() {
+        let t = tiles(others: [ana, ben, cy], sharer: .some(10), recent: [11, 12])
+        XCTAssertEqual(t.first?.key, 1)
+        XCTAssertEqual(t.prefix(9).map(\.key), (1...9).map { Optional($0) })
+        XCTAssertTrue(t.dropFirst(9).allSatisfy { $0.key == nil })
+        XCTAssertEqual(R.tile(forKey: 5, in: t)?.label, "Ana")
+        XCTAssertNil(R.tile(forKey: 10, in: t))
+        XCTAssertNil(R.tile(forKey: 0, in: t))
+    }
+
+    // Spec: studio-recording R20.2
+    func testTileIdsAreUnique() {
+        let t = tiles(others: [ana, ben, cy], sharer: .some(10), recent: [11, 12])
+        XCTAssertEqual(Set(t.map(\.id)).count, t.count)
+    }
+
+    // Spec: studio-recording R20.3
+    func testExactlyTheLiveShotIsMarkedLive() {
+        for live in [Shot.activeSpeaker, .everyone, .myStage, .onePerson(11)] {
+            let t = tiles(live: live)
+            XCTAssertEqual(t.filter(\.isLive).map(\.shot), [live])
+        }
+        XCTAssertTrue(tiles(recent: [10, 11], live: .sideBySide(10, 11)).last!.isLive)
+    }
+
+    // Spec: studio-recording R20.3
+    func testAShareTileStaysLiveWhateverItsCorner() {
+        let live = Shot.shareAndCamera(personID: 11, corner: .topLeft, widthFraction: 0.4)
+        let t = tiles(sharer: .some(10), live: live, corner: .bottomRight)
+        XCTAssertEqual(t.filter(\.isLive).map(\.label), ["Share + Ben"])
+    }
+
+    // Spec: studio-recording R20.3
+    func testTheCornerOfAShareTileIsTheLastCorner() {
+        let t = tiles(sharer: .some(10), corner: .topRight)
+        guard case .shareAndCamera(_, let corner, _) = t.last!.shot else { return XCTFail() }
+        XCTAssertEqual(corner, .topRight)
+        XCTAssertTrue(t.last!.hasCorner)
+        XCTAssertFalse(t[1].hasCorner)
+    }
+
+    // Spec: studio-recording R20.7
+    func testColumnsFollowTheWidth() {
+        XCTAssertEqual(R.columns(width: 288), 2, "the side panel")
+        XCTAssertEqual(R.columns(width: 408), 3, "the floating panel")
+        XCTAssertEqual(R.columns(width: 600), 4)
+        XCTAssertEqual(R.columns(width: 0), 2)
+        var last = 0
+        for w in stride(from: 100.0, through: 900.0, by: 10.0) {
+            let c = R.columns(width: CGFloat(w))
+            XCTAssertTrue((2...4).contains(c)); XCTAssertGreaterThanOrEqual(c, last); last = c
+        }
+    }
+
+    // Spec: studio-recording R20.4
+    func testHoverWaitsHalfASecond() {
+        XCTAssertEqual(R.hoverDelay, 0.5)
+        XCTAssertFalse(R.hoverShows(after: 0.49))
+        XCTAssertTrue(R.hoverShows(after: 0.5))
+    }
+
+    // Spec: studio-recording R20.5
+    func testVisibleRowsAtTheTop() {
+        // Rows start at 0, 88, 176; the viewport ends at 170: rows 0 and 1.
+        XCTAssertEqual(R.visible(count: 10, columns: 2, rowHeight: 80, spacing: 8, scrollOffset: 0, viewportHeight: 170), 0..<4)
+    }
+
+    // Spec: studio-recording R20.5
+    func testVisibleRowsAfterScrolling() {
+        // Offset 100: row 0 ends at 80 (gone), row 1 [88,168], row 2 [176,256], viewport to 270 reaches row 3 at 264.
+        XCTAssertEqual(R.visible(count: 10, columns: 2, rowHeight: 80, spacing: 8, scrollOffset: 100, viewportHeight: 170), 2..<8)
+    }
+
+    // Spec: studio-recording R20.5
+    func testVisibleStopsAtTheLastTileAndHandlesNothing() {
+        XCTAssertEqual(R.visible(count: 5, columns: 2, rowHeight: 80, spacing: 8, scrollOffset: 0, viewportHeight: 1000), 0..<5)
+        XCTAssertTrue(R.visible(count: 0, columns: 2, rowHeight: 80, spacing: 8, scrollOffset: 0, viewportHeight: 100).isEmpty)
+        XCTAssertTrue(R.visible(count: 5, columns: 2, rowHeight: 80, spacing: 8, scrollOffset: 0, viewportHeight: 0).isEmpty)
+        XCTAssertTrue(R.visible(count: 4, columns: 2, rowHeight: 80, spacing: 8, scrollOffset: 5000, viewportHeight: 100).isEmpty)
+    }
+
+    // Spec: studio-recording R20.5
+    func testNegativeScrollOffsetCountsAsTop() {
+        XCTAssertEqual(R.visible(count: 10, columns: 2, rowHeight: 80, spacing: 8, scrollOffset: -30, viewportHeight: 170), 0..<4)
+    }
+
+    // Spec: studio-recording R20.5
+    func testPreviewSizeAndRateAreCapped() {
+        XCTAssertLessThanOrEqual(R.previewSize.width, 320)
+        XCTAssertLessThanOrEqual(R.previewSize.height, 180)
+        XCTAssertLessThanOrEqual(R.previewFramesPerSecond, 5)
+        XCTAssertEqual(R.previewSize.width / R.previewSize.height, 16.0 / 9.0, accuracy: 0.001)
+    }
+}

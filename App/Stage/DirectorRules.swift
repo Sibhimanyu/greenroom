@@ -162,19 +162,19 @@ enum DirectorRules {
         case .myStage:
             return [ProgramCell(source: .stage, rect: frame)]
         case .onePerson(let id):
-            return [ProgramCell(source: .person(id), rect: frame)]
+            return [ProgramCell(source: personSource(id), rect: frame)]
         case .activeSpeaker:
             return [ProgramCell(source: speakerSource(sources), rect: frame)]
         case .sideBySide(let a, let b):
             let w = programSize.width / 2
             return [
-                ProgramCell(source: .person(a), rect: CGRect(x: 0, y: 0, width: w, height: programSize.height)),
-                ProgramCell(source: .person(b), rect: CGRect(x: w, y: 0, width: w, height: programSize.height)),
+                ProgramCell(source: personSource(a), rect: CGRect(x: 0, y: 0, width: w, height: programSize.height)),
+                ProgramCell(source: personSource(b), rect: CGRect(x: w, y: 0, width: w, height: programSize.height)),
             ]
         case .shareAndCamera(let id, let corner, let fraction):
             let back: ProgramSource = sources.shareOn ? .share : (sources.ownerScreenOn ? .ownerScreen : .share)
             var cells = [ProgramCell(source: back, rect: frame)]
-            let camera: ProgramSource? = id.map { .person($0) } ?? (sources.ownerCameraOn ? .ownerCamera : nil)
+            let camera: ProgramSource? = id.map { personSource($0) } ?? (sources.ownerCameraOn ? .ownerCamera : nil)
             if let camera {
                 let f = min(max(fraction, 0.1), 0.5)
                 let w = programSize.width * f
@@ -204,6 +204,11 @@ enum DirectorRules {
                 return ProgramCell(source: source, rect: rect)
             }
         }
+    }
+
+    /// R20.2: a shot may name the owner (`SpeakerDwell.owner`); the owner's camera is not a Zoom feed.
+    static func personSource(_ id: UInt32) -> ProgramSource {
+        id == SpeakerDwell.owner ? .ownerCamera : .person(id)
     }
 
     private static func speakerSource(_ s: DirectorSources) -> ProgramSource {

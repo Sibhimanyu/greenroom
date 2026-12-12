@@ -1,12 +1,11 @@
 #!/bin/bash
-# The recording panel (studio recording, R14) off screen, sample data: four fake names, a
-# grey stand-in for the program preview, Share + camera selected; light, dark, and two more
-# shots (Everyone while recording with the choices folded away, Side by side).
-# Also the Meeting window side-panel version (side-panel-*.png), at its real 320 pt width.
+# The Shots control room (studio recording, R20) off screen, sample data: four fake people, one
+# sharing, a take running, colour stand-ins for every picture; floating panel and Meeting window
+# side panel (side-panel-*.png, its real 320 pt width), light and dark.
 # Usage: scripts/render/recording-panel.sh [outdir]
 # (default $TMPDIR/greenroom-render/recording-panel)
 NAME=recording-panel; source "$(dirname "$0")/lib.sh"
-stage_panels
+write_brand
 # The pop-up menu is an AppKit bridge; a clear stand-in keeps the layout. PressScaleStyle lives
 # beside the annotation toolbar, which needs the drawing model.
 cat > "$STAGE/Stubs.swift" <<'SWIFT'
@@ -28,7 +27,15 @@ extension View {
   func greenroomGlassButton(prominent: Bool = false) -> some View { self }
 }
 SWIFT
-PANEL_NO_GLASS="$(echo $PANEL_FILES | tr ' ' '\n' | grep -v 'App/UI/Glass.swift' | tr '\n' ' ')"
+# HomeTilePanels drags in the camera-look files; its switch row is stood in for here.
+cat >> "$STAGE/Stubs.swift" <<'SWIFT'
+struct Collapsible<C: View>: View { let hidden: Bool; @ViewBuilder let content: () -> C
+  var body: some View { if !hidden { content() } } }
+struct HomeTileToggleRow: View { let title: String; @Binding var isOn: Bool; var help: String?
+  var body: some View { Toggle(title, isOn: $isOn).toggleStyle(.switch).font(.system(size: 13)) } }
+SWIFT
+PANEL_NO_GLASS="$STAGE/Brand.swift App/UI/MeetingTheme.swift"
 render recording-panel-render recording-panel-main.swift $PANEL_NO_GLASS "$STAGE/Stubs.swift" \
-  App/UI/RecordingPanel/RecordingPanelView.swift App/UI/RecordingPanel/RecordingPanelRules.swift App/Stage/DirectorRules.swift
+  App/UI/RecordingPanel/RecordingPanelView.swift App/UI/RecordingPanel/RecordingPanelRules.swift App/UI/RecordingPanel/ShotTileRules.swift \
+  App/UI/RecordingPanel/ShotPreviewStore.swift App/Stage/DirectorRules.swift
 finish

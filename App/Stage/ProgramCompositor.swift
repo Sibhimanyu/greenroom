@@ -68,6 +68,8 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private let lock = NSLock()
     private var attachedToStage = false
     private var layersAttached = false
+    /// The shot previews are on (R20): they draw the owner's camera and screen, so the layer feed runs.
+    private var previewsWanted = false
     private var shot: Shot = .myStage
     private var fadesOn = true
     private var fadeFrom: (shot: Shot, sources: DirectorSources, cutAt: TimeInterval)?
@@ -88,8 +90,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private var tickWasDrawn = false
 
     // Render queue only.
-    private var cards: [String: CIImage] = [:]
-    private var convertedCache: [UInt32: (time: CMTime, image: CIImage)] = [:]
+    private let drawing = ShotDrawing()
 
     init?(upstream: Upstream) {
         self.upstream = upstream
@@ -138,6 +139,28 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         syncAttachment()
         if DirectorRules.notesShotEvent(.shotChanged, shot: next) { onCut?(next, shown) }
     }
+
+    /// R20.5: the panel's previews are on or off. On, the Stage's layer feed is attached so the owner's
+    /// camera and screen can be drawn in a tile.
+    func setPreviewsWanted(_ on: Bool) {
+        lock.lock(); previewsWanted = on; lock.unlock()
+        syncAttachment()
+    }
+
+    /// What the previews draw from: the newest frames, the same ones the program uses (never mutates
+    /// the program's state; any thread). Nil before the Stage has made a frame.
+    func previewInputs() -> ShotDrawing.Inputs? {
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.lock(); defer { lock.unlock() }
+        guard let stage = latestStage else { return nil }
+        let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
+        let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
+        return ShotDrawing.Inputs(stage: stage.frame, sources: currentSources(now: now), people: fresh,
+                                  share: shareFrame, layers: layerFrame, names: names, ownerName: ownerName)
+    }
+
+    /// Who spoke most recently, newest first (the ids Zoom gave; the owner is `SpeakerDwell.owner`).
+    var recentSpeakerIDs: [UInt32] { lock.lock(); defer { lock.unlock() }; return recentSpeakers }
 
     var currentShot: Shot { lock.lock(); defer { lock.unlock() }; return shot }
 
@@ -199,7 +222,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         // The Stage's layer feed is wanted whenever a drawn shot (or a fade out of one) may use the owner's
         // camera and screen, and whenever a layer sink of ours (the recorder) needs it relayed; My stage
         // with no such sink never asks the Stage for it.
-        let wantsLayers = wantsStage && (shot != .myStage || fadeFrom != nil || !layerSinks.isEmpty)
+        let wantsLayers = wantsStage && (shot != .myStage || fadeFrom != nil || !layerSinks.isEmpty || previewsWanted)
         let attachStage = wantsStage && !attachedToStage
         let detachStage = !wantsStage && attachedToStage
         let attachLayers = wantsLayers && !layersAttached
@@ -272,15 +295,10 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     }
 
     private struct Snapshot {
-        var stage: (frame: CVPixelBuffer, time: CMTime)
+        var stageTime: CMTime
         var shot: Shot
         var fade: (shot: Shot, sources: DirectorSources, cutAt: TimeInterval)?
-        var sources: DirectorSources
-        var people: [UInt32: PeopleFrame]
-        var share: PeopleFrame?
-        var layers: StageLayerFrame?
-        var names: [UInt32: String]
-        var ownerName: String
+        var inputs: ShotDrawing.Inputs
         var now: TimeInterval
         var fadesOn: Bool
     }
@@ -302,9 +320,9 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         if let f = fade, ShotFade.mix(cutAt: f.cutAt, now: now, fadesOn: fadesOn) >= 1 { fade = nil; fadeFrom = nil }
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
         let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
-        let snap = Snapshot(stage: stage, shot: shot, fade: fade, sources: currentSources(now: now),
-                            people: fresh, share: shareFrame, layers: layerFrame, names: names,
-                            ownerName: ownerName, now: now, fadesOn: fadesOn)
+        let inputs = ShotDrawing.Inputs(stage: stage.frame, sources: currentSources(now: now), people: fresh,
+                                        share: shareFrame, layers: layerFrame, names: names, ownerName: ownerName)
+        let snap = Snapshot(stageTime: stage.time, shot: shot, fade: fade, inputs: inputs, now: now, fadesOn: fadesOn)
         return (snap, cut != nil && shot == .activeSpeaker ? cut : nil)
     }
 
@@ -312,19 +330,19 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let (snap, speakerCut) = snapshot()
         if let speakerCut { onCut?(.activeSpeaker, speakerCut) }
         guard let snap, let pool, let buffer = pool.make() else { return }
-        var image = picture(for: snap.shot, snap)
+        var image = drawing.picture(for: snap.shot, snap.inputs)
         if let fade = snap.fade {
             let mix = ShotFade.mix(cutAt: fade.cutAt, now: snap.now, fadesOn: snap.fadesOn)
             if mix < 1 {
                 var oldSnap = snap
-                oldSnap.sources = fade.sources
-                let old = picture(for: fade.shot, oldSnap)
+                oldSnap.inputs.sources = fade.sources
+                let old = drawing.picture(for: fade.shot, oldSnap.inputs)
                 let faded = image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(mix))])
                 image = faded.composited(over: old)
             }
         }
         context.render(image, to: buffer, bounds: CGRect(origin: .zero, size: outputSize), colorSpace: sRGB)
-        sinks.deliver(buffer, at: snap.stage.time)
+        sinks.deliver(buffer, at: snap.stageTime)
         // A fade back to My stage is over: let the Stage's layer feed go.
         if snap.shot == .myStage, snap.fade == nil || ShotFade.mix(cutAt: snap.fade!.cutAt, now: snap.now, fadesOn: snap.fadesOn) >= 1 {
             lock.lock(); let held = layersAttached; lock.unlock()
@@ -348,119 +366,5 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         return DirectorSources(people: ids, ownerCameraOn: ownerCameraOn, ownerScreenOn: ownerScreenOn,
                                shareOn: now - shareSeen < Self.staleAfter && share != nil,
                                speaker: dwell.shown)
-    }
-
-    // MARK: Drawing (own queue)
-
-    private var canvas: CGRect { CGRect(origin: .zero, size: outputSize) }
-
-    private func picture(for shot: Shot, _ snap: Snapshot) -> CIImage {
-        var out = CIImage(color: CIColor(red: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue,
-                                         colorSpace: sRGB)!).cropped(to: canvas)
-        for cell in DirectorRules.layout(for: shot, sources: snap.sources) {
-            // The layout is top-left origin, Core Image bottom-left.
-            let rect = CGRect(x: cell.rect.minX, y: outputSize.height - cell.rect.maxY,
-                              width: cell.rect.width, height: cell.rect.height)
-            // R13.2: no picture shows the name card, never black.
-            let drawn: CIImage
-            if let source = image(of: cell.source, snap) {
-                drawn = Self.fit(source, in: rect)
-            } else {
-                drawn = card(name: name(of: cell.source, snap), size: rect.size)
-                    .transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
-            }
-            out = drawn.composited(over: out)
-        }
-        return out.cropped(to: canvas)
-    }
-
-    private func image(of source: ProgramSource, _ snap: Snapshot) -> CIImage? {
-        switch source {
-        case .stage: return CIImage(cvPixelBuffer: snap.stage.frame)
-        case .person(let id): return snap.people[id].flatMap(converted)
-        case .share: return snap.share.flatMap(converted)
-        case .ownerCamera: return snap.layers?.camera.map { CIImage(cvPixelBuffer: $0) }
-        case .ownerScreen: return snap.layers?.screen
-        }
-    }
-
-    /// A people frame as a drawable picture. Core Image cannot read planar I420, so it is converted
-    /// once per arriving frame (cached by who and when), not once per program tick.
-    private func converted(_ frame: PeopleFrame) -> CIImage? {
-        let key = frame.isShare ? UInt32.max : frame.userID
-        if let hit = convertedCache[key], hit.time == frame.hostTime { return hit.image }
-        guard let bgra = I420Conversion.bgra(from: frame.pixelBuffer) else { return nil }
-        let image = CIImage(cvPixelBuffer: bgra)
-        if convertedCache.count > 24 { convertedCache.removeAll() }
-        convertedCache[key] = (frame.hostTime, image)
-        return image
-    }
-
-    private func name(of source: ProgramSource, _ snap: Snapshot) -> String {
-        switch source {
-        case .person(let id): return snap.names[id] ?? "Participant"
-        case .share: return "No share"
-        case .ownerCamera: return snap.ownerName
-        case .ownerScreen: return "No screen"
-        case .stage: return ""
-        }
-    }
-
-    /// Aspect-fit `image` inside `rect`, centred, clipped to it.
-    private static func fit(_ image: CIImage, in rect: CGRect) -> CIImage {
-        let e = image.extent
-        guard e.width > 0, e.height > 0 else { return image }
-        let scale = min(rect.width / e.width, rect.height / e.height)
-        let w = e.width * scale, h = e.height * scale
-        let t = CGAffineTransform(translationX: -e.minX, y: -e.minY)
-            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-            .concatenating(CGAffineTransform(translationX: rect.minX + (rect.width - w) / 2, y: rect.minY + (rect.height - h) / 2))
-        return image.transformed(by: t).cropped(to: rect)
-    }
-
-    // MARK: Name cards (R13.2)
-
-    /// A dark plate with the name, from the DESIGN.md neutrals only (`--ink`, white, the
-    /// plate lightened by white at low alpha), like `AudioOnlyCard`. Cached per name and size.
-    private func card(name: String, size: CGSize) -> CIImage {
-        let key = "\(name)|\(Int(size.width))x\(Int(size.height))"
-        if let hit = cards[key] { return hit }
-        let image = Self.drawCard(name: name, size: size)
-        if cards.count > 24 { cards.removeAll() }
-        cards[key] = image
-        return image
-    }
-
-    private static func drawCard(name: String, size: CGSize) -> CIImage {
-        let width = max(Int(size.width), 1), height = max(Int(size.height), 1)
-        guard let cg = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
-            return CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size))
-        }
-        let graphics = NSGraphicsContext(cgContext: cg, flipped: false)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = graphics
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSColor(srgbRed: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue, alpha: 1).setFill()
-        NSRect(origin: .zero, size: size).fill()
-        NSColor.white.withAlphaComponent(0.08).setFill()
-        let inset = min(size.width, size.height) * 0.04
-        NSBezierPath(roundedRect: NSRect(origin: .zero, size: size).insetBy(dx: inset, dy: inset),
-                     xRadius: inset, yRadius: inset).fill()
-
-        let fontSize = max(14, min(size.height * 0.09, size.width * 0.08))
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
-        paragraph.lineBreakMode = .byTruncatingTail
-        let text = NSAttributedString(string: name, attributes: [
-            .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
-            .foregroundColor: NSColor.white,
-            .paragraphStyle: paragraph,
-        ])
-        let box = NSRect(x: inset * 2, y: (size.height - fontSize * 1.4) / 2, width: size.width - inset * 4, height: fontSize * 1.4)
-        text.draw(in: box)
-        guard let made = cg.makeImage() else { return CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size)) }
-        return CIImage(cgImage: made)
     }
 }

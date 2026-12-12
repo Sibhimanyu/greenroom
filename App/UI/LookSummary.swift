@@ -74,11 +74,12 @@ extension LookSummary {
     }
 
     /// An empty choice follows the system's input, so it is named as that
-    /// device: "System microphone" says nothing about which one you get.
+    /// device: "System microphone" says nothing about which one you get. With no input at all it is
+    /// "No microphone" (R30), the same words as the mic bar.
     static func microphoneText(uid: String, microphones: [LocalDeviceResolver.Microphone],
                                        system: String?) -> String {
-        if let picked = microphones.first(where: { $0.id == uid }) { return picked.name }
-        return system ?? "System microphone"
+        MicPanelRules.deviceName(picked: microphones.first(where: { $0.id == uid })?.name, system: system,
+                                 anyMicrophone: !microphones.isEmpty)
     }
 }
 

@@ -45,7 +45,8 @@ struct HomeMicPanel: View {
             title: "Microphone",
             summary: "Which microphone everyone hears, and the recording takes.",
             value: MicPanelRules.headerValue(
-                name: microphones.first { $0.id == selection }?.name ?? systemName ?? "System microphone",
+                name: MicPanelRules.deviceName(picked: microphones.first { $0.id == selection }?.name, system: systemName,
+                                               anyMicrophone: !microphones.isEmpty),
                 savedMissing: savedMissing),
             art: DockHintVisual.microphone,
             moreTitle: "More sound settings\u{2026}", onMore: more
@@ -64,7 +65,13 @@ struct HomeMicPanel: View {
                 }
             }
 
-            HomeTileSection(title: "Recording") {
+            // R30.13: meeting-only rows are not there in a Record session; during a take they apply from the next one.
+            let recordingSection = MicPanelRules.recordingSection(isRecordMode: coordinator.phase.isRecordMode,
+                                                                   takeRunning: coordinator.isRecording)
+            if recordingSection.shows { HomeTileSection(title: "Recording") {
+                if let caption = recordingSection.caption {
+                    Text(caption).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                }
                 HomeTileToggleRow(
                     title: "Include the meeting\u{2019}s audio",
                     isOn: Binding(get: { coordinator.includeMeetingAudio }, set: { v in Collapse.animate { coordinator.includeMeetingAudio = v } }),
@@ -86,7 +93,7 @@ struct HomeMicPanel: View {
                     help: "A readable chat file next to the recording.")
                 Text("A readable chat file next to the recording, and the chat beside the video in Recordings.")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
-            }
+            } }
 
             #if DEBUG
             if Shelved.macSound {

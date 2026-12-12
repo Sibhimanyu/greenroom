@@ -72,7 +72,7 @@ enum MicBarRules {
 
     static func caption(face: Face, deviceName: String) -> String {
         switch face {
-        case .noMicrophone: return "No microphone"
+        case .noMicrophone: return MicPanelRules.noMicrophone
         case .muted: return "\(deviceName) \u{00B7} muted"
         case .needsPermission: return "\(deviceName) \u{00B7} not allowed yet"
         case .named, .listening: return deviceName

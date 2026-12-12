@@ -49,6 +49,7 @@ struct DevicesSettingsTab: View {
                 ZoomRecordingGroup(store: coordinator.zoomRecordingSettings)
                 Toggle("Record automatically with the meeting", isOn: $coordinator.autoRecordOnStart)
                     .help("Off: press Record or \(ShortcutStore.phrase(.toggleRecording)). Files land in Documents/Greenroom.")
+                Text(LaunchDefaults.autoRecordCaption).font(.caption).foregroundStyle(.secondary)
                 Picker("Countdown before recording", selection: $coordinator.recordingCountdownSeconds) {
                     Text("Off").tag(0)
                     Text("3 seconds").tag(3)

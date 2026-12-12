@@ -232,6 +232,8 @@ enum FreshInstallDefaults {
 enum LaunchDefaults {
     /// Auto-record starts off (R23.9).
     static let autoRecord = false
+    /// R30.19: the Settings toggle resets at every launch, so it says so.
+    static let autoRecordCaption = "Turns off each time Greenroom opens."
 
     /// Leave my windows alone active (R23.7) with share off (R23.8), keeping the last real kind it remembers.
     /// With no camera the share stays on, as on a fresh install (R23.5). Other layouts are returned untouched.

@@ -214,6 +214,31 @@ enum MicPanelRules {
         savedMissing ? "Saved microphone (not connected)" : name
     }
 
+    /// R30 (lower list): one wording for no microphone, here, in the Look line and in the mic bar.
+    static let noMicrophone = "No microphone"
+
+    /// The device name the panel and the Look line show for an empty choice (the system input): its name, or
+    /// "No microphone" when there is no input at all, never "System microphone".
+    static func deviceName(picked: String?, system: String?, anyMicrophone: Bool) -> String {
+        if let picked { return picked }
+        if let system { return system }
+        return anyMicrophone ? "System default" : noMicrophone
+    }
+
+    /// R30.13: the Recording section holds switches that read only at a take's start, and every row is about the
+    /// meeting (its audio, each person's voice, its chat). A Record session has no meeting, so the section is not
+    /// there. During a take the rows still change but apply from the next recording, and one line says so.
+    struct RecordingSection: Equatable {
+        var shows: Bool
+        var caption: String?
+    }
+
+    static let nextRecordingCaption = "Applies from the next recording"
+
+    static func recordingSection(isRecordMode: Bool, takeRunning: Bool) -> RecordingSection {
+        RecordingSection(shows: !isRecordMode, caption: !isRecordMode && takeRunning ? nextRecordingCaption : nil)
+    }
+
     /// The Mac's sound comes from what is shared; with nothing shared there
     /// is none to add, so the toggle says so.
     static func showsNeedsShareHint(recordSystemAudio: Bool, shareIsNothing: Bool) -> Bool {

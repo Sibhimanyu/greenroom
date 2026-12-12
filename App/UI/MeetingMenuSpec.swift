@@ -168,7 +168,7 @@ enum MeetingMenus {
         }
         out.append(.header("Microphone"))
         out += mics.map { d in .item(d.name, checked: d.id == micSelected) { pickMic(d) } }
-        if mics.isEmpty { out.append(.item("No microphone found", enabled: false) {}) }
+        if mics.isEmpty { out.append(.item(MicPanelRules.noMicrophone, enabled: false) {}) }
         out.append(.separator)
         out.append(.header("Speaker"))
         out += speakers.map { d in .item(d.name, checked: d.id == speakerSelected) { pickSpeaker(d) } }

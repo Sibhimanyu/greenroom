@@ -1003,26 +1003,25 @@ struct HomeView: View {
         .accessibilityValue(coordinator.layoutChoiceName)
     }
 
-    /// Record: whether recording starts with the meeting (Settings → Devices'
-    /// "Record automatically with the meeting"). Lit green while it does, so a
+    /// Recording (R24.7): the lite studio pop-out. Lit green while recording starts with the meeting, so a
     /// recording that starts by itself is never a surprise.
     private var recordControl: some View {
         let on = coordinator.autoRecordOnStart
         return Button { recordOpen.toggle() } label: {
-            dockLabel(symbol: "record.circle", value: on ? "Auto-rec" : "Manual rec", lit: on)
+            dockLabel(symbol: "record.circle", value: RecordLiteRules.tileLabel, lit: on)
         }
         .buttonStyle(DockButtonStyle())
         .disabled(isLive)
         .greenroomPopover(isPresented: $recordOpen) {
             HomeRecordPanel(coordinator: coordinator, isLive: isLive) {
                 recordOpen = false
-                openSettingsTab("devices")
+                openSettingsTab("studio")
             }
         }
         // The panel explains itself, so no hover card.
-        .help(on ? SetupSummary.autoRecordHelp : "Recording starts when you press Record.")
-        .accessibilityLabel("Record")
-        .accessibilityValue(on ? "With the meeting" : "When I press it")
+        .help(RecordLiteRules.tileHelp(autoRecord: on))
+        .accessibilityLabel(RecordLiteRules.tileLabel)
+        .accessibilityValue(on ? "Starts with the meeting" : "Starts when I press Record")
     }
 
     /// More: every other setting, in Settings (owner, 2026-11-16).

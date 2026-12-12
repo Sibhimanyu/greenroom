@@ -32,8 +32,10 @@ extension CoordinatorController {
         program = made
         wireChannelEvents()
         wireOverlays(to: made)
-        shot = .myStage
-        sendProgramToMeeting = false
+        // R24.1, R24.2: a meeting starts on the saved starting shot and the saved send choice (My stage, off).
+        shot = startingShot.shot
+        made.setShot(shot, fades: directorFades)
+        sendProgramToMeeting = sendProgramAtStart
         zoomChatClient.onActiveAudio = { [weak self] ids in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {

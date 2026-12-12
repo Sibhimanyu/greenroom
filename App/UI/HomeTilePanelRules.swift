@@ -215,28 +215,16 @@ enum MicPanelRules {
     }
 }
 
-/// What the Auto-rec panel shows.
+/// What the Recording pop-out shows (R24.7): the starting shot, three switches, where recordings are saved. The clip
+/// buffer is in Settings > Devices > Recording.
 enum RecordPanelRules {
-    enum Section: Equatable { case start, clipBuffer, folder }
+    enum Section: Equatable { case shot, switches, folder }
 
     /// Recording choices change nothing mid-meeting (the tile is disabled then),
     /// so a panel that is somehow open while live shows nothing to change.
     static func sections(isLive: Bool) -> [Section] {
-        isLive ? [] : [.start, .clipBuffer, .folder]
+        isLive ? [] : [.shot, .switches, .folder]
     }
-
-    /// The clip buffer's length is fixed (SessionFolders.clipBufferSeconds);
-    /// shown only under the toggle, so only when it is on.
-    static func showsClipLength(clipBufferOn: Bool) -> Bool { clipBufferOn }
-
-    static func clipLengthText(seconds: Int) -> String {
-        let minutes = seconds / 60
-        return seconds % 60 == 0 && minutes >= 1
-            ? "Keeps the last \(minutes) minute\(minutes == 1 ? "" : "s")."
-            : "Keeps the last \(seconds) seconds."
-    }
-
-    static func headerValue(autoRecord: Bool) -> String { autoRecord ? "Auto-record" : "Manual" }
 }
 
 /// The Settings tabs, in toolbar order (derived from `MorePanelRules`' one list). Pure, so the order, the shortcuts and
@@ -299,6 +287,7 @@ enum MorePanelRules {
     private static let common: [Tab] = [
         Tab(id: "layout", title: "Layouts", symbol: "rectangle.split.2x1"),
         Tab(id: "devices", title: "Devices", symbol: "headphones"),
+        Tab(id: "studio", title: "Studio", symbol: "film"),
         Tab(id: "general", title: "General", symbol: "gearshape"),
         Tab(id: "shortcuts", title: "Shortcuts", symbol: "command"),
         Tab(id: "zoom", title: "Zoom", symbol: "video.bubble"),

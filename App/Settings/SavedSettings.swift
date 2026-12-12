@@ -185,6 +185,10 @@ enum SavedSettings {
     static let overlayFilterOn = SavedSetting.bool(key: "overlayFilterOn", default: true)
     /// The owner's own words for that filter (R22.4).
     static let overlayFilterWords = SavedSetting.json(key: "overlayFilterWords", default: [String](), other: ["spoiler"])
+    /// The shot a recording starts on (docs/specs/studio-recording.md R24.1). My stage until chosen.
+    static let startingShot = SavedSetting.choice(key: "startingShot", default: StartingShot.myStage)
+    /// The meeting gets the recording's picture too, from the start (R24.2). Off until chosen.
+    static let sendProgramAtStart = SavedSetting.bool(key: "sendProgramAtStart", default: false)
     static let clipBufferEnabled = SavedSetting.bool(key: "clipBufferEnabled", default: true)
     static let sessionNotesEnabled = SavedSetting.bool(key: "sessionNotesEnabled", default: false)
 
@@ -221,7 +225,7 @@ enum SavedSettings {
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,
         saveEachVoice.info, saveChatWithRecording.info, saveLayersForEditing.info, sendCameraAndScreenSeparately.info,
         overlayChatStyle.info, overlayChatCorner.info, overlayReactions.info, overlayApproveFirst.info, overlayFilterOn.info,
-        overlayFilterWords.info, clipBufferEnabled.info,
+        overlayFilterWords.info, startingShot.info, sendProgramAtStart.info, clipBufferEnabled.info,
         sessionNotesEnabled.info,
         browserRestoresTabs.info, browserSearchSuggestions.info,
         cuesEnabled.info, cuesVideoSearch.info, cuesUseModel.info, cuesSaveTranscript.info,

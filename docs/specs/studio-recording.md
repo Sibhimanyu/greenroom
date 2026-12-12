@@ -459,6 +459,33 @@ no-camera fallback, saved values kept), `SavedSettingsTests` (auto-record). Rend
 
 ### R24. Recording studio settings, a lighter Recording tile, links without lime (owner, 2026-12-13)
 
+Settings > Studio sets how each meeting STARTS; everything stays changeable in the Shots panel during the meeting.
+
+- R24.1. **Starting shot**, saved (`SavedSettings.startingShot`, default My stage): My stage, Active speaker,
+  Share + camera or Everyone (`StartingShot`; One person and Side by side need people). The program is set to it when it
+  is made (`makeProgram`), so every meeting starts on it. With no meeting running, a change also moves the live program
+  (so Home's pick shows in the Shots panel); during a meeting it only changes the next one. Travels in the settings file.
+- R24.2. **Send the recording's picture to the meeting too**, saved (`sendProgramAtStart`, default off), applied at the
+  same moment; the Shots panel's switch (R14.4) stays the live control. Hidden while camera and screen go separately (R19.5).
+- R24.3. **Send my camera and screen separately** is the same saved setting as before (R19.1), now set in Settings > Studio
+  (it left Devices > Recording) and on Home's share panel (R19.10).
+- R24.4. **Chat** (Off, Chat window, Live comments), its position (folds away with chat Off) and **Reactions**: the saved
+  overlay settings (R21), the very values the Shots panel edits, so the two never disagree.
+- R24.5. **Chat moderation**: Approve before showing, Filter words and the owner's word list (R22). The group folds away
+  with chat Off, the list with the filter Off (`StudioSettingsRules`). Animated, never greyed.
+- R24.6. A read-only line lists the shot keys (`StudioSettingsRules.keysLine`, built from `Shot.key`), and that S cuts to
+  the person sharing.
+- R24.7. Home's dock tile is **Recording** (was Auto-rec / Manual rec; `RecordLiteRules.tileLabel`); it is green while
+  "Start recording with the meeting" is on. Its pop-out is the lite studio: header RECORD with a summary that names the
+  starting shot; Starting shot tiles; switches Start recording with the meeting (`autoRecordOnStart`, still reset off at
+  every launch, R23.9), Chat and reactions on the recording (`RecordLiteRules.settingChatAndReactions`), Send the
+  recording's picture to the meeting too; Saved in; "More studio settings..." opens Settings > Studio. "Keep the last few
+  minutes clippable" is only in Settings > Devices > Recording.
+- R24.8. One switch for chat and reactions: on keeps an existing chat choice (else Chat window) and shows reactions; off
+  hides both and leaves position and moderation as they were.
+- R24.10. Links in Home pop-outs and the Shots panel ("Show in Finder", "More ... settings...", "Edit layouts...", "Show
+  all", Share's setup links) use `Brand.link`: #2F6118 on light, the app accent #5FA83C on dark, never the lime fill
+  (DESIGN.md). Preview capsules over a black picture keep `Brand.text`.
 - R24.9. (2026-12-13) No switcher runs past the width of the pop-out it sits in. Cause of the owner's report (the Shots
   gear popover clipped on both sides, Camera's pop-out clipped on the left): a native segmented Picker, and the house
   `GreenroomSegmented` (`.fixedSize(horizontal:)`), both take every segment as wide as the widest label (3 x "Live
@@ -467,6 +494,11 @@ no-camera fallback, saved values kept), `SavedSettingsTests` (auto-record). Rend
   `SegmentedMath.rowWidth` caps the row at the offered width (labels scale down to 70%; toolbar switchers still hug),
   and the gear's chat choice is the house switcher at full width. Test: `SegmentedMathTests`. Render:
   `scripts/render/recording-panel.sh` (now with the real `Collapsible` and switch row).
+
+Status (2026-12-13, P16): R24.1 to R24.10 built; tests `StudioStartRulesTests`, `SegmentedMathTests`, `SavedSettingsTests`
+(round trips), `HomeTilePanelRulesTests` (tabs). Render of the pop-out: `scripts/render/tiles.sh` (record-panel-*.png,
+dock-recording-off); the Settings > Studio page itself is not rendered (no Settings render script; its form is the
+real controls). Not tried live.
 
 ### R27. Microphone bar under Home's live preview (owner, 2026-12-13)
 
@@ -518,6 +550,7 @@ cross-account joining come later.
 | P13 | Overlays: chat (window, live comments) and reactions drawn into the program. R21 | built 2026-12-12, check.sh green; renders in `.context/overlays/`; untried in a live meeting (real Zoom reaction callback and live frame cost unmeasured) |
 | P14 | Moderation of the overlays: queue, approve/skip, hide, word filter. R22 | built 2026-12-12, check.sh green; renders in `.context/moderation/`; untried in a live meeting (see the R22 status for the keyboard and popover-field caveats) |
 | P15 | Home row starts with camera and mic; every launch starts with no layout, no auto-record, share off. R23 | built 2026-12-12, check.sh green; render `scripts/render/tiles.sh` into `.context/dock/` |
+| P16 | Settings > Studio, the lite Recording pop-out, links without lime. R24 | built 2026-12-13, check.sh green; renders `.context/dock/`; not tried live. Pure: `StudioStartRules` (`StartingShot`, `StudioSettingsRules`, `RecordLiteRules`). Switchers capped at their offered width (R24.9, `SegmentedMath.rowWidth`) |
 | P19 | Microphone bar under Home's live preview. R27 | built 2026-12-13, check.sh green; not tried live. Pure: `MicBarRules`; view `HomeMicBar.swift` (`MicBarView`, `LiveMicBar`); `HomeView.syncMicBar` starts and stops the shared `MicLevelMonitor`. Render: `scripts/render/tiles.sh` |
 | P9 | Join a meeting from Home. R17 | **hidden until the Marketplace approval (R17.7, `JoinFeature.isEnabled`)**; built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |

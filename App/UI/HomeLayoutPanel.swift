@@ -153,7 +153,7 @@ struct HomeLayoutPanel: View {
             Label(title, systemImage: symbol).font(.system(size: 12))
         }
         .buttonStyle(.plain)
-        .foregroundStyle(Brand.text)
+        .foregroundStyle(Brand.link)
         .help(help)
     }
 }

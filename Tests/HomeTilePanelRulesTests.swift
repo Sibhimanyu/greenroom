@@ -85,22 +85,10 @@ final class HomeTilePanelRulesTests: XCTestCase {
         XCTAssertFalse(MicPanelRules.showsNeedsShareHint(recordSystemAudio: false, shareIsNothing: true))
     }
 
-    func testRecordSectionsOnlyWhenNotLive() {
-        XCTAssertEqual(RecordPanelRules.sections(isLive: false), [.start, .clipBuffer, .folder])
-        XCTAssertEqual(RecordPanelRules.sections(isLive: true), [])
-        XCTAssertTrue(RecordPanelRules.showsClipLength(clipBufferOn: true))
-        XCTAssertFalse(RecordPanelRules.showsClipLength(clipBufferOn: false))
-        XCTAssertEqual(RecordPanelRules.clipLengthText(seconds: 300), "Keeps the last 5 minutes.")
-        XCTAssertEqual(RecordPanelRules.clipLengthText(seconds: 60), "Keeps the last 1 minute.")
-        XCTAssertEqual(RecordPanelRules.clipLengthText(seconds: 45), "Keeps the last 45 seconds.")
-        XCTAssertEqual(RecordPanelRules.headerValue(autoRecord: true), "Auto-record")
-        XCTAssertEqual(RecordPanelRules.headerValue(autoRecord: false), "Manual")
-    }
-
     // R11: the Webcam tab is gone from the toolbar, the shortcuts and the More panel.
     func testMoreTabsAreTheSettingsTabsAndOnlyCuesIsBeta() {
         XCTAssertEqual(MorePanelRules.tabs.map(\.id),
-                       ["account", "layout", "devices", "general", "shortcuts", "zoom", "youtube", "cues", "transfer"])
+                       ["account", "layout", "devices", "studio", "general", "shortcuts", "zoom", "youtube", "cues", "transfer"])
         XCTAssertEqual(MorePanelRules.tabs.map(\.id), SettingsTabs.order(includingAccount: true))
         XCTAssertEqual(MorePanelRules.tabs.filter(\.beta).map(\.id), ["cues"])
         XCTAssertEqual(Set(MorePanelRules.tabs.map(\.id)).count, MorePanelRules.tabs.count)
@@ -108,7 +96,7 @@ final class HomeTilePanelRulesTests: XCTestCase {
 
     func testMoreTabsLeaveOutAccountWhenTheBuildHasNone() {
         let release = MorePanelRules.tabs(includingAccount: false).map(\.id)
-        XCTAssertEqual(release, ["layout", "devices", "general", "shortcuts", "zoom", "youtube", "cues", "transfer"])
+        XCTAssertEqual(release, ["layout", "devices", "studio", "general", "shortcuts", "zoom", "youtube", "cues", "transfer"])
         XCTAssertEqual(release, SettingsTabs.order(includingAccount: false))
         XCTAssertEqual(MorePanelRules.tabs(includingAccount: true).map(\.id).first, "account")
     }

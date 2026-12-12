@@ -1781,6 +1781,25 @@ final class CoordinatorController: ObservableObject {
     @Published var overlaySettings = OverlaySettings() {
         didSet { if oldValue != overlaySettings { overlaySettingsChanged(from: oldValue) } }
     }
+    /// R24.1: the shot a recording starts on. Applied when the program is made; while no meeting runs, the live
+    /// program follows it at once (so Home's pick shows in the Shots panel); during one it only changes the next.
+    @Published var startingShot: StartingShot = SavedSettings.startingShot.defaultValue {
+        didSet {
+            guard oldValue != startingShot else { return }
+            SavedSettings.startingShot.save(startingShot, to: defaults)
+            Analytics.setting("starting_shot", startingShot.rawValue)
+            if !phase.isInMeeting, program != nil { setShot(startingShot.shot) }
+        }
+    }
+    /// R24.2: the meeting gets the recording's picture too, from the start. Same rule as `startingShot`.
+    @Published var sendProgramAtStart = false {
+        didSet {
+            guard oldValue != sendProgramAtStart else { return }
+            SavedSettings.sendProgramAtStart.save(sendProgramAtStart, to: defaults)
+            Analytics.setting("send_program_at_start", on: sendProgramAtStart)
+            if !phase.isInMeeting, program != nil { setSendProgramToMeeting(sendProgramAtStart) }
+        }
+    }
     /// R22: where each chat message stands (waiting, shown, skipped, hidden, held by the filter). Main actor.
     var chatModeration = ChatModeration()
     /// Also save the meeting's chat beside the recording. Read when a recording starts.
@@ -1850,6 +1869,8 @@ final class CoordinatorController: ObservableObject {
         saveChatWithRecording = SavedSettings.saveChatWithRecording.load(from: defaults)
         saveLayersForEditing = SavedSettings.saveLayersForEditing.load(from: defaults)
         sendCameraAndScreenSeparately = SavedSettings.sendCameraAndScreenSeparately.load(from: defaults)
+        startingShot = SavedSettings.startingShot.load(from: defaults)
+        sendProgramAtStart = SavedSettings.sendProgramAtStart.load(from: defaults)
         overlaySettings = OverlaySettings(chatStyle: SavedSettings.overlayChatStyle.load(from: defaults),
                                           chatCorner: SavedSettings.overlayChatCorner.load(from: defaults),
                                           reactionsChosen: SavedSettings.overlayReactions.load(from: defaults),

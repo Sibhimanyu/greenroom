@@ -234,7 +234,7 @@ struct SharePopout: View {
                 Button(action.0, action: action.1)
                     .buttonStyle(.plain)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Brand.text)
+                    .foregroundStyle(Brand.link)
             }
         }
     }
@@ -258,7 +258,7 @@ private struct ShareWindowRow: View {
                     .lineLimit(1)
                 Spacer(minLength: 8)
                 Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(Brand.text)
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(Brand.link)
                     .opacity(selected ? 1 : 0).frame(width: 14)
             }
             .padding(.horizontal, 8)

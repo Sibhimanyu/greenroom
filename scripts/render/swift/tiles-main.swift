@@ -13,6 +13,7 @@ struct SampleRow: Identifiable { var id: String; var symbol: String }
 
 struct DockRow: View {
     let sharing: Bool
+    var autoRecord = true
     var body: some View {
         // The Look tile is gone: Camera, Mic, Share, Layout, Record, More (HomeDockRules.tiles).
         let share = SharePopoutRules.settingShared(sharing, in: ShareTarget())
@@ -26,7 +27,7 @@ struct DockRow: View {
                     case .camera: DockFace(symbol: VisibilitySymbol.camera(.everyoneAndMe).name, value: "MacBook Pro", lit: false, warn: false, meter: nil)
                     case .microphone: DockFace(symbol: "mic", value: "Mic", lit: false, warn: false, meter: nil)
                     case .layout: DockFace(symbol: "rectangle.split.2x1", value: "Teach", lit: false, warn: false, meter: nil)
-                    case .record: DockFace(symbol: "record.circle", value: "Auto-rec", lit: true, warn: false, meter: nil)
+                    case .record: DockFace(symbol: "record.circle", value: RecordLiteRules.tileLabel, lit: autoRecord, warn: false, meter: nil)
                     case .more: DockFace(symbol: "ellipsis", value: "More", lit: false, warn: false, meter: nil)
                     }
                 }.buttonStyle(DockButtonStyle())
@@ -103,6 +104,42 @@ func shoot<V: View>(_ v: V, _ file: String, dark: Bool) {
     win.orderOut(nil)
 }
 
+/// The Recording pop-out (R24.7), rebuilt from the same shared components and rules as HomeRecordPanel (which is
+/// coordinator-bound), with sample state.
+struct RecordLitePanel: View {
+    var autoRecord = true
+    var shot = StartingShot.myStage
+    var chat = false
+    var send = false
+    var separate = false
+    var body: some View {
+        HomeTilePanel(title: "Record", summary: RecordLiteRules.summary(autoRecord: autoRecord, shot: shot),
+                      value: RecordLiteRules.headerValue(shot: shot), art: DockHintVisual.record(withMeeting: autoRecord),
+                      moreTitle: "More studio settings\u{2026}", onMore: {}) {
+            HomeTileSection(title: "Starting shot") {
+                HomeTileChoiceRow(
+                    choices: StartingShot.allCases.map { HomeTileChoice(id: $0.rawValue, title: $0.title, symbol: $0.symbol, selected: $0 == shot) },
+                    tileWidth: HomeTileMetrics.tileWidth(count: StartingShot.allCases.count), labelLines: 2, pick: { _ in })
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                HomeTileToggleRow(title: "Start recording with the meeting", isOn: .constant(autoRecord))
+                HomeTileToggleRow(title: "Chat and reactions on the recording", isOn: .constant(chat))
+                HomeTileDependents(hidden: !StudioSettingsRules.offersSendToMeeting(separateChannels: separate)) {
+                    HomeTileToggleRow(title: "Send the recording\u{2019}s picture to the meeting too", isOn: .constant(send))
+                }
+            }
+            HomeTileSection(title: "Saved in") {
+                HStack(spacing: 8) {
+                    Image(systemName: "folder").font(.system(size: 13)).foregroundStyle(.secondary)
+                    Text("Documents/Greenroom").font(.system(size: 12)).lineLimit(1)
+                    Spacer(minLength: 8)
+                    Text("Show in Finder").font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.link)
+                }
+            }
+        }
+    }
+}
+
 struct MicBars: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -121,6 +158,11 @@ struct MicBars: View {
 for dark in [false, true] {
     // Spec: studio-recording R27 (sample levels only; no microphone is opened)
     shoot(MicBars(), "mic-bar", dark: dark)
+    // Spec: studio-recording R24.7 (the lite Recording pop-out and its dock tile)
+    shoot(RecordLitePanel(), "record-panel-auto", dark: dark)
+    shoot(RecordLitePanel(autoRecord: false, shot: .shareAndCamera, chat: true, send: true), "record-panel-manual-share-chat", dark: dark)
+    shoot(RecordLitePanel(autoRecord: false, separate: true), "record-panel-separate", dark: dark)
+    shoot(DockRow(sharing: true, autoRecord: false), "dock-recording-off", dark: dark)
     shoot(DockRow(sharing: true), "dock-share-on", dark: dark)
     shoot(DockRow(sharing: false), "dock-share-off", dark: dark)
     shoot(SharePanel(sharing: true), "share-panel-on", dark: dark)

@@ -59,6 +59,16 @@ enum Brand {
             : NSColor(srgbRed: 0x2F / 255, green: 0x61 / 255, blue: 0x18 / 255, alpha: 1)
     })
 
+    /// Green for LINKS and small green words on a window or pop-out (owner, 2026-12-13): `--brand-green` #2F6118 on
+    /// light (7.38), the app accent #5FA83C on dark, never the logo's lime, which `text` turns into on dark and which
+    /// read as the lime-as-text DESIGN.md forbids. #5FA83C measures about 6.4 on a dark window. Over a black
+    /// picture or scrim (a preview capsule) use `text`, whose lime is for that.
+    static let link = Color(nsColor: NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0x5F / 255, green: 0xA8 / 255, blue: 0x3C / 255, alpha: 1)
+            : NSColor(srgbRed: 0x2F / 255, green: 0x61 / 255, blue: 0x18 / 255, alpha: 1)
+    })
+
     /// The name "Greenroom" wherever it's set as a wordmark: one colour, as in
     /// the lockup (Branding/greenroom-mark). `--brand-deep` #00401C on light,
     /// white on dark. Never lime and never two-tone - DESIGN.md, Logo.

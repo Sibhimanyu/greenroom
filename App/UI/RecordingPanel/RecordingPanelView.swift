@@ -424,7 +424,7 @@ extension RecordingPanelView {
                     if s.chat.offersShowAll {
                         Button("Show all") { model.actions.chatShowAll() }
                             .buttonStyle(.plain).font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Brand.text)
+                            .foregroundStyle(Brand.link)
                             .help("Put every waiting message on the recording")
                     }
                 }
@@ -559,7 +559,7 @@ extension RecordingPanelView {
 }
 
 /// R22.4: the owner's own words: a small list, each with a remove button, and a field to add one.
-private struct FilterWordsEditor: View {
+struct FilterWordsEditor: View {
     let words: [String]
     let commit: ([String]) -> Void
     @State private var draft = ""

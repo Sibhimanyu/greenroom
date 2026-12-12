@@ -44,7 +44,7 @@ struct HomeTilePanel<Content: View>: View {
                 Button(moreTitle, action: onMore)
                     .buttonStyle(.plain)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Brand.text)
+                    .foregroundStyle(Brand.link)
             }
         }
         .padding(HomeTileMetrics.padding)
@@ -212,7 +212,7 @@ struct HomeTileListRow: View {
             HStack(spacing: 10) {
                 Image(systemName: symbol)
                     .font(.system(size: 15))
-                    .foregroundStyle(selected ? Brand.text : Color.secondary)
+                    .foregroundStyle(selected ? Brand.link : Color.secondary)
                     .frame(width: 24)
                 Text(title)
                     .font(.system(size: 12, weight: selected ? .semibold : .regular))
@@ -221,11 +221,11 @@ struct HomeTileListRow: View {
                 if let detail {
                     Text(detail)
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Brand.text)
+                        .foregroundStyle(Brand.link)
                 }
                 Image(systemName: "checkmark")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Brand.text)
+                    .foregroundStyle(Brand.link)
                     .opacity(selected ? 1 : 0)
                     .frame(width: 14)
             }

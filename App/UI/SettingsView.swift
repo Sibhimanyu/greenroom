@@ -76,6 +76,11 @@ struct SettingsView: View {
                 .tabItem { Label("Devices", systemImage: "headphones") }
                 .tag("devices")
 
+            StudioSettingsTab()
+                .settingsPageClip()
+                .tabItem { Label("Studio", systemImage: "film") }
+                .tag("studio")
+
             GeneralSettingsTab()
                 .settingsPageClip()
                 .tabItem { Label("General", systemImage: "gearshape") }

@@ -67,6 +67,15 @@ final class ZoomPeopleVideoFeed {
 
     private var book = ListenerBook<Listener>()
 
+    /// The one owner of Zoom's raw recording, shared with the audio feed (R28.1). Zoom gives raw video
+    /// and share frames to a client that is raw-recording; without it a subscribe says NoLicense.
+    private let raw: ZoomRawRecording
+    private var holdsRaw = false
+    private var rawObserver: Int?
+    private var rawRefusalLogged: String?
+
+    init(rawRecording: ZoomRawRecording) { raw = rawRecording }
+
     /// Main thread. Adds a listener; the first one starts the feed. Keep the token to remove it.
     func addListener(_ listener: Listener) -> Int {
         lock.lock()
@@ -98,8 +107,7 @@ final class ZoomPeopleVideoFeed {
         weak var feed: ZoomPeopleVideoFeed?
         var renderer: ZoomSDKRenderer?
         var subscribed = false
-        var attempts = 0
-        var gaveUp = false
+        var retryState = SubscribeRetry()
         var retry: DispatchWorkItem?
 
         init(id: UInt32, isShare: Bool, feed: ZoomPeopleVideoFeed) { self.id = id; self.isShare = isShare; self.feed = feed }
@@ -115,13 +123,18 @@ final class ZoomPeopleVideoFeed {
     private var people: [UInt32: Track] = [:]
     private var share: Track?
     private var started = false
+    /// Who had a camera on at the last `sync`, to see a camera turn on (R28.2).
+    private var lastCameraOn: Set<UInt32> = []
 
     // Shared with the SDK threads.
     private let lock = NSLock()
     private var running = false
     private var pool: CVPixelBufferPool?
     private var poolSize = (width: 0, height: 0)
-    private var loggedPadding = false
+    /// Per source (user id; the share's source id with bit 32 set): the size of the last frame, and
+    /// the sources whose dropped frames were already said (R28.4).
+    private var frameSizes: [UInt64: (width: Int, height: Int)] = [:]
+    private var droppedLogged: Set<UInt64> = []
 
     var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return running }
 
@@ -129,8 +142,47 @@ final class ZoomPeopleVideoFeed {
     private func start() {
         guard !started else { return }
         started = true
-        lock.lock(); running = true; lock.unlock()
+        lock.lock(); running = true; frameSizes = [:]; droppedLogged = []; lock.unlock()
         Self.note("on.")
+        // R28.1: raw video needs a raw recording, so the feed asks for it itself (shared with the audio
+        // feed). The director's previews work before the owner presses record.
+        ensureRawRecording()
+        if rawObserver == nil {
+            rawObserver = raw.observe { [weak self] on in
+                guard let self, self.started, on else { return }
+                // Someone else (the audio feed) started it: everything refused can go again now.
+                Self.note("raw recording is on; asking again for everyone refused.")
+                self.retryRefused()
+            }
+        }
+    }
+
+    /// Main thread. Holds the raw recording for the video, logging each change of answer once.
+    @discardableResult
+    private func ensureRawRecording() -> Bool {
+        if holdsRaw { return true }
+        if let refused = raw.acquire(.video) {
+            let why = "\(refused.stage) \(ZoomMeetingSDKClient.errorName(refused.error)) = \(refused.error.rawValue)"
+            if rawRefusalLogged != why {
+                rawRefusalLogged = why
+                Self.note("no raw recording for the video (\(why)); will ask again.")
+            }
+            return false
+        }
+        holdsRaw = true
+        rawRefusalLogged = nil
+        Self.note("holding the raw recording for video.")
+        return true
+    }
+
+    /// R28.2: raw recording came on, or the camera did: every refused track starts its quick schedule again, now.
+    private func retryRefused() {
+        for track in Array(people.values) + (share.map { [$0] } ?? []) where !track.subscribed {
+            if track.retryState.trigger() || track.renderer == nil {
+                track.retry?.cancel()
+                subscribe(track, tier: PeopleRules.tier(count: people.count))
+            }
+        }
     }
 
     /// Main thread. Stops the feed for everyone and forgets every listener (the meeting ended). Safe to call
@@ -143,13 +195,19 @@ final class ZoomPeopleVideoFeed {
         people = [:]
         if let share { release(share) }
         share = nil
+        lastCameraOn = []
+        if let token = rawObserver { raw.stopObserving(token); rawObserver = nil }
+        if holdsRaw { holdsRaw = false; raw.release(.video) }
         Self.note("off: renderers destroyed.")
     }
 
     /// Main thread. One renderer for each of `people` (the local user left out)
     /// and one for the share's source, none when nil; the rest are destroyed.
-    func sync(people wanted: [UInt32], shareSourceID: UInt32?) {
+    func sync(people wanted: [UInt32], shareSourceID: UInt32?, cameraOn: Set<UInt32> = []) {
         guard started else { return }
+        // R28.2: a camera turning on is a reason to ask again for a person Zoom refused.
+        let newlyOn = cameraOn.subtracting(lastCameraOn)
+        lastCameraOn = cameraOn
         let me = ZoomSDK.shared().getMeetingService()?.getMeetingActionController().getMyself()?.getUserID()
         let others = Set(wanted).subtracting(me.map { [$0] } ?? [])
         let tier = PeopleRules.tier(count: others.count)
@@ -159,6 +217,11 @@ final class ZoomPeopleVideoFeed {
         }
         for id in others.sorted() {
             if let track = people[id] {
+                if !track.subscribed, newlyOn.contains(id), track.retryState.trigger() {
+                    Self.note("user \(id): camera on; asking again.")
+                    track.retry?.cancel()
+                    subscribe(track, tier: tier)
+                }
                 if track.subscribed, track.renderer?.getResolution() != tier.zoomResolution {
                     let r = track.renderer?.setResolution(tier.zoomResolution)
                     Self.note("user \(id): size -> \(tier) (\(r.map { ZoomMeetingSDKClient.errorName($0) } ?? "no renderer")).")
@@ -185,6 +248,9 @@ final class ZoomPeopleVideoFeed {
     private func subscribe(_ track: Track, tier: PeopleTier) {
         track.retry = nil
         guard started, track.isShare ? share === track : people[track.id] === track else { return }
+        // R28.1: with no raw recording a subscribe says NoLicense; try to hold it first (it may have been refused
+        // earlier, say a participant the host has not allowed yet).
+        _ = ensureRawRecording()
         guard let controller = ZoomSDK.shared().getRawDataController() else {
             refuse(track, tier: tier, why: "no raw data controller"); return
         }
@@ -203,29 +269,35 @@ final class ZoomPeopleVideoFeed {
         let r = renderer.subscribe(track.id, rawDataType: track.isShare ? ZoomSDKRawDataType_Share : ZoomSDKRawDataType_Video)
         if r == ZoomSDKError_Success {
             track.subscribed = true
-            Self.note("\(Self.label(track)): subscribed at \(wish).")
+            let wasRefused = track.retryState.succeeded()
+            Self.note("\(Self.label(track)): subscribed at \(wish)\(wasRefused ? " (after being refused)" : "") (raw recording \(raw.isRunning ? "on" : "off")).")
+            // R28.4: say so when a subscription that succeeded brings no picture.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self, weak track] in
+                guard let self, let track, track.subscribed, track.renderer != nil else { return }
+                self.lock.lock(); let got = self.frameSizes[Self.key(track)] != nil; self.lock.unlock()
+                if !got { Self.note("\(Self.label(track)): subscribed 6 s ago, no frame yet.") }
+            }
         } else {
             refuse(track, tier: tier, why: "subscribe \(ZoomMeetingSDKClient.errorName(r)) = \(r.rawValue)")
         }
     }
 
-    /// A refusal: wait and ask again, up to the limit, then say so once.
+    /// A refusal (R28.2): ask again soon, then slowly, and never give up for good. Each new reason, and
+    /// the move to the slow schedule, is said once; the listeners hear of the refusal once.
     private func refuse(_ track: Track, tier: PeopleTier, why: String) {
-        track.attempts += 1
-        Self.note("\(Self.label(track)): refused (\(why)), attempt \(track.attempts) of \(PeopleRules.retryLimit + 1).")
-        if track.attempts > PeopleRules.retryLimit {
-            guard !track.gaveUp else { return }
-            track.gaveUp = true
-            listeners.forEach { $0.onRefused?(track.id, why) }
-            return
+        let verdict = track.retryState.failed(why: why)
+        if verdict.logIt {
+            let wait = Int(verdict.wait)
+            Self.note("\(Self.label(track)): refused (\(why)); asking again in \(wait) s, and after that whenever raw recording or the camera turns on.")
         }
+        if verdict.reportRefusal { listeners.forEach { $0.onRefused?(track.id, why) } }
         let work = DispatchWorkItem { [weak self, weak track] in
             guard let self, let track else { return }
             let now = PeopleRules.tier(count: self.people.count)
             self.subscribe(track, tier: now)
         }
         track.retry = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + .seconds(PeopleRules.retryWaitSeconds), execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + verdict.wait, execute: work)
     }
 
     private func release(_ track: Track) {
@@ -237,6 +309,8 @@ final class ZoomPeopleVideoFeed {
         track.renderer = nil
         track.subscribed = false
     }
+
+    private static func key(_ track: Track) -> UInt64 { track.isShare ? (UInt64(1) << 32) | UInt64(track.id) : UInt64(track.id) }
 
     private static func label(_ track: Track) -> String { track.isShare ? "share \(track.id)" : "user \(track.id)" }
 
@@ -250,19 +324,25 @@ final class ZoomPeopleVideoFeed {
     fileprivate func receive(_ data: ZoomSDKYUVRawDataI420?, from track: Track) {
         guard isRunning, let data, let y = data.getYBuffer(), let u = data.getUBuffer(), let v = data.getVBuffer() else { return }
         let width = Int(data.getStreamWidth()), height = Int(data.getStreamHeight())
-        guard width > 0, height > 0 else { listeners.forEach { $0.onDropped?(track.id) }; return }
+        guard width > 0, height > 0 else { dropped(track, "zero size"); return }
         // The header (ZoomSDKRenderer.h) has no stride or linesize accessor, only `getBufferLen`, so a
         // padded frame can only be told apart by its length. Refuse it rather than copy it skewed.
         guard DirectorRules.i420IsTightlyPacked(width: width, height: height, bufferLength: Int(data.getBufferLen())) else {
-            if !loggedPadding {
-                loggedPadding = true
-                Self.note("frame \(width)x\(height) has buffer length \(data.getBufferLen()), not tightly packed; dropped.")
-            }
-            listeners.forEach { $0.onDropped?(track.id) }; return
+            dropped(track, "frame \(width)x\(height) has buffer length \(data.getBufferLen()), not tightly packed")
+            return
         }
         let arrival = CMClockGetTime(CMClockGetHostTimeClock())
 
+        // R28.4: the first frame of each source, and each change of size, with its size.
         lock.lock()
+        let previous = frameSizes[Self.key(track)]
+        if previous?.width != width || previous?.height != height {
+            frameSizes[Self.key(track)] = (width, height)
+            let first = previous == nil
+            lock.unlock()
+            Self.note("\(Self.label(track)): \(first ? "first frame" : "frame size now") \(width)x\(height) (buffer \(data.getBufferLen()) bytes).")
+            lock.lock()
+        }
         if pool == nil || poolSize.width != width || poolSize.height != height {
             var made: CVPixelBufferPool?
             let attributes: [CFString: Any] = [
@@ -279,7 +359,7 @@ final class ZoomPeopleVideoFeed {
 
         var buffer: CVPixelBuffer?
         guard let source, CVPixelBufferPoolCreatePixelBuffer(nil, source, &buffer) == kCVReturnSuccess, let buffer else {
-            listeners.forEach { $0.onDropped?(track.id) }; return
+            dropped(track, "no pixel buffer for \(width)x\(height)"); return
         }
         CVPixelBufferLockBaseAddress(buffer, [])
         Self.copyPlane(from: y, width: width, rows: height, into: buffer, plane: 0)
@@ -291,6 +371,13 @@ final class ZoomPeopleVideoFeed {
         let frame = PeopleFrame(userID: track.id, isShare: track.isShare, pixelBuffer: buffer,
                                 hostTime: arrival, width: width, height: height)
         for l in listeners { l.onFrame?(frame) }
+    }
+
+    /// A frame that could not be used: said once per source with why, then counted by the listeners.
+    private func dropped(_ track: Track, _ why: String) {
+        lock.lock(); let first = droppedLogged.insert(Self.key(track)).inserted; lock.unlock()
+        if first { Self.note("\(Self.label(track)): frame dropped, \(why).") }
+        listeners.forEach { $0.onDropped?(track.id) }
     }
 
     private static func copyPlane(from source: UnsafeMutablePointer<CChar>, width: Int, rows: Int, into buffer: CVPixelBuffer, plane: Int) {

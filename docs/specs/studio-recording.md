@@ -103,8 +103,8 @@ pair them. The owner's own camera and screen stay in `<take> layers/`.
 - R6.1. Each person is asked for at `PeopleRules.tier(count:)`: 720p for up to 4 people,
   360p above that (starting values, confirmed by P0).
 - R6.2. The share is asked for at 1080p.
-- R6.3. If Zoom refuses a subscribe, the track is retried at most 3 times, 8 s apart, then
-  given up for the take and logged once.
+- R6.3. If Zoom refuses a subscribe, the track is retried 3 times 8 s apart, then slowly and without end
+  (R28.2); the refusal is logged once.
 
 ### R7. The share track
 - R7.1. One share track per take. When a share starts, its frames go into `share.mp4`; when no
@@ -486,6 +486,43 @@ no-camera fallback, saved values kept), `SavedSettingsTests` (auto-record). Rend
 Status (2026-12-13, P19): built; tests `MicBarRulesTests`; render `scripts/render/tiles.sh` (mic-bar-*.png, sample
 levels only). Not tried live.
 
+### R28. Raw video and shares for the people feed (first live test, 2026-12-13)
+
+First live test: the second person's camera showed in the Meeting window (the SDK's own video elements) but
+the recorder's Shots, control room and program showed only a name card, and their share appeared nowhere.
+The log: "Raw video licence (in meeting): no (NoLicense = 21)"; every raw subscribe refused with NoLicense
+four times in 24 s, a minute before raw recording started (it started with the take, via the meeting audio),
+then the feed never asked again. The SDK headers (`ZoomSDKRenderer.h`, `ZoomSDKRawDataController.h`,
+`ZoomSDKMeetingRecordController.h`) say only that `subscribe` returns an error otherwise and that
+`hasRawDataLicense` answers the licence; they do not say raw recording unlocks raw video. That link
+(without the licence, a raw-recording client may receive raw data) is Zoom's documented route and is the
+working hypothesis; the next live test confirms or refutes it.
+
+- R28.1. One owner of Zoom's raw recording (`ZoomRawRecording`, ledger `RawRecordingLedger`). The meeting
+  audio feed and the people video feed each hold it while they run; Zoom is asked to start it for the first
+  holder and to stop it when the last lets go, so neither feed stopping stops the other. The people feed holds
+  it as soon as it turns on, so the director's previews work before the owner presses record (Zoom then shows
+  its "being recorded" notice from that moment). A participant follows R16: the feed only runs once the
+  host allowed it, and a refusal to start is logged and asked again later.
+- R28.2. A refused subscribe never gives up for good (`SubscribeRetry`): three tries 8 s apart, then slower
+  (16, 32, 60 s, staying at 60 s). It starts over, at once, when the raw recording turns on or the person's
+  camera turns on. Each new reason and the move to the slow schedule is logged once; the listeners' `onRefused`
+  fires once until a subscribe succeeds. (Replaces R6.3's "given up for the take".)
+- R28.3. Another person's share is found by asking Zoom as well as by its event: `ShareViewer.reconcile()`
+  (once a second, from the Meeting controls' tick, the director tick and the probe) reads
+  `getViewableSharingUserList` / `getSharingSourceInfoList`, adds sources never announced and drops ones no
+  longer listed (`ShareReconcile`), and re-wires the share delegate if something replaced it. The share's
+  renderer subscribes with the share SOURCE id and `ZoomSDKRawDataType_Share` (unchanged). On this branch the
+  share viewer is unchanged from main apart from the two own-share callbacks; no "otherBegin" line exists in
+  any earlier log either, so remote shares have never been seen to work in this app.
+- R28.4. Log lines (`Greenroom-video.log`, owner lines also in the session log): `Raw recording owner: ...`
+  (who holds it, started, stopped), `People video: user N / share N: subscribed at ... (raw recording on|off)`,
+  `refused (why) ...` once per reason, `first frame WxH` per source and `frame size now`, `frame dropped, why`
+  once per source (stride, no buffer), `subscribed 6 s ago, no frame yet`, and in `Share view:` the
+  `found by asking Zoom` / `gone from Zoom's list` lines.
+
+Status (2026-12-13, P20): built, check.sh green (`RawDataRulesTests`); needs a live meeting.
+
 ## Zoom dependencies (2026-12-11)
 
 What waits on Zoom, and what does not. Owner decision: build everything now; sign-in and
@@ -519,6 +556,7 @@ cross-account joining come later.
 | P13 | Overlays: chat (window, live comments) and reactions drawn into the program. R21 | built 2026-12-12, check.sh green; renders in `.context/overlays/`; untried in a live meeting (real Zoom reaction callback and live frame cost unmeasured) |
 | P14 | Moderation of the overlays: queue, approve/skip, hide, word filter. R22 | built 2026-12-12, check.sh green; renders in `.context/moderation/`; untried in a live meeting (see the R22 status for the keyboard and popover-field caveats) |
 | P15 | Home row starts with camera and mic; every launch starts with no layout, no auto-record, share off. R23 | built 2026-12-12, check.sh green; render `scripts/render/tiles.sh` into `.context/dock/` |
+| P20 | Raw video and remote shares for the people feed: one raw-recording owner, retry that never gives up, shares found by asking. R28 | built 2026-12-13, check.sh green; **needs a live meeting** (the NoLicense link to raw recording is a hypothesis). Pure: `RawRecordingLedger`, `SubscribeRetry`, `ShareReconcile` in `App/Zoom/RawDataRules.swift` |
 | P19 | Microphone bar under Home's live preview. R27 | built 2026-12-13, check.sh green; not tried live. Pure: `MicBarRules`; view `HomeMicBar.swift` (`MicBarView`, `LiveMicBar`); `HomeView.syncMicBar` starts and stops the shared `MicLevelMonitor`. Render: `scripts/render/tiles.sh` |
 | P9 | Join a meeting from Home. R17 | **hidden until the Marketplace approval (R17.7, `JoinFeature.isEnabled`)**; built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |

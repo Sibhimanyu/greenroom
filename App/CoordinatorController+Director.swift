@@ -161,7 +161,10 @@ extension CoordinatorController {
             directorFeedToken = feed.addListener(mine)
         }
         let others = roster.filter { !$0.isMyself }
-        feed.sync(people: others.map(\.id), shareSourceID: zoomChatClient.shareViewer.current?.sourceID)
+        // R28.3: ask Zoom who shares, not only wait for its event (a share whose event never came is still found).
+        zoomChatClient.shareViewer.reconcile()
+        feed.sync(people: others.map(\.id), shareSourceID: zoomChatClient.shareViewer.current?.sourceID,
+                  cameraOn: Set(others.filter(\.videoOn).map(\.id)))
         program.setPeople(onCamera: others.filter(\.videoOn).map(\.id),
                           names: Dictionary(others.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
                           ownerName: roster.first(where: \.isMyself)?.name ?? "You")

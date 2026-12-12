@@ -17,9 +17,7 @@ struct HandsUpContent: Equatable {
 }
 
 struct HandsUpActions {
-    var admit: (UInt32) -> Void = { _ in }
     var deny: (UInt32) -> Void = { _ in }
-    var admitAll: () -> Void = {}
     var lower: (UInt32) -> Void = { _ in }
     var askToUnmute: (UInt32) -> Void = { _ in }
 }
@@ -64,27 +62,8 @@ struct HandsUpPanel: View {
     }
 
     private var waitingSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header("Waiting room (\(content.waiting.count))",
-                   trailing: content.waiting.count > 1 ? ("Admit all", actions.admitAll) : nil)
-            ForEach(content.waiting) { person in
-                HStack(spacing: 10) {
-                    Avatar(name: person.name)
-                    Text(person.name).font(.system(size: 13)).lineLimit(1)
-                    Spacer(minLength: 4)
-                    if content.canDeny {
-                        pill("Deny", fill: MeetingTheme.raised) { actions.deny(person.id) }
-                            .accessibilityLabel("Deny \(person.name)")
-                    }
-                    pill("Admit", fill: Color(nsColor: NSColor(srgbRed: 0x0E / 255, green: 0x71 / 255, blue: 0xEB / 255, alpha: 1))) {
-                        actions.admit(person.id)
-                    }
-                    .accessibilityLabel("Admit \(person.name)")
-                }
-                .padding(.horizontal, 16).frame(height: 46)
-            }
-            Rectangle().fill(MeetingTheme.hairline).frame(height: 1).padding(.top, 6).padding(.horizontal, 12)
-        }
+        WaitingRoomSection(model: .shared, shown: content.waiting, everyone: content.waiting,
+                           canDeny: content.canDeny, onDeny: actions.deny)
     }
 
     private func handRow(_ position: Int, _ hand: HandRow) -> some View {

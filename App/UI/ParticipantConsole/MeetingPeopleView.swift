@@ -56,9 +56,7 @@ struct MeetingParticipantsContent: Equatable {
 
 struct MeetingParticipantsActions {
     var select: (UInt32) -> Void = { _ in }
-    var admit: (UInt32) -> Void = { _ in }
     var deny: (UInt32) -> Void = { _ in }
-    var admitAll: () -> Void = {}
     var invite: () -> Void = {}
     var muteAll: () -> Void = {}
     var askAllToUnmute: () -> Void = {}
@@ -147,27 +145,8 @@ struct MeetingParticipantsPanel: View {
     }
 
     private var waitingSection: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            sectionHeader("Waiting room (\(waiting.count))",
-                          trailing: content.waiting.count > 1 ? ("Admit all", actions.admitAll) : nil)
-            ForEach(waiting) { person in
-                HStack(spacing: 10) {
-                    Avatar(name: person.name)
-                    Text(person.name).font(.system(size: 13)).lineLimit(1)
-                    Spacer(minLength: 4)
-                    if content.canDeny {
-                        pill("Deny", fill: MeetingTheme.raised) { actions.deny(person.id) }
-                            .accessibilityLabel("Deny \(person.name)")
-                    }
-                    pill("Admit", fill: Color(nsColor: NSColor(srgbRed: 0x0E / 255, green: 0x71 / 255, blue: 0xEB / 255, alpha: 1))) {
-                        actions.admit(person.id)
-                    }
-                    .accessibilityLabel("Admit \(person.name)")
-                }
-                .padding(.horizontal, 16).frame(height: 46)
-            }
-            divider
-        }
+        WaitingRoomSection(model: .shared, shown: waiting, everyone: content.waiting,
+                           canDeny: content.canDeny, onDeny: actions.deny)
     }
 
     /// The hairline that closes a section.
@@ -367,9 +346,7 @@ final class MeetingPeopleView: NSView {
     typealias WaitingRow = MeetingWaitingRow
 
     var onSelect: ((UInt32) -> Void)?
-    var onAdmit: ((UInt32) -> Void)?
     var onDeny: ((UInt32) -> Void)?
-    var onAdmitAll: (() -> Void)?
     var onInvite: (() -> Void)?
     var onMuteAll: (() -> Void)?
     var onAskAllToUnmute: (() -> Void)?
@@ -401,9 +378,7 @@ final class MeetingPeopleView: NSView {
         super.init(frame: frameRect)
         let actions = MeetingParticipantsActions(
             select: { [weak self] in self?.onSelect?($0) },
-            admit: { [weak self] in self?.onAdmit?($0) },
             deny: { [weak self] in self?.onDeny?($0) },
-            admitAll: { [weak self] in self?.onAdmitAll?() },
             invite: { [weak self] in self?.onInvite?() },
             muteAll: { [weak self] in self?.onMuteAll?() },
             askAllToUnmute: { [weak self] in self?.onAskAllToUnmute?() },

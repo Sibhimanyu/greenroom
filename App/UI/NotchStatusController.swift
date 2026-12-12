@@ -38,6 +38,7 @@ final class NotchStatusModel: ObservableObject {
     var onUpload: ((UUID) -> Void)?
     var onNotNow: ((UUID) -> Void)?
     var onPromptCancel: ((UUID) -> Void)?
+    var onPromptAlso: ((UUID) -> Void)?
     var onToastTap: ((UUID) -> Void)?
 }
 
@@ -56,6 +57,7 @@ final class NotchStatusController {
         var onUpload: () -> Void
         var onDismiss: () -> Void
         var onCancel: (() -> Void)?
+        var onAlso: (() -> Void)?
         /// What an unattended end (timeout, removal unanswered) does: Cancel when there is one.
         var unattended: () -> Void { onCancel ?? onDismiss }
     }
@@ -90,6 +92,7 @@ final class NotchStatusController {
         model.onUpload = { [weak self] id in self?.answerPrompt(id, upload: true) }
         model.onNotNow = { [weak self] id in self?.answerPrompt(id, upload: false) }
         model.onPromptCancel = { [weak self] id in self?.answerPrompt(id, cancel: true) }
+        model.onPromptAlso = { [weak self] id in self?.answerPrompt(id, also: true) }
         model.onToastTap = { [weak self] id in self?.tapToast(id) }
         // A permission dialog takes the app out of front mid-morph, and the
         // spring can freeze half drawn. Land it again once focus moves.
@@ -259,14 +262,15 @@ final class NotchStatusController {
     /// prompt's handlers are dropped without running; the new one takes its place
     /// at the front when the old one had the floor.
     func replacePrompt(_ oldID: UUID?, with prompt: IslandPrompt,
-                       onUpload: @escaping () -> Void, onDismiss: @escaping () -> Void) {
+                       onUpload: @escaping () -> Void, onDismiss: @escaping () -> Void,
+                       onAlso: (() -> Void)? = nil) {
         var hadFloor = false
         if let oldID {
             hadFloor = queue.current?.id == oldID
             queue.remove { $0.id == oldID }
             prompts[oldID] = nil
         }
-        prompts[prompt.id] = PromptHandlers(onUpload: onUpload, onDismiss: onDismiss)
+        prompts[prompt.id] = PromptHandlers(onUpload: onUpload, onDismiss: onDismiss, onAlso: onAlso)
         if hadFloor { queue.enqueueFirst(.prompt(prompt)) } else { queue.enqueue(.prompt(prompt)) }
         if !retracting { queue.promote() }
         refresh()
@@ -304,12 +308,13 @@ final class NotchStatusController {
         refresh()
     }
 
-    private func answerPrompt(_ id: UUID, upload: Bool = false, cancel: Bool = false) {
+    private func answerPrompt(_ id: UUID, upload: Bool = false, cancel: Bool = false, also: Bool = false) {
         guard queue.finish(id) else { return }
         let handlers = prompts.removeValue(forKey: id)
         releaseEsc(for: [id])
         afterFinish()
         if cancel { (handlers?.onCancel ?? handlers?.onDismiss)?() }
+        else if also { handlers?.onAlso?() }
         else if upload { handlers?.onUpload() } else { handlers?.onDismiss() }
     }
 
@@ -884,9 +889,10 @@ private struct NotchPillView: View {
         let confirm = prompt.style == .confirm
         let request = prompt.style == .request
         let warning = prompt.style == .warning
-        let tint: Color = confirm ? Color(nsColor: .systemRed) : Brand.net
+        let waiting = prompt.style == .waiting
+        let tint: Color = confirm ? Color(nsColor: .systemRed) : (waiting ? Brand.fill : Brand.net)
         return HStack(spacing: 12) {
-            Image(systemName: confirm ? "phone.down.fill" : (request ? "record.circle" : (warning ? "mic.slash.fill" : "play.rectangle.fill")))
+            Image(systemName: confirm ? "phone.down.fill" : (request ? "record.circle" : (warning ? "mic.slash.fill" : (waiting ? "person.crop.circle.badge.clock" : "play.rectangle.fill"))))
                 .font(.system(size: confirm ? 22 : 26))
                 .foregroundStyle(tint)
                 .frame(width: 32)
@@ -920,6 +926,16 @@ private struct NotchPillView: View {
                     .background(Color.white.opacity(0.14), in: Capsule())
             }
             .buttonStyle(.plain)
+            if let alsoTitle = prompt.alsoTitle {
+                Button { model.onPromptAlso?(prompt.id) } label: {
+                    Text(alsoTitle)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.white)
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .background(Color.white.opacity(0.14), in: Capsule())
+                }
+                .buttonStyle(.plain)
+            }
             Button { model.onUpload?(prompt.id) } label: {
                 Text(prompt.uploadTitle)
                     .font(.system(size: 12, weight: .semibold))

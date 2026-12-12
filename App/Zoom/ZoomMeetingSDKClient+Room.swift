@@ -45,6 +45,8 @@ final class RoomEvents: NSObject, ZoomSDKWaitingRoomDelegate, ZoomSDKReactionCon
     var onChange: (() -> Void)?
     /// Someone reached the waiting room (name, how many are waiting).
     var onWaitingJoin: ((WaitingPerson, Int) -> Void)?
+    /// Someone left the waiting room: admitted, or gone. Zoom's confirm for an Admit.
+    var onWaitingLeft: ((UInt32) -> Void)?
     var nameForWaiting: (UInt32) -> String? = { _ in nil }
 
     static func log(_ message: String) { ZoomMeetingSDKClient.videoLog("Room: \(message)") }
@@ -82,6 +84,7 @@ final class RoomEvents: NSObject, ZoomSDKWaitingRoomDelegate, ZoomSDKReactionCon
 
     func onUserLeftWaitingRoom(_ userid: UInt32) {
         waiting.left(userid)
+        onWaitingLeft?(userid)
         onChange?()
     }
 

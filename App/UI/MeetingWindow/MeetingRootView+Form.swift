@@ -95,18 +95,13 @@ extension MeetingRootView {
             self?.selected = id
             self?.selectionChanged()
         }
-        // The waiting room's three answers, and the footer's two room-wide ones.
+        // The waiting room's Deny (Admit and Admit all are WaitingRoomSection's), and the footer's two room-wide ones.
         // Each is `perform`: one definition, one log line, one redraw.
-        peopleView.onAdmit = { [weak self] id in
-            let name = self?.waiting.first { $0.id == id }?.name ?? "them"
-            Self.perform("Admitted \(name)") { $0.admitFromWaitingRoom(userID: id) }
-        }
         peopleView.onDeny = { [weak self] id in
             let name = self?.waiting.first { $0.id == id }?.name ?? "them"
             Self.perform("Denied \(name)") { $0.denyWaiting(userID: id) }
         }
         peopleView.onInvite = { [weak self] in self?.controls?.copyInviteLink() }
-        peopleView.onAdmitAll = { Self.perform("Admitted everyone waiting") { $0.admitEveryoneWaiting() } }
         peopleView.onMuteAll = { Self.perform("Muted everyone") { $0.muteEveryone() } }
         peopleView.onAskAllToUnmute = { Self.perform("Asked everyone to unmute") { $0.askEveryoneToUnmute() } }
         // A row's hover Mute and "...", and the footer's "...": the shared lists.

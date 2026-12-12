@@ -97,10 +97,8 @@ enum PeoplePopOutController {
             guard id != myID else { return }
             controls?.openPeopleInWindow()
         }
-        view.onAdmit = { id in act { $0.admitFromWaitingRoom(userID: id) }() }
         view.onDeny = { id in act { $0.denyWaiting(userID: id) }() }
         view.onInvite = { [weak controls] in controls?.copyInviteLink() }
-        view.onAdmitAll = act { $0.admitEveryoneWaiting() }
         view.onMuteAll = act { $0.muteEveryone() }
         view.onAskAllToUnmute = act { $0.askEveryoneToUnmute() }
         // A person's controls and the host's switches: the same lists as everywhere.

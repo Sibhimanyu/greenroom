@@ -468,9 +468,7 @@ enum MeetingViewWindows {
         content.onPickShare = { client.shareViewer.pick($0); tick() }
         content.onUseMeetingWindow = { useMeetingWindow() }
         content.handsActions = HandsUpActions(
-            admit: { id in perform("Admitted \(name(of: id))") { $0.admitFromWaitingRoom(userID: id) } },
             deny: { id in perform("Denied \(name(of: id))") { $0.denyWaiting(userID: id) } },
-            admitAll: { perform("Admitted everyone waiting") { $0.admitEveryoneWaiting() } },
             lower: { id in perform("Lowered \(name(of: id))\u{2019}s hand") { $0.lowerHand(userID: id) } },
             askToUnmute: { id in perform("Asked \(name(of: id)) to unmute") { $0.setMuted(false, userID: id) } })
         // A person's controls: the same list as the Meeting window's drawer
@@ -482,9 +480,7 @@ enum MeetingViewWindows {
                 guard let content else { return }
                 showPersonMenu(ParticipantActionRunner.menu(userID: id, client: client, surface: surface), in: content)
             },
-            admit: { id in perform("Admitted \(name(of: id))") { $0.admitFromWaitingRoom(userID: id) } },
             deny: { id in perform("Denied \(name(of: id))") { $0.denyWaiting(userID: id) } },
-            admitAll: { perform("Admitted everyone waiting") { $0.admitEveryoneWaiting() } },
             invite: { copyInvite() },
             muteAll: { perform("Muted everyone") { $0.muteEveryone() } },
             askAllToUnmute: { perform("Asked everyone to unmute") { $0.askEveryoneToUnmute() } },

@@ -852,7 +852,7 @@ struct HomeView: View {
             HomeScreenPanel(coordinator: coordinator, displays: displays, windows: windows,
                             gone: shareGone, permissionMissing: problem("screen"), value: shareValue,
                             cameraCount: cameras.count,
-                            more: { shareOpen = false; openCameraSettings() },
+                            more: { shareOpen = false; openSettingsTab(SettingsTabs.shareID) },
                             close: { shareOpen = false })
         }
         // The panel explains itself, so no hover card.
@@ -1506,8 +1506,6 @@ struct HomeView: View {
         }
     }
 
-    /// The camera look lives in Layouts now: the camera piece, selected.
-    private func openCameraSettings() { openSettingsTab(SettingsTabs.cameraLookID) }
 
     /// Settings on the named tab (`SettingsTabs`), e.g. "devices".
     private func openSettingsTab(_ tab: String) {

@@ -31,6 +31,7 @@ extension CoordinatorController {
         program = made
         wireChannelEvents()
         wireOverlays(to: made)
+        stage.onSharedWindowClosed = { [weak self] in self?.sharedWindowClosed() }
         // R24.1: a meeting starts on the saved starting shot (My stage until chosen).
         shot = startingShot.shot
         made.setShot(shot, fades: directorFades)
@@ -53,6 +54,9 @@ extension CoordinatorController {
         program?.stop()
         program = nil
         shot = .myStage
+        pendingShotReason = nil
+        shareEndWatch = ShareEndRules.Watch()
+        lastRemoteShare = false
         shotChoices = ShotChoices()
         directorPanelOpen = false
         tearDownChannels()
@@ -60,7 +64,8 @@ extension CoordinatorController {
 
     // MARK: Choices (any time, mid-meeting and mid-take, R12.4)
 
-    func setShot(_ next: Shot) {
+    func setShot(_ next: Shot, reason: String? = nil) {
+        pendingShotReason = reason.map { (next, $0) }
         shot = next
         program?.setShot(next, fades: directorFades)
         syncDirectorFeed()
@@ -95,6 +100,10 @@ extension CoordinatorController {
         }
         if case .activeSpeaker = shot, let speaker {
             fields["speaker"] = speaker == SpeakerDwell.owner ? .string("owner") : .number(Double(speaker))
+        }
+        if let pending = pendingShotReason, pending.shot == shot {
+            fields["reason"] = .string(pending.reason)   // R30.8
+            pendingShotReason = nil
         }
         recorder?.noteLayerEvent("shot", fields)
     }

@@ -143,6 +143,8 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
     let outputSize: CGSize
     let frameRate: Int
     let status = StageStatus()
+    /// The window being shared closed, or its app quit (main queue, once). The coordinator turns sharing off.
+    var onSharedWindowClosed: (() -> Void)?
 
     private let sinks = StageSinkList()
     /// Sinks that take the picture without the owner's camera (a Room screen with "Show my camera"
@@ -630,6 +632,10 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
             return self.lastConfiguration?.share.kind == .window && self.lastConfiguration?.share.followsSlideShow == true
         }
         source.onFollowing = { [weak self] app in self?.post { $0.followingApp = app } }
+        // R30: the shared window closed or its app quit. Main queue, once; the coordinator turns sharing off.
+        source.onWindowClosed = { [weak self] in
+            DispatchQueue.main.async { self?.onSharedWindowClosed?() }
+        }
         source.onNoPicture = { [weak self] message in
             self?.post { $0.screenLive = false; $0.lastError = message }
         }

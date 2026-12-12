@@ -764,12 +764,15 @@ final class CoordinatorController: ObservableObject {
         presentOnboarding()
     }
 
-    func openZoomSettings() {
+    func openZoomSettings() { openSettings(tab: "zoom") }
+
+    /// Settings on a tab (`SettingsTabs`), e.g. "studio".
+    func openSettings(tab: String) {
         NSApp.activate(ignoringOtherApps: true)
         if let open = SwiftUIActions.openSettings { open() }
         else { NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil) }
         DispatchQueue.main.async {
-            NotificationCenter.default.post(name: .showSettingsTab, object: "zoom")
+            NotificationCenter.default.post(name: .showSettingsTab, object: tab)
         }
     }
 
@@ -2203,6 +2206,11 @@ final class CoordinatorController: ObservableObject {
     var program: ProgramCompositor?
     /// The live shot. My stage = today's recording passed through (R12.2).
     @Published var shot: Shot = .myStage
+    /// R30.8: the cut that follows a share ending says why in the take's timeline (cleared by any other cut).
+    var pendingShotReason: (shot: Shot, reason: String)?
+    /// R30.8, R30.14: from some share to none, and whether someone else was sharing a second ago.
+    var shareEndWatch = ShareEndRules.Watch()
+    var lastRemoteShare = false
     /// What the shots that need a choice have chosen (R14.2).
     @Published var shotChoices = ShotChoices()
     /// R29: how the share channel stands, and the two pictures Zoom gets (CoordinatorController+Channels.swift).
@@ -4755,8 +4763,11 @@ final class CoordinatorController: ObservableObject {
         guard zoomChatClient.didInit else { return }
         let size = meetingSize
         guard size != .bar else { return }
-        MeetingShrinkTip.markDone() // shrunk once, by any route: the tip has done its job
-        move(from: size, to: MeetingCollapse.next(from: size, step: .down), step: .down, context: collapseContext)
+        // R30.2: Smaller, More > Shrink, Command-M and the collapse shortcut are the person's own ask: they go to
+        // the Bar whatever the share is, and the tip is done only when the Bar really came up.
+        let moved = move(from: size, to: MeetingCollapse.next(from: size, step: .down), step: .down,
+                         context: collapseContext, byPerson: true)
+        if MeetingShrinkTip.markedDoneAfter(moved: moved) { MeetingShrinkTip.markDone() }
     }
 
     /// The window goes to the control bar by the morph (the choice in the close
@@ -4766,8 +4777,8 @@ final class CoordinatorController: ObservableObject {
         guard zoomChatClient.didInit else { return }
         let size = meetingSize
         guard size != .bar else { return }
-        MeetingShrinkTip.markDone()
-        move(from: size, to: .bar, step: .down, context: collapseContext, byPerson: true)
+        let moved = move(from: size, to: .bar, step: .down, context: collapseContext, byPerson: true)
+        if MeetingShrinkTip.markedDoneAfter(moved: moved) { MeetingShrinkTip.markDone() }
     }
 
     /// The bar's Meeting button: straight back to the Meeting window. A click
@@ -4823,21 +4834,25 @@ final class CoordinatorController: ObservableObject {
 
     /// Does the move and keeps the rest in step: the neighbour's room and the
     /// bar's visibility.
+    /// Returns whether the meeting really moved (the Bar came up or the window came back).
+    @discardableResult
     private func move(from: MeetingSize, to wanted: MeetingSize, step: MeetingCollapse.Step,
-                      context: MeetingCollapseContext, byPerson: Bool = false) {
-        // R11.2: sharing Nothing never goes down to the Bar, unless the person closes the window (R18.9).
-        if wanted == .bar, !byPerson, !MeetingSurface.mayCollapse(sharesNothing: shareTarget.sharesNothing) { return }
+                      context: MeetingCollapseContext, byPerson: Bool = false) -> Bool {
+        // R11.2: sharing Nothing never goes down to the Bar by code; the person's own ask goes (R18.9, R30.2).
+        if wanted == .bar, !byPerson, !MeetingSurface.mayCollapse(sharesNothing: shareTarget.sharesNothing) { return false }
         // R16. Where the bar cannot be built, the meeting stays as it is.
         switch MeetingCollapse.plan(from: from, wanted: wanted, barInstalled: MeetingControlBarController.isInstalled) {
         case .collapse:
-            MeetingSurfaceOwner.send(.collapse)
+            MeetingSurfaceOwner.send(byPerson ? .collapseByPerson : .collapse)
             giveRoomToNeighbourIfPlaced(going: .bar, context: context)
             MeetingControlBarController.morph(toward: 0)
+            return true
         case .expand:
             MeetingSurfaceOwner.send(.expand)
             showWindowFromBar()
+            return true
         case .stay:
-            break
+            return false
         }
     }
 

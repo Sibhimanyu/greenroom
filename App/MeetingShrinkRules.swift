@@ -44,6 +44,9 @@ enum MeetingShrinkTip {
     /// The teacher shrank the meeting, or closed the tip.
     static func markDone(_ defaults: UserDefaults = .standard) { defaults.set(true, forKey: defaultsKey) }
 
+    /// Studio-recording R30.2: the tip has done its job only when the meeting really shrank.
+    static func markedDoneAfter(moved: Bool) -> Bool { moved }
+
     #if DEBUG
     /// DEBUG only: shows the tip again. Also reachable as the DebugTour command
     /// `resetMeetingTip`, or `defaults delete <bundle id> meetingShrinkTip.done`.

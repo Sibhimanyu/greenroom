@@ -30,6 +30,9 @@ struct MeetingSurface: Hashable {
         case sessionEnded
         // The person's choices
         case collapse, expand, toggle
+        /// The person asked for the Bar (Smaller, More > Shrink, Command-M, the collapse shortcut). Taken whatever
+        /// the share is, like `windowClosedByPerson` (studio-recording R30.2): a button must not do nothing.
+        case collapseByPerson
         // The close button (answers are the close sheet's buttons)
         case closeRequested
         case closeEnd, closeLeave, closeShrink, closeCancel
@@ -191,7 +194,7 @@ struct MeetingSurface: Hashable {
             collapsed = event == .wentLiveOnBar && Self.mayCollapse(sharesNothing: sharesNothing)
             closedByCode = false
             kind = .morph
-        case .collapse:
+        case .collapse, .collapseByPerson:
             guard phase == .live else { return }
             collapsed = true
             closedByCode = false

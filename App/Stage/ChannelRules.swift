@@ -49,6 +49,13 @@ enum ChannelRules {
         return state
     }
 
+    /// R30.14: a refusal because someone else was sharing is tried again when their share ends (the other reasons
+    /// do not change by themselves; they are tried again when what is shared changes kind, above).
+    static func retriesAfterOtherShareEnded(_ state: ShareChannelState) -> Bool {
+        if case .refused("other-sharing") = state { return true }
+        return false
+    }
+
     /// R29.7: a refusal only counts while something is shared (a late "ended" after Stop sharing is not news).
     static func recordsRefusal(sharesNothing: Bool) -> Bool { !sharesNothing }
 

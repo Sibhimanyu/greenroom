@@ -120,8 +120,12 @@ final class ShortcutRuntime {
             case .toggleDrawing:
                 c.toggleDrawing()
             case .toggleRecordingPanel:
-                // From the keyboard it must not take the keyboard from the app in front.
-                RecordingPanelController.shared.toggle(takeKey: false)
+                // R30.12: the panel needs a live meeting (its choices reset at the start); without one the shortcut
+                // opens Settings > Studio. From the keyboard it must not take the keyboard from the app in front.
+                switch ShotsShortcutRules.target(meetingLive: c.phase.isInMeeting && !c.phase.isRecordMode) {
+                case .panel: RecordingPanelController.shared.toggle(takeKey: false)
+                case .studioSettings: c.openSettings(tab: "studio")
+                }
             case .clip1: c.markClip(minutes: 1)
             case .clip2: c.markClip(minutes: 2)
             case .clip5: c.markClip(minutes: 5)

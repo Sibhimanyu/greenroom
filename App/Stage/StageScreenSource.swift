@@ -56,6 +56,9 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Called on a background queue when the capture moves to a slide show
     /// (the app's name) or back to the chosen window (nil). Phase 6.
     var onFollowing: ((String?) -> Void)?
+    /// Called once, on a background queue, when the chosen window has been gone for `SharedWindowRules.missedLooksToClose`
+    /// looks in a row (closed, or its app quit). A window capture only.
+    var onWindowClosed: (() -> Void)?
     /// Asked at each look: is "follow the slide show" on? Set by the
     /// compositor from the share target, so a change applies without a restart.
     var followsSlideShow: () -> Bool = { false }
@@ -534,9 +537,17 @@ extension StageScreenSource {
         let task = Task.detached { [weak self] in
             var pending: SlideShowFollow.Move = .stay
             var known = Self.windowIDs(of: pid)
+            var missedLooks = 0
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard !Task.isCancelled, let self else { return }
+                // R30: the chosen window is gone (closed, or its app quit) for two looks in a row.
+                missedLooks = Self.windowIDs(of: pid).contains(original) ? 0 : missedLooks + 1
+                if SharedWindowRules.hasClosed(missedLooks: missedLooks) {
+                    Self.log("The shared window is gone (closed or its app quit).")
+                    self.onWindowClosed?()
+                    return
+                }
                 pending = await self.followLook(original: original, pid: pid, pending: pending, known: &known)
             }
         }

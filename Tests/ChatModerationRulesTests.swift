@@ -259,4 +259,29 @@ final class ChatModerationRulesTests: XCTestCase {
         XCTAssertEqual(ChatModerationRules.tidy(["  Spoiler ", "spoiler", "", "Plot"]), ["spoiler", "plot"])
         XCTAssertEqual(ChatModerationRules.tidy(["a", "b"] + (0..<100).map { "w\($0)" }).count, ChatModerationRules.maxOwnerWords)
     }
+
+    // Spec: studio-recording R22.7
+    func testClearForgetsEveryMessageOfTheMeetingThatEnded() {
+        var m = ChatModeration()
+        m.receive(msg("a"), settings: settings(approve: false), now: 10)      // shown
+        m.receive(msg("b"), settings: settings(), now: 11)                    // waiting
+        m.receive(msg("c", "this is shit"), settings: settings(), now: 12)    // held by the filter
+        XCTAssertTrue(m.show("b", now: 13))
+        XCTAssertTrue(m.hide("a", now: 14))
+        m.clear()
+        XCTAssertEqual(m, ChatModeration())
+        XCTAssertTrue(m.overlayMessages().isEmpty)
+        XCTAssertTrue(m.strip(now: 20).isEmpty)
+        XCTAssertNil(m.state(of: "a"))
+    }
+
+    // Spec: studio-recording R22.7
+    func testAfterClearTheNextMeetingStartsFresh() {
+        var m = ChatModeration()
+        m.receive(msg("a"), settings: settings(), now: 10)
+        m.clear()
+        m.receive(msg("a"), settings: settings(), now: 50)   // the same id in a new meeting
+        XCTAssertEqual(m.waiting(now: 50).map(\.id), ["a"])
+        XCTAssertEqual(m.entries.count, 1)
+    }
 }

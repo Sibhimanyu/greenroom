@@ -29,7 +29,7 @@ struct StudioSettingsTab: View {
                 }
             }
 
-            // R18.9: the camera's look moved here from Home's Camera pop-out; it only matters with share on.
+            // R18.10: the camera's look moved here from Home's Camera pop-out; it only matters with share on.
             Section(StudioSettingsRules.cameraLookTitle) {
                 Collapsible(hidden: !StudioSettingsRules.showsCameraLook(sharing: sharing)) {
                     VStack(alignment: .leading, spacing: 10) {

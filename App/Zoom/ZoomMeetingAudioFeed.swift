@@ -40,7 +40,11 @@ final class ZoomMeetingAudioFeed: NSObject, ZoomSDKAudioRawDataDelegate {
 
     // Main-thread state.
     private var helper: ZoomSDKAudioRawDataHelper?
-    private var rawRecording = false
+    /// The one owner of Zoom's raw recording, shared with the people video feed (R28.1).
+    private let raw: ZoomRawRecording
+    private var holdsRaw = false
+
+    init(rawRecording: ZoomRawRecording) { raw = rawRecording }
 
     // SDK-thread state.
     private let lock = NSLock()
@@ -57,18 +61,12 @@ final class ZoomMeetingAudioFeed: NSObject, ZoomSDKAudioRawDataDelegate {
     @discardableResult
     func start(isHost: Bool?) -> MeetingAudioRefusal? {
         if isRunning { return nil }
-        guard let record = ZoomSDK.shared().getMeetingService()?.getRecordController() else { return .wouldNotStart }
-        let can = record.canStartRawRecording()
-        guard can == ZoomSDKError_Success else {
-            Self.note("can start a raw recording: no (\(ZoomMeetingSDKClient.errorName(can)) = \(can.rawValue)).")
-            return .whenZoomRefuses(isHost: isHost)
+        if let refused = raw.acquire(.audio) {
+            if refused.stage == "record controller" { return .wouldNotStart }
+            Self.note("\(refused.stage): no (\(ZoomMeetingSDKClient.errorName(refused.error)) = \(refused.error.rawValue)).")
+            return refused.stage == "canStartRawRecording" ? .whenZoomRefuses(isHost: isHost) : .wouldNotStart
         }
-        let started = record.startRawRecording()
-        guard started == ZoomSDKError_Success else {
-            Self.note("starting the raw recording failed (\(ZoomMeetingSDKClient.errorName(started)) = \(started.rawValue)).")
-            return .wouldNotStart
-        }
-        rawRecording = true
+        holdsRaw = true
         var found: ZoomSDKAudioRawDataHelper?
         let got = ZoomSDK.shared().getRawDataController()?.getAudioRawDataHelper(&found) ?? ZoomSDKError_Uninit
         guard got == ZoomSDKError_Success, let found else {
@@ -102,11 +100,11 @@ final class ZoomMeetingAudioFeed: NSObject, ZoomSDKAudioRawDataDelegate {
         stopRawRecording()
     }
 
+    /// Lets go of the raw recording; it stops only when the people feed does not need it either.
     private func stopRawRecording() {
-        guard rawRecording else { return }
-        rawRecording = false
-        let r = ZoomSDK.shared().getMeetingService()?.getRecordController().stopRawRecording()
-        if let r { Self.note("off: raw recording stopped (\(ZoomMeetingSDKClient.errorName(r))).") }
+        guard holdsRaw else { return }
+        holdsRaw = false
+        raw.release(.audio)
     }
 
     private static func note(_ message: String) {

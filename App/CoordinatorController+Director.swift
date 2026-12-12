@@ -3,16 +3,15 @@
 //  Greenroom
 //
 //  The coordinator's half of the recording director (docs/specs/studio-recording.md,
-//  P6): it owns the `ProgramCompositor`, picks what the recorder and the meeting
-//  take, runs Zoom's people feed only while it is needed, and keeps the Meeting
-//  window up while the share is Nothing. The panel itself is P7; it reads the
-//  published state (`shot`, `shotChoices`, `sendProgramToMeeting`, `directorPanelOpen`)
-//  and calls `setShot` and `setSendProgramToMeeting`.
+//  P6): it owns the `ProgramCompositor`, feeds the recorder from it, runs Zoom's people
+//  feed only while it is needed, and keeps the Meeting window up while the share is
+//  Nothing. The panel itself is P7; it reads the published state (`shot`, `shotChoices`,
+//  `directorPanelOpen`) and calls `setShot`.
 //
-//  With the defaults (My stage, Send off, panel closed) nothing here changes
-//  today's behaviour: the recorder is fed by the program, which passes the Stage's
-//  buffer through untouched, the meeting still gets the Stage, and no Zoom raw
-//  subscription is made.
+//  The program only ever feeds the recorder (R29.4). Zoom gets the plain camera and a
+//  separate share (CoordinatorController+Channels.swift, R29), never the Stage or the
+//  program. With the defaults (My stage, panel closed) the recorder is fed by the program,
+//  which passes the Stage's buffer through untouched, and no Zoom raw subscription is made.
 //
 
 import AppKit
@@ -35,7 +34,6 @@ extension CoordinatorController {
         // R24.1: a meeting starts on the saved starting shot (My stage until chosen).
         shot = startingShot.shot
         made.setShot(shot, fades: directorFades)
-        sendProgramToMeeting = false
         zoomChatClient.onActiveAudio = { [weak self] ids in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -56,7 +54,6 @@ extension CoordinatorController {
         program = nil
         shot = .myStage
         shotChoices = ShotChoices()
-        sendProgramToMeeting = false
         directorPanelOpen = false
         tearDownChannels()
     }
@@ -74,25 +71,14 @@ extension CoordinatorController {
         program?.setShot(shot, fades: on)
     }
 
-    /// R14.4: switch the meeting between the Stage and the program, with no restart.
-    func setSendProgramToMeeting(_ on: Bool) {
-        sendProgramToMeeting = on
-        applyMeetingFeed()
-    }
-
-    /// The meeting's picture: the Stage, or the program when asked (`DirectorRules.meetingSource`).
-    /// The recorder always takes the program (`DirectorRules.recorderSource`), set when it is made.
-    /// R19: with "Send my camera and screen separately" the camera channel carries the camera alone and
-    /// a share channel carries the screen (`ChannelRules.plan`).
+    /// What Zoom gets (R29). The camera channel always carries the plain camera (`ChannelCompositor.cameraOnly`),
+    /// never the Stage or the program; a share channel carries the screen while the person shares
+    /// (`ChannelRules.plan`). The recorder always takes the program (`DirectorRules.recorderSource`), set when it is made.
     func applyMeetingFeed() {
         guard let stage else { return }
-        let plan = channelPlan
-        switch plan.cameraCarries {
-        case .stage: zoomChatClient.useStageVideo(stage)
-        case .program: zoomChatClient.useStageVideo(program ?? stage)
-        case .cameraOnly: zoomChatClient.useStageVideo(channelCompositor(.cameraOnly, for: stage) ?? stage)
-        }
-        syncShareChannel(plan)
+        // No camera-only picture (graphics refused) means no video, never the Stage in its place (R29.1).
+        zoomChatClient.useStageVideo(channelCompositor(.cameraOnly, for: stage))
+        syncShareChannel(channelPlan)
     }
 
     // MARK: The take's timeline (R15.1)
@@ -163,7 +149,10 @@ extension CoordinatorController {
             directorFeedToken = feed.addListener(mine)
         }
         let others = roster.filter { !$0.isMyself }
-        feed.sync(people: others.map(\.id), shareSourceID: zoomChatClient.shareViewer.current?.sourceID)
+        // R28.3: ask Zoom who shares, not only wait for its event (a share whose event never came is still found).
+        zoomChatClient.shareViewer.reconcile()
+        feed.sync(people: others.map(\.id), shareSourceID: zoomChatClient.shareViewer.current?.sourceID,
+                  cameraOn: Set(others.filter(\.videoOn).map(\.id)))
         program.setPeople(onCamera: others.filter(\.videoOn).map(\.id),
                           names: Dictionary(others.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
                           ownerName: roster.first(where: \.isMyself)?.name ?? "You")

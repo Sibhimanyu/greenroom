@@ -130,6 +130,10 @@ struct ChatModeration: Equatable {
 
     private(set) var entries: [Entry] = []
 
+    /// R22.7: a meeting ended or a new one starts. Nothing of the old chat may reach a new recording,
+    /// whether waiting, shown, hidden or held.
+    mutating func clear() { entries = [] }
+
     // MARK: A message arrives (R22.1, R22.4)
 
     /// A qualifying message. A word-filter match is held (whatever approve says); otherwise it waits for

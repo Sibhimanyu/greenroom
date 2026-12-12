@@ -183,7 +183,7 @@ neighbours. Spec: `docs/specs/zoom-setup-flow.md`. Decision: `docs/adr/0003-one-
 
 **Stop video**: Zoom's own full video off for the owner, like Zoom's button: nothing is sent to the meeting, not even the screen, and everyone sees the owner's name or avatar. Not a camera state and not *Off*: the camera state stays as it was and comes back with *Start video*. The local stage, the recording and the Room screen keep going. Shown by Zoom's red, filled video.slash. Zoom's own state is the truth, so a stop by a co-host or by Zoom shows too.
 
-**Camera look**: the owner's background (Normal, Blur or a picture), background removal for Cutout and Presenter, and Mirror my camera. One camera look for all layouts. Not the camera devices, and not the camera piece (spot, size, shape), which is per layout.
+**Camera look**: the owner's background (Normal, Blur or a picture), background removal for Cutout and Presenter, and Mirror my camera. One camera look for all layouts. It affects the recording only: Zoom always gets the plain camera (studio-recording R29). Not the camera devices, and not the camera piece (spot, size, shape), which is per layout.
 
 **Look**: the one value that holds the camera look (`CameraLook`). The coordinator keeps one; every screen reads it and every change goes through it (docs/specs/camera-look.md).
 

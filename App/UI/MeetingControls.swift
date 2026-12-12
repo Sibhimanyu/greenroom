@@ -108,7 +108,8 @@ final class MeetingControlsModel: ObservableObject {
         }
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refresh() }
+            // R28.3: a share Zoom lists but never announced still reaches the window and the director.
+            Task { @MainActor in self?.coordinator.zoomChatClient.shareViewer.reconcile(); self?.refresh() }
         }
     }
 

@@ -1,7 +1,7 @@
 //
 //  HomeCameraPanel.swift
 //
-//  The Camera tile's popover (R18.5, R18.9): a Camera on/off switch and, while it is on, every connected camera
+//  The Camera tile's popover (R18.5, R18.10): a Camera on/off switch and, while it is on, every connected camera
 //  as a row, the switch to the camera you are facing, its tuning (only with two or more cameras chosen), and a
 //  footer into Settings. The camera's look (shape, background, removal, mirror) is set in Settings > Studio
 //  ("Your camera in the recording"), and "who sees my camera" is gone. Built only from settings that already exist
@@ -39,7 +39,7 @@ struct HomeCameraPanel: View {
         let cameraSwitch = CameraPanelRules.cameraSwitch(
             noDevice: noDevice, cameraOff: coordinator.cameraIsOff, shareIsNothing: coordinator.shareTarget.sharesNothing)
         let showsSources = CameraPanelRules.showsSources(noDevice: noDevice, cameraOff: coordinator.cameraIsOff)
-        // No "Saved to ..." line (R18.9): the pop-out sets no layout value any more, only whether the camera is on and which one.
+        // No "Saved to ..." line (R18.10): the pop-out sets no layout value any more, only whether the camera is on and which one.
         HomeTilePanel(
             title: "Camera",
             summary: "Your camera for the meeting and the recording.",
@@ -109,7 +109,7 @@ struct HomeCameraPanel: View {
         }
     }
 
-    /// The switch: on is Everyone & me, off is Off (the only two states left, R18.9).
+    /// The switch: on is Everyone & me, off is Off (the only two states left, R18.10).
     private func setCamera(_ on: Bool) {
         coordinator.setLiveCameraState(on ? .everyoneAndMe : .off)
     }

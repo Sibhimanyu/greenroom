@@ -103,8 +103,8 @@ pair them. The owner's own camera and screen stay in `<take> layers/`.
 - R6.1. Each person is asked for at `PeopleRules.tier(count:)`: 720p for up to 4 people,
   360p above that (starting values, confirmed by P0).
 - R6.2. The share is asked for at 1080p.
-- R6.3. If Zoom refuses a subscribe, the track is retried at most 3 times, 8 s apart, then
-  given up for the take and logged once.
+- R6.3. If Zoom refuses a subscribe, the track is retried 3 times 8 s apart, then slowly and without end
+  (R28.2); the refusal is logged once.
 
 ### R7. The share track
 - R7.1. One share track per take. When a share starts, its frames go into `share.mp4`; when no
@@ -150,8 +150,8 @@ the main feature.
   is **My stage**, which passes the Stage frame through unchanged, so a host who never opens the
   panel gets exactly today's recording.
 - R12.4. Everything changes at any moment, mid-meeting and mid-take, with no new file and no
-  gap: the shot, the share (including Nothing and back), the owner's camera, Send to the meeting
-  too, and the per-person backup. A backup switched on mid-take starts each person's file at that
+  gap: the shot, the share (including Nothing and back), the owner's camera, ~~Send to the meeting
+  too~~ (replaced by R29: the program only feeds the recorder), and the per-person backup. A backup switched on mid-take starts each person's file at that
   moment, padded with a card from the take's start (R4.3).
 - R12.5. Zoom's person and share feeds (P2) run only while they are needed: the live shot uses
   a person or the share, the panel is open (its previews), or the backup is on
@@ -181,7 +181,8 @@ the main feature.
 - R14.2. It shows the live program preview, one button per shot (the live one marked with
   `Brand.green`), and the choices a shot needs (who, which corner).
 - R14.3. Number keys 1 to 6 pick shots while the panel is key.
-- R14.4. **Send to the meeting too** switch, default off. Off: the meeting gets the Stage as
+- R14.4. ~~**Send to the meeting too** switch, default off.~~ **Replaced by R29.4 (2026-12-13): the switch and
+  the program-to-Zoom path are removed.** History: Off: the meeting gets the Stage as
   today. On: the meeting gets the program instead of the Stage, through the same
   `ZoomVideoSender` (only the source of frames changes).
 - R14.5. The panel works without a take running, so the owner can line up a shot before Record.
@@ -287,6 +288,11 @@ Moderation applies only to the overlays (R21). The Zoom chat itself is never cha
   id, so an edit can redo them. The kept chat file (recording-voices-and-chat) is unchanged.
 - R22.6. A message waiting longer than 2 minutes drops out of the queue quietly (old chat is stale
   on a recording).
+- R22.7. (owner, 2026-12-13) Chat state never outlives its meeting. When a meeting ends, and again when the
+  next one starts, the whole moderation list (waiting, shown, hidden, held), the "already seen" ids, and the
+  program's chat messages and reactions are cleared (`ChatModeration.clear`, `CoordinatorController.resetOverlaysForMeeting`,
+  `ProgramCompositor.clearOverlays`). Cause: the coordinator held `chatModeration` for the life of the app and only
+  the chat bridge was reset at meeting end.
 
 Status (2026-12-12, P14): R22.1 to R22.6 built; rules tested (`ChatModerationRulesTests`, pure
 `ChatModerationRules` + `ChatModeration` in `App/Stage/ChatModerationRules.swift`); renders in
@@ -387,10 +393,17 @@ video* (Zoom's own video off) and not the camera state *Off* (GLOSSARY.md).
 - R18.7. So the hidden choices have no effect: with nothing shared the camera is always the plain full
   frame whatever the saved shape (`StageFrame.cameraShape`, `StageConfiguration.normalizedLayout`).
   This replaces R37's "Cutout and Presenter keep their removal" under Just me.
-- R18.8. Off keeps the Meeting window and never the Bar. Unchanged: `MeetingSurface` keys off
+- R18.8. Off lands a live meeting on the Meeting window, and code, the speaker tile, a minimise and the
+  collapse button never send it down to the Bar. Unchanged: `MeetingSurface` keys off
   `shareTarget.sharesNothing`, which is the same state the switch writes.
+- R18.9. (owner, 2026-12-13) While a meeting is live, at least one control surface is always on screen.
+  When the person closes the Meeting window (red light, Command-W, or Shrink in the close sheet), whatever
+  the share state, the Bar comes up (`MeetingSurface.Event.windowClosedByPerson`; `closeShrink` is no longer
+  refused on Just me). Reopening the window (Bar, menu bar, Dock) follows the existing surface rules. The Bar on
+  Just me offers the Share menu's "Share again" and share choices (`PresentMenuSpec`) and the Recording Panel
+  item (floating Shots panel).
 
-- R18.9. (Owner, 2026-12-13.) "Who sees my camera" is gone everywhere (Home's Camera pop-out, the Layouts camera
+- R18.10. (Owner, 2026-12-13.) "Who sees my camera" is gone everywhere (Home's Camera pop-out, the Layouts camera
   inspector, the Bar and Meeting toolbar camera menus). The camera is in the meeting's picture and on the owner's
   screen, or Off: `CameraState.simplified` reads any saved "Only the meeting" or "Only me" as Everyone & me (the stored
   value is left, no longer read). Home's Camera pop-out is a Camera switch (on = Everyone & me, off = Off, so the
@@ -407,7 +420,12 @@ Today the meeting gets one picture: the Stage (screen with the camera composited
 owner's camera. The SDK also takes a custom screen share (`ZoomSDKRawDataShareSourceController`
 `setExternalShareSource`, `ZoomSDKShareSender sendShareFrame`), so the two can travel apart.
 
-- R19.1. A choice **Send my camera and screen separately**, default off (today's single picture).
+> **R19 is replaced by R29 (2026-12-13).** Separate channels are no longer a choice: they are the only
+> model. R19.1 (the choice), R19.3's "camera as today's Just me", R19.5, R19.6's single-picture fallback and
+> R19.10 (the Home toggle) are superseded; R19.2's Look on the camera is replaced by a plain camera.
+> R19.4, R19.7, R19.8, R19.9 and R19.11 stand. The text below is kept as history.
+
+- R19.1. ~~A choice **Send my camera and screen separately**, default off (today's single picture).~~
   It can change mid-meeting (R12.4).
 - R19.2. When on and something is shared: the camera channel (`ZoomVideoSender`) carries the
   camera alone, full frame, with the owner's Look (background, blur; no shape, no cutout); the
@@ -427,7 +445,7 @@ owner's camera. The SDK also takes a custom screen share (`ZoomSDKRawDataShareSo
   stretched), at most 15 fps, never blocking the Stage's render queue.
 - R19.9. First live check (P11 probe): whether `setExternalShareSource` works without the raw data
   licence (the camera channel does today).
-- R19.10. (Owner, 2026-12-11.) The choice also lives on Home: in the share tile's panel (the tile
+- R19.10. ~~(Owner, 2026-12-11.) The choice also lives on Home~~ (removed by R29.4) : in the share tile's panel (the tile
   showing "Whole screen" / the share), under "Share something", as "Send my camera and screen
   separately" with a one-line caption. It folds away while share is off (nothing to separate).
   Same saved setting as Settings and the Shots panel; all three stay in sync.
@@ -439,6 +457,45 @@ owner's camera. The SDK also takes a custom screen share (`ZoomSDKRawDataShareSo
   like a person's tile. It does not take over the share area. It goes away when the share
   channel stops. On the Bar nothing changes.
   Status: built, tests pass (`OwnShareTileRules`); not tried live. Click pins it to the stage here only.
+
+### R29. One model: Zoom gets camera + separate share; the studio mixes only the recording (owner, 2026-12-13)
+
+Owner: "The screen share and the video is always sent separately to Zoom. Default is just video like a normal
+Zoom meeting. If I want to share screen then I can, and that shows to everyone as a separate feed like always
+in Zoom. The recording studio mixes our video and screen and whatever else (chat, reactions, other
+participants) and that is recorded. That's it." Live bug that prompted it: after the owner stopped sharing,
+others saw a cutout (the Stage composite was being sent as the camera, R19.3).
+
+- R29.1. What Zoom gets as video is always the plain camera (`ChannelCompositor.cameraOnly`, drawn from the
+  raw camera, full frame): never the Stage or the program, and never a shape, cutout, background, blur or the
+  screen. The camera look settings (shape, cutout, background, mirror) affect only the recording. Camera off
+  (Off, Only me, no device) sends the name card a camera that is off shows, as a camera that is off does.
+  (`ChannelRules.cameraPicture`.)
+- R29.2. While the person shares (whole screen, window or whiteboard), the screen goes as a real Zoom share
+  through the external share source (`ZoomShareSender`, R19.8 sizes). Stopping the share stops that share;
+  the camera is not touched (the sender is not re-attached, no restart).
+- R29.3. Default: camera only, no share (R23.4). Nothing shared means no share channel
+  (`ChannelRules.plan(sharesNothing:)`).
+- R29.4. Removed: the `sendCameraAndScreenSeparately` setting (key no longer read, no toggle in Home's share
+  pop-out, Settings > Devices or the Shots panel gear) and "Send to the meeting too" (R14.4,
+  `sendProgramToMeeting`, `DirectorRules.meetingSource`). The program only feeds the recorder. The Stage stays:
+  it is the input to the recording's My stage shot, so a share's screen + camera look is a recording thing.
+- R29.5. The recording is unchanged (R12, default shot My stage).
+- R29.6. Everything keyed off the old model: R18's `shareTarget.sharesNothing` keeps its meaning for the
+  Bar/Meeting-window choice (it is about the share, not the channel); the "Your screen" tile (R19.11) shows
+  whenever the person shares (the share channel runs); the Layouts preview "Everyone" is now "Recording".
+- R29.7. Zoom refuses the share (someone else sharing, host only, disabled, no licence, or Zoom ended it):
+  log it, toast and show one sentence ("... Nothing is shared with the meeting. Your recording still has your
+  screen."), share nothing with the meeting, keep the camera, never fall back to sending the Stage. It is
+  tried again when what is shared changes kind (`ChannelRules.stateAfterShareChange`); a late refusal after
+  Stop sharing is ignored (`recordsRefusal`).
+- R29.8. Trivial states: share on then off mid-take (the share stops, the camera and recording carry on);
+  no camera (video off, the share still works); camera off then on (the camera picture follows, the share is
+  untouched); recording not started (Zoom still gets the plain camera). A shared window that closes keeps
+  its last picture on the share until the person picks something else (the Stage keeps the last picture, as
+  before); not detected separately.
+
+Status (2026-12-13, P21): built; tests `ChannelRulesTests`.
 
 ### R23. Home row order and fresh-install defaults (owner, 2026-12-12)
 
@@ -478,8 +535,8 @@ Settings > Studio sets how each meeting's recording STARTS; everything stays cha
   (so Home's pick shows in the Shots panel); during a meeting it only changes the next one. Travels in the settings file.
 - R24.2, R24.3. (Dropped, owner 2026-12-13.) Zoom always gets the plain camera as video and the screen as a real
   separate share; nothing mixed is sent to Zoom. So Settings > Studio and the Recording pop-out have no "send the
-  recording's picture to the meeting" and no "send camera and screen separately" row (the existing
-  `sendCameraAndScreenSeparately` row stays in Devices and Home's share panel until the separate-channels work removes it).
+  recording's picture to the meeting" and no "send camera and screen separately" row (the old
+  `sendCameraAndScreenSeparately` row is gone from Devices too, R29.4).
 - R24.4. **Chat** (Off, Chat window, Live comments), its position (folds away with chat Off) and **Reactions**: the saved
   overlay settings (R21), the very values the Shots panel edits, so the two never disagree.
 - R24.5. **Chat moderation**: Approve before showing, Filter words and the owner's word list (R22). The group folds away
@@ -527,6 +584,43 @@ real controls). Not tried live.
 Status (2026-12-13, P19): built; tests `MicBarRulesTests`; render `scripts/render/tiles.sh` (mic-bar-*.png, sample
 levels only). Not tried live.
 
+### R28. Raw video and shares for the people feed (first live test, 2026-12-13)
+
+First live test: the second person's camera showed in the Meeting window (the SDK's own video elements) but
+the recorder's Shots, control room and program showed only a name card, and their share appeared nowhere.
+The log: "Raw video licence (in meeting): no (NoLicense = 21)"; every raw subscribe refused with NoLicense
+four times in 24 s, a minute before raw recording started (it started with the take, via the meeting audio),
+then the feed never asked again. The SDK headers (`ZoomSDKRenderer.h`, `ZoomSDKRawDataController.h`,
+`ZoomSDKMeetingRecordController.h`) say only that `subscribe` returns an error otherwise and that
+`hasRawDataLicense` answers the licence; they do not say raw recording unlocks raw video. That link
+(without the licence, a raw-recording client may receive raw data) is Zoom's documented route and is the
+working hypothesis; the next live test confirms or refutes it.
+
+- R28.1. One owner of Zoom's raw recording (`ZoomRawRecording`, ledger `RawRecordingLedger`). The meeting
+  audio feed and the people video feed each hold it while they run; Zoom is asked to start it for the first
+  holder and to stop it when the last lets go, so neither feed stopping stops the other. The people feed holds
+  it as soon as it turns on, so the director's previews work before the owner presses record (Zoom then shows
+  its "being recorded" notice from that moment). A participant follows R16: the feed only runs once the
+  host allowed it, and a refusal to start is logged and asked again later.
+- R28.2. A refused subscribe never gives up for good (`SubscribeRetry`): three tries 8 s apart, then slower
+  (16, 32, 60 s, staying at 60 s). It starts over, at once, when the raw recording turns on or the person's
+  camera turns on. Each new reason and the move to the slow schedule is logged once; the listeners' `onRefused`
+  fires once until a subscribe succeeds. (Replaces R6.3's "given up for the take".)
+- R28.3. Another person's share is found by asking Zoom as well as by its event: `ShareViewer.reconcile()`
+  (once a second, from the Meeting controls' tick, the director tick and the probe) reads
+  `getViewableSharingUserList` / `getSharingSourceInfoList`, adds sources never announced and drops ones no
+  longer listed (`ShareReconcile`), and re-wires the share delegate if something replaced it. The share's
+  renderer subscribes with the share SOURCE id and `ZoomSDKRawDataType_Share` (unchanged). On this branch the
+  share viewer is unchanged from main apart from the two own-share callbacks; no "otherBegin" line exists in
+  any earlier log either, so remote shares have never been seen to work in this app.
+- R28.4. Log lines (`Greenroom-video.log`, owner lines also in the session log): `Raw recording owner: ...`
+  (who holds it, started, stopped), `People video: user N / share N: subscribed at ... (raw recording on|off)`,
+  `refused (why) ...` once per reason, `first frame WxH` per source and `frame size now`, `frame dropped, why`
+  once per source (stride, no buffer), `subscribed 6 s ago, no frame yet`, and in `Share view:` the
+  `found by asking Zoom` / `gone from Zoom's list` lines.
+
+Status (2026-12-13, P20): built, check.sh green (`RawDataRulesTests`); needs a live meeting.
+
 ## Zoom dependencies (2026-12-11)
 
 What waits on Zoom, and what does not. Owner decision: build everything now; sign-in and
@@ -555,13 +649,15 @@ cross-account joining come later.
 | P5 | Pure director rules, tested: `DirectorRules` (shot model, shot geometry for 1920x1080, grid cells, corner placement, speaker dwell, fade timing, the send-to-meeting routing, R11.2 surface rule). R11.2, R13, R14.3, R14.4 | built, tests pass |
 | P6 | `ProgramCompositor` in `App/Stage`: second renderer drawing the live shot from P2 frames and Stage sources; recorder and (optionally) `ZoomVideoSender` take frames from it. Share Nothing. R11.1, R12, R13.2, R14.4, R15 | built, tests pass; not tried live (no shot drawn from real Zoom frames yet); review fixes: no shot events on My stage, layers relayed behind their program frame, merged frames counted in the drop line, Share Nothing keeps the window (go-live, close, tile, minimise), one shared people feed |
 | P10 | Share off is just me; one camera tile. R18 | built, tests pass; not tried live. Pure: `SharePopoutRules.settingShared`, `CameraLookPanelRules`, `HomeDockRules`, `PresentMenu` (Stop sharing / Share again). `ScreenPanelRules.Tile.camera` and the Home Look tile are gone; `HomeCameraLookSection` is the Look part of the Camera pop-out. Stage: share off is always the plain full frame (R18.7). Renders: `scripts/render/tiles.sh` |
-| P11 | Separate camera and share channels: pure routing rules, external share source sender, the choice, fallback. R19 | built, tests pass; not tried live (R19.9 probe needs a meeting). `ChannelRules` is pure; `ChannelCompositor` draws the camera-only and share-plate pictures from the Stage's layer feed (no second Stage render); `ZoomShareSender` + `ZoomMeetingSDKClient+ShareChannel` start the share with `setExternalShareSource` and stop it with `stopShare`. Choice: Settings > Devices > Recording and the Shots panel; saved as `sendCameraAndScreenSeparately`. A Cutout or Presenter look sends the plain camera on the camera channel (no cutout, R19.2). Log: "Share channel:" lines in `~/Library/Logs/Greenroom-video.log`. Also: the choice on Home's share panel (R19.10) and the "Your screen" tile in the Meeting window (R19.11, `OwnShareFeed`) |
+| P11 | Separate camera and share channels: pure routing rules, external share source sender, the choice, fallback. R19 | built, tests pass; not tried live (R19.9 probe needs a meeting). **The choice and the single-picture path were replaced by R29 (P21).** `ChannelRules` is pure; `ChannelCompositor` draws the camera-only and share-plate pictures from the Stage's layer feed (no second Stage render); `ZoomShareSender` + `ZoomMeetingSDKClient+ShareChannel` start the share with `setExternalShareSource` and stop it with `stopShare`. Choice: Settings > Devices > Recording and the Shots panel; saved as `sendCameraAndScreenSeparately`. A Cutout or Presenter look sends the plain camera on the camera channel (no cutout, R19.2). Log: "Share channel:" lines in `~/Library/Logs/Greenroom-video.log`. Also: the choice on Home's share panel (R19.10) and the "Your screen" tile in the Meeting window (R19.11, `OwnShareFeed`) |
 | P12 | The Shots panel as a control room: preview tiles renderer, tile list rules, grid UI, hover, gear, the "is sharing" button. R20 | built 2026-12-12, check.sh green; untested live (CPU of the previews unmeasured) |
 | P13 | Overlays: chat (window, live comments) and reactions drawn into the program. R21 | built 2026-12-12, check.sh green; renders in `.context/overlays/`; untried in a live meeting (real Zoom reaction callback and live frame cost unmeasured) |
 | P14 | Moderation of the overlays: queue, approve/skip, hide, word filter. R22 | built 2026-12-12, check.sh green; renders in `.context/moderation/`; untried in a live meeting (see the R22 status for the keyboard and popover-field caveats) |
 | P15 | Home row starts with camera and mic; every launch starts with no layout, no auto-record, share off. R23 | built 2026-12-12, check.sh green; render `scripts/render/tiles.sh` into `.context/dock/` |
 | P16 | Settings > Studio, the lite Recording pop-out, links without lime. R24 | built 2026-12-13, check.sh green; renders `.context/dock/`; not tried live. Pure: `StudioStartRules` (`StartingShot`, `StudioSettingsRules`, `RecordLiteRules`). Switchers capped at their offered width (R24.9, `SegmentedMath.rowWidth`) |
-| P17 | Camera pop-out is a switch and sources; "Who sees my camera" removed; the look moves to Settings > Studio. R18.9 | built 2026-12-13, check.sh green; renders `.context/dock/` (camera-panel-*, studio-look-*); not tried live |
+| P17 | Camera pop-out is a switch and sources; "Who sees my camera" removed; the look moves to Settings > Studio. R18.10 | built 2026-12-13, check.sh green; renders `.context/dock/` (camera-panel-*, studio-look-*); not tried live |
+| P21 | One model: Zoom gets the plain camera and a separate share, the studio mixes only the recording. R29 | built 2026-12-13, check.sh green; **not tried live** (the external share and the plain camera need a meeting). Replaces P11's choice and R14.4's switch. Pure: `ChannelRules` (`plan`, `cameraPicture`, `stateAfterShareChange`, `recordsRefusal`, `refusalSentence`) |
+| P20 | Raw video and remote shares for the people feed: one raw-recording owner, retry that never gives up, shares found by asking. R28 | built 2026-12-13, check.sh green; **needs a live meeting** (the NoLicense link to raw recording is a hypothesis). Pure: `RawRecordingLedger`, `SubscribeRetry`, `ShareReconcile` in `App/Zoom/RawDataRules.swift` |
 | P19 | Microphone bar under Home's live preview. R27 | built 2026-12-13, check.sh green; not tried live. Pure: `MicBarRules`; view `HomeMicBar.swift` (`MicBarView`, `LiveMicBar`); `HomeView.syncMicBar` starts and stops the shared `MicLevelMonitor`. Render: `scripts/render/tiles.sh` |
 | P9 | Join a meeting from Home. R17 | **hidden until the Marketplace approval (R17.7, `JoinFeature.isEnabled`)**; built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |

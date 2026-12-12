@@ -1768,15 +1768,6 @@ final class CoordinatorController: ObservableObject {
             Analytics.setting("save_layers_for_editing", on: saveLayersForEditing)
         }
     }
-    /// R19.1: the meeting gets the camera and the shared screen as two pictures. Changes at any time (CoordinatorController+Channels.swift).
-    @Published var sendCameraAndScreenSeparately: Bool {
-        didSet {
-            guard oldValue != sendCameraAndScreenSeparately else { return }
-            SavedSettings.sendCameraAndScreenSeparately.save(sendCameraAndScreenSeparately, to: defaults)
-            Analytics.setting("send_camera_and_screen_separately", on: sendCameraAndScreenSeparately)
-            separateChannelsChanged()
-        }
-    }
     /// R21: chat and reactions drawn on the recording. Changes at any time, mid-take (CoordinatorController+Overlays.swift).
     @Published var overlaySettings = OverlaySettings() {
         didSet { if oldValue != overlaySettings { overlaySettingsChanged(from: oldValue) } }
@@ -1859,7 +1850,6 @@ final class CoordinatorController: ObservableObject {
         saveEachVoice = SavedSettings.saveEachVoice.load(from: defaults)
         saveChatWithRecording = SavedSettings.saveChatWithRecording.load(from: defaults)
         saveLayersForEditing = SavedSettings.saveLayersForEditing.load(from: defaults)
-        sendCameraAndScreenSeparately = SavedSettings.sendCameraAndScreenSeparately.load(from: defaults)
         startingShot = SavedSettings.startingShot.load(from: defaults)
         overlaySettings = OverlaySettings(chatStyle: SavedSettings.overlayChatStyle.load(from: defaults),
                                           chatCorner: SavedSettings.overlayChatCorner.load(from: defaults),
@@ -2137,6 +2127,7 @@ final class CoordinatorController: ObservableObject {
     }
 
     private func chatSessionDidEnd() {
+        resetOverlaysForMeeting()   // R22.7
         MeetingSurfaceOwner.reset()
         MeetingControlBarController.close()
         if !sessionArranges { closeMeetingWindow() }
@@ -2203,15 +2194,13 @@ final class CoordinatorController: ObservableObject {
     /// cameras let go) when nothing does.
     var stage: StageCompositor?
     // Studio recording: the program and what the director panel sets (CoordinatorController+Director.swift).
-    /// The picture the recording takes (and the meeting too when `sendProgramToMeeting`). Made with the stage.
+    /// The picture the recording takes, and only the recording (R29.4). Made with the stage.
     var program: ProgramCompositor?
     /// The live shot. My stage = today's recording passed through (R12.2).
     @Published var shot: Shot = .myStage
     /// What the shots that need a choice have chosen (R14.2).
     @Published var shotChoices = ShotChoices()
-    /// R14.4: the meeting gets the program instead of the Stage. Off by default, every meeting.
-    @Published var sendProgramToMeeting = false
-    /// R19: how the share channel stands, and the two pictures that travel apart (CoordinatorController+Channels.swift).
+    /// R29: how the share channel stands, and the two pictures Zoom gets (CoordinatorController+Channels.swift).
     @Published var shareChannelState = ChannelRules.ShareChannelState.idle { didSet { syncOwnShareFeed() } }
     var cameraOnlyCompositor: ChannelCompositor?
     var sharePlateCompositor: ChannelCompositor?
@@ -3043,7 +3032,7 @@ final class CoordinatorController: ObservableObject {
     /// The refusal sentence for the meeting's audio was shown for this recording.
     private var meetingAudioRefusalShown = false
     /// Chat messages already seen, so a recording keeps only what arrives after it begins.
-    private var chatSeen = Set<String>()
+    var chatSeen = Set<String>()
 
     /// Records the composited picture (screen + webcam bubble/cutout) with
     /// SessionRecorder - the same picture the meeting gets, so what's
@@ -4313,6 +4302,7 @@ final class CoordinatorController: ObservableObject {
 
         isConnectingChat = true
         defer { isConnectingChat = false }
+        resetOverlaysForMeeting()   // R22.7: nothing of an earlier meeting
 
         log("Starting the meeting in Greenroom's built-in Zoom client\u{2026}")
         try await prepareMeetingClient(signer: signer)
@@ -4398,6 +4388,7 @@ final class CoordinatorController: ObservableObject {
         let signer = try zoomSDKSigner()
         isConnectingChat = true
         defer { isConnectingChat = false }
+        resetOverlaysForMeeting()   // R22.7: nothing of an earlier meeting
 
         log("Starting meeting \(meetingNumber) in Greenroom's built-in Zoom client\u{2026}")
         try await prepareMeetingClient(signer: signer)
@@ -4775,7 +4766,7 @@ final class CoordinatorController: ObservableObject {
         let size = meetingSize
         guard size != .bar else { return }
         MeetingShrinkTip.markDone()
-        move(from: size, to: .bar, step: .down, context: collapseContext)
+        move(from: size, to: .bar, step: .down, context: collapseContext, byPerson: true)
     }
 
     /// The bar's Meeting button: straight back to the Meeting window. A click
@@ -4832,9 +4823,9 @@ final class CoordinatorController: ObservableObject {
     /// Does the move and keeps the rest in step: the neighbour's room and the
     /// bar's visibility.
     private func move(from: MeetingSize, to wanted: MeetingSize, step: MeetingCollapse.Step,
-                      context: MeetingCollapseContext) {
-        // R11.2: sharing Nothing never goes down to the Bar.
-        if wanted == .bar, !MeetingSurface.mayCollapse(sharesNothing: shareTarget.sharesNothing) { return }
+                      context: MeetingCollapseContext, byPerson: Bool = false) {
+        // R11.2: sharing Nothing never goes down to the Bar, unless the person closes the window (R18.9).
+        if wanted == .bar, !byPerson, !MeetingSurface.mayCollapse(sharesNothing: shareTarget.sharesNothing) { return }
         // R16. Where the bar cannot be built, the meeting stays as it is.
         switch MeetingCollapse.plan(from: from, wanted: wanted, barInstalled: MeetingControlBarController.isInstalled) {
         case .collapse:
@@ -4879,7 +4870,7 @@ final class CoordinatorController: ObservableObject {
         MeetingViewWindows.setHiddenTogether(false)
     }
 
-    func closeMeetingWindow() {
+    func closeMeetingWindow(byPerson: Bool = false) {
         guard customUIGridTask != nil || ParticipantGridWindowController.isOpen else { return }
         meetingWindowWanted = false
         // The follow loop also feeds the view windows: it stops only when none is open.
@@ -4889,7 +4880,7 @@ final class CoordinatorController: ObservableObject {
             zoomChatClient.onParticipantCountChanged = nil
         }
         ParticipantGridWindowController.close()
-        MeetingSurfaceOwner.send(.windowClosedByCode)
+        MeetingSurfaceOwner.send(byPerson ? .windowClosedByPerson : .windowClosedByCode)
     }
 
     /// Whether the follow loop should keep Greenroom's meeting window open. False
@@ -4899,7 +4890,7 @@ final class CoordinatorController: ObservableObject {
     /// The close button. A placed Meeting counts as hidden: the neighbour that
     /// joins it grows into the room (\u{2325}\u{2318}Z, or the pill, brings it back).
     private func meetingWindowClosedByUser() {
-        closeMeetingWindow()
+        closeMeetingWindow(byPerson: true)   // R18.9: the Bar comes up, whatever the share
         if let template = sessionTemplate,
            MeetingCollapse.closeHandsRoomToNeighbour(arranged: sessionArranges, inMeeting: phase.isInMeeting,
                                                      placesMeeting: layoutEngine.placedMeeting(template) != nil,
@@ -5048,11 +5039,8 @@ final class CoordinatorController: ObservableObject {
                     MeetingSurfaceOwner.send(.closeLeave)
                     self.stop() // otherwise leaves
                 case .shrinkToControlBar:
-                    guard MeetingSurface.mayCollapse(sharesNothing: self.shareTarget.sharesNothing) else {
-                        MeetingSurfaceOwner.send(.closeCancel)   // R11.2: Nothing keeps the window
-                        return
-                    }
-                    // The shrink reads where the meeting is before it tells the model.
+                    // The shrink reads where the meeting is before it tells the model. R18.9: the person's
+                    // own close goes to the Bar whatever the share.
                     self.shrinkMeetingToBar()
                     MeetingSurfaceOwner.send(.closeShrink)
                 default:

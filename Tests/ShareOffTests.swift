@@ -128,7 +128,7 @@ final class ShareOffTests: XCTestCase {
         XCTAssertEqual(layout.cameraShape, .square)
     }
 
-    // Spec: studio-recording R18.9
+    // Spec: studio-recording R18.8
     func testShareOffKeepsTheMeetingWindowAndNeverTheBar() {
         XCTAssertFalse(MeetingSurface.mayCollapse(sharesNothing: SharePopoutRules.settingShared(false, in: target(.display)).sharesNothing))
         XCTAssertTrue(MeetingSurface.mayCollapse(sharesNothing: SharePopoutRules.settingShared(true, in: target(.nothing)).sharesNothing))

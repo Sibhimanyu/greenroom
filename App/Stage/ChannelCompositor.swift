@@ -2,23 +2,22 @@
 //  ChannelCompositor.swift
 //  Greenroom
 //
-//  The two pictures that travel apart when "Send my camera and screen separately" is on
-//  (docs/specs/studio-recording.md, R19). Neither needs a second Stage render: the Stage's own
+//  The two pictures Zoom gets, always apart (docs/specs/studio-recording.md, R29, which replaced
+//  R19's switch). Neither needs a second Stage render: the Stage's own
 //  layer feed already hands out references to the screen, its marks, the raw camera and the
 //  camera with its background (`StageLayerFrame`). This class keeps the newest of those and,
 //  on its own serial queue at its own rate, draws one picture from them for its sinks:
 //
-//   - `.cameraOnly` (R19.2): the owner's camera with the Look's background or blur, aspect-fit
-//     into 1920x1080 over the Stage's backdrop. No shape, no cutout, no screen. A camera that is
-//     off shows the same card the Stage shows. Rate: the Stage's.
-//   - `.sharePlate` (R19.2, R19.8): the screen, window or whiteboard with the drawings on it,
+//   - `.cameraOnly` (R29.1): the owner's RAW camera, aspect-fit into 1920x1080 over the Stage's
+//     backdrop. No shape, no cutout, no background or blur, no screen: the Look belongs to the
+//     recording only. A camera that is off shows the same card the Stage shows. Rate: the Stage's.
+//   - `.sharePlate` (R29.2, R19.8): the screen, window or whiteboard with the drawings on it,
 //     no camera, at the screen's own shape scaled down to fit 1920x1080 (`ChannelRules.shareFrameSize`),
 //     at most 15 fps.
 //
 //  `stageDidCompose` only keeps the newest frame under a lock, so the Stage's render queue is
 //  never held up (R19.8). The Stage's layer feed is attached only while this has a sink, and a
-//  tick with nothing new draws nothing. The recording is untouched (R19.4): it still takes the
-//  program.
+//  tick with nothing new draws nothing. The recording is untouched: it takes the program.
 //
 import CoreImage
 import CoreMedia
@@ -143,18 +142,19 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
         sinks.deliver(buffer, at: time)
     }
 
-    // MARK: Camera only (R19.2)
+    // MARK: Camera only (R29.1)
 
     private func drawCamera(_ frame: StageLayerFrame) {
-        let key = (pts: frame.cameraPTS ?? .invalid, seq: UInt64(0), marks: frame.cameraLook.map(ObjectIdentifier.init), hadPicture: frame.camera != nil)
+        let picture = ChannelRules.cameraPicture(cameraInFrame: frame.camera != nil)
+        let key = (pts: frame.cameraPTS ?? .invalid, seq: UInt64(0), marks: ObjectIdentifier?.none, hadPicture: picture == .rawCamera)
         // The same camera picture as last time: nothing new to draw (a camera with no stamp always draws).
-        if let last = lastKey, last.hadPicture == key.hadPicture, last.marks == key.marks,
+        if let last = lastKey, last.hadPicture == key.hadPicture,
            key.hadPicture ? (key.pts.isValid && last.pts == key.pts) : true { return }
         lastKey = key
         let size = DirectorRules.programSize
         var out = backdrop(size)
-        if let raw = frame.camera {
-            let source = frame.cameraLook ?? CIImage(cvPixelBuffer: raw)
+        if picture == .rawCamera, let raw = frame.camera {
+            let source = CIImage(cvPixelBuffer: raw)   // R29.1: never `cameraLook`, the mask or a shape
             let e = source.extent
             if e.width > 1, e.height > 1 {
                 let s = min(size.width / e.width, size.height / e.height)
@@ -171,7 +171,7 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
         deliver(out.cropped(to: CGRect(origin: .zero, size: size)), size: size, at: frame.time)
     }
 
-    // MARK: Share plate (R19.2, R19.8)
+    // MARK: Share plate (R29.2, R19.8)
 
     private func drawShare(_ frame: StageLayerFrame) {
         guard let screen = frame.screen else { return }

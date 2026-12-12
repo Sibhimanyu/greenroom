@@ -556,9 +556,9 @@ struct LayoutPageContent: View {
     private func previewControls(_ template: LayoutTemplate) -> AnyView {
         AnyView(HStack(spacing: 6) {
             GreenroomSegmented("Preview", selection: $previewEveryone, options: [false, true]) { everyone in
-                Text(everyone ? "Everyone" : "My screen")
+                Text(everyone ? "Recording" : "My screen")
             }
-            .help("Preview. My screen shows what you see. Everyone shows the meeting\u{2019}s picture: only what everyone sees.")
+            .help("Preview. My screen shows what you see. Recording shows your stage as the recording has it. Zoom gets your camera and your screen as separate feeds, always.")
             Button {
                 showOnScreen(template, look)
                 if template.twoDisplays != nil, secondSize(template.twoDisplays?.secondUUID ?? "") == nil {

@@ -94,6 +94,40 @@ final class ShareViewer: NSObject, ZoomSDKASControllerDelegate, ZoomSDKShareCont
         onChange?()
     }
 
+    /// R28.3: asks Zoom who is sharing now and folds in what its events did not tell us (a share whose
+    /// `onSharingStatusChanged` never arrived), and drops sources Zoom no longer lists. Called from the
+    /// once-a-second polls; logs only a change. Main thread.
+    func reconcile() {
+        guard let service = ZoomSDK.shared().getMeetingService() else { return }
+        let controller = service.getASController()
+        if controller.delegate !== self {
+            // Someone took the delegate: the events stop. Take it back, and say so once per loss.
+            controller.delegate = self
+            Self.log("share delegate was replaced; wired again")
+        }
+        let me = service.getMeetingActionController().getMyself()?.getUserID()
+        var live: [ShareReconcile.Live] = []
+        var infos: [UInt32: ZoomSDKSharingSourceInfo] = [:]
+        for case let number as NSNumber in controller.getViewableSharingUserList() ?? [] {
+            for info in controller.getSharingSourceInfoList(number.uint32Value) ?? [] {
+                live.append(.init(source: info.shareSourceID, user: info.userID))
+                infos[info.shareSourceID] = info
+            }
+        }
+        let known = Set(users.filter { $0.value != me }.keys)
+        let diff = ShareReconcile.diff(known: known, live: live, myself: me)
+        guard !diff.began.isEmpty || !diff.ended.isEmpty else { return }
+        for item in diff.began {
+            if let info = infos[item.source] { note(info, began: true) }
+            Self.log("found by asking Zoom (no event came): source=\(item.source) user=\(item.user)")
+        }
+        for source in diff.ended {
+            selection.ended(source); users.removeValue(forKey: source)
+            Self.log("gone from Zoom's list (no end event came): source=\(source)")
+        }
+        onChange?()
+    }
+
     /// Leaving the meeting, or the window closing.
     func reset() {
         releaseElement()

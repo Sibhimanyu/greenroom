@@ -106,7 +106,7 @@ final class CameraMatrixTests: XCTestCase {
                 XCTAssertEqual(cell.tint == .stopped, stopped, "button red only while stopped, \(what)")
                 XCTAssertEqual(StopVideoRules.press(state: s, lastOn: .everyoneAndMe, noCameraAllowed: true, videoStopped: stopped),
                                stopped ? .startVideo : .cameraState(s == .off ? .everyoneAndMe : .off), "click, \(what)")
-                // The menu: Stop video, last (the four states are gone, R18.9).
+                // The menu: Stop video, last (the four states are gone, R18.10).
                 let menu = M.cameraMenu(videoStopped: stopped, toggleVideo: {})
                 XCTAssertEqual(menu.map(\.kind), [.item], "just the row, \(what)")
                 XCTAssertEqual(menu.last?.title, stopped ? "Start video" : "Stop video", "menu row, \(what)")

@@ -1,63 +1,58 @@
 import CoreGraphics
 import XCTest
 
-/// Camera and screen as separate Zoom channels: the pure routing rules.
+/// One model (R29): Zoom gets the plain camera and, while sharing, a separate share. The pure rules.
 final class ChannelRulesTests: XCTestCase {
-    private func plan(_ separate: Bool, nothing: Bool = false, send: Bool = false,
-                      _ state: ChannelRules.ShareChannelState = .idle) -> ChannelRules.Plan {
-        ChannelRules.plan(separateChannels: separate, sharesNothing: nothing, sendProgramToMeeting: send, shareChannel: state)
+    private func plan(nothing: Bool = false, _ state: ChannelRules.ShareChannelState = .idle) -> ChannelRules.Plan {
+        ChannelRules.plan(sharesNothing: nothing, shareChannel: state)
     }
 
-    func testOffIsTodaysSinglePicture() {
-        // Spec: studio-recording R19.1, R19.5
-        let p = plan(false)
-        XCTAssertEqual(p.cameraCarries, .stage)
-        XCTAssertFalse(p.runsShareChannel)
-        XCTAssertTrue(p.offersSendToMeeting)
-        XCTAssertNil(p.sendHiddenReason)
-        XCTAssertNil(p.fallbackSentence)
-        XCTAssertEqual(plan(false, send: true).cameraCarries, .program)
+    func testSharingRunsTheShareChannel() {
+        // Spec: studio-recording R29.2
+        XCTAssertEqual(plan(), ChannelRules.Plan(runsShareChannel: true, refusalSentence: nil))
+        XCTAssertTrue(plan(.running).runsShareChannel)
     }
 
-    func testOnAndSharingSplitsTheChannels() {
-        // Spec: studio-recording R19.2, R19.5
-        let p = plan(true)
-        XCTAssertEqual(p.cameraCarries, .cameraOnly)
-        XCTAssertTrue(p.runsShareChannel)
-        XCTAssertFalse(p.offersSendToMeeting)
-        XCTAssertNotNil(p.sendHiddenReason)
-        XCTAssertEqual(plan(true, send: true).cameraCarries, .cameraOnly, "send is hidden, so it is not applied")
-        XCTAssertTrue(plan(true, .running).runsShareChannel)
+    func testNothingSharedHasNoShareChannel() {
+        // Spec: studio-recording R29.3
+        XCTAssertFalse(plan(nothing: true).runsShareChannel)
+        XCTAssertFalse(plan(nothing: true, .running).runsShareChannel, "share turned off mid-take stops the share")
+        XCTAssertNil(plan(nothing: true, .refused("host-only")).refusalSentence)
     }
 
-    func testOnWithNothingSharedHasNoShareChannel() {
-        // Spec: studio-recording R19.3
-        let p = plan(true, nothing: true, send: true)
-        XCTAssertEqual(p.cameraCarries, .stage)
-        XCTAssertFalse(p.runsShareChannel)
-        XCTAssertFalse(p.offersSendToMeeting)
-    }
-
-    func testRefusalFallsBackToTheSinglePictureWithOneSentence() {
-        // Spec: studio-recording R19.6
-        let p = plan(true, .refused("other-sharing"))
-        XCTAssertEqual(p.cameraCarries, .stage)
-        XCTAssertFalse(p.runsShareChannel, "no retry loop")
-        XCTAssertTrue(p.offersSendToMeeting)
-        XCTAssertEqual(p.fallbackSentence, "Someone else is sharing, and this meeting allows one sharer. Everyone gets the single picture instead.")
-        XCTAssertEqual(plan(true, send: true, .refused("x")).cameraCarries, .program)
-    }
-
-    func testRefusalDoesNotMatterWhenNothingIsShared() {
-        // Spec: studio-recording R19.3, R19.6
-        XCTAssertNil(plan(true, nothing: true, .refused("host-only")).fallbackSentence)
+    func testRefusalSharesNothingAndSaysWhy() {
+        // Spec: studio-recording R29.7
+        let p = plan(.refused("other-sharing"))
+        XCTAssertFalse(p.runsShareChannel, "no retry loop, and never the Stage in its place")
+        XCTAssertEqual(p.refusalSentence, "Someone else is sharing, and this meeting allows one sharer. Nothing is shared with the meeting. Your recording still has your screen.")
     }
 
     func testEveryRefusalReasonHasItsOwnWords() {
-        // Spec: studio-recording R19.6
+        // Spec: studio-recording R29.7
         let keys = ["other-sharing", "host-only", "disabled", "no-licence", "ended", "anything"]
-        XCTAssertEqual(Set(keys.map(ChannelRules.fallbackSentence(reason:))).count, keys.count)
-        for k in keys { XCTAssertTrue(ChannelRules.fallbackSentence(reason: k).hasSuffix("Everyone gets the single picture instead.")) }
+        XCTAssertEqual(Set(keys.map(ChannelRules.refusalSentence(reason:))).count, keys.count)
+        for k in keys { XCTAssertTrue(ChannelRules.refusalSentence(reason: k).hasSuffix("Nothing is shared with the meeting. Your recording still has your screen.")) }
+    }
+
+    func testCameraPictureIsAlwaysThePlainCamera() {
+        // Spec: studio-recording R29.1
+        XCTAssertEqual(ChannelRules.cameraPicture(cameraInFrame: true), .rawCamera)
+        XCTAssertEqual(ChannelRules.cameraPicture(cameraInFrame: false), .offCard)
+    }
+
+    func testARefusalIsForgottenWhenWhatIsSharedChangesKind() {
+        // Spec: studio-recording R29.7
+        let refused = ChannelRules.ShareChannelState.refused("ended")
+        XCTAssertEqual(ChannelRules.stateAfterShareChange(refused, old: .display, new: .nothing), .idle)
+        XCTAssertEqual(ChannelRules.stateAfterShareChange(refused, old: .nothing, new: .window), .idle)
+        XCTAssertEqual(ChannelRules.stateAfterShareChange(refused, old: .display, new: .display), refused)
+        XCTAssertEqual(ChannelRules.stateAfterShareChange(.running, old: .display, new: .window), .running)
+    }
+
+    func testARefusalOnlyCountsWhileSomethingIsShared() {
+        // Spec: studio-recording R29.7
+        XCTAssertTrue(ChannelRules.recordsRefusal(sharesNothing: false))
+        XCTAssertFalse(ChannelRules.recordsRefusal(sharesNothing: true))
     }
 
     func testShareFrameSizeKeepsTheShapeAndNeverEnlarges() {

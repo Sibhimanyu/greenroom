@@ -78,6 +78,9 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
     /// Point the sender at a picture source, or at nothing (it then keeps
     /// sending the last frame). Safe to call at any time.
     func attach(_ newSource: StageFrameSource?) {
+        // The same picture again (a share started or stopped; the camera did not change): leave it be,
+        // so the plain camera never restarts under a share (studio-recording R29.2).
+        if let newSource, newSource === source { return }
         source?.removeSink(self)
         source = newSource
         newSource?.addSink(self)

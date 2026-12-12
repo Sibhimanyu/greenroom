@@ -2,39 +2,29 @@
 //  CoordinatorController+Channels.swift
 //  Greenroom
 //
-//  The coordinator's half of "Send my camera and screen separately"
-//  (docs/specs/studio-recording.md, R19). `ChannelRules.plan` decides; this file makes it so:
-//  it owns the two small compositors (camera only, share plate), starts and stops the Zoom
-//  share channel, remembers a refusal, and says it once on the island.
+//  The coordinator's half of the one model (docs/specs/studio-recording.md, R29): Zoom always gets
+//  the plain camera as video and, while the person shares, the screen as a separate Zoom share.
+//  `ChannelRules.plan` decides; this file makes it so: it owns the two small compositors (camera
+//  only, share plate), starts and stops the Zoom share channel, remembers a refusal, and says it once.
 //
-//  Switchable at any time (R12.4, R19.1): the choice, the share target and the meeting coming
-//  up all end in `applyMeetingFeed`, which re-reads the plan. Nothing restarts the meeting.
+//  The share target and the meeting coming up end in `applyMeetingFeed`, which re-reads the plan.
+//  Nothing restarts the meeting, and the camera is never touched by a share starting or stopping.
 //
 import Foundation
 
 extension CoordinatorController {
 
-    /// What the meeting should get right now.
+    /// What the meeting should get as a share right now (the camera has no plan: it is always plain, R29.1).
     var channelPlan: ChannelRules.Plan {
-        ChannelRules.plan(separateChannels: sendCameraAndScreenSeparately,
-                          sharesNothing: shareTarget.sharesNothing,
-                          sendProgramToMeeting: sendProgramToMeeting,
-                          shareChannel: shareChannelState)
+        ChannelRules.plan(sharesNothing: shareTarget.sharesNothing, shareChannel: shareChannelState)
     }
 
     // MARK: Changes
 
-    /// The choice was switched. A fresh start: an earlier refusal is forgotten.
-    func separateChannelsChanged() {
-        shareChannelState = .idle
-        log(sendCameraAndScreenSeparately ? "Camera and screen go to the meeting separately." : "The meeting gets one picture again.")
-        applyMeetingFeed()
-    }
-
     /// What is shared changed (a screen, a window, the whiteboard, or nothing). A refusal is tried again:
-    /// the other sharer may be gone.
+    /// the other sharer may be gone (R29.7).
     func shareChangedForChannels(old: ShareTarget, new: ShareTarget) {
-        if case .refused = shareChannelState, old.kind != new.kind { shareChannelState = .idle }
+        shareChannelState = ChannelRules.stateAfterShareChange(shareChannelState, old: old.kind, new: new.kind)
         applyMeetingFeed()
     }
 
@@ -61,7 +51,7 @@ extension CoordinatorController {
 
     // MARK: The share channel
 
-    /// Start or stop the Zoom share to match the plan (R19.2, R19.3, R19.7).
+    /// Start or stop the Zoom share to match the plan (R29.2, R29.3, R19.7).
     func syncShareChannel(_ plan: ChannelRules.Plan) {
         let client = zoomChatClient
         guard plan.runsShareChannel else {
@@ -77,18 +67,19 @@ extension CoordinatorController {
         if client.shareChannelActive { shareChannelState = .running }
     }
 
-    /// R19.6: Zoom said no, or the share ended. The meeting gets the single picture and one plain sentence.
+    /// R29.7: Zoom said no, or the share ended. Nothing is shared with the meeting (the camera carries on, the
+    /// recording still has the screen) and one plain sentence says why.
     func shareChannelRefused(_ key: String) {
-        guard sendCameraAndScreenSeparately, !shareTarget.sharesNothing else { return }
+        guard ChannelRules.recordsRefusal(sharesNothing: shareTarget.sharesNothing) else { return }
         shareChannelState = .refused(key)
-        if let sentence = channelPlan.fallbackSentence {
+        if let sentence = channelPlan.refusalSentence {
             log(sentence)
             ToastController.show(sentence, kind: .failure, dismissAfter: 8)
         }
         applyMeetingFeed()
     }
 
-    /// R19.11: the Meeting window's "Your screen" tile is fed from the share plate while the channel runs.
+    /// R19.11, R29.6: the Meeting window's "Your screen" tile is fed from the share plate whenever the share channel runs, that is whenever the person shares.
     func syncOwnShareFeed() {
         if case .running = shareChannelState, let plate = sharePlateCompositor {
             OwnShareFeed.shared.start(source: plate)

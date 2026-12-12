@@ -35,6 +35,9 @@ struct MeetingSurface: Hashable {
         case closeEnd, closeLeave, closeShrink, closeCancel
         /// The window went away with no question (code closed it).
         case windowClosedByCode
+        /// The person closed the window (the red light, Command-W, or Shrink in the close sheet).
+        /// Taken whatever the share is (R18.9): a live meeting always has a surface.
+        case windowClosedByPerson
         // Where the window is
         case covered, uncovered
         case movedToOtherDesktop, backOnDesktop
@@ -90,7 +93,8 @@ struct MeetingSurface: Hashable {
         return sharesNothing ? .window : answer
     }
 
-    /// R11.2: nothing sends the live surface down to the Bar while the share is Nothing.
+    /// R11.2: nothing sends the live surface down to the Bar while the share is Nothing. The person's own
+    /// close (`windowClosedByPerson`, `closeShrink`) is not "nothing": R18.9 always lands it on the Bar.
     static func mayCollapse(sharesNothing: Bool) -> Bool { !sharesNothing }
 
     /// R11.2: the Meeting window is wanted from the first moment live: the layout places one, or the
@@ -172,7 +176,6 @@ struct MeetingSurface: Hashable {
         if !Self.mayCollapse(sharesNothing: sharesNothing) {
             switch event {
             case .collapse, .windowClosedByCode, .tileHidden, .minimised: return
-            case .closeShrink: askingToClose = false; return
             case .toggle where windowIsUp: return
             default: break
             }
@@ -214,7 +217,7 @@ struct MeetingSurface: Hashable {
             collapsed = true
             closedByCode = false
             kind = .morph
-        case .windowClosedByCode:
+        case .windowClosedByCode, .windowClosedByPerson:
             collapsed = true
             closedByCode = true
         case .covered: isCovered = true; kind = .settle

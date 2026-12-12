@@ -2,7 +2,7 @@
 //  LayoutEveryonePicture.swift
 //  Greenroom
 //
-//  Preview: Everyone in Settings -> Layouts (R37): the meeting's real picture, 16:9, drawn from
+//  Preview: Recording in Settings -> Layouts (R37, renamed by R29): the Stage picture the recording's My stage shot takes, 16:9, drawn from
 //  `EveryonePicture` (the numbers `StageRenderer` draws with). Read-only: nothing here takes a click.
 //
 import SwiftUI
@@ -49,6 +49,6 @@ struct LayoutEveryonePicture: View {
         .aspectRatio(StageFrame.output.width / StageFrame.output.height, contentMode: .fit)
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Preview: what everyone sees")
+        .accessibilityLabel("Preview: your stage as the recording has it")
     }
 }

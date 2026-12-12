@@ -1,6 +1,6 @@
 import XCTest
 
-// Spec: studio-recording R18.9 (the Camera pop-out is a switch and a source list; no "Who sees my camera").
+// Spec: studio-recording R18.10 (the Camera pop-out is a switch and a source list; no "Who sees my camera").
 final class CameraSwitchRulesTests: XCTestCase {
 
     func testOnlyTwoStatesRemainAndOlderSavesReadAsEveryoneAndMe() {

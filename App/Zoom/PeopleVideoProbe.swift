@@ -83,7 +83,9 @@ final class PeopleVideoProbe {
     private func syncNow() {
         guard let client else { return }
         let people = client.meetingRoster().filter { !$0.isMyself }.map { $0.id }
-        client.peopleFeed.sync(people: people, shareSourceID: client.shareViewer.current?.sourceID)
+        client.shareViewer.reconcile()
+        client.peopleFeed.sync(people: people, shareSourceID: client.shareViewer.current?.sourceID,
+                               cameraOn: Set(client.meetingRoster().filter { !$0.isMyself && $0.videoOn }.map { $0.id }))
     }
 
     private func tick() {

@@ -46,9 +46,11 @@ final class RecordingPanelRulesTests: XCTestCase {
         XCTAssertNil(R.speakerCaption(speaker: 77, ownerName: "Me", people: [ana]))
     }
 
-    func testTheMeetingCaptionIsPlainAndNeverSaysClass() {
-        XCTAssertEqual(R.sendCaption, "Everyone in the meeting sees this picture instead of yours.")
-        XCTAssertFalse(R.sendCaption.lowercased().contains("class"))
+    func testTheRefusalSentenceNeverSaysClass() {
+        // Spec: studio-recording R29.7
+        for key in ["other-sharing", "host-only", "disabled", "ended", "no-licence", "x"] {
+            XCTAssertFalse(ChannelRules.refusalSentence(reason: key).lowercased().contains("class"))
+        }
     }
 }
 

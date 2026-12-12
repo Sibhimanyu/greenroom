@@ -37,6 +37,15 @@ extension CoordinatorController {
         pushChatToProgram()
     }
 
+    /// R22.7: a meeting ended or a new one is starting. The moderation list (waiting, shown, hidden, held),
+    /// the messages already seen and the program's chat and reactions all go, so nothing of the old meeting
+    /// can be drawn on, or listed for, the next recording.
+    func resetOverlaysForMeeting() {
+        chatModeration.clear()
+        chatSeen = []
+        program?.clearOverlays()
+    }
+
     private func pushChatToProgram() {
         program?.setChat(chatModeration.overlayMessages())
     }

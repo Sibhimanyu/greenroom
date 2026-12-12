@@ -108,7 +108,7 @@ enum CameraPanelRules {
     /// an empty backdrop).
     static func noCameraEnabled(shareIsNothing: Bool) -> Bool { !shareIsNothing }
 
-    /// R18.9: the Camera pop-out's one switch. With no camera device it is off, disabled, and says so. With share
+    /// R18.10: the Camera pop-out's one switch. With no camera device it is off, disabled, and says so. With share
     /// off the camera is the whole picture, so it cannot be turned off (the picture would be an empty backdrop).
     struct CameraSwitch: Equatable { var isOn: Bool; var enabled: Bool; var note: String? }
 
@@ -320,11 +320,6 @@ enum ScreenPanelRules {
     /// the whole screen. There is no "just me" tile (R18.1): share off is the switch above them.
     enum Tile: String, CaseIterable { case screen, window, whiteboard }
     enum Section: Hashable { case share, gone, permission, displays, windows, follow }
-
-    /// R19.10: nothing to separate while share is off, so the toggle folds away.
-    static func showsSeparateChannels(sharing: Bool) -> Bool { sharing }
-    static let separateChannelsTitle = "Send my camera and screen separately"
-    static let separateChannelsCaption = "Everyone gets your camera and your screen as a normal Zoom screen share. Your recording is unchanged."
 
     /// The tile a kind lights; nil while nothing is shared.
     static func tile(for kind: SetupSummary.ShareKind) -> Tile? {

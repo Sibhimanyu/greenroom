@@ -40,7 +40,6 @@ extension CoordinatorController {
             saveEachVoice: saveEachVoice,
             saveChatWithRecording: saveChatWithRecording,
             saveLayersForEditing: saveLayersForEditing,
-            sendCameraAndScreenSeparately: sendCameraAndScreenSeparately,
             overlayChatStyle: overlaySettings.chatStyle.rawValue,
             overlayChatCorner: overlaySettings.chatCorner.rawValue,
             overlayReactions: overlaySettings.reactionsChosen,
@@ -152,7 +151,6 @@ extension CoordinatorController {
         if let value = transfer.saveEachVoice { saveEachVoice = value }
         if let value = transfer.saveChatWithRecording { saveChatWithRecording = value }
         if let value = transfer.saveLayersForEditing { saveLayersForEditing = value }
-        if let value = transfer.sendCameraAndScreenSeparately { sendCameraAndScreenSeparately = value }
         if let value = transfer.overlayChatStyle.flatMap(ChatOverlayStyle.init(rawValue:)) { overlaySettings.chatStyle = value }
         if let value = transfer.overlayChatCorner.flatMap(Corner.init(rawValue:)) { overlaySettings.chatCorner = value }
         if let value = transfer.overlayReactions { overlaySettings.reactionsChosen = value }

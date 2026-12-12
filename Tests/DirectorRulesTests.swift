@@ -251,12 +251,6 @@ final class DirectorRulesTests: XCTestCase {
 
     // MARK: Routing
 
-    func testMeetingSource() {
-        // Spec: studio-recording R14.4
-        XCTAssertEqual(DirectorRules.meetingSource(sendToMeeting: false), .stage)
-        XCTAssertEqual(DirectorRules.meetingSource(sendToMeeting: true), .program)
-    }
-
     func testRecorderAlwaysTakesTheProgram() {
         // Spec: studio-recording R12.2
         XCTAssertEqual(DirectorRules.recorderSource, .program)

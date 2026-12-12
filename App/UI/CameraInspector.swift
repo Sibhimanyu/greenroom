@@ -80,7 +80,7 @@ struct CameraInspector: View {
         }
         .buttonStyle(.plain)
         .help(largePreview ? "Click for a compact preview. Drag the camera on the canvas to move it, a corner to resize it."
-                           : "What everyone sees. Click to enlarge it.")
+                           : "How you look in the recording. Click to enlarge it.")
         .accessibilityLabel(largePreview ? "Compact preview" : "Enlarge preview")
     }
 
@@ -110,7 +110,7 @@ struct CameraInspector: View {
 
 
     /// The "Camera look" fold (the look is the same in every layout). Who sees the camera is not chosen here any
-    /// more (R18.9).
+    /// more (R18.10).
     private var lookRow: some View {
         HStack(spacing: 12) {
             if let look = camera.look {

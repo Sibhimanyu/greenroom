@@ -300,9 +300,8 @@ final class MeetingSurfaceTests: XCTestCase {
     }
 
     func testNothingRefusesEveryWayDownToTheBar() {
-        for e: M.Event in [.collapse, .windowClosedByCode, .tileHidden, .minimised, .closeShrink, .toggle] {
+        for e: M.Event in [.collapse, .windowClosedByCode, .tileHidden, .minimised, .toggle] {
             var m = liveNothing()
-            if e == .closeShrink { m.apply(.closeRequested, sharesNothing: true) }
             m.apply(e, sharesNothing: true)
             XCTAssertEqual(m.surface, .window, "\(e)")
             XCTAssertEqual(m.visible, [.window], "\(e)")
@@ -323,5 +322,39 @@ final class MeetingSurfaceTests: XCTestCase {
                 XCTAssertFalse(m.visible.isEmpty, "\(e)")
             }
         }
+    }
+
+    // MARK: The person closes the window, whatever the share (studio-recording R18.9)
+
+    // Spec: studio-recording R18.9
+    func testClosingTheWindowOnNothingBringsTheBar() {
+        var m = liveNothing()
+        m.apply(.windowClosedByPerson, sharesNothing: true)
+        XCTAssertEqual(m.surface, .bar)
+        XCTAssertTrue(m.visible.contains(.bar))
+    }
+
+    // Spec: studio-recording R18.9
+    func testTheCloseSheetsShrinkWorksOnNothing() {
+        var m = liveNothing()
+        m.apply(.closeRequested, sharesNothing: true)
+        m.apply(.closeShrink, sharesNothing: true)
+        XCTAssertEqual(m.surface, .bar)
+        XCTAssertFalse(m.closePromptUp)
+    }
+
+    // Spec: studio-recording R18.9
+    func testReopeningAfterAPersonCloseOnNothingBringsTheWindowBack() {
+        var m = liveNothing()
+        m.apply(.windowClosedByPerson, sharesNothing: true)
+        XCTAssertEqual(m.reopenTarget, .window)
+        m.apply(.expand, sharesNothing: true)
+        XCTAssertEqual(m.surface, .window)
+    }
+
+    // Spec: studio-recording R18.9
+    func testAPersonCloseWithARealShareIsTheSameAsBefore() {
+        var m = liveWindow(); m.apply(.windowClosedByPerson)
+        XCTAssertEqual(m.surface, .bar)
     }
 }

@@ -16,15 +16,15 @@
 //      call (its source argument is non-null), so the same sender is passed again at the next start.
 //
 //  Everything that goes wrong comes out as one plain key through `onShareChannelRefused`
-//  (`ChannelRules.fallbackSentence` has the words); the coordinator then gives the meeting
-//  the single picture back (R19.6).
+//  (`ChannelRules.refusalSentence` has the words); the coordinator then shares nothing with the meeting
+//  and says why (R29.7).
 //
 import Foundation
 import ZoomSDK
 
 extension ZoomMeetingSDKClient {
 
-    /// Why Zoom says no, as the key `ChannelRules.fallbackSentence(reason:)` reads.
+    /// Why Zoom says no, as the key `ChannelRules.refusalSentence(reason:)` reads.
     nonisolated static func shareRefusalKey(_ reason: ZoomSDKCannotShareReasonType) -> String {
         switch reason {
         case ZoomSDKCannotShareReasonType_Locked: return "host-only"

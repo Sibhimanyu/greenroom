@@ -53,7 +53,7 @@ struct HomeRecordPanel: View {
                         help: RecordingPanelRules.overlayCaption)
                 }
             }
-            // R18.9: the camera's look lives in Settings > Studio; one compact link, only with share on.
+            // R18.10: the camera's look lives in Settings > Studio; one compact link, only with share on.
             if RecordLiteRules.showsCameraLookLink(sharing: SharePopoutRules.isSharing(coordinator.shareTarget)) {
                 Button(action: more) {
                     HStack(spacing: 8) {

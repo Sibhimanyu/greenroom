@@ -233,7 +233,7 @@ enum MeetingBarModel {
     static func cameraShortcutToast(_ state: CameraState) -> String { "Camera: \(state.name)" }
 
     /// The camera button's arrow menu, everywhere it appears: (the toolbar's) the cameras, then a divider and
-    /// Stop video, always last (R49). The four "Who sees my camera" states are gone (R18.9): the camera is on or
+    /// Stop video, always last (R49). The four "Who sees my camera" states are gone (R18.10): the camera is on or
     /// off, and the button's click does that. Stop video is not a state.
     static func cameraMenu(videoStopped: Bool, cameras: [MenuEntry] = [],
                            toggleVideo: @escaping () -> Void) -> [MenuEntry] {

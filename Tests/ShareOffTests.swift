@@ -92,9 +92,9 @@ final class ShareOffTests: XCTestCase {
         XCTAssertFalse(SharePopoutRules.showsChoices(sharing: false))
     }
 
-    // Spec: studio-recording R18.5
+    // Spec: studio-recording R18.5, R23.1
     func testHomeHasNoLookTileAndTheOrderIsStable() {
-        XCTAssertEqual(HomeDockRules.tiles, [.share, .camera, .microphone, .layout, .record, .more])
+        XCTAssertEqual(HomeDockRules.tiles, [.camera, .microphone, .share, .layout, .record, .more])
         XCTAssertFalse(HomeDockRules.tiles.map(\.rawValue).contains("look"))
     }
 

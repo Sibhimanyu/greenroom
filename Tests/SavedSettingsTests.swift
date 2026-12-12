@@ -18,6 +18,14 @@ final class SavedSettingsTests: XCTestCase {
         try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
     }
 
+    // Spec: studio-recording R23.3: auto-record starts OFF with no saved value, and a saved ON survives.
+    func testAutoRecordStartsOffAndKeepsASavedOn() {
+        let d = store()
+        XCTAssertFalse(SavedSettings.autoRecordOnStart.load(from: d))
+        SavedSettings.autoRecordOnStart.save(true, to: d)
+        XCTAssertTrue(SavedSettings.autoRecordOnStart.load(from: d))
+    }
+
     // MARK: R1 One declaration each
 
     // Spec: saved-settings R1.1

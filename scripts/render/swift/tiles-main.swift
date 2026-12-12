@@ -14,7 +14,7 @@ struct SampleRow: Identifiable { var id: String; var symbol: String }
 struct DockRow: View {
     let sharing: Bool
     var body: some View {
-        // The Look tile is gone: Screen, Camera, Mic, Layout, Record, More (HomeDockRules.tiles).
+        // The Look tile is gone: Camera, Mic, Share, Layout, Record, More (HomeDockRules.tiles).
         let share = SharePopoutRules.settingShared(sharing, in: ShareTarget())
         HStack(spacing: 2) {
             ForEach(HomeDockRules.tiles, id: \.rawValue) { tile in

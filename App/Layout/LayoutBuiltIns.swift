@@ -212,3 +212,16 @@ extension LayoutTemplate {
         }
     }
 }
+
+/// What a fresh install starts with where nothing is saved yet (studio-recording R23). Pure.
+/// No layout is Leave my windows alone, which `LayoutLibrary.ensureActive` already makes active; auto-record
+/// is `SavedSettings.autoRecordOnStart` (default false); share is off ("Just me") because a recording
+/// that starts as a camera-only picture is the common first use.
+enum FreshInstallDefaults {
+    /// Share off needs a camera on screen (R18.3). With no camera the picture would be an empty backdrop, so
+    /// the whole screen stays (the way a layout shipped before this).
+    static func share(cameraAvailable: Bool) -> ShareTarget {
+        let whole = ShareTarget()
+        return cameraAvailable ? SharePopoutRules.settingShared(false, in: whole) : whole
+    }
+}

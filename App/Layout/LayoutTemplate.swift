@@ -798,7 +798,7 @@ extension LayoutLibrary {
     /// The saved library, or - the first time - the starters plus
     /// "Your previous layout" built from today's settings (written back, so it
     /// happens once). The old keys are left exactly as they were.
-    static func loadOrMigrate(from defaults: UserDefaults, defaultSiteURL: String) -> LayoutLibrary {
+    static func loadOrMigrate(from defaults: UserDefaults, defaultSiteURL: String, cameraAvailable: Bool = true) -> LayoutLibrary {
         if var saved = load(from: defaults) {
             // ADR 0002, once: one arrangement per display. First, while the file's old two-display
             // mains are still in memory. Saves itself and sets its own key.
@@ -834,7 +834,11 @@ extension LayoutLibrary {
             recordKnownStarters(in: defaults)
             return saved
         }
-        let library = firstRun(legacy: LegacyLayoutSettings.read(from: defaults, defaultSiteURL: defaultSiteURL))
+        // R23: a fresh install starts with share off. A saved share target (an upgrade) is a saved value: not touched.
+        let startingShare = defaults.data(forKey: LayoutCamera.shareDefaultsKey) == nil
+            ? FreshInstallDefaults.share(cameraAvailable: cameraAvailable) : nil
+        let library = firstRun(legacy: LegacyLayoutSettings.read(from: defaults, defaultSiteURL: defaultSiteURL),
+                               startingShare: startingShare)
         if library.save(to: defaults) {
             defaults.set(true, forKey: oneArrangementMigratedKey)
             defaults.set(true, forKey: builtInsV2MigratedKey)
@@ -902,11 +906,14 @@ extension LayoutLibrary {
         defaults.set(starters().compactMap(\.starter), forKey: knownStartersKey)
     }
 
-    static func firstRun(legacy: LegacyLayoutSettings) -> LayoutLibrary {
+    static func firstRun(legacy: LegacyLayoutSettings, startingShare: ShareTarget? = nil) -> LayoutLibrary {
         var library = LayoutLibrary(templates: starters())
         if let previous = legacy.asTemplate() {
             library.templates.append(previous)
             if legacy.arrangeWindowsOnStart { library.activeID = previous.id }
+        } else if let startingShare, let i = library.templates.firstIndex(where: { $0.starter == leaveAlone }) {
+            // R23.4: only a truly fresh install (nothing of the old layout settings either).
+            library.templates[i].share = startingShare
         }
         library.ensureActive()
         return library

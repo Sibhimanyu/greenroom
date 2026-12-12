@@ -1813,7 +1813,8 @@ final class CoordinatorController: ObservableObject {
         micDeviceUID = SavedSettings.micDeviceUID.load(from: defaults)
         // First launch with this key migrates today's settings into "Your previous
         // layout" (see LayoutLibrary.loadOrMigrate); the old keys stay as they were.
-        var library = LayoutLibrary.loadOrMigrate(from: defaults, defaultSiteURL: AppLinks.site)
+        var library = LayoutLibrary.loadOrMigrate(from: defaults, defaultSiteURL: AppLinks.site,
+                                                 cameraAvailable: !LocalDeviceResolver.availableCameras().isEmpty)
         // P3, once each: today's global camera and share go into every layout.
         // The keys are set only after the save worked (R16.1); a failure is logged by `save` and retried next launch.
         library.migrateCameraAndShare(camera: .global(from: defaults), share: LayoutCamera.globalShare(from: defaults),

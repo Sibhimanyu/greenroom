@@ -713,9 +713,9 @@ struct HomeView: View {
     /// amber dot; recording with the meeting lights its button green.
     private var setupSection: some View {
         HStack(spacing: 2) {
-            shareChip
             cameraChip
             micChip
+            shareChip
             layoutChip
             if mode != .record { recordControl }
             moreControl

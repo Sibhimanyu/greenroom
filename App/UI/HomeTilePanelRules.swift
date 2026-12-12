@@ -7,12 +7,12 @@
 //
 import Foundation
 
-/// The Home dock, left to right (R18.5): Look is not a tile, it lives in the Camera panel. The raw
+/// The Home dock, left to right (R18.5, R23.1: camera and mic first): Look is not a tile, it lives in the Camera panel. The raw
 /// values are the names `DebugTour popup name=` opens. The dock has no number keys; arrows move
 /// inside a panel (`HomeTileKeyRules`).
 enum HomeDockRules {
-    enum Tile: String, CaseIterable { case share, camera, microphone = "mic", layout, record, more }
-    static let tiles: [Tile] = [.share, .camera, .microphone, .layout, .record, .more]
+    enum Tile: String, CaseIterable { case camera, microphone = "mic", share, layout, record, more }
+    static let tiles: [Tile] = [.camera, .microphone, .share, .layout, .record, .more]
 }
 
 /// What the Camera panel's Look part shows (R18.5, R18.6). Shape (and Cutout and Presenter's removal)

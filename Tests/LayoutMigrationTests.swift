@@ -13,6 +13,53 @@ final class LayoutMigrationTests: XCTestCase {
 
     private func workspaceJSON(_ json: String) -> Data { Data(json.utf8) }
 
+    // MARK: Fresh-install defaults (studio-recording R23)
+
+    // Spec: studio-recording R23.2: "no layout" is Leave my windows alone, active, and it moves no window.
+    func testFreshInstallStartsOnLeaveMyWindowsAlone() {
+        let lib = LayoutLibrary.loadOrMigrate(from: defaults(), defaultSiteURL: site)
+        XCTAssertEqual(lib.active?.starter, LayoutLibrary.leaveAlone)
+        XCTAssertEqual(lib.active?.movesWindows, false)
+        XCTAssertTrue(lib.active?.oneDisplay.isEmpty ?? false)
+    }
+
+    // Spec: studio-recording R23.4: share starts off ("Just me") when a camera exists.
+    func testFreshInstallStartsWithShareOffWhenACameraExists() {
+        let lib = LayoutLibrary.loadOrMigrate(from: defaults(), defaultSiteURL: site, cameraAvailable: true)
+        XCTAssertEqual(lib.active?.share?.kind, .nothing)
+        XCTAssertEqual(lib.active?.share?.kindBeforeOff, .display, "turning share on restores the whole screen")
+    }
+
+    // Spec: studio-recording R23.5: no camera, so share off would be an empty picture: share stays on.
+    func testFreshInstallWithNoCameraKeepsTheWholeScreen() {
+        let lib = LayoutLibrary.loadOrMigrate(from: defaults(), defaultSiteURL: site, cameraAvailable: false)
+        XCTAssertEqual(lib.active?.share?.kind, .display)
+        XCTAssertEqual(FreshInstallDefaults.share(cameraAvailable: false).kind, .display)
+        XCTAssertEqual(FreshInstallDefaults.share(cameraAvailable: true).kind, .nothing)
+    }
+
+    // Spec: studio-recording R23.6: a saved share target is a saved value; it is never replaced by the default.
+    func testASavedShareTargetIsNotOverwrittenByTheDefault() throws {
+        var saved = ShareTarget(); saved.kind = .window; saved.appBundleID = "com.apple.Safari"
+        let d = defaults([LayoutCamera.shareDefaultsKey: try JSONEncoder().encode(saved)])
+        let lib = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site, cameraAvailable: true)
+        XCTAssertNotEqual(lib.active?.share?.kind, .nothing)
+    }
+
+    // Spec: studio-recording R23.6: an existing library keeps its share and its active layout.
+    func testAnExistingLibraryIsLeftAlone() {
+        let d = defaults()
+        var first = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site, cameraAvailable: true)
+        var raj = first.templates.first { $0.starter == LayoutLibrary.rajMode }!
+        raj.share = ShareTarget()
+        first.templates = first.templates.map { $0.id == raj.id ? raj : $0 }
+        first.activeID = raj.id
+        XCTAssertTrue(first.save(to: d))
+        let again = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site, cameraAvailable: true)
+        XCTAssertEqual(again.active?.starter, LayoutLibrary.rajMode)
+        XCTAssertEqual(again.active?.share?.kind, .display)
+    }
+
     // MARK: Migration
 
     // MARK: Shown-to-everyone flip

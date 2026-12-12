@@ -392,8 +392,15 @@ video* (Zoom's own video off) and not the camera state *Off* (GLOSSARY.md).
 - R18.7. So the hidden choices have no effect: with nothing shared the camera is always the plain full
   frame whatever the saved shape (`StageFrame.cameraShape`, `StageConfiguration.normalizedLayout`).
   This replaces R37's "Cutout and Presenter keep their removal" under Just me.
-- R18.8. Off keeps the Meeting window and never the Bar. Unchanged: `MeetingSurface` keys off
+- R18.8. Off lands a live meeting on the Meeting window, and code, the speaker tile, a minimise and the
+  collapse button never send it down to the Bar. Unchanged: `MeetingSurface` keys off
   `shareTarget.sharesNothing`, which is the same state the switch writes.
+- R18.9. (owner, 2026-12-13) While a meeting is live, at least one control surface is always on screen.
+  When the person closes the Meeting window (red light, Command-W, or Shrink in the close sheet), whatever
+  the share state, the Bar comes up (`MeetingSurface.Event.windowClosedByPerson`; `closeShrink` is no longer
+  refused on Just me). Reopening the window (Bar, menu bar, Dock) follows the existing surface rules. The Bar on
+  Just me offers the Share menu's "Share again" and share choices (`PresentMenuSpec`) and the Recording Panel
+  item (floating Shots panel).
 
 ### R19. Camera and screen as separate Zoom channels (owner, 2026-12-11)
 

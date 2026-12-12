@@ -188,13 +188,6 @@ final class PieceInspectorRulesTests: XCTestCase {
         XCTAssertEqual(PieceInspectorRules.readoutHelp(columns: 7...12, rows: 1...5, points: (w: 790, h: 460)),
                        "Columns 7\u{2013}12, rows 1\u{2013}5, 790\u{00D7}460 points")
     }
-
-    // R35.5
-    func testTheFourCameraStatesAreFourIcons() {
-        XCTAssertEqual(PieceInspectorRules.cameraChoices.count, 4)
-        XCTAssertEqual(PieceInspectorRules.cameraChoices, CameraState.allCases)
-        XCTAssertEqual(PieceInspectorRules.cameraTip(.onlyMe), "Only me: " + CameraState.onlyMe.detail)
-    }
 }
 
 final class ShareHintRulesTests: XCTestCase {

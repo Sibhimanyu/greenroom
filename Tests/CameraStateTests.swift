@@ -57,9 +57,6 @@ final class CameraStateTests: XCTestCase {
         }
         XCTAssertTrue(CameraState.onlyMe.detail.contains("mirror"), "Only me still says where the camera shows")
         XCTAssertTrue(StopVideoRules.stopNote.contains("not even your screen"))
-        // The menu rows read the one source.
-        let menu = MeetingBarModel.cameraStateMenu(current: .off, noCameraAllowed: true) { _ in }
-        XCTAssertEqual(menu.compactMap(\.note), CameraState.allCases.map(\.detail))
     }
 
     func testEachStateHasItsOwnCanvasCaptionAndIcon() {

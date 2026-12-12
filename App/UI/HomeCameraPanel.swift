@@ -1,11 +1,11 @@
 //
 //  HomeCameraPanel.swift
 //
-//  The Camera tile's popover, the one camera tile (R18.5): every connected camera as a row, the switch
-//  to the camera you are facing, its tuning (only with two or more cameras chosen), the Look (shape,
-//  background; the shape folds away while share is off) and Mirror, and a footer into Settings. Built only from settings
-//  that already exist (CameraDirectorSettings); what shows is decided by
-//  CameraPanelRules. Shell: HomeTilePanels.swift.
+//  The Camera tile's popover (R18.5, R18.9): a Camera on/off switch and, while it is on, every connected camera
+//  as a row, the switch to the camera you are facing, its tuning (only with two or more cameras chosen), and a
+//  footer into Settings. The camera's look (shape, background, removal, mirror) is set in Settings > Studio
+//  ("Your camera in the recording"), and "who sees my camera" is gone. Built only from settings that already exist
+//  (the camera state, CameraDirectorSettings); what shows is decided by CameraPanelRules. Shell: HomeTilePanels.swift.
 //
 import SwiftUI
 
@@ -35,116 +35,83 @@ struct HomeCameraPanel: View {
 
     var body: some View {
         let switchOn = settings.enabled
+        let noDevice = cameras.isEmpty
+        let cameraSwitch = CameraPanelRules.cameraSwitch(
+            noDevice: noDevice, cameraOff: coordinator.cameraIsOff, shareIsNothing: coordinator.shareTarget.sharesNothing)
+        let showsSources = CameraPanelRules.showsSources(noDevice: noDevice, cameraOff: coordinator.cameraIsOff)
+        // No "Saved to ..." line (R18.9): the pop-out sets no layout value any more, only whether the camera is on and which one.
         HomeTilePanel(
             title: "Camera",
-            summary: "Which camera you appear on.",
+            summary: "Your camera for the meeting and the recording.",
             value: CameraPanelRules.headerValue(
                 noCamera: coordinator.cameraIsOff, switchOn: switchOn, chosenCount: chosenCount,
                 singleName: cameras.first { $0.id == single }?.name),
-            setupLine: coordinator.homeSetupLine(.cameraState),
             art: DockHintVisual.camera(off: coordinator.cameraIsOff),
             moreTitle: "More camera settings\u{2026}", onMore: more
         ) {
-            // Saved to the active layout before a meeting, for this meeting during one: the line under the title says which.
-            HomeTileSection(title: "Who sees my camera") {
-                HomeTileChoiceRow(
-                    choices: CameraState.allCases.map { state in
-                        HomeTileChoice(id: state.raw, title: state.name, symbol: VisibilitySymbol.camera(state).name,
-                                       selected: state == coordinator.cameraState,
-                                       enabled: !state.noCamera || CameraPanelRules.noCameraEnabled(
-                                           shareIsNothing: coordinator.shareTarget.sharesNothing),
-                                       badge: VisibilitySymbol.camera(state).badge)
-                    },
-                    labelLines: 2,
-                    pick: { coordinator.setLiveCameraState(CameraState.allCases[$0]) })
-                Text(coordinator.cameraState.detail)
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HomeTileSection(title: "Cameras") {
-                if cameras.isEmpty {
-                    Text("No camera found. Plug one in, or turn the camera off.")
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-                cameraList(switchOn: switchOn)
-            }
-
-            if CameraPanelRules.showsSwitchToggle(availableCount: cameras.count) {
+            VStack(alignment: .leading, spacing: 4) {
                 HomeTileToggleRow(
-                    title: "Switch to the camera you\u{2019}re facing",
-                    isOn: Binding(get: { settings.enabled }, set: setSwitching),
-                    help: "Put a camera on each monitor and everyone sees whichever one you face.")
-                HomeTileDependents(hidden: !switchOn) {
-                    if CameraPanelRules.showsPickAnotherHint(switchOn: switchOn, chosenCount: chosenCount) {
-                        Text("Tick a second camera above to switch between them.")
-                            .font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                }
-            }
-
-            HomeTileDependents(hidden: !CameraPanelRules.showsSwitching(switchOn: switchOn, chosenCount: chosenCount)) {
-                HomeTileSection(title: "Switching") {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("Switch after").font(.system(size: 12))
-                            Spacer()
-                            Text(String(format: "%.1f s", settings.dwellSeconds))
-                                .font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
-                        }
-                        Slider(value: Binding(get: { settings.dwellSeconds },
-                                              set: { coordinator.cameraDirectorSettings.dwellSeconds = $0 }),
-                               in: 0.5...6, step: 0.5)
-                            .controlSize(.small)
-                            .accessibilityLabel("Switch after")
-                            .accessibilityValue(String(format: "%.1f seconds", settings.dwellSeconds))
-                    }
-                    .help("How long you must face another camera before the view cuts to it.")
-                    HomeTileChoiceRow(
-                        choices: CameraTransition.allCases.map {
-                            HomeTileChoice(id: $0.rawValue, title: $0.label,
-                                           symbol: $0 == .cut ? "arrow.left.arrow.right" : "circle.lefthalf.filled",
-                                           selected: $0 == settings.transition)
-                        },
-                        pick: { coordinator.cameraDirectorSettings.transition = CameraTransition.allCases[$0] })
-                }
-            }
-
-            // The look: the shape is saved with the active layout, the background is the one camera look.
-            // Both are the same settings as Settings > Layouts, one click from Start (R18.5).
-            HomeCameraLookSection(
-                sharing: SharePopoutRules.isSharing(coordinator.shareTarget),
-                shape: coordinator.webcamShape,
-                pickShape: { coordinator.webcamShape = $0 },
-                look: CameraLookModel(
-                    background: $coordinator.cameraBackground,
-                    backgroundImage: $coordinator.cameraBackgroundImage,
-                    removal: $coordinator.backgroundRemoval,
-                    mirror: $coordinator.cameraMirror,
-                    chooseImage: { coordinator.chooseCameraBackgroundImage() }))
-
-            // The same setting as the Camera look in Settings > Layouts, one click from Start.
-            HomeTileToggleRow(title: CameraLookRules.mirrorTitle, isOn: $coordinator.cameraMirror,
-                              help: CameraLookRules.mirrorHelp)
-
-            // Stop video (R49), last and after a divider, as in the bar's and the toolbar's camera menus.
-            // Only while live: there is no Zoom video to stop before Start.
-            if coordinator.zoomChatClient.myUserID != nil {
-                Divider()
-                let stopped = coordinator.videoStopped
-                let note = stopped ? StopVideoRules.startNote : StopVideoRules.stopNote
-                VStack(alignment: .leading, spacing: 2) {
-                    HomeTileListRow(symbol: stopped ? VisibilitySymbol.cameraOn.name : VisibilitySymbol.videoStopped.name,
-                                    title: stopped ? StopVideoRules.startTitle : StopVideoRules.stopTitle,
-                                    selected: false) { coordinator.toggleStopVideo() }
-                        .help(note)
-                    Text(note)
-                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                    title: "Camera",
+                    isOn: Binding(get: { cameraSwitch.isOn }, set: setCamera),
+                    help: "Off: you join with your video off.")
+                    .disabled(!cameraSwitch.enabled)
+                if let note = cameraSwitch.note {
+                    Text(note).font(.system(size: 11)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 8)
+                }
+            }
+
+            HomeTileDependents(hidden: !showsSources) {
+                HomeTileSection(title: "Cameras") {
+                    cameraList(switchOn: switchOn)
+                }
+
+                if CameraPanelRules.showsSwitchToggle(availableCount: cameras.count) {
+                    HomeTileToggleRow(
+                        title: "Switch to the camera you\u{2019}re facing",
+                        isOn: Binding(get: { settings.enabled }, set: setSwitching),
+                        help: "Put a camera on each monitor and everyone sees whichever one you face.")
+                    HomeTileDependents(hidden: !switchOn) {
+                        if CameraPanelRules.showsPickAnotherHint(switchOn: switchOn, chosenCount: chosenCount) {
+                            Text("Tick a second camera above to switch between them.")
+                                .font(.system(size: 11)).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+
+                HomeTileDependents(hidden: !CameraPanelRules.showsSwitching(switchOn: switchOn, chosenCount: chosenCount)) {
+                    HomeTileSection(title: "Switching") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("Switch after").font(.system(size: 12))
+                                Spacer()
+                                Text(String(format: "%.1f s", settings.dwellSeconds))
+                                    .font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
+                            }
+                            Slider(value: Binding(get: { settings.dwellSeconds },
+                                                  set: { coordinator.cameraDirectorSettings.dwellSeconds = $0 }),
+                                   in: 0.5...6, step: 0.5)
+                                .controlSize(.small)
+                                .accessibilityLabel("Switch after")
+                                .accessibilityValue(String(format: "%.1f seconds", settings.dwellSeconds))
+                        }
+                        .help("How long you must face another camera before the view cuts to it.")
+                        HomeTileChoiceRow(
+                            choices: CameraTransition.allCases.map {
+                                HomeTileChoice(id: $0.rawValue, title: $0.label,
+                                               symbol: $0 == .cut ? "arrow.left.arrow.right" : "circle.lefthalf.filled",
+                                               selected: $0 == settings.transition)
+                            },
+                            pick: { coordinator.cameraDirectorSettings.transition = CameraTransition.allCases[$0] })
+                    }
                 }
             }
         }
+    }
+
+    /// The switch: on is Everyone & me, off is Off (the only two states left, R18.9).
+    private func setCamera(_ on: Bool) {
+        coordinator.setLiveCameraState(on ? .everyoneAndMe : .off)
     }
 
     /// Only the camera list scrolls, and only past four rows: every other row of the panel stays in view.

@@ -239,6 +239,8 @@ enum LaunchDefaults {
         var out = library
         guard let i = out.templates.firstIndex(where: { $0.starter == LayoutLibrary.leaveAlone }) else { return out }
         out.activeID = out.templates[i].id
+        // R18.9: the camera starts on, whatever was saved (the Camera pop-out's switch).
+        out.templates[i].cameraState = .everyoneAndMe
         let current = out.templates[i].share ?? ShareTarget()
         out.templates[i].share = cameraAvailable ? SharePopoutRules.settingShared(false, in: current)
                                                  : SharePopoutRules.settingShared(true, in: current)

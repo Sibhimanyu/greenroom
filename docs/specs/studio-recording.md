@@ -390,6 +390,17 @@ video* (Zoom's own video off) and not the camera state *Off* (GLOSSARY.md).
 - R18.8. Off keeps the Meeting window and never the Bar. Unchanged: `MeetingSurface` keys off
   `shareTarget.sharesNothing`, which is the same state the switch writes.
 
+- R18.9. (Owner, 2026-12-13.) "Who sees my camera" is gone everywhere (Home's Camera pop-out, the Layouts camera
+  inspector, the Bar and Meeting toolbar camera menus). The camera is in the meeting's picture and on the owner's
+  screen, or Off: `CameraState.simplified` reads any saved "Only the meeting" or "Only me" as Everyone & me (the stored
+  value is left, no longer read). Home's Camera pop-out is a Camera switch (on = Everyone & me, off = Off, so the
+  meeting is joined with video off; off cannot be set while share is off, R18.7; with no camera device it is off,
+  disabled, "No camera found.") and, with the camera on, the source list and switching. It carries no "Saved to ..."
+  line. The camera starts on at every launch (`LaunchDefaults`, like R23.9). The camera's look (shape, background,
+  removal, mirror) moved to Settings > Studio, "Your camera in the recording", shown only with share on and folded away
+  otherwise, with one compact link in the Recording pop-out (R24.7). The camera menus keep the cameras and Stop video.
+  Tests: `CameraSwitchRulesTests`.
+
 ### R19. Camera and screen as separate Zoom channels (owner, 2026-12-11)
 
 Today the meeting gets one picture: the Stage (screen with the camera composited on it) as the
@@ -550,6 +561,7 @@ cross-account joining come later.
 | P14 | Moderation of the overlays: queue, approve/skip, hide, word filter. R22 | built 2026-12-12, check.sh green; renders in `.context/moderation/`; untried in a live meeting (see the R22 status for the keyboard and popover-field caveats) |
 | P15 | Home row starts with camera and mic; every launch starts with no layout, no auto-record, share off. R23 | built 2026-12-12, check.sh green; render `scripts/render/tiles.sh` into `.context/dock/` |
 | P16 | Settings > Studio, the lite Recording pop-out, links without lime. R24 | built 2026-12-13, check.sh green; renders `.context/dock/`; not tried live. Pure: `StudioStartRules` (`StartingShot`, `StudioSettingsRules`, `RecordLiteRules`). Switchers capped at their offered width (R24.9, `SegmentedMath.rowWidth`) |
+| P17 | Camera pop-out is a switch and sources; "Who sees my camera" removed; the look moves to Settings > Studio. R18.9 | built 2026-12-13, check.sh green; renders `.context/dock/` (camera-panel-*, studio-look-*); not tried live |
 | P19 | Microphone bar under Home's live preview. R27 | built 2026-12-13, check.sh green; not tried live. Pure: `MicBarRules`; view `HomeMicBar.swift` (`MicBarView`, `LiveMicBar`); `HomeView.syncMicBar` starts and stops the shared `MicLevelMonitor`. Render: `scripts/render/tiles.sh` |
 | P9 | Join a meeting from Home. R17 | **hidden until the Marketplace approval (R17.7, `JoinFeature.isEnabled`)**; built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |

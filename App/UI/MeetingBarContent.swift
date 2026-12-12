@@ -209,7 +209,7 @@ struct MeetingBarActions {
     /// The camera button's click: Off <-> the last on state, for everyone (this meeting only); while
     /// video is stopped, Start video (R49).
     var toggleCamera: () -> Void = {}
-    /// The four camera states and Stop video, built when the menu opens (this meeting only).
+    /// Stop video, built when the menu opens (this meeting only).
     var cameraStateMenu: () -> [MenuEntry] = { [] }
     var meeting: () -> Void = {}
     var toggleChat: () -> Void = {}
@@ -333,8 +333,8 @@ struct MeetingBarContent: View {
                 .frame(width: MeetingBarLayout.cameraArrow, height: 32)
                 .contentShape(Rectangle())
                 // `.disabled` does not stop an AppKit overlay: outside a meeting it is not there at all.
-                .overlay { if s.inMeeting { MenuPopUpOverlay(label: "Who sees my camera", entries: a.cameraStateMenu) } }
-                .help("Who sees my camera: Everyone & me, Only the meeting, Only me, Off. Or stop video")
+                .overlay { if s.inMeeting { MenuPopUpOverlay(label: "Camera menu", entries: a.cameraStateMenu) } }
+                .help("Stop video")
         }
         .frame(width: MeetingBarLayout.camera)
         .disabled(!s.inMeeting)

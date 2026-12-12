@@ -220,19 +220,11 @@ final class MeetingControlsModel: ObservableObject {
         refresh()
     }
 
-    /// The camera button's arrow menu, for this meeting only (never the saved default): the four
-    /// states, then `cameras` (the toolbar's), then a divider and Stop video (R49).
+    /// The camera button's arrow menu: `cameras` (the toolbar's), then a divider and Stop video (R49).
     func cameraMenu(cameras: [MenuEntry] = []) -> [MenuEntry] {
         MeetingBarModel.cameraMenu(
-            current: coordinator.cameraState,
-            noCameraAllowed: CameraPanelRules.noCameraEnabled(shareIsNothing: coordinator.shareTarget.sharesNothing),
             videoStopped: coordinator.videoStopped,
             cameras: cameras,
-            pick: { [weak self] state in
-                guard let self else { return }
-                self.coordinator.pickCameraState(state)
-                self.refresh()
-            },
             toggleVideo: { [weak self] in self?.toggleStopVideo() })
     }
 

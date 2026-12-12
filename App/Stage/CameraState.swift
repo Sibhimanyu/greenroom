@@ -77,6 +77,10 @@ enum CameraState: Equatable, CaseIterable {
         }
     }
 
+    /// The only two states the app offers now (owner, 2026-12-13, R18.9): the camera is in the picture and on the
+    /// owner's screen, or Off. An older saved "Only the meeting" or "Only me" reads as Everyone & me.
+    var simplified: CameraState { self == .off ? .off : .everyoneAndMe }
+
     var everyoneSees: Bool { self == .everyoneAndMe || self == .onlyEveryone }
     var iSee: Bool { self == .everyoneAndMe || self == .onlyMe }
 }

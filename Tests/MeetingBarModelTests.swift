@@ -122,7 +122,7 @@ final class MeetingBarModelTests: XCTestCase {
         XCTAssertTrue(M.viewsCell(none).help.hasPrefix("Meeting views"))
     }
 
-    func testTheCameraCellNamesTheStateAndIsAMenuOfFour() {
+    func testTheCameraCellNamesTheState() {
         for state in CameraState.allCases {
             let cell = M.cameraStateCell(state)
             XCTAssertTrue(cell.spoken.contains(state.name))
@@ -130,12 +130,6 @@ final class MeetingBarModelTests: XCTestCase {
             // Never the eye: that is "Show on my share".
             XCTAssertFalse(cell.symbol.hasPrefix("eye"))
         }
-        var picked: [CameraState] = []
-        let menu = M.cameraStateMenu(current: .onlyMe, noCameraAllowed: true) { picked.append($0) }
-        XCTAssertEqual(menu.filter { $0.kind == .item }.map(\.title), ["Everyone & me", "Only the meeting", "Only me", "Off"])
-        XCTAssertEqual(menu.filter(\.checked).map(\.title), ["Only me"])
-        menu.filter { $0.kind == .item }[3].action?()
-        XCTAssertEqual(picked, [.off])
     }
 
     // R6, R17 (owner, 2026-11-25): one camera button. A click toggles Everyone and me <-> Off and
@@ -161,11 +155,6 @@ final class MeetingBarModelTests: XCTestCase {
         }
         XCTAssertEqual(M.cameraStateCell(.off).symbol, "video.slash")
         XCTAssertEqual(M.cameraStateCell(.everyoneAndMe).symbol, "video.fill")
-    }
-
-    func testNoCameraStatesAreOffWhileNothingIsShared() {
-        let menu = M.cameraStateMenu(current: .everyoneAndMe, noCameraAllowed: false) { _ in }
-        XCTAssertEqual(menu.filter { $0.kind == .item }.map(\.enabled), [true, true, false, false])
     }
 
     func testSelfViewStartsHiddenAlone() {

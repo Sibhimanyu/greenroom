@@ -52,6 +52,12 @@ enum StudioSettingsRules {
     /// R22.4: the owner's words only while the filter is on (and the chat overlay is).
     static func showsWordList(style: ChatOverlayStyle, filterOn: Bool) -> Bool { showsModeration(style: style) && filterOn }
 
+    /// R18.9: how the camera looks in the recording (shape, background, removal) is set here, and only matters
+    /// with share on: with share off the camera is always the plain full frame (R18.7).
+    static func showsCameraLook(sharing: Bool) -> Bool { sharing }
+    static let cameraLookTitle = "Your camera in the recording"
+    static let cameraLookCaption = "How your camera looks in the picture the recording takes. The meeting always gets your plain camera."
+
     static let startingShotCaption = "The shot a recording starts on. You can cut to another in the Shots panel at any time."
     static let footer = "These set how each meeting starts. Everything can still be changed during the meeting, in the Shots panel."
 
@@ -68,6 +74,9 @@ enum StudioSettingsRules {
 /// R24.7, R24.8: Home's lite Recording pop-out.
 enum RecordLiteRules {
     static let tileLabel = "Recording"
+
+    /// R18.9: one compact link to the camera's look, only with share on (it is the plain full frame otherwise).
+    static func showsCameraLookLink(sharing: Bool) -> Bool { StudioSettingsRules.showsCameraLook(sharing: sharing) }
 
     static func headerValue(shot: StartingShot) -> String { shot.title }
 

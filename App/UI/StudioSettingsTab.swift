@@ -14,6 +14,7 @@ struct StudioSettingsTab: View {
     @EnvironmentObject private var coordinator: CoordinatorController
 
     private var style: ChatOverlayStyle { coordinator.overlaySettings.chatStyle }
+    private var sharing: Bool { SharePopoutRules.isSharing(coordinator.shareTarget) }
 
     var body: some View {
         Form {
@@ -25,6 +26,31 @@ struct StudioSettingsTab: View {
                     }
                     .fullWidth()
                     Text(StudioSettingsRules.startingShotCaption).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+
+            // R18.9: the camera's look moved here from Home's Camera pop-out; it only matters with share on.
+            Section(StudioSettingsRules.cameraLookTitle) {
+                Collapsible(hidden: !StudioSettingsRules.showsCameraLook(sharing: sharing)) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(StudioSettingsRules.cameraLookCaption).font(.caption).foregroundStyle(.secondary)
+                        HomeCameraLookSection(
+                            sharing: true,
+                            shape: coordinator.webcamShape,
+                            pickShape: { coordinator.webcamShape = $0 },
+                            look: CameraLookModel(
+                                background: $coordinator.cameraBackground,
+                                backgroundImage: $coordinator.cameraBackgroundImage,
+                                removal: $coordinator.backgroundRemoval,
+                                mirror: $coordinator.cameraMirror,
+                                chooseImage: { coordinator.chooseCameraBackgroundImage() }))
+                        Toggle(CameraLookRules.mirrorTitle, isOn: $coordinator.cameraMirror)
+                            .help(CameraLookRules.mirrorHelp)
+                    }
+                }
+                Collapsible(hidden: StudioSettingsRules.showsCameraLook(sharing: sharing)) {
+                    Text("Turn share on to choose how your camera looks in the recording. With share off it is the plain full frame.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
 

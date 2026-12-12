@@ -108,6 +108,22 @@ enum CameraPanelRules {
     /// an empty backdrop).
     static func noCameraEnabled(shareIsNothing: Bool) -> Bool { !shareIsNothing }
 
+    /// R18.9: the Camera pop-out's one switch. With no camera device it is off, disabled, and says so. With share
+    /// off the camera is the whole picture, so it cannot be turned off (the picture would be an empty backdrop).
+    struct CameraSwitch: Equatable { var isOn: Bool; var enabled: Bool; var note: String? }
+
+    static func cameraSwitch(noDevice: Bool, cameraOff: Bool, shareIsNothing: Bool) -> CameraSwitch {
+        if noDevice { return CameraSwitch(isOn: false, enabled: false, note: "No camera found.") }
+        if cameraOff { return CameraSwitch(isOn: false, enabled: true, note: nil) }
+        if shareIsNothing {
+            return CameraSwitch(isOn: true, enabled: false, note: "With share off, your camera is the whole picture, so it stays on.")
+        }
+        return CameraSwitch(isOn: true, enabled: true, note: nil)
+    }
+
+    /// The camera list (and switching) folds away with the camera off, or with no camera to list.
+    static func showsSources(noDevice: Bool, cameraOff: Bool) -> Bool { !noDevice && !cameraOff }
+
     /// SF Symbol for a camera row.
     static func symbol(name: String, isBuiltIn: Bool) -> String {
         if isBuiltIn { return "laptopcomputer" }

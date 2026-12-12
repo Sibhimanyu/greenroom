@@ -17,7 +17,7 @@ final class MeetingSetupLibraryTests: XCTestCase {
         return s
     }
 
-    private let fallback = MeetingSetup.Values(cameraState: .onlyMe, cameraPiece: LayoutCamera(), share: ShareTarget())
+    private let fallback = MeetingSetup.Values(cameraState: .off, cameraPiece: LayoutCamera(), share: ShareTarget())
 
     private func layout(_ name: String, state: CameraState? = .everyoneAndMe, camera: LayoutCamera? = LayoutCamera(),
                         share: ShareTarget? = ShareTarget()) -> LayoutTemplate {
@@ -69,7 +69,7 @@ final class MeetingSetupLibraryTests: XCTestCase {
 
     // Spec: meeting-setup R5.2
     func testSwitchingTheActiveLayoutBringsItsValuesIn() {
-        let a = layout("A"), b = layout("B", state: .onlyEveryone, camera: piece(.cutout), share: share(.window))
+        let a = layout("A"), b = layout("B", state: .off, camera: piece(.cutout), share: share(.window))
         var setup = MeetingSetup(saved: a.setupValues(fallback: fallback))
         let lib = library(a, b, active: b)
         let effect = setup.followLibrary(oldActiveID: a.id, library: lib, fallback: fallback, meetingLive: true)

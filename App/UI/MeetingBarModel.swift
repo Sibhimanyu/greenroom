@@ -215,7 +215,7 @@ enum MeetingBarModel {
     /// eye for Only me, video.slash for Off, VisibilitySymbols.swift); tooltip and spoken label say its name.
     static func cameraStateCell(_ state: CameraState) -> IconCell {
         IconCell(symbol: VisibilitySymbol.camera(state).name,
-                 help: "Camera: \(state.name). \(state.detail) Click to turn it \(state == .off ? "on" : "off"); the arrow chooses who sees it.",
+                 help: "Camera: \(state.name). \(state.detail) Click to turn it \(state == .off ? "on" : "off"); the arrow has your cameras and Stop video.",
                  spoken: "Camera: \(state.name). Click to turn it \(state == .off ? "on" : "off")",
                  on: state != .everyoneAndMe && state != .off,
                  symbolBadge: VisibilitySymbol.camera(state).badge,
@@ -232,26 +232,14 @@ enum MeetingBarModel {
     /// The camera shortcut's toast: the state it left the camera in, in the four words.
     static func cameraShortcutToast(_ state: CameraState) -> String { "Camera: \(state.name)" }
 
-    /// The four states as a menu. The two that hide you from the meeting are off while
-    /// nothing is shared: the picture would then be an empty backdrop.
-    static func cameraStateMenu(current: CameraState, noCameraAllowed: Bool,
-                                pick: @escaping (CameraState) -> Void) -> [MenuEntry] {
-        [.header("Who sees my camera")] + CameraState.allCases.map { state in
-            .item(state.name, checked: state == current, enabled: noCameraAllowed || !state.noCamera,
-                  note: state.detail) { pick(state) }
-        }
-    }
-
-    /// The camera button's arrow menu, everywhere it appears: the four states, then (the toolbar's)
-    /// the cameras, then a divider and Stop video, always last (R49). Stop video is not a fifth state:
-    /// the states stay ticked and work while it is on, and choosing one never starts the video.
-    static func cameraMenu(current: CameraState, noCameraAllowed: Bool, videoStopped: Bool,
-                           cameras: [MenuEntry] = [],
-                           pick: @escaping (CameraState) -> Void,
+    /// The camera button's arrow menu, everywhere it appears: (the toolbar's) the cameras, then a divider and
+    /// Stop video, always last (R49). The four "Who sees my camera" states are gone (R18.9): the camera is on or
+    /// off, and the button's click does that. Stop video is not a state.
+    static func cameraMenu(videoStopped: Bool, cameras: [MenuEntry] = [],
                            toggleVideo: @escaping () -> Void) -> [MenuEntry] {
-        var out = cameraStateMenu(current: current, noCameraAllowed: noCameraAllowed, pick: pick)
-        if !cameras.isEmpty { out += [.separator] + cameras }
-        return out + StopVideoRules.menuRow(videoStopped: videoStopped, toggle: toggleVideo)
+        let row = StopVideoRules.menuRow(videoStopped: videoStopped, toggle: toggleVideo)
+        // The row brings its own divider; with no cameras above it there is nothing to divide.
+        return cameras.isEmpty ? Array(row.dropFirst()) : cameras + row
     }
 
     /// Meeting Views: opens the views submenu's entries as a menu of its own.

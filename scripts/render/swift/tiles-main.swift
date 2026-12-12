@@ -53,7 +53,37 @@ struct SharePanel: View {
     }
 }
 
+/// The Camera pop-out (R18.8): the switch and the source list, rebuilt from the same shared components and the
+/// real `CameraPanelRules`; the look is `StudioLookGroup` below.
 struct CameraPanel: View {
+    var cameraOff = false
+    var noDevice = false
+    var shareIsNothing = false
+    var body: some View {
+        let sw = CameraPanelRules.cameraSwitch(noDevice: noDevice, cameraOff: cameraOff, shareIsNothing: shareIsNothing)
+        HomeTilePanel(title: "Camera", summary: "Your camera for the meeting and the recording.",
+                      value: cameraOff ? "Off" : (noDevice ? "No camera found" : "MacBook Pro"),
+                      art: DockHintVisual.camera(off: cameraOff), moreTitle: "More camera settings\u{2026}", onMore: {}) {
+            VStack(alignment: .leading, spacing: 4) {
+                HomeTileToggleRow(title: "Camera", isOn: .constant(sw.isOn)).disabled(!sw.enabled)
+                if let note = sw.note {
+                    Text(note).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if CameraPanelRules.showsSources(noDevice: noDevice, cameraOff: cameraOff) {
+                HomeTileSection(title: "Cameras") {
+                    let rows = [("MacBook Pro Camera", "laptopcomputer"), ("Studio Display Camera", "display")].map { SampleRow(id: $0.0, symbol: $0.1) }
+                    HomeTileList(rows: rows, selected: { $0.id == rows[0].id }, pick: { _ in }) { row, keyed in
+                        HomeTileListRow(symbol: row.symbol, title: row.id, selected: row.id == rows[0].id, keyFocused: keyed) {}
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Settings > Studio's "Your camera in the recording" group (the real `HomeCameraLookSection` and rules).
+struct StudioLookGroup: View {
     let sharing: Bool
     var shape: WebcamShape = .circle
     @State var mirror = true
@@ -61,25 +91,23 @@ struct CameraPanel: View {
     @State var image = CameraBackgroundPreset.defaultChoice
     @State var removal = BackgroundRemoval.automatic
     var body: some View {
-        HomeTilePanel(title: "Camera", summary: "Which camera you appear on.", value: "MacBook Pro",
-                      setupLine: "For this meeting", art: DockHintVisual.camera(off: false), moreTitle: "More camera settings\u{2026}", onMore: {}) {
-            HomeTileSection(title: "Who sees my camera") {
-                HomeTileChoiceRow(choices: CameraState.allCases.map {
-                    HomeTileChoice(id: $0.raw, title: $0.name, symbol: VisibilitySymbol.camera($0).name,
-                                   selected: $0 == .everyoneAndMe, badge: VisibilitySymbol.camera($0).badge) },
-                                  labelLines: 2, pick: { _ in })
-            }
-            HomeTileSection(title: "Cameras") {
-                let rows = [("MacBook Pro Camera", "laptopcomputer"), ("Studio Display Camera", "display")].map { SampleRow(id: $0.0, symbol: $0.1) }
-                HomeTileList(rows: rows, selected: { $0.id == rows[0].id }, pick: { _ in }) { row, keyed in
-                    HomeTileListRow(symbol: row.symbol, title: row.id, selected: row.id == rows[0].id, keyFocused: keyed) {}
+        VStack(alignment: .leading, spacing: 10) {
+            Text(StudioSettingsRules.cameraLookTitle).font(.headline)
+            Collapsible(hidden: !StudioSettingsRules.showsCameraLook(sharing: sharing)) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(StudioSettingsRules.cameraLookCaption).font(.caption).foregroundStyle(.secondary)
+                    HomeCameraLookSection(sharing: true, shape: shape, pickShape: { _ in },
+                                          look: CameraLookModel(background: $background, backgroundImage: $image,
+                                                                removal: $removal, mirror: $mirror, chooseImage: {}))
+                    HomeTileToggleRow(title: CameraLookRules.mirrorTitle, isOn: $mirror)
                 }
             }
-            HomeCameraLookSection(sharing: sharing, shape: shape, pickShape: { _ in },
-                                  look: CameraLookModel(background: $background, backgroundImage: $image,
-                                                        removal: $removal, mirror: $mirror, chooseImage: {}))
-            HomeTileToggleRow(title: CameraLookRules.mirrorTitle, isOn: $mirror)
+            Collapsible(hidden: StudioSettingsRules.showsCameraLook(sharing: sharing)) {
+                Text("Turn share on to choose how your camera looks in the recording. With share off it is the plain full frame.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
+        .padding(16).frame(width: 360)
     }
 }
 
@@ -110,6 +138,7 @@ struct RecordLitePanel: View {
     var autoRecord = true
     var shot = StartingShot.myStage
     var chat = false
+    var sharing = false
     var body: some View {
         HomeTilePanel(title: "Record", summary: RecordLiteRules.summary(autoRecord: autoRecord, shot: shot),
                       value: RecordLiteRules.headerValue(shot: shot), art: DockHintVisual.record(withMeeting: autoRecord),
@@ -122,6 +151,15 @@ struct RecordLitePanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 HomeTileToggleRow(title: "Start recording with the meeting", isOn: .constant(autoRecord))
                 HomeTileToggleRow(title: "Chat and reactions on the recording", isOn: .constant(chat))
+            }
+            if RecordLiteRules.showsCameraLookLink(sharing: sharing) {
+                HStack(spacing: 8) {
+                    Image(systemName: "person.crop.rectangle").font(.system(size: 13)).foregroundStyle(.secondary)
+                    Text(StudioSettingsRules.cameraLookTitle).font(.system(size: 12))
+                    Spacer(minLength: 8)
+                    Text("Circle").font(.system(size: 11)).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                }
             }
             HomeTileSection(title: "Saved in") {
                 HStack(spacing: 8) {
@@ -155,7 +193,7 @@ for dark in [false, true] {
     shoot(MicBars(), "mic-bar", dark: dark)
     // Spec: studio-recording R24.7 (the lite Recording pop-out and its dock tile)
     shoot(RecordLitePanel(), "record-panel-auto", dark: dark)
-    shoot(RecordLitePanel(autoRecord: false, shot: .shareAndCamera, chat: true), "record-panel-manual-share-chat", dark: dark)
+    shoot(RecordLitePanel(autoRecord: false, shot: .shareAndCamera, chat: true, sharing: true), "record-panel-manual-share-chat", dark: dark)
     shoot(DockRow(sharing: true, autoRecord: false), "dock-recording-off", dark: dark)
     shoot(DockRow(sharing: true), "dock-share-on", dark: dark)
     shoot(DockRow(sharing: false), "dock-share-off", dark: dark)
@@ -165,7 +203,11 @@ for dark in [false, true] {
     shoot(SharePanel(sharing: true, separate: false), "share-panel-separate-off", dark: dark)
     shoot(SharePanel(sharing: true, separate: true), "share-panel-separate-on", dark: dark)
     shoot(SharePanel(sharing: true, camera: .noDevice), "share-panel-no-camera", dark: dark)
-    shoot(CameraPanel(sharing: true), "camera-panel-share-on", dark: dark)
-    shoot(CameraPanel(sharing: true, shape: .cutout), "camera-panel-share-on-cutout", dark: dark)
-    shoot(CameraPanel(sharing: false, shape: .cutout), "camera-panel-share-off", dark: dark)
+    shoot(CameraPanel(), "camera-panel-on", dark: dark)
+    shoot(CameraPanel(cameraOff: true), "camera-panel-off", dark: dark)
+    shoot(CameraPanel(noDevice: true), "camera-panel-no-camera", dark: dark)
+    shoot(CameraPanel(shareIsNothing: true), "camera-panel-share-off", dark: dark)
+    shoot(StudioLookGroup(sharing: true), "studio-look-share-on", dark: dark)
+    shoot(StudioLookGroup(sharing: true, shape: .cutout), "studio-look-share-on-cutout", dark: dark)
+    shoot(StudioLookGroup(sharing: false), "studio-look-share-off", dark: dark)
 }

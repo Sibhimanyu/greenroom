@@ -16,7 +16,7 @@ extension LayoutTemplate {
         // One app is no longer offered: a saved one shares the whole screen.
         var shared = share ?? fallback.share
         if shared.kind == .app { shared.kind = .display }
-        return MeetingSetup.Values(cameraState: cameraState ?? fallback.cameraState,
+        return MeetingSetup.Values(cameraState: (cameraState ?? fallback.cameraState).simplified,
                                    cameraPiece: camera ?? fallback.cameraPiece,
                                    share: shared)
     }

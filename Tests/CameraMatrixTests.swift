@@ -69,8 +69,6 @@ final class CameraMatrixTests: XCTestCase {
             XCTAssertEqual(cell.symbolBadge, r.badge, "button badge, \(name)")
             XCTAssertEqual(cell.on, r.lit, "button lit, \(name)")
             XCTAssertTrue(cell.spoken.contains(name) && cell.help.contains(name), "button words, \(name)")
-            let menu = M.cameraStateMenu(current: s, noCameraAllowed: true) { _ in }
-            XCTAssertEqual(menu.filter(\.checked).map(\.title), [name], "menu tick, \(name)")
             // Home: the chip's icon is the state's own; its value names the state when the camera is out.
             XCTAssertEqual(VisibilitySymbol.camera(s).name, r.symbol, "Home chip icon, \(name)")
             XCTAssertEqual(CameraTileRules.chipValue(state: s, cameraInPicture: inPicture(s), deviceName: "FaceTime HD"),
@@ -108,14 +106,13 @@ final class CameraMatrixTests: XCTestCase {
                 XCTAssertEqual(cell.tint == .stopped, stopped, "button red only while stopped, \(what)")
                 XCTAssertEqual(StopVideoRules.press(state: s, lastOn: .everyoneAndMe, noCameraAllowed: true, videoStopped: stopped),
                                stopped ? .startVideo : .cameraState(s == .off ? .everyoneAndMe : .off), "click, \(what)")
-                // The menu: the four states unchanged and still ticked, then a divider and the row, last.
-                let menu = M.cameraMenu(current: s, noCameraAllowed: true, videoStopped: stopped, pick: { _ in }, toggleVideo: {})
-                XCTAssertEqual(menu.filter(\.checked).map(\.title), [s.name], "menu tick, \(what)")
-                XCTAssertEqual(menu.suffix(2).map(\.kind), [.separator, .item], "divider then the row, \(what)")
+                // The menu: Stop video, last (the four states are gone, R18.9).
+                let menu = M.cameraMenu(videoStopped: stopped, toggleVideo: {})
+                XCTAssertEqual(menu.map(\.kind), [.item], "just the row, \(what)")
                 XCTAssertEqual(menu.last?.title, stopped ? "Start video" : "Stop video", "menu row, \(what)")
                 // The toolbar's menu: the cameras between the states and the row, which stays last.
-                let toolbar = M.cameraMenu(current: s, noCameraAllowed: true, videoStopped: stopped,
-                                           cameras: [.header("Camera"), .item("FaceTime HD") {}], pick: { _ in }, toggleVideo: {})
+                let toolbar = M.cameraMenu(videoStopped: stopped,
+                                           cameras: [.header("Camera"), .item("FaceTime HD") {}], toggleVideo: {})
                 XCTAssertEqual(toolbar.last?.title, menu.last?.title, "toolbar menu row, \(what)")
                 XCTAssertTrue(toolbar.flatTitles.contains("FaceTime HD"), what)
                 // Home's chip.

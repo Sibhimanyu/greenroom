@@ -34,8 +34,7 @@ struct CameraInspector: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
-            whoSeesRow
-            notes.view(.cameraState)
+            lookRow
             if let piece { Collapsible(hidden: camera.sharesNothing) { shapeRow(piece) } }
             notes.view(.cameraPiece)
             if let look = camera.look {
@@ -110,34 +109,10 @@ struct CameraInspector: View {
     }
 
 
-    private var whoSeesMenu: some View {
-        Menu {
-            ForEach(PieceInspectorRules.cameraChoices, id: \.self) { state in
-                Button {
-                    camera.setState(state)
-                } label: {
-                    Label(camera.state == state ? "\(state.name) \u{2713}" : state.name, systemImage: VisibilitySymbol.camera(state).name)
-                }
-                .help(PieceInspectorRules.cameraTip(state))
-            }
-        } label: {
-            CameraStateIcon(state: camera.state)
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.visible)
-        .fixedSize()
-        .help(PieceInspectorRules.cameraTip(camera.state))
-        .accessibilityLabel("Who sees my camera")
-        .accessibilityValue(camera.state.name)
-    }
-
-    private var whoSeesRow: some View {
+    /// The "Camera look" fold (the look is the same in every layout). Who sees the camera is not chosen here any
+    /// more (R18.9).
+    private var lookRow: some View {
         HStack(spacing: 12) {
-            Text("Who sees my camera")
-                .font(.system(size: 11)).foregroundStyle(.secondary)
-                .fixedSize()
-            whoSeesMenu
-            Spacer(minLength: 8)
             if let look = camera.look {
                 Button {
                     Collapse.animate { lookOpen.toggle() }
@@ -158,6 +133,7 @@ struct CameraInspector: View {
                 .accessibilityLabel("Camera look")
                 .accessibilityValue(lookOpen ? "Expanded" : "Collapsed")
             }
+            Spacer(minLength: 8)
         }
     }
 

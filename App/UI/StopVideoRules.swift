@@ -141,7 +141,7 @@ enum StopVideoRules {
         return MeetingBarModel.IconCell(
             symbol: symbol.name,
             help: "\(stoppedWords). Everyone sees your name; nothing is sent, not even your screen. "
-                + "Click to start video again as \(state.name), or choose who sees your camera from the arrow, which starts it too.",
+                + "Click to start video again as \(state.name).",
             spoken: "\(stoppedWords). Click to start video as \(state.name)",
             on: false, symbolBadge: symbol.badge, tint: symbol.tint)
     }

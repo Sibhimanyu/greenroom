@@ -243,9 +243,6 @@ enum PieceInspectorRules {
         "Columns \(columns.lowerBound)\u{2013}\(columns.upperBound), rows \(rows.lowerBound)\u{2013}\(rows.upperBound), \(points.w)\u{00D7}\(points.h) points"
     }
 
-    static let cameraChoices: [CameraState] = CameraState.allCases
-
-    static func cameraTip(_ state: CameraState) -> String { "\(state.name): \(state.detail)" }
 }
 
 // MARK: - R36 Home: the share is not the whole screen

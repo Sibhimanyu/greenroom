@@ -943,8 +943,8 @@ final class CoordinatorController: ObservableObject {
     /// What a layout with nothing saved resolves to: the app's own values, read from the old keys for the
     /// state where no layout is active (R6.1: read, never written).
     private var setupFallback: MeetingSetup.Values {
-        .init(cameraState: .migrated(noCamera: CameraDirectorSettings.load().noCamera,
-                                     shownOnMyScreen: SavedSettings.cameraShownOnMyScreen.stored(in: defaults)),
+        .init(cameraState: CameraState.migrated(noCamera: CameraDirectorSettings.load().noCamera,
+                                                shownOnMyScreen: SavedSettings.cameraShownOnMyScreen.stored(in: defaults)).simplified,
               cameraPiece: .global(from: defaults), share: LayoutCamera.globalShare(from: defaults))
     }
 
@@ -1844,8 +1844,8 @@ final class CoordinatorController: ObservableObject {
         // saves nothing (and a library with no active layout) resolves to the old keys, which are import-only (R6.1).
         // Locals only: `self` is not whole yet, and `didSet` does not run in init.
         let fallbackSetup = MeetingSetup.Values(
-            cameraState: .migrated(noCamera: CameraDirectorSettings.load().noCamera,
-                                   shownOnMyScreen: SavedSettings.cameraShownOnMyScreen.stored(in: defaults)),
+            cameraState: CameraState.migrated(noCamera: CameraDirectorSettings.load().noCamera,
+                                              shownOnMyScreen: SavedSettings.cameraShownOnMyScreen.stored(in: defaults)).simplified,
             cameraPiece: .global(from: defaults), share: LayoutCamera.globalShare(from: defaults))
         let initialSetup = MeetingSetup(saved: library.active?.setupValues(fallback: fallbackSetup) ?? fallbackSetup)
         meetingSetup = initialSetup

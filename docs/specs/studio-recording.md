@@ -287,6 +287,11 @@ Moderation applies only to the overlays (R21). The Zoom chat itself is never cha
   id, so an edit can redo them. The kept chat file (recording-voices-and-chat) is unchanged.
 - R22.6. A message waiting longer than 2 minutes drops out of the queue quietly (old chat is stale
   on a recording).
+- R22.7. (owner, 2026-12-13) Chat state never outlives its meeting. When a meeting ends, and again when the
+  next one starts, the whole moderation list (waiting, shown, hidden, held), the "already seen" ids, and the
+  program's chat messages and reactions are cleared (`ChatModeration.clear`, `CoordinatorController.resetOverlaysForMeeting`,
+  `ProgramCompositor.clearOverlays`). Cause: the coordinator held `chatModeration` for the life of the app and only
+  the chat bridge was reset at meeting end.
 
 Status (2026-12-12, P14): R22.1 to R22.6 built; rules tested (`ChatModerationRulesTests`, pure
 `ChatModerationRules` + `ChatModeration` in `App/Stage/ChatModerationRules.swift`); renders in

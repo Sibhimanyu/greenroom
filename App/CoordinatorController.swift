@@ -2126,6 +2126,7 @@ final class CoordinatorController: ObservableObject {
     }
 
     private func chatSessionDidEnd() {
+        resetOverlaysForMeeting()   // R22.7
         MeetingSurfaceOwner.reset()
         MeetingControlBarController.close()
         if !sessionArranges { closeMeetingWindow() }
@@ -3032,7 +3033,7 @@ final class CoordinatorController: ObservableObject {
     /// The refusal sentence for the meeting's audio was shown for this recording.
     private var meetingAudioRefusalShown = false
     /// Chat messages already seen, so a recording keeps only what arrives after it begins.
-    private var chatSeen = Set<String>()
+    var chatSeen = Set<String>()
 
     /// Records the composited picture (screen + webcam bubble/cutout) with
     /// SessionRecorder - the same picture the meeting gets, so what's
@@ -4302,6 +4303,7 @@ final class CoordinatorController: ObservableObject {
 
         isConnectingChat = true
         defer { isConnectingChat = false }
+        resetOverlaysForMeeting()   // R22.7: nothing of an earlier meeting
 
         log("Starting the meeting in Greenroom's built-in Zoom client\u{2026}")
         try await prepareMeetingClient(signer: signer)
@@ -4387,6 +4389,7 @@ final class CoordinatorController: ObservableObject {
         let signer = try zoomSDKSigner()
         isConnectingChat = true
         defer { isConnectingChat = false }
+        resetOverlaysForMeeting()   // R22.7: nothing of an earlier meeting
 
         log("Starting meeting \(meetingNumber) in Greenroom's built-in Zoom client\u{2026}")
         try await prepareMeetingClient(signer: signer)

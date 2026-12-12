@@ -179,6 +179,11 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         lock.unlock()
     }
 
+    /// R22.7: a meeting ended or a new one starts: no chat message and no reaction of the old one stays.
+    func clearOverlays() {
+        lock.lock(); overlayMessages = []; overlayReactions = []; lock.unlock()
+    }
+
     func noteReaction(_ reaction: OverlayReaction) {
         lock.lock()
         overlayReactions.append(reaction)

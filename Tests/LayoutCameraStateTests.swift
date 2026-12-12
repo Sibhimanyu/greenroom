@@ -141,7 +141,7 @@ final class LayoutCameraStateTests: XCTestCase {
         var t = try JSONDecoder().decode(SettingsTransfer.self, from: Data(json.utf8))
         var wb = ShareTarget(); wb.kind = .whiteboard; t.shareTarget = wb
         var base = LayoutCamera(); base.bottomInset = 0.11
-        let out = SettingsImportRules.completingOldFileLayout(LayoutTemplate(name: "Your previous layout"), from: t,
+        let out = SettingsImportRules.completingOldFileLayout(LayoutTemplate(name: "Your previous workspace"), from: t,
                                                               baseCamera: base, baseShare: ShareTarget(),
                                                               cameraFallback: .everyoneAndMe)
         XCTAssertEqual(out.camera?.shape, .cutout)

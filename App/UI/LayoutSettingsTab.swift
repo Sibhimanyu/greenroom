@@ -231,7 +231,7 @@ struct LayoutPageContent: View {
                     cardStrip
                     // With a layout open, its description is the inspector's empty
                     // state; the caption here is only for None.
-                    if LayoutEditorRules.captionUnderCards(hasActiveLayout: library.active != nil) {
+                    if LayoutEditorRules.captionUnderCards(hasActiveLayout: WorkspaceSwitchRules.isOn(library)) {
                         Text(caption)
                             .font(.callout)
                             .foregroundStyle(.secondary)
@@ -247,13 +247,14 @@ struct LayoutPageContent: View {
                         .buttonStyle(.plain)
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                        .help("Removes your layouts and brings back the built-in ones.")
+                        .help("Removes your workspaces and brings back the built-in ones.")
                 }
             }
 
             // With None chosen the caption above already says it all: no second
             // set of starter buttons, no second Reset, no tall empty panel.
-            if let template = library.active {
+            // R26.5: with Arrange my windows off nothing is open; the caption under the cards says so.
+            if let template = library.active, WorkspaceSwitchRules.isOn(template) {
                 Section {
                     editor(template)
                         .padding(.vertical, 4)
@@ -299,13 +300,13 @@ struct LayoutPageContent: View {
                 deleteCandidate = nil
             }
         } message: {
-            Text("This layout is removed. The windows it describes are not touched.")
+            Text("This workspace is removed. The windows it describes are not touched.")
         }
         .confirmationDialog("Remove the second display?",
                             isPresented: $confirmRemoveSecond, titleVisibility: .visible) {
             Button(LayoutEditorRules.removeSecondTitle, role: .destructive) { removeSecondDisplay() }
         } message: {
-            Text("Its pieces are removed from this layout. Undo brings them back.")
+            Text("Its pieces are removed from this workspace. Undo brings them back.")
         }
         .confirmationDialog("Restore \u{201C}\(restoreCandidateName)\u{201D} to the original?",
                             isPresented: Binding(get: { restoreCandidate != nil },
@@ -320,9 +321,9 @@ struct LayoutPageContent: View {
                 restoreCandidate = nil
             }
         } message: {
-            Text("Your changes to this layout are undone. Your other layouts are not touched.")
+            Text("Your changes to this workspace are undone. Your other workspaces are not touched.")
         }
-        .alert("Reset layouts to the defaults?", isPresented: $confirmReset) {
+        .alert("Reset workspaces to the defaults?", isPresented: $confirmReset) {
             Button("Reset", role: .destructive) { withAnimation(anim) { library.resetToDefaults(); resetEditorState() } }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -334,9 +335,9 @@ struct LayoutPageContent: View {
     private var resetMessage: String {
         let n = library.userLayoutCount
         let lost = n == 0
-            ? "Your edits to the built-in layouts are undone."
-            : "This removes your \(n == 1 ? "1 layout" : "\(n) layouts") and brings back the built-in ones."
-        return lost + " The layout used at Start goes back to Leave my windows alone."
+            ? "Your edits to the built-in workspaces are undone."
+            : "This removes your \(n == 1 ? "1 workspace" : "\(n) workspaces") and brings back the built-in ones."
+        return lost + " The workspace used at Start goes back to Leave my windows alone."
     }
 
     private var anim: Animation? { reduceMotion ? nil : .snappy(duration: 0.25) }
@@ -382,7 +383,7 @@ struct LayoutPageContent: View {
     private var cardStripScroller: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(library.templates) { template in
+                ForEach(WorkspaceSwitchRules.pickable(library)) { template in
                     LayoutCard(title: template.name, selected: library.activeID == template.id,
                                isRenaming: renamingID == template.id, draft: $renameDraft,
                                select: { choose(template.id) },
@@ -408,7 +409,7 @@ struct LayoutPageContent: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 }
 
-                LayoutCard(title: "New layout", selected: false, isRenaming: false, draft: .constant(""),
+                LayoutCard(title: "New workspace", selected: false, isRenaming: false, draft: .constant(""),
                            select: addLayout, beginRename: nil, commitRename: {}, cancelRename: {}) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 4)
@@ -419,7 +420,7 @@ struct LayoutPageContent: View {
                     }
                     .frame(height: thumbHeight)
                 }
-                .help("Start a new, empty layout.")
+                .help("Start a new, empty workspace.")
                 .contextMenu {
                     Button("Reset to defaults\u{2026}") { confirmReset = true }
                 }
@@ -496,8 +497,8 @@ struct LayoutPageContent: View {
 
     /// What picking this card does, in a sentence.
     private var caption: String {
-        guard let template = library.active else {
-            return "Greenroom starts the meeting and leaves your windows where they are."
+        guard let template = library.active, WorkspaceSwitchRules.isOn(template) else {
+            return WorkspaceSwitchRules.offCaption
         }
         // A built-in as shipped says what it is in its own one line (R12.1).
         if template.isAsShipped, let line = LayoutLibrary.description(forStarter: template.starter ?? "") { return line }
@@ -514,7 +515,7 @@ struct LayoutPageContent: View {
         var sentence: String
         switch (opens.isEmpty, places.isEmpty) {
         case (true, true):
-            return "This layout is empty, so nothing moves yet. Add pieces below."
+            return "This workspace is empty, so nothing moves yet. Add pieces below."
         case (false, true):
             sentence = "Greenroom opens \(list(opens))."
         case (true, false):
@@ -590,14 +591,14 @@ struct LayoutPageContent: View {
             HStack(spacing: 2) {
                 // The hidden Text sizes the field to its name, so the pencil sits
                 // right after the last letter instead of at the field's far end.
-                Text(nameBinding.wrappedValue.isEmpty ? "Layout name" : nameBinding.wrappedValue)
+                Text(nameBinding.wrappedValue.isEmpty ? "Workspace name" : nameBinding.wrappedValue)
                     .font(.title3.weight(.semibold))
                     .lineLimit(1)
                     .padding(.trailing, 6)
                     .fixedSize()
                     .hidden()
                     .overlay {
-                        TextField("Layout name", text: nameBinding)
+                        TextField("Workspace name", text: nameBinding)
                             .labelsHidden()
                             .textFieldStyle(.plain)
                             .font(.title3.weight(.semibold))
@@ -609,19 +610,19 @@ struct LayoutPageContent: View {
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
-            .help("Rename this layout")
+            .help("Rename this workspace")
             .onChange(of: focus) { old, new in
                 // A layout with no name cannot be found again.
                 if old == .name, new != .name, let i = activeIndex,
                    library.templates[i].name.trimmingCharacters(in: .whitespaces).isEmpty {
-                    library.templates[i].name = "Untitled layout"
+                    library.templates[i].name = "Untitled workspace"
                 }
             }
             layoutMenu(template)
             if LayoutEditorRules.offersApplyNow(liveLayoutID: liveLayoutID, templateID: template.id) {
                 Button("Apply now") { applyNow(template.id) }
                     .controlSize(.small)
-                    .help("A meeting is running another layout. This moves it to this one now; otherwise this layout starts with the next meeting.")
+                    .help("A meeting is running another workspace. This moves it to this one now; otherwise this workspace starts with the next meeting.")
             }
             Spacer(minLength: 8)
             // Preview and Show on screen belong to the shared canvas; they sit here so every canvas
@@ -653,11 +654,11 @@ struct LayoutPageContent: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Rename, duplicate (\u{2318}D) or delete this layout")
-        .accessibilityLabel("Layout actions")
+        .help("Rename, duplicate (\u{2318}D) or delete this workspace")
+        .accessibilityLabel("Workspace actions")
         // A shortcut inside a Menu only fires while the menu is open; this one lives as long as
         // the Layouts tab is on screen.
-        .background(Button("Duplicate layout") { duplicate(template.id) }
+        .background(Button("Duplicate workspace") { duplicate(template.id) }
             .keyboardShortcut("d", modifiers: .command)
             .opacity(0)
             .frame(width: 0, height: 0)
@@ -731,7 +732,7 @@ struct LayoutPageContent: View {
                 // Leave my windows alone cannot take pieces: like +, the strip makes "My layout" and adds there.
                 let forked = !template.movesWindows
                 if library.addSecondDisplayToActive() != nil {
-                    if forked { resetEditorState(); say("Made a new layout") }
+                    if forked { resetEditorState(); say("Made a new workspace") }
                     activeSlot = .main
                     selection = nil
                 }
@@ -772,7 +773,7 @@ struct LayoutPageContent: View {
                 set: { new in if let i = activeIndex { library.templates[i].share = new } },
                 sharedDisplay: template.twoDisplays != nil ? sharedSlotBinding() : nil)
         }
-        .help("What everyone sees when you start this layout: \(label)"
+        .help("What everyone sees when you start this workspace: \(label)"
               + (template.twoDisplays != nil ? ", from the display marked here. Recordings film it too." : ".")
               + " Changing it in Home or on the bar during a meeting does not change what is saved here.")
         .accessibilityLabel("Everyone sees this")
@@ -823,7 +824,7 @@ struct LayoutPageContent: View {
                 withAnimation(anim) {
                     if library.forkLeaveAlone() != nil {
                         resetEditorState()
-                        say("Made a new layout")
+                        say("Made a new workspace")
                         addPanelSlot = .main
                     }
                 }
@@ -1002,22 +1003,22 @@ struct LayoutPageContent: View {
         let views = Set(version.compactMap { $0.kind.view })
         switch kind {
         case .meeting:
-            if version.contains(where: { $0.kind.isMeeting }) { return "Already in this layout" }
-            if !MeetingViewPieces.enabled { return "This layout already shows the meeting another way. Remove that first." }
+            if version.contains(where: { $0.kind.isMeeting }) { return "Already in this workspace" }
+            if !MeetingViewPieces.enabled { return "This workspace already shows the meeting another way. Remove that first." }
             return "The Meeting window already has a gallery and a speaker with strip. Remove the \(views.contains(.gallery) ? "Gallery" : "Speaker + strip") view first."
         case let .view(view, _):
-            if views.contains(view) { return "Already in this layout" }
+            if views.contains(view) { return "Already in this workspace" }
             let hasMeeting = version.contains { $0.kind.isMeeting }
             if hasMeeting, view == .gallery || view == .speakerStrip { return "The Meeting window already has a \(view == .gallery ? "gallery" : "speaker with strip"). Remove it first." }
             if view == .speakerStrip { return "Speaker + strip already shows the active speaker. Remove the Active speaker view first." }
             return "Speaker + strip already shows the active speaker. Remove it first."
-        case .chat: return "Already in this layout"
+        case .chat: return "Already in this workspace"
         case .roomScreen:
             if slot == .second, let why = template.roomScreenBlockReason { return why }
             return RoomScreenRules.blockReason(slot: slot, existing: version.map(\.kind), hasSecondDisplay: template.twoDisplays != nil)
         case let .app(app):
-            if version.contains(where: { $0.kind.app?.bundleID == app.bundleID }) { return "Already in this layout" }
-            return "A layout holds at most \(LayoutTemplate.maxApps) apps."
+            if version.contains(where: { $0.kind.app?.bundleID == app.bundleID }) { return "Already in this workspace" }
+            return "A workspace holds at most \(LayoutTemplate.maxApps) apps."
         }
     }
 
@@ -1283,7 +1284,7 @@ struct LayoutPageContent: View {
 
     /// R35.6: these two belong to the Greenroom Browser everywhere, not to this layout, so they are not part of
     /// the layout's undo; flipping the switch back is the undo.
-    private static let browserSettingHelp = "Applies to the Greenroom Browser in every layout. Not part of Undo."
+    private static let browserSettingHelp = "Applies to the Greenroom Browser in every workspace. Not part of Undo."
 
     /// The \u{22EF} menu: what is secondary (R35.3). Remove is last.
     @ViewBuilder
@@ -1542,7 +1543,7 @@ struct LayoutCard<Thumbnail: View>: View {
         .help(beginRename == nil ? title : "\(title)\nDouble-click the name to rename.")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(selected ? "Start layout" : "")
+        .accessibilityValue(selected ? "Start workspace" : "")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default, select)
     }

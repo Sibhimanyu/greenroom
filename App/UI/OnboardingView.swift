@@ -35,7 +35,7 @@ struct OnboardingView: View {
             switch self {
             case .welcome: "Welcome"
             case .zoom: "Zoom"
-            case .layout: "Layout"
+            case .layout: "Workspace"
             case .permissions: "Permissions"
             case .youtube: "YouTube"
             case .cues: "Cues"
@@ -262,15 +262,15 @@ struct OnboardingView: View {
     private var setupStep: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                stepHeader("How should a meeting start?", "Choose a layout, how you appear on camera and whether to record. You can change these later in Settings.")
+                stepHeader("How should a meeting start?", "Choose a workspace, how you appear on camera and whether to record. You can change these later in Settings.")
 
-                // The same cards and thumbnails as Settings \u{2192} Layout. Picking one
+                // The same cards and thumbnails as Settings \u{2192} Workspaces. Picking one
                 // is choosing it for Start: it writes the library's active layout.
                 let thumbHeight = layoutThumbHeight(for: setupMainSize)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: layoutCardWidth + 12), spacing: 8, alignment: .top)],
                           alignment: .leading, spacing: 8) {
                     ForEach(coordinator.layoutLibrary.templates) { template in
-                        OnboardingLayoutCard(title: template.name, selected: coordinator.layoutLibrary.activeID == template.id,
+                        OnboardingLayoutCard(title: template.starter == LayoutLibrary.leaveAlone ? WorkspaceSwitchRules.offValue : template.name, selected: coordinator.layoutLibrary.activeID == template.id,
                                              select: { chooseLayout(template.id) }) {
                             LayoutThumbnail(pieces: template.oneDisplay, aspect: layoutCardWidth / thumbHeight,
                                             camera: LayoutStripRules.thumbnailCamera(for: template), look: LayoutPieceLook.thumbnail)
@@ -294,7 +294,7 @@ struct OnboardingView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Text("Fine-tune it in Settings \u{2192} Layout")
+                    Text("Fine-tune it in Settings \u{2192} Workspaces")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 } else {
@@ -355,7 +355,7 @@ struct OnboardingView: View {
                     Label(failure.detail, systemImage: "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(.red)
                 }
-                summaryRow("Meeting layout", detail: "\(chosenTemplate?.name ?? "None") \u{00B7} \(coordinator.webcamShape.label)", page: .layout)
+                summaryRow("Meeting workspace", detail: "\(WorkspaceSwitchRules.isOn(chosenTemplate) ? (chosenTemplate?.name ?? "") : WorkspaceSwitchRules.offValue) \u{00B7} \(coordinator.webcamShape.label)", page: .layout)
                 summaryRow("Permissions", detail: permissionSummary, page: .permissions)
                 Divider()
                 Text("Your first meeting").font(.headline)
@@ -566,6 +566,6 @@ private struct OnboardingLayoutCard<Thumbnail: View>: View {
         .greenroomTile(role: .choice(selected: selected))
         .help(title)
         .accessibilityLabel(title)
-        .accessibilityValue(selected ? "Start layout" : "")
+        .accessibilityValue(selected ? "Start workspace" : "")
     }
 }

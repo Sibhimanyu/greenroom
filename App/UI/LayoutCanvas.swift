@@ -1036,7 +1036,7 @@ struct LayoutCanvas: View {
         guard let kind = items.lazy.compactMap(LayoutPalettePayload.kind(from:)).first else { return false }
         onActivate()
         guard accepts(kind) else {
-            onNotice("That is already in this layout.")
+            onNotice("That is already in this workspace.")
             return false
         }
         let pointer = unit(location, canvas: canvas)

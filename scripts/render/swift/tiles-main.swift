@@ -14,6 +14,8 @@ struct SampleRow: Identifiable { var id: String; var symbol: String }
 struct DockRow: View {
     let sharing: Bool
     var autoRecord = true
+    /// Sample workspace for the Workspace tile; nil is Arrange my windows off (R26.1).
+    var workspace: String? = "Raj San Mode"
     var body: some View {
         // The Look tile is gone: Camera, Mic, Share, Layout, Record, More (HomeDockRules.tiles).
         let share = SharePopoutRules.settingShared(sharing, in: ShareTarget())
@@ -26,7 +28,9 @@ struct DockRow: View {
                                  value: ShareHintRules.tileLabel(kind: share.kind, appName: ""), lit: false, warn: false, meter: nil)
                     case .camera: DockFace(symbol: VisibilitySymbol.camera(.everyoneAndMe).name, value: "MacBook Pro", lit: false, warn: false, meter: nil)
                     case .microphone: DockFace(symbol: "mic", value: "Mic", lit: false, warn: false, meter: nil)
-                    case .layout: DockFace(symbol: "rectangle.split.2x1", value: "Teach", lit: false, warn: false, meter: nil)
+                    case .layout: DockFace(symbol: WorkspaceSwitchRules.dockSymbol(on: workspace != nil),
+                                           value: WorkspaceSwitchRules.dockValue(name: workspace ?? "", on: workspace != nil),
+                                           lit: false, warn: false, meter: nil)
                     case .record: DockFace(symbol: "record.circle", value: RecordLiteRules.tileLabel, lit: autoRecord, warn: false, meter: nil)
                     case .more: DockFace(symbol: "ellipsis", value: "More", lit: false, warn: false, meter: nil)
                     }
@@ -52,6 +56,23 @@ struct SharePanel: View {
     }
 }
 
+/// The Workspace pop-out (R26): the real WorkspacePopout with the built-in workspaces as sample data.
+struct WorkspacePanel: View {
+    var on = true
+    var none = false
+    var locked = false
+    var body: some View {
+        let real = none ? [] : WorkspaceSwitchRules.pickable(LayoutLibrary(templates: LayoutLibrary.starters()))
+        let active = on ? real.first : nil
+        WorkspacePopout(
+            workspaces: real, activeID: active?.id, on: on, locked: locked,
+            value: WorkspaceSwitchRules.dockValue(name: active?.name ?? "", on: on),
+            art: DockHintVisual.layout(on ? active?.oneDisplay : nil, look: LayoutPieceLook.thumbnail),
+            showsShowOnScreen: on, hasApps: on, look: LayoutPieceLook.thumbnail,
+            setOn: { _ in }, pick: { _ in }, showOnScreen: {}, openApps: {}, more: {})
+    }
+}
+
 /// The Camera pop-out (R18.8): the switch and the source list, rebuilt from the same shared components and the
 /// real `CameraPanelRules`; the look is `StudioLookGroup` below.
 struct CameraPanel: View {
@@ -59,7 +80,7 @@ struct CameraPanel: View {
     var noDevice = false
     var shareIsNothing = false
     var body: some View {
-        let sw = CameraPanelRules.cameraSwitch(noDevice: noDevice, cameraOff: cameraOff, shareIsNothing: shareIsNothing)
+        let sw = CameraPanelRules.cameraSwitch(noDevice: noDevice, cameraOff: cameraOff)
         HomeTilePanel(title: "Camera", summary: "Your camera for the meeting and the recording.",
                       value: cameraOff ? "Off" : (noDevice ? "No camera found" : "MacBook Pro"),
                       art: DockHintVisual.camera(off: cameraOff), moreTitle: "More camera settings\u{2026}", onMore: {}) {
@@ -196,6 +217,12 @@ for dark in [false, true] {
     shoot(DockRow(sharing: true, autoRecord: false), "dock-recording-off", dark: dark)
     shoot(DockRow(sharing: true), "dock-share-on", dark: dark)
     shoot(DockRow(sharing: false), "dock-share-off", dark: dark)
+    // Spec: studio-recording R26 (the Workspace tile and its pop-out: on, off, none saved, a meeting running)
+    shoot(DockRow(sharing: true, workspace: nil), "dock-workspace-off", dark: dark)
+    shoot(WorkspacePanel(), "workspace-panel-on", dark: dark)
+    shoot(WorkspacePanel(on: false), "workspace-panel-off", dark: dark)
+    shoot(WorkspacePanel(on: false, none: true), "workspace-panel-none-saved", dark: dark)
+    shoot(WorkspacePanel(locked: true), "workspace-panel-meeting", dark: dark)
     shoot(SharePanel(sharing: true), "share-panel-on", dark: dark)
     shoot(SharePanel(sharing: false), "share-panel-off", dark: dark)
     // R29.4: the separate-channels toggle is gone from the share pop-out; the panel above is the whole of it.

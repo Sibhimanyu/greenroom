@@ -104,7 +104,7 @@ struct CameraInspector: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Put the camera in a corner, or back where it started. The spot, size and shape are saved with this layout.")
+        .help("Put the camera in a corner, or back where it started. The spot, size and shape are saved with this workspace.")
         .accessibilityLabel("Camera position")
     }
 

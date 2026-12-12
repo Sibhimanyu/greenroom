@@ -171,7 +171,7 @@ neighbours. Spec: `docs/specs/zoom-setup-flow.md`. Decision: `docs/adr/0003-one-
 
 ## Layouts
 
-**Layout**: a main-display arrangement, plus optionally a second-display arrangement used only when that display is connected: where each window goes and where the owner's camera sits. What the owner arranges is what everyone in the meeting sees, except windows hidden from everyone. The camera is the one piece that can be in everyone's picture without being on the owner's screen. Exactly one layout is active at a time.
+**Layout**: (in the code and these docs; the app says **workspace**, owner decision 2026-12-13, so every word a person reads says "workspace(s)": the Home tile "Workspace", Settings > Workspaces, shortcut names, toasts, the setup guide. The public website docs/ still say layout. Swift types and files keep `Layout...`.) A main-display arrangement, plus optionally a second-display arrangement used only when that display is connected: where each window goes and where the owner's camera sits. What the owner arranges is what everyone in the meeting sees, except windows hidden from everyone. The camera is the one piece that can be in everyone's picture without being on the owner's screen. Exactly one layout is active at a time.
 
 **Piece**: one thing placed in a layout: an app, the Meeting window, Chat, a meeting view, the Room screen, or the camera.
 
@@ -191,7 +191,7 @@ neighbours. Spec: `docs/specs/zoom-setup-flow.md`. Decision: `docs/adr/0003-one-
 
 **Built-in layout**: a layout Greenroom ships with. Three, in this order: Leave my windows alone (the default active one), Raj San Mode and Room + laptop (owner decision, 2026-11-26). Teach from a browser, Talk to the meeting and Present are not built in any more; on an install that had them they are the owner's own layouts. Editable like any other; Reset brings the originals back.
 
-**Leave my windows alone**: the built-in layout that does not move the owner's windows and only places the camera. Replaces "None".
+**Leave my windows alone**: the built-in layout that does not move the owner's windows and only places the camera. Replaces "None". Since 2026-12-13 it is the model for **Arrange my windows: off** (Home's Workspace pop-out switch; the dock tile reads "Off" with a slashed icon). It is never a tile where a workspace is picked; the menu bar picker and onboarding show it as "Off". Turning the switch on restores `LayoutLibrary.lastRealID`, else the first saved workspace, else opens Settings to make one (R26).
 
 **Everyone sees**: what the meeting gets: the shared display (or window, or whiteboard) with hidden windows left out. "Hidden" here means hidden from everyone, not from the owner. Shown everywhere in the app by the eye (open: everyone sees it; struck: only you); the eye means nothing else. Greenroom's own windows start hidden, except the Annotations whiteboard, which opens visible to everyone.
 

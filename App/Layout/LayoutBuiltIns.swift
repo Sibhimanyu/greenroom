@@ -103,12 +103,13 @@ extension LayoutLibrary {
         var copy = source
         copy.id = UUID()
         copy.starter = nil
-        var name = "My layout"
+        var name = "My workspace"
         var n = 1
-        while templates.contains(where: { $0.name == name }) { n += 1; name = "My layout \(n)" }
+        while templates.contains(where: { $0.name == name }) { n += 1; name = "My workspace \(n)" }
         copy.name = name
         templates.append(copy)
         activeID = copy.id
+        lastRealID = copy.id
         return copy.id
     }
 
@@ -186,7 +187,7 @@ extension LayoutLibrary {
     static func description(forStarter key: String) -> String? {
         switch key {
         case roomLaptop: return "People in the room watch the Room screen while you work on the laptop."
-        case leaveAlone: return "Moves no windows. It only says where your camera sits. Press + to start your own layout from it."
+        case leaveAlone: return "Moves no windows. It only says where your camera sits. Press + to start your own workspace from it."
         case rajMode: return "The browser with the chat beside it. With a second display, the meeting fills it."
         default: return nil
         }
@@ -240,6 +241,8 @@ enum LaunchDefaults {
     static func applying(to library: LayoutLibrary, cameraAvailable: Bool) -> LayoutLibrary {
         var out = library
         guard let i = out.templates.firstIndex(where: { $0.starter == LayoutLibrary.leaveAlone }) else { return out }
+        // R26.2: off at launch, but the workspace that was on is the one the switch brings back.
+        if let was = out.active, was.starter != LayoutLibrary.leaveAlone { out.lastRealID = was.id }
         out.activeID = out.templates[i].id
         // R18.10: the camera starts on, whatever was saved (the Camera pop-out's switch).
         out.templates[i].cameraState = .everyoneAndMe

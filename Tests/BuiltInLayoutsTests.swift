@@ -61,14 +61,14 @@ final class BuiltInLayoutsTests: XCTestCase {
         XCTAssertEqual(LayoutLibrary.firstRun(legacy: LegacyLayoutSettings()).active?.starter, LayoutLibrary.leaveAlone)
     }
 
-    // R12.4 (Q22): + on Leave my windows alone copies it into "My layout", "My layout 2"...; the built-in stays clean.
+    // R12.4 (Q22): + on Leave my windows alone copies it into "My workspace", "My workspace 2"...; the built-in stays clean.
     func testPlusOnLeaveMyWindowsAloneMakesMyLayout() throws {
         var lib = LayoutLibrary(templates: LayoutLibrary.starters())
         lib.ensureActive()
         let leaveID = lib.activeID!
         let first = try XCTUnwrap(lib.forkLeaveAlone())
         let copy = try XCTUnwrap(lib.template(id: first))
-        XCTAssertEqual(copy.name, "My layout")
+        XCTAssertEqual(copy.name, "My workspace")
         XCTAssertNil(copy.starter)
         XCTAssertEqual(copy.camera, starter(LayoutLibrary.leaveAlone).camera)
         XCTAssertTrue(copy.movesWindows)
@@ -76,7 +76,7 @@ final class BuiltInLayoutsTests: XCTestCase {
         XCTAssertEqual(lib.template(id: leaveID)?.oneDisplay.count, 0, "the built-in stays clean")
         lib.select(leaveID)
         let second = try XCTUnwrap(lib.forkLeaveAlone())
-        XCTAssertEqual(lib.template(id: second)?.name, "My layout 2")
+        XCTAssertEqual(lib.template(id: second)?.name, "My workspace 2")
         lib.select(lib.templates[1].id)
         XCTAssertNil(lib.forkLeaveAlone(), "only Leave my windows alone forks")
     }

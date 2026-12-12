@@ -157,7 +157,7 @@ extension LayoutLibrary {
 /// The camera look in the camera piece's inspector (R11). The look is one setting for every
 /// layout; the shape, size and spot beside it are per layout.
 enum CameraLookRules {
-    static let sameInEveryLayout = "Same in every layout"
+    static let sameInEveryLayout = "Same in every workspace"
 
     /// Mirror my camera (R11.4): the toggle flips the owner's camera bubble on their screen, like a
     /// mirror, in every layout and in Only me. The meeting's picture (Stage) and Greenroom's

@@ -349,6 +349,7 @@ targets:
       - path: App/Recording/CrashRecoveryRules.swift
       - path: App/Layout/LayoutTemplate.swift
       - path: App/Layout/LayoutBuiltIns.swift
+      - path: App/Layout/WorkspaceSwitchRules.swift
       - path: App/Layout/LayoutGeometry.swift
       - path: App/Layout/RoomScreenRules.swift
       - path: App/Layout/RoomFrameFeeder.swift

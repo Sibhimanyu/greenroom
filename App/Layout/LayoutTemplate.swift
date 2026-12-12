@@ -442,7 +442,7 @@ struct LayoutTemplate: Codable, Identifiable, Equatable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(id: (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID(),
-                  name: (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "Untitled layout",
+                  name: (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "Untitled workspace",
                   starter: try? c.decodeIfPresent(String.self, forKey: .starter),
                   oneDisplay: ((try? c.decodeIfPresent([Lossy<LayoutPiece>].self, forKey: .oneDisplay)) ?? [])
                     .compactMap(\.value),
@@ -564,21 +564,27 @@ struct LayoutLibrary: Codable, Equatable {
     var templates: [LayoutTemplate]
     /// The Start layout. There is no None (Q3): nil only in a library without Leave my windows alone.
     var activeID: UUID?
+    /// The last real workspace that was active (R26.1): "Arrange my windows" turned back on restores it.
+    /// Never Leave my windows alone; `WorkspaceSwitchRules` checks it still exists before using it.
+    var lastRealID: UUID?
 
-    init(templates: [LayoutTemplate] = [], activeID: UUID? = nil) {
+    init(templates: [LayoutTemplate] = [], activeID: UUID? = nil, lastRealID: UUID? = nil) {
         self.templates = templates
         self.activeID = activeID
+        self.lastRealID = lastRealID
     }
 
-    private enum CodingKeys: String, CodingKey { case version, templates, activeID }
+    private enum CodingKeys: String, CodingKey { case version, templates, activeID, lastRealID }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let templates = ((try? c.decodeIfPresent([Lossy<LayoutTemplate>].self, forKey: .templates)) ?? [])
             .compactMap(\.value)
         let active = try? c.decodeIfPresent(UUID.self, forKey: .activeID)
+        let lastReal = try? c.decodeIfPresent(UUID.self, forKey: .lastRealID)
         self.init(templates: templates,
-                  activeID: templates.contains { $0.id == active } ? active : nil)
+                  activeID: templates.contains { $0.id == active } ? active : nil,
+                  lastRealID: templates.contains { $0.id == lastReal && $0.starter != LayoutLibrary.leaveAlone } ? lastReal : nil)
         // A saved choice that is missing or whose template is gone means Leave my windows alone (Q3).
         ensureActive()
         version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
@@ -593,6 +599,8 @@ struct LayoutLibrary: Codable, Equatable {
     mutating func select(_ id: UUID?) {
         activeID = id.flatMap { template(id: $0) }?.id
         ensureActive()
+        // R26.1: a real workspace chosen is the one "Arrange my windows" comes back to.
+        if let a = active, a.starter != Self.leaveAlone { lastRealID = a.id }
     }
 
     mutating func update(_ template: LayoutTemplate) {
@@ -603,9 +611,9 @@ struct LayoutLibrary: Codable, Equatable {
     @discardableResult
     mutating func addBlank() -> UUID {
         let n = templates.count + 1
-        var name = "Layout \(n)"
+        var name = "Workspace \(n)"
         var k = n
-        while templates.contains(where: { $0.name == name }) { k += 1; name = "Layout \(k)" }
+        while templates.contains(where: { $0.name == name }) { k += 1; name = "Workspace \(k)" }
         let t = LayoutTemplate(name: name, camera: LayoutCamera.rounded, share: ShareTarget(), cameraState: .everyoneAndMe)
         templates.append(t)
         return t.id
@@ -633,6 +641,7 @@ struct LayoutLibrary: Codable, Equatable {
     mutating func delete(_ id: UUID) {
         templates.removeAll { $0.id == id }
         if activeID == id { activeID = nil }
+        if lastRealID == id { lastRealID = nil }
         ensureActive()
     }
 
@@ -668,6 +677,7 @@ struct LayoutLibrary: Codable, Equatable {
     mutating func resetToDefaults() {
         templates = Self.starters()
         activeID = nil
+        lastRealID = nil
         ensureActive()
     }
 
@@ -790,7 +800,7 @@ extension LayoutLibrary {
             defaults.set(try JSONEncoder().encode(self), forKey: Self.defaultsKey)
             return true
         } catch {
-            NSLog("Greenroom: could not save the layout library: \(error)")
+            NSLog("Greenroom: could not save the workspace library: \(error)")
             return false
         }
     }
@@ -1045,7 +1055,7 @@ struct LegacyLayoutSettings: Equatable {
             one.append(LayoutPiece(kind: .chat, rect: UnitRect(x: sideX, y: top, w: sideW, h: 1 - top)))
         }
 
-        var template = LayoutTemplate(name: "Your previous layout", oneDisplay: one)
+        var template = LayoutTemplate(name: "Your previous workspace", oneDisplay: one)
         if peopleViewOnStart {
             // The participant view was the whole second display; the Chat takes
             // the full column on the main one (ADR 0002: that is the main arrangement now).

@@ -749,11 +749,11 @@ extension Notification.Name {
             ("mic", .init(title: "Microphone", value: "MacBook Pro Microphone",
                           text: "Which microphone everyone hears, and the recording takes.",
                           visual: DockHintVisual.microphone)),
-            ("layout", .init(title: "Layout", value: "Sample", text: "Where Start puts the meeting, the chat and your apps.",
+            ("layout", .init(title: "Workspace", value: "Sample", text: "Where Start puts the meeting, the chat and your apps.",
                              visual: DockHintVisual.layout(sampleLayout) {
                                  LayoutPageContent.look($0, canMoveApps: true)
                              })),
-            ("layout-none", .init(title: "Layout", value: "None", text: "Where Start puts the meeting, the chat and your apps.",
+            ("layout-none", .init(title: "Workspace", value: "Off", text: "Where Start puts the meeting, the chat and your apps.",
                                   visual: DockHintVisual.layout(nil) { _ in fatalError() })),
             ("record-hand", .init(title: "Record", value: "Manual", text: "Recording starts when you press Record.",
                                   visual: DockHintVisual.record(withMeeting: false))),

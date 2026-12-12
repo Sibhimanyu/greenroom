@@ -227,7 +227,7 @@ final class LayoutMigrationTests: XCTestCase {
         d.set(workspaceJSON(#"{"zoomSlotRatio":0.29933763586956524,"sideShowsZoomTile":true,"mainOnLeft":true,"mainFraction":0.75,"sideShowsChat":true}"#),
               forKey: "workspaceLayout")
         let lib = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site)
-        XCTAssertEqual(lib.templates.map(\.name), LayoutLibrary.starters().map(\.name) + ["Your previous layout"])
+        XCTAssertEqual(lib.templates.map(\.name), LayoutLibrary.starters().map(\.name) + ["Your previous workspace"])
         XCTAssertEqual(lib.active?.starter, LayoutLibrary.leaveAlone, "arrange was off, so Leave my windows alone")
         let t = try XCTUnwrap(lib.templates.last)
 
@@ -251,7 +251,7 @@ final class LayoutMigrationTests: XCTestCase {
         let d = defaults(["mainAppBundleID": "com.apple.Safari"])
         d.set(workspaceJSON(#"{"arrangeWindowsOnStart":true,"mainOnLeft":false,"mainFraction":0.6}"#), forKey: "workspaceLayout")
         let lib = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site)
-        XCTAssertEqual(lib.active?.name, "Your previous layout")
+        XCTAssertEqual(lib.active?.name, "Your previous workspace")
         let app = lib.active?.oneDisplay.first { $0.kind.app != nil }
         XCTAssertEqual(app?.rect.x ?? -1, 0.4, accuracy: 1e-9)   // app on the right
     }
@@ -295,7 +295,7 @@ final class LayoutMigrationTests: XCTestCase {
         let lib = try JSONDecoder().decode(LayoutLibrary.self, from: Data(json.utf8))
         XCTAssertEqual(lib.templates.count, 2)
         XCTAssertEqual(lib.templates[0].name, "Only a name")
-        XCTAssertEqual(lib.templates[1].name, "Untitled layout")
+        XCTAssertEqual(lib.templates[1].name, "Untitled workspace")
         XCTAssertEqual(lib.templates[1].oneDisplay.count, 1, "unknown and kind-less pieces are dropped")
         XCTAssertNil(lib.activeID, "an active id that matches nothing means None")
         XCTAssertEqual(try JSONDecoder().decode(LayoutLibrary.self, from: Data("{}".utf8)).templates.count, 0)
@@ -370,7 +370,7 @@ final class LayoutMigrationTests: XCTestCase {
     func testResetToDefaultsReplacesEverythingAndMeansNone() {
         var lib = LayoutLibrary(templates: LayoutLibrary.starters())
         let mine = lib.addBlank()
-        var previous = LayoutTemplate(name: "Your previous layout")
+        var previous = LayoutTemplate(name: "Your previous workspace")
         previous.starter = nil
         lib.templates.append(previous)
         lib.templates[0].oneDisplay = []
@@ -470,7 +470,7 @@ final class LayoutMigrationTests: XCTestCase {
     func testChromeOnlyEraLayoutKeyStillMigrates() {
         let d = defaults(["chromeLayout": "rightHalf", "mainAppBundleID": "com.apple.Safari"])
         let lib = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site)
-        let previous = lib.templates.first { $0.name == "Your previous layout" }
+        let previous = lib.templates.first { $0.name == "Your previous workspace" }
         let app = previous?.oneDisplay.first { $0.kind.app != nil }
         XCTAssertEqual(app?.rect.x ?? 0, 0.5, accuracy: 1e-9, "main pane on the right half")
     }

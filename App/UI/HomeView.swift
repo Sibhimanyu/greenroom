@@ -417,7 +417,7 @@ struct HomeView: View {
                             .labelStyle(.iconOnly)
                     }
                     .buttonStyle(.borderless)
-                    .help("Show on screen: outline where each window of this layout will go")
+                    .help("Show on screen: outline where each window of this workspace will go")
                     .accessibilityLabel(VisibilitySymbol.showOnScreen.words)
                 }
             }
@@ -979,12 +979,18 @@ struct HomeView: View {
         meter?.start()
     }
 
-    /// Layout: tiles with diagrams in a panel (HomeLayoutPanel). The tile
+    /// Whether the meeting (or, before one, the library) arranges windows: false reads "Off" with a slashed
+    /// icon (R26.1).
+    private var workspaceOn: Bool {
+        WorkspaceSwitchRules.isOn(coordinator.layoutChoiceLocked ? coordinator.sessionTemplate : coordinator.layoutLibrary.active)
+    }
+
+    /// Workspace: the Arrange my windows switch and tiles with diagrams in a panel (HomeLayoutPanel). The tile
     /// stays clickable mid-meeting so the panel can say why the choices are off.
     private var layoutChip: some View {
         Button { layoutOpen.toggle() } label: {
-            dockLabel(symbol: "rectangle.split.2x1",
-                      value: coordinator.layoutChoiceName == "None" ? "No layout" : coordinator.layoutChoiceName)
+            dockLabel(symbol: WorkspaceSwitchRules.dockSymbol(on: workspaceOn),
+                      value: WorkspaceSwitchRules.dockValue(name: coordinator.layoutChoiceName, on: workspaceOn))
         }
         .buttonStyle(DockButtonStyle())
         .greenroomPopover(isPresented: $layoutOpen) {
@@ -997,10 +1003,10 @@ struct HomeView: View {
             }, close: { layoutOpen = false })
         }
         // The panel explains itself, so no hover card.
-        .help(coordinator.layoutChoiceLocked ? "Layout: \(LayoutPanelRules.lockedNote)"
-              : "Layout: where Start puts the meeting, the chat and your apps.")
-        .accessibilityLabel("Layout")
-        .accessibilityValue(coordinator.layoutChoiceName)
+        .help(coordinator.layoutChoiceLocked ? "Workspace: \(LayoutPanelRules.lockedNote)"
+              : "Workspace: where Start puts the meeting, the chat and your apps.")
+        .accessibilityLabel("Workspace")
+        .accessibilityValue(WorkspaceSwitchRules.dockValue(name: coordinator.layoutChoiceName, on: workspaceOn))
     }
 
     /// Recording (R24.7): the lite studio pop-out. Lit green while recording starts with the meeting, so a
@@ -1049,7 +1055,7 @@ struct HomeView: View {
                 })
         }
         // The panel explains itself, so no hover card.
-        .help("More: every other setting, camera, layouts, shortcuts, Zoom, YouTube and more.")
+        .help("More: every other setting, camera, workspaces, shortcuts, Zoom, YouTube and more.")
         .accessibilityLabel("More settings")
     }
 
@@ -1216,7 +1222,7 @@ struct HomeView: View {
         case .join:
             return "Starts your screen and camera picture, starts the chosen meeting with you as host, and tiles your windows."
         case .record:
-            return "Brings up the picture set in Settings \u{2192} Layouts, counts down on the notch, then records. The recording bar controls it. No meeting, no windows moved."
+            return "Brings up the picture set in Settings \u{2192} Workspaces, counts down on the notch, then records. The recording bar controls it. No meeting, no windows moved."
         }
     }
 

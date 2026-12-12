@@ -51,7 +51,7 @@ struct ForThisMeetingLine: View {
                     .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 8)
                 Button(MeetingSetupLine.keepTitle, action: keep)
-                    .help("Save this into the layout, so every meeting starts with it.")
+                    .help("Save this into the workspace, so every meeting starts with it.")
                 Button(MeetingSetupLine.resetTitle, action: reset)
                     .help("Give the meeting the saved value again.")
             }

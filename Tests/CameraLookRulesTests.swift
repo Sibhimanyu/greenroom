@@ -13,7 +13,7 @@ final class CameraLookRulesTests: XCTestCase {
 
     // R11: the folded group says what is set, and says it is the same in every layout.
     func testTheFoldedGroupNamesItsSettingsAndIsLabelledSameInEveryLayout() {
-        XCTAssertEqual(CameraLookRules.sameInEveryLayout, "Same in every layout")
+        XCTAssertEqual(CameraLookRules.sameInEveryLayout, "Same in every workspace")
         XCTAssertEqual(CameraLookRules.summary(shape: .circle, backgroundName: "Blur", removal: .automatic, mirror: true),
                        "Blur \u{00B7} Mirror on")
         XCTAssertEqual(CameraLookRules.summary(shape: .cutout, backgroundName: "Normal", removal: .greenScreen, mirror: false),

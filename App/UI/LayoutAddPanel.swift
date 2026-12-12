@@ -307,11 +307,11 @@ struct LayoutAddPanel: View {
             .help(item.reason ?? Self.hint(for: item.kind) ?? item.title)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(item.title)
-            .accessibilityValue(item.placed ? "Already in this layout" : (item.reason ?? "Available"))
-            .accessibilityHint(item.available ? "Adds it to the layout" : "")
+            .accessibilityValue(item.placed ? "Already in this workspace" : (item.reason ?? "Available"))
+            .accessibilityHint(item.available ? "Adds it to the workspace" : "")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction(.default) { activate(item) }
-            .accessibilityAction(named: "Add to layout") { activate(item) }
+            .accessibilityAction(named: "Add to workspace") { activate(item) }
         if item.available {
             interactive.draggable(LayoutPalettePayload.string(for: item.kind))
         } else {

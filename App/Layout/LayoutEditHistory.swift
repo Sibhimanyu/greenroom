@@ -32,11 +32,11 @@ enum LayoutEditHistory {
 
     static func describe(from old: LayoutLibrary, to new: LayoutLibrary,
                          pieceName: (LayoutPiece) -> String) -> Step? {
-        if new.templates.count > old.templates.count { return Step(name: "Add Layout", coalesceKey: nil) }
-        if new.templates.count < old.templates.count { return Step(name: "Delete Layout", coalesceKey: nil) }
+        if new.templates.count > old.templates.count { return Step(name: "Add Workspace", coalesceKey: nil) }
+        if new.templates.count < old.templates.count { return Step(name: "Delete Workspace", coalesceKey: nil) }
         guard let i = old.templates.indices.first(where: { old.templates[$0] != new.templates[$0] }) else { return nil }
         if old.templates[i].name != new.templates[i].name {
-            return Step(name: "Rename Layout", coalesceKey: "name:\(new.templates[i].id)")
+            return Step(name: "Rename Workspace", coalesceKey: "name:\(new.templates[i].id)")
         }
         if (old.templates[i].twoDisplays == nil) != (new.templates[i].twoDisplays == nil) {
             return Step(name: new.templates[i].twoDisplays == nil ? "Remove Second Display" : "Add Second Display",
@@ -86,7 +86,7 @@ enum LayoutEditHistory {
         for (id, was) in before where after[id] == nil {
             return Step(name: "Remove \(pieceName(was.piece))", coalesceKey: nil)
         }
-        return Step(name: "Change Layout", coalesceKey: nil)
+        return Step(name: "Change Workspace", coalesceKey: nil)
     }
 
     private typealias Placed = (slot: LayoutSlot, piece: LayoutPiece)

@@ -17,14 +17,14 @@ final class MenuBarModelTests: XCTestCase {
     // Idle
 
     func testIdleReadyHeaderAndItems() {
-        var s = MenuBarState(); s.layoutName = "None"
+        var s = MenuBarState(); s.layoutName = "Off"
         let items = build(s)
         XCTAssertEqual(items.first?.kind, .status)
         XCTAssertEqual(items.first?.title, "Greenroom \u{00B7} Ready")
         XCTAssertFalse(items.first!.attention)
         XCTAssertEqual(actions(items), [.newMeeting, .joinMeeting, .record, .sessions, .showGreenroom,
                                         .settings, .checkForUpdates, .howItWorks, .quit])
-        XCTAssertTrue(items.contains { $0.kind == .layoutMenu && $0.title == "Layout: None" })
+        XCTAssertTrue(items.contains { $0.kind == .layoutMenu && $0.title == "Workspace: Off" })
     }
 
     func testIdleHidesEverySessionControl() {

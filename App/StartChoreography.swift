@@ -191,7 +191,7 @@ enum StartChoreography {
     /// The Tiling step. `placementFinished`: this start's placement pass ran to its end.
     static func tilingStep(placementFinished: Bool) -> StepCheck {
         placementFinished ? .done
-            : .failed("Greenroom could not arrange your windows for this layout. The meeting is live; use Snap Windows Back to try again.")
+            : .failed("Greenroom could not arrange your windows for this workspace. The meeting is live; use Snap Windows Back to try again.")
     }
 
     // MARK: Geometry

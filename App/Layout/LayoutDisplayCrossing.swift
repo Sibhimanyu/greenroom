@@ -18,7 +18,7 @@ enum LayoutPieceMoveRefusal: Error, Equatable {
 
     var message: String {
         switch self {
-        case .notFound: return "That piece is not in this layout."
+        case .notFound: return "That piece is not in this workspace."
         case .needsTwoDisplays: return "Add a second display first."
         case .sameDisplay: return "It is already on that display."
         case .roomScreenOnSecondOnly: return "The Room screen can only sit on the second display."

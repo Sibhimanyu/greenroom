@@ -51,7 +51,7 @@ enum LogRedaction {
         Rule(#"\b(grant|deny|request from|host for) (.+?)(?= user=)"#, "$1 [name]"),
         Rule(#"(Spotlight student: ).*$"#, "$1[name]"),
         Rule(#"\b(Created|Deleted|Opening) (.+?)(?=\. |\.$|\x{2026}|$)"#, "$1 [name]"),
-        Rule(#"(Layout has view windows: ).*$"#, "$1[\u{2026}]"),
+        Rule(#"((?:Layout|Workspace) has view windows: ).*$"#, "$1[\u{2026}]"),
         Rule(#"(no picture from )(.+?)(?= \x{2014}|$)"#, "$1[window]"),
         Rule(#"^((?:[A-Za-z ]{1,24}: )?)(.+?) is on (another (?:display|desktop))"#, "$1[window] is on $3"),
         // Anything long and opaque is a key, an id or a hash.

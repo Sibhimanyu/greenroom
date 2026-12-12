@@ -160,11 +160,6 @@ final class ScreenLayoutPanelRulesTests: XCTestCase {
     }
 
     func testLayoutSections() {
-        XCTAssertEqual(LayoutPanelRules.sections(locked: false, activePieceCount: nil, hasApps: false), [.layouts])
-        XCTAssertEqual(LayoutPanelRules.sections(locked: true, activePieceCount: 3, hasApps: false), [.layouts, .locked, .actions])
-        XCTAssertEqual(LayoutPanelRules.sections(locked: false, activePieceCount: 0, hasApps: true), [.layouts, .actions])
-        XCTAssertEqual(LayoutPanelRules.headerValue(name: "None"), "No layout")
-        XCTAssertEqual(LayoutPanelRules.headerValue(name: "Two apps"), "Two apps")
         XCTAssertNil(LayoutPanelRules.twoDisplayNote(hasTwoDisplays: false, secondConnected: true))
         XCTAssertEqual(LayoutPanelRules.twoDisplayNote(hasTwoDisplays: true, secondConnected: false), "Uses your second display when connected")
         XCTAssertEqual(LayoutPanelRules.twoDisplayNote(hasTwoDisplays: true, secondConnected: true), "Using two displays")

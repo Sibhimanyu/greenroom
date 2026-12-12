@@ -68,7 +68,7 @@ struct SettingsView: View {
 
             LayoutSettingsTab()
                 .settingsPageClip()
-                .tabItem { Label("Layouts", systemImage: "rectangle.split.2x1") }
+                .tabItem { Label("Workspaces", systemImage: "rectangle.split.2x1") }
                 .tag("layout")
 
             DevicesSettingsTab()

@@ -26,6 +26,7 @@ final class LogRedactionTests: XCTestCase {
         XCTAssertEqual(r(t + "Created Physics 101. Invite link copied."), t + "Created [name]. Invite link copied.")
         XCTAssertEqual(r(t + "Deleted Physics 101."), t + "Deleted [name].")
         XCTAssertEqual(r(t + "Layout has view windows: Gallery, Ana Ruiz."), t + "Layout has view windows: [\u{2026}]")
+        XCTAssertEqual(r(t + "Workspace has view windows: Gallery, Ana Ruiz."), t + "Workspace has view windows: [\u{2026}]")
         XCTAssertEqual(r(t + "Admitted Ana Ruiz."), t + "Admitted [name].")
     }
 

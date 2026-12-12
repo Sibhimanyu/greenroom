@@ -22,7 +22,7 @@ struct ShortcutsSettingsTab: View {
     var body: some View {
         ShortcutsPageContent(
             store: store,
-            layouts: coordinator.layoutLibrary.templates.map { ShortcutLayoutRef(id: $0.id, name: $0.name) })
+            layouts: WorkspaceSwitchRules.pickable(coordinator.layoutLibrary).map { ShortcutLayoutRef(id: $0.id, name: $0.name) })
     }
 }
 
@@ -60,7 +60,7 @@ struct ShortcutsPageContent: View {
             Button("Cancel", role: .cancel) {}
             Button("Restore Defaults", role: .destructive) { store.resetAll() }
         } message: {
-            Text("Every shortcut goes back to how Greenroom shipped. Layout shortcuts go back to None.")
+            Text("Every shortcut goes back to how Greenroom shipped. Workspace shortcuts go back to Off.")
         }
     }
 }

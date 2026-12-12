@@ -51,7 +51,7 @@ final class ShortcutRuntime {
         guard !attached, let coordinator = CoordinatorController.shared else { return }
         attached = true
         coordinator.$layoutLibrary
-            .map { $0.templates.map { ShortcutLayoutRef(id: $0.id, name: $0.name) } }
+            .map { WorkspaceSwitchRules.pickable($0).map { ShortcutLayoutRef(id: $0.id, name: $0.name) } }
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] refs in

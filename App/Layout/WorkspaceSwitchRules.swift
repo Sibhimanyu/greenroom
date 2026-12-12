@@ -1,0 +1,91 @@
+//
+//  WorkspaceSwitchRules.swift
+//  Greenroom
+//
+//  The "Arrange my windows" switch on Home's Workspace pop-out (studio-recording R26). Off is the built-in
+//  Leave my windows alone being active: it stays the model, but it is never shown as a tile where a person
+//  picks a workspace. Turning the switch on goes back to the last real workspace (remembered like share
+//  remembers its last kind), else the first saved one, else the editor opens so one can be made.
+//
+//  Pure (Foundation only), compiled by the test target as it is.
+//
+import Foundation
+
+enum WorkspaceSwitchRules {
+    // Spec: studio-recording R26.1
+    static let switchTitle = "Arrange my windows"
+    static let switchHelp = "Off: Greenroom leaves your windows where they are. On: Start puts them where the workspace says."
+    /// The dock tile's value and the pop-out's header value while off. Three letters, so it never truncates.
+    static let offValue = "Off"
+    static let offSymbol = "rectangle.split.2x1.slash"
+    static let onSymbol = "rectangle.split.2x1"
+    /// R26.5: what Settings says under the cards while the switch is off.
+    static let offCaption = "Arrange my windows is off, so Greenroom leaves your windows where they are. Pick a workspace to turn it on."
+
+    /// A template that arranges windows: any but Leave my windows alone.
+    static func isOn(_ template: LayoutTemplate?) -> Bool { template.map { $0.starter != LayoutLibrary.leaveAlone } ?? false }
+    static func isOn(_ library: LayoutLibrary) -> Bool { isOn(library.active) }
+
+    /// What a person can pick: every workspace but Leave my windows alone, in the library's order.
+    static func pickable(_ library: LayoutLibrary) -> [LayoutTemplate] {
+        library.templates.filter { $0.starter != LayoutLibrary.leaveAlone }
+    }
+
+    /// The dock tile: a slashed icon and "Off" while off, else the workspace's name.
+    static func dockSymbol(on: Bool) -> String { on ? onSymbol : offSymbol }
+    static func dockValue(name: String, on: Bool) -> String { on ? name : offValue }
+
+    enum TurnOn: Equatable {
+        case select(UUID)
+        /// No workspace exists: the switch stays off and Settings opens on the strip, which has "New workspace".
+        case openEditor
+    }
+
+    /// What turning the switch on does (R26.2): the remembered workspace if it still exists, else the first one
+    /// saved, else open the editor.
+    static func turnOn(_ library: LayoutLibrary) -> TurnOn {
+        let real = pickable(library)
+        if let id = library.lastRealID, real.contains(where: { $0.id == id }) { return .select(id) }
+        if let first = real.first { return .select(first.id) }
+        return .openEditor
+    }
+
+    /// Turning the switch off (R26.1): remembers the workspace that was on, then Leave my windows alone is active.
+    static func turnedOff(_ library: LayoutLibrary) -> LayoutLibrary {
+        var out = library
+        if let a = out.active, a.starter != LayoutLibrary.leaveAlone { out.lastRealID = a.id }
+        out.select(nil)
+        return out
+    }
+
+    /// The library after the switch is turned on; `nil` when there is nothing to select (open the editor).
+    static func turnedOn(_ library: LayoutLibrary) -> LayoutLibrary? {
+        guard case .select(let id) = turnOn(library) else { return nil }
+        var out = library
+        out.select(id)
+        return out
+    }
+
+    // MARK: The pop-out
+
+    enum Section: Hashable { case switchRow, workspaces, locked, actions }
+
+    /// R26.1: the switch is always first. The tiles and the actions fold away with it off; a running meeting
+    /// keeps the workspace it started with (R26.4), so the switch and the tiles are disabled and the note says why.
+    static func sections(on: Bool, locked: Bool, activePieceCount: Int?, hasApps: Bool) -> [Section] {
+        var out: [Section] = [.switchRow]
+        if on { out.append(.workspaces) }
+        if locked { out.append(.locked) }
+        if on, (activePieceCount ?? 0) > 0 || hasApps { out.append(.actions) }
+        return out
+    }
+
+    /// The one line under the title: what the tile does, and what off means.
+    static func summary(on: Bool) -> String {
+        on ? "Where Start puts the meeting, the chat and your apps."
+           : "Off: Greenroom leaves your windows where they are."
+    }
+
+    /// The switch can be used when no meeting runs.
+    static func switchEnabled(locked: Bool) -> Bool { !locked }
+}

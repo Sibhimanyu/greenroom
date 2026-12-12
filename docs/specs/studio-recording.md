@@ -634,6 +634,31 @@ Status (2026-12-13, P16): R24.1 to R24.10 built; tests `StudioStartRulesTests`, 
 dock-recording-off); the Settings > Studio page itself is not rendered (no Settings render script; its form is the
 real controls). Not tried live.
 
+### R26. Arrange my windows: an off state for workspaces, and "workspace" in the app (owner, 2026-12-13)
+
+- R26.1. Home's Layout pop-out becomes the Workspace pop-out and starts with a switch, "Arrange my windows", shaped like the Share
+  pop-out's. Off is the built-in Leave my windows alone being active (it stays the model). It is not shown as a tile anywhere a
+  workspace is picked (Home grid, Settings strip, Shortcuts list); the menu bar picker and onboarding show it as "Off". With the
+  switch off the tiles and actions fold away (animated, never greyed). The dock tile shows a slashed icon and reads "Off" (three
+  letters, so nothing truncates); on it shows the workspace's name and the plain icon. Off is the launch default (R23.7 to R23.9).
+- R26.2. Turning the switch on restores the last real workspace (`LayoutLibrary.lastRealID`, saved with the library, set by every
+  pick, by turning off and by a launch), else the first saved one.
+- R26.3. With none saved the switch stays off and Settings opens on the workspace strip, which has "New workspace". A remembered
+  workspace that was deleted falls back to the first saved one (`delete` clears it; `turnOn` checks it still exists). Leave my
+  windows alone is never remembered.
+- R26.4. A meeting runs the workspace it started with: the switch and tiles are disabled while a meeting runs, and the dock tile and
+  pop-out read what the meeting started with (Off if it started off).
+- R26.5. Settings > Workspaces while off: the strip shows the real workspaces with none selected, the caption says "Arrange my
+  windows is off ..." and no editor is open; picking a card selects it and so turns the switch on. Switching off from Home while a
+  workspace is open in Settings closes the editor (the existing reset on a change of active).
+- R26.6. Every user-visible word "layout(s)" in the app is "workspace(s)": Home tile and pop-out, Settings tab and rows, menu bar,
+  shortcut names, setup guide, tooltips, accessibility labels, toasts, undo names and log lines. Swift types, files, saved keys and
+  tab ids keep "layout". The public website docs/ is left alone. (Video layout in the Meeting window is Zoom's gallery layout and
+  is unchanged.) A shortcut bound to Leave my windows alone is dropped; "Turn workspaces off" replaces it.
+
+Status (2026-12-13, P18): built; tests `WorkspaceSwitchRulesTests`; render `scripts/render/tiles.sh` (workspace-panel-*, dock-workspace-off
+in `.context/dock/`). Not tried live.
+
 ### R27. Microphone bar under Home's live preview (owner, 2026-12-13)
 
 - R27.1. Under the preview, before Start only, a slim bar: mic glyph, the selected microphone's name, a thin level
@@ -721,6 +746,7 @@ cross-account joining come later.
 | P13 | Overlays: chat (window, live comments) and reactions drawn into the program. R21 | built 2026-12-12, check.sh green; renders in `.context/overlays/`; untried in a live meeting (real Zoom reaction callback and live frame cost unmeasured) |
 | P14 | Moderation of the overlays: queue, approve/skip, hide, word filter. R22 | built 2026-12-12, check.sh green; renders in `.context/moderation/`; untried in a live meeting (see the R22 status for the keyboard and popover-field caveats) |
 | P15 | Home row starts with camera and mic; every launch starts with no layout, no auto-record, share off. R23 | built 2026-12-12, check.sh green; render `scripts/render/tiles.sh` into `.context/dock/` |
+| P18 | Arrange my windows switch on the Workspace pop-out; "workspace" replaces "layout" in every user-visible string. R26 | built 2026-12-13, check.sh green; renders `.context/dock/` (workspace-panel-*); not tried live. Pure: `WorkspaceSwitchRules`; view `WorkspacePopout` (HomeLayoutPanel is its coordinator adapter) |
 | P16 | Settings > Studio, the lite Recording pop-out, links without lime. R24 | built 2026-12-13, check.sh green; renders `.context/dock/`; not tried live. Pure: `StudioStartRules` (`StartingShot`, `StudioSettingsRules`, `RecordLiteRules`). Switchers capped at their offered width (R24.9, `SegmentedMath.rowWidth`) |
 | P17 | Camera pop-out is a switch and sources; "Who sees my camera" removed; the look moves to Settings > Studio. R18.10 | built 2026-12-13, check.sh green; renders `.context/dock/` (camera-panel-*, studio-look-*); not tried live |
 | P22 | State audit fixes. R30 | built 2026-12-13, check.sh green; **not tried live** (Zoom's real video stop on camera Off, the shared-window-closed watch, side-panel keys). Pure: `StateAuditRules.swift` (`ShareStopRules`, `ShareEndRules`, `SharedWindowRules`, `ShotsShortcutRules`), `StopVideoRules.requestToMatch`/`joinAction`, `OverlayIndicator`, `RecordingPanelRules.panelKey`/`floatingHeight`, `MicPanelRules.recordingSection` |

@@ -177,7 +177,7 @@ final class ShortcutModelTests: XCTestCase {
         let slots = ShortcutCatalog.slots(layouts: [a, b])
         XCTAssertTrue(slots.contains(.layout(nil)))
         XCTAssertTrue(slots.contains(.layout(a.id)))
-        XCTAssertEqual(ShortcutSlot.layout(a.id).title(layouts: [a, b]), "Use layout: Teach from browser")
+        XCTAssertEqual(ShortcutSlot.layout(a.id).title(layouts: [a, b]), "Use workspace: Teach from browser")
 
         var bindings = ShortcutBindings()
         bindings.set(KeyCombo(keyCode: UInt32(kVK_ANSI_1), modifiers: KeyCombo.control | KeyCombo.option), for: .layout(a.id))
@@ -204,7 +204,7 @@ final class ShortcutModelTests: XCTestCase {
 
     func testGroupsMatchThePage() {
         let groups = ShortcutCatalog.grouped(layouts: [])
-        XCTAssertEqual(groups.map(\.group.title), ["Session", "Meeting", "Layout", "Greenroom"])
+        XCTAssertEqual(groups.map(\.group.title), ["Session", "Meeting", "Workspace", "Greenroom"])
         XCTAssertEqual(groups[0].slots.count, 9)
         XCTAssertEqual(groups[1].slots.count, 11 + MeetingView.allCases.count, "the eleven meeting actions and one per view")
     }

@@ -30,7 +30,7 @@ enum RoomScreenRules {
     /// where the editor is adding now; `hasSecondDisplay` is whether the layout has a second arrangement.
     static func blockReason(slot: LayoutSlot, existing: [LayoutPiece.Kind], hasSecondDisplay: Bool) -> String? {
         if canAdd(to: slot, existing: existing) { return nil }
-        if existing.contains(where: { $0.isRoomScreen }) { return "Already in this layout" }
+        if existing.contains(where: { $0.isRoomScreen }) { return "Already in this workspace" }
         if slot == .main {
             return hasSecondDisplay
                 ? "The Room screen goes on the second display"

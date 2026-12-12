@@ -214,7 +214,7 @@ extension CoordinatorController {
             if let value = transfer.peopleViewDisplayUUID { legacy.peopleViewDisplayUUID = value }
             if var imported = legacy.asTemplate().map({ SettingsImportRules.withLocalDisplays($0, connected: environment.connectedDisplayUUIDs) }) {
                 var library = layoutLibrary
-                if library.templates.contains(where: { $0.name == imported.name }) { imported.name = "Imported layout" }
+                if library.templates.contains(where: { $0.name == imported.name }) { imported.name = "Imported workspace" }
                 // R1.3: the file's own camera state, camera piece and share go into the layout it brings in,
                 // so when that layout becomes active it is complete (no fall back to this Mac's old keys).
                 imported = SettingsImportRules.completingOldFileLayout(

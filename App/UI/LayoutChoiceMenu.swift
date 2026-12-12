@@ -14,15 +14,19 @@
 //
 import SwiftUI
 
-/// Every layout, one checked (there is no None: Leave my windows alone is the "move nothing" one). Used inside a Menu.
+/// Off, then every workspace, one checked (Off is Leave my windows alone, the "move nothing" one). Used inside a Menu.
 struct LayoutChoiceItems: View {
     @EnvironmentObject private var coordinator: CoordinatorController
 
     var body: some View {
-        Picker("Layout", selection: Binding<UUID?>(
+        Picker("Workspace", selection: Binding<UUID?>(
             get: { coordinator.layoutLibrary.activeID },
             set: { coordinator.layoutLibrary.select($0) })) {
-            ForEach(coordinator.layoutLibrary.templates) { template in
+            // R26.1: Off is Leave my windows alone; it is the only place that built-in shows, and as "Off".
+            if let off = coordinator.layoutLibrary.leaveAloneID {
+                Text(WorkspaceSwitchRules.offValue).tag(UUID?.some(off))
+            }
+            ForEach(WorkspaceSwitchRules.pickable(coordinator.layoutLibrary)) { template in
                 Text(template.name).tag(UUID?.some(template.id))
             }
         }

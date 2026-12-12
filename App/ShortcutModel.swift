@@ -235,7 +235,7 @@ enum ShortcutGroup: String, CaseIterable {
         switch self {
         case .classGroup: return "Session"
         case .meeting: return "Meeting"
-        case .layout: return "Layout"
+        case .layout: return "Workspace"
         case .greenroom: return "Greenroom"
         }
     }
@@ -320,7 +320,7 @@ enum ShortcutAction: String, CaseIterable {
         case .shrinkToBar: return "Shrink meeting to the Control bar"
         case .cycleMeetingView: return "Cycle meeting view"
         case .toggleMeeting: return "Hide or show the meeting"
-        case .snapBack: return "Snap windows back to the layout"
+        case .snapBack: return "Snap windows back to the workspace"
         case .openGreenroom: return "Open Greenroom"
         case .openSessions: return "Open Sessions"
         default: return ""
@@ -349,7 +349,7 @@ enum ShortcutAction: String, CaseIterable {
         case .shrinkMeeting: return "Shrinks the meeting window to the Control bar, and back."
         case .shrinkToBar: return "In the meeting window: shrinks it to the control bar, the same as its minimise button."
         case .cycleMeetingView: return "In the meeting window: Speaker, Gallery, Multi-speaker, and round again."
-        case .toggleMeeting: return "The layout's meeting piece; its neighbour takes the room."
+        case .toggleMeeting: return "The workspace's meeting piece; its neighbour takes the room."
         case .snapBack: return "After you have dragged windows around."
         case .openGreenroom: return "Brings the main window forward."
         case .openSessions: return "Past meetings and recordings."
@@ -488,9 +488,9 @@ enum ShortcutSlot: Hashable {
     func title(layouts: [ShortcutLayoutRef]) -> String {
         switch self {
         case .action(let a): return a.title
-        case .layout(nil): return "Use layout: None"
+        case .layout(nil): return "Turn workspaces off"
         case .layout(let u?):
-            return "Use layout: " + (layouts.first { $0.id == u }?.name ?? "Unknown")
+            return "Use workspace: " + (layouts.first { $0.id == u }?.name ?? "Unknown")
         }
     }
 
@@ -498,7 +498,7 @@ enum ShortcutSlot: Hashable {
         switch self {
         case .action(let a): return a.detail
         case .layout(nil): return "Arranges nothing at the next Start."
-        case .layout: return "Sets the Start layout, or re-arranges a live meeting."
+        case .layout: return "Sets the Start workspace, or re-arranges a live meeting."
         }
     }
 }

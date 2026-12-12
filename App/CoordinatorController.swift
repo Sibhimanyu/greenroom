@@ -1147,7 +1147,7 @@ final class CoordinatorController: ObservableObject {
             return
         }
         guard let template = sessionTemplate, layoutEngine.hasPlacedSurface(template) else {
-            log("No meeting window or view in the layout to hide \u{2014} it has none, or it fills a display.")
+            log("No meeting window or view in the workspace to hide \u{2014} it has none, or it fills a display.")
             return
         }
         let meeting = layoutEngine.placedMeeting(template)
@@ -1504,7 +1504,7 @@ final class CoordinatorController: ObservableObject {
     private func noteLiveLayoutEdit() {
         guard sessionArranges, phase.isInMeeting, !liveEditWaitingForSnap else { return }
         liveEditWaitingForSnap = true
-        log("Layout edited. Your windows stay where they are; \(ShortcutStore.phrase(.snapBack)) or Snap Windows Back places the new layout.")
+        log("Workspace edited. Your windows stay where they are; \(ShortcutStore.phrase(.snapBack)) or Snap Windows Back places the new workspace.")
     }
 
     /// Settings' "Apply now": make this layout the one the live class runs and
@@ -1539,19 +1539,19 @@ final class CoordinatorController: ObservableObject {
         if phase.isInMeeting {
             guard let id, layoutLibrary.template(id: id) != nil else {
                 layoutLibrary.select(nil)
-                log("A live class keeps its layout. The next Start will arrange nothing.")
+                log("A live class keeps its workspace. The next Start will arrange nothing.")
                 return
             }
             guard sessionArranges, sessionTemplate != nil else {
                 layoutLibrary.select(id)
-                log("This class arranges no windows, so the layout is set for the next Start.")
+                log("This class arranges no windows, so the workspace is set for the next Start.")
                 return
             }
             applyLayoutNow(id)
         } else {
             layoutLibrary.select(id)
             let name = id.flatMap { layoutLibrary.template(id: $0)?.name }
-            ToastController.show(name.map { "Layout: \($0)" } ?? "Layout: None", kind: .success)
+            ToastController.show(name.map { "Workspace: \($0)" } ?? "Workspace: Off", kind: .success)
         }
     }
 
@@ -2510,7 +2510,7 @@ final class CoordinatorController: ObservableObject {
         MeetingViewWindows.layoutActive = sessionArranges
         if let template = sessionTemplate, !layoutEngine.viewPieces(template).isEmpty {
             let names = layoutEngine.viewPieces(template).compactMap { $0.piece.kind.view?.title }.joined(separator: ", ")
-            log("Layout has view windows: \(names).")
+            log("Workspace has view windows: \(names).")
         }
         let startedAt = Date()
         sessionStartedAt = startedAt
@@ -4265,7 +4265,7 @@ final class CoordinatorController: ObservableObject {
     /// and AX-tiles, which can take a few seconds for a cold-started app.
     func openMainAppWindow() {
         guard let template = sessionTemplate ?? layoutLibrary.active else {
-            log("No layout is chosen, so there are no apps to open. Pick one in Settings (\u{2318},) \u{2192} Layout.")
+            log("No workspace is chosen, so there are no apps to open. Pick one in Settings (\u{2318},) \u{2192} Workspaces.")
             return
         }
         // The owner's own open: these apps come to the front, as from the Dock.
@@ -5156,7 +5156,7 @@ final class CoordinatorController: ObservableObject {
             return
         }
         guard let chosen = sessionTemplate ?? layoutLibrary.active, chosen.movesWindows else {
-            log("Snap Windows Back skipped \u{2014} the layout moves no windows.")
+            log("Snap Windows Back skipped \u{2014} the workspace moves no windows.")
             return
         }
         reapplyLayout(userInitiated: userInitiated, openApps: false, trigger: trigger)
@@ -5266,7 +5266,7 @@ final class CoordinatorController: ObservableObject {
         case .nothing: break
         case .snapBack(let trigger): snapWindowsBack(userInitiated: false, trigger: trigger)
         case .leaveWindows:
-            log("Your windows stay where they are. \(ShortcutStore.phrase(.snapBack)) or Snap Windows Back places the layout again.")
+            log("Your windows stay where they are. \(ShortcutStore.phrase(.snapBack)) or Snap Windows Back places the workspace again.")
         }
     }
 
@@ -5832,7 +5832,7 @@ final class CoordinatorController: ObservableObject {
     private func reportStageStart(_ status: StageStatus, configuration: StageConfiguration,
                                   wantsScreen: Bool, wantsCamera: Bool) {
         if configuration.cameraUIDs.isEmpty, !cameraRuns {
-            log("No camera, as set in Settings \u{2192} Layouts \u{2014} the picture is what you share.")
+            log("No camera, as set in Settings \u{2192} Workspaces \u{2014} the picture is what you share.")
         } else if configuration.cameraUIDs.isEmpty {
             log("No webcam connected \u{2014} running screen-only. Plug a camera in and press Start to bring your video back.")
         } else if wantsCamera, status.camerasLive.first != true {
@@ -5840,20 +5840,20 @@ final class CoordinatorController: ObservableObject {
             log("\u{201C}\(name)\u{201D} hasn\u{2019}t sent a picture yet. It may be unplugged, or in use by another app. The class sees the screen until it does.")
         }
         if shareTarget.sharesNothing {
-            log("Nothing shared, as set in Settings \u{2192} Layouts \u{2014} your camera fills the picture.")
+            log("Nothing shared, as set in Settings \u{2192} Workspaces \u{2014} your camera fills the picture.")
         }
         if shareTarget.kind == .whiteboard {
             log("Sharing the whiteboard \u{2014} what you draw on the page is the picture.")
         }
         if let reason = status.shareFallback {
-            log("\(reason) \u{2014} sharing the whole screen instead. Open it and press Start again, or change what you share in Settings (\u{2318},) \u{2192} Layout.")
+            log("\(reason) \u{2014} sharing the whole screen instead. Open it and press Start again, or change what you share in Settings (\u{2318},) \u{2192} Workspaces.")
             Notifier.post(title: "Sharing the whole screen",
                           body: "\(reason), so everyone sees your whole screen.")
         } else if let label = status.shareLabel {
             log("Sharing only \u{201C}\(label)\u{201D}.")
         }
         if status.displayFellBack {
-            log("The screen you picked to share isn\u{2019}t plugged in \u{2014} sharing the main display instead. Change it in Settings (\u{2318},) \u{2192} Layout.")
+            log("The screen you picked to share isn\u{2019}t plugged in \u{2014} sharing the main display instead. Change it in Settings (\u{2318},) \u{2192} Workspaces.")
         }
         // Never let a black picture ship silently: this is the one thing a
         // class cannot work without.
@@ -5865,9 +5865,9 @@ final class CoordinatorController: ObservableObject {
                 Notifier.post(title: "Shared window is blank",
                               body: "\u{201C}\(label)\u{201D} isn\u{2019}t on this screen. Bring it here and start again.")
             } else {
-                log("The screen capture hasn\u{2019}t started \u{2014} the class sees your camera only. \(status.lastError ?? "End the session and press Start to try again, or pick a different screen in Settings (\u{2318},) \u{2192} Layout.")")
+                log("The screen capture hasn\u{2019}t started \u{2014} the class sees your camera only. \(status.lastError ?? "End the session and press Start to try again, or pick a different screen in Settings (\u{2318},) \u{2192} Workspaces.")")
                 Notifier.post(title: "Screen sharing is blank",
-                              body: "Greenroom couldn\u{2019}t capture the screen. Check Settings \u{2192} Layout and Screen Recording permission.")
+                              body: "Greenroom couldn\u{2019}t capture the screen. Check Settings \u{2192} Workspaces and Screen Recording permission.")
             }
         }
     }

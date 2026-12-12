@@ -74,7 +74,7 @@ final class RoomScreenTests: XCTestCase {
 
     func testPaletteReasons() {
         XCTAssertNil(RoomScreenRules.blockReason(slot: .second, existing: [], hasSecondDisplay: true))
-        XCTAssertEqual(RoomScreenRules.blockReason(slot: .second, existing: [room], hasSecondDisplay: true), "Already in this layout")
+        XCTAssertEqual(RoomScreenRules.blockReason(slot: .second, existing: [room], hasSecondDisplay: true), "Already in this workspace")
         let one = RoomScreenRules.blockReason(slot: .main, existing: [], hasSecondDisplay: false)
         XCTAssertTrue(one?.contains("second display") == true)
         XCTAssertTrue(one?.contains("extended, not mirrored") == true)

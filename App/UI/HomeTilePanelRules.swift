@@ -319,7 +319,7 @@ enum MorePanelRules {
 
     /// The one list of tabs: `SettingsTabs.order` is derived from it.
     private static let common: [Tab] = [
-        Tab(id: "layout", title: "Layouts", symbol: "rectangle.split.2x1"),
+        Tab(id: "layout", title: "Workspaces", symbol: "rectangle.split.2x1"),
         Tab(id: "devices", title: "Devices", symbol: "headphones"),
         Tab(id: "studio", title: "Studio", symbol: "film"),
         Tab(id: "general", title: "General", symbol: "gearshape"),
@@ -384,23 +384,11 @@ enum ScreenPanelRules {
 
 /// What the Layout panel shows.
 enum LayoutPanelRules {
-    enum Section: Hashable { case layouts, locked, actions }
-
-    /// "Show on screen" needs a layout with pieces; "Open this layout's apps"
-    /// needs a piece that is an app.
+    /// "Show on screen" needs a workspace with pieces; "Open this workspace's apps" needs a piece that is an
+    /// app. Which sections the pop-out shows is `WorkspaceSwitchRules.sections` (R26).
     static func showsShowOnScreen(activePieceCount: Int?) -> Bool { (activePieceCount ?? 0) > 0 }
 
-    static func sections(locked: Bool, activePieceCount: Int?, hasApps: Bool) -> [Section] {
-        var out: [Section] = [.layouts]
-        if locked { out.append(.locked) }
-        if showsShowOnScreen(activePieceCount: activePieceCount) || hasApps { out.append(.actions) }
-        return out
-    }
-
-    /// The header value: the layout's name, or "No layout".
-    static func headerValue(name: String) -> String { name == "None" ? "No layout" : name }
-
-    /// The header hint for a layout that uses a second display (pieces on its second arrangement): nil otherwise.
+    /// The header hint for a workspace that uses a second display (pieces on its second arrangement): nil otherwise.
     static func twoDisplayNote(hasTwoDisplays: Bool, secondConnected: Bool) -> String? {
         guard hasTwoDisplays else { return nil }
         return secondConnected ? "Using two displays" : "Uses your second display when connected"
@@ -408,7 +396,7 @@ enum LayoutPanelRules {
 
     static let twoDisplayBadgeHelp = "Uses your second display when connected"
 
-    static let lockedNote = "A meeting runs the layout it started with. Pick the next one after it ends."
+    static let lockedNote = "A meeting runs the workspace it started with. Pick the next one after it ends."
 }
 
 /// The one container every Home pop-out (Screen, Camera, Mic, Record, Layout, Look, More) is built in:

@@ -189,7 +189,7 @@ enum MenuBarModel {
             }
             tools.append(MenuBarItem(kind: .presentMenu, title: "Share", symbol: VisibilitySymbol.share.name))
             if !state.layoutLocked {
-                tools.append(MenuBarItem(kind: .layoutMenu, title: "Layout: \(state.layoutName)",
+                tools.append(MenuBarItem(kind: .layoutMenu, title: "Workspace: \(state.layoutName)",
                                          symbol: "rectangle.3.group"))
             }
             out += tools
@@ -217,7 +217,7 @@ enum MenuBarModel {
         out.append(action(.joinMeeting, "My Meetings\u{2026}", "person.crop.rectangle.badge.plus"))
         out.append(action(.record, "Record\u{2026}", "record.circle"))
         out.append(.separator)
-        out.append(MenuBarItem(kind: .layoutMenu, title: "Layout: \(state.layoutName)", symbol: "rectangle.3.group"))
+        out.append(MenuBarItem(kind: .layoutMenu, title: "Workspace: \(state.layoutName)", symbol: "rectangle.3.group"))
         out.append(.separator)
         out.append(action(.sessions, "Sessions\u{2026}", "rectangle.stack", key(.openSessions)))
         if let last = lastSession {

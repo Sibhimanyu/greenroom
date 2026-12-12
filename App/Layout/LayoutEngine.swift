@@ -382,7 +382,7 @@ final class LayoutEngine {
 
     private func move(_ placed: Placed, to frames: LayoutFrames) {
         guard LayoutPlacementRules.shouldPlace(.neighbourMakesRoom, placementState(placed.piece)) else {
-            log("\(pieceName(placed.piece)) stays where you put it. Snap Windows Back puts it back in the layout.")
+            log("\(pieceName(placed.piece)) stays where you put it. Snap Windows Back puts it back in the workspace.")
             return
         }
         switch placed.piece.kind {

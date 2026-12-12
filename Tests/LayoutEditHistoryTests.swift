@@ -79,7 +79,7 @@ final class LayoutEditHistoryTests: XCTestCase {
         var new = old
         new.templates[0].name = "Tu"
         let step = LayoutEditHistory.describe(from: old, to: new, pieceName: named)
-        XCTAssertEqual(step?.name, "Rename Layout")
+        XCTAssertEqual(step?.name, "Rename Workspace")
         XCTAssertEqual(step?.coalesceKey, "name:\(old.templates[0].id)")
     }
 
@@ -99,8 +99,8 @@ final class LayoutEditHistoryTests: XCTestCase {
         let old = library([chat])
         var added = old
         added.templates.append(LayoutTemplate(name: "Two"))
-        XCTAssertEqual(LayoutEditHistory.describe(from: old, to: added, pieceName: named)?.name, "Add Layout")
-        XCTAssertEqual(LayoutEditHistory.describe(from: added, to: old, pieceName: named)?.name, "Delete Layout")
+        XCTAssertEqual(LayoutEditHistory.describe(from: old, to: added, pieceName: named)?.name, "Add Workspace")
+        XCTAssertEqual(LayoutEditHistory.describe(from: added, to: old, pieceName: named)?.name, "Delete Workspace")
     }
 
     // R9.1
@@ -141,13 +141,13 @@ final class LayoutEditHistoryTests: XCTestCase {
         let old = library([chat])
         var new = old
         new.templates[0].share = ShareTarget()
-        XCTAssertEqual(LayoutEditHistory.describe(from: old, to: new, pieceName: named)?.name, "Change Layout")
+        XCTAssertEqual(LayoutEditHistory.describe(from: old, to: new, pieceName: named)?.name, "Change Workspace")
     }
 
     // R9.1
     func testEditsWithTheSameKeyCloseTogetherFoldIntoOneStep() {
         let t0 = Date(timeIntervalSince1970: 1000)
-        let step = LayoutEditHistory.Step(name: "Rename Layout", coalesceKey: "name:1")
+        let step = LayoutEditHistory.Step(name: "Rename Workspace", coalesceKey: "name:1")
         XCTAssertTrue(LayoutEditHistory.folds(previous: ("name:1", t0), into: step, at: t0.addingTimeInterval(0.5)))
         XCTAssertFalse(LayoutEditHistory.folds(previous: ("name:1", t0), into: step, at: t0.addingTimeInterval(3)), "a pause starts a new step")
         XCTAssertFalse(LayoutEditHistory.folds(previous: ("name:2", t0), into: step, at: t0.addingTimeInterval(0.5)))

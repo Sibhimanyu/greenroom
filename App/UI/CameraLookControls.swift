@@ -79,7 +79,7 @@ struct CameraLookGroup: View {
         InspectorFold(title: "Camera look", note: CameraLookRules.sameInEveryLayout,
                       summary: CameraLookRules.summary(shape: shape, backgroundName: look.background.wrappedValue.rawValue,
                                                        removal: look.removal.wrappedValue, mirror: look.mirror.wrappedValue),
-                      hint: "The background, removal and mirror are the same in every layout.",
+                      hint: "The background, removal and mirror are the same in every workspace.",
                       isOpen: $isOpen) {
             CameraLookContent(look: look, shape: shape)
         }

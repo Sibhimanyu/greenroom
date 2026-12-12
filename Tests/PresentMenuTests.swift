@@ -14,19 +14,17 @@ final class PresentMenuTests: XCTestCase {
         ]
         s.shapes = [choice("circle", "Circle"), choice("square", "Square")]
         s.shapeID = "circle"
-        s.layouts = [choice("L1", "Teach"), choice("L2", "Side by side")]
-        s.liveLayoutID = "L2"
-        s.layoutsAvailable = true
         edit(&s)
         return s
     }
 
     private func menu(_ s: P.State, _ a: P.Actions = .init()) -> [MenuEntry] { P.entries(s, a) }
 
-    func testOrderIsWhatTheClassSeesThenLookThenLayout() {
+    // Spec: studio-recording R30.7
+    func testOrderIsWhatTheClassSeesThenLookAndNoLayout() {
         let titles = menu(state()).filter { $0.kind != .separator }.map(\.title)
         XCTAssertEqual(titles, ["What everyone sees", "Whole screen", "One window",
-                                "Whiteboard", "Stop sharing", "Look", "Layout"])
+                                "Whiteboard", "Stop sharing", "Look"])
         XCTAssertEqual(menu(state()).first?.kind, .header)
     }
 
@@ -43,8 +41,6 @@ final class PresentMenuTests: XCTestCase {
         XCTAssertNil(off.entry(titled: "Just my camera"))
         XCTAssertEqual(menu(state()).entry(titled: "Circle")?.checked, true)
         XCTAssertEqual(menu(state()).entry(titled: "Square")?.checked, false)
-        XCTAssertEqual(menu(state()).entry(titled: "Side by side")?.checked, true)
-        XCTAssertEqual(menu(state()).entry(titled: "Teach")?.checked, false)
     }
 
     func testOneAppIsNotOffered() {
@@ -92,7 +88,6 @@ final class PresentMenuTests: XCTestCase {
         a.pickDisplay = { log.append("display:\($0)") }
         a.pickWindow = { log.append("window:\($0.bundleID)/\($0.title)") }
         a.pickShape = { log.append("shape:\($0)") }
-        a.pickLayout = { log.append("layout:\($0)") }
         let m = menu(state(), a)
         m.entry(titled: "Automatic (main display)")?.action?()
         m.entry(titled: "Studio \u{2014} 2560\u{00D7}1440")?.action?()
@@ -101,20 +96,19 @@ final class PresentMenuTests: XCTestCase {
         m.entry(titled: "Stop sharing")?.action?()
         menu(state { $0.kind = .nothing }, a).entry(titled: "Share again")?.action?()
         m.entry(titled: "Square")?.action?()
-        m.entry(titled: "Teach")?.action?()
         XCTAssertEqual(log, ["display:", "display:B", "window:com.google.Chrome/Lesson",
-                             "kind:whiteboard", "shared:false", "shared:true", "shape:square", "layout:L1"])
+                             "kind:whiteboard", "shared:false", "shared:true", "shape:square"])
         let single = menu(state { $0.displays = [] }, a)
         single.entry(titled: "Whole screen")?.action?()
         XCTAssertEqual(log.last, "kind:display")
     }
 
-    // Spec: studio-recording R18.4
-    func testNoCameraGreysStopSharingAndLookWithAReason() {
+    // Spec: studio-recording R30.10
+    func testNoCameraGreysTheLookButNeverStopSharing() {
         let m = menu(state { $0.cameraOff = true })
         let stop = m.entry(titled: "Stop sharing")
-        XCTAssertEqual(stop?.enabled, false)
-        XCTAssertEqual(stop?.note, P.noCameraNote)
+        XCTAssertEqual(stop?.enabled, true, "Stop sharing is always allowed; the recording shows a card")
+        XCTAssertNil(stop?.note)
         let look = m.entry(titled: "Look")
         XCTAssertEqual(look?.enabled, false)
         XCTAssertEqual(look?.note, P.cameraOffNote)
@@ -139,14 +133,13 @@ final class PresentMenuTests: XCTestCase {
         XCTAssertEqual(m.entry(titled: "Share again")?.enabled, true)
         XCTAssertNil(m.entry(titled: "Look"), "the shapes only make sense over a screen")
         XCTAssertNil(m.entry(titled: "Circle"))
-        XCTAssertNotNil(m.entry(titled: "Layout"))
     }
 
-    func testLayoutIsHiddenWhenItDoesNotApply() {
-        XCTAssertNil(menu(state { $0.layoutsAvailable = false }).entry(titled: "Layout"))
-        XCTAssertNil(menu(state { $0.liveLayoutID = nil }).entry(titled: "Layout"))
-        XCTAssertNil(menu(state { $0.layouts = [] }).entry(titled: "Layout"))
-        XCTAssertNotNil(menu(state()).entry(titled: "Layout"))
+    // Spec: studio-recording R30.7
+    func testThereIsNoLayoutSubmenuInAnyState() {
+        for kind in [P.Kind.display, .window, .whiteboard, .nothing] {
+            XCTAssertNil(menu(state { $0.kind = kind }).entry(titled: "Layout"))
+        }
     }
 
     func testEmptyListsSayWhySoTheSubmenuIsNeverBlank() {

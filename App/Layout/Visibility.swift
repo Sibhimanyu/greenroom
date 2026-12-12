@@ -167,15 +167,12 @@ enum Visibility {
 
     // MARK: Camera
 
-    static let justMeCameraReason = "Only your camera is shared, so everyone sees it"
-
     /// Does the meeting see the owner's camera? The one answer for every reader (the badge,
-    /// the picture, the camera cards). Off and Only me hide it. The exception is Just my
-    /// camera: the camera is then the whole picture, so it is always in (an empty backdrop
-    /// would be no picture at all).
+    /// the picture, the camera cards). Off and Only me hide it, whatever is shared. Studio-recording R30.9:
+    /// Off with share off is allowed (Zoom's own video is off; the recording shows a card), so Just my
+    /// camera no longer forces the camera in.
     static func cameraEveryoneSees(state: CameraState, target: Target) -> Badge {
-        if target == .justMe { return .fixedOn(justMeCameraReason) }
-        return state.everyoneSees ? .on : .off
+        state.everyoneSees ? .on : .off
     }
 
     static func cameraOnMyScreen(state: CameraState) -> Badge { state.iSee ? .on : .off }

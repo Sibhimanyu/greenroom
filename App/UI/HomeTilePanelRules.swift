@@ -104,21 +104,13 @@ enum CameraPanelRules {
         return [single] + order
     }
 
-    /// "No camera" is refused while nothing is shared (the picture would be
-    /// an empty backdrop).
-    static func noCameraEnabled(shareIsNothing: Bool) -> Bool { !shareIsNothing }
-
-    /// R18.10: the Camera pop-out's one switch. With no camera device it is off, disabled, and says so. With share
-    /// off the camera is the whole picture, so it cannot be turned off (the picture would be an empty backdrop).
+    /// R18.10: the Camera pop-out's one switch. With no camera device it is off, disabled, and says so.
+    /// R30.9: it can be turned off with share off too (Zoom's video goes off, the recording shows a card).
     struct CameraSwitch: Equatable { var isOn: Bool; var enabled: Bool; var note: String? }
 
-    static func cameraSwitch(noDevice: Bool, cameraOff: Bool, shareIsNothing: Bool) -> CameraSwitch {
+    static func cameraSwitch(noDevice: Bool, cameraOff: Bool) -> CameraSwitch {
         if noDevice { return CameraSwitch(isOn: false, enabled: false, note: "No camera found.") }
-        if cameraOff { return CameraSwitch(isOn: false, enabled: true, note: nil) }
-        if shareIsNothing {
-            return CameraSwitch(isOn: true, enabled: false, note: "With share off, your camera is the whole picture, so it stays on.")
-        }
-        return CameraSwitch(isOn: true, enabled: true, note: nil)
+        return CameraSwitch(isOn: !cameraOff, enabled: true, note: nil)
     }
 
     /// The camera list (and switching) folds away with the camera off, or with no camera to list.
@@ -159,10 +151,8 @@ enum CameraTileRules {
 
     static func isEnabled(_ state: State) -> Bool { state != .noDevice }
 
-    /// Share off (R18) needs a camera on screen: from the off-by-setting state a click turns it on,
-    /// so only a missing device blocks it.
+    /// Share off (R18) needs a camera device. R30.9: a camera that is off by setting stays off (no silent turn-on).
     static func shareOffEnabled(_ state: State) -> Bool { isEnabled(state) }
-    static func shareOffTurnsCameraOn(_ state: State) -> Bool { tapTurnsCameraOn(state) }
     static let shareOffNoDeviceHint = "Turning share off needs a camera. None is connected."
 
     static func value(_ state: State, onValue: String) -> String {

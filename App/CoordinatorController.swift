@@ -961,6 +961,8 @@ final class CoordinatorController: ObservableObject {
     }
     /// R49.13: the owner pressed Stop video in this meeting / Greenroom already asked Zoom to start the
     /// video once at join. Both clear at Start and at the end (`noteSetupMoment`).
+    /// R30.1: the camera state is moving because Zoom's video did, so it must not ask Zoom again.
+    var syncingCameraFromVideo = false
     var ownerStoppedVideoThisMeeting = false
     var autoStartedVideoThisMeeting = false
 
@@ -1066,7 +1068,10 @@ final class CoordinatorController: ObservableObject {
                 stage?.updatePlacement(stageLayout)
             }
         }
-        if effect.inUse.contains(.cameraState) { applyCameraStateLive() }
+        if effect.inUse.contains(.cameraState) {
+            applyCameraStateLive()
+            syncVideoToCameraState()   // R30.1: Off asks Zoom for a real video stop, On starts it again
+        }
     }
 
     /// The module's saved values go into the active layout (which persists them). There is always one
@@ -2234,11 +2239,7 @@ final class CoordinatorController: ObservableObject {
         setLiveCameraState(target)
     }
 
-    /// The bar's and the Meeting toolbar's camera button: Off <-> the last on state.
-    func toggleLiveCameraState() {
-        setLiveCameraState(meetingSetup.cameraClickTarget(
-            noCameraAllowed: CameraPanelRules.noCameraEnabled(shareIsNothing: shareTarget.sharesNothing)))
-    }
+
     var presenceTimer: Timer?
     /// A refresh is queued (bursts of changes make one); the timer's tick count; whether the stage has the self-view handler.
     var presenceRefreshPending = false

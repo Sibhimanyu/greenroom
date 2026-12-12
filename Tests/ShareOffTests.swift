@@ -70,8 +70,7 @@ final class ShareOffTests: XCTestCase {
         XCTAssertFalse(CameraTileRules.shareOffEnabled(.noDevice))
         XCTAssertTrue(CameraTileRules.shareOffEnabled(.on))
         XCTAssertTrue(CameraTileRules.shareOffEnabled(.offBySetting))
-        XCTAssertTrue(CameraTileRules.shareOffTurnsCameraOn(.offBySetting))
-        XCTAssertFalse(CameraTileRules.shareOffTurnsCameraOn(.on))
+        // Studio-recording R30.9: a camera that is off stays off when share goes off (no silent turn-on).
         XCTAssertEqual(CameraTileRules.shareOffNoDeviceHint, "Turning share off needs a camera. None is connected.")
     }
 

@@ -201,15 +201,7 @@ final class MeetingControlsModel: ObservableObject {
         refresh()
     }
 
-    /// The camera button's click: Off <-> the last on state, which lives with the live camera state
-    /// so Home's tile follows the same rule. Never touches the saved default.
-    func toggleCameraState() {
-        coordinator.toggleLiveCameraState()
-        refresh()
-    }
-
-    /// The one camera button's click (bar, toolbar, the "You" tile): while video is stopped it starts
-    /// it again (R49); otherwise the camera state's click. The shortcut keeps `toggleCameraState`.
+    /// The one camera button's click (bar, toolbar, the "You" tile): Zoom's real video on or off (R30.1).
     func pressCameraButton() {
         coordinator.pressCameraButton()
         refresh()
@@ -250,8 +242,18 @@ final class MeetingControlsModel: ObservableObject {
         act("Sharing a display through Zoom", code: "share_start") { $0.startShare(displayID: displayID) }
     }
 
+    /// Stop Share (the toolbar, the Share menu, the pill's menu). R30.15: while the person shares through Greenroom this
+    /// is share off (the same as the Present menu's Stop sharing: the Zoom share and the recording's screen both
+    /// follow), not a quiet stop of the Zoom share that leaves the target on. Only a display shared through Zoom's
+    /// own sharing stops the SDK's way.
     func stopShare() {
-        act("Stopped sharing", code: "share_stop") { $0.stopShare() }
+        if ShareStopRules.stopsGreenroomShare(sharesNothing: coordinator.shareTarget.sharesNothing) {
+            coordinator.shareTarget = SharePopoutRules.settingShared(false, in: coordinator.shareTarget)
+            coordinator.log("Stopped sharing")
+            refresh()
+        } else {
+            act("Stopped sharing", code: "share_stop") { $0.stopShare() }
+        }
     }
 
     func setShareRule(_ rule: ShareRule) {

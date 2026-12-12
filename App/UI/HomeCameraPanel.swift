@@ -37,7 +37,7 @@ struct HomeCameraPanel: View {
         let switchOn = settings.enabled
         let noDevice = cameras.isEmpty
         let cameraSwitch = CameraPanelRules.cameraSwitch(
-            noDevice: noDevice, cameraOff: coordinator.cameraIsOff, shareIsNothing: coordinator.shareTarget.sharesNothing)
+            noDevice: noDevice, cameraOff: coordinator.cameraIsOff)
         let showsSources = CameraPanelRules.showsSources(noDevice: noDevice, cameraOff: coordinator.cameraIsOff)
         // No "Saved to ..." line (R18.10): the pop-out sets no layout value any more, only whether the camera is on and which one.
         HomeTilePanel(

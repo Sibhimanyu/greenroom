@@ -101,11 +101,12 @@ final class CameraMatrixTests: XCTestCase {
                 let s = r.state, what = "\(s.name), video stopped \(stopped)"
                 // The one camera button (bar, toolbar, You tile hover).
                 let cell = StopVideoRules.cell(state: s, videoStopped: stopped)
-                XCTAssertEqual(cell.symbol, stopped ? "video.slash.fill" : r.symbol, "button icon, \(what)")
-                XCTAssertEqual(cell.symbolBadge, stopped ? nil : r.badge, "button badge, \(what)")
-                XCTAssertEqual(cell.tint == .stopped, stopped, "button red only while stopped, \(what)")
-                XCTAssertEqual(StopVideoRules.press(state: s, lastOn: .everyoneAndMe, noCameraAllowed: true, videoStopped: stopped),
-                               stopped ? .startVideo : .cameraState(s == .off ? .everyoneAndMe : .off), "click, \(what)")
+                let red = stopped || s == .off   // R30.1: camera Off is Zoom's video off
+                XCTAssertEqual(cell.symbol, red ? "video.slash.fill" : r.symbol, "button icon, \(what)")
+                XCTAssertEqual(cell.symbolBadge, red ? nil : r.badge, "button badge, \(what)")
+                XCTAssertEqual(cell.tint == .stopped, red, "button red only while video is off, \(what)")
+                XCTAssertEqual(StopVideoRules.press(videoStopped: stopped || s == .off),
+                               stopped || s == .off ? .startVideo : .stopVideo, "click, \(what)")
                 // The menu: Stop video, last (the four states are gone, R18.10).
                 let menu = M.cameraMenu(videoStopped: stopped, toggleVideo: {})
                 XCTAssertEqual(menu.map(\.kind), [.item], "just the row, \(what)")
@@ -151,19 +152,18 @@ final class CameraMatrixTests: XCTestCase {
             XCTAssertTrue(stopped, s.name)
         }
         session.setLive(.onlyEveryone)
-        XCTAssertEqual(StopVideoRules.press(state: session.current, lastOn: session.lastOn, noCameraAllowed: true,
-                                            videoStopped: stopped), .startVideo)
+        XCTAssertEqual(StopVideoRules.press(videoStopped: stopped), .startVideo)
         XCTAssertEqual(session.current, .onlyEveryone, "Start video comes back as the state that was active")
     }
 
-    // Just my camera: the camera is the whole picture, so it stays in whatever the state says (R6.4),
-    // and no surface claims it is out.
-    func testJustMyCameraKeepsTheCameraInAndNothingSaysItIsOut() {
+    // Spec: studio-recording R30.9. Share off no longer forces the camera in: Off is honoured, so the surfaces
+    // say it is out (Zoom's video is off and the recording shows a card).
+    func testShareOffHonoursACameraThatIsOff() {
         for s in CameraState.allCases {
-            XCTAssertTrue(inPicture(s, .justMe), s.name)
-            XCTAssertNil(SelfViewRules.mark(state: s, cameraInPicture: inPicture(s, .justMe)), s.name)
-            XCTAssertFalse(SelfViewRules.ownRowCameraOff(cameraInPicture: inPicture(s, .justMe), zoomVideoOn: true), s.name)
+            XCTAssertEqual(inPicture(s, .justMe), inPicture(s, .wholeScreen), s.name)
         }
+        XCTAssertFalse(inPicture(.off, .justMe))
+        XCTAssertTrue(inPicture(.everyoneAndMe, .justMe))
     }
 
     // MARK: transitions

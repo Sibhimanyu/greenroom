@@ -71,11 +71,8 @@ struct HomeScreenPanel: View {
         coordinator.shareTarget = next
     }
 
-    /// Off needs a camera on screen: from camera-off-by-setting it turns the camera on for this meeting only,
-    /// the same live change as the Camera tile. On restores the last choice.
+    /// Off restores nothing and turns nothing on (R30.9: a camera that is off stays off); on restores the last choice.
     private func setShared(_ on: Bool) {
-        let cameraState = CameraTileRules.state(cameraIsOff: coordinator.cameraIsOff, deviceCount: cameraCount)
-        if !on, CameraTileRules.shareOffTurnsCameraOn(cameraState) { coordinator.turnCameraOnFromHome() }
         coordinator.shareTarget = SharePopoutRules.settingShared(on, in: coordinator.shareTarget)
     }
 }

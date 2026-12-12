@@ -171,15 +171,15 @@ final class ShareVisibilityTruthTests: XCTestCase {
         XCTAssertTrue(Visibility.onMyScreen(piece: piece(.roomScreen, shown: true)).isOn)
     }
 
-    // R6.1, R1: Off and Only me hide the camera from everyone on every share; Just my camera
-    // (share Nothing) is the one exception, the camera is then the whole picture.
+    // R6.1, R1, studio-recording R30.9: Off and Only me hide the camera from everyone on every share,
+    // share Nothing included.
     func testTheCameraAcrossTheFourStatesAndEveryTarget() {
         for (noCamera, mine, state) in [(false, true, CameraState.everyoneAndMe), (false, false, .onlyEveryone),
                                         (true, true, .onlyMe), (true, false, .off)] {
             XCTAssertEqual(CameraState(noCamera: noCamera, shownOnMyScreen: mine), state)
             XCTAssertEqual(Visibility.cameraOnMyScreen(state: state).isOn, mine)
             for target in targets {
-                let expected = target == .justMe ? true : !noCamera
+                let expected = !noCamera
                 XCTAssertEqual(Visibility.cameraEveryoneSees(state: state, target: target).isOn, expected, "\(state) \(target)")
             }
         }

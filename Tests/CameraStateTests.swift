@@ -56,7 +56,7 @@ final class CameraStateTests: XCTestCase {
             XCTAssertLessThanOrEqual(s.detail.count, 90, "short, \(s.name)")
         }
         XCTAssertTrue(CameraState.onlyMe.detail.contains("mirror"), "Only me still says where the camera shows")
-        XCTAssertTrue(StopVideoRules.stopNote.contains("not even your screen"))
+        XCTAssertTrue(StopVideoRules.stopNote.contains("screen share"), "R30.1: a share is its own Zoom share and goes on")
     }
 
     func testEachStateHasItsOwnCanvasCaptionAndIcon() {

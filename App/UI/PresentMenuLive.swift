@@ -39,9 +39,6 @@ extension CoordinatorController {
         s.cameraOff = cameraIsOff
         s.shapes = WebcamShape.allCases.map { .init(id: $0.rawValue, title: $0.label) }
         s.shapeID = webcamShape.rawValue
-        s.layouts = layoutLibrary.templates.map { .init(id: $0.id.uuidString, title: $0.name) }
-        s.liveLayoutID = liveSessionLayoutID?.uuidString
-        s.layoutsAvailable = layoutToolsAvailable && liveSessionLayoutID != nil
         return s
     }
 
@@ -79,10 +76,6 @@ extension CoordinatorController {
         a.pickShape = { [weak self] id in
             guard let self, let shape = WebcamShape(rawValue: id) else { return }
             self.webcamShape = shape
-        }
-        a.pickLayout = { [weak self] id in
-            guard let self, let uuid = UUID(uuidString: id) else { return }
-            self.applyLayoutNow(uuid)
         }
         return a
     }

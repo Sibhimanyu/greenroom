@@ -20,8 +20,8 @@ final class CameraMirrorRuleTests: XCTestCase {
         XCTAssertFalse(Visibility.cameraMirrorOnly(state: .everyoneAndMe, target: .wholeScreen))
         XCTAssertFalse(Visibility.cameraMirrorOnly(state: .onlyEveryone, target: .wholeScreen))
         XCTAssertFalse(Visibility.cameraMirrorOnly(state: .off, target: .wholeScreen))
-        XCTAssertFalse(Visibility.cameraMirrorOnly(state: .onlyMe, target: .justMe))
-        XCTAssertTrue(Visibility.cameraRuns(state: .onlyMe, target: .justMe))
+        XCTAssertFalse(Visibility.cameraRuns(state: .off, target: .justMe), "R30.9: Off closes the camera with share off too")
+        XCTAssertTrue(Visibility.cameraRuns(state: .everyoneAndMe, target: .justMe))
     }
 
     // R6.4: a mirror is opened and shown in the owner's bubble but not drawn into the picture.

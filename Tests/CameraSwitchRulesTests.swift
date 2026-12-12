@@ -30,20 +30,18 @@ final class CameraSwitchRulesTests: XCTestCase {
         XCTAssertEqual(out.active?.cameraState, .everyoneAndMe)
     }
 
+    // Spec: studio-recording R30.9
     func testTheSwitchStates() {
         typealias R = CameraPanelRules
         // No camera device: off, disabled, with the words.
-        let none = R.cameraSwitch(noDevice: true, cameraOff: false, shareIsNothing: false)
+        let none = R.cameraSwitch(noDevice: true, cameraOff: false)
         XCTAssertFalse(none.isOn); XCTAssertFalse(none.enabled); XCTAssertEqual(none.note, "No camera found.")
-        // Camera on, share on: switch on, can turn off.
-        let on = R.cameraSwitch(noDevice: false, cameraOff: false, shareIsNothing: false)
+        // Camera on: switch on, can turn off, whatever is shared (share off included).
+        let on = R.cameraSwitch(noDevice: false, cameraOff: false)
         XCTAssertTrue(on.isOn); XCTAssertTrue(on.enabled); XCTAssertNil(on.note)
-        // Camera off: switch off, can turn on, whatever the share.
-        let off = R.cameraSwitch(noDevice: false, cameraOff: true, shareIsNothing: true)
+        // Camera off: switch off, can turn on.
+        let off = R.cameraSwitch(noDevice: false, cameraOff: true)
         XCTAssertFalse(off.isOn); XCTAssertTrue(off.enabled)
-        // Share off: the camera is the whole picture, so it cannot be turned off (an empty picture).
-        let alone = R.cameraSwitch(noDevice: false, cameraOff: false, shareIsNothing: true)
-        XCTAssertTrue(alone.isOn); XCTAssertFalse(alone.enabled); XCTAssertNotNil(alone.note)
     }
 
     func testTheSourceListFoldsAwayWithTheCameraOffOrNoDevice() {

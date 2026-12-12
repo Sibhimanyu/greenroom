@@ -3,8 +3,7 @@
 //  Greenroom
 //
 //  The Present menu as data: what the class sees (the whole screen,
-//  one window, the whiteboard; or Stop sharing for just you), how you look over it, and the
-//  window layout. The same list opens from the floating control bar's Share
+//  one window, the whiteboard; or Stop sharing for just you) and how you look over it. The same list opens from the floating control bar's Share
 //  cell, the meeting window's Share button and the menu bar, so a person in a
 //  live class can change any of it without going back to Home.
 //
@@ -46,10 +45,6 @@ enum PresentMenu {
         var cameraOff = false
         var shapes: [Choice] = []
         var shapeID = ""
-        var layouts: [Choice] = []
-        var liveLayoutID: String?
-        /// A live layout exists and the layout tools apply to this class.
-        var layoutsAvailable = false
     }
 
     struct Actions {
@@ -59,13 +54,11 @@ enum PresentMenu {
         var pickDisplay: (String) -> Void = { _ in }
         var pickWindow: (WindowChoice) -> Void = { _ in }
         var pickShape: (String) -> Void = { _ in }
-        var pickLayout: (String) -> Void = { _ in }
     }
 
     static let cameraOffNote = "No camera is picked, so there is no look to choose."
     static let stopSharingTitle = "Stop sharing"
     static let shareAgainTitle = "Share again"
-    static let noCameraNote = "No camera is picked, so there would be nothing to show."
 
     static func entries(_ s: State, _ a: Actions) -> [MenuEntry] {
         var out: [MenuEntry] = [.header("What everyone sees")]
@@ -98,8 +91,8 @@ enum PresentMenu {
         if s.kind == .nothing {
             out.append(.item(shareAgainTitle) { a.setShared(true) })
         } else {
-            out.append(.item(stopSharingTitle, enabled: !s.cameraOff,
-                             note: s.cameraOff ? noCameraNote : nil) { a.setShared(false) })
+            // R30.10: always allowed. With the camera off the recording shows a card and Zoom shows your name.
+            out.append(.item(stopSharingTitle) { a.setShared(false) })
         }
 
         // Look: the shapes only make sense over something shared, so they fold away with share off (R18.8).
@@ -111,12 +104,7 @@ enum PresentMenu {
             }))
         }
 
-        // Layout: only where it can apply.
-        if s.layoutsAvailable, s.liveLayoutID != nil, !s.layouts.isEmpty {
-            out.append(.submenu("Layout", s.layouts.map { t in
-                .item(t.title, checked: t.id == s.liveLayoutID) { a.pickLayout(t.id) }
-            }))
-        }
+        // R30.7: no Layout submenu. Layout is chosen on Home, and a pick here silently changed the share.
         return out
     }
 }

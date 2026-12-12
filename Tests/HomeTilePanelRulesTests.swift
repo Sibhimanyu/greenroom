@@ -60,11 +60,6 @@ final class HomeTilePanelRulesTests: XCTestCase {
         XCTAssertEqual(CameraPanelRules.headerValue(noCamera: false, switchOn: false, chosenCount: 0, singleName: nil), "No camera found")
     }
 
-    func testNoCameraRefusedWhenNothingShared() {
-        XCTAssertFalse(CameraPanelRules.noCameraEnabled(shareIsNothing: true))
-        XCTAssertTrue(CameraPanelRules.noCameraEnabled(shareIsNothing: false))
-    }
-
     func testSymbols() {
         XCTAssertEqual(CameraPanelRules.symbol(name: "X", isBuiltIn: true), "laptopcomputer")
         XCTAssertEqual(CameraPanelRules.symbol(name: "Sibhi's iPhone Camera", isBuiltIn: false), "iphone")

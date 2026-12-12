@@ -249,6 +249,7 @@ final class RecordingPanelController {
         next.sendHiddenReason = channels.sendHiddenReason
         next.channelFallback = channels.fallbackSentence
         next.fades = c.directorFades
+        next.overlays = c.overlaySettings
         next.hasProgram = c.program != nil
         next.permissionSentence = c.recordPermission.sentence
         next.offersAskAgain = c.recordPermission.offersAskAgain
@@ -315,6 +316,9 @@ final class RecordingPanelController {
         a.setSend = { [weak self] on in self?.coordinator?.setSendProgramToMeeting(on); self?.refresh() }
         a.setSeparate = { [weak self] on in self?.coordinator?.sendCameraAndScreenSeparately = on; self?.refresh() }
         a.askAgain = { [weak self] in self?.coordinator?.askRecordPermissionAgain(); self?.refresh() }
+        a.setChatStyle = { [weak self] style in self?.coordinator?.overlaySettings.chatStyle = style; self?.refresh() }
+        a.setChatCorner = { [weak self] corner in self?.coordinator?.overlaySettings.chatCorner = corner; self?.refresh() }
+        a.setReactions = { [weak self] on in self?.coordinator?.overlaySettings.reactionsChosen = on; self?.refresh() }
         a.setFades = { [weak self] on in self?.coordinator?.setDirectorFades(on); self?.refresh() }
         a.close = { [weak self] in self?.close() }
         return a

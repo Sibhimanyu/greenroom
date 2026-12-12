@@ -1,0 +1,21 @@
+#!/bin/bash
+# The chat and reactions overlays (studio recording, R21) off screen, fake names and messages, flat colour
+# pictures: the program at 1920x1080 with the chat window, live comments at three ages, reactions, a corner
+# variant and a 320x180 preview tile (the real ShotDrawing.applyOverlays), then the Shots panel's gear popover
+# (via recording-panel.sh, copied up as gear-popover-*.png).
+# Usage: scripts/render/overlays.sh [outdir]   (default $TMPDIR/greenroom-render/overlays)
+NAME=overlays; source "$(dirname "$0")/lib.sh"
+# What ShotDrawing reads from the Zoom feed and the Stage's layer feed, stood in for with the same fields.
+cat > "$STAGE/Stubs.swift" <<'SWIFT'
+import CoreImage
+import CoreMedia
+import CoreVideo
+struct PeopleFrame { var userID: UInt32; var isShare: Bool; var pixelBuffer: CVPixelBuffer; var hostTime: CMTime; var width: Int; var height: Int }
+struct StageLayerFrame { var camera: CVPixelBuffer?; var screen: CIImage? }
+enum StageFrame { static let ink = (red: 16.0 / 255, green: 24.0 / 255, blue: 40.0 / 255) }
+SWIFT
+render overlays-render overlays-main.swift "$STAGE/Stubs.swift" \
+  App/Stage/ShotDrawing.swift App/Stage/OverlayRules.swift App/Stage/DirectorRules.swift App/Stage/I420Conversion.swift
+"$RENDER_DIR/recording-panel.sh" "$OUT/panel" >/dev/null
+for f in "$OUT"/panel/gear-popover-*.png; do cp "$f" "$OUT/"; done
+finish

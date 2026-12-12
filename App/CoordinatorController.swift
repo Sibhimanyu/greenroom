@@ -1777,6 +1777,10 @@ final class CoordinatorController: ObservableObject {
             separateChannelsChanged()
         }
     }
+    /// R21: chat and reactions drawn on the recording. Changes at any time, mid-take (CoordinatorController+Overlays.swift).
+    @Published var overlaySettings = OverlaySettings() {
+        didSet { if oldValue != overlaySettings { overlaySettingsChanged(from: oldValue) } }
+    }
     /// Also save the meeting's chat beside the recording. Read when a recording starts.
     @Published var saveChatWithRecording: Bool {
         didSet {
@@ -1839,6 +1843,9 @@ final class CoordinatorController: ObservableObject {
         saveChatWithRecording = SavedSettings.saveChatWithRecording.load(from: defaults)
         saveLayersForEditing = SavedSettings.saveLayersForEditing.load(from: defaults)
         sendCameraAndScreenSeparately = SavedSettings.sendCameraAndScreenSeparately.load(from: defaults)
+        overlaySettings = OverlaySettings(chatStyle: SavedSettings.overlayChatStyle.load(from: defaults),
+                                          chatCorner: SavedSettings.overlayChatCorner.load(from: defaults),
+                                          reactionsChosen: SavedSettings.overlayReactions.load(from: defaults))
         // ON by default: the point of the built-in browser is that the
         // morning's tabs are where they were left. didSet does not run in
         // init, so the controller's flag is set by hand here.
@@ -3642,6 +3649,7 @@ final class CoordinatorController: ObservableObject {
     /// Hands a new chat message to the recording, which stamps its position in the take.
     private func forwardChat(_ messages: [ChatMessage]) {
         for message in messages where chatSeen.insert(message.id).inserted {
+            noteOverlayChat(message)
             guard let recorder, recorder.isRecording, recorder.recordsChat else { continue }
             recorder.appendChat(ChatLogEntry(
                 id: message.id,

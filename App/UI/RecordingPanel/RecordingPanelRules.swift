@@ -27,6 +27,9 @@ enum RecordingPanelRules {
     /// R19.1: the choice, in Settings and in the panel.
     static let separateCaption = "Everyone gets your camera and your screen as a normal Zoom screen share. Your recording is unchanged."
 
+    /// R21: under the overlay choices.
+    static let overlayCaption = "Only messages to everyone appear, never private ones. The meeting sees them too when you send it this picture."
+
     // MARK: Where it lives (R14.6)
 
     enum Host: Equatable { case sidePanel, floating }

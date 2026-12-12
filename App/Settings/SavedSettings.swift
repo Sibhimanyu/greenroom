@@ -173,6 +173,12 @@ enum SavedSettings {
     /// Zoom gets the camera and the shared screen as two pictures, the screen as a normal Zoom share
     /// (docs/specs/studio-recording.md R19.1). Off by default: one picture, as before.
     static let sendCameraAndScreenSeparately = SavedSetting.bool(key: "sendCameraAndScreenSeparately", default: false)
+    /// Chat on the recording: off, a window, or live comments (docs/specs/studio-recording.md R21.1).
+    static let overlayChatStyle = SavedSetting.choice(key: "overlayChatStyle", default: ChatOverlayStyle.off)
+    /// The corner the chat overlay sits in (R21.1).
+    static let overlayChatCorner = SavedSetting.choice(key: "overlayChatCorner", default: Corner.bottomLeft)
+    /// Reactions on the recording (R21.3). Absent until chosen; absent means "on when the chat overlay is on".
+    static let overlayReactions = SavedSetting.optionalBool(key: "overlayReactions")
     static let clipBufferEnabled = SavedSetting.bool(key: "clipBufferEnabled", default: true)
     static let sessionNotesEnabled = SavedSetting.bool(key: "sessionNotesEnabled", default: false)
 
@@ -207,7 +213,8 @@ enum SavedSettings {
         copyInviteOnStart.info, meetingViewsEnabled.info,
         cameraShownOnMyScreen.info, hideSelfView.info, speakerTileShortcutEnabled.info,
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,
-        saveEachVoice.info, saveChatWithRecording.info, saveLayersForEditing.info, sendCameraAndScreenSeparately.info, clipBufferEnabled.info,
+        saveEachVoice.info, saveChatWithRecording.info, saveLayersForEditing.info, sendCameraAndScreenSeparately.info,
+        overlayChatStyle.info, overlayChatCorner.info, overlayReactions.info, clipBufferEnabled.info,
         sessionNotesEnabled.info,
         browserRestoresTabs.info, browserSearchSuggestions.info,
         cuesEnabled.info, cuesVideoSearch.info, cuesUseModel.info, cuesSaveTranscript.info,

@@ -36,6 +36,8 @@ struct RecordingPanelState: Equatable {
     var sendHiddenReason: String?
     var channelFallback: String?
     var fades = true
+    /// R21: chat and reactions on the recording.
+    var overlays = OverlaySettings()
     /// The program exists (a meeting's picture is being made); until then the preview waits.
     var hasProgram = true
     /// R16.2, R16.4, R16.5: why the other people are not in the picture; nil when nothing is wrong.
@@ -57,6 +59,10 @@ struct RecordingPanelActions {
     var setSend: (Bool) -> Void = { _ in }
     var setSeparate: (Bool) -> Void = { _ in }
     var setFades: (Bool) -> Void = { _ in }
+    /// R21.1, R21.3: the overlay choices.
+    var setChatStyle: (ChatOverlayStyle) -> Void = { _ in }
+    var setChatCorner: (Corner) -> Void = { _ in }
+    var setReactions: (Bool) -> Void = { _ in }
     var askAgain: () -> Void = {}
     var close: () -> Void = {}
 }
@@ -183,7 +189,7 @@ struct RecordingPanelView: View {
     private var gearButton: some View {
         Button { gearOpen.toggle() } label: { chip("gearshape.fill") }
             .buttonStyle(PressScaleStyle(scale: 0.9))
-            .help("Send to the meeting, fades and channels")
+            .help("Chat and reactions on the recording, send to the meeting, fades and channels")
             .accessibilityLabel("Recording panel settings")
             .popover(isPresented: $gearOpen, arrowEdge: .bottom) {
                 switches.padding(14).frame(width: 300)
@@ -216,7 +222,7 @@ struct RecordingPanelView: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 12).padding(.vertical, 10)
             .frame(maxWidth: .infinity)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Brand.green))
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Brand.labelFill))
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(PressScaleStyle(scale: 0.98))
@@ -324,8 +330,10 @@ struct RecordingPanelView: View {
 
     // MARK: Switches
 
-    private var switches: some View {
+    var switches: some View {
         VStack(alignment: .leading, spacing: 8) {
+            overlayChoices
+            Divider()
             // R19.5: with separate channels on, the single-picture switch is hidden, with one line why.
             VStack(alignment: .leading, spacing: 2) {
                 if s.offersSend {
@@ -350,6 +358,32 @@ struct RecordingPanelView: View {
             HomeTileToggleRow(title: "Fades",
                               isOn: Binding(get: { s.fades }, set: { model.actions.setFades($0) }),
                               help: "A short cross-fade when the shot changes.")
+        }
+    }
+}
+
+extension RecordingPanelView {
+    /// R21.1, R21.3: chat and reactions on the recording. The corner folds away with the chat Off.
+    fileprivate var overlayChoices: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Chat on the recording").font(.system(size: 13))
+            Picker("Chat on the recording", selection: Binding(get: { s.overlays.chatStyle }, set: { model.actions.setChatStyle($0) })) {
+                ForEach(ChatOverlayStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            .accessibilityLabel("Chat on the recording")
+            Collapsible(hidden: s.overlays.chatStyle == .off) {
+                Picker("Chat corner", selection: Binding(get: { s.overlays.chatCorner }, set: { model.actions.setChatCorner($0) })) {
+                    ForEach(Corner.allCases, id: \.self) { Text(RecordingPanelRules.cornerName($0)).tag($0) }
+                }
+                .pickerStyle(.menu)
+                .font(.system(size: 13))
+            }
+            HomeTileToggleRow(title: "Reactions on the recording",
+                              isOn: Binding(get: { s.overlays.reactionsOn }, set: { model.actions.setReactions($0) }),
+                              help: RecordingPanelRules.overlayCaption)
+            Text(RecordingPanelRules.overlayCaption).font(.system(size: 11)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

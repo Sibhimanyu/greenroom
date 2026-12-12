@@ -86,6 +86,10 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private var names: [UInt32: String] = [:]
     private var ownerName = "You"
     private var backlog = RenderBacklog()
+    /// R21: the choices and the newest chat messages and reactions (arrival host times).
+    private var overlaySettings = OverlaySettings()
+    private var overlayMessages: [OverlayMessage] = []
+    private var overlayReactions: [OverlayReaction] = []
     /// The newest Stage tick was drawn here (not passed through): its layer waits behind the picture.
     private var tickWasDrawn = false
 
@@ -156,7 +160,37 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
         let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
         return ShotDrawing.Inputs(stage: stage.frame, sources: currentSources(now: now), people: fresh,
-                                  share: shareFrame, layers: layerFrame, names: names, ownerName: ownerName)
+                                  share: shareFrame, layers: layerFrame, names: names, ownerName: ownerName,
+                                  overlay: overlayFrame(now: now))
+    }
+
+    // MARK: Overlays (R21)
+
+    /// The chat and reactions choices; take effect on the next frame, mid-take included.
+    func setOverlays(_ next: OverlaySettings) {
+        lock.lock(); overlaySettings = next; lock.unlock()
+    }
+
+    /// A message that may go on the recording (`OverlayRules.admit` has passed it). Any thread.
+    func noteChat(_ message: OverlayMessage) {
+        lock.lock()
+        overlayMessages.append(message)
+        if overlayMessages.count > 40 { overlayMessages.removeFirst(overlayMessages.count - 40) }
+        lock.unlock()
+    }
+
+    func noteReaction(_ reaction: OverlayReaction) {
+        lock.lock()
+        overlayReactions.append(reaction)
+        if overlayReactions.count > 40 { overlayReactions.removeFirst(overlayReactions.count - 40) }
+        lock.unlock()
+    }
+
+    /// The overlays as they are at `now` (under `lock`), nil when nothing shows: the Stage may then pass through.
+    private func overlayFrame(now: TimeInterval) -> OverlayFrame? {
+        guard !overlaySettings.isOff else { return nil }
+        let frame = OverlayFrame(settings: overlaySettings, messages: overlayMessages, reactions: overlayReactions, now: now)
+        return OverlayRules.hasContent(frame) ? frame : nil
     }
 
     /// Who spoke most recently, newest first (the ids Zoom gave; the owner is `SpeakerDwell.owner`).
@@ -251,8 +285,9 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     func stageDidRender(_ frame: CVPixelBuffer, at time: CMTime) {
         lock.lock()
         latestStage = (frame, time)
-        if shot == .myStage, fadeFrom == nil, !backlog.isBusy {
-            // The default: the Stage's buffer, handed on as it is.
+        if shot == .myStage, fadeFrom == nil, !backlog.isBusy,
+           overlayFrame(now: ProcessInfo.processInfo.systemUptime) == nil {
+            // The default: the Stage's buffer, handed on as it is (also while the overlays are on but quiet, R12.2).
             tickWasDrawn = false
             lock.unlock()
             sinks.deliver(frame, at: time)
@@ -321,7 +356,8 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
         let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
         let inputs = ShotDrawing.Inputs(stage: stage.frame, sources: currentSources(now: now), people: fresh,
-                                        share: shareFrame, layers: layerFrame, names: names, ownerName: ownerName)
+                                        share: shareFrame, layers: layerFrame, names: names, ownerName: ownerName,
+                                        overlay: overlayFrame(now: now))
         let snap = Snapshot(stageTime: stage.time, shot: shot, fade: fade, inputs: inputs, now: now, fadesOn: fadesOn)
         return (snap, cut != nil && shot == .activeSpeaker ? cut : nil)
     }
@@ -341,6 +377,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
                 image = faded.composited(over: old)
             }
         }
+        image = drawing.applyOverlays(to: image, snap.inputs.overlay)
         context.render(image, to: buffer, bounds: CGRect(origin: .zero, size: outputSize), colorSpace: sRGB)
         sinks.deliver(buffer, at: snap.stageTime)
         // A fade back to My stage is over: let the Stage's layer feed go.

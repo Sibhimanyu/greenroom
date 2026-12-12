@@ -245,6 +245,23 @@ The program (R12) gets layers on top of whatever shot is live, like a streaming 
 - R21.7. Drawing follows DESIGN.md: system font, glass-like dark plate, readable at 1080p from a
   phone-size playback (text at least 28 px tall in the 1920x1080 frame). No brand green on text.
 
+Status (2026-12-12, P13): all of R21.1 to R21.7 built; rules tested (`OverlayRulesTests`), renders in
+`.context/overlays/` (`scripts/render/overlays.sh`). Choices made where the spec was silent:
+- The chat window drops a line 60 s after it arrived (`windowIdle`), so a quiet chat does not sit on the
+  recording for ever, and the program goes back to passing the Stage through (R12.2) whenever the overlays
+  show nothing (`OverlayRules.hasContent`).
+- Live comments: rise 0.4 s, hold 6 s, fade 0.8 s drifting up 48 px. A fifth bubble waits until the oldest
+  has gone (that one leaves in 0.25 s when the fifth arrives), so never more than four are on screen.
+- Reactions default: the saved choice is absent until the owner chooses (`SavedSettings.overlayReactions`,
+  optional); absent means "on when the chat overlay is on", so Off + nothing chosen records as before.
+  Reactions float up the bottom right, or the bottom left when the chat sits in the bottom right.
+- A message is cut to 140 characters including its ellipsis, line breaks become spaces, and a message
+  shows at most 4 lines.
+- Saved settings: `overlayChatStyle`, `overlayChatCorner`, `overlayReactions` (they travel in the settings file).
+- Timeline: each change writes an `overlays` event with `chat`, `corner` and `reactions` strings.
+- Not tried live: Zoom's `onEmojiReactionReceived` for the owner's own reactions, and the CPU of drawing
+  overlays on a 30 fps program next to the previews.
+
 Status (2026-12-12): R20.1 to R20.8 built, rules tested (`ShotTileRulesTests`), renders in
 `.context/control-room/`; not tried in a live meeting. Note: the tile for the owner's own camera uses
 `SpeakerDwell.owner` as the person id (`DirectorRules.personSource`), which also lands in the timeline's
@@ -406,7 +423,7 @@ cross-account joining come later.
 | P10 | Share off is just me; one camera tile. R18 | built, tests pass; not tried live. Pure: `SharePopoutRules.settingShared`, `CameraLookPanelRules`, `HomeDockRules`, `PresentMenu` (Stop sharing / Share again). `ScreenPanelRules.Tile.camera` and the Home Look tile are gone; `HomeCameraLookSection` is the Look part of the Camera pop-out. Stage: share off is always the plain full frame (R18.7). Renders: `scripts/render/tiles.sh` |
 | P11 | Separate camera and share channels: pure routing rules, external share source sender, the choice, fallback. R19 | built, tests pass; not tried live (R19.9 probe needs a meeting). `ChannelRules` is pure; `ChannelCompositor` draws the camera-only and share-plate pictures from the Stage's layer feed (no second Stage render); `ZoomShareSender` + `ZoomMeetingSDKClient+ShareChannel` start the share with `setExternalShareSource` and stop it with `stopShare`. Choice: Settings > Devices > Recording and the Shots panel; saved as `sendCameraAndScreenSeparately`. A Cutout or Presenter look sends the plain camera on the camera channel (no cutout, R19.2). Log: "Share channel:" lines in `~/Library/Logs/Greenroom-video.log`. Also: the choice on Home's share panel (R19.10) and the "Your screen" tile in the Meeting window (R19.11, `OwnShareFeed`) |
 | P12 | The Shots panel as a control room: preview tiles renderer, tile list rules, grid UI, hover, gear, the "is sharing" button. R20 | built 2026-12-12, check.sh green; untested live (CPU of the previews unmeasured) |
-| P13 | Overlays: chat (window, live comments) and reactions drawn into the program. R21 | not started |
+| P13 | Overlays: chat (window, live comments) and reactions drawn into the program. R21 | built 2026-12-12, check.sh green; renders in `.context/overlays/`; untried in a live meeting (real Zoom reaction callback and live frame cost unmeasured) |
 | P9 | Join a meeting from Home. R17 | built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |
 | P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). R14.6 done (2026-12-11): on the Meeting window the panel is a side panel (`MeetingSidePanel.shots`, Meeting toolbar Shots cell, first into More when narrow); on the Bar it is the floating panel from a "Recording Panel" item in the Share menu; the Bar has no new button and is back to 713pt (cap 720). The shortcut opens the host the live surface uses and a surface change moves an open panel. Keys 1 to 6 work in the floating panel only. Renders: `scripts/render/recording-panel.sh` (floating and side) |

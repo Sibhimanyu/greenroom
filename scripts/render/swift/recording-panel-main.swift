@@ -130,3 +130,19 @@ func saveSide(_ st: RecordingPanelState, dark: Bool, height: CGFloat, _ name: St
 saveSide(onAir, dark: false, height: 760, "side-panel-light")
 saveSide(onAir, dark: true, height: 760, "side-panel-dark")
 saveSide(sharing, dark: false, height: 760, "side-panel-light-sharing-live")
+
+// The gear popover (R20.6, R21): the overlay choices, then the meeting switches. Chat Off folds the corner away;
+// the second shows Live comments with a corner and reactions on.
+func saveGear(_ overlays: OverlaySettings, dark: Bool, _ name: String) {
+    var st = state(live: .myStage, recording: true)
+    st.overlays = overlays
+    let model = RecordingPanelModel()
+    model.state = st
+    let view = RecordingPanelView(model: model, feed: RecordingPreviewFeed(), previews: store(st))
+    let content = view.switches.padding(14).frame(width: 300).background(dark ? Color(white: 0.16) : Color(nsColor: .windowBackgroundColor)).tint(Brand.green)
+    let probe = NSHostingView(rootView: content)
+    render(content, size: NSSize(width: 300, height: ceil(probe.fittingSize.height)), dark: dark, name)
+}
+saveGear(OverlaySettings(), dark: false, "gear-popover-chat-off-light")
+saveGear(OverlaySettings(chatStyle: .liveComments, chatCorner: .bottomLeft, reactionsChosen: nil), dark: false, "gear-popover-live-comments-light")
+saveGear(OverlaySettings(chatStyle: .window, chatCorner: .topRight, reactionsChosen: nil), dark: true, "gear-popover-chat-window-dark")

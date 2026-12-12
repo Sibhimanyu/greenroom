@@ -36,6 +36,11 @@ enum Brand {
     static let buttonFill = Color(nsColor: NSColor(srgbRed: 0x4E / 255, green: 0x8C / 255,
                                                    blue: 0x30 / 255, alpha: 1))
 
+    /// The deep green `--brand-green` #2F6118 as a fixed FILL for a surface that carries a WHITE label
+    /// (the panel's "is sharing" button): white on it measures 7.38. `green` fails there (about 2.9) and
+    /// `buttonFill` is only about 4.1; `text` turns lime in dark mode, which white cannot sit on.
+    static let labelFill = Color(nsColor: NSColor(srgbRed: 0x2F / 255, green: 0x61 / 255, blue: 0x18 / 255, alpha: 1))
+
     /// Green that is allowed to be TEXT.
     ///
     /// `Brand.green` is the asset-catalog accent, which controls tint and is a

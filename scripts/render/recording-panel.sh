@@ -37,5 +37,5 @@ SWIFT
 PANEL_NO_GLASS="$STAGE/Brand.swift App/UI/MeetingTheme.swift"
 render recording-panel-render recording-panel-main.swift $PANEL_NO_GLASS "$STAGE/Stubs.swift" \
   App/UI/RecordingPanel/RecordingPanelView.swift App/UI/RecordingPanel/RecordingPanelRules.swift App/UI/RecordingPanel/ShotTileRules.swift \
-  App/UI/RecordingPanel/ShotPreviewStore.swift App/Stage/DirectorRules.swift
+  App/UI/RecordingPanel/ShotPreviewStore.swift App/Stage/DirectorRules.swift App/Stage/OverlayRules.swift
 finish

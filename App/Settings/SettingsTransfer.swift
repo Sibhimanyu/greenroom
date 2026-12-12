@@ -70,6 +70,10 @@ struct SettingsTransfer: Codable, Equatable {
     var saveLayersForEditing: Bool?
     /// Added with studio-recording R19.
     var sendCameraAndScreenSeparately: Bool?
+    /// Added with studio-recording R21 (chat and reactions on the recording).
+    var overlayChatStyle: String?
+    var overlayChatCorner: String?
+    var overlayReactions: Bool?
     var meetingPresets: [MeetingPreset]?
     /// Import-only (older files): decoded and folded into "Your previous layout".
     var workspaceLayout: WorkspaceLayout?

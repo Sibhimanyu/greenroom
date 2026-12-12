@@ -73,7 +73,8 @@ final class ShotPreviewRenderer {
         let bounds = CGRect(origin: .zero, size: size)
         var out: [String: CGImage] = [:]
         for r in wanted {
-            let image = drawing.picture(for: r.shot, inputs, scale: Self.scale)
+            // R21.5: the previews carry the overlays too, so what you cut to is what records.
+            let image = drawing.applyOverlays(to: drawing.picture(for: r.shot, inputs, scale: Self.scale), inputs.overlay, scale: Self.scale)
             if let cg = context.createCGImage(image, from: bounds, format: .BGRA8, colorSpace: sRGB) { out[r.id] = cg }
         }
         guard !out.isEmpty else { return }

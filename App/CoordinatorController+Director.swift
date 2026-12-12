@@ -31,6 +31,7 @@ extension CoordinatorController {
         }
         program = made
         wireChannelEvents()
+        wireOverlays(to: made)
         shot = .myStage
         sendProgramToMeeting = false
         zoomChatClient.onActiveAudio = { [weak self] ids in
@@ -48,6 +49,7 @@ extension CoordinatorController {
     func tearDownProgram() {
         stopDirectorFeed()
         zoomChatClient.onActiveAudio = nil
+        zoomChatClient.roomEvents.onReaction = nil
         program?.stop()
         program = nil
         shot = .myStage

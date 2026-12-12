@@ -2,66 +2,58 @@
 //  ChannelRules.swift
 //  Greenroom
 //
-//  Camera and screen as separate Zoom channels (docs/specs/studio-recording.md, R19):
-//  what the camera channel carries, whether a share channel runs, whether "Send to the
-//  meeting too" is offered, and the words when Zoom refuses the share. Pure; the
-//  coordinator applies the answer.
+//  One model (docs/specs/studio-recording.md, R29): Zoom always gets the plain camera as video and,
+//  while the person shares, the screen as a real Zoom share beside it. Never the Stage, never the
+//  program. This file decides whether the share channel runs, what the camera picture is made of, and
+//  the words when Zoom refuses the share. Pure; the coordinator applies the answer.
 //
 import CoreGraphics
 import Foundation
 
 enum ChannelRules {
-    /// What the camera channel (`ZoomVideoSender`) carries.
-    enum CameraCarries: Equatable {
-        /// The Stage as today: screen with the camera on it, or the plain camera when nothing is shared.
-        case stage
-        /// The program, when "Send to the meeting too" is on (R14.4).
-        case program
-        /// The owner's camera alone, full frame, with the Look's background or blur: no shape, no cutout, no screen (R19.2).
-        case cameraOnly
-    }
-
-    /// How the share channel stands. `refused` is remembered until the share or the choice changes.
+    /// How the share channel stands. `refused` is remembered until what is shared changes kind.
     enum ShareChannelState: Equatable { case idle, running, refused(String) }
 
     struct Plan: Equatable {
-        var cameraCarries: CameraCarries
-        /// The share channel (external share source) should be running.
+        /// The share channel (external share source) should be running (R29.2).
         var runsShareChannel: Bool
-        /// R19.5: the "Send to the meeting too" switch is shown.
-        var offersSendToMeeting: Bool
-        /// The one line shown instead of the switch when it is hidden.
-        var sendHiddenReason: String?
-        /// R19.6: say why the meeting got the single picture after a refusal.
-        var fallbackSentence: String?
+        /// R29.7: say why nothing is shared with the meeting after a refusal.
+        var refusalSentence: String?
     }
 
-    static let sendHiddenSentence = "Everyone already gets your camera and your screen as two pictures."
-
-    /// R19.1 to R19.6.
-    static func plan(separateChannels: Bool, sharesNothing: Bool, sendProgramToMeeting: Bool,
-                     shareChannel: ShareChannelState) -> Plan {
-        let single: CameraCarries = sendProgramToMeeting ? .program : .stage
-        guard separateChannels else {
-            return Plan(cameraCarries: single, runsShareChannel: false, offersSendToMeeting: true,
-                        sendHiddenReason: nil, fallbackSentence: nil)
-        }
-        // R19.3: nothing shared means no share channel; the camera is today's Just me, the Stage.
-        if sharesNothing {
-            return Plan(cameraCarries: .stage, runsShareChannel: false, offersSendToMeeting: false,
-                        sendHiddenReason: sendHiddenSentence, fallbackSentence: nil)
-        }
-        // R19.6: Zoom refused the share, so the meeting has today's single picture again.
+    /// R29.2, R29.3, R29.7. The camera channel has no plan: it always carries the plain camera (R29.1).
+    static func plan(sharesNothing: Bool, shareChannel: ShareChannelState) -> Plan {
+        // R29.3: nothing shared, no share channel.
+        if sharesNothing { return Plan(runsShareChannel: false, refusalSentence: nil) }
+        // R29.7: Zoom refused the share: nothing is shared with the meeting (never the Stage in its place).
         if case .refused(let reason) = shareChannel {
-            return Plan(cameraCarries: single, runsShareChannel: false, offersSendToMeeting: true,
-                        sendHiddenReason: nil, fallbackSentence: fallbackSentence(reason: reason))
+            return Plan(runsShareChannel: false, refusalSentence: refusalSentence(reason: reason))
         }
-        return Plan(cameraCarries: .cameraOnly, runsShareChannel: true, offersSendToMeeting: false,
-                    sendHiddenReason: sendHiddenSentence, fallbackSentence: nil)
+        return Plan(runsShareChannel: true, refusalSentence: nil)
     }
 
-    /// R19.6. `reason` is the key the SDK layer gave (`ZoomMeetingSDKClient.shareRefusalKey`).
-    static func fallbackSentence(reason: String) -> String {
+    /// What the plain camera picture is drawn from (R29.1).
+    enum CameraPicture: Equatable {
+        /// The raw camera, full frame: no shape, cutout, background, blur or screen.
+        case rawCamera
+        /// No camera in the picture (Off, Only me, no device): the card, as a camera that is off shows today.
+        case offCard
+    }
+
+    static func cameraPicture(cameraInFrame: Bool) -> CameraPicture { cameraInFrame ? .rawCamera : .offCard }
+
+    /// R29.7: a refusal is tried again when what is shared changes kind (the other sharer may be gone,
+    /// or the person picked something else); a share that ends clears it.
+    static func stateAfterShareChange(_ state: ShareChannelState, old: ShareTarget.Kind, new: ShareTarget.Kind) -> ShareChannelState {
+        if case .refused = state, old != new { return .idle }
+        return state
+    }
+
+    /// R29.7: a refusal only counts while something is shared (a late "ended" after Stop sharing is not news).
+    static func recordsRefusal(sharesNothing: Bool) -> Bool { !sharesNothing }
+
+    /// R29.7. `reason` is the key the SDK layer gave (`ZoomMeetingSDKClient.shareRefusalKey`).
+    static func refusalSentence(reason: String) -> String {
         let why: String
         switch reason {
         case "other-sharing": why = "Someone else is sharing, and this meeting allows one sharer."
@@ -71,7 +63,7 @@ enum ChannelRules {
         case "no-licence": why = "Zoom did not allow a custom share for this app."
         default: why = "Zoom would not start your screen share."
         }
-        return "\(why) Everyone gets the single picture instead."
+        return "\(why) Nothing is shared with the meeting. Your recording still has your screen."
     }
 
     /// R19.8: the share's own size, never larger than 1920x1080, same shape, even numbers. A screen that

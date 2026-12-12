@@ -265,12 +265,7 @@ final class RecordingPanelController {
         next.recording = c.isRecording
         next.paused = c.isRecordingPaused
         next.saving = c.isSavingRecording
-        next.sendToMeeting = c.sendProgramToMeeting
-        let channels = c.channelPlan
-        next.separateChannels = c.sendCameraAndScreenSeparately
-        next.offersSend = channels.offersSendToMeeting
-        next.sendHiddenReason = channels.sendHiddenReason
-        next.channelFallback = channels.fallbackSentence
+        next.shareRefusal = c.channelPlan.refusalSentence
         next.fades = c.directorFades
         next.overlays = c.overlaySettings
         next.chat = c.chatStrip()
@@ -339,8 +334,6 @@ final class RecordingPanelController {
             self.visibleTiles = ids
             self.pushRequests()
         }
-        a.setSend = { [weak self] on in self?.coordinator?.setSendProgramToMeeting(on); self?.refresh() }
-        a.setSeparate = { [weak self] on in self?.coordinator?.sendCameraAndScreenSeparately = on; self?.refresh() }
         a.askAgain = { [weak self] in self?.coordinator?.askRecordPermissionAgain(); self?.refresh() }
         a.setChatStyle = { [weak self] style in self?.coordinator?.overlaySettings.chatStyle = style; self?.refresh() }
         a.setChatCorner = { [weak self] corner in self?.coordinator?.overlaySettings.chatCorner = corner; self?.refresh() }

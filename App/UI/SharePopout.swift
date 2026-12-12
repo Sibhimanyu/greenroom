@@ -49,9 +49,6 @@ struct SharePopout: View {
     let pickWindow: (SharePopoutWindow) -> Void
     var pickDisplay: (String) -> Void = { _ in }
     let setFollows: (Bool) -> Void
-    /// Home (R19.10): "Send my camera and screen separately", the same saved setting as Settings and the
-    /// Shots panel. Nil where the pop-out is not about a live meeting (Layouts).
-    var separateChannels: Binding<Bool>?
 
     @State private var browsing = false
 
@@ -116,16 +113,6 @@ struct SharePopout: View {
                                 tileWidth: HomeTileMetrics.tileWidth(count: tiles.count),
                                 autofocus: true
                             ) { tap(tiles[$0]) }
-                        }
-                        // Spec: studio-recording R19.10. Folds away with share off: nothing to separate.
-                        if let separateChannels {
-                            HomeTileDependents(hidden: !ScreenPanelRules.showsSeparateChannels(sharing: sharing)) {
-                                HomeTileToggleRow(title: ScreenPanelRules.separateChannelsTitle, isOn: separateChannels,
-                                                  help: ScreenPanelRules.separateChannelsCaption)
-                                Text(ScreenPanelRules.separateChannelsCaption)
-                                    .font(.system(size: 11)).foregroundStyle(.secondary)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
                         }
                     }
                 case .gone:

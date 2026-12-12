@@ -28,13 +28,8 @@ struct RecordingPanelState: Equatable {
     var recording = false
     var paused = false
     var saving = false
-    var sendToMeeting = false
-    /// R19: camera and screen go to the meeting as two pictures; whether "Send to the meeting too" is
-    /// offered with them (it is not), the one line why, and the sentence after Zoom refused the share.
-    var separateChannels = false
-    var offersSend = true
-    var sendHiddenReason: String?
-    var channelFallback: String?
+    /// R29.7: the sentence after Zoom refused the share (nothing is shared with the meeting), else nil.
+    var shareRefusal: String?
     var fades = true
     /// R21: chat and reactions on the recording.
     var overlays = OverlaySettings()
@@ -58,8 +53,6 @@ struct RecordingPanelActions {
     var setCorner: (Corner) -> Void = { _ in }
     /// R20.5: the tiles in the scroll range, so only they are drawn.
     var setVisible: (Set<String>) -> Void = { _ in }
-    var setSend: (Bool) -> Void = { _ in }
-    var setSeparate: (Bool) -> Void = { _ in }
     var setFades: (Bool) -> Void = { _ in }
     /// R21.1, R21.3: the overlay choices.
     var setChatStyle: (ChatOverlayStyle) -> Void = { _ in }
@@ -200,11 +193,11 @@ struct RecordingPanelView: View {
             .accessibilityLabel("Close the recording panel")
     }
 
-    /// R20.6: Send to the meeting too, Fades and separate channels.
+    /// R20.6: chat, reactions and Fades (R29.4: the send-to-the-meeting switches are gone).
     private var gearButton: some View {
         Button { gearOpen.toggle() } label: { chip("gearshape.fill") }
             .buttonStyle(PressScaleStyle(scale: 0.9))
-            .help("Chat and reactions on the recording, send to the meeting, fades and channels")
+            .help("Chat and reactions on the recording, and fades")
             .accessibilityLabel("Recording panel settings")
             .popover(isPresented: $gearOpen, arrowEdge: .bottom) {
                 switches.padding(14).frame(width: 300)
@@ -350,25 +343,9 @@ struct RecordingPanelView: View {
             overlayChoices
             moderationChoices
             Divider()
-            // R19.5: with separate channels on, the single-picture switch is hidden, with one line why.
-            VStack(alignment: .leading, spacing: 2) {
-                if s.offersSend {
-                    HomeTileToggleRow(title: "Send to the meeting too",
-                                      isOn: Binding(get: { s.sendToMeeting }, set: { model.actions.setSend($0) }),
-                                      help: R.sendCaption)
-                    Text(R.sendCaption).font(.system(size: 11)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else if let why = s.sendHiddenReason {
-                    Text(why).font(.system(size: 11)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                HomeTileToggleRow(title: "Send my camera and screen separately",
-                                  isOn: Binding(get: { s.separateChannels }, set: { model.actions.setSeparate($0) }),
-                                  help: R.separateCaption)
-                Text(s.channelFallback ?? R.separateCaption).font(.system(size: 11))
-                    .foregroundStyle(s.channelFallback == nil ? .secondary : .primary)
+            // R29.7: only when Zoom refused the share; otherwise nothing to say.
+            if let refusal = s.shareRefusal {
+                Text(refusal).font(.system(size: 11))
                     .fixedSize(horizontal: false, vertical: true)
             }
             HomeTileToggleRow(title: "Fades",

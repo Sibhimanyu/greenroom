@@ -21,12 +21,6 @@ struct PanelPerson: Equatable, Identifiable {
 
 enum RecordingPanelRules {
 
-    /// The one line under the switch (R14.4).
-    static let sendCaption = "Everyone in the meeting sees this picture instead of yours."
-
-    /// R19.1: the choice, in Settings and in the panel.
-    static let separateCaption = "Everyone gets your camera and your screen as a normal Zoom screen share. Your recording is unchanged."
-
     /// R21: under the overlay choices.
     static let approveCaption = "New chat waits in the Chat strip until you press Show. Off: it shows as it arrives."
     static let filterCaption = "Messages with an offensive word or one of yours are held back, never shown unless you choose."

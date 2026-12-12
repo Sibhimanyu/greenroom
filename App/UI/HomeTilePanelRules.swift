@@ -316,11 +316,6 @@ enum ScreenPanelRules {
     enum Tile: String, CaseIterable { case screen, window, whiteboard }
     enum Section: Hashable { case share, gone, permission, displays, windows, follow }
 
-    /// R19.10: nothing to separate while share is off, so the toggle folds away.
-    static func showsSeparateChannels(sharing: Bool) -> Bool { sharing }
-    static let separateChannelsTitle = "Send my camera and screen separately"
-    static let separateChannelsCaption = "Everyone gets your camera and your screen as a normal Zoom screen share. Your recording is unchanged."
-
     /// The tile a kind lights; nil while nothing is shared.
     static func tile(for kind: SetupSummary.ShareKind) -> Tile? {
         switch kind {

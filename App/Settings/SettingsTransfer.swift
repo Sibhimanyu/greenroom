@@ -68,8 +68,6 @@ struct SettingsTransfer: Codable, Equatable {
     var saveChatWithRecording: Bool?
     /// Added with recording-layers (docs/specs/recording-layers.md).
     var saveLayersForEditing: Bool?
-    /// Added with studio-recording R19.
-    var sendCameraAndScreenSeparately: Bool?
     /// Added with studio-recording R21 (chat and reactions on the recording).
     var overlayChatStyle: String?
     var overlayChatCorner: String?

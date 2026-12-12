@@ -133,7 +133,6 @@ enum SettingsCatalog {
         travels("saveEachVoice", .bool(true)),
         travels("saveChatWithRecording", .bool(true)),
         travels("saveLayersForEditing", .bool(false)),
-        travels("sendCameraAndScreenSeparately", .bool(false)),
         travels("overlayChatStyle", .string("off")),
         travels("overlayChatCorner", .string("bottomLeft")),
         travels("overlayReactions", .unset),

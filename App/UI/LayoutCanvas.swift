@@ -217,7 +217,7 @@ struct LayoutCanvas: View {
     var focusRequest: LayoutFocusRequest?
     /// What is shared, for the badges (Visibility, the one rule).
     var share: Visibility.Target = .wholeScreen
-    /// Preview: Everyone, the meeting's picture, instead of My screen.
+    /// Preview: Recording, the Stage picture the recording takes (R29), instead of My screen.
     var previewEveryone = false
     /// What an empty canvas says (Leave my windows alone says where its windows are).
     var emptyText = "Drag a piece here, or use + above"

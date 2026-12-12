@@ -223,10 +223,8 @@ enum DirectorRules {
         source != .stage && !hasPicture
     }
 
-    /// R14.4: the meeting gets the program only when asked.
-    static func meetingSource(sendToMeeting: Bool) -> DirectorFeed {
-        sendToMeeting ? .program : .stage
-    }
+    // R29.4: there is no meeting source here any more (it was R14.4's "Send to the meeting too").
+    // The program only ever feeds the recorder; Zoom gets the plain camera and a separate share.
 
     /// R12.2: the program always exists; with My stage it is the Stage frame passed through.
     static let recorderSource: DirectorFeed = .program

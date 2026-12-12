@@ -81,7 +81,7 @@ struct CameraInspector: View {
         }
         .buttonStyle(.plain)
         .help(largePreview ? "Click for a compact preview. Drag the camera on the canvas to move it, a corner to resize it."
-                           : "What everyone sees. Click to enlarge it.")
+                           : "How you look in the recording. Click to enlarge it.")
         .accessibilityLabel(largePreview ? "Compact preview" : "Enlarge preview")
     }
 

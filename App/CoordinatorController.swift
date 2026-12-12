@@ -1768,15 +1768,6 @@ final class CoordinatorController: ObservableObject {
             Analytics.setting("save_layers_for_editing", on: saveLayersForEditing)
         }
     }
-    /// R19.1: the meeting gets the camera and the shared screen as two pictures. Changes at any time (CoordinatorController+Channels.swift).
-    @Published var sendCameraAndScreenSeparately: Bool {
-        didSet {
-            guard oldValue != sendCameraAndScreenSeparately else { return }
-            SavedSettings.sendCameraAndScreenSeparately.save(sendCameraAndScreenSeparately, to: defaults)
-            Analytics.setting("send_camera_and_screen_separately", on: sendCameraAndScreenSeparately)
-            separateChannelsChanged()
-        }
-    }
     /// R21: chat and reactions drawn on the recording. Changes at any time, mid-take (CoordinatorController+Overlays.swift).
     @Published var overlaySettings = OverlaySettings() {
         didSet { if oldValue != overlaySettings { overlaySettingsChanged(from: oldValue) } }
@@ -1849,7 +1840,6 @@ final class CoordinatorController: ObservableObject {
         saveEachVoice = SavedSettings.saveEachVoice.load(from: defaults)
         saveChatWithRecording = SavedSettings.saveChatWithRecording.load(from: defaults)
         saveLayersForEditing = SavedSettings.saveLayersForEditing.load(from: defaults)
-        sendCameraAndScreenSeparately = SavedSettings.sendCameraAndScreenSeparately.load(from: defaults)
         overlaySettings = OverlaySettings(chatStyle: SavedSettings.overlayChatStyle.load(from: defaults),
                                           chatCorner: SavedSettings.overlayChatCorner.load(from: defaults),
                                           reactionsChosen: SavedSettings.overlayReactions.load(from: defaults),
@@ -2193,15 +2183,13 @@ final class CoordinatorController: ObservableObject {
     /// cameras let go) when nothing does.
     var stage: StageCompositor?
     // Studio recording: the program and what the director panel sets (CoordinatorController+Director.swift).
-    /// The picture the recording takes (and the meeting too when `sendProgramToMeeting`). Made with the stage.
+    /// The picture the recording takes, and only the recording (R29.4). Made with the stage.
     var program: ProgramCompositor?
     /// The live shot. My stage = today's recording passed through (R12.2).
     @Published var shot: Shot = .myStage
     /// What the shots that need a choice have chosen (R14.2).
     @Published var shotChoices = ShotChoices()
-    /// R14.4: the meeting gets the program instead of the Stage. Off by default, every meeting.
-    @Published var sendProgramToMeeting = false
-    /// R19: how the share channel stands, and the two pictures that travel apart (CoordinatorController+Channels.swift).
+    /// R29: how the share channel stands, and the two pictures Zoom gets (CoordinatorController+Channels.swift).
     @Published var shareChannelState = ChannelRules.ShareChannelState.idle { didSet { syncOwnShareFeed() } }
     var cameraOnlyCompositor: ChannelCompositor?
     var sharePlateCompositor: ChannelCompositor?

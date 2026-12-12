@@ -54,8 +54,7 @@ struct HomeScreenPanel: View {
                 // The display is not one of the three settings: the picture is asked for it here.
                 coordinator.requestShapeApply(rebuild: true)
             },
-            setFollows: { coordinator.shareTarget.followsSlideShow = $0 },
-            separateChannels: $coordinator.sendCameraAndScreenSeparately)
+            setFollows: { coordinator.shareTarget.followsSlideShow = $0 })
     }
 
     private func pickWindow(_ row: SharePopoutWindow) {

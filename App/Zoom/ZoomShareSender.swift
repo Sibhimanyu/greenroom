@@ -30,7 +30,7 @@ final class ZoomShareSender: NSObject, StageFrameSink, ZoomSDKShareSourceDelegat
         DispatchQueue.main.async { ZoomMeetingSDKClient.videoLog("Share channel: \(message)") }
     }
 
-    /// Zoom did not start the share, or sending failed for good. A key for `ChannelRules.fallbackSentence`. Main queue.
+    /// Zoom did not start the share, or sending failed for good. A key for `ChannelRules.refusalSentence`. Main queue.
     var onRefused: ((String) -> Void)?
     /// The SDK stopped asking for frames (the share ended, ours or Zoom's). Main queue.
     var onStopped: (() -> Void)?

@@ -80,7 +80,6 @@ struct SettingsTransfer: Codable, Equatable {
     var overlayFilterWords: [String]?
     /// Added with studio-recording R24 (how a recording starts).
     var startingShot: String?
-    var sendProgramAtStart: Bool?
     var meetingPresets: [MeetingPreset]?
     /// Import-only (older files): decoded and folded into "Your previous layout".
     var workspaceLayout: WorkspaceLayout?

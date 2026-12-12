@@ -459,16 +459,16 @@ no-camera fallback, saved values kept), `SavedSettingsTests` (auto-record). Rend
 
 ### R24. Recording studio settings, a lighter Recording tile, links without lime (owner, 2026-12-13)
 
-Settings > Studio sets how each meeting STARTS; everything stays changeable in the Shots panel during the meeting.
+Settings > Studio sets how each meeting's recording STARTS; everything stays changeable in the Shots panel during the meeting.
 
 - R24.1. **Starting shot**, saved (`SavedSettings.startingShot`, default My stage): My stage, Active speaker,
   Share + camera or Everyone (`StartingShot`; One person and Side by side need people). The program is set to it when it
   is made (`makeProgram`), so every meeting starts on it. With no meeting running, a change also moves the live program
   (so Home's pick shows in the Shots panel); during a meeting it only changes the next one. Travels in the settings file.
-- R24.2. **Send the recording's picture to the meeting too**, saved (`sendProgramAtStart`, default off), applied at the
-  same moment; the Shots panel's switch (R14.4) stays the live control. Hidden while camera and screen go separately (R19.5).
-- R24.3. **Send my camera and screen separately** is the same saved setting as before (R19.1), now set in Settings > Studio
-  (it left Devices > Recording) and on Home's share panel (R19.10).
+- R24.2, R24.3. (Dropped, owner 2026-12-13.) Zoom always gets the plain camera as video and the screen as a real
+  separate share; nothing mixed is sent to Zoom. So Settings > Studio and the Recording pop-out have no "send the
+  recording's picture to the meeting" and no "send camera and screen separately" row (the existing
+  `sendCameraAndScreenSeparately` row stays in Devices and Home's share panel until the separate-channels work removes it).
 - R24.4. **Chat** (Off, Chat window, Live comments), its position (folds away with chat Off) and **Reactions**: the saved
   overlay settings (R21), the very values the Shots panel edits, so the two never disagree.
 - R24.5. **Chat moderation**: Approve before showing, Filter words and the owner's word list (R22). The group folds away
@@ -478,8 +478,7 @@ Settings > Studio sets how each meeting STARTS; everything stays changeable in t
 - R24.7. Home's dock tile is **Recording** (was Auto-rec / Manual rec; `RecordLiteRules.tileLabel`); it is green while
   "Start recording with the meeting" is on. Its pop-out is the lite studio: header RECORD with a summary that names the
   starting shot; Starting shot tiles; switches Start recording with the meeting (`autoRecordOnStart`, still reset off at
-  every launch, R23.9), Chat and reactions on the recording (`RecordLiteRules.settingChatAndReactions`), Send the
-  recording's picture to the meeting too; Saved in; "More studio settings..." opens Settings > Studio. "Keep the last few
+  every launch, R23.9) and Chat and reactions on the recording (`RecordLiteRules.settingChatAndReactions`); Saved in; "More studio settings..." opens Settings > Studio. "Keep the last few
   minutes clippable" is only in Settings > Devices > Recording.
 - R24.8. One switch for chat and reactions: on keeps an existing chat choice (else Chat window) and shows reactions; off
   hides both and leaves position and moderation as they were.

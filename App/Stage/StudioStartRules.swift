@@ -52,10 +52,6 @@ enum StudioSettingsRules {
     /// R22.4: the owner's words only while the filter is on (and the chat overlay is).
     static func showsWordList(style: ChatOverlayStyle, filterOn: Bool) -> Bool { showsModeration(style: style) && filterOn }
 
-    /// R19.5: with camera and screen going separately there is no single picture to send.
-    static func offersSendToMeeting(separateChannels: Bool) -> Bool { !separateChannels }
-
-    static let sendTitle = "Send the recording\u{2019}s picture to the meeting too"
     static let startingShotCaption = "The shot a recording starts on. You can cut to another in the Shots panel at any time."
     static let footer = "These set how each meeting starts. Everything can still be changed during the meeting, in the Shots panel."
 

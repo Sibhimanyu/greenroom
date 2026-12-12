@@ -26,20 +26,6 @@ struct StudioSettingsTab: View {
                     .fullWidth()
                     Text(StudioSettingsRules.startingShotCaption).font(.caption).foregroundStyle(.secondary)
                 }
-                Collapsible(hidden: !StudioSettingsRules.offersSendToMeeting(separateChannels: coordinator.sendCameraAndScreenSeparately)) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Toggle(StudioSettingsRules.sendTitle, isOn: $coordinator.sendProgramAtStart)
-                        Text(RecordingPanelRules.sendCaption).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-                Collapsible(hidden: StudioSettingsRules.offersSendToMeeting(separateChannels: coordinator.sendCameraAndScreenSeparately)) {
-                    Text(ChannelRules.sendHiddenSentence).font(.caption).foregroundStyle(.secondary)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    Toggle("Send my camera and screen separately", isOn: $coordinator.sendCameraAndScreenSeparately.animatedCollapse())
-                    Text(RecordingPanelRules.separateCaption).font(.caption).foregroundStyle(.secondary)
-                }
-                .help("Zoom gets your camera as your video and your screen as a normal screen share. It can change during a meeting. If Zoom does not allow the share, everyone gets the single picture again.")
             }
 
             Section("Chat and reactions on the recording") {

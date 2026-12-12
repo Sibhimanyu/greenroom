@@ -1791,15 +1791,6 @@ final class CoordinatorController: ObservableObject {
             if !phase.isInMeeting, program != nil { setShot(startingShot.shot) }
         }
     }
-    /// R24.2: the meeting gets the recording's picture too, from the start. Same rule as `startingShot`.
-    @Published var sendProgramAtStart = false {
-        didSet {
-            guard oldValue != sendProgramAtStart else { return }
-            SavedSettings.sendProgramAtStart.save(sendProgramAtStart, to: defaults)
-            Analytics.setting("send_program_at_start", on: sendProgramAtStart)
-            if !phase.isInMeeting, program != nil { setSendProgramToMeeting(sendProgramAtStart) }
-        }
-    }
     /// R22: where each chat message stands (waiting, shown, skipped, hidden, held by the filter). Main actor.
     var chatModeration = ChatModeration()
     /// Also save the meeting's chat beside the recording. Read when a recording starts.
@@ -1870,7 +1861,6 @@ final class CoordinatorController: ObservableObject {
         saveLayersForEditing = SavedSettings.saveLayersForEditing.load(from: defaults)
         sendCameraAndScreenSeparately = SavedSettings.sendCameraAndScreenSeparately.load(from: defaults)
         startingShot = SavedSettings.startingShot.load(from: defaults)
-        sendProgramAtStart = SavedSettings.sendProgramAtStart.load(from: defaults)
         overlaySettings = OverlaySettings(chatStyle: SavedSettings.overlayChatStyle.load(from: defaults),
                                           chatCorner: SavedSettings.overlayChatCorner.load(from: defaults),
                                           reactionsChosen: SavedSettings.overlayReactions.load(from: defaults),

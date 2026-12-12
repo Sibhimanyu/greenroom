@@ -25,7 +25,6 @@ final class StudioStartRulesTests: XCTestCase {
         XCTAssertEqual(SavedSettings.startingShot.load(from: suite), .everyone)
         suite.set("onePerson", forKey: "startingShot")
         XCTAssertEqual(SavedSettings.startingShot.load(from: suite), .myStage)
-        XCTAssertFalse(SavedSettings.sendProgramAtStart.load(from: suite), "off by default")
     }
 
     // R24.2 to R24.5: what Settings shows depends on its switches; dependants fold away, never grey.
@@ -38,9 +37,6 @@ final class StudioStartRulesTests: XCTestCase {
         XCTAssertFalse(StudioSettingsRules.showsWordList(style: .off, filterOn: true))
         XCTAssertFalse(StudioSettingsRules.showsWordList(style: .window, filterOn: false))
         XCTAssertTrue(StudioSettingsRules.showsWordList(style: .liveComments, filterOn: true))
-        // R19.5: with camera and screen separate, the single picture is not offered.
-        XCTAssertTrue(StudioSettingsRules.offersSendToMeeting(separateChannels: false))
-        XCTAssertFalse(StudioSettingsRules.offersSendToMeeting(separateChannels: true))
     }
 
     // R24.6: the read-only line lists every key, in order.

@@ -110,8 +110,6 @@ struct RecordLitePanel: View {
     var autoRecord = true
     var shot = StartingShot.myStage
     var chat = false
-    var send = false
-    var separate = false
     var body: some View {
         HomeTilePanel(title: "Record", summary: RecordLiteRules.summary(autoRecord: autoRecord, shot: shot),
                       value: RecordLiteRules.headerValue(shot: shot), art: DockHintVisual.record(withMeeting: autoRecord),
@@ -124,9 +122,6 @@ struct RecordLitePanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 HomeTileToggleRow(title: "Start recording with the meeting", isOn: .constant(autoRecord))
                 HomeTileToggleRow(title: "Chat and reactions on the recording", isOn: .constant(chat))
-                HomeTileDependents(hidden: !StudioSettingsRules.offersSendToMeeting(separateChannels: separate)) {
-                    HomeTileToggleRow(title: "Send the recording\u{2019}s picture to the meeting too", isOn: .constant(send))
-                }
             }
             HomeTileSection(title: "Saved in") {
                 HStack(spacing: 8) {
@@ -160,8 +155,7 @@ for dark in [false, true] {
     shoot(MicBars(), "mic-bar", dark: dark)
     // Spec: studio-recording R24.7 (the lite Recording pop-out and its dock tile)
     shoot(RecordLitePanel(), "record-panel-auto", dark: dark)
-    shoot(RecordLitePanel(autoRecord: false, shot: .shareAndCamera, chat: true, send: true), "record-panel-manual-share-chat", dark: dark)
-    shoot(RecordLitePanel(autoRecord: false, separate: true), "record-panel-separate", dark: dark)
+    shoot(RecordLitePanel(autoRecord: false, shot: .shareAndCamera, chat: true), "record-panel-manual-share-chat", dark: dark)
     shoot(DockRow(sharing: true, autoRecord: false), "dock-recording-off", dark: dark)
     shoot(DockRow(sharing: true), "dock-share-on", dark: dark)
     shoot(DockRow(sharing: false), "dock-share-off", dark: dark)

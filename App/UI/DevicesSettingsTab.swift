@@ -46,7 +46,13 @@ struct DevicesSettingsTab: View {
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .help("Saved next to the recording, in a folder named after it. Read when a recording starts. Only me and Off never put your camera in it.")
-                // Camera and screen as two pictures moved to Settings > Studio (R24.3): the same saved setting.
+                // Spec: studio-recording R19.1. Nothing depends on it, so nothing folds.
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle("Send my camera and screen separately", isOn: $coordinator.sendCameraAndScreenSeparately)
+                    Text(RecordingPanelRules.separateCaption)
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .help("Zoom gets your camera as your video and your screen as a normal screen share. It can change during a meeting. If Zoom does not allow the share, everyone gets the single picture again.")
                 ZoomRecordingGroup(store: coordinator.zoomRecordingSettings)
                 Toggle("Record automatically with the meeting", isOn: $coordinator.autoRecordOnStart)
                     .help("Off: press Record or \(ShortcutStore.phrase(.toggleRecording)). Files land in Documents/Greenroom.")

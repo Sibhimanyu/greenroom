@@ -1,10 +1,10 @@
 //
 //  HomeRecordPanel.swift
 //
-//  The Recording tile's pop-out (R24.7), the LITE version of Settings > Studio: the starting shot (tiles), three
-//  switches (start with the meeting, chat and reactions on the recording, the recording's picture to the meeting
-//  too), where recordings are saved, and a link to the rest. The same saved settings as Settings > Studio and the
-//  Shots panel (startingShot, sendProgramAtStart, autoRecordOnStart, overlaySettings). The clip buffer lives in
+//  The Recording tile's pop-out (R24.7), the LITE version of Settings > Studio: the starting shot (tiles), two
+//  switches (start with the meeting, chat and reactions on the recording), where recordings are saved, and a
+//  link to the rest. The same saved settings as Settings > Studio and the
+//  Shots panel (startingShot, autoRecordOnStart, overlaySettings). The clip buffer lives in
 //  Settings > Devices > Recording. The tile is disabled while live, so this is only ever opened when it is not.
 //  Sections by RecordPanelRules; words by RecordLiteRules. Shell: HomeTilePanels.swift.
 //
@@ -51,12 +51,6 @@ struct HomeRecordPanel: View {
                         isOn: Binding(get: { RecordLiteRules.chatAndReactionsOn(coordinator.overlaySettings) },
                                       set: { coordinator.overlaySettings = RecordLiteRules.settingChatAndReactions($0, from: coordinator.overlaySettings) }),
                         help: RecordingPanelRules.overlayCaption)
-                    HomeTileDependents(hidden: !StudioSettingsRules.offersSendToMeeting(separateChannels: coordinator.sendCameraAndScreenSeparately)) {
-                        HomeTileToggleRow(
-                            title: "Send the recording\u{2019}s picture to the meeting too",
-                            isOn: $coordinator.sendProgramAtStart,
-                            help: RecordingPanelRules.sendCaption)
-                    }
                 }
             }
             if sections.contains(.folder) {

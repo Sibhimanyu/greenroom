@@ -42,6 +42,13 @@ struct OverlaySettings: Equatable {
     var chatCorner: Corner = .bottomLeft
     /// What the owner chose for reactions; nil until they choose, which means "on when the chat is on".
     var reactionsChosen: Bool?
+    /// R22.1: each qualifying message waits for the owner's Show. On by default (it matters only while a
+    /// chat overlay is on).
+    var approveFirst = true
+    /// R22.4: messages with a word from the built-in list or `ownerWords` are held back. On by default.
+    var filterOn = true
+    /// R22.4: the owner's own words, tidied (`ChatModerationRules.tidy`).
+    var ownerWords: [String] = []
 
     /// R21.3: on/off, default on when the chat overlay is on. With the chat off and nothing chosen it is
     /// off, so a host who never opens the panel gets today's recording (R12.2).
@@ -61,7 +68,10 @@ struct OverlayMessage: Equatable {
     let sender: String
     /// Already admitted and cut (`OverlayRules.admit`).
     let text: String
+    /// When it went on the recording: the time it arrived, or the time the owner pressed Show (R22.1).
     let arrival: TimeInterval
+    /// R22.3: when the owner pressed Hide. A bubble fades out over `hideFade`; the window drops the line.
+    var hiddenAt: TimeInterval?
 }
 
 struct OverlayReaction: Equatable {
@@ -106,7 +116,7 @@ enum OverlayRules {
 
     /// The lines to list, oldest first so the newest is at the bottom: the latest six not yet idle.
     static func windowList(_ messages: [OverlayMessage], now: TimeInterval) -> [OverlayMessage] {
-        let live = messages.filter { $0.arrival <= now && now - $0.arrival < windowIdle }
+        let live = messages.filter { $0.arrival <= now && now - $0.arrival < windowIdle && ($0.hiddenAt ?? .infinity) > now }
         return Array(live.sorted { $0.arrival < $1.arrival }.suffix(windowLines))
     }
 
@@ -118,6 +128,8 @@ enum OverlayRules {
     /// A bubble pushed out by a fifth leaves faster.
     static let bubbleDisplacedFade: TimeInterval = 0.25
     static let maxBubbles = 4
+    /// R22.3: a hidden bubble fades out this fast.
+    static let hideFade: TimeInterval = 0.3
     /// How far below its place a bubble starts, and how far up it drifts while fading.
     static let bubbleRiseDistance: CGFloat = 36
     static let bubbleDriftDistance: CGFloat = 48
@@ -146,6 +158,10 @@ enum OverlayRules {
             if i + maxBubbles < list.count, list[i + maxBubbles].arrival < natural {
                 l = max(s, list[i + maxBubbles].arrival)
                 fade = bubbleDisplacedFade
+            }
+            if let h = list[i].hiddenAt, h < l {
+                // R22.3: Hide takes it out at once (a quick fade); one hidden before its turn never shows.
+                l = max(s, h); fade = h <= s ? 0 : hideFade
             }
             start.append(s); leave.append(l); end.append(l + fade)
         }

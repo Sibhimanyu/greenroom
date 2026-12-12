@@ -1781,6 +1781,8 @@ final class CoordinatorController: ObservableObject {
     @Published var overlaySettings = OverlaySettings() {
         didSet { if oldValue != overlaySettings { overlaySettingsChanged(from: oldValue) } }
     }
+    /// R22: where each chat message stands (waiting, shown, skipped, hidden, held by the filter). Main actor.
+    var chatModeration = ChatModeration()
     /// Also save the meeting's chat beside the recording. Read when a recording starts.
     @Published var saveChatWithRecording: Bool {
         didSet {
@@ -1845,7 +1847,10 @@ final class CoordinatorController: ObservableObject {
         sendCameraAndScreenSeparately = SavedSettings.sendCameraAndScreenSeparately.load(from: defaults)
         overlaySettings = OverlaySettings(chatStyle: SavedSettings.overlayChatStyle.load(from: defaults),
                                           chatCorner: SavedSettings.overlayChatCorner.load(from: defaults),
-                                          reactionsChosen: SavedSettings.overlayReactions.load(from: defaults))
+                                          reactionsChosen: SavedSettings.overlayReactions.load(from: defaults),
+                                          approveFirst: SavedSettings.overlayApproveFirst.load(from: defaults),
+                                          filterOn: SavedSettings.overlayFilterOn.load(from: defaults),
+                                          ownerWords: ChatModerationRules.tidy(SavedSettings.overlayFilterWords.load(from: defaults)))
         // ON by default: the point of the built-in browser is that the
         // morning's tabs are where they were left. didSet does not run in
         // init, so the controller's flag is set by hand here.

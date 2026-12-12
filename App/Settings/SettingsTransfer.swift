@@ -74,6 +74,10 @@ struct SettingsTransfer: Codable, Equatable {
     var overlayChatStyle: String?
     var overlayChatCorner: String?
     var overlayReactions: Bool?
+    /// Added with studio-recording R22 (moderating the chat overlay).
+    var overlayApproveFirst: Bool?
+    var overlayFilterOn: Bool?
+    var overlayFilterWords: [String]?
     var meetingPresets: [MeetingPreset]?
     /// Import-only (older files): decoded and folded into "Your previous layout".
     var workspaceLayout: WorkspaceLayout?

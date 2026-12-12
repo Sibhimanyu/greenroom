@@ -146,3 +146,43 @@ func saveGear(_ overlays: OverlaySettings, dark: Bool, _ name: String) {
 saveGear(OverlaySettings(), dark: false, "gear-popover-chat-off-light")
 saveGear(OverlaySettings(chatStyle: .liveComments, chatCorner: .bottomLeft, reactionsChosen: nil), dark: false, "gear-popover-live-comments-light")
 saveGear(OverlaySettings(chatStyle: .window, chatCorner: .topRight, reactionsChosen: nil), dark: true, "gear-popover-chat-window-dark")
+
+
+// Moderation (R22): Chat window on, Approve before showing, 3 waiting, 2 on the recording, 1 held by the filter
+// (the owner's word "spoiler"). Fake names and messages only.
+func moderated(heldOpen: Bool = false) -> RecordingPanelState {
+    var st = onAir
+    st.overlays = OverlaySettings(chatStyle: .window, chatCorner: .bottomLeft, reactionsChosen: nil, approveFirst: true,
+                                  filterOn: true, ownerWords: ["spoiler", "plot twist"])
+    st.chat = ChatStrip(
+        waiting: [ChatRow(id: "w3", sender: "Dara Quinn", text: "Quick question about the schedule, are we done by five?"),
+                  ChatRow(id: "w2", sender: "Ben Okafor", text: "Will the recording be shared with everyone afterwards?"),
+                  ChatRow(id: "w1", sender: "Ana Ruiz", text: "Loved the demo! Can you show the pricing page again?")],
+        shown: [ChatRow(id: "s2", sender: "Cy Tran", text: "Great point on the timeline."),
+                ChatRow(id: "s1", sender: "Ana Ruiz", text: "Thanks for the walkthrough.")],
+        held: [ChatRow(id: "h1", sender: "Ben Okafor", text: "Careful, that last slide is a spoiler for next week.")])
+    return st
+}
+func saveModerated(_ st: RecordingPanelState, dark: Bool, heldOpen: Bool, _ name: String) {
+    let model = RecordingPanelModel()
+    model.state = st
+    let feed = RecordingPreviewFeed()
+    feed.picture = placeholder()
+    let panel = RecordingPanelView(model: model, feed: feed, previews: store(st), heldStartsOpen: heldOpen).tint(Brand.green)
+    let pad: CGFloat = 28
+    let backdrop = LinearGradient(colors: dark ? [Color(white: 0.16), Color(white: 0.26)] : [Color(white: 0.82), Color(white: 0.94)],
+                                  startPoint: .topLeading, endPoint: .bottomTrailing)
+    let probe = NSHostingView(rootView: panel)
+    let size = NSSize(width: RecordingPanelView.width + pad * 2, height: ceil(probe.fittingSize.height) + pad * 2)
+    render(panel.padding(pad).frame(width: size.width, height: size.height, alignment: .top).background(backdrop),
+           size: size, dark: dark, name)
+}
+saveModerated(moderated(), dark: false, heldOpen: false, "moderation-light")
+saveModerated(moderated(), dark: true, heldOpen: false, "moderation-dark")
+saveModerated(moderated(), dark: false, heldOpen: true, "moderation-held-open-light")
+// The gear with the moderation switches: Approve on, Filter on with the owner's words; and the filter off (its list folds away).
+saveGear(moderated().overlays, dark: false, "moderation-gear-light")
+saveGear(moderated().overlays, dark: true, "moderation-gear-dark")
+var filterOff = moderated().overlays
+filterOff.filterOn = false
+saveGear(filterOff, dark: false, "moderation-gear-filter-off-light")

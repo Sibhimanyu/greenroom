@@ -179,6 +179,12 @@ enum SavedSettings {
     static let overlayChatCorner = SavedSetting.choice(key: "overlayChatCorner", default: Corner.bottomLeft)
     /// Reactions on the recording (R21.3). Absent until chosen; absent means "on when the chat overlay is on".
     static let overlayReactions = SavedSetting.optionalBool(key: "overlayReactions")
+    /// Each chat message waits for the owner's Show before it reaches the overlay (R22.1). On by default.
+    static let overlayApproveFirst = SavedSetting.bool(key: "overlayApproveFirst", default: true)
+    /// Messages with an offensive word are held back from the overlay (R22.4). On by default.
+    static let overlayFilterOn = SavedSetting.bool(key: "overlayFilterOn", default: true)
+    /// The owner's own words for that filter (R22.4).
+    static let overlayFilterWords = SavedSetting.json(key: "overlayFilterWords", default: [String](), other: ["spoiler"])
     static let clipBufferEnabled = SavedSetting.bool(key: "clipBufferEnabled", default: true)
     static let sessionNotesEnabled = SavedSetting.bool(key: "sessionNotesEnabled", default: false)
 
@@ -214,7 +220,8 @@ enum SavedSettings {
         cameraShownOnMyScreen.info, hideSelfView.info, speakerTileShortcutEnabled.info,
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,
         saveEachVoice.info, saveChatWithRecording.info, saveLayersForEditing.info, sendCameraAndScreenSeparately.info,
-        overlayChatStyle.info, overlayChatCorner.info, overlayReactions.info, clipBufferEnabled.info,
+        overlayChatStyle.info, overlayChatCorner.info, overlayReactions.info, overlayApproveFirst.info, overlayFilterOn.info,
+        overlayFilterWords.info, clipBufferEnabled.info,
         sessionNotesEnabled.info,
         browserRestoresTabs.info, browserSearchSuggestions.info,
         cuesEnabled.info, cuesVideoSearch.info, cuesUseModel.info, cuesSaveTranscript.info,

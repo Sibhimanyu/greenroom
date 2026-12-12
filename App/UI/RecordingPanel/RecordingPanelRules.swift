@@ -28,6 +28,8 @@ enum RecordingPanelRules {
     static let separateCaption = "Everyone gets your camera and your screen as a normal Zoom screen share. Your recording is unchanged."
 
     /// R21: under the overlay choices.
+    static let approveCaption = "New chat waits in the Chat strip until you press Show. Off: it shows as it arrives."
+    static let filterCaption = "Messages with an offensive word or one of yours are held back, never shown unless you choose."
     static let overlayCaption = "Only messages to everyone appear, never private ones. The meeting sees them too when you send it this picture."
 
     // MARK: Where it lives (R14.6)

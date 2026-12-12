@@ -171,11 +171,11 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         lock.lock(); overlaySettings = next; lock.unlock()
     }
 
-    /// A message that may go on the recording (`OverlayRules.admit` has passed it). Any thread.
-    func noteChat(_ message: OverlayMessage) {
+    /// The messages the owner let through (R22: `ChatModeration.overlayMessages`, shown ones stamped with
+    /// their show time, hidden ones with `hiddenAt`). Replaces the list. Any thread.
+    func setChat(_ messages: [OverlayMessage]) {
         lock.lock()
-        overlayMessages.append(message)
-        if overlayMessages.count > 40 { overlayMessages.removeFirst(overlayMessages.count - 40) }
+        overlayMessages = Array(messages.suffix(40))
         lock.unlock()
     }
 

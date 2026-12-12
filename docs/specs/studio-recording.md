@@ -267,6 +267,40 @@ Status (2026-12-12): R20.1 to R20.8 built, rules tested (`ShotTileRulesTests`), 
 `SpeakerDwell.owner` as the person id (`DirectorRules.personSource`), which also lands in the timeline's
 `people` for such a shot.
 
+### R22. Moderating what the recording shows (owner, 2026-12-12)
+
+Moderation applies only to the overlays (R21). The Zoom chat itself is never changed.
+
+- R22.1. "Approve before showing", default ON whenever a chat overlay is on. Each qualifying message
+  (R21.2) waits in a queue in the Shots panel; it reaches the overlay only when the owner presses
+  Show. With it OFF, messages show automatically (R21 as built).
+- R22.2. The queue lives in the Shots panel as a "Chat" strip under the grid: newest first, name and
+  text, buttons Show and Skip, and "Show all" when 2+ wait. Waiting count on the strip header.
+  Keys: Return shows the top message, Delete skips it, while the panel is key.
+- R22.3. Hide anytime: every message currently on the overlay is listed with a Hide button; Hide
+  removes it from the overlay at once (fade 0.3 s) and it never comes back.
+- R22.4. Word filter, default ON: messages containing a word from a small built-in list or the
+  owner's own list are held back (never auto-shown, never offered in the queue) and counted
+  ("2 held by the filter", tap to review and show anyway). Owner's words edited in the gear.
+  Matching is whole-word, case-insensitive.
+- R22.5. Approved and hidden decisions are noted in the take's layer timeline (R15) with the message
+  id, so an edit can redo them. The kept chat file (recording-voices-and-chat) is unchanged.
+- R22.6. A message waiting longer than 2 minutes drops out of the queue quietly (old chat is stale
+  on a recording).
+
+Status (2026-12-12, P14): R22.1 to R22.6 built; rules tested (`ChatModerationRulesTests`, pure
+`ChatModerationRules` + `ChatModeration` in `App/Stage/ChatModerationRules.swift`); renders in
+`.context/moderation/` (`scripts/render/recording-panel.sh`, files `moderation-*.png`). Choices made where the spec was silent:
+- A filter match is held even with Approve OFF (R22.4 beats R22.1); "Show anyway" is the only way out. Held messages do not expire.
+- A shown message is stamped with the time Show was pressed (it rises then); Show all keeps the chat's order, a millisecond apart.
+- Hide: a live-comment bubble fades out in 0.3 s; the chat window drops the line at once (its picture is one cached plate).
+- Timeline: each Show and Hide writes a `chatModeration` event with `action` (`show`/`hide`) and `id` (plus `filter: shown anyway`
+  for Show anyway). Auto-shown messages (Approve OFF) are not decisions and write nothing. Skip is not noted (it never reaches the recording).
+- Saved settings: `overlayApproveFirst` (default on), `overlayFilterOn` (default on), `overlayFilterWords` (JSON list, at most 50); they travel in the settings file.
+- The strip is a fixed-height list (250 pt) that scrolls; the floating panel grows by it while the chat overlay is on and shrinks back when Off
+  (top edge kept). Return and Delete work in the floating panel only (like the number keys); the Meeting side panel has no key handling yet.
+- Not tried live: typing in the gear's "Add a word" field inside the panel's popover, and the panel's grow/shrink next to a live meeting.
+
 ### R15. The timeline of shots
 - R15.1. Each cut is noted in the take's layer timeline (`noteLayerEvent`) with the shot and its
   choices, so the editor can show and later change it.
@@ -424,6 +458,7 @@ cross-account joining come later.
 | P11 | Separate camera and share channels: pure routing rules, external share source sender, the choice, fallback. R19 | built, tests pass; not tried live (R19.9 probe needs a meeting). `ChannelRules` is pure; `ChannelCompositor` draws the camera-only and share-plate pictures from the Stage's layer feed (no second Stage render); `ZoomShareSender` + `ZoomMeetingSDKClient+ShareChannel` start the share with `setExternalShareSource` and stop it with `stopShare`. Choice: Settings > Devices > Recording and the Shots panel; saved as `sendCameraAndScreenSeparately`. A Cutout or Presenter look sends the plain camera on the camera channel (no cutout, R19.2). Log: "Share channel:" lines in `~/Library/Logs/Greenroom-video.log`. Also: the choice on Home's share panel (R19.10) and the "Your screen" tile in the Meeting window (R19.11, `OwnShareFeed`) |
 | P12 | The Shots panel as a control room: preview tiles renderer, tile list rules, grid UI, hover, gear, the "is sharing" button. R20 | built 2026-12-12, check.sh green; untested live (CPU of the previews unmeasured) |
 | P13 | Overlays: chat (window, live comments) and reactions drawn into the program. R21 | built 2026-12-12, check.sh green; renders in `.context/overlays/`; untried in a live meeting (real Zoom reaction callback and live frame cost unmeasured) |
+| P14 | Moderation of the overlays: queue, approve/skip, hide, word filter. R22 | built 2026-12-12, check.sh green; renders in `.context/moderation/`; untried in a live meeting (see the R22 status for the keyboard and popover-field caveats) |
 | P9 | Join a meeting from Home. R17 | built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |
 | P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). R14.6 done (2026-12-11): on the Meeting window the panel is a side panel (`MeetingSidePanel.shots`, Meeting toolbar Shots cell, first into More when narrow); on the Bar it is the floating panel from a "Recording Panel" item in the Share menu; the Bar has no new button and is back to 713pt (cap 720). The shortcut opens the host the live surface uses and a surface change moves an open panel. Keys 1 to 6 work in the floating panel only. Renders: `scripts/render/recording-panel.sh` (floating and side) |

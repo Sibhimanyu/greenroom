@@ -25,6 +25,8 @@ final class RecordingPanel: NSPanel {
     var onShotKey: ((Int) -> Void)?
     var onCutToShare: (() -> Void)?
     var onEscape: (() -> Void)?
+    /// R22.2: Return shows the newest waiting chat message, Delete skips it.
+    var onChatKey: ((ChatModerationRules.Key) -> Void)?
     override var canBecomeKey: Bool { true }
 
     override func keyDown(with event: NSEvent) {
@@ -33,6 +35,8 @@ final class RecordingPanel: NSPanel {
             onShotKey?(key)
         } else if ShotTileRules.isCutToShareKey(characters: event.charactersIgnoringModifiers, holdsChordModifier: chord) {
             onCutToShare?()
+        } else if let key = ChatModerationRules.key(keyCode: event.keyCode, holdsChordModifier: chord) {
+            onChatKey?(key)
         } else if event.keyCode == 53 {
             onEscape?()
         } else {
@@ -206,7 +210,26 @@ final class RecordingPanelController {
         panel.onShotKey = { [weak self] key in self?.pickKey(key) }
         panel.onCutToShare = { [weak self] in self?.actions.cutToShare() }
         panel.onEscape = { [weak self] in self?.close() }
+        panel.onChatKey = { [weak self] key in self?.coordinator?.chatKey(key); self?.refresh() }
         return panel
+    }
+
+    /// The Chat strip (R22.2) is there only while the chat overlay is on, so the floating panel is taller
+    /// then: the top edge stays and the bottom moves. The side panel fills its column and needs nothing.
+    private func fitPanelToStrip() {
+        guard let panel else { return }
+        let stripOn = model.state.overlays.chatStyle != .off
+        var measuring = RecordingPanelState()
+        measuring.permissionSentence = "The host has not allowed recording yet. Greenroom asked, and will use the other people when they say yes."
+        measuring.banner = ShotTileRules.Banner(text: "Someone is sharing \u{00B7} Cut to it", shot: .myStage)
+        measuring.overlays.chatStyle = stripOn ? .window : .off
+        let probeModel = RecordingPanelModel()
+        probeModel.state = measuring
+        let probe = NSHostingView(rootView: RecordingPanelView(model: probeModel, feed: RecordingPreviewFeed(), previews: ShotPreviewStore()).tint(Brand.green))
+        let height = ceil(probe.fittingSize.height)
+        let top = panel.frame.maxY
+        panel.setContentSize(NSSize(width: RecordingPanelView.width, height: height))
+        panel.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: top))
     }
 
     private final class FirstMouseHost<Content: View>: NSHostingView<Content> {
@@ -250,13 +273,16 @@ final class RecordingPanelController {
         next.channelFallback = channels.fallbackSentence
         next.fades = c.directorFades
         next.overlays = c.overlaySettings
+        next.chat = c.chatStrip()
         next.hasProgram = c.program != nil
         next.permissionSentence = c.recordPermission.sentence
         next.offersAskAgain = c.recordPermission.offersAskAgain
         next.canAskAgain = c.recordPermission.canAskAgain(now: Date())
         if next != model.state {
             let idsChanged = next.tiles.map(\.id) != model.state.tiles.map(\.id)
+            let stripChanged = (next.overlays.chatStyle == .off) != (model.state.overlays.chatStyle == .off)
             model.state = next
+            if stripChanged { fitPanelToStrip() }
             if idsChanged { previews.prune(keeping: Set(next.tiles.map(\.id))) }
             pushRequests()
         }
@@ -319,6 +345,16 @@ final class RecordingPanelController {
         a.setChatStyle = { [weak self] style in self?.coordinator?.overlaySettings.chatStyle = style; self?.refresh() }
         a.setChatCorner = { [weak self] corner in self?.coordinator?.overlaySettings.chatCorner = corner; self?.refresh() }
         a.setReactions = { [weak self] on in self?.coordinator?.overlaySettings.reactionsChosen = on; self?.refresh() }
+        a.chatShow = { [weak self] id in self?.coordinator?.chatShow(id); self?.refresh() }
+        a.chatSkip = { [weak self] id in self?.coordinator?.chatSkip(id); self?.refresh() }
+        a.chatShowAll = { [weak self] in self?.coordinator?.chatShowAll(); self?.refresh() }
+        a.chatHide = { [weak self] id in self?.coordinator?.chatHide(id); self?.refresh() }
+        a.chatShowAnyway = { [weak self] id in self?.coordinator?.chatShowAnyway(id); self?.refresh() }
+        a.setApprove = { [weak self] on in self?.coordinator?.overlaySettings.approveFirst = on; self?.refresh() }
+        a.setFilter = { [weak self] on in self?.coordinator?.overlaySettings.filterOn = on; self?.refresh() }
+        a.setFilterWords = { [weak self] words in
+            self?.coordinator?.overlaySettings.ownerWords = ChatModerationRules.tidy(words); self?.refresh()
+        }
         a.setFades = { [weak self] on in self?.coordinator?.setDirectorFades(on); self?.refresh() }
         a.close = { [weak self] in self?.close() }
         return a

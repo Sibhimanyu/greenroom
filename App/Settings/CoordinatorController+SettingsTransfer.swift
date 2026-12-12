@@ -44,6 +44,9 @@ extension CoordinatorController {
             overlayChatStyle: overlaySettings.chatStyle.rawValue,
             overlayChatCorner: overlaySettings.chatCorner.rawValue,
             overlayReactions: overlaySettings.reactionsChosen,
+            overlayApproveFirst: overlaySettings.approveFirst,
+            overlayFilterOn: overlaySettings.filterOn,
+            overlayFilterWords: overlaySettings.ownerWords,
             meetingPresets: meetingPresets,
             layoutLibrary: layoutLibrary,
             shortcutBindings: ShortcutStore.shared.bindings,
@@ -152,6 +155,9 @@ extension CoordinatorController {
         if let value = transfer.overlayChatStyle.flatMap(ChatOverlayStyle.init(rawValue:)) { overlaySettings.chatStyle = value }
         if let value = transfer.overlayChatCorner.flatMap(Corner.init(rawValue:)) { overlaySettings.chatCorner = value }
         if let value = transfer.overlayReactions { overlaySettings.reactionsChosen = value }
+        if let value = transfer.overlayApproveFirst { overlaySettings.approveFirst = value }
+        if let value = transfer.overlayFilterOn { overlaySettings.filterOn = value }
+        if let value = transfer.overlayFilterWords { overlaySettings.ownerWords = ChatModerationRules.tidy(value) }
         if let value = transfer.userDisplayName { userDisplayName = value }
         if let value = transfer.clipBufferEnabled { clipBufferEnabled = value }
         if let value = transfer.cameraDirector { cameraDirectorSettings = value }

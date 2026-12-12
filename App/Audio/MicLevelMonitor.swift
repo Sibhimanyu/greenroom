@@ -65,7 +65,7 @@ final class MicLevelMonitor: ObservableObject {
             // spends most of its travel invisible - speech sits far below full
             // scale - so this is the range that actually moves for a voice.
             let db = 20 * log10(max(Double(rms), 1e-7))
-            let normalised = max(0, min(1, (db + 50) / 50))
+            let normalised = MicBarRules.fraction(db: db)
 
             Task { @MainActor [weak self] in
                 self?.apply(normalised)

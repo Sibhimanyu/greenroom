@@ -103,7 +103,24 @@ func shoot<V: View>(_ v: V, _ file: String, dark: Bool) {
     win.orderOut(nil)
 }
 
+struct MicBars: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            MicBarView(face: .listening, deviceName: "MacBook Pro Microphone", level: 0.45, peak: 0.62)
+            MicBarView(face: .listening, deviceName: "MacBook Pro Microphone", level: 0.97, peak: 0.97)
+            MicBarView(face: .listening, deviceName: "MacBook Pro Microphone", level: 0, peak: 0)
+            MicBarView(face: .muted, deviceName: "MacBook Pro Microphone")
+            MicBarView(face: .named, deviceName: "Yeti Stereo Microphone")
+            MicBarView(face: .needsPermission, deviceName: "MacBook Pro Microphone")
+            MicBarView(face: .noMicrophone, deviceName: "")
+        }
+        .padding(16).frame(width: 360)
+    }
+}
+
 for dark in [false, true] {
+    // Spec: studio-recording R27 (sample levels only; no microphone is opened)
+    shoot(MicBars(), "mic-bar", dark: dark)
     shoot(DockRow(sharing: true), "dock-share-on", dark: dark)
     shoot(DockRow(sharing: false), "dock-share-off", dark: dark)
     shoot(SharePanel(sharing: true), "share-panel-on", dark: dark)

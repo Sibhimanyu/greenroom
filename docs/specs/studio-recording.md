@@ -457,6 +457,23 @@ owner's camera. The SDK also takes a custom screen share (`ZoomSDKRawDataShareSo
 Status (2026-12-13, P15): R23.1 to R23.9 built (R23.7 to R23.9: tests `LayoutMigrationTests` "Every launch"); tests `ShareOffTests` (order), `LayoutMigrationTests` (layout, share,
 no-camera fallback, saved values kept), `SavedSettingsTests` (auto-record). Render: `.context/dock/`.
 
+### R27. Microphone bar under Home's live preview (owner, 2026-12-13)
+
+- R27.1. Under the preview, before Start only, a slim bar: mic glyph, the selected microphone's name, a thin level
+  meter, so you can see it hears you. Hidden during a meeting (the meeting has its own meters).
+- R27.2. The bar spans 50 dB below full scale (`MicBarRules.fraction`); a hairline peak mark holds one second, then
+  falls (`MicBarRules.Peak`). Level is Brand.green; no lime text.
+- R27.3. Near full scale (0.95) the fill turns amber (`Brand.net`).
+- R27.4. Faces (`MicBarRules.face`): No microphone; muted (the rule exists, nothing mutes before Start, so it never
+  shows today); "not allowed yet" (the bar never asks for permission); a pinned microphone shows its name without a
+  level, because only the system input is tapped (`MicLevelMonitor`).
+- R27.5. It listens only while Home is showing, the window can be seen and no meeting runs (`shouldListen`); the tap
+  stops when any of those ends. The bar redraws at 20 Hz at most, whatever the audio tap delivers. The one
+  `MicLevelMonitor` is reused; the in-meeting dock meter still starts and stops with the stage.
+
+Status (2026-12-13, P19): built; tests `MicBarRulesTests`; render `scripts/render/tiles.sh` (mic-bar-*.png, sample
+levels only). Not tried live.
+
 ## Zoom dependencies (2026-12-11)
 
 What waits on Zoom, and what does not. Owner decision: build everything now; sign-in and
@@ -490,6 +507,7 @@ cross-account joining come later.
 | P13 | Overlays: chat (window, live comments) and reactions drawn into the program. R21 | built 2026-12-12, check.sh green; renders in `.context/overlays/`; untried in a live meeting (real Zoom reaction callback and live frame cost unmeasured) |
 | P14 | Moderation of the overlays: queue, approve/skip, hide, word filter. R22 | built 2026-12-12, check.sh green; renders in `.context/moderation/`; untried in a live meeting (see the R22 status for the keyboard and popover-field caveats) |
 | P15 | Home row starts with camera and mic; every launch starts with no layout, no auto-record, share off. R23 | built 2026-12-12, check.sh green; render `scripts/render/tiles.sh` into `.context/dock/` |
+| P19 | Microphone bar under Home's live preview. R27 | built 2026-12-13, check.sh green; not tried live. Pure: `MicBarRules`; view `HomeMicBar.swift` (`MicBarView`, `LiveMicBar`); `HomeView.syncMicBar` starts and stops the shared `MicLevelMonitor`. Render: `scripts/render/tiles.sh` |
 | P9 | Join a meeting from Home. R17 | **hidden until the Marketplace approval (R17.7, `JoinFeature.isEnabled`)**; built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |
 | P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). R14.6 done (2026-12-11): on the Meeting window the panel is a side panel (`MeetingSidePanel.shots`, Meeting toolbar Shots cell, first into More when narrow); on the Bar it is the floating panel from a "Recording Panel" item in the Share menu; the Bar has no new button and is back to 713pt (cap 720). The shortcut opens the host the live surface uses and a surface change moves an open panel. Keys 1 to 6 work in the floating panel only. Renders: `scripts/render/recording-panel.sh` (floating and side) |

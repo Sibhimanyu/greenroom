@@ -131,6 +131,8 @@ struct HomeView: View {
     /// does not redraw (and re-resolve its layout) on every one. Made on first
     /// use, since it owns an audio engine.
     @State private var meter: MicLevelMonitor?
+    /// The meter was started for the bar under the preview (R27), so only the bar's rules stop it.
+    @State private var barListening = false
 
     // MARK: Derived
 
@@ -179,6 +181,7 @@ struct HomeView: View {
             refreshPermissions()
             refreshShareLists()
             if coordinator.stageLive { startMeter() }
+            syncMicBar()
             // The card opens with Home (owner, 2026-11-16), so its picture is live too.
             if previewShown, windowSeen { startLive() }
         }
@@ -186,6 +189,7 @@ struct HomeView: View {
             pauseTask?.cancel()
             stopLive()
             meter?.stop()
+            barListening = false
         }
         // The camera runs while the card is open on Home, and stops when it
         // folds (or Home goes away, or a start begins).
@@ -215,12 +219,18 @@ struct HomeView: View {
             }
         })
         .onChange(of: coordinator.stageLive) { _, live in
-            if live { startMeter() } else { meter?.stop() }
+            if live { startMeter() } else if !barListening { meter?.stop() }
+            syncMicBar()
         }
+        .onChange(of: coordinator.isRunning) { _, _ in syncMicBar() }
+        .onChange(of: coordinator.mainPage.isHome) { _, _ in syncMicBar() }
+        .onChange(of: windowSeen) { _, _ in syncMicBar() }
+        .onChange(of: coordinator.micDeviceUID) { _, _ in syncMicBar() }
         .onChange(of: coordinator.shareTarget.kind) { _, _ in refreshShareLists() }
         .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in
             guard windowSeen else { return }
             refreshPermissions()
+            syncMicBar()
             refreshShareLists()
             keepPreviewHonest()
         }
@@ -261,6 +271,7 @@ struct HomeView: View {
                 eyebrow.frame(height: Self.eyebrowHeight)
                 pictureFace(size: fit.size)
                 previewFooter
+                micBar
             }
             .frame(width: fit.width, height: fit.height + Self.eyebrowSpace)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
@@ -272,7 +283,7 @@ struct HomeView: View {
     static let eyebrowGap: CGFloat = 6
     static let footerHeight: CGFloat = 20
     /// Always reserved, so the picture does not change size when the row comes or goes.
-    static var eyebrowSpace: CGFloat { eyebrowHeight + eyebrowGap * 2 + footerHeight }
+    static var eyebrowSpace: CGFloat { eyebrowHeight + eyebrowGap * 2 + footerHeight + MicBarView.height + eyebrowGap }
 
     /// DESIGN.md eyebrow: mono, uppercase, .08em, 10pt, in the text green;
     /// the red dot says it is live. Only while there is a live picture (the
@@ -290,6 +301,16 @@ struct HomeView: View {
             .transition(.opacity)
         } else {
             Color.clear
+        }
+    }
+
+    /// Under the picture, before Start only: is the microphone hearing me (R27).
+    @ViewBuilder private var micBar: some View {
+        if MicBarRules.showsBar(homeShown: coordinator.mainPage.isHome, sessionRunning: coordinator.isRunning) {
+            LiveMicBar(face: micBarFace, deviceName: micBarName, monitor: barListening ? meter : nil)
+                .padding(.top, Self.eyebrowGap)
+        } else {
+            Color.clear.frame(height: MicBarView.height + Self.eyebrowGap)
         }
     }
 
@@ -921,6 +942,36 @@ struct HomeView: View {
     /// while a session has the microphone open already.
     private var micMeter: MicLevelMonitor? {
         coordinator.stageLive && coordinator.micDeviceUID.isEmpty ? meter : nil
+    }
+
+    // MARK: Mic bar (R27)
+
+    private var micBarFace: MicBarRules.Face {
+        let status = AVCaptureDevice.authorizationStatus(for: .audio)
+        let permission: MicBarRules.Permission = status == .authorized ? .granted : status == .notDetermined ? .notAsked : .denied
+        let hasDevice = !microphones.isEmpty || AVCaptureDevice.default(for: .audio) != nil
+        // No mute exists before Start: the in-meeting mute is Zoom's.
+        return MicBarRules.face(hasDevice: hasDevice, muted: false, permission: permission,
+                                metersThisDevice: coordinator.micDeviceUID.isEmpty)
+    }
+
+    private var micBarName: String {
+        LookSummary.microphoneText(uid: coordinator.micDeviceUID, microphones: microphones,
+                                   system: AVCaptureDevice.default(for: .audio)?.localizedName)
+    }
+
+    /// Listens to the microphone only while the bar needs it (`MicBarRules.shouldListen`); never during a meeting.
+    private func syncMicBar() {
+        let want = MicBarRules.shouldListen(homeShown: coordinator.mainPage.isHome, windowSeen: windowSeen,
+                                            sessionRunning: coordinator.isRunning, face: micBarFace)
+        if want {
+            if !barListening { barListening = true }
+            if meter == nil { meter = MicLevelMonitor() }
+            meter?.start()
+        } else if barListening {
+            barListening = false
+            if !coordinator.stageLive { meter?.stop() }
+        }
     }
 
     private func startMeter() {

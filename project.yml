@@ -338,6 +338,7 @@ targets:
       - path: App/UI/RecordingPanel/ShotTileRules.swift
       - path: App/Stage/I420Conversion.swift
       - path: App/Recording/MicRules.swift
+      - path: App/UI/MicBarRules.swift
       - path: App/Recording/SoundCheckRules.swift
       - path: App/UI/SetupStepRules.swift
       - path: App/Recording/LayerRules.swift

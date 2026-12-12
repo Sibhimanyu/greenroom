@@ -61,7 +61,7 @@ struct CameraPanel: View {
     @State var removal = BackgroundRemoval.automatic
     var body: some View {
         HomeTilePanel(title: "Camera", summary: "Which camera you appear on.", value: "MacBook Pro",
-                      setupLine: "For this meeting", moreTitle: "More camera settings\u{2026}", onMore: {}) {
+                      setupLine: "For this meeting", art: DockHintVisual.camera(off: false), moreTitle: "More camera settings\u{2026}", onMore: {}) {
             HomeTileSection(title: "Who sees my camera") {
                 HomeTileChoiceRow(choices: CameraState.allCases.map {
                     HomeTileChoice(id: $0.raw, title: $0.name, symbol: VisibilitySymbol.camera($0).name,

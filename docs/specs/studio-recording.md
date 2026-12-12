@@ -447,6 +447,10 @@ owner's camera. The SDK also takes a custom screen share (`ZoomSDKRawDataShareSo
   held so turning share on restores it. With no camera device it stays on (R23.5). Changes made during a run stand
   until the next launch. `LaunchDefaults.applying(to:cameraAvailable:)`, called from `CoordinatorController.init`.
 - R23.9. At every launch auto-record is off (`LaunchDefaults.autoRecord`); the stored value is rewritten to off.
+- R23.10. (2026-12-13) Every Home pop-out keeps its content inside the panel with the normal padding, whichever dock
+  tile opened it: the pop-out's clip view never scrolls sideways (`PopoverPlacement.horizontalOrigin` is always 0).
+  Cause of the owner's report: the Camera pop-out's content sat 40pt left of its edge, i.e. the scroll view's clip
+  had been moved right; not in the dock or tile placement rules.
 
 Status (2026-12-13, P15): R23.1 to R23.9 built (R23.7 to R23.9: tests `LayoutMigrationTests` "Every launch"); tests `ShareOffTests` (order), `LayoutMigrationTests` (layout, share,
 no-camera fallback, saved values kept), `SavedSettingsTests` (auto-record). Render: `.context/dock/`.

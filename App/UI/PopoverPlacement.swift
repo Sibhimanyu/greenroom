@@ -32,4 +32,8 @@ enum PopoverPlacement {
         let x = min(max(anchor.midX - width / 2, minX), max(minX, visible.maxX - margin - width))
         return Result(panelFrame: CGRect(x: x, y: top - body, width: width, height: body))
     }
+
+    /// Where the pop-out's clip view may sit horizontally: always the left edge. Only the height scrolls, so a
+    /// focus scroll or a stray horizontal nudge (a 40pt shift cut the Camera pop-out's left side) is refused.
+    static func horizontalOrigin(proposed: CGFloat, documentWidth: CGFloat, clipWidth: CGFloat) -> CGFloat { 0 }
 }

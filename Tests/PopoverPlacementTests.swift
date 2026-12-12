@@ -49,4 +49,12 @@ final class PopoverPlacementTests: XCTestCase {
         XCTAssertEqual(a.panelFrame.maxY, b.panelFrame.maxY, accuracy: 0.01)  // top never moves
         XCTAssertGreaterThanOrEqual(b.panelFrame.minY, visible.minY + 12 - 0.01)
     }
+
+    // Spec: studio-recording R23.10: a pop-out never scrolls sideways, so its content cannot sit left of the panel edge.
+    func testPopoutNeverScrollsSideways() {
+        XCTAssertEqual(PopoverPlacement.horizontalOrigin(proposed: 40, documentWidth: 330, clipWidth: 330), 0)
+        XCTAssertEqual(PopoverPlacement.horizontalOrigin(proposed: -12, documentWidth: 330, clipWidth: 330), 0)
+        XCTAssertEqual(PopoverPlacement.horizontalOrigin(proposed: 40, documentWidth: 330, clipWidth: 290), 0,
+                       "a clip narrower than the document still shows its left edge")
+    }
 }

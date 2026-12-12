@@ -129,6 +129,17 @@ private final class PopoverController {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     }
 
+    /// Only the height scrolls: the clip never leaves the left edge (`PopoverPlacement.horizontalOrigin`).
+    private final class Clip: NSClipView {
+        override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
+            var rect = super.constrainBoundsRect(proposedBounds)
+            rect.origin.x = PopoverPlacement.horizontalOrigin(proposed: rect.origin.x,
+                                                              documentWidth: documentView?.frame.width ?? 0,
+                                                              clipWidth: bounds.width)
+            return rect
+        }
+    }
+
     private final class Document: NSView {
         override var isFlipped: Bool { true }
     }
@@ -205,6 +216,7 @@ private final class PopoverController {
         document.addSubview(host)
 
         let scroll = Scroll()
+        scroll.contentView = Clip()
         scroll.drawsBackground = false
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false

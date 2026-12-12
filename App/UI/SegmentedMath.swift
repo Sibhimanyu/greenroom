@@ -13,6 +13,14 @@ enum SegmentedMath {
         (labelWidths.max() ?? 0) + padding * 2
     }
 
+    /// The width a hugging switcher takes: its ideal width, but never more than it was offered, so a row of
+    /// wide labels shrinks inside a narrow pop-out instead of spilling past both edges (R24.9). No offer
+    /// (nil or infinite) means the ideal width.
+    static func rowWidth(ideal: CGFloat, offered: CGFloat?) -> CGFloat {
+        guard let offered, offered.isFinite else { return ideal }
+        return max(0, min(ideal, offered))
+    }
+
     /// The index one step from `current`, clamped to the ends.
     static func step(from current: Int, by delta: Int, count: Int) -> Int {
         guard count > 0 else { return 0 }

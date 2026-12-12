@@ -457,6 +457,17 @@ owner's camera. The SDK also takes a custom screen share (`ZoomSDKRawDataShareSo
 Status (2026-12-13, P15): R23.1 to R23.9 built (R23.7 to R23.9: tests `LayoutMigrationTests` "Every launch"); tests `ShareOffTests` (order), `LayoutMigrationTests` (layout, share,
 no-camera fallback, saved values kept), `SavedSettingsTests` (auto-record). Render: `.context/dock/`.
 
+### R24. Recording studio settings, a lighter Recording tile, links without lime (owner, 2026-12-13)
+
+- R24.9. (2026-12-13) No switcher runs past the width of the pop-out it sits in. Cause of the owner's report (the Shots
+  gear popover clipped on both sides, Camera's pop-out clipped on the left): a native segmented Picker, and the house
+  `GreenroomSegmented` (`.fixedSize(horizontal:)`), both take every segment as wide as the widest label (3 x "Live
+  comments", 2 x "Remove automatically"), which is wider than the 272 / 302 pt a pop-out offers; a view wider than its
+  container is centred, so it spilled out of both edges (d8972e83's clip pin did not touch this). Now
+  `SegmentedMath.rowWidth` caps the row at the offered width (labels scale down to 70%; toolbar switchers still hug),
+  and the gear's chat choice is the house switcher at full width. Test: `SegmentedMathTests`. Render:
+  `scripts/render/recording-panel.sh` (now with the real `Collapsible` and switch row).
+
 ### R27. Microphone bar under Home's live preview (owner, 2026-12-13)
 
 - R27.1. Under the preview, before Start only, a slim bar: mic glyph, the selected microphone's name, a thin level

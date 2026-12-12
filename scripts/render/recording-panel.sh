@@ -27,15 +27,12 @@ extension View {
   func greenroomGlassButton(prominent: Bool = false) -> some View { self }
 }
 SWIFT
-# HomeTilePanels drags in the camera-look files; its switch row is stood in for here.
-cat >> "$STAGE/Stubs.swift" <<'SWIFT'
-struct Collapsible<C: View>: View { let hidden: Bool; @ViewBuilder let content: () -> C
-  var body: some View { if !hidden { content() } } }
-struct HomeTileToggleRow: View { let title: String; @Binding var isOn: Bool; var help: String?
-  var body: some View { Toggle(title, isOn: $isOn).toggleStyle(.switch).font(.system(size: 13)) } }
-SWIFT
+# The real Collapsible (SettingsKit's first 117 lines) and the real switch row, cut out of their files: the pop-over's
+# widths are only honest with the real layouts (a stand-in hid the overflow the owner saw, R24.9).
+sed -n 1,117p App/UI/SettingsKit.swift > "$STAGE/Collapse.swift"
+{ echo 'import SwiftUI'; sed -n '/^struct HomeTileToggleRow/,/^}/p' App/UI/HomeTilePanels.swift; } > "$STAGE/ToggleRow.swift"
 PANEL_NO_GLASS="$STAGE/Brand.swift App/UI/MeetingTheme.swift"
 render recording-panel-render recording-panel-main.swift $PANEL_NO_GLASS "$STAGE/Stubs.swift" \
   App/UI/RecordingPanel/RecordingPanelView.swift App/UI/RecordingPanel/RecordingPanelRules.swift App/UI/RecordingPanel/ShotTileRules.swift \
-  App/UI/RecordingPanel/ShotPreviewStore.swift App/Stage/DirectorRules.swift App/Stage/OverlayRules.swift App/Stage/ChatModerationRules.swift
+  App/UI/RecordingPanel/ShotPreviewStore.swift App/Stage/DirectorRules.swift App/Stage/OverlayRules.swift App/Stage/ChatModerationRules.swift App/UI/Segmented.swift App/UI/SegmentedMath.swift "$STAGE/Collapse.swift" "$STAGE/ToggleRow.swift"
 finish

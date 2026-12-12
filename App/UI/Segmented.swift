@@ -27,7 +27,8 @@ private struct EqualWidthRow: Layout {
         }
         let w = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
         let h = subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
-        return CGSize(width: w * CGFloat(subviews.count), height: h)
+        // Never wider than offered (R24.9): the labels scale down in a narrow pop-out.
+        return CGSize(width: SegmentedMath.rowWidth(ideal: w * CGFloat(subviews.count), offered: proposal.width), height: h)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
@@ -86,7 +87,9 @@ struct GreenroomSegmented<Value: Hashable, Label: View>: View {
 
     var body: some View {
         row
-            .fixedSize(horizontal: !fill, vertical: true)
+            // A toolbar switcher hugs its labels whatever it is offered; everywhere else it takes at most the
+            // offered width (`EqualWidthRow`, R24.9), so it never spills out of a pop-out.
+            .fixedSize(horizontal: toolbar && !fill, vertical: true)
             // Focusable only with Full Keyboard Access on, as a native
             // segmented control is. Always-focusable made it take the
             // window's first focus and wear a green focus ring on open.
@@ -177,6 +180,7 @@ struct GreenroomSegmented<Value: Hashable, Label: View>: View {
                                     : !enabled ? AnyShapeStyle(.tertiary)
                                     : AnyShapeStyle(toolbar || hovered == option ? .primary : .secondary))
                 .lineLimit(1)
+                .minimumScaleFactor(toolbar ? 1 : 0.7)
                 .padding(.horizontal, hPadding)
                 .frame(maxWidth: .infinity)
                 .frame(height: height)

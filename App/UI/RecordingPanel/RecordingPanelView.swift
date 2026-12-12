@@ -108,6 +108,8 @@ struct RecordingPanelView: View {
     @State private var heldOpen = false
 
     static let width: CGFloat = 440
+    /// The gear popover's outer width (14 pt padding each side); every row fits the rest (R24.9).
+    static let gearWidth: CGFloat = 300
     /// The floating panel's grid is a fixed window onto the tiles (3 rows of the 3 columns).
     static let floatingGridHeight: CGFloat = 262
     private static let pad: CGFloat = 16
@@ -207,7 +209,7 @@ struct RecordingPanelView: View {
             .help("Chat and reactions on the recording, send to the meeting, fades and channels")
             .accessibilityLabel("Recording panel settings")
             .popover(isPresented: $gearOpen, arrowEdge: .bottom) {
-                switches.padding(14).frame(width: 300)
+                switches.padding(14).frame(width: Self.gearWidth)
             }
     }
 
@@ -383,11 +385,11 @@ extension RecordingPanelView {
     fileprivate var overlayChoices: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Chat on the recording").font(.system(size: 13))
-            Picker("Chat on the recording", selection: Binding(get: { s.overlays.chatStyle }, set: { model.actions.setChatStyle($0) })) {
-                ForEach(ChatOverlayStyle.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented).labelsHidden()
-            .accessibilityLabel("Chat on the recording")
+            // The house switcher, filling the popover's width: the native segmented Picker gave every segment the
+            // widest label's width (3 x "Live comments") and ran past both edges of the 300 pt popover (R24.9).
+            GreenroomSegmented("Chat on the recording", selection: Binding(get: { s.overlays.chatStyle }, set: { model.actions.setChatStyle($0) }),
+                               options: ChatOverlayStyle.allCases) { Text($0.title).font(.system(size: 11)) }
+                .fullWidth()
             Collapsible(hidden: s.overlays.chatStyle == .off) {
                 Picker("Chat corner", selection: Binding(get: { s.overlays.chatCorner }, set: { model.actions.setChatCorner($0) })) {
                     ForEach(Corner.allCases, id: \.self) { Text(RecordingPanelRules.cornerName($0)).tag($0) }

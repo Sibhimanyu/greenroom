@@ -20,7 +20,7 @@ final class ShareVisibilityTruthTests: XCTestCase {
         case .roomScreen: kind = .roomScreen
         }
         // Compile-time guard: every real kind is named here.
-        switch kind { case .meeting, .chat, .view, .app, .roomScreen: break }
+        switch kind { case .meeting, .chat, .view, .app, .roomScreen, .recordingPanel: break }
         return LayoutPiece(kind: kind, rect: .full)
     }
 
@@ -39,7 +39,7 @@ final class ShareVisibilityTruthTests: XCTestCase {
         switch p.kind {
         case .meeting, .chat, .view: ownWindow = true; isBrowser = false
         case let .app(a): isBrowser = AppCatalogID.isBuiltInBrowser(a.bundleID); ownWindow = isBrowser
-        case .roomScreen: return false
+        case .roomScreen, .recordingPanel: return false
         }
         switch target {
         case .whiteboard, .justMe: return false

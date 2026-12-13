@@ -36,4 +36,14 @@ enum PopoverPlacement {
     /// Where the pop-out's clip view may sit horizontally: always the left edge. Only the height scrolls, so a
     /// focus scroll or a stray horizontal nudge (a 40pt shift cut the Camera pop-out's left side) is refused.
     static func horizontalOrigin(proposed: CGFloat, documentWidth: CGFloat, clipWidth: CGFloat) -> CGFloat { 0 }
+
+    /// Where the clip's origin y should sit (flipped document, `topInset` of room above the first row).
+    /// Pinned: always the very top. Otherwise the current place, kept inside the range so both the top
+    /// and the bottom row stay reachable.
+    static func scrollY(current: CGFloat, pinnedToTop: Bool, topInset: CGFloat, documentHeight: CGFloat, clipHeight: CGFloat) -> CGFloat {
+        let minY = -topInset
+        if pinnedToTop { return minY }
+        let maxY = max(minY, documentHeight + topInset - clipHeight)
+        return min(max(current, minY), maxY)
+    }
 }

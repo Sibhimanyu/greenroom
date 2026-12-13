@@ -52,6 +52,8 @@ enum LayoutGeometry {
         case .app: return CGSize(width: 400, height: 300)
         case let .view(view, _): return view.minimumPoints
         case .roomScreen: return CGSize(width: 320, height: 180)
+        // The panel is 440 wide whatever the space (RecordingPanelView.width); R51.5.
+        case .recordingPanel: return CGSize(width: 360, height: 400)
         }
     }
 
@@ -77,6 +79,7 @@ enum LayoutGeometry {
         case .app: return (8, 12)
         case let .view(view, _): return view.defaultCells
         case .roomScreen: return (divisions, divisions)
+        case .recordingPanel: return (3, 8)
         }
     }
 
@@ -436,6 +439,7 @@ enum LayoutResolver {
         var meeting: Placed? { placed.first { $0.piece.kind.isMeeting } }
         var chat: Placed? { placed.first { $0.piece.kind.isChat } }
         var apps: [Placed] { placed.filter { $0.piece.kind.app != nil } }
+        var recordingPanel: Placed? { placed.first { $0.piece.kind.isRecordingPanel } }
         var views: [Placed] { placed.filter { $0.piece.kind.isView } }
         /// The Room screen, when it may show: see `RoomScreenRules.placement`.
         var roomScreen: Placed? { RoomScreenRules.placement(in: self) }

@@ -71,6 +71,7 @@ enum Visibility {
     }
 
     static let browserReason = "The Greenroom Browser is always in the picture"
+    static let recordingPanelReason = "The Recording panel is yours; it is never in the picture"
     static let roomScreenReason = "The Room screen shows the picture; it is never in it"
     static let whiteboardReason = "The whiteboard is the whole picture"
     static let justMeReason = "Only your camera is shared"
@@ -87,6 +88,7 @@ enum Visibility {
         case .chat: return windowBadge(.meetingChat, marked: true, target: target)
         case .view: return windowBadge(.meetingView, marked: true, target: target)
         case .roomScreen: return .fixedOff(roomScreenReason)
+        case .recordingPanel: return .fixedOff(recordingPanelReason)
         case let .app(app):
             switch target {
             case let .window(chosen):
@@ -135,7 +137,7 @@ enum Visibility {
         case let .app(app):
             if app.bundleID == builtInBrowserID { return .fixedOn(onYourScreenReason) }
             return app.opensMinimised ? .off : .on
-        case .chat: return .fixedOn(onYourScreenReason)
+        case .chat, .recordingPanel: return .fixedOn(onYourScreenReason)
         case .roomScreen: return .fixedOn("It sits on the room display")
         }
     }
@@ -199,7 +201,7 @@ enum Visibility {
         case let .meeting(fills, hidden): p.kind = .meeting(fillsDisplay: fills, startsHidden: !hidden)
         case let .view(view, hidden): p.kind = .view(view, startsHidden: !hidden)
         case var .app(app): app.opensMinimised.toggle(); p.kind = .app(app)
-        case .chat, .roomScreen: return piece
+        case .chat, .roomScreen, .recordingPanel: return piece
         }
         return p
     }

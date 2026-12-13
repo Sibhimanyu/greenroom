@@ -195,7 +195,7 @@ enum PieceInspectorRules {
 
     static func rows(for kind: LayoutPiece.Kind, slot: LayoutSlot) -> [Row] {
         switch kind {
-        case .chat: return []
+        case .chat, .recordingPanel: return []
         case .roomScreen: return [.showMyCamera]   // R47
         case .meeting: return slot == .second ? [.fillDisplay, .startsHidden] : [.startsHidden]
         case .view: return [.startsHidden]
@@ -214,6 +214,7 @@ enum PieceInspectorRules {
         switch kind {
         case .roomScreen:
             return "What the meeting sees, on the screen in the room. Greenroom\u{2019}s private windows are left out. Set that screen as an extended display, not mirrored."
+        case .recordingPanel: return "The Recording panel: what is recorded, the scenes, Cut. It opens in this space when the meeting starts."
         case .chat: return "The meeting chat window. It opens in this space when the meeting starts."
         case .meeting: return "The meeting window, in this space."
         case .view: return "One part of the meeting in its own window."

@@ -58,6 +58,8 @@ final class LayoutEngine {
             guard AppWindowManager.hasAccessibilityPermission,
                   let window = AppWindowManager.frontWindow(ofAppWithBundleID: app.bundleID) else { return nil }
             return AppWindowManager.frame(of: window)
+        case .recordingPanel:
+            return RecordingPanelController.shared.floatingFrame
         case .meeting, .view, .roomScreen:
             return nil
         }
@@ -65,6 +67,7 @@ final class LayoutEngine {
 
     private func pieceName(_ piece: LayoutPiece) -> String {
         if case .app(let app) = piece.kind { return AppCatalog.displayName(forBundleID: app.bundleID) ?? app.bundleID }
+        if case .recordingPanel = piece.kind { return "The Recording panel" }
         return "The chat"
     }
 
@@ -289,6 +292,7 @@ final class LayoutEngine {
             recordPlacement(piece.piece)
         }
         placeViews(r, frames: frames, hidden: hidden, trigger: trigger)
+        placeRecordingPanel(r, frames: frames, trigger: trigger)
         let roomState: PlacedWindowState = RoomScreen.isOpen ? .placed : .neverPlaced
         if LayoutPlacementRules.shouldPlace(trigger, roomState) {
             placeRoomScreen(r, frames: frames, layoutHidden: hidden)
@@ -325,6 +329,18 @@ final class LayoutEngine {
             guard LayoutPlacementRules.shouldPlace(trigger, state) else { continue }
             MeetingViewWindows.place(view, frame: frame, hidden: false)
         }
+    }
+
+    /// The Recording panel (layouts-builder R51): opens as a window of its own at its rectangle at Start, and
+    /// is re-placed by the same passes as the Chat; one the owner moved stays. Where it is already up in the
+    /// Meeting window's side column or popped out, nothing opens (never a second copy), and it is never closed here.
+    private func placeRecordingPanel(_ r: Resolution, frames: [UUID: LayoutFrames], trigger: PlacementTrigger) {
+        guard let placed = r.recordingPanel, let frame = frames[placed.piece.id]?.ns else { return }
+        let panel = RecordingPanelController.shared
+        guard WindowListRules.opensAsOwnWindow(sideOpen: panel.sideOpen, poppedOpen: panel.poppedOpen),
+              LayoutPlacementRules.shouldPlace(trigger, placementState(placed.piece)) else { return }
+        panel.show(takeKey: false, at: frame)
+        recordPlacement(placed.piece)
     }
 
     /// The Room screen: opens on its display at its rectangle, stays up from Start to Stop whatever the
@@ -396,6 +412,11 @@ final class LayoutEngine {
                 if let line = await MainPaneManager.repositionFrontWindow(bundleID: app.bundleID, frame: frames) {
                     log(line)
                 }
+                recordPlacement(placed.piece)
+            }
+        case .recordingPanel:
+            if RecordingPanelController.shared.isOpen {
+                RecordingPanelController.shared.show(takeKey: false, at: frames.ns)
                 recordPlacement(placed.piece)
             }
         case .meeting, .view, .roomScreen:

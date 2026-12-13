@@ -72,6 +72,7 @@ enum LayoutPalettePayload {
         case let .app(app): return prefix + "app:" + app.bundleID
         case let .view(view, _): return prefix + "view:" + view.rawValue
         case .roomScreen: return prefix + "roomScreen"
+        case .recordingPanel: return prefix + "recordingPanel"
         }
     }
 
@@ -81,6 +82,7 @@ enum LayoutPalettePayload {
         if rest == "meeting" { return .meeting(fillsDisplay: false, startsHidden: false) }
         if rest == "chat" { return .chat }
         if rest == "roomScreen" { return .roomScreen }
+        if rest == "recordingPanel" { return .recordingPanel }
         if rest.hasPrefix("view:") {
             return MeetingView(rawValue: String(rest.dropFirst(5))).map { .view($0, startsHidden: false) }
         }

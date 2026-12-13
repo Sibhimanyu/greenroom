@@ -69,6 +69,8 @@ let cases: [Case] = [
     Case(file: "18-one-display", starter: LayoutLibrary.rajMode, twoDisplays: false, select: { _ in nil }, slot: .main),
     Case(file: "19-one-display-empty", starter: LayoutLibrary.rajMode, twoDisplays: false, select: { _ in nil }, slot: .main),
     Case(file: "17-add-panel", starter: LayoutLibrary.rajMode, twoDisplays: false, select: { _ in nil }, slot: .main, addPanel: true),
+    // R51: the Recording panel placed in a workspace, beside the Meeting window and the chat.
+    Case(file: "23-recording-panel", starter: LayoutLibrary.rajMode, twoDisplays: false, select: { $0.oneDisplay.first { $0.kind.isRecordingPanel }?.id }, slot: .main),
     // The strip (Leave my windows alone first, fade when it scrolls).
     Case(file: "20-strip-three", starter: LayoutLibrary.leaveAlone, twoDisplays: false, select: { _ in nil }, slot: .main),
     Case(file: "21-strip-scrolls", starter: LayoutLibrary.leaveAlone, twoDisplays: false, select: { _ in nil }, slot: .main, extraLayouts: 4),
@@ -90,6 +92,15 @@ for c in cases {
         var h = t
         h.removeSecondDisplay(); h.starter = nil; h.name = "My workspace"
         if c.file == "19-one-display-empty" { h.oneDisplay = [] }
+        lib.update(h)
+    }
+    if c.file == "23-recording-panel" {
+        var h = t
+        h.removeSecondDisplay(); h.starter = nil; h.name = "My workspace"
+        h.oneDisplay = [
+            LayoutPiece(kind: .meeting(fillsDisplay: false, startsHidden: false), rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1)),
+            LayoutPiece(kind: .recordingPanel, rect: UnitRect(x: 0.5, y: 0, w: 0.25, h: 1)),
+            LayoutPiece(kind: .chat, rect: UnitRect(x: 0.75, y: 0, w: 0.25, h: 1))]
         lib.update(h)
     }
     if c.file == "7-hidden" {   // a piece that starts hidden, and the camera as Only me

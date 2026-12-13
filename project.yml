@@ -306,6 +306,7 @@ targets:
       - path: App/Layout/LayoutEditorRules.swift
       - path: App/Layout/LayoutEditHistory.swift
       - path: App/Layout/LayoutPlacementRules.swift
+      - path: App/Layout/WindowListRules.swift
       - path: App/Layout/DisplayChangeRules.swift
       - path: App/CrashReport/LogSeverityRules.swift
       - path: App/CrashReport/LogRedaction.swift

@@ -128,7 +128,7 @@ extension ShareVisibleWindows {
             case .chat: number = ChatWindowController.currentWindow.flatMap { $0.isVisible ? $0.windowNumber : nil }
             case .meeting: number = ParticipantGridWindowController.meetingWindow.flatMap { $0.isVisible ? $0.windowNumber : nil }
             case let .app(a): number = AppCatalog.isBuiltInBrowser(a.bundleID) ? BrowserWindowController.visibleWindowNumber : nil
-            case .view, .roomScreen: number = nil
+            case .view, .roomScreen, .recordingPanel: number = nil
             }
             if let number { live.append((p, number)) }
         }

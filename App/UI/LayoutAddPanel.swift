@@ -95,6 +95,8 @@ struct LayoutAddPanel: View {
             return item(entry.id, entry.title, entry.kind, symbol: view?.symbol ?? "person.2.fill", view: view)
         }
         let chat = item("chat", "Chat", .chat, symbol: "bubble.left.and.bubble.right.fill")
+        let recording = item("recordingPanel", WindowListRules.recordingPanelTitle, .recordingPanel,
+                             symbol: WindowListRules.recordingPanelSymbol)
         let room = item("roomScreen", RoomScreenRules.title, .roomScreen, symbol: RoomScreenRules.symbol)
         let byID = Dictionary(apps.map { ("app:\($0.bundleID)", $0) }, uniquingKeysWith: { first, _ in first })
         let arranged = LayoutAppOrdering.arrange(
@@ -110,7 +112,7 @@ struct LayoutAddPanel: View {
                 }
             }
         }
-        return Visible(top: meeting + [chat, room], suggested: tiles(arranged.suggested),
+        return Visible(top: meeting + [chat, recording, room], suggested: tiles(arranged.suggested),
                        rest: tiles(arranged.rest), searching: arranged.searching, appCount: apps.count)
     }
 

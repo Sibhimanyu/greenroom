@@ -75,7 +75,8 @@ enum MeetingViewPieces {
             ("meeting", "Meeting window",
              .meeting(fillsDisplay: false, startsHidden: false))]
         if viewsEnabled {
-            entries += MeetingView.allCases.map { ("view:\($0.rawValue)", $0.title, .view($0, startsHidden: false)) }
+            // Spotlight person is not offered any more (R51); a saved one still opens.
+            entries += MeetingView.allCases.filter { $0 != .spotlight }.map { ("view:\($0.rawValue)", $0.title, .view($0, startsHidden: false)) }
         }
         return entries
     }
@@ -99,7 +100,7 @@ enum MeetingView: String, Codable, CaseIterable, Hashable {
         case .multiSpeaker: return "Multi-speaker"
         case .speakerStrip: return "Speaker + strip"
         case .selfView: return "Self view"
-        case .people: return "People list"
+        case .people: return "Participants"
         case .sharedScreen: return "Shared screen"
         case .spotlight: return "Spotlight person"
         case .handsUp: return "Hands up"
@@ -114,7 +115,7 @@ enum MeetingView: String, Codable, CaseIterable, Hashable {
         case .multiSpeaker: return "The last three who spoke"
         case .speakerStrip: return "The speaker with a strip of people"
         case .selfView: return "Your own picture"
-        case .people: return "Participants, with actions"
+        case .people: return "Everyone in the meeting, with actions"
         case .sharedScreen: return "Only the shared screen"
         case .spotlight: return "One person you choose, large"
         case .handsUp: return "Raised hands and the waiting room"
@@ -183,6 +184,8 @@ struct LayoutPiece: Codable, Identifiable, Equatable, Hashable {
         /// What the meeting sees, on a screen in the room (RoomScreenWindow). Only
         /// ever on the second display of a two-display version.
         case roomScreen
+        /// The Recording panel as a window of its own (layouts-builder R51).
+        case recordingPanel
     }
 
     var id: UUID
@@ -233,6 +236,9 @@ extension LayoutPiece.Kind: Codable {
         case "roomScreen":
             // An older build has no such case: it throws below and its lossy array drops the piece.
             self = .roomScreen
+        case "recordingPanel":
+            // An older build has no such case: it throws and its lossy array drops the piece.
+            self = .recordingPanel
         default:
             throw DecodingError.dataCorruptedError(forKey: .type, in: c, debugDescription: "unknown piece kind")
         }
@@ -256,6 +262,8 @@ extension LayoutPiece.Kind: Codable {
             try c.encode(hidden, forKey: .startsHidden)
         case .roomScreen:
             try c.encode("roomScreen", forKey: .type)
+        case .recordingPanel:
+            try c.encode("recordingPanel", forKey: .type)
         }
     }
 }
@@ -263,6 +271,7 @@ extension LayoutPiece.Kind: Codable {
 extension LayoutPiece.Kind {
     var isRoomScreen: Bool { if case .roomScreen = self { return true } else { return false } }
     var isMeeting: Bool { if case .meeting = self { return true } else { return false } }
+    var isRecordingPanel: Bool { if case .recordingPanel = self { return true } else { return false } }
     var isChat: Bool { if case .chat = self { return true } else { return false } }
     var app: AppPiece? { if case let .app(a) = self { return a } else { return nil } }
     var view: MeetingView? { if case let .view(v, _) = self { return v } else { return nil } }
@@ -365,6 +374,8 @@ struct LayoutTemplate: Codable, Identifiable, Equatable {
                   oneDisplay: ((try? c.decodeIfPresent([Lossy<LayoutPiece>].self, forKey: .oneDisplay)) ?? [])
                     .compactMap(\.value),
                   twoDisplays: try? c.decodeIfPresent(TwoDisplay.self, forKey: .twoDisplays))
+        // R51.3: Spotlight person is retired; a saved one becomes the Active speaker.
+        self = retiringSpotlight()
     }
 
     // MARK: Pieces by slot
@@ -422,6 +433,7 @@ struct LayoutTemplate: Codable, Identifiable, Equatable {
             case .multiSpeaker, .selfView, .people, .sharedScreen, .spotlight, .handsUp: return true
             }
         case .chat: return !existing.contains { $0.kind.isChat }
+        case .recordingPanel: return !existing.contains { $0.kind.isRecordingPanel }
         case .roomScreen:
             return RoomScreenRules.canAdd(to: slot, existing: existing.map(\.kind))
         case let .app(app):

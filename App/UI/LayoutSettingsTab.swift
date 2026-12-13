@@ -95,6 +95,7 @@ struct LayoutSettingsTab: View {
             share: shownTarget,
             fallbackShare: coordinator.meetingSetup.saved.share,
             meetingNotes: meetingNotes,
+            meetingLocked: coordinator.layoutChoiceLocked,
             selectCamera: $coordinator.layoutsCameraRequested)
         .onAppear {
             AppPickerCatalog.shared.refreshIfStale()
@@ -180,6 +181,8 @@ struct LayoutPageContent: View {
     var fallbackShare = ShareTarget()
     /// The running meeting's own values for the active layout, with Keep and Reset (R4.4).
     var meetingNotes = ForThisMeetingNotes.none
+    /// A meeting runs: it keeps the workspace it started with, so the switch is disabled (R26.4, R26.7).
+    var meetingLocked = false
     /// Where the editor opens, for the off-screen render (.context/lr). Nil in the app.
     var opensOn: (selection: UUID?, slot: LayoutSlot)?
     /// Draws the Add panel in place under the row, for the off-screen render.
@@ -231,6 +234,12 @@ struct LayoutPageContent: View {
                     cardStrip
                     // With a layout open, its description is the inspector's empty
                     // state; the caption here is only for None.
+                    if let note = WorkspaceSwitchRules.settingsSwitchNote(locked: meetingLocked) {
+                        Text(note)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if LayoutEditorRules.captionUnderCards(hasActiveLayout: WorkspaceSwitchRules.isOn(library)) {
                         Text(caption)
                             .font(.callout)
@@ -248,13 +257,21 @@ struct LayoutPageContent: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .help("Removes your workspaces and brings back the built-in ones.")
+                        .padding(.trailing, 8)
+                    // R26.7: the same switch as Home's, at the right of the header.
+                    Toggle(WorkspaceSwitchRules.switchTitle, isOn: arrangeBinding)
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .font(.callout)
+                        .disabled(!WorkspaceSwitchRules.switchEnabled(locked: meetingLocked))
+                        .help(WorkspaceSwitchRules.settingsSwitchNote(locked: meetingLocked) ?? WorkspaceSwitchRules.switchHelp)
                 }
             }
 
             // With None chosen the caption above already says it all: no second
             // set of starter buttons, no second Reset, no tall empty panel.
             // R26.5: with Arrange my windows off nothing is open; the caption under the cards says so.
-            if let template = library.active, WorkspaceSwitchRules.isOn(template) {
+            if let template = library.active, WorkspaceSwitchRules.showsEditor(on: WorkspaceSwitchRules.isOn(template)) {
                 Section {
                     editor(template)
                         .padding(.vertical, 4)
@@ -329,6 +346,18 @@ struct LayoutPageContent: View {
         } message: {
             Text(resetMessage)
         }
+    }
+
+    /// R26.7: the header switch. On goes back to the remembered workspace (a new one when none is saved); off is
+    /// Leave my windows alone. The editor folds away with it (the change of active resets it).
+    private var arrangeBinding: Binding<Bool> {
+        Binding(get: { WorkspaceSwitchRules.isOn(library) },
+                set: { on in
+                    withAnimation(anim) {
+                        library = on ? WorkspaceSwitchRules.turnedOnOrNew(library) : WorkspaceSwitchRules.turnedOff(library)
+                        resetEditorState()
+                    }
+                })
     }
 
     /// What a reset costs, in the person's terms.
@@ -809,6 +838,7 @@ struct LayoutPageContent: View {
             Text("SECOND")
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                 .tracking(0.8)
+                .foregroundStyle(Brand.link)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -832,7 +862,7 @@ struct LayoutPageContent: View {
             }
             addPanelSlot = addPanelSlot == target ? nil : target
         } label: {
-            Image(systemName: "plus")
+            Image(systemName: "plus").foregroundStyle(Brand.link)
         }
         .controlSize(.small)
         .help(MeetingViewPieces.enabled ? "Add the meeting, a view of it, chat or an app to this display" : "Add the meeting, chat or an app to this display")

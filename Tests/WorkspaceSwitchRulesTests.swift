@@ -118,4 +118,37 @@ final class WorkspaceSwitchRulesTests: XCTestCase {
         XCTAssertFalse(R.switchEnabled(locked: true))
         XCTAssertTrue(R.switchEnabled(locked: false))
     }
+
+    // Spec: studio-recording R26.7: Settings' switch turns on like Home's, but with none saved it makes one.
+    func testSettingsSwitchOnRestoresOrMakesAWorkspace() {
+        let (off, ids) = library(real: 2)
+        var remembered = off
+        remembered.lastRealID = ids[1]
+        XCTAssertEqual(WorkspaceSwitchRules.turnedOnOrNew(remembered).activeID, ids[1])
+        let (empty, _) = library(real: 0)
+        let made = WorkspaceSwitchRules.turnedOnOrNew(empty)
+        XCTAssertTrue(WorkspaceSwitchRules.isOn(made))
+        XCTAssertEqual(WorkspaceSwitchRules.pickable(made).count, 1)
+    }
+
+    // Spec: studio-recording R26.7: picking a card while off turns the switch on; deleting the selected one turns it off.
+    func testPickingTurnsOnAndDeletingTheSelectedTurnsOff() {
+        let (off, ids) = library(real: 2)
+        var lib = off
+        lib.select(ids[0])
+        XCTAssertTrue(WorkspaceSwitchRules.isOn(lib))
+        lib.delete(ids[0])
+        XCTAssertFalse(WorkspaceSwitchRules.isOn(lib))
+        XCTAssertNil(lib.lastRealID)
+    }
+
+    // Spec: studio-recording R26.7: the strip stays, the editor and its caption follow the switch; a meeting disables it.
+    func testSettingsLayoutFollowsTheSwitch() {
+        typealias R = WorkspaceSwitchRules
+        XCTAssertEqual(R.offCaption, "Off: Greenroom won't move any windows at start.")
+        XCTAssertTrue(R.showsEditor(on: true))
+        XCTAssertFalse(R.showsEditor(on: false))
+        XCTAssertEqual(R.settingsSwitchNote(locked: true), LayoutPanelRules.lockedNote)
+        XCTAssertNil(R.settingsSwitchNote(locked: false))
+    }
 }

@@ -118,4 +118,31 @@ enum WindowFrameRules {
         guard let settled else { return false }
         return abs(settled.minX - current.minX) > tolerance || abs(settled.maxY - current.maxY) > tolerance
     }
+
+    // MARK: Home is never narrower than its content (R25.7)
+
+    /// The width Home's window must be for `content` (its margins and column included), but never more
+    /// than the screen it is on: on a small screen the preview card shrinks instead (`fittedCardWidth`).
+    static func requiredHomeWidth(content: CGFloat, visible: NSRect?) -> CGFloat {
+        guard let visible else { return content }
+        return min(content, visible.width)
+    }
+
+    /// True when a Home window is narrower than its content needs (a restored frame from an older or
+    /// narrower run), or sits on no screen at all (its display was unplugged). With no known screens
+    /// there is nothing to judge the second by.
+    static func homeNeedsFix(_ frame: NSRect, requiredWidth: CGFloat, visibleFrames: [NSRect]) -> Bool {
+        if frame.width < requiredWidth - 1 { return true }
+        guard !visibleFrames.isEmpty else { return false }
+        return !visibleFrames.contains { !$0.intersection(frame).isNull && $0.intersection(frame).width >= 40 }
+    }
+
+    /// The frame that fixes it: at least `requiredWidth` wide, the top-left kept, then moved onto the
+    /// screen it mostly is on, or the first one when it is on none.
+    static func fixedHomeFrame(_ frame: NSRect, requiredWidth: CGFloat, visibleFrames: [NSRect]) -> NSRect {
+        var size = frame.size
+        size.width = max(frame.width, requiredWidth)
+        let visible = screen(of: frame, in: visibleFrames) ?? visibleFrames.first
+        return topLeftAnchored(on: frame, size: size, in: visible)
+    }
 }

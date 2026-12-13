@@ -36,6 +36,7 @@ Status: built.
 - R2.2. The island is Greenroom's place for in-meeting prompts (the waiting room toast, End Meeting for All). It is a non-activating glass panel, so the notice never activates the app or takes keyboard focus.
 - R2.3. Allow calls `grantLocalRecordingPrivilege`, Deny calls `denyLocalRecordingPrivilege`. The status log says what happened ("Allowed Ana to record", "Said no to Ana's request to record").
 - R2.4. The notice is the same wherever the controls are (Meeting window or the shrunk Bar), because the island does not depend on either.
+- R2.5. On a display without a notch the island is a floating pill and every state in it (starting, live, countdown, toast, prompt, a closed failure) has its row centred, equal room above and below, 16 pt at both ends, and its step ring sized to the text line (22 pt, not the notched island's 30). The notched island is unchanged. Rules: `NotchGeometry.rowInsets`, `ringDiameter(hasNotch:)` (tests `testPillCentresItsRowWithEqualTopAndBottom` and two more); look: `scripts/render/island.sh`.
 
 Status: built.
 

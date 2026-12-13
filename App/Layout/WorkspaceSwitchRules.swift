@@ -20,7 +20,7 @@ enum WorkspaceSwitchRules {
     static let offSymbol = "rectangle.split.2x1.slash"
     static let onSymbol = "rectangle.split.2x1"
     /// R26.5: what Settings says under the cards while the switch is off.
-    static let offCaption = "Arrange my windows is off, so Greenroom leaves your windows where they are. Pick a workspace to turn it on."
+    static let offCaption = "Off: Greenroom won't move any windows at start."
 
     /// A template that arranges windows: any but Leave my windows alone.
     static func isOn(_ template: LayoutTemplate?) -> Bool { template.map { $0.starter != LayoutLibrary.leaveAlone } ?? false }
@@ -65,6 +65,23 @@ enum WorkspaceSwitchRules {
         out.select(id)
         return out
     }
+
+    // MARK: Settings (R26.7)
+
+    /// Turning the switch on in Settings: the remembered or first workspace, else a new blank one, selected. Home
+    /// opens Settings instead, so this is the same "New workspace" flow.
+    static func turnedOnOrNew(_ library: LayoutLibrary) -> LayoutLibrary {
+        if let on = turnedOn(library) { return on }
+        var out = library
+        out.select(out.addBlank())
+        return out
+    }
+
+    /// The editor under the strip is open only while the switch is on (dependents fold away, never grey).
+    static func showsEditor(on: Bool) -> Bool { on }
+
+    /// The one line under the switch while a meeting runs, saying why it cannot be used.
+    static func settingsSwitchNote(locked: Bool) -> String? { locked ? LayoutPanelRules.lockedNote : nil }
 
     // MARK: The pop-out
 

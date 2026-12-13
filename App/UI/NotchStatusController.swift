@@ -573,6 +573,14 @@ private struct NotchPillView: View {
 
     private static let flareRadius: CGFloat = 11
 
+    /// A pill (no notch) centres its row between equal top and bottom room;
+    /// the notched island and an opened failure card keep it at the top.
+    private var centresRow: Bool {
+        let r = NotchGeometry.rowInsets(hasNotch: hasNotch, failureOpen: model.failureOpen && failed,
+                                        bodyHeight: 2, rowHeight: 1)
+        return r.top == r.bottom
+    }
+
     private var shapeOpacity: Double {
         if model.shown { return 1 }
         return hasNotch && !model.reduceMotion ? 1 : 0
@@ -596,9 +604,9 @@ private struct NotchPillView: View {
                 .id(rowKind)
                 .transition(.opacity)
                 .frame(height: NotchGeometry.bodySize(for: model.content, open: model.failureOpen).height,
-                       alignment: .top)
+                       alignment: centresRow ? .center : .top)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, NotchGeometry.rowInset)
         .frame(width: size.width, height: size.height, alignment: .top)
         .opacity(model.shown ? 1 : 0)
         .animation(model.reduceMotion ? .easeInOut(duration: 0.2)
@@ -697,7 +705,8 @@ private struct NotchPillView: View {
                 .font(.system(size: 13, weight: .medium))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                NotchRing(progress: progress, reduceMotion: model.reduceMotion)
+                NotchRing(progress: progress, reduceMotion: model.reduceMotion,
+                          diameter: NotchGeometry.ringDiameter(hasNotch: hasNotch))
                 if progress.cancellable {
                     Button { model.onCancelStart?() } label: {
                         Text("Cancel")
@@ -965,6 +974,7 @@ private struct NotchPillView: View {
 private struct NotchRing: View {
     let progress: NotchProgress
     let reduceMotion: Bool
+    var diameter: CGFloat = NotchGeometry.ringDiameter
     @State private var ticking = false
 
     var body: some View {
@@ -990,7 +1000,7 @@ private struct NotchRing: View {
             }
             .transaction { $0.animation = nil }
         }
-        .frame(width: 30, height: 30)
+        .frame(width: diameter, height: diameter)
         .animation(.easeOut(duration: 0.25), value: progress.fraction)
         .onChange(of: progress.settled) { old, new in
             guard new > old else { return }

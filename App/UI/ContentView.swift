@@ -94,6 +94,8 @@ struct ContentView: View {
     /// completion handlers of a superseded one do nothing.
     @State private var transitionToken = 0
     @State private var resizeGeneration = 0
+    /// Debounce for the Home width check (R25.7).
+    @State private var homeWidthCheck = 0
 
     private var onPage: Bool { !coordinator.mainPage.isHome }
 
@@ -215,6 +217,24 @@ struct ContentView: View {
                 seedingAspect = false
                 if let window = Self.window { Self.setHomeFixed(!onPage, window) }
             }
+            // The restored frame can land after the first pass (or the window not be there yet): look
+            // again once the launch has settled (R25.7).
+            for delay in [0.4, 1.2] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { enforceHomeWidth() }
+            }
+        }
+        // Whatever resizes the window, or moves it to another display, Home is checked once it has
+        // stopped (a debounce longer than the grow animation), so it is never narrower than its content.
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResizeNotification)) { note in
+            guard (note.object as? NSWindow) === Self.window else { return }
+            scheduleHomeWidthCheck()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification)) { note in
+            guard (note.object as? NSWindow) === Self.window else { return }
+            scheduleHomeWidthCheck()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            scheduleHomeWidthCheck()
         }
         // The things that change the window's height. All grow it DOWNWARD
         // from an anchored top edge, so nothing above the divider moves - see
@@ -801,6 +821,31 @@ struct ContentView: View {
             guard generation == resizeGeneration else { return }
             heldMinWidth = settledWidth
         }
+    }
+
+    /// R25.7: Home's window is never narrower than its content, wherever the frame came from (restored
+    /// from an older run, a display unplugged, a resize that did not finish). Pure maths in
+    /// WindowFrameRules; this only reads the window and applies the answer.
+    private func scheduleHomeWidthCheck() {
+        homeWidthCheck += 1
+        let token = homeWidthCheck
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+            guard token == homeWidthCheck else { return }
+            enforceHomeWidth()
+        }
+    }
+
+    private func enforceHomeWidth() {
+        guard !onPage, homePin == nil, pagePin == nil, let window = Self.window,
+              !window.styleMask.contains(.fullScreen), !window.isZoomed else { return }
+        let visible = (window.screen ?? NSScreen.main)?.visibleFrame
+        let content = WindowFrameRules.requiredHomeWidth(content: floorWidth, visible: visible)
+        let required = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: content, height: 10)).width
+        let screens = NSScreen.screens.map(\.visibleFrame)
+        guard WindowFrameRules.homeNeedsFix(window.frame, requiredWidth: required, visibleFrames: screens) else { return }
+        window.setFrame(WindowFrameRules.fixedHomeFrame(window.frame, requiredWidth: required, visibleFrames: screens),
+                        display: true)
+        heldMinWidth = floorWidth
     }
 
     private func resizeWindow(animated: Bool, returningHome: Bool = false, previewChange: Bool = false,

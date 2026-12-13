@@ -55,7 +55,7 @@ enum MeetingShrinkTip {
 
     /// The tip's words; `shortcut` is the bound combination's glyphs, empty if cleared.
     static func message(shortcut: String) -> String {
-        let base = "Make the meeting smaller to get back to your slides."
+        let base = "Shrink the meeting to the Bar to get back to your slides."
         return shortcut.isEmpty ? base : base + " " + shortcut
     }
 }

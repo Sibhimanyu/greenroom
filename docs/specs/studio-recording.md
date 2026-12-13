@@ -676,6 +676,15 @@ Owner: the preview header gets a small switch so Home can show what the MEETING 
   (`ProgramCompositor.overlayPreviewFrame`), after moderation exactly as the recording would (approve-first holds, hidden, filter),
   and no chip. Pure and tested: `OverlayDemoRules`, `OverlayPreviewSource` (`OverlayDemoRulesTests`). Render: `scripts/render/preview-modes.sh`
   (`recording-my-stage-chat*.png`, `*-live-comments*.png`, `*-reactions-only.png`, sample data only).
+- R25.7. Home's window is never narrower than its content (owner, 2026-12-13: after a relaunch the preview card and the mic bar ran
+  past the right edge, corners cut). (a) Whatever the window's frame came from (restored from an older run, a resize that did not
+  finish, a display unplugged), Home checks it once the window has stopped moving (launch +0.4 s and +1.2 s, every resize, every
+  screen change): narrower than `floorWidth` (the card shown or hidden), or on no screen, and it is widened to it, the top-left
+  kept, then moved onto a screen (`WindowFrameRules.homeNeedsFix` / `fixedHomeFrame`). Never wider than the screen
+  (`requiredHomeWidth`). Pages, full screen and a zoomed window are left to their own rules. A first launch with no saved frame
+  is already the right width and untouched. (b) The card is at most its natural width and takes what is left beside the column in a
+  tight window (`layoutPriority`), the picture scaling down inside it, so it can never overflow. Tests: `WindowFrameRulesTests`.
+  Root cause not reproduced live; see the commit message.
 
 Status (2026-12-13, P23): built, check.sh green; renders `.context/preview-modes/`; not tried live (the plain camera and the
 screen pictures need a running preview with a camera). The camera drag and the outlines now live under Recording / My stage.
@@ -697,6 +706,14 @@ screen pictures need a running preview with a camera). The camera drag and the o
 - R26.5. Settings > Workspaces while off: the strip shows the real workspaces with none selected, the caption says "Arrange my
   windows is off ..." and no editor is open; picking a card selects it and so turns the switch on. Switching off from Home while a
   workspace is open in Settings closes the editor (the existing reset on a change of active).
+- R26.7. Settings > Workspaces has the same "Arrange my windows" switch at the right of the "At start" header (Reset to defaults sits
+  to its left). Off: Leave my windows alone is active, no card is selected, the strip stays, the caption reads "Off: Greenroom won't
+  move any windows at start." and the editor folds away. Picking a card turns it on and selects it; turning it on restores
+  `lastRealID` (else the first saved), and with none saved makes a new workspace (Home opens Settings for that). Deleting the selected
+  workspace leaves the switch off. While a meeting runs the switch is disabled with the line "A meeting runs the workspace it started
+  with. ..." (picking a card still sets the next start's workspace). Home and Settings read and write the one library, so they agree.
+  The display labels (MAIN DISPLAY, SECOND) and the + glyphs use `Brand.link`, never the lime. Pure: `turnedOnOrNew`, `showsEditor`,
+  `settingsSwitchNote`; view: `LayoutPageContent`.
 - R26.6. Every user-visible word "layout(s)" in the app is "workspace(s)": Home tile and pop-out, Settings tab and rows, menu bar,
   shortcut names, setup guide, tooltips, accessibility labels, toasts, undo names and log lines. Swift types, files, saved keys and
   tab ids keep "layout". The public website docs/ is left alone. (Video layout in the Meeting window is Zoom's gallery layout and

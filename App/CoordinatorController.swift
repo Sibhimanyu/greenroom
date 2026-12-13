@@ -1111,7 +1111,7 @@ final class CoordinatorController: ObservableObject {
     func setLiveCameraState(_ state: CameraState) { changeSetup(.cameraState(state)) }
     /// Puts the camera state in use on the stage and the bubble: whether everyone sees
     /// the camera (`cameraIsOff`) and whether it shows on this screen.
-    private func applyCameraStateLive() {
+    func applyCameraStateLive() {
         presenceBubbleHidden = PresenceVisibility.bubbleStartsHidden(state: cameraState)
         if stage != nil, sceneInUse || isRunning {
             if cameraRuns {
@@ -2102,15 +2102,7 @@ final class CoordinatorController: ObservableObject {
         wireDrawing()
         observeCameraDevices()   // R36: a camera that goes or comes back is seen at once
         // R39.1: a phone that connects is one more camera; one that goes while it is the second camera says so once.
-        wifiCamera.onAvailabilityChange = { [weak self] in
-            guard let self else { return }
-            if !self.wifiCamera.isPhoneConnected, Camera2Rules.isWifiPhone(self.camera2UID) {
-                let note = WifiCamRules.lostLine(name: self.wifiCamera.lastName ?? "The phone")
-                self.cameraSlotNotice = note
-                self.log(note)
-            }
-            self.syncCamera2()
-        }
+        wifiCamera.onAvailabilityChange = { [weak self] in self?.phoneAvailabilityChanged() }
         // Own-apps credentials are in but no identity is stored yet: ask once, in the background.
         if zoomAccount == nil && ownS2SComplete && !zoomUser.isSignedIn {
             Task { @MainActor [weak self] in self?.refreshZoomAccount() }

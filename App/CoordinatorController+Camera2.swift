@@ -21,17 +21,12 @@ extension CoordinatorController {
         cameraDirectorSettings.cameraUIDs.first { available.contains($0) } ?? LocalDeviceResolver.physicalCameraUID()
     }
 
-    /// R34.1: the cameras Settings > Studio lists for Camera 2.
+    /// R34.1: the cameras Settings > Studio lists for Camera 2. R42: a connected phone is among `availableCameras()`.
     var camera2Choices: [LocalDeviceResolver.Camera] {
         let cameras = LocalDeviceResolver.availableCameras()
         let ids = Camera2Rules.choiceIDs(available: cameras.map(\.id), main: mainCameraUID(available: cameras.map(\.id)),
                                          switchList: cameraDirectorSettings.cameraUIDs, switchEnabled: cameraDirectorSettings.enabled)
-        var choices = cameras.filter { ids.contains($0.id) }
-        // R39.1: a connected phone is one more camera, last in the list.
-        if let phone = wifiCamera.sourceForList(owner: Self.ownerFirstName) {
-            choices.append(LocalDeviceResolver.Camera(id: phone.id, name: phone.name, isBuiltIn: false, kind: .phoneOverWiFi))
-        }
-        return choices
+        return cameras.filter { ids.contains($0.id) }
     }
 
     /// R39.1: the Mac user's first name, for "Sibhi's iPhone (Wi-Fi)"; empty when unknown.
@@ -64,6 +59,15 @@ extension CoordinatorController {
     /// R36.1: Home's Camera 1 picks go through here after the choice is saved: if the camera just chosen is Camera 2, Camera 2
     /// becomes None and one line says so.
     func camera1Picked(_ uid: String) {
+        let phoneWasMain = PhoneCameraFeed.shared.route == .stage
+        defer {
+            // R42.2: choosing the phone as the main camera, or leaving it, takes effect at once (the Stage opens or lets go
+            // of its input), even mid-meeting. Other cameras keep their own rule (a change waits for the next Start).
+            if uid == Camera2Rules.wifiPhoneUID || phoneWasMain {
+                if stage != nil, sceneInUse || isRunning { applyCameraStateLive() }
+                syncCamera2()
+            }
+        }
         let pick = CameraSourceRules.pick(uid, for: .camera1, camera1: uid, camera2: camera2UID,
                                           nameOf: { LocalDeviceResolver.cameraName(uid: $0) })
         cameraSlotNotice = pick.notice
@@ -105,6 +109,8 @@ extension CoordinatorController {
         camera2Relay.set(program: program, meeting: cameraOnlyCompositor)
         // R40.1: the follower runs only while a look with a following second-camera box can be drawn.
         program?.setFollowSpeaker(uid != nil && shotLibrary.hasFollowingSecondCamera)
+        // R42.2: where the phone's pictures go: the Stage while it is the main camera, else the second-camera relay.
+        PhoneCameraFeed.shared.setRoute(PhoneCameraRules.route(mainIsPhone: phoneIsMainCamera, secondIsPhone: Camera2Rules.isWifiPhone(uid)))
         guard let uid else { reportWifiCameraInUse(false); stopCamera2(); return }
         var previewed: [Shot] = []
         if program != nil, directorPanelOpen {

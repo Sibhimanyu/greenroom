@@ -3,7 +3,7 @@
 //  Greenroom
 //
 //  Settings -> Devices: the hardware Greenroom uses and how it records.
-//  Cameras (cards, the second-camera cut and its aim), the microphone, the
+//  Camera (one list of cameras with Main / In use / Use, "Add a phone", the facing switch; R42.1), the microphone, the
 //  Recording rows (the meeting's audio, each person's voice, the countdown; studio-recording R37 took the rest
 //  out) and "Other apps' recordings". Moved here from the
 //  Webcam tab unchanged: same controls, same defaults keys.
@@ -15,7 +15,7 @@ struct DevicesSettingsTab: View {
 
     var body: some View {
         Form {
-            Section("Camera") { CameraSwitchSection() }
+            Section("Camera") { DevicesCameraSection() }   // R42.1: the one camera list, and "Add a phone"
             Section("Microphone") { MicrophoneSection() }
             Section("Recording") {
                 VStack(alignment: .leading, spacing: 2) {

@@ -824,8 +824,8 @@ layout. And Record mode should also have the recording studio to set up how the 
 
 - R36.1. **Camera sources and slots** (pure: `CameraSourceRules`, tested `CameraSourceRulesTests`). One list of
   **camera sources**: every video device (built-in, Continuity iPhone, USB, Desk View, `.deskViewCamera` added to the
-  discovery) as `LocalDeviceResolver.cameraSources()`, plus the placeholder kind `phoneOverWiFi` and the protocol
-  `CameraSourceProvider`, which the list can hold and hides until a provider exists (none does). Two **camera slots**:
+  discovery) as `LocalDeviceResolver.cameraSources()`, plus the kind `phoneOverWiFi` (a paired phone, R42: it is listed by `LocalDeviceResolver.availableCameras()` while connected) and the protocol
+  `CameraSourceProvider`. Two **camera slots**:
   Camera 1 (today's main camera: the first chosen camera that is plugged in, else the Mac's own) and Camera 2 (R34's
   choice, now usable anywhere: the meeting camera, any shot). The same device never fills both: Camera 2's picker
   does not list Camera 1's device (nor, while switching is on, the switch cameras, R34.1); picking for Camera 1 the
@@ -886,9 +886,8 @@ contract (URLs, messages, frame header) is `.context/wificam/PROTOCOL.md`; the p
   (`Camera2Rules.wifiPhoneUID`, "greenroom.wifi-phone") and kind `phoneOverWiFi` with a `CameraSourceProvider`
   (`WifiPhoneProvider`): while a phone is connected, Settings > Studio's Cameras row has one more card named
   `WifiCamWire.cardName` ("Sibhi's iPhone (Wi-Fi)"), no live thumbnail (the symbol), and Home's second-camera picker lists it.
-  Not connected, no card. A phone is a second camera only (the Stage films the main camera from a device on this Mac;
-  `WifiCamRules.canBeMainCamera`): its "Use" never asks which to replace and right-click offers "Disconnect" (drops the
-  phone) beside "Stop using", never "Make main". The saved second-camera choice is kept while the phone is away
+  Not connected, no card. **Superseded by R42.2:** a phone can be the main camera too (it was a second camera only here);
+  right-click offers "Disconnect" (drops the phone) beside "Make main" and "Stop using". The saved second-camera choice is kept while the phone is away
   (`effectiveUID(wifiConnected:)` is nil, so a look that needs it says "Needs a second camera" and the meeting camera falls
   back per R36.2); it counts again when the phone reconnects. Going while it is the second camera: one line
   (`WifiCamRules.lostLine`, log and the Home pop-out notice). Its pictures take the same relay as a Mac camera
@@ -899,13 +898,13 @@ contract (URLs, messages, frame header) is `.context/wificam/PROTOCOL.md`; the p
   `http://<ip>:<http>/?k=<token>&s=<https>`. The token is 32 random bytes, base64url, compared in constant time, replaced
   by "New code" (which drops the phone), kept until then. The address follows a network change (NWPathMonitor). Status:
   built, tested (pure parts); the network side was exercised with a script over loopback, not with a phone.
-- R39.3. A last list row, "+ Add a phone" (Brand.link), ends the Cameras list on Settings > Studio and opens a sheet: the QR code
+- R39.3. **Moved by R42.1: the "+ Add a phone" row now ends the camera list on Settings > Devices > Camera, not Settings > Studio.** A last list row, "+ Add a phone" (Brand.link), opens a sheet: the QR code
   (CoreImage, redrawn at whole pixels, about 180 pt, black on white so it scans in dark mode), the address in words, a status
   line ("Waiting for a phone...", "Connected: iPhone · 1920x1080 · 30 fps", "Phone stopped sending", or the reason the
   server could not start), a "New code" button, and "Phone and Mac must be on the same wifi. The phone shows a warning
   the first time: tap Show Details, then visit the website." The sheet closes by itself when a phone connects (its row
   appears). Status: built; not looked at live.
-- R39.4. The server listens (`WifiCamRules.shouldListen`) while the phone is the saved second camera (from launch, so a
+- R39.4. The server listens (`WifiCamRules.shouldListen`) while the phone is the saved second camera or the saved main camera (R42.2; from launch, so a
   dropped phone can come back), while the "Add a phone" sheet is open, and while a phone is connected; otherwise it stops and
   lets go of the last picture. Network.framework `NWListener`s (HTTP; TLS for HTTPS and the socket). The HTTP request reader and the RFC 6455
   server (handshake, masked frames, 16/64-bit lengths, fragments, ping/pong, close, 8 MB cap) are hand-written pure files
@@ -1053,7 +1052,7 @@ stays; only where and how it is set changes. Pure: `StudioPageRules` (`CameraCar
   camera** and **second camera** (or the device's own name) where it said Camera 1 and Camera 2, **the meeting sees** where it
   said Meeting camera. Swift types and saved ids keep their names (`Shot`, `ShotDesign`, `camera1`, `camera2UID`, `meetingCameraDesignID`).
   Built-in look names: "Me + Camera 2" is now "Two cameras", "Camera 2" is "Second camera". The role titles are "Main camera" and "Second camera".
-- R38.2. **Cameras.** A compact list, no previews (owner, 2026-12-13: no camera is opened by this page): one row per connected camera, an SF Symbol for its kind, its device name, and at the right a capsule or a link. "+ Add a phone" (R39.3) is the last row. Each camera is named by its device. Up to two are in use: the main camera (slot 1, the one the meeting sees by default; badge
+- R38.2. **Cameras.** (**The list now lives in Settings > Devices > Camera, R42.1; Settings > Studio no longer has it.**) A compact list, no previews (owner, 2026-12-13: no camera is opened by this page): one row per connected camera, an SF Symbol for its kind, its device name, and at the right a capsule or a link. "+ Add a phone" (R39.3) is the last row. Each camera is named by its device. Up to two are in use: the main camera (slot 1, the one the meeting sees by default; badge
   "Main", or "In use" when only one camera is connected) and the second camera (slot 2, badge "In use"). A row not in
   use shows "Use": it takes the free slot; with two in use it asks (a small popover listing the two) which to replace;
   replacing the main camera makes the new one the main camera. Right-click: "Make main" (on the second camera; the two swap),
@@ -1087,6 +1086,69 @@ stays; only where and how it is set changes. Pure: `StudioPageRules` (`CameraCar
 - R38.9. **One dock tile name.** Home's dock tile is **Studio** in meeting mode (was Recording) and in Record mode, with the same icon, header and accessibility label, matching Settings > Studio and the Studio panel. Green fill still means "start recording with the meeting" in meeting mode; Record mode has no such state, so no fill. Tests `StudioStartRulesTests`.
 - Status: see P30.
 
+### R42. Cameras live in Settings > Devices; a phone is a normal camera (owner, 2026-12-13)
+
+Owner: "Adding a phone should not be done through Studio. It should be done through Devices. I should be able to add a
+device from there, like a device camera. Once I add it there, I should be able to use that camera even from the Home screen
+pane as a normal camera as well." Pure: `PhoneCameraRules` (tests `PhoneCameraRulesTests`); `CameraCardRules` is reused.
+
+- R42.1. **One camera list, in Settings > Devices > Camera** (`DevicesCameraSection`, plain-value `DevicesCameraContent`). One row
+  per camera: a kind symbol, the device name, "Main" / "In use" or the "Use" link; right-click Make main / Stop using /
+  Disconnect (a phone). The last row is "+ Add a phone" (Brand.link) and opens the QR pairing sheet (`PhonePairingSheet`, the
+  R39.3 panel plus "One phone at a time"). The old camera cards of `CameraSwitchSection` are gone (one list, no duplicates);
+  what still matters stays under the list: "Switch to the camera you are facing" (only with two cameras on this Mac; the gauge,
+  delay and transition fold away when it is off). While it is on, right-click a Mac camera for "Add to / Leave out of the
+  switching" and "Aim this camera" (the old per-card Aim and numbers). The Studio page has no cameras list any more (that
+  page is rewritten elsewhere); `R38.2` and `R39.3` say so.
+- R42.2. **A phone is a normal camera.** While connected it is one more entry of `LocalDeviceResolver.availableCameras()`
+  (`PhoneCameraFeed.shared.phoneName`, last in the list), so Devices, Home, the Look summary and the Stage's choice of main
+  camera all see it like a USB camera. It can be the main camera (slot 1), the second camera (slot 2) or neither
+  (`CameraCardRules.use` no longer special-cases it; `WifiCamRules.canBeMainCamera` is always true). **How it feeds the Stage:**
+  when it is the main camera the Stage's `syncCameras` makes a phone-backed `CutoutPublisher(phoneSlot:)` (no AVCaptureSession, no
+  camera permission) instead of a device one, and registers it with `PhoneCameraFeed.setStageReceiver`; every decoded BGRA
+  buffer from `WifiCamDecoder` goes `WifiCameraModel.offer` -> `PhoneCameraFeed.send` -> `CutoutPublisher.submit` (one picture at a
+  time; a late one is dropped, never queued) -> the same `process` as a Mac camera (Vision cutout, blur, image background) ->
+  `StageInputBoard.setCamera` -> the Stage's render. So Zoom (the plain camera), the recording and the looks (cutout, shapes,
+  backgrounds, mirror) work on it. Orientation: the page sends the browser's rotation-correct, unmirrored picture, the same as an
+  AVCapture frame, so the mirror setting applies downstream exactly as for a Mac camera; the size is whatever the phone sends (a
+  portrait picture is fitted by the Stage as for any camera). **Staleness:** `StageInputBoard.snapshot()` drops the phone's
+  picture once it is older than `PhoneCameraRules.staleAfter` (2 s), so the meeting shows no camera rather than a frozen frame.
+  The route (`PhoneCameraRules.route`) sends pictures to the Stage while it is the main camera, to the second-camera relay
+  (R39) while it is the second, nowhere otherwise; main wins. The server listens while the phone is the saved main camera, the
+  saved second camera, the pairing sheet is open, or a phone is connected (`WifiCamRules.shouldListen(mainChoices:)`). The
+  "inUse" message is on while the Stage films it as the main camera (`reportWifiCameraInUse`) or a second-camera look needs it.
+  Choosing or leaving the phone as the main camera applies at once, even mid-meeting (`camera1Picked` re-applies the Stage's
+  cameras); other cameras keep the old rule (a change waits for the next Start). Status: built, tested (pure parts); **not tried
+  with a real phone** (the live H.264 path into the Stage, the Vision cutout on a phone picture, the mid-meeting swap).
+- R42.3. **Home's Camera pop-out lists the paired phone** (`HomeView.refreshDevices` follows the phone connecting or going).
+  Choosing it there makes it the main camera (same `cameraDirectorSettings` and `camera1Picked` as any camera); the second-camera
+  list offers it too. One source of truth: the same slots, the same list.
+- R42.4. **Trivial states.** (a) The phone goes while it is the main camera: it leaves the camera list, the main camera
+  resolves to the next chosen camera that is there, else the Mac's own (`CameraSourceRules.effectiveCamera1`), the Stage is
+  re-applied, and one line says it (log, the pop-out notice and, in a meeting, a toast; `PhoneCameraRules.lostMainLine`: "...
+  disconnected. Using <camera> until it connects again."). The saved choice is kept: when the phone reconnects it is the main
+  camera again, with one line (`backMainLine`). A phone that stops sending while still connected shows no picture after 2 s, and
+  the server drops it after 10 s, which takes the same fall back. (b) The phone is the saved main camera and a meeting starts
+  before it connects: the meeting starts on the fallback camera and the server is already listening (from launch); when the phone
+  connects the Stage switches to it live. (c) No phone ever added: the list is just the Mac's cameras and "+ Add a phone". (d)
+  Two phones: one at a time, a second takes over from the first; the sheet says so. (e) Both slots: impossible: picking the phone
+  as main empties the second slot when it was the phone (`CameraSourceRules.pick`), `Camera2Rules.effectiveUID` never counts a
+  phone that is the main camera, and the second-camera list leaves the main camera out.
+- R42.5. This section replaces R39's "second camera only" lines (R36.1/R38.2/R39.1/R39.3 are annotated above).
+- R42.6. **Home's Camera pop-out, simplified (owner, 2026-12-13: "the meeting sees two cameras does not make sense").** (a) The
+  "The meeting sees" row is gone from Home: from Home's point of view the meeting sees the main camera. The look the meeting
+  sees (`meetingCameraDesignID`, R36.2) is set only in Settings > Studio (the looks gallery's right-click "Show this to the
+  meeting"); when one is saved, one quiet line shows under the lists, "The meeting sees: <look> . Change in Settings" (and R36.2's
+  fallback sentence under it while it holds); with the plain main camera nothing shows. (b) The main camera list shows every
+  camera, the chosen one too, with a check, and the paired phone; it shows up to six rows before it scrolls (an unstable sort could
+  leave the built-in camera at the bottom, hidden by the four-row scroll; the list is now built-in first, then the order found).
+  (c) The second camera is a list in the same style (a "None" row first, a check on the chosen one), never offering the main
+  camera. (d) States: one camera only: no Second camera section and no facing switch; camera off: everything below the switch
+  folds away; no phone paired: nothing about phones in the lists (pairing is in Settings > Devices). Pure:
+  `PhoneCameraRules.mainRows/secondRows/showsSecondSection/meetingSeesLine/showsFacingSwitch`.
+- Not done: Aim for a phone (it is not a device on this Mac), the phone as one of the cameras the facing switch cuts between,
+  Bonjour, a second phone at once.
+
 ## Phases
 
 | Phase | Delivers | Status |
@@ -1116,6 +1178,7 @@ stays; only where and how it is set changes. Pure: `StudioPageRules` (`CameraCar
 | P25 | The shot editor: shot designs made of roles, drawn by the program, edited in Settings > Studio > Shots. R33 | built 2026-12-13, check.sh green; renders `.context/shot-editor/`; **not tried live**. Pure: `ShotDesign` (model, `ShotLibrary`, `ShotDesignRules`), `ShotEditorRules`; drawing `ShotDrawing.designPicture`, `OverlayDrawing` regions; views `App/UI/ShotEditor/` |
 | P31 | Phone over wifi: the phone page, the server, a connected phone as a camera card, "Add a phone". R39 | built 2026-12-13, check.sh green; pure parts tested; **not tried with a phone** |
 | P32 | Follow the speaker: framing rules, Vision detection, a per-box option on second-camera boxes. R40 | built 2026-12-13, check.sh green; **not tried live** |
+| P33 | Cameras live in Settings > Devices; a phone is a normal camera (main or second, from Devices or Home); Home's Camera pop-out lists, never a "The meeting sees" picker. R42 | built 2026-12-13, check.sh green; render `.context/devices-cameras.png` (`scripts/render/devices-cameras.sh`); pure parts tested; **not tried with a real phone**. Pure: `PhoneCameraRules`; app: `PhoneCameraFeed`, `CutoutPublisher(phoneSlot:)`, `DevicesCameraSection` |
 | P28 | Camera sources and slots, the meeting camera, Record-mode Studio. R36 | R36.1 to R36.3 built 2026-12-13, check.sh green; renders `.context/cameras/`; **not tried live** (needs two cameras, a meeting and a take). Pure: `CameraSourceRules`, `MeetingCameraRules`, `RecordModeRules` |
 | P27 | The Studio panel is a switcher: Next and Recording monitors, Cut, Fade, Auto, Back, smart queue, key map, On the recording. R35 | built 2026-12-13, check.sh green; renders `.context/studio-panel/`; **not tried live**. Pure: `SwitcherRules`; views `RecordingPanelView`/`RecordingPanelController`; program `setShot(fadeSeconds:)` |
 | P29 | Fewer recording settings: three rows left in Devices > Recording, auto-record moves to Settings > Studio. R37 | built 2026-12-13, check.sh green; renders `.context/settings-trim/` |

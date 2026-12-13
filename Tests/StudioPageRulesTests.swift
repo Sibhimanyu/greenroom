@@ -225,15 +225,16 @@ final class StudioPageRulesTests: XCTestCase {
         }
     }
 
-    // Spec: studio-recording R39.1
-    func testAPhoneCardTakesTheSecondSlotAndNeverTheMain() {
+    // Spec: studio-recording R42.2 (a phone is a normal camera: it can be the main camera too)
+    func testAPhoneCardUsesTheSlotsLikeAnyCamera() {
         let wifi = CameraSource(id: Camera2Rules.wifiPhoneUID, name: "Sibhi\u{2019}s iPhone (Wi-Fi)", kind: .phoneOverWiFi)
         let slots = CameraSlots(main: "mac", second: "desk")
-        XCTAssertEqual(CameraCardRules.use(wifi.id, slots: slots), .becomeSecond, "no popover: it can only be the second camera")
-        XCTAssertEqual(CameraCardRules.use(wifi.id, slots: CameraSlots(main: nil, second: nil)), .becomeSecond)
+        XCTAssertEqual(CameraCardRules.use(wifi.id, slots: slots), .askReplace(main: "mac", second: "desk"))
+        XCTAssertEqual(CameraCardRules.use(wifi.id, slots: CameraSlots(main: nil, second: nil)), .becomeMain)
         let with = CameraSlots(main: "mac", second: wifi.id)
-        XCTAssertFalse(CameraCardRules.canMakeMain(wifi.id, slots: with))
-        XCTAssertFalse(CameraCardRules.canStopUsing("mac", slots: with), "the phone cannot take over as the main camera")
+        XCTAssertTrue(CameraCardRules.canMakeMain(wifi.id, slots: with))
+        XCTAssertEqual(CameraCardRules.makingMain(wifi.id, slots: with), CameraSlots(main: wifi.id, second: "mac"), "the slots stay distinct")
+        XCTAssertTrue(CameraCardRules.canStopUsing("mac", slots: with))
         XCTAssertTrue(CameraCardRules.canStopUsing(wifi.id, slots: with))
         let cards = CameraCardRules.cards(sources: [mac, wifi], slots: with)
         XCTAssertEqual(cards.map(\.badge), ["Main", "In use"])

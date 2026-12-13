@@ -104,6 +104,7 @@ final class CutoutPublisher: NSObject {
     /// Only while this is the one camera the stage holds; with several, the
     /// CameraDirector decides which one shows.
     func setAllowsStandIn(_ allowed: Bool) {
+        guard !isPhone else { return }
         controlQueue.async { [self] in
             guard allowsStandIn != allowed else { return }
             allowsStandIn = allowed
@@ -162,6 +163,32 @@ final class CutoutPublisher: NSObject {
         applyPreferredDevice()
         guard !attachedVideoInputs.isEmpty else { return nil }
         watchDevices()
+    }
+
+    /// R42.2: a phone's decoded pictures instead of a capture device (`PhoneCameraFeed`). No session is ever opened; the
+    /// pictures arrive through `submit` and take the same cutout, shape and background path as a camera's.
+    init(phoneSlot slot: Int, removesBackground: Bool) {
+        self.uid = Camera2Rules.wifiPhoneUID
+        self.slot = slot
+        self._removesBackground = removesBackground
+        self.isPhone = true
+        super.init()
+        segmentation.qualityLevel = .balanced
+        segmentation.outputPixelFormat = kCVPixelFormatType_OneComponent8
+    }
+
+    private var isPhone = false
+    private var phoneBusy = false   // under `lock`
+
+    /// R42.2: one decoded phone picture (any queue). Dropped, never queued, while the last one is still being worked on.
+    func submit(_ buffer: CVPixelBuffer) {
+        guard isPhone else { return }
+        let skip = lock.withLock { () -> Bool in if phoneBusy { return true }; phoneBusy = true; return false }
+        if skip { return }
+        queue.async { [self] in
+            autoreleasepool { process(buffer, pts: CMClockGetTime(CMClockGetHostTimeClock())) }
+            lock.withLock { phoneBusy = false }
+        }
     }
 
     deinit {

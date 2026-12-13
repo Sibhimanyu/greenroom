@@ -171,7 +171,7 @@ enum LookBadge: Equatable {
 
 /// R38.3: what the right-click menu of a look can do.
 enum LookAction: Equatable, CaseIterable {
-    case startHere, showToMeeting, duplicate, rename, delete, reset, moveLeft, moveRight
+    case startHere, duplicate, rename, delete, reset, moveLeft, moveRight
 }
 
 struct LookMenuItem: Equatable {
@@ -242,16 +242,9 @@ enum LookGalleryRules {
     /// R41.3: the right-click menu of a scene card. Delete shows for custom scenes only, Reset only for edited built-ins; the
     /// other rows always show and say why when they cannot be used. Clicking the card is what makes it the one a
     /// recording starts on, so there is no "start here" row any more.
-    static func menu(for design: ShotDesign, library: ShotLibrary, startsHere: String, meetingSees: String?) -> [LookMenuItem] {
+    /// R48: scenes are for the recording only, so there is no "Show this to the meeting" row.
+    static func menu(for design: ShotDesign, library: ShotLibrary, startsHere: String) -> [LookMenuItem] {
         var items: [LookMenuItem] = []
-        let isMeeting = design.id == meetingSees
-        if isMeeting {
-            items.append(LookMenuItem(action: .showToMeeting, title: "Stop showing this to the meeting", enabled: true, reason: nil))
-        } else {
-            let ok = canShowToMeeting(design)
-            items.append(LookMenuItem(action: .showToMeeting, title: "Show this to the meeting", enabled: ok,
-                                      reason: ok ? nil : notForMeetingReason))
-        }
         items.append(LookMenuItem(action: .duplicate, title: "Duplicate", enabled: true, reason: nil))
         let builtIn = ShotBuiltIns.isBuiltIn(design.id)
         items.append(LookMenuItem(action: .rename, title: "Rename\u{2026}", enabled: !builtIn,

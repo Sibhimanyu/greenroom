@@ -79,9 +79,6 @@ enum StudioSettingsRules {
 enum RecordLiteRules {
     static let tileLabel = "Scenes"
 
-    /// R18.10: one compact link to the camera's look, only with share on (it is the plain full frame otherwise).
-    static func showsCameraLookLink(sharing: Bool) -> Bool { StudioSettingsRules.showsCameraLook(sharing: sharing) }
-
     static func headerValue(shot: StartingShot) -> String { shot.title }
 
     static func summary(autoRecord: Bool, shot: StartingShot) -> String {

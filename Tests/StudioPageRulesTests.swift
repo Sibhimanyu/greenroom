@@ -128,29 +128,23 @@ final class StudioPageRulesTests: XCTestCase {
     // Spec: studio-recording R38.3
     func testTheMenuByKindOfLook() {
         let lib = ShotLibrary(saved: [custom("custom-a", [.camera1, .camera2]), custom("custom-b", [.camera1, .share])])
-        let builtIn = LookGalleryRules.menu(for: ShotBuiltIns.design(ShotBuiltIns.myStageID)!, library: lib, startsHere: ShotBuiltIns.myStageID, meetingSees: nil)
+        let builtIn = LookGalleryRules.menu(for: ShotBuiltIns.design(ShotBuiltIns.myStageID)!, library: lib, startsHere: ShotBuiltIns.myStageID)
         // Spec: studio-recording R41.3 (clicking the card starts recordings there; the menu has moves instead)
-        XCTAssertEqual(builtIn.map(\.action), [.showToMeeting, .duplicate, .rename, .moveLeft, .moveRight])
-        XCTAssertFalse(builtIn[0].enabled)
-        XCTAssertEqual(builtIn[0].reason, "Only scenes made of cameras can go to the meeting.")
-        XCTAssertFalse(builtIn[2].enabled, "built-ins keep their names")
+        XCTAssertEqual(builtIn.map(\.action), [.duplicate, .rename, .moveLeft, .moveRight], "R48: no 'Show this to the meeting'")
+        XCTAssertFalse(builtIn[1].enabled, "built-ins keep their names")
 
-        let cameras = LookGalleryRules.menu(for: lib.design("custom-a")!, library: lib, startsHere: ShotBuiltIns.myStageID, meetingSees: nil)
-        XCTAssertEqual(cameras.map(\.action), [.showToMeeting, .duplicate, .rename, .delete, .moveLeft, .moveRight])
+        let cameras = LookGalleryRules.menu(for: lib.design("custom-a")!, library: lib, startsHere: ShotBuiltIns.myStageID)
+        XCTAssertEqual(cameras.map(\.action), [.duplicate, .rename, .delete, .moveLeft, .moveRight])
         XCTAssertTrue(cameras.allSatisfy(\.enabled))
-
-        let shown = LookGalleryRules.menu(for: lib.design("custom-a")!, library: lib, startsHere: "custom-a", meetingSees: "custom-a")
-        XCTAssertEqual(shown[0].title, "Stop showing this to the meeting")
-        XCTAssertTrue(shown[0].enabled)
     }
 
     // Spec: studio-recording R38.3
     func testAnEditedBuiltInCanBeReset() {
         var edited = ShotBuiltIns.design(ShotBuiltIns.sideBySideID)!
         edited.name = "Side by side"
-        edited.boxes[0].radius = 0.5
+        edited.boxes[0].nameChip = false
         let lib = ShotLibrary(saved: [edited])
-        let items = LookGalleryRules.menu(for: lib.design(edited.id)!, library: lib, startsHere: ShotBuiltIns.myStageID, meetingSees: nil)
+        let items = LookGalleryRules.menu(for: lib.design(edited.id)!, library: lib, startsHere: ShotBuiltIns.myStageID)
         XCTAssertTrue(items.map(\.action).contains(.reset))
         XCTAssertFalse(items.map(\.action).contains(.delete), "a built-in is never deleted")
         XCTAssertTrue(LookGalleryRules.cards(library: lib, startsHere: "x", meetingSees: nil, secondCameraInUse: true, othersInMeeting: nil)
@@ -170,8 +164,8 @@ final class StudioPageRulesTests: XCTestCase {
 
     // Spec: studio-recording R38.3
     func testTheProgramStartsOnTheStartingLook() {
-        let a = custom("custom-a", [.camera1, .camera2])
-        let lib = ShotLibrary(saved: [a])
+        let lib = ShotLibrary(saved: [custom("custom-a", [.camera1, .camera2])])
+        let a = lib.design("custom-a")!   // R48: normalized on the way in
         XCTAssertEqual(StartingLookRules.shot(savedID: "custom-a", startingShot: .myStage, library: lib, recordMode: false), .design(a))
         XCTAssertEqual(StartingLookRules.shot(savedID: "", startingShot: .everyone, library: lib, recordMode: false), .everyone)
         XCTAssertEqual(StartingLookRules.shot(savedID: "custom-gone", startingShot: .myStage, library: lib, recordMode: false), .myStage,

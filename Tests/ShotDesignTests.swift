@@ -123,11 +123,11 @@ final class ShotDesignTests: XCTestCase {
     func testEditingABuiltInSavesACopyThatReplacesItAndResetUndoesIt() {
         var lib = ShotLibrary()
         var edited = ShotBuiltIns.design("myStage")!
-        edited.boxes[0].radius = 0.3
+        edited.boxes[0].rect = UnitRect(x: 0.1, y: 0.1, w: 0.5, h: 0.5)
         lib.save(edited)
         XCTAssertTrue(lib.isEdited("myStage"))
         XCTAssertEqual(lib.all.count, 7, "replaced, not added")
-        XCTAssertEqual(lib.design("myStage")?.boxes[0].radius, 0.3)
+        XCTAssertEqual(lib.design("myStage")?.boxes[0].rect.w, 0.5)
         XCTAssertTrue(lib.design("myStage")!.locked)
         XCTAssertNotNil(lib.replacement(forPinned: "myStage"))
         XCTAssertTrue(lib.reset("myStage"))
@@ -268,8 +268,9 @@ final class ShotDesignTests: XCTestCase {
     // Spec: studio-recording R33.3
     func testAnEditedPinnedShotReplacesItsTileAndKeepsItsKey() {
         var lib = ShotLibrary()
-        var e = ShotBuiltIns.design("everyone")!; e.boxes[0].radius = 0.5
+        var e = ShotBuiltIns.design("everyone")!; e.boxes[0].rect = UnitRect(x: 0.1, y: 0.1, w: 0.8, h: 0.8)
         lib.save(e)
+        e = lib.design("everyone")!
         let t = panel(lib)
         XCTAssertEqual(t.map(\.label).prefix(3), ["Active speaker", "Everyone", "My stage"])
         XCTAssertEqual(t[1].shot, .design(e))
@@ -333,12 +334,12 @@ final class ShotDesignTests: XCTestCase {
         var box = ShotBox(role: .camera2, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1))
         XCTAssertFalse(box.follows)
         let old = try JSONEncoder().encode(box)
-        XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("followSpeaker"), "off is absent, not false")
+        XCTAssertFalse(try JSONDecoder().decode(ShotBox.self, from: old).follows, "a look from before decodes without it")
         box.followSpeaker = true
         let round = try JSONDecoder().decode(ShotBox.self, from: try JSONEncoder().encode(box))
         XCTAssertTrue(round.follows)
         XCTAssertTrue(ShotLibrary(saved: [ShotDesign(name: "x", boxes: [box])]).hasFollowingSecondCamera)
-        XCTAssertFalse(ShotLibrary(saved: []).hasFollowingSecondCamera)
+        XCTAssertTrue(ShotLibrary(saved: []).hasFollowingSecondCamera, "R48: the built-in second-camera scenes follow too")
         let resolved = ShotDesignRules.resolve(ShotDesign(name: "x", boxes: [box]), DirectorSources(camera2On: true))
         XCTAssertTrue(resolved.boxes.first?.followsSpeaker == true)
     }

@@ -54,8 +54,6 @@ final class CameraSwitchRulesTests: XCTestCase {
     func testTheLookControlsShowOnlyWithShareOn() {
         XCTAssertTrue(StudioSettingsRules.showsCameraLook(sharing: true))
         XCTAssertFalse(StudioSettingsRules.showsCameraLook(sharing: false))
-        XCTAssertTrue(RecordLiteRules.showsCameraLookLink(sharing: true))
-        XCTAssertFalse(RecordLiteRules.showsCameraLookLink(sharing: false))
         XCTAssertEqual(StudioSettingsRules.cameraLookTitle, "Your camera in the recording")
     }
 

@@ -23,7 +23,7 @@ enum ShotHandle: CaseIterable {
 
 enum ShotEditorRules {
 
-    // MARK: Adding, removing, reordering (R33.7)
+    // MARK: Adding and removing (R33.7; the stacking order is automatic, R48.1)
 
     /// A first size for a new box, in canvas units. The canvas is 16:9, so equal width and height is a 16:9 box.
     static func defaultSize(for role: ShotRole) -> (w: Double, h: Double) {
@@ -57,32 +57,6 @@ enum ShotEditorRules {
         return d
     }
 
-    enum ZMove: Equatable { case forward, back, toFront, toBack }
-
-    static func canMove(_ move: ZMove, _ boxID: String, in design: ShotDesign) -> Bool {
-        guard let i = design.boxes.firstIndex(where: { $0.id == boxID }) else { return false }
-        switch move {
-        case .forward, .toFront: return i < design.boxes.count - 1
-        case .back, .toBack: return i > 0
-        }
-    }
-
-    /// Later boxes draw over earlier ones, so "forward" moves the box later in the list.
-    static func reordering(_ boxID: String, _ move: ZMove, in design: ShotDesign) -> ShotDesign {
-        guard canMove(move, boxID, in: design), let i = design.boxes.firstIndex(where: { $0.id == boxID }) else { return design }
-        var d = design
-        let box = d.boxes.remove(at: i)
-        let target: Int
-        switch move {
-        case .forward: target = i + 1
-        case .back: target = i - 1
-        case .toFront: target = d.boxes.count
-        case .toBack: target = 0
-        }
-        d.boxes.insert(box, at: target)
-        return d
-    }
-
     /// The box to select after `boxID` is deleted: the one that was just below it, else the one above, else none.
     static func selectionAfterRemoving(_ boxID: String, from design: ShotDesign) -> String? {
         guard let i = design.boxes.firstIndex(where: { $0.id == boxID }) else { return nil }
@@ -100,10 +74,16 @@ enum ShotEditorRules {
         var guidesY: [Double] = []
     }
 
-    /// The canvas's edges and centre, then every other box's edges and centre.
+    /// R48.4: where a drag sticks. The canvas's edges, centre, thirds and the standard margin, then every other box's
+    /// edges and centre and the standard gap beside each of its edges, so boxes line up and sit a tidy gap apart.
     static func stickyLines(_ neighbours: [UnitRect], horizontal: Bool) -> [Double] {
-        var lines: [Double] = [0, 0.5, 1]
-        for n in neighbours { lines += horizontal ? [n.x, n.midX, n.maxX] : [n.y, n.midY, n.maxY] }
+        let margin = horizontal ? ShotStandard.margin : ShotStandard.marginY
+        let gap = horizontal ? ShotStandard.gap : ShotStandard.gapY
+        var lines: [Double] = [0, margin, 1.0 / 3, 0.5, 2.0 / 3, 1 - margin, 1]
+        for n in neighbours {
+            if horizontal { lines += [n.x, n.midX, n.maxX, n.x - gap, n.maxX + gap] }
+            else { lines += [n.y, n.midY, n.maxY, n.y - gap, n.maxY + gap] }
+        }
         return lines
     }
 
@@ -168,27 +148,10 @@ enum ShotEditorRules {
                         y: min(max(rect.y + Double(dy) * step, 0), 1 - rect.h), w: rect.w, h: rect.h)
     }
 
-    // MARK: The inspector (R33.7)
+    // MARK: The inspector (R48.5)
 
-    /// Rounding and border: any picture box. Not Chat or Reactions (they are not pictures).
-    static func showsLook(_ role: ShotRole) -> Bool { !role.isOverlay }
-    /// Fill or fit: a single picture. Everyone's grid cells are fixed 16:9 and Chat / Reactions are not pictures.
-    static func showsFit(_ role: ShotRole) -> Bool { !role.isOverlay && role != .everyoneGrid }
-    /// R40.1: Follow the speaker is an option of a second-camera box only.
-    static func showsFollowSpeaker(_ role: ShotRole) -> Bool { role == .camera2 }
-    static let followSpeakerTitle = "Follow the speaker"
-    static let followSpeakerCaption = "Crops this picture to the person on stage and follows them as they move."
-    /// The name chip: a box that shows a person.
-    static func showsNameChip(_ role: ShotRole) -> Bool {
-        switch role {
-        case .camera1, .activeSpeaker, .secondSpeaker, .sharer, .everyoneGrid: return true
-        default: return false
-        }
-    }
-    /// The colour swatches fold away while the background is the blurred share (never greyed).
-    static func showsColours(_ background: ShotBackground) -> Bool { background.kind == .colour }
-
-    static func roundingPercent(_ radius: Double) -> Int { Int((min(max(radius, 0), 1) * 100).rounded()) }
+    /// With nothing selected: the one line under the canvas.
+    static let selectNothingHint = "Drag boxes to arrange the scene. Click a box to change what it shows."
 
     // MARK: Cards (R33.5)
 

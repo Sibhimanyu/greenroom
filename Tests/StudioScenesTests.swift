@@ -145,10 +145,10 @@ final class StudioScenesTests: XCTestCase {
         let lib = ShotLibrary()
         let cards = LookGalleryRules.cards(library: lib, startsHere: ShotBuiltIns.myStageID, meetingSees: nil, secondCameraInUse: false, othersInMeeting: nil)
         XCTAssertEqual(cards.map(\.key), [1, 2, 3, 4, 5, 6, 7])
-        let first = LookGalleryRules.menu(for: lib.all[0], library: lib, startsHere: "", meetingSees: nil)
+        let first = LookGalleryRules.menu(for: lib.all[0], library: lib, startsHere: "")
         XCTAssertFalse(first.first { $0.action == .moveLeft }!.enabled)
         XCTAssertTrue(first.first { $0.action == .moveRight }!.enabled)
-        let last = LookGalleryRules.menu(for: lib.all[6], library: lib, startsHere: "", meetingSees: nil)
+        let last = LookGalleryRules.menu(for: lib.all[6], library: lib, startsHere: "")
         XCTAssertFalse(last.first { $0.action == .moveRight }!.enabled)
     }
 }

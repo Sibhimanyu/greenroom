@@ -54,7 +54,7 @@ enum ShotRole: String, Codable, CaseIterable, Equatable {
     /// One plain line for the role menu and the inspector.
     var detail: String {
         switch self {
-        case .camera1: return "Your main camera, with your camera look."
+        case .camera1: return "Your main camera."
         case .activeSpeaker: return "Whoever is speaking now."
         case .secondSpeaker: return "The last other person who spoke."
         case .sharer: return "The camera of whoever is sharing."
@@ -214,7 +214,7 @@ enum ShotBuiltIns {
 
     static let all: [ShotDesign] = [
         ShotDesign(id: activeSpeakerID, name: "Active speaker",
-                   boxes: [ShotBox(id: "activeSpeaker-1", role: .activeSpeaker, rect: full, fit: .fit)], locked: true),
+                   boxes: [ShotBox(id: "activeSpeaker-1", role: .activeSpeaker, rect: full)], locked: true),
         ShotDesign(id: everyoneID, name: "Everyone",
                    boxes: [ShotBox(id: "everyone-1", role: .everyoneGrid, rect: full)], locked: true),
         ShotDesign(id: myStageID, name: "My stage",
@@ -223,17 +223,17 @@ enum ShotBuiltIns {
                    boxes: [ShotBox(id: "shareCamera-1", role: .share, rect: full),
                            ShotBox(id: "shareCamera-2", role: .sharer,
                                    rect: UnitRect(x: 0.725, y: 0.706, w: 0.25, h: 0.25),
-                                   radius: 0.25, border: true, nameChip: true)], locked: true),
+                                   radius: ShotStandard.radius, border: true, nameChip: true)], locked: true),
         ShotDesign(id: sideBySideID, name: "Side by side",
                    boxes: [ShotBox(id: "sideBySide-1", role: .activeSpeaker, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1), nameChip: true),
                            ShotBox(id: "sideBySide-2", role: .secondSpeaker, rect: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1), nameChip: true)],
                    locked: true),
         ShotDesign(id: meAndCamera2ID, name: "Two cameras",
                    boxes: [ShotBox(id: "meAndCamera2-1", role: .camera1, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1)),
-                           ShotBox(id: "meAndCamera2-2", role: .camera2, rect: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1))],
+                           ShotBox(id: "meAndCamera2-2", role: .camera2, rect: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1), followSpeaker: true)],
                    locked: true),
         ShotDesign(id: camera2ID, name: "Second camera",
-                   boxes: [ShotBox(id: "camera2-1", role: .camera2, rect: full)], locked: true),
+                   boxes: [ShotBox(id: "camera2-1", role: .camera2, rect: full, followSpeaker: true)], locked: true),
     ]
 
     static func design(_ id: String) -> ShotDesign? { all.first { $0.id == id } }
@@ -257,8 +257,10 @@ struct ShotLibrary: Equatable {
     init(saved: [ShotDesign] = [], order: [String] = []) {
         self.order = order
         self.saved = saved.map { d in
-            guard let old = Self.legacyBuiltInNames[d.id], d.name == old, let now = ShotBuiltIns.design(d.id)?.name else { return d }
-            var d = d; d.name = now; return d
+            var d = d
+            if let old = Self.legacyBuiltInNames[d.id], d.name == old, let now = ShotBuiltIns.design(d.id)?.name { d.name = now }
+            // R48.3: a scene saved with its own colours, radii or borders comes out standard.
+            return ShotStandard.normalized(d)
         }
     }
 
@@ -301,8 +303,7 @@ struct ShotLibrary: Equatable {
     /// A saved design replaces the one with its id, or is added after the last custom shot. A built-in's id stays
     /// locked.
     mutating func save(_ design: ShotDesign) {
-        var d = design
-        d.boxes = d.boxes.map(\.clamped)
+        var d = ShotStandard.normalized(design)
         d.locked = ShotBuiltIns.isBuiltIn(d.id)
         if let at = saved.firstIndex(where: { $0.id == d.id }) { saved[at] = d } else { saved.append(d) }
     }

@@ -63,21 +63,6 @@ struct HomeRecordPanel: View {
                         help: "Hearts, claps and the like show as small rows on the recording, with or without the chat.")
                 }
             }
-            // R18.10: the camera's look lives in Settings > Studio; one compact link, only with share on.
-            if RecordLiteRules.showsCameraLookLink(sharing: SharePopoutRules.isSharing(coordinator.shareTarget)) {
-                Button(action: more) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "person.crop.rectangle").font(.system(size: 13)).foregroundStyle(.secondary)
-                        Text(StudioSettingsRules.cameraLookTitle).font(.system(size: 12))
-                        Spacer(minLength: 8)
-                        Text(coordinator.webcamShape.label).font(.system(size: 11)).foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help("Shape, background and mirror, in Settings > Scenes")
-            }
             if sections.contains(.folder) {
                 HomeTileSection(title: "Saved in") {
                     HStack(spacing: 8) {

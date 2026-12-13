@@ -1257,6 +1257,30 @@ R31 and the "look" word of R38.1.** Swift names, file names, saved keys, the Set
   (no switching line, "Needs a second camera"), a live meeting (panel and keys say Scenes).
 - Status: see P35.
 
+### R46. Home pop-outs: no master switch; unselect to turn off (owner, 2026-12-13)
+
+Owner: "Instead of having a master toggle, the UX feels weird: why don't we have it so that we can unselect that and that would resolve
+to be off? Same for the others." Applies to Home's Share (Screen) and Workspace pop-outs. **Supersedes R18.1's switch and R26.1's switch
+on Home.** Settings > Workspaces keeps its header switch (R26.7); Layouts' "Everyone sees this" keeps the Share switch (`.atStart`).
+
+- R46.1. No "Share something" / "Arrange my windows" row on Home. The choice tiles carry the state: a tap on an unselected tile selects it
+  (on, with that choice; "A window" opens the list and waits for a pick), a tap on the selected tile again turns it off (not sharing /
+  Leave my windows alone). Nothing selected is off. Pure: `SharePopoutRules.tapped` (`TileTap`), `WorkspaceSwitchRules.tapped` (`Tap`).
+- R46.2. Off is calm and discoverable: no tile has a check, the header value reads "Not sharing" / "Off", one caption under the tiles says
+  what off means and how to turn on ("Not sharing. Pick what to share." / "Greenroom won't move any windows. Pick a workspace to use one.",
+  or "... Edit workspaces to make one." with none saved). The selected tile's tooltip says "Click again to stop sharing" / "Click again to
+  turn off" and VoiceOver gets the selected trait and the same hint. Dependents fold away (animated) when off: the workspace actions; the
+  display list shows only for Whole screen as before; the Share caption hides while the window list is open. `HomeTileChoice` gained
+  optional `help` and `hint` (the row also adds the selected trait for every user).
+- R46.3. The remembered choice is untouched: tapping a tile is an explicit choice; turning off remembers it (`kindBeforeOff`, `lastRealID`),
+  so Settings' switch and Layouts' switch still restore it.
+- R46.4. Other Home pop-outs with a switch: Camera (Camera switch, owned elsewhere), Record (Start recording with the meeting, Chat and
+  reactions: plain settings), Mic (Include the meeting's audio: plain setting), Scenes (Scenes switch, R41). Only Share and Workspace changed.
+- R46.5. Trivial states: a live meeting: share changes apply live; the workspace tiles are disabled with the existing note, so nothing can be
+  deselected; with no camera device the selected Share tile does nothing (R18.3, the hint explains); no second display: no display list;
+  Whiteboard: deselects like the others; "A window" with no window picked: the list shows, nothing is selected and the caption hides.
+- Status: see P36.
+
 ## Phases
 
 | Phase | Delivers | Status |
@@ -1277,6 +1301,7 @@ R31 and the "look" word of R38.1.** Swift names, file names, saved keys, the Set
 | P18 | Arrange my windows switch on the Workspace pop-out; "workspace" replaces "layout" in every user-visible string. R26 | built 2026-12-13, check.sh green; renders `.context/dock/` (workspace-panel-*); not tried live. Pure: `WorkspaceSwitchRules`; view `WorkspacePopout` (HomeLayoutPanel is its coordinator adapter) |
 | P16 | Settings > Studio, the lite Recording pop-out, links without lime. R24 | built 2026-12-13, check.sh green; renders `.context/dock/`; not tried live. Pure: `StudioStartRules` (`StartingShot`, `StudioSettingsRules`, `RecordLiteRules`). Switchers capped at their offered width (R24.9, `SegmentedMath.rowWidth`) |
 | P17 | Camera pop-out is a switch and sources; "Who sees my camera" removed; the look moves to Settings > Studio. R18.10 | built 2026-12-13, check.sh green; renders `.context/dock/` (camera-panel-*, studio-look-*); not tried live |
+| P36 | Home pop-outs: no master switch; unselect to turn off. R46 | built 2026-12-13, check.sh green; renders `.context/popout-{share,workspace}-{on,off}.png` (`scripts/render/tiles.sh`); **not tried live** |
 | P35 | The studio is called Scenes; polish from the renders. R43 | built 2026-12-13, check.sh green; renders `.context/scenes-page.png`, `.context/devices-page.png`; words and layout only, **not tried live** |
 | P24 | The panel is called Studio (now Scenes, R43). R31 | built 2026-12-13, check.sh green; words only (labels, titles, help, tests, codemaps, render scripts) |
 | P22 | State audit fixes. R30 | built 2026-12-13, check.sh green; **not tried live** (Zoom's real video stop on camera Off, the shared-window-closed watch, side-panel keys). Pure: `StateAuditRules.swift` (`ShareStopRules`, `ShareEndRules`, `SharedWindowRules`, `ShotsShortcutRules`), `StopVideoRules.requestToMatch`/`joinAction`, `OverlayIndicator`, `RecordingPanelRules.panelKey`/`floatingHeight`, `MicPanelRules.recordingSection` |

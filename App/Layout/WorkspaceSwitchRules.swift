@@ -85,24 +85,43 @@ enum WorkspaceSwitchRules {
 
     // MARK: The pop-out
 
-    enum Section: Hashable { case switchRow, workspaces, locked, actions }
+    // Spec: studio-recording R46.1, R46.2
+    enum Section: Hashable { case workspaces, locked, offCaption, actions }
 
-    /// R26.1: the switch is always first. The tiles and the actions fold away with it off; a running meeting
-    /// keeps the workspace it started with (R26.4), so the switch and the tiles are disabled and the note says why.
+    /// R46.1: no switch row; the tiles are always there and the selected one is "on". The actions fold away with
+    /// nothing selected; a running meeting keeps the workspace it started with (R26.4), so the tiles are disabled
+    /// and the note says why (it stands in for the off caption).
     static func sections(on: Bool, locked: Bool, activePieceCount: Int?, hasApps: Bool) -> [Section] {
-        var out: [Section] = [.switchRow]
-        if on { out.append(.workspaces) }
-        if locked { out.append(.locked) }
+        var out: [Section] = [.workspaces]
+        if locked { out.append(.locked) } else if !on { out.append(.offCaption) }
         if on, (activePieceCount ?? 0) > 0 || hasApps { out.append(.actions) }
         return out
     }
 
-    /// The one line under the title: what the tile does, and what off means.
-    static func summary(on: Bool) -> String {
-        on ? "Where Start puts the meeting, the chat and your apps."
-           : "Off: Greenroom leaves your windows where they are."
+    enum Tap: Equatable { case select(UUID), turnOff, nothing }
+
+    /// What tapping a workspace tile does: the selected one again turns the arranging off; any other is chosen
+    /// (and so turns it on). Nothing while a meeting runs.
+    static func tapped(_ id: UUID, on: Bool, activeID: UUID?, locked: Bool) -> Tap {
+        guard !locked else { return .nothing }
+        return on && activeID == id ? .turnOff : .select(id)
     }
 
-    /// The switch can be used when no meeting runs.
+    /// The line under the tiles while off: what off means, and how to turn on.
+    static func offCaption(hasWorkspaces: Bool) -> String {
+        "Greenroom won't move any windows. " + (hasWorkspaces ? "Pick a workspace to use one." : "Edit workspaces to make one.")
+    }
+
+    /// The tile's tooltip; the selected one says how to turn off.
+    static func tileHelp(name: String, selected: Bool) -> String {
+        selected ? "\(name). Click again to turn off" : name
+    }
+
+    /// The one line under the title: what the tile does. What off means is the caption under the tiles (R46.2).
+    static func summary(on: Bool) -> String { "Where Start puts the meeting, the chat and your apps." }
+
+    /// The tiles can be used when no meeting runs.
+    static func tilesEnabled(locked: Bool) -> Bool { !locked }
+    /// Settings' switch (R26.7): same rule.
     static func switchEnabled(locked: Bool) -> Bool { !locked }
 }

@@ -147,6 +147,9 @@ struct HomeTileChoice: Identifiable {
     var enabled = true
     /// A small second symbol on the corner (Only me wears the struck eye).
     var badge: String? = nil
+    /// Tooltip (default: the title) and VoiceOver hint, e.g. "Click again to stop sharing" on the selected tile (R46.2).
+    var help: String? = nil
+    var hint: String? = nil
 }
 
 /// A row of choice tiles: arrows move, Return picks, Esc closes the popover.
@@ -188,7 +191,10 @@ struct HomeTileChoiceRow: View {
                 .greenroomTile(role: .choice(selected: choice.selected), radius: 10)
                 .disabled(!choice.enabled)
                 .overlay { HomeTileKeyRing(show: keyed && index == offset, radius: 10) }
-                .help(choice.title)
+                .help(choice.help ?? choice.title)
+                .accessibilityLabel(choice.title)
+                .accessibilityHint(choice.hint ?? "")
+                .accessibilityAddTraits(choice.selected ? .isSelected : [])
             }
         }
         .homeTileKeys(axis: .horizontal, count: choices.count, index: $index, keyed: $keyed,

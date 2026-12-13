@@ -108,15 +108,49 @@ final class WorkspaceSwitchRulesTests: XCTestCase {
         XCTAssertEqual(WorkspaceSwitchRules.dockSymbol(on: true), "rectangle.split.2x1")
     }
 
-    // Spec: studio-recording R26.1, R26.4: sections.
+    // Spec: studio-recording R26.4, R46.1, R46.2: sections. No switch row; the tiles are always there.
     func testSections() {
         typealias R = WorkspaceSwitchRules
-        XCTAssertEqual(R.sections(on: false, locked: false, activePieceCount: 0, hasApps: false), [.switchRow])
-        XCTAssertEqual(R.sections(on: false, locked: true, activePieceCount: 3, hasApps: true), [.switchRow, .locked])
-        XCTAssertEqual(R.sections(on: true, locked: false, activePieceCount: nil, hasApps: false), [.switchRow, .workspaces])
-        XCTAssertEqual(R.sections(on: true, locked: true, activePieceCount: 3, hasApps: false), [.switchRow, .workspaces, .locked, .actions])
-        XCTAssertFalse(R.switchEnabled(locked: true))
-        XCTAssertTrue(R.switchEnabled(locked: false))
+        XCTAssertEqual(R.sections(on: false, locked: false, activePieceCount: 0, hasApps: false), [.workspaces, .offCaption])
+        XCTAssertEqual(R.sections(on: false, locked: true, activePieceCount: 3, hasApps: true), [.workspaces, .locked])
+        XCTAssertEqual(R.sections(on: true, locked: false, activePieceCount: nil, hasApps: false), [.workspaces])
+        XCTAssertEqual(R.sections(on: true, locked: true, activePieceCount: 3, hasApps: false), [.workspaces, .locked, .actions])
+        XCTAssertEqual(R.sections(on: true, locked: false, activePieceCount: 0, hasApps: true), [.workspaces, .actions])
+        XCTAssertFalse(R.tilesEnabled(locked: true))
+        XCTAssertTrue(R.tilesEnabled(locked: false))
+    }
+
+    // Spec: studio-recording R46.1: a tile taps to select; the selected one taps to turn off.
+    func testTapSelectsAndTheSelectedTileTurnsOff() {
+        typealias R = WorkspaceSwitchRules
+        let a = UUID(), b = UUID()
+        XCTAssertEqual(R.tapped(a, on: false, activeID: nil, locked: false), .select(a), "off: a tap turns on with that one")
+        XCTAssertEqual(R.tapped(b, on: true, activeID: a, locked: false), .select(b))
+        XCTAssertEqual(R.tapped(a, on: true, activeID: a, locked: false), .turnOff)
+        // R46.5: a running meeting keeps its workspace, so nothing can be selected or deselected.
+        XCTAssertEqual(R.tapped(a, on: true, activeID: a, locked: true), .nothing)
+        XCTAssertEqual(R.tapped(b, on: false, activeID: nil, locked: true), .nothing)
+        // An id that is active but the switch reads off (Leave my windows alone) is a select, not a turn off.
+        XCTAssertEqual(R.tapped(a, on: false, activeID: a, locked: false), .select(a))
+    }
+
+    // Spec: studio-recording R46.3: a tap that turns off remembers the workspace, so Settings' switch and the next pick find it.
+    func testTurnOffByTapRemembers() {
+        let (lib, ids) = library(real: 2, active: 0)
+        let off = WorkspaceSwitchRules.turnedOff(lib)
+        XCTAssertFalse(WorkspaceSwitchRules.isOn(off))
+        XCTAssertEqual(off.lastRealID, ids[0])
+        XCTAssertEqual(WorkspaceSwitchRules.turnOn(off), .select(ids[0]), "turning on later (Settings) restores it")
+    }
+
+    // Spec: studio-recording R46.2: what off says, what the selected tile says, and the header value.
+    func testOffWords() {
+        typealias R = WorkspaceSwitchRules
+        XCTAssertEqual(R.offCaption(hasWorkspaces: true), "Greenroom won't move any windows. Pick a workspace to use one.")
+        XCTAssertEqual(R.offCaption(hasWorkspaces: false), "Greenroom won't move any windows. Edit workspaces to make one.")
+        XCTAssertEqual(R.tileHelp(name: "Room", selected: true), "Room. Click again to turn off")
+        XCTAssertEqual(R.tileHelp(name: "Room", selected: false), "Room")
+        XCTAssertEqual(R.dockValue(name: "", on: false), "Off")
     }
 
     // Spec: studio-recording R26.7: Settings' switch turns on like Home's, but with none saved it makes one.

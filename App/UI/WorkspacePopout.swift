@@ -1,9 +1,10 @@
 //
 //  WorkspacePopout.swift
 //
-//  The Workspace pop-out's content (R26), shaped like the Share pop-out: an "Arrange my windows" switch at
-//  the top; with it on, every workspace as a tile with its own small diagram, plus the two actions that
-//  belong to a workspace; with it off, the tiles and actions fold away (animated, never greyed). Leave my
+//  The Workspace pop-out's content (R26, R46), shaped like the Share pop-out: no switch; every workspace is a
+//  tile with its own small diagram, the selected one is on and taps again to turn off (nothing selected is
+//  Leave my windows alone, with a caption saying so). The two actions that belong to a workspace fold away
+//  (animated, never greyed) when nothing is selected. Leave my
 //  windows alone is the model for "off" and is never a tile. It owns no state: the host (HomeLayoutPanel,
 //  coordinator-bound) passes what is saved and what each action does, so the render script can draw it with
 //  sample data. What shows is decided by WorkspaceSwitchRules. Shell: HomeTilePanels.swift.
@@ -25,7 +26,8 @@ struct WorkspacePopout: View {
     /// R36: what the meeting sees instead of the screen.
     var shareHint: String?
     let look: (LayoutPiece) -> LayoutPieceLook
-    let setOn: (Bool) -> Void
+    /// The selected tile tapped again: Leave my windows alone becomes the active one (R46.1).
+    let turnOff: () -> Void
     let pick: (UUID) -> Void
     let showOnScreen: () -> Void
     let openApps: () -> Void
@@ -44,17 +46,16 @@ struct WorkspacePopout: View {
             title: "Workspace", summary: WorkspaceSwitchRules.summary(on: on), value: value, note: note, art: art,
             moreTitle: "Edit workspaces\u{2026}", onMore: more
         ) {
-            HomeTileToggleRow(
-                title: WorkspaceSwitchRules.switchTitle,
-                isOn: Binding(get: { on }, set: { new in Collapse.animate { setOn(new) } }),
-                help: WorkspaceSwitchRules.switchHelp)
-                .disabled(!WorkspaceSwitchRules.switchEnabled(locked: locked))
-            // The tiles and actions fold away with the switch off; the last workspace comes back with it.
-            HomeTileDependents(hidden: !shown.contains(.workspaces)) {
-                HomeTileSection(title: "Workspaces") { grid }
-            }
+            // R46.1: no switch. The tiles carry the state: tap one to use it, tap the selected one to turn off.
+            HomeTileSection(title: "Workspaces") { grid }
             if shown.contains(.locked) {
                 Text(LayoutPanelRules.lockedNote)
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            // R46.2: off is calm; one line says what it means and how to turn it on. It folds away with a pick.
+            HomeTileDependents(hidden: !shown.contains(.offCaption)) {
+                Text(WorkspaceSwitchRules.offCaption(hasWorkspaces: !workspaces.isEmpty))
                     .font(.system(size: 11)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -79,7 +80,7 @@ struct WorkspacePopout: View {
 
     // MARK: Tiles
 
-    private func isSelected(_ t: LayoutTemplate) -> Bool { t.id == activeID }
+    private func isSelected(_ t: LayoutTemplate) -> Bool { on && t.id == activeID }
 
     private var grid: some View {
         let rows = workspaces
@@ -88,9 +89,10 @@ struct WorkspacePopout: View {
                 Button { choose(offset) } label: { tile(t) }
                     .greenroomTile(role: .choice(selected: isSelected(t)), radius: 10)
                     .overlay { HomeTileKeyRing(show: keyed && index == offset, radius: 10) }
-                    .disabled(locked)
-                    .help(t.usesSecondDisplay ? "\(t.name). \(LayoutPanelRules.twoDisplayBadgeHelp)" : t.name)
+                    .disabled(!WorkspaceSwitchRules.tilesEnabled(locked: locked))
+                    .help(help(t))
                     .accessibilityLabel(t.name)
+                    .accessibilityHint(isSelected(t) && !locked ? "Click again to turn off" : "")
                     .accessibilityAddTraits(isSelected(t) ? .isSelected : [])
             }
         }
@@ -129,9 +131,22 @@ struct WorkspacePopout: View {
         }
     }
 
+    private func help(_ t: LayoutTemplate) -> String {
+        let base = WorkspaceSwitchRules.tileHelp(name: t.name, selected: isSelected(t) && !locked)
+        return t.usesSecondDisplay ? "\(base). \(LayoutPanelRules.twoDisplayBadgeHelp)" : base
+    }
+
+    /// R46.1: the selected tile again turns it off; any other is chosen. Nothing while a meeting runs.
     private func choose(_ offset: Int) {
-        guard !locked, workspaces.indices.contains(offset) else { return }
-        pick(workspaces[offset].id)
+        guard workspaces.indices.contains(offset) else { return }
+        let id = workspaces[offset].id
+        Collapse.animate {
+            switch WorkspaceSwitchRules.tapped(id, on: on, activeID: activeID, locked: locked) {
+            case .turnOff: turnOff()
+            case .select: pick(id)
+            case .nothing: break
+            }
+        }
     }
 
     private func actionRow(_ title: String, symbol: String, help: String, action: @escaping () -> Void) -> some View {

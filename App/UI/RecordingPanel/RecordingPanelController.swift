@@ -276,7 +276,7 @@ final class RecordingPanelController {
     /// The floating panel's frame while it is up (the workspace engine reads it to tell a moved window).
     var floatingFrame: CGRect? { isOpen ? panel?.frame : nil }
 
-    /// A workspace places the panel (layouts-builder R51): opens at the rectangle's top left. The panel's
+    /// A workspace places the panel (layouts-builder R52): opens at the rectangle's top left. The panel's
     /// width is its own (`RecordingPanelView.width`); its height is the rectangle's, never past the screen.
     func show(takeKey: Bool = true, at frame: NSRect) {
         guard coordinator != nil else { return }

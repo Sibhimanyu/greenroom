@@ -103,11 +103,11 @@ enum SettingsImportRules {
     /// connected to this Mac: an exported UUID from another Mac matches nothing
     /// here, and "automatic" finds the right one.
     static func withLocalDisplays(_ template: LayoutTemplate, connected: Set<String>) -> LayoutTemplate {
-        guard var two = template.twoDisplays, !two.secondUUID.isEmpty else { return template }
-        guard !connected.contains(two.secondUUID) else { return template }
         var copy = template
-        two.secondUUID = ""
-        copy.twoDisplays = two
+        for i in copy.extraDisplays.indices {
+            let uuid = copy.extraDisplays[i].displayUUID
+            if !uuid.isEmpty, !connected.contains(uuid) { copy.extraDisplays[i].displayUUID = "" }
+        }
         return copy
     }
 }

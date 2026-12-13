@@ -304,6 +304,7 @@ targets:
       - path: App/Layout/RoomFrameFeeder.swift
       - path: App/Layout/RoomDisplayNote.swift
       - path: App/Layout/LayoutDisplayCrossing.swift
+      - path: App/Layout/DisplayAssignment.swift
       - path: App/Layout/LayoutEditorRules.swift
       - path: App/Layout/LayoutEditHistory.swift
       - path: App/Layout/LayoutPlacementRules.swift

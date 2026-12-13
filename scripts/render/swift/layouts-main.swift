@@ -10,6 +10,10 @@ struct Case {
     let select: (LayoutTemplate) -> UUID?
     let slot: LayoutSlot
     var addsSecond = false
+    /// Connected displays for the page (R51); nil = one, or two when `twoDisplays`.
+    var connected: Int?
+    /// Extra arrangements added after the starter's own, each with a Projector or an app (R51).
+    var extraArrangements = 0
     var width: CGFloat = 760
     /// Draw the Add panel in place (the real one is a popover, which an off-screen render cannot show).
     var addPanel = false
@@ -25,15 +29,20 @@ struct Host: View {
     let template: LayoutTemplate
     var body: some View { page.background(Color(nsColor: .windowBackgroundColor)) }
     @ViewBuilder var page: some View {
-        let main = DisplayInfo(id: "main", displayID: 1, name: "Built-in Display", isMain: true, pixelWidth: 2880, pixelHeight: 1800)
-        let second = DisplayInfo(id: "second", displayID: 2, name: "Studio Display", isMain: false, pixelWidth: 3840, pixelHeight: 2160)
+        let main = DisplayInfo(id: "main", displayID: 1, name: "Built-in Display", isMain: true, pixelWidth: 2880, pixelHeight: 1800, left: 0, top: 900)
+        let second = DisplayInfo(id: "second", displayID: 2, name: "Studio Display", isMain: false, pixelWidth: 3840, pixelHeight: 2160, left: 1440, top: 1080)
+        let third = DisplayInfo(id: "third", displayID: 3, name: "Room TV", isMain: false, pixelWidth: 1920, pixelHeight: 1080, left: 3360, top: 1080)
+        let connectedList: [DisplayInfo] = {
+            if let n = c.connected { return Array([main, second, third, DisplayInfo(id: "fourth", displayID: 4, name: "Wall", isMain: false, pixelWidth: 1920, pixelHeight: 1080, left: 5280, top: 1080)].prefix(n)) }
+            return c.twoDisplays ? [main, second] : [main]
+        }()
         LayoutPageContent(
             library: $library, browserRestoresTabs: $restores, browserSearchSuggestions: $suggestions,
             apps: [AppInfo(bundleID: "com.apple.Safari", name: "Safari", url: nil),
                    AppInfo(bundleID: "com.apple.Notes", name: "Notes", url: nil)],
-            displays: c.twoDisplays ? [main, second] : [main],
+            displays: connectedList,
             mainSize: CGSize(width: 1440, height: 875),
-            secondSize: { _ in c.twoDisplays ? CGSize(width: 1920, height: 1055) : nil },
+            visibleSize: { _ in CGSize(width: 1920, height: 1055) },
             canMoveApps: true,
             openAccessibilitySettings: {}, showOnScreen: { _, _ in },
             opensOn: (selection: c.select(template), slot: c.slot),
@@ -74,6 +83,11 @@ let cases: [Case] = [
     // The strip (Leave my windows alone first, fade when it scrolls).
     Case(file: "20-strip-three", starter: LayoutLibrary.leaveAlone, twoDisplays: false, select: { _ in nil }, slot: .main),
     Case(file: "21-strip-scrolls", starter: LayoutLibrary.leaveAlone, twoDisplays: false, select: { _ in nil }, slot: .main, extraLayouts: 4),
+    // R51: three displays (the third holds the Projector), three connected; and four planned with two connected
+    // (a display that is not connected shows its note), and six canvases that scroll.
+    Case(file: "23-three-displays", starter: LayoutLibrary.rajMode, twoDisplays: true, select: { _ in nil }, slot: .main, connected: 3, extraArrangements: 1),
+    Case(file: "24-three-planned-two-connected", starter: LayoutLibrary.rajMode, twoDisplays: true, select: { _ in nil }, slot: .main, connected: 2, extraArrangements: 1),
+    Case(file: "25-four-displays-scroll", starter: LayoutLibrary.rajMode, twoDisplays: true, select: { _ in nil }, slot: .main, connected: 4, extraArrangements: 2),
     Case(file: "22-strip-scrolls-last-chosen", starter: LayoutLibrary.leaveAlone, twoDisplays: false, select: { _ in nil }, slot: .main, extraLayouts: 4),
 ]
 
@@ -85,6 +99,14 @@ for c in cases {
     for i in 0..<c.extraLayouts { lib.templates.append(LayoutTemplate(name: "My workspace \(i + 1)")) }
     if c.file.hasPrefix("22-") { t = lib.templates.last! }
     lib.select(t.id)
+    for k in 0..<c.extraArrangements {
+        var h = t
+        h.addDisplay()
+        let slot = LayoutSlot.extra(h.extraDisplays.count - 1)
+        h.setPieces(k == 0 ? [LayoutPiece(kind: .roomScreen, rect: .full)]
+                           : [LayoutPiece(kind: .app(AppPiece(bundleID: "com.apple.Notes")), rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1))], for: slot)
+        lib.update(h); t = h
+    }
     if c.addsSecond {
         var h = t; h.addSecondDisplay(); lib.update(h)
     }

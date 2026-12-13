@@ -40,7 +40,7 @@ final class LayoutEditorRulesTests: XCTestCase {
 
     func testKeyboardHelpMentionsSendOnlyWithTwoDisplays() {
         XCTAssertFalse(LayoutEditorRules.keyboardHelp(twoDisplays: false).contains("\u{2325}"))
-        XCTAssertTrue(LayoutEditorRules.keyboardHelp(twoDisplays: true).contains("other display"))
+        XCTAssertTrue(LayoutEditorRules.keyboardHelp(twoDisplays: true).contains("beside it"))
     }
 
     func testShowOnScreenAndApplyNow() {
@@ -57,32 +57,32 @@ final class LayoutEditorRulesTests: XCTestCase {
     // Spec: layouts-builder R50.3: no "hide from everyone" row, whatever the piece.
     func testAChatMenuOffersOnlyRemove() {
         let chat = LayoutPiece(kind: .chat, rect: UnitRect(x: 0, y: 0, w: 0.25, h: 0.25))
-        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: chat, slot: .main, hasOtherDisplay: false), [.remove])
+        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: chat, slot: .main, otherSlots: []), [.remove])
     }
 
     // R9.4
     func testTheOtherDisplayRowComesFirstAndNamesWhereItGoes() {
         let chat = LayoutPiece(kind: .chat, rect: UnitRect(x: 0, y: 0, w: 0.25, h: 0.25))
-        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: chat, slot: .main, hasOtherDisplay: true).first,
-                       .moveToOtherDisplay(toSecond: true))
-        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: chat, slot: .second, hasOtherDisplay: true).first,
-                       .moveToOtherDisplay(toSecond: false))
+        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: chat, slot: .main, otherSlots: [.main, .second]).first,
+                       .moveToDisplay(.second))
+        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: chat, slot: .second, otherSlots: [.main, .second]).first,
+                       .moveToDisplay(.main))
     }
 
     // R9.4
     func testTheEyeRowIsOfferedOnlyWhereItIsASwitch() {
         let meeting = LayoutPiece(kind: .meeting(fillsDisplay: false, startsHidden: false),
                                   rect: UnitRect(x: 0, y: 0, w: 0.5, h: 0.5))
-        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: meeting, slot: .main, hasOtherDisplay: false),
+        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: meeting, slot: .main, otherSlots: []),
                        [.hideOnMyScreen, .remove])
         var hidden = meeting
         hidden.kind = .meeting(fillsDisplay: false, startsHidden: true)
-        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: hidden, slot: .main, hasOtherDisplay: false),
+        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: hidden, slot: .main, otherSlots: []),
                        [.showOnMyScreen, .remove])
         let browser = LayoutPiece(kind: .app(AppPiece(bundleID: Visibility.builtInBrowserID)),
                                   rect: UnitRect(x: 0, y: 0, w: 0.5, h: 0.5))
-        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: browser, slot: .main, hasOtherDisplay: false), [.remove])
-        XCTAssertFalse(LayoutEditorRules.pieceMenu(piece: meeting, slot: .main, hasOtherDisplay: true).description.contains("Everyone"))
+        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: browser, slot: .main, otherSlots: []), [.remove])
+        XCTAssertFalse(LayoutEditorRules.pieceMenu(piece: meeting, slot: .main, otherSlots: [.second]).description.contains("Everyone"))
     }
 
     // Spec: layouts-builder R50.3: a piece is spoken with its size and whether it starts hidden, never who sees it.
@@ -118,8 +118,8 @@ final class LayoutEditorRulesTests: XCTestCase {
     // R9.4
     func testMenuRowsUseTheMeetingsWords() {
         typealias R = LayoutEditorRules
-        XCTAssertEqual(R.title(for: .moveToOtherDisplay(toSecond: true), isApp: false), "Move to second display")
-        XCTAssertEqual(R.title(for: .moveToOtherDisplay(toSecond: false), isApp: false), "Move to main display")
+        XCTAssertEqual(R.title(for: .moveToDisplay(.second), isApp: false), "Move to second display")
+        XCTAssertEqual(R.title(for: .moveToDisplay(.main), isApp: false), "Move to main display")
         XCTAssertEqual(R.title(for: .showOnMyScreen, isApp: false), "Starts on my screen")
         XCTAssertEqual(R.title(for: .hideOnMyScreen, isApp: false), "Starts hidden on my screen")
         XCTAssertEqual(R.title(for: .showOnMyScreen, isApp: true), "Open on my screen")

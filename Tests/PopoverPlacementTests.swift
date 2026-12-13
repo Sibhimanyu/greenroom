@@ -58,7 +58,7 @@ final class PopoverPlacementTests: XCTestCase {
                        "a clip narrower than the document still shows its left edge")
     }
 
-    // Layouts-builder R51.4: the Add panel opened with its first row cut off. Until the person scrolls, the
+    // Layouts-builder R52.4: the Add panel opened with its first row cut off. Until the person scrolls, the
     // popup stays at its very top, whatever moved the clip (a focus scroll, a resize while it opened).
     func testUntouchedPopupAlwaysSitsAtItsTop() {
         XCTAssertEqual(PopoverPlacement.scrollY(current: 30, pinnedToTop: true, topInset: 8, documentHeight: 900, clipHeight: 400), -8)

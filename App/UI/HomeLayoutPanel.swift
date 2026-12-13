@@ -27,10 +27,11 @@ struct HomeLayoutPanel: View {
             workspaces: WorkspaceSwitchRules.pickable(library), activeID: active?.id, on: on,
             locked: coordinator.layoutChoiceLocked,
             value: WorkspaceSwitchRules.dockValue(name: coordinator.layoutChoiceName, on: on),
-            note: on ? LayoutPanelRules.twoDisplayNote(
-                hasTwoDisplays: active?.usesSecondDisplay ?? false,
-                secondConnected: active?.twoDisplays.map { LayoutScreenPreview.secondScreen(uuid: $0.secondUUID) != nil } ?? false
-            ).map { (symbol: VisibilitySymbol.twoDisplays.name, text: $0) } : nil,
+            note: on ? active.flatMap { template -> String? in
+                let connected = LayoutResolver.connectedExtras(template, screens: LayoutScreenPreview.connectedScreens())
+                return LayoutPanelRules.displaysNote(used: template.usedDisplayCount,
+                                                     usedConnected: template.usedDisplayCount(connectedExtras: connected))
+            }.map { (symbol: VisibilitySymbol.twoDisplays.name, text: $0) } : nil,
             art: DockHintVisual.layout(on ? active?.oneDisplay : nil, look: look),
             showsShowOnScreen: on && LayoutPanelRules.showsShowOnScreen(activePieceCount: active?.pieceCount),
             hasApps: on && coordinator.layoutHasApps,

@@ -403,7 +403,7 @@ private final class PopoverController {
         let clip = scroll.contentView
         guard let document = scroll.documentView else { return }
         // Until the person scrolls or arrows, the top stays put: a focus scroll or a resize while it
-        // opened must never leave the first row cut off (layouts-builder R51.4).
+        // opened must never leave the first row cut off (layouts-builder R52.4).
         let y = PopoverPlacement.scrollY(current: clip.bounds.origin.y, pinnedToTop: top || !userMoved,
                                          topInset: Self.inset, documentHeight: document.frame.height,
                                          clipHeight: clip.bounds.height)

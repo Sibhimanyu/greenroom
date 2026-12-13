@@ -106,8 +106,10 @@ struct WorkspacePopout: View {
         let selected = isSelected(t)
         return VStack(spacing: 5) {
             Group {
-                if !t.oneDisplay.isEmpty {
-                    LayoutThumbnail(pieces: t.oneDisplay, aspect: 1.6, look: look)
+                // R51: one small display per arrangement that holds pieces, main first, so a workspace
+                // that uses three displays draws three.
+                if !t.oneDisplay.isEmpty || t.usesSecondDisplay {
+                    LayoutSetThumbnail(template: t, aspect: 1.6, onlyUsed: true, look: look)
                 } else {
                     Image(systemName: VisibilitySymbol.noPieces.name)
                         .font(.system(size: 18)).foregroundStyle(.secondary)
@@ -126,14 +128,14 @@ struct WorkspacePopout: View {
                 Image(systemName: VisibilitySymbol.twoDisplays.name)
                     .font(.system(size: 9)).foregroundStyle(.secondary)
                     .padding(4)
-                    .help(LayoutPanelRules.twoDisplayBadgeHelp)
+                    .help(LayoutPanelRules.displaysBadgeHelp(used: t.usedDisplayCount))
             }
         }
     }
 
     private func help(_ t: LayoutTemplate) -> String {
         let base = WorkspaceSwitchRules.tileHelp(name: t.name, selected: isSelected(t) && !locked)
-        return t.usesSecondDisplay ? "\(base). \(LayoutPanelRules.twoDisplayBadgeHelp)" : base
+        return t.usesSecondDisplay ? "\(base). \(LayoutPanelRules.displaysBadgeHelp(used: t.usedDisplayCount))" : base
     }
 
     /// R46.1: the selected tile again turns it off; any other is chosen. Nothing while a meeting runs.

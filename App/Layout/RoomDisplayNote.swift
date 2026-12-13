@@ -9,10 +9,9 @@
 import Foundation
 
 extension LayoutTemplate {
-    /// The one place that reads where the Projector sits, so a change to the
-    /// two-display model touches this line alone.
+    /// The one place that reads where the Projector sits: on any extra display (R51).
     var putsRoomScreenOnSecondDisplay: Bool {
-        twoDisplays?.second.contains { $0.kind == .roomScreen } ?? false
+        extraDisplays.contains { $0.pieces.contains { $0.kind == .roomScreen } }
     }
 }
 

@@ -26,8 +26,8 @@ final class LayoutKeyRulesTests: XCTestCase {
     }
 
     func testOptionLeftRightSendsToTheOtherDisplay() {
-        XCTAssertEqual(act(.left, option: true), .sendToOtherDisplay)
-        XCTAssertEqual(act(.right, option: true), .sendToOtherDisplay)
+        XCTAssertEqual(act(.left, option: true), .sendToDisplay(step: -1))
+        XCTAssertEqual(act(.right, option: true), .sendToDisplay(step: 1))
         XCTAssertEqual(act(.up, option: true), .nudge(cols: 0, rows: -1))
         XCTAssertEqual(act(.left, option: true, hasOther: false), .nudge(cols: -1, rows: 0))
     }

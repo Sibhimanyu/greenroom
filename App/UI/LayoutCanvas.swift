@@ -91,22 +91,29 @@ enum LayoutPalettePayload {
     }
 }
 
-// MARK: - Crossing to the other display
+// MARK: - Crossing to another display
 
-/// What the two canvases of a two-display layout share so a piece can be dragged from one to
-/// the other. The page owns the rules (`LayoutTemplate.movingPiece`); a canvas only reports
+/// What the canvases of a layout with extra displays share so a piece can be dragged from one to
+/// any other (R51). The page owns the rules (`LayoutTemplate.movingPiece`); a canvas only reports
 /// where the pointer is, in the coordinates of the pair.
 struct LayoutCrossing {
     static let space = "LayoutCanvasPair"
     /// This canvas's surface in the pair's space (nil until it has been laid out).
     var ownFrame: CGRect?
-    /// The pointer is at `point` (pair space) with piece `id`. True while it is over the
-    /// other canvas; the page then shows where the piece would land, or why it cannot.
+    /// The pointer is at `point` (pair space) with piece `id`. True while it is over another
+    /// canvas; the page then shows where the piece would land, or why it cannot.
     var hover: (_ id: UUID, _ point: CGPoint) -> Bool
-    /// The pointer was let go over the other canvas. True when the piece moved.
+    /// The pointer was let go over another canvas. True when the piece moved.
     var drop: (_ id: UUID, _ point: CGPoint) -> Bool
-    /// Send the selected piece to the other display, at the same place (Option-arrow).
-    var send: (_ id: UUID) -> Void
+    /// Send the selected piece to another display, at the same place: a named one (the right-click
+    /// menu) or the neighbour `step` canvases along (Option-arrow).
+    var send: (_ id: UUID, _ to: Target) -> Void
+    /// The other displays' canvases, in order, for the right-click menu.
+    var otherSlots: [LayoutSlot] = []
+    /// How many canvases the workspace has, for the menu's words ("Move to display 3").
+    var displayCount = 2
+
+    enum Target { case slot(LayoutSlot), step(Int), nextOrPrevious }
 }
 
 /// A piece being dragged over this canvas from the other one: where it would land, or why not.
@@ -391,24 +398,24 @@ struct LayoutCanvas: View {
                 grow: { grow(piece.id, cols: $0, rows: $1) },
                 remove: { remove(piece.id) },
                 flipMine: LayoutEditorRules.offersMyScreenAction(piece: piece) ? { flipEye(piece) } : nil,
-                sendAcross: crossing == nil ? nil : { crossing?.send(piece.id) }))
+                sendAcross: crossing == nil ? nil : { crossing?.send(piece.id, .nextOrPrevious) }))
     }
 
     /// The piece's right-click menu: the rows are `LayoutEditorRules.pieceMenu`'s.
     @ViewBuilder
     private func pieceMenu(_ piece: LayoutPiece) -> some View {
         let isApp = piece.kind.app != nil
-        ForEach(LayoutEditorRules.pieceMenu(piece: piece, slot: slot, hasOtherDisplay: crossing != nil),
+        ForEach(LayoutEditorRules.pieceMenu(piece: piece, slot: slot, otherSlots: crossing?.otherSlots ?? []),
                 id: \.self) { action in
             if action == .remove { Divider() }
             Button(role: action == .remove ? .destructive : nil) {
                 switch action {
-                case .moveToOtherDisplay: crossing?.send(piece.id)
+                case let .moveToDisplay(target): crossing?.send(piece.id, .slot(target))
                 case .showOnMyScreen, .hideOnMyScreen: flipEye(piece)
                 case .remove: remove(piece.id)
                 }
             } label: {
-                Text(LayoutEditorRules.title(for: action, isApp: isApp))
+                Text(LayoutEditorRules.title(for: action, isApp: isApp, displayCount: crossing?.displayCount ?? 2))
             }
         }
     }
@@ -711,8 +718,8 @@ struct LayoutCanvas: View {
             withAnimation(animation(.easeInOut(duration: 0.2))) { drag = nil }
         case let .nudge(cols, rows): if let id { nudge(id, cols: cols, rows: rows) }
         case let .grow(cols, rows): if let id { grow(id, cols: cols, rows: rows) }
-        case .sendToOtherDisplay:
-            if let id { crossing?.send(id) }
+        case let .sendToDisplay(step):
+            if let id { crossing?.send(id, .step(step)) }
         }
         return .handled
     }
@@ -844,7 +851,7 @@ private struct TileBadgeActions: ViewModifier {
     func body(content: Content) -> some View {
         content
             .accessibilityAction(named: "Show or hide on my screen") { flipMine?() }
-            .accessibilityAction(named: "Move to the other display") { sendAcross?() }
+            .accessibilityAction(named: "Move to the next display") { sendAcross?() }
     }
 }
 
@@ -1089,6 +1096,41 @@ struct LayoutThumbnail: View {
     }
 }
 
+/// R51: a workspace's card picture: the main display, and beside it one small display for each extra
+/// arrangement, all at one height, so a workspace for three displays draws three. One display draws just
+/// the main picture at the card's own shape.
+struct LayoutSetThumbnail: View {
+    let template: LayoutTemplate
+    /// The card's width over height; a single display fills it.
+    var aspect: CGFloat = 1.6
+    /// Draw only extra displays that hold pieces (the Home pop-out); the editor's cards draw every canvas.
+    var onlyUsed = false
+    /// The card picture's height, so a row of small displays does not make its card shorter than the others.
+    var height: CGFloat?
+    var look: (LayoutPiece) -> LayoutPieceLook
+
+    private var drawn: [[LayoutPiece]] {
+        template.slots.enumerated().compactMap { index, slot in
+            let pieces = template.pieces(for: slot)
+            return index == 0 || !onlyUsed || !pieces.isEmpty ? pieces : nil
+        }
+    }
+
+    var body: some View {
+        let all = drawn
+        if all.count > 1 {
+            HStack(spacing: 3) {
+                ForEach(Array(all.enumerated()), id: \.offset) { _, pieces in
+                    LayoutThumbnail(pieces: pieces, aspect: 1.6, look: look)
+                }
+            }
+            .frame(height: height)
+        } else {
+            LayoutThumbnail(pieces: template.oneDisplay, aspect: aspect, look: look)
+        }
+    }
+}
+
 // MARK: - Diagrams of the views
 
 /// A few lines of each view, drawn in the tile's own colour: one big picture, a
@@ -1180,9 +1222,14 @@ struct LayoutPanelWidth: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
-/// R29.3: a tall dashed strip at the main canvas's right edge. Centred and stacked: a display symbol (never a plus: that
-/// belongs to "Add a window"), "Second display" and a line of what it is for. Clicking adds an empty second-display arrangement.
+/// R29.3, R51: a tall dashed strip at the last canvas's right edge. Centred and stacked: a display symbol (never a plus: that
+/// belongs to "Add a window"), "Add a display" and a line of what it is for. Clicking adds an empty arrangement for one more
+/// display. Dimmed and inert when the workspace already has a canvas for every display plus one to plan ahead.
 struct AddSecondStrip: View {
+    var enabled = true
+    var help = LayoutEditorRules.addSecondTooltip
+    /// The strip's width; the detail line shows only when it fits (`LayoutEditorRules.stripShowsDetail`).
+    var width: CGFloat = 140
     let action: () -> Void
     @State private var hovering = false
 
@@ -1196,12 +1243,15 @@ struct AddSecondStrip: View {
                 VStack(spacing: 6) {
                     Image(systemName: "display")
                         .font(.system(size: 16, weight: .light))
-                    Text(LayoutEditorRules.stripTitle)
+                    Text(LayoutEditorRules.addDisplayTitle)
                         .font(.callout)
-                    Text(LayoutEditorRules.stripDetail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
+                    if LayoutEditorRules.stripShowsDetail(width: width) {
+                        Text(LayoutEditorRules.stripDetail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
                 }
                 .foregroundStyle(hovering ? Brand.link : Color.secondary)
                 .padding(.horizontal, 10)
@@ -1210,8 +1260,10 @@ struct AddSecondStrip: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(LayoutEditorRules.addSecondTooltip)
-        .accessibilityLabel(LayoutEditorRules.addSecondTooltip)
+        .onHover { hovering = $0 && enabled }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.45)
+        .help(help)
+        .accessibilityLabel(LayoutEditorRules.addDisplayTitle)
     }
 }

@@ -35,7 +35,7 @@ struct LayoutSettingsTab: View {
             apps: apps,
             displays: displays,
             mainSize: DisplayResolver.mainDisplayScreen()?.visibleFrame.size ?? CGSize(width: 1440, height: 875),
-            secondSize: { LayoutScreenPreview.secondScreen(uuid: $0)?.visibleFrame.size },
+            visibleSize: { DisplayResolver.screen(forUUID: $0)?.visibleFrame.size },
             // Browsers are driven through the Chromium AppleScript dictionary
             // (per-app Automation permission, prompted on first use) - only
             // non-browser apps need the system-wide Accessibility grant to be
@@ -114,9 +114,8 @@ struct LayoutPageContent: View {
     let displays: [DisplayInfo]
     /// Usable area (NSScreen.visibleFrame) of the main display, in points.
     let mainSize: CGSize
-    /// The second display's usable area for a saved UUID ("" = automatic), nil
-    /// when none is connected.
-    let secondSize: (String) -> CGSize?
+    /// A connected display's usable area (NSScreen.visibleFrame) by its UUID; nil when it is not connected.
+    let visibleSize: (String) -> CGSize?
     /// Greenroom's own meeting window rather than Zoom's.
     /// Accessibility is granted: non-browser apps can be moved.
     let canMoveApps: Bool
@@ -144,8 +143,8 @@ struct LayoutPageContent: View {
     @State private var deleteCandidate: UUID?
     @State private var restoreCandidate: UUID?
     @State private var confirmReset = false
-    /// "Remove second display" on a second display that has pieces asks first (R30.2).
-    @State private var confirmRemoveSecond = false
+    /// "Remove display" on an extra display that has pieces asks first (R30.2, R51): its index.
+    @State private var removeCandidate: Int?
     /// The canvas whose "Add a window" panel is open.
     @State private var addPanelSlot: LayoutSlot?
     // Dragging a piece between the two displays' canvases.
@@ -245,9 +244,14 @@ struct LayoutPageContent: View {
         } message: {
             Text("This workspace is removed. The windows it describes are not touched.")
         }
-        .confirmationDialog("Remove the second display?",
-                            isPresented: $confirmRemoveSecond, titleVisibility: .visible) {
-            Button(LayoutEditorRules.removeSecondTitle, role: .destructive) { removeSecondDisplay() }
+        .confirmationDialog("Remove \(removeCandidateName)?",
+                            isPresented: Binding(get: { removeCandidate != nil }, set: { if !$0 { removeCandidate = nil } }),
+                            titleVisibility: .visible) {
+            Button(LayoutEditorRules.removeDisplayTitle(.extra(removeCandidate ?? 0), displayCount: library.active?.displayCount ?? 2),
+                   role: .destructive) {
+                if let i = removeCandidate { removeDisplay(i) }
+                removeCandidate = nil
+            }
         } message: {
             Text("Its pieces are removed from this workspace. Undo brings them back.")
         }
@@ -326,7 +330,7 @@ struct LayoutPageContent: View {
                            beginRename: { beginRename(template) },
                            commitRename: { commitRename() },
                            cancelRename: { renamingID = nil }) {
-                    LayoutThumbnail(pieces: template.oneDisplay, aspect: layoutCardWidth / thumbHeight, look: look)
+                    LayoutSetThumbnail(template: template, aspect: layoutCardWidth / thumbHeight, height: thumbHeight, look: look)
                 }
                 .contextMenu {
                     Button("Rename") { beginRename(template) }
@@ -425,8 +429,11 @@ struct LayoutPageContent: View {
         case (false, false):
             sentence = "Greenroom opens \(list(opens)) and places the \(list(places))."
         }
-        if let second = template.twoDisplays?.second, !second.isEmpty {
+        let beyond = template.usedDisplayCount - 1
+        if beyond == 1 {
             sentence += " With a second display connected it also arranges that one."
+        } else if beyond > 1 {
+            sentence += " With more displays connected it also arranges those."
         }
         return sentence
     }
@@ -460,8 +467,11 @@ struct LayoutPageContent: View {
         AnyView(HStack(spacing: 6) {
             Button {
                 showOnScreen(template, look)
-                if template.twoDisplays != nil, secondSize(template.twoDisplays?.secondUUID ?? "") == nil {
-                    say("No second display is connected, so this shows the main display only.")
+                let missing = template.extraDisplays.count - assignment(template).screens.count
+                if missing > 0 {
+                    say(template.displayCount == 2
+                        ? "No second display is connected, so this shows the main display only."
+                        : "\(missing == 1 ? "A display" : "\(missing) displays") this workspace uses \(missing == 1 ? "isn\u{2019}t" : "aren\u{2019}t") connected, so this shows the connected ones only.")
                 }
             } label: {
                 Image(systemName: VisibilitySymbol.showOnScreen.name)
@@ -573,41 +583,57 @@ struct LayoutPageContent: View {
         LayoutDisplaySpace(name: "Main display", size: mainSize)
     }
 
-    private func secondSpace(_ two: TwoDisplay) -> LayoutDisplaySpace {
-        if let size = secondSize(two.secondUUID) {
-            return LayoutDisplaySpace(name: "Second display", size: size)
+    /// The connected displays as the resolver sees them, so the editor assigns exactly as Start will.
+    private var screens: [LayoutScreen] {
+        displays.map { d in
+            let size = d.isMain ? mainSize : (visibleSize(d.id) ?? CGSize(width: 1440, height: 810))
+            return LayoutScreen(id: d.id, name: d.name,
+                                visibleFrame: CGRect(x: d.left, y: d.top - size.height, width: size.width, height: size.height),
+                                isMain: d.isMain)
         }
-        return LayoutDisplaySpace(name: "Second display", size: CGSize(width: 1440, height: 810), connected: false)
     }
 
+    private func assignment(_ template: LayoutTemplate) -> DisplayAssignment.Result {
+        DisplayAssignment.assign(choices: template.extraDisplays.map(\.displayUUID), screens: screens)
+    }
+
+    /// An extra canvas has the shape of the display it would go on right now; with none, a 16:9 stand-in
+    /// that says "not connected".
     private func space(for slot: LayoutSlot, _ template: LayoutTemplate) -> LayoutDisplaySpace {
-        slot == .second ? secondSpace(template.twoDisplays ?? TwoDisplay()) : mainSpace
+        guard case .extra(let i) = slot else { return mainSpace }
+        let name = LayoutEditorRules.canvasTitle(slot, displayCount: template.displayCount)
+        if let screen = assignment(template).screens[i] {
+            return LayoutDisplaySpace(name: name, size: screen.visibleFrame.size)
+        }
+        return LayoutDisplaySpace(name: name, size: CGSize(width: 1440, height: 810), connected: false)
     }
 
-    /// The gap between the two canvases of a layout with a second display.
+    /// The gap between the canvases of a layout with extra displays.
     private static let canvasGap: CGFloat = 12
 
-    /// R29: the main canvas always shows and fills the panel (its width less the strip that adds a second
-    /// display); with a second arrangement both sit side by side, sharing the width at one height, so
-    /// neither is cut off.
+    /// R29, R51: the canvases side by side, main first, sharing the panel's width at one height so none is
+    /// cut off, with the "Add a display" strip after the last one. With so many displays that a canvas
+    /// would be too small to use, the row scrolls sideways instead.
     @ViewBuilder
     private func canvases(_ template: LayoutTemplate) -> some View {
+        let slots = template.slots
+        let reserve = stripWidth(template) + 6
+        let row = LayoutEditorRules.canvasRow(
+            panelWidth: panelWidth > 0 ? panelWidth : 640, gap: Self.canvasGap,
+            aspects: slots.map { space(for: $0, template).aspect }, inset: LayoutCanvas.bezelInset, reserve: reserve)
+        let content = HStack(alignment: .top, spacing: Self.canvasGap) {
+            ForEach(Array(slots.enumerated()), id: \.offset) { index, slot in
+                canvas(slot, space: space(for: slot, template), template: template, isLast: index == slots.count - 1)
+                    .frame(width: row.widths[index])
+            }
+        }
+        .coordinateSpace(name: LayoutCrossing.space)
+        .onPreferenceChange(LayoutCanvasFrames.self) { canvasFrames = $0 }
         Group {
-            if let two = template.twoDisplays {
-                let secondSpace = secondSpace(two)
-                let widths = LayoutEditorRules.canvasWidths(
-                    panelWidth: panelWidth > 0 ? panelWidth : 640, gap: Self.canvasGap,
-                    mainAspect: mainSpace.aspect, secondAspect: secondSpace.aspect, inset: LayoutCanvas.bezelInset)
-                HStack(alignment: .top, spacing: Self.canvasGap) {
-                    canvas(.main, space: mainSpace, template: template)
-                        .frame(width: widths.main)
-                    canvas(.second, space: secondSpace, template: template)
-                        .frame(width: widths.second)
-                }
-                .coordinateSpace(name: LayoutCrossing.space)
-                .onPreferenceChange(LayoutCanvasFrames.self) { canvasFrames = $0 }
+            if row.scrolls {
+                ScrollView(.horizontal, showsIndicators: true) { content }
             } else {
-                canvas(.main, space: mainSpace, template: template)
+                content
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -617,14 +643,21 @@ struct LayoutPageContent: View {
         .onPreferenceChange(LayoutPanelWidth.self) { panelWidth = $0 }
     }
 
-    /// R29.3: the thin dashed strip at the main canvas's right edge that adds a second display.
-    private func addSecondStrip(_ template: LayoutTemplate) -> AnyView? {
-        guard LayoutEditorRules.showsAddSecondStrip(hasSecondDisplay: template.twoDisplays != nil) else { return nil }
-        return AnyView(AddSecondStrip {
+    /// R29.3, R51: the dashed strip after the last canvas that adds one more display.
+    private func stripWidth(_ template: LayoutTemplate) -> CGFloat {
+        LayoutEditorRules.stripWidth(panelWidth: panelWidth > 0 ? panelWidth : 640, canvases: template.displayCount)
+    }
+
+    private func addDisplayStrip(_ template: LayoutTemplate) -> AnyView {
+        let can = LayoutEditorRules.canAddDisplay(arrangements: template.displayCount, connected: displays.count)
+        return AnyView(AddSecondStrip(
+            enabled: can || !template.movesWindows,
+            help: LayoutEditorRules.addDisplayTooltip(canAdd: can, connected: displays.count),
+            width: stripWidth(template)) {
             withAnimation(anim) {
                 // Leave my windows alone cannot take pieces: like Add a window, the strip makes "My workspace" and adds there.
                 let forked = !template.movesWindows
-                if library.addSecondDisplayToActive() != nil {
+                if library.addDisplayToActive() != nil {
                     if forked { resetEditorState(); say("Made a new workspace") }
                     activeSlot = .main
                     selection = nil
@@ -633,14 +666,27 @@ struct LayoutPageContent: View {
         })
     }
 
-    /// "Second": the second display's picker and Remove second display.
-    private func secondMenu(_ two: TwoDisplay) -> AnyView {
+    private var removeCandidateName: String {
+        guard let i = removeCandidate, let t = library.active else { return "this display" }
+        return LayoutEditorRules.canvasTitle(.extra(i), displayCount: t.displayCount).lowercased()
+    }
+
+    /// The extra display's header menu: its display picker (Automatic, each connected non-main display, the
+    /// saved one if it is away) and Remove.
+    private func displayMenu(_ index: Int, template: LayoutTemplate) -> AnyView {
+        let slot = LayoutSlot.extra(index)
+        let extra = template.extraDisplays[index]
         let others = displays.filter { !$0.isMain }
-        let items = LayoutEditorRules.secondMenu(connectedNonMainIDs: others.map(\.id), savedUUID: two.secondUUID)
+        let items = LayoutEditorRules.secondMenu(connectedNonMainIDs: others.map(\.id), savedUUID: extra.displayUUID)
+        let title = LayoutEditorRules.slotName(slot, displayCount: template.displayCount).uppercased()
         return AnyView(Menu {
-            Picker("Second display", selection: Binding(
-                get: { two.secondUUID },
-                set: { v in if let i = activeIndex { library.templates[i].twoDisplays?.secondUUID = v } })) {
+            Picker("Display", selection: Binding(
+                get: { extra.displayUUID },
+                set: { v in
+                    if let i = activeIndex, library.templates[i].extraDisplays.indices.contains(index) {
+                        library.templates[i].extraDisplays[index].displayUUID = v
+                    }
+                })) {
                 ForEach(items, id: \.self) { item in
                     switch item {
                     case .automatic: Text("Automatic").tag("")
@@ -651,22 +697,22 @@ struct LayoutPageContent: View {
             }
             .pickerStyle(.inline)
             Divider()
-            Button(LayoutEditorRules.removeSecondTitle, role: .destructive) {
-                if LayoutEditorRules.removeSecondNeedsConfirmation(secondPieceCount: two.second.count) {
-                    confirmRemoveSecond = true
+            Button(LayoutEditorRules.removeDisplayTitle(slot, displayCount: template.displayCount), role: .destructive) {
+                if LayoutEditorRules.removeDisplayNeedsConfirmation(pieceCount: extra.pieces.count) {
+                    removeCandidate = index
                 } else {
-                    removeSecondDisplay()
+                    removeDisplay(index)
                 }
             }
         } label: {
-            Text("SECOND")
+            Text(title)
                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                 .tracking(0.8)
                 .foregroundStyle(Brand.link)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Which display is the second one (Automatic is the first that is not your main one), or remove the second display."))
+        .help("Which display this is (Automatic is the next connected display that is not your main one and not used by another canvas), or remove it."))
     }
 
     /// "Add a window", under one canvas: a labelled button, so nobody has to guess what a bare "+" adds. It acts on
@@ -694,7 +740,7 @@ struct LayoutPageContent: View {
             .controlSize(.regular)
             .buttonStyle(.bordered)
             .help(LayoutEditorRules.addWindowHelp)
-            .accessibilityLabel(LayoutEditorRules.addWindowSpoken(slot: slot))
+            .accessibilityLabel(LayoutEditorRules.addWindowSpoken(slot: slot, displayCount: template.displayCount))
             .greenroomPopover(isPresented: Binding(get: { addPanelSlot == target },
                                                    set: { if !$0 && addPanelSlot == target { addPanelSlot = nil } })) {
                 addPanel(slot: target, template: template)
@@ -703,8 +749,9 @@ struct LayoutPageContent: View {
         })
     }
 
-    private func canvas(_ slot: LayoutSlot, space: LayoutDisplaySpace, template: LayoutTemplate? = nil) -> some View {
-        let two = template?.twoDisplays != nil
+    private func canvas(_ slot: LayoutSlot, space: LayoutDisplaySpace, template: LayoutTemplate? = nil,
+                        isLast: Bool = false) -> some View {
+        let hasExtras = !(template?.extraDisplays.isEmpty ?? true)
         return LayoutCanvas(pieces: binding(for: slot), selection: $selection, display: space,
                      look: look,
                      accepts: { kind in
@@ -714,36 +761,41 @@ struct LayoutPageContent: View {
                      onActivate: { activeSlot = slot; addPanelSlot = nil },
                      onNotice: { say($0) },
                      slot: slot,
-                     titleMenu: (two && slot == .second) ? template?.twoDisplays.map { secondMenu($0) } : nil,
+                     titleMenu: slot.extraIndex.flatMap { i in
+                        template.flatMap { $0.extraDisplays.indices.contains(i) ? displayMenu(i, template: $0) : nil }
+                     },
                      addWindow: template.map { addWindowButton(slot: slot, template: $0) },
-                     trailingStrip: slot == .main ? template.flatMap { addSecondStrip($0) } : nil,
-                     trailingStripWidth: LayoutEditorRules.stripWidth(panelWidth: panelWidth > 0 ? panelWidth : 640),
-                     crossing: two ? crossing(from: slot) : nil,
+                     trailingStrip: isLast ? template.map { addDisplayStrip($0) } : nil,
+                     trailingStripWidth: template.map { stripWidth($0) } ?? 140,
+                     crossing: hasExtras ? crossing(from: slot) : nil,
                      incoming: incoming?.slot == slot ? incoming?.preview : nil,
                      refusal: refusal?.slot == slot ? refusal?.text : nil,
                      focusRequest: focusRequest,
                      emptyText: template?.movesWindows == false ? LayoutEditorRules.leaveAloneCanvasText : LayoutEditorRules.emptyCanvasText)
     }
 
-    // MARK: Between the two displays
+    // MARK: Between the displays
 
-    /// R30: drops the second arrangement; one undo step ("Remove Second Display") puts it back.
-    private func removeSecondDisplay() {
+    /// R30, R51: drops one extra display's arrangement; one undo step ("Remove Second Display") puts it back.
+    private func removeDisplay(_ index: Int) {
         withAnimation(anim) {
-            if let i = activeIndex { library.templates[i].removeSecondDisplay() }
+            if let i = activeIndex { library.templates[i].removeDisplay(at: index) }
             activeSlot = .main
             selection = nil
         }
     }
 
-    private func otherSlot(_ slot: LayoutSlot) -> LayoutSlot { slot == .main ? .second : .main }
+    /// The canvas under `point` (pair space) other than `slot`, if any.
+    private func canvasUnder(_ point: CGPoint, except slot: LayoutSlot) -> LayoutSlot? {
+        canvasFrames.first { $0.key != slot && $0.value.contains(point) }?.key
+    }
 
     private func crossing(from slot: LayoutSlot) -> LayoutCrossing {
-        let other = otherSlot(slot)
+        let slots = library.active?.slots ?? [.main]
         return LayoutCrossing(
             ownFrame: canvasFrames[slot],
             hover: { id, point in
-                guard let frame = canvasFrames[other], frame.contains(point) else {
+                guard let other = canvasUnder(point, except: slot) else {
                     if incoming != nil { incoming = nil }
                     return false
                 }
@@ -752,13 +804,24 @@ struct LayoutPageContent: View {
             },
             drop: { id, point in
                 incoming = nil
-                guard canvasFrames[other]?.contains(point) == true else { return false }
+                guard let other = canvasUnder(point, except: slot) else { return false }
                 return moveAcross(id, from: slot, to: other, pointer: unitPointer(point, in: other))
             },
-            send: { id in
+            send: { id, target in
                 guard let piece = library.active?.pieces(for: slot).first(where: { $0.id == id }) else { return }
+                let other: LayoutSlot?
+                switch target {
+                case let .slot(s): other = s
+                case let .step(n): other = LayoutEditorRules.neighbour(of: slot, step: n, in: slots)
+                case .nextOrPrevious:
+                    other = LayoutEditorRules.neighbour(of: slot, step: 1, in: slots)
+                        ?? LayoutEditorRules.neighbour(of: slot, step: -1, in: slots)
+                }
+                guard let other else { return }
                 moveAcross(id, from: slot, to: other, pointer: CGPoint(x: piece.rect.midX, y: piece.rect.midY))
-            })
+            },
+            otherSlots: slots.filter { $0 != slot },
+            displayCount: slots.count)
     }
 
     private func unitPointer(_ point: CGPoint, in slot: LayoutSlot) -> CGPoint {
@@ -775,7 +838,7 @@ struct LayoutPageContent: View {
         }
     }
 
-    /// Moves the piece to the other display, or says why not on that display's canvas.
+    /// Moves the piece to another display, or says why not on that display's canvas.
     @discardableResult
     private func moveAcross(_ id: UUID, from: LayoutSlot, to: LayoutSlot, pointer: CGPoint) -> Bool {
         guard let i = activeIndex else { return false }
@@ -860,7 +923,7 @@ struct LayoutPageContent: View {
             return "Speaker + strip already shows the active speaker. Remove it first."
         case .chat, .recordingPanel: return "Already in this workspace"
         case .roomScreen:
-            return RoomScreenRules.blockReason(slot: slot, existing: version.map(\.kind), hasSecondDisplay: template.twoDisplays != nil)
+            return RoomScreenRules.blockReason(slot: slot, existing: version.map(\.kind), hasSecondDisplay: !template.extraDisplays.isEmpty)
         case let .app(app):
             if version.contains(where: { $0.kind.app?.bundleID == app.bundleID }) { return "Already in this workspace" }
             return "A workspace holds at most \(LayoutTemplate.maxApps) apps."
@@ -963,7 +1026,7 @@ struct LayoutPageContent: View {
 
     private func update(_ id: UUID, _ change: (inout LayoutPiece) -> Void) {
         guard let i = activeIndex else { return }
-        for slot in LayoutSlot.allCases {
+        for slot in library.templates[i].slots {
             var pieces = library.templates[i].pieces(for: slot)
             if let j = pieces.firstIndex(where: { $0.id == id }) {
                 change(&pieces[j])
@@ -976,7 +1039,7 @@ struct LayoutPageContent: View {
     private func remove(_ id: UUID) {
         guard let i = activeIndex else { return }
         withAnimation(anim) {
-            for slot in LayoutSlot.allCases {
+            for slot in library.templates[i].slots {
                 var pieces = library.templates[i].pieces(for: slot)
                 if pieces.contains(where: { $0.id == id }) {
                     pieces.removeAll { $0.id == id }
@@ -1008,7 +1071,7 @@ struct LayoutPageContent: View {
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .help(LayoutEditorRules.keyboardHelp(twoDisplays: template.twoDisplays != nil))
+                    .help(LayoutEditorRules.keyboardHelp(twoDisplays: !template.extraDisplays.isEmpty))
             }
         }
         .padding(12)

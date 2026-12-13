@@ -32,20 +32,26 @@ enum LayoutScreenPreview {
     /// `look` names a piece (the page already knows how).
     static func items(for template: LayoutTemplate,
                       look: (LayoutPiece) -> LayoutPieceLook) -> [Item] {
-        func resolve(_ pieces: [LayoutPiece], on screen: NSScreen) -> [Item] {
-            pieces.map { piece in
-                let frame = LayoutGeometry.nsFrame(for: piece.rect, visibleFrame: screen.visibleFrame)
-                let l = look(piece)
-                return Item(frame: frame, title: l.name,
-                            detail: "\(Int(frame.width.rounded()))\u{00D7}\(Int(frame.height.rounded()))",
-                            icon: l.icon)
-            }
+        // The same resolver Start uses, so every connected display's arrangement outlines on its own
+        // display (R51) and a missing display's pieces simply do not show.
+        let result = LayoutResolver.resolve(template, screens: connectedScreens(),
+                                            primaryHeight: DisplayResolver.mainDisplayScreen()?.frame.height ?? 0)
+        return result.placed.map { placed in
+            let frame = placed.frames.ns
+            let l = look(placed.piece)
+            return Item(frame: frame, title: l.name,
+                        detail: "\(Int(frame.width.rounded()))\u{00D7}\(Int(frame.height.rounded()))",
+                        icon: l.icon)
         }
-        guard let main = DisplayResolver.mainDisplayScreen() else { return [] }
-        if let two = template.twoDisplays, let second = secondScreen(uuid: two.secondUUID) {
-            return resolve(template.oneDisplay, on: main) + resolve(two.second, on: second)
+    }
+
+    /// The connected displays as the resolver takes them (the same list `LayoutEngine.connectedScreens` makes).
+    static func connectedScreens() -> [LayoutScreen] {
+        let mainID = CGMainDisplayID()
+        return NSScreen.screens.compactMap { screen in
+            guard let did = DisplayResolver.displayID(of: screen), let uuid = DisplayResolver.uuidString(for: did) else { return nil }
+            return LayoutScreen(id: uuid, name: screen.localizedName, visibleFrame: screen.visibleFrame, isMain: did == mainID)
         }
-        return resolve(template.oneDisplay, on: main)
     }
 
     /// The saved display, else the first one that is not the main (the same rule

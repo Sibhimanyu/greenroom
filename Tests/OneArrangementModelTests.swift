@@ -25,13 +25,14 @@ final class OneArrangementModelTests: XCTestCase {
         XCTAssertEqual(LayoutTemplate(name: "Alone", oneDisplay: [chat]).pieces(for: .second), [])
     }
 
-    // R25.1: the file has no twoDisplays.main any more.
+    // R25.1: the file has no second-display main any more; R51: the extra displays are saved as a list.
     func testAnEncodedLayoutHasNoTwoDisplayMain() throws {
         let t = withSecond(main: [browser], second: [meeting])
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(t)) as? [String: Any])
-        let two = try XCTUnwrap(json["twoDisplays"] as? [String: Any])
-        XCTAssertNil(two["main"])
-        XCTAssertNotNil(two["second"])
+        XCTAssertNil(json["twoDisplays"], "the old key is no longer written")
+        let extras = try XCTUnwrap(json["extraDisplays"] as? [[String: Any]])
+        XCTAssertNil(extras[0]["main"])
+        XCTAssertNotNil(extras[0]["pieces"])
         XCTAssertNotNil(json["oneDisplay"], "the main arrangement keeps its saved key")
     }
 

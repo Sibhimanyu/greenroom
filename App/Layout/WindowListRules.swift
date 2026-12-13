@@ -37,10 +37,7 @@ extension LayoutTemplate {
             }
         }
         copy.oneDisplay = migrated(oneDisplay)
-        if var two = copy.twoDisplays {
-            two.second = migrated(two.second)
-            copy.twoDisplays = two
-        }
+        copy.extraDisplays = copy.extraDisplays.map { var d = $0; d.pieces = migrated(d.pieces); return d }
         return copy
     }
 }

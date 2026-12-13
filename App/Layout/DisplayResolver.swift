@@ -27,6 +27,10 @@ struct DisplayInfo: Identifiable, Hashable {
     /// Pixel dimensions, for a human-recognisable label.
     let pixelWidth: Int
     let pixelHeight: Int
+    /// Left edge and top edge in the global display space (points; top is `frame.maxY`), so the editor can
+    /// order displays left to right as the resolver does (`DisplayAssignment`).
+    var left: CGFloat = 0
+    var top: CGFloat = 0
 
     var label: String {
         "\(name) — \(pixelWidth)×\(pixelHeight)" + (isMain ? " · Main" : "")
@@ -57,7 +61,9 @@ enum DisplayResolver {
                 name: screen.localizedName,
                 isMain: did == CGMainDisplayID(),
                 pixelWidth: Int((frame.width * scale).rounded()),
-                pixelHeight: Int((frame.height * scale).rounded())
+                pixelHeight: Int((frame.height * scale).rounded()),
+                left: frame.minX,
+                top: frame.maxY
             )
         }
         .sorted { ($0.isMain ? 0 : 1) < ($1.isMain ? 0 : 1) }

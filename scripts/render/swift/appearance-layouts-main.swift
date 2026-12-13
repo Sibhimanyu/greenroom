@@ -29,7 +29,7 @@ struct Host: View {
                    AppInfo(bundleID: "com.apple.Notes", name: "Notes", url: nil)],
             displays: c.twoDisplays ? [main, second] : [main],
             mainSize: CGSize(width: 1440, height: 875),
-            secondSize: { _ in c.twoDisplays ? CGSize(width: 1920, height: 1055) : nil },
+            visibleSize: { _ in CGSize(width: 1920, height: 1055) },
             canMoveApps: true,
             openAccessibilitySettings: {}, showOnScreen: { _, _ in },
             opensOn: (selection: c.select(template), slot: c.slot))

@@ -106,7 +106,14 @@ struct WorkspacePopout: View {
         let selected = isSelected(t)
         return VStack(spacing: 5) {
             Group {
-                if !t.oneDisplay.isEmpty {
+                // R56: one small display per arrangement that holds pieces, main first, so a workspace
+                // that uses three displays draws three.
+                let drawn = t.slots.map { t.pieces(for: $0) }.enumerated().filter { $0.offset == 0 || !$0.element.isEmpty }
+                if drawn.count > 1 {
+                    HStack(spacing: 3) {
+                        ForEach(drawn, id: \.offset) { LayoutThumbnail(pieces: $0.element, aspect: 1.6, look: look) }
+                    }
+                } else if !t.oneDisplay.isEmpty {
                     LayoutThumbnail(pieces: t.oneDisplay, aspect: 1.6, look: look)
                 } else {
                     Image(systemName: VisibilitySymbol.noPieces.name)
@@ -126,14 +133,14 @@ struct WorkspacePopout: View {
                 Image(systemName: VisibilitySymbol.twoDisplays.name)
                     .font(.system(size: 9)).foregroundStyle(.secondary)
                     .padding(4)
-                    .help(LayoutPanelRules.twoDisplayBadgeHelp)
+                    .help(LayoutPanelRules.displaysBadgeHelp(used: t.usedDisplayCount))
             }
         }
     }
 
     private func help(_ t: LayoutTemplate) -> String {
         let base = WorkspaceSwitchRules.tileHelp(name: t.name, selected: isSelected(t) && !locked)
-        return t.usesSecondDisplay ? "\(base). \(LayoutPanelRules.twoDisplayBadgeHelp)" : base
+        return t.usesSecondDisplay ? "\(base). \(LayoutPanelRules.displaysBadgeHelp(used: t.usedDisplayCount))" : base
     }
 
     /// R46.1: the selected tile again turns it off; any other is chosen. Nothing while a meeting runs.

@@ -95,8 +95,19 @@ extension LayoutLibrary {
         return copy.id
     }
 
-    /// The dashed strip (R29.3): adds a second arrangement to the active layout. Leave my windows alone
-    /// cannot take pieces, so it is forked first, like +. Returns the layout that now has the second.
+    /// The dashed strip (R29.3, R56): adds one more empty display arrangement to the active layout (up to
+    /// `LayoutTemplate.maxDisplays`). Leave my windows alone cannot take pieces, so it is forked first,
+    /// like +. Returns the layout that now has it.
+    @discardableResult
+    mutating func addDisplayToActive() -> UUID? {
+        if active?.starter == Self.leaveAlone { forkLeaveAlone() }
+        guard let i = templates.firstIndex(where: { $0.id == activeID }),
+              templates[i].displayCount < LayoutTemplate.maxDisplays else { return nil }
+        templates[i].addDisplay()
+        return templates[i].id
+    }
+
+    /// R29.3: the first extra display; a workspace that has one already is left as it is.
     @discardableResult
     mutating func addSecondDisplayToActive() -> UUID? {
         if active?.starter == Self.leaveAlone { forkLeaveAlone() }
@@ -179,11 +190,8 @@ extension LayoutTemplate {
             a.count == b.count && zip(a, b).allSatisfy { $0.kind == $1.kind && $0.rect.isClose(to: $1.rect) }
         }
         guard name == s.name, same(oneDisplay, s.oneDisplay) else { return false }
-        switch (twoDisplays, s.twoDisplays) {
-        case (nil, nil): return true
-        case let (a?, b?): return same(a.second, b.second)
-        default: return false
-        }
+        guard extraDisplays.count == s.extraDisplays.count else { return false }
+        return zip(extraDisplays, s.extraDisplays).allSatisfy { same($0.pieces, $1.pieces) }
     }
 }
 

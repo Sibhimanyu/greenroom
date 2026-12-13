@@ -413,6 +413,7 @@ struct LayoutFrames: Equatable {
 
 enum LayoutResolver {
 
+    /// `.twoDisplays` means any extra arrangement is placed: two displays or more.
     enum Variant: Equatable { case oneDisplay, twoDisplays }
 
     struct Placed: Equatable {
@@ -449,12 +450,19 @@ enum LayoutResolver {
     /// The saved template is never changed; the engine applies this when it resolves.
     static func substitutingMeetingForActiveSpeaker(_ template: LayoutTemplate, viewsCanOpen: Bool,
                                                     secondConnected: Bool) -> LayoutTemplate {
+        substitutingMeetingForActiveSpeaker(template, viewsCanOpen: viewsCanOpen,
+                                            connectedExtras: secondConnected ? [0] : [])
+    }
+
+    /// `connectedExtras` are the extra arrangements that have a display right now (`connectedExtras(_:screens:)`).
+    static func substitutingMeetingForActiveSpeaker(_ template: LayoutTemplate, viewsCanOpen: Bool,
+                                                    connectedExtras: Set<Int>) -> LayoutTemplate {
         guard !viewsCanOpen else { return template }
         func hasMeeting(_ pieces: [LayoutPiece]) -> Bool { pieces.contains { $0.kind.isMeeting } }
-        // The placed arrangements are one version: a full-display Meeting on the second display counts for
-        // the Active speaker on the main one, but only while that display is connected (R26.4).
-        let second = secondConnected ? template.pieces(for: .second) : []
-        let versionHasMeeting = hasMeeting(template.oneDisplay) || hasMeeting(second)
+        // The placed arrangements are one version: a full-display Meeting on any connected extra display
+        // counts for the Active speaker on the main one, but only while that display is connected (R26.4).
+        let placedExtras = template.extraDisplays.indices.filter { connectedExtras.contains($0) }
+        var versionHasMeeting = hasMeeting(template.oneDisplay) || placedExtras.contains { hasMeeting(template.extraDisplays[$0].pieces) }
         func swap(_ pieces: [LayoutPiece], versionHasMeeting: Bool) -> [LayoutPiece] {
             guard !versionHasMeeting,
                   let i = pieces.firstIndex(where: { $0.kind.view == .activeSpeaker }),
@@ -464,11 +472,13 @@ enum LayoutResolver {
             return out
         }
         var copy = template
-        // Only one Meeting may stand in: main first, second only if main had no Active speaker.
+        // Only one Meeting may stand in: main first, then the extra displays in order.
         copy.oneDisplay = swap(template.oneDisplay, versionHasMeeting: versionHasMeeting)
-        let mainSwapped = copy.oneDisplay != template.oneDisplay
-        if secondConnected, template.twoDisplays != nil {
-            copy.twoDisplays?.second = swap(template.pieces(for: .second), versionHasMeeting: versionHasMeeting || mainSwapped)
+        if copy.oneDisplay != template.oneDisplay { versionHasMeeting = true }
+        for i in placedExtras {
+            let swapped = swap(template.extraDisplays[i].pieces, versionHasMeeting: versionHasMeeting)
+            if swapped != template.extraDisplays[i].pieces { versionHasMeeting = true }
+            copy.extraDisplays[i].pieces = swapped
         }
         return copy
     }
@@ -479,19 +489,25 @@ enum LayoutResolver {
         viewsEnabled && !meetingWindowOnly
     }
 
-    /// Whether the template's second arrangement has a display to go on right now (R26).
+    /// The extra arrangements that have a display to go on right now (R56, R26): empty with one display.
+    static func connectedExtras(_ template: LayoutTemplate, screens: [LayoutScreen]) -> Set<Int> {
+        let assigned = DisplayAssignment.assign(choices: template.extraDisplays.map(\.displayUUID), screens: screens)
+        return Set(assigned.screens.keys)
+    }
+
+    /// Whether the template's first extra arrangement has a display to go on right now (R26).
     static func secondIsConnected(_ template: LayoutTemplate, screens: [LayoutScreen]) -> Bool {
-        guard template.twoDisplays != nil, let main = screens.first(where: \.isMain) ?? screens.first else { return false }
-        return screens.contains { $0.id != main.id }
+        connectedExtras(template, screens: screens).contains(0)
     }
 
     /// Re-resolved on every call, never cached: displays come and go and a
     /// screen's usable area changes with the Dock and the menu bar.
     ///
-    /// One arrangement per display (ADR 0002, R26): the main arrangement goes on the main display. The
-    /// second goes on the second display, `secondUUID` if it is connected, else the first display that is
-    /// not the main one, and only while one is. With no second display connected the second's pieces are
-    /// ignored, with no note: a missing display just drops its part.
+    /// One arrangement per display (ADR 0002, R26, R56): the main arrangement goes on the main display.
+    /// Each extra arrangement goes on its own display (`DisplayAssignment`: the saved display when it is
+    /// connected, else the next free one, left to right), and only while there is one: an arrangement with
+    /// no display is ignored with no note, a missing display just drops its part. The variant is
+    /// `.twoDisplays` whenever any extra arrangement is placed (two displays or more).
     static func resolve(_ template: LayoutTemplate, screens: [LayoutScreen], primaryHeight: CGFloat) -> Result {
         guard let main = screens.first(where: \.isMain) ?? screens.first else {
             return Result(variant: .oneDisplay, placed: [], notes: ["No display is available to place windows on."],
@@ -506,21 +522,14 @@ enum LayoutResolver {
                                                       primaryHeight: primaryHeight)))
             }
         }
-        var notes: [String] = []
-        if let two = template.twoDisplays {
-            let others = screens.filter { $0.id != main.id }
-            let chosen = (!two.secondUUID.isEmpty ? others.first { $0.id == two.secondUUID } : nil) ?? others.first
-            if let second = chosen {
-                if !two.secondUUID.isEmpty, second.id != two.secondUUID {
-                    notes.append("The saved second display isn\u{2019}t connected; using \u{201C}\(second.name)\u{201D}.")
-                }
-                return Result(variant: .twoDisplays,
-                              placed: place(template.oneDisplay, .main, on: main) + place(two.second, .second, on: second),
-                              notes: notes, primaryHeight: primaryHeight)
-            }
+        let assigned = DisplayAssignment.assign(choices: template.extraDisplays.map(\.displayUUID), screens: screens)
+        var placed = place(template.oneDisplay, .main, on: main)
+        for i in template.extraDisplays.indices {
+            guard let screen = assigned.screens[i] else { continue }
+            placed += place(template.extraDisplays[i].pieces, .extra(i), on: screen)
         }
-        return Result(variant: .oneDisplay, placed: place(template.oneDisplay, .main, on: main),
-                      notes: notes, primaryHeight: primaryHeight)
+        return Result(variant: assigned.screens.isEmpty ? .oneDisplay : .twoDisplays, placed: placed,
+                      notes: assigned.notes, primaryHeight: primaryHeight)
     }
 
     // MARK: Hiding the meeting
@@ -622,7 +631,7 @@ extension LayoutTemplate {
     /// "Quick-hide mode" row that used to read and write this is gone; the Meeting
     /// piece's own "Starts hidden" in the layout editor is the control.)
     var meetingStartsHidden: Bool? {
-        let flags = (oneDisplay + (twoDisplays?.second ?? [])).compactMap { piece -> Bool? in
+        let flags = allPieces.compactMap { piece -> Bool? in
             switch piece.kind {
             case .meeting(_, let hidden), .view(_, let hidden): return hidden
             default: return nil
@@ -644,9 +653,6 @@ extension LayoutTemplate {
             }
         }
         oneDisplay = apply(oneDisplay)
-        if var two = twoDisplays {
-            two.second = apply(two.second)
-            twoDisplays = two
-        }
+        for i in extraDisplays.indices { extraDisplays[i].pieces = apply(extraDisplays[i].pieces) }
     }
 }

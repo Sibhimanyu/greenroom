@@ -410,8 +410,10 @@ struct HomeView: View {
         let result = LayoutResolver.resolve(
             template, screens: LayoutEngine.connectedScreens(),
             primaryHeight: DisplayResolver.mainDisplayScreen()?.frame.height ?? 0)
-        let second = result.placed.filter { $0.slot == .second }.map { $0.piece.kind.isMeeting }
-        return PreviewSecondDisplayRules.row(for: template, secondPieceIsMeeting: second, placedPieceCount: result.placed.count)
+        let beyondMain = result.placed.filter { $0.slot != .main }
+        return PreviewSecondDisplayRules.row(
+            for: template, secondPieceIsMeeting: beyondMain.map { $0.piece.kind.isMeeting },
+            extraDisplays: Set(beyondMain.compactMap { $0.slot.extraIndex }).count, placedPieceCount: result.placed.count)
     }
 
     /// Under the picture, never over it: the second-display note, and the

@@ -20,9 +20,10 @@ enum RoomScreenRules {
     static let title = "Projector"
     static let symbol = "tv"
 
-    /// At most one per layout, and only on the second display's arrangement: on the display it copies it would show itself.
+    /// At most one per layout, and only on an extra display's arrangement (any of them, R56): on the main
+    /// display it copies it would show itself.
     static func canAdd(to slot: LayoutSlot, existing: [LayoutPiece.Kind]) -> Bool {
-        slot == .second && !existing.contains { $0.isRoomScreen }
+        slot != .main && !existing.contains { $0.isRoomScreen }
     }
 
     /// Why the Add panel's tile is disabled, or nil when it can be added. `slot` is
@@ -32,19 +33,19 @@ enum RoomScreenRules {
         if existing.contains(where: { $0.isRoomScreen }) { return "Already in this workspace" }
         if slot == .main {
             return hasSecondDisplay
-                ? "The Projector goes on the second display"
+                ? "The Projector goes on another display, not the main one"
                 : "Needs a second display, set as extended, not mirrored. Add a second display first."
         }
-        return "Put it on the second display: on the main display it would show itself."
+        return "Put it on another display: on the main display it would show itself."
     }
 
     /// The Projector to draw right now, or nil. Only the two-display variant
-    /// qualifies, on its second slot, on a display that is not the main one. A
+    /// qualifies, on any extra display's slot, on a display that is not the main one. A
     /// mirrored set is one display, so the resolver gives the one-display variant
     /// and there is nothing to place; so does an unplugged second display.
     static func placement(in result: LayoutResolver.Result) -> LayoutResolver.Placed? {
         guard result.variant == .twoDisplays else { return nil }
-        return result.placed.first { $0.piece.kind.isRoomScreen && $0.slot == .second && !$0.screen.isMain }
+        return result.placed.first { $0.piece.kind.isRoomScreen && $0.slot != .main && !$0.screen.isMain }
     }
 
     /// What the Projector window shows, decided from three explicit facts only (R54.x): there is a window, the

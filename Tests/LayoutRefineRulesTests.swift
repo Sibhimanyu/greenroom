@@ -97,7 +97,7 @@ final class PieceInspectorRulesTests: XCTestCase {
     // R35.1
     func testNoKindHasMoreThanTwoRowsAtRest() {
         XCTAssertEqual(PieceInspectorRules.maxRowsAtRest, 2)
-        for kind in kinds() { for slot in LayoutSlot.allCases {
+        for kind in kinds() { for slot in [LayoutSlot.main, .second, .extra(1)] {
             XCTAssertLessThanOrEqual(PieceInspectorRules.rows(for: kind, slot: slot).count, 2, "\(kind) \(slot)")
         } }
     }

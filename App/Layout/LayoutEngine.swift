@@ -96,7 +96,7 @@ final class LayoutEngine {
                                                        meetingWindowOnly: MeetingViewWindows.meetingWindowOnly)
         let screens = Self.connectedScreens()
         let template = LayoutResolver.substitutingMeetingForActiveSpeaker(
-            template, viewsCanOpen: viewsCanOpen, secondConnected: LayoutResolver.secondIsConnected(template, screens: screens))
+            template, viewsCanOpen: viewsCanOpen, connectedExtras: LayoutResolver.connectedExtras(template, screens: screens))
         let result = LayoutResolver.resolve(template, screens: screens, primaryHeight: primaryHeight)
         if logNotes { result.notes.forEach(log) }
         return result
@@ -238,8 +238,7 @@ final class LayoutEngine {
     /// window is remembered by id. Other apps are never closed.
     func closeApps(_ template: LayoutTemplate) async {
         var seen = Set<String>()
-        let all = template.oneDisplay + (template.twoDisplays?.second ?? [])
-        for piece in all {
+        for piece in template.allPieces {
             guard let app = piece.kind.app, app.closesOnStop, seen.insert(app.bundleID).inserted else { continue }
             if AppCatalog.isBuiltInBrowser(app.bundleID) {
                 if BrowserWindowController.isOpen {

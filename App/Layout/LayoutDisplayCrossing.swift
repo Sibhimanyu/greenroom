@@ -20,7 +20,7 @@ enum LayoutPieceMoveRefusal: Error, Equatable {
         case .notFound: return "That piece is not in this workspace."
         case .needsTwoDisplays: return "Add a second display first."
         case .sameDisplay: return "It is already on that display."
-        case .roomScreenOnSecondOnly: return "The Projector can only sit on the second display."
+        case .roomScreenOnSecondOnly: return "The Projector can only sit on a display that is not the main one."
         case .noRoom: return "No room there. Make some space first."
         }
     }
@@ -37,11 +37,12 @@ extension LayoutTemplate {
     func placementForMove(_ id: UUID, from: LayoutSlot, to: LayoutSlot, at pointer: CGPoint,
                           fromDisplay: CGSize, toDisplay: CGSize,
                           snapThreshold: Double = 0) -> Result<UnitRect, LayoutPieceMoveRefusal> {
-        guard twoDisplays != nil else { return .failure(.needsTwoDisplays) }
+        guard !extraDisplays.isEmpty else { return .failure(.needsTwoDisplays) }
         guard from != to else { return .failure(.sameDisplay) }
+        guard slots.contains(from), slots.contains(to) else { return .failure(.notFound) }
         guard let piece = pieces(for: from).first(where: { $0.id == id }) else { return .failure(.notFound) }
         if piece.kind.isRoomScreen {
-            guard to == .second else { return .failure(.roomScreenOnSecondOnly) }
+            guard to != .main else { return .failure(.roomScreenOnSecondOnly) }
         }
         let cell = LayoutGeometry.cell
         let minimum = LayoutGeometry.minimumCells(for: piece.kind, display: toDisplay)
@@ -91,8 +92,17 @@ extension LayoutTemplate {
         }
     }
 
-    /// The second arrangement has pieces: the layout does something on a second display.
-    var usesSecondDisplay: Bool { !(twoDisplays?.second.isEmpty ?? true) }
+    /// An extra arrangement has pieces: the layout does something beyond the main display.
+    var usesSecondDisplay: Bool { extraDisplays.contains { !$0.pieces.isEmpty } }
+
+    /// How many displays the layout puts something on, main included (R56): main always counts; an
+    /// extra display counts when it holds a piece. Home says "Using N displays" from this.
+    var usedDisplayCount: Int { 1 + extraDisplays.filter { !$0.pieces.isEmpty }.count }
+
+    /// The same, counting only the extra displays that are connected right now (`LayoutResolver.connectedExtras`).
+    func usedDisplayCount(connectedExtras: Set<Int>) -> Int {
+        1 + extraDisplays.indices.filter { connectedExtras.contains($0) && !extraDisplays[$0].pieces.isEmpty }.count
+    }
 }
 
 // MARK: - Canvas keys
@@ -100,14 +110,14 @@ extension LayoutTemplate {
 enum LayoutKey: Equatable { case delete, deleteForward, left, right, up, down, tab, escape }
 
 enum LayoutKeyAction: Equatable {
-    case remove, deselect, sendToOtherDisplay, ignore, cancelDrag
+    case remove, deselect, sendToDisplay(step: Int), ignore, cancelDrag
     case nudge(cols: Int, rows: Int)
     case grow(cols: Int, rows: Int)
     case cycle(backwards: Bool)
 }
 
 /// What each key does on a layout canvas (the hint row: "Arrows move it, Shift-arrows resize it,
-/// Option-arrows send it to the other display, Delete removes it").
+/// Option-arrows send it to the display beside it, Delete removes it").
 enum LayoutKeyRules {
     static func action(for key: LayoutKey, shift: Bool, option: Bool,
                        hasSelection: Bool, hasOtherDisplay: Bool,
@@ -118,7 +128,7 @@ enum LayoutKeyRules {
         case .delete, .deleteForward: return hasSelection ? .remove : .ignore
         case .left, .right, .up, .down:
             guard hasSelection else { return .ignore }
-            if option, hasOtherDisplay, key == .left || key == .right { return .sendToOtherDisplay }
+            if option, hasOtherDisplay, key == .left || key == .right { return .sendToDisplay(step: key == .left ? -1 : 1) }
             let dx = key == .left ? -1 : (key == .right ? 1 : 0)
             let dy = key == .up ? -1 : (key == .down ? 1 : 0)
             return shift ? .grow(cols: dx, rows: dy) : .nudge(cols: dx, rows: dy)

@@ -37,6 +37,49 @@ enum LayoutEditorRules {
     static let addSecondTooltip = "Add a second display"
     /// R30.1: the row in the SECOND menu.
     static let removeSecondTitle = "Remove second display"
+
+    // MARK: Any number of displays (R56)
+
+    /// The words for one display's canvas, from the number of displays the workspace has arrangements for:
+    /// "Main", "Second" (when there are two), else "Display 3", "Display 4"...
+    static func slotName(_ slot: LayoutSlot, displayCount: Int) -> String {
+        switch slot {
+        case .main: return "Main"
+        case .extra(let i): return displayCount == 2 ? "Second" : "Display \(i + 2)"
+        }
+    }
+
+    /// "Main display", "Second display", "Display 3": the canvas's own title and spoken name.
+    static func canvasTitle(_ slot: LayoutSlot, displayCount: Int) -> String {
+        switch slot {
+        case .main: return "Main display"
+        case .extra(let i): return displayCount == 2 ? "Second display" : "Display \(i + 2)"
+        }
+    }
+
+    /// "Add a display" after the last canvas. You may plan one more display than the Mac has connected
+    /// (so a room screen can be arranged at home, with "Not connected" on its canvas), never past
+    /// `LayoutTemplate.maxDisplays`. `arrangements` counts main.
+    static func canAddDisplay(arrangements: Int, connected: Int) -> Bool {
+        arrangements < min(max(connected, 1) + 1, LayoutTemplate.maxDisplays)
+    }
+    static let addDisplayTitle = "Add a display"
+    static func addDisplayTooltip(canAdd: Bool, connected: Int) -> String {
+        canAdd ? "Add another display to this workspace"
+               : "This workspace already has a canvas for every display this Mac has, and one to plan ahead. Connect another display to add more."
+    }
+    static let notConnectedNote = "Not connected"
+    static func removeDisplayTitle(_ slot: LayoutSlot, displayCount: Int) -> String {
+        "Remove \(canvasTitle(slot, displayCount: displayCount).lowercased())"
+    }
+    static func removeDisplayNeedsConfirmation(pieceCount: Int) -> Bool { pieceCount > 0 }
+
+    /// Which canvas an Option-arrow or "Move to" goes to: the neighbour `step` canvases along, nil past an end.
+    static func neighbour(of slot: LayoutSlot, step: Int, in slots: [LayoutSlot]) -> LayoutSlot? {
+        guard let at = slots.firstIndex(of: slot) else { return nil }
+        let to = at + step
+        return slots.indices.contains(to) ? slots[to] : nil
+    }
     /// R29.3: the strip's width, 120 to 140pt, about 18% of the panel, so at 760pt the main canvas stays
     /// clearly the larger.
     static func stripWidth(panelWidth: CGFloat) -> CGFloat { min(max(panelWidth * 0.18, 120), 140) }
@@ -49,6 +92,17 @@ enum LayoutEditorRules {
 
     struct CanvasWidths: Equatable { var main: CGFloat; var second: CGFloat }
 
+    /// R56: the panel's width shared by any number of canvases, in order (main first). `aspects` are each
+    /// display's width over height; every canvas gets the same picture height, so the widths plus the gaps
+    /// fill the panel and each keeps its own display's shape. With a canvas of 150pt or less per display the
+    /// caller scrolls sideways instead (`minimumPicture`).
+    static func canvasWidths(panelWidth: CGFloat, gap: CGFloat, aspects: [CGFloat], inset: CGFloat = 0) -> [CGFloat] {
+        let a = aspects.map { max($0, 0.1) }
+        let n = CGFloat(a.count)
+        let picture = max(panelWidth - gap * max(n - 1, 0) - 2 * inset * n, 0) / max(a.reduce(0, +), 0.1)
+        return a.map { picture * $0 + 2 * inset }
+    }
+
     /// R29.4: how the panel's width is shared by two canvases (a layout with a second arrangement; one canvas
     /// simply fills the panel). `*Aspect` is width over height of that display. Both canvases get the same
     /// height, so the two widths plus the gap fill the panel exactly and each keeps its own display's shape.
@@ -60,6 +114,25 @@ enum LayoutEditorRules {
         let a1 = max(mainAspect, 0.1), a2 = max(secondAspect, 0.1)
         let picture = max(panelWidth - gap - 4 * inset, 0) / (a1 + a2)
         return CanvasWidths(main: picture * a1 + 2 * inset, second: picture * a2 + 2 * inset)
+    }
+
+    struct CanvasRow: Equatable { var widths: [CGFloat]; var scrolls: Bool }
+
+    /// R56: the canvases' widths in one row, main first. `reserve` is room kept at the row's right end for
+    /// the "Add a display" strip (it belongs to the last canvas's frame). With so many displays that the
+    /// smallest canvas would be under `minimum`, every canvas grows until the smallest is `minimum` and
+    /// the row scrolls sideways (`scrolls`), so a canvas is never too small to use.
+    static func canvasRow(panelWidth: CGFloat, gap: CGFloat, aspects: [CGFloat], inset: CGFloat = 0,
+                          reserve: CGFloat = 0, minimum: CGFloat = 200) -> CanvasRow {
+        var widths = canvasWidths(panelWidth: panelWidth - reserve, gap: gap, aspects: aspects, inset: inset)
+        var scrolls = false
+        if let smallest = widths.min(), aspects.count > 1, smallest < minimum {
+            let k = (minimum - 2 * inset) / max(smallest - 2 * inset, 1)
+            widths = widths.map { ($0 - 2 * inset) * k + 2 * inset }
+            scrolls = true
+        }
+        if !widths.isEmpty { widths[widths.count - 1] += reserve }
+        return CanvasRow(widths: widths, scrolls: scrolls)
     }
 
     enum SecondChoice: Hashable {
@@ -86,7 +159,7 @@ enum LayoutEditorRules {
     // MARK: Right-click on a piece
 
     enum PieceAction: Hashable {
-        case moveToOtherDisplay(toSecond: Bool)
+        case moveToDisplay(LayoutSlot)
         case showOnMyScreen, hideOnMyScreen
         case remove
     }
@@ -94,9 +167,8 @@ enum LayoutEditorRules {
     /// The rows of a piece's right-click menu, in order. A switch the rule has settled
     /// (the Chat is always on your screen) is not offered. There is no "hide from everyone" row: a
     /// workspace says nothing about what the meeting sees. Remove is always last.
-    static func pieceMenu(piece: LayoutPiece, slot: LayoutSlot, hasOtherDisplay: Bool) -> [PieceAction] {
-        var items: [PieceAction] = []
-        if hasOtherDisplay { items.append(.moveToOtherDisplay(toSecond: slot != .second)) }
+    static func pieceMenu(piece: LayoutPiece, slot: LayoutSlot, otherSlots: [LayoutSlot]) -> [PieceAction] {
+        var items: [PieceAction] = otherSlots.filter { $0 != slot }.map { .moveToDisplay($0) }
         let mine = Visibility.onMyScreen(piece: piece)
         if !mine.isFixed { items.append(mine.isOn ? .hideOnMyScreen : .showOnMyScreen) }
         items.append(.remove)
@@ -145,7 +217,7 @@ enum LayoutEditorRules {
     static func reconciled(_ state: EditorState, in template: LayoutTemplate?) -> EditorState {
         var next = state
         guard let template else { return EditorState(activeSlot: .main, selection: nil) }
-        if template.twoDisplays == nil { next.activeSlot = .main }
+        if !template.slots.contains(next.activeSlot) { next.activeSlot = .main }
         if let id = state.selection, !template.placedPieces.contains(where: { $0.piece.id == id }) {
             next.selection = nil
         }
@@ -187,17 +259,17 @@ enum LayoutEditorRules {
     /// Its tooltip; the Add panel it opens is unchanged.
     static let addWindowHelp = "Add an app or the meeting window to this display"
     /// Its spoken name, so a screen reader hears which display it acts on.
-    static func addWindowSpoken(slot: LayoutSlot) -> String {
-        "\(addWindowTitle) to the \(slot == .second ? "second" : "main") display"
+    static func addWindowSpoken(slot: LayoutSlot, displayCount: Int = 2) -> String {
+        "\(addWindowTitle) to the \(canvasTitle(slot, displayCount: displayCount).lowercased())"
     }
     /// What an empty canvas says; it points at the button, which sits right under it.
     static let emptyCanvasText = "Drag a window here, or use Add a window below"
     static let leaveAloneCanvasText = "Your windows stay where they are"
 
     /// The words on a menu row. Another app's eye means where it opens.
-    static func title(for action: PieceAction, isApp: Bool) -> String {
+    static func title(for action: PieceAction, isApp: Bool, displayCount: Int = 2) -> String {
         switch action {
-        case let .moveToOtherDisplay(toSecond): return toSecond ? "Move to second display" : "Move to main display"
+        case let .moveToDisplay(slot): return "Move to \(canvasTitle(slot, displayCount: displayCount).lowercased())"
         case .showOnMyScreen: return isApp ? "Open on my screen" : "Starts on my screen"
         case .hideOnMyScreen: return isApp ? "Open minimised" : "Starts hidden on my screen"
         case .remove: return "Remove"
@@ -209,7 +281,7 @@ enum LayoutEditorRules {
     /// What the old hint row said, now the canvas's tooltip.
     static func keyboardHelp(twoDisplays: Bool) -> String {
         "Select a piece, then arrows move it, \u{21E7}-arrows resize it, \u{232B} removes it"
-            + (twoDisplays ? ", \u{2325}\u{2190} \u{2325}\u{2192} sends it to the other display." : ".")
+            + (twoDisplays ? ", \u{2325}\u{2190} \u{2325}\u{2192} sends it to the display beside it." : ".")
     }
 
     // MARK: Controls at rest (for the count in the plan)

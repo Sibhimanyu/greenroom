@@ -23,15 +23,21 @@ enum LayoutEditHistory {
         if old.templates[i].name != new.templates[i].name {
             return Step(name: "Rename Workspace", coalesceKey: "name:\(new.templates[i].id)")
         }
-        if (old.templates[i].twoDisplays == nil) != (new.templates[i].twoDisplays == nil) {
-            return Step(name: new.templates[i].twoDisplays == nil ? "Remove Second Display" : "Add Second Display",
-                        coalesceKey: nil)
+        let oldDisplays = old.templates[i].extraDisplays, newDisplays = new.templates[i].extraDisplays
+        if oldDisplays.count != newDisplays.count {
+            let adding = newDisplays.count > oldDisplays.count
+            let total = max(oldDisplays.count, newDisplays.count) + 1
+            let which = total == 2 ? "Second" : "Display \(total)"
+            return Step(name: adding ? "Add \(which) Display" : "Remove \(which) Display", coalesceKey: nil)
+        }
+        if let d = oldDisplays.indices.first(where: { oldDisplays[$0].displayUUID != newDisplays[$0].displayUUID }) {
+            return Step(name: "Choose Display \(d + 2)", coalesceKey: nil)
         }
         let before = placed(old.templates[i]), after = placed(new.templates[i])
         for (id, now) in after {
             guard let was = before[id] else { return Step(name: "Add \(pieceName(now.piece))", coalesceKey: nil) }
             if was.slot != now.slot {
-                let display = now.slot == .second ? "Second" : "Main"
+                let display = LayoutEditorRules.slotName(now.slot, displayCount: new.templates[i].displayCount)
                 return Step(name: "Move \(pieceName(now.piece)) to \(display) Display", coalesceKey: nil)
             }
             if was.piece.rect != now.piece.rect {

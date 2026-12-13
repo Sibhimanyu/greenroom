@@ -274,18 +274,49 @@ private struct Lossy<T: Decodable>: Decodable {
 
 // MARK: - Templates
 
-/// Where a set of pieces lives: the main display's arrangement or the second one's
-/// (ADR 0002: one arrangement per display).
-enum LayoutSlot: String, Codable, Hashable, CaseIterable {
-    case main, second
+/// Where a set of pieces lives: the main display's arrangement, or the n-th extra display's
+/// (ADR 0002: one arrangement per display; layouts-builder R56: any number of them).
+/// `.second` is the first extra display, the name the two-display model gave it.
+enum LayoutSlot: Hashable {
+    case main
+    case extra(Int)
+
+    static let second = LayoutSlot.extra(0)
+
+    /// 0 for the first extra display, nil for main.
+    var extraIndex: Int? {
+        if case .extra(let i) = self { return i }
+        return nil
+    }
 }
 
-/// The optional second-display arrangement, used only while that display is connected.
-/// (The name is the saved key's; the main arrangement is `LayoutTemplate.oneDisplay`.)
+/// One extra display's arrangement (R56): its own pieces and a choice of display.
+struct ExtraDisplay: Codable, Equatable {
+    var pieces: [LayoutPiece]
+    /// A display UUID (DisplayResolver.uuidString), "" = automatic: the next connected display that is
+    /// not the main one and not taken by another arrangement.
+    var displayUUID: String
+
+    init(pieces: [LayoutPiece] = [], displayUUID: String = "") {
+        self.pieces = pieces
+        self.displayUUID = displayUUID
+    }
+
+    private enum CodingKeys: String, CodingKey { case pieces, displayUUID }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(pieces: ((try? c.decodeIfPresent([Lossy<LayoutPiece>].self, forKey: .pieces)) ?? []).compactMap(\.value),
+                  displayUUID: (try? c.decodeIfPresent(String.self, forKey: .displayUUID)) ?? "")
+    }
+}
+
+/// The two-display shape an older build saved (`twoDisplays`): read so it becomes the first extra display,
+/// never written. `LayoutTemplate.twoDisplays` is still a view of the first extra display under this
+/// name for callers that only know one second display.
 struct TwoDisplay: Codable, Equatable {
     var second: [LayoutPiece]
-    /// A display UUID (DisplayResolver.uuidString), "" = the first display that
-    /// is not the main one.
+    /// A display UUID (DisplayResolver.uuidString), "" = the first display that is not the main one.
     var secondUUID: String
     /// Read from a file an older build wrote (its separate two-display main arrangement), only so
     /// the one-arrangement migration can keep it (R25.4, R27). Never written, never compared.
@@ -301,7 +332,7 @@ struct TwoDisplay: Codable, Equatable {
         a.second == b.second && a.secondUUID == b.secondUUID
     }
 
-    // An older file's `sharedDisplay` (which display "Everyone sees") is not read and not written.
+    // An older file's `sharedDisplay` (which display "Everyone sees") is not read.
     private enum CodingKeys: String, CodingKey { case main, second, secondUUID }
 
     init(from decoder: Decoder) throws {
@@ -328,20 +359,50 @@ struct LayoutTemplate: Codable, Identifiable, Equatable {
     /// The main-display arrangement (ADR 0002). The name and key are the old "one display" ones, kept so
     /// every saved file reads.
     var oneDisplay: [LayoutPiece]
-    /// The second-display arrangement, if the layout has one; ignored while that display is not connected.
-    var twoDisplays: TwoDisplay?
+    /// The extra display arrangements in order (R56), each used only while a display is there for it.
+    var extraDisplays: [ExtraDisplay]
+    /// Read from an older file's two-display shape, only so the one-arrangement migration can keep the
+    /// old main arrangement. Never written, never compared.
+    var legacyMain: [LayoutPiece]?
     init(id: UUID = UUID(), name: String, starter: String? = nil,
-         oneDisplay: [LayoutPiece] = [], twoDisplays: TwoDisplay? = nil) {
+         oneDisplay: [LayoutPiece] = [], twoDisplays: TwoDisplay? = nil, extraDisplays: [ExtraDisplay] = []) {
         self.id = id
         self.name = name
         self.starter = starter
         self.oneDisplay = oneDisplay
-        self.twoDisplays = twoDisplays
+        self.extraDisplays = extraDisplays
+        self.legacyMain = nil
+        if let twoDisplays { self.twoDisplays = twoDisplays }
+    }
+
+    static func == (a: LayoutTemplate, b: LayoutTemplate) -> Bool {
+        a.id == b.id && a.name == b.name && a.starter == b.starter
+            && a.oneDisplay == b.oneDisplay && a.extraDisplays == b.extraDisplays
+    }
+
+    /// The first extra display under the two-display model's name: nil when there is none. Setting it
+    /// replaces (or adds) the first extra display; setting nil drops it. Callers that know about more
+    /// than one second display use `extraDisplays`.
+    var twoDisplays: TwoDisplay? {
+        get {
+            guard let first = extraDisplays.first else { return nil }
+            return TwoDisplay(second: first.pieces, secondUUID: first.displayUUID, legacyMain: legacyMain)
+        }
+        set {
+            guard let newValue else {
+                if !extraDisplays.isEmpty { extraDisplays.removeFirst() }
+                return
+            }
+            let replacement = ExtraDisplay(pieces: newValue.second, displayUUID: newValue.secondUUID)
+            if extraDisplays.isEmpty { extraDisplays = [replacement] } else { extraDisplays[0] = replacement }
+            legacyMain = newValue.legacyMain
+        }
     }
 
     // Workspaces only tile windows (layouts-builder R50): an older file's `camera`, `share` and
-    // `cameraState` keys are not read and not written, so the next save drops them.
-    private enum CodingKeys: String, CodingKey { case id, name, starter, oneDisplay, twoDisplays }
+    // `cameraState` keys are not read and not written, so the next save drops them. The extra displays
+    // are saved as `extraDisplays` (R56); an older file's `twoDisplays` is read as the first of them.
+    private enum CodingKeys: String, CodingKey { case id, name, starter, oneDisplay, twoDisplays, extraDisplays }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -349,49 +410,61 @@ struct LayoutTemplate: Codable, Identifiable, Equatable {
         try c.encode(name, forKey: .name)
         try c.encodeIfPresent(starter, forKey: .starter)
         try c.encode(oneDisplay, forKey: .oneDisplay)
-        try c.encodeIfPresent(twoDisplays, forKey: .twoDisplays)
+        if !extraDisplays.isEmpty { try c.encode(extraDisplays, forKey: .extraDisplays) }
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        let old = try? c.decodeIfPresent(TwoDisplay.self, forKey: .twoDisplays)
+        var extras = (try? c.decodeIfPresent([ExtraDisplay].self, forKey: .extraDisplays)) ?? []
+        if extras.isEmpty, let old { extras = [ExtraDisplay(pieces: old.second, displayUUID: old.secondUUID)] }
         self.init(id: (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID(),
                   name: (try? c.decodeIfPresent(String.self, forKey: .name)) ?? "Untitled workspace",
                   starter: try? c.decodeIfPresent(String.self, forKey: .starter),
                   oneDisplay: ((try? c.decodeIfPresent([Lossy<LayoutPiece>].self, forKey: .oneDisplay)) ?? [])
                     .compactMap(\.value),
-                  twoDisplays: try? c.decodeIfPresent(TwoDisplay.self, forKey: .twoDisplays))
+                  extraDisplays: extras)
+        self.legacyMain = old?.legacyMain
     }
 
     // MARK: Pieces by slot
 
+    /// Main, then each extra display in order.
+    var slots: [LayoutSlot] { [.main] + extraDisplays.indices.map { LayoutSlot.extra($0) } }
+
+    /// How many displays the workspace has arrangements for, main included.
+    var displayCount: Int { 1 + extraDisplays.count }
+
     func pieces(for slot: LayoutSlot) -> [LayoutPiece] {
         switch slot {
         case .main: return oneDisplay
-        case .second: return twoDisplays?.second ?? []
+        case .extra(let i): return extraDisplays.indices.contains(i) ? extraDisplays[i].pieces : []
         }
     }
 
     mutating func setPieces(_ pieces: [LayoutPiece], for slot: LayoutSlot) {
         switch slot {
         case .main: oneDisplay = pieces
-        case .second: twoDisplays?.second = pieces
+        case .extra(let i): if extraDisplays.indices.contains(i) { extraDisplays[i].pieces = pieces }
         }
     }
 
     /// Every piece of the layout with the display it sits on (the one place that walks the slots).
     var placedPieces: [(slot: LayoutSlot, piece: LayoutPiece)] {
-        LayoutSlot.allCases.flatMap { slot in pieces(for: slot).map { (slot: slot, piece: $0) } }
+        slots.flatMap { slot in pieces(for: slot).map { (slot: slot, piece: $0) } }
     }
 
-    /// Every piece of the layout, both arrangements: Meeting and Chat are single windows, so their
-    /// limits count across both.
+    /// Every piece of the layout, all arrangements: Meeting and Chat are single windows, so their
+    /// limits count across all of them.
     var allPieces: [LayoutPiece] {
-        pieces(for: .main) + pieces(for: .second)
+        oneDisplay + extraDisplays.flatMap(\.pieces)
     }
 
-    var pieceCount: Int { oneDisplay.count + (twoDisplays?.second.count ?? 0) }
+    var pieceCount: Int { oneDisplay.count + extraDisplays.reduce(0) { $0 + $1.pieces.count } }
 
     static let maxApps = 4
+    /// The most displays a workspace may plan for, main included.
+    static let maxDisplays = 6
 
     /// What a version may hold: one Meeting window, one Chat, up to four apps,
     /// one piece per app (two windows of the same app cannot be told apart) and
@@ -430,7 +503,7 @@ struct LayoutTemplate: Codable, Identifiable, Equatable {
     /// The first App piece's bundle ID, in the order a person reads the layout:
     /// one display, then the main display of a pair.
     var firstAppBundleID: String? {
-        (oneDisplay + (twoDisplays?.second ?? [])).lazy.compactMap { $0.kind.app?.bundleID }.first
+        allPieces.lazy.compactMap { $0.kind.app?.bundleID }.first
     }
 
     /// Puts another app in the place of one (onboarding's single picker), in every
@@ -446,23 +519,35 @@ struct LayoutTemplate: Codable, Identifiable, Equatable {
             }
         }
         oneDisplay = swap(oneDisplay)
-        if var two = twoDisplays {
-            two.second = swap(two.second)
-            twoDisplays = two
-        }
+        for i in extraDisplays.indices { extraDisplays[i].pieces = swap(extraDisplays[i].pieces) }
     }
 
-    // MARK: The second display
+    // MARK: Extra displays
 
-    /// R25.3: an empty second-display arrangement; nothing moves out of main.
+    /// R56: an empty arrangement for one more display, last in order; nothing moves out of main.
+    /// Returns its slot.
+    @discardableResult
+    mutating func addDisplay(displayUUID: String = "") -> LayoutSlot {
+        extraDisplays.append(ExtraDisplay(pieces: [], displayUUID: displayUUID))
+        return .extra(extraDisplays.count - 1)
+    }
+
+    /// R56: drops one extra display's arrangement with its pieces; the later ones move up. A slot that is
+    /// not there changes nothing.
+    mutating func removeDisplay(at index: Int) {
+        guard extraDisplays.indices.contains(index) else { return }
+        extraDisplays.remove(at: index)
+    }
+
+    /// R25.3: the first extra display, if there is none yet.
     mutating func addSecondDisplay() {
-        guard twoDisplays == nil else { return }
-        twoDisplays = TwoDisplay()
+        guard extraDisplays.isEmpty else { return }
+        addDisplay()
     }
 
-    /// R25.3: drops the second-display arrangement with its pieces.
+    /// R25.3: drops the first extra display with its pieces.
     mutating func removeSecondDisplay() {
-        twoDisplays = nil
+        removeDisplay(at: 0)
     }
 }
 
@@ -539,10 +624,7 @@ struct LayoutLibrary: Codable, Equatable {
             pieces.map { var p = $0; p.id = UUID(); return p }
         }
         copy.oneDisplay = fresh(copy.oneDisplay)
-        if var two = copy.twoDisplays {
-            two.second = fresh(two.second)
-            copy.twoDisplays = two
-        }
+        for i in copy.extraDisplays.indices { copy.extraDisplays[i].pieces = fresh(copy.extraDisplays[i].pieces) }
         templates.insert(copy, at: i + 1)
         return copy.id
     }
@@ -636,8 +718,8 @@ extension LayoutLibrary {
         var out: [LayoutTemplate] = []
         for original in templates {
             var t = original
-            let old = t.twoDisplays?.legacyMain
-            t.twoDisplays?.legacyMain = nil
+            let old = t.legacyMain
+            t.legacyMain = nil
             guard let old, !Self.sameArrangement(old, t.oneDisplay) else { out.append(t); continue }
             if t.starter == Self.rajMode, Self.isOldShippedRaj(main: t.oneDisplay, twoDisplayMain: old, second: t.twoDisplays?.second ?? []),
                let fresh = Self.shipped(Self.rajMode) {

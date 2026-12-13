@@ -380,6 +380,20 @@ enum LayoutPanelRules {
 
     static let twoDisplayBadgeHelp = "Uses your second display when connected"
 
+    /// R56: the header hint for a workspace that puts windows on more than the main display. `used` counts
+    /// the displays it uses, main included (`LayoutTemplate.usedDisplayCount`); `usedConnected` how many of
+    /// those are connected right now. Nil when it uses only the main display.
+    static func displaysNote(used: Int, usedConnected: Int) -> String? {
+        guard used > 1 else { return nil }
+        if usedConnected >= used { return "Using \(used) displays" }
+        return used == 2 ? twoDisplayBadgeHelp : "Uses \(used) displays when connected"
+    }
+
+    /// The tooltip on a workspace tile's display badge.
+    static func displaysBadgeHelp(used: Int) -> String {
+        used > 2 ? "Uses \(used) displays when connected" : twoDisplayBadgeHelp
+    }
+
     static let lockedNote = "A meeting runs the workspace it started with. Pick the next one after it ends."
 }
 

@@ -83,7 +83,7 @@ final class RoomScreenTests: XCTestCase {
     // R31.4: with a second display the reason is where the Room screen goes, not "add a second display".
     func testMainWithASecondDisplayTellsWhereTheRoomScreenGoes() {
         XCTAssertEqual(RoomScreenRules.blockReason(slot: .main, existing: [], hasSecondDisplay: true),
-                       "The Projector goes on the second display")
+                       "The Projector goes on another display, not the main one")
     }
 
     // MARK: Placement

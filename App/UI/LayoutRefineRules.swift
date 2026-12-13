@@ -197,7 +197,7 @@ enum PieceInspectorRules {
         switch kind {
         case .chat: return []
         case .roomScreen: return []
-        case .meeting: return slot == .second ? [.fillDisplay, .startsHidden] : [.startsHidden]
+        case .meeting: return slot != .main ? [.fillDisplay, .startsHidden] : [.startsHidden]
         case .view: return [.startsHidden]
         case .app: return [.app, .opensAtStart]
         }

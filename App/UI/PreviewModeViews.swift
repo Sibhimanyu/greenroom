@@ -110,13 +110,35 @@ struct PreviewBoardView: View {
         case .picture:
             let image = tile.role == .screen ? screen : (tile.role == .camera ? camera : nil)
             if let image {
-                ZStack {
-                    Self.ink
-                    Image(nsImage: image).resizable().scaledToFit()
+                // R55: a picture of about the box's shape fills it; otherwise the whole picture sits over its own blur,
+                // never over plain bars (as `ShotDrawing` does for the recording).
+                if tile.role == .camera,
+                   PictureFitRules.way(source: image.size, box: size, wantsFill: true) != .fit {
+                    cameraPicture(image, size: size)
+                } else {
+                    ZStack {
+                        Self.ink
+                        Image(nsImage: image).resizable().scaledToFit()
+                    }
                 }
             } else {
                 // Not here yet: the plain plate, never a flash of black.
                 PreviewCardFace(title: nil, note: nil, size: size)
+            }
+        }
+    }
+}
+
+extension PreviewBoardView {
+    @ViewBuilder fileprivate func cameraPicture(_ image: NSImage, size: CGSize) -> some View {
+        switch PictureFitRules.way(source: image.size, box: size, wantsFill: true) {
+        case .fill:
+            Image(nsImage: image).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped()
+        default:
+            ZStack {
+                Image(nsImage: image).resizable().scaledToFill().frame(width: size.width, height: size.height)
+                    .blur(radius: 18).clipped()
+                Image(nsImage: image).resizable().scaledToFit()
             }
         }
     }

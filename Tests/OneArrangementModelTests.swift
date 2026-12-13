@@ -90,7 +90,7 @@ final class OneArrangementModelTests: XCTestCase {
     // MARK: R28
 
     // R28.1
-    func testRajSanModeIsBrowserAndChatOnMainAndAFullMeetingOnSecond() throws {
+    func testRajSanModeIsBrowserAndChatOnMainAndThenTwoMoreDisplays() throws {
         let raj = try XCTUnwrap(LayoutLibrary.shipped(LayoutLibrary.rajMode))
         let main = raj.pieces(for: .main)
         XCTAssertEqual(main.count, 2, "no speaker piece (owner, 2026-11-27)")
@@ -98,10 +98,10 @@ final class OneArrangementModelTests: XCTestCase {
         XCTAssertEqual(main[0].rect, UnitRect(x: 0, y: 0, w: 0.75, h: 1))
         XCTAssertTrue(main[1].kind.isChat)
         XCTAssertEqual(main[1].rect, UnitRect(x: 0.75, y: 0, w: 0.25, h: 7.0 / 12))
-        XCTAssertEqual(raj.pieces(for: .second).count, 1)
-        guard case .meeting(true, _) = raj.pieces(for: .second)[0].kind else { return XCTFail("a full-display Meeting") }
+        XCTAssertEqual(raj.pieces(for: .second).count, 2, "the Recording panel and the Gallery (2026-12-13)")
+        XCTAssertEqual(raj.pieces(for: .extra(1)).count, 1, "the Projector")
         XCTAssertEqual(LayoutLibrary.description(forStarter: LayoutLibrary.rajMode),
-                       "The browser with the chat beside it. With a second display, the meeting fills it.")
+                       "Share the browser with chat; your Recording panel and everyone on the second screen; the Projector on the third.")
     }
 
     // R28.1 (revised 2026-11-27): the owner's own layout has no speaker piece, so on the laptop alone it is the browser and Chat.

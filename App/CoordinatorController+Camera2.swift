@@ -98,6 +98,7 @@ extension CoordinatorController {
         if resolved != cameraPicture { cameraPicture = resolved }
         cameraOnlyCompositor?.setArrangement(resolved.plan.arrangement)
         program?.setArrangement(resolved.plan.arrangement)
+        previewCameraCompositor?.setArrangement(resolved.plan.arrangement)
         return resolved
     }
 
@@ -108,7 +109,7 @@ extension CoordinatorController {
         syncWifiCamera()
         let uid = camera2UID.isEmpty ? nil : effectiveCamera2UID
         let resolved = updateCameraPicture(secondAvailable: uid != nil)
-        camera2Relay.set(program: program, meeting: cameraOnlyCompositor)
+        camera2Relay.set(program: program, meeting: cameraOnlyCompositor, preview: previewCameraCompositor)
         // R42.2: where the phone's pictures go: the Stage while it is the main camera, else the second-camera relay.
         PhoneCameraFeed.shared.setRoute(PhoneCameraRules.route(mainIsPhone: phoneIsMainCamera, secondIsPhone: Camera2Rules.isWifiPhone(uid)))
         guard let uid else { reportWifiCameraInUse(false); stopCamera2(); return }
@@ -117,13 +118,16 @@ extension CoordinatorController {
         let needs = CameraPictureRules.needsSecondCamera(resolved.plan)
         let meetingNeeds = needs && phase.isInMeeting && cameraOnlyCompositor != nil
         let programNeeds = needs && program != nil
+        let previewNeeds = needs && previewCameraCompositor != nil
         if Camera2Rules.isWifiPhone(uid) {
             // R39: no capture device to open; the phone's pictures arrive through `camera2Relay`.
             if camera2Capture != nil { stopCamera2() }
-            reportWifiCameraInUse(meetingNeeds || programNeeds)
+            reportWifiCameraInUse(meetingNeeds || programNeeds || previewNeeds)
             return
         }
-        guard meetingNeeds || programNeeds else { stopCamera2(); return }
+        guard CameraPictureRules.secondCameraOpens(plan: resolved.plan, meeting: meetingNeeds, program: programNeeds, preview: previewNeeds) else {
+            stopCamera2(); return
+        }
         if camera2Capture?.uid == uid { return }
         stopCamera2()
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -141,11 +145,14 @@ extension CoordinatorController {
         capture.onFrame = { frame in relay.send(frame.raw) }
         camera2Capture = capture
         capture.start()
+        let who = CameraPictureRules.secondCameraDrawers(meeting: meetingNeeds, program: programNeeds, preview: previewNeeds)
+        log("The second camera opened for \(who.joined(separator: " and ")).")
     }
 
     /// Closes Camera 2 and lets its last picture go. The stop blocks on the capture session, so it runs off the main thread.
     func stopCamera2() {
         guard let capture = camera2Capture else { camera2Relay.clear(); return }
+        log("The second camera closed: nothing draws it now.")
         camera2Capture = nil
         capture.onFrame = nil
         camera2Relay.clear()
@@ -159,21 +166,25 @@ final class Camera2Relay {
     private let lock = NSLock()
     private weak var program: ProgramCompositor?
     private weak var meeting: ChannelCompositor?
+    /// R57.3: Home's live preview's own camera picture.
+    private weak var preview: ChannelCompositor?
 
-    func set(program: ProgramCompositor?, meeting: ChannelCompositor?) {
-        lock.lock(); self.program = program; self.meeting = meeting; lock.unlock()
+    func set(program: ProgramCompositor?, meeting: ChannelCompositor?, preview: ChannelCompositor?) {
+        lock.lock(); self.program = program; self.meeting = meeting; self.preview = preview; lock.unlock()
     }
 
     func send(_ buffer: CVPixelBuffer) {
-        lock.lock(); let p = program, m = meeting; lock.unlock()
+        lock.lock(); let p = program, m = meeting, v = preview; lock.unlock()
         p?.offerCamera2(buffer)
         m?.offerCamera2(buffer)
+        v?.offerCamera2(buffer)
     }
 
     func clear() {
-        lock.lock(); let p = program, m = meeting; lock.unlock()
+        lock.lock(); let p = program, m = meeting, v = preview; lock.unlock()
         p?.clearCamera2()
         m?.clearCamera2()
+        v?.clearCamera2()
     }
 }
 

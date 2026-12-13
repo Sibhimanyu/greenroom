@@ -63,7 +63,7 @@ final class FreshInstallTests: XCTestCase {
     func testEveryMigrationKeyIsSetSoTheSecondLaunchChangesNothing() {
         let first = launch()
         for key in [LayoutLibrary.oneArrangementMigratedKey, LayoutLibrary.builtInsV2MigratedKey,
-                    LayoutLibrary.threeBuiltInsMigratedKey, LayoutLibrary.rajRenamedKey,
+                    LayoutLibrary.threeBuiltInsMigratedKey, LayoutLibrary.rajRenamedKey, LayoutLibrary.rajThreeDisplaysMigratedKey,
                     MeetingSetupStore.migratedKey] {
             XCTAssertTrue(defaults.bool(forKey: key), "\(key) not set after the first launch")
         }

@@ -736,7 +736,9 @@ extension LayoutLibrary {
             if t.starter == Self.rajMode, Self.isOldShippedRaj(main: t.oneDisplay, twoDisplayMain: old, second: t.twoDisplays?.second ?? []),
                let fresh = Self.shipped(Self.rajMode) {
                 t.oneDisplay = fresh.oneDisplay
-                t.twoDisplays?.second = fresh.twoDisplays?.second ?? []
+                let chosen = t.extraDisplays.first?.displayUUID ?? ""
+                t.extraDisplays = fresh.extraDisplays
+                if !t.extraDisplays.isEmpty { t.extraDisplays[0].displayUUID = chosen }
                 out.append(t)
                 continue
             }
@@ -826,6 +828,9 @@ extension LayoutLibrary {
             if !changed || saved.save(to: defaults) {
                 defaults.set(true, forKey: rajRenamedKey)
             }
+            // Three displays, once, after the rename (it looks for the name): an unedited previous Raj becomes
+            // the new one; an edited one stays the owner's. Saves itself and sets its own key.
+            saved.migrateRajThreeDisplays(defaults: defaults, save: { $0.save(to: defaults) })
             recordKnownStarters(in: defaults)
             return saved
         }
@@ -835,6 +840,7 @@ extension LayoutLibrary {
             defaults.set(true, forKey: builtInsV2MigratedKey)
             defaults.set(true, forKey: threeBuiltInsMigratedKey)
             defaults.set(true, forKey: rajRenamedKey)
+            defaults.set(true, forKey: rajThreeDisplaysMigratedKey)
         }
         recordKnownStarters(in: defaults)
         return library

@@ -98,7 +98,7 @@ extension CoordinatorController {
     func tearDownChannels() {
         zoomChatClient.stopShareChannel()
         cameraOnlyCompositor?.stop(); cameraOnlyCompositor = nil
-        camera2Relay.set(program: program, meeting: nil)
+        camera2Relay.set(program: program, meeting: nil, preview: previewCameraCompositor)
         sharePlateCompositor?.stop(); sharePlateCompositor = nil
         shareChannelState = .idle
     }

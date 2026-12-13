@@ -129,6 +129,8 @@ struct RecordingPanelView: View {
     @State private var flash = false
     /// The wide layout's height, so its two pictures fit it (R53.5).
     @State private var windowHeight: CGFloat?
+    /// The floating panel's own width: 440 until a workspace gives it a bigger or smaller box (layouts-builder R51.4).
+    @State private var floatingWidth: CGFloat = RecordingPanelView.width
 
     static let width: CGFloat = 440
     /// The gear popover's outer width (14 pt padding each side); every row fits the rest (R24.9).
@@ -142,7 +144,7 @@ struct RecordingPanelView: View {
 
     private var side: Bool { style == .side }
     private var s: RecordingPanelState { model.state }
-    private var panelWidth: CGFloat { side ? sideWidth : Self.width }
+    private var panelWidth: CGFloat { side ? sideWidth : floatingWidth }
     private var contentWidth: CGFloat { panelWidth - 2 * Self.pad }
     private var layout: L.Layout { L.layout(width: panelWidth) }
     private var beside: Bool { layout == .beside }
@@ -165,10 +167,15 @@ struct RecordingPanelView: View {
                 }
             } else {
                 // The Bar's panel: a window of a fixed, screen-capped height (R30.17); the shots give way first.
-                content
-                    .frame(width: Self.width)
-                    .greenroomGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .frame(maxHeight: .infinity, alignment: .top)
+                // A workspace may size it (R51.4), so it takes the window's width and height.
+                GeometryReader { g in
+                    content
+                        .frame(width: g.size.width)
+                        .greenroomGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .onAppear { floatingWidth = g.size.width; windowHeight = g.size.height }
+                        .onChange(of: g.size) { _, size in floatingWidth = size.width; windowHeight = size.height }
+                }
             }
         }
         .overlay { keyMapOverlay }

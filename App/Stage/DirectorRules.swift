@@ -25,6 +25,9 @@ enum Shot: Codable, Equatable {
     case sideBySide(UInt32, UInt32)
     case everyone
     case myStage
+    /// A shot made of boxes that name roles, never people (R33). Carries the whole design, so the program draws
+    /// what was last saved and a new save is a cut.
+    case design(ShotDesign)
 
     /// The panel's plain label.
     var label: String {
@@ -35,6 +38,7 @@ enum Shot: Codable, Equatable {
         case .sideBySide: return "Side by side"
         case .everyone: return "Everyone"
         case .myStage: return "My stage"
+        case .design(let d): return d.name
         }
     }
 
@@ -47,6 +51,16 @@ enum Shot: Codable, Equatable {
         case .sideBySide: return "sideBySide"
         case .everyone: return "everyone"
         case .myStage: return "myStage"
+        case .design: return "design"
+        }
+    }
+
+    /// R33: a shot that moves with who speaks (Active speaker, or a design with a speaker box).
+    var followsSpeaker: Bool {
+        switch self {
+        case .activeSpeaker: return true
+        case .design(let d): return d.boxes.contains { $0.role == .activeSpeaker || $0.role == .secondSpeaker }
+        default: return false
         }
     }
 
@@ -56,7 +70,7 @@ enum Shot: Codable, Equatable {
         case .onePerson(let a): return [a]
         case .shareAndCamera(let id, _, _): return id.map { [$0] } ?? []
         case .sideBySide(let a, let b): return [a, b]
-        case .activeSpeaker, .everyone, .myStage: return []
+        case .activeSpeaker, .everyone, .myStage, .design: return []
         }
     }
 
@@ -69,6 +83,7 @@ enum Shot: Codable, Equatable {
         case .sideBySide: return 4
         case .everyone: return 5
         case .myStage: return 6
+        case .design: return 0
         }
     }
 
@@ -119,9 +134,21 @@ struct DirectorSources: Equatable {
     var shareOn: Bool
     /// The dwelled active speaker (`SpeakerDwell`); `SpeakerDwell.owner` for the owner.
     var speaker: UInt32?
+    /// R33: who spoke most recently, newest first (ids as Zoom gave them, the owner as `SpeakerDwell.owner`).
+    var recent: [UInt32]
+    /// R33: whose share it is (`SpeakerDwell.owner` for the owner's own); nil when nobody shares or it is not known.
+    var sharer: UInt32?
+    /// R33: the chat and reactions overlays are on (the Chat and Reactions boxes show only then).
+    var chatOn: Bool
+    var reactionsOn: Bool
 
     init(people: [UInt32] = [], ownerCameraOn: Bool = false, ownerScreenOn: Bool = false,
-         shareOn: Bool = false, speaker: UInt32? = nil) {
+         shareOn: Bool = false, speaker: UInt32? = nil, recent: [UInt32] = [], sharer: UInt32? = nil,
+         chatOn: Bool = false, reactionsOn: Bool = false) {
+        self.recent = recent
+        self.sharer = sharer
+        self.chatOn = chatOn
+        self.reactionsOn = reactionsOn
         self.people = people
         self.ownerCameraOn = ownerCameraOn
         self.ownerScreenOn = ownerScreenOn
@@ -196,19 +223,27 @@ enum DirectorRules {
             list += sources.people.map { .person($0) }
             list = Array(list.prefix(maxGridCells))
             guard !list.isEmpty else { return [ProgramCell(source: .stage, rect: frame)] }
-            let n = gridCells(for: list.count)
-            let cols = n == 1 ? 1 : (n == 2 ? 2 : (n == 4 ? 2 : 3))
-            let rows = n / cols
-            let slotW = programSize.width / CGFloat(cols)
-            let slotH = programSize.height / CGFloat(rows)
-            var w = slotW
-            var h = w * 9 / 16
-            if h > slotH { h = slotH; w = h * 16 / 9 }
-            return list.enumerated().map { i, source in
-                let col = CGFloat(i % cols), row = CGFloat(i / cols)
-                let rect = CGRect(x: col * slotW + (slotW - w) / 2, y: row * slotH + (slotH - h) / 2, width: w, height: h)
-                return ProgramCell(source: source, rect: rect)
-            }
+            return gridCells(of: list, in: frame)
+        case .design(let design):
+            return ShotDesignRules.cells(of: ShotDesignRules.resolve(design, sources))
+        }
+    }
+
+    /// R13.1: `list` (at most nine pictures) as the 1, 2, 4, 6 or 9 cell grid inside `area`, each 16:9 and centred
+    /// in its slot. Used by Everyone and by a shot design's Everyone box (R33).
+    static func gridCells(of list: [ProgramSource], in area: CGRect) -> [ProgramCell] {
+        let n = gridCells(for: list.count)
+        let cols = n == 1 ? 1 : (n == 2 ? 2 : (n == 4 ? 2 : 3))
+        let rows = n / cols
+        let slotW = area.width / CGFloat(cols)
+        let slotH = area.height / CGFloat(rows)
+        var w = slotW
+        var h = w * 9 / 16
+        if h > slotH { h = slotH; w = h * 16 / 9 }
+        return list.enumerated().map { i, source in
+            let col = CGFloat(i % cols), row = CGFloat(i / cols)
+            let rect = CGRect(x: area.minX + col * slotW + (slotW - w) / 2, y: area.minY + row * slotH + (slotH - h) / 2, width: w, height: h)
+            return ProgramCell(source: source, rect: rect)
         }
     }
 
@@ -281,7 +316,7 @@ enum DirectorRules {
     static func notesShotEvent(_ cause: ShotEventCause, shot: Shot) -> Bool {
         switch cause {
         case .shotChanged: return true
-        case .speakerChanged: return shot == .activeSpeaker
+        case .speakerChanged: return shot.followsSpeaker
         case .takeStart: return shot != .myStage
         }
     }

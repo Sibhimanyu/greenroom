@@ -1807,6 +1807,12 @@ final class CoordinatorController: ObservableObject {
             if !phase.isInMeeting, program != nil { setShot(startingShot.shot) }
         }
     }
+    /// R33: the shots made or edited in the shot editor (saved; travels in the settings file).
+    @Published var shotLibrary = ShotLibrary() {
+        didSet { if oldValue != shotLibrary { SavedSettings.shotDesigns.save(shotLibrary.saved, to: defaults) } }
+    }
+    /// R33.6: the shot the Studio panel's "Edit shots..." link asks Settings > Studio > Shots to select (taken once).
+    @Published var shotEditorRequest: String?
     /// R22: where each chat message stands (waiting, shown, skipped, hidden, held by the filter). Main actor.
     var chatModeration = ChatModeration()
     /// Also save the meeting's chat beside the recording. Read when a recording starts.
@@ -1876,6 +1882,7 @@ final class CoordinatorController: ObservableObject {
         saveChatWithRecording = SavedSettings.saveChatWithRecording.load(from: defaults)
         saveLayersForEditing = SavedSettings.saveLayersForEditing.load(from: defaults)
         startingShot = SavedSettings.startingShot.load(from: defaults)
+        shotLibrary = ShotLibrary(saved: SavedSettings.shotDesigns.load(from: defaults))
         overlaySettings = OverlaySettings(chatStyle: SavedSettings.overlayChatStyle.load(from: defaults),
                                           chatCorner: SavedSettings.overlayChatCorner.load(from: defaults),
                                           reactionsChosen: SavedSettings.overlayReactions.load(from: defaults),

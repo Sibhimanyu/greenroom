@@ -140,6 +140,7 @@ enum SettingsCatalog {
         travels("overlayFilterOn", .bool(true)),
         travels("overlayFilterWords", .derived("[]")),
         travels("startingShot", .string("myStage")),
+        travels("shotDesigns", .unset),
         travels("clipBufferEnabled", .bool(true)),
         travels("browserRestoresTabs", .bool(true)),
         travels("browserSearchSuggestions", .bool(true)),

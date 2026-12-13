@@ -332,6 +332,7 @@ targets:
       - path: App/Recording/VoiceRules.swift
       - path: App/Recording/PeopleRules.swift
       - path: App/Stage/DirectorRules.swift
+      - path: App/Stage/ShotDesign.swift
       - path: App/Stage/ChannelRules.swift
       - path: App/StateAuditRules.swift
       - path: App/Stage/OverlayRules.swift

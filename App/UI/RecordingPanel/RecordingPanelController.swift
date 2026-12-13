@@ -349,9 +349,11 @@ final class RecordingPanelController {
         next.speakerName = RecordingPanelRules.speakerCaption(speaker: c.program?.shownSpeaker, ownerName: owner, people: others)
         // R20.2, R20.8: the tiles and the "is sharing" button.
         let share = currentShare(c)
-        next.tiles = ShotTileRules.tiles(others: others, owner: PanelPerson(id: SpeakerDwell.owner, name: owner),
+        next.tiles = ShotTileRules.tiles(others: others, owner: PanelPerson(id: SpeakerDwell.owner, name: owner, cameraOn: !c.cameraIsOff),
                                          share: share, recentSpeakers: c.program?.recentSpeakerIDs ?? [],
-                                         live: c.shot, corner: next.choices.corner, widthFraction: next.choices.widthFraction)
+                                         live: c.shot, corner: next.choices.corner, widthFraction: next.choices.widthFraction,
+                                         library: c.shotLibrary, chatOn: c.overlaySettings.chatStyle != .off,
+                                         reactionsOn: c.overlaySettings.reactionsOn)
         next.banner = ShotTileRules.banner(others: others, share: share, live: c.shot,
                                            corner: next.choices.corner, widthFraction: next.choices.widthFraction)
         next.recording = c.isRecording

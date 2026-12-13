@@ -1,0 +1,430 @@
+//
+//  ShotDesign.swift
+//  Greenroom
+//
+//  A shot made in the shot editor (docs/specs/studio-recording.md, R33; GLOSSARY.md "shot design"): boxes on
+//  a 16:9 canvas in unit coordinates, each naming a ROLE ("the active speaker", "my camera", "the shared
+//  screen"), never a person, so the same shot works in any meeting. This file is the model, the library of
+//  built-in and saved designs, and the rules that turn a design plus what is in the meeting right now into
+//  the boxes to draw (empty roles drop out; with no picture left it is My stage). Foundation and CoreGraphics
+//  only; the tests compile this file as it is. The drawing is `ShotDrawing`; the editor's own rules are
+//  `ShotEditorRules`.
+//
+
+import CoreGraphics
+import Foundation
+
+// MARK: The model
+
+/// R33.1: what a box shows. A role is filled by whoever has it at the moment.
+enum ShotRole: String, Codable, CaseIterable, Equatable {
+    case me, activeSpeaker, secondSpeaker, sharer, share, myScreen, everyoneGrid, chat, reactions
+
+    var title: String {
+        switch self {
+        case .me: return "My camera"
+        case .activeSpeaker: return "Active speaker"
+        case .secondSpeaker: return "Second speaker"
+        case .sharer: return "Sharer's camera"
+        case .share: return "Shared screen"
+        case .myScreen: return "My stage"
+        case .everyoneGrid: return "Everyone"
+        case .chat: return "Chat"
+        case .reactions: return "Reactions"
+        }
+    }
+
+    /// One plain line for the role menu and the inspector.
+    var detail: String {
+        switch self {
+        case .me: return "Your camera, with your camera look."
+        case .activeSpeaker: return "Whoever is speaking now."
+        case .secondSpeaker: return "The last other person who spoke."
+        case .sharer: return "The camera of whoever is sharing."
+        case .share: return "The shared screen, yours or theirs."
+        case .myScreen: return "My stage: your own screen and camera as you set them."
+        case .everyoneGrid: return "Everyone with a camera on, as a grid."
+        case .chat: return "The chat, in a window."
+        case .reactions: return "Reactions floating up."
+        }
+    }
+
+    /// Chat and reactions are drawn on top; they are not pictures and never keep a shot from falling back to My stage.
+    var isOverlay: Bool { self == .chat || self == .reactions }
+
+    /// What a new box of the role starts as: a screen is shown whole, a face fills its box.
+    var defaultFit: ShotFit { self == .share || self == .myScreen ? .fit : .fill }
+}
+
+enum ShotFit: String, Codable, Equatable, CaseIterable {
+    /// The picture covers the box, cropped to it.
+    case fill
+    /// The whole picture shows inside the box.
+    case fit
+
+    var title: String { self == .fill ? "Fill" : "Fit" }
+}
+
+/// R33.1: the canvas colours: DESIGN.md neutrals only (`--ink`, `--body`, `--bg-soft`).
+enum ShotColour: String, Codable, Equatable, CaseIterable {
+    case ink, body, soft
+
+    var title: String {
+        switch self {
+        case .ink: return "Ink"
+        case .body: return "Slate"
+        case .soft: return "Soft"
+        }
+    }
+
+    /// 0...1 sRGB.
+    var rgb: (red: Double, green: Double, blue: Double) {
+        switch self {
+        case .ink: return (16.0 / 255, 24.0 / 255, 40.0 / 255)
+        case .body: return (71.0 / 255, 84.0 / 255, 103.0 / 255)
+        case .soft: return (249.0 / 255, 250.0 / 255, 251.0 / 255)
+        }
+    }
+}
+
+/// R33.1: behind the boxes: a colour, or a blurred copy of the share (the colour when nothing is shared).
+struct ShotBackground: Codable, Equatable {
+    enum Kind: String, Codable, Equatable, CaseIterable {
+        case colour, blurOfShare
+        var title: String { self == .colour ? "Colour" : "Blurred share" }
+    }
+    var kind: Kind = .colour
+    var colour: ShotColour = .ink
+}
+
+struct ShotBox: Codable, Equatable, Identifiable {
+    var id: String
+    var role: ShotRole
+    /// 0...1 of the canvas, origin top-left.
+    var rect: UnitRect
+    /// 0 (square) to 1 (as round as the box allows), of half the shorter side.
+    var radius: Double = 0
+    var border = false
+    var fit: ShotFit
+    /// The person's name on a small plate at the box's foot.
+    var nameChip = false
+
+    init(id: String = UUID().uuidString, role: ShotRole, rect: UnitRect, radius: Double = 0, border: Bool = false,
+         fit: ShotFit? = nil, nameChip: Bool = false) {
+        self.id = id
+        self.role = role
+        self.rect = rect
+        self.radius = radius
+        self.border = border
+        self.fit = fit ?? role.defaultFit
+        self.nameChip = nameChip
+    }
+
+    /// The smallest a box may be, as a fraction of the canvas (about 115 x 65 px of the 1920 x 1080 program).
+    static let minimum = 0.06
+
+    /// R33 (trivial states): on the canvas and at least the minimum size, whatever the saved numbers say.
+    var clamped: ShotBox {
+        var b = self
+        let w = min(max(rect.w.isFinite ? rect.w : Self.minimum, Self.minimum), 1)
+        let h = min(max(rect.h.isFinite ? rect.h : Self.minimum, Self.minimum), 1)
+        let x = min(max(rect.x.isFinite ? rect.x : 0, 0), 1 - w)
+        let y = min(max(rect.y.isFinite ? rect.y : 0, 0), 1 - h)
+        b.rect = UnitRect(x: x, y: y, w: w, h: h)
+        b.radius = min(max(radius.isFinite ? radius : 0, 0), 1)
+        return b
+    }
+}
+
+struct ShotDesign: Codable, Equatable, Identifiable {
+    var id: String
+    var name: String
+    /// Back to front: later boxes draw over earlier ones (the z-order).
+    var boxes: [ShotBox]
+    var background = ShotBackground()
+    /// A built-in: it can be edited (the edit is saved as a copy that replaces it) but not deleted.
+    var locked = false
+
+    init(id: String = "custom-" + UUID().uuidString, name: String, boxes: [ShotBox] = [],
+         background: ShotBackground = ShotBackground(), locked: Bool = false) {
+        self.id = id
+        self.name = name
+        self.boxes = boxes
+        self.background = background
+        self.locked = locked
+    }
+
+    /// R33 (trivial states): a design with no box cannot be saved; its hint says why.
+    var canSave: Bool { !boxes.isEmpty && !name.trimmingCharacters(in: .whitespaces).isEmpty }
+    static let emptyHint = "Add a box to make a shot. Use + to choose what it shows."
+}
+
+// MARK: Built-ins
+
+enum ShotBuiltIns {
+    static let activeSpeakerID = "activeSpeaker", everyoneID = "everyone", myStageID = "myStage"
+    static let shareCameraID = "shareCamera", sideBySideID = "sideBySide"
+
+    /// The three that keep keys 1, 2 and 3 and have their own tile (R30.5); an edit of one replaces that tile.
+    static let pinned: [String] = [activeSpeakerID, everyoneID, myStageID]
+
+    private static let full = UnitRect(x: 0, y: 0, w: 1, h: 1)
+
+    static let all: [ShotDesign] = [
+        ShotDesign(id: activeSpeakerID, name: "Active speaker",
+                   boxes: [ShotBox(id: "activeSpeaker-1", role: .activeSpeaker, rect: full, fit: .fit)], locked: true),
+        ShotDesign(id: everyoneID, name: "Everyone",
+                   boxes: [ShotBox(id: "everyone-1", role: .everyoneGrid, rect: full)], locked: true),
+        ShotDesign(id: myStageID, name: "My stage",
+                   boxes: [ShotBox(id: "myStage-1", role: .myScreen, rect: full)], locked: true),
+        ShotDesign(id: shareCameraID, name: "Share + camera",
+                   boxes: [ShotBox(id: "shareCamera-1", role: .share, rect: full),
+                           ShotBox(id: "shareCamera-2", role: .sharer,
+                                   rect: UnitRect(x: 0.725, y: 0.706, w: 0.25, h: 0.25),
+                                   radius: 0.25, border: true, nameChip: true)], locked: true),
+        ShotDesign(id: sideBySideID, name: "Side by side",
+                   boxes: [ShotBox(id: "sideBySide-1", role: .activeSpeaker, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1), nameChip: true),
+                           ShotBox(id: "sideBySide-2", role: .secondSpeaker, rect: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1), nameChip: true)],
+                   locked: true),
+    ]
+
+    static func design(_ id: String) -> ShotDesign? { all.first { $0.id == id } }
+    static func isBuiltIn(_ id: String) -> Bool { design(id) != nil }
+}
+
+// MARK: The library
+
+/// R33.2: the built-in designs, with an edited copy replacing each built-in the owner changed, then the
+/// custom shots in their saved order. `saved` is what is stored (Codable JSON in the settings file).
+struct ShotLibrary: Equatable {
+    var saved: [ShotDesign] = []
+
+    init(saved: [ShotDesign] = []) { self.saved = saved }
+
+    /// The list the editor shows: every built-in (an edited copy where there is one), then the custom shots.
+    var all: [ShotDesign] {
+        let builtIns = ShotBuiltIns.all.map { b in saved.first { $0.id == b.id } ?? b }
+        return builtIns + saved.filter { !ShotBuiltIns.isBuiltIn($0.id) }
+    }
+
+    func design(_ id: String) -> ShotDesign? { all.first { $0.id == id } }
+
+    /// R33.2: this built-in has an edited copy ("Reset to default" undoes it).
+    func isEdited(_ id: String) -> Bool { ShotBuiltIns.isBuiltIn(id) && saved.contains { $0.id == id } }
+    func canDelete(_ id: String) -> Bool { !ShotBuiltIns.isBuiltIn(id) && saved.contains { $0.id == id } }
+    func canReset(_ id: String) -> Bool { isEdited(id) }
+
+    /// A saved design replaces the one with its id, or is added after the last custom shot. A built-in's id stays
+    /// locked.
+    mutating func save(_ design: ShotDesign) {
+        var d = design
+        d.boxes = d.boxes.map(\.clamped)
+        d.locked = ShotBuiltIns.isBuiltIn(d.id)
+        if let at = saved.firstIndex(where: { $0.id == d.id }) { saved[at] = d } else { saved.append(d) }
+    }
+
+    /// Custom shots only; a built-in cannot be deleted.
+    @discardableResult
+    mutating func delete(_ id: String) -> Bool {
+        guard canDelete(id) else { return false }
+        saved.removeAll { $0.id == id }
+        return true
+    }
+
+    /// Back to the built-in's own design.
+    @discardableResult
+    mutating func reset(_ id: String) -> Bool {
+        guard isEdited(id) else { return false }
+        saved.removeAll { $0.id == id }
+        return true
+    }
+
+    /// A copy under a new id and name, never locked, saved after the last custom shot.
+    @discardableResult
+    mutating func duplicate(_ id: String) -> ShotDesign? {
+        guard let source = design(id) else { return nil }
+        var copy = source
+        copy.id = "custom-" + UUID().uuidString
+        copy.name = Self.copyName(of: source.name, existing: all.map(\.name))
+        copy.locked = false
+        copy.boxes = source.boxes.map { var b = $0; b.id = UUID().uuidString; return b }
+        saved.append(copy)
+        return copy
+    }
+
+    static func copyName(of name: String, existing: [String]) -> String {
+        let base = name + " copy"
+        guard existing.contains(base) else { return base }
+        var n = 2
+        while existing.contains("\(base) \(n)") { n += 1 }
+        return "\(base) \(n)"
+    }
+
+    // MARK: Which designs the Studio panel offers (R33.3)
+
+    /// The edited copy of a pinned built-in (Active speaker, Everyone, My stage), if any: it replaces that tile.
+    func replacement(forPinned id: String) -> ShotDesign? { isEdited(id) && ShotBuiltIns.pinned.contains(id) ? design(id) : nil }
+
+    /// The designs that get a tile of their own after the three pinned ones, in order: the edited copies of the
+    /// other built-ins, then the custom shots. A design that cannot resolve to anything new is dropped by the tile
+    /// rules (R32.2 applies to them too).
+    var panelDesigns: [ShotDesign] {
+        all.filter { d in !ShotBuiltIns.pinned.contains(d.id) && (!ShotBuiltIns.isBuiltIn(d.id) || isEdited(d.id)) }
+    }
+
+    /// R33.4: deleting the shot that is on air cuts the program to My stage (the caller logs it).
+    static func shotAfterRemoving(_ id: String, live: Shot) -> Shot {
+        if case .design(let d) = live, d.id == id { return .myStage }
+        return live
+    }
+
+    /// Editing a shot that is live applies on Save: the program shot with this design's id becomes the saved one.
+    static func liveShot(afterSaving design: ShotDesign, live: Shot) -> Shot {
+        if case .design(let d) = live, d.id == design.id { return .design(design) }
+        return live
+    }
+
+    /// R33.5: the card shows "Live on the recording" when the program is on this design (or the built-in it replaces).
+    static func isLive(_ id: String, live: Shot) -> Bool {
+        switch live {
+        case .design(let d): return d.id == id
+        case .activeSpeaker: return id == ShotBuiltIns.activeSpeakerID
+        case .everyone: return id == ShotBuiltIns.everyoneID
+        case .myStage: return id == ShotBuiltIns.myStageID
+        default: return false
+        }
+    }
+}
+
+// MARK: Resolving a design for the moment
+
+/// One box that has something to show right now, in program space (1920 x 1080, top-left origin).
+struct ResolvedBox: Equatable {
+    let id: String
+    let role: ShotRole
+    /// What fills it: one source, or several for the Everyone grid; empty for Chat and Reactions.
+    let sources: [ProgramSource]
+    let rect: CGRect
+    let radius: Double
+    let border: Bool
+    let fit: ShotFit
+    let nameChip: Bool
+}
+
+struct ResolvedShot: Equatable {
+    var background: ShotBackground
+    /// Back to front.
+    var boxes: [ResolvedBox]
+    /// No picture box had anything: the shot is My stage (R33.2).
+    var fellBackToStage: Bool
+}
+
+enum ShotDesignRules {
+
+    /// R33.2: an empty role box is hidden; if every picture box is empty the shot is My stage (the overlay boxes
+    /// still draw on top). Deterministic: the same design and sources give the same boxes.
+    static func resolve(_ design: ShotDesign, _ s: DirectorSources) -> ResolvedShot {
+        let program = DirectorRules.programSize
+        var out: [ResolvedBox] = []
+        for raw in design.boxes {
+            let box = raw.clamped
+            let sources = self.sources(for: box.role, s)
+            guard !sources.isEmpty else { continue }
+            let rect = CGRect(x: box.rect.x * program.width, y: box.rect.y * program.height,
+                              width: box.rect.w * program.width, height: box.rect.h * program.height)
+            out.append(ResolvedBox(id: box.id, role: box.role, sources: sources, rect: rect, radius: box.radius,
+                                   border: box.border, fit: box.fit, nameChip: box.nameChip))
+        }
+        var fellBack = false
+        if !out.contains(where: { !$0.role.isOverlay }) {
+            fellBack = true
+            let stage = ResolvedBox(id: "fallback", role: .myScreen, sources: [.stage], rect: CGRect(origin: .zero, size: program),
+                                    radius: 0, border: false, fit: .fit, nameChip: false)
+            out.insert(stage, at: 0)
+        }
+        return ResolvedShot(background: design.background, boxes: out, fellBackToStage: fellBack)
+    }
+
+    /// The pictures a role has right now; empty when the role is empty.
+    static func sources(for role: ShotRole, _ s: DirectorSources) -> [ProgramSource] {
+        switch role {
+        case .me:
+            return s.ownerCameraOn ? [.ownerCamera] : []
+        case .activeSpeaker:
+            return activeSource(s).map { [$0] } ?? []
+        case .secondSpeaker:
+            let active = activeSource(s).flatMap(id(of:))
+            let next = s.recent.first { $0 != active && hasPicture($0, s) }
+            return next.map { [DirectorRules.personSource($0)] } ?? []
+        case .sharer:
+            guard let who = s.sharer, hasPicture(who, s) else { return [] }
+            return [DirectorRules.personSource(who)]
+        case .share:
+            if s.shareOn { return [.share] }
+            return s.ownerScreenOn ? [.ownerScreen] : []
+        case .myScreen:
+            return [.stage]
+        case .everyoneGrid:
+            var list: [ProgramSource] = []
+            if s.ownerCameraOn { list.append(.ownerCamera) }
+            list += s.people.map { .person($0) }
+            return Array(list.prefix(DirectorRules.maxGridCells))
+        case .chat:
+            return s.chatOn ? [.stage] : []
+        case .reactions:
+            return s.reactionsOn ? [.stage] : []
+        }
+    }
+
+    private static func hasPicture(_ id: UInt32, _ s: DirectorSources) -> Bool {
+        id == SpeakerDwell.owner ? s.ownerCameraOn : s.people.contains(id)
+    }
+
+    private static func id(of source: ProgramSource) -> UInt32? {
+        switch source {
+        case .person(let id): return id
+        case .ownerCamera: return SpeakerDwell.owner
+        default: return nil
+        }
+    }
+
+    /// The active speaker's picture: the dwelled speaker if they have one, else the most recent speaker with a camera,
+    /// else the owner's camera; nil when nobody has a camera (R30's speaker rule, without the name card).
+    static func activeSource(_ s: DirectorSources) -> ProgramSource? {
+        if let who = s.speaker, hasPicture(who, s) { return DirectorRules.personSource(who) }
+        if let first = s.people.first { return .person(first) }
+        return s.ownerCameraOn ? .ownerCamera : nil
+    }
+
+    /// The boxes as cells, for code that only needs where each picture goes (Everyone's grid expands).
+    static func cells(of shot: ResolvedShot) -> [ProgramCell] {
+        shot.boxes.flatMap { box -> [ProgramCell] in
+            switch box.role {
+            case .chat, .reactions: return []
+            case .everyoneGrid: return DirectorRules.gridCells(of: box.sources, in: box.rect)
+            default: return box.sources.first.map { [ProgramCell(source: $0, rect: box.rect)] } ?? []
+            }
+        }
+    }
+
+    // MARK: Telling two shots apart (R32.2)
+
+    /// A content signature from the resolved boxes: two designs that draw the same pictures the same way right now
+    /// are one tile. A shot that is only My stage signs as "stage", like My stage itself.
+    static func signature(_ shot: ResolvedShot) -> String {
+        if shot.boxes.count == 1, shot.boxes[0].sources == [.stage], shot.boxes[0].role != .chat, shot.boxes[0].role != .reactions,
+           shot.boxes[0].rect == CGRect(origin: .zero, size: DirectorRules.programSize) { return "stage" }
+        func two(_ v: CGFloat) -> String { String(format: "%.2f", Double(v) / 1080) }
+        let boxes = shot.boxes.map { b in
+            let src = b.sources.map { "\($0)" }.joined(separator: ",")
+            return "\(b.role.rawValue):\(src)@\(two(b.rect.minX))/\(two(b.rect.minY))/\(two(b.rect.width))/\(two(b.rect.height))"
+                + "r\(Int((b.radius * 10).rounded()))\(b.border ? "b" : "")\(b.fit.rawValue)\(b.nameChip ? "n" : "")"
+        }
+        let bg = shot.background.kind == .blurOfShare ? "blur" : shot.background.colour.rawValue
+        return "design:" + bg + "|" + boxes.joined(separator: ";")
+    }
+
+    static func signature(_ design: ShotDesign, _ sources: DirectorSources) -> String {
+        signature(resolve(design, sources))
+    }
+}

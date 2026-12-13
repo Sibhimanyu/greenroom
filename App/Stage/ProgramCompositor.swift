@@ -85,6 +85,8 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private var onCamera: [UInt32] = []
     private var names: [UInt32: String] = [:]
     private var ownerName = "You"
+    /// R33: whose share it is (`SpeakerDwell.owner` for the owner's own), for the sharer's-camera role.
+    private var sharer: UInt32?
     private var backlog = RenderBacklog()
     /// R21: the choices and the newest chat messages and reactions (arrival host times).
     private var overlaySettings = OverlaySettings()
@@ -224,6 +226,11 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         lock.unlock()
     }
 
+    /// R33: who is sharing right now, for shot designs' Sharer's camera box (from the roster tick).
+    func setSharer(_ id: UInt32?) {
+        lock.lock(); sharer = id; lock.unlock()
+    }
+
     /// A person's or the share's newest frame (the P2 feed's `onFrame`, SDK threads).
     func offer(_ frame: PeopleFrame) {
         let now = ProcessInfo.processInfo.systemUptime
@@ -360,7 +367,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let cut = feedDwell(now: now)
         // A speaker change on Active speaker fades like any cut.
         var fade = fadeFrom
-        if cut != nil, shot == .activeSpeaker, fadesOn {
+        if cut != nil, shot.followsSpeaker, fadesOn {
             var old = currentSources(now: now)
             old.speaker = cutFrom
             fade = (shot, old, now)
@@ -373,12 +380,12 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
                                         share: shareFrame, layers: layerFrame, names: names, ownerName: ownerName,
                                         overlay: overlayFrame(now: now))
         let snap = Snapshot(stageTime: stage.time, shot: shot, fade: fade, inputs: inputs, now: now, fadesOn: fadesOn)
-        return (snap, cut != nil && shot == .activeSpeaker ? cut : nil)
+        return (snap, cut != nil && shot.followsSpeaker ? cut : nil)
     }
 
     private func renderOnce() {
         let (snap, speakerCut) = snapshot()
-        if let speakerCut { onCut?(.activeSpeaker, speakerCut) }
+        if let speakerCut { onCut?(snap?.shot ?? .activeSpeaker, speakerCut) }
         guard let snap, let pool, let buffer = pool.make() else { return }
         var image = drawing.picture(for: snap.shot, snap.inputs)
         if let fade = snap.fade {
@@ -416,6 +423,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let ownerScreenOn = layerFrame?.screen != nil
         return DirectorSources(people: ids, ownerCameraOn: ownerCameraOn, ownerScreenOn: ownerScreenOn,
                                shareOn: now - shareSeen < Self.staleAfter && share != nil,
-                               speaker: dwell.shown)
+                               speaker: dwell.shown, recent: recentSpeakers, sharer: sharer,
+                               chatOn: overlaySettings.chatStyle != .off, reactionsOn: overlaySettings.reactionsOn)
     }
 }

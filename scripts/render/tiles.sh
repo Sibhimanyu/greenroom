@@ -16,5 +16,5 @@ range() {
   range '/// Watches the microphone monitor on its own' '/// Wraps its children onto'
   range '/// A dock button: no box at rest' '/// White wherever the picture'
 } | sed 's/^private struct/struct/' > "$STAGE/HomeDock.swift"
-render tiles-render tiles-main.swift $LAYOUT_FILES "$STAGE/HomeDock.swift" App/Audio/MicLevelMonitor.swift App/UI/WorkspacePopout.swift App/Layout/WorkspaceSwitchRules.swift App/UI/HomeMicBar.swift App/UI/MicBarRules.swift App/Stage/StudioStartRules.swift App/Stage/OverlayRules.swift App/Stage/DirectorRules.swift
+render tiles-render tiles-main.swift $LAYOUT_FILES "$STAGE/HomeDock.swift" App/Audio/MicLevelMonitor.swift App/UI/WorkspacePopout.swift App/Layout/WorkspaceSwitchRules.swift App/UI/HomeMicBar.swift App/UI/MicBarRules.swift App/Stage/StudioStartRules.swift App/Stage/OverlayRules.swift App/Stage/DirectorRules.swift App/Stage/ShotDesign.swift
 finish

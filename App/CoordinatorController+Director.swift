@@ -71,6 +71,41 @@ extension CoordinatorController {
         syncDirectorFeed()
     }
 
+    // MARK: Shot designs (R33)
+
+    /// Saves a design from the shot editor. A shot that is live on the recording changes only now (R33.5): the
+    /// program gets the saved design, never a half-edited one.
+    func saveShotDesign(_ design: ShotDesign) {
+        var library = shotLibrary
+        library.save(design)
+        shotLibrary = library
+        let saved = library.design(design.id) ?? design
+        let live = ShotLibrary.liveShot(afterSaving: saved, live: shot)
+        if live != shot { setShot(live, reason: "edited") }
+    }
+
+    /// Deleting the shot that is on air cuts to My stage and says so in the log (R33.4).
+    func deleteShotDesign(_ id: String) {
+        var library = shotLibrary
+        guard library.delete(id) else { return }
+        shotLibrary = library
+        let next = ShotLibrary.shotAfterRemoving(id, live: shot)
+        if next != shot {
+            log("The shot on the recording was deleted; the program went back to My stage.")
+            setShot(next, reason: "deleted")
+        }
+    }
+
+    func resetShotDesign(_ id: String) {
+        var library = shotLibrary
+        guard library.reset(id) else { return }
+        shotLibrary = library
+        if let back = library.design(id) {
+            let live = ShotLibrary.liveShot(afterSaving: back, live: shot)
+            if live != shot { setShot(live, reason: "reset") }
+        }
+    }
+
     func setDirectorFades(_ on: Bool) {
         directorFades = on
         program?.setShot(shot, fades: on)
@@ -98,7 +133,8 @@ extension CoordinatorController {
             fields["corner"] = .string(corner.rawValue)
             fields["widthFraction"] = .number(fraction)
         }
-        if case .activeSpeaker = shot, let speaker {
+        if case .design(let d) = shot { fields["design"] = .string(d.id) }
+        if shot.followsSpeaker, let speaker {
             fields["speaker"] = speaker == SpeakerDwell.owner ? .string("owner") : .number(Double(speaker))
         }
         if let pending = pendingShotReason, pending.shot == shot {
@@ -162,6 +198,8 @@ extension CoordinatorController {
         zoomChatClient.shareViewer.reconcile()
         feed.sync(people: others.map(\.id), shareSourceID: zoomChatClient.shareViewer.current?.sourceID,
                   cameraOn: Set(others.filter(\.videoOn).map(\.id)))
+        let theirShare = zoomChatClient.shareViewer.current?.userID
+        program.setSharer(theirShare ?? (!shareTarget.sharesNothing && zoomChatClient.shareViewer.selfSharing ? SpeakerDwell.owner : nil))
         program.setPeople(onCamera: others.filter(\.videoOn).map(\.id),
                           names: Dictionary(others.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
                           ownerName: roster.first(where: \.isMyself)?.name ?? "You")

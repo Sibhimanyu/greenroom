@@ -78,6 +78,9 @@ struct SettingsTransfer: Codable, Equatable {
     var overlayFilterWords: [String]?
     /// Added with studio-recording R24 (how a recording starts).
     var startingShot: String?
+    /// Added with studio-recording R33 (the shot editor): custom shots and edited built-ins. A file without it leaves
+    /// this Mac's shots alone.
+    var shotDesigns: [ShotDesign]?
     var meetingPresets: [MeetingPreset]?
     /// Import-only (older files): decoded and folded into "Your previous layout".
     var workspaceLayout: WorkspaceLayout?

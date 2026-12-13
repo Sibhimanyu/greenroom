@@ -63,7 +63,8 @@ enum ShotTileRules {
     /// then, while a share exists, Share + camera for each of them (the sharer's camera first); then
     /// Side by side for the two most recent speakers still in the meeting.
     static func tiles(others: [PanelPerson], owner: PanelPerson, share: Share?, recentSpeakers: [UInt32],
-                      live: Shot, corner: Corner, widthFraction: Double) -> [ShotTile] {
+                      live: Shot, corner: Corner, widthFraction: Double,
+                      library: ShotLibrary = ShotLibrary(), chatOn: Bool = false, reactionsOn: Bool = false) -> [ShotTile] {
         let everybody = others + [owner]
         let people = everybody
         let sharing = share != nil
@@ -114,6 +115,21 @@ enum ShotTileRules {
             }
         }
 
+        // R33.3: an edited Active speaker, Everyone or My stage replaces its tile (it keeps its key); the other edited
+        // built-ins and the custom shots follow the pinned tiles, in their saved order.
+        for index in shots.indices {
+            if let edited = library.replacement(forPinned: shots[index].id) { shots[index].shot = .design(edited) }
+        }
+        let pinnedCount = shots.prefix { pinnedKeys[$0.id] != nil }.count
+        shots.insert(contentsOf: library.panelDesigns.map { (id: "design-\($0.id)", shot: Shot.design($0), label: $0.name) }, at: pinnedCount)
+
+        // R33.2: what each role has right now, for telling designs apart.
+        let roleSources = DirectorSources(
+            people: DirectorRules.peopleOrder(onCamera: others.filter(\.cameraOn).map(\.id), recentSpeakers: recentSpeakers),
+            ownerCameraOn: owner.cameraOn, ownerScreenOn: share?.sharerID == owner.id,
+            shareOn: share != nil && share?.sharerID != owner.id, speaker: recentSpeakers.first, recent: recentSpeakers,
+            sharer: share?.sharerID, chatOn: chatOn, reactionsOn: reactionsOn)
+
         // R32.2: only shots that would look different right now.
         func signature(_ shot: Shot) -> String {
             func cameraOn(_ id: UInt32?) -> Bool { id.flatMap { id in people.first { $0.id == id }?.cameraOn } ?? false }
@@ -125,10 +141,14 @@ enum ShotTileRules {
             case .onePerson(let id): return "cam:\(id)"
             case .sideBySide(let a, let b): return grid([a, b])
             case .shareAndCamera(let id, _, _): return cameraOn(id) ? "share+cam:\(id!)" : "share"
+            case .design(let d):
+                let sig = ShotDesignRules.signature(d, roleSources)
+                return sig == "stage" ? (sharing ? "myStage" : "cam:\(owner.id)") : sig
             }
         }
         func priority(_ shot: Shot) -> Int {
             switch shot {
+            case .design: return 6
             case .activeSpeaker: return 0
             case .everyone: return 1
             case .myStage: return 2
@@ -137,10 +157,12 @@ enum ShotTileRules {
             case .sideBySide: return 5
             }
         }
+        // A replaced pinned tile keeps the priority of the tile it replaces.
+        func rank(_ t: (id: String, shot: Shot, label: String)) -> Int { pinnedKeys[t.id].map { $0 - 1 } ?? priority(t.shot) }
         var keptFor: [String: String] = [:]   // signature -> id of the tile that holds it
-        for t in shots.enumerated().sorted(by: { (priority($0.element.shot), $0.offset) < (priority($1.element.shot), $1.offset) }) {
+        for t in shots.enumerated().sorted(by: { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }) {
             let sig = signature(t.element.shot)
-            if t.element.shot == .activeSpeaker || keptFor[sig] == nil { keptFor[sig] = keptFor[sig] ?? t.element.id }
+            if t.element.id == "activeSpeaker" || keptFor[sig] == nil { keptFor[sig] = keptFor[sig] ?? t.element.id }
         }
         let kept = Set(keptFor.values).union(["activeSpeaker"])
         shots = shots.filter { kept.contains($0.id) }
@@ -184,6 +206,19 @@ enum ShotTileRules {
     /// The same arrangement of sources; a Share + camera tile is live whatever its corner and size, and Side by
     /// side is the same pair in either order (R30.5).
     static func sameShot(_ a: Shot, _ b: Shot) -> Bool {
+        // R33: a design is the same shot by its id (an edit does not make it another tile); an edited built-in is
+        // the built-in it replaces.
+        func designID(_ s: Shot) -> String? {
+            switch s {
+            case .design(let d): return d.id
+            case .activeSpeaker: return ShotBuiltIns.activeSpeakerID
+            case .everyone: return ShotBuiltIns.everyoneID
+            case .myStage: return ShotBuiltIns.myStageID
+            default: return nil
+            }
+        }
+        if case .design = a, let x = designID(a), let y = designID(b) { return x == y }
+        if case .design = b, let x = designID(a), let y = designID(b) { return x == y }
         if case .shareAndCamera(let p, _, _) = a, case .shareAndCamera(let q, _, _) = b { return p == q }
         if case .sideBySide(let a1, let a2) = a, case .sideBySide(let b1, let b2) = b {
             return (a1 == b1 && a2 == b2) || (a1 == b2 && a2 == b1)

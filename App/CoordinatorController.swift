@@ -1817,6 +1817,14 @@ final class CoordinatorController: ObservableObject {
             syncCamera2()
         }
     }
+    /// R36.1: Camera 2's picture is cropped to the person on stage and follows them. Applied by `syncCamera2`.
+    @Published var followSpeaker: Bool = SavedSettings.followSpeaker.defaultValue {
+        didSet {
+            guard oldValue != followSpeaker else { return }
+            SavedSettings.followSpeaker.save(followSpeaker, to: defaults)
+            syncCamera2()
+        }
+    }
     /// R34.3: Camera 2's own capture, outside the Stage. Main thread only.
     var camera2Capture: CutoutPublisher?
     /// R33: the shots made or edited in the shot editor (saved; travels in the settings file).
@@ -1895,6 +1903,7 @@ final class CoordinatorController: ObservableObject {
         saveLayersForEditing = SavedSettings.saveLayersForEditing.load(from: defaults)
         startingShot = SavedSettings.startingShot.load(from: defaults)
         camera2UID = SavedSettings.camera2UID.load(from: defaults)
+        followSpeaker = SavedSettings.followSpeaker.load(from: defaults)
         shotLibrary = ShotLibrary(saved: SavedSettings.shotDesigns.load(from: defaults))
         overlaySettings = OverlaySettings(chatStyle: SavedSettings.overlayChatStyle.load(from: defaults),
                                           chatCorner: SavedSettings.overlayChatCorner.load(from: defaults),

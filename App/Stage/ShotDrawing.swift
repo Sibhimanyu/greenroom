@@ -24,6 +24,8 @@ final class ShotDrawing {
         var share: PeopleFrame?
         /// R34: Camera 2's newest fresh frame (BGRA), nil when it has none.
         var camera2: CVPixelBuffer?
+        /// R36.4: the part of Camera 2's frame to draw (normalized, top-left origin); nil is the whole frame.
+        var camera2Crop: CGRect?
         var layers: StageLayerFrame?
         var names: [UInt32: String] = [:]
         var ownerName = "You"
@@ -73,8 +75,17 @@ final class ShotDrawing {
         case .share: return snap.share.flatMap(converted)
         case .ownerCamera: return snap.layers?.camera.map { CIImage(cvPixelBuffer: $0) }
         case .ownerScreen: return snap.layers?.screen
-        case .camera2: return snap.camera2.map { CIImage(cvPixelBuffer: $0) }
+        case .camera2: return snap.camera2.map { Self.cropped(CIImage(cvPixelBuffer: $0), to: snap.camera2Crop) }
         }
+    }
+
+    /// R36.4: `image` cut to `crop` (normalized, top-left origin; Core Image is bottom-left). No pixels are copied.
+    private static func cropped(_ image: CIImage, to crop: CGRect?) -> CIImage {
+        guard let crop else { return image }
+        let e = image.extent
+        let rect = CGRect(x: e.minX + crop.minX * e.width, y: e.minY + (1 - crop.maxY) * e.height,
+                          width: crop.width * e.width, height: crop.height * e.height).intersection(e)
+        return rect.isNull || rect.width < 1 || rect.height < 1 ? image : image.cropped(to: rect)
     }
 
     /// A people frame as a drawable picture. Core Image cannot read planar I420, so it is converted

@@ -41,6 +41,7 @@ extension CoordinatorController {
     /// R34.6: opens or closes Camera 2 to match what the program and the open panel draw. Main thread; cheap to
     /// call again.
     func syncCamera2() {
+        program?.setFollowSpeaker(followSpeaker && effectiveCamera2UID != nil)   // R36.1
         guard let program, !camera2UID.isEmpty else { stopCamera2(); return }
         let uid = effectiveCamera2UID
         var previewed: [Shot] = []

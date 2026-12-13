@@ -19,7 +19,7 @@ render devices-cameras-render devices-cameras-main.swift "$STAGE/Brand.swift" "$
   App/WifiCam/WifiCamWire.swift App/Stage/ShotDesign.swift App/Stage/DirectorRules.swift App/Stage/OverlayRules.swift App/Stage/ChatModerationRules.swift App/Layout/UnitRect.swift \
   App/Stage/StudioStartRules.swift App/Stage/MeetingCameraRules.swift App/Stage/RecordModeRules.swift App/Stage/CameraDirectorSettings.swift \
   App/UI/Tiles.swift App/UI/TileAppearance.swift App/UI/Segmented.swift App/UI/SegmentedMath.swift App/UI/Glass.swift \
-  App/UI/HomeTilePanels.swift App/UI/HomeTilePanelRules.swift App/UI/HomeCalmRules.swift App/UI/MeetingTheme.swift \
+  App/UI/HomeCameraModeContent.swift App/Stage/CameraModeRules.swift App/UI/HomeTilePanels.swift App/UI/HomeTilePanelRules.swift App/UI/HomeCalmRules.swift App/UI/MeetingTheme.swift \
   App/UI/VisibilitySymbols.swift App/UI/VisibilityIcon.swift App/Stage/CameraState.swift App/Stage/WebcamShape.swift \
   App/UI/RecordingPanel/RecordingPanelRules.swift App/UI/RecordingPanel/ShotTileRules.swift App/UI/RecordingPanel/SwitcherRules.swift
 

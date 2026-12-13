@@ -1,4 +1,4 @@
-// Off-screen render of Settings > Devices > Camera (studio-recording R42.1) and Home's Camera pop-out lists (R42.6): sample data only.
+// Off-screen render of Settings > Devices > Camera (studio-recording R42.1) and Home's Camera pop-out lists (R45): sample data only.
 import SwiftUI
 import AppKit
 
@@ -34,43 +34,31 @@ struct DevicesSample: View {
     }
 }
 
-/// Home's Camera pop-out lists, rebuilt from the real shell and rows (the coordinator-bound body is not compiled here).
+/// Home's Camera pop-out (R45): the real HomeCameraModeContent, fed what HomeCameraPanel would feed it from sample cameras.
 struct HomePopSample: View {
     var sources: [CameraSource]
-    var main: String?
-    var second: String?
-    var meetingSees: String? = nil
+    var mode: CameraMode
+    var state: CameraModeRules.State
+    var off = false
     var notice: String? = nil
-    var cameraOn = true
+    var fallback: String? = nil
     var body: some View {
-        let mainRows = PhoneCameraRules.mainRows(sources, main: main)
-        let secondRows = PhoneCameraRules.secondRows(sources, main: main, second: second)
-        HomeTilePanel(title: "Camera", summary: "Your camera for the meeting and the recording.",
-                      value: cameraOn ? (sources.first { $0.id == main }?.name ?? "No camera found") : "Off",
-                      art: AnyView(Color.clear), moreTitle: "More camera settings\u{2026}", onMore: {}) {
-            HomeTileToggleRow(title: "Camera", isOn: .constant(cameraOn), help: "Off: you join with your video off.")
-            HomeTileDependents(hidden: !cameraOn) {
-                HomeTileSection(title: PhoneCameraRules.showsSecondSection(sources: sources, main: main, savedSecond: "") ? "Main camera" : "Cameras") {
-                    VStack(spacing: 2) {
-                        ForEach(mainRows) { r in HomeTileListRow(symbol: r.kind?.symbol ?? "nosign", title: r.name, detail: nil, selected: r.selected) {} }
-                    }
-                }
-                HomeTileDependents(hidden: !PhoneCameraRules.showsSecondSection(sources: sources, main: main, savedSecond: "")) {
-                    HomeTileSection(title: "Second camera") {
-                        VStack(spacing: 2) {
-                            ForEach(secondRows) { r in HomeTileListRow(symbol: r.kind?.symbol ?? "nosign", title: r.name, detail: nil, selected: r.selected) {} }
-                        }
-                        if let notice { Text(notice).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true) }
-                    }
-                }
-                if let line = PhoneCameraRules.meetingSeesLine(lookName: meetingSees) {
-                    Text(line).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                if PhoneCameraRules.showsFacingSwitch(sources: sources) {
-                    HomeTileToggleRow(title: "Switch to the camera you\u{2019}re facing", isOn: .constant(false), help: nil)
-                }
-            }
+        let usable = CameraModeRules.usable(sources, inUse: CameraModeRules.inUse(mode: mode, state: state))
+        let pair = CameraModeRules.pair(mode: mode, state: state)
+        func pick(_ slot: Int) -> CameraModeRules.Picker {
+            let sel = slot == 0 ? pair.first : pair.second
+            return CameraModeRules.picker(sources: usable, selected: sel, other: slot == 0 ? pair.second : pair.first,
+                                          deviceOnly: mode == .auto, missingName: "Studio Display Camera")
         }
+        return HomeCameraModeContent(
+            headerValue: CameraModeRules.headerValue(mode: mode, mainName: usable.first { $0.id == state.main }?.name, off: off),
+            art: AnyView(Color.clear), off: off, noCameraNote: sources.isEmpty ? CameraModeRules.noCameraNote : nil,
+            modes: CameraModeRules.available(usable: usable, saved: mode), mode: mode,
+            rows: PhoneCameraRules.mainRows(usable, main: off ? nil : state.main),
+            offersAddPhone: !sources.contains { $0.kind == .phoneOverWiFi },
+            first: pick(0), second: pick(1), notice: notice, fallback: fallback, dwell: 2, transition: .cut,
+            setMode: { _ in }, pickRow: { _ in }, pickFirst: { _ in }, pickSecond: { _ in },
+            setDwell: { _ in }, setTransition: { _ in }, addPhone: {}, more: {})
     }
 }
 
@@ -113,12 +101,27 @@ MainActor.assumeIsolated {
               size: CGSize(width: 900, height: 300), dark: dark, to: "devices-cameras-one-\(tag)")
         write(page(DevicesSample(sources: [], slots: CameraSlots(main: nil, second: nil)), h: 280),
               size: CGSize(width: 900, height: 280), dark: dark, to: "devices-cameras-none-\(tag)")
-        let size = CGSize(width: 380, height: 640)
-        write(HomePopSample(sources: [mac, usb, continuity, wifi], main: "mac", second: wifi.id, meetingSees: "Two cameras").frame(width: 360).padding(10),
-              size: size, dark: dark, to: "home-camera-phone-\(tag)")
-        write(HomePopSample(sources: [mac], main: "mac", second: nil).frame(width: 360).padding(10),
-              size: CGSize(width: 380, height: 420), dark: dark, to: "home-camera-one-\(tag)")
-        write(HomePopSample(sources: [mac, usb], main: "mac", second: nil, cameraOn: false).frame(width: 360).padding(10),
-              size: CGSize(width: 380, height: 300), dark: dark, to: "home-camera-off-\(tag)")
+        let deskA = CameraSource(id: "deskA", name: "MacBook Pro Desk View Camera", kind: .deskView)
+        let deskB = CameraSource(id: "deskB", name: "Sibhi\u{2019}s iPhone Desk View Camera", kind: .deskView)
+        // The owner's real list: five cameras saved in the switch list while auto-switch is off (R45.2).
+        let all = [mac, usb, continuity, deskA, deskB, wifi]
+        let saved = ["mac", "usb", "iph", "deskA", "deskB"]
+        func st(main: String? = "mac", second: String = "", list: [String] = saved, arrangement: Bool = false) -> CameraModeRules.State {
+            CameraModeRules.State(main: main, second: second, switchList: list, meetingID: arrangement ? ShotBuiltIns.meAndCamera2ID : "",
+                                  meetingIsArrangement: arrangement)
+        }
+        @MainActor func pop<V: View>(_ v: V, name: String, h: CGFloat) {
+            write(v.frame(width: 360).padding(10), size: CGSize(width: 380, height: h), dark: dark, to: name)
+        }
+        pop(HomePopSample(sources: all, mode: .one, state: st()), name: "camera-modes-one-\(tag)", h: 470)
+        pop(HomePopSample(sources: all, mode: .two, state: st(second: "usb", arrangement: true)), name: "camera-modes-two-\(tag)", h: 400)
+        pop(HomePopSample(sources: all, mode: .auto, state: st(list: ["mac", "usb"])), name: "camera-modes-auto-\(tag)", h: 560)
+        pop(HomePopSample(sources: all, mode: .two, state: st(second: "gone", arrangement: true), notice: nil,
+                          fallback: "Second is not available, so everyone sees the first camera alone."),
+            name: "camera-modes-two-missing-\(tag)", h: 420)
+        pop(HomePopSample(sources: all, mode: .two, state: st(main: nil), off: true), name: "camera-modes-off-\(tag)", h: 400)
+        pop(HomePopSample(sources: [mac], mode: .one, state: st(list: ["mac"])), name: "camera-modes-onecam-\(tag)", h: 240)
+        pop(HomePopSample(sources: [mac, wifi], mode: .one, state: st(list: ["mac"])), name: "camera-modes-phone-\(tag)", h: 300)
+        pop(HomePopSample(sources: [], mode: .one, state: st(main: nil, list: [])), name: "camera-modes-none-\(tag)", h: 200)
     }
 }

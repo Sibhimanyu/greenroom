@@ -1197,6 +1197,39 @@ pane as a normal camera as well." Pure: `PhoneCameraRules` (tests `PhoneCameraRu
   Bonjour, a second phone at once.
 - R42.7. **Home's quick camera list** (owner, 2026-12-13): Desk View cameras are left out of Home's Camera pop-out (`PhoneCameraRules.quickList`) unless one is in use (so its tick is never lost); Settings > Devices still lists them. The main list ends with "+ Add a phone" while no phone is connected (`homeOffersAddPhone`); it closes the pop-out and opens the same pairing sheet as Devices over Home, which closes by itself when the phone connects. Tests `PhoneCameraRulesTests`.
 
+### R45. Home's Camera pop-out: one camera, two cameras, or auto-switch (owner, 2026-12-13)
+
+Owner: "Here the format is not nice. I told you to remove the desk views, and also rethink the layout. Either we send one
+camera, or we send two cameras, or we use two cams and auto switch to the facing one and send one." Supersedes R42.6 and R42.7's
+layout (the list rules stay). Pure: `CameraModeRules` (tests `CameraModeRulesTests`); drawing `HomeCameraModeContent`; adapter `HomeCameraPanel`.
+
+- R45.1. One mode choice with three tiles: "One camera", "Two cameras", "Auto-switch", and one caption under it: "The meeting
+  sees this camera." / "The meeting sees both, side by side." / "The meeting sees the camera you're facing." The old "The meeting
+  sees: ... Change in Settings" line is gone.
+- R45.2. **One camera**: one list of cameras, the main one checked; "+ Add a phone" last while no phone is connected (R42.7). **Desk View
+  cameras are never listed** (fix: the saved switch list can hold every camera while auto-switch is off, and it used to count as "in use";
+  now only the cameras the current mode really uses count, `CameraModeRules.inUse`), except one that is the current camera in use.
+  More than five rows scroll.
+- R45.3. **Two cameras**: "First" and "Second" pickers (menus), never the same camera in both (each omits the other's). Choosing the mode sets
+  the meeting camera to the built-in "Two cameras" arrangement (R36.2; an arrangement chosen in Settings > Scenes is kept), picks a second
+  camera for you when none is saved, and turns auto-switch off. Leaving the mode puts the meeting camera back to the plain main camera.
+  The recording still follows Scenes.
+- R45.4. **Auto-switch**: two pickers of device cameras on this Mac (a phone is not offered: the facing detection reads device cameras),
+  "Switch after" and Cut / Crossfade. Writes `cameraDirectorSettings.cameraUIDs` = exactly those two and `enabled = true`; meeting camera = plain.
+- R45.5. The mode is read from saved state, no new key: auto-switch enabled is Auto-switch; the meeting camera naming a camera-only arrangement is
+  Two cameras; else One camera. With fewer than two usable cameras the mode row is hidden (one list remains); Two cameras needs two usable cameras
+  (a phone counts), Auto-switch two device cameras; the saved mode is always offered. Choosing a mode: One = `cameraUIDs [main]`, auto off, meeting plain;
+  Two = `[first]` + camera 2 + arrangement; Auto = `[a, b]`, auto on.
+- R45.6. Trivial states: a picked camera unplugged shows "<name> (not available)" in its picker (the meeting falls back per R36.2, its sentence under the
+  caption); a phone coming and going follows R42.4; changes apply live as before. An Auto-switch saved with more than two cameras shows the first two and is trimmed on the first change.
+- R45.7. The pop-out stays short: no list taller than five rows without scrolling; Cut / Crossfade tiles are two wide.
+- R45.8. **Off is "nothing selected" (owner, 2026-12-13); there is no Camera switch row.** One camera: tapping the checked camera turns the camera off
+  (`setLiveCameraState(.off)`), tapping any camera turns it on with that camera. Two cameras / Auto-switch: tapping a picker's checked entry empties it;
+  emptying the first leaves the second as the only camera; both empty is Off (`CameraModeRules.tap`). While off: header "Off", the mode choice is hidden, just the list
+  with nothing checked and "Your camera is off. Pick a camera to turn it on."; picking one from there makes it One camera. The checked entry's hover help: "Click again
+  to turn the camera off". No camera device at all: "No camera found." only.
+- Settings > Devices' camera area is unchanged (it keeps the facing switch); not made consistent with the three modes.
+
 ### R43. The studio is called Scenes (owner, 2026-12-13)
 
 Owner: rename "Studio" to "Scenes" and the preset meaning of "look" and "shot" to "scene", in every user-facing string. **Supersedes

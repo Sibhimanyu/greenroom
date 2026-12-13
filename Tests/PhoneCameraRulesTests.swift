@@ -83,28 +83,11 @@ final class PhoneCameraRulesTests: XCTestCase {
         XCTAssertEqual(PhoneCameraRules.mainRows([mac, phone], main: wifi).filter(\.selected).map(\.id), [wifi])
     }
 
-    // Spec: studio-recording R42.6
-    func testSecondRowsHaveNoneAndNotTheMain() {
-        let rows = PhoneCameraRules.secondRows([mac, usb, phone], main: "mac", second: nil)
-        XCTAssertEqual(rows.map(\.id), ["", "usb", wifi])
-        XCTAssertEqual(rows.filter(\.selected).map(\.id), [""])
-        XCTAssertEqual(PhoneCameraRules.secondRows([mac, usb], main: "mac", second: "usb").filter(\.selected).map(\.id), ["usb"])
-    }
-
-    // Spec: studio-recording R42.6 (one camera: no second section, no facing switch)
-    func testOneCameraHasNoSecondSectionOrFacingSwitch() {
-        XCTAssertFalse(PhoneCameraRules.showsSecondSection(sources: [mac], main: "mac", savedSecond: ""))
-        XCTAssertTrue(PhoneCameraRules.showsSecondSection(sources: [mac, phone], main: "mac", savedSecond: ""))
-        XCTAssertTrue(PhoneCameraRules.showsSecondSection(sources: [mac], main: "mac", savedSecond: "gone"))
+    // Spec: studio-recording R42.6 (R45 replaced the second list and the "meeting sees" line)
+    func testFacingSwitchNeedsTwoDeviceCameras() {
         XCTAssertFalse(PhoneCameraRules.showsFacingSwitch(sources: [mac]))
         XCTAssertFalse(PhoneCameraRules.showsFacingSwitch(sources: [mac, phone]), "a phone over Wi-Fi is not one of the cameras it cuts between")
         XCTAssertTrue(PhoneCameraRules.showsFacingSwitch(sources: [mac, usb]))
-    }
-
-    // Spec: studio-recording R42.6
-    func testMeetingSeesLineOnlyForANonPlainLook() {
-        XCTAssertNil(PhoneCameraRules.meetingSeesLine(lookName: nil))
-        XCTAssertEqual(PhoneCameraRules.meetingSeesLine(lookName: "Two cameras"), "The meeting sees: Two cameras \u{00B7} Change in Settings")
     }
 
     // Spec: studio-recording R42.7

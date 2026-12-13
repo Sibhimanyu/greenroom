@@ -165,6 +165,10 @@ enum WifiCamWire {
         case ping
         /// R47.7: the page went to the background (true) or came back (false).
         case away(Bool)
+        /// R50.1: a line the page wants in the Mac's log (a rotation, an encoder error, why its last socket closed).
+        case note(String)
+        /// R50.1: the page says why it is about to close the socket.
+        case bye(String)
         case unknown
     }
 
@@ -184,6 +188,8 @@ enum WifiCamWire {
             return .config(Config(codec: (obj["codec"] as? String) ?? "", width: int("width"), height: int("height"), description: desc))
         case "ping": return .ping
         case "away": return .away((obj["on"] as? Bool) ?? true)
+        case "note": return .note(String(((obj["text"] as? String) ?? "").prefix(300)))
+        case "bye": return .bye(String(((obj["reason"] as? String) ?? "").prefix(120)))
         default: return .unknown
         }
     }
@@ -200,6 +206,8 @@ enum WifiCamWire {
     /// R47.5: another device is the camera right now.
     static func busyMessage(macName: String, other: String) -> String { json(["type": "busy", "mac": macName, "other": other]) }
     static let keyframeMessage = #"{"type":"keyframe"}"#
+    /// R50.3: the answer to the page's ping, so the page can tell a dead socket from a quiet Mac.
+    static let pongMessage = #"{"type":"pong"}"#
     static func inUseMessage(_ on: Bool) -> String { #"{"type":"inUse","on":\#(on ? "true" : "false")}"# }
 
     private static func json(_ obj: [String: Any]) -> String {

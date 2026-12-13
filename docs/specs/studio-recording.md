@@ -1408,6 +1408,66 @@ the floating reactions of R21.3, and R25.6's "floating". Pure: `OverlayRules.fee
   at 19 s; every row finishes inside the period.
 - Status: see P37. Render `scripts/render/overlays.sh` (`.context/chat-bubbles.png`).
 
+### R50. The phone feed survives real use (owner, 2026-12-13)
+
+Owner, live, iPhone + iOS Safari: "If I turn the Wi-Fi camera iPhone horizontally it disconnects. There are still many issues with the
+live-feed receiving part." Session log, rotation test: `first picture 1080x1920 ... first picture 720x1280 ... first picture 1080x1920 ...
+phone gone` (no reason), and earlier `phone silent for 10 s`. Pure: `WifiFeedRules` (`App/WifiCam/WifiFeedRules.swift`, tests `WifiFeedRulesTests`).
+Page: `App/WifiCam/Web/cam.js`. Builds on R39.6 and R47.7.
+
+**What the code showed (diagnosis; the exact phone-side trigger is NOT proven, see the status).**
+(a) *No reason was ever logged.* `Connection.receive` turned a read error or a TCP end into `cancel()` with no line; a WebSocket close frame
+from the page was answered and dropped with no line; the page closed its socket without saying why. `phone gone` was the only trace. So a
+page-initiated close, a reset by iOS, and a Mac-side timeout all looked the same.
+(b) *The log shows three pipeline rebuilds in 1.2 s, all portrait, none landscape.* The page rebuilt its encoder on every `resize` after
+300 ms, with no check that the size had really changed, and each rebuild went through a fallback that swapped 1080x1920 for 720x1280 when
+High level 4.0 was refused for a moment (`pickH264`), drawing the video STRETCHED onto the smaller canvas when the aspect differed.
+(c) *Every repeated config reset the decoder.* The page re-sends its last config with every hello (each rebuild, each new socket) and
+`WifiCamDecoder.configure` always tore the session down, waited for a key frame and asked the phone for one: a stall of at least one
+round trip per rebuild, and a storm when the page rebuilt repeatedly.
+(d) *Liveness depended on the page's JavaScript.* Only the page pinged (every 5 s); iOS throttles timers and the main thread while the
+camera and encoder work hard or the page is hidden, so one slow second was "silent for 10 s" while the socket was alive. A browser
+answers a protocol-level ping by itself even when its page is busy; the Mac never sent one.
+(e) *Backpressure allowed 2 MB* of unsent data (more than 5 s at 3 Mbps): the picture ran seconds late, then a long stall, and the Mac
+had no way to drop frames that arrived late (it only counted its own decoder queue).
+(f) An encoder error three times set `preferJpeg` forever, with no note of why; an exception in a page script was invisible.
+
+- R50.1. **Say why.** Mac: every socket logs `Wifi camera: socket N ended after S s: <why>` with one of: `read error ...`, `the phone closed
+  the connection (end of stream, no close frame)`, `the page closed it, code C "reason"`, `framing error ...`, `silent for N s (no frame,
+  message or pong)`, `the Mac closed it, code C "reason"`, `no hello`; plus `session starts: ...`, `config <codec> WxH (was WxH, turned |
+  resized | same size, new parameters)`, `keyframe requested (<why>)`, `decode error <OSStatus>; rebuilding the decoder`, `frame gap N s`
+  (over 0.5 s) and, every 10 s while pictures come, `feed 29.8 fps, 2310 kbps, 0 gaps (longest 0.0 s), 0 dropped`. Page: always sends
+  `{"type":"bye","reason":...}` before closing, and `{"type":"note","text":...}` lines that the Mac logs as `phone says: ...`: the camera's
+  size on start, `picture WxH -> WxH`, `encoder h264 WxH from WxH avc1.... hardware K kbps`, encoder errors, hidden/visible, the camera ended or
+  muted, wake lock released, backpressure steps, `previous socket closed: code C "reason" clean=... after S s` (the page's own account of
+  the last socket, sent after it reconnects) and, every 10 s, frames/kbps/dropped/buffered. A page script error never closes the socket.
+- R50.2. **Rotation.** The Stage gets the phone's real orientation: the page sends the picture the way the phone is held, shrunk to fit the
+  quality's long side (1280 for 720p, 1920 for 1080p), never stretched (`encodeSize`; no more 720x1280 swap). A turn is noticed from the
+  video's `resize`, `orientationchange` and `screen.orientation`, debounced 300 ms and re-checked once at 1.2 s (iOS reports the new size a
+  moment late); the encoder is rebuilt only when the captured size really changed. The page sends hello (same device, same socket: no new
+  session) and a new config; the Mac rebuilds the decoder only for a config that differs (`WifiFeedRules.configAction`: `.keep` for the same,
+  `.rebuild` for a new size or parameters), so the picture continues within a key-frame round trip. The socket is never closed for a
+  rotation or an encoder error: a failed rebuild retries.
+- R50.3. **Resilience.** Keepalive both ways: the Mac sends a WebSocket ping every 2 s (a browser pongs by itself), answers the page's
+  ping text with `{"type":"pong"}`; the Mac lets go only after 10 s with nothing at all (90 s once the page said it went away,
+  `WifiFeedRules.isDead`); the page closes (code 4100) and reconnects when the Mac says nothing for 10 s while visible. Reconnect back-off
+  0.5, 1, 2, 4, 8 s, keeping the device id (R47). Backpressure: the page drops frames rather than queueing above 256 KB unsent, and after
+  8 dropped frames in a second lowers the bitrate one step (100, 70, 50, 35 %), one step back up after 15 calm seconds. Mac side
+  `WifiFeedRules.Gate`: delta frames more than 300 ms later than the phone's best case (measured against the smallest arrival-minus-capture
+  gap, so the two clocks need not agree) or with more than 6 frames waiting are dropped, a key frame is asked for once, and nothing decodes
+  until it arrives; a decode error rebuilds the session and asks for a key frame, never closes the socket.
+- R50.4. **Page states while live.** Whenever sending stops the page says why in one line: page in the background ("Sending paused while this
+  page was in the background"), the camera taken by another app or stopped ("The camera stopped. Another app may be using it." with Try again,
+  and one automatic retry), the phone paused the camera (track mute), slow wifi ("Slow wifi: lowering the picture quality."), the Mac gone
+  (the pill: Reconnecting). Screen Wake Lock is held while the page runs and re-requested when the system releases it or the page comes
+  back; where the browser has none, the page says to turn off Auto-Lock. `playsinline muted autoplay` stay.
+- R50.5. **Quality.** Default 720p (1280x720 or 720x1280) at 30 fps, H.264 (High, falling back to Baseline; hardware preferred), key frame every
+  2 s, 2.5 Mbps stepping down; 1080p (5 Mbps) stays as the page's other choice. Back camera by default with the Back/Front button.
+- Status: built 2026-12-13; pure parts and the decoder following a turned picture (VideoToolbox encodes a portrait then a landscape stream,
+  the decoder shows both) are tested. **Needs the real phone:** that a turn now keeps the socket (the log will say which close it was if
+  not: read the `socket N ended after` and `previous socket closed` lines), the iOS Safari encoder at the new sizes, the Wake Lock
+  behaviour, the backpressure steps on a bad wifi, and the 300 ms late-frame limit on real networks.
+
 ### R48. Scenes: only the layout is yours (owner, 2026-12-13)
 
 Owner: "we are handing out way too much control; standardize everything; the only thing the user can change is the layout." Also: Scenes are ONLY for the recording; nothing in a scene is shown to the meeting (the Zoom camera channel belongs to the camera settings, built separately).
@@ -1453,6 +1513,7 @@ Owner: "we are handing out way too much control; standardize everything; the onl
 | P25 | The shot editor: shot designs made of roles, drawn by the program, edited in Settings > Studio > Shots. R33 | built 2026-12-13, check.sh green; renders `.context/shot-editor/`; **not tried live**. Pure: `ShotDesign` (model, `ShotLibrary`, `ShotDesignRules`), `ShotEditorRules`; drawing `ShotDrawing.designPicture`, `OverlayDrawing` regions; views `App/UI/ShotEditor/` |
 | P31 | Phone over wifi: the phone page, the server, a connected phone as a camera card, "Add a phone". R39 | built 2026-12-13, check.sh green; pure parts tested; **not tried with a phone** |
 | P32 | Follow the speaker: framing rules, Vision detection, a per-box option on second-camera boxes. R40 | built 2026-12-13, check.sh green; **not tried live** |
+| P40 | The phone feed survives real use: reasons in the log, rotation, keepalive both ways, late-frame drop, adaptive bitrate, page states. R50 | built 2026-12-13, check.sh green; pure parts and a decoder-follows-a-turn test; **not tried with a real phone** (`WifiFeedRules`, `WifiCamDecoder`, `Web/cam.js`) |
 | P39 | Phone and browser cameras: remembered devices, states Connected/Ready/Not connected, remove and disconnect, one-time pairing code, the list refresh fix. R47 | built 2026-12-13, check.sh green; renders `.context/devices-phones.png`, `.context/phone-page-*.png`; pure parts tested; **not tried with a real phone** |
 | P33 | Cameras live in Settings > Devices; a phone is a normal camera (main or second, from Devices or Home); Home's Camera pop-out lists, never a "The meeting sees" picker. R42 | built 2026-12-13, check.sh green; render `.context/devices-cameras.png` (`scripts/render/devices-cameras.sh`); pure parts tested; **not tried with a real phone**. Pure: `PhoneCameraRules`; app: `PhoneCameraFeed`, `CutoutPublisher(phoneSlot:)`, `DevicesCameraSection` |
 | P28 | Camera sources and slots, the meeting camera, Record-mode Studio. R36 | R36.1 to R36.3 built 2026-12-13, check.sh green; renders `.context/cameras/`; **not tried live** (needs two cameras, a meeting and a take). Pure: `CameraSourceRules`, `MeetingCameraRules`, `RecordModeRules` |

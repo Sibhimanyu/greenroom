@@ -53,6 +53,7 @@ final class WifiCamServer {
     private var serial = 0
     private var book: WifiDeviceBook
     private var inUse = false
+    private var stats = WifiFeedRules.Stats()
 
     init(devices: [WifiPairedDevice] = []) { book = WifiDeviceBook(devices: devices) }
 
@@ -145,6 +146,15 @@ final class WifiCamServer {
     }
 
     func sendKeyframeRequest() { queue.async { [self] in live?.sendText(WifiCamWire.keyframeMessage) } }
+
+    /// The decoder dropped a late or backlogged frame (counted in the 10 s line).
+    func noteDrop() { queue.async { [self] in stats.recordDrop() } }
+
+    /// Every 2 s per socket: the 10 s feed line, for the live one.
+    fileprivate func tick(_ c: Connection) {
+        guard book.live?.conn == c.serial, let line = stats.report(now: clock) else { return }
+        Self.log(line)
+    }
 
     func setInUse(_ on: Bool) {
         queue.async { [self] in
@@ -290,15 +300,21 @@ final class WifiCamServer {
         case .text(let t):
             let message = WifiCamWire.parsePhoneMessage(t)
             if case .hello(let h) = message { handleHello(h, from: c); return }
+            // R50: the page's own account of itself, and the answer to its ping, from any socket that has said hello.
+            if case .ping = message { c.sendText(WifiCamWire.pongMessage); return }
+            if case .note(let text) = message { Self.log("phone says: \(text)"); return }
+            if case .bye(let why) = message { c.byeReason = why; Self.log("phone is closing the socket: \(why)"); return }
             guard book.live?.conn == c.serial else { return }   // only the live socket may do anything else
             switch message {
             case .config(let cfg): onConfig?(cfg)
-            case .away(let on): book.away(conn: c.serial, on); c.away = on
-            case .hello, .ping, .unknown: break
+            case .away(let on): Self.log("page \(on ? "went to the background" : "came back")"); book.away(conn: c.serial, on); c.away = on
+            case .hello, .ping, .note, .bye, .unknown: break
             }
         case .binary(let d):
             guard book.live?.conn == c.serial, let h = WifiCamWire.parseFrameHeader(d) else { return }
-            book.frame(conn: c.serial, now: clock)
+            let now = clock
+            book.frame(conn: c.serial, now: now)
+            if let gap = stats.record(bytes: d.count, at: now) { Self.log(String(format: "frame gap %.1f s", gap)) }
             onFrame?(h, Data(d.dropFirst(WifiCamWire.FrameHeader.payloadOffset)))
         default: break
         }
@@ -317,6 +333,8 @@ final class WifiCamServer {
                 c.away = false
                 c.sendText(WifiCamWire.welcomeMessage(macName: macName))
                 if inUse { c.sendText(WifiCamWire.inUseMessage(true)) }
+                stats.reset()
+                Self.log("session starts: \(h.device) \(h.codec) \(h.width)\u{00D7}\(h.height) @ \(h.fps) fps")
                 onSessionStart?(h)
             }
             onHello?(h)
@@ -337,8 +355,6 @@ final class WifiCamServer {
         }
         onBook?(book)
     }
-
-    fileprivate func silenceLimit(for c: Connection) -> Double { WifiDeviceRules.silenceLimit(away: c.away) }
 
     // MARK: Addresses
 
@@ -366,12 +382,6 @@ final class WifiCamServer {
     static func log(_ s: String) { WifiCamLog.line("Wifi camera: \(s)") }
 }
 
-/// Where the lines go: the coordinator points this at its session log.
-enum WifiCamLog {
-    static var sink: ((String) -> Void)?
-    static func line(_ s: String) { sink?(s) }
-}
-
 // MARK: - One connection
 
 private final class Connection {
@@ -389,6 +399,11 @@ private final class Connection {
     private var isSocket = false
     private var done = false
     private var lastHeard = Date()
+    private let opened = Date()
+    /// Why the page said it was closing (its "bye" message), kept for the line when the socket ends.
+    var byeReason: String?
+    /// What ended this connection, for the log line ("read error ...", "page closed code 1001").
+    private var endReason = "closed"
     private var watchdog: DispatchSourceTimer?
 
     init(_ nw: NWConnection, secure: Bool, server: WifiCamServer, serial: Int) { self.nw = nw; self.secure = secure; self.server = server; self.serial = serial }
@@ -406,11 +421,18 @@ private final class Connection {
         server.queue.asyncAfter(deadline: .now() + 10) { [self] in if !isSocket && !done { cancel() } }
     }
 
-    func cancel() { nw.cancel(); finish() }
+    func cancel(why: String? = nil) {
+        if let why, endReason == "closed" { endReason = why }
+        nw.cancel(); finish()
+    }
 
     private func finish() {
         guard !done else { return }
         done = true
+        if isSocket {
+            let secs = Int(Date().timeIntervalSince(opened))
+            WifiCamServer.log("socket \(serial) ended after \(secs) s: \(endReason)" + (byeReason.map { " (phone said: \($0))" } ?? ""))
+        }
         watchdog?.cancel(); watchdog = nil
         server.finished(self)
     }
@@ -422,7 +444,8 @@ private final class Connection {
                 lastHeard = Date()
                 if isSocket { feedSocket(data) } else { feedHead(data) }
             }
-            if error != nil || isComplete { cancel(); return }
+            if let error { cancel(why: "read error \(error)"); return }
+            if isComplete { cancel(why: "the phone closed the connection (end of stream, no close frame)"); return }
             if !done { receive() }
         }
     }
@@ -441,11 +464,13 @@ private final class Connection {
         while !done {
             switch parser.next() {
             case .needMore: return
-            case .failure(let why): WifiCamServer.log("socket closed: \(why)"); close(code: 1002, reason: "protocol"); return
+            case .failure(let why): endReason = "framing error: \(why)"; close(code: 1002, reason: "protocol"); return
             case .message(let m):
                 switch m {
                 case .ping(let p): send(WebSocketEncoder.frame(.pong, p))
-                case .close: send(WebSocketEncoder.close(code: 1000)); cancelSoon(); return
+                case .close(let code, let reason):
+                    endReason = "the page closed it, " + WifiFeedRules.closeLine(code: code, reason: reason)
+                    send(WebSocketEncoder.close(code: 1000)); cancelSoon(); return
                 default: server.socketMessage(m, from: self)
                 }
             }
@@ -460,24 +485,31 @@ private final class Connection {
     func becomeSocket(handshake: Data) {
         isSocket = true
         send(handshake)
-        // The page pings every 5 s; ten quiet seconds means it is gone (longer once it said it went to the background).
+        // R50.3: the Mac pings every 2 s and a browser answers by itself (even when its page is busy), so the answer, the
+        // page's own ping or any frame counts as alive; ten seconds of nothing at all means it is gone (longer once the
+        // page said it went to the background).
         let t = DispatchSource.makeTimerSource(queue: server.queue)
-        t.schedule(deadline: .now() + 2, repeating: 2)
+        t.schedule(deadline: .now() + WifiFeedRules.pingInterval, repeating: WifiFeedRules.pingInterval)
         t.setEventHandler { [weak self] in
             guard let self, !self.done else { return }
-            let limit = self.server.silenceLimit(for: self)
-            if Date().timeIntervalSince(self.lastHeard) > limit { WifiCamServer.log("device silent for \(Int(limit)) s"); self.cancel() }
+            let quiet = Date().timeIntervalSince(self.lastHeard)
+            if WifiFeedRules.isDead(silentFor: quiet, away: self.away) {
+                self.cancel(why: "silent for \(Int(quiet)) s (no frame, message or pong)"); return
+            }
+            self.send(WebSocketEncoder.frame(.ping))
+            self.server.tick(self)
         }
         t.resume()
         watchdog = t
         // R47.1: a socket has to say hello soon (the page does it the moment it opens).
-        server.queue.asyncAfter(deadline: .now() + WifiDeviceRules.helloDeadline) { [self] in if !helloed && !done { cancel() } }
+        server.queue.asyncAfter(deadline: .now() + WifiDeviceRules.helloDeadline) { [self] in if !helloed && !done { cancel(why: "no hello") } }
         if !head.isEmpty { head = Data() }
     }
 
     func sendText(_ s: String) { send(WebSocketEncoder.text(s)) }
 
     func close(code: UInt16, reason: String) {
+        if endReason == "closed" { endReason = "the Mac closed it, " + WifiFeedRules.closeLine(code: code, reason: reason) }
         send(WebSocketEncoder.close(code: code, reason: reason))
         cancelSoon()
     }

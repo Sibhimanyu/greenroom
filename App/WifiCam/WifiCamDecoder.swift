@@ -5,8 +5,8 @@
 //  Phone over wifi (R39.6): turns what the phone sent into BGRA pixel buffers. H.264 goes through a
 //  VTDecompressionSession built from the avcC record in the "config" message (output 32BGRA, IOSurface-backed);
 //  JPEG (the fallback) through ImageIO. Everything happens on this object's own serial queue, never the Stage's
-//  render queue and never the main thread. Rules: wait for a key frame before decoding; a decode error, a new
-//  config, or a backlog rebuilds the session and asks the phone for a key frame (`onNeedKeyframe`, at most once
+//  render queue and never the main thread. Rules: wait for a key frame before decoding; a decode error or a new
+//  config rebuilds the session (R50: the same config again does not; a late or backlogged frame is dropped, `WifiFeedRules.Gate`) and asks the phone for a key frame (`onNeedKeyframe`, at most once
 //  a second). Plain locks and queues, no actors (repo convention).
 //
 
@@ -21,6 +21,8 @@ final class WifiCamDecoder {
     /// Called on the decoder's queue with each finished picture.
     var onPicture: ((CVPixelBuffer) -> Void)?
     var onNeedKeyframe: (() -> Void)?
+    /// A frame was dropped for being late or for a backlog (the server counts them for its 10 s line).
+    var onDropped: (() -> Void)?
 
     private let queue = DispatchQueue(label: "greenroom.wificam.decoder", qos: .userInitiated)
     private let lock = NSLock()
@@ -36,15 +38,23 @@ final class WifiCamDecoder {
     private var decodedCount = 0
     private var pool: (w: Int, h: Int, pool: CVPixelBufferPool)?
 
-    /// More waiting frames than this and the delta frames are dropped until the next key frame.
-    private static let maxPending = 6
+    private static func log(_ s: String) { WifiCamLog.line("Wifi camera: \(s)") }
+    private var current: WifiCamWire.Config?       // queue only
+    private var gate = WifiFeedRules.Gate()        // under `lock`
+    private var errorCount = 0                     // queue only
 
     // MARK: Input
 
     func configure(_ cfg: WifiCamWire.Config) {
         queue.async { [self] in
+            // R50.2: the same config again keeps the session; a different one (a turned phone) rebuilds it.
+            switch WifiFeedRules.configAction(current: current, new: cfg) {
+            case .keep: return
+            case .rebuild(let from, _): Self.log(WifiFeedRules.configLine(cfg, from: from))
+            }
             teardown()
-            guard let avc = WifiCamWire.parseAVCC(cfg.description) else { WifiCamServer.log("config had no usable avcC record"); return }
+            current = nil
+            guard let avc = WifiCamWire.parseAVCC(cfg.description) else { Self.log("config had no usable avcC record"); return }
             var fmt: CMVideoFormatDescription?
             let status: OSStatus = avc.sps.first!.withUnsafeBytes { spsRaw in
                 avc.pps.first!.withUnsafeBytes { ppsRaw in
@@ -55,36 +65,45 @@ final class WifiCamDecoder {
                         nalUnitHeaderLength: Int32(avc.nalLengthSize), formatDescriptionOut: &fmt)
                 }
             }
-            guard status == noErr, let fmt else { WifiCamServer.log("format description failed (\(status))"); return }
+            guard status == noErr, let fmt else { Self.log("format description failed (\(status))"); return }
             format = fmt; nalLengthSize = avc.nalLengthSize
+            current = cfg
+            lock.lock(); gate.reset(); lock.unlock()
             makeSession()
             gotKeyFrame = false
-            askForKeyFrame(force: true)
+            askForKeyFrame(force: true, why: "new config")
         }
     }
 
-    func submit(_ header: WifiCamWire.FrameHeader, _ payload: Data) {
+    func submit(_ header: WifiCamWire.FrameHeader, _ payload: Data, arrival: Double = ProcessInfo.processInfo.systemUptime) {
         lock.lock()
         pending += 1
-        let backlog = pending > Self.maxPending
+        let verdict = gate.admit(isKey: header.kind == .h264Key || header.kind == .jpeg, phoneMicros: header.timestampMicros,
+                                 arrival: arrival, pending: pending - 1)
         lock.unlock()
         queue.async { [self] in
             defer { lock.lock(); pending -= 1; lock.unlock() }
+            switch verdict {
+            case .dropWaiting: return
+            case .dropAndAskKey(let why):
+                onDropped?()
+                gotKeyFrame = false
+                askForKeyFrame(force: false, why: "dropped a \(why.rawValue) frame")
+                return
+            case .decode: break
+            }
             switch header.kind {
             case .jpeg: decodeJPEG(payload)
-            case .h264Key, .h264Delta:
-                if backlog, header.kind == .h264Delta {
-                    gotKeyFrame = false
-                    askForKeyFrame(force: false)
-                    return
-                }
-                decodeH264(header, payload)
+            case .h264Key, .h264Delta: decodeH264(header, payload)
             }
         }
     }
 
     /// The phone left: nothing of it is kept.
-    func reset() { queue.async { [self] in teardown(); pool = nil } }
+    func reset() {
+        lock.lock(); gate.reset(); lock.unlock()
+        queue.async { [self] in teardown(); pool = nil; current = nil }
+    }
 
     // MARK: H.264
 
@@ -98,15 +117,15 @@ final class WifiCamDecoder {
         var s: VTDecompressionSession?
         let st = VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil,
                                               imageBufferAttributes: attrs as CFDictionary, outputCallback: nil, decompressionSessionOut: &s)
-        guard st == noErr, let s else { WifiCamServer.log("decoder session failed (\(st))"); return }
+        guard st == noErr, let s else { Self.log("decoder session failed (\(st))"); return }
         session = s
         sessionGen += 1
     }
 
     private func decodeH264(_ header: WifiCamWire.FrameHeader, _ payload: Data) {
-        guard session != nil, format != nil else { askForKeyFrame(force: false); return }
+        guard session != nil, format != nil else { askForKeyFrame(force: false, why: "no decoder session"); return }
         if header.kind == .h264Key { gotKeyFrame = true }
-        guard gotKeyFrame else { askForKeyFrame(force: false); return }
+        guard gotKeyFrame else { askForKeyFrame(force: false, why: "delta before a key frame"); return }
         guard let session, let format, let sample = makeSample(payload, format: format, micros: header.timestampMicros) else { return }
         var flagsOut = VTDecodeInfoFlags()
         let gen = sessionGen
@@ -116,11 +135,11 @@ final class WifiCamDecoder {
             if status == noErr, let image {
                 self.queue.async {
                     self.decodedCount += 1
-                    if self.decodedCount == 1 { WifiCamServer.log("first picture \(CVPixelBufferGetWidth(image))\u{00D7}\(CVPixelBufferGetHeight(image))") }
+                    if self.decodedCount == 1 { Self.log("first picture \(CVPixelBufferGetWidth(image))\u{00D7}\(CVPixelBufferGetHeight(image))") }
                     self.onPicture?(image)
                 }
             } else {
-                self.queue.async { if gen == self.sessionGen { self.recover("decode error \(status)") } }
+                self.queue.async { if gen == self.sessionGen { self.recover("decode error \(status) (OSStatus)") } }
             }
         }
         if st != noErr { recover("decode call failed (\(st))") }
@@ -145,11 +164,13 @@ final class WifiCamDecoder {
     }
 
     private func recover(_ why: String) {
-        WifiCamServer.log(why)
+        errorCount += 1
+        Self.log("\(why); rebuilding the decoder (error \(errorCount))")
         teardown(keepFormat: true)
         makeSession()
         gotKeyFrame = false
-        askForKeyFrame(force: false)
+        lock.lock(); gate.needKey(); lock.unlock()
+        askForKeyFrame(force: false, why: "decoder error")
     }
 
     private func teardown(keepFormat: Bool = false) {
@@ -161,10 +182,11 @@ final class WifiCamDecoder {
         decodedCount = 0
     }
 
-    private func askForKeyFrame(force: Bool) {
+    private func askForKeyFrame(force: Bool, why: String) {
         let now = ProcessInfo.processInfo.systemUptime
         guard force || now - lastAsk > 1 else { return }
         lastAsk = now
+        Self.log("keyframe requested (\(why))")
         onNeedKeyframe?()
     }
 
@@ -180,7 +202,7 @@ final class WifiCamDecoder {
                                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         decodedCount += 1
-        if decodedCount == 1 { WifiCamServer.log("first JPEG picture \(image.width)\u{00D7}\(image.height)") }
+        if decodedCount == 1 { Self.log("first JPEG picture \(image.width)\u{00D7}\(image.height)") }
         onPicture?(buffer)
     }
 

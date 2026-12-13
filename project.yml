@@ -265,6 +265,8 @@ targets:
       - path: App/Stage/StudioPageRules.swift
       - path: App/Stage/RecordModeRules.swift
       - path: App/WifiCam/WifiCamWire.swift
+      - path: App/WifiCam/WifiFeedRules.swift
+      - path: App/WifiCam/WifiCamDecoder.swift
       - path: App/WifiCam/WifiDeviceRules.swift
       - path: App/WifiCam/WifiCamHTTP.swift
       - path: App/WifiCam/WebSocketFraming.swift

@@ -69,6 +69,7 @@ final class WifiCameraModel: ObservableObject {
         server = WifiCamServer(devices: devices)
         WifiCamLog.sink = { CoordinatorController.sessionLog($0) }
         decoder.onNeedKeyframe = { [server] in server.sendKeyframeRequest() }
+        decoder.onDropped = { [server] in server.noteDrop() }
         decoder.onPicture = { [weak self] buffer in self?.offer(buffer) }
         server.onAddress = { [weak self] address, problem in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.update { $0.address = address; $0.problem = problem } } }

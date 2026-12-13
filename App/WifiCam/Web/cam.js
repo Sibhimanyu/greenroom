@@ -3,10 +3,16 @@
 "use strict";
 (function () {
   // ---------- constants ----------
-  const QUALITY = { 720: { w: 1280, h: 720, bitrate: 3e6 }, 1080: { w: 1920, h: 1080, bitrate: 6e6 } };
-  const BUF_LIMIT = 2 * 1024 * 1024;   // backpressure: drop delta frames above this
+  // R50.5: 720p at 30 fps, key frame every 2 s, about 2.5 Mbps that steps down when the wifi cannot keep up.
+  // `long` is the long side of the picture, whichever way the phone is held.
+  const QUALITY = { 720: { long: 1280, bitrate: 2.5e6 }, 1080: { long: 1920, bitrate: 5e6 } };
+  const BUF_LIMIT = 256 * 1024;        // R50.3: backpressure: above this many unsent bytes, frames are dropped, not queued
   const KEY_EVERY_MS = 2000;
   const JPEG_FPS = 15;
+  const PING_EVERY_MS = 2000;          // R50.3: both sides ping; the Mac answers with a "pong" message
+  const MAC_SILENT_MS = 10000;         // no message from the Mac for this long: the socket is dead, reconnect
+  const ORIENT_DEBOUNCE_MS = 300;      // R50.2: a turn settles before the encoder is rebuilt
+  const SCALE_STEPS = [1, 0.7, 0.5, 0.35];  // R50.3: bitrate steps when the socket stays backed up
   const token = new URLSearchParams(location.search).get("k") || "";
 
   // ---------- elements ----------
@@ -17,14 +23,16 @@
   const flipBtn = $("flipBtn"), stopBtn = $("stopBtn"), q720 = $("q720"), q1080 = $("q1080");
 
   // ---------- state ----------
-  let facing = "environment", quality = 1080;
+  let facing = "environment", quality = 720;
   let stream = null, track = null, running = false, hidden = document.hidden;
   let ws = null, ended = "", welcomed = false, macName = "", inUse = false, connState = "connecting";
   let retry = 0, quickFails = 0, reconnectTimer = 0, pingTimer = 0;
   let pipe = null;          // current encode pipeline {codec,width,height,fps,stop()}
   let gen = 0;              // bumps whenever the pipeline is rebuilt; old loops check it
   let forceKey = true, droppingDelta = true, lastKeyAt = 0, lastConfigMsg = null;
-  let encErrors = 0, preferJpeg = false, restartTimer = 0, wakeLock = null, noticeTimer = 0, camBusy = false;
+  let encErrors = 0, errorSince = 0, preferJpeg = false, restartTimer = 0, wakeLock = null, noticeTimer = 0, camBusy = false;
+  let lastMacMsg = 0, lastClose = null, openedAt = 0, notesQueue = [], statTimer = 0;
+  let scaleStep = 0, dropsSec = 0, calmSecs = 0, sentFrames = 0, droppedFrames = 0, sentBytes = 0, recheckTimer = 0;
 
   const ua = navigator.userAgent || "";
   const isApple = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
@@ -44,6 +52,24 @@
     return id;
   }
   const myId = deviceId();
+
+  // R50.1: lines for the Mac's log (it writes them as "phone says: ..."). Kept briefly while the socket is down.
+  function note(text) {
+    try {
+      const msg = JSON.stringify({ type: "note", text: String(text).slice(0, 280) });
+      if (ws && ws.readyState === 1) ws.send(msg);
+      else { notesQueue.push(msg); if (notesQueue.length > 12) notesQueue.shift(); }
+    } catch (_) {}
+  }
+  // R50.1: always say why before closing, so the Mac can log it.
+  function closeWith(sock, code, reason) {
+    if (!sock) return;
+    try { if (sock.readyState === 1) sock.send(JSON.stringify({ type: "bye", reason: reason })); } catch (_) {}
+    try { sock.close(code, reason); } catch (_) {}
+  }
+  // R50.2: a script error never closes the socket; it is reported and the page carries on.
+  window.addEventListener("error", (e) => note("script error: " + (e && e.message) + " @" + (e && e.lineno)));
+  window.addEventListener("unhandledrejection", (e) => note("unhandled rejection: " + (e && e.reason && (e.reason.message || e.reason))));
 
   // ---------- small UI helpers ----------
   function showError(msg) { errorEl.textContent = msg; errorEl.hidden = !msg; }
@@ -95,13 +121,21 @@
       teardownPipeline(); stopCamera();                   // iOS wants the old track gone first
       const q = QUALITY[quality];
       try {
-        stream = await gum({ facingMode: { ideal: facing }, width: { ideal: q.w }, height: { ideal: q.h }, frameRate: { ideal: 30 } });
+        stream = await gum({ facingMode: { ideal: facing }, width: { ideal: q.long }, height: { ideal: Math.round(q.long * 9 / 16) }, frameRate: { ideal: 30 } });
       } catch (e) {
         if (e && e.name === "OverconstrainedError") stream = await gum({ facingMode: { ideal: facing } });
         else throw e;
       }
       track = stream.getVideoTracks()[0];
-      track.onended = () => { if (running && !document.hidden) setTimeout(() => { if (running && !stream) startCamera().catch(() => {}); }, 500); };
+      track.onended = () => {                             // another app took the camera, or the phone stopped it
+        note("camera track ended");
+        if (!running) return;
+        showNotice("The camera stopped. Another app may be using it.", 0, "Try again", () => { showNotice(""); startCamera().catch(fail); });
+        if (!document.hidden) setTimeout(() => { if (running && (!track || track.readyState === "ended")) startCamera().then(() => showNotice("")).catch(() => {}); }, 800);
+      };
+      track.onmute = () => { note("camera muted by the phone"); if (running) showNotice("The phone paused the camera. Keep this page open and in front."); };
+      track.onunmute = () => { note("camera running again"); showNotice(""); forceKey = true; droppingDelta = true; scheduleCheck(); };
+      note("camera " + JSON.stringify(track.getSettings ? { w: track.getSettings().width, h: track.getSettings().height, fps: track.getSettings().frameRate, facing } : {}));
       video.srcObject = stream;
       try { await video.play(); } catch (_) { /* autoplay muted is normally allowed */ }
       if (!video.videoWidth) await new Promise((res) => { video.onloadedmetadata = res; setTimeout(res, 2000); });
@@ -116,26 +150,38 @@
     const w = video.videoWidth || s.width || 1280, h = video.videoHeight || s.height || 720;
     return { w: even(w), h: even(h), fps: Math.round(s.frameRate || 30) };
   }
+  // R50.2, R50.5: the picture is sent the way the phone is held, shrunk to fit the quality's long side; never stretched.
+  function encodeSize(w, h) {
+    const k = Math.min(1, QUALITY[quality].long / Math.max(w, h));
+    return { w: even(w * k), h: even(h * k) };
+  }
   function teardownPipeline() {
     gen++; clearTimeout(restartTimer);
     if (pipe) { try { pipe.stop(); } catch (_) {} pipe = null; }
   }
-  function scheduleRestart() {                            // size changed (rotation): rebuild once
+  // R50.2: one debounced place decides whether the picture changed shape (a turn, a resize); `force` rebuilds anyway.
+  function scheduleCheck(force) {
     clearTimeout(restartTimer);
-    restartTimer = setTimeout(() => { if (running && track && !camBusy) setupPipeline(); }, 300);
+    restartTimer = setTimeout(() => {
+      if (!running || !track || camBusy) return;
+      const p = pixelSize();
+      if (!force && pipe && pipe.srcW === p.w && pipe.srcH === p.h) return;
+      note("picture " + (pipe ? pipe.srcW + "x" + pipe.srcH : "none") + " -> " + p.w + "x" + p.h + (force ? " (forced)" : ""));
+      setupPipeline().catch((e) => { note("rebuild failed: " + (e && e.message)); scheduleCheck(true); });
+    }, force ? 150 : ORIENT_DEBOUNCE_MS);
+  }
+  function onTurn() {                                     // the phone turned: iOS reports the new size a moment late
+    scheduleCheck();
+    clearTimeout(recheckTimer);
+    recheckTimer = setTimeout(scheduleCheck, 1200);
   }
   async function pickH264(w, h, bitrate) {
     if (preferJpeg || typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") return null;
-    const small = w * h <= 1280 * 720;
-    const fbW = small ? w : (w >= h ? 1280 : 720), fbH = small ? h : (w >= h ? 720 : 1280);
-    const tries = [
-      { codec: "avc1.640028", width: w, height: h, bitrate },
-      { codec: "avc1.42E01F", width: fbW, height: fbH, bitrate: Math.min(bitrate, 3e6) },
-    ];
-    for (const t of tries) {
+    const big = w * h > 1280 * 720;
+    const tries = big ? ["avc1.640028", "avc1.42E028"] : ["avc1.64001F", "avc1.42E01F"];   // High then Baseline
+    for (const codec of tries) {
       for (const hw of ["prefer-hardware", "no-preference"]) {
-        const cfg = { codec: t.codec, width: t.width, height: t.height, bitrate: t.bitrate, framerate: 30,
-          latencyMode: "realtime", avc: { format: "avc" }, hardwareAcceleration: hw };
+        const cfg = { codec, width: w, height: h, bitrate, framerate: 30, latencyMode: "realtime", avc: { format: "avc" }, hardwareAcceleration: hw };
         try { const r = await VideoEncoder.isConfigSupported(cfg); if (r && r.supported) return cfg; } catch (_) {}
       }
     }
@@ -143,11 +189,13 @@
   }
   async function setupPipeline() {
     teardownPipeline();
-    const myGen = gen, { w, h, fps } = pixelSize();
-    const cfg = await pickH264(w, h, w * h > 1280 * 720 ? QUALITY[1080].bitrate : QUALITY[720].bitrate);
+    const myGen = gen, src = pixelSize(), e = encodeSize(src.w, src.h);
+    const cfg = await pickH264(e.w, e.h, QUALITY[quality].bitrate * SCALE_STEPS[scaleStep]);
     if (myGen !== gen) return;
     lastConfigMsg = null; forceKey = true; droppingDelta = true;
-    pipe = cfg ? startH264(cfg, w, h, fps, myGen) : startJpeg(w, h, myGen);
+    pipe = cfg ? startH264(cfg, src.w, src.h, src.fps, myGen) : startJpeg(src.w, src.h, myGen);
+    pipe.srcW = src.w; pipe.srcH = src.h;
+    note("encoder " + pipe.codec + " " + pipe.width + "x" + pipe.height + " from " + src.w + "x" + src.h + (cfg ? " " + cfg.codec + " " + cfg.hardwareAcceleration + " " + Math.round(cfg.bitrate / 1000) + " kbps" : ""));
     sendHello();
   }
 
@@ -156,15 +204,16 @@
   function sendFrame(kind, tsMicros, payload) {           // header: kind + 8-byte big-endian microseconds
     const buf = new ArrayBuffer(9 + payload.byteLength);
     const dv = new DataView(buf);
-    dv.setUint8(0, kind); dv.setBigUint64(1, BigInt(Math.max(0, Math.round(tsMicros))), false);
+    dv.setUint8(0, kind); dv.setBigUint64(1, BigInt(Number.isFinite(tsMicros) ? Math.max(0, Math.round(tsMicros)) : 0), false);
     new Uint8Array(buf, 9).set(payload);
     ws.send(buf);
+    sentFrames++; sentBytes += buf.byteLength;
   }
   const b64 = (u8) => { let s = ""; for (let i = 0; i < u8.length; i++) s += String.fromCharCode(u8[i]); return btoa(s); };
 
   function startH264(cfg, w, h, fps, myGen) {
     let enc, reader = null, vfcId = 0, rafId = 0, stopped = false, lastFeed = 0;
-    const sameSize = cfg.width === w && cfg.height === h;
+    const sameSize = cfg.width === w && cfg.height === h;   // else the picture is drawn smaller on a canvas first
     const nowMs = () => performance.now();
     enc = new VideoEncoder({
       output: (chunk, meta) => {
@@ -177,15 +226,19 @@
         }
         if (!canSend()) return;
         const isKey = chunk.type === "key";
-        if (!isKey && (droppingDelta || backedUp())) { droppingDelta = true; forceKey = true; return; }
+        if (!isKey && (droppingDelta || backedUp())) { if (backedUp()) { dropsSec++; droppedFrames++; } droppingDelta = true; forceKey = true; return; }
         if (isKey) droppingDelta = false;
         const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data);
         sendFrame(isKey ? 1 : 2, chunk.timestamp, data);
       },
-      error: () => {
+      error: (e) => {
         if (stopped || myGen !== gen) return;
-        if (++encErrors >= 3) preferJpeg = true;
-        scheduleRestart();
+        const now = performance.now();
+        if (now - errorSince > 20000) { errorSince = now; encErrors = 0; }
+        encErrors++;
+        note("encoder error #" + encErrors + ": " + (e && (e.name + " " + e.message)));
+        if (encErrors >= 3) { preferJpeg = true; note("falling back to JPEG"); }
+        scheduleCheck(true);                              // rebuild; the socket stays open
       },
     });
     enc.configure(cfg);
@@ -194,11 +247,11 @@
     function feed(frame) {
       try {
         if (!canSend() || enc.state !== "configured" || enc.encodeQueueSize > 4) return;
-        if (backedUp()) { droppingDelta = true; forceKey = true; return; }
+        if (backedUp()) { dropsSec++; droppedFrames++; droppingDelta = true; forceKey = true; return; }
         const t = nowMs(), key = forceKey || t - lastKeyAt >= KEY_EVERY_MS;
         if (key) { forceKey = false; lastKeyAt = t; }
         enc.encode(frame, { keyFrame: key });
-      } catch (_) { scheduleRestart(); } finally { frame.close(); }
+      } catch (e) { note("encode threw: " + (e && e.message)); scheduleCheck(true); } finally { frame.close(); }
     }
 
     const useProcessor = sameSize && typeof MediaStreamTrackProcessor !== "undefined";
@@ -212,7 +265,7 @@
             const r = await reader.read().catch(() => ({ done: true }));
             if (r.done || !r.value) break;
             const f = r.value;
-            if (even(f.displayWidth) !== cfg.width || even(f.displayHeight) !== cfg.height) { f.close(); scheduleRestart(); continue; }
+            if (even(f.displayWidth) !== w || even(f.displayHeight) !== h) { f.close(); scheduleCheck(); continue; }
             feed(f);
           }
         })();
@@ -229,7 +282,7 @@
         if (!hasVfc && t - lastFeed < 28) return;         // rAF runs at display rate; hold to ~30 fps
         lastFeed = t;
         if (!canSend()) return;
-        if (even(video.videoWidth) !== w || even(video.videoHeight) !== h) { scheduleRestart(); return; }
+        if (even(video.videoWidth) !== w || even(video.videoHeight) !== h) { scheduleCheck(); return; }
         ctx.drawImage(video, 0, 0, cfg.width, cfg.height);
         feed(new VideoFrame(cv, { timestamp: Math.round(t * 1000) }));
       };
@@ -238,6 +291,9 @@
     }
     return {
       codec: "h264", width: cfg.width, height: cfg.height, fps: Math.min(fps, 30),
+      setBitrate(b) {                                     // R50.3: same size, lower bitrate; the Mac's decoder is unaffected
+        try { if (enc.state === "configured") { enc.configure(Object.assign({}, cfg, { bitrate: b })); forceKey = true; } } catch (_) {}
+      },
       stop() {
         stopped = true;
         if (reader) reader.cancel().catch(() => {});
@@ -257,7 +313,7 @@
     let busy = false;
     const timer = setInterval(() => {
       if (myGen !== gen || busy || !canSend() || backedUp()) return;
-      if (even(video.videoWidth) !== w || even(video.videoHeight) !== h) { scheduleRestart(); return; }
+      if (even(video.videoWidth) !== w || even(video.videoHeight) !== h) { scheduleCheck(); return; }
       busy = true;
       const ts = performance.now() * 1000;
       ctx.drawImage(video, 0, 0, cw, ch);
@@ -278,7 +334,7 @@
   function sendAway(on) { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "away", on: on })); } catch (_) {} }   // R47.7
   function connect() {
     clearTimeout(reconnectTimer);
-    if (ws) { ws.onclose = null; ws.onmessage = null; try { ws.close(); } catch (_) {} }
+    if (ws) { const old = ws; old.onclose = null; old.onmessage = null; closeWith(old, 1000, "page is reconnecting"); }
     connState = retry || quickFails ? "reconnecting" : "connecting"; updatePill();
     let sock;
     try { sock = new WebSocket("wss://" + location.host + "/ws?k=" + encodeURIComponent(token)); }
@@ -286,11 +342,23 @@
     sock.binaryType = "arraybuffer"; ws = sock; welcomed = false;
     sock.onopen = () => {
       forceKey = true; droppingDelta = true;              // new socket: start from a key frame
+      openedAt = Date.now(); lastMacMsg = openedAt;
       sendHello();
+      if (lastClose) { note("previous socket closed: code " + lastClose.code + " \"" + lastClose.reason + "\" clean=" + lastClose.clean + " after " + lastClose.secs + " s"); lastClose = null; }
+      notesQueue.splice(0).forEach((m) => { try { sock.send(m); } catch (_) {} });
       clearInterval(pingTimer);
-      pingTimer = setInterval(() => { if (ws === sock && sock.readyState === 1) sock.send('{"type":"ping"}'); }, 5000);
+      pingTimer = setInterval(() => {
+        if (ws !== sock || sock.readyState !== 1) return;
+        if (!hidden && Date.now() - lastMacMsg > MAC_SILENT_MS) {     // R50.3: the Mac stopped answering: this socket is dead; reconnect
+          note("no answer from the Mac for " + Math.round((Date.now() - lastMacMsg) / 1000) + " s");
+          closeWith(sock, 4100, "no answer from the Mac");
+          return;
+        }
+        sock.send('{"type":"ping"}');
+      }, PING_EVERY_MS);
     };
     sock.onmessage = (ev) => {
+      lastMacMsg = Date.now();
       if (typeof ev.data !== "string") return;
       let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
       if (m.mac) macName = m.mac;
@@ -304,6 +372,7 @@
     };
     sock.onclose = (ev) => {
       if (sock !== ws) return;
+      lastClose = { code: ev.code, reason: ev.reason || "", clean: ev.wasClean, secs: Math.round((Date.now() - openedAt) / 1000) };
       clearInterval(pingTimer); inUse = false;
       if (!running) return;
       if (ended) return;                                  // the Mac said why (removed, paused, busy, not paired): no retry loop
@@ -328,37 +397,64 @@
   }
   function scheduleReconnect() {
     connState = "reconnecting"; updatePill();
-    const delay = Math.min(10, Math.pow(2, retry++));
+    const delay = Math.min(8, 0.5 * Math.pow(2, retry++));   // R50.3: 0.5, 1, 2, 4, 8 s; keeps the same device id
     reconnectTimer = setTimeout(() => { if (running) connect(); }, delay * 1000);
   }
 
   // ---------- wake lock and visibility ----------
   async function requestWake() {
-    try { if (navigator.wakeLock && !wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; }); } }
+    try { if (navigator.wakeLock && !wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; note("screen wake lock released"); if (running && !document.hidden) requestWake(); }); } }
     catch (_) { wakeLock = null; }
   }
   document.addEventListener("visibilitychange", async () => {
     hidden = document.hidden;
     if (!running) return;
-    if (hidden) { forceKey = true; droppingDelta = true; sendAway(true); return; }      // sending is gated by `hidden`
-    sendAway(false);
-    showNotice("Paused: keep this page open", 2500);
+    if (hidden) { forceKey = true; droppingDelta = true; sendAway(true); note("page hidden: sending pauses"); return; }      // sending is gated by `hidden`
+    sendAway(false); lastMacMsg = Date.now();
+    note("page visible again");
+    showNotice("Sending paused while this page was in the background. Keep it open and in front.", 4000);
     requestWake();
     const dead = !track || track.readyState === "ended" || video.paused;
     if (dead) { try { await startCamera(); } catch (e) { fail(e); } }
     else forceKey = true;
     if (!ws || ws.readyState > 1) { retry = 0; quickFails = 0; connect(); }
   });
-  video.addEventListener("resize", () => { if (running && pipe) scheduleRestart(); });
+  video.addEventListener("resize", () => { if (running && pipe) onTurn(); });
+  window.addEventListener("orientationchange", () => { if (running) onTurn(); });
+  if (window.screen && screen.orientation && screen.orientation.addEventListener) screen.orientation.addEventListener("change", () => { if (running) onTurn(); });
+
+  // R50.3: once a second: if the socket stayed backed up (frames dropped), lower the bitrate a step; after 15 calm
+  // seconds raise it again. Every 10 s the page also says how it is doing, next to the Mac's own line.
+  let tickN = 0;
+  function adapt() {
+    if (!running) return;
+    tickN++;
+    if (dropsSec >= 8 && scaleStep < SCALE_STEPS.length - 1) {
+      scaleStep++; calmSecs = 0;
+      if (pipe && pipe.setBitrate) pipe.setBitrate(QUALITY[quality].bitrate * SCALE_STEPS[scaleStep]);
+      note("wifi is slow: bitrate down to " + Math.round(QUALITY[quality].bitrate * SCALE_STEPS[scaleStep] / 1000) + " kbps");
+      showNotice("Slow wifi: lowering the picture quality.", 4000);
+    } else if (dropsSec === 0 && scaleStep > 0 && ++calmSecs >= 15) {
+      scaleStep--; calmSecs = 0;
+      if (pipe && pipe.setBitrate) pipe.setBitrate(QUALITY[quality].bitrate * SCALE_STEPS[scaleStep]);
+      note("wifi is better: bitrate up to " + Math.round(QUALITY[quality].bitrate * SCALE_STEPS[scaleStep] / 1000) + " kbps");
+    }
+    if (dropsSec > 0) calmSecs = 0;
+    dropsSec = 0;
+    if (tickN % 10 === 0) {
+      note("sent " + sentFrames + " frames, " + Math.round(sentBytes * 8 / 10000) + " kbps, dropped " + droppedFrames + ", buffered " + (ws ? ws.bufferedAmount : 0) + " B, step " + scaleStep);
+      sentFrames = 0; sentBytes = 0; droppedFrames = 0;
+    }
+  }
 
   // ---------- start / stop ----------
   function fail(e) {                                      // back to the start screen with a plain message
     stopAll(); showError(cameraErrorText(e));
   }
   function stopAll() {
-    running = false; clearTimeout(reconnectTimer); clearInterval(pingTimer); clearTimeout(noticeTimer);
+    running = false; clearTimeout(reconnectTimer); clearInterval(pingTimer); clearTimeout(noticeTimer); clearInterval(statTimer);
     teardownPipeline(); stopCamera();
-    if (ws) { ws.onclose = null; try { ws.close(1000); } catch (_) {} ws = null; }
+    if (ws) { const old = ws; old.onclose = null; closeWith(old, 1000, "stopped on the phone"); ws = null; }
     if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
     showNotice(""); showScreen(false);
   }
@@ -367,16 +463,19 @@
     if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       return showError("Open the link from the QR code again. It must start with https.");
     }
-    running = true; ended = ""; retry = 0; quickFails = 0; inUse = false;
+    running = true; ended = ""; retry = 0; quickFails = 0; inUse = false; scaleStep = 0;
+    clearInterval(statTimer); statTimer = setInterval(adapt, 1000);
     requestWake();                                        // needs this tap on iOS
     showScreen(true); syncQualityUI(); connState = "connecting"; updatePill();
     try { await startCamera(); } catch (e) { return fail(e); }
-    showNotice("Keep this screen open. Turn the phone sideways for a wide picture.", 8000);
+    showNotice(navigator.wakeLock
+      ? "Keep this page open. The screen stays on while the camera is sending. Turn the phone sideways for a wide picture."
+      : "Keep this page open. This browser cannot keep the screen awake, so turn off Auto-Lock or the picture stops when the screen sleeps.", 9000);
     connect();
   }
   async function changeCamera() {
     if (!running || camBusy) return;
-    syncQualityUI();
+    scaleStep = 0; syncQualityUI();
     try { await startCamera(); } catch (e) { fail(e); }   // hello, config and a key frame follow from setupPipeline
   }
 
@@ -385,7 +484,7 @@
   flipBtn.addEventListener("click", () => { facing = facing === "environment" ? "user" : "environment"; changeCamera(); });
   q720.addEventListener("click", () => { if (quality !== 720) { quality = 720; changeCamera(); } });
   q1080.addEventListener("click", () => { if (quality !== 1080) { quality = 1080; changeCamera(); } });
-  window.addEventListener("pagehide", () => { if (ws) try { ws.close(1000); } catch (_) {} });
+  window.addEventListener("pagehide", () => { if (ws) closeWith(ws, 1001, "page closed or left"); });
 
   if (!window.isSecureContext) showError("Open the link from the QR code again. It must start with https.");
   syncQualityUI();

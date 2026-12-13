@@ -105,8 +105,8 @@ struct HomeCameraModeContent: View {
         case .choices(let rows):
             HomeTileSection(title: RecordTileRules.sceneSectionTitle) {
                 HomeTileList(rows: rows, selected: { $0.id == extra.selectedSceneID }, pick: { if rows.indices.contains($0) { extra.pickScene(rows[$0].id) } }) { row, keyed in
-                    HomeTileListRow(symbol: row.symbol, title: row.title, detail: row.note, selected: row.id == extra.selectedSceneID,
-                                    keyFocused: keyed) { extra.pickScene(row.id) }
+                    HomeTileListRow(symbol: row.symbol, title: row.title, detail: nil, selected: row.id == extra.selectedSceneID,
+                                    keyFocused: keyed, note: row.note) { extra.pickScene(row.id) }
                 }
             }
         }

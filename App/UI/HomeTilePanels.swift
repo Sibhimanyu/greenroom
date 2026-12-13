@@ -232,6 +232,8 @@ struct HomeTileListRow: View {
     var selected: Bool
     var disabled = false
     var keyFocused = false
+    /// A quiet note after the title (secondary, regular), unlike `detail`'s green badge text.
+    var note: String? = nil
     let action: () -> Void
 
     var body: some View {
@@ -244,6 +246,9 @@ struct HomeTileListRow: View {
                 Text(title)
                     .font(.system(size: 12, weight: selected ? .semibold : .regular))
                     .lineLimit(1)
+                if let note {
+                    Text(note).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                }
                 Spacer(minLength: 8)
                 if let detail {
                     Text(detail)

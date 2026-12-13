@@ -1,8 +1,8 @@
 //
 //  StudioPage.swift
 //
-//  Settings > Studio as ONE CALM PAGE (docs/specs/studio-recording.md, R38): a title, Cameras (one live card per
-//  connected camera, up to two in use), Looks (a gallery of look cards; a click opens the editor) and On the
+//  Settings > Studio as ONE CALM PAGE (docs/specs/studio-recording.md, R38): a title, Cameras (a compact list, one row per
+//  connected camera, no previews, up to two in use), Looks (a gallery of look cards; a click opens the editor) and On the
 //  recording (chat and reactions, start recording with the meeting). Plain values and closures only, so the
 //  off-screen render draws it with sample data; `StudioSettingsTab` is the coordinator adapter. What each card
 //  says and which menu items exist is decided by `StudioPageRules`.
@@ -16,12 +16,10 @@ struct StudioPageContent: View {
     let library: ShotLibrary
     @Binding var chatStyle: ChatOverlayStyle
     @Binding var startWithMeeting: Bool
-    /// The picture on a camera card: live in the app, a flat sample in the render.
-    var cameraPicture: (StudioCameraCard) -> AnyView
     /// The picture on a look card.
     var lookPicture: (ShotDesign) -> AnyView = { AnyView(LookSamplePicture(design: $0)) }
     var applySlots: (CameraSlots) -> Void = { _ in }
-    /// R39.3: the "+ Add a phone" card opens the pairing sheet; nil hides the card.
+    /// R39.3: the "+ Add a phone" row opens the pairing sheet; nil hides the row.
     var addPhone: (() -> Void)? = nil
     var disconnectPhone: () -> Void = {}
     var openLook: (String) -> Void = { _ in }
@@ -65,31 +63,40 @@ struct StudioPageContent: View {
     private var camerasSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             header(StudioPageWords.camerasHeader)
-            if CameraCardRules.showsCards(connected: cards.count) || addPhone != nil {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 300), spacing: Self.gap, alignment: .top)],
-                          alignment: .leading, spacing: Self.gap) {
-                    ForEach(cards) { cameraCard($0) }
-                    if let addPhone { addPhoneCard(addPhone) }
-                }
+            if let line = CameraCardRules.footnote(connected: cards.count), cards.isEmpty {
+                Text(line).font(.system(size: 12)).foregroundStyle(.secondary)
             }
-            if let line = CameraCardRules.footnote(connected: cards.count) {
+            if !cards.isEmpty || addPhone != nil {
+                VStack(spacing: 0) {
+                    ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                        if index > 0 { Divider() }
+                        cameraRow(card)
+                    }
+                    if let addPhone {
+                        if !cards.isEmpty { Divider() }
+                        addPhoneRow(addPhone)
+                    }
+                }
+                .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+            }
+            if let line = CameraCardRules.footnote(connected: cards.count), !cards.isEmpty {
                 Text(line).font(.system(size: 12)).foregroundStyle(.secondary)
             }
         }
     }
 
-    /// R39.3: a small dashed card, same 16:9 shape as a camera, last in the row.
-    private func addPhoneCard(_ action: @escaping () -> Void) -> some View {
+    /// R39.3: the last row, "+ Add a phone", opens the pairing sheet.
+    private func addPhoneRow(_ action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 6) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color(nsColor: .separatorColor), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
-                    Image(systemName: "plus").font(.system(size: 22, weight: .light)).foregroundStyle(.secondary)
-                }
-                .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                Text(CameraCardRules.addPhoneTitle).font(.system(size: 13)).foregroundStyle(Brand.link)
+            HStack(spacing: 10) {
+                Image(systemName: "plus").font(.system(size: 13)).frame(width: 22)
+                Text(CameraCardRules.addPhoneTitle).font(.system(size: 13))
+                Spacer(minLength: 0)
             }
+            .foregroundStyle(Brand.link)
+            .padding(.horizontal, 12).padding(.vertical, 9)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -98,28 +105,25 @@ struct StudioPageContent: View {
         .accessibilityHint(CameraCardRules.addPhoneHelp)
     }
 
-    private func cameraCard(_ card: StudioCameraCard) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            cameraPicture(card)
-                .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(card.isInUse ? Brand.green : Color(nsColor: .separatorColor), lineWidth: card.isInUse ? 2 : 1))
-            HStack(spacing: 6) {
-                Text(card.name).font(.system(size: 13)).lineLimit(1)
-                Spacer(minLength: 4)
-                if let badge = card.badge {
-                    StudioBadge(text: badge, tint: true)
-                } else {
-                    Button("Use") { use(card.id) }
-                        .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.link)
-                        .accessibilityLabel("Use \(card.name)")
-                        .greenroomPopover(isPresented: Binding(get: { replacing == card.id }, set: { if !$0 { replacing = nil } })) {
-                            replacePopover(for: card)
-                        }
-                }
+    /// R38.2: one compact row per camera: a symbol for its kind, the device name, then "Main" / "In use" or "Use".
+    private func cameraRow(_ card: StudioCameraCard) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: card.kind.symbol).font(.system(size: 14)).foregroundStyle(.secondary).frame(width: 22)
+            Text(card.name).font(.system(size: 13)).lineLimit(1)
+            Spacer(minLength: 8)
+            if let badge = card.badge {
+                StudioBadge(text: badge, tint: true)
+            } else {
+                Button("Use") { use(card.id) }
+                    .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.link)
+                    .accessibilityLabel("Use \(card.name)")
+                    .greenroomPopover(isPresented: Binding(get: { replacing == card.id }, set: { if !$0 { replacing = nil } })) {
+                        replacePopover(for: card)
+                    }
             }
         }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .contentShape(Rectangle())
         .contextMenu {
             if CameraCardRules.canMakeMain(card.id, slots: slots) {
                 Button("Make main") { applySlots(CameraCardRules.makingMain(card.id, slots: slots)) }

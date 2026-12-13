@@ -45,16 +45,7 @@ struct Harness: View {
             cards: CameraCardRules.cards(sources: sources, slots: slots), slots: slots,
             looks: LookGalleryRules.cards(library: library, startsHere: startsHere, meetingSees: meetingSees, secondCameraInUse: secondInUse, othersInMeeting: nil),
             library: library, chatStyle: $chat, startWithMeeting: $start,
-            cameraPicture: { card in AnyView(SampleCamera(id: card.id)) },
             addPhone: {}, startsHereID: startsHere, meetingSeesID: meetingSees)
-    }
-}
-
-struct SampleCamera: View {
-    let id: String
-    var body: some View {
-        let v = id == "mac" ? 0 : (id == "phone" ? 1 : 2)
-        SampleRoleArt(role: .activeSpeaker, variant: v)
     }
 }
 

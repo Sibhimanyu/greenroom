@@ -20,7 +20,7 @@ enum CameraLookRules {
 }
 SWIFT
 render studio-page-render studio-page-main.swift "$STAGE/Brand.swift" "$STAGE/Collapse.swift" "$STAGE/FilterWords.swift" \
-  App/UI/StudioPage.swift App/UI/StudioCameraThumbs.swift App/Stage/StudioPageRules.swift App/Stage/StudioStartRules.swift \
+  App/UI/StudioPage.swift App/Stage/StudioPageRules.swift App/Stage/StudioStartRules.swift \
   App/UI/ShotEditor/ShotEditorView.swift App/UI/ShotEditor/ShotEditorCanvas.swift App/UI/LayoutCard.swift \
   App/Stage/ShotDesign.swift App/Stage/ShotEditorRules.swift App/Stage/DirectorRules.swift App/Stage/CameraSourceRules.swift App/WifiCam/WifiCamWire.swift \
   App/Stage/MeetingCameraRules.swift App/Stage/OverlayRules.swift App/Stage/ChatModerationRules.swift App/Layout/UnitRect.swift \

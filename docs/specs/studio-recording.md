@@ -899,11 +899,11 @@ contract (URLs, messages, frame header) is `.context/wificam/PROTOCOL.md`; the p
   `http://<ip>:<http>/?k=<token>&s=<https>`. The token is 32 random bytes, base64url, compared in constant time, replaced
   by "New code" (which drops the phone), kept until then. The address follows a network change (NWPathMonitor). Status:
   built, tested (pure parts); the network side was exercised with a script over loopback, not with a phone.
-- R39.3. A small dashed "Add a phone" card ends the Cameras row on Settings > Studio and opens a sheet: the QR code
+- R39.3. A last list row, "+ Add a phone" (Brand.link), ends the Cameras list on Settings > Studio and opens a sheet: the QR code
   (CoreImage, redrawn at whole pixels, about 180 pt, black on white so it scans in dark mode), the address in words, a status
   line ("Waiting for a phone...", "Connected: iPhone · 1920x1080 · 30 fps", "Phone stopped sending", or the reason the
   server could not start), a "New code" button, and "Phone and Mac must be on the same wifi. The phone shows a warning
-  the first time: tap Show Details, then visit the website." The sheet closes by itself when a phone connects (its card
+  the first time: tap Show Details, then visit the website." The sheet closes by itself when a phone connects (its row
   appears). Status: built; not looked at live.
 - R39.4. The server listens (`WifiCamRules.shouldListen`) while the phone is the saved second camera (from launch, so a
   dropped phone can come back), while the "Add a phone" sheet is open, and while a phone is connected; otherwise it stops and
@@ -1053,9 +1053,8 @@ stays; only where and how it is set changes. Pure: `StudioPageRules` (`CameraCar
   camera** and **second camera** (or the device's own name) where it said Camera 1 and Camera 2, **the meeting sees** where it
   said Meeting camera. Swift types and saved ids keep their names (`Shot`, `ShotDesign`, `camera1`, `camera2UID`, `meetingCameraDesignID`).
   Built-in look names: "Me + Camera 2" is now "Two cameras", "Camera 2" is "Second camera". The role titles are "Main camera" and "Second camera".
-- R38.2. **Cameras.** Every connected camera is a live thumbnail card (live only while the tab is on screen, a few frames a
-  second) named by its device. Up to two are in use: the main camera (slot 1, the one the meeting sees by default; badge
-  "Main", or "In use" when only one camera is connected) and the second camera (slot 2, badge "In use"). A card not in
+- R38.2. **Cameras.** A compact list, no previews (owner, 2026-12-13: no camera is opened by this page): one row per connected camera, an SF Symbol for its kind, its device name, and at the right a capsule or a link. "+ Add a phone" (R39.3) is the last row. Each camera is named by its device. Up to two are in use: the main camera (slot 1, the one the meeting sees by default; badge
+  "Main", or "In use" when only one camera is connected) and the second camera (slot 2, badge "In use"). A row not in
   use shows "Use": it takes the free slot; with two in use it asks (a small popover listing the two) which to replace;
   replacing the main camera makes the new one the main camera. Right-click: "Make main" (on the second camera; the two swap),
   "Stop using". One line under: "Pick up to two. The meeting sees your main camera unless a look says otherwise." (not with

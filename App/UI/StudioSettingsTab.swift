@@ -12,7 +12,6 @@ import SwiftUI
 struct StudioSettingsTab: View {
     @EnvironmentObject private var coordinator: CoordinatorController
     @StateObject private var editorLive = ShotEditorLive()
-    @StateObject private var thumbs = StudioCameraThumbs()
 
     private enum Sheet: Identifiable, Equatable {
         case editor(id: String?)   // nil: a new look
@@ -24,7 +23,6 @@ struct StudioSettingsTab: View {
     @State private var sheet: Sheet?
     @State private var sources: [CameraSource] = []
     @State private var slots = CameraSlots(main: nil, second: nil)
-    @State private var visible = false
     @State private var renaming: String?
     @State private var renameText = ""
     @State private var confirmDelete: String?
@@ -33,12 +31,10 @@ struct StudioSettingsTab: View {
     var body: some View {
         content
             .onAppear {
-                visible = true
                 refreshCameras()
                 editorLive.attach(coordinator.phase.isInMeeting ? coordinator.program : nil)
                 if let id = coordinator.shotEditorRequest { openRequested(id) }
             }
-            .onDisappear { visible = false; thumbs.stopAll() }
             .onChange(of: coordinator.shotEditorRequest) { _, id in if let id { openRequested(id) } }
             .onChange(of: coordinator.phase.isInMeeting) { _, inMeeting in editorLive.attach(inMeeting ? coordinator.program : nil) }
             .onChange(of: coordinator.camera2UID) { _, _ in refreshCameras() }
@@ -93,7 +89,6 @@ struct StudioSettingsTab: View {
             chatStyle: Binding(get: { coordinator.overlaySettings.chatStyle },
                                set: { coordinator.overlaySettings = StudioPageWords.settingChat($0, from: coordinator.overlaySettings) }),
             startWithMeeting: $coordinator.autoRecordOnStart,
-            cameraPicture: { card in AnyView(StudioCameraPicture(card: card, image: thumbs.pictures[card.id])) },
             applySlots: { next in
                 coordinator.applyStudioCameraSlots(next)
                 refreshCameras()
@@ -113,8 +108,6 @@ struct StudioSettingsTab: View {
     private func refreshCameras() {
         sources = LocalDeviceResolver.cameraSources(providers: coordinator.cameraSourceProviders)
         slots = coordinator.studioCameraSlots
-        // R38.2: live thumbnails only while the tab is on screen.
-        thumbs.sync(visible ? Set(sources.filter { $0.kind.isDevice }.map(\.id)) : [])
     }
 
     // MARK: Sheets

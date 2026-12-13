@@ -53,6 +53,20 @@ struct MeetingSurface: Hashable {
         case morphFinished
         /// The 0.5 s settle ran out.
         case settleElapsed
+        /// The Meeting window was reported to exist (R56). Until then a window the model wants is opening, not gone.
+        case windowAppeared
+        /// The window the model wanted never appeared (R56): the Bar stands in. The only timer left, one shot.
+        case windowOpenTimedOut
+    }
+
+    /// What the Meeting window says about itself, as one value (R56).
+    struct WindowFacts: Hashable {
+        var exists = false
+        var minimised = false
+        var elsewhere = false
+        var covered = false
+        static let missing = WindowFacts()
+        static let showing = WindowFacts(exists: true)
     }
 
     private enum Phase: Hashable { case idle, starting, live }
@@ -70,6 +84,9 @@ struct MeetingSurface: Hashable {
     private var morphing = false
     private var settling = false
     private var askingToClose = false
+    /// The window has been reported to exist since the model last wanted it (R56). A wanted window not yet
+    /// seen is opening, not closed: no flash of the Bar while it opens.
+    private var windowSeen = false
     /// The surface that was settled on screen before the pending change.
     private var from: Surface?
 
@@ -128,6 +145,23 @@ struct MeetingSurface: Hashable {
         guard let now = surface else { return [] }
         if (morphing || settling), let old = from { return [old, now] }
         return [now]
+    }
+
+    /// The model wants the window and it has not reported itself yet.
+    var windowOpening: Bool { phase == .live && surface == .window && !windowSeen }
+
+    /// R56. What a report of the window's own state means, as events. Only a live meeting listens: nothing during
+    /// starting, ending or idle (the window is opening or going away then, and says nothing true about the person's
+    /// choices). A window not yet seen is opening; once seen, missing means gone.
+    func events(for facts: WindowFacts) -> [Event] {
+        guard phase == .live else { return [] }
+        guard facts.exists else { return surface == .window && windowSeen ? [.windowClosedByCode] : [] }
+        var out: [Event] = []
+        if !windowSeen { out.append(.windowAppeared) }
+        if facts.minimised != isMinimised { out.append(facts.minimised ? .minimised : .restored) }
+        if facts.elsewhere != onOtherDesktop { out.append(facts.elsewhere ? .movedToOtherDesktop : .backOnDesktop) }
+        if facts.covered != isCovered { out.append(facts.covered ? .covered : .uncovered) }
+        return out
     }
 
     /// The meeting is live (past starting).
@@ -244,9 +278,17 @@ struct MeetingSurface: Hashable {
             settling = false
             if !morphing { from = surface }
             return
+        case .windowAppeared:
+            windowSeen = true
+            return
+        case .windowOpenTimedOut:
+            guard windowOpening else { return }
+            collapsed = true
+            closedByCode = true
         case .sessionEnded, .closeEnd, .closeLeave, .startBegan:
             return
         }
+        if surface == .window, before != .window { windowSeen = false }
 
         let changed = surface != before
         switch kind {

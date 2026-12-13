@@ -1628,9 +1628,7 @@ shapes, R37.3's Presenter panel, the Home preview camera drag, and layouts-build
   no flag. Audit of the rest: the Projector now follows only two explicit moments, the window being placed and the program being made or let go
   (`RoomScreenRules.picture(windowOpen:hidden:programExists:)`, test `testStartAndStopNeverFlash`). The Recording panel is opened and closed
   explicitly (`directorPanelOpen`, cleared at the meeting's end); its 0.5 s refresh only updates content. The notch island is event-driven
-  (notices, countdown). The floating control bar is installed and closed on the meeting lifecycle and has an explicit Starting state, but
-  its bar-or-window choice reads window facts on a settle timer and a 1 s safety timer (`MeetingControlBarController`): not proven free of a
-  flash and not changed here.
+  (notices, countdown). The floating control bar had the same shape of risk and is fixed in R56.
 - Status: see P45. Renders `scripts/render/no-bubble.sh` (`no-bubble-*.png`), `scripts/render/layouts.sh` (Add panel shows the Projector).
 
 ### R55. A portrait picture is never cut off (owner, live, 2026-12-13)
@@ -1645,6 +1643,32 @@ that." A phone held upright in Zoom filled the 16:9 Active speaker scene and los
   camera picture (R49).
 - R55.2. Screens and shares always fit, as before.
 - Status: built 2026-12-13, check.sh green; not tried live.
+
+### R56. Floating surfaces follow the lifecycle, never settling inputs (owner, 2026-12-13)
+
+Owner: "When starting and stopping the meeting the camera bubble appears for a moment and then goes away. Something is architecturally
+wrong." R54 deleted the bubble; this applies the same check to the control Bar (R18.9). Pure: `MeetingSurface` (phase idle, starting,
+live; ending is idle) with `WindowFacts` and `events(for:)`. Tests `MeetingSurfaceLifecycleTests`.
+
+- R56.1. **Inputs.** The Bar shows from one state (`MeetingSurface`), driven only by events: the lifecycle (`startBegan`, `wentLive*`,
+  `sessionEnded`, the close sheet), the person's choices (collapse, expand, toggle, close), and window reports. It had two other readers
+  of window facts: a 0.5 s settle and a 1 s safety poll.
+- R56.2. **Window reports are events, and only a live meeting hears them.** `MeetingSurface.events(for:)` turns the window's facts into
+  events and returns none while idle, starting or ended. A window the model wants (go-live on the window, Expand, Reopen) that has not
+  yet been reported is *opening*, not gone (`windowOpening`, event `windowAppeared`): a missing window is read as closed only after it
+  was seen. Before, go-live on a layout that places the Meeting window read "no window yet" as "closed by code", the model chose the
+  Bar, the Bar came up, then the window opened and the Bar went away (the same shape as the bubble). The same read after Expand from the
+  Bar.
+- R56.3. **Ending hides the Bar at once.** `MeetingControlBarController.render` orders the panel out whenever the model is not live
+  (the panel itself still goes in `close`). The Bar is never drawn while starting, and appears only once live.
+- R56.4. **Timers.** The 1 s safety poll is gone: every window change already arrives as a notification and an event. The 0.5 s settle
+  stays, because a window dragged over or across the screen flaps its covered fact and the settle holds both surfaces for that time; it
+  can only start in a live meeting (test `testSettleOnlyExistsWhileLive`). One one-shot remains, 3 s, only while a wanted window has not
+  appeared: it looks once more, then sends `windowOpenTimedOut` so a window that never opens lands on the Bar (R18.9, never zero
+  surfaces); it never polls.
+- R56.5. **Other floating surfaces, checked.** The notch island is event-driven (notices, countdown, hold timers it owns). The Recording
+  side panel follows `MeetingSurfaceOwner.send` (`RecordingPanelController.surfaceChanged`); its 0.5 s tick only refreshes content.
+- Status: built 2026-12-13, check.sh green; **not tried live** (Start on a layout that places the Meeting window; Expand from the Bar).
 
 ## Phases
 
@@ -1685,6 +1709,7 @@ that." A phone held upright in Zoom filled the 16:9 Active speaker scene and los
 | P43 | Reactions float again in the see-through style, on the right; the column is chats only. R52 | built 2026-12-13, check.sh green; render `.context/reactions-float.png`; **not tried live** (real Zoom reaction cadence) |
 | P44 | The Recording panel is a list: Recording now, Scenes rows, Next with Cut/Fade/Auto/Back; two pictures drawn. R53 | built 2026-12-13, check.sh green; renders `.context/panel-list-{side,window}.png`; **not tried live** |
 | P45 | No camera bubble; Me drawn by the program; the Projector. R54 | built 2026-12-13, check.sh green; renders `.context/no-bubble-*.png`; **not tried live** (Me on a real take, the Projector on a second display, a Start/Stop with a camera). Pure: `MeSceneRules`, `RoomScreenRules.picture`; `ProjectorRenderer` |
+| P46 | Floating surfaces follow the lifecycle: window reports are events heard only while live, a wanted window is opening not gone, Bar hidden at once on end, safety poll removed. R56 | built 2026-12-13, check.sh green; **not tried live**. Pure: `MeetingSurface.events(for:)`, tests `MeetingSurfaceLifecycleTests` |
 | P39 | Phone and browser cameras: remembered devices, states Connected/Ready/Not connected, remove and disconnect, one-time pairing code, the list refresh fix. R47 | built 2026-12-13, check.sh green; renders `.context/devices-phones.png`, `.context/phone-page-*.png`; pure parts tested; **not tried with a real phone** |
 | P33 | Cameras live in Settings > Devices; a phone is a normal camera (main or second, from Devices or Home); Home's Camera pop-out lists, never a "The meeting sees" picker. R42 | built 2026-12-13, check.sh green; render `.context/devices-cameras.png` (`scripts/render/devices-cameras.sh`); pure parts tested; **not tried with a real phone**. Pure: `PhoneCameraRules`; app: `PhoneCameraFeed`, `CutoutPublisher(phoneSlot:)`, `DevicesCameraSection` |
 | P28 | Camera sources and slots, the meeting camera, Record-mode Studio. R36 | R36.1 to R36.3 built 2026-12-13, check.sh green; renders `.context/cameras/`; **not tried live** (needs two cameras, a meeting and a take). Pure: `CameraSourceRules`, `MeetingCameraRules`, `RecordModeRules` |

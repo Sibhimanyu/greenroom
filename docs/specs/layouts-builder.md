@@ -878,3 +878,5 @@ what everyone sees. Record the date and the R numbers against each line.
   excludes whole apps (`excludingApplications`) with a one-second watcher.
 - Hidden-from-everyone look: the page says striped; f5d4b97 says faded.
 - Per-phase flags were planned and not built.
+
+**R50.9 (2026-12-13, studio-recording R54).** The piece "Room screen" is now the **Projector**: the recording without your camera, drawn by the program while a session runs, a calm card otherwise. It has no inspector row ("Show my camera" is gone; an old `showsMyCamera` key is ignored). Saved workspaces keep the piece kind `roomScreen`.

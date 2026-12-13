@@ -1590,6 +1590,49 @@ Owner: "No scene layout should be shown to the meeting. Scenes are just for reco
 - R49.8. **The feature is called Recording** (owner): Settings tab, the in-meeting panel, toolbar cell, menus, "Show or hide Recording", Home's dock tile and pop-out ("Recording" / "Recording off", "More recording settings..."), accessibility labels and captions ("in the Recording panel"). Presets stay "scene"/"scenes"; the switch on the page is still "Scenes"; the page's section "Recording" is now "When recording". Supersedes R43's feature name.
 - Status: see P40. Renders `scripts/render/devices-cameras.sh` (`camera-picture-*`) and `studio-page.sh`.
 
+### R54. No camera bubble; "Me" is drawn by the program; the Room screen is the Projector (owner, 2026-12-13)
+
+Owner: "Because we're no longer sending the screen and the camera through a single video channel in Zoom, we should remove the camera
+cutout, camera box view, everything. During recording or whatever, the camera bubble should not show to us anymore." And for the room:
+"It should show everything being recorded, the entire recording scene, except the webcam." Supersedes R6's bubble rules, R18.10's Look
+shapes, R37.3's Presenter panel, the Home preview camera drag, and layouts-builder R47 ("Show my camera"). Pure: `MeSceneRules`
+(`MeScene.decide`, `DirectorSources.withoutOwnCamera`), `RoomScreenRules.picture`; drawing `ShotDrawing.mePicture`, `ProjectorRenderer`.
+
+- R54.1. **No bubble, no shapes.** Removed: the floating camera bubble and everything that fed it (window, interaction view,
+  `CoordinatorController+Presence`, `PresenceVisibility`, the 0.15 s debounce, the 0.25 s poll, the `objectWillChange` sink, the Stage's
+  self-view handler, `RecorderVisibility`), the saved camera piece (`MeetingSetup.Setting.cameraPiece`, the shape, spot and size keys),
+  the Present menu's Look submenu, Home's preview drag, the shape tiles, `WebcamShapePreview`, the onboarding shape picker, Cutout and
+  Presenter person-removal (`CutoutPublisher.removesBackground`, `BackgroundRemoval` in the look and the settings file). Old keys are ignored
+  and removed once on launch (`MeetingSetupStore.dropOldBubbleKeys`); an old settings file that names them still imports.
+- R54.2. **The camera picture keeps its look** (R49): Background None / Blur / Image (the person mask stays for them) and Mirror. With no
+  shapes there is no case where the look is skipped.
+- R54.3. **Me** is the program's own scene: not sharing, the camera picture (R49, so Two cameras shows both) fills the frame; sharing,
+  the shared screen fills it with the camera picture in the fixed standard corner (`ShotStandard.cornerCamera`, bottom right, standard size
+  and rounding, thin border); no camera and not sharing, a calm card with your name. The Scenes-off recording (R41.2) is the same Me. The
+  program no longer passes the Stage frame through: it draws every shot, the Stage is its clock. The Stage still composes a screen-and-camera
+  frame (fixed rounded corner look) for Home's preview and the Start gate.
+- R54.4. **Projector** (was "Room screen"; saved workspaces keep the piece kind `roomScreen`): for the people in the room, the live scene
+  drawn again with every picture of your camera left out (a My camera box, the corner camera of Me, you in Everyone, Two's second camera).
+  In Me that is the screen alone while you share and the name card when only the camera would show. "Show my camera" is gone (an old
+  `showsMyCamera` key is ignored). Wording: tile "Projector", hint "The recording, without your camera, for a screen in the room".
+  Rendered only while a Projector window is placed and not hidden and a session runs (`ProjectorRenderer`, its own queue, 30 fps).
+  **Outside a session** it shows a calm placeholder card, never the desktop (the old own capture could show notes; the calmer choice).
+- R54.5. **Old recordings** still open and play: the Editor keeps decoding camera layers, `presenceBox` and shapes from old layer timelines
+  (`LayerTimeline`, `LayerEdits`, `LayerRecomposeRules`) and recomposes them with the renderer's shape code, which is now Editor-only.
+- R54.6. **Trivial states, walked.** No camera (card, or screen alone); camera off (same); Two cameras (both in Me, both gone in the
+  Projector); sharing on/off; Scenes off; Projector with one display (cannot be placed, existing rule); a live meeting (nothing about the
+  camera shows on your screen); old settings with bubble keys (ignored, removed).
+- R54.7. **Floating surfaces and Start/Stop** (owner, "the bubble appears for a moment when starting and stopping"). Cause: the bubble's
+  visibility was computed from a snapshot of about ten inputs that settle at different moments (`stage != nil`, `phase.isCameraBusy`,
+  `myVideoIsOn` true before joining and after leaving, captured frame, content rect) on a debounced refresh and a poll. It is deleted outright,
+  no flag. Audit of the rest: the Projector now follows only two explicit moments, the window being placed and the program being made or let go
+  (`RoomScreenRules.picture(windowOpen:hidden:programExists:)`, test `testStartAndStopNeverFlash`). The Recording panel is opened and closed
+  explicitly (`directorPanelOpen`, cleared at the meeting's end); its 0.5 s refresh only updates content. The notch island is event-driven
+  (notices, countdown). The floating control bar is installed and closed on the meeting lifecycle and has an explicit Starting state, but
+  its bar-or-window choice reads window facts on a settle timer and a 1 s safety timer (`MeetingControlBarController`): not proven free of a
+  flash and not changed here.
+- Status: see P45. Renders `scripts/render/no-bubble.sh` (`no-bubble-*.png`), `scripts/render/layouts.sh` (Add panel shows the Projector).
+
 ## Phases
 
 | Phase | Delivers | Status |
@@ -1628,6 +1671,7 @@ Owner: "No scene layout should be shown to the meeting. Scenes are just for reco
 | P41 | The phone keeps sending: page version handshake, pump watchdog and Mac restart, key frames never dropped, one decision per turn. R51 | built 2026-12-13; pure parts tested (`WifiFeedRulesTests`, `scripts/test-wificam-page.js`); **not tried on the phone** (`WifiFeedRules`, `Web/rules.js`, `Web/cam.js`, `WifiCamServer`) |
 | P43 | Reactions float again in the see-through style, on the right; the column is chats only. R52 | built 2026-12-13, check.sh green; render `.context/reactions-float.png`; **not tried live** (real Zoom reaction cadence) |
 | P44 | The Recording panel is a list: Recording now, Scenes rows, Next with Cut/Fade/Auto/Back; two pictures drawn. R53 | built 2026-12-13, check.sh green; renders `.context/panel-list-{side,window}.png`; **not tried live** |
+| P45 | No camera bubble; Me drawn by the program; the Projector. R54 | built 2026-12-13, check.sh green; renders `.context/no-bubble-*.png`; **not tried live** (Me on a real take, the Projector on a second display, a Start/Stop with a camera). Pure: `MeSceneRules`, `RoomScreenRules.picture`; `ProjectorRenderer` |
 | P39 | Phone and browser cameras: remembered devices, states Connected/Ready/Not connected, remove and disconnect, one-time pairing code, the list refresh fix. R47 | built 2026-12-13, check.sh green; renders `.context/devices-phones.png`, `.context/phone-page-*.png`; pure parts tested; **not tried with a real phone** |
 | P33 | Cameras live in Settings > Devices; a phone is a normal camera (main or second, from Devices or Home); Home's Camera pop-out lists, never a "The meeting sees" picker. R42 | built 2026-12-13, check.sh green; render `.context/devices-cameras.png` (`scripts/render/devices-cameras.sh`); pure parts tested; **not tried with a real phone**. Pure: `PhoneCameraRules`; app: `PhoneCameraFeed`, `CutoutPublisher(phoneSlot:)`, `DevicesCameraSection` |
 | P28 | Camera sources and slots, the meeting camera, Record-mode Studio. R36 | R36.1 to R36.3 built 2026-12-13, check.sh green; renders `.context/cameras/`; **not tried live** (needs two cameras, a meeting and a take). Pure: `CameraSourceRules`, `MeetingCameraRules`, `RecordModeRules` |

@@ -54,6 +54,11 @@ final class WifiCamServer {
     private var book: WifiDeviceBook
     private var inUse = false
     private var stats = WifiFeedRules.Stats()
+    /// R51.1: fingerprint of the page files in this build (computed once, from the bundle).
+    private lazy var pageVersion: String = WifiFeedRules.pageVersion(of: ["cam.html", "cam.js", "rules.js"].map { Self.bundleData($0) })
+    /// R51.2: when the live socket last sent a picture or a hello, and when the Mac last asked it to restart.
+    private var feedMark: Double = 0
+    private var lastRestart: Double?
 
     init(devices: [WifiPairedDevice] = []) { book = WifiDeviceBook(devices: devices) }
 
@@ -152,8 +157,15 @@ final class WifiCamServer {
 
     /// Every 2 s per socket: the 10 s feed line, for the live one.
     fileprivate func tick(_ c: Connection) {
-        guard book.live?.conn == c.serial, let line = stats.report(now: clock) else { return }
-        Self.log(line)
+        guard book.live?.conn == c.serial else { return }
+        if let line = stats.report(now: clock) { Self.log(line) }
+        // R51.2: a live page that is not in the background but sends nothing is asked to rebuild its encoder.
+        let now = clock, silent = now - feedMark
+        if c.helloed, WifiFeedRules.shouldRestart(silentFor: silent, away: c.away, sinceLastRestart: lastRestart.map { now - $0 }) {
+            lastRestart = now
+            Self.log(String(format: "no picture for %.1f s from a live page: asked it to restart", silent))
+            c.sendText(WifiCamWire.keyframeMessage); c.sendText(WifiCamWire.restartMessage)
+        }
     }
 
     func setInUse(_ on: Bool) {
@@ -267,15 +279,28 @@ final class WifiCamServer {
         case (false, "/"): name = "intro.html"
         case (true, "/cam"): name = "cam.html"
         case (true, "/cam.js"): name = "cam.js"
+        case (true, "/rules.js"): name = "rules.js"
         case (true, "/cam.css"): name = "cam.css"
         default: name = nil
         }
         guard let name else { return nil }
+        if secure, name == "cam.html" {
+            // R51.1: the script is asked for by its version, so a cached copy is never reused for a new build.
+            var html = String(decoding: Self.bundleData(name), as: UTF8.self)
+            html = html.replacingOccurrences(of: "/cam.js", with: "/cam.js?v=\(pageVersion)")
+                .replacingOccurrences(of: "/rules.js", with: "/rules.js?v=\(pageVersion)")
+            return (name, Data(html.utf8))
+        }
         let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
         guard let url = Bundle.main.url(forResource: base, withExtension: ext, subdirectory: "Web"), let data = try? Data(contentsOf: url) else {
             return (name, Data())
         }
         return (name, data)
+    }
+
+    private static func bundleData(_ file: String) -> Data {
+        let base = (file as NSString).deletingPathExtension, ext = (file as NSString).pathExtension
+        return Bundle.main.url(forResource: base, withExtension: ext, subdirectory: "Web").flatMap { try? Data(contentsOf: $0) } ?? Data()
     }
 
     fileprivate func handle(_ req: WifiHTTPRequest, on c: Connection) {
@@ -314,6 +339,7 @@ final class WifiCamServer {
             guard book.live?.conn == c.serial, let h = WifiCamWire.parseFrameHeader(d) else { return }
             let now = clock
             book.frame(conn: c.serial, now: now)
+            feedMark = now
             if let gap = stats.record(bytes: d.count, at: now) { Self.log(String(format: "frame gap %.1f s", gap)) }
             onFrame?(h, Data(d.dropFirst(WifiCamWire.FrameHeader.payloadOffset)))
         default: break
@@ -331,12 +357,15 @@ final class WifiCamServer {
             if let n = replacing, let old = bySerial[n], old !== c { old.close(code: 4000, reason: "replaced") }
             if fresh {
                 c.away = false
-                c.sendText(WifiCamWire.welcomeMessage(macName: macName))
+                c.sendText(WifiCamWire.welcomeMessage(macName: macName, version: pageVersion))
+                if WifiFeedRules.pageIsOld(reported: h.pageVersion, current: pageVersion) { Self.log(WifiFeedRules.oldPageLine(reported: h.pageVersion)) }
+                lastRestart = nil
                 if inUse { c.sendText(WifiCamWire.inUseMessage(true)) }
                 stats.reset()
                 Self.log("session starts: \(h.device) \(h.codec) \(h.width)\u{00D7}\(h.height) @ \(h.fps) fps")
                 onSessionStart?(h)
             }
+            if c.serial == book.live?.conn { feedMark = clock }   // a rebuilt encoder gets a grace period
             onHello?(h)
         case .notPaired:
             Self.log("a device was not paired and had no valid code")

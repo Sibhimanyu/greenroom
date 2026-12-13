@@ -149,6 +149,8 @@ enum WifiCamWire {
         /// R47.4: the one-time code from the QR; nil when the page was opened without one (a known device needs none).
         var token: String? = nil
         var kind: WifiDeviceKind = .phone
+        /// R51.1: the fingerprint of the page's own files; nil from a page that predates it.
+        var pageVersion: String? = nil
     }
 
     struct Config: Equatable {
@@ -182,7 +184,8 @@ enum WifiCamWire {
             let id = (obj["id"] as? String).map { String($0.prefix(64)) }.flatMap { $0.isEmpty ? nil : $0 }
             return .hello(Hello(device: String(device.prefix(40)).isEmpty ? "Phone" : String(device.prefix(40)),
                                 codec: (obj["codec"] as? String) ?? "", width: int("width"), height: int("height"), fps: int("fps"),
-                                id: id, token: obj["token"] as? String, kind: WifiDeviceKind(rawValue: (obj["kind"] as? String) ?? "") ?? .phone))
+                                id: id, token: obj["token"] as? String, kind: WifiDeviceKind(rawValue: (obj["kind"] as? String) ?? "") ?? .phone,
+                                pageVersion: (obj["ver"] as? String).map { String($0.prefix(40)) }))
         case "config":
             guard let b64 = obj["description"] as? String, let desc = Data(base64Encoded: b64), !desc.isEmpty else { return .unknown }
             return .config(Config(codec: (obj["codec"] as? String) ?? "", width: int("width"), height: int("height"), description: desc))
@@ -196,7 +199,12 @@ enum WifiCamWire {
 
     // MARK: Messages to the phone
 
-    static func welcomeMessage(macName: String) -> String { json(["type": "welcome", "mac": macName]) }
+    /// R51.1: `version` is the fingerprint of the page files this build serves; a page that differs reloads itself.
+    static func welcomeMessage(macName: String, version: String? = nil) -> String {
+        var o: [String: Any] = ["type": "welcome", "mac": macName]
+        if let version { o["version"] = version }
+        return json(o)
+    }
     /// R47.4: this device is not remembered here and the code did not match (or was not given): scan the QR again.
     static func notPairedMessage(macName: String) -> String { json(["type": "refused", "mac": macName]) }
     /// R47.4: removed from the Mac. The page stops its camera and says so.
@@ -205,6 +213,8 @@ enum WifiCamWire {
     static func pausedMessage(macName: String) -> String { json(["type": "paused", "mac": macName]) }
     /// R47.5: another device is the camera right now.
     static func busyMessage(macName: String, other: String) -> String { json(["type": "busy", "mac": macName, "other": other]) }
+    /// R51.2: the feed went quiet on a live socket: rebuild the encoder and start from a key frame (no page reload).
+    static let restartMessage = #"{"type":"restart"}"#
     static let keyframeMessage = #"{"type":"keyframe"}"#
     /// R50.3: the answer to the page's ping, so the page can tell a dead socket from a quiet Mac.
     static let pongMessage = #"{"type":"pong"}"#

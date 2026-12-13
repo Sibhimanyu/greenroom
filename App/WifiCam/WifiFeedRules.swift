@@ -144,6 +144,39 @@ enum WifiFeedRules {
         mutating func reset() { self = Stats() }
     }
 
+    // MARK: The page is the right build (R51.1)
+
+    /// A short fingerprint of the page's files (FNV-1a over the bytes, 16 hex digits). The Mac tells it to the page in
+    /// the welcome and serves `/cam.js?v=<it>`; a page whose own fingerprint differs reloads itself once.
+    static func pageVersion(of parts: [Data]) -> String {
+        var h: UInt64 = 0xcbf29ce484222325
+        for part in parts {
+            for b in part { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+            h = (h ^ 0xff) &* 0x100000001b3          // a separator, so ("ab","c") differs from ("a","bc")
+        }
+        return String(format: "%016llx", h)
+    }
+
+    /// A page that reports nothing (an older build) or something else is old.
+    static func pageIsOld(reported: String?, current: String) -> Bool { reported != current }
+
+    static func oldPageLine(reported: String?) -> String {
+        "phone page is old (\(reported ?? "no version")), asked it to reload"
+    }
+
+    // MARK: A feed that went quiet (R51.2)
+
+    /// No picture for this long from a page that is not in the background: the Mac asks for a key frame and a restart.
+    static let stallAfter: Double = 3
+    /// ... and asks again no sooner than this.
+    static let restartGap: Double = 4
+
+    /// `silentFor`: seconds since the last frame (or since the hello, when the feed has not started yet).
+    static func shouldRestart(silentFor: Double, away: Bool, sinceLastRestart: Double?) -> Bool {
+        guard !away, silentFor > stallAfter else { return false }
+        return sinceLastRestart.map { $0 > restartGap } ?? true
+    }
+
     // MARK: Words for a close (R50.1)
 
     /// "code 1006 (no reason)" / "code 1000 \"stopped by the phone\"".

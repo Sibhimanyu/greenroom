@@ -58,8 +58,7 @@ func state(live: Shot, queued: Shot? = nil, recording: Bool, sharing: Bool = tru
     st.elapsed = recording ? 724 : nil
     let share = sharing ? ShotTileRules.Share(sharerID: 13) : nil
     st.tiles = ShotTileRules.tiles(others: people, owner: owner, share: share, recentSpeakers: [12, 11],
-                                   live: live, queued: queued, corner: .bottomRight, widthFraction: 0.25,
-                                   camera2: true)
+                                   live: live, queued: queued, corner: .bottomRight, widthFraction: 0.25)
     return st
 }
 
@@ -91,78 +90,17 @@ func render<V: View>(_ view: V, size: NSSize, dark: Bool, _ name: String) {
 
 final class OffscreenWindow: NSWindow { override var canBecomeKey: Bool { true } }
 
-// MARK: Home's Camera pop-out with two cameras (the real shell and rows; the coordinator-bound body is rebuilt)
-
-struct SampleCam: Identifiable { var id: String; var symbol: String }
-
-struct CameraPopSample: View {
-    var notice: String? = nil
-    var fallback: String? = nil
-    var body: some View {
-        let cams = [SampleCam(id: "MacBook Pro Camera", symbol: "laptopcomputer"), SampleCam(id: "Sam\u{2019}s iPhone", symbol: "iphone"),
-                    SampleCam(id: "Desk View Camera", symbol: "rectangle.on.rectangle.angled")]
-        HomeTilePanel(title: "Camera", summary: "Your camera for the meeting and the recording.", value: "MacBook Pro Camera",
-                      moreTitle: "More camera settings\u{2026}", onMore: {}) {
-            HomeTileToggleRow(title: "Camera", isOn: .constant(true), help: "Off: you join with your video off.")
-            HomeTileSection(title: "Camera 1") {
-                HomeTileList(rows: cams, selected: { $0.id == cams[0].id }, pick: { _ in }) { row, keyed in
-                    HomeTileListRow(symbol: row.symbol, title: row.id, selected: row.id == cams[0].id, keyFocused: keyed) {}
-                }
-            }
-            HomeTileSection(title: "Camera 2") {
-                Picker("Camera 2", selection: .constant("iphone")) {
-                    Text("None").tag(""); Text("Sam\u{2019}s iPhone").tag("iphone"); Text("Desk View Camera").tag("desk")
-                }.labelsHidden().pickerStyle(.menu)
-                if let notice { Text(notice).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true) }
-            }
-            HomeTileSection(title: "Meeting camera") {
-                Picker("Meeting camera", selection: .constant("meAndCamera2")) {
-                    Text("Camera 1 alone").tag(""); Text("Me + Camera 2").tag("meAndCamera2"); Text("Camera 2").tag("camera2")
-                }.labelsHidden().pickerStyle(.menu)
-                if let fallback { Text(fallback).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true) }
-            }
-        }
-    }
-}
-
-// MARK: Settings > Studio rows
-
-struct StudioRowsSample: View {
-    var fallback: String? = nil
-    var body: some View {
-        Form {
-            Section("Camera 2") {
-                Picker("Camera 2", selection: .constant("iphone")) { Text("None").tag(""); Text("Sam\u{2019}s iPhone").tag("iphone") }
-                Text(StudioSettingsRules.camera2Caption(chosen: true)).font(.caption).foregroundStyle(.secondary)
-            }
-            Section("Meeting camera") {
-                Picker("Meeting camera", selection: .constant("meAndCamera2")) {
-                    Text(MeetingCameraRules.aloneTitle).tag(""); Text("Me + Camera 2").tag("meAndCamera2")
-                }
-                Text(MeetingCameraRules.caption).font(.caption).foregroundStyle(.secondary)
-                if let fallback { Text(fallback).font(.caption).foregroundStyle(Brand.netText) }
-            }
-        }
-        .formStyle(.grouped)
-    }
-}
-
 // MARK: Record-mode Studio
 
-func recordState(sharing: Bool, recording: Bool, camera2: Bool) -> RecordingPanelState {
+func recordState(sharing: Bool, recording: Bool) -> RecordingPanelState {
     var st = RecordingPanelState()
     st.shot = .myStage
     st.ownerName = "Sam (you)"
     st.recordMode = true
     st.recording = recording
     st.elapsed = recording ? 312 : nil
-    var library = ShotLibrary()
-    library.save(ShotDesign(id: "custom-screen-cam2", name: "Screen + Camera 2", boxes: [
-        ShotBox(role: .myScreen, rect: UnitRect(x: 0, y: 0, w: 0.7, h: 1)),
-        ShotBox(role: .camera2, rect: UnitRect(x: 0.7, y: 0.25, w: 0.3, h: 0.5))]))
     st.tiles = ShotTileRules.tiles(others: [], owner: owner, share: sharing ? .init(sharerID: owner.id) : nil, recentSpeakers: [],
-                                   live: .myStage, queued: nil, corner: .bottomRight, widthFraction: 0.25, library: library,
-                                   camera2: camera2, recordMode: true)
+                                   live: .myStage, queued: nil, corner: .bottomRight, widthFraction: 0.25, recordMode: true)
     return st
 }
 
@@ -171,15 +109,8 @@ func save<V: View>(_ v: V, _ size: NSSize, dark: Bool, _ name: String) { render(
 
 for dark in [false, true] {
     let tag = dark ? "dark" : "light"
-    save(CameraPopSample(notice: nil, fallback: nil).frame(width: 320), NSSize(width: 360, height: 620), dark: dark, "home-camera-popout-\(tag)")
-    save(CameraPopSample(notice: "Sam\u{2019}s iPhone was Camera 2, so Camera 2 is now None. One camera cannot be both.",
-                         fallback: "Camera 2 is off, so everyone sees Camera 1 alone.").frame(width: 320),
-         NSSize(width: 360, height: 700), dark: dark, "home-camera-popout-notices-\(tag)")
-    save(StudioRowsSample().frame(width: 560, height: 340), NSSize(width: 592, height: 372), dark: dark, "settings-studio-meeting-camera-\(tag)")
-    save(StudioRowsSample(fallback: "Camera 2 is off, so everyone sees Camera 1 alone.").frame(width: 560, height: 380),
-         NSSize(width: 592, height: 412), dark: dark, "settings-studio-meeting-camera-fallback-\(tag)")
     for (sharing, rec, name) in [(true, true, "rec-sharing"), (false, false, "idle-camera-only")] {
-        let st = recordState(sharing: sharing, recording: rec, camera2: true)
+        let st = recordState(sharing: sharing, recording: rec)
         let model = RecordingPanelModel()
         model.state = st
         let feed = RecordingPreviewFeed()

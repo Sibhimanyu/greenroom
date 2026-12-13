@@ -8,7 +8,7 @@ app.setActivationPolicy(.accessory)
 let outDir = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."
 func spin(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }
 
-MainActor.assumeIsolated {
+@MainActor func renderPart1() {
     // The bottom of a 1512pt-wide screen's visible frame, cropped to 760pt tall.
     let area = CGRect(x: 0, y: 0, width: 1100, height: 760)
     for (stopped, file) in [(false, "bar-camera-menu-off"), (true, "bar-camera-menu-off-stopped")] {
@@ -27,8 +27,8 @@ MainActor.assumeIsolated {
 
         // The camera cell's arrow: about a third of the way along the bar, as in the screenshot.
         let arrow = CGRect(x: bar.frame.minX + bar.frame.width * 0.36, y: bar.frame.minY + 6, width: 20, height: bar.frame.height - 12)
-        let entries = MeetingBarModel.cameraMenu(current: .off, noCameraAllowed: true, videoStopped: stopped,
-                                                 pick: { _ in }, toggleVideo: {})
+        let entries = MeetingBarModel.cameraMenu(videoStopped: stopped,
+                                                 toggleVideo: {})
         let menu = MeetingMenuPanel.content(entries)
         let placed = MenuPanelPlacement.place(size: menu.frame.size, anchor: arrow, area: area, below: false)
         print("\(file): menu \(menu.frame.size), placed \(placed.frame), scrolls \(placed.scrolls), last row \(entries.last?.title ?? "")")
@@ -55,3 +55,4 @@ MainActor.assumeIsolated {
         window.orderOut(nil)
     }
 }
+MainActor.assumeIsolated { renderPart1() }

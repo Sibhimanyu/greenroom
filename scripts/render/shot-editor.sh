@@ -19,7 +19,7 @@ enum CameraLookRules {
 SWIFT
 render shot-editor-render shot-editor-main.swift "$STAGE/Brand.swift" "$STAGE/Collapse.swift" \
   App/UI/ShotEditor/ShotEditorView.swift App/UI/ShotEditor/ShotEditorCanvas.swift App/UI/LayoutCard.swift \
-  App/Stage/ShotDesign.swift App/Stage/ShotEditorRules.swift App/Stage/DirectorRules.swift \
+  App/Stage/ShotDesign.swift App/Stage/ShotStandard.swift App/Stage/StudioPageRules.swift App/WifiCam/WifiCamWire.swift App/WifiCam/WifiDeviceRules.swift App/Stage/PhoneCameraRules.swift App/Stage/CameraModeRules.swift App/Stage/CameraDirectorSettings.swift App/Stage/ShotEditorRules.swift App/Stage/DirectorRules.swift \
   App/Layout/UnitRect.swift "$STAGE/LookStub.swift" App/UI/CameraLookControls.swift App/Stage/CameraBackgroundChoice.swift App/Stage/CameraEffects.swift App/Stage/MainPersonSelector.swift App/Stage/WebcamShape.swift \
   App/UI/RecordingPanel/RecordingPanelRules.swift App/UI/RecordingPanel/ShotTileRules.swift App/UI/RecordingPanel/SwitcherRules.swift App/Stage/RecordModeRules.swift App/Stage/Camera2Rules.swift App/Stage/OverlayRules.swift App/Stage/ChatModerationRules.swift App/Stage/StudioStartRules.swift App/Stage/CameraSourceRules.swift App/Stage/CameraPictureRules.swift App/UI/GreenroomPopover.swift App/UI/PopoverPlacement.swift App/UI/Glass.swift \
   App/UI/Segmented.swift App/UI/SegmentedMath.swift App/UI/Tiles.swift App/UI/TileAppearance.swift

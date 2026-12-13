@@ -9,6 +9,7 @@
 #   (default MEDIA: .context/editor-design/media)
 NAME=editor-p2; source "$(dirname "$0")/lib.sh"
 export MEDIA="${MEDIA:-$ROOT/.context/editor-design/media}"
+need_media
 write_brand
 printf 'import SwiftUI\nenum Collapse { static var animation: Animation? { nil } }\n' > "$STAGE/CollapseStub.swift"
 cat > "$STAGE/Stubs.swift" <<'SWIFT'

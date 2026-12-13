@@ -9,6 +9,7 @@
 # Usage: scripts/render/editor-p6.sh [outdir]   MEDIA=<folder with take/, slide-N.png> (default .context/editor-design/media)
 NAME=editor-p6; source "$(dirname "$0")/lib.sh"
 export MEDIA="${MEDIA:-$ROOT/.context/editor-design/media}"
+need_media
 export P6_STAGE="$STAGE/media"
 mkdir -p "$P6_STAGE"
 # Two short synthetic takes from the staged slides, with silent sound (a joined take needs an audio track).

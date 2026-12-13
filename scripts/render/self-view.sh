@@ -13,5 +13,5 @@ printf 'enum CoordinatorController { static func sessionLog(_ s: String) {} }\n'
 render self-view-render self-view-main.swift $LAYOUT_FILES "$STAGE/MeterStub.swift" "$STAGE/LogStub.swift" \
   App/UI/ParticipantConsole/SelfPreviewView.swift App/UI/ParticipantConsole/SelfViewMarkView.swift \
   App/UI/ClosureButton.swift App/UI/SelfViewRules.swift \
-  App/UI/MeetingVideo/VideoTiles.swift App/UI/MeetingTileChrome.swift App/UI/MeetingMenuPanel.swift
+  App/UI/MeetingVideo/VideoTiles.swift App/Zoom/VideoFocusRules.swift App/Zoom/VideoBudget.swift App/UI/MeetingTileChrome.swift App/UI/MeetingMenuPanel.swift
 finish

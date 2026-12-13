@@ -70,7 +70,7 @@ struct MenuDrawing: View {
     }
 }
 
-MainActor.assumeIsolated {
+@MainActor func renderPart1() {
     // 1. The floating bar: one row per camera state, video going out and stopped.
     for dark in [false, true] {
         let wall: Color = dark ? Color(white: 0.18) : Color(white: 0.80)
@@ -101,14 +101,14 @@ MainActor.assumeIsolated {
                                      selected: "a", pick: { _ in })
     let menus = HStack(alignment: .top, spacing: 0) {
         MenuDrawing(title: "Bar, Everyone & me",
-                    entries: MeetingBarModel.cameraMenu(current: .everyoneAndMe, noCameraAllowed: true, videoStopped: false,
-                                                        pick: { _ in }, toggleVideo: {}))
+                    entries: MeetingBarModel.cameraMenu(videoStopped: false,
+                                                        toggleVideo: {}))
         MenuDrawing(title: "Bar, Off, video stopped",
-                    entries: MeetingBarModel.cameraMenu(current: .off, noCameraAllowed: true, videoStopped: true,
-                                                        pick: { _ in }, toggleVideo: {}))
+                    entries: MeetingBarModel.cameraMenu(videoStopped: true,
+                                                        toggleVideo: {}))
         MenuDrawing(title: "Meeting toolbar, Only the meeting",
-                    entries: MeetingBarModel.cameraMenu(current: .onlyEveryone, noCameraAllowed: true, videoStopped: false,
-                                                        cameras: cameras, pick: { _ in }, toggleVideo: {}))
+                    entries: MeetingBarModel.cameraMenu(videoStopped: false,
+                                                        cameras: cameras, toggleVideo: {}))
     }
     shoot(menus, "camera-menus-light", dark: false, width: 1100)
 
@@ -169,3 +169,4 @@ MainActor.assumeIsolated {
     board.subviews.forEach { $0.layoutSubtreeIfNeeded() }
     write(board, "you-tile-stopped")
 }
+MainActor.assumeIsolated { renderPart1() }

@@ -20,5 +20,5 @@ render zoom-guide-render zoom-guide-main.swift App/UI/ZoomGuideStep.swift App/UI
   App/Zoom/ZoomScopes.swift App/Zoom/ZoomMarketplaceGuide.swift App/Zoom/ZoomUserAuthRules.swift \
   App/Zoom/ZoomRouteRules.swift App/Zoom/ZoomRouteChoiceRules.swift App/Zoom/ZoomSignInAvailability.swift \
   App/Zoom/ZoomGuideFlowRules.swift App/Zoom/ZoomSetupFlow.swift App/Zoom/ZoomPageSnapshot.swift App/Zoom/ZoomPage.swift App/Zoom/SetupForMe.swift App/Zoom/ZoomActor.swift App/Zoom/ZoomActorRules.swift App/UI/ZoomSetUpForMeForm.swift App/Zoom/ZoomMarketplacePages.swift App/Zoom/ZoomStartOverRules.swift App/UI/ZoomStartOverButton.swift App/Zoom/ZoomSetupCheckRules.swift App/Zoom/ZoomCheckActionRules.swift \
-  App/Zoom/ZoomPersonalRoom.swift App/Zoom/ZoomServerToServerClient.swift App/Zoom/NewMeetingRequest.swift
+  App/Zoom/ZoomPersonalRoom.swift App/Zoom/ZoomServerToServerClient.swift App/Zoom/NewMeetingRequest.swift App/Zoom/MeetingEditRules.swift App/Zoom/PersonalRoomSettingsRules.swift
 finish

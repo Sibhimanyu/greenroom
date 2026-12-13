@@ -11,5 +11,5 @@ render waiting-admit-render waiting-admit-main.swift "$STAGE/Brand.swift" "$STAG
   App/UI/ParticipantConsole/MeetingPeopleView.swift App/UI/ParticipantConsole/ParticipantActionRules.swift \
   App/UI/ParticipantConsole/WaitingRoomSection.swift App/UI/ParticipantConsole/WaitingAdmitRules.swift App/Zoom/MeetingRoomLedgers.swift \
   App/UI/MeetingMenuSpec.swift App/UI/MeetingTheme.swift App/UI/VisibilitySymbols.swift \
-  App/UI/PresentMenuSpec.swift App/Zoom/MeetingShareRules.swift App/Stage/CameraState.swift
+  App/UI/PresentMenuSpec.swift $HOME_RULES_FILES App/Zoom/MeetingShareRules.swift App/Stage/CameraState.swift
 finish

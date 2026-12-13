@@ -11,11 +11,11 @@ import CoreImage
 import CoreMedia
 import CoreVideo
 struct PeopleFrame { var userID: UInt32; var isShare: Bool; var pixelBuffer: CVPixelBuffer; var hostTime: CMTime; var width: Int; var height: Int }
-struct StageLayerFrame { var camera: CVPixelBuffer?; var screen: CIImage? }
+struct StageLayerFrame { var camera: CVPixelBuffer?; var screen: CIImage?; var cameraLook: CIImage? = nil }
 enum StageFrame { static let ink = (red: 16.0 / 255, green: 24.0 / 255, blue: 40.0 / 255) }
 SWIFT
 render overlays-render overlays-main.swift "$STAGE/Stubs.swift" \
-  App/Stage/ShotDrawing.swift App/Stage/PictureFitRules.swift App/Stage/OverlayDrawing.swift App/Stage/OverlayRules.swift App/Stage/DirectorRules.swift App/Stage/ShotDesign.swift App/Stage/ShotStandard.swift App/Layout/UnitRect.swift App/Stage/I420Conversion.swift
+  App/Stage/ShotDrawing.swift App/Stage/CameraPictureDrawing.swift App/Stage/CameraPictureRules.swift App/Stage/CameraModeRules.swift App/Stage/PhoneCameraRules.swift App/Stage/CameraSourceRules.swift App/Stage/Camera2Rules.swift App/WifiCam/WifiCamWire.swift App/WifiCam/WifiDeviceRules.swift App/Stage/CameraDirectorSettings.swift App/Stage/PictureFitRules.swift App/Stage/OverlayDrawing.swift App/Stage/OverlayRules.swift App/Stage/DirectorRules.swift App/Stage/ShotDesign.swift App/Stage/ShotStandard.swift App/Layout/UnitRect.swift App/Stage/I420Conversion.swift
 "$RENDER_DIR/recording-panel.sh" "$OUT/panel" >/dev/null
 for f in "$OUT"/panel/gear-popover-*.png; do cp "$f" "$OUT/"; done
 finish

@@ -162,7 +162,7 @@ struct RecordLitePanel: View {
     var body: some View {
         HomeTilePanel(title: "Record", summary: RecordLiteRules.summary(autoRecord: autoRecord, shot: shot),
                       value: RecordLiteRules.headerValue(shot: shot), art: DockHintVisual.record(withMeeting: autoRecord),
-                      moreTitle: "More studio settings\u{2026}", onMore: {}) {
+                      moreTitle: "More recording settings\u{2026}", onMore: {}) {
             HomeTileSection(title: "Starting shot") {
                 HomeTileChoiceRow(
                     choices: StartingShot.allCases.map { HomeTileChoice(id: $0.rawValue, title: $0.title, symbol: $0.symbol, selected: $0 == shot) },
@@ -172,15 +172,6 @@ struct RecordLitePanel: View {
                 HomeTileToggleRow(title: "Start recording with the meeting", isOn: .constant(autoRecord))
                 HomeTileToggleRow(title: "Chat on the recording", isOn: .constant(chat))
                 HomeTileToggleRow(title: "Reactions on the recording", isOn: .constant(chat))
-            }
-            if RecordLiteRules.showsCameraLookLink(sharing: sharing) {
-                HStack(spacing: 8) {
-                    Image(systemName: "person.crop.rectangle").font(.system(size: 13)).foregroundStyle(.secondary)
-                    Text(StudioSettingsRules.cameraLookTitle).font(.system(size: 12))
-                    Spacer(minLength: 8)
-                    Text("Circle").font(.system(size: 11)).foregroundStyle(.secondary)
-                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
-                }
             }
             HomeTileSection(title: "Saved in") {
                 HStack(spacing: 8) {

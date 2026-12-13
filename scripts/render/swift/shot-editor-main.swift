@@ -12,7 +12,7 @@ func custom() -> ShotDesign {
         ShotBox(id: "a", role: .activeSpeaker, rect: UnitRect(x: 0.74, y: 0.06, w: 0.24, h: 0.24), radius: 0.3, border: true, nameChip: true),
         ShotBox(id: "b", role: .secondSpeaker, rect: UnitRect(x: 0.74, y: 0.34, w: 0.24, h: 0.24), radius: 0.3, border: true, nameChip: true),
         ShotBox(id: "c", role: .chat, rect: UnitRect(x: 0.03, y: 0.78, w: 0.5, h: 0.2)),
-        ShotBox(id: "m", role: .me, rect: UnitRect(x: 0.74, y: 0.62, w: 0.24, h: 0.24), radius: 1, border: true),
+        ShotBox(id: "m", role: .myCamera, rect: UnitRect(x: 0.74, y: 0.62, w: 0.24, h: 0.24), radius: 1, border: true),
     ])
 }
 

@@ -18,14 +18,14 @@ final class ShotEditorRulesTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(b.rect.x, 0); XCTAssertGreaterThanOrEqual(b.rect.y, 0)
             XCTAssertLessThanOrEqual(b.rect.maxX, 1 + 1e-9); XCTAssertLessThanOrEqual(b.rect.maxY, 1 + 1e-9)
         }
-        XCTAssertEqual(d.boxes[0].fit, ShotRole.me.defaultFit)
+        XCTAssertEqual(d.boxes[0].fit, ShotRole.myCamera.defaultFit)
         XCTAssertEqual(d.boxes[2].fit, .fill)
         XCTAssertEqual(d.boxes[ShotRole.allCases.firstIndex(of: .share)!].fit, .fit)
     }
 
     // Spec: studio-recording R33.7
     func testTheFirstBoxIsCentredAndLaterOnesStepAside() {
-        let a = R.defaultRect(for: .me, existing: 0), b = R.defaultRect(for: .me, existing: 1)
+        let a = R.defaultRect(for: .myCamera, existing: 0), b = R.defaultRect(for: .myCamera, existing: 1)
         XCTAssertEqual(a.midX, 0.5, accuracy: 1e-9)
         XCTAssertEqual(a.midY, 0.5, accuracy: 1e-9)
         XCTAssertNotEqual(a, b)
@@ -33,7 +33,7 @@ final class ShotEditorRulesTests: XCTestCase {
 
     // Spec: studio-recording R33.7
     func testDeletingABoxAndWhatGetsSelectedNext() {
-        var d = ShotDesign(name: "T", boxes: [ShotBox(id: "a", role: .me, rect: rect(0, 0, 0.3, 0.3)),
+        var d = ShotDesign(name: "T", boxes: [ShotBox(id: "a", role: .myCamera, rect: rect(0, 0, 0.3, 0.3)),
                                               ShotBox(id: "b", role: .share, rect: rect(0, 0, 0.3, 0.3)),
                                               ShotBox(id: "c", role: .chat, rect: rect(0, 0, 0.3, 0.3))])
         XCTAssertEqual(R.selectionAfterRemoving("b", from: d), "a")
@@ -115,11 +115,11 @@ final class ShotEditorRulesTests: XCTestCase {
     // Spec: studio-recording R33.3
     func testTheKeyLineFollowsTheBuiltInsThenSavedOrder() {
         var lib = ShotLibrary()
-        lib.save(ShotDesign(id: "custom-a", name: "A", boxes: [ShotBox(role: .me, rect: rect(0, 0, 0.5, 0.5))]))
+        lib.save(ShotDesign(id: "custom-a", name: "A", boxes: [ShotBox(role: .myCamera, rect: rect(0, 0, 0.5, 0.5))]))
         XCTAssertTrue(R.keyLine(for: "everyone", library: lib).hasPrefix("Key 2"))
-        XCTAssertTrue(R.keyLine(for: "custom-a", library: lib).hasPrefix("Key 8"), "R41.4: after the seven built-ins")
-        XCTAssertEqual(R.keyLine(for: "custom-zzz", library: lib), "Appears in the Scenes panel once saved")
-        for i in 0..<8 { lib.save(ShotDesign(id: "custom-\(i)", name: "N\(i)", boxes: [ShotBox(role: .me, rect: rect(0, 0, 0.5, 0.5))])) }
+        XCTAssertTrue(R.keyLine(for: "custom-a", library: lib).hasPrefix("Key 6"), "R41.4: after the five built-ins")
+        XCTAssertEqual(R.keyLine(for: "custom-zzz", library: lib), "Appears in the Recording panel once saved")
+        for i in 0..<8 { lib.save(ShotDesign(id: "custom-\(i)", name: "N\(i)", boxes: [ShotBox(role: .myCamera, rect: rect(0, 0, 0.5, 0.5))])) }
         XCTAssertTrue(R.keyLine(for: "custom-7", library: lib).hasPrefix("Click only"))
     }
 
@@ -127,7 +127,7 @@ final class ShotEditorRulesTests: XCTestCase {
     func testADraftIsSavableOnlyWithABoxAndAChange() {
         let blank = ShotDesign(name: "New scene")
         XCTAssertFalse(R.Session(new: blank).canSave, "no box: Save is off")
-        var withBox = blank; withBox.boxes = [ShotBox(role: .me, rect: rect(0, 0, 0.5, 0.5))]
+        var withBox = blank; withBox.boxes = [ShotBox(role: .myCamera, rect: rect(0, 0, 0.5, 0.5))]
         XCTAssertTrue(R.Session(new: withBox).canSave)
         var s = R.Session(editing: withBox)
         XCTAssertFalse(s.isDirty); XCTAssertFalse(s.canSave)

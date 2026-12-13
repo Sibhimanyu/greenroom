@@ -28,7 +28,6 @@ struct ShotEditorView: View {
     var onDraftChanged: (ShotDesign?) -> Void = { _ in }
     var onRequestHandled: () -> Void = {}
     /// R36.2: the shot chosen as the meeting camera (its card says "Meeting camera"); empty is Camera 1 alone.
-    var meetingCameraID: String = ""
     /// R38: in the Settings sheet the gallery on the page is the list, so the card strip is not shown.
     var showsStrip = true
     /// R38: open on a new look (the page's "+ New look").
@@ -40,7 +39,6 @@ struct ShotEditorView: View {
     var inline = false
 
     /// R36.2: the shot chosen as the meeting camera.
-    func meetingCamera(_ id: String) -> Self { var copy = self; copy.meetingCameraID = id; return copy }
     func noStrip() -> Self { var copy = self; copy.showsStrip = false; return copy }
     func onClose(_ close: @escaping () -> Void) -> Self { var copy = self; copy.onClose = close; return copy }
     func inline(_ on: Bool = true) -> Self { var copy = self; copy.inline = on; copy.showsStrip = !on; return copy }
@@ -113,7 +111,7 @@ struct ShotEditorView: View {
         }
         .confirmationDialog("Delete \u{201C}\(session.draft.name)\u{201D}?", isPresented: $confirmDelete) {
             Button("Delete scene", role: .destructive) { delete() }
-        } message: { Text("It leaves the Scenes panel. If it is on the recording, the recording goes back to My stage.") }
+        } message: { Text("It leaves the Recording panel. If it is on the recording, the recording goes back to Me.") }
         .confirmationDialog("Reset \u{201C}\(session.draft.name)\u{201D} to its default?", isPresented: $confirmReset) {
             Button("Reset to default", role: .destructive) { reset() }
         } message: { Text("Your edits to this built-in scene are removed.") }
@@ -130,7 +128,7 @@ struct ShotEditorView: View {
                     let isThis = design.id == session.draft.id && !session.isNew
                     LayoutCard(title: isThis ? session.draft.name : design.name, selected: isThis, isRenaming: false, draft: .constant(""),
                                select: { choose(design.id) }, beginRename: nil, commitRename: {}, cancelRename: {},
-                               selectedValue: "Editing", caption: ShotEditorRules.caption(design.id, library: library, live: live, meetingCameraID: meetingCameraID),
+                               selectedValue: "Editing", caption: ShotEditorRules.caption(design.id, library: library, live: live),
                                reserveCaption: true) {
                         ShotThumbnail(design: isThis ? session.draft : design).frame(height: 63)
                     }

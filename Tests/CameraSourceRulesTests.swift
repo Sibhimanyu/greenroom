@@ -93,12 +93,11 @@ final class CameraSourceRulesTests: XCTestCase {
     // MARK: Roles
 
     // Spec: studio-recording R36.1
-    func testASavedDesignThatSaysMeStillDecodesAsCamera1() throws {
+    func testASavedDesignThatSaysMeStillDecodesAsMyCamera() throws {
         let json = #"{"id":"x","name":"A","boxes":[{"id":"b","role":"me","rect":{"x":0,"y":0,"w":0.5,"h":1},"radius":0,"border":false,"fit":"fill","nameChip":false}],"background":{"kind":"colour","colour":"ink"},"locked":false}"#
         let d = try JSONDecoder().decode(ShotDesign.self, from: Data(json.utf8))
-        XCTAssertEqual(d.boxes.first?.role, .camera1)
-        XCTAssertTrue(String(data: try JSONEncoder().encode(d), encoding: .utf8)!.contains("\"camera1\""))
-        XCTAssertEqual(ShotRole.me, .camera1)
+        XCTAssertEqual(d.boxes.first?.role, .myCamera)
+        XCTAssertTrue(String(data: try JSONEncoder().encode(d), encoding: .utf8)!.contains("\"myCamera\""))
     }
 
     // Spec: studio-recording R36.1
@@ -110,22 +109,11 @@ final class CameraSourceRulesTests: XCTestCase {
         ShotDesign(name: "d", boxes: roles.map { ShotBox(role: $0, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 0.5)) })
     }
 
-    // Spec: studio-recording R36.2
-    func testOnlyCameraOnlyDesignsAreForTheMeeting() {
-        XCTAssertTrue(design([.camera1]).isForMeeting)
-        XCTAssertTrue(design([.camera1, .camera2]).isForMeeting)
-        XCTAssertTrue(design([.camera2]).isForMeeting)
-        XCTAssertFalse(design([.camera1, .share]).isForMeeting)
-        XCTAssertFalse(design([.camera1, .chat]).isForMeeting)
-        XCTAssertFalse(design([.myScreen]).isForMeeting)
-        XCTAssertFalse(design([]).isForMeeting)
-    }
-
     // Spec: studio-recording R36.3
     func testRecordModeDesignsUseOnlyRolesThatExistWithoutAMeeting() {
-        XCTAssertTrue(design([.myScreen, .camera1]).isForRecordMode)
-        XCTAssertTrue(design([.camera1, .camera2, .chat]).isForRecordMode, "an overlay box is ignored: overlays are off in Record mode")
-        XCTAssertFalse(design([.camera1, .activeSpeaker]).isForRecordMode)
+        XCTAssertTrue(design([.myScreen, .myCamera]).isForRecordMode)
+        XCTAssertTrue(design([.myCamera, .chat]).isForRecordMode, "an overlay box is ignored: overlays are off in Record mode")
+        XCTAssertFalse(design([.myCamera, .activeSpeaker]).isForRecordMode)
         XCTAssertFalse(design([.chat]).isForRecordMode)
         XCTAssertFalse(design([.share]).isForRecordMode)
     }

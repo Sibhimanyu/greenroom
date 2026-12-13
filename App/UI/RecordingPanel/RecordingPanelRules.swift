@@ -22,7 +22,7 @@ struct PanelPerson: Equatable, Identifiable {
 enum RecordingPanelRules {
 
     /// R21: under the overlay choices.
-    static let approveCaption = "New chat waits in the Scenes panel until you press Show. Off: it shows as it arrives."
+    static let approveCaption = "New chat waits in the Recording panel until you press Show. Off: it shows as it arrives."
     static let filterCaption = "Messages with an offensive word or one of yours are held back, never shown unless you choose."
     /// R29.4: the meeting never sees the program, so the caption no longer says it might.
     static let overlayCaption = "Only messages to everyone appear, never private ones. They are on the recording only."

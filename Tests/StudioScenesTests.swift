@@ -3,7 +3,7 @@ import XCTest
 // Spec: studio-recording R41, Settings > Studio works like Workspaces (the order, the keys, the switch).
 final class StudioScenesTests: XCTestCase {
     private func custom(_ id: String, _ name: String = "X") -> ShotDesign {
-        ShotDesign(id: id, name: name, boxes: [ShotBox(role: .camera1, rect: UnitRect(x: 0, y: 0, w: 1, h: 1))])
+        ShotDesign(id: id, name: name, boxes: [ShotBox(role: .myCamera, rect: UnitRect(x: 0, y: 0, w: 1, h: 1))])
     }
     private let me = PanelPerson(id: SpeakerDwell.owner, name: "Me")
     private let ana = PanelPerson(id: 10, name: "Ana")
@@ -21,7 +21,7 @@ final class StudioScenesTests: XCTestCase {
     func testMovingLeftAndRightSwapsAndIsSaved() {
         var lib = ShotLibrary(saved: [custom("custom-a")])
         XCTAssertTrue(lib.move("custom-a", by: -1))
-        XCTAssertEqual(lib.all.map(\.id).suffix(2), ["custom-a", ShotBuiltIns.camera2ID])
+        XCTAssertEqual(lib.all.map(\.id).suffix(2), ["custom-a", "sideBySide"])
         XCTAssertTrue(lib.move(ShotBuiltIns.activeSpeakerID, by: 1))
         XCTAssertEqual(lib.all.first?.id, ShotBuiltIns.everyoneID)
         XCTAssertFalse(lib.move(ShotBuiltIns.everyoneID, by: -1), "already first")
@@ -47,18 +47,18 @@ final class StudioScenesTests: XCTestCase {
     func testKeysAreThePlaceInTheStripAndNoneAfterTheNinth() {
         var lib = ShotLibrary()
         XCTAssertEqual(SceneKeyRules.key(of: ShotBuiltIns.myStageID, in: lib), 3)
-        XCTAssertEqual(SceneKeyRules.used(in: lib), 7)
-        for i in 0..<4 { lib.save(custom("custom-\(i)")) }
-        XCTAssertEqual(SceneKeyRules.key(of: "custom-1", in: lib), 9)
-        XCTAssertNil(SceneKeyRules.key(of: "custom-2", in: lib), "past the ninth: click only")
+        XCTAssertEqual(SceneKeyRules.used(in: lib), 5)
+        for i in 0..<5 { lib.save(custom("custom-\(i)")) }
+        XCTAssertEqual(SceneKeyRules.key(of: "custom-3", in: lib), 9)
+        XCTAssertNil(SceneKeyRules.key(of: "custom-4", in: lib), "past the ninth: click only")
         XCTAssertEqual(SceneKeyRules.used(in: lib), 9)
         XCTAssertNil(SceneKeyRules.key(of: "missing", in: lib))
     }
 
-    private func tiles(_ lib: ShotLibrary, others: [PanelPerson] = [PanelPerson(id: 10, name: "Ana")], camera2: Bool = false,
+    private func tiles(_ lib: ShotLibrary, others: [PanelPerson] = [PanelPerson(id: 10, name: "Ana")],
                        sharer: UInt32? = nil) -> [ShotTile] {
         ShotTileRules.tiles(others: others, owner: me, share: sharer.map { .init(sharerID: $0) }, recentSpeakers: [], live: .myStage,
-                            corner: .bottomRight, widthFraction: 0.25, library: lib, camera2: camera2)
+                            corner: .bottomRight, widthFraction: 0.25, library: lib)
     }
 
     // Spec: studio-recording R41.4
@@ -66,7 +66,7 @@ final class StudioScenesTests: XCTestCase {
         var lib = ShotLibrary()
         lib.move(ShotBuiltIns.myStageID, by: -1); lib.move(ShotBuiltIns.myStageID, by: -1)   // My stage is now first
         let t = tiles(lib)
-        XCTAssertEqual(ShotTileRules.tile(forKey: 1, in: t)?.label, "My stage")
+        XCTAssertEqual(ShotTileRules.tile(forKey: 1, in: t)?.label, "Me")
         XCTAssertEqual(ShotTileRules.tile(forKey: 2, in: t)?.label, "Active speaker")
         XCTAssertEqual(ShotTileRules.tile(forKey: 3, in: t)?.label, "Everyone")
     }
@@ -74,9 +74,9 @@ final class StudioScenesTests: XCTestCase {
     // Spec: studio-recording R41.4
     func testPeopleTilesGetOnlyTheKeysTheScenesLeave() {
         let t = tiles(ShotLibrary())
-        XCTAssertEqual(t.first { $0.label == "Ana" }?.key, 8, "seven scenes use 1 to 7")
+        XCTAssertEqual(t.first { $0.label == "Ana" }?.key, 6, "five scenes use 1 to 5")
         var full = ShotLibrary()
-        for i in 0..<2 { full.save(custom("custom-\(i)", "S\(i)")) }
+        for i in 0..<4 { full.save(custom("custom-\(i)", "S\(i)")) }
         XCTAssertNil(tiles(full).first { $0.label == "Ana" }?.key, "nine scenes use every key: people are click only")
         XCTAssertNotNil(tiles(full).first { $0.label == "Ana" })
     }
@@ -88,19 +88,10 @@ final class StudioScenesTests: XCTestCase {
         let t = tiles(lib, others: [])
         XCTAssertFalse(t.contains { $0.label == "Mine" })
         let key = SceneKeyRules.key(of: "custom-a", in: lib)!
-        XCTAssertEqual(key, 8)
-        XCTAssertEqual(ShotTileRules.tile(forKey: key, in: t)?.label, "My stage")
-        XCTAssertEqual(ShotTileRules.tile(forKey: 3, in: t)?.label, "My stage")
+        XCTAssertEqual(key, 6)
+        XCTAssertEqual(ShotTileRules.tile(forKey: key, in: t)?.label, "Me")
+        XCTAssertEqual(ShotTileRules.tile(forKey: 3, in: t)?.label, "Me")
         XCTAssertEqual(t.first?.key, 3, "the visible tile shows its own number")
-    }
-
-    // Spec: studio-recording R41.4
-    func testASceneWithNoTileRightNowPicksNothingAndNumbersStayPut() {
-        let withoutCamera2 = tiles(ShotLibrary())
-        XCTAssertNil(ShotTileRules.tile(forKey: 6, in: withoutCamera2), "Two cameras is not offered with no second camera")
-        let with = tiles(ShotLibrary(), camera2: true)
-        XCTAssertEqual(ShotTileRules.tile(forKey: 6, in: with)?.label, "Two cameras", "plugging a camera in does not renumber")
-        XCTAssertEqual(ShotTileRules.tile(forKey: 3, in: with)?.label, "My stage")
     }
 
     // MARK: The switch (R41.2)
@@ -109,8 +100,8 @@ final class StudioScenesTests: XCTestCase {
     func testOffIsAlwaysMyStage() {
         XCTAssertEqual(StudioSwitchRules.effective(.everyone, studioOn: false), .myStage)
         XCTAssertEqual(StudioSwitchRules.effective(.everyone, studioOn: true), .everyone)
-        XCTAssertEqual(StudioSwitchRules.dockValue(on: false), "Scenes off")
-        XCTAssertEqual(StudioSwitchRules.dockValue(on: true), "Scenes")
+        XCTAssertEqual(StudioSwitchRules.dockValue(on: false), "Recording off")
+        XCTAssertEqual(StudioSwitchRules.dockValue(on: true), "Recording")
     }
 
     // Spec: studio-recording R41.5
@@ -137,18 +128,18 @@ final class StudioScenesTests: XCTestCase {
     func testTheResetMessageStatesTheCost() {
         XCTAssertTrue(StudioSwitchRules.resetMessage(customCount: 2, editedCount: 1).contains("removes your 2 scenes and undoes your edits to 1 built-in scene"))
         XCTAssertTrue(StudioSwitchRules.resetMessage(customCount: 0, editedCount: 0).contains("already the built-in ones"))
-        XCTAssertTrue(StudioSwitchRules.resetMessage(customCount: 1, editedCount: 0).contains("recordings start on My stage"))
+        XCTAssertTrue(StudioSwitchRules.resetMessage(customCount: 1, editedCount: 0).contains("recordings start on Me"))
     }
 
     // Spec: studio-recording R41.3
     func testCardsCarryTheirKeyAndMoveRowsKnowTheEnds() {
         let lib = ShotLibrary()
-        let cards = LookGalleryRules.cards(library: lib, startsHere: ShotBuiltIns.myStageID, meetingSees: nil, secondCameraInUse: false, othersInMeeting: nil)
-        XCTAssertEqual(cards.map(\.key), [1, 2, 3, 4, 5, 6, 7])
+        let cards = LookGalleryRules.cards(library: lib, startsHere: ShotBuiltIns.myStageID, othersInMeeting: nil)
+        XCTAssertEqual(cards.map(\.key), [1, 2, 3, 4, 5])
         let first = LookGalleryRules.menu(for: lib.all[0], library: lib, startsHere: "")
         XCTAssertFalse(first.first { $0.action == .moveLeft }!.enabled)
         XCTAssertTrue(first.first { $0.action == .moveRight }!.enabled)
-        let last = LookGalleryRules.menu(for: lib.all[6], library: lib, startsHere: "")
+        let last = LookGalleryRules.menu(for: lib.all[4], library: lib, startsHere: "")
         XCTAssertFalse(last.first { $0.action == .moveRight }!.enabled)
     }
 }

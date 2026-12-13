@@ -15,22 +15,39 @@ let ipad = CameraSource(id: Camera2Rules.wifiDeviceUID("B"), name: "Sibhi\u{2019
 let chrome = CameraSource(id: Camera2Rules.wifiDeviceUID("C"), name: "Chrome browser camera", kind: .phoneOverWiFi, detail: WifiLink.notConnected.title)
 let android = CameraSource(id: Camera2Rules.wifiDeviceUID("D"), name: "Android (Wi-Fi)", kind: .phoneOverWiFi, detail: WifiLink.notConnected.title)
 
+extension CameraSource { func with(detail: String) -> CameraSource { var c = self; c.detail = detail; return c } }
+
 struct DevicesSample: View {
     var sources: [CameraSource]
     var slots: CameraSlots
     var facingOn = false
     var notice: String? = nil
     var chosenAway: Set<String> = []
+    var mode: CameraMode = .one
+    var arrangement: CameraArrangement? = nil
+    @ViewBuilder var picture: some View {
+        let usable = CameraModeRules.usable(CameraInUseRules.listable(sources, livePhoneIDs: [Camera2Rules.wifiDeviceUID("A"), Camera2Rules.wifiDeviceUID("B")]), inUse: [])
+        let st = CameraModeRules.State(main: slots.main, second: slots.second ?? "", switchList: ["mac", "usb"], arrangement: arrangement)
+        let pair = CameraModeRules.pair(mode: mode, state: st)
+        let pick: (Int) -> CameraModeRules.Picker = { slot in
+            let sel = slot == 0 ? pair.first : pair.second
+            return CameraModeRules.picker(sources: usable, selected: sel, other: slot == 0 ? pair.second : pair.first, deviceOnly: mode == .auto, missingName: nil)
+        }
+        CameraPictureContent(modes: CameraModeRules.available(usable: usable, saved: mode), mode: mode, arrangement: arrangement,
+                             first: pick(0), second: pick(1), fallback: nil,
+                             look: CameraLookModel(background: .constant(.blur), backgroundImage: .constant("studio"), removal: .constant(.automatic),
+                                                   mirror: .constant(false), chooseImage: {})) {
+            FacingSwitchContent(enabled: .constant(true), dwell: .constant(2), transition: .constant(.cut),
+                                reading: CameraReading(degrees: 12, threshold: 25, status: "Facing this camera", source: "MacBook Pro Camera"),
+                                note: CameraCardRules.switchingLine(names: ["MacBook Pro Camera", "Studio Display Camera"]), liveDetail: { EmptyView() })
+        }
+    }
     var body: some View {
         Form {
             Section("Camera") {
                 DevicesCameraContent(cards: CameraCardRules.cards(sources: sources, slots: slots), slots: slots, chosenAway: chosenAway, notice: notice,
                                      facingOn: facingOn, cutOrder: facingOn ? ["mac", "usb"] : []) {
-                    if PhoneCameraRules.showsFacingSwitch(sources: sources) {
-                        FacingSwitchContent(enabled: .constant(facingOn), dwell: .constant(2), transition: .constant(.cut),
-                                            reading: CameraReading(degrees: 12, threshold: 25, status: "Facing this camera", source: "MacBook Pro Camera"),
-                                            note: CameraCardRules.switchingLine(names: ["MacBook Pro Camera", "Studio Display Camera"]), liveDetail: { EmptyView() })
-                    }
+                    picture
                 }
             }
             Section("Microphone") { Text("(microphone rows)").foregroundStyle(.secondary) }
@@ -47,6 +64,9 @@ struct HomePopSample: View {
     var off = false
     var notice: String? = nil
     var fallback: String? = nil
+    var arrangement: CameraArrangement? = nil
+    var recordMode = false
+    var awayNote: String? = nil
     var body: some View {
         let usable = CameraModeRules.usable(sources, inUse: CameraModeRules.inUse(mode: mode, state: state))
         let pair = CameraModeRules.pair(mode: mode, state: state)
@@ -61,7 +81,8 @@ struct HomePopSample: View {
             modes: CameraModeRules.available(usable: usable, saved: mode), mode: mode,
             rows: PhoneCameraRules.mainRows(usable, main: off ? nil : state.main),
             offersAddPhone: !sources.contains { $0.kind == .phoneOverWiFi },
-            first: pick(0), second: pick(1), notice: notice, fallback: fallback,
+            first: pick(0), second: pick(1), notice: notice, awayNote: awayNote, fallback: fallback,
+            arrangement: arrangement, recordMode: recordMode,
             setMode: { _ in }, pickRow: { _ in }, pickFirst: { _ in }, pickSecond: { _ in },
             addPhone: {}, more: {})
     }
@@ -70,7 +91,7 @@ struct HomePopSample: View {
 struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(["General", "Devices", "Workspaces", "Scenes", "Shortcuts"], id: \.self) { n in
+            ForEach(["General", "Devices", "Workspaces", "Recording", "Shortcuts"], id: \.self) { n in
                 Text(n).font(.system(size: 13)).padding(.horizontal, 10).padding(.vertical, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(n == "Devices" ? Brand.green.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
@@ -105,6 +126,8 @@ MainActor.assumeIsolated {
         write(page(DevicesSample(sources: [mac, wifi, ipad, chrome, android], slots: CameraSlots(main: "mac", second: wifi.id),
                                  chosenAway: [chrome.id]), h: 470),
               size: CGSize(width: 900, height: 470), dark: dark, to: "devices-cameras-phone-states-\(tag)")
+        write(page(DevicesSample(sources: [mac, usb, wifi, chrome], slots: CameraSlots(main: "mac", second: "usb"), mode: .two, arrangement: .corner), h: 880),
+              size: CGSize(width: 900, height: 880), dark: dark, to: "camera-picture-devices-two-\(tag)")
         write(page(DevicesSample(sources: [mac], slots: CameraSlots(main: "mac", second: nil)), h: 300),
               size: CGSize(width: 900, height: 300), dark: dark, to: "devices-cameras-one-\(tag)")
         write(page(DevicesSample(sources: [], slots: CameraSlots(main: nil, second: nil)), h: 280),
@@ -114,18 +137,25 @@ MainActor.assumeIsolated {
         // The owner's real list: five cameras saved in the switch list while auto-switch is off (R45.2).
         let all = [mac, usb, continuity, deskA, deskB, wifi]
         let saved = ["mac", "usb", "iph", "deskA", "deskB"]
-        func st(main: String? = "mac", second: String = "", list: [String] = saved, arrangement: Bool = false) -> CameraModeRules.State {
-            CameraModeRules.State(main: main, second: second, switchList: list, meetingID: arrangement ? ShotBuiltIns.meAndCamera2ID : "",
-                                  meetingIsArrangement: arrangement)
+        func st(main: String? = "mac", second: String = "", list: [String] = saved, arrangement: CameraArrangement? = nil) -> CameraModeRules.State {
+            CameraModeRules.State(main: main, second: second, switchList: list, arrangement: arrangement)
         }
         @MainActor func pop<V: View>(_ v: V, name: String, h: CGFloat) {
             write(v.frame(width: 360).padding(10), size: CGSize(width: 380, height: h), dark: dark, to: name)
         }
         pop(HomePopSample(sources: all, mode: .one, state: st()), name: "camera-modes-one-\(tag)", h: 470)
-        pop(HomePopSample(sources: all, mode: .two, state: st(second: "usb", arrangement: true)), name: "camera-modes-two-\(tag)", h: 400)
+        pop(HomePopSample(sources: all, mode: .two, state: st(second: "usb", arrangement: .sideBySide), arrangement: .sideBySide), name: "camera-modes-two-\(tag)", h: 400)
+        pop(HomePopSample(sources: all, mode: .two, state: st(second: "usb", arrangement: .corner), arrangement: .corner),
+            name: "camera-picture-home-two-meeting-\(tag)", h: 460)
+        pop(HomePopSample(sources: all, mode: .two, state: st(second: "usb", arrangement: .corner), arrangement: .corner, recordMode: true),
+            name: "camera-picture-home-two-record-\(tag)", h: 460)
+        // R49.5: the saved phone is away: not listed, the stand-in is ticked, one quiet line says so.
+        let away = CameraInUseRules.resolve(saved: wifi.id, sources: [mac, usb, wifi.with(detail: WifiLink.notConnected.title)], livePhoneIDs: [])
+        pop(HomePopSample(sources: [mac, usb], mode: .one, state: st(main: "mac", list: ["mac"]), awayNote: away.awayNote),
+            name: "camera-picture-phone-away-\(tag)", h: 300)
         pop(HomePopSample(sources: all, mode: .auto, state: st(list: ["mac", "usb"])), name: "camera-modes-auto-\(tag)", h: 560)
-        pop(HomePopSample(sources: all, mode: .two, state: st(second: "gone", arrangement: true), notice: nil,
-                          fallback: "Second is not available, so everyone sees the first camera alone."),
+        pop(HomePopSample(sources: all, mode: .two, state: st(second: "gone", arrangement: .corner), notice: nil,
+                          fallback: CameraPictureRules.sentence(.secondCameraOff), arrangement: .corner),
             name: "camera-modes-two-missing-\(tag)", h: 420)
         pop(HomePopSample(sources: all, mode: .two, state: st(main: nil), off: true), name: "camera-modes-off-\(tag)", h: 400)
         pop(HomePopSample(sources: [mac], mode: .one, state: st(list: ["mac"])), name: "camera-modes-onecam-\(tag)", h: 240)

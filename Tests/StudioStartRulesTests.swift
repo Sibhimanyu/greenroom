@@ -39,7 +39,7 @@ final class StudioStartRulesTests: XCTestCase {
     // R24.6: the read-only line lists every key, in order.
     func testKeysLineListsEveryShotKey() {
         let line = StudioSettingsRules.keysLine
-        for part in ["1 Active speaker", "2 One person", "3 Share + camera", "4 Side by side", "5 Everyone", "6 My stage", "S cuts to the person sharing"] {
+        for part in ["1 Active speaker", "2 One person", "3 Share + camera", "4 Side by side", "5 Everyone", "6 Me", "S cuts to the person sharing"] {
             XCTAssertTrue(line.contains(part), part)
         }
         XCTAssertFalse(line.lowercased().contains("class"))
@@ -69,10 +69,10 @@ final class StudioStartRulesTests: XCTestCase {
     // R24.7: the pop-out's one line and the tile.
     func testSummaryAndTile() {
         XCTAssertEqual(RecordLiteRules.summary(autoRecord: true, shot: .myStage),
-                       "Recording starts with the meeting, on My stage.")
+                       "Recording starts with the meeting, on Me.")
         XCTAssertEqual(RecordLiteRules.summary(autoRecord: false, shot: .shareAndCamera),
                        "Recording starts when you press Record, on Share + camera.")
-        XCTAssertEqual(RecordLiteRules.tileLabel, "Scenes")
+        XCTAssertEqual(RecordLiteRules.tileLabel, "Recording")
         XCTAssertEqual(RecordLiteRules.tileLabel, RecordModeRules.tileLabel, "one name in both modes (R38.9)")
         XCTAssertEqual(RecordLiteRules.headerValue(shot: .everyone), "Everyone")
         XCTAssertEqual(RecordLiteRules.tileHelp(autoRecord: true), "Recording starts by itself with the meeting.")

@@ -6,21 +6,21 @@ let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let outDir = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."
 
+/// R49.2: a scene saved before the camera picture (a main-camera box and a second-camera box) comes out with ONE "My camera" box.
 func twoCameras() -> ShotDesign {
-    ShotDesign(id: "custom-two", name: "Two angles", boxes: [
-        ShotBox(id: "a", role: .camera1, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1)),
-        ShotBox(id: "b", role: .camera2, rect: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1))])
+    let json = #"{"id":"custom-two","name":"Two angles","boxes":[{"id":"a","role":"camera1","rect":{"x":0,"y":0,"w":0.5,"h":1},"radius":0,"border":false,"fit":"fill","nameChip":false},{"id":"b","role":"camera2","rect":{"x":0.5,"y":0,"w":0.5,"h":1},"radius":0,"border":false,"fit":"fill","nameChip":false}],"background":{"kind":"colour","colour":"ink"},"locked":false}"#
+    return try! JSONDecoder().decode(ShotDesign.self, from: Data(json.utf8))
 }
 func talk() -> ShotDesign {
     ShotDesign(id: "custom-talk", name: "Talk and screen", boxes: [
         ShotBox(id: "s", role: .share, rect: UnitRect(x: 0, y: 0, w: 1, h: 1)),
-        ShotBox(id: "m", role: .camera1, rect: UnitRect(x: 0.74, y: 0.62, w: 0.24, h: 0.32), radius: 0.3, border: true),
+        ShotBox(id: "m", role: .myCamera, rect: UnitRect(x: 0.74, y: 0.62, w: 0.24, h: 0.32), radius: 0.3, border: true),
         ShotBox(id: "c", role: .chat, rect: UnitRect(x: 0.03, y: 0.7, w: 0.4, h: 0.26))])
 }
 func interview() -> ShotDesign {
     ShotDesign(id: "custom-int", name: "Interview", boxes: [
         ShotBox(id: "s", role: .myScreen, rect: UnitRect(x: 0, y: 0, w: 1, h: 1)),
-        ShotBox(id: "a", role: .camera1, rect: UnitRect(x: 0.03, y: 0.62, w: 0.22, h: 0.32), radius: 0.3, border: true),
+        ShotBox(id: "a", role: .myCamera, rect: UnitRect(x: 0.03, y: 0.62, w: 0.22, h: 0.32), radius: 0.3, border: true),
         ShotBox(id: "b", role: .activeSpeaker, rect: UnitRect(x: 0.75, y: 0.62, w: 0.22, h: 0.32), radius: 0.3, border: true)])
 }
 
@@ -44,7 +44,7 @@ struct Harness: View {
     var body: some View {
         StudioPageContent(
             studioOn: $on, startWithMeeting: $start, chatOn: $chat, reactionsOn: $reactions,
-            looks: LookGalleryRules.cards(library: library, startsHere: selected, meetingSees: nil, secondCameraInUse: secondInUse, othersInMeeting: nil),
+            looks: LookGalleryRules.cards(library: library, startsHere: selected, othersInMeeting: nil),
             library: library, selectedID: selected,
             resetMessage: StudioSwitchRules.resetMessage(customCount: 3, editedCount: 0),
             editor: { id in AnyView(ShotEditorView(library: library, live: .myStage, initialSelection: id, initialBox: box)
@@ -55,10 +55,10 @@ struct Harness: View {
 struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(["General", "Devices", "Workspaces", "Scenes", "Shortcuts", "Zoom", "YouTube", "Cues"], id: \.self) { n in
+            ForEach(["General", "Devices", "Workspaces", "Recording", "Shortcuts", "Zoom", "YouTube", "Cues"], id: \.self) { n in
                 Text(n).font(.system(size: 13)).padding(.horizontal, 10).padding(.vertical, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(n == "Scenes" ? Brand.green.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                    .background(n == "Recording" ? Brand.green.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
             }
             Spacer()
         }.padding(10).frame(width: 190).background(Color.secondary.opacity(0.08))
@@ -88,12 +88,12 @@ MainActor.assumeIsolated {
         let tag = dark ? "dark" : "light"
         let base = lib([twoCameras(), talk(), interview()])
         // The page: My stage selected (its editor inline), the strip with keys, one scene for the meeting.
-        write(Window { Harness(library: base, meetingSees: "custom-two") },
+        write(Window { Harness(library: base) },
               size: CGSize(width: 960, height: 1000), dark: dark, to: "scenes-\(tag)")
         // R48: a custom scene with its camera box selected (Shows and Delete under the canvas), and the same with none.
-        write(Window { Harness(library: base, selected: "custom-talk", secondInUse: true) },
+        write(Window { Harness(library: base, selected: "custom-talk") },
               size: CGSize(width: 960, height: 1050), dark: dark, to: "scene-none-\(tag)")
-        write(Window { Harness(library: base, selected: "custom-talk", secondInUse: true, box: "m") },
+        write(Window { Harness(library: base, selected: "custom-talk", box: "m") },
               size: CGSize(width: 960, height: 1050), dark: dark, to: "scene-chat-\(tag)")
         // Off: the strip and the editor are folded away, one line says what Off means.
         write(Window { Harness(library: base, on: false) },

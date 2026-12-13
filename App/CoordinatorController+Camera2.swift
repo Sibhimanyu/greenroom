@@ -6,8 +6,8 @@
 //  program only. It is never a Stage slot, never in the camera-switch list, never seen by `CameraDirector`, and
 //  never in what Zoom gets (`ChannelCompositor.cameraOnly`): the coordinator owns its own `CutoutPublisher`
 //  (background removal off, so no Vision runs) and hands each frame to `ProgramCompositor.offerCamera2`.
-//  It is open only while the live shot, or a shot preview in the open Studio panel, draws the camera2 role
-//  (`Camera2Rules.needsCamera2`), and it closes with the program (the meeting or the Record take ending) or when
+//  R49.1: it is the second camera of the one camera picture (two cameras). It is open only while the picture is Two and
+//  Zoom's picture or the program draws it (`CameraPictureRules.needsSecondCamera`), and it closes with the program (the meeting or the Record take ending) or when
 //  Camera 2 becomes None. The rules are pure (`Camera2Rules`); this file only does the opening and closing.
 //
 
@@ -85,17 +85,19 @@ extension CoordinatorController {
         }
     }
 
-    /// R36.2: what the meeting camera counts as right now. Sets the arrangement on the camera-only picture, says once
-    /// (log and toast in a meeting) when it falls back to Camera 1 alone, and returns the answer.
+    /// R49.1: what the camera picture counts as right now. Sets the arrangement on what Zoom gets and on the program
+    /// (the "My camera" box), says once (log and toast in a meeting) when Two falls back to One, and returns the answer.
     @discardableResult
-    func updateMeetingCamera(camera2Available: Bool) -> MeetingCameraRules.Resolved {
-        let resolved = MeetingCameraRules.resolve(saved: meetingCameraID, library: shotLibrary, camera2Available: camera2Available)
-        if let note = MeetingCameraRules.notice(old: meetingCamera.fallback, new: resolved.fallback) {
+    func updateCameraPicture(secondAvailable: Bool) -> CameraPictureRules.Resolved {
+        let mode = CameraModeRules.mode(autoSwitchOn: cameraDirectorSettings.enabled, arrangement: cameraArrangement)
+        let resolved = CameraPictureRules.resolve(mode: mode, arrangement: cameraArrangement, secondAvailable: secondAvailable)
+        if let note = CameraPictureRules.notice(old: cameraPicture.fallback, new: resolved.fallback) {
             log(note)
             if phase.isInMeeting { ToastController.show(note, kind: .info, dismissAfter: 8) }
         }
-        if resolved != meetingCamera { meetingCamera = resolved }
-        cameraOnlyCompositor?.setArrangement(resolved.plan.design)
+        if resolved != cameraPicture { cameraPicture = resolved }
+        cameraOnlyCompositor?.setArrangement(resolved.plan.arrangement)
+        program?.setArrangement(resolved.plan.arrangement)
         return resolved
     }
 
@@ -105,19 +107,16 @@ extension CoordinatorController {
     func syncCamera2() {
         syncWifiCamera()
         let uid = camera2UID.isEmpty ? nil : effectiveCamera2UID
-        let resolved = updateMeetingCamera(camera2Available: uid != nil)
+        let resolved = updateCameraPicture(secondAvailable: uid != nil)
         camera2Relay.set(program: program, meeting: cameraOnlyCompositor)
-        // R40.1: the follower runs only while a look with a following second-camera box can be drawn.
-        program?.setFollowSpeaker(uid != nil && shotLibrary.hasFollowingSecondCamera)
         // R42.2: where the phone's pictures go: the Stage while it is the main camera, else the second-camera relay.
         PhoneCameraFeed.shared.setRoute(PhoneCameraRules.route(mainIsPhone: phoneIsMainCamera, secondIsPhone: Camera2Rules.isWifiPhone(uid)))
         guard let uid else { reportWifiCameraInUse(false); stopCamera2(); return }
-        var previewed: [Shot] = []
-        if program != nil, directorPanelOpen {
-            previewed = (Camera2Rules.offeredBuiltIns(library: shotLibrary, chosen: true) + shotLibrary.panelDesigns).map { .design($0) }
-        }
-        let meetingNeeds = phase.isInMeeting && cameraOnlyCompositor != nil && MeetingCameraRules.needsCamera2(resolved.plan)
-        let programNeeds = program != nil && Camera2Rules.needsCamera2(chosen: true, live: shot, previewed: previewed)
+        // R49.1: the second camera is open while the picture is Two and something draws it: Zoom's picture in a
+        // meeting, or the program (every scene's "My camera" box).
+        let needs = CameraPictureRules.needsSecondCamera(resolved.plan)
+        let meetingNeeds = needs && phase.isInMeeting && cameraOnlyCompositor != nil
+        let programNeeds = needs && program != nil
         if Camera2Rules.isWifiPhone(uid) {
             // R39: no capture device to open; the phone's pictures arrive through `camera2Relay`.
             if camera2Capture != nil { stopCamera2() }
@@ -203,3 +202,32 @@ extension CoordinatorController {
         if second != (now.second ?? "") || (second.isEmpty && !camera2UID.isEmpty) { pickCamera2(second) }
     }
 }
+
+// MARK: The camera picture's mode, shared by Home's pop-out and Settings > Devices (R49.3)
+
+extension CoordinatorController {
+    /// The saved settings as the mode rules read them.
+    var cameraModeState: CameraModeRules.State {
+        CameraModeRules.State(main: sceneCameraUIDs(limit: 1).first, second: camera2UID, switchList: cameraDirectorSettings.cameraUIDs,
+                              arrangement: cameraArrangement)
+    }
+
+    /// R45.5, R49.1: the mode as saved.
+    var cameraMode: CameraMode { CameraModeRules.mode(autoSwitchOn: cameraDirectorSettings.enabled, arrangement: cameraArrangement) }
+
+    /// R45.5: writes what a mode or a pick says, in one go: the switch list and auto-switch, the slots (R36.1: never the
+    /// same camera in both) and the arrangement (R49.1); changes apply live.
+    func applyCameraChange(_ change: CameraModeRules.Change) {
+        var next = cameraDirectorSettings
+        next.enabled = change.autoSwitchOn
+        next.cameraUIDs = change.cameraUIDs
+        cameraDirectorSettings = next
+        if let first = change.cameraUIDs.first { camera1Picked(first) }
+        if let second = change.camera2UID { pickCamera2(second) }
+        if cameraArrangement != change.arrangement { cameraArrangement = change.arrangement }
+        // Choosing a camera is asking for it: if this meeting has the camera off, that goes back to what everyone sees.
+        turnCameraOnFromHome()
+        previewCamerasChanged()
+    }
+}
+

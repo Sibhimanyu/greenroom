@@ -49,22 +49,4 @@ enum Camera2Rules {
         let ok = choiceIDs(available: available, main: main, switchList: switchList, switchEnabled: switchEnabled)
         return ok.contains(saved) ? saved : nil
     }
-
-    /// R34.5: the built-in Camera 2 shots (an edited copy where the owner made one), offered only while a Camera 2
-    /// is chosen.
-    static func offeredBuiltIns(library: ShotLibrary, chosen: Bool) -> [ShotDesign] {
-        guard chosen else { return [] }
-        return ShotBuiltIns.camera2IDs.compactMap { library.design($0) }
-    }
-
-    /// R34.5: whether a shot may be cut to. A shot with a Camera 2 box needs a Camera 2 (it would only fall back
-    /// to My stage otherwise).
-    static func isOffered(_ shot: Shot, chosen: Bool) -> Bool { chosen || !shot.usesCamera2 }
-
-    /// R34.6: the camera is open only while a Camera 2 is chosen and the live shot, or a shot whose preview is
-    /// showing (`previewed`; empty with the panel closed), draws the camera2 role.
-    static func needsCamera2(chosen: Bool, live: Shot, previewed: [Shot]) -> Bool {
-        guard chosen else { return false }
-        return live.usesCamera2 || previewed.contains { $0.usesCamera2 }
-    }
 }

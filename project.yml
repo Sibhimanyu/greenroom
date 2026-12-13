@@ -261,7 +261,7 @@ targets:
       - path: App/Stage/PhoneCameraRules.swift
       - path: App/Stage/CameraModeRules.swift
       - path: App/Stage/CameraSourceRules.swift
-      - path: App/Stage/MeetingCameraRules.swift
+      - path: App/Stage/CameraPictureRules.swift
       - path: App/Stage/StudioPageRules.swift
       - path: App/Stage/RecordModeRules.swift
       - path: App/WifiCam/WifiCamWire.swift

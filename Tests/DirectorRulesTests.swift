@@ -15,7 +15,7 @@ final class DirectorRulesTests: XCTestCase {
         XCTAssertEqual(Shot.shareAndCamera(personID: nil, corner: .bottomRight, widthFraction: 0.25).label, "Share + camera")
         XCTAssertEqual(Shot.sideBySide(1, 2).label, "Side by side")
         XCTAssertEqual(Shot.everyone.label, "Everyone")
-        XCTAssertEqual(Shot.myStage.label, "My stage")
+        XCTAssertEqual(Shot.myStage.label, "Me")
         XCTAssertEqual(Shot.activeSpeaker.key, 1)
         XCTAssertEqual(Shot.myStage.key, 6)
     }

@@ -55,8 +55,7 @@ struct StudioSettingsTab: View {
             reactionsOn: Binding(get: { coordinator.overlaySettings.reactionsOn },
                                  set: { coordinator.overlaySettings = RecordLiteRules.settingReactions($0, from: coordinator.overlaySettings) }),
             moderate: { showModeration = true },
-            looks: LookGalleryRules.cards(library: library, startsHere: startsHere, meetingSees: nil,
-                                          secondCameraInUse: coordinator.studioCameraSlots.second != nil, othersInMeeting: othersInMeeting),
+            looks: LookGalleryRules.cards(library: library, startsHere: startsHere, othersInMeeting: othersInMeeting),
             library: library,
             selectedID: startsHere,
             resetMessage: StudioSwitchRules.resetMessage(customCount: library.saved.filter { !ShotBuiltIns.isBuiltIn($0.id) }.count,
@@ -138,7 +137,7 @@ struct StudioSettingsTab: View {
     /// R41.3: "+ New scene": a custom scene with one camera box, saved at once, selected (so its editor opens).
     private func newLook() {
         var draft = ShotEditorRules.newDraft(existingNames: library.all.map(\.name))
-        draft = ShotEditorRules.adding(.camera1, to: draft).design
+        draft = ShotEditorRules.adding(.myCamera, to: draft).design
         change("New Scene") { $0.save(draft) }
         coordinator.startRecordingsHere(draft.id)
     }

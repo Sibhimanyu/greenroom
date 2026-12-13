@@ -18,19 +18,17 @@ import Foundation
 
 /// R33.1: what a box shows. A role is filled by whoever has it at the moment.
 enum ShotRole: String, Codable, CaseIterable, Equatable {
-    /// R36.1: Camera 1, the main camera (it was `me`, "My camera"; a saved design that says "me" still decodes).
-    case camera1
+    /// R49.2: "My camera": the one camera picture built in the camera settings (one camera, two, or auto-switch, with
+    /// its look). Designs saved with "me", "camera1" or "camera2" decode to it (`ShotDesign` then drops the extra box).
+    case myCamera
     case activeSpeaker, secondSpeaker, sharer, share, myScreen, everyoneGrid, chat, reactions
-    /// R34, R36: the second camera slot (an iPhone, a wifi camera app, a USB webcam).
-    case camera2
 
-    /// The old name of `camera1` (R36.1), for code and tests that still say it.
-    static let me = ShotRole.camera1
+    /// R49.2: the names the camera roles had before there was one camera picture.
+    static let legacyCameraNames: Set<String> = ["me", "camera1", "camera2"]
 
     init(from decoder: Decoder) throws {
         let raw = try decoder.singleValueContainer().decode(String.self)
-        // R36.1: designs saved before the rename say "me".
-        guard let role = ShotRole(rawValue: raw == "me" ? "camera1" : raw) else {
+        guard let role = ShotRole(rawValue: Self.legacyCameraNames.contains(raw) ? "myCamera" : raw) else {
             throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown shot role \(raw)"))
         }
         self = role
@@ -38,40 +36,35 @@ enum ShotRole: String, Codable, CaseIterable, Equatable {
 
     var title: String {
         switch self {
-        case .camera1: return "Main camera"
+        case .myCamera: return "My camera"
         case .activeSpeaker: return "Active speaker"
         case .secondSpeaker: return "Second speaker"
         case .sharer: return "Sharer's camera"
         case .share: return "Shared screen"
-        case .myScreen: return "My stage"
+        case .myScreen: return "Me"
         case .everyoneGrid: return "Everyone"
         case .chat: return "Chat"
         case .reactions: return "Reactions"
-        case .camera2: return "Second camera"
         }
     }
 
     /// One plain line for the role menu and the inspector.
     var detail: String {
         switch self {
-        case .camera1: return "Your main camera."
+        case .myCamera: return "Your camera picture, as set in Settings > Devices."
         case .activeSpeaker: return "Whoever is speaking now."
         case .secondSpeaker: return "The last other person who spoke."
         case .sharer: return "The camera of whoever is sharing."
         case .share: return "The shared screen, yours or theirs."
-        case .myScreen: return "My stage: your own screen and camera as you set them."
+        case .myScreen: return "Me: your own screen and camera, with you in the corner while you share."
         case .everyoneGrid: return "Everyone with a camera on, as a grid."
         case .chat: return "The chat, in a window."
         case .reactions: return "Reactions floating up."
-        case .camera2: return "Your second camera (pick it in Settings > Devices)."
         }
     }
 
-    /// R36.2: a camera slot. A design with only these boxes can be the meeting camera.
-    var isCameraRole: Bool { self == .camera1 || self == .camera2 }
-
     /// R36.3: a role that has something to show with no meeting (the people, the share and the overlays need one).
-    var existsWithoutMeeting: Bool { self == .camera1 || self == .camera2 || self == .myScreen }
+    var existsWithoutMeeting: Bool { self == .myCamera || self == .myScreen }
 
     /// Chat and reactions are drawn on top; they are not pictures and never keep a shot from falling back to My stage.
     var isOverlay: Bool { self == .chat || self == .reactions }
@@ -132,13 +125,9 @@ struct ShotBox: Codable, Equatable, Identifiable {
     var fit: ShotFit
     /// The person's name on a small plate at the box's foot.
     var nameChip = false
-    /// R40.1: on a second-camera box, the picture is cropped to the person on stage and follows them. nil (never
-    /// false) when off, so a saved look from before this option decodes and compares the same.
-    var followSpeaker: Bool?
-    var follows: Bool { followSpeaker == true }
 
     init(id: String = UUID().uuidString, role: ShotRole, rect: UnitRect, radius: Double = 0, border: Bool = false,
-         fit: ShotFit? = nil, nameChip: Bool = false, followSpeaker: Bool? = nil) {
+         fit: ShotFit? = nil, nameChip: Bool = false) {
         self.id = id
         self.role = role
         self.rect = rect
@@ -146,7 +135,6 @@ struct ShotBox: Codable, Equatable, Identifiable {
         self.border = border
         self.fit = fit ?? role.defaultFit
         self.nameChip = nameChip
-        self.followSpeaker = followSpeaker
     }
 
     /// The smallest a box may be, as a fraction of the canvas (about 115 x 65 px of the 1920 x 1080 program).
@@ -183,9 +171,6 @@ struct ShotDesign: Codable, Equatable, Identifiable {
         self.locked = locked
     }
 
-    /// R36.2: only camera boxes (Camera 1, Camera 2), at least one: this arrangement can be the meeting camera.
-    var isForMeeting: Bool { !boxes.isEmpty && boxes.allSatisfy { $0.role.isCameraRole } }
-
     /// R36.3: every picture box has a role that exists with no meeting (an overlay box is ignored: Record mode hides
     /// overlays), and there is at least one picture box.
     var isForRecordMode: Bool {
@@ -198,14 +183,49 @@ struct ShotDesign: Codable, Equatable, Identifiable {
     static let emptyHint = "Add a box to make a scene. Use + to choose what it shows."
 }
 
+// MARK: Saved designs from before the camera picture (R49.2)
+
+extension ShotDesign {
+    private struct RawBoxRole: Decodable { var role: String }
+    private enum Keys: String, CodingKey { case id, name, boxes, background, locked }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        let boxes = try c.decode([ShotBox].self, forKey: .boxes)
+        let raw = try c.decode([RawBoxRole].self, forKey: .boxes).map(\.role)
+        self.init(id: try c.decode(String.self, forKey: .id), name: try c.decode(String.self, forKey: .name),
+                  boxes: Self.migratedBoxes(boxes, rawRoles: raw),
+                  background: try c.decodeIfPresent(ShotBackground.self, forKey: .background) ?? ShotBackground(),
+                  locked: try c.decodeIfPresent(Bool.self, forKey: .locked) ?? false)
+    }
+
+    /// R49.2: the two camera roles became one "My camera". Main camera boxes become it; second-camera boxes are
+    /// removed, except that a design with only second-camera boxes keeps its first one as My camera. Only one My
+    /// camera box is kept. `rawRoles` are the role names as saved, in the same order as `boxes`.
+    static func migratedBoxes(_ boxes: [ShotBox], rawRoles: [String]) -> [ShotBox] {
+        guard rawRoles.count == boxes.count else { return boxes }
+        let hasMain = rawRoles.contains { $0 != "camera2" && ShotRole.legacyCameraNames.union(["myCamera"]).contains($0) }
+        var out: [ShotBox] = []
+        var haveCamera = false
+        for (box, raw) in zip(boxes, rawRoles) {
+            if box.role == .myCamera {
+                if raw == "camera2" && hasMain { continue }
+                if haveCamera { continue }
+                haveCamera = true
+            }
+            out.append(box)
+        }
+        return out
+    }
+}
+
 // MARK: Built-ins
 
 enum ShotBuiltIns {
     static let activeSpeakerID = "activeSpeaker", everyoneID = "everyone", myStageID = "myStage"
     static let shareCameraID = "shareCamera", sideBySideID = "sideBySide"
-    /// R34.5: offered only while a Camera 2 is chosen (`Camera2Rules`).
-    static let meAndCamera2ID = "meAndCamera2", camera2ID = "camera2"
-    static let camera2IDs: [String] = [meAndCamera2ID, camera2ID]
+    /// R49.2: the two-camera built-ins went with the second camera box; a saved copy of either is dropped on load.
+    static let removedIDs: Set<String> = ["meAndCamera2", "camera2"]
 
     /// The three that keep keys 1, 2 and 3 and have their own tile (R30.5); an edit of one replaces that tile.
     static let pinned: [String] = [activeSpeakerID, everyoneID, myStageID]
@@ -217,7 +237,7 @@ enum ShotBuiltIns {
                    boxes: [ShotBox(id: "activeSpeaker-1", role: .activeSpeaker, rect: full)], locked: true),
         ShotDesign(id: everyoneID, name: "Everyone",
                    boxes: [ShotBox(id: "everyone-1", role: .everyoneGrid, rect: full)], locked: true),
-        ShotDesign(id: myStageID, name: "My stage",
+        ShotDesign(id: myStageID, name: "Me",
                    boxes: [ShotBox(id: "myStage-1", role: .myScreen, rect: full)], locked: true),
         ShotDesign(id: shareCameraID, name: "Share + camera",
                    boxes: [ShotBox(id: "shareCamera-1", role: .share, rect: full),
@@ -228,12 +248,6 @@ enum ShotBuiltIns {
                    boxes: [ShotBox(id: "sideBySide-1", role: .activeSpeaker, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1), nameChip: true),
                            ShotBox(id: "sideBySide-2", role: .secondSpeaker, rect: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1), nameChip: true)],
                    locked: true),
-        ShotDesign(id: meAndCamera2ID, name: "Two cameras",
-                   boxes: [ShotBox(id: "meAndCamera2-1", role: .camera1, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1)),
-                           ShotBox(id: "meAndCamera2-2", role: .camera2, rect: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1), followSpeaker: true)],
-                   locked: true),
-        ShotDesign(id: camera2ID, name: "Second camera",
-                   boxes: [ShotBox(id: "camera2-1", role: .camera2, rect: full, followSpeaker: true)], locked: true),
     ]
 
     static func design(_ id: String) -> ShotDesign? { all.first { $0.id == id } }
@@ -252,11 +266,11 @@ struct ShotLibrary: Equatable {
 
     /// R38.1: the two built-ins were once called "Me + Camera 2" and "Camera 2". A built-in cannot be renamed, so a saved
     /// copy still carrying an old default name was never renamed by the owner: it takes the new name on load.
-    static let legacyBuiltInNames: [String: String] = [ShotBuiltIns.meAndCamera2ID: "Me + Camera 2", ShotBuiltIns.camera2ID: "Camera 2"]
+    static let legacyBuiltInNames: [String: String] = [ShotBuiltIns.myStageID: "My stage"]
 
     init(saved: [ShotDesign] = [], order: [String] = []) {
         self.order = order
-        self.saved = saved.map { d in
+        self.saved = saved.filter { !ShotBuiltIns.removedIDs.contains($0.id) }.map { d in
             var d = d
             if let old = Self.legacyBuiltInNames[d.id], d.name == old, let now = ShotBuiltIns.design(d.id)?.name { d.name = now }
             // R48.3: a scene saved with its own colours, radii or borders comes out standard.
@@ -292,8 +306,6 @@ struct ShotLibrary: Equatable {
     }
 
     func design(_ id: String) -> ShotDesign? { all.first { $0.id == id } }
-    /// R40.1: some look has a second-camera box that follows the speaker.
-    var hasFollowingSecondCamera: Bool { all.contains { $0.boxes.contains { $0.role == .camera2 && $0.follows } } }
 
     /// R33.2: this built-in has an edited copy ("Reset to default" undoes it).
     func isEdited(_ id: String) -> Bool { ShotBuiltIns.isBuiltIn(id) && saved.contains { $0.id == id } }
@@ -356,7 +368,7 @@ struct ShotLibrary: Equatable {
     /// rules (R32.2 applies to them too).
     var panelDesigns: [ShotDesign] {
         all.filter { d in
-            !ShotBuiltIns.pinned.contains(d.id) && !ShotBuiltIns.camera2IDs.contains(d.id) && (!ShotBuiltIns.isBuiltIn(d.id) || isEdited(d.id))
+            !ShotBuiltIns.pinned.contains(d.id) && (!ShotBuiltIns.isBuiltIn(d.id) || isEdited(d.id))
         }
     }
 
@@ -410,8 +422,6 @@ struct ResolvedBox: Equatable {
     let border: Bool
     let fit: ShotFit
     let nameChip: Bool
-    /// R40.1: a second-camera box that follows the speaker.
-    var followsSpeaker = false
 }
 
 struct ResolvedShot: Equatable {
@@ -436,8 +446,7 @@ enum ShotDesignRules {
             let rect = CGRect(x: box.rect.x * program.width, y: box.rect.y * program.height,
                               width: box.rect.w * program.width, height: box.rect.h * program.height)
             out.append(ResolvedBox(id: box.id, role: box.role, sources: sources, rect: rect, radius: box.radius,
-                                   border: box.border, fit: box.fit, nameChip: box.nameChip,
-                                   followsSpeaker: box.role == .camera2 && box.follows))
+                                   border: box.border, fit: box.fit, nameChip: box.nameChip))
         }
         var fellBack = false
         if !out.contains(where: { !$0.role.isOverlay }) {
@@ -452,7 +461,7 @@ enum ShotDesignRules {
     /// The pictures a role has right now; empty when the role is empty.
     static func sources(for role: ShotRole, _ s: DirectorSources) -> [ProgramSource] {
         switch role {
-        case .camera1:
+        case .myCamera:
             return s.ownerCameraOn ? [.ownerCamera] : []
         case .activeSpeaker:
             return activeSource(s).map { [$0] } ?? []
@@ -473,8 +482,6 @@ enum ShotDesignRules {
             if s.ownerCameraOn { list.append(.ownerCamera) }
             list += s.people.map { .person($0) }
             return Array(list.prefix(DirectorRules.maxGridCells))
-        case .camera2:
-            return s.camera2On ? [.camera2] : []
         case .chat:
             return s.chatOn ? [.stage] : []
         case .reactions:

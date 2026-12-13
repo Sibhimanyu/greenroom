@@ -77,7 +77,7 @@ struct SettingsView: View {
 
             StudioSettingsTab()
                 .settingsPageClip()
-                .tabItem { Label("Scenes", systemImage: "film") }
+                .tabItem { Label("Recording", systemImage: "film") }
                 .tag("studio")
 
             ShortcutsSettingsTab()

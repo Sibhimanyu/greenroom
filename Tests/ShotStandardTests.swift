@@ -30,7 +30,7 @@ final class ShotStandardTests: XCTestCase {
     // Spec: studio-recording R48.3
     func testSavingNormalizesToo() {
         var lib = ShotLibrary()
-        lib.save(ShotDesign(id: "custom-y", name: "Y", boxes: [ShotBox(id: "a", role: .camera1, rect: rect(0.2, 0.2, 0.3, 0.3), radius: 0.9, border: false)],
+        lib.save(ShotDesign(id: "custom-y", name: "Y", boxes: [ShotBox(id: "a", role: .myCamera, rect: rect(0.2, 0.2, 0.3, 0.3), radius: 0.9, border: false)],
                             background: ShotBackground(kind: .blurOfShare, colour: .body)))
         XCTAssertTrue(ShotStandard.isStandard(lib.design("custom-y")!))
         XCTAssertEqual(lib.design("custom-y")!.boxes[0].radius, ShotStandard.radius)
@@ -39,7 +39,7 @@ final class ShotStandardTests: XCTestCase {
     // Spec: studio-recording R48.1
     func testStackingIsAutomaticScreensThenPeopleThenOverlays() {
         let d = ShotDesign(name: "S", boxes: [ShotBox(id: "chat", role: .chat, rect: rect(0, 0, 0.3, 0.3)),
-                                              ShotBox(id: "cam", role: .camera1, rect: rect(0.5, 0.5, 0.3, 0.3)),
+                                              ShotBox(id: "cam", role: .myCamera, rect: rect(0.5, 0.5, 0.3, 0.3)),
                                               ShotBox(id: "share", role: .share, rect: rect(0, 0, 1, 1)),
                                               ShotBox(id: "spk", role: .activeSpeaker, rect: rect(0.1, 0.5, 0.3, 0.3)),
                                               ShotBox(id: "react", role: .reactions, rect: rect(0.8, 0, 0.2, 0.4))])
@@ -48,21 +48,12 @@ final class ShotStandardTests: XCTestCase {
 
     // Spec: studio-recording R48.3
     func testFlushBoxesAreSquareAndInnerBoxesAreRoundedWithABorder() {
-        let flush = ShotStandard.normalized(ShotBox(role: .camera1, rect: rect(0, 0, 0.5, 1)))
+        let flush = ShotStandard.normalized(ShotBox(role: .myCamera, rect: rect(0, 0, 0.5, 1)))
         XCTAssertEqual(flush.radius, 0); XCTAssertFalse(flush.border)
-        let inner = ShotStandard.normalized(ShotBox(role: .camera1, rect: rect(0.1, 0.1, 0.4, 0.4)))
+        let inner = ShotStandard.normalized(ShotBox(role: .myCamera, rect: rect(0.1, 0.1, 0.4, 0.4)))
         XCTAssertEqual(inner.radius, ShotStandard.radius); XCTAssertTrue(inner.border)
         let overlay = ShotStandard.normalized(ShotBox(role: .chat, rect: rect(0.1, 0.1, 0.3, 0.3), radius: 1, border: true))
         XCTAssertEqual(overlay.radius, 0); XCTAssertFalse(overlay.border)
-    }
-
-    // Spec: studio-recording R48.2
-    func testASecondCameraAlwaysFollowsTheSpeaker() {
-        let d = ShotStandard.normalized(ShotDesign(name: "C", boxes: [ShotBox(role: .camera2, rect: rect(0.1, 0.1, 0.4, 0.4)),
-                                                                    ShotBox(role: .camera1, rect: rect(0.5, 0.1, 0.4, 0.4), followSpeaker: true)]))
-        XCTAssertTrue(d.boxes.first { $0.role == .camera2 }!.follows)
-        XCTAssertFalse(d.boxes.first { $0.role == .camera1 }!.follows)
-        XCTAssertTrue(ShotLibrary().hasFollowingSecondCamera, "the built-in second-camera scenes follow")
     }
 
     // Spec: studio-recording R48.6

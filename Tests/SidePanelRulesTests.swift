@@ -86,10 +86,10 @@ final class SidePanelRulesTests: XCTestCase {
     func testTitles() {
         XCTAssertEqual(R.title(.chat, people: 4), "Chat")
         XCTAssertEqual(R.title(.people, people: 4), "Participants (4)")
-        XCTAssertEqual(R.title(.shots, people: 4), "Scenes")
+        XCTAssertEqual(R.title(.shots, people: 4), "Recording")
         XCTAssertEqual(R.title(.notes, people: 4), "Notes")
         XCTAssertEqual(R.windowTitle(.people), "Participants")
-        XCTAssertEqual(R.windowTitle(.shots), "Scenes")
+        XCTAssertEqual(R.windowTitle(.shots), "Recording")
         XCTAssertEqual(R.popOutLabel, "Pop out")
         XCTAssertEqual(R.backLabel, "Back to the side")
     }

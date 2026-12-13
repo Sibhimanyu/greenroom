@@ -1808,16 +1808,17 @@ final class CoordinatorController: ObservableObject {
     var camera2Capture: CutoutPublisher?
     /// R36.2: where Camera 2's frames go (the program and the meeting camera); safe to call from the capture queue.
     let camera2Relay = Camera2Relay()
-    /// R36.2: the meeting camera: empty is Camera 1 alone, else the id of a camera-only shot (Settings > Studio).
-    @Published var meetingCameraID: String = SavedSettings.meetingCameraDesignID.defaultValue {
+    /// R49.1: how two cameras sit in the camera picture; nil means the picture is not Two (One camera, or Auto-switch).
+    @Published var cameraArrangement: CameraArrangement? = nil {
         didSet {
-            guard oldValue != meetingCameraID else { return }
-            SavedSettings.meetingCameraDesignID.save(meetingCameraID, to: defaults)
+            guard oldValue != cameraArrangement else { return }
+            SavedSettings.cameraArrangement.save(cameraArrangement?.rawValue ?? "", to: defaults)
             syncCamera2()
         }
     }
-    /// R36.2: what the meeting camera counts as right now, and the one line when it fell back to Camera 1 alone.
-    @Published var meetingCamera = MeetingCameraRules.Resolved(plan: .camera1Alone, fallback: nil)
+    /// R49.1: what the camera picture counts as right now (what Zoom gets, what "My camera" draws), and the one line
+    /// when Two fell back to One.
+    @Published var cameraPicture = CameraPictureRules.Resolved(plan: .one, fallback: nil)
     /// R36.1: the line after a pick changed the other slot ("... Camera 2 is now None"); shown by the pop-out, cleared on the next pick.
     @Published var cameraSlotNotice: String?
     /// R39: Camera 2 as a phone over wifi (CoordinatorController+WifiCamera.swift).
@@ -1896,7 +1897,11 @@ final class CoordinatorController: ObservableObject {
         startingShot = SavedSettings.startingShot.load(from: defaults)
         startingLookID = SavedSettings.startingLookID.load(from: defaults)
         camera2UID = SavedSettings.camera2UID.load(from: defaults)
-        meetingCameraID = SavedSettings.meetingCameraDesignID.load(from: defaults)
+        // R49.1: the old meeting camera (a scene id) becomes the arrangement; the old key is cleared once migrated.
+        let migrated = CameraPictureRules.migratedArrangement(saved: SavedSettings.cameraArrangement.load(from: defaults),
+                                                              oldMeetingCameraID: SavedSettings.meetingCameraDesignID.load(from: defaults))
+        cameraArrangement = CameraPictureRules.arrangement(saved: migrated)
+        if SavedSettings.meetingCameraDesignID.load(from: defaults) != "" { SavedSettings.meetingCameraDesignID.save("", to: defaults) }
         studioOn = SavedSettings.studioOn.load(from: defaults)
         shotLibrary = ShotLibrary(saved: SavedSettings.shotDesigns.load(from: defaults), order: SavedSettings.lookOrder.load(from: defaults))
         let savedChatOn = OverlaySettings.migratedChatOn(savedStyle: SavedSettings.overlayChatStyle.load(from: defaults))

@@ -245,10 +245,7 @@ struct DevicesCameraSection: View {
                 canAim: !coordinator.stageLive,
                 toggleCut: toggleCut,
                 aim: { coordinator.aimCamera(uid: $0) }) {
-                    if PhoneCameraRules.showsFacingSwitch(sources: sources) {
-                        FacingSwitchContent(enabled: settings.enabled, dwell: settings.dwellSeconds, transition: settings.transition,
-                                            reading: reading, note: switchingNote, liveDetail: { liveDetail })
-                    }
+                    picture
                 }
         }
         .onAppear(perform: refresh)
@@ -270,6 +267,53 @@ struct DevicesCameraSection: View {
                 .onAppear { idsAtOpen = Set(coordinator.wifiCamera.state.devices.map(\.id)); coordinator.wifiCamera.pairing = true; coordinator.syncWifiCamera() }
                 .onDisappear { coordinator.wifiCamera.pairing = false; coordinator.syncWifiCamera() }
         }
+    }
+
+    // MARK: The camera picture (R49.3)
+
+    private var livePhones: Set<String> { coordinator.wifiCamera.liveUID.map { [$0] } ?? [] }
+    private var pictureState: CameraModeRules.State { coordinator.cameraModeState }
+
+    private func pictureMissingName(_ uid: String) -> String? {
+        Camera2Rules.isWifiPhone(uid) ? "Phone" : LocalDeviceResolver.cameraName(uid: uid)
+    }
+
+    private func picturePicker(_ pair: (first: String, second: String), slot: Int, mode: CameraMode, usable: [CameraSource]) -> CameraModeRules.Picker {
+        let selected = slot == 0 ? pair.first : pair.second
+        let other = slot == 0 ? pair.second : pair.first
+        return CameraModeRules.picker(sources: usable, selected: selected, other: other, deviceOnly: mode == .auto,
+                                      missingName: pictureMissingName(selected))
+    }
+
+    /// R49.3: the one camera picture: mode, pickers, arrangement, auto-switch, then Background and Mirror.
+    @ViewBuilder private var picture: some View {
+        let state = pictureState
+        let mode = coordinator.cameraMode
+        let usable = CameraModeRules.usable(CameraInUseRules.listable(sources, livePhoneIDs: livePhones),
+                                            inUse: CameraModeRules.inUse(mode: mode, state: state))
+        let pair = CameraModeRules.pair(mode: mode, state: state)
+        CameraPictureContent(
+            modes: CameraModeRules.available(usable: usable, saved: mode), mode: mode, arrangement: coordinator.cameraArrangement,
+            first: picturePicker(pair, slot: 0, mode: mode, usable: usable), second: picturePicker(pair, slot: 1, mode: mode, usable: usable),
+            fallback: CameraPictureRules.sentence(coordinator.cameraPicture.fallback),
+            setMode: { coordinator.applyCameraChange(CameraModeRules.change(to: $0, state: state, usable: usable)); refresh() },
+            pickFirst: { pictureTap($0, slot: 0, mode: mode) },
+            pickSecond: { pictureTap($0, slot: 1, mode: mode) },
+            setArrangement: { coordinator.cameraArrangement = $0 },
+            look: CameraLookModel(background: $coordinator.cameraBackground, backgroundImage: $coordinator.cameraBackgroundImage,
+                                  removal: $coordinator.backgroundRemoval, mirror: $coordinator.cameraMirror,
+                                  chooseImage: { coordinator.chooseCameraBackgroundImage() })) {
+            FacingSwitchContent(enabled: settings.enabled, dwell: settings.dwellSeconds, transition: settings.transition,
+                                reading: reading, note: switchingNote, liveDetail: { liveDetail })
+        }
+    }
+
+    private func pictureTap(_ uid: String, slot: Int, mode: CameraMode) {
+        switch CameraModeRules.tap(uid, slot: slot, mode: mode, state: pictureState) {
+        case .cameraOff: coordinator.setLiveCameraState(.off)
+        case .change(let change): coordinator.applyCameraChange(change)
+        }
+        refresh()
     }
 
     /// R47.1: the saved main or second camera when it is a paired device that is away.

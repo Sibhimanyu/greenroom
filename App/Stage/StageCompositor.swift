@@ -831,7 +831,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
             time: stamp, screen: screen?.image, screenSeq: screen?.seq ?? 0,
             marks: screen != nil ? marks : nil,
             camera: camera?.raw, cameraPTS: camera?.pts.isValid == true ? camera?.pts : nil,
-            mask: camera?.mask, scene: layerScene))
+            mask: camera?.mask, scene: layerScene, cameraLook: camera?.background))
     }
 
     private func pushStatus(_ snap: StageInputBoard.Snapshot, now: TimeInterval) {

@@ -127,12 +127,12 @@ struct CameraBackgroundControl: View {
             GreenroomSegmented("Background", selection: $mode.animatedCollapse(),
                                options: [CameraBackground.normal, .blur, .image]) { option in
                 switch option {
-                case .normal: Text("Normal")
+                case .normal: Text("None")
                 case .blur: Text("Blur")
                 case .image: Text("Image")
                 }
             }
-            .help("Normal shows your room. Blur softens everything but you. Image puts a picture behind you.")
+            .help("None shows your room. Blur softens everything but you. Image puts a picture behind you.")
 
             Collapsible(hidden: mode != .image) {
                 BackgroundImageRow(selection: $image, choose: choose)

@@ -8,7 +8,7 @@
 //  sees", the dimmed note on a look that needs something you do not have right now, and the right-click menu of a
 //  look. UI words say look, never shot, and main / second camera, never Camera 1 / Camera 2. Internally the main
 //  camera is R36's slot 1 and the second camera is slot 2. Foundation only (with ShotDesign, DirectorRules,
-//  CameraSourceRules, MeetingCameraRules, StudioStartRules); the tests compile this file as it is.
+//  CameraSourceRules, CameraPictureRules, StudioStartRules); the tests compile this file as it is.
 //
 
 import Foundation
@@ -73,7 +73,7 @@ enum CameraCardRules {
         switch connected {
         case 0: return "No camera connected."
         case 1: return nil
-        default: return "Pick up to two. The meeting sees your main camera unless a scene says otherwise."
+        default: return "Pick up to two. They make the one camera picture below."
         }
     }
 
@@ -148,10 +148,6 @@ enum CameraCardRules {
     static func replaceTitle(newName: String) -> String { "Use \(newName) instead of\u{2026}" }
     static func replaceRowRole(isMain: Bool) -> String { isMain ? "Main camera" : "Second camera" }
 
-    /// A saved second camera that is no longer connected (card gone) counts as nothing in use (R36.1 does the same
-    /// for the slot itself); this is the words for the look that needed it.
-    static let missingSecondNote = "Needs a second camera"
-
     /// R38.7: how to word a camera's name in places that must say which slot it fills ("MacBook camera (main)").
     static func nameWithRole(_ name: String, use: CameraUse) -> String {
         switch use {
@@ -166,9 +162,9 @@ enum CameraCardRules {
 
 /// R38.3: a badge on a look card.
 enum LookBadge: Equatable {
-    case startsHere, meetingSees
+    case startsHere
 
-    var title: String { self == .startsHere ? "Starts here" : "Meeting sees this" }
+    var title: String { "Starts here" }
 }
 
 /// R38.3: what the right-click menu of a look can do.
@@ -203,25 +199,13 @@ enum LookGalleryRules {
         return StartingLookRules.builtInID(startingShot)
     }
 
-    /// R38.3: "Meeting sees this" is on at most one look: the saved one, only while it still exists and is made of cameras
-    /// only. None means the meeting sees the main camera alone.
-    static func meetingSeesID(saved: String, library: ShotLibrary) -> String? {
-        guard !saved.isEmpty, let d = library.design(saved), d.isForMeeting else { return nil }
-        return saved
-    }
-
-    /// R38.3: a look is eligible for the meeting when it is made of cameras only.
-    static func canShowToMeeting(_ design: ShotDesign) -> Bool { design.isForMeeting }
-    static let notForMeetingReason = "Only scenes made of cameras can go to the meeting."
-
     /// R38.3: the roles that need other people in a meeting.
     private static let peopleRoles: Set<ShotRole> = [.activeSpeaker, .secondSpeaker, .everyoneGrid]
 
-    /// R38.3: the dimmed note on a look that needs something you do not have right now. A second camera that is not in
-    /// use wins; people are only asked for in a live meeting with nobody else there (`othersInMeeting` nil: no meeting,
-    /// nothing said, since the look is fine then).
-    static func note(for design: ShotDesign, secondCameraInUse: Bool, othersInMeeting: Int?) -> String? {
-        if !secondCameraInUse, design.boxes.contains(where: { $0.role == .camera2 }) { return CameraCardRules.missingSecondNote }
+    /// R38.3: the dimmed note on a look that needs something you do not have right now: people, only in a live meeting
+    /// with nobody else there (`othersInMeeting` nil: no meeting, nothing said, since the look is fine then). R49: scenes
+    /// no longer need a second camera (My camera is the one picture).
+    static func note(for design: ShotDesign, othersInMeeting: Int?) -> String? {
         if let others = othersInMeeting, others == 0, design.boxes.contains(where: { peopleRoles.contains($0.role) }) {
             return "Needs someone else in the meeting"
         }
@@ -229,14 +213,12 @@ enum LookGalleryRules {
     }
 
     /// R38.3: the gallery, in library order (built-ins, then custom looks); it wraps and the page scrolls.
-    static func cards(library: ShotLibrary, startsHere: String, meetingSees: String?,
-                      secondCameraInUse: Bool, othersInMeeting: Int?) -> [LookCard] {
+    static func cards(library: ShotLibrary, startsHere: String, othersInMeeting: Int?) -> [LookCard] {
         library.all.map { d in
             var badges: [LookBadge] = []
             if d.id == startsHere { badges.append(.startsHere) }
-            if d.id == meetingSees { badges.append(.meetingSees) }
             return LookCard(id: d.id, name: d.name, badges: badges,
-                            note: note(for: d, secondCameraInUse: secondCameraInUse, othersInMeeting: othersInMeeting),
+                            note: note(for: d, othersInMeeting: othersInMeeting),
                             isEdited: library.isEdited(d.id), key: SceneKeyRules.key(of: d.id, in: library))
         }
     }
@@ -265,7 +247,7 @@ enum LookGalleryRules {
     }
 
     /// R41.3: under the strip.
-    static let hint = "Click a scene to make it the one a recording starts on. The number keys switch scenes in the Scenes panel."
+    static let hint = "Click a scene to make it the one a recording starts on. The number keys switch scenes in the Recording panel."
 }
 
 // MARK: The starting look
@@ -345,11 +327,11 @@ enum StudioSwitchRules {
     static let sectionHeader = "At start"
     static let resetTitle = "Reset to defaults\u{2026}"
     static let resetHelp = "Removes your scenes and your edits to the built-in ones."
-    static let switchHelp = "On: the recording is mixed from your scenes, and the number keys switch scenes. Off: the recording is just My stage."
-    static let offCaption = "Scenes are off. The recording is just My stage: your camera, and your screen when you share."
-    static let panelOffNote = "Scenes are off. The recording is just My stage. Turn Scenes on in Settings to switch."
+    static let switchHelp = "On: the recording is mixed from your scenes, and the number keys switch scenes. Off: the recording is just Me."
+    static let offCaption = "Scenes are off. The recording is just Me: your camera, and your screen when you share."
+    static let panelOffNote = "Scenes are off. The recording is just Me. Turn Scenes on in Settings to switch."
     static let newScene = "New scene"
-    static let recordingHeader = "Recording"
+    static let recordingHeader = "When recording"
 
     /// What a reset costs, in the person's terms.
     static func resetMessage(customCount: Int, editedCount: Int) -> String {
@@ -357,11 +339,11 @@ enum StudioSwitchRules {
         if customCount > 0 { parts.append("removes your \(customCount == 1 ? "1 scene" : "\(customCount) scenes")") }
         if editedCount > 0 { parts.append("undoes your edits to \(editedCount == 1 ? "1 built-in scene" : "\(editedCount) built-in scenes")") }
         let lost = parts.isEmpty ? "Your scenes are already the built-in ones." : "This " + parts.joined(separator: " and ") + "."
-        return lost + " The order goes back to the default, and recordings start on My stage."
+        return lost + " The order goes back to the default, and recordings start on Me."
     }
 
     /// Home's Studio tile value.
-    static func dockValue(on: Bool) -> String { on ? "Scenes" : "Scenes off" }
+    static func dockValue(on: Bool) -> String { on ? "Recording" : "Recording off" }
 
     /// R41.2: the program's shot after the switch is on or off: Off is always My stage.
     static func effective(_ shot: Shot, studioOn: Bool) -> Shot { studioOn ? shot : .myStage }
@@ -387,7 +369,7 @@ enum StudioSwitchRules {
 // MARK: The page's words
 
 enum StudioPageWords {
-    static let title = "Scenes"
+    static let title = "Recording"
     static let subtitle = "How your recordings look. Everything here can also be changed during a meeting."
     static let camerasHeader = "Cameras"
     static let looksHeader = "Scenes"

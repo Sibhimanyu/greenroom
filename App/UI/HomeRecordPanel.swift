@@ -29,7 +29,7 @@ struct HomeRecordPanel: View {
                 : recordMode ? RecordModeRules.startingShotCaption : RecordLiteRules.summary(autoRecord: on, shot: coordinator.startingShot),
             value: RecordLiteRules.headerValue(shot: current),
             art: DockHintVisual.record(withMeeting: on),
-            moreTitle: "More scene settings\u{2026}", onMore: more
+            moreTitle: "More recording settings\u{2026}", onMore: more
         ) {
             if sections.isEmpty {
                 Text("Recording choices wait until the meeting ends.")

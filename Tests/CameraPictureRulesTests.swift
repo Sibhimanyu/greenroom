@@ -1,0 +1,68 @@
+import XCTest
+
+// Spec: studio-recording R49.1, R49.4
+final class CameraPictureRulesTests: XCTestCase {
+    typealias R = CameraPictureRules
+
+    func testOneAndAutoNeedNoSecondCamera() {
+        XCTAssertEqual(R.resolve(mode: .one, arrangement: nil, secondAvailable: false), .init(plan: .one, fallback: nil))
+        XCTAssertEqual(R.resolve(mode: .auto, arrangement: nil, secondAvailable: false), .init(plan: .auto, fallback: nil))
+    }
+
+    func testTwoUsesTheArrangementAndDefaultsToSideBySide() {
+        XCTAssertEqual(R.resolve(mode: .two, arrangement: .corner, secondAvailable: true).plan, .two(.corner))
+        XCTAssertEqual(R.resolve(mode: .two, arrangement: nil, secondAvailable: true).plan, .two(.sideBySide))
+    }
+
+    func testTwoWithTheSecondUnpluggedFallsBackToOneWithALine() {
+        let r = R.resolve(mode: .two, arrangement: .sideBySide, secondAvailable: false)
+        XCTAssertEqual(r.plan, .one)
+        XCTAssertEqual(r.fallback, .secondCameraOff)
+        XCTAssertNotNil(R.sentence(r.fallback))
+        XCTAssertNil(R.notice(old: .secondCameraOff, new: .secondCameraOff))
+        XCTAssertNotNil(R.notice(old: nil, new: .secondCameraOff))
+        XCTAssertNil(R.notice(old: .secondCameraOff, new: nil))
+    }
+
+    func testSavedArrangementStrings() {
+        XCTAssertNil(R.arrangement(saved: ""))
+        XCTAssertEqual(R.arrangement(saved: "corner"), .corner)
+        XCTAssertEqual(R.arrangement(saved: "nonsense"), .sideBySide)
+    }
+
+    func testOldMeetingCameraMigrates() {
+        XCTAssertEqual(R.migratedArrangement(saved: "", oldMeetingCameraID: "meAndCamera2"), "sideBySide")
+        XCTAssertEqual(R.migratedArrangement(saved: "", oldMeetingCameraID: "camera2"), "")
+        XCTAssertEqual(R.migratedArrangement(saved: "", oldMeetingCameraID: "custom-1"), "")
+        XCTAssertEqual(R.migratedArrangement(saved: "", oldMeetingCameraID: ""), "")
+        XCTAssertEqual(R.migratedArrangement(saved: "corner", oldMeetingCameraID: "meAndCamera2"), "corner")
+    }
+
+    func testWordsByMode() {
+        XCTAssertEqual(R.caption(mode: .one, arrangement: nil, recordMode: false), "The meeting sees this camera.")
+        XCTAssertEqual(R.caption(mode: .two, arrangement: .sideBySide, recordMode: false), "The meeting sees both, side by side.")
+        XCTAssertEqual(R.caption(mode: .two, arrangement: .corner, recordMode: false), "The meeting sees both, one in the corner.")
+        XCTAssertEqual(R.caption(mode: .auto, arrangement: nil, recordMode: false), "The meeting sees the camera you\u{2019}re facing.")
+        XCTAssertEqual(R.caption(mode: .one, arrangement: nil, recordMode: true), "Your camera shows this camera.")
+        XCTAssertEqual(R.caption(mode: .two, arrangement: .corner, recordMode: true), "Your camera shows both, one in the corner.")
+    }
+
+    func testArrangementGeometry() {
+        let side = CameraArrangement.sideBySide.rects
+        XCTAssertEqual(side.first.w + side.second.w, 1, accuracy: 0.0001)
+        let corner = CameraArrangement.corner.rects
+        XCTAssertEqual(corner.first.w, 1)
+        XCTAssertLessThan(corner.second.x + corner.second.w, 1)
+        XCTAssertLessThan(corner.second.y + corner.second.h, 1)
+        XCTAssertTrue(CameraArrangement.corner.secondIsFramed)
+        XCTAssertFalse(CameraArrangement.sideBySide.secondIsFramed)
+    }
+
+    func testTwoIsDrawnOnlyWhileTheSecondCameraIsFresh() {
+        XCTAssertFalse(R.drawsTwo(secondAge: nil))
+        XCTAssertTrue(R.drawsTwo(secondAge: 0.5))
+        XCTAssertFalse(R.drawsTwo(secondAge: 2))
+        XCTAssertTrue(R.needsSecondCamera(.two(.corner)))
+        XCTAssertFalse(R.needsSecondCamera(.auto))
+    }
+}

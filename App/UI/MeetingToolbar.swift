@@ -281,8 +281,8 @@ struct MeetingToolbarBar: View {
         case .notes:
             cell(symbol: "note.text", caption: "Notes", on: state.notesOn, action: actions.toggleNotes)
         case .shots:
-            let base = state.shotsOpen ? "Close Scenes" : "Choose the scenes for the recording"
-            cell(symbol: "film.stack", caption: "Scenes", on: state.shotsOpen,
+            let base = state.shotsOpen ? "Close Recording" : "Choose the scenes for the recording"
+            cell(symbol: "film.stack", caption: "Recording", on: state.shotsOpen,
                  badge: state.overlayWaiting > 0 ? (state.overlayWaiting > 9 ? "9+" : "\(state.overlayWaiting)") : nil,
                  symbolBadge: state.overlayLine == nil ? nil : "bubble.left.fill", badgeFilled: true,
                  recordDot: state.recording && !state.recordingPaused,   // R35.8: the tally
@@ -340,7 +340,7 @@ struct MeetingToolbarBar: View {
             return .item(state.drawing ? "Close Drawing Tools" : "Draw on the Screen",
                          checked: state.drawing, enabled: state.canDraw || state.drawing, actions.toggleDraw)
         case .notes: return .item("Notes", checked: state.notesOn, actions.toggleNotes)
-        case .shots: return .item("Scenes", checked: state.shotsOpen, actions.toggleShots)
+        case .shots: return .item("Recording", checked: state.shotsOpen, actions.toggleShots)
         }
     }
 

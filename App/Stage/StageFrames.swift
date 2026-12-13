@@ -91,6 +91,9 @@ struct StageLayerFrame {
     /// The mask the look used (the person, one component 8-bit), nil when the look uses none or found nobody.
     var mask: CVPixelBuffer?
     var scene: LayerScene
+    /// R49.1: the camera with its look's background (Blur or an Image behind the person), the same picture as `camera`
+    /// otherwise; nil when the look has no background or the Stage did not make one (a Cutout or Presenter shape).
+    var cameraLook: CIImage? = nil
 }
 
 /// A source that can lose frames before they reach a sink (the program merges frames while it draws).

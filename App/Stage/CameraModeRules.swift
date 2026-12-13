@@ -3,7 +3,7 @@
 //  Greenroom
 //
 //  Home's Camera pop-out has one mode choice (docs/specs/studio-recording.md, R45): one camera, two cameras (the
-//  meeting sees both), or auto-switch (two cameras, the meeting sees the one you face). The mode is not saved: it is
+//  meeting sees both), or auto-switch (two cameras, one picture of the one you face). The mode is not saved: it is
 //  read from the settings that already exist, and choosing a mode writes them back consistently. These are the pure
 //  decisions. Foundation only (with CameraSourceRules, Camera2Rules, ShotDesign, PhoneCameraRules); the tests
 //  compile this file as it is.
@@ -33,13 +33,9 @@ enum CameraMode: String, CaseIterable, Equatable, Identifiable {
         }
     }
 
-    /// R45.1: the one line under the choice: what the meeting gets.
-    var caption: String {
-        switch self {
-        case .one: return "The meeting sees this camera."
-        case .two: return "The meeting sees both, side by side."
-        case .auto: return "The meeting sees the camera you\u{2019}re facing."
-        }
+    /// R45.1, R49.4: the one line under the choice (meeting wording; Record mode says "Your camera shows ...").
+    func caption(arrangement: CameraArrangement? = nil, recordMode: Bool = false) -> String {
+        CameraPictureRules.caption(mode: self, arrangement: arrangement, recordMode: recordMode)
     }
 }
 
@@ -47,11 +43,10 @@ enum CameraModeRules {
 
     // MARK: Reading the mode (R45.5)
 
-    /// R45.5: auto-switch on is Auto-switch; else the meeting camera being a camera-only arrangement (R36.2) is Two
-    /// cameras; else One camera. No new saved key.
-    static func mode(autoSwitchOn: Bool, meetingIsArrangement: Bool) -> CameraMode {
+    /// R45.5, R49.1: auto-switch on is Auto-switch; else a saved arrangement is Two cameras; else One camera.
+    static func mode(autoSwitchOn: Bool, arrangement: CameraArrangement?) -> CameraMode {
         if autoSwitchOn { return .auto }
-        return meetingIsArrangement ? .two : .one
+        return arrangement != nil ? .two : .one
     }
 
     /// R45.5: the modes this Mac can offer. Two cameras needs two usable cameras (a phone counts); Auto-switch needs
@@ -95,9 +90,8 @@ enum CameraModeRules {
         var second: String
         /// `cameraDirectorSettings.cameraUIDs`.
         var switchList: [String]
-        /// `meetingCameraID` and whether it names a camera-only arrangement.
-        var meetingID: String
-        var meetingIsArrangement: Bool
+        /// R49.1: the saved arrangement of two cameras; nil when the picture is not Two.
+        var arrangement: CameraArrangement?
     }
 
     /// The two cameras the pickers show ("" is empty). Two cameras: main and second. Auto-switch: the first two of the
@@ -149,7 +143,8 @@ enum CameraModeRules {
         var autoSwitchOn: Bool
         var cameraUIDs: [String]
         var camera2UID: String?
-        var meetingCameraID: String
+        /// R49.1: the arrangement to save; nil is not Two.
+        var arrangement: CameraArrangement?
     }
 
     /// R45.5: choosing a mode. One: the main camera only, auto off, the meeting back on the plain main camera (R45.3).
@@ -159,20 +154,20 @@ enum CameraModeRules {
         let first = state.main.flatMap { id in usable.contains { $0.id == id } ? id : nil } ?? usable.first?.id
         switch mode {
         case .one:
-            return Change(autoSwitchOn: false, cameraUIDs: first.map { [$0] } ?? [], camera2UID: nil, meetingCameraID: "")
+            return Change(autoSwitchOn: false, cameraUIDs: first.map { [$0] } ?? [], camera2UID: nil, arrangement: nil)
         case .two:
             let wanted = [state.second, state.switchList.dropFirst().first ?? ""]
             let second = wanted.first { id in !id.isEmpty && id != first && usable.contains { $0.id == id } }
                 ?? usable.first { $0.id != first }?.id ?? ""
             return Change(autoSwitchOn: false, cameraUIDs: first.map { [$0] } ?? [], camera2UID: second,
-                          meetingCameraID: state.meetingIsArrangement ? state.meetingID : ShotBuiltIns.meAndCamera2ID)
+                          arrangement: state.arrangement ?? .sideBySide)
         case .auto:
             let devices = usable.filter { $0.kind.isDevice }
             let a = first.flatMap { id in devices.contains { $0.id == id } ? id : nil } ?? devices.first?.id
             let wanted = [state.second, state.switchList.dropFirst().first ?? ""]
             let b = wanted.first { id in !id.isEmpty && id != a && devices.contains { $0.id == id } }
                 ?? devices.first { $0.id != a }?.id
-            return Change(autoSwitchOn: true, cameraUIDs: [a, b].compactMap { $0 }, camera2UID: nil, meetingCameraID: "")
+            return Change(autoSwitchOn: true, cameraUIDs: [a, b].compactMap { $0 }, camera2UID: nil, arrangement: nil)
         }
     }
 
@@ -184,12 +179,12 @@ enum CameraModeRules {
         if slot == 0 { if uid == second { second = first }; first = uid } else { if uid == first { first = second }; second = uid }
         switch mode {
         case .one:
-            return Change(autoSwitchOn: false, cameraUIDs: [uid], camera2UID: nil, meetingCameraID: "")
+            return Change(autoSwitchOn: false, cameraUIDs: [uid], camera2UID: nil, arrangement: nil)
         case .two:
             return Change(autoSwitchOn: false, cameraUIDs: first.isEmpty ? [] : [first], camera2UID: second,
-                          meetingCameraID: state.meetingIsArrangement ? state.meetingID : ShotBuiltIns.meAndCamera2ID)
+                          arrangement: state.arrangement ?? .sideBySide)
         case .auto:
-            return Change(autoSwitchOn: true, cameraUIDs: [first, second].filter { !$0.isEmpty }, camera2UID: nil, meetingCameraID: "")
+            return Change(autoSwitchOn: true, cameraUIDs: [first, second].filter { !$0.isEmpty }, camera2UID: nil, arrangement: nil)
         }
     }
 
@@ -215,12 +210,12 @@ enum CameraModeRules {
         case .two, .auto:
             let remaining = slot == 0 ? pair.second : pair.first
             if remaining.isEmpty { return .cameraOff }
-            let meeting = state.meetingIsArrangement ? state.meetingID : ShotBuiltIns.meAndCamera2ID
+            let meeting: CameraArrangement = state.arrangement ?? .sideBySide
             if mode == .two {
                 // First emptied: the second becomes the main camera and the second slot is None.
-                return .change(Change(autoSwitchOn: false, cameraUIDs: [remaining], camera2UID: "", meetingCameraID: meeting))
+                return .change(Change(autoSwitchOn: false, cameraUIDs: [remaining], camera2UID: "", arrangement: meeting))
             }
-            return .change(Change(autoSwitchOn: true, cameraUIDs: [remaining], camera2UID: nil, meetingCameraID: ""))
+            return .change(Change(autoSwitchOn: true, cameraUIDs: [remaining], camera2UID: nil, arrangement: nil))
         }
     }
 
@@ -232,9 +227,10 @@ enum CameraModeRules {
     static let noCameraNote = "No camera found."
 
     /// R45.8: the line under the mode choice (or the only line while off). nil: nothing to say (One camera, no mode row).
-    static func caption(mode: CameraMode, off: Bool, showsModeRow: Bool) -> String? {
+    static func caption(mode: CameraMode, off: Bool, showsModeRow: Bool, arrangement: CameraArrangement? = nil,
+                        recordMode: Bool = false) -> String? {
         if off { return offCaption }
-        return showsModeRow || mode != .one ? mode.caption : nil
+        return showsModeRow || mode != .one ? mode.caption(arrangement: arrangement, recordMode: recordMode) : nil
     }
 
     // MARK: Words

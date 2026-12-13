@@ -120,7 +120,7 @@ struct StudioPageContent: View {
                             isPresented: Binding(get: { deleteCandidate != nil }, set: { if !$0 { deleteCandidate = nil } }),
                             titleVisibility: .visible) {
             Button("Delete scene", role: .destructive) { if let id = deleteCandidate { withAnimation(anim) { lookAction(.delete, id) } }; deleteCandidate = nil }
-        } message: { Text("It leaves the Scenes panel. If it is on the recording, the recording goes back to My stage.") }
+        } message: { Text("It leaves the Recording panel. If it is on the recording, the recording goes back to Me.") }
         .confirmationDialog("Reset \u{201C}\(name(of: resetCandidate))\u{201D} to its default?",
                             isPresented: Binding(get: { resetCandidate != nil }, set: { if !$0 { resetCandidate = nil } }),
                             titleVisibility: .visible) {
@@ -270,7 +270,7 @@ struct SceneSchematic: View {
 
     private static func tone(_ role: ShotRole) -> Tone {
         switch role {
-        case .camera1, .camera2: return .mine
+        case .myCamera: return .mine
         case .activeSpeaker, .secondSpeaker, .sharer, .everyoneGrid: return .meeting
         case .myScreen, .share, .chat, .reactions: return .window
         }
@@ -278,8 +278,7 @@ struct SceneSchematic: View {
 
     static func symbol(_ role: ShotRole) -> String {
         switch role {
-        case .camera1: return "video.fill"
-        case .camera2: return "camera.fill"
+        case .myCamera: return "video.fill"
         case .activeSpeaker: return "person.wave.2.fill"
         case .secondSpeaker, .sharer: return "person.fill"
         case .everyoneGrid: return "square.grid.3x2.fill"
@@ -359,9 +358,9 @@ struct SampleRoleArt: View {
 
     var body: some View {
         switch role {
-        case .camera1, .camera2:
-            // A camera role carries a small camera glyph, so "Two cameras" reads apart from "Side by side" (two people).
-            person(variant: role == .camera2 ? 1 : 0).overlay(alignment: .topLeading) { cameraGlyph }
+        case .myCamera:
+            // A camera role carries a small camera glyph, so it reads apart from a person on the people shots.
+            person(variant: 0).overlay(alignment: .topLeading) { cameraGlyph }
         case .activeSpeaker, .secondSpeaker, .sharer:
             person(variant: variant)
         case .myScreen, .share:

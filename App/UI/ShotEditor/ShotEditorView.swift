@@ -10,6 +10,13 @@
 //
 import SwiftUI
 
+/// R38.5: the camera look the editor shows on a main-camera box: its shape, background, removal and mirror. One saved
+/// look for every look of the studio, applied to the recording (R29).
+struct EditorCameraLook {
+    var shape: Binding<WebcamShape>
+    var look: CameraLookModel
+}
+
 struct ShotEditorView: View {
     let library: ShotLibrary
     /// The program's shot (the card of a live shot says "Live on the recording").
@@ -28,9 +35,22 @@ struct ShotEditorView: View {
     var onRequestHandled: () -> Void = {}
     /// R36.2: the shot chosen as the meeting camera (its card says "Meeting camera"); empty is Camera 1 alone.
     var meetingCameraID: String = ""
+    /// R38.5: the camera look controls on a main-camera box; nil hides them.
+    var cameraLook: EditorCameraLook?
+    /// R38.5: the Chat box's corner (the setting the old chat position row held); nil hides it.
+    var chatCorner: Binding<Corner>?
+    /// R38: in the Settings sheet the gallery on the page is the list, so the card strip is not shown.
+    var showsStrip = true
+    /// R38: open on a new look (the page's "+ New look").
+    var startsNew = false
+    /// R38: the sheet's Done button.
+    var onClose: (() -> Void)?
 
     /// R36.2: the shot chosen as the meeting camera.
     func meetingCamera(_ id: String) -> Self { var copy = self; copy.meetingCameraID = id; return copy }
+    func cameraLook(_ look: EditorCameraLook?) -> Self { var copy = self; copy.cameraLook = look; return copy }
+    func chatCorner(_ corner: Binding<Corner>?) -> Self { var copy = self; copy.chatCorner = corner; return copy }
+    func onClose(_ close: @escaping () -> Void) -> Self { var copy = self; copy.onClose = close; return copy }
 
     @State private var session: ShotEditorRules.Session
     @State private var selectedBox: String?
@@ -39,7 +59,7 @@ struct ShotEditorView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(library: ShotLibrary, live: Shot, livePicture: CGImage? = nil, emptyBoxes: Set<String> = [], selectRequest: String? = nil,
-         initialSelection: String? = nil, initialBox: String? = nil,
+         initialSelection: String? = nil, initialBox: String? = nil, startsNew: Bool = false,
          onSave: @escaping (ShotDesign) -> Void = { _ in }, onDelete: @escaping (String) -> Void = { _ in },
          onReset: @escaping (String) -> Void = { _ in }, onDraftChanged: @escaping (ShotDesign?) -> Void = { _ in },
          onRequestHandled: @escaping () -> Void = {}) {
@@ -56,7 +76,10 @@ struct ShotEditorView: View {
             return ShotBuiltIns.activeSpeakerID
         }()
         let design = library.design(start) ?? library.all[0]
-        _session = State(initialValue: ShotEditorRules.Session(editing: design))
+        self.startsNew = startsNew
+        _session = State(initialValue: startsNew
+            ? ShotEditorRules.Session(new: ShotEditorRules.newDraft(existingNames: library.all.map(\.name)))
+            : ShotEditorRules.Session(editing: design))
         _selectedBox = State(initialValue: initialBox)
     }
 
@@ -65,7 +88,7 @@ struct ShotEditorView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            strip
+            if showsStrip { strip }
             header
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -77,7 +100,7 @@ struct ShotEditorView: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
-                inspector.frame(width: 230)
+                inspector.frame(width: 260)
             }
             footer
         }
@@ -91,11 +114,11 @@ struct ShotEditorView: View {
             if let d = now.design(session.draft.id) { session = .init(editing: d) } else if !session.isNew { choose(ShotBuiltIns.myStageID) }
         }
         .confirmationDialog("Delete \u{201C}\(session.draft.name)\u{201D}?", isPresented: $confirmDelete) {
-            Button("Delete shot", role: .destructive) { delete() }
+            Button("Delete look", role: .destructive) { delete() }
         } message: { Text("It leaves the Studio panel. If it is on the recording, the recording goes back to My stage.") }
         .confirmationDialog("Reset \u{201C}\(session.draft.name)\u{201D} to its default?", isPresented: $confirmReset) {
             Button("Reset to default", role: .destructive) { reset() }
-        } message: { Text("Your edits to this built-in shot are removed.") }
+        } message: { Text("Your edits to this built-in look are removed.") }
     }
 
     // MARK: The strip
@@ -122,7 +145,7 @@ struct ShotEditorView: View {
                         ShotThumbnail(design: session.draft).frame(height: 63)
                     }
                 } else {
-                    LayoutCard(title: "New shot", selected: false, isRenaming: false, draft: .constant(""), select: newShot,
+                    LayoutCard(title: "New look", selected: false, isRenaming: false, draft: .constant(""), select: newShot,
                                beginRename: nil, commitRename: {}, cancelRename: {}, reserveCaption: true) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 4)
@@ -131,7 +154,7 @@ struct ShotEditorView: View {
                         }
                         .frame(height: 63)
                     }
-                    .help("Make a new shot from boxes that name roles, such as the active speaker or the shared screen.")
+                    .help("Make a new look from boxes that name roles, such as the active speaker or the shared screen.")
                 }
             }
             .padding(3)
@@ -222,6 +245,10 @@ struct ShotEditorView: View {
             .labelsHidden()
             Text(box.role.detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+        // R38.5: the camera's own look (shape, background, mirror) lives on its box.
+        if let cameraLook, box.role == .camera1 {
+            cameraLookControls(cameraLook)
+        }
         Collapsible(hidden: !ShotEditorRules.showsLook(box.role)) {
             VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -245,8 +272,40 @@ struct ShotEditorView: View {
             }
         }
         Collapsible(hidden: ShotEditorRules.showsLook(box.role)) {
-            Text(box.role == .chat ? "The chat shows in this box, in the style and corner chosen under Chat on the recording."
-                                   : "Reactions float up inside this box.")
+            VStack(alignment: .leading, spacing: 8) {
+                Text(box.role == .chat ? "The chat shows in this box, in the style chosen under Chat and reactions."
+                                       : "Reactions float up inside this box.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if box.role == .chat, let corner = chatCorner {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Placement").font(.callout)
+                        Picker("Placement", selection: corner) {
+                            ForEach(Corner.allCases, id: \.self) { Text(RecordingPanelRules.cornerName($0)).tag($0) }
+                        }
+                        .labelsHidden()
+                        Text("Where the chat sits when this look has no Chat box.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    private static let editorShapes: [WebcamShape] = [.square, .roundedRectangle, .circle, .cutout]
+
+    @ViewBuilder private func cameraLookControls(_ c: EditorCameraLook) -> some View {
+        let shape = c.shape.wrappedValue
+        VStack(alignment: .leading, spacing: 10) {
+            Divider()
+            Text("Camera look").font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(0.8).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Shape").font(.callout)
+                Picker("Shape", selection: c.shape) {
+                    ForEach(Self.editorShapes + (Self.editorShapes.contains(shape) ? [] : [shape]), id: \.self) { Text($0.label).tag($0) }
+                }
+                .labelsHidden()
+            }
+            CameraLookContent(look: c.look, shape: shape)
+            Text("The same camera look in every look, on the recording. The meeting gets your plain camera.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -290,6 +349,7 @@ struct ShotEditorView: View {
                 Text(ShotEditorRules.notSavedLine).font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
+            if let onClose { Button(session.isDirty || session.isNew ? "Cancel" : "Done", action: onClose).keyboardShortcut(.cancelAction) }
             if session.isDirty && !session.isNew { Button("Revert") { revert() } }
             Button("Save") { save() }
                 .buttonStyle(.borderedProminent)

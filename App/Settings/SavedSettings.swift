@@ -152,6 +152,8 @@ enum SavedSettings {
     /// R34.1: the second camera (recording only); empty is None.
     static let camera2UID = SavedSetting.string(key: "camera2UID", default: "")
     /// R36.2: the meeting camera: empty is Camera 1 alone; otherwise the id of a camera-only shot design.
+    /// R38.3: the look a recording starts on when it is not one of the starting shots ("" = the starting shot).
+    static let startingLookID = SavedSetting.string(key: "startingLookID", default: "")
     static let meetingCameraDesignID = SavedSetting.string(key: "meetingCameraDesignID", default: "")
     static let copyInviteOnStart = SavedSetting.bool(key: "copyInviteOnStart", default: true)
     static let meetingViewsEnabled = SavedSetting.bool(key: "meetingViews.enabled", default: true)
@@ -221,7 +223,7 @@ enum SavedSettings {
     /// Every setting above, for the tests: no shared key, every key round-trips, nothing missing.
     static let all: [SavedSettingInfo] = [
         meetingMode.info, meetingPresets.info, sdkClientID.info, s2sAccountID.info, s2sClientID.info,
-        userDisplayName.info, className.info, micDeviceUID.info, screenCaptureDisplayUUID.info, camera2UID.info, meetingCameraDesignID.info,
+        userDisplayName.info, className.info, micDeviceUID.info, screenCaptureDisplayUUID.info, camera2UID.info, meetingCameraDesignID.info, startingLookID.info,
         copyInviteOnStart.info, meetingViewsEnabled.info,
         cameraShownOnMyScreen.info, hideSelfView.info, speakerTileShortcutEnabled.info,
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,

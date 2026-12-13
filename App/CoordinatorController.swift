@@ -1801,7 +1801,16 @@ final class CoordinatorController: ObservableObject {
             guard oldValue != startingShot else { return }
             SavedSettings.startingShot.save(startingShot, to: defaults)
             Analytics.setting("starting_shot", startingShot.rawValue)
-            if !phase.isInMeeting, program != nil { setShot(RecordModeRules.startingShot(startingShot, recordMode: phase.isRecordMode).shot) }
+            if !phase.isInMeeting, program != nil { setShot(startingShotNow()) }
+        }
+    }
+    /// R38.3: the look a recording starts on when it is not one of the starting shots; empty means `startingShot`.
+    /// Read through `StartingLookRules` (a deleted look falls back). Same live-follow rule as `startingShot`.
+    @Published var startingLookID: String = SavedSettings.startingLookID.defaultValue {
+        didSet {
+            guard oldValue != startingLookID else { return }
+            SavedSettings.startingLookID.save(startingLookID, to: defaults)
+            if !phase.isInMeeting, program != nil { setShot(startingShotNow()) }
         }
     }
     /// R34.1: the second camera (a Mac camera other than the main and switch cameras), recording only; empty is None.
@@ -1896,6 +1905,7 @@ final class CoordinatorController: ObservableObject {
         includeMeetingAudio = SavedSettings.includeMeetingAudio.load(from: defaults)
         saveEachVoice = SavedSettings.saveEachVoice.load(from: defaults)
         startingShot = SavedSettings.startingShot.load(from: defaults)
+        startingLookID = SavedSettings.startingLookID.load(from: defaults)
         camera2UID = SavedSettings.camera2UID.load(from: defaults)
         meetingCameraID = SavedSettings.meetingCameraDesignID.load(from: defaults)
         shotLibrary = ShotLibrary(saved: SavedSettings.shotDesigns.load(from: defaults))

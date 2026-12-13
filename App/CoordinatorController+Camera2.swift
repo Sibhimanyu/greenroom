@@ -148,3 +148,29 @@ final class Camera2Relay {
         m?.clearCamera2()
     }
 }
+
+// MARK: Settings > Studio's camera cards (R38.2)
+
+extension CoordinatorController {
+
+    /// R38.2: the two cameras in use: the main camera (slot 1) and the second camera (slot 2, as it counts now).
+    var studioCameraSlots: CameraSlots {
+        let ids = LocalDeviceResolver.availableCameras().map(\.id)
+        return CameraSlots(main: mainCameraUID(available: ids), second: effectiveCamera2UID)
+    }
+
+    /// R38.2: makes `next` the cameras in use. The main camera goes through the same pick as Home's list (the same device
+    /// never fills both slots); the second camera through `pickCamera2` ("" is none).
+    func applyStudioCameraSlots(_ next: CameraSlots) {
+        let now = studioCameraSlots
+        if let main = next.main, main != now.main {
+            var settings = cameraDirectorSettings
+            settings.cameraUIDs = settings.enabled ? [main] + settings.cameraUIDs.filter { $0 != main } : [main]
+            cameraDirectorSettings = settings
+            camera1Picked(main)
+            previewCamerasChanged()
+        }
+        let second = next.second ?? ""
+        if second != (now.second ?? "") || (second.isEmpty && !camera2UID.isEmpty) { pickCamera2(second) }
+    }
+}

@@ -339,6 +339,15 @@ enum StudioPageWords {
         }
     }
 
+    /// R38.4: picking a segment: reactions follow chat (Off hides both, Comments and Window show both). The corner and the
+    /// moderation are left as they were.
+    static func settingChat(_ style: ChatOverlayStyle, from s: OverlaySettings) -> OverlaySettings {
+        var next = s
+        next.chatStyle = style
+        next.reactionsChosen = style != .off
+        return next
+    }
+
     /// R38.4: Moderate shows only while there is a chat to moderate (it folds away with chat Off).
     static func showsModerate(style: ChatOverlayStyle) -> Bool { StudioSettingsRules.showsModeration(style: style) }
 }

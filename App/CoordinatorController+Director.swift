@@ -34,7 +34,7 @@ extension CoordinatorController {
         stage.onSharedWindowClosed = { [weak self] in self?.sharedWindowClosed() }
         // R24.1: a meeting starts on the saved starting shot (My stage until chosen).
         // R24.1, R36.3: a meeting starts on the saved starting shot; a Record take on the one that fits with nobody else there.
-        shot = RecordModeRules.startingShot(startingShot, recordMode: phase.isRecordMode).shot
+        shot = startingShotNow()
         made.setSpeakerFades(directorFades)
         made.setShot(shot, fadeSeconds: nil)
         syncCamera2()
@@ -65,6 +65,18 @@ extension CoordinatorController {
         shotChoices = ShotChoices()
         directorPanelOpen = false
         tearDownChannels()
+    }
+
+    /// R38.3: the first shot of a meeting or take: the "Starts here" look (a deleted one falls back to the starting shot).
+    func startingShotNow() -> Shot {
+        StartingLookRules.shot(savedID: startingLookID, startingShot: startingShot, library: shotLibrary, recordMode: phase.isRecordMode)
+    }
+
+    /// R38.3: "Start recordings here" on a look card.
+    func startRecordingsHere(_ id: String) {
+        let choice = StartingLookRules.choice(for: id, library: shotLibrary)
+        if let shot = choice.startingShot { startingShot = shot }
+        startingLookID = choice.lookID
     }
 
     // MARK: Choices (any time, mid-meeting and mid-take, R12.4)

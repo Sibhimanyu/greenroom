@@ -199,6 +199,21 @@ final class StudioPageRulesTests: XCTestCase {
         XCTAssertTrue(StudioPageWords.showsModerate(style: .liveComments))
     }
 
+    // Spec: studio-recording R38.4
+    func testReactionsFollowTheChatChoice() {
+        var s = OverlaySettings()
+        s.chatCorner = .topRight
+        s.approveFirst = false
+        let on = StudioPageWords.settingChat(.window, from: s)
+        XCTAssertEqual(on.chatStyle, .window)
+        XCTAssertTrue(on.reactionsOn)
+        XCTAssertEqual(on.chatCorner, .topRight, "the corner is kept")
+        XCTAssertFalse(on.approveFirst, "moderation is kept")
+        let off = StudioPageWords.settingChat(.off, from: on)
+        XCTAssertFalse(off.reactionsOn)
+        XCTAssertEqual(StudioPageWords.settingChat(.liveComments, from: off).chatStyle, .liveComments)
+    }
+
     // Spec: studio-recording R38.1
     func testNoUserVisibleCameraOneOrShotWordsOnThePage() {
         let words = [StudioPageWords.subtitle, StudioPageWords.camerasHeader, StudioPageWords.looksHeader, StudioPageWords.newLook,

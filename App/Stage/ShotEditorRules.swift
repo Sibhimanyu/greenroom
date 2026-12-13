@@ -218,7 +218,7 @@ enum ShotEditorRules {
     /// The keys 1 to 9 (`ShotTileRules.keyCount`).
     static let keyCount = 9
 
-    static let notSavedLine = "Not saved yet. The Studio panel and the recording use the saved shot."
+    static let notSavedLine = "Not saved yet. The Studio panel and the recording use the saved look."
 
     // MARK: The draft (Save commits it)
 

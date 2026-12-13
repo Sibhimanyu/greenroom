@@ -169,6 +169,39 @@ final class NotchStatusRulesTests: XCTestCase {
         XCTAssertEqual(panel.height, NotchGeometry.panelBodyHeight)
     }
 
+    // MARK: The island: no-notch row centring (owner 2026-12-13)
+
+    func testPillCentresItsRowWithEqualTopAndBottom() {
+        let contents: [IslandContent] = [
+            .status(.live(recording: true)), .status(.failed(NotchFailure(message: "x", detail: nil))),
+            .countdown(.tick(3)), .countdown(.go), .prompt(prompt()),
+            .toast(toast()), .toast(toast(detail: "More"))]
+        for content in contents {
+            let body = NotchGeometry.bodySize(for: content).height
+            let r = NotchGeometry.rowInsets(hasNotch: false, failureOpen: false, bodyHeight: body, rowHeight: 30)
+            XCTAssertEqual(r.top, r.bottom, "\(content)")
+            XCTAssertEqual(r.top * 2 + 30, body, "\(content)")
+        }
+    }
+
+    func testNotchedRowStaysAtTheTopAndAnOpenFailureToo() {
+        let n = NotchGeometry.rowInsets(hasNotch: true, failureOpen: false, bodyHeight: 44, rowHeight: 30)
+        XCTAssertEqual(n.top, 0)
+        XCTAssertEqual(n.bottom, 14)
+        let o = NotchGeometry.rowInsets(hasNotch: false, failureOpen: true, bodyHeight: 140, rowHeight: 100)
+        XCTAssertEqual(o.top, 0)
+    }
+
+    func testPillRingFitsTheTextLine() {
+        XCTAssertEqual(NotchGeometry.ringDiameter(hasNotch: true), 30, "notched island unchanged")
+        let ring = NotchGeometry.ringDiameter(hasNotch: false)
+        XCTAssertLessThanOrEqual(ring, 24)
+        let r = NotchGeometry.rowInsets(hasNotch: false, failureOpen: false,
+                                        bodyHeight: NotchGeometry.bodyHeight, rowHeight: ring)
+        XCTAssertGreaterThanOrEqual(r.top, 8)
+        XCTAssertEqual(r.top, r.bottom)
+    }
+
     // MARK: The island: sizes
 
     private func toast(_ title: String = "Saved", detail: String? = nil, kind: IslandToastKind = .success,

@@ -522,6 +522,28 @@ enum NotchGeometry {
         return CGRect(x: x0, y: screenFrame.maxY - safeAreaTop, width: x1 - x0, height: safeAreaTop)
     }
 
+    /// Side inset of the row inside the island, both ends alike (the logo's left
+    /// edge and Cancel's right edge sit the same distance from the pill).
+    static let rowInset: CGFloat = 16
+    /// The step ring beside the notch, and in the no-notch pill. The pill's row
+    /// is one text line (Cancel is about 23 pt tall), so its ring is that size.
+    static let ringDiameter: CGFloat = 30
+    static let ringDiameterNoNotch: CGFloat = 22
+
+    static func ringDiameter(hasNotch: Bool) -> CGFloat { hasNotch ? ringDiameter : ringDiameterNoNotch }
+
+    /// Space left above and below a row of `rowHeight` in a body of `bodyHeight`.
+    /// A notched island keeps its row at the top of the body (it sits just below
+    /// the notch line, unchanged). A pill has no notch line to hang from, so the
+    /// row is centred: equal room above and below. An opened failure is a card
+    /// read from its top, so it stays top-aligned.
+    static func rowInsets(hasNotch: Bool, failureOpen: Bool, bodyHeight: CGFloat,
+                          rowHeight: CGFloat) -> (top: CGFloat, bottom: CGFloat) {
+        let spare = max(0, bodyHeight - rowHeight)
+        if hasNotch || failureOpen { return (0, spare) }
+        return (spare / 2, spare / 2)
+    }
+
     static func width(for phase: NotchPhase) -> CGFloat {
         phase.isFailure ? failureWidth : workingWidth
     }

@@ -69,7 +69,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private var attachedToStage = false
     private var layersAttached = false
     /// The shot previews are on (R20): they draw the owner's camera and screen, so the layer feed runs.
-    private var previewsWanted = false
+    private var previewsWanted: Int = 0   // users: the panel's renderer, the shot editor's
     private var shot: Shot = .myStage
     private var fadesOn = true
     private var fadeFrom: (shot: Shot, sources: DirectorSources, cutAt: TimeInterval)?
@@ -149,7 +149,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     /// R20.5: the panel's previews are on or off. On, the Stage's layer feed is attached so the owner's
     /// camera and screen can be drawn in a tile.
     func setPreviewsWanted(_ on: Bool) {
-        lock.lock(); previewsWanted = on; lock.unlock()
+        lock.lock(); previewsWanted = max(0, previewsWanted + (on ? 1 : -1)); lock.unlock()
         syncAttachment()
     }
 
@@ -277,7 +277,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         // The Stage's layer feed is wanted whenever a drawn shot (or a fade out of one) may use the owner's
         // camera and screen, and whenever a layer sink of ours (the recorder) needs it relayed; My stage
         // with no such sink never asks the Stage for it.
-        let wantsLayers = wantsStage && (shot != .myStage || fadeFrom != nil || !layerSinks.isEmpty || previewsWanted)
+        let wantsLayers = wantsStage && (shot != .myStage || fadeFrom != nil || !layerSinks.isEmpty || previewsWanted > 0)
         let attachStage = wantsStage && !attachedToStage
         let detachStage = !wantsStage && attachedToStage
         let attachLayers = wantsLayers && !layersAttached
@@ -398,7 +398,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
                 image = faded.composited(over: old)
             }
         }
-        image = drawing.applyOverlays(to: image, snap.inputs.overlay)
+        image = drawing.applyOverlays(to: image, snap.inputs.overlay, shot: snap.shot, sources: snap.inputs.sources)
         context.render(image, to: buffer, bounds: CGRect(origin: .zero, size: outputSize), colorSpace: sRGB)
         sinks.deliver(buffer, at: snap.stageTime)
         // A fade back to My stage is over: let the Stage's layer feed go.

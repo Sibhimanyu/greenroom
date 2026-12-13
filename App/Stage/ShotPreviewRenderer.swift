@@ -17,6 +17,8 @@ final class ShotPreviewRenderer {
     struct Request: Equatable {
         let id: String
         let shot: Shot
+        /// The picture's size against the program's 1920x1080 (the tiles' 1/6 unless the editor asks for more).
+        var scale: CGFloat = ShotPreviewRenderer.scale
     }
 
     private weak var program: ProgramCompositor?
@@ -31,7 +33,7 @@ final class ShotPreviewRenderer {
     var onPictures: (([String: CGImage]) -> Void)?
 
     /// 1/6 of the program: 320x180.
-    private static let scale = ShotTileRules.previewSize.width / DirectorRules.programSize.width
+    static let scale = ShotTileRules.previewSize.width / DirectorRules.programSize.width
 
     init(program: ProgramCompositor) {
         self.program = program
@@ -69,12 +71,12 @@ final class ShotPreviewRenderer {
     private func tick() {
         lock.lock(); let wanted = requests; lock.unlock()
         guard !wanted.isEmpty, let inputs = program?.previewInputs() else { return }
-        let size = ShotTileRules.previewSize
-        let bounds = CGRect(origin: .zero, size: size)
         var out: [String: CGImage] = [:]
         for r in wanted {
+            let bounds = CGRect(x: 0, y: 0, width: DirectorRules.programSize.width * r.scale, height: DirectorRules.programSize.height * r.scale)
             // R21.5: the previews carry the overlays too, so what you cut to is what records.
-            let image = drawing.applyOverlays(to: drawing.picture(for: r.shot, inputs, scale: Self.scale), inputs.overlay, scale: Self.scale)
+            let image = drawing.applyOverlays(to: drawing.picture(for: r.shot, inputs, scale: r.scale), inputs.overlay, scale: r.scale,
+                                              shot: r.shot, sources: inputs.sources)
             if let cg = context.createCGImage(image, from: bounds, format: .BGRA8, colorSpace: sRGB) { out[r.id] = cg }
         }
         guard !out.isEmpty else { return }

@@ -301,4 +301,20 @@ final class ShotDesignTests: XCTestCase {
         var older = d; older.boxes[1].border = true
         XCTAssertEqual(panel(lib, live: .design(older)).first { $0.isLive }?.label, "T", "the older copy is still that shot")
     }
+
+    // Spec: studio-recording R33.1
+    func testChatAndReactionsBoxesGiveTheOverlaysTheirArea() {
+        let d = ShotDesign(id: "custom-o", name: "O", boxes: [
+            ShotBox(role: .me, rect: UnitRect(x: 0, y: 0, w: 0.7, h: 1)),
+            ShotBox(role: .chat, rect: UnitRect(x: 0.7, y: 0, w: 0.3, h: 0.5)),
+            ShotBox(role: .reactions, rect: UnitRect(x: 0.7, y: 0.5, w: 0.3, h: 0.5)),
+        ])
+        let on = ShotDesignRules.overlayRegions(.design(d), sources(chat: true, reactions: true))
+        XCTAssertEqual(on.chat, CGRect(x: 1344, y: 0, width: 576, height: 540))
+        XCTAssertEqual(on.reactions, CGRect(x: 1344, y: 540, width: 576, height: 540))
+        let off = ShotDesignRules.overlayRegions(.design(d), sources())
+        XCTAssertNil(off.chat)
+        XCTAssertNil(off.reactions)
+        XCTAssertNil(ShotDesignRules.overlayRegions(.everyone, sources(chat: true)).chat, "a built-in keeps the corner")
+    }
 }

@@ -36,6 +36,7 @@ final class ShotDrawing {
     /// The picture of `shot` from `inputs`, `scale` times the program's size (1 for the program, 1/6 for a
     /// 320x180 preview): cells, picture fits and name cards are all made at that size.
     func picture(for shot: Shot, _ snap: Inputs, scale: CGFloat = 1) -> CIImage {
+        if case .design(let design) = shot { return designPicture(design, snap, scale: scale) }
         let outputSize = CGSize(width: DirectorRules.programSize.width * scale, height: DirectorRules.programSize.height * scale)
         let canvas = CGRect(origin: .zero, size: outputSize)
         var out = CIImage(color: CIColor(red: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue,
@@ -97,7 +98,11 @@ final class ShotDrawing {
 
     /// `image` clipped to a rounded rectangle at `rect` with a thin light border (R32.3), sized for `scale`.
     private static func framed(_ image: CIImage, in rect: CGRect, scale: CGFloat) -> CIImage {
-        let radius = max(2, 14 * scale)
+        framed(image, in: rect, scale: scale, radius: max(2, 14 * scale), border: true)
+    }
+
+    /// `image` clipped to `rect` with the corner `radius` (points of this picture) and, when `border`, a thin light line.
+    private static func framed(_ image: CIImage, in rect: CGRect, scale: CGFloat, radius: CGFloat, border showsBorder: Bool) -> CIImage {
         let line = max(1, 3 * scale)
         let width = max(Int(rect.width.rounded(.up)), 1), height = max(Int(rect.height.rounded(.up)), 1)
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -111,14 +116,28 @@ final class ShotDrawing {
             cg.setFillColor(CGColor(gray: 1, alpha: 1))
             cg.addPath(CGPath(roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil)); cg.fillPath()
         }
-        let border = layer { cg, box in
+        guard let mask else { return image }
+        let clipped = radius > 0.5
+            ? image.applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: mask])
+            : image
+        guard showsBorder, let border = layer(draw: { cg, box in
             cg.setStrokeColor(CGColor(gray: 1, alpha: 0.85)); cg.setLineWidth(line)
             cg.addPath(CGPath(roundedRect: box.insetBy(dx: line / 2, dy: line / 2), cornerWidth: radius, cornerHeight: radius,
                               transform: nil)); cg.strokePath()
-        }
-        guard let mask, let border else { return image }
-        let clipped = image.applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: mask])
+        }) else { return clipped }
         return border.composited(over: clipped)
+    }
+
+    /// Aspect-fill `image` over `rect`, centred, cropped to it.
+    private static func fill(_ image: CIImage, in rect: CGRect) -> CIImage {
+        let e = image.extent
+        guard e.width > 0, e.height > 0 else { return image }
+        let scale = max(rect.width / e.width, rect.height / e.height)
+        let w = e.width * scale, h = e.height * scale
+        let t = CGAffineTransform(translationX: -e.minX, y: -e.minY)
+            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
+            .concatenating(CGAffineTransform(translationX: rect.minX + (rect.width - w) / 2, y: rect.minY + (rect.height - h) / 2))
+        return image.transformed(by: t).cropped(to: rect)
     }
 
     /// Aspect-fit `image` inside `rect`, centred, clipped to it.
@@ -181,11 +200,118 @@ final class ShotDrawing {
 
     // MARK: Overlays (R21)
 
+    // MARK: Shot designs (R33)
+
+    /// A shot design: the canvas background, then each box that has something to show, back to front, each with its
+    /// own fit, rounding, border and name chip. The program and every preview go through here, so what the editor
+    /// shows is what records. Chat and Reactions boxes are drawn after, by `applyOverlays`.
+    private func designPicture(_ design: ShotDesign, _ snap: Inputs, scale: CGFloat) -> CIImage {
+        let outputSize = CGSize(width: DirectorRules.programSize.width * scale, height: DirectorRules.programSize.height * scale)
+        let canvas = CGRect(origin: .zero, size: outputSize)
+        let resolved = ShotDesignRules.resolve(design, snap.sources)
+        var out = background(resolved.background, snap, canvas: canvas)
+        for box in resolved.boxes where !box.role.isOverlay {
+            let cells: [(source: ProgramSource, rect: CGRect)] = box.role == .everyoneGrid
+                ? DirectorRules.gridCells(of: box.sources, in: box.rect).map { ($0.source, $0.rect) }
+                : box.sources.prefix(1).map { ($0, box.rect) }
+            for cell in cells {
+                let rect = CGRect(x: cell.rect.minX * scale, y: outputSize.height - cell.rect.maxY * scale,
+                                  width: cell.rect.width * scale, height: cell.rect.height * scale)
+                var drawn: CIImage
+                if let source = image(of: cell.source, snap) {
+                    drawn = box.fit == .fill ? Self.fill(source, in: rect) : Self.fit(source, in: rect)
+                } else {
+                    drawn = card(name: name(of: cell.source, snap), size: rect.size)
+                        .transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
+                }
+                let radius = CGFloat(box.radius) * min(rect.width, rect.height) / 2
+                if radius > 0.5 || box.border { drawn = Self.framed(drawn, in: rect, scale: scale, radius: radius, border: box.border) }
+                if box.nameChip, let text = chipName(of: cell.source, snap) {
+                    drawn = chip(name: text, in: rect, scale: scale).composited(over: drawn)
+                }
+                out = drawn.composited(over: out)
+            }
+        }
+        return out.cropped(to: canvas)
+    }
+
+    private func background(_ b: ShotBackground, _ snap: Inputs, canvas: CGRect) -> CIImage {
+        let c = b.colour.rgb
+        let colour = CIImage(color: CIColor(red: c.red, green: c.green, blue: c.blue, colorSpace: sRGB)!).cropped(to: canvas)
+        guard b.kind == .blurOfShare else { return colour }
+        let source = snap.share.flatMap(converted) ?? snap.layers?.screen
+        guard let source else { return colour }
+        let filled = Self.fill(source, in: canvas)
+        let blurred = filled.clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 40 * canvas.width / DirectorRules.programSize.width])
+            .cropped(to: canvas)
+        // A little of the backdrop colour over it, so boxes on top read clearly.
+        return CIImage(color: CIColor(red: c.red, green: c.green, blue: c.blue, alpha: 0.35, colorSpace: sRGB)!).cropped(to: canvas)
+            .composited(over: blurred)
+    }
+
+    /// The name on a box's chip: a person's, or yours; a screen has none.
+    private func chipName(of source: ProgramSource, _ snap: Inputs) -> String? {
+        switch source {
+        case .person, .ownerCamera: return name(of: source, snap)
+        default: return nil
+        }
+    }
+
+    /// A small dark plate with the name at the foot of `rect` (white text, hairline: the overlays' look).
+    private func chip(name: String, in rect: CGRect, scale: CGFloat) -> CIImage {
+        let key = "chip|\(name)|\(scale)"
+        let plate: CIImage
+        if let hit = cards[key] { plate = hit } else {
+            plate = Self.drawChip(name: name, scale: scale)
+            if cards.count > 24 { cards.removeAll() }
+            cards[key] = plate
+        }
+        let pad = 10 * scale
+        let e = plate.extent
+        let x = rect.minX + pad
+        let y = rect.minY + pad
+        // Never wider than the box.
+        guard e.width + 2 * pad <= rect.width else {
+            let k = max(0.2, (rect.width - 2 * pad) / e.width)
+            return plate.transformed(by: CGAffineTransform(scaleX: k, y: k).concatenating(CGAffineTransform(translationX: x, y: y)))
+        }
+        return plate.transformed(by: CGAffineTransform(translationX: x - e.minX, y: y - e.minY))
+    }
+
+    private static func drawChip(name: String, scale: CGFloat) -> CIImage {
+        let font = NSFont.systemFont(ofSize: 26 * scale, weight: .semibold)
+        let text = NSAttributedString(string: name, attributes: [.font: font, .foregroundColor: NSColor.white])
+        let size = text.size()
+        let padX = 14 * scale, padY = 7 * scale
+        let width = max(Int(ceil(size.width + 2 * padX)), 2), height = max(Int(ceil(size.height + 2 * padY)), 2)
+        guard let cg = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            return CIImage(color: .clear).cropped(to: CGRect(x: 0, y: 0, width: 2, height: 2))
+        }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: cg, flipped: false)
+        let box = NSRect(x: 0, y: 0, width: width, height: height)
+        let path = NSBezierPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), xRadius: CGFloat(height) / 2, yRadius: CGFloat(height) / 2)
+        NSColor.black.withAlphaComponent(OverlayRules.Metrics.plateAlpha).setFill(); path.fill()
+        NSColor.white.withAlphaComponent(0.18).setStroke(); path.lineWidth = max(1, scale * 1.5); path.stroke()
+        text.draw(at: NSPoint(x: padX, y: padY))
+        NSGraphicsContext.restoreGraphicsState()
+        return cg.makeImage().map { CIImage(cgImage: $0) } ?? CIImage(color: .clear).cropped(to: box)
+    }
+
     private let overlayDrawing = OverlayDrawing()
 
     /// The chat and reactions over `base`, after the shot (and its cross-fade) is drawn, so the program, the
     /// meeting (when it takes the program) and the preview tiles all carry them (R21.4, R21.5). See `OverlayDrawing`.
-    func applyOverlays(to base: CIImage, _ frame: OverlayFrame?, scale: CGFloat = 1) -> CIImage {
-        overlayDrawing.apply(to: base, frame, scale: scale)
+    func applyOverlays(to base: CIImage, _ frame: OverlayFrame?, scale: CGFloat = 1, shot: Shot? = nil,
+                       sources: DirectorSources? = nil) -> CIImage {
+        var regions = OverlayRegions()
+        if let shot, let sources {
+            let r = ShotDesignRules.overlayRegions(shot, sources)
+            regions = OverlayRegions(chat: r.chat, reactions: r.reactions)   // R33: a design's Chat / Reactions boxes
+        }
+        return overlayDrawing.apply(to: base, frame, scale: scale, regions: regions)
     }
 }

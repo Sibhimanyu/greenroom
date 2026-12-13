@@ -407,6 +407,14 @@ enum ShotDesignRules {
         }
     }
 
+    /// R33: where the shot's Chat and Reactions boxes are (program space); nil for a side with no box showing, and for
+    /// every shot that is not a design, so the overlay sits in its corner of the picture as before.
+    static func overlayRegions(_ shot: Shot, _ s: DirectorSources) -> (chat: CGRect?, reactions: CGRect?) {
+        guard case .design(let d) = shot else { return (nil, nil) }
+        let r = resolve(d, s)
+        return (r.boxes.last { $0.role == .chat }?.rect, r.boxes.last { $0.role == .reactions }?.rect)
+    }
+
     // MARK: Telling two shots apart (R32.2)
 
     /// A content signature from the resolved boxes: two designs that draw the same pictures the same way right now

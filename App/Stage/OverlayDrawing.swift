@@ -12,6 +12,13 @@ import AppKit
 import CoreImage
 import Foundation
 
+/// R33: where a shot design's Chat and Reactions boxes sit, in the program's 1920x1080 space (top-left origin);
+/// nil for a side means the settings' corner of the whole picture.
+struct OverlayRegions: Equatable {
+    var chat: CGRect?
+    var reactions: CGRect?
+}
+
 final class OverlayDrawing {
     /// R21: each message's, reaction's and the window's text, rasterized once (never per frame) and
     /// kept while it can still show.
@@ -23,7 +30,7 @@ final class OverlayDrawing {
     /// meeting (when it takes the program) and the preview tiles all carry them (R21.4, R21.5). `scale` is
     /// the picture's size against 1920x1080. The text is rasterized once per message and size and cached
     /// here (`overlayImages`); a frame only moves and fades those pictures.
-    func apply(to base: CIImage, _ frame: OverlayFrame?, scale: CGFloat = 1) -> CIImage {
+    func apply(to base: CIImage, _ frame: OverlayFrame?, scale: CGFloat = 1, regions: OverlayRegions = OverlayRegions()) -> CIImage {
         guard let frame, !frame.settings.isOff else { return base }
         let size = CGSize(width: DirectorRules.programSize.width * scale, height: DirectorRules.programSize.height * scale)
         let margin = OverlayRules.Metrics.margin * scale
@@ -31,17 +38,25 @@ final class OverlayDrawing {
         var out = base
         var used = Set<String>()
 
-        func place(_ image: CIImage, corner: Corner, x: CGFloat = 0, y: CGFloat = 0, opacity: Double = 1) -> CIImage {
+        // R33: a shot design's Chat or Reactions box is the area the element sits in (corner of that box, a small
+        // margin, clipped to it); otherwise the whole picture.
+        func area(_ rect: CGRect?) -> (bounds: CGRect, margin: CGFloat, clipped: Bool) {
+            guard let rect else { return (CGRect(origin: .zero, size: size), margin, false) }
+            let r = CGRect(x: rect.minX * scale, y: size.height - rect.maxY * scale, width: rect.width * scale, height: rect.height * scale)
+            return (r, 12 * scale, true)
+        }
+        func place(_ image: CIImage, corner: Corner, in region: CGRect? = nil, x: CGFloat = 0, y: CGFloat = 0, opacity: Double = 1) -> CIImage {
+            let a = area(region)
             let e = image.extent
             let left = corner == .topLeft || corner == .bottomLeft
             let bottom = corner == .bottomLeft || corner == .bottomRight
-            let ox = left ? margin + x : size.width - margin - e.width - x
-            let oy = bottom ? margin + y : size.height - margin - e.height + y
+            let ox = left ? a.bounds.minX + a.margin + x : a.bounds.maxX - a.margin - e.width - x
+            let oy = bottom ? a.bounds.minY + a.margin + y : a.bounds.maxY - a.margin - e.height + y
             var moved = image.transformed(by: CGAffineTransform(translationX: ox - e.minX, y: oy - e.minY))
             if opacity < 1 {
                 moved = moved.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: CGFloat(max(0, opacity)))])
             }
-            return moved
+            return a.clipped ? moved.cropped(to: a.bounds) : moved
         }
 
         switch settings.chatStyle {
@@ -53,7 +68,7 @@ final class OverlayDrawing {
                 let key = "w|" + lines.map(\.id).joined(separator: ",") + "|\(scale)"
                 used.insert(key)
                 let image = cachedOverlay(key) { Self.drawWindow(lines, scale: scale) }
-                out = place(image, corner: settings.chatCorner).composited(over: out)
+                out = place(image, corner: settings.chatCorner, in: regions.chat).composited(over: out)
             }
         case .liveComments:
             let live = OverlayRules.bubbles(frame.messages, now: frame.now)
@@ -72,7 +87,7 @@ final class OverlayDrawing {
             for item in items.reversed() {
                 let h = item.image.extent.height
                 let stackY = bottomEdge ? cursor : h - total + cursor
-                let moved = place(item.image, corner: settings.chatCorner, y: stackY - item.bubble.offsetY * scale,
+                let moved = place(item.image, corner: settings.chatCorner, in: regions.chat, y: stackY - item.bubble.offsetY * scale,
                                   opacity: item.bubble.opacity)
                 out = moved.composited(over: out)
                 cursor += h + gap
@@ -87,7 +102,7 @@ final class OverlayDrawing {
                 let key = "r|\(f.id)|\(scale)"
                 used.insert(key)
                 let image = cachedOverlay(key) { Self.drawReaction(r, scale: scale) }
-                out = place(image, corner: corner, x: f.inset * scale, y: f.rise * scale, opacity: f.opacity).composited(over: out)
+                out = place(image, corner: corner, in: regions.reactions, x: f.inset * scale, y: f.rise * scale, opacity: f.opacity).composited(over: out)
             }
         }
 

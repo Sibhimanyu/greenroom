@@ -69,7 +69,7 @@ struct WorkspacePanel: View {
             value: WorkspaceSwitchRules.dockValue(name: active?.name ?? "", on: on),
             art: DockHintVisual.layout(on ? active?.oneDisplay : nil, look: LayoutPieceLook.thumbnail),
             showsShowOnScreen: on, hasApps: on, look: LayoutPieceLook.thumbnail,
-            setOn: { _ in }, pick: { _ in }, showOnScreen: {}, openApps: {}, more: {})
+            turnOff: {}, pick: { _ in }, showOnScreen: {}, openApps: {}, more: {})
     }
 }
 

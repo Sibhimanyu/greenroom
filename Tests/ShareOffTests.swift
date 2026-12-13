@@ -91,6 +91,50 @@ final class ShareOffTests: XCTestCase {
         XCTAssertFalse(SharePopoutRules.showsChoices(sharing: false))
     }
 
+    // Spec: studio-recording R46.1: Home's Share pop-out has no switch; the tiles carry the state.
+    func testHomeHasNoSwitchAndLayoutsKeepsIt() {
+        XCTAssertFalse(SharePopoutRules.showsSwitch(.thisMeeting))
+        XCTAssertTrue(SharePopoutRules.showsSwitch(.atStart))
+        XCTAssertTrue(SharePopoutRules.showsChoices(.thisMeeting, sharing: false), "tiles stay, nothing checked")
+        XCTAssertFalse(SharePopoutRules.showsChoices(.atStart, sharing: false))
+        XCTAssertTrue(SharePopoutRules.showsChoices(.atStart, sharing: true))
+    }
+
+    // Spec: studio-recording R46.1, R46.3, R46.5: tapping a tile.
+    func testTapSelectsOrDeselects() {
+        typealias R = SharePopoutRules
+        // Unselected: select it (the explicit choice, whatever was remembered).
+        XCTAssertEqual(R.tapped(.screen, share: target(.nothing), camera: .on, context: .thisMeeting), .pick(.screen))
+        XCTAssertEqual(R.tapped(.whiteboard, share: target(.display), camera: .on, context: .thisMeeting), .pick(.whiteboard))
+        // A window waits for a pick: the list opens, nothing changes yet.
+        XCTAssertEqual(R.tapped(.window, share: target(.nothing), camera: .on, context: .thisMeeting), .browseWindows)
+        XCTAssertEqual(R.tapped(.window, share: target(.display), camera: .on, context: .thisMeeting), .browseWindows)
+        // The selected one again: off.
+        XCTAssertEqual(R.tapped(.screen, share: target(.display), camera: .on, context: .thisMeeting), .stopSharing)
+        XCTAssertEqual(R.tapped(.screen, share: target(.app), camera: .on, context: .thisMeeting), .stopSharing, "One app reads as the screen")
+        XCTAssertEqual(R.tapped(.window, share: target(.window, app: "a", name: "A"), camera: .on, context: .thisMeeting), .stopSharing)
+        XCTAssertEqual(R.tapped(.whiteboard, share: target(.whiteboard), camera: .on, context: .thisMeeting), .stopSharing)
+        // No camera device: share cannot be turned off (R18.3), so the selected tile does nothing.
+        XCTAssertEqual(R.tapped(.screen, share: target(.display), camera: .noDevice, context: .thisMeeting), .nothing)
+        XCTAssertEqual(R.tapped(.screen, share: target(.nothing), camera: .noDevice, context: .thisMeeting), .pick(.screen))
+        // Layouts keeps its switch: a tap there only selects.
+        XCTAssertEqual(R.tapped(.screen, share: target(.display), camera: .on, context: .atStart), .pick(.screen))
+    }
+
+    // Spec: studio-recording R46.2: words.
+    func testOffAndTileWords() {
+        typealias R = SharePopoutRules
+        XCTAssertEqual(R.offCaption, "Not sharing. Pick what to share.")
+        XCTAssertTrue(R.showsOffCaption(context: .thisMeeting, sharing: false, browsing: false))
+        XCTAssertFalse(R.showsOffCaption(context: .thisMeeting, sharing: false, browsing: true), "a window list is open")
+        XCTAssertFalse(R.showsOffCaption(context: .thisMeeting, sharing: true, browsing: false))
+        XCTAssertFalse(R.showsOffCaption(context: .atStart, sharing: false, browsing: false))
+        XCTAssertEqual(R.tileHelp("Whole screen", selected: true, deselects: true, camera: .on), "Whole screen. Click again to stop sharing")
+        XCTAssertEqual(R.tileHelp("Whole screen", selected: false, deselects: true, camera: .on), "Whole screen")
+        XCTAssertEqual(R.tileHelp("Whole screen", selected: true, deselects: true, camera: .noDevice), "Whole screen")
+        XCTAssertEqual(ShareHintRules.tileLabel(kind: .nothing, appName: ""), "Not sharing")
+    }
+
     // Spec: studio-recording R18.5, R23.1
     func testHomeHasNoLookTileAndTheOrderIsStable() {
         XCTAssertEqual(HomeDockRules.tiles, [.camera, .microphone, .share, .layout, .record, .more])

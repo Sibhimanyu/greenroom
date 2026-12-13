@@ -2,9 +2,9 @@
 //  HomeLayoutPanel.swift
 //
 //  The Workspace tile's popover, bound to the coordinator: it reads the workspace library and hands
-//  WorkspacePopout what to show and what each tap does (R26). The switch turns "Arrange my windows" off (Leave
-//  my windows alone becomes the active one) or back on (the last workspace, else the first, else Settings opens
-//  on the strip so one can be made). Footer opens Settings -> Workspaces. Shell: HomeTilePanels.swift.
+//  WorkspacePopout what to show and what each tap does (R26, R46). No switch: a tap on a tile selects that
+//  workspace, a tap on the selected one turns "Arrange my windows" off (Leave my windows alone becomes the
+//  active one). Footer opens Settings -> Workspaces. Shell: HomeTilePanels.swift.
 //
 //  Not built, would need new code: duplicating or renaming a workspace from here, and a picture of a workspace
 //  on a second display (the diagram shows one display, as the hover card did).
@@ -36,7 +36,7 @@ struct HomeLayoutPanel: View {
             hasApps: on && coordinator.layoutHasApps,
             shareHint: ShareHintRules.hint(kind: coordinator.shareTarget.kind, appName: shareAppName),
             look: look,
-            setOn: setOn,
+            turnOff: turnOff,
             pick: { coordinator.layoutLibrary.select($0) },
             showOnScreen: {
                 if let active {
@@ -52,16 +52,10 @@ struct HomeLayoutPanel: View {
         coordinator.shareTarget.appBundleID.isEmpty ? "" : coordinator.shareTarget.displayName
     }
 
-    /// R26.1, R26.2, R26.3. Off: Leave my windows alone. On: the remembered workspace; with none saved, Settings
-    /// opens so one can be made and the switch stays off.
-    private func setOn(_ on: Bool) {
+    /// R46.1: the selected tile tapped again. Remembers the workspace (R26.2 / R46.3), then Leave my windows alone
+    /// is active. Picking a tile is `layoutLibrary.select`, which remembers it too.
+    private func turnOff() {
         guard !coordinator.layoutChoiceLocked else { return }
-        if !on {
-            coordinator.layoutLibrary = WorkspaceSwitchRules.turnedOff(coordinator.layoutLibrary)
-        } else if let next = WorkspaceSwitchRules.turnedOn(coordinator.layoutLibrary) {
-            coordinator.layoutLibrary = next
-        } else {
-            more()
-        }
+        coordinator.layoutLibrary = WorkspaceSwitchRules.turnedOff(coordinator.layoutLibrary)
     }
 }

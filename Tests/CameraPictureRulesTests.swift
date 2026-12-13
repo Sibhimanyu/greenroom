@@ -65,4 +65,10 @@ final class CameraPictureRulesTests: XCTestCase {
         XCTAssertTrue(R.needsSecondCamera(.two(.corner)))
         XCTAssertFalse(R.needsSecondCamera(.auto))
     }
+
+    // Spec: studio-recording R49.4
+    func testRecordModeSummaryNeverMentionsAMeeting() {
+        XCTAssertFalse(CameraPictureRules.panelSummary(recordMode: true).contains("meeting"))
+        XCTAssertTrue(CameraPictureRules.panelSummary(recordMode: false).contains("meeting"))
+    }
 }

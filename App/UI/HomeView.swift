@@ -922,7 +922,7 @@ struct HomeView: View {
         }
         .buttonStyle(DockButtonStyle())
         .greenroomPopover(isPresented: $cameraOpen) {
-            HomeCameraPanel(coordinator: coordinator, cameras: cameras, addPhone: {
+            HomeCameraPanel(coordinator: coordinator, cameras: cameras, recordMode: mode == .record, addPhone: {
                 // R42.7: the pop-out closes, then Home shows the same pairing sheet as Settings > Devices.
                 cameraOpen = false
                 DispatchQueue.main.async { phonePairing = true }

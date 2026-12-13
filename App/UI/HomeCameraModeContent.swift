@@ -47,7 +47,7 @@ struct HomeCameraModeContent: View {
     var body: some View {
         HomeTilePanel(
             title: "Camera",
-            summary: "Your camera for the meeting and the recording.",
+            summary: CameraPictureRules.panelSummary(recordMode: recordMode),
             value: headerValue, art: art,
             moreTitle: "More camera settings\u{2026}", onMore: more
         ) {

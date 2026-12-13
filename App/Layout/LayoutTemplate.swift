@@ -284,7 +284,7 @@ private struct Lossy<T: Decodable>: Decodable {
 // MARK: - Templates
 
 /// Where a set of pieces lives: the main display's arrangement, or the n-th extra display's
-/// (ADR 0002: one arrangement per display; layouts-builder R51: any number of them).
+/// (ADR 0002: one arrangement per display; layouts-builder R52: any number of them).
 /// `.second` is the first extra display, the name the two-display model gave it.
 enum LayoutSlot: Hashable {
     case main
@@ -299,7 +299,7 @@ enum LayoutSlot: Hashable {
     }
 }
 
-/// One extra display's arrangement (R51): its own pieces and a choice of display.
+/// One extra display's arrangement (R52): its own pieces and a choice of display.
 struct ExtraDisplay: Codable, Equatable {
     var pieces: [LayoutPiece]
     /// A display UUID (DisplayResolver.uuidString), "" = automatic: the next connected display that is
@@ -368,7 +368,7 @@ struct LayoutTemplate: Codable, Identifiable, Equatable {
     /// The main-display arrangement (ADR 0002). The name and key are the old "one display" ones, kept so
     /// every saved file reads.
     var oneDisplay: [LayoutPiece]
-    /// The extra display arrangements in order (R51), each used only while a display is there for it.
+    /// The extra display arrangements in order (R52), each used only while a display is there for it.
     var extraDisplays: [ExtraDisplay]
     /// Read from an older file's two-display shape, only so the one-arrangement migration can keep the
     /// old main arrangement. Never written, never compared.
@@ -410,7 +410,7 @@ struct LayoutTemplate: Codable, Identifiable, Equatable {
 
     // Workspaces only tile windows (layouts-builder R50): an older file's `camera`, `share` and
     // `cameraState` keys are not read and not written, so the next save drops them. The extra displays
-    // are saved as `extraDisplays` (R51); an older file's `twoDisplays` is read as the first of them.
+    // are saved as `extraDisplays` (R52); an older file's `twoDisplays` is read as the first of them.
     private enum CodingKeys: String, CodingKey { case id, name, starter, oneDisplay, twoDisplays, extraDisplays }
 
     func encode(to encoder: Encoder) throws {
@@ -536,7 +536,7 @@ struct LayoutTemplate: Codable, Identifiable, Equatable {
 
     // MARK: Extra displays
 
-    /// R51: an empty arrangement for one more display, last in order; nothing moves out of main.
+    /// R52: an empty arrangement for one more display, last in order; nothing moves out of main.
     /// Returns its slot.
     @discardableResult
     mutating func addDisplay(displayUUID: String = "") -> LayoutSlot {
@@ -544,7 +544,7 @@ struct LayoutTemplate: Codable, Identifiable, Equatable {
         return .extra(extraDisplays.count - 1)
     }
 
-    /// R51: drops one extra display's arrangement with its pieces; the later ones move up. A slot that is
+    /// R52: drops one extra display's arrangement with its pieces; the later ones move up. A slot that is
     /// not there changes nothing.
     mutating func removeDisplay(at index: Int) {
         guard extraDisplays.indices.contains(index) else { return }

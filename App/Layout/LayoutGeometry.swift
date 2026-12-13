@@ -493,7 +493,7 @@ enum LayoutResolver {
         viewsEnabled && !meetingWindowOnly
     }
 
-    /// The extra arrangements that have a display to go on right now (R51, R26): empty with one display.
+    /// The extra arrangements that have a display to go on right now (R52, R26): empty with one display.
     static func connectedExtras(_ template: LayoutTemplate, screens: [LayoutScreen]) -> Set<Int> {
         let assigned = DisplayAssignment.assign(choices: template.extraDisplays.map(\.displayUUID), screens: screens)
         return Set(assigned.screens.keys)
@@ -507,7 +507,7 @@ enum LayoutResolver {
     /// Re-resolved on every call, never cached: displays come and go and a
     /// screen's usable area changes with the Dock and the menu bar.
     ///
-    /// One arrangement per display (ADR 0002, R26, R51): the main arrangement goes on the main display.
+    /// One arrangement per display (ADR 0002, R26, R52): the main arrangement goes on the main display.
     /// Each extra arrangement goes on its own display (`DisplayAssignment`: the saved display when it is
     /// connected, else the next free one, left to right), and only while there is one: an arrangement with
     /// no display is ignored with no note, a missing display just drops its part. The variant is

@@ -334,6 +334,7 @@ targets:
       - path: App/Stage/DirectorRules.swift
       - path: App/Stage/ShotDesign.swift
       - path: App/Stage/Camera2Rules.swift
+      - path: App/Stage/FollowFramingRules.swift
       - path: App/Stage/ShotEditorRules.swift
       - path: App/Stage/ChannelRules.swift
       - path: App/StateAuditRules.swift

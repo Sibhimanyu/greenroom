@@ -1610,6 +1610,15 @@ final class CoordinatorController: ObservableObject {
             if !phase.isInMeeting, program != nil { setShot(startingShotNow()) }
         }
     }
+    /// R60.1: how your camera is drawn where it sits over something in the recording (Rounded, Circle, Cutout). Zoom's
+    /// picture is never shaped. Applies live: the program draws with it, and a Cutout asks the cameras for the person mask.
+    @Published var recordingCameraShape: RecordingCameraShape = SavedSettings.recordingCameraShape.defaultValue {
+        didSet {
+            guard oldValue != recordingCameraShape else { return }
+            SavedSettings.recordingCameraShape.save(recordingCameraShape, to: defaults)
+            applyRecordingCameraShape()
+        }
+    }
     /// R38.3: the look a recording starts on when it is not one of the starting shots; empty means `startingShot`.
     /// Read through `StartingLookRules` (a deleted look falls back). Same live-follow rule as `startingShot`.
     @Published var startingLookID: String = SavedSettings.startingLookID.defaultValue {
@@ -1626,7 +1635,7 @@ final class CoordinatorController: ObservableObject {
             guard oldValue != studioOn else { return }
             SavedSettings.studioOn.save(studioOn, to: defaults)
             // Off cuts to My stage at once; On leaves the picture alone (nothing jumps), the panel gets its tiles back.
-            if !studioOn, program != nil { setShot(.myStage, reason: "scenes off") }
+            if !studioOn, program != nil { setShot(StudioSwitchRules.scenesOffShot(recordMode: phase.isRecordMode), reason: "scenes off") }
             else if !phase.isInMeeting, program != nil { setShot(startingShotNow()) }
         }
     }
@@ -1735,6 +1744,7 @@ final class CoordinatorController: ObservableObject {
         includeMeetingAudio = SavedSettings.includeMeetingAudio.load(from: defaults)
         saveEachVoice = SavedSettings.saveEachVoice.load(from: defaults)
         startingShot = SavedSettings.startingShot.load(from: defaults)
+        recordingCameraShape = SavedSettings.recordingCameraShape.load(from: defaults)
         startingLookID = SavedSettings.startingLookID.load(from: defaults)
         camera2UID = SavedSettings.camera2UID.load(from: defaults)
         // R49.1: the old meeting camera (a scene id) becomes the arrangement; the old key is cleared once migrated.
@@ -2188,6 +2198,7 @@ final class CoordinatorController: ObservableObject {
                            displayUUID: effectiveCaptureDisplayUUID,
                            cameraBackground: cameraBackground,
                            cameraBackgroundImage: cameraBackgroundImage,
+                           wantsPersonMask: CameraShapeRules.wantsPersonMask(recordingCameraShape),
                            // nil is the idle preview: every chosen camera when
                            // switching is on (the director cuts between them),
                            // otherwise the one.

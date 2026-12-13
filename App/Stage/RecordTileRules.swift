@@ -24,7 +24,7 @@ enum RecordTileRules {
     static let openPanelTitle = "Open the Recording panel"
     static let openPanelHelp = "Switch scenes while it records."
     /// R41.2: Scenes switched off; the same words as the Recording panel's note, without its Settings pointer.
-    static let studioOffLine = "Scenes are off. The recording is just Me."
+    static let studioOffLine = "Scenes are off. The recording follows sharing by itself."
 
     // MARK: The scene choice (R58.2)
 

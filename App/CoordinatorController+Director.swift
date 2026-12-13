@@ -37,6 +37,7 @@ extension CoordinatorController {
         // R24.1, R36.3: a meeting starts on the saved starting shot; a Record take on the one that fits with nobody else there.
         shot = startingShotNow()
         made.setSpeakerFades(directorFades)
+        made.setCameraShape(recordingCameraShape)   // R60
         made.setShot(shot, fadeSeconds: nil)
         syncCamera2()
         zoomChatClient.onActiveAudio = { [weak self] ids in
@@ -72,7 +73,7 @@ extension CoordinatorController {
 
     /// R38.3: the first shot of a meeting or take: the "Starts here" look (a deleted one falls back to the starting shot).
     func startingShotNow() -> Shot {
-        guard studioOn else { return .myStage }   // R41.2
+        guard studioOn else { return StudioSwitchRules.scenesOffShot(recordMode: phase.isRecordMode) }   // R41.2, R60.8
         return StartingLookRules.shot(savedID: startingLookID, startingShot: startingShot, library: shotLibrary, recordMode: phase.isRecordMode)
     }
 
@@ -88,7 +89,7 @@ extension CoordinatorController {
     /// `transition` is the switcher's choice (R35.4: Cut is instant, Fade is 0.5 s); nil is every other change (the
     /// share ended, a saved design, the starting shot), which keeps the 0.3 s fade the Fades switch turns off.
     func setShot(_ requested: Shot, reason: String? = nil, transition: SwitcherTransition? = nil) {
-        let next = StudioSwitchRules.effective(requested, studioOn: studioOn)   // R41.2: with the studio off, always My stage
+        let next = StudioSwitchRules.effective(requested, studioOn: studioOn, recordMode: phase.isRecordMode)   // R41.2, R60.8: with the studio off, Share + camera (Me when nobody shares)
         pendingShotReason = reason.map { (next, $0) }
         let fadeSeconds: TimeInterval?
         switch transition {

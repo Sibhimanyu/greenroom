@@ -257,6 +257,7 @@ targets:
       - path: App/Recording/PeopleRules.swift
       - path: App/Stage/DirectorRules.swift
       - path: App/Stage/MeSceneRules.swift
+      - path: App/Stage/CameraShapeRules.swift
       - path: App/Stage/ShotDesign.swift
       - path: App/Stage/Camera2Rules.swift
       - path: App/Stage/PhoneCameraRules.swift

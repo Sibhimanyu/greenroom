@@ -72,6 +72,8 @@ struct SettingsTransfer: Codable, Equatable {
     var overlayFilterWords: [String]?
     /// Added with studio-recording R24 (how a recording starts).
     var startingShot: String?
+    /// Added with studio-recording R60 (your camera's shape in the recording): "rounded", "circle" or "cutout".
+    var recordingCameraShape: String?
     /// Added with studio-recording R33 (the shot editor): custom shots and edited built-ins. A file without it leaves
     /// this Mac's shots alone.
     var shotDesigns: [ShotDesign]?

@@ -81,6 +81,9 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private var camera2Seen: TimeInterval = 0
     /// R49.1: how two cameras sit in the camera picture (nil: the picture is one camera). Under `lock`.
     private var arrangement: CameraArrangement?
+    /// R60: how my camera is drawn over something, and the second camera's person mask (for a Cutout of Two). Under `lock`.
+    private var cameraShape: RecordingCameraShape = .rounded
+    private var camera2Mask: CVPixelBuffer?
     private var onCamera: [UInt32] = []
     private var names: [UInt32: String] = [:]
     private var ownerName = "You"
@@ -160,7 +163,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
         let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
         return ShotDrawing.Inputs(sources: currentSources(now: now), people: fresh,
-                                  share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, names: names, ownerName: ownerName,
+                                  share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, cameraShape: cameraShape, camera2Mask: camera2Mask, now: now, names: names, ownerName: ownerName,
                                   overlay: overlayFrame(now: now))
     }
 
@@ -238,9 +241,14 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     }
 
     /// R34.4: Camera 2's newest frame (its own capture queue). A frame older than `staleAfter` counts as no picture.
-    func offerCamera2(_ buffer: CVPixelBuffer) {
+    func offerCamera2(_ buffer: CVPixelBuffer, mask: CVPixelBuffer? = nil) {
         let now = ProcessInfo.processInfo.systemUptime
-        lock.lock(); camera2 = buffer; camera2Seen = now; lock.unlock()
+        lock.lock(); camera2 = buffer; camera2Mask = mask; camera2Seen = now; lock.unlock()
+    }
+
+    /// R60: how my camera is drawn where it sits over something (any thread).
+    func setCameraShape(_ value: RecordingCameraShape) {
+        lock.lock(); cameraShape = value; lock.unlock()
     }
 
     /// R49.1: the camera picture's arrangement of two cameras (any thread); nil is One (or Auto-switch).
@@ -250,7 +258,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
 
     /// Camera 2 closed: its last frame is let go.
     func clearCamera2() {
-        lock.lock(); camera2 = nil; camera2Seen = 0; lock.unlock()
+        lock.lock(); camera2 = nil; camera2Mask = nil; camera2Seen = 0; lock.unlock()
     }
 
     /// Under `lock`.
@@ -390,7 +398,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
         let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
         let inputs = ShotDrawing.Inputs(sources: currentSources(now: now), people: fresh,
-                                        share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, names: names, ownerName: ownerName,
+                                        share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, cameraShape: cameraShape, camera2Mask: camera2Mask, now: now, names: names, ownerName: ownerName,
                                         overlay: overlayFrame(now: now))
         let snap = Snapshot(stageTime: stage.time, shot: shot, fade: fade, inputs: inputs, now: now, fadesOn: fadesOn)
         return (snap, cut != nil && shot.followsSpeaker ? cut : nil)

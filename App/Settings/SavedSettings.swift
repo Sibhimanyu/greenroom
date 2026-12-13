@@ -195,6 +195,8 @@ enum SavedSettings {
     static let overlayFilterWords = SavedSetting.json(key: "overlayFilterWords", default: [String](), other: ["spoiler"])
     /// The shot a recording starts on (docs/specs/studio-recording.md R24.1). My stage until chosen.
     static let startingShot = SavedSetting.choice(key: "startingShot", default: StartingShot.myStage)
+    /// R60.1: how your camera is drawn where it sits over something in the recording.
+    static let recordingCameraShape = SavedSetting.choice(key: "recordingCameraShape", default: RecordingCameraShape.rounded)
     /// The shots made or edited in the shot editor (R33): custom shots, and an edited copy of each built-in that was
     /// changed. Built-ins that were not touched are not stored.
     static let shotDesigns = SavedSetting.json(key: "shotDesigns", default: [ShotDesign](), other: [ShotDesign(id: "custom-a", name: "A")])
@@ -235,7 +237,7 @@ enum SavedSettings {
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,
         saveEachVoice.info, saveChatWithRecording.info, saveLayersForEditing.info,
         overlayChatStyle.info, overlayReactions.info, overlayApproveFirst.info, overlayFilterOn.info,
-        overlayFilterWords.info, startingShot.info, shotDesigns.info, studioOn.info, lookOrder.info, clipBufferEnabled.info,
+        overlayFilterWords.info, startingShot.info, recordingCameraShape.info, shotDesigns.info, studioOn.info, lookOrder.info, clipBufferEnabled.info,
         sessionNotesEnabled.info,
         browserRestoresTabs.info, browserSearchSuggestions.info,
         cuesEnabled.info, cuesVideoSearch.info, cuesUseModel.info, cuesSaveTranscript.info,

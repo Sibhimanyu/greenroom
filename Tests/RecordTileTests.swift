@@ -55,7 +55,7 @@ final class RecordTileTests: XCTestCase {
         XCTAssertFalse(rows.contains { $0.id == ShotBuiltIns.everyoneID || $0.id == ShotBuiltIns.sideBySideID })
     }
 
-    func testScenesOffSaysTheRecordingIsMe() {
+    func testScenesOffSaysTheRecordingFollowsSharing() {
         var library = ShotLibrary()
         library.saved = [custom("Talk", [.myCamera])]
         XCTAssertEqual(RecordTileRules.sceneSection(library: library, studioOn: false, takeUp: false), .studioOff)

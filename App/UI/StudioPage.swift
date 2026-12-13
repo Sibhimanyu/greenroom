@@ -18,6 +18,8 @@ struct StudioPageContent: View {
     /// R44.6: two plain, independent switches, and the Moderate link under the Chat one.
     @Binding var chatOn: Bool
     @Binding var reactionsOn: Bool
+    /// R60.5: how your camera is drawn where it sits over your screen in the recording.
+    var cameraShape: Binding<RecordingCameraShape> = .constant(.rounded)
     var moderate: () -> Void = {}
     let looks: [LookCard]
     let library: ShotLibrary
@@ -109,10 +111,12 @@ struct StudioPageContent: View {
                     Spacer(minLength: 12)
                     Toggle(StudioPageWords.reactionsTitle, isOn: $reactionsOn).labelsHidden().toggleStyle(.switch)
                 }
+                CameraShapeRow(shape: cameraShape)
             } header: {
                 Text(StudioSwitchRules.recordingHeader)
             }
         }
+        .environment(\.recordingCameraShape, cameraShape.wrappedValue)
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .onExitCommand { renamingID = nil }
@@ -247,6 +251,14 @@ struct ChatModerationSheet: View {
 /// No sample people, no colours from the design.
 struct SceneSchematic: View {
     let design: ShotDesign
+    @Environment(\.recordingCameraShape) private var cameraShape
+
+    /// R60.5, R60.7: my camera box over a box behind it shows the chosen shape; any other box is the plain piece.
+    private func shape(of box: ShotBox) -> RecordingCameraShape {
+        guard box.role == .myCamera, let at = design.boxes.firstIndex(where: { $0.id == box.id }) else { return .rounded }
+        let behind = design.boxes[..<at].filter { !$0.role.isOverlay }.map { $0.clamped.rect }
+        return CameraShapeRules.isOver(box.clamped.rect, behind: behind) ? cameraShape : .rounded
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -256,7 +268,7 @@ struct SceneSchematic: View {
                     let r = box.clamped.rect
                     let frame = CGRect(x: r.x * geo.size.width, y: r.y * geo.size.height,
                                        width: r.w * geo.size.width, height: r.h * geo.size.height).insetBy(dx: 1, dy: 1)
-                    piece(box.role, size: frame.size)
+                    piece(box.role, size: frame.size, shape: shape(of: box))
                         .frame(width: max(frame.width, 0), height: max(frame.height, 0))
                         .position(x: frame.midX, y: frame.midY)
                 }
@@ -289,11 +301,18 @@ struct SceneSchematic: View {
         }
     }
 
-    @ViewBuilder private func piece(_ role: ShotRole, size: CGSize) -> some View {
+    @ViewBuilder private func piece(_ role: ShotRole, size: CGSize, shape: RecordingCameraShape = .rounded) -> some View {
         let side = min(size.width, size.height)
         let tone = Self.tone(role)
         ZStack {
             switch tone {
+            case .mine where shape == .circle:
+                Circle().fill(Brand.green.opacity(0.55)).frame(width: side, height: side)
+                Circle().strokeBorder(Brand.green, lineWidth: 0.75).frame(width: side, height: side)
+            case .mine where shape == .cutout:
+                // Just the person: no plate, a soft shadow.
+                Image(systemName: "person.fill").resizable().scaledToFit().frame(width: side * 0.8, height: side * 0.8)
+                    .foregroundStyle(Brand.green).shadow(color: .black.opacity(0.35), radius: 1.5, y: 1)
             case .mine:
                 RoundedRectangle(cornerRadius: 2).fill(Brand.green.opacity(0.55))
                 RoundedRectangle(cornerRadius: 2).strokeBorder(Brand.green, lineWidth: 0.75)
@@ -304,7 +323,7 @@ struct SceneSchematic: View {
                 RoundedRectangle(cornerRadius: 2).fill(Color(nsColor: .controlBackgroundColor))
                 RoundedRectangle(cornerRadius: 2).strokeBorder(Color.secondary.opacity(0.35), lineWidth: 0.5)
             }
-            if side > 12 {
+            if side > 12, !(tone == .mine && shape == .cutout) {
                 Image(systemName: Self.symbol(role))
                     .resizable().scaledToFit()
                     .frame(width: min(side * 0.42, 22), height: min(side * 0.42, 22))
@@ -437,5 +456,100 @@ private struct Triangle: Shape {
         var p = Path()
         p.move(to: CGPoint(x: r.maxX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.midY))
         p.closeSubpath(); return p
+    }
+}
+
+
+// MARK: Your camera in the recording (R60.5)
+
+private struct RecordingCameraShapeKey: EnvironmentKey { static let defaultValue = RecordingCameraShape.rounded }
+extension EnvironmentValues {
+    /// The shape the scene pictures show for my camera over something (sample art only).
+    var recordingCameraShape: RecordingCameraShape {
+        get { self[RecordingCameraShapeKey.self] }
+        set { self[RecordingCameraShapeKey.self] = newValue }
+    }
+}
+
+/// "Your camera in the recording": three small choice tiles, each a flat sample (a slide with a person over its corner,
+/// never a real picture), and one caption.
+struct CameraShapeRow: View {
+    @Binding var shape: RecordingCameraShape
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(CameraShapeRules.rowTitle)
+            HStack(spacing: 10) {
+                ForEach(RecordingCameraShape.allCases) { option in
+                    Button { shape = option } label: { tile(option) }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(option.title)
+                        .accessibilityHint(option.detail)
+                        .accessibilityAddTraits(shape == option ? [.isSelected, .isButton] : .isButton)
+                }
+                Spacer(minLength: 0)
+            }
+            Text(CameraShapeRules.rowCaption).font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func tile(_ option: RecordingCameraShape) -> some View {
+        let selected = shape == option
+        return VStack(spacing: 4) {
+            CameraShapeSample(shape: option)
+                .frame(width: 88, height: 50)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(selected ? Brand.green : Color.secondary.opacity(0.3), lineWidth: selected ? 2 : 0.5))
+            Text(option.title).font(.caption).foregroundStyle(selected ? Color.primary : Color.secondary)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// A slide with a flat sample person in the bottom right corner, drawn in `shape`.
+struct CameraShapeSample: View {
+    let shape: RecordingCameraShape
+
+    var body: some View {
+        GeometryReader { g in
+            let side = g.size.height * 0.56
+            ZStack(alignment: .bottomTrailing) {
+                SampleRoleArt(role: .share).frame(width: g.size.width, height: g.size.height)
+                person(side: side).padding(g.size.height * 0.07)
+            }
+        }
+    }
+
+    @ViewBuilder private func person(side: CGFloat) -> some View {
+        switch shape {
+        case .rounded:
+            SampleRoleArt(role: .activeSpeaker, variant: 0).frame(width: side * 1.5, height: side)
+                .clipShape(RoundedRectangle(cornerRadius: side * 0.2, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: side * 0.2, style: .continuous).strokeBorder(.white.opacity(0.85), lineWidth: 1))
+        case .circle:
+            SampleRoleArt(role: .activeSpeaker, variant: 0).frame(width: side, height: side)
+                .clipShape(Circle()).overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1))
+        case .cutout:
+            SampleCutoutPerson().frame(width: side * 1.1, height: side * 1.1)
+        }
+    }
+}
+
+/// Head and shoulders with no room behind: the flat sample of a cutout.
+struct SampleCutoutPerson: View {
+    var body: some View {
+        GeometryReader { g in
+            ZStack {
+                Ellipse().fill(Color(.sRGB, red: 0.24, green: 0.38, blue: 0.56)).frame(width: g.size.width * 0.95, height: g.size.height * 0.7)
+                    .offset(y: g.size.height * 0.42)
+                Circle().fill(Color(.sRGB, red: 0.52, green: 0.38, blue: 0.30)).frame(width: g.size.width * 0.38, height: g.size.width * 0.38)
+                    .offset(y: -g.size.height * 0.08)
+            }
+            .frame(width: g.size.width, height: g.size.height).clipped()
+            .shadow(color: .black.opacity(0.4), radius: 2, y: 1)
+        }
     }
 }

@@ -36,14 +36,16 @@ struct Harness: View {
     @State var chat = true
     @State var reactions = true
     @State var start = false
+    @State var shape: RecordingCameraShape = .rounded
     init(library: ShotLibrary, selected: String = ShotBuiltIns.myStageID, meetingSees: String? = nil, secondInUse: Bool = false,
-         box: String? = nil, on: Bool = true, chat: Bool = true) {
+         box: String? = nil, on: Bool = true, chat: Bool = true, shape: RecordingCameraShape = .rounded) {
+        _shape = State(initialValue: shape)
         self.library = library; self.selected = selected; self.meetingSees = meetingSees; self.secondInUse = secondInUse; self.box = box
         _on = State(initialValue: on); _chat = State(initialValue: chat)
     }
     var body: some View {
         StudioPageContent(
-            studioOn: $on, startWithMeeting: $start, chatOn: $chat, reactionsOn: $reactions,
+            studioOn: $on, startWithMeeting: $start, chatOn: $chat, reactionsOn: $reactions, cameraShape: $shape,
             looks: LookGalleryRules.cards(library: library, startsHere: selected, othersInMeeting: nil),
             library: library, selectedID: selected,
             resetMessage: StudioSwitchRules.resetMessage(customCount: 3, editedCount: 0),
@@ -103,6 +105,13 @@ MainActor.assumeIsolated {
         for i in 1...6 { var d = talk(); d.id = "custom-m\(i)"; d.name = "Scene \(i)"; many.append(d) }
         write(Window { Harness(library: lib(many), selected: "custom-m3") },
               size: CGSize(width: 960, height: 1000), dark: dark, to: "many-\(tag)")
+        // R60.5: the "Your camera in the recording" row, each shape chosen (scenes off folds the strip away so the row shows whole).
+        for shape in RecordingCameraShape.allCases {
+            write(Window { Harness(library: base, on: false, shape: shape) },
+                  size: CGSize(width: 960, height: 620), dark: dark, to: "camera-shape-\(shape.rawValue)-\(tag)")
+        }
+        // R60.7: a scene card with My camera over a screen shows the chosen shape.
+        write(Window { Harness(library: base, shape: .circle) }, size: CGSize(width: 960, height: 1000), dark: dark, to: "camera-shape-cards-circle-\(tag)")
         // Moderation sheet.
         write(ChatModerationSheet(approveFirst: .constant(true), filterOn: .constant(true), words: ["spoiler", "refund"]),
               size: CGSize(width: 400, height: 380), dark: dark, to: "moderation-\(tag)")

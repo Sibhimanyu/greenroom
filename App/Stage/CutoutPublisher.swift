@@ -44,6 +44,9 @@ final class CutoutPublisher: NSObject {
         /// The mask the look used: the refined person mask for Blur and Image; nil when the look uses none or Vision found nobody. One component, 8 bits. The layer
         /// recorder writes it into the camera layer's alpha (docs/specs/recording-layers.md).
         var mask: CVPixelBuffer? = nil
+        /// R60: the refined person mask when the recording's camera shape is a Cutout (or a look found one anyway). Never
+        /// written into the layers; nil when nobody asked or Vision found nobody.
+        var personMask: CVPixelBuffer? = nil
         /// When the camera captured the frame.
         var pts: CMTime = .invalid
     }
@@ -71,6 +74,18 @@ final class CutoutPublisher: NSObject {
         lock.withLock { _background = (mode, image) }
     }
     private var _background: (mode: CameraBackground, image: CIImage?) = (.normal, nil)
+
+    /// R60: the person mask is wanted for the Cutout camera shape, even with no Blur or Image behind you. Segmentation then
+    /// runs for it alone, once a frame (the same one a background uses), and its average cost is logged after 120 frames.
+    func setWantsPersonMask(_ on: Bool) {
+        lock.withLock {
+            guard _wantsPersonMask != on else { return }
+            _wantsPersonMask = on
+        }
+    }
+    private var _wantsPersonMask = false
+    private var costMeter = SegmentationCostMeter()   // capture queue only
+    private var costWasLogged = false                // capture queue only
 
     /// Called (any queue) when another camera starts or stops standing in
     /// for the chosen one. A sentence for the log, or nil when the chosen
@@ -347,27 +362,44 @@ final class CutoutPublisher: NSObject {
         let effect = lock.withLock { _background }
         // Vision runs only when something will use the answer.
         let wantsEffect = effect.mode != .normal
+        let wantsMask = lock.withLock { _wantsPersonMask }
+        let segmenting = wantsEffect || wantsMask
         var found: CVPixelBuffer?
-        if wantsEffect {
+        if segmenting {
+            let began = CFAbsoluteTimeGetCurrent()
             found = (try? sequence.perform([segmentation], on: frame)) != nil
                 ? segmentation.results?.first?.pixelBuffer : nil
-        }
+            // R60.6: the segmentation this camera runs only for the cutout, and what it costs.
+            if CameraShapeRules.startsSegmentationForCutoutOnly(shape: .cutout, backgroundOn: wantsEffect) {
+                if !costWasLogged {
+                    costWasLogged = true
+                    StageScreenSource.log("Camera \(slot + 1): finding the person for the Cutout shape (no Blur or Image behind you uses it).")
+                }
+                if let average = costMeter.add(CFAbsoluteTimeGetCurrent() - began) {
+                    StageScreenSource.log("Camera \(slot + 1): the Cutout shape\u{2019}s person finding costs \(String(format: "%.1f", average)) ms a frame (average of \(SegmentationCostMeter.window)).")
+                }
+            } else { costMeter.reset(); costWasLogged = false }
+        } else { costMeter.reset(); costWasLogged = false }
 
         var background: CIImage?
         var usedMask: CVPixelBuffer?
-        if wantsEffect {
+        var personMask: CVPixelBuffer?
+        if segmenting {
             effectWasOn = true
             let refined = refiner.refine(found)
-            usedMask = refined
-            background = CameraEffects.apply(image, maskBuffer: refined,
-                                             mode: effect.mode, background: effect.image)
+            personMask = refined
+            if wantsEffect {
+                usedMask = refined
+                background = CameraEffects.apply(image, maskBuffer: refined,
+                                                 mode: effect.mode, background: effect.image)
+            }
         } else if effectWasOn {
             effectWasOn = false
             refiner.reset()
         }
 
         notePerson(true)
-        onFrame?(Frame(raw: frame, background: background, mask: usedMask, pts: pts))
+        onFrame?(Frame(raw: frame, background: background, mask: usedMask, personMask: personMask, pts: pts))
     }
 
     /// Whether the mask covers more than a sliver of the frame. Sampled on a

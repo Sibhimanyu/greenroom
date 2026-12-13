@@ -140,14 +140,12 @@ final class RoomScreenTests: XCTestCase {
         XCTAssertEqual(out.people, [3])
     }
 
-    // R54: what Me draws, in every state.
+    // R54, R60.8: what Me draws, in every state. Me is the camera picture and never the screen.
     func testMeScene() {
-        XCTAssertEqual(MeScene.decide(sharing: true, camera: true), .screenWithCorner)
-        XCTAssertEqual(MeScene.decide(sharing: true, camera: false), .screenOnly)
-        XCTAssertEqual(MeScene.decide(sharing: false, camera: true), .cameraFull)
-        XCTAssertEqual(MeScene.decide(sharing: false, camera: false), .card)
-        // The Projector: no camera, so Me is the screen alone while sharing and the card otherwise.
-        XCTAssertEqual(MeScene.decide(sharing: true, camera: false), .screenOnly)
+        XCTAssertEqual(MeScene.decide(camera: true), .cameraFull)
+        XCTAssertEqual(MeScene.decide(camera: false), .card)
+        // The Projector: no camera, so Me is the calm card; Share + camera with my screen is the screen alone.
+        XCTAssertEqual(ShareCameraScene.decide(sharing: true, camera: false), .screenOnly)
     }
 
     func testTheOldShowMyCameraKeyIsIgnored() throws {

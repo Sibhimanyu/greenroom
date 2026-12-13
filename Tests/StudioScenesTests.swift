@@ -98,7 +98,7 @@ final class StudioScenesTests: XCTestCase {
 
     // Spec: studio-recording R41.2
     func testOffIsAlwaysMyStage() {
-        XCTAssertEqual(StudioSwitchRules.effective(.everyone, studioOn: false), .myStage)
+        XCTAssertEqual(StudioSwitchRules.effective(.everyone, studioOn: false), StudioSwitchRules.scenesOffShot(recordMode: false))   // R60.8
         XCTAssertEqual(StudioSwitchRules.effective(.everyone, studioOn: true), .everyone)
         XCTAssertEqual(StudioSwitchRules.dockValue(on: false), "Recording off")
         XCTAssertEqual(StudioSwitchRules.dockValue(on: true), "Recording")

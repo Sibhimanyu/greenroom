@@ -143,11 +143,20 @@ extension CoordinatorController {
             return
         }
         let relay = camera2Relay
-        capture.onFrame = { frame in relay.send(frame.raw) }
+        capture.onFrame = { frame in relay.send(frame.raw, mask: frame.personMask) }
+        capture.setWantsPersonMask(CameraShapeRules.wantsPersonMask(recordingCameraShape))   // R60.3
         camera2Capture = capture
         capture.start()
         let who = CameraPictureRules.secondCameraDrawers(meeting: meetingNeeds, program: programNeeds, preview: previewNeeds)
         log("The second camera opened for \(who.joined(separator: " and ")).")
+    }
+
+    /// R60: the camera shape changed (or was loaded): the program draws with it, the Stage and the second camera find the
+    /// person only while it is a Cutout.
+    func applyRecordingCameraShape() {
+        program?.setCameraShape(recordingCameraShape)
+        camera2Capture?.setWantsPersonMask(CameraShapeRules.wantsPersonMask(recordingCameraShape))
+        requestShapeApply()
     }
 
     /// Closes Camera 2 and lets its last picture go. The stop blocks on the capture session, so it runs off the main thread.
@@ -174,9 +183,9 @@ final class Camera2Relay {
         lock.lock(); self.program = program; self.meeting = meeting; self.preview = preview; lock.unlock()
     }
 
-    func send(_ buffer: CVPixelBuffer) {
+    func send(_ buffer: CVPixelBuffer, mask: CVPixelBuffer? = nil) {
         lock.lock(); let p = program, m = meeting, v = preview; lock.unlock()
-        p?.offerCamera2(buffer)
+        p?.offerCamera2(buffer, mask: mask)
         m?.offerCamera2(buffer)
         v?.offerCamera2(buffer)
     }

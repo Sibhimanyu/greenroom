@@ -213,13 +213,16 @@ enum DirectorRules {
                 ProgramCell(source: personSource(b), rect: CGRect(x: w, y: 0, width: w, height: programSize.height)),
             ]
         case .shareAndCamera(let id, let corner, let fraction):
-            let back: ProgramSource = sources.shareOn ? .share : (sources.ownerScreenOn ? .ownerScreen : .share)
-            var cells = [ProgramCell(source: back, rect: frame)]
+            // R60.8: nobody sharing: the Me picture, never an empty scene.
+            let back: ProgramSource = sources.shareOn ? .share : .ownerScreen
             let camera: ProgramSource? = id.map { personSource($0) } ?? (sources.ownerCameraOn ? .ownerCamera : nil)
-            if let camera {
-                cells.append(ProgramCell(source: camera, rect: cornerCameraRect(corner: corner, widthFraction: fraction)))
+            switch ShareCameraScene.decide(sharing: sources.shareOn || sources.ownerScreenOn, camera: camera != nil) {
+            case .me: return [ProgramCell(source: .stage, rect: frame)]
+            case .screenOnly: return [ProgramCell(source: back, rect: frame)]
+            case .screenWithCorner:
+                return [ProgramCell(source: back, rect: frame),
+                        ProgramCell(source: camera!, rect: cornerCameraRect(corner: corner, widthFraction: fraction))]
             }
-            return cells
         case .everyone:
             var list: [ProgramSource] = []
             if sources.ownerCameraOn { list.append(.ownerCamera) }

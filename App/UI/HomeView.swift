@@ -250,6 +250,8 @@ struct HomeView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)) { _ in refreshDevices() }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)) { _ in refreshDevices() }
+        // R42.3: a paired phone that connects or goes is one more camera in the list, or one less.
+        .onReceive(coordinator.wifiCamera.$state.map { $0.phone != nil }.removeDuplicates()) { _ in refreshDevices() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             displays = DisplayResolver.connectedDisplays()
         }

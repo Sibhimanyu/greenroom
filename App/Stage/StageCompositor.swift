@@ -80,7 +80,12 @@ final class StageInputBoard {
         lock.lock(); defer { lock.unlock() }
         let now = ProcessInfo.processInfo.systemUptime
         let shown = whiteboardMode ? whiteboardPage.map { Screen(image: $0, wholeDisplay: true, seq: whiteboardSeq) } : screen
-        return Snapshot(screen: shown, slotUIDs: slotUIDs, cameras: cameras,
+        // R42.2: a phone that stopped sending counts as no picture (the meeting must not freeze on its last frame).
+        var shownCameras = cameras
+        if let age = cameraTime[Camera2Rules.wifiPhoneUID].map({ now - $0 }), !PhoneCameraRules.isFresh(age: age) {
+            shownCameras[Camera2Rules.wifiPhoneUID] = nil
+        }
+        return Snapshot(screen: shown, slotUIDs: slotUIDs, cameras: shownCameras,
                         cameraAge: cameraTime.mapValues { now - $0 }, whiteboardMode: whiteboardMode)
     }
 
@@ -363,6 +368,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         screenGeneration += 1
         let cams = Array(publishers.values), screens = Array(screenSources.values)
         publishers = [:]; screenSources = [:]; shareKey = nil
+        PhoneCameraFeed.shared.setStageReceiver(nil)
         activeCapture.activeUUID = nil
         recovery.reset()
         stopWatchingWake()
@@ -536,6 +542,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         lock.unlock()
 
         for (uid, publisher) in existing where !uids.contains(uid) {
+            if Camera2Rules.isWifiPhone(uid) { PhoneCameraFeed.shared.setStageReceiver(nil) }
             publisher.stop()
             lock.lock(); publishers[uid] = nil; lock.unlock()
         }
@@ -547,18 +554,25 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
                 publisher.setAllowsStandIn(standIn)
                 continue
             }
-            switch AVCaptureDevice.authorizationStatus(for: .video) {
-            case .denied, .restricted:
-                failure = "Camera access is off for Greenroom. System Settings \u{2192} Privacy & Security \u{2192} Camera."
-                continue
-            default: break
+            // R42.2: the paired phone has no capture device and needs no camera permission: its decoded pictures arrive
+            // through `PhoneCameraFeed` and take the same cutout, shape and background path as a camera's.
+            let isPhone = Camera2Rules.isWifiPhone(uid)
+            if !isPhone {
+                switch AVCaptureDevice.authorizationStatus(for: .video) {
+                case .denied, .restricted:
+                    failure = "Camera access is off for Greenroom. System Settings \u{2192} Privacy & Security \u{2192} Camera."
+                    continue
+                default: break
+                }
             }
-            guard let publisher = CutoutPublisher(uid: uid, slot: slot, removesBackground: removal,
-                                                  allowsStandIn: standIn) else {
+            guard let publisher = isPhone
+                    ? CutoutPublisher(phoneSlot: slot, removesBackground: removal)
+                    : CutoutPublisher(uid: uid, slot: slot, removesBackground: removal, allowsStandIn: standIn) else {
                 let name = LocalDeviceResolver.cameraName(uid: uid) ?? "the camera"
                 failure = "Couldn\u{2019}t open \u{201C}\(name)\u{201D}. It may be unplugged or in use by another app."
                 continue
             }
+            if isPhone { PhoneCameraFeed.shared.setStageReceiver { [weak publisher] in publisher?.submit($0) } }
             publisher.setBackground(background, image: picture)
             publisher.onFrame = { [board] frame in board.setCamera(uid, frame) }
             if slot == 0 {

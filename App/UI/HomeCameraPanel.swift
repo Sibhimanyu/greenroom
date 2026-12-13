@@ -21,7 +21,7 @@ struct HomeCameraPanel: View {
     }
 
     /// Rows shown before the camera list scrolls on its own (34pt rows, 2pt apart).
-    private static let visibleCameraRows = 4
+    private static let visibleCameraRows = 6
 
     private var settings: CameraDirectorSettings { coordinator.cameraDirectorSettings }
     private var single: String? { coordinator.sceneCameraUIDs(limit: 1).first }
@@ -29,30 +29,39 @@ struct HomeCameraPanel: View {
         CameraPanelRules.chosen(order: settings.cameraUIDs, available: cameras.map(\.id)).count
     }
 
-    /// R36.1: Camera 2's rows show when another camera could fill the slot, or one is saved.
+    private var sources: [CameraSource] { cameras.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) } }
+
+    /// R42.6: the Second camera section shows when another camera could fill the slot, or one is saved. One camera
+    /// only: no section at all.
     private var showsCamera2: Bool {
-        CameraSourceRules.showsCamera2(choices: coordinator.camera2Choices.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) })
-            || !coordinator.camera2UID.isEmpty
+        PhoneCameraRules.showsSecondSection(sources: sources, main: single, savedSecond: coordinator.camera2UID)
     }
 
-    private var showsMeetingCamera: Bool {
-        MeetingCameraRules.showsRow(camera2Chosen: coordinator.effectiveCamera2UID != nil, saved: coordinator.meetingCameraID)
+    /// R42.6: the saved look the meeting sees instead of the plain main camera, only when there is one.
+    private var meetingSeesLine: String? {
+        let id = coordinator.meetingCameraID
+        guard !id.isEmpty else { return nil }
+        return PhoneCameraRules.meetingSeesLine(lookName: coordinator.shotLibrary.design(id)?.name ?? "a look that is gone")
     }
 
     private var missingCamera2: String? {
         let id = coordinator.camera2UID
-        guard !id.isEmpty, !coordinator.camera2Choices.contains(where: { $0.id == id }) else { return nil }
+        guard !id.isEmpty, !cameras.contains(where: { $0.id == id }) else { return nil }
         return Camera2Rules.isWifiPhone(id) ? "Phone" : (LocalDeviceResolver.cameraName(uid: id) ?? "Saved camera")
     }
 
-    private var missingArrangement: String? {
-        let id = coordinator.meetingCameraID
-        guard !id.isEmpty, !MeetingCameraRules.eligible(coordinator.shotLibrary).contains(where: { $0.id == id }) else { return nil }
-        return coordinator.shotLibrary.design(id)?.name ?? "Saved look"
+    private var secondRows: [PhoneCameraRules.ListRow] {
+        var rows = PhoneCameraRules.secondRows(sources, main: single, second: coordinator.effectiveCamera2UID)
+        // A saved second camera that is not available: shown (and checked), so the section is never blank.
+        if let gone = missingCamera2 {
+            rows = rows.map { PhoneCameraRules.ListRow(id: $0.id, name: $0.name, kind: $0.kind, selected: false) }
+            rows.append(PhoneCameraRules.ListRow(id: coordinator.camera2UID, name: "\(gone) (not available)", kind: nil, selected: true))
+        }
+        return rows
     }
 
     private var rows: [Row] {
-        cameras.map { Row(id: $0.id, name: $0.name, symbol: CameraPanelRules.symbol(name: $0.name, isBuiltIn: $0.isBuiltIn)) }
+        cameras.map { Row(id: $0.id, name: $0.name, symbol: $0.kind.symbol) }
     }
 
     var body: some View {
@@ -88,15 +97,16 @@ struct HomeCameraPanel: View {
                     cameraList(switchOn: switchOn)
                 }
 
-                // R36.1: Camera 2, a second camera slot. One camera only: no row at all.
+                // R42.6: the second camera, listed like the main camera: "None" first, never the main camera.
                 HomeTileDependents(hidden: !showsCamera2) {
                     HomeTileSection(title: "Second camera") {
-                        Picker("Second camera", selection: Binding(get: { coordinator.camera2UID }, set: { coordinator.pickCamera2($0) })) {
-                            Text("None").tag("")
-                            ForEach(coordinator.camera2Choices) { Text($0.name).tag($0.id) }
-                            if let saved = missingCamera2 { Text("\(saved) (not available)").tag(coordinator.camera2UID) }
+                        VStack(spacing: 2) {
+                            ForEach(secondRows) { row in
+                                HomeTileListRow(
+                                    symbol: row.kind?.symbol ?? "nosign", title: row.name, detail: nil, selected: row.selected,
+                                    keyFocused: false) { coordinator.pickCamera2(row.id) }
+                            }
                         }
-                        .labelsHidden().pickerStyle(.menu)
                         if let notice = coordinator.cameraSlotNotice {
                             Text(notice).font(.system(size: 11)).foregroundStyle(Brand.netText)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -104,27 +114,20 @@ struct HomeCameraPanel: View {
                     }
                 }
 
-                // R36.2, R38.7: what the meeting sees: the main camera, or a look made of cameras. One compact row.
-                HomeTileDependents(hidden: !showsMeetingCamera) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 8) {
-                            Text(MeetingCameraRules.rowTitle).font(.system(size: 12))
-                            Spacer(minLength: 4)
-                            Picker(MeetingCameraRules.rowTitle, selection: $coordinator.meetingCameraID) {
-                                Text(MeetingCameraRules.aloneTitle).tag("")
-                                ForEach(MeetingCameraRules.eligible(coordinator.shotLibrary)) { Text($0.name).tag($0.id) }
-                                if let gone = missingArrangement { Text("\(gone) (not available)").tag(coordinator.meetingCameraID) }
-                            }
-                            .labelsHidden().pickerStyle(.menu).fixedSize()
-                        }
-                        if let line = MeetingCameraRules.sentence(coordinator.meetingCamera.fallback) {
-                            Text(line).font(.system(size: 11)).foregroundStyle(Brand.netText)
+                // R42.6: no "The meeting sees" picker on Home: the meeting sees the main camera. A saved look (set in
+                // Settings > Studio) is said in one quiet line, only then.
+                if let line = meetingSeesLine {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(line).font(.system(size: 11)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let why = MeetingCameraRules.sentence(coordinator.meetingCamera.fallback) {
+                            Text(why).font(.system(size: 11)).foregroundStyle(Brand.netText)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
 
-                if CameraPanelRules.showsSwitchToggle(availableCount: cameras.count) {
+                if PhoneCameraRules.showsFacingSwitch(sources: sources) {
                     HomeTileToggleRow(
                         title: "Switch to the camera you\u{2019}re facing",
                         isOn: Binding(get: { settings.enabled }, set: setSwitching),

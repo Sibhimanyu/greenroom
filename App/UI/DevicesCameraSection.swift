@@ -1,0 +1,299 @@
+//
+//  DevicesCameraSection.swift
+//
+//  Settings > Devices > Camera (docs/specs/studio-recording.md, R42.1): the ONE place to see and choose cameras. A compact
+//  list, one row per camera (a symbol for its kind, the device name, then "Main" / "In use" or "Use"), "+ Add a phone" as
+//  the last row (the QR pairing sheet), and, with two cameras on this Mac, the "switch to the camera you are facing"
+//  controls under it. A phone added here is a normal camera: it can be the main camera or the second camera, and Home's
+//  Camera pop-out lists it too (R42.3). `DevicesCameraContent` draws from plain values so the off-screen render can use
+//  sample data; `DevicesCameraSection` is the coordinator adapter. Which row says what is decided by `CameraCardRules`.
+//
+import AVFoundation
+import SwiftUI
+
+struct DevicesCameraContent<Facing: View>: View {
+    let cards: [StudioCameraCard]
+    let slots: CameraSlots
+    var applySlots: (CameraSlots) -> Void = { _ in }
+    var addPhone: () -> Void = {}
+    var disconnectPhone: () -> Void = {}
+    /// One plain line from the last pick or a phone that came or went (R42.4).
+    var notice: String?
+    /// The facing switch is offered; its rows' extra menu items need it on.
+    var facingOn = false
+    var cutOrder: [String] = []
+    var canAim = false
+    var toggleCut: (String) -> Void = { _ in }
+    var aim: (String) -> Void = { _ in }
+    @ViewBuilder var facing: () -> Facing
+
+    @State private var replacing: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if cards.isEmpty {
+                Text(CameraCardRules.footnote(connected: 0) ?? "").font(.callout).foregroundStyle(.secondary)
+            }
+            VStack(spacing: 0) {
+                ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                    if index > 0 { Divider() }
+                    row(card)
+                }
+                if !cards.isEmpty { Divider() }
+                addPhoneRow
+            }
+            .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
+
+            if let line = CameraCardRules.footnote(connected: cards.count), !cards.isEmpty {
+                Text(line).font(.caption).foregroundStyle(.secondary)
+            }
+            if let notice {
+                Text(notice).font(.caption).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+            }
+            facing()
+        }
+    }
+
+    // MARK: Rows
+
+    /// R42.1: "+ Add a phone", the last row.
+    private var addPhoneRow: some View {
+        Button(action: addPhone) {
+            HStack(spacing: 10) {
+                Image(systemName: "plus").font(.system(size: 13)).frame(width: 22)
+                Text(CameraCardRules.addPhoneTitle).font(.system(size: 13))
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(Brand.link)
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(CameraCardRules.addPhoneHelp)
+        .accessibilityLabel(CameraCardRules.addPhoneTitle)
+        .accessibilityHint(CameraCardRules.addPhoneHelp)
+    }
+
+    private func row(_ card: StudioCameraCard) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: card.kind.symbol).font(.system(size: 14)).foregroundStyle(.secondary).frame(width: 22)
+            Text(card.name).font(.system(size: 13)).lineLimit(1)
+            if facingOn, let position = cutOrder.firstIndex(of: card.id) {
+                Text("cut \(position + 1)").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            if let badge = card.badge {
+                DevicesBadge(text: badge)
+            } else {
+                Button("Use") { use(card.id) }
+                    .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.link)
+                    .accessibilityLabel("Use \(card.name)")
+                    .greenroomPopover(isPresented: Binding(get: { replacing == card.id }, set: { if !$0 { replacing = nil } })) {
+                        replacePopover(for: card)
+                    }
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9)
+        .contentShape(Rectangle())
+        .contextMenu {
+            if CameraCardRules.canMakeMain(card.id, slots: slots) {
+                Button("Make main") { applySlots(CameraCardRules.makingMain(card.id, slots: slots)) }
+            }
+            if CameraCardRules.canStopUsing(card.id, slots: slots) {
+                Button("Stop using") { applySlots(CameraCardRules.stoppingUse(of: card.id, slots: slots)) }
+            }
+            if card.showsUseLink { Button("Use") { use(card.id) } }
+            if facingOn, card.kind.isDevice {
+                Divider()
+                Button(cutOrder.contains(card.id) ? "Leave out of the switching" : "Add to the switching") { toggleCut(card.id) }
+                if canAim { Button("Aim this camera") { aim(card.id) } }
+            }
+            if card.kind == .phoneOverWiFi { Divider(); Button(CameraCardRules.disconnectPhoneTitle) { disconnectPhone() } }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(card.name)\(card.badge.map { ", \($0)" } ?? "")")
+    }
+
+    private func use(_ id: String) {
+        let plan = CameraCardRules.use(id, slots: slots)
+        if case .askReplace = plan { replacing = id } else { applySlots(CameraCardRules.applying(plan, id: id, slots: slots)) }
+    }
+
+    /// With two in use, a third asks which of the two to replace (R38.2).
+    private func replacePopover(for card: StudioCameraCard) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(CameraCardRules.replaceTitle(newName: card.name)).font(.system(size: 12, weight: .semibold)).padding(.bottom, 2)
+            ForEach([slots.main, slots.second].compactMap { $0 }, id: \.self) { old in
+                let name = cards.first { $0.id == old }?.name ?? "Camera"
+                Button {
+                    replacing = nil
+                    applySlots(CameraCardRules.replacing(old, with: card.id, slots: slots))
+                } label: {
+                    HStack {
+                        Text(name).font(.system(size: 13))
+                        Spacer(minLength: 12)
+                        Text(CameraCardRules.replaceRowRole(isMain: old == slots.main)).font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(12).frame(width: 260)
+    }
+}
+
+/// The capsule on a camera in use ("Main", "In use").
+struct DevicesBadge: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.system(size: 11, weight: .medium))
+            .foregroundStyle(Brand.text)
+            .padding(.horizontal, 8).padding(.vertical, 2)
+            .background(Brand.green.opacity(0.18), in: Capsule())
+    }
+}
+
+/// R39.3, R42.1: the pairing sheet: the QR code and what the phone is doing. One phone at a time (R42.4).
+struct PhonePairingSheet: View {
+    @ObservedObject var model: WifiCameraModel
+    let done: () -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(CameraCardRules.addPhoneTitle).font(.system(size: 17, weight: .semibold))
+            WifiCameraPanel(model: model)
+            Text(PhoneCameraRules.oneAtATimeLine).font(.caption).foregroundStyle(.secondary)
+            HStack { Spacer(); Button("Done", action: done).keyboardShortcut(.defaultAction) }
+        }
+        .padding(20).frame(width: 480)
+    }
+}
+
+// MARK: - The coordinator adapter
+
+/// Re-draws its content whenever the director or the probe publishes.
+///
+/// Both are ObservableObjects owned by the coordinator, and SwiftUI does not
+/// see through one observable to another: reading `coordinator.cameraDirector
+/// .sight` subscribes to the coordinator, which never changes when the sight
+/// does. So the angle and the switch countdown only moved when something else
+/// happened to redraw the window. Observing the two directly fixes that
+/// without making the whole coordinator republish three times a second.
+struct LiveReadings<Content: View>: View {
+    @ObservedObject var director: CameraDirector
+    @ObservedObject var probe: CameraProbe
+    @ViewBuilder var content: () -> Content
+
+    var body: some View { content() }
+}
+
+struct DevicesCameraSection: View {
+    @EnvironmentObject private var coordinator: CoordinatorController
+    @State private var sources: [CameraSource] = []
+    @State private var slots = CameraSlots(main: nil, second: nil)
+    @State private var pairing = false
+
+    private var aiming: String? { coordinator.cameraProbe.phase == .measuring ? coordinator.cameraProbe.cameraUID : nil }
+    private var aimed: String? { coordinator.cameraProbe.phase == .finished ? coordinator.cameraProbe.cameraUID : nil }
+    private var settings: Binding<CameraDirectorSettings> { $coordinator.cameraDirectorSettings }
+
+    var body: some View {
+        LiveReadings(director: coordinator.cameraDirector, probe: coordinator.cameraProbe) {
+            DevicesCameraContent(
+                cards: CameraCardRules.cards(sources: sources, slots: slots),
+                slots: slots,
+                applySlots: { next in coordinator.applyStudioCameraSlots(next); refresh() },
+                addPhone: { pairing = true },
+                disconnectPhone: { coordinator.wifiCamera.disconnect() },
+                notice: coordinator.cameraSlotNotice,
+                facingOn: coordinator.cameraDirectorSettings.enabled,
+                cutOrder: coordinator.cameraDirectorSettings.cameraUIDs,
+                canAim: !coordinator.stageLive,
+                toggleCut: toggleCut,
+                aim: { coordinator.aimCamera(uid: $0) }) {
+                    if PhoneCameraRules.showsFacingSwitch(sources: sources) {
+                        FacingSwitchContent(enabled: settings.enabled, dwell: settings.dwellSeconds, transition: settings.transition,
+                                            reading: reading, liveDetail: { liveDetail })
+                    }
+                }
+        }
+        .onAppear(perform: refresh)
+        .onChange(of: coordinator.camera2UID) { _, _ in refresh() }
+        .onChange(of: coordinator.cameraDirectorSettings.cameraUIDs) { _, _ in refresh() }
+        .onReceive(coordinator.wifiCamera.$state.map { $0.phone != nil }.removeDuplicates()) { connected in
+            refresh()
+            if connected, pairing { pairing = false }   // R39.3: the sheet closes by itself when a phone connects
+        }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)) { _ in refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)) { _ in refresh() }
+        .onChange(of: coordinator.cameraDirectorSettings.enabled) { _, on in if !on { coordinator.stopAiming() } }
+        .onDisappear { coordinator.stopAiming() }
+        .sheet(isPresented: $pairing) {
+            PhonePairingSheet(model: coordinator.wifiCamera) { pairing = false }
+                .onAppear { coordinator.wifiCamera.pairing = true; coordinator.syncWifiCamera() }
+                .onDisappear { coordinator.wifiCamera.pairing = false; coordinator.syncWifiCamera() }
+        }
+    }
+
+    private func refresh() {
+        sources = LocalDeviceResolver.cameraSources(providers: coordinator.cameraSourceProviders)
+        slots = coordinator.studioCameraSlots
+    }
+
+    /// Ticking a camera appends it, so the order follows the order they were chosen in.
+    private func toggleCut(_ uid: String) {
+        var uids = coordinator.cameraDirectorSettings.cameraUIDs
+        if uids.contains(uid) { uids.removeAll { $0 == uid } } else { uids.append(uid) }
+        coordinator.cameraDirectorSettings.cameraUIDs = uids
+    }
+
+    /// The live reading. During a meeting it is the director's, because the director owns the cameras then.
+    private var reading: CameraReading {
+        let sight = coordinator.stageLive ? coordinator.cameraDirector.sight : coordinator.cameraProbe.sight
+        let threshold = coordinator.cameraDirectorSettings.awayDegrees
+        let name = (aiming ?? aimed).flatMap { uid in sources.first { $0.id == uid }?.name }
+        return CameraReading(degrees: sight.degrees, threshold: threshold,
+                             status: Self.status(sight, threshold: threshold, aiming: aiming != nil),
+                             source: coordinator.stageLive ? "In the meeting" : name)
+    }
+
+    private static func status(_ sight: CameraSight, threshold: Double, aiming: Bool) -> String {
+        switch sight {
+        case .idle: return aiming ? "Opening the camera\u{2026}" : "Right-click a camera and choose Aim to measure"
+        case .noPicture(let why): return why
+        case .noFace: return "Nobody in the picture"
+        case .noAngle: return "Can\u{2019}t tell which way you face"
+        case .seen(let degrees): return degrees <= threshold ? "Facing this camera" : "Turned away"
+        }
+    }
+
+    /// During a meeting: every camera's angle side by side, the countdown to a switch, and how many cuts so far.
+    @ViewBuilder private var liveDetail: some View {
+        let director = coordinator.cameraDirector
+        if coordinator.stageLive, director.isRunning {
+            let best = director.angles.enumerated().compactMap { index, angle in angle.map { (index, $0) } }.min { $0.1 < $1.1 }?.0
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(director.cameraNamesInOrder.enumerated()), id: \.offset) { index, name in
+                    let angle = director.angles.indices.contains(index) ? director.angles[index] : nil
+                    HStack(spacing: 8) {
+                        Text(angle.map { "\(Int($0.rounded()))\u{00B0}" } ?? "\u{2014}")
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(index == best ? AnyShapeStyle(Brand.text) : AnyShapeStyle(.secondary))
+                            .frame(width: 40, alignment: .leading)
+                        Text(name).font(.caption).lineLimit(1)
+                        if index == director.liveSlot { PictureChip(text: "LIVE", dot: Brand.green) }
+                        Spacer()
+                    }
+                }
+                if let pending = director.pendingSwitch {
+                    ProgressView(value: pending.progress).tint(Brand.green)
+                        .animation(.linear(duration: CameraDirector.readingSeconds), value: pending.progress)
+                        .help("Switching to \(pending.cameraName)")
+                }
+            }
+            .help("Lower is more head-on. Everyone gets whichever camera is clearly lower for the whole delay. \(director.cuts) cut\(director.cuts == 1 ? "" : "s") this session.")
+        }
+    }
+}

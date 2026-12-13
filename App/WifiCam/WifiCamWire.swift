@@ -209,14 +209,16 @@ enum WifiCamWire {
 
 /// R39.1, R39.3: when the phone server listens, and what the camera cards may do with a phone. Pure.
 enum WifiCamRules {
-    /// The server listens while the phone is the saved second camera (a dropped phone can come back), while the
-    /// pairing sheet is open, and while a phone is connected (its card stays until it is disconnected).
-    static func shouldListen(saved: String, pairing: Bool, phoneConnected: Bool) -> Bool {
-        saved == Camera2Rules.wifiPhoneUID || pairing || phoneConnected
+    /// The server listens while the phone is the saved second camera or the saved main camera (`mainChoices` is the
+    /// camera list, whose first entry is the main camera; a dropped phone can come back, R42.2), while the pairing
+    /// sheet is open, and while a phone is connected (its row stays until it is disconnected).
+    static func shouldListen(saved: String, mainChoices: [String] = [], pairing: Bool, phoneConnected: Bool) -> Bool {
+        saved == Camera2Rules.wifiPhoneUID || mainChoices.first == Camera2Rules.wifiPhoneUID || pairing || phoneConnected
     }
 
-    /// A phone is a second camera only: the Stage films the main camera from a capture device on this Mac.
-    static func canBeMainCamera(_ id: String) -> Bool { id != Camera2Rules.wifiPhoneUID }
+    /// R42.2: a phone is a normal camera: it can be the main camera too (its pictures feed the Stage). Kept as a rule so
+    /// the camera list asks one place.
+    static func canBeMainCamera(_ id: String) -> Bool { true }
 
     /// R39.1: the one line when the phone was the second camera and went away mid-meeting or mid-take.
     static func lostLine(name: String) -> String { "\(name) disconnected. The second camera is off until it connects again." }

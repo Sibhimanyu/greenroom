@@ -33,7 +33,8 @@ enum Camera2Rules {
                              switchEnabled: Bool, wifiConnected: Bool = true) -> String? {
         guard !saved.isEmpty else { return nil }
         // R39.1: a phone counts only while it is connected; the choice is kept, so it counts again when it comes back.
-        if saved == wifiPhoneUID { return wifiConnected ? wifiPhoneUID : nil }
+        // R42.4: and never while it is the main camera (one phone cannot fill both slots).
+        if saved == wifiPhoneUID { return wifiConnected && main != wifiPhoneUID ? wifiPhoneUID : nil }
         let ok = choiceIDs(available: available, main: main, switchList: switchList, switchEnabled: switchEnabled)
         return ok.contains(saved) ? saved : nil
     }

@@ -129,9 +129,9 @@ final class WifiCamWireTests: XCTestCase {
         XCTAssertFalse(WifiCamRules.shouldListen(saved: "usb", pairing: false, phoneConnected: false))
     }
 
-    // Spec: studio-recording R39.1
-    func testAPhoneIsNeverTheMainCamera() {
-        XCTAssertFalse(WifiCamRules.canBeMainCamera(Camera2Rules.wifiPhoneUID))
+    // Spec: studio-recording R42.2
+    func testAPhoneCanBeTheMainCamera() {
+        XCTAssertTrue(WifiCamRules.canBeMainCamera(Camera2Rules.wifiPhoneUID), "R42.2")
         XCTAssertTrue(WifiCamRules.canBeMainCamera("usb"))
         XCTAssertTrue(WifiCamRules.lostLine(name: "Sibhi\u{2019}s iPhone (Wi-Fi)").contains("disconnected"))
     }

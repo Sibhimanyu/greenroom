@@ -29,10 +29,12 @@ final class WifiCameraModel: ObservableObject {
     @Published private(set) var state = State() {
         didSet {
             if let phone = state.phone { lastName = WifiCamWire.cardName(device: phone.device, owner: CoordinatorController.ownerFirstName) }
+            // R42: the phone is one more camera in every list (`LocalDeviceResolver.availableCameras()` reads the feed).
+            PhoneCameraFeed.shared.setPhone(name: state.phone == nil ? nil : lastName)
             if (oldValue.phone != nil) != (state.phone != nil) { onAvailabilityChange?() }
         }
     }
-    /// R39.1: the phone connected or went (main thread): the camera list and the slots are re-checked.
+    /// R39.1, R42: the phone connected or went (main thread): the camera lists and the slots are re-checked.
     var onAvailabilityChange: (() -> Void)?
     /// R39.3: the pairing sheet is open: the server listens so a phone can be added, chosen or not.
     var pairing = false
@@ -51,7 +53,6 @@ final class WifiCameraModel: ObservableObject {
     private let server = WifiCamServer()
     private let decoder = WifiCamDecoder()
     private let sinkLock = NSLock()
-    private nonisolated(unsafe) var sink: Camera2Relay?
     private nonisolated(unsafe) var lastPicture: TimeInterval = 0
     private var running = false
     private var ticker: Timer?
@@ -81,15 +82,15 @@ final class WifiCameraModel: ObservableObject {
     /// A finished picture, on the decoder's queue.
     private nonisolated func offer(_ buffer: CVPixelBuffer) {
         sinkLock.lock()
-        let relay = sink
         lastPicture = ProcessInfo.processInfo.systemUptime
         sinkLock.unlock()
-        relay?.send(buffer)
+        // R42.2: to the Stage while the phone is the main camera, to the second-camera relay while it is the second.
+        PhoneCameraFeed.shared.send(buffer)
     }
 
     /// Where the pictures go: the same relay a Mac camera uses (the program and the meeting camera).
     func setRelay(_ relay: Camera2Relay?) {
-        sinkLock.lock(); sink = relay; sinkLock.unlock()
+        PhoneCameraFeed.shared.setSecondReceiver(relay.map { relay in { relay.send($0) } })
     }
 
     func start() {
@@ -137,7 +138,7 @@ extension CoordinatorController {
     /// can come back), while the pairing sheet is open, and while a phone is connected (its card stays).
     /// Main thread; cheap to call again.
     func syncWifiCamera() {
-        let run = WifiCamRules.shouldListen(saved: camera2UID, pairing: wifiCamera.pairing, phoneConnected: wifiCamera.isPhoneConnected)
+        let run = WifiCamRules.shouldListen(saved: camera2UID, mainChoices: cameraDirectorSettings.cameraUIDs, pairing: wifiCamera.pairing, phoneConnected: wifiCamera.isPhoneConnected)
         if run {
             wifiCamera.setRelay(camera2Relay)
             wifiCamera.start()
@@ -146,8 +147,41 @@ extension CoordinatorController {
         }
     }
 
-    /// R39.7: tells the phone whether the recording is drawing the second camera right now (best effort).
-    func reportWifiCameraInUse(_ on: Bool) {
-        wifiCamera.setInUse(on && wifiCamera.isPhoneConnected)
+    /// R39.7, R42.2: tells the phone whether it is on air: the Stage films it as the main camera, or the recording or the
+    /// meeting draws it as the second camera (`secondNeeded`). Best effort.
+    func reportWifiCameraInUse(_ secondNeeded: Bool) {
+        let mainInUse = stage != nil && cameraRuns && phoneIsMainCamera
+        wifiCamera.setInUse(PhoneCameraRules.inUse(mainInUse: mainInUse, secondNeeded: secondNeeded, connected: wifiCamera.isPhoneConnected))
+    }
+
+    /// R42.2: the connected phone is the main camera right now.
+    var phoneIsMainCamera: Bool {
+        guard wifiCamera.isPhoneConnected else { return false }
+        return mainCameraUID(available: LocalDeviceResolver.availableCameras().map(\.id)) == Camera2Rules.wifiPhoneUID
+    }
+
+    /// R42.4: the phone connected or went. As the main camera it falls back to the next camera while it is away (the
+    /// meeting never freezes on its last picture) and returns by itself when it reconnects; one short line each way. As
+    /// the second camera R39.1's line is said. Then the slots and the server are re-checked.
+    func phoneAvailabilityChanged() {
+        let connected = wifiCamera.isPhoneConnected
+        let name = wifiCamera.lastName ?? "The phone"
+        if !connected, Camera2Rules.isWifiPhone(camera2UID) {
+            let note = WifiCamRules.lostLine(name: name)
+            cameraSlotNotice = note
+            log(note)
+        }
+        let change = PhoneCameraRules.mainChange(phoneIsSavedMain: PhoneCameraRules.isSavedMain(cameraDirectorSettings.cameraUIDs),
+                                                 wasConnected: !connected, isConnected: connected)
+        if change != .none {
+            let note = change == .lost
+                ? PhoneCameraRules.lostMainLine(phoneName: name, fallbackName: mainCameraUID(available: LocalDeviceResolver.availableCameras().map(\.id)).flatMap { LocalDeviceResolver.cameraName(uid: $0) })
+                : PhoneCameraRules.backMainLine(phoneName: name)
+            cameraSlotNotice = note
+            log(note)
+            if phase.isInMeeting { ToastController.show(note, kind: .info, dismissAfter: 8) }
+            applyCameraStateLive()   // the Stage opens or lets go of the phone's input
+        }
+        syncCamera2()
     }
 }

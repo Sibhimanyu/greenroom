@@ -111,7 +111,7 @@ enum LocalDeviceResolver {
         if #available(macOS 13.0, *) {
             deviceTypes.append(.deskViewCamera)
         }
-        return AVCaptureDevice.DiscoverySession(deviceTypes: deviceTypes,
+        let devices = AVCaptureDevice.DiscoverySession(deviceTypes: deviceTypes,
                                                 mediaType: .video,
                                                 position: .unspecified)
             .devices
@@ -120,7 +120,14 @@ enum LocalDeviceResolver {
                           name: $0.localizedName,
                           isBuiltIn: $0.deviceType == .builtInWideAngleCamera,
                           kind: CameraSourceRules.classify(deviceTypeRaw: $0.deviceType.rawValue, name: $0.localizedName)) }
-            .sorted { $0.isBuiltIn && !$1.isBuiltIn }
+        // Built-in first, the rest in the order found (an explicit stable order: `sorted` does not promise one).
+        var cameras = devices.filter(\.isBuiltIn) + devices.filter { !$0.isBuiltIn }
+        // R42: a connected phone (Settings > Devices > Add a phone) is one more camera, last in the list. It is a camera
+        // like any other for the main and second slots; the Stage reads its pictures from `PhoneCameraFeed`.
+        if let phone = PhoneCameraFeed.shared.phoneName {
+            cameras.append(Camera(id: Camera2Rules.wifiPhoneUID, name: phone, isBuiltIn: false, kind: .phoneOverWiFi))
+        }
+        return cameras
     }
 
     struct Microphone: Identifiable, Hashable {

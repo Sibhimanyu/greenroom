@@ -69,6 +69,8 @@ struct RecordingPanelActions {
     var setFilterWords: ([String]) -> Void = { _ in }
     var askAgain: () -> Void = {}
     var close: () -> Void = {}
+    /// R33.6: "Edit shots..." opens Settings > Studio > Shots.
+    var editShots: () -> Void = {}
 }
 
 /// The newest picture of the program. Its own object so a frame redraws only the picture.
@@ -156,11 +158,23 @@ struct RecordingPanelView: View {
                 if let b = s.banner ?? heldBanner { bannerButton(b) }
             }
             grid
+            editShotsLink
             chatStrip
         }
         .padding(Self.pad)
         .onChange(of: s.banner) { _, now in if now != nil { heldBanner = now } }
         .onAppear { heldBanner = s.banner; heldOpen = heldStartsOpen }
+    }
+
+    /// R33.6: opens Settings > Studio > Shots with the shot on air selected.
+    private var editShotsLink: some View {
+        Button { model.actions.editShots() } label: {
+            Text("Edit shots\u{2026}").font(.system(size: 11.5, weight: .medium)).foregroundStyle(Brand.link)
+        }
+        .buttonStyle(.plain)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help("Make your own shots, or change the built-in ones, in Settings")
+        .accessibilityLabel("Edit shots")
     }
 
     // MARK: The program (R20.1)

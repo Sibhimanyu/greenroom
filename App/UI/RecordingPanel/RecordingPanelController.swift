@@ -444,6 +444,11 @@ final class RecordingPanelController {
         }
         a.setFades = { [weak self] on in self?.coordinator?.setDirectorFades(on); self?.refresh() }
         a.close = { [weak self] in self?.close() }
+        a.editShots = { [weak self] in
+            guard let c = self?.coordinator else { return }
+            c.shotEditorRequest = ShotLibrary.editorSelection(for: c.shot)
+            c.openSettings(tab: "studio")
+        }
         return a
     }
 

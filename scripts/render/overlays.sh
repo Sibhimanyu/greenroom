@@ -15,7 +15,7 @@ struct StageLayerFrame { var camera: CVPixelBuffer?; var screen: CIImage? }
 enum StageFrame { static let ink = (red: 16.0 / 255, green: 24.0 / 255, blue: 40.0 / 255) }
 SWIFT
 render overlays-render overlays-main.swift "$STAGE/Stubs.swift" \
-  App/Stage/ShotDrawing.swift App/Stage/OverlayRules.swift App/Stage/DirectorRules.swift App/Stage/ShotDesign.swift App/Stage/I420Conversion.swift
+  App/Stage/ShotDrawing.swift App/Stage/OverlayDrawing.swift App/Stage/OverlayRules.swift App/Stage/DirectorRules.swift App/Stage/ShotDesign.swift App/Layout/UnitRect.swift App/Stage/I420Conversion.swift
 "$RENDER_DIR/recording-panel.sh" "$OUT/panel" >/dev/null
 for f in "$OUT"/panel/gear-popover-*.png; do cp "$f" "$OUT/"; done
 finish

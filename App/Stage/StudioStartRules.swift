@@ -68,7 +68,7 @@ enum StudioSettingsRules {
                                                                            widthFraction: DirectorRules.defaultWidthFraction),
                              .sideBySide(0, 0), .everyone, .myStage]
         let keys = shots.sorted { $0.key < $1.key }.map { "\($0.key) \($0.label)" }.joined(separator: ", ")
-        return "In the Studio panel, keys \(keys). S cuts to the person sharing."
+        return "In the Studio panel, keys \(keys). S cuts to the person sharing. Shots you make under Shots take the next keys."
     }
 }
 

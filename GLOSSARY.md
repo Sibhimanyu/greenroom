@@ -34,6 +34,14 @@ layout timeline** (what the layout was doing at every moment). Off by default
 ("Save layers for editing"). The camera layer is empty while the camera is Only
 me or Off. Spec: `docs/specs/recording-layers.md`.
 
+## Shots (the recording studio)
+
+**Shot**: one arrangement of pictures that the recording (the program) draws, chosen in the Studio panel or with a number key. The recording, not the meeting: Zoom gets the plain camera and a separate share (studio-recording R29). Not a workspace (where windows go on the owner's screens) and not a layout.
+
+**Role**: what a box in a shot shows, by what it does in the meeting, never by who: *My camera*, *Active speaker*, *Second speaker* (the last other person who spoke), *Sharer's camera*, *Shared screen* (yours or theirs), *My stage*, *Everyone* (a grid), *Chat*, *Reactions*. Whoever fills a role changes during the meeting; a role nobody fills is empty and its box is not drawn. _Avoid_: calling a role a person, a source or a slot in UI text.
+
+**Shot design**: a shot made of boxes on a 16:9 canvas, each box naming a role (`ShotDesign`, studio-recording R33). Made and edited in Settings > Studio > Shots. A **built-in** design is locked: editing it saves an edited copy that replaces it in the list, and Reset to default undoes that; it cannot be deleted. Because designs name roles only, every design works in any meeting. With no picture left (every picture role empty) a design shows My stage.
+
 ## Settings file
 
 The one JSON file Settings -> Transfer exports and imports (`App/Settings/`).

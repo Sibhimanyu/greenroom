@@ -317,4 +317,14 @@ final class ShotDesignTests: XCTestCase {
         XCTAssertNil(off.reactions)
         XCTAssertNil(ShotDesignRules.overlayRegions(.everyone, sources(chat: true)).chat, "a built-in keeps the corner")
     }
+
+    // Spec: studio-recording R33.6
+    func testTheEditShotsLinkSelectsTheShotOnAir() {
+        XCTAssertEqual(ShotLibrary.editorSelection(for: .design(design([.me]))), "custom-t")
+        XCTAssertEqual(ShotLibrary.editorSelection(for: .myStage), "myStage")
+        XCTAssertEqual(ShotLibrary.editorSelection(for: .onePerson(3)), "activeSpeaker")
+        XCTAssertEqual(ShotLibrary.editorSelection(for: .shareAndCamera(personID: 3, corner: .topLeft, widthFraction: 0.3)), "shareCamera")
+        XCTAssertEqual(ShotLibrary.editorSelection(for: .sideBySide(1, 2)), "sideBySide")
+        XCTAssertNotNil(ShotLibrary().design(ShotLibrary.editorSelection(for: .everyone)))
+    }
 }

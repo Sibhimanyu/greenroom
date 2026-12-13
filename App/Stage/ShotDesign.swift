@@ -284,6 +284,19 @@ struct ShotLibrary: Equatable {
         return live
     }
 
+    /// R33.6: the shot the Studio panel's "Edit shots..." link selects in the editor: the live design, or the built-in
+    /// that is nearest the live shot.
+    static func editorSelection(for live: Shot) -> String {
+        switch live {
+        case .design(let d): return d.id
+        case .activeSpeaker, .onePerson: return ShotBuiltIns.activeSpeakerID
+        case .everyone: return ShotBuiltIns.everyoneID
+        case .myStage: return ShotBuiltIns.myStageID
+        case .shareAndCamera: return ShotBuiltIns.shareCameraID
+        case .sideBySide: return ShotBuiltIns.sideBySideID
+        }
+    }
+
     /// R33.5: the card shows "Live on the recording" when the program is on this design (or the built-in it replaces).
     static func isLive(_ id: String, live: Shot) -> Bool {
         switch live {

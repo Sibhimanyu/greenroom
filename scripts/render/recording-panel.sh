@@ -34,5 +34,5 @@ sed -n 1,117p App/UI/SettingsKit.swift > "$STAGE/Collapse.swift"
 PANEL_NO_GLASS="$STAGE/Brand.swift App/UI/MeetingTheme.swift"
 render recording-panel-render recording-panel-main.swift $PANEL_NO_GLASS "$STAGE/Stubs.swift" \
   App/UI/RecordingPanel/RecordingPanelView.swift App/UI/RecordingPanel/RecordingPanelRules.swift App/UI/RecordingPanel/ShotTileRules.swift \
-  App/UI/RecordingPanel/ShotPreviewStore.swift App/Stage/DirectorRules.swift App/Stage/ShotDesign.swift App/Layout/UnitRect.swift App/Stage/OverlayRules.swift App/Stage/ChatModerationRules.swift App/UI/Segmented.swift App/UI/SegmentedMath.swift "$STAGE/Collapse.swift" "$STAGE/ToggleRow.swift"
+  App/UI/RecordingPanel/ShotPreviewStore.swift App/UI/RecordingPanel/SwitcherRules.swift App/Stage/DirectorRules.swift App/Stage/ShotDesign.swift App/Layout/UnitRect.swift App/Stage/OverlayRules.swift App/Stage/ChatModerationRules.swift App/UI/Segmented.swift App/UI/SegmentedMath.swift "$STAGE/Collapse.swift" "$STAGE/ToggleRow.swift"
 finish

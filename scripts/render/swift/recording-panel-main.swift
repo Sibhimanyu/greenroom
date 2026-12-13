@@ -1,10 +1,8 @@
-// Off-screen render of the Studio control room (RecordingPanelView, studio-recording R20) with sample
-// data: a fake roster of four, one sharing, one tile live, a take running; every picture a
-// flat colour stand-in (never a real camera or person). The old description: a fake
-// roster of four, a plain grey stand-in for the program preview (never a real camera or
-// person), Share + camera selected. Light and dark, plus a folded-choices variant while recording,
-// and the Meeting window's side-panel version (the side column at its real 320 pt width, under
-// the column's own "Studio" header, on a flat window-colour stand-in for the frost).
+// Off-screen render of the Studio switcher (RecordingPanelView, studio-recording R35) with sample data: a fake
+// roster of four, one sharing; every picture a flat colour stand-in (never a real camera or person). The Meeting
+// window's side column (dark, 400 pt, under its own "Studio" header), the popped-out window (narrow stacked,
+// three columns, wide with the section beside), the Bar's floating glass panel, the key map overlay, and the
+// gear popovers.
 import SwiftUI
 import AppKit
 
@@ -51,16 +49,17 @@ func swatch(_ i: Int, corner: (Corner, Double)? = nil) -> CGImage {
 let owner = PanelPerson(id: SpeakerDwell.owner, name: "Sam (you)")
 
 /// Four participants; Cy (13) shares; `live` is the shot on air; `recording` a take running.
-func state(live: Shot, recording: Bool) -> RecordingPanelState {
+func state(live: Shot, queued: Shot? = nil, recording: Bool, sharing: Bool = true) -> RecordingPanelState {
     var st = RecordingPanelState()
     st.shot = live
     st.people = people
+    st.ownerName = "Sam (you)"
     st.speakerName = "Ben Okafor"
     st.recording = recording
-    let share = ShotTileRules.Share(sharerID: 13)
+    st.elapsed = recording ? 724 : nil
+    let share = sharing ? ShotTileRules.Share(sharerID: 13) : nil
     st.tiles = ShotTileRules.tiles(others: people, owner: owner, share: share, recentSpeakers: [12, 11],
-                                   live: live, corner: .bottomRight, widthFraction: 0.25)
-    st.banner = ShotTileRules.banner(others: people, share: share, live: live, corner: .bottomRight, widthFraction: 0.25)
+                                   live: live, queued: queued, corner: .bottomRight, widthFraction: 0.25)
     return st
 }
 
@@ -68,21 +67,6 @@ func store(_ st: RecordingPanelState) -> ShotPreviewStore {
     let previews = ShotPreviewStore()
     for (i, t) in st.tiles.enumerated() { previews.box(for: t.id).image = swatch(i, corner: t.cornerCamera.map { ($0.corner, $0.widthFraction) }) }
     return previews
-}
-
-func save(_ st: RecordingPanelState, dark: Bool, _ name: String) {
-    let model = RecordingPanelModel()
-    model.state = st
-    let feed = RecordingPreviewFeed()
-    feed.picture = placeholder()
-    let panel = RecordingPanelView(model: model, feed: feed, previews: store(st)).tint(Brand.green)
-    let pad: CGFloat = 28
-    let backdrop = LinearGradient(colors: dark ? [Color(white: 0.16), Color(white: 0.26)] : [Color(white: 0.82), Color(white: 0.94)],
-                                  startPoint: .topLeading, endPoint: .bottomTrailing)
-    let probe = NSHostingView(rootView: panel)
-    let size = NSSize(width: RecordingPanelView.width + pad * 2, height: ceil(probe.fittingSize.height) + pad * 2)
-    render(panel.padding(pad).frame(width: size.width, height: size.height, alignment: .top).background(backdrop),
-           size: size, dark: dark, name)
 }
 
 /// Draws a view into a PNG through a real (off-screen, never shown) key-capable window, so semantic
@@ -108,41 +92,101 @@ func render<V: View>(_ view: V, size: NSSize, dark: Bool, _ name: String) {
 final class OffscreenWindow: NSWindow { override var canBecomeKey: Bool { true } }
 
 
-// A take running, Ben's camera on air (the banner is up: Cy is sharing).
-let onAir = state(live: .onePerson(11), recording: true)
-save(onAir, dark: false, "recording-panel-light")
-save(onAir, dark: true, "recording-panel-dark")
-// Not recording, on Share + Cy: no banner, the Share tile outlined.
-let sharing = state(live: .shareAndCamera(personID: 13, corner: .bottomRight, widthFraction: 0.25), recording: false)
-save(sharing, dark: false, "recording-panel-light-sharing-live")
 
-func saveSide(_ st: RecordingPanelState, dark: Bool, height: CGFloat, _ name: String) {
+let shareShot: Shot = .shareAndCamera(personID: 13, corner: .bottomRight, widthFraction: 0.25)
+
+/// The Meeting window's column: dark, its own native-style header, the Studio under it.
+func saveColumn(_ st: RecordingPanelState, width: CGFloat, height: CGFloat, keyMap: Bool = false, _ name: String) {
     let model = RecordingPanelModel()
     model.state = st
+    model.keyMapOpen = keyMap
     let feed = RecordingPreviewFeed()
     feed.picture = placeholder()
-    let width = MeetingTheme.sidePanelWidth
     let column = VStack(spacing: 0) {
         HStack {
             Text("Studio").font(.system(size: 14, weight: .semibold))
             Spacer()
+            Image(systemName: "rectangle.portrait.and.arrow.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
             Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 16).frame(height: 44)
         Divider().opacity(0.5)
-        RecordingPanelView(model: model, feed: feed, previews: store(st), style: .side).tint(Brand.green)
+        RecordingPanelView(model: model, feed: feed, previews: store(st), style: .side, sideWidth: width).tint(Brand.green)
     }
     .frame(width: width, height: height)
-    .background(dark ? Color(white: 0.13) : Color(white: 0.95))
-    render(column, size: NSSize(width: width, height: height), dark: dark, name)
+    .background(MeetingTheme.window)
+    render(column, size: NSSize(width: width, height: height), dark: true, name)
 }
 
-saveSide(onAir, dark: false, height: 760, "side-panel-light")
-saveSide(onAir, dark: true, height: 760, "side-panel-dark")
-saveSide(sharing, dark: false, height: 760, "side-panel-light-sharing-live")
+/// The Bar's floating panel on a backdrop: glass stand-in, its own header.
+func saveFloating(_ st: RecordingPanelState, dark: Bool, height: CGFloat? = nil, keyMap: Bool = false, _ name: String) {
+    let model = RecordingPanelModel()
+    model.state = st
+    model.keyMapOpen = keyMap
+    let feed = RecordingPreviewFeed()
+    feed.picture = placeholder()
+    let panel = RecordingPanelView(model: model, feed: feed, previews: store(st), heldStartsOpen: true).tint(Brand.green).frame(height: height ?? RecordingPanelRules.floatingPanelHeight)
+    let pad: CGFloat = 28
+    let backdrop = LinearGradient(colors: dark ? [Color(white: 0.16), Color(white: 0.26)] : [Color(white: 0.82), Color(white: 0.94)],
+                                  startPoint: .topLeading, endPoint: .bottomTrailing)
+    let size = NSSize(width: RecordingPanelView.width + pad * 2, height: (height ?? RecordingPanelRules.floatingPanelHeight) + pad * 2)
+    render(panel.padding(pad).frame(width: size.width, height: size.height, alignment: .top).background(backdrop),
+           size: size, dark: dark, name)
+}
 
-// The gear popover (R20.6, R21): the overlay choices, then the meeting switches. Chat Off folds the corner away;
-// the second shows Live comments with a corner and reactions on.
+func withChat(_ st: RecordingPanelState, waiting: Int = 2, shown: Bool = true) -> RecordingPanelState {
+    var st = st
+    st.overlays = OverlaySettings(chatStyle: .liveComments, chatCorner: .bottomLeft, reactionsChosen: true, approveFirst: true,
+                                  filterOn: true, ownerWords: ["spoiler"])
+    let rows = [ChatRow(id: "w2", sender: "Dara Quinn", text: "Can you zoom into the diagram?"),
+                ChatRow(id: "w1", sender: "Ana Ruiz", text: "Loved the demo! Can you show the pricing page again?")]
+    st.chat = ChatStrip(waiting: Array(rows.prefix(waiting)),
+                        shown: shown ? [ChatRow(id: "s1", sender: "Cy Tran", text: "Great point on the timeline.")] : [],
+                        held: [])
+    return st
+}
+
+// 1. Recording, Ben's camera on air, Ana's share lined up, chat live with two waiting.
+let queuedShare = withChat(state(live: .activeSpeaker, queued: shareShot, recording: true))
+saveColumn(queuedShare, width: 400, height: 900, "side-recording-queued")
+// 2. Not recording: neutral, "Recording starts on", "Starts here"; nothing lined up; overlays off.
+saveColumn(state(live: .myStage, recording: false, sharing: false), width: 400, height: 760, "side-not-recording")
+// 3. Paused: amber label, frozen clock.
+var paused = state(live: .onePerson(11), queued: .everyone, recording: true)
+paused.paused = true
+saveColumn(paused, width: 400, height: 760, "side-paused")
+// 4. Narrow (a popped-out window at 360): the monitors stack, Recording on top; Auto paused after a manual cut.
+var narrow = state(live: .everyone, queued: .onePerson(12), recording: true)
+narrow.auto = .paused
+narrow.canGoBack = true
+saveColumn(narrow, width: 360, height: 1000, "side-narrow-stacked")
+// 5. Someone started sharing: banner, their shot lined up (the share is not live).
+var banner = state(live: .activeSpeaker, queued: shareShot, recording: true)
+banner.notice = SwitcherNotice(kind: .sharing, text: "Cy Tran started sharing \u{00B7} \u{23CE} to cut", until: 8)
+banner.auto = .on
+saveColumn(banner, width: 400, height: 760, "side-someone-started-sharing")
+// 6. Key map overlay.
+saveColumn(state(live: .activeSpeaker, recording: true), width: 400, height: 760, keyMap: true, "side-key-map")
+// 7. Notices: the share ended and the recording cut back; Next cleared with a reason.
+var ended = state(live: .activeSpeaker, recording: true, sharing: false)
+ended.notice = SwitcherNotice(kind: .info, text: "Cy Tran stopped sharing \u{00B7} back to Active speaker", until: 8)
+ended.auto = .on
+saveColumn(ended, width: 400, height: 640, "side-share-ended")
+var cleared = state(live: .myStage, recording: true, sharing: false)
+cleared.notice = SwitcherNotice(kind: .info, text: "Ben Okafor left \u{00B7} Next cleared", until: 8)
+saveColumn(cleared, width: 400, height: 640, "side-next-cleared")
+// 8. Popped out: three columns at 700; the section beside the shots at 1100.
+saveColumn(withChat(state(live: .activeSpeaker, queued: shareShot, recording: true)), width: 700, height: 820, "popped-three-columns")
+saveColumn(withChat(state(live: .activeSpeaker, queued: shareShot, recording: true)), width: 1100, height: 820, "popped-wide")
+// 9. The section folded, with the waiting count showing.
+UserDefaults.standard.set(false, forKey: "studio.onRecordingOpen")
+saveColumn(withChat(state(live: .activeSpeaker, recording: true)), width: 400, height: 700, "side-section-collapsed")
+UserDefaults.standard.set(true, forKey: "studio.onRecordingOpen")
+// 10. The Bar's floating panel.
+saveFloating(withChat(state(live: .activeSpeaker, queued: shareShot, recording: true)), dark: true, height: 700, "floating-dark")
+saveFloating(state(live: .myStage, recording: false, sharing: false), dark: false, height: 640, "floating-light-idle")
+
+// The gear popover: chat moderation and fades.
 func saveGear(_ overlays: OverlaySettings, dark: Bool, _ name: String) {
     var st = state(live: .myStage, recording: true)
     st.overlays = overlays
@@ -153,46 +197,4 @@ func saveGear(_ overlays: OverlaySettings, dark: Bool, _ name: String) {
     let probe = NSHostingView(rootView: content)
     render(content, size: NSSize(width: 300, height: ceil(probe.fittingSize.height)), dark: dark, name)
 }
-saveGear(OverlaySettings(), dark: false, "gear-popover-chat-off-light")
-saveGear(OverlaySettings(chatStyle: .liveComments, chatCorner: .bottomLeft, reactionsChosen: nil), dark: false, "gear-popover-live-comments-light")
-saveGear(OverlaySettings(chatStyle: .window, chatCorner: .topRight, reactionsChosen: nil), dark: true, "gear-popover-chat-window-dark")
-
-
-// Moderation (R22): Chat window on, Approve before showing, 3 waiting, 2 on the recording, 1 held by the filter
-// (the owner's word "spoiler"). Fake names and messages only.
-func moderated(heldOpen: Bool = false) -> RecordingPanelState {
-    var st = onAir
-    st.overlays = OverlaySettings(chatStyle: .window, chatCorner: .bottomLeft, reactionsChosen: nil, approveFirst: true,
-                                  filterOn: true, ownerWords: ["spoiler", "plot twist"])
-    st.chat = ChatStrip(
-        waiting: [ChatRow(id: "w3", sender: "Dara Quinn", text: "Quick question about the schedule, are we done by five?"),
-                  ChatRow(id: "w2", sender: "Ben Okafor", text: "Will the recording be shared with everyone afterwards?"),
-                  ChatRow(id: "w1", sender: "Ana Ruiz", text: "Loved the demo! Can you show the pricing page again?")],
-        shown: [ChatRow(id: "s2", sender: "Cy Tran", text: "Great point on the timeline."),
-                ChatRow(id: "s1", sender: "Ana Ruiz", text: "Thanks for the walkthrough.")],
-        held: [ChatRow(id: "h1", sender: "Ben Okafor", text: "Careful, that last slide is a spoiler for next week.")])
-    return st
-}
-func saveModerated(_ st: RecordingPanelState, dark: Bool, heldOpen: Bool, _ name: String) {
-    let model = RecordingPanelModel()
-    model.state = st
-    let feed = RecordingPreviewFeed()
-    feed.picture = placeholder()
-    let panel = RecordingPanelView(model: model, feed: feed, previews: store(st), heldStartsOpen: heldOpen).tint(Brand.green)
-    let pad: CGFloat = 28
-    let backdrop = LinearGradient(colors: dark ? [Color(white: 0.16), Color(white: 0.26)] : [Color(white: 0.82), Color(white: 0.94)],
-                                  startPoint: .topLeading, endPoint: .bottomTrailing)
-    let probe = NSHostingView(rootView: panel)
-    let size = NSSize(width: RecordingPanelView.width + pad * 2, height: ceil(probe.fittingSize.height) + pad * 2)
-    render(panel.padding(pad).frame(width: size.width, height: size.height, alignment: .top).background(backdrop),
-           size: size, dark: dark, name)
-}
-saveModerated(moderated(), dark: false, heldOpen: false, "moderation-light")
-saveModerated(moderated(), dark: true, heldOpen: false, "moderation-dark")
-saveModerated(moderated(), dark: false, heldOpen: true, "moderation-held-open-light")
-// The gear with the moderation switches: Approve on, Filter on with the owner's words; and the filter off (its list folds away).
-saveGear(moderated().overlays, dark: false, "moderation-gear-light")
-saveGear(moderated().overlays, dark: true, "moderation-gear-dark")
-var filterOff = moderated().overlays
-filterOff.filterOn = false
-saveGear(filterOff, dark: false, "moderation-gear-filter-off-light")
+saveGear(OverlaySettings(chatStyle: .window, chatCorner: .topRight, reactionsChosen: nil, approveFirst: true, filterOn: true, ownerWords: ["spoiler", "plot twist"]), dark: true, "gear-popover-dark")

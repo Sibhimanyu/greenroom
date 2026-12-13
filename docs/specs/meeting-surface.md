@@ -26,7 +26,7 @@ Known gaps:
 - D2. Hiding the window through the speaker tile hands over to the Bar.
 - D3. While a meeting is live there is always exactly one control surface: the Meeting window or the Bar. Never zero. The model makes zero unrepresentable while live. The existing zero cases are fixed in the wiring step (R14), as their own labelled commit.
 - D4. The 0.5 s settle stays for desktop switch and cover changes. Both surfaces may show only during that settle or during a morph.
-- D5. The once-a-second repair is replaced by the model hearing every event. A cheap safety check stays and in DEBUG logs whenever it had to correct something. The model answers "does the screen match?" in one call.
+- D5. The once-a-second repair is replaced by the model hearing every event. A cheap safety check stays and in DEBUG logs whenever it had to correct something. The model answers "does the screen match?" in one call. (Superseded 2026-12-13 by studio-recording R56: the safety check is gone; window reports are events heard only while live.)
 - D6. Out of scope: layout view windows (never a surface) and screen sharing (no rule).
 
 ## Requirements

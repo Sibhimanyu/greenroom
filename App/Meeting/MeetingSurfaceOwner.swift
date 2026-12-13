@@ -8,14 +8,18 @@
 //  `send`, and the controllers draw what `model` says. Spec:
 //  docs/specs/meeting-surface.md (R13).
 //
-//  Three jobs besides holding the value:
+//  Jobs besides holding the value:
 //  - the settle: a cover or desktop change waits half a second, then
-//    `settleElapsed` (a new change while it waits starts the wait again);
+//    `settleElapsed` (a new change while it waits starts the wait again). It
+//    debounces a window dragged across the screen; it only runs in a live meeting,
+//    since window reports mean nothing during a start or an end (R56);
+//  - the open watch: a wanted window that has not reported itself is opening, not
+//    gone; one shot, `windowOpenTimedOut`, if it never does (R56);
 //  - a morph that no animation is running (a minimise with nothing to animate,
 //    a go-live) is finished on the next turn, so both surfaces are never left up;
 //  - `syncWindowFacts`: the window's own state (covered, on another desktop,
-//    minimised, gone) read from the window and sent as events, from every
-//    notification and from the safety check.
+//    minimised, gone) read from the window and turned into events by the model
+//    (`events(for:)`), from every window notification. There is no polling.
 //
 import AppKit
 import os
@@ -35,13 +39,15 @@ enum MeetingSurfaceOwner {
     /// A layout pass may order the window front (see `MeetingSurface.layoutMayRaiseWindow`).
     static var layoutMayRaiseWindow: Bool { model.layoutMayRaiseWindow }
 
-    /// Held so the safety check can build a Bar that was never installed.
+    /// Read for the share state (R11.2).
     static weak var coordinator: CoordinatorController?
 
     private static var settleTimer: Timer?
+    private static var openWatch: Timer?
     private static var morphFinishQueued = false
 
     static let settleSeconds: TimeInterval = 0.5
+    static let openWatchSeconds: TimeInterval = 3
 
     /// Tells the model, then draws what it says.
     static func send(_ event: MeetingSurface.Event) {
@@ -49,6 +55,7 @@ enum MeetingSurfaceOwner {
         model.apply(event, sharesNothing: coordinator?.shareTarget.sharesNothing ?? false)
         guard model != before else { return }
         if model.isSettling { armSettle() } else { disarmSettle() }
+        if model.windowOpening { armOpenWatch() } else { disarmOpenWatch() }
         if model.isMorphing { queueMorphFinishIfNoneRuns() }
         MeetingControlBarController.render()
         // An open recording panel follows the surface to its other host (studio-recording R14.6).
@@ -74,6 +81,27 @@ enum MeetingSurfaceOwner {
         settleTimer = nil
     }
 
+    // MARK: Open watch
+
+    private static func armOpenWatch() {
+        guard openWatch == nil else { return }
+        let timer = Timer(timeInterval: openWatchSeconds, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                openWatch = nil
+                // The window may have opened without a notification reaching us: look first.
+                syncWindowFacts()
+                if model.windowOpening { send(.windowOpenTimedOut) }
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        openWatch = timer
+    }
+
+    private static func disarmOpenWatch() {
+        openWatch?.invalidate()
+        openWatch = nil
+    }
+
     // MARK: Morph
 
     /// Every morph the model owes is finished by the animation that ran it. A
@@ -93,18 +121,13 @@ enum MeetingSurfaceOwner {
 
     // MARK: The window's own state
 
-    /// Sends what the window says about itself and the model does not know yet.
-    /// Missing window while the model wants it: it is gone, so the Bar stands in.
+    /// Reads the window's own state and sends the events the model derives from it (none unless live).
     static func syncWindowFacts() {
-        guard model.isLive else { return }
         let facts = ParticipantGridWindowController.windowFacts
-        guard facts.exists else {
-            if model.surface == .window { send(.windowClosedByCode) }
-            return
+        for event in model.events(for: MeetingSurface.WindowFacts(exists: facts.exists, minimised: facts.minimised,
+                                                                  elsewhere: facts.elsewhere, covered: facts.covered)) {
+            send(event)
         }
-        if facts.minimised != model.isMinimised { send(facts.minimised ? .minimised : .restored) }
-        if facts.elsewhere != model.onOtherDesktop { send(facts.elsewhere ? .movedToOtherDesktop : .backOnDesktop) }
-        if facts.covered != model.isCovered { send(facts.covered ? .covered : .uncovered) }
     }
 
     // MARK: Ending
@@ -112,6 +135,7 @@ enum MeetingSurfaceOwner {
     /// The meeting is over (or never started): no surface, no timers.
     static func reset() {
         disarmSettle()
+        disarmOpenWatch()
         morphFinishQueued = false
         send(.sessionEnded)
     }

@@ -1191,8 +1191,6 @@ enum MeetingControlBarController {
     private static var observers: [NSObjectProtocol] = []
     private static var spaceObserver: NSObjectProtocol?
     private static var settleTimer: Timer?
-    /// The safety check: while a meeting is live, once a second.
-    private static var safetyTimer: Timer?
     /// The bar is in its Starting state: it stays on screen whatever the Meeting
     /// window does, and keeps the narrow form.
     private(set) static var isStarting = false
@@ -1292,7 +1290,6 @@ enum MeetingControlBarController {
             // First thing on screen at the click: fades in, no debounce.
             created.alphaValue = reduceMotion ? 1 : 0
             render()
-            startSafetyCheck()
             if !reduceMotion {
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = StartChoreography.homeSeconds
@@ -1306,7 +1303,6 @@ enum MeetingControlBarController {
         // not reported its occlusion yet is a settle, not a flash.
         MeetingSurfaceOwner.syncWindowFacts()
         render()
-        startSafetyCheck()
     }
 
     /// The meeting is live: the bar grows from the Starting state to the live
@@ -1340,8 +1336,14 @@ enum MeetingControlBarController {
             return
         }
         let model = MeetingSurfaceOwner.model
+        // Starting and ending are not live: the Bar is not shown for them (R56). A leave or an end hides it
+        // at once; the panel itself goes with `close`.
+        guard model.isLive else {
+            if !fading, panel.isVisible { panel.orderOut(nil) }
+            return
+        }
         // A morph the model owes is drawn by the morph (or finished on the next turn).
-        guard model.isLive, !model.isSettling, !model.isMorphing else { return }
+        guard !model.isSettling, !model.isMorphing else { return }
         if model.surface == .window {
             panel.orderOut(nil)
         } else if !panel.isVisible {
@@ -1349,49 +1351,6 @@ enum MeetingControlBarController {
             panel.orderFrontRegardless()
         }
         self.model?.foldPopOutChatIntoWindow()
-    }
-
-    // MARK: The safety check
-
-    /// Starts the once-a-second look at whether the screen agrees with the model.
-    /// It is owned here, not by the coordinator's follow loop, so it also runs after
-    /// the person has closed the Meeting window (that loop stops then).
-    private static func startSafetyCheck() {
-        guard safetyTimer == nil else { return }
-        let timer = Timer(timeInterval: 1, repeats: true) { _ in
-            MainActor.assumeIsolated { safetyCheck() }
-        }
-        timer.tolerance = 0.3
-        RunLoop.main.add(timer, forMode: .common)
-        safetyTimer = timer
-    }
-
-    /// One call to `screenMatches`. Quiet when it agrees. When it does not, the
-    /// model wins: missed window events are read again, the Bar is drawn from the
-    /// model, and a window that should not be up goes (or one that should be, comes
-    /// back). In DEBUG the correction is logged, so a missed event gets found.
-    private static func safetyCheck() {
-        guard let panel, !isStarting, morphTimeline == nil else { return }
-        let model = MeetingSurfaceOwner.model
-        // A settle or a morph legitimately has both up.
-        guard model.isLive, !model.isMorphing, !model.isSettling else { return }
-        var onScreen = Set<MeetingSurface.Surface>()
-        if ParticipantGridWindowController.windowIsOnScreen { onScreen.insert(.window) }
-        if panel.isVisible { onScreen.insert(.bar) }
-        guard !model.screenMatches(onScreen) else { return }
-        #if DEBUG
-        MeetingSurfaceOwner.debugLog("screen did not match the model, corrected. model: \(model). on screen: \(onScreen.map { "\($0)" }.sorted())")
-        #endif
-        MeetingSurfaceOwner.syncWindowFacts()
-        render()
-        let now = MeetingSurfaceOwner.model
-        guard now.isLive, !now.isSettling, !now.isMorphing else { return }
-        if now.surface == .bar, ParticipantGridWindowController.windowIsOnScreen {
-            ParticipantGridWindowController.hide()
-        } else if now.surface == .window, !ParticipantGridWindowController.windowIsOnScreen,
-                  ParticipantGridWindowController.windowFacts == (exists: true, minimised: false, elsewhere: false, covered: false) {
-            ParticipantGridWindowController.showInPlace()
-        }
     }
 
     /// A shrink or expand animation is running.
@@ -1691,8 +1650,6 @@ enum MeetingControlBarController {
         morphSnapshot = nil
         morphTimeline = nil
         cancelSettling()
-        safetyTimer?.invalidate()
-        safetyTimer = nil
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers = []
         if let spaceObserver { NSWorkspace.shared.notificationCenter.removeObserver(spaceObserver) }

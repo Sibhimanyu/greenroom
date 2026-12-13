@@ -28,7 +28,7 @@ struct HomeLayoutPanel: View {
             locked: coordinator.layoutChoiceLocked,
             value: WorkspaceSwitchRules.dockValue(name: coordinator.layoutChoiceName, on: on),
             note: on ? active.flatMap { template -> String? in
-                let connected = LayoutResolver.connectedExtras(template, screens: LayoutEngine.connectedScreens())
+                let connected = LayoutResolver.connectedExtras(template, screens: LayoutScreenPreview.connectedScreens())
                 return LayoutPanelRules.displaysNote(used: template.usedDisplayCount,
                                                      usedConnected: template.usedDisplayCount(connectedExtras: connected))
             }.map { (symbol: VisibilitySymbol.twoDisplays.name, text: $0) } : nil,

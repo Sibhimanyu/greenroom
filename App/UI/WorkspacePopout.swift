@@ -106,15 +106,10 @@ struct WorkspacePopout: View {
         let selected = isSelected(t)
         return VStack(spacing: 5) {
             Group {
-                // R56: one small display per arrangement that holds pieces, main first, so a workspace
+                // R51: one small display per arrangement that holds pieces, main first, so a workspace
                 // that uses three displays draws three.
-                let drawn = t.slots.map { t.pieces(for: $0) }.enumerated().filter { $0.offset == 0 || !$0.element.isEmpty }
-                if drawn.count > 1 {
-                    HStack(spacing: 3) {
-                        ForEach(drawn, id: \.offset) { LayoutThumbnail(pieces: $0.element, aspect: 1.6, look: look) }
-                    }
-                } else if !t.oneDisplay.isEmpty {
-                    LayoutThumbnail(pieces: t.oneDisplay, aspect: 1.6, look: look)
+                if !t.oneDisplay.isEmpty || t.usesSecondDisplay {
+                    LayoutSetThumbnail(template: t, aspect: 1.6, onlyUsed: true, look: look)
                 } else {
                     Image(systemName: VisibilitySymbol.noPieces.name)
                         .font(.system(size: 18)).foregroundStyle(.secondary)

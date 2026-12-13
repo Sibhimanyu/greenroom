@@ -95,7 +95,7 @@ extension LayoutTemplate {
     /// An extra arrangement has pieces: the layout does something beyond the main display.
     var usesSecondDisplay: Bool { extraDisplays.contains { !$0.pieces.isEmpty } }
 
-    /// How many displays the layout puts something on, main included (R56): main always counts; an
+    /// How many displays the layout puts something on, main included (R51): main always counts; an
     /// extra display counts when it holds a piece. Home says "Using N displays" from this.
     var usedDisplayCount: Int { 1 + extraDisplays.filter { !$0.pieces.isEmpty }.count }
 

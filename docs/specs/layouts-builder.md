@@ -729,6 +729,68 @@ with what the meeting sees or what is recorded.
   `LayoutCameraStateTests`, `LayoutMigrationTests`, `OneArrangementModelTests`, `LayoutKeyRulesTests`, `HomeTilePanelRulesTests`.
   Render: `scripts/render/layouts.sh` (`18-one-display`, `2-with-second`, `19-one-display-empty`, `17-add-panel`); not tried live.
 
+**R51. Any number of displays.** (owner, 2026-12-13: "Can I expand the workspace setup to support three displays as well?" Design:
+any number of displays, not a fixed third. Amends ADR 0002's "one arrangement per display" from main plus one second to main plus a
+list; R25, R26, R29, R30 read "the second display" as "an extra display".) Status: built, rendered off screen, not tried on three real
+displays.
+
+- R51.1 **Model.** A workspace (`LayoutTemplate`) is the main arrangement (`oneDisplay`, key kept) plus an ordered list
+  `extraDisplays: [ExtraDisplay]`, each with its own `pieces` and a `displayUUID` ("" = automatic). `LayoutSlot` is `.main` or
+  `.extra(i)`; `.second` is `.extra(0)`. `LayoutTemplate.slots`, `displayCount`, `addDisplay(displayUUID:)`, `removeDisplay(at:)`
+  (later ones move up), `pieces(for:)`/`setPieces` (an absent slot reads empty, writes nothing). Meeting and Chat stay single windows,
+  one piece per app, at most four apps, counted across every display. At most one Projector (`roomScreen`), on any display but the main
+  (R51.4). The most displays a workspace may hold: `LayoutTemplate.maxDisplays` = 6, main included.
+- R51.2 **Saved shape and migration.** Written: `oneDisplay` and, when there are any, `extraDisplays` (`[{pieces, displayUUID}]`). Read:
+  `extraDisplays`, else an older file's `twoDisplays` (`second`, `secondUUID`) becomes one extra display; a file without it has none. The
+  old key is not written again. `LayoutTemplate.twoDisplays` stays as a computed view of the first extra display (and carries the
+  decode-only `legacyMain` that the one-arrangement migration reads), so older call sites and tests read; new code uses `extraDisplays`.
+  A settings import clears every saved display UUID that is not connected here (`SettingsImportRules.withLocalDisplays`).
+- R51.3 **Which display each arrangement gets** (`DisplayAssignment.assign(choices:screens:)`, pure; `LayoutResolver.resolve` and the
+  editor both use it, so the editor draws what Start does). Candidates are the connected displays except the main one, each once (a
+  mirrored set is one display: macOS lists it once and the same id twice still counts once), ordered left to right, then top to
+  bottom, then by id, so a window never jumps because the system listed displays in another order. (1) A saved display that is
+  connected claims it; if two arrangements ask for the same one, the earlier keeps it. (2) Every arrangement still without a display
+  (automatic, unplugged, or beaten to its display) takes the next free candidate in arrangement order, with a log note when it had asked
+  for another. (3) With none left it has no display: its pieces are skipped, its windows stay where they are, no note (R26.1). An
+  arrangement can never take the main display. `LayoutResolver.connectedExtras` names the arrangements that have a display;
+  `substitutingMeetingForActiveSpeaker(connectedExtras:)` counts a Meeting on any connected extra display (R26.4). The resolver's
+  variant is `.twoDisplays` whenever any extra arrangement is placed (two displays or more). Moving a piece between any two canvases
+  keeps `placementForMove`'s rules (size in points, grid, free space); a slot that is not there is refused (`notFound`).
+- R51.4 **The Projector** (R54.4 of studio-recording; piece kind `roomScreen`): `RoomScreenRules.canAdd` is any extra display, at most
+  one per workspace; it is placed (`placement`) on whatever display its arrangement gets, never the main one. Refusals: "The Projector
+  goes on another display, not the main one", "Put it on another display: on the main display it would show itself.", and, with no extra
+  display yet, "Needs a second display, set as extended, not mirrored. Add a second display first." Show on screen outlines every
+  placed arrangement on its own display (`LayoutScreenPreview.items` resolves with the same resolver); its notice says which displays
+  are missing.
+- R51.5 **Editor** (Settings > Workspaces). One canvas per display, main first, side by side at one height (`LayoutEditorRules.canvasRow`:
+  widths share the panel; if the smallest canvas would be under 170pt the row grows and scrolls sideways instead). Each extra canvas's
+  header is a menu, "SECOND" (two displays) or "DISPLAY 3", "DISPLAY 4"...: the display picker (Automatic, each connected non-main
+  display, the saved one if away) and Remove display, which asks first when it has pieces and is one undo step ("Remove Display 3
+  Display"; names in `LayoutEditHistory`). A canvas whose display is not connected says "not connected" and is drawn at 16:9. Each
+  canvas has its own "Add a window". After the last canvas, the dashed "Add a display" strip (full width up to two canvases; a slim
+  76pt strip with the glyph and its title from three on): you may plan one more display than the Mac has connected
+  (`canAddDisplay(arrangements:connected:)`: arrangements < connected + 1, never past 6), so a room screen can be arranged at home;
+  past that the strip is dimmed with a tooltip saying why. Leave my windows alone is forked first, as for Add a window. Right-click a
+  piece: "Move to <each other display>" (`PieceAction.moveToDisplay`); Option-Left/Right sends it to the neighbouring canvas
+  (`LayoutKeyAction.sendToDisplay(step:)`); dragging works across any pair of canvases. VoiceOver: "Add a window to display 3",
+  "Move to the next display".
+- R51.6 **Cards and Home.** A workspace card draws every canvas: the main display and one small display per extra arrangement at one
+  height (`LayoutSetThumbnail`; one display looks as before). The Home pop-out tile draws the displays that hold pieces. Home's Workspace
+  note says "Using N displays" when all the displays it uses are connected, else "Uses your second display when connected" (two) or
+  "Uses N displays when connected" (`LayoutPanelRules.displaysNote`); the tile badge's tooltip likewise. The preview row's note says
+  "your other displays" when more than one extra display holds pieces. The editor's caption says "With more displays connected it also
+  arranges those."
+- R51.7 **Trivial states, walked.** One display connected with a three-display workspace: main arranges, the rest are skipped with no
+  note, Show on screen says which are missing. Two connected, three planned: the third canvas says "not connected" and the strip
+  is dimmed. A display plugged or pulled mid-meeting: the existing display-change handling (R45) re-resolves, so arrangements regain or
+  lose a display, and only a plug or unplug re-places windows. The same display chosen on two canvases: the earlier keeps it, the
+  other falls to the next free one, or is skipped. A removed middle display shifts later ones up and undo restores it. Leave my windows
+  alone: moves nothing, as before. The Meeting piece's Active-speaker stand-in only yields to a Meeting on a connected display.
+- R51.8 Tests: `ExtraDisplaysTests` (model, saved shape both with and without a second display, assignment for 1, 2, 3 and 4 displays,
+  unplugged, explicit versus automatic, the same display asked twice, mirrored, resolver, Projector on a third display, canvas row,
+  words), plus the updated `LayoutEditorRulesTests`, `LayoutKeyRulesTests`, `OneArrangementModelTests`, `RoomScreenTests`. Render:
+  `scripts/render/layouts.sh` (`23-three-displays`, `24-three-planned-two-connected`, `25-four-displays-scroll`).
+
 ## Guarantees
 
 - **One truth.** (R50: the 📡 badge and Preview: Everyone no longer exist in Workspaces.) The 👁 eye, the camera cards and the

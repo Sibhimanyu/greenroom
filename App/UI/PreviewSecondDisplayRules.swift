@@ -12,7 +12,7 @@ enum PreviewSecondDisplayRules {
 
     /// `secondPieceIsMeeting`: one entry per piece placed on the second display
     /// (empty for the one-display version). Nil when nothing is on it.
-    /// `extraDisplays`: how many displays beyond the main one hold pieces (R56): with more than one, the
+    /// `extraDisplays`: how many displays beyond the main one hold pieces (R51): with more than one, the
     /// note says "other displays" instead of "second display".
     static func note(secondPieceIsMeeting: [Bool], extraDisplays: Int = 1) -> String? {
         guard !secondPieceIsMeeting.isEmpty else { return nil }

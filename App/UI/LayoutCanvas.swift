@@ -92,7 +92,7 @@ enum LayoutPalettePayload {
 // MARK: - Crossing to another display
 
 /// What the canvases of a layout with extra displays share so a piece can be dragged from one to
-/// any other (R56). The page owns the rules (`LayoutTemplate.movingPiece`); a canvas only reports
+/// any other (R51). The page owns the rules (`LayoutTemplate.movingPiece`); a canvas only reports
 /// where the pointer is, in the coordinates of the pair.
 struct LayoutCrossing {
     static let space = "LayoutCanvasPair"
@@ -1094,6 +1094,41 @@ struct LayoutThumbnail: View {
     }
 }
 
+/// R51: a workspace's card picture: the main display, and beside it one small display for each extra
+/// arrangement, all at one height, so a workspace for three displays draws three. One display draws just
+/// the main picture at the card's own shape.
+struct LayoutSetThumbnail: View {
+    let template: LayoutTemplate
+    /// The card's width over height; a single display fills it.
+    var aspect: CGFloat = 1.6
+    /// Draw only extra displays that hold pieces (the Home pop-out); the editor's cards draw every canvas.
+    var onlyUsed = false
+    /// The card picture's height, so a row of small displays does not make its card shorter than the others.
+    var height: CGFloat?
+    var look: (LayoutPiece) -> LayoutPieceLook
+
+    private var drawn: [[LayoutPiece]] {
+        template.slots.enumerated().compactMap { index, slot in
+            let pieces = template.pieces(for: slot)
+            return index == 0 || !onlyUsed || !pieces.isEmpty ? pieces : nil
+        }
+    }
+
+    var body: some View {
+        let all = drawn
+        if all.count > 1 {
+            HStack(spacing: 3) {
+                ForEach(Array(all.enumerated()), id: \.offset) { _, pieces in
+                    LayoutThumbnail(pieces: pieces, aspect: 1.6, look: look)
+                }
+            }
+            .frame(height: height)
+        } else {
+            LayoutThumbnail(pieces: template.oneDisplay, aspect: aspect, look: look)
+        }
+    }
+}
+
 // MARK: - Diagrams of the views
 
 /// A few lines of each view, drawn in the tile's own colour: one big picture, a
@@ -1185,12 +1220,14 @@ struct LayoutPanelWidth: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
-/// R29.3, R56: a tall dashed strip at the last canvas's right edge. Centred and stacked: a display symbol (never a plus: that
+/// R29.3, R51: a tall dashed strip at the last canvas's right edge. Centred and stacked: a display symbol (never a plus: that
 /// belongs to "Add a window"), "Add a display" and a line of what it is for. Clicking adds an empty arrangement for one more
 /// display. Dimmed and inert when the workspace already has a canvas for every display plus one to plan ahead.
 struct AddSecondStrip: View {
     var enabled = true
     var help = LayoutEditorRules.addSecondTooltip
+    /// The strip's width; the detail line shows only when it fits (`LayoutEditorRules.stripShowsDetail`).
+    var width: CGFloat = 140
     let action: () -> Void
     @State private var hovering = false
 
@@ -1206,10 +1243,13 @@ struct AddSecondStrip: View {
                         .font(.system(size: 16, weight: .light))
                     Text(LayoutEditorRules.addDisplayTitle)
                         .font(.callout)
-                    Text(LayoutEditorRules.stripDetail)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
+                    if LayoutEditorRules.stripShowsDetail(width: width) {
+                        Text(LayoutEditorRules.stripDetail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
                 }
                 .foregroundStyle(hovering ? Brand.link : Color.secondary)
                 .padding(.horizontal, 10)

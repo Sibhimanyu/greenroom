@@ -2,7 +2,7 @@ import Foundation
 import CoreGraphics
 
 // Pure (Foundation only). Which connected display each extra arrangement of a workspace goes on
-// (layouts-builder R56). Stable, so a window never jumps between two displays because the system
+// (layouts-builder R51). Stable, so a window never jumps between two displays because the system
 // listed them in another order.
 
 enum DisplayAssignment {

@@ -20,7 +20,7 @@ enum RoomScreenRules {
     static let title = "Projector"
     static let symbol = "tv"
 
-    /// At most one per layout, and only on an extra display's arrangement (any of them, R56): on the main
+    /// At most one per layout, and only on an extra display's arrangement (any of them, R51): on the main
     /// display it copies it would show itself.
     static func canAdd(to slot: LayoutSlot, existing: [LayoutPiece.Kind]) -> Bool {
         slot != .main && !existing.contains { $0.isRoomScreen }

@@ -38,7 +38,7 @@ enum LayoutEditorRules {
     /// R30.1: the row in the SECOND menu.
     static let removeSecondTitle = "Remove second display"
 
-    // MARK: Any number of displays (R56)
+    // MARK: Any number of displays (R51)
 
     /// The words for one display's canvas, from the number of displays the workspace has arrangements for:
     /// "Main", "Second" (when there are two), else "Display 3", "Display 4"...
@@ -83,6 +83,13 @@ enum LayoutEditorRules {
     /// R29.3: the strip's width, 120 to 140pt, about 18% of the panel, so at 760pt the main canvas stays
     /// clearly the larger.
     static func stripWidth(panelWidth: CGFloat) -> CGFloat { min(max(panelWidth * 0.18, 120), 140) }
+    /// R51: with three canvases or more the strip narrows to a slim one (glyph and its title only), so the
+    /// canvases keep their room.
+    static func stripWidth(panelWidth: CGFloat, canvases: Int) -> CGFloat {
+        canvases >= 3 ? 76 : stripWidth(panelWidth: panelWidth)
+    }
+    /// The strip's explanatory line fits only at the full width.
+    static func stripShowsDetail(width: CGFloat) -> Bool { width >= 110 }
     /// The strip's two lines of words, centred under its + (R29.3).
     static let stripTitle = "Second display"
     static let stripDetail = "For a room screen or another monitor"
@@ -92,7 +99,7 @@ enum LayoutEditorRules {
 
     struct CanvasWidths: Equatable { var main: CGFloat; var second: CGFloat }
 
-    /// R56: the panel's width shared by any number of canvases, in order (main first). `aspects` are each
+    /// R51: the panel's width shared by any number of canvases, in order (main first). `aspects` are each
     /// display's width over height; every canvas gets the same picture height, so the widths plus the gaps
     /// fill the panel and each keeps its own display's shape. With a canvas of 150pt or less per display the
     /// caller scrolls sideways instead (`minimumPicture`).
@@ -118,12 +125,12 @@ enum LayoutEditorRules {
 
     struct CanvasRow: Equatable { var widths: [CGFloat]; var scrolls: Bool }
 
-    /// R56: the canvases' widths in one row, main first. `reserve` is room kept at the row's right end for
+    /// R51: the canvases' widths in one row, main first. `reserve` is room kept at the row's right end for
     /// the "Add a display" strip (it belongs to the last canvas's frame). With so many displays that the
     /// smallest canvas would be under `minimum`, every canvas grows until the smallest is `minimum` and
     /// the row scrolls sideways (`scrolls`), so a canvas is never too small to use.
     static func canvasRow(panelWidth: CGFloat, gap: CGFloat, aspects: [CGFloat], inset: CGFloat = 0,
-                          reserve: CGFloat = 0, minimum: CGFloat = 200) -> CanvasRow {
+                          reserve: CGFloat = 0, minimum: CGFloat = 170) -> CanvasRow {
         var widths = canvasWidths(panelWidth: panelWidth - reserve, gap: gap, aspects: aspects, inset: inset)
         var scrolls = false
         if let smallest = widths.min(), aspects.count > 1, smallest < minimum {

@@ -143,7 +143,7 @@ struct LayoutPageContent: View {
     @State private var deleteCandidate: UUID?
     @State private var restoreCandidate: UUID?
     @State private var confirmReset = false
-    /// "Remove display" on an extra display that has pieces asks first (R30.2, R56): its index.
+    /// "Remove display" on an extra display that has pieces asks first (R30.2, R51): its index.
     @State private var removeCandidate: Int?
     /// The canvas whose "Add a window" panel is open.
     @State private var addPanelSlot: LayoutSlot?
@@ -330,7 +330,7 @@ struct LayoutPageContent: View {
                            beginRename: { beginRename(template) },
                            commitRename: { commitRename() },
                            cancelRename: { renamingID = nil }) {
-                    LayoutThumbnail(pieces: template.oneDisplay, aspect: layoutCardWidth / thumbHeight, look: look)
+                    LayoutSetThumbnail(template: template, aspect: layoutCardWidth / thumbHeight, height: thumbHeight, look: look)
                 }
                 .contextMenu {
                     Button("Rename") { beginRename(template) }
@@ -611,13 +611,13 @@ struct LayoutPageContent: View {
     /// The gap between the canvases of a layout with extra displays.
     private static let canvasGap: CGFloat = 12
 
-    /// R29, R56: the canvases side by side, main first, sharing the panel's width at one height so none is
+    /// R29, R51: the canvases side by side, main first, sharing the panel's width at one height so none is
     /// cut off, with the "Add a display" strip after the last one. With so many displays that a canvas
     /// would be too small to use, the row scrolls sideways instead.
     @ViewBuilder
     private func canvases(_ template: LayoutTemplate) -> some View {
         let slots = template.slots
-        let reserve = LayoutEditorRules.stripWidth(panelWidth: panelWidth > 0 ? panelWidth : 640) + 6
+        let reserve = stripWidth(template) + 6
         let row = LayoutEditorRules.canvasRow(
             panelWidth: panelWidth > 0 ? panelWidth : 640, gap: Self.canvasGap,
             aspects: slots.map { space(for: $0, template).aspect }, inset: LayoutCanvas.bezelInset, reserve: reserve)
@@ -643,12 +643,17 @@ struct LayoutPageContent: View {
         .onPreferenceChange(LayoutPanelWidth.self) { panelWidth = $0 }
     }
 
-    /// R29.3, R56: the dashed strip after the last canvas that adds one more display.
+    /// R29.3, R51: the dashed strip after the last canvas that adds one more display.
+    private func stripWidth(_ template: LayoutTemplate) -> CGFloat {
+        LayoutEditorRules.stripWidth(panelWidth: panelWidth > 0 ? panelWidth : 640, canvases: template.displayCount)
+    }
+
     private func addDisplayStrip(_ template: LayoutTemplate) -> AnyView {
         let can = LayoutEditorRules.canAddDisplay(arrangements: template.displayCount, connected: displays.count)
         return AnyView(AddSecondStrip(
             enabled: can || !template.movesWindows,
-            help: LayoutEditorRules.addDisplayTooltip(canAdd: can, connected: displays.count)) {
+            help: LayoutEditorRules.addDisplayTooltip(canAdd: can, connected: displays.count),
+            width: stripWidth(template)) {
             withAnimation(anim) {
                 // Leave my windows alone cannot take pieces: like Add a window, the strip makes "My workspace" and adds there.
                 let forked = !template.movesWindows
@@ -761,7 +766,7 @@ struct LayoutPageContent: View {
                      },
                      addWindow: template.map { addWindowButton(slot: slot, template: $0) },
                      trailingStrip: isLast ? template.map { addDisplayStrip($0) } : nil,
-                     trailingStripWidth: LayoutEditorRules.stripWidth(panelWidth: panelWidth > 0 ? panelWidth : 640),
+                     trailingStripWidth: template.map { stripWidth($0) } ?? 140,
                      crossing: hasExtras ? crossing(from: slot) : nil,
                      incoming: incoming?.slot == slot ? incoming?.preview : nil,
                      refusal: refusal?.slot == slot ? refusal?.text : nil,
@@ -771,7 +776,7 @@ struct LayoutPageContent: View {
 
     // MARK: Between the displays
 
-    /// R30, R56: drops one extra display's arrangement; one undo step ("Remove Second Display") puts it back.
+    /// R30, R51: drops one extra display's arrangement; one undo step ("Remove Second Display") puts it back.
     private func removeDisplay(_ index: Int) {
         withAnimation(anim) {
             if let i = activeIndex { library.templates[i].removeDisplay(at: index) }

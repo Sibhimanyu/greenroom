@@ -95,7 +95,7 @@ extension LayoutLibrary {
         return copy.id
     }
 
-    /// The dashed strip (R29.3, R56): adds one more empty display arrangement to the active layout (up to
+    /// The dashed strip (R29.3, R51): adds one more empty display arrangement to the active layout (up to
     /// `LayoutTemplate.maxDisplays`). Leave my windows alone cannot take pieces, so it is forked first,
     /// like +. Returns the layout that now has it.
     @discardableResult

@@ -25,7 +25,7 @@ final class OneArrangementModelTests: XCTestCase {
         XCTAssertEqual(LayoutTemplate(name: "Alone", oneDisplay: [chat]).pieces(for: .second), [])
     }
 
-    // R25.1: the file has no second-display main any more; R56: the extra displays are saved as a list.
+    // R25.1: the file has no second-display main any more; R51: the extra displays are saved as a list.
     func testAnEncodedLayoutHasNoTwoDisplayMain() throws {
         let t = withSecond(main: [browser], second: [meeting])
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(t)) as? [String: Any])

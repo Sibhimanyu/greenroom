@@ -1,7 +1,7 @@
 import XCTest
 import CoreGraphics
 
-/// layouts-builder R56: any number of displays. A workspace is the main arrangement plus an ordered
+/// layouts-builder R51: any number of displays. A workspace is the main arrangement plus an ordered
 /// list of extra display arrangements, each with its own pieces and a display choice.
 final class ExtraDisplaysTests: XCTestCase {
     private let main = LayoutScreen(id: "MAIN", name: "Built-in", visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 875), isMain: true)

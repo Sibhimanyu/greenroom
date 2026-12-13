@@ -146,7 +146,7 @@ final class PreviewModeRulesTests: XCTestCase {
         XCTAssertFalse(b.needsCameraFeed)
     }
 
-    // R25.3: Share + camera is the screen with the camera in the corner; no share is a card, never black.
+    // R25.3: Share + camera is the screen with the camera in the corner; no share is the Me picture (R60.8).
     func testRecordingShareAndCamera() {
         let on = PreviewModeRules.board(.recording, inputs(sharing: true, shot: .shareAndCamera))
         XCTAssertEqual(on.tiles.map(\.role), [.screen, .camera])
@@ -155,7 +155,9 @@ final class PreviewModeRulesTests: XCTestCase {
         XCTAssertTrue(on.needsScreenFeed)
         XCTAssertTrue(on.needsCameraFeed)
         let off = PreviewModeRules.board(.recording, inputs(sharing: false, shot: .shareAndCamera))
-        XCTAssertEqual(off.tiles[0].face, .card("No share", "Nobody is sharing yet"))
+        // R60.8: nobody sharing, Share + camera is the Me picture (never an empty scene).
+        XCTAssertEqual(off.tiles.map(\.role), [.stage])
+        XCTAssertEqual(off.tiles[0].face, .picture)
         XCTAssertFalse(off.needsScreenFeed)
         let noPermission = PreviewModeRules.board(.recording, inputs(sharing: true, screenReady: false, shot: .shareAndCamera))
         XCTAssertEqual(noPermission.tiles[0].face, .card("No screen", "Allow Screen Recording in System Settings"))

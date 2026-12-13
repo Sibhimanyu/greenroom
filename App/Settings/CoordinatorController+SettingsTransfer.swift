@@ -42,6 +42,7 @@ extension CoordinatorController {
             overlayFilterOn: overlaySettings.filterOn,
             overlayFilterWords: overlaySettings.ownerWords,
             startingShot: startingShot.rawValue,
+            recordingCameraShape: recordingCameraShape.rawValue,
             shotDesigns: shotLibrary.saved,
             meetingPresets: meetingPresets,
             layoutLibrary: layoutLibrary,
@@ -143,6 +144,7 @@ extension CoordinatorController {
         if let value = transfer.overlayFilterOn { overlaySettings.filterOn = value }
         if let value = transfer.overlayFilterWords { overlaySettings.ownerWords = ChatModerationRules.tidy(value) }
         if let value = transfer.startingShot.flatMap(StartingShot.init(rawValue:)) { startingShot = value }
+        if let value = transfer.recordingCameraShape.flatMap(RecordingCameraShape.init(rawValue:)) { recordingCameraShape = value }
         if let value = transfer.shotDesigns { shotLibrary = ShotLibrary(saved: value) }
         if let value = transfer.userDisplayName { userDisplayName = value }
         if let value = transfer.cameraDirector { cameraDirectorSettings = value }

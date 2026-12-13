@@ -30,6 +30,11 @@ final class ShotDrawing {
         /// box, the camera in the corner of Me, the owner in Everyone). Whoever builds the inputs also clears
         /// `sources.ownerCameraOn`, so boxes of the role drop out; this flag makes the rest honest (Me, name cards).
         var hidesOwnCamera = false
+        /// R60: how your camera is drawn where it sits over something, the second camera's person mask (the first one's
+        /// is `layers.personMask`), and the clock the held masks age by.
+        var cameraShape: RecordingCameraShape = .rounded
+        var camera2Mask: CVPixelBuffer?
+        var now: TimeInterval = 0
         var names: [UInt32: String] = [:]
         var ownerName = "You"
         /// R21: the chat and reactions to draw on top at this moment; nil when nothing shows.
@@ -39,6 +44,9 @@ final class ShotDrawing {
     private let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
     private var cards: [String: CIImage] = [:]
     private var convertedCache: [UInt32: (time: CMTime, image: CIImage)] = [:]
+    /// R60.2: the last good person masks (this instance's queue only).
+    private var firstMaskHold = HeldValue<CVPixelBuffer>()
+    private var secondMaskHold = HeldValue<CVPixelBuffer>()
 
     /// The picture of `shot` from `inputs`, `scale` times the program's size (1 for the program, 1/6 for a
     /// 320x180 preview): cells, picture fits and name cards are all made at that size.
@@ -63,7 +71,11 @@ final class ShotDrawing {
             }
             // R32.3: the corner camera is a rounded, thinly framed picture, so it reads apart from the share.
             if isShareShot, index > 0 {
-                out = Self.framed(drawn, in: rect, scale: scale).composited(over: out)
+                if case .ownerCamera = cell.source, let shaped = shapedCamera(snap, in: rect, scale: scale) {
+                    out = shaped.composited(over: out)   // R60.8: my camera in the corner takes the chosen shape
+                } else {
+                    out = Self.framed(drawn, in: rect, scale: scale).composited(over: out)
+                }
             } else {
                 out = drawn.composited(over: out)
             }
@@ -81,42 +93,48 @@ final class ShotDrawing {
         }
     }
 
-    /// R54: "Me", drawn here like any scene (the Stage no longer draws a camera over the screen). While the owner shares:
-    /// the shared screen filling the frame, with the camera picture (R49.1, so Two cameras shows both) in the fixed
-    /// standard corner, bottom right, at `ShotStandard`'s size and rounding. Not sharing: the camera picture alone.
-    /// Neither (no camera, or the Projector leaving it out): a calm card with the owner's name, never black.
-    /// Always the program's full size times `scale`; boxes then place it like any other picture.
+    /// R60.8 (supersedes R54.3): "Me" is exactly your video channel: the camera picture (R49.1, so Two cameras shows both)
+    /// filling the frame, always; it never shows the screen, even while you share. No camera (or the Projector leaving it
+    /// out): a calm card with the owner's name, never black. Always the program's full size times `scale`; boxes then place
+    /// it like any other picture. (Share + camera is where the screen and the corner camera are drawn.)
     private func mePicture(_ snap: Inputs, scale: CGFloat = 1) -> CIImage? {
         let size = CGSize(width: DirectorRules.programSize.width * scale, height: DirectorRules.programSize.height * scale)
         let canvas = CGRect(origin: .zero, size: size)
         let ink = CIImage(color: CIColor(red: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue,
                                          colorSpace: sRGB)!).cropped(to: canvas)
         let camera = snap.hidesOwnCamera ? nil : cameraPicture(snap)
-        let screen = snap.layers?.screen
-        switch MeScene.decide(sharing: screen != nil, camera: camera != nil) {
-        case .card:
-            return card(name: snap.ownerName, size: size)
-        case .cameraFull:
-            return camera.map { Self.fit($0, in: canvas).composited(over: ink) }
-        case .screenOnly, .screenWithCorner:
-            guard let screen else { return nil }
-            var out = Self.fit(screen, in: canvas).composited(over: ink)
-            if let marks = snap.layers?.marks { out = Self.fit(marks, in: Self.fittedRect(of: screen, in: canvas)).composited(over: out) }
-            guard let camera else { return out }
-            let unit = ShotStandard.cornerCamera
-            let rect = CGRect(x: unit.x * size.width, y: size.height - unit.maxY * size.height,
-                              width: unit.w * size.width, height: unit.h * size.height)
-            let radius = CGFloat(ShotStandard.radius) * min(rect.width, rect.height) / 2
-            return Self.framed(Self.fill(camera, in: rect), in: rect, scale: scale, radius: radius, border: true).composited(over: out)
+        switch MeScene.decide(camera: camera != nil) {
+        case .card: return card(name: snap.ownerName, size: size)
+        case .cameraFull: return camera.map { Self.fit($0, in: canvas).composited(over: ink) }
         }
     }
 
-    /// Where `Self.fit` puts `image` inside `rect`.
-    private static func fittedRect(of image: CIImage, in rect: CGRect) -> CGRect {
-        let e = image.extent
-        guard e.width > 0, e.height > 0 else { return rect }
-        let s = min(rect.width / e.width, rect.height / e.height)
-        return CGRect(x: rect.midX - e.width * s / 2, y: rect.midY - e.height * s / 2, width: e.width * s, height: e.height * s)
+    /// R60: my camera over something, drawn as a Circle or a Cutout in `rect` (Core Image space), or nil when the shape
+    /// is Rounded (the caller draws the standard framed picture) or the picture is not ready for it (a Cutout with no
+    /// person mask yet falls back to Rounded for that frame; the last good mask is held for 0.5 s).
+    private func shapedCamera(_ snap: Inputs, in rect: CGRect, scale: CGFloat) -> CIImage? {
+        guard snap.cameraShape != .rounded, !snap.hidesOwnCamera else { return nil }
+        let firstRaw = snap.layers?.camera.map { CIImage(cvPixelBuffer: $0) }
+        let firstLook = snap.layers?.cameraLook ?? firstRaw
+        let two = snap.camera2.map { CIImage(cvPixelBuffer: $0) }
+        let m1 = firstMaskHold.resolve(snap.layers?.personMask, now: snap.now)
+        let m2 = secondMaskHold.resolve(snap.camera2Mask, now: snap.now)
+        var pieces: [CameraShapeDrawing.Piece] = []
+        switch CameraPictureRules.pane(arrangement: snap.arrangement, firstHasPicture: firstLook != nil, secondHasPicture: two != nil) {
+        case .noCamera: return nil
+        case .firstOnly: pieces = [.init(look: firstLook!, raw: firstRaw ?? firstLook!, mask: m1)]
+        case .both: pieces = [.init(look: firstLook!, raw: firstRaw ?? firstLook!, mask: m1), .init(look: two!, raw: two!, mask: m2)]
+        case .secondOnly: pieces = [.init(look: two!, raw: two!, mask: m2)]
+        }
+        let shape = CameraShapeRules.effective(chosen: snap.cameraShape, over: true, masksReady: pieces.allSatisfy { $0.mask != nil })
+        let canvas = CGRect(x: 0, y: 0, width: DirectorRules.programSize.width * scale, height: DirectorRules.programSize.height * scale)
+        return CameraShapeDrawing.draw(shape, pieces: pieces, in: rect, canvas: canvas, scale: scale)
+    }
+
+    /// A program-space rectangle as a fraction of the canvas.
+    private static func unit(_ r: CGRect) -> UnitRect {
+        let p = DirectorRules.programSize
+        return UnitRect(x: r.minX / p.width, y: r.minY / p.height, w: r.width / p.width, h: r.height / p.height)
     }
 
     /// R49.1: "My camera": the one camera picture. One camera (or Auto-switch, which the Stage already cuts) is the
@@ -282,13 +300,22 @@ final class ShotDrawing {
         let canvas = CGRect(origin: .zero, size: outputSize)
         let resolved = ShotDesignRules.resolve(design, snap.sources)
         var out = background(resolved.background, snap, canvas: canvas)
-        for box in resolved.boxes where !box.role.isOverlay {
+        for (index, box) in resolved.boxes.enumerated() where !box.role.isOverlay {
+            // R60.4: my camera (a My camera box, or my camera as the sharer's in the corner) over a box behind it.
+            let behind = resolved.boxes[..<index].filter { !$0.role.isOverlay }.map { Self.unit($0.rect) }
+            let boxUnit = Self.unit(box.rect)
+            let overSomething = CameraShapeRules.isOver(boxUnit, behind: behind)
             let cells: [(source: ProgramSource, rect: CGRect)] = box.role == .everyoneGrid
                 ? DirectorRules.gridCells(of: box.sources, in: box.rect).map { ($0.source, $0.rect) }
                 : box.sources.prefix(1).map { ($0, box.rect) }
             for cell in cells {
                 let rect = CGRect(x: cell.rect.minX * scale, y: outputSize.height - cell.rect.maxY * scale,
                                   width: cell.rect.width * scale, height: cell.rect.height * scale)
+                if overSomething, box.role == .myCamera || box.role == .sharer, case .ownerCamera = cell.source,
+                   let shaped = shapedCamera(snap, in: rect, scale: scale) {
+                    out = shaped.composited(over: out)
+                    continue
+                }
                 var drawn: CIImage
                 if let source = image(of: cell.source, snap) {
                     // R55: a picture of another shape (an upright phone in a wide box) is shown whole, never cut off.

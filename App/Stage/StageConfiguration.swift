@@ -18,6 +18,9 @@ struct StageConfiguration: Equatable {
     /// Which picture, for `.image`: a `CameraBackgroundPreset` raw value or
     /// `custom-<stamp>` (see CameraBackgroundLibrary).
     var cameraBackgroundImage = CameraBackgroundPreset.defaultChoice
+    /// R60: the recording's camera shape is a Cutout, so the cameras also find the person (reusing the Blur/Image
+    /// segmentation when one runs) and hand the mask on.
+    var wantsPersonMask = false
     /// Camera uniqueIDs in cut order. Slot = index. All are opened at once.
     var cameraUIDs: [String] = []
     /// Also capture the sound of what is shared (the Mac's sound), for the

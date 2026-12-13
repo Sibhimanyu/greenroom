@@ -54,6 +54,7 @@ struct StudioSettingsTab: View {
                             set: { coordinator.overlaySettings = RecordLiteRules.settingChat($0, from: coordinator.overlaySettings) }),
             reactionsOn: Binding(get: { coordinator.overlaySettings.reactionsOn },
                                  set: { coordinator.overlaySettings = RecordLiteRules.settingReactions($0, from: coordinator.overlaySettings) }),
+            cameraShape: $coordinator.recordingCameraShape,
             moderate: { showModeration = true },
             looks: LookGalleryRules.cards(library: library, startsHere: startsHere, othersInMeeting: othersInMeeting),
             library: library,

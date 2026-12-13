@@ -83,7 +83,7 @@ The in-process "class picture" pipeline (it replaced OBS in 1.3.0). `StageCompos
 ## To change X, go to Y
 
 - Change the picture's size or fps -> `StageCompositor.init(size:frameRate:)` (default 1920x1080 @ 30); downstream consumers adapt (`I420Converter` for the meeting).
-- Change how Me is drawn -> `ShotDrawing.mePicture` (decision in `MeSceneRules.decide`, corner in `ShotStandard.cornerCamera`). The Stage's own composite (`StageRenderer.compose`) is only Home's preview and the Start gate, plus the Editor's recompose of old recordings.
+- Change how Me is drawn -> `ShotDrawing.mePicture` (decision in `MeScene.decide(camera:)`: the camera picture only, R60.8). Share + camera: `ShareCameraScene.decide`, corner in `ShotStandard.cornerCamera`. Your camera's shape (Rounded/Circle/Cutout, R60) -> `CameraShapeRules` (pure), `CameraShapeDrawing`, `ShotDrawing.shapedCamera`, mask from `CutoutPublisher.Frame.personMask` -> `StageLayerFrame.personMask`; setting `CoordinatorController.recordingCameraShape`; Scenes off shot `StudioSwitchRules.scenesOffShot`. The Stage's own composite (`StageRenderer.compose`) is only Home's preview and the Start gate, plus the Editor's recompose of old recordings.
 - Add a share kind -> `ShareTarget.Kind` (+ `capturesScreen`, `resolve`), `StageScreenSource.Target`, `StageCompositor.syncScreen`, `StageConfiguration.normalizedLayout`.
 - Change which windows can be picked -> `ScreenWindowRules.isCandidate/placement`, `ShareTarget.windows()`; how an app is matched -> `ScreenAppMatch.match`.
 - Change slide-show follow -> `SlideShowFollow.decide` (pure) and `StageScreenSource` follow loop (~line 507).

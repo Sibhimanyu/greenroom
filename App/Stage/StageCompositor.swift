@@ -420,7 +420,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
             StageScreenSource.log("Screen wanted: \(cfg.share.kind.rawValue)\(cfg.share.appBundleID.isEmpty ? "" : " " + cfg.share.appBundleID)\(cfg.share.windowTitle.isEmpty ? "" : " \u{201C}" + cfg.share.windowTitle + "\u{201D}"), display \(cfg.displayUUID.isEmpty ? "automatic" : cfg.displayUUID) (round \(generation)).")
         }
 
-        controlQueue.async { [self] in syncCameras(uids: uids, background: background, backgroundImage: cfg.cameraBackgroundImage) }
+        controlQueue.async { [self] in syncCameras(uids: uids, background: background, backgroundImage: cfg.cameraBackgroundImage, wantsPersonMask: cfg.wantsPersonMask) }
         if restartScreen { Task.detached { [self] in await syncScreen(cfg, generation: generation) } }
     }
 
@@ -502,10 +502,10 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
     /// Every camera open at once, like `ensureCameraInputs`: a cut is a
     /// change of which one is drawn, nothing to open and nothing to wait for.
     /// Cameras already open are left alone so the picture does not blink.
-    private func syncCameras(uids: [String], background: CameraBackground, backgroundImage: String) {
+    private func syncCameras(uids: [String], background: CameraBackground, backgroundImage: String, wantsPersonMask: Bool) {
         // Loaded here, off the render queue; cached by choice.
         let picture = background == .image ? CameraBackgroundLibrary.image(for: backgroundImage) : nil
-        if background != .normal { CameraEffects.warmUp() }
+        if background != .normal || wantsPersonMask { CameraEffects.warmUp() }
         // One camera held: the system default may stand in for it if it
         // disappears. Several: CameraDirector owns the choice of camera.
         let standIn = uids.count == 1
@@ -523,6 +523,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         for (slot, uid) in uids.enumerated() {
             if let publisher = existing[uid] {
                 publisher.setBackground(background, image: picture)
+                publisher.setWantsPersonMask(wantsPersonMask)
                 publisher.setAllowsStandIn(standIn)
                 continue
             }
@@ -546,6 +547,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
             }
             if isPhone { PhoneCameraFeed.shared.setStageReceiver { [weak publisher] in publisher?.submit($0) } }
             publisher.setBackground(background, image: picture)
+            publisher.setWantsPersonMask(wantsPersonMask)
             publisher.onFrame = { [board] frame in board.setCamera(uid, frame) }
             if slot == 0 {
                 publisher.onStandIn = { [weak self] note in self?.post { $0.cameraStandIn = note } }
@@ -790,7 +792,8 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
             time: stamp, screen: screen?.image, screenSeq: screen?.seq ?? 0,
             marks: screen != nil ? marks : nil,
             camera: camera?.raw, cameraPTS: camera?.pts.isValid == true ? camera?.pts : nil,
-            mask: camera?.mask, scene: layerScene, cameraLook: camera?.background))
+            mask: camera?.mask, scene: layerScene, cameraLook: camera?.background,
+            personMask: camera?.personMask))
     }
 
     private func pushStatus(_ snap: StageInputBoard.Snapshot, now: TimeInterval) {

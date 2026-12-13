@@ -121,25 +121,9 @@ enum CameraEffects {
         guard mode != .normal else { return cam }
         let extent = cam.extent
 
-        var mask: CIImage
+        let mask: CIImage
         if let maskImage {
-            mask = maskImage
-            mask = mask.transformed(by: CGAffineTransform(
-                scaleX: extent.width / mask.extent.width,
-                y: extent.height / mask.extent.height))
-
-            // Vision's mask is a soft confidence map: "maybe background"
-            // pixels come through semi-transparent, ghosting text and objects
-            // behind the person. An S-curve pushes uncertain pixels decisively
-            // to one side while keeping a thin soft edge.
-            let curve = CIFilter.toneCurve()
-            curve.inputImage = mask
-            curve.point0 = CGPoint(x: 0, y: 0)
-            curve.point1 = CGPoint(x: 0.35, y: 0.03)
-            curve.point2 = CGPoint(x: 0.5, y: 0.5)
-            curve.point3 = CGPoint(x: 0.65, y: 0.97)
-            curve.point4 = CGPoint(x: 1, y: 1)
-            mask = (curve.outputImage ?? mask).cropped(to: mask.extent)
+            mask = softMask(maskImage, for: extent)
         } else {
             mask = CIImage(color: .black).cropped(to: extent)
         }
@@ -163,6 +147,40 @@ enum CameraEffects {
                 .cropped(to: extent)
             blend.backgroundImage = fitted
         }
+        return (blend.outputImage ?? cam).cropped(to: extent)
+    }
+
+    /// The person mask fitted to `extent`: scaled to the camera, then an S-curve so uncertain pixels go decisively to one
+    /// side while a thin soft edge stays (Vision's mask is a soft confidence map: "maybe background" pixels would come
+    /// through semi-transparent, ghosting what is behind the person). `feather` (camera pixels) softens the edge a little more.
+    static func softMask(_ maskImage: CIImage, for extent: CGRect, feather: Double = 0) -> CIImage {
+        var mask = maskImage.transformed(by: CGAffineTransform(
+            scaleX: extent.width / maskImage.extent.width,
+            y: extent.height / maskImage.extent.height))
+        let curve = CIFilter.toneCurve()
+        curve.inputImage = mask
+        curve.point0 = CGPoint(x: 0, y: 0)
+        curve.point1 = CGPoint(x: 0.35, y: 0.03)
+        curve.point2 = CGPoint(x: 0.5, y: 0.5)
+        curve.point3 = CGPoint(x: 0.65, y: 0.97)
+        curve.point4 = CGPoint(x: 1, y: 1)
+        let original = mask.extent
+        mask = (curve.outputImage ?? mask).cropped(to: original)
+        if feather > 0 {
+            mask = mask.clampedToExtent().applyingGaussianBlur(sigma: feather).cropped(to: original)
+        }
+        return mask
+    }
+
+    /// R60.2: just the person: the camera picture where the mask says person, clear everywhere else (R60: the background
+    /// the look gave is irrelevant, so this takes the raw picture). The extent stays the camera's.
+    static func cutout(_ cam: CIImage, maskBuffer: CVPixelBuffer) -> CIImage {
+        let extent = cam.extent
+        let mask = softMask(CIImage(cvPixelBuffer: maskBuffer), for: extent, feather: max(1, extent.width / 640))
+        let blend = CIFilter.blendWithMask()
+        blend.inputImage = cam
+        blend.backgroundImage = CIImage(color: .clear).cropped(to: extent)
+        blend.maskImage = mask
         return (blend.outputImage ?? cam).cropped(to: extent)
     }
 

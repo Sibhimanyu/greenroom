@@ -949,6 +949,53 @@ Settings > Devices > Recording had too many rows. It keeps **Include the meeting
 - R37.5. Layers off is safe: the editor's "Edit from layers" reads the take's own `layers` folder, so a take without one gets the plain "no layers" line; takes recorded earlier with layers still open as before. Nothing else reads the setting; only `recorder.recordsLayers` does.
 - Status (2026-12-13, P29): built, check.sh green; renders `.context/settings-trim/`.
 
+### R38. Settings > Studio is one calm page (owner, 2026-12-13)
+
+Owner: "the entire studio setup interface in settings should be rethought. It's a horrible user experience. Why camera 1
+and 2 and all, too many options." Chosen: ONE CALM PAGE; mockup `d1.png`. **Supersedes the UI parts of R24 (the old
+Recording studio section, the chat position row, the separate reactions toggle, the shot-keys line, the starting-shot
+picker), R33.6 (the strip editor inline in Settings) and R36 (the Camera 2 and Meeting camera rows).** Their behaviour
+stays; only where and how it is set changes. Pure: `StudioPageRules` (`CameraCardRules`, `LookGalleryRules`,
+`StartingLookRules`, `StudioPageWords`), tests `StudioPageRulesTests`.
+
+- R38.1. **Words.** The UI says **look** where it said shot (Studio panel, Home, the editor, keys help, toasts), **main
+  camera** and **second camera** (or the device's own name) where it said Camera 1 and Camera 2, **the meeting sees** where it
+  said Meeting camera. Swift types and saved ids keep their names (`Shot`, `ShotDesign`, `camera1`, `camera2UID`, `meetingCameraDesignID`).
+  Built-in look names: "Me + Camera 2" is now "Two cameras", "Camera 2" is "Second camera". The role titles are "Main camera" and "Second camera".
+- R38.2. **Cameras.** Every connected camera is a live thumbnail card (live only while the tab is on screen, a few frames a
+  second) named by its device. Up to two are in use: the main camera (slot 1, the one the meeting sees by default; badge
+  "Main", or "In use" when only one camera is connected) and the second camera (slot 2, badge "In use"). A card not in
+  use shows "Use": it takes the free slot; with two in use it asks (a small popover listing the two) which to replace;
+  replacing the main camera makes the new one the main camera. Right-click: "Make main" (on the second camera; the two swap),
+  "Stop using". One line under: "Pick up to two. The meeting sees your main camera unless a look says otherwise." (not with
+  one camera). No camera: "No camera connected." and no cards. A second camera that is unplugged loses its card; its slot counts
+  as empty (R36.1), so the looks that use it say "Needs a second camera" and the meeting falls back to the main camera alone (R36.2).
+- R38.3. **Looks.** A gallery of 16:9 look cards, a name under each, wrapping (the page scrolls with many). Badges:
+  "Starts here" (exactly one: the saved starting look, else the starting shot of R24.1; a deleted starting look falls
+  back to that, My stage by default) and "Meeting sees this" (at most one; camera-only looks only; none means the main
+  camera alone). "+ New look" at the header's right. Click a card: the editor (R33) opens as a large sheet. Right-click:
+  Start recordings here, Show this to the meeting (disabled with its reason for a look that is not camera-only), Duplicate,
+  Rename (custom looks), Delete (custom only), Reset to default (edited built-ins). Looks that need what you do not have
+  right now still show, with a dimmed note: "Needs a second camera"; in a live meeting with nobody else, "Needs someone else in the
+  meeting". `SavedSettings.startingLookID` ("" = the starting shot) holds a custom or other look as the starting look;
+  an unedited built-in that has a starting shot keeps using `startingShot`. A Record take starts on My stage when the look needs people (R36.3).
+- R38.4. **On the recording.** One card, two rows: "Chat and reactions" (segmented Off / Comments / Window, with a "Moderate..." link
+  that opens a small sheet: approve first, filter words, the words; the link folds away with Off) and "Start recording
+  with the meeting" with "Turns off each time Greenroom opens." Reactions follow the chat choice: Off hides both, Comments and Window show both
+  (R24.8's one switch, now the segments). The chat's corner is set in the editor, on the Chat box.
+- R38.5. **The editor gains the camera look.** Selecting a main-camera box shows its shape (Rectangle, Rounded, Circle, Cutout), background, removal and
+  mirror, the saved camera look of R18.10 (one setting for every look, applied to the recording per R29). The old
+  "Your camera in the recording" group is gone from the page.
+- R38.6. **Removed from the page:** the Camera 2 and Meeting camera rows, "Your camera in the recording", the chat position row, the
+  separate reactions toggle, the keys line (the keys are on the look tiles and in the Studio panel), the starting-shot picker, the inline editor strip.
+- R38.7. **Home is consistent.** The Camera pop-out names cameras by device (main camera, second camera), and "The meeting sees" is one
+  compact row: the main camera, or a look. The Recording pop-out says "Starts here" on its tile.
+- R38.8. **Trivial states.** One camera: one card, no "pick up to two". No camera: one line. Second camera unplugged: card gone,
+  looks say so, the meeting falls back. The starting look deleted: falls back to My stage. "Meeting sees this" look loses its second camera:
+  the badge stays, its card says "Needs a second camera", the meeting shows the main camera alone with R36.2's one line. Many looks: the gallery wraps.
+  A live meeting: the page stays editable; the editor's Save follows R33.5. Previews open only while the tab is visible.
+- Status: see P30.
+
 ## Phases
 
 | Phase | Delivers | Status |
@@ -979,6 +1026,7 @@ Settings > Devices > Recording had too many rows. It keeps **Include the meeting
 | P28 | Camera sources and slots, the meeting camera, Record-mode Studio. R36 | R36.1 to R36.3 built 2026-12-13, check.sh green; renders `.context/cameras/`; **not tried live** (needs two cameras, a meeting and a take). Pure: `CameraSourceRules`, `MeetingCameraRules`, `RecordModeRules` |
 | P27 | The Studio panel is a switcher: Next and Recording monitors, Cut, Fade, Auto, Back, smart queue, key map, On the recording. R35 | built 2026-12-13, check.sh green; renders `.context/studio-panel/`; **not tried live**. Pure: `SwitcherRules`; views `RecordingPanelView`/`RecordingPanelController`; program `setShot(fadeSeconds:)` |
 | P29 | Fewer recording settings: three rows left in Devices > Recording, auto-record moves to Settings > Studio. R37 | built 2026-12-13, check.sh green; renders `.context/settings-trim/` |
+| P30 | Settings > Studio as one calm page: camera cards, looks gallery, On the recording; look/main camera words app-wide. R38 | in progress 2026-12-13 |
 | P9 | Join a meeting from Home. R17 | **hidden until the Marketplace approval (R17.7, `JoinFeature.isEnabled`)**; built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |
 | P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). R14.6 done (2026-12-11): on the Meeting window the panel is a side panel (`MeetingSidePanel.shots`, Meeting toolbar Studio cell, first into More when narrow); on the Bar it is the floating panel from a "Studio" item in the Share menu; the Bar has no new button and is back to 713pt (cap 720). The shortcut opens the host the live surface uses and a surface change moves an open panel. Keys 1 to 6 work in the floating panel only. Renders: `scripts/render/recording-panel.sh` (floating and side) |

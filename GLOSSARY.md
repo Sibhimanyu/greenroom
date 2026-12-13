@@ -34,21 +34,25 @@ layout timeline** (what the layout was doing at every moment). Off by default
 ("Save layers for editing"). The camera layer is empty while the camera is Only
 me or Off. Spec: `docs/specs/recording-layers.md`.
 
-## Shots (the recording studio)
+## Looks (the recording studio)
+
+**Look** (UI word; code and older specs say *shot*, `Shot`, `ShotDesign`, studio-recording R38.1): one arrangement of pictures that the recording draws. Everywhere the owner reads, it is a *look*: Settings > Studio > Looks, the Studio panel's tiles, "Edit looks...", the editor. The look a recording begins on is **Starts here**; the camera-only look the meeting gets is **Meeting sees this**. _Avoid_: "shot" in UI text.
+
+**Main camera** and **second camera** (UI words for the camera slots; code `camera1`, `camera2`): the main camera is the one the meeting sees by default. UI text names a camera by its device ("MacBook camera"), or says main / second; it never says "Camera 1" or "Camera 2".
 
 **Shot**: one arrangement of pictures that the recording (the program) draws, chosen in the Studio panel or with a number key. The recording, not the meeting: Zoom gets the plain camera and a separate share (studio-recording R29). Not a workspace (where windows go on the owner's screens) and not a layout.
 
-**Role**: what a box in a shot shows, by what it does in the meeting, never by who: *My camera*, *Active speaker*, *Second speaker* (the last other person who spoke), *Sharer's camera*, *Shared screen* (yours or theirs), *My stage*, *Everyone* (a grid), *Chat*, *Reactions*. Whoever fills a role changes during the meeting; a role nobody fills is empty and its box is not drawn. _Avoid_: calling a role a person, a source or a slot in UI text.
+**Role**: what a box in a shot shows, by what it does in the meeting, never by who: *Main camera*, *Active speaker*, *Second speaker* (the last other person who spoke), *Sharer's camera*, *Shared screen* (yours or theirs), *My stage*, *Everyone* (a grid), *Chat*, *Reactions*. Whoever fills a role changes during the meeting; a role nobody fills is empty and its box is not drawn. _Avoid_: calling a role a person, a source or a slot in UI text.
 
 **Camera source**: anything that gives Greenroom a camera picture: the Mac's own camera, an iPhone through Continuity Camera, a USB camera, Desk View, and later a phone over Wi-Fi (`CameraSource`, studio-recording R36). One list; the Wi-Fi kind stays hidden until it exists.
 
-**Meeting camera**: what everyone in the meeting sees as the owner's video (`meetingCameraDesignID`, studio-recording R36.2): **Camera 1 alone** (the default) or a camera-only arrangement, a shot design whose boxes are only Camera 1 and Camera 2. Never the screen: that is always the separate Zoom share. Falls back to Camera 1 alone, with one line, when Camera 2 is off or gone.
+**Meeting camera**: what everyone in the meeting sees as the owner's video (`meetingCameraDesignID`, studio-recording R36.2): **the main camera alone** (the default) or a camera-only arrangement, a shot design whose boxes are only Camera 1 and Camera 2. Never the screen: that is always the separate Zoom share. Falls back to the main camera alone, with one line, when the second camera is off or gone. UI: "The meeting sees" (R38.7).
 
 **Record-mode Studio**: the Studio panel and the starting shot in a take with no meeting (studio-recording R36.3). Only shots whose roles exist with no meeting (My stage, Camera 1, Camera 2); no chat, reactions or Auto.
 
-**Camera slot**: where a camera source is used: **Camera 1** (the main camera) or **Camera 2** (`CameraSlot`). Any source can fill either slot; one source never fills both. The slots are used by the meeting camera and by shots (the roles Camera 1 and Camera 2). _Avoid_: "main camera" and "second camera" in new UI text.
+**Camera slot**: where a camera source is used: **Camera 1** (the main camera) or **Camera 2** (`CameraSlot`). Any source can fill either slot; one source never fills both. The slots are used by the meeting camera and by shots (the roles Camera 1 and Camera 2). _Avoid_: "Camera 1" and "Camera 2" in UI text (R38.1); say main camera, second camera or the device's name.
 
-**Shot design**: a shot made of boxes on a 16:9 canvas, each box naming a role (`ShotDesign`, studio-recording R33). Made and edited in Settings > Studio > Shots. A **built-in** design is locked: editing it saves an edited copy that replaces it in the list, and Reset to default undoes that; it cannot be deleted. Because designs name roles only, every design works in any meeting. With no picture left (every picture role empty) a design shows My stage.
+**Shot design**: a shot made of boxes on a 16:9 canvas, each box naming a role (`ShotDesign`, studio-recording R33). Made and edited in Settings > Studio > Looks (a click on a look card opens the editor). A **built-in** design is locked: editing it saves an edited copy that replaces it in the list, and Reset to default undoes that; it cannot be deleted. Because designs name roles only, every design works in any meeting. With no picture left (every picture role empty) a design shows My stage.
 
 ## Settings file
 

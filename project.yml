@@ -336,6 +336,7 @@ targets:
       - path: App/Stage/Camera2Rules.swift
       - path: App/Stage/CameraSourceRules.swift
       - path: App/Stage/MeetingCameraRules.swift
+      - path: App/Stage/StudioPageRules.swift
       - path: App/Stage/RecordModeRules.swift
       - path: App/Stage/ShotEditorRules.swift
       - path: App/Stage/ChannelRules.swift

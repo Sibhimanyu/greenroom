@@ -101,6 +101,10 @@ enum LocalDeviceResolver {
         } else {
             deviceTypes.append(.externalUnknown)
         }
+        // R34.2: an iPhone through Continuity Camera is a camera too (macOS 14+).
+        if #available(macOS 14.0, *) {
+            deviceTypes.append(.continuityCamera)
+        }
         return AVCaptureDevice.DiscoverySession(deviceTypes: deviceTypes,
                                                 mediaType: .video,
                                                 position: .unspecified)

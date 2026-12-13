@@ -763,6 +763,42 @@ Status (2026-12-13, P20): built, check.sh green (`RawDataRulesTests`); needs a l
 
 - R31.1. The panel is called Studio, not Shots, in every user-visible word: the Meeting toolbar label, the side panel title, the Bar's Share menu item, the shortcut's name (Control-Option-Command-T), tooltips, accessibility labels and the More menu entry. The pictures inside it are still shots ("Starting shot", shot keys). Swift names are unchanged. Supersedes the name in R30.16.
 
+### R34. Camera 2 (owner, 2026-12-13)
+
+Record a stage and an audience at once: the main camera plus a second local Mac camera (an iPhone through Continuity
+Camera, a wifi camera app such as Camo, a USB webcam), shown together in the studio recording (the program) only.
+Under R29's one model Zoom still gets the plain main camera and a separate share; Camera 2 never goes to the meeting.
+
+- R34.1. Settings > Studio has a "Camera 2" picker, default None, saved as `camera2UID` (it stays on this Mac: excluded
+  from the settings file, the id means nothing elsewhere). It lists the Mac's cameras except the main camera and, while
+  switching is on, every camera in the camera-switch list (one capture session per device). The rule is pure
+  (`Camera2Rules.choiceIDs`, `effectiveUID`). A saved Camera 2 that is unplugged, or has become the main camera or a
+  switch camera, counts as None (the picker still shows it as "not available" so it is not blank). No sub-controls, so
+  nothing to fold. Status: built, tested.
+- R34.2. Discovery: `LocalDeviceResolver.availableCameras()` also asks for `.continuityCamera` (macOS 14+, guarded),
+  still filtered by `CameraDeviceFilterRules.isListable`. Status: built; an iPhone showing up needs a live check.
+- R34.3. Recording only: Camera 2 is never a Stage slot, never in `cfg.cameraUIDs`, never seen by `CameraDirector`,
+  never in `ChannelCompositor.cameraOnly` or anything Zoom gets. The coordinator owns it
+  (`CoordinatorController+Camera2.swift`): its own `CutoutPublisher` with background removal off (so no Vision runs),
+  1080p where the camera has it. Status: built; not tried live.
+- R34.4. Frames: `ProgramCompositor.offerCamera2` keeps the newest BGRA frame and its seen time under the program's
+  lock; after `staleAfter` (1.5 s) it counts as no picture, filtered in `snapshot()` and `previewInputs()` like a
+  person's frame. `DirectorSources.camera2On` says whether there is a fresh one. Status: built.
+- R34.5. Shots: `ProgramSource.camera2`, `ShotRole.camera2` ("Camera 2"), a `ShotDrawing.Inputs.camera2` picture. A box
+  with no fresh Camera 2 frame is left out like any empty role (the all-empty fallback to My stage applies). Two
+  built-in shots, offered in the Studio panel only while a Camera 2 is chosen: "Me + Camera 2" (my camera left half,
+  Camera 2 right half; named so it is not confused with the speakers' "Side by side") and "Camera 2" (full frame). Keys 1
+  to 3 stay Active speaker, Everyone, My stage; the two take the next keys (4, 5) ahead of the people tiles and the
+  custom shots. They can be edited and reset like any built-in. Status: built, tested (`Camera2RulesTests`).
+- R34.6. Open only when needed: Camera 2's capture runs only while the live shot or a shown shot preview (the open
+  Studio panel) draws the camera2 role (`Camera2Rules.needsCamera2`, applied by `syncCamera2` the way
+  `syncDirectorFeed` gates the people feed). It closes when the program is torn down (the meeting or Record take ends) or
+  Camera 2 becomes None. Status: built, tested; not tried live.
+- R34.7. Outside a meeting: the program and the director DO run in a Record take (no meeting): `startRecordingFlow`
+  -> `buildScene` -> `ensureStage` -> `makeProgram`, and the recorder takes `program ?? stage`. So Camera 2 works in
+  Record mode with no extra work; Zoom's people feed simply has nobody then.
+- Not done: a Camera 2 name chip, mirroring, a picture-in-picture shot, and Camera 2 in Home's live preview.
+
 ## Zoom dependencies (2026-12-11)
 
 What waits on Zoom, and what does not. Owner decision: build everything now; sign-in and

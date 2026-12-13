@@ -100,6 +100,7 @@ enum SettingsCatalog {
         travels("zoomS2SAccountID", .string(""), as: "s2sAccountID"),
         travels("zoomS2SClientID", .string(""), as: "s2sClientID"),
         travels("zoomS2SClientSecret", .string(""), as: "s2sClientSecret"),
+        excluded("camera2UID", .string(""), "A camera on this Mac; its id means nothing on another Mac."),
         excluded("zoomSDKAppID", .unset, "The Marketplace app ID the Zoom window last saw for the Meeting app; it only builds links on this Mac."),
         excluded("zoomS2SAppID", .unset, "The Marketplace app ID the Zoom window last saw for the Hosting app; it only builds links on this Mac."),
         excluded("zoomRefusedAccountIDs", .string(""), "Zoom accounts that Zoom refused on this Mac's sign-in; learned per Mac."),

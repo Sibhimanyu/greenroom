@@ -64,6 +64,12 @@ enum Shot: Codable, Equatable {
         }
     }
 
+    /// R34.6: the shot draws a Camera 2 box (only a designed shot can).
+    var usesCamera2: Bool {
+        if case .design(let d) = self { return d.boxes.contains { $0.role == .camera2 } }
+        return false
+    }
+
     /// The Zoom users the shot names, in order.
     var people: [UInt32] {
         switch self {
@@ -117,6 +123,8 @@ enum ProgramSource: Equatable, Hashable {
     case share
     case ownerCamera
     case ownerScreen
+    /// R34: the second local camera; recording only, never a Stage slot.
+    case camera2
     case stage
 }
 
@@ -141,10 +149,13 @@ struct DirectorSources: Equatable {
     /// R33: the chat and reactions overlays are on (the Chat and Reactions boxes show only then).
     var chatOn: Bool
     var reactionsOn: Bool
+    /// R34: Camera 2 has a fresh frame right now.
+    var camera2On: Bool
 
     init(people: [UInt32] = [], ownerCameraOn: Bool = false, ownerScreenOn: Bool = false,
          shareOn: Bool = false, speaker: UInt32? = nil, recent: [UInt32] = [], sharer: UInt32? = nil,
-         chatOn: Bool = false, reactionsOn: Bool = false) {
+         chatOn: Bool = false, reactionsOn: Bool = false, camera2On: Bool = false) {
+        self.camera2On = camera2On
         self.recent = recent
         self.sharer = sharer
         self.chatOn = chatOn

@@ -22,6 +22,8 @@ final class ShotDrawing {
         var sources: DirectorSources
         var people: [UInt32: PeopleFrame] = [:]
         var share: PeopleFrame?
+        /// R34: Camera 2's newest fresh frame (BGRA), nil when it has none.
+        var camera2: CVPixelBuffer?
         var layers: StageLayerFrame?
         var names: [UInt32: String] = [:]
         var ownerName = "You"
@@ -71,6 +73,7 @@ final class ShotDrawing {
         case .share: return snap.share.flatMap(converted)
         case .ownerCamera: return snap.layers?.camera.map { CIImage(cvPixelBuffer: $0) }
         case .ownerScreen: return snap.layers?.screen
+        case .camera2: return snap.camera2.map { CIImage(cvPixelBuffer: $0) }
         }
     }
 
@@ -92,6 +95,7 @@ final class ShotDrawing {
         case .share: return "No share"
         case .ownerCamera: return snap.ownerName
         case .ownerScreen: return "No screen"
+        case .camera2: return "Camera 2"
         case .stage: return ""
         }
     }

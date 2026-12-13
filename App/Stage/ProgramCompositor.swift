@@ -82,6 +82,9 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private var peopleSeen: [UInt32: TimeInterval] = [:]
     private var share: PeopleFrame?
     private var shareSeen: TimeInterval = 0
+    /// R34: Camera 2's newest frame (BGRA from its own capture session) and when it came; stale like a person's.
+    private var camera2: CVPixelBuffer?
+    private var camera2Seen: TimeInterval = 0
     private var onCamera: [UInt32] = []
     private var names: [UInt32: String] = [:]
     private var ownerName = "You"
@@ -162,7 +165,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
         let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
         return ShotDrawing.Inputs(stage: stage.frame, sources: currentSources(now: now), people: fresh,
-                                  share: shareFrame, layers: layerFrame, names: names, ownerName: ownerName,
+                                  share: shareFrame, camera2: freshCamera2(now: now), layers: layerFrame, names: names, ownerName: ownerName,
                                   overlay: overlayFrame(now: now))
     }
 
@@ -239,6 +242,22 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         lock.unlock()
     }
 
+    /// R34.4: Camera 2's newest frame (its own capture queue). A frame older than `staleAfter` counts as no picture.
+    func offerCamera2(_ buffer: CVPixelBuffer) {
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.lock(); camera2 = buffer; camera2Seen = now; lock.unlock()
+    }
+
+    /// Camera 2 closed: its last frame is let go.
+    func clearCamera2() {
+        lock.lock(); camera2 = nil; camera2Seen = 0; lock.unlock()
+    }
+
+    /// Under `lock`.
+    private func freshCamera2(now: TimeInterval) -> CVPixelBuffer? {
+        now - camera2Seen < Self.staleAfter ? camera2 : nil
+    }
+
     /// The people feed stopped: nothing it gave is held any longer.
     func clearPeople() {
         lock.lock()
@@ -265,6 +284,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         lock.lock()
         latestStage = nil; layerFrame = nil
         people = [:]; peopleSeen = [:]; share = nil
+        camera2 = nil; camera2Seen = 0
         lock.unlock()
         detachFromStage()
     }
@@ -377,7 +397,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
         let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
         let inputs = ShotDrawing.Inputs(stage: stage.frame, sources: currentSources(now: now), people: fresh,
-                                        share: shareFrame, layers: layerFrame, names: names, ownerName: ownerName,
+                                        share: shareFrame, camera2: freshCamera2(now: now), layers: layerFrame, names: names, ownerName: ownerName,
                                         overlay: overlayFrame(now: now))
         let snap = Snapshot(stageTime: stage.time, shot: shot, fade: fade, inputs: inputs, now: now, fadesOn: fadesOn)
         return (snap, cut != nil && shot.followsSpeaker ? cut : nil)
@@ -424,6 +444,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         return DirectorSources(people: ids, ownerCameraOn: ownerCameraOn, ownerScreenOn: ownerScreenOn,
                                shareOn: now - shareSeen < Self.staleAfter && share != nil,
                                speaker: dwell.shown, recent: recentSpeakers, sharer: sharer,
-                               chatOn: overlaySettings.chatStyle != .off, reactionsOn: overlaySettings.reactionsOn)
+                               chatOn: overlaySettings.chatStyle != .off, reactionsOn: overlaySettings.reactionsOn,
+                               camera2On: freshCamera2(now: now) != nil)
     }
 }

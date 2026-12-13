@@ -353,7 +353,8 @@ final class RecordingPanelController {
                                          share: share, recentSpeakers: c.program?.recentSpeakerIDs ?? [],
                                          live: c.shot, corner: next.choices.corner, widthFraction: next.choices.widthFraction,
                                          library: c.shotLibrary, chatOn: c.overlaySettings.chatStyle != .off,
-                                         reactionsOn: c.overlaySettings.reactionsOn)
+                                         reactionsOn: c.overlaySettings.reactionsOn,
+                                         camera2: c.effectiveCamera2UID != nil)
         next.banner = ShotTileRules.banner(others: others, share: share, live: c.shot,
                                            corner: next.choices.corner, widthFraction: next.choices.widthFraction)
         next.recording = c.isRecording

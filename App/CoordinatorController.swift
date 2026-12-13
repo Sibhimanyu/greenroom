@@ -358,6 +358,7 @@ final class CoordinatorController: ObservableObject {
             guard cameraDirectorSettings != oldValue else { return }
             cameraDirectorSettings.save(defaults)
             Analytics.setting("camera_director", on: cameraDirectorSettings.isUsable)
+            syncCamera2()   // R34.1: a camera that joined the switch list can no longer be Camera 2
             // Applied live: a teacher who turns it on mid-class should not
             // have to end the session to get it.
             if sceneInUse, stage != nil {
@@ -1807,9 +1808,20 @@ final class CoordinatorController: ObservableObject {
             if !phase.isInMeeting, program != nil { setShot(startingShot.shot) }
         }
     }
+    /// R34.1: the second camera (a Mac camera other than the main and switch cameras), recording only; empty is None.
+    /// Read through `effectiveCamera2UID`; the capture itself is `camera2Capture` (CoordinatorController+Camera2.swift).
+    @Published var camera2UID: String = SavedSettings.camera2UID.defaultValue {
+        didSet {
+            guard oldValue != camera2UID else { return }
+            SavedSettings.camera2UID.save(camera2UID, to: defaults)
+            syncCamera2()
+        }
+    }
+    /// R34.3: Camera 2's own capture, outside the Stage. Main thread only.
+    var camera2Capture: CutoutPublisher?
     /// R33: the shots made or edited in the shot editor (saved; travels in the settings file).
     @Published var shotLibrary = ShotLibrary() {
-        didSet { if oldValue != shotLibrary { SavedSettings.shotDesigns.save(shotLibrary.saved, to: defaults) } }
+        didSet { if oldValue != shotLibrary { SavedSettings.shotDesigns.save(shotLibrary.saved, to: defaults); syncCamera2() } }
     }
     /// R33.6: the shot the Studio panel's "Edit shots..." link asks Settings > Studio > Shots to select (taken once).
     @Published var shotEditorRequest: String?
@@ -1882,6 +1894,7 @@ final class CoordinatorController: ObservableObject {
         saveChatWithRecording = SavedSettings.saveChatWithRecording.load(from: defaults)
         saveLayersForEditing = SavedSettings.saveLayersForEditing.load(from: defaults)
         startingShot = SavedSettings.startingShot.load(from: defaults)
+        camera2UID = SavedSettings.camera2UID.load(from: defaults)
         shotLibrary = ShotLibrary(saved: SavedSettings.shotDesigns.load(from: defaults))
         overlaySettings = OverlaySettings(chatStyle: SavedSettings.overlayChatStyle.load(from: defaults),
                                           chatCorner: SavedSettings.overlayChatCorner.load(from: defaults),
@@ -2245,7 +2258,7 @@ final class CoordinatorController: ObservableObject {
     /// R13.4: the 0.3 s cross-fade between shots.
     @Published var directorFades = true
     /// The recording panel (P7) is open; its previews need the people feed (R12.5).
-    @Published var directorPanelOpen = false { didSet { if oldValue != directorPanelOpen { syncDirectorFeed() } } }
+    @Published var directorPanelOpen = false { didSet { if oldValue != directorPanelOpen { syncDirectorFeed(); syncCamera2() } } }
     var directorTimer: Timer?
     /// The director's listener on Zoom's people feed (shared with the debug probe).
     var directorFeedToken: Int?

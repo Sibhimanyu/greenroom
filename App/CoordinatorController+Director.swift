@@ -35,6 +35,7 @@ extension CoordinatorController {
         // R24.1: a meeting starts on the saved starting shot (My stage until chosen).
         shot = startingShot.shot
         made.setShot(shot, fades: directorFades)
+        syncCamera2()
         zoomChatClient.onActiveAudio = { [weak self] ids in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -49,6 +50,7 @@ extension CoordinatorController {
     /// With the stage: the people feed off, the program let go, every choice back to its default.
     func tearDownProgram() {
         stopDirectorFeed()
+        stopCamera2()
         zoomChatClient.onActiveAudio = nil
         zoomChatClient.roomEvents.onReaction = nil
         program?.stop()
@@ -69,6 +71,7 @@ extension CoordinatorController {
         shot = next
         program?.setShot(next, fades: directorFades)
         syncDirectorFeed()
+        syncCamera2()
     }
 
     // MARK: Shot designs (R33)

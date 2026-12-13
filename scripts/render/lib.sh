@@ -25,6 +25,14 @@ if [ -n "${RENDER_REF:-}" ]; then
   cd "$STAGE/src"
 fi
 
+# Renders that load a staged synthetic take (editor-p2 to p6) need $MEDIA (take/, slide-N.png, Calm piano.m4a; never real footage;
+# kept outside git under .context/editor-design/media). Without it they exit 77, which all.sh reports as SKIP, not FAIL.
+need_media() {
+  [ -f "$MEDIA/take/Reading class.mp4" ] && return 0
+  echo "SKIP: no staged media in $MEDIA (set MEDIA=<folder with take/, slide-N.png, Calm piano.m4a>)" >&2
+  exit 77
+}
+
 # Brand without the asset catalog: the colorset's accent (#5FA83C) as a literal.
 write_brand() {
   { echo "import SwiftUI"
@@ -61,12 +69,17 @@ stage_layouts() {
     App/Zoom/MeetingShareRules.swift"
 }
 
+# What HomeTilePanelRules (MicPanelRules, SetupSummary, ...) needs; for renders that compile MeetingMenuSpec without the panels.
+HOME_RULES_FILES="App/UI/HomeTilePanelRules.swift App/UI/HomeCalmRules.swift App/Stage/WebcamShape.swift App/Layout/LayoutCamera.swift
+  App/Stage/PresenceGeometry.swift App/Stage/ShareTargetModel.swift App/Layout/UnitRect.swift"
+
 # The Home pop-outs (HomeTilePanels) and the shared pieces they use. Sets PANEL_FILES.
 stage_panels() {
   write_brand
   PANEL_FILES="$STAGE/Brand.swift App/UI/HomeTilePanels.swift App/UI/HomeTilePanelRules.swift App/UI/HomeCalmRules.swift
     App/UI/Tiles.swift App/UI/TileAppearance.swift App/UI/SettingsKit.swift App/UI/VisibilitySymbols.swift App/UI/VisibilityIcon.swift
-    App/UI/MeetingTheme.swift App/Stage/CameraState.swift App/UI/Glass.swift App/UI/Segmented.swift App/UI/SegmentedMath.swift"
+    App/UI/MeetingTheme.swift App/Stage/CameraState.swift App/UI/Glass.swift App/UI/Segmented.swift App/UI/SegmentedMath.swift
+    App/Stage/WebcamShape.swift App/Layout/LayoutCamera.swift App/Stage/PresenceGeometry.swift App/Stage/ShareTargetModel.swift App/Layout/UnitRect.swift"
 }
 
 # render <tool-name> <main.swift under swift/> <sources...>: compile, then run into $OUT.
@@ -75,6 +88,10 @@ render() {
   local tool="$STAGE/$1" log="$STAGE/$1.log" main="$2"; shift 2
   # Top-level code compiles only in a file named main.swift.
   cp "$RENDER_DIR/swift/$main" "$STAGE/main.swift"
+  # A source listed twice (two helpers that both pull it in) is compiled once: swiftc refuses duplicates.
+  local uniq=() seen=" " f
+  for f in "$@"; do case "$seen" in *" $f "*) ;; *) uniq+=("$f"); seen="$seen$f ";; esac; done
+  set -- "${uniq[@]}"
   if ! swiftc -Onone -suppress-warnings -module-name Render "$@" "$STAGE/main.swift" -o "$tool" >"$log" 2>&1; then
     grep -E "error" "$log" | sort -u | head -30
     echo "render: compiling $main failed (full log: $log)" >&2

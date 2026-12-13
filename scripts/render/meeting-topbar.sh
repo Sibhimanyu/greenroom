@@ -26,5 +26,5 @@ MODEL="App/Layout/UnitRect.swift App/Layout/LayoutTemplate.swift App/Layout/Layo
 render topbar-render meeting-topbar-main.swift $MODEL "$STAGE/Brand.swift" "$STAGE/ShareStub.swift" "$STAGE/MenuStub.swift" \
   App/UI/MeetingTopBar.swift App/UI/MeetingTopBarLayout.swift App/UI/MeetingTheme.swift App/MeetingShrinkRules.swift \
   App/UI/Glass.swift App/UI/MeetingMenuSpec.swift App/UI/MeetingVideo/ShowOnShareViews.swift App/UI/ClosureButton.swift \
-  App/UI/VisibilitySymbols.swift App/UI/MeetingVideo/MeetingViewRules.swift
+  App/UI/VisibilitySymbols.swift App/UI/MeetingVideo/MeetingViewRules.swift App/UI/LayoutRefineRules.swift App/Layout/MeetingSetup.swift $HOME_RULES_FILES
 finish

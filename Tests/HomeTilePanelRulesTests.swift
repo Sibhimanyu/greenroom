@@ -113,6 +113,25 @@ final class SettingsTabsTests: XCTestCase {
         }
     }
 
+    // Every literal tab id at a deep-link call site (`openSettingsTab("x")`, `openSettings(tab: "x")`,
+    // `.showSettingsTab, object: "x"`) opens a tab that exists. Reads the App sources, so a removed tab breaks here.
+    func testEveryLiteralDeepLinkIdOpensAnExistingTab() throws {
+        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("App")
+        let re = try NSRegularExpression(pattern: #"(?:openSettingsTab\(|openSettings\(tab: |showSettingsTab, object: )"([a-zA-Z]+)""#)
+        let tabs = SettingsTabs.order(includingAccount: true)
+        var found = Set<String>()
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: app, includingPropertiesForKeys: nil))
+        for case let url as URL in files where url.pathExtension == "swift" {
+            let text = try String(contentsOf: url, encoding: .utf8)
+            for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                let id = String(text[Range(m.range(at: 1), in: text)!])
+                found.insert(id)
+                XCTAssertTrue(tabs.contains(SettingsTabs.destination(for: id)), "\(url.lastPathComponent): \"\(id)\" is not a Settings tab")
+            }
+        }
+        XCTAssertTrue(found.isSuperset(of: ["devices", "studio", "layout", "zoom"]), "the scan found \(found)")
+    }
+
     // R11: other ids go where they said.
     func testOtherDeepLinksAreUntouched() {
         XCTAssertEqual(SettingsTabs.destination(for: "devices"), "devices")

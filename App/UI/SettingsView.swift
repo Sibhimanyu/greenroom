@@ -130,7 +130,7 @@ struct SettingsView: View {
 
 extension SettingsView {
     /// Every deep link (Home's links, the DEBUG tour) goes through `SettingsTabs.destination`, so an
-    /// old id such as "webcam" lands on Layouts with the camera piece selected.
+    /// old id such as "webcam" lands on Devices.
     fileprivate func show(tabID id: String) {
         let destination = SettingsTabs.destination(for: id)
         guard Self.tabOrder.contains(destination) else { return }

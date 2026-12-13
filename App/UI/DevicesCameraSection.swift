@@ -303,7 +303,7 @@ struct DevicesCameraSection: View {
             look: CameraLookModel(background: $coordinator.cameraBackground, backgroundImage: $coordinator.cameraBackgroundImage,
                                   mirror: $coordinator.cameraMirror,
                                   chooseImage: { coordinator.chooseCameraBackgroundImage() })) {
-            FacingSwitchContent(enabled: settings.enabled, dwell: settings.dwellSeconds, transition: settings.transition,
+            FacingSwitchContent(dwell: settings.dwellSeconds, transition: settings.transition,
                                 reading: reading, note: switchingNote, liveDetail: { liveDetail })
         }
     }

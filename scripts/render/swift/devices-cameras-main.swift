@@ -37,7 +37,7 @@ struct DevicesSample: View {
                              first: pick(0), second: pick(1), fallback: nil,
                              look: CameraLookModel(background: .constant(.blur), backgroundImage: .constant("studio"), removal: .constant(.automatic),
                                                    mirror: .constant(false), chooseImage: {})) {
-            FacingSwitchContent(enabled: .constant(true), dwell: .constant(2), transition: .constant(.cut),
+            FacingSwitchContent(dwell: .constant(2), transition: .constant(.cut),
                                 reading: CameraReading(degrees: 12, threshold: 25, status: "Facing this camera", source: "MacBook Pro Camera"),
                                 note: CameraCardRules.switchingLine(names: ["MacBook Pro Camera", "Studio Display Camera"]), liveDetail: { EmptyView() })
         }
@@ -91,7 +91,7 @@ struct HomePopSample: View {
 struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(["General", "Devices", "Workspaces", "Recording", "Shortcuts"], id: \.self) { n in
+            ForEach(["Workspaces", "Devices", "Recording", "Shortcuts", "Zoom"], id: \.self) { n in
                 Text(n).font(.system(size: 13)).padding(.horizontal, 10).padding(.vertical, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(n == "Devices" ? Brand.green.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
@@ -121,8 +121,8 @@ MainActor.assumeIsolated {
         write(page(DevicesSample(sources: [mac, usb, wifi], slots: CameraSlots(main: wifi.id, second: "mac"),
                                  notice: "Sibhi\u{2019}s iPhone (Wi-Fi) is connected and is your main camera again."), h: 420),
               size: CGSize(width: 900, height: 420), dark: dark, to: "devices-cameras-phone-main-\(tag)")
-        write(page(DevicesSample(sources: [mac, usb, continuity, wifi], slots: CameraSlots(main: "mac", second: wifi.id), facingOn: true), h: 780),
-              size: CGSize(width: 900, height: 780), dark: dark, to: "devices-cameras-phone-second-facing-\(tag)")
+        write(page(DevicesSample(sources: [mac, usb, continuity, wifi], slots: CameraSlots(main: "mac", second: wifi.id), facingOn: true, mode: .auto), h: 900),
+              size: CGSize(width: 900, height: 900), dark: dark, to: "devices-cameras-phone-second-facing-\(tag)")
         write(page(DevicesSample(sources: [mac, wifi, ipad, chrome, android], slots: CameraSlots(main: "mac", second: wifi.id),
                                  chosenAway: [chrome.id]), h: 470),
               size: CGSize(width: 900, height: 470), dark: dark, to: "devices-cameras-phone-states-\(tag)")

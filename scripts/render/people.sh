@@ -12,5 +12,5 @@ printf 'struct KeyCombo: Equatable {}\n' > "$STAGE/KeyStub.swift"
 render people-render people-main.swift "$STAGE/Brand.swift" "$STAGE/PopStub.swift" "$STAGE/KeyStub.swift" \
   App/UI/ParticipantConsole/MeetingPeopleView.swift App/UI/ParticipantConsole/ParticipantActionRules.swift \
   App/UI/MeetingMenuSpec.swift App/UI/MeetingTheme.swift App/UI/VisibilitySymbols.swift \
-  App/UI/PresentMenuSpec.swift App/Zoom/MeetingShareRules.swift App/Stage/CameraState.swift
+  App/UI/PresentMenuSpec.swift $HOME_RULES_FILES App/UI/ParticipantConsole/WaitingRoomSection.swift App/UI/ParticipantConsole/WaitingAdmitRules.swift App/Zoom/MeetingRoomLedgers.swift App/Zoom/MeetingShareRules.swift App/Stage/CameraState.swift
 finish

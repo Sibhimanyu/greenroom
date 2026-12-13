@@ -16,6 +16,7 @@ render own-share-render own-share-main.swift $LAYOUT_FILES "$STAGE/MeterStub.swi
   App/UI/MeetingVideo/GalleryPageRules.swift App/Zoom/VideoBudget.swift \
   App/UI/MeetingWindow/MeetingWindowLayout.swift App/UI/MeetingVideo/HandsUpPanel.swift App/Zoom/HandsUpOrdering.swift \
   App/UI/ParticipantConsole/MeetingPeopleView.swift App/UI/ParticipantConsole/ParticipantActionRules.swift App/UI/PresentMenuSpec.swift \
+  App/UI/ParticipantConsole/WaitingRoomSection.swift App/UI/ParticipantConsole/WaitingAdmitRules.swift App/Zoom/MeetingRoomLedgers.swift \
   App/UI/ParticipantConsole/SelfPreviewView.swift App/UI/ParticipantConsole/SelfViewMarkView.swift \
   App/UI/ClosureButton.swift App/UI/SelfViewRules.swift App/Zoom/VideoFocusRules.swift
 finish

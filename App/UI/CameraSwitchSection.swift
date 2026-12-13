@@ -2,9 +2,8 @@
 //  CameraSwitchSection.swift
 //  Greenroom
 //
-//  Settings -> Devices -> Camera: the "switch to the camera you are facing" controls (R42.1 folded the camera cards
-//  into the one camera list in `DevicesCameraSection`; what is left here is the toggle, the angle gauge, the delay and
-//  the transition).
+//  Settings -> Devices -> Camera: Auto-switch's own controls (R49.3), shown under the mode's pickers: the angle gauge,
+//  the delay and the transition. The mode tile is the switch; there is no separate toggle.
 //
 import SwiftUI
 
@@ -22,7 +21,6 @@ struct CameraReading {
 // MARK: - Drawing
 
 struct FacingSwitchContent<LiveDetail: View>: View {
-    @Binding var enabled: Bool
     @Binding var dwell: Double
     @Binding var transition: CameraTransition
     let reading: CameraReading
@@ -31,12 +29,9 @@ struct FacingSwitchContent<LiveDetail: View>: View {
     @ViewBuilder let liveDetail: () -> LiveDetail
 
     var body: some View {
-        Toggle("Switch to the camera you\u{2019}re facing", isOn: $enabled.animatedCollapse())
-            .help("For two monitors: put a camera on each, and everyone sees whichever one you face instead of the side of your head.")
-
-        // Off: nothing to aim or tune. The gauge, the delay and the transition only exist for the cut.
-        Collapsible(hidden: !enabled) {
-            VStack(alignment: .leading, spacing: 6) {
+        // R49.3: this only draws in the Auto-switch mode, which is the switch (the mode tile is the one control for it;
+        // there is no second "Switch to the camera you're facing" toggle). The gauge, the delay and the cut are its own.
+        VStack(alignment: .leading, spacing: 6) {
             if let note { Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 2) }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: 24) {
@@ -49,7 +44,6 @@ struct FacingSwitchContent<LiveDetail: View>: View {
                 }
             }
             .padding(.vertical, 4)
-            }
         }
     }
 

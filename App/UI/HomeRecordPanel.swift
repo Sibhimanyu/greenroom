@@ -1,7 +1,7 @@
 //
 //  HomeRecordPanel.swift
 //
-//  The Recording tile's pop-out (R24.7), the LITE version of Settings > Studio: the starting shot (tiles), two
+//  The Recording tile's pop-out in Meeting mode (R24.7; Record mode has the merged tile, R58), the LITE version of Settings > Studio: the starting shot (tiles), two
 //  switches (start with the meeting, chat and reactions on the recording), where recordings are saved, and a
 //  link to the rest. The same saved settings as Settings > Studio and the
 //  Studio panel (startingShot, autoRecordOnStart, overlaySettings). The clip buffer lives in
@@ -14,19 +14,17 @@ import SwiftUI
 struct HomeRecordPanel: View {
     @ObservedObject var coordinator: CoordinatorController
     let isLive: Bool
-    /// R36.3: Record mode: the starting shots that fit a take with nobody else, no meeting switches.
-    var recordMode = false
     let more: () -> Void
 
     var body: some View {
         let on = coordinator.autoRecordOnStart
-        let sections = RecordPanelRules.sections(isLive: isLive, recordMode: recordMode)
-        let shots = recordMode ? RecordModeRules.startingShots : StartingShot.allCases
-        let current = RecordModeRules.startingShot(coordinator.startingShot, recordMode: recordMode)
+        let sections = RecordPanelRules.sections(isLive: isLive)
+        let shots = StartingShot.allCases
+        let current = coordinator.startingShot
         HomeTilePanel(
             title: RecordLiteRules.tileLabel,
             summary: !coordinator.studioOn ? StudioSwitchRules.offCaption   // R41.2
-                : recordMode ? RecordModeRules.startingShotCaption : RecordLiteRules.summary(autoRecord: on, shot: coordinator.startingShot),
+                : RecordLiteRules.summary(autoRecord: on, shot: coordinator.startingShot),
             value: RecordLiteRules.headerValue(shot: current),
             art: DockHintVisual.record(withMeeting: on),
             moreTitle: "More recording settings\u{2026}", onMore: more
@@ -64,18 +62,7 @@ struct HomeRecordPanel: View {
                 }
             }
             if sections.contains(.folder) {
-                HomeTileSection(title: "Saved in") {
-                    HStack(spacing: 8) {
-                        Image(systemName: "folder").font(.system(size: 13)).foregroundStyle(.secondary)
-                        Text("Documents/Greenroom").font(.system(size: 12)).lineLimit(1)
-                        Spacer(minLength: 8)
-                        Button("Show in Finder", action: showFolder)
-                            .buttonStyle(.plain)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Brand.link)
-                            .help("Open the recordings folder")
-                    }
-                }
+                HomeSavedInSection(show: showFolder)
             }
         }
     }

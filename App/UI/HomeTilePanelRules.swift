@@ -13,6 +13,11 @@ import Foundation
 enum HomeDockRules {
     enum Tile: String, CaseIterable { case camera, microphone = "mic", share, layout, record, more }
     static let tiles: [Tile] = [.camera, .microphone, .share, .layout, .record, .more]
+
+    /// R58.1: in Record mode the Camera and Recording tiles are one (the camera tile, named Recording), so the dock has
+    /// five. The cells share the width equally (`DockFace` is `maxWidth: .infinity`), so five stay centred and even;
+    /// More stays last.
+    static func tiles(recordMode: Bool) -> [Tile] { recordMode ? tiles.filter { $0 != .record } : tiles }
 }
 
 /// Arrow-key movement through a row of choices.

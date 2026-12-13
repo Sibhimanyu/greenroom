@@ -79,6 +79,9 @@ struct PreviewBoardView: View {
         }
     }
 
+    /// The corner camera's rounding as the recording draws it (`ShotStandard.radius` of half the short side).
+    static func frameRadius(_ w: CGFloat, _ h: CGFloat) -> CGFloat { CGFloat(ShotStandard.radius) * min(w, h) / 2 }
+
     /// The largest 16:9 rectangle in `size`, centred.
     static func boardRect(in size: CGSize) -> CGRect {
         let w = min(size.width, size.height * 16 / 9), h = w * 9 / 16
@@ -99,7 +102,14 @@ struct PreviewBoardView: View {
             }
         }
         .frame(width: w, height: h)
-        .clipShape(RoundedRectangle(cornerRadius: tile.rect.width < 0.5 ? 5 : 3, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: tile.framed ? Self.frameRadius(w, h) : (tile.rect.width < 0.5 ? 5 : 3), style: .continuous))
+        .overlay {
+            // R58.6: the recording's corner camera line (`ShotDrawing.framed`: 3 px of 1920, white at 85%).
+            if tile.framed {
+                RoundedRectangle(cornerRadius: Self.frameRadius(w, h), style: .continuous)
+                    .strokeBorder(.white.opacity(0.85), lineWidth: max(1, 3 * board.width / DirectorRules.programSize.width))
+            }
+        }
         .offset(x: tile.rect.minX * board.width, y: tile.rect.minY * board.height)
     }
 

@@ -25,6 +25,8 @@ struct HomeScreenPanel: View {
     let value: String
     /// Cameras present on this Mac (HomeView's list), for the Just me tile.
     var cameraCount = 1
+    /// R58.3: Record mode has no meeting, so nothing says "everyone sees".
+    var recordMode = false
     let more: () -> Void
     let close: () -> Void
 
@@ -32,7 +34,7 @@ struct HomeScreenPanel: View {
 
     var body: some View {
         SharePopout(
-            context: .thisMeeting, share: share, value: value,
+            context: .thisMeeting, recordMode: recordMode, share: share, value: value,
             art: DockHintVisual.share(share.kind, cameraOff: coordinator.cameraIsOff),
             windows: windows.map {
                 SharePopoutWindow(id: "\($0.id)", bundleID: $0.bundleID, appName: $0.appName, title: $0.title,

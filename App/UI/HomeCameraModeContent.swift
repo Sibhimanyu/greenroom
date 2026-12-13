@@ -9,6 +9,16 @@
 //
 import SwiftUI
 
+/// R58.2: what Record mode's merged Recording pop-out adds under the camera: the scene choice (only when there is a real
+/// one), the Recording panel link while a take runs, and the folder. Plain values, so the render compiles it as it is.
+struct RecordingExtras {
+    var scenes: RecordTileRules.SceneSection
+    var selectedSceneID: String
+    var pickScene: (String) -> Void
+    var openPanel: () -> Void
+    var showFolder: () -> Void
+}
+
 struct HomeCameraModeContent: View {
     var headerValue: String
     var art: AnyView?
@@ -40,16 +50,18 @@ struct HomeCameraModeContent: View {
     var pickSecond: (String) -> Void
     var addPhone: () -> Void
     var more: () -> Void
+    /// R58: Record mode's merged tile. nil: the plain Camera pop-out (Meeting mode).
+    var recording: RecordingExtras? = nil
 
     /// Rows shown before the list scrolls on its own (R45.7), 34pt rows 2pt apart.
     static let visibleRows = 5
 
     var body: some View {
         HomeTilePanel(
-            title: "Camera",
-            summary: CameraPictureRules.panelSummary(recordMode: recordMode),
+            title: recording == nil ? "Camera" : RecordTileRules.label,
+            summary: recording == nil ? CameraPictureRules.panelSummary(recordMode: recordMode) : RecordTileRules.summary,
             value: headerValue, art: art,
-            moreTitle: "More camera settings\u{2026}", onMore: more
+            moreTitle: recording == nil ? "More camera settings\u{2026}" : RecordTileRules.moreTitle, onMore: more
         ) {
             if let noCameraNote {
                 Text(noCameraNote).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -66,7 +78,39 @@ struct HomeCameraModeContent: View {
                     pickers
                 }
             }
+            if let recording { recordingSections(recording) }
         }
+    }
+
+    // MARK: Record mode's extras (R58.2)
+
+    @ViewBuilder private func recordingSections(_ extra: RecordingExtras) -> some View {
+        switch extra.scenes {
+        case .studioOff:
+            Text(RecordTileRules.studioOffLine).font(.system(size: 11)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        case .takeRunning:
+            Button(action: extra.openPanel) {
+                HStack(spacing: 10) {
+                    Image(systemName: "rectangle.3.group").font(.system(size: 13)).frame(width: 24)
+                    Text(RecordTileRules.openPanelTitle).font(.system(size: 12))
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(Brand.link)
+                .padding(.horizontal, 8).padding(.vertical, 6)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(RecordTileRules.openPanelHelp)
+        case .choices(let rows):
+            HomeTileSection(title: RecordTileRules.sceneSectionTitle) {
+                HomeTileList(rows: rows, selected: { $0.id == extra.selectedSceneID }, pick: { if rows.indices.contains($0) { extra.pickScene(rows[$0].id) } }) { row, keyed in
+                    HomeTileListRow(symbol: row.symbol, title: row.title, detail: row.note, selected: row.id == extra.selectedSceneID,
+                                    keyFocused: keyed) { extra.pickScene(row.id) }
+                }
+            }
+        }
+        HomeSavedInSection(show: extra.showFolder)
     }
 
     // MARK: Mode

@@ -119,7 +119,7 @@ final class PreviewModeRulesTests: XCTestCase {
 
     // R25.3: My stage is the live Stage picture, with the outlines as today.
     func testRecordingMyStage() {
-        let b = PreviewModeRules.board(.recording, inputs(sharing: true))
+        let b = PreviewModeRules.board(.recording, inputs(sharing: false))
         XCTAssertTrue(b.isLiveStage)
         XCTAssertEqual(b.tiles.map(\.role), [.stage])
         XCTAssertTrue(b.showsOutlines)
@@ -146,7 +146,7 @@ final class PreviewModeRulesTests: XCTestCase {
         XCTAssertFalse(b.needsCameraFeed)
     }
 
-    // R25.3: Share + camera is the screen with the camera in the corner; no share is a card, never black.
+    // R25.3: Share + camera is the screen with the camera in the corner; not sharing is Me (R58.6).
     func testRecordingShareAndCamera() {
         let on = PreviewModeRules.board(.recording, inputs(sharing: true, shot: .shareAndCamera))
         XCTAssertEqual(on.tiles.map(\.role), [.screen, .camera])
@@ -155,7 +155,7 @@ final class PreviewModeRulesTests: XCTestCase {
         XCTAssertTrue(on.needsScreenFeed)
         XCTAssertTrue(on.needsCameraFeed)
         let off = PreviewModeRules.board(.recording, inputs(sharing: false, shot: .shareAndCamera))
-        XCTAssertEqual(off.tiles[0].face, .card("No share", "Nobody is sharing yet"))
+        XCTAssertEqual(off.tiles.map(\.role), [.camera], "R58.6: not sharing it shows Me, the camera picture")
         XCTAssertFalse(off.needsScreenFeed)
         let noPermission = PreviewModeRules.board(.recording, inputs(sharing: true, screenReady: false, shot: .shareAndCamera))
         XCTAssertEqual(noPermission.tiles[0].face, .card("No screen", "Allow Screen Recording in System Settings"))
@@ -200,5 +200,52 @@ final class PreviewModeRulesTests: XCTestCase {
         XCTAssertEqual(PreviewModeRules.summary(.meeting, inputs(camera: .videoOff, sharing: true)),
                        "The meeting gets no video and, separately, your screen.")
         XCTAssertEqual(PreviewModeRules.summary(.recording, inputs(shot: .everyone)), "The recording starts on Everyone.")
+    }
+
+    // Spec: studio-recording R58.6 (revised). Me is the camera picture; Share + camera is the screen with it in the corner.
+    func testScenePictureDecision() {
+        XCTAssertEqual(HomePreviewScene.decide(shot: .myStage, sharing: false, twoCameras: false), .liveStage)
+        XCTAssertEqual(HomePreviewScene.decide(shot: .myStage, sharing: false, twoCameras: true), .cameraFull)
+        XCTAssertEqual(HomePreviewScene.decide(shot: .myStage, sharing: true, twoCameras: false), .cameraFull, "Me never shows the screen")
+        XCTAssertEqual(HomePreviewScene.decide(shot: .myStage, sharing: true, twoCameras: true), .cameraFull)
+        XCTAssertEqual(HomePreviewScene.decide(shot: .shareAndCamera, sharing: true, twoCameras: true), .screenWithCorner)
+        XCTAssertEqual(HomePreviewScene.decide(shot: .shareAndCamera, sharing: false, twoCameras: false), .cameraFull, "Me until you share")
+        XCTAssertNil(HomePreviewScene.decide(shot: .everyone, sharing: false, twoCameras: false))
+        XCTAssertNil(HomePreviewScene.decide(shot: .activeSpeaker, sharing: true, twoCameras: true))
+    }
+
+    func testRecordingMeWithTwoCamerasIsTheCameraPictureFull() {
+        var i = inputs(sharing: true); i.arrangement = .sideBySide; i.recordMode = true
+        let b = PreviewModeRules.board(.recording, i)
+        XCTAssertFalse(b.isLiveStage, "the Stage picture films the first camera only")
+        XCTAssertEqual(b.tiles.map(\.role), [.camera])
+        XCTAssertEqual(b.tiles[0].rect, CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertFalse(b.tiles[0].framed)
+        XCTAssertTrue(b.needsCameraFeed)
+        XCTAssertFalse(b.needsScreenFeed)
+        XCTAssertFalse(b.needsStageFeed)
+    }
+
+    func testRecordingShareCameraSharingIsTheScreenWithTheCameraPictureInTheStandardCorner() {
+        var i = inputs(sharing: true, shot: .shareAndCamera); i.arrangement = .corner; i.recordMode = true
+        let b = PreviewModeRules.board(.recording, i)
+        XCTAssertEqual(b.tiles.map(\.role), [.screen, .camera])
+        XCTAssertEqual(b.tiles[0].rect, CGRect(x: 0, y: 0, width: 1, height: 1))
+        let u = ShotStandard.cornerCamera
+        XCTAssertEqual(b.tiles[1].rect, CGRect(x: u.x, y: u.y, width: u.w, height: u.h))
+        XCTAssertTrue(b.tiles[1].framed)
+        XCTAssertTrue(b.needsCameraFeed)
+        XCTAssertTrue(b.needsScreenFeed)
+    }
+
+    func testRecordingShareCameraNotSharingShowsMe() {
+        var i = inputs(sharing: false, shot: .shareAndCamera); i.arrangement = .sideBySide; i.recordMode = true
+        XCTAssertEqual(PreviewModeRules.board(.recording, i).tiles.map(\.role), [.camera])
+    }
+
+    func testOneCameraNotSharingAndNoCameraStayTheLiveStage() {
+        XCTAssertTrue(PreviewModeRules.board(.recording, inputs(sharing: false)).isLiveStage)
+        var off = inputs(camera: .videoOff, sharing: false); off.arrangement = .sideBySide
+        XCTAssertTrue(PreviewModeRules.board(.recording, off).isLiveStage, "no live camera: the Stage's calm card")
     }
 }

@@ -1,12 +1,13 @@
 //
 //  HomeCameraPanel.swift
 //
-//  The Camera tile's popover (R18.5, R18.10, R45): no on/off switch (nothing selected is Off, R45.8); one mode choice: One
+//  The Camera tile's popover; in Record mode it is the merged Recording tile's (R58). (R18.5, R18.10, R45): no on/off switch (nothing selected is Off, R45.8); one mode choice: One
 //  camera, Two cameras (the meeting sees both) or Auto-switch (two cameras, the meeting sees the one you face), then
 //  what that mode needs. The mode is read from settings that already exist (auto-switch on, the arrangement) and
 //  choosing one writes them back (CameraModeRules). The drawing is HomeCameraModeContent.swift; this file is the
 //  adapter to the coordinator. The camera picture's look (background, removal, mirror) is set in Settings > Devices > Camera (R49.3).
 //
+import AppKit
 import SwiftUI
 
 struct HomeCameraPanel: View {
@@ -18,10 +19,13 @@ struct HomeCameraPanel: View {
     let more: () -> Void
     /// R49.4: Record mode has no meeting, so the caption says what the camera shows.
     let recordMode: Bool
+    /// R58: Record mode's merged tile: the Recording panel opens from the pop-out while a take runs.
+    let openRecordingPanel: () -> Void
 
     init(coordinator: CoordinatorController, cameras: [LocalDeviceResolver.Camera], recordMode: Bool = false,
-         addPhone: @escaping () -> Void, more: @escaping () -> Void) {
+         openRecordingPanel: @escaping () -> Void = {}, addPhone: @escaping () -> Void, more: @escaping () -> Void) {
         self.coordinator = coordinator
+        self.openRecordingPanel = openRecordingPanel
         self.recordMode = recordMode
         self.allCameras = cameras
         self.addPhone = addPhone
@@ -87,7 +91,27 @@ struct HomeCameraPanel: View {
             pickRow: { tap($0, slot: 0, mode: off ? .one : mode) },
             pickFirst: { tap($0, slot: 0, mode: mode) },
             pickSecond: { tap($0, slot: 1, mode: mode) },
-            addPhone: addPhone, more: more)
+            addPhone: addPhone, more: more,
+            recording: recordMode ? recordingExtras : nil)
+    }
+
+    /// R58.2: the scene choice (only a real one), then the folder. Me is checked when the saved start is a built-in that
+    /// Record mode hides (the recording starts on Me then).
+    private var recordingExtras: RecordingExtras {
+        let section = RecordTileRules.sceneSection(library: coordinator.shotLibrary, studioOn: coordinator.studioOn,
+                                                   takeUp: coordinator.phase.recordOnlyActive)
+        let startsHere = LookGalleryRules.startsHereID(savedID: coordinator.startingLookID, startingShot: coordinator.startingShot,
+                                                       library: coordinator.shotLibrary)
+        var rows: [RecordTileRules.SceneRow] = []
+        if case .choices(let found) = section { rows = found }
+        return RecordingExtras(
+            scenes: section, selectedSceneID: RecordTileRules.selectedID(startsHere: startsHere, rows: rows),
+            pickScene: { coordinator.startRecordingsHere($0) }, openPanel: openRecordingPanel,
+            showFolder: {
+                let url = SessionFolders.recordingsDirectory
+                try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+                NSWorkspace.shared.open(url)
+            })
     }
 
     /// R45.8: the checked camera tapped again is deselected; with nothing left selected the camera goes off.

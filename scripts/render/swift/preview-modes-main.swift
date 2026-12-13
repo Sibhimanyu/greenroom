@@ -17,11 +17,19 @@ func sample(_ text: String, _ a: NSColor, _ b: NSColor, size: NSSize = NSSize(wi
     }
 }
 let cameraImage = sample("sample camera", NSColor(srgbRed: 0.35, green: 0.45, blue: 0.62, alpha: 1), NSColor(srgbRed: 0.18, green: 0.22, blue: 0.34, alpha: 1))
+/// R58.6 stand-in for the feed `CameraPictureDrawing` makes with two cameras: two sample halves in one 16:9 picture.
+let twoCameraImage = NSImage(size: NSSize(width: 640, height: 360), flipped: false) { r in
+    let a = sample("first camera", NSColor(srgbRed: 0.35, green: 0.45, blue: 0.62, alpha: 1), NSColor(srgbRed: 0.18, green: 0.22, blue: 0.34, alpha: 1), size: NSSize(width: 320, height: 360))
+    let b = sample("second camera", NSColor(srgbRed: 0.62, green: 0.45, blue: 0.4, alpha: 1), NSColor(srgbRed: 0.34, green: 0.2, blue: 0.2, alpha: 1), size: NSSize(width: 320, height: 360))
+    a.draw(in: NSRect(x: 0, y: 0, width: 320, height: 360)); b.draw(in: NSRect(x: 320, y: 0, width: 320, height: 360))
+    return true
+}
 let screenImage = sample("sample screen", NSColor(srgbRed: 0.93, green: 0.94, blue: 0.96, alpha: 1), NSColor(srgbRed: 0.72, green: 0.78, blue: 0.9, alpha: 1), size: NSSize(width: 960, height: 600))
 let stageImage = sample("sample stage", NSColor(srgbRed: 0.5, green: 0.62, blue: 0.78, alpha: 1), NSColor(srgbRed: 0.2, green: 0.26, blue: 0.4, alpha: 1), size: NSSize(width: 960, height: 540))
 
 struct Case { let name: String; let mode: PreviewMode; var camera = PreviewCamera.live; var sharing = false; var screenReady = true
-    var shot = StartingShot.myStage; var overlays = OverlaySettings(); var at: TimeInterval = 0 }
+    var shot = StartingShot.myStage; var overlays = OverlaySettings(); var at: TimeInterval = 0
+    var arrangement: CameraArrangement? = nil; var recordMode = false }
 
 var chat = OverlaySettings(); chat.chatOn = true
 var live = OverlaySettings(); live.chatOn = true
@@ -43,11 +51,14 @@ let cases: [Case] = [
     Case(name: "recording-everyone-live-comments", mode: .recording, shot: .everyone, overlays: live, at: 12),
     Case(name: "recording-active-speaker", mode: .recording, shot: .activeSpeaker, overlays: reactionsOnly, at: 15.8),
     Case(name: "recording-share-camera", mode: .recording, sharing: true, shot: .shareAndCamera, overlays: chat, at: 9),
+    Case(name: "record-preview-two-cameras", mode: .recording, arrangement: .sideBySide, recordMode: true),
+    Case(name: "record-preview-two-cameras-sharing", mode: .recording, sharing: true, shot: .shareAndCamera, arrangement: .sideBySide, recordMode: true),
     Case(name: "recording-share-camera-no-share", mode: .recording, shot: .shareAndCamera),
 ]
 
 @MainActor func card(_ c: Case, width: CGFloat) -> some View {
-    let inputs = PreviewModeRules.Inputs(camera: c.camera, sharing: c.sharing, screenReady: c.screenReady, startingShot: c.shot, overlays: c.overlays)
+    let inputs = PreviewModeRules.Inputs(camera: c.camera, sharing: c.sharing, screenReady: c.screenReady, startingShot: c.shot, overlays: c.overlays,
+                                          arrangement: c.arrangement, recordMode: c.recordMode)
     let board = PreviewModeRules.board(c.mode, inputs)
     let size = CGSize(width: width, height: width * 9 / 16 * 0.94)   // a card a little wider than 16:9, as Home's is
     return VStack(alignment: .leading, spacing: 6) {
@@ -57,7 +68,7 @@ let cases: [Case] = [
                 Image(nsImage: stageImage).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped()
                 if let marks = board.overlays { PreviewOverlayView(marks: marks, source: .sample, sampleAt: c.at) }
             } else {
-                PreviewBoardView(board: board, camera: cameraImage, screen: screenImage, overlaySource: .sample, sampleAt: c.at)
+                PreviewBoardView(board: board, camera: c.arrangement == nil ? cameraImage : twoCameraImage, screen: screenImage, overlaySource: .sample, sampleAt: c.at)
             }
         }
         .frame(width: size.width, height: size.height)

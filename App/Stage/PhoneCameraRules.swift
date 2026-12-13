@@ -71,27 +71,10 @@ enum PhoneCameraRules {
         sources.map { ListRow(id: $0.id, name: $0.name, kind: $0.kind, selected: $0.id == main) }
     }
 
-    /// R42.6: the second camera list: "None" first, then every camera except the one that is the main camera.
-    static func secondRows(_ sources: [CameraSource], main: String?, second: String?) -> [ListRow] {
-        let none = ListRow(id: "", name: "None", kind: nil, selected: (second ?? "").isEmpty)
-        return [none] + sources.filter { $0.id != main }.map { ListRow(id: $0.id, name: $0.name, kind: $0.kind, selected: $0.id == second) }
-    }
-
-    /// R42.6: with one camera there is no Second camera section at all (unless one is saved and missing).
-    static func showsSecondSection(sources: [CameraSource], main: String?, savedSecond: String) -> Bool {
-        sources.contains { $0.id != main } || !savedSecond.isEmpty
-    }
-
-    /// R42.6: Home has no "The meeting sees" row. One quiet line, only when the meeting does not see the plain main
-    /// camera (a saved camera-only look); nothing otherwise. The choice itself is made in Settings > Studio.
-    static func meetingSeesLine(lookName: String?) -> String? {
-        lookName.map { "The meeting sees: \($0) \u{00B7} Change in Settings" }
-    }
-
     /// R42.6: the facing switch needs somewhere to cut to: two cameras that are devices on this Mac.
     static func showsFacingSwitch(sources: [CameraSource]) -> Bool { sources.filter { $0.kind.isDevice }.count >= 2 }
 
-    /// R42.7: Home's quick camera list leaves out Desk View cameras (owner, 2026-12-13), unless one is in use, so the
+    /// R42.7, R45.2: Home's camera lists leave out Desk View cameras (owner, 2026-12-13), unless one is in use, so the
     /// tick is never lost. Settings > Devices still lists them.
     static func quickList(_ sources: [CameraSource], inUse: Set<String>) -> [CameraSource] {
         sources.filter { $0.kind != .deskView || inUse.contains($0.id) }

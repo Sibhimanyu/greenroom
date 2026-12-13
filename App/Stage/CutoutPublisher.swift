@@ -167,8 +167,8 @@ final class CutoutPublisher: NSObject {
 
     /// R42.2: a phone's decoded pictures instead of a capture device (`PhoneCameraFeed`). No session is ever opened; the
     /// pictures arrive through `submit` and take the same cutout, shape and background path as a camera's.
-    init(phoneSlot slot: Int, removesBackground: Bool) {
-        self.uid = Camera2Rules.wifiPhoneUID
+    init(phoneSlot slot: Int, uid: String, removesBackground: Bool) {
+        self.uid = uid
         self.slot = slot
         self._removesBackground = removesBackground
         self.isPhone = true

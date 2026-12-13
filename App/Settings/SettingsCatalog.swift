@@ -103,6 +103,7 @@ enum SettingsCatalog {
         excluded("meetingCameraDesignID", .string(""), "It names a shot that needs Camera 2, a camera on this Mac; the shots travel, the choice stays here."),
         excluded("startingLookID", .string(""), "It names a look that may not exist on another Mac; the looks travel, the choice stays here."),
         excluded("camera2UID", .string(""), "A camera on this Mac; its id means nothing on another Mac."),
+        excluded("wifiPairedDevices", .unset, "The phones and browsers paired with this Mac over wifi; a device is paired to one Mac, so the list stays here."),
         excluded("zoomSDKAppID", .unset, "The Marketplace app ID the Zoom window last saw for the Meeting app; it only builds links on this Mac."),
         excluded("zoomS2SAppID", .unset, "The Marketplace app ID the Zoom window last saw for the Hosting app; it only builds links on this Mac."),
         excluded("zoomRefusedAccountIDs", .string(""), "Zoom accounts that Zoom refused on this Mac's sign-in; learned per Mac."),

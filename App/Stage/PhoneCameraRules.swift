@@ -28,7 +28,7 @@ enum PhoneCameraRules {
     }
 
     /// R42.2: the saved main camera is the first entry of the camera list.
-    static func isSavedMain(_ chosen: [String]) -> Bool { chosen.first == Camera2Rules.wifiPhoneUID }
+    static func isSavedMain(_ chosen: [String]) -> Bool { Camera2Rules.isWifiPhone(chosen.first) }
 
     /// R42.2: the phone's "inUse" message: on while the Stage films it as the main camera, or the recording or the
     /// meeting draws it as the second camera; never while no phone is connected.
@@ -54,8 +54,8 @@ enum PhoneCameraRules {
 
     static func backMainLine(phoneName: String) -> String { "\(phoneName) is connected and is your main camera again." }
 
-    /// R42.4: the pairing sheet says it once.
-    static let oneAtATimeLine = "One phone at a time: a second phone that connects takes over from the first."
+    /// R42.4, R47.5: the pairing sheet says it once.
+    static let oneAtATimeLine = "One phone sends at a time. A second phone waits until the first one stops."
 
     // MARK: Home's camera lists (R42.3, R42.6)
 

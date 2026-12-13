@@ -19,7 +19,7 @@
   // ---------- state ----------
   let facing = "environment", quality = 1080;
   let stream = null, track = null, running = false, hidden = document.hidden;
-  let ws = null, welcomed = false, macName = "", inUse = false, connState = "connecting";
+  let ws = null, ended = "", welcomed = false, macName = "", inUse = false, connState = "connecting";
   let retry = 0, quickFails = 0, reconnectTimer = 0, pingTimer = 0;
   let pipe = null;          // current encode pipeline {codec,width,height,fps,stop()}
   let gen = 0;              // bumps whenever the pipeline is rebuilt; old loops check it
@@ -29,7 +29,21 @@
   const ua = navigator.userAgent || "";
   const isApple = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   const isAndroid = /Android/i.test(ua);
-  const deviceLabel = /iPad/i.test(ua) ? "iPad" : isApple ? "iPhone" : isAndroid ? "Android" : "Phone";
+  const isMobile = isApple || isAndroid;
+  const kind = isMobile ? "phone" : "browser";           // R47.1: a phone (or tablet) or a computer's browser
+  const deviceLabel = /iPad/i.test(ua) ? "iPad" : isApple ? "iPhone" : isAndroid ? "Android"
+    : /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
+
+  // R47.1: this page's own id, kept in localStorage so the Mac remembers it. A page that cannot store it uses one for this visit.
+  function deviceId() {
+    const key = "greenroomDeviceId";
+    try { const known = localStorage.getItem(key); if (known) return known; } catch (_) {}
+    let id;
+    try { id = crypto.randomUUID(); } catch (_) { id = Array.from({ length: 16 }, () => Math.floor(Math.random() * 256).toString(16).padStart(2, "0")).join(""); }
+    try { localStorage.setItem(key, id); } catch (_) {}
+    return id;
+  }
+  const myId = deviceId();
 
   // ---------- small UI helpers ----------
   function showError(msg) { errorEl.textContent = msg; errorEl.hidden = !msg; }
@@ -42,7 +56,9 @@
   }
   function setPill(state, text) { pill.dataset.state = state; pillText.textContent = text; }
   function updatePill() {
-    if (connState === "wrong") return setPill("problem", "Wrong or old code: scan the QR on the Mac again");
+    if (connState === "unreachable") return setPill("problem", "Can\u2019t reach " + (macName || "the Mac") + ". Same wifi?");
+    if (connState === "notpaired") return setPill("problem", "Not paired: scan the code on the Mac");
+    if (connState === "busy") return setPill("problem", "Another phone is the camera right now");
     if (connState === "replaced") return setPill("problem", "Another phone took over");
     if (connState === "open") return inUse ? setPill("recording", "In the recording") : setPill("live", "Live on " + (macName || "the Mac"));
     setPill(connState === "reconnecting" ? "reconnecting" : "connecting", connState === "reconnecting" ? "Reconnecting…" : "Connecting…");
@@ -256,9 +272,10 @@
   // ---------- websocket ----------
   function sendHello() {
     if (!pipe || !ws || ws.readyState !== 1) return;
-    ws.send(JSON.stringify({ type: "hello", device: deviceLabel, codec: pipe.codec, width: pipe.width, height: pipe.height, fps: pipe.fps }));
+    ws.send(JSON.stringify({ type: "hello", id: myId, token: token, kind: kind, device: deviceLabel, codec: pipe.codec, width: pipe.width, height: pipe.height, fps: pipe.fps }));
     if (lastConfigMsg) ws.send(lastConfigMsg);
   }
+  function sendAway(on) { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "away", on: on })); } catch (_) {} }   // R47.7
   function connect() {
     clearTimeout(reconnectTimer);
     if (ws) { ws.onclose = null; ws.onmessage = null; try { ws.close(); } catch (_) {} }
@@ -276,7 +293,12 @@
     sock.onmessage = (ev) => {
       if (typeof ev.data !== "string") return;
       let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
-      if (m.type === "welcome") { welcomed = true; retry = 0; quickFails = 0; macName = m.mac || ""; connState = "open"; updatePill(); }
+      if (m.mac) macName = m.mac;
+      if (m.type === "welcome") { welcomed = true; ended = ""; retry = 0; quickFails = 0; connState = "open"; updatePill(); }
+      else if (m.type === "removed") endedByMac("removed");
+      else if (m.type === "paused") endedByMac("paused");
+      else if (m.type === "refused") endedByMac("notpaired");
+      else if (m.type === "busy") endedByMac("busy");
       else if (m.type === "keyframe") { forceKey = true; }
       else if (m.type === "inUse") { inUse = !!m.on; updatePill(); }
     };
@@ -284,16 +306,25 @@
       if (sock !== ws) return;
       clearInterval(pingTimer); inUse = false;
       if (!running) return;
+      if (ended) return;                                  // the Mac said why (removed, paused, busy, not paired): no retry loop
       if (ev.code === 4000) {
         connState = "replaced"; updatePill();
         showNotice("Another phone took over the Mac's camera.", 0, "Use this phone again", () => { quickFails = 0; retry = 0; showNotice(""); connect(); });
         return;
       }
-      if (!welcomed && ++quickFails >= 3) {               // refused before any welcome, 3 times: wrong or old code
-        connState = "wrong"; updatePill(); return;
-      }
+      if (!welcomed && ++quickFails >= 3) { connState = "unreachable"; updatePill(); }   // R47.8: keeps trying, and says so
       scheduleReconnect();
     };
+  }
+  // R47.4, R47.5, R47.6: the Mac says why it closed the socket. The page shows it and does not reconnect by itself.
+  function endedByMac(why) {
+    ended = why; clearTimeout(reconnectTimer);
+    const mac = macName || "the Mac";
+    if (why === "removed") { stopAll(); showError("Removed from " + mac + ". Scan the code again to reconnect."); return; }
+    if (why === "paused") { stopAll(); showError("Paused by " + mac + ". Tap Start camera to connect again."); return; }
+    if (why === "notpaired") { stopAll(); showError(mac + " doesn\u2019t know this phone. Scan the code on the Mac to connect."); return; }
+    connState = "busy"; updatePill();                    // busy: the camera keeps running, nothing is sent
+    showNotice("Try again when the other phone stops.", 0, "Try again", () => { ended = ""; quickFails = 0; retry = 0; showNotice(""); connect(); });
   }
   function scheduleReconnect() {
     connState = "reconnecting"; updatePill();
@@ -309,7 +340,8 @@
   document.addEventListener("visibilitychange", async () => {
     hidden = document.hidden;
     if (!running) return;
-    if (hidden) { forceKey = true; droppingDelta = true; return; }      // sending is gated by `hidden`
+    if (hidden) { forceKey = true; droppingDelta = true; sendAway(true); return; }      // sending is gated by `hidden`
+    sendAway(false);
     showNotice("Paused: keep this page open", 2500);
     requestWake();
     const dead = !track || track.readyState === "ended" || video.paused;
@@ -335,8 +367,7 @@
     if (!window.isSecureContext || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       return showError("Open the link from the QR code again. It must start with https.");
     }
-    if (!token) return showError("Scan the QR code on the Mac again.");
-    running = true; retry = 0; quickFails = 0; inUse = false;
+    running = true; ended = ""; retry = 0; quickFails = 0; inUse = false;
     requestWake();                                        // needs this tap on iOS
     showScreen(true); syncQualityUI(); connState = "connecting"; updatePill();
     try { await startCamera(); } catch (e) { return fail(e); }
@@ -357,6 +388,5 @@
   window.addEventListener("pagehide", () => { if (ws) try { ws.close(1000); } catch (_) {} });
 
   if (!window.isSecureContext) showError("Open the link from the QR code again. It must start with https.");
-  else if (!token) showError("Scan the QR code on the Mac again.");
   syncQualityUI();
 })();

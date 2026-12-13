@@ -82,8 +82,8 @@ final class StageInputBoard {
         let shown = whiteboardMode ? whiteboardPage.map { Screen(image: $0, wholeDisplay: true, seq: whiteboardSeq) } : screen
         // R42.2: a phone that stopped sending counts as no picture (the meeting must not freeze on its last frame).
         var shownCameras = cameras
-        if let age = cameraTime[Camera2Rules.wifiPhoneUID].map({ now - $0 }), !PhoneCameraRules.isFresh(age: age) {
-            shownCameras[Camera2Rules.wifiPhoneUID] = nil
+        for (uid, at) in cameraTime where Camera2Rules.isWifiPhone(uid) && !PhoneCameraRules.isFresh(age: now - at) {
+            shownCameras[uid] = nil
         }
         return Snapshot(screen: shown, slotUIDs: slotUIDs, cameras: shownCameras,
                         cameraAge: cameraTime.mapValues { now - $0 }, whiteboardMode: whiteboardMode)
@@ -566,7 +566,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
                 }
             }
             guard let publisher = isPhone
-                    ? CutoutPublisher(phoneSlot: slot, removesBackground: removal)
+                    ? CutoutPublisher(phoneSlot: slot, uid: uid, removesBackground: removal)
                     : CutoutPublisher(uid: uid, slot: slot, removesBackground: removal, allowsStandIn: standIn) else {
                 let name = LocalDeviceResolver.cameraName(uid: uid) ?? "the camera"
                 failure = "Couldn\u{2019}t open \u{201C}\(name)\u{201D}. It may be unplugged or in use by another app."

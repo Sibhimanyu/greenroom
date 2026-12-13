@@ -893,7 +893,7 @@ contract (URLs, messages, frame header) is `.context/wificam/PROTOCOL.md`; the p
   back per R36.2); it counts again when the phone reconnects. Going while it is the second camera: one line
   (`WifiCamRules.lostLine`, log and the Home pop-out notice). Its pictures take the same relay as a Mac camera
   (`Camera2Relay`: the program and the meeting camera). One phone at a time: a second phone that connects replaces the
-  first (one card, the new name). Status: built, tested (pure parts); not tried with a phone.
+  first (one card, the new name). **Superseded by R47:** devices are remembered, listed from pairing on with their state, and a sender is not taken over. Status: built, tested (pure parts); not tried with a phone.
 - R39.2. The address: the Mac's LAN IPv4 (`WifiCamWire.chooseLANAddress`: en0 first, then other en*, never loopback,
   link-local or tunnels), plain HTTP on 8742 and HTTPS on 8743 (any free port if taken), the QR code encodes
   `http://<ip>:<http>/?k=<token>&s=<https>`. The token is 32 random bytes, base64url, compared in constant time, replaced
@@ -905,7 +905,7 @@ contract (URLs, messages, frame header) is `.context/wificam/PROTOCOL.md`; the p
   server could not start), a "New code" button, and "Phone and Mac must be on the same wifi. The phone shows a warning
   the first time: tap Show Details, then visit the website." The sheet closes by itself when a phone connects (its row
   appears). Status: built; not looked at live.
-- R39.4. The server listens (`WifiCamRules.shouldListen`) while the phone is the saved second camera or the saved main camera (R42.2; from launch, so a
+- R39.4. (**R47.3 adds: and while any device is paired.**) The server listens (`WifiCamRules.shouldListen`) while the phone is the saved second camera or the saved main camera (R42.2; from launch, so a
   dropped phone can come back), while the "Add a phone" sheet is open, and while a phone is connected; otherwise it stops and
   lets go of the last picture. Network.framework `NWListener`s (HTTP; TLS for HTTPS and the socket). The HTTP request reader and the RFC 6455
   server (handshake, masked frames, 16/64-bit lengths, fragments, ping/pong, close, 8 MB cap) are hand-written pure files
@@ -1181,6 +1181,7 @@ pane as a normal camera as well." Pure: `PhoneCameraRules` (tests `PhoneCameraRu
   Two phones: one at a time, a second takes over from the first; the sheet says so. (e) Both slots: impossible: picking the phone
   as main empties the second slot when it was the phone (`CameraSourceRules.pick`), `Camera2Rules.effectiveUID` never counts a
   phone that is the main camera, and the second-camera list leaves the main camera out.
+- R42.6a. (R47: the camera id is per device, `greenroom.wifi-phone.<id>`; the single id below is the older one.)
 - R42.5. This section replaces R39's "second camera only" lines (R36.1/R38.2/R39.1/R39.3 are annotated above).
 - R42.6. **Home's Camera pop-out, simplified (owner, 2026-12-13: "the meeting sees two cameras does not make sense").** (a) The
   "The meeting sees" row is gone from Home: from Home's point of view the meeting sees the main camera. The look the meeting
@@ -1196,6 +1197,88 @@ pane as a normal camera as well." Pure: `PhoneCameraRules` (tests `PhoneCameraRu
 - Not done: Aim for a phone (it is not a device on this Mac), the phone as one of the cameras the facing switch cuts between,
   Bonjour, a second phone at once.
 - R42.7. **Home's quick camera list** (owner, 2026-12-13): Desk View cameras are left out of Home's Camera pop-out (`PhoneCameraRules.quickList`) unless one is in use (so its tick is never lost); Settings > Devices still lists them. The main list ends with "+ Add a phone" while no phone is connected (`homeOffersAddPhone`); it closes the pop-out and opens the same pairing sheet as Devices over Home, which closes by itself when the phone connects. Tests `PhoneCameraRulesTests`.
+
+### R47. Phone and browser cameras: remembered devices and a clean connection (owner, 2026-12-13)
+
+Owner, with a real iPhone: "Only after I press Stop on the phone do I get this" (Settings > Devices listed "Sibhimanyu's
+iPhone (Wi-Fi)" only AFTER stopping on the phone); a browser camera "does not show up in the camera sources list after
+adding it"; "I should also have a way to remove a device. Once removed from the desktop, that should reflect on the phone.
+The connection logic should be pristine." Pure: `WifiDeviceRules` / `WifiDeviceBook` (`App/WifiCam/WifiDeviceRules.swift`, tests
+`WifiDeviceRulesTests`). Supersedes R39.1's "one phone at a time, a second replaces the first", R39.4's "listens while the saved
+choice or a connected phone", R42.4(d) and the single camera id `greenroom.wifi-phone`.
+
+**Root cause of the reports (found in the code, session log agrees).** `WifiCameraModel.state` was `@Published` with a `didSet`
+that told `PhoneCameraFeed` who was connected. Combine's `@Published` publishes in `willSet`, BEFORE `didSet`. The Devices list
+refreshed from `.onReceive(model.$state...)`, so it ran `refresh()` while the feed still held the OLD answer: on connect it read
+"no phone", on Stop it read the previous "phone connected" and listed it. One change behind, always: the phone only appeared when
+the next change (Stop) came. A browser camera is the same path, so it never showed while sending. The log shows only the Mac's
+side (connected, first picture, gone, stopped) because nothing logged hello or any list change. Also found: the server stopped the
+moment the phone was gone and nothing else wanted it (`stopped` after `phone gone`), so a phone could not come back; "phone silent
+for 10 s" forgot the phone while the page was only in the background; and there was no way to forget a device.
+
+- R47.1. **A paired device is remembered.** Pairing is the first hello that carries the page's own id (`greenroomDeviceId` in the page's
+  localStorage; a random id made once) and the one-time code from the QR. The saved list (`WifiPairedDevice`: id, the page's label
+  "iPhone"/"Android"/"Chrome", kind phone or browser, last seen) is in UserDefaults `wifiPairedDevices` (stays on this Mac; listed in
+  `SettingsCatalog` as excluded). A page without an id (an older page) is remembered by its label (`legacy-<label>`). Every paired
+  device is its own camera id, `Camera2Rules.wifiDeviceUID(id)` ("greenroom.wifi-phone.<id>"); the bare older id still counts as "a
+  phone" and moves to the live (else most recent) device (`WifiDeviceRules.migratedUID`, run when the devices change). Each device
+  is a row in Settings > Devices > Camera from the moment it is paired, with its state in a word: **Connected** (pictures arriving,
+  last 2 s), **Ready** (the page is open and connected, not sending: stopped, backgrounded, paused), **Not connected** (the page is
+  closed or out of range). Names: a phone "Sibhi's iPhone (Wi-Fi)", a browser "Chrome browser camera"; two with one name get "(2)".
+  A device can be chosen as the main or second camera while it is Not connected: the row says "Chosen" (not "Use") and the Mac's own
+  camera stands in until it connects (R42.4, with its two lines). Home's Camera pop-out lists every paired device too (names only;
+  `LocalDeviceResolver.availableCamerasWithPaired`). `availableCameras()` (what the Stage's fallback and resolution read) lists only
+  the device that has the live socket.
+- R47.2. **One published state, the feed first.** `WifiCameraModel.state` has the rows (`devices: [WifiDeviceRow]`), the address,
+  the live hello and `sending`; every write goes through `commit(_:)`, which puts the rows in `PhoneCameraFeed` BEFORE publishing
+  (so a subscriber that is told and then reads the feed sees the new list: the fix of reports 1 and 2), then logs, then calls
+  `onAvailabilityChange(wasLiveUID, nowLiveUID)` when the live device or the device list changed. Devices, Home and the Look
+  summary subscribe to `$state.map(\.devices)` (any change of any device). Session log lines, from `WifiDeviceRules.transitions`
+  (the difference between two row lists): "Wifi camera: <name> paired / connected / sending / stopped / gone / removed".
+- R47.3. **The server keeps listening** while any device is paired, the pairing sheet is open, a saved camera choice points at a
+  phone, or one is live (`WifiCamRules.shouldListen(paired:)`). It stops only when none of those holds, and then after a grace of
+  20 s (`WifiDeviceRules.stopGrace`) so a phone that scanned a moment before the sheet closed is not cut off mid-hello. Idle
+  listening is two idle sockets; decoding runs only while frames come (the decoder resets when a session starts or ends).
+- R47.4. **Remove.** Right-click a phone or browser row in Settings > Devices: "Remove this phone..." / "Remove this browser..."
+  (a confirmation: "Remove <name>? It is forgotten here, and its page stops. To use it again, scan the code again."). Removing
+  drops it from the saved list and from any slot (the main camera falls back per R42.4, the second becomes none), sends
+  `{"type":"removed","mac":...}` to its page if it is connected and closes the socket (4004). The page stops its camera and shows
+  "Removed from <Mac>. Scan the code again to reconnect." (the start screen). A removed id that connects again without the code is
+  refused with the same message; scanning the QR pairs it again. **The code flow:** the QR's `?k=` token is one-time for pairing: the
+  page sends it in its hello (`{"type":"hello","id","token","kind",...}`; an older page's `?k=` on the socket URL is read too); a
+  known device id is accepted without it; a new id with a wrong or missing code is refused (`{"type":"refused"}`, close 4003; page:
+  "<Mac> doesn't know this phone. Scan the code on the Mac to connect."); each device the code pairs replaces the code
+  (`makeToken`, the QR redraws), so a photographed QR pairs nothing after its first use. The socket is accepted for anyone on the
+  network (and the page served, it is only HTML); what a socket may do is decided by its hello, which must come within 5 s.
+  "New code" still makes a new code and no longer drops anyone. Home's pop-out has no remove (its panel is being redesigned
+  elsewhere).
+- R47.5. **One live socket, the calmer way.** The same device on a new socket replaces its old one at once (a phone that switched
+  wifi comes back; close 4000 on the old). A different device that connects while one is SENDING is not taken over: it stays
+  paired, is told `{"type":"busy","other":...}` (close 4002) and its page says "Another phone is the camera right now" with "Try
+  again" (the camera keeps running, nothing is sent). A different device that connects while the live one is only Ready takes
+  over (the old page says "Another phone took over" with its button). The sheet says "One phone sends at a time. A second phone
+  waits until the first one stops."
+- R47.6. **Disconnect is not Remove.** "Disconnect" (right-click, only while it has a socket) sends `{"type":"paused","mac":...}`,
+  closes (4005) and keeps it paired: the row goes Not connected, the page says "Paused by <Mac>. Tap Start camera to connect
+  again." and does not reconnect by itself. Remove forgets it (R47.4).
+- R47.7. **Silence is not forgetting.** The page tells the Mac `{"type":"away","on":true}` when it goes to the background (phone
+  locked) and `false` when it comes back; the row is Ready, never frozen on a picture (R42.2's 2 s staleness stays). A quiet
+  socket is let go after 10 s (90 s once the page said it went away) and the device only becomes Not connected: it stays in the
+  list and in its slot, and the page, back in the foreground, reconnects on its own (existing retry with back-off).
+- R47.8. **Trivial states.** First ever pairing (list empty, "+ Add a phone", the sheet closes by itself when a NEW device appears
+  while it is open, not when a known one reconnects); the sheet closed before the phone finished (the 20 s grace, and a hello after
+  pairing still works while any device is paired); phone switches wifi (new socket, same id, replaces the old; a
+  `Can't reach <Mac>. Same wifi?` pill after 3 failed tries while it keeps retrying); the Mac's IP changed (the QR is regenerated
+  by the existing network monitor; a paired page whose address is gone says "Can't reach", reload the new URL by scanning); the Mac
+  app restarts (devices come back from the saved list as Not connected and the server listens from launch; pages reconnect with
+  their id and no code); two browsers on one phone (different storage, two devices; one sends at a time, R47.5; two tabs of the
+  same browser share an id and so replace each other); removing a device that is the main camera mid-meeting (it leaves the slot,
+  the Stage re-applies, the fallback line is in the log).
+- Status: built 2026-12-13, check.sh green; pure parts tested (`WifiDeviceRulesTests`: admission, the one-sender rule, remove,
+  disconnect, states, log lines, saved list, listening); renders `.context/devices-phones.png` and `.context/phone-page-*.png`
+  (the page's end states in headless Chrome, DOM set by hand). **Needs a real phone to confirm:** the whole flow (scan, the row
+  appearing while sending, Stop, reload, lock the phone, Wi-Fi switch, Remove with the phone watching, Disconnect, a second browser
+  while the phone sends), that the page's localStorage id survives Safari's storage rules, and the iOS backgrounding timings.
 
 ### R43. The studio is called Scenes (owner, 2026-12-13)
 
@@ -1254,6 +1337,7 @@ R31 and the "look" word of R38.1.** Swift names, file names, saved keys, the Set
 | P25 | The shot editor: shot designs made of roles, drawn by the program, edited in Settings > Studio > Shots. R33 | built 2026-12-13, check.sh green; renders `.context/shot-editor/`; **not tried live**. Pure: `ShotDesign` (model, `ShotLibrary`, `ShotDesignRules`), `ShotEditorRules`; drawing `ShotDrawing.designPicture`, `OverlayDrawing` regions; views `App/UI/ShotEditor/` |
 | P31 | Phone over wifi: the phone page, the server, a connected phone as a camera card, "Add a phone". R39 | built 2026-12-13, check.sh green; pure parts tested; **not tried with a phone** |
 | P32 | Follow the speaker: framing rules, Vision detection, a per-box option on second-camera boxes. R40 | built 2026-12-13, check.sh green; **not tried live** |
+| P36 | Phone and browser cameras: remembered devices, states Connected/Ready/Not connected, remove and disconnect, one-time pairing code, the list refresh fix. R47 | built 2026-12-13, check.sh green; renders `.context/devices-phones.png`, `.context/phone-page-*.png`; pure parts tested; **not tried with a real phone** |
 | P33 | Cameras live in Settings > Devices; a phone is a normal camera (main or second, from Devices or Home); Home's Camera pop-out lists, never a "The meeting sees" picker. R42 | built 2026-12-13, check.sh green; render `.context/devices-cameras.png` (`scripts/render/devices-cameras.sh`); pure parts tested; **not tried with a real phone**. Pure: `PhoneCameraRules`; app: `PhoneCameraFeed`, `CutoutPublisher(phoneSlot:)`, `DevicesCameraSection` |
 | P28 | Camera sources and slots, the meeting camera, Record-mode Studio. R36 | R36.1 to R36.3 built 2026-12-13, check.sh green; renders `.context/cameras/`; **not tried live** (needs two cameras, a meeting and a take). Pure: `CameraSourceRules`, `MeetingCameraRules`, `RecordModeRules` |
 | P27 | The Studio panel is a switcher: Next and Recording monitors, Cut, Fade, Auto, Back, smart queue, key map, On the recording. R35 | built 2026-12-13, check.sh green; renders `.context/studio-panel/`; **not tried live**. Pure: `SwitcherRules`; views `RecordingPanelView`/`RecordingPanelController`; program `setShot(fadeSeconds:)` |

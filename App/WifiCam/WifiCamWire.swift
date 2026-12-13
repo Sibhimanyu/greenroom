@@ -144,6 +144,11 @@ enum WifiCamWire {
         var width: Int
         var height: Int
         var fps: Int
+        /// R47.1: the page's own id (kept in its localStorage); nil from a page that has none.
+        var id: String? = nil
+        /// R47.4: the one-time code from the QR; nil when the page was opened without one (a known device needs none).
+        var token: String? = nil
+        var kind: WifiDeviceKind = .phone
     }
 
     struct Config: Equatable {
@@ -158,6 +163,8 @@ enum WifiCamWire {
         case hello(Hello)
         case config(Config)
         case ping
+        /// R47.7: the page went to the background (true) or came back (false).
+        case away(Bool)
         case unknown
     }
 
@@ -168,12 +175,15 @@ enum WifiCamWire {
         switch type {
         case "hello":
             let device = ((obj["device"] as? String) ?? "Phone").trimmingCharacters(in: .whitespacesAndNewlines)
+            let id = (obj["id"] as? String).map { String($0.prefix(64)) }.flatMap { $0.isEmpty ? nil : $0 }
             return .hello(Hello(device: String(device.prefix(40)).isEmpty ? "Phone" : String(device.prefix(40)),
-                                codec: (obj["codec"] as? String) ?? "", width: int("width"), height: int("height"), fps: int("fps")))
+                                codec: (obj["codec"] as? String) ?? "", width: int("width"), height: int("height"), fps: int("fps"),
+                                id: id, token: obj["token"] as? String, kind: WifiDeviceKind(rawValue: (obj["kind"] as? String) ?? "") ?? .phone))
         case "config":
             guard let b64 = obj["description"] as? String, let desc = Data(base64Encoded: b64), !desc.isEmpty else { return .unknown }
             return .config(Config(codec: (obj["codec"] as? String) ?? "", width: int("width"), height: int("height"), description: desc))
         case "ping": return .ping
+        case "away": return .away((obj["on"] as? Bool) ?? true)
         default: return .unknown
         }
     }
@@ -181,6 +191,14 @@ enum WifiCamWire {
     // MARK: Messages to the phone
 
     static func welcomeMessage(macName: String) -> String { json(["type": "welcome", "mac": macName]) }
+    /// R47.4: this device is not remembered here and the code did not match (or was not given): scan the QR again.
+    static func notPairedMessage(macName: String) -> String { json(["type": "refused", "mac": macName]) }
+    /// R47.4: removed from the Mac. The page stops its camera and says so.
+    static func removedMessage(macName: String) -> String { json(["type": "removed", "mac": macName]) }
+    /// R47.6: "Disconnect" on the Mac: the device stays paired and can connect again when its person taps Start.
+    static func pausedMessage(macName: String) -> String { json(["type": "paused", "mac": macName]) }
+    /// R47.5: another device is the camera right now.
+    static func busyMessage(macName: String, other: String) -> String { json(["type": "busy", "mac": macName, "other": other]) }
     static let keyframeMessage = #"{"type":"keyframe"}"#
     static func inUseMessage(_ on: Bool) -> String { #"{"type":"inUse","on":\#(on ? "true" : "false")}"# }
 
@@ -211,9 +229,10 @@ enum WifiCamWire {
 enum WifiCamRules {
     /// The server listens while the phone is the saved second camera or the saved main camera (`mainChoices` is the
     /// camera list, whose first entry is the main camera; a dropped phone can come back, R42.2), while the pairing
-    /// sheet is open, and while a phone is connected (its row stays until it is disconnected).
-    static func shouldListen(saved: String, mainChoices: [String] = [], pairing: Bool, phoneConnected: Bool) -> Bool {
-        saved == Camera2Rules.wifiPhoneUID || mainChoices.first == Camera2Rules.wifiPhoneUID || pairing || phoneConnected
+    /// sheet is open, while a phone is connected, and (R47.3) while any device is paired, so a phone can come back by itself.
+    static func shouldListen(saved: String, mainChoices: [String] = [], pairing: Bool, phoneConnected: Bool, paired: Int = 0) -> Bool {
+        Camera2Rules.isWifiPhone(saved) || Camera2Rules.isWifiPhone(mainChoices.first) || pairing || phoneConnected
+            || WifiDeviceRules.shouldListen(paired: paired, pairing: false, savedPhoneChoice: false)   // R47.3: any paired device
     }
 
     /// R42.2: a phone is a normal camera: it can be the main camera too (its pictures feed the Stage). Kept as a rule so

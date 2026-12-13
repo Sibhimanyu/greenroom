@@ -5,7 +5,8 @@
 //  list, one row per camera (a symbol for its kind, the device name, then "Main" / "In use" or "Use"), "+ Add a phone" as
 //  the last row (the QR pairing sheet), and, with two cameras on this Mac, the "switch to the camera you are facing"
 //  controls under it. A phone added here is a normal camera: it can be the main camera or the second camera, and Home's
-//  Camera pop-out lists it too (R42.3). `DevicesCameraContent` draws from plain values so the off-screen render can use
+//  Camera pop-out lists it too (R42.3). R47: every paired phone or browser is a row from the moment it is paired, with its state
+//  (Connected / Ready / Not connected); right-click offers Disconnect (pause) and "Remove this phone..." (forget). `DevicesCameraContent` draws from plain values so the off-screen render can use
 //  sample data; `DevicesCameraSection` is the coordinator adapter. Which row says what is decided by `CameraCardRules`.
 //
 import AVFoundation
@@ -16,7 +17,14 @@ struct DevicesCameraContent<Facing: View>: View {
     let slots: CameraSlots
     var applySlots: (CameraSlots) -> Void = { _ in }
     var addPhone: () -> Void = {}
-    var disconnectPhone: () -> Void = {}
+    /// R47.6: pause a connected phone or browser (it stays paired). R47.4: forget it.
+    var disconnectPhone: (String) -> Void = { _ in }
+    var removeDevice: (String) -> Void = { _ in }
+    /// Which paired devices are browsers (the menu says "this browser"); the rest are phones.
+    var deviceKinds: [String: WifiDeviceKind] = [:]
+    /// R47.1: devices chosen as the main or second camera that are not connected: "Chosen" instead of "Use" (the Mac's own camera
+    /// stands in until they connect, R42.4).
+    var chosenAway: Set<String> = []
     /// One plain line from the last pick or a phone that came or went (R42.4).
     var notice: String?
     /// The facing switch is offered; its rows' extra menu items need it on.
@@ -28,6 +36,7 @@ struct DevicesCameraContent<Facing: View>: View {
     @ViewBuilder var facing: () -> Facing
 
     @State private var replacing: String?
+    @State private var removing: StudioCameraCard?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -79,9 +88,12 @@ struct DevicesCameraContent<Facing: View>: View {
         HStack(spacing: 10) {
             Image(systemName: card.kind.symbol).font(.system(size: 14)).foregroundStyle(.secondary).frame(width: 22)
             Text(card.name).font(.system(size: 13)).lineLimit(1)
+            if let detail = card.detail { linkChip(detail) }
             Spacer(minLength: 8)
             if let badge = card.badge {
                 DevicesBadge(text: badge)
+            } else if chosenAway.contains(card.id) {
+                DevicesBadge(text: "Chosen")
             } else {
                 Button("Use") { use(card.id) }
                     .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.link)
@@ -106,10 +118,29 @@ struct DevicesCameraContent<Facing: View>: View {
                 Button(cutOrder.contains(card.id) ? "Leave out of the switching" : "Add to the switching") { toggleCut(card.id) }
                 if canAim { Button("Aim this camera") { aim(card.id) } }
             }
-            if card.kind == .phoneOverWiFi { Divider(); Button(CameraCardRules.disconnectPhoneTitle) { disconnectPhone() } }
+            if card.kind == .phoneOverWiFi {
+                Divider()
+                if card.detail != WifiLink.notConnected.title { Button(WifiDeviceRules.disconnectTitle) { disconnectPhone(card.id) } }
+                Button(WifiDeviceRules.removeMenuTitle(kind: deviceKinds[card.id] ?? .phone)) { removing = card }
+            }
         }
+        .confirmationDialog(removing.map { WifiDeviceRules.removeConfirmTitle(name: $0.name) } ?? "", isPresented: Binding(get: { removing?.id == card.id }, set: { if !$0 { removing = nil } }),
+                            titleVisibility: .visible) {
+            Button(WifiDeviceRules.removeConfirmButton, role: .destructive) { removeDevice(card.id); removing = nil }
+            Button("Cancel", role: .cancel) { removing = nil }
+        } message: { Text(WifiDeviceRules.removeConfirmMessage) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(card.name)\(card.badge.map { ", \($0)" } ?? "")")
+    }
+
+    /// R47.1: a paired device's state, in a word with a dot: green while it is connected, quiet otherwise.
+    private func linkChip(_ text: String) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(text == WifiLink.connected.title ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.secondary.opacity(text == WifiLink.ready.title ? 0.8 : 0.35)))
+                .frame(width: 6, height: 6)
+            Text(text).font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+        .accessibilityLabel(text)
     }
 
     private func use(_ id: String) {
@@ -191,6 +222,7 @@ struct DevicesCameraSection: View {
     @State private var sources: [CameraSource] = []
     @State private var slots = CameraSlots(main: nil, second: nil)
     @State private var pairing = false
+    @State private var idsAtOpen: Set<String> = []
 
     private var aiming: String? { coordinator.cameraProbe.phase == .measuring ? coordinator.cameraProbe.cameraUID : nil }
     private var aimed: String? { coordinator.cameraProbe.phase == .finished ? coordinator.cameraProbe.cameraUID : nil }
@@ -203,7 +235,10 @@ struct DevicesCameraSection: View {
                 slots: slots,
                 applySlots: { next in coordinator.applyStudioCameraSlots(next); refresh() },
                 addPhone: { pairing = true },
-                disconnectPhone: { coordinator.wifiCamera.disconnect() },
+                disconnectPhone: { coordinator.disconnectWifiDevice(uid: $0) },
+                removeDevice: { coordinator.removeWifiDevice(uid: $0); refresh() },
+                deviceKinds: Dictionary(uniqueKeysWithValues: PhoneCameraFeed.shared.rows.map { ($0.uid, $0.kind) }),
+                chosenAway: chosenAway,
                 notice: coordinator.cameraSlotNotice,
                 facingOn: coordinator.cameraDirectorSettings.enabled,
                 cutOrder: coordinator.cameraDirectorSettings.cameraUIDs,
@@ -219,9 +254,12 @@ struct DevicesCameraSection: View {
         .onAppear(perform: refresh)
         .onChange(of: coordinator.camera2UID) { _, _ in refresh() }
         .onChange(of: coordinator.cameraDirectorSettings.cameraUIDs) { _, _ in refresh() }
-        .onReceive(coordinator.wifiCamera.$state.map { $0.phone != nil }.removeDuplicates()) { connected in
+        // R47.2: any change of any device (paired, connected, ready, sending, gone, removed) re-draws the list. The model has
+        // already put the new devices in `PhoneCameraFeed` (which `refresh` reads) before it publishes.
+        .onReceive(coordinator.wifiCamera.$state.map(\.devices).removeDuplicates()) { rows in
             refresh()
-            if connected, pairing { pairing = false }   // R39.3: the sheet closes by itself when a phone connects
+            // R39.3, R47.1: the sheet closes by itself when a device is added while it is open.
+            if pairing, WifiDeviceRules.addedWhileOpen(idsAtOpen: idsAtOpen, idsNow: rows.map(\.id)) { pairing = false }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)) { _ in refresh() }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)) { _ in refresh() }
@@ -229,9 +267,15 @@ struct DevicesCameraSection: View {
         .onDisappear { coordinator.stopAiming() }
         .sheet(isPresented: $pairing) {
             PhonePairingSheet(model: coordinator.wifiCamera) { pairing = false }
-                .onAppear { coordinator.wifiCamera.pairing = true; coordinator.syncWifiCamera() }
+                .onAppear { idsAtOpen = Set(coordinator.wifiCamera.state.devices.map(\.id)); coordinator.wifiCamera.pairing = true; coordinator.syncWifiCamera() }
                 .onDisappear { coordinator.wifiCamera.pairing = false; coordinator.syncWifiCamera() }
         }
+    }
+
+    /// R47.1: the saved main or second camera when it is a paired device that is away.
+    private var chosenAway: Set<String> {
+        let saved = [coordinator.cameraDirectorSettings.cameraUIDs.first, coordinator.camera2UID].compactMap { $0 }
+        return Set(saved.filter { Camera2Rules.isWifiPhone($0) && !coordinator.wifiCamera.isLive(uid: $0) })
     }
 
     private func refresh() {

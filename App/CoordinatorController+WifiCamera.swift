@@ -15,68 +15,120 @@
 import AppKit
 import Foundation
 
-/// What Settings > Studio shows under the picker, and the thread-safe bridge from the server to the program.
+/// The paired devices as every camera list sees them, the QR code's address, and the thread-safe bridge from the server
+/// to the program. ONE published `state` (R47.2): every list, the sheet and the log read it, and the camera feed is
+/// updated BEFORE it is published (the old code updated the feed in `didSet`, after the views had already refreshed from
+/// the new value and read the old feed: the list lagged one change behind, so a phone only appeared once it stopped).
 @MainActor
 final class WifiCameraModel: ObservableObject {
     struct State: Equatable {
         var address: WifiCamServer.Address?
         var problem: String?
-        var phone: WifiCamWire.Hello?
+        /// R47.1: every paired device, with its state (Connected / Ready / Not connected).
+        var devices: [WifiDeviceRow] = []
+        /// The picture details of the device that is live (for the status line under the QR code).
+        var liveHello: WifiCamWire.Hello?
         var sending = false
         var everConnected = false
     }
 
-    @Published private(set) var state = State() {
-        didSet {
-            if let phone = state.phone { lastName = WifiCamWire.cardName(device: phone.device, owner: CoordinatorController.ownerFirstName) }
-            // R42: the phone is one more camera in every list (`LocalDeviceResolver.availableCameras()` reads the feed).
-            PhoneCameraFeed.shared.setPhone(name: state.phone == nil ? nil : lastName)
-            if (oldValue.phone != nil) != (state.phone != nil) { onAvailabilityChange?() }
-        }
-    }
-    /// R39.1, R42: the phone connected or went (main thread): the camera lists and the slots are re-checked.
-    var onAvailabilityChange: (() -> Void)?
-    /// R39.3: the pairing sheet is open: the server listens so a phone can be added, chosen or not.
+    @Published private(set) var state = State()
+
+    /// R39.1, R42, R47: the live device changed, or a device was added or removed (main thread): the camera lists and
+    /// the slots are re-checked. Arguments: the camera id that was live, and the one that is now.
+    var onAvailabilityChange: ((_ was: String?, _ now: String?) -> Void)?
+    /// R39.3: the pairing sheet is open: the server listens so a device can be added.
     var pairing = false
-    var isPhoneConnected: Bool { state.phone != nil }
-    /// The card name of the phone that was last connected (for the line when it goes).
+    /// A device has the live socket (Ready or Connected).
+    var isPhoneConnected: Bool { liveUID != nil }
+    var liveUID: String? { WifiDeviceRules.liveUID(state.devices) }
+    func isLive(uid: String?) -> Bool { uid != nil && uid == liveUID }
+    var pairedCount: Int { state.devices.count }
+    /// The card name of the device whose state last changed (for the lines about it).
     private(set) var lastName: String?
-    /// R39.1: the connected phone as a camera source; nil when none is connected.
-    func sourceForList(owner: String) -> CameraSource? {
-        guard let phone = state.phone else { return nil }
-        return CameraSource(id: Camera2Rules.wifiPhoneUID, name: WifiCamWire.cardName(device: phone.device, owner: owner), kind: .phoneOverWiFi)
-    }
-    func provider(owner: String) -> CameraSourceProvider { WifiPhoneProvider(source: sourceForList(owner: owner)) }
-    var statusLine: String { WifiCamWire.statusLine(phone: state.phone, sending: state.sending, everConnected: state.everConnected) }
+    func name(ofUID uid: String?) -> String? { state.devices.first { $0.uid == uid }?.name }
+    func provider() -> CameraSourceProvider { WifiPhoneProvider(items: PhoneCameraFeed.shared.rows.map(\.source)) }
+    var statusLine: String { WifiCamWire.statusLine(phone: state.liveHello, sending: state.sending, everConnected: state.everConnected) }
     var isRunning: Bool { running }
 
-    private let server = WifiCamServer()
+    private let server: WifiCamServer
     private let decoder = WifiCamDecoder()
     private let sinkLock = NSLock()
     private nonisolated(unsafe) var lastPicture: TimeInterval = 0
+    private var book: WifiDeviceBook
+    private var saved: [WifiPairedDevice]
     private var running = false
     private var ticker: Timer?
+    private var stopWork: DispatchWorkItem?
+    private static let savedKey = "wifiPairedDevices"
 
     init() {
+        let devices = WifiDeviceRules.decode(UserDefaults.standard.data(forKey: Self.savedKey))
+        saved = devices
+        book = WifiDeviceBook(devices: devices)
+        server = WifiCamServer(devices: devices)
         WifiCamLog.sink = { CoordinatorController.sessionLog($0) }
         decoder.onNeedKeyframe = { [server] in server.sendKeyframeRequest() }
         decoder.onPicture = { [weak self] buffer in self?.offer(buffer) }
         server.onAddress = { [weak self] address, problem in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.state.address = address; self?.state.problem = problem } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.update { $0.address = address; $0.problem = problem } } }
         }
-        server.onPhoneConnected = { [weak self, decoder] in
-            decoder.reset()
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.state.phone = nil; self?.state.sending = false; self?.state.everConnected = true } }
-        }
+        server.onSessionStart = { [decoder] _ in decoder.reset() }
+        server.onSessionEnd = { [decoder] in decoder.reset() }
         server.onHello = { [weak self] hello in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.state.phone = hello } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.update { $0.liveHello = hello; $0.everConnected = true } } }
+        }
+        server.onBook = { [weak self] book in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.take(book) } }
         }
         server.onConfig = { [decoder] config in decoder.configure(config) }
         server.onFrame = { [decoder] header, payload in decoder.submit(header, payload) }
-        server.onPhoneGone = { [weak self, decoder] in
-            decoder.reset()
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.state.phone = nil; self?.state.sending = false } }
+        // The saved list is on screen from launch (as Not connected), before the server is even listening.
+        commit(rebuilt(State()))
+    }
+
+    // MARK: One place that publishes
+
+    /// The one way `state` changes. Order matters: the feed first, then the published value (so a subscriber that reads
+    /// the feed when it is told sees the new devices), then the log and the availability callback.
+    private func commit(_ new: State) {
+        let old = state
+        guard new != old else { return }
+        PhoneCameraFeed.shared.setRows(new.devices)
+        state = new
+        for line in WifiDeviceRules.transitions(old: old.devices, new: new.devices) { WifiCamServer.log(line) }
+        let was = WifiDeviceRules.liveUID(old.devices), now = WifiDeviceRules.liveUID(new.devices)
+        let changed = old.devices.map(\.id) != new.devices.map(\.id)
+        if let changedRow = new.devices.first(where: { r in old.devices.first { $0.id == r.id }?.link != r.link }) ?? old.devices.first(where: { r in !new.devices.contains { $0.id == r.id } }) {
+            lastName = changedRow.name
         }
+        if was != now || changed { onAvailabilityChange?(was, now) }
+    }
+
+    private func update(_ change: (inout State) -> Void) {
+        var next = state
+        change(&next)
+        commit(next)
+    }
+
+    private func rebuilt(_ base: State) -> State {
+        var next = base
+        let live = book.live != nil
+        next.sending = live && base.sending
+        if !live { next.liveHello = nil }
+        next.devices = WifiDeviceRules.rows(book: book, owner: CoordinatorController.ownerFirstName,
+                                            now: ProcessInfo.processInfo.systemUptime, sending: next.sending)
+        return next
+    }
+
+    /// The server's book changed (on the main thread): rows, saved list, state.
+    private func take(_ new: WifiDeviceBook) {
+        book = new
+        if new.devices != saved {
+            saved = new.devices
+            UserDefaults.standard.set(WifiDeviceRules.encode(new.devices), forKey: Self.savedKey)
+        }
+        commit(rebuilt(state))
     }
 
     /// A finished picture, on the decoder's queue.
@@ -94,6 +146,7 @@ final class WifiCameraModel: ObservableObject {
     }
 
     func start() {
+        stopWork?.cancel(); stopWork = nil
         guard !running else { return }
         running = true
         server.start()
@@ -102,49 +155,83 @@ final class WifiCameraModel: ObservableObject {
         }
     }
 
-    func stop(clearing relay: Camera2Relay?) {
+    /// R47.8: stopping waits a little (`WifiDeviceRules.stopGrace`) so a device that has just scanned, with the sheet
+    /// already closed, is not cut off in the middle of its hello. `recheck` runs when the wait is over.
+    func stop(clearing relay: Camera2Relay?, after delay: Double = 0, recheck: @escaping () -> Void = {}) {
         guard running else { return }
+        if delay > 0 {
+            guard stopWork == nil else { return }
+            let work = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated { self?.stopWork = nil; recheck() }
+            }
+            stopWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+            return
+        }
+        stopWork?.cancel(); stopWork = nil
         running = false
         ticker?.invalidate(); ticker = nil
         server.stop()
         decoder.reset()
-        state = State()
+        book.dropLive()
+        var next = rebuilt(state)
+        next.address = nil; next.problem = nil; next.liveHello = nil; next.sending = false
+        commit(next)
         relay?.clear()
     }
 
     func newCode() { server.newCode() }
-    /// R39.1: "Disconnect" on the phone's card: the phone is dropped (it can scan again).
-    func disconnect() { server.newCode() }
+    /// R47.6: "Disconnect" on a device's row: it is told "paused" and stays paired.
+    func disconnect(uid: String) { if let id = Camera2Rules.wifiDeviceID(fromUID: uid) { server.disconnect(deviceID: id) } }
+    /// R47.4: "Remove": forgotten here; if it is connected its page is told and stops.
+    func remove(uid: String) { if let id = Camera2Rules.wifiDeviceID(fromUID: uid) { server.remove(deviceID: id) } }
     func setInUse(_ on: Bool) { server.setInUse(on) }
 
     /// "Sending" means a picture arrived in the last two seconds.
     private func tick() {
         sinkLock.lock(); let last = lastPicture; sinkLock.unlock()
-        let sending = state.phone != nil && ProcessInfo.processInfo.systemUptime - last < 2
-        if sending != state.sending { state.sending = sending }
+        let sending = isPhoneConnected && ProcessInfo.processInfo.systemUptime - last < 2
+        if sending != state.sending {
+            var next = state
+            next.sending = sending
+            commit(rebuilt(next))
+        }
     }
 }
 
-/// R39.1: the phone as a camera-source provider (R36.1): one source while a phone is connected, none otherwise.
+extension WifiDeviceRow {
+    /// R36.1: as a camera source, with its state in a word under the name (R47.1).
+    var source: CameraSource { CameraSource(id: uid, name: name, kind: .phoneOverWiFi, detail: link.title) }
+}
+
+/// R39.1, R47.1: the paired devices as a camera-source provider (R36.1): one source each, connected or not.
 struct WifiPhoneProvider: CameraSourceProvider {
-    let source: CameraSource?
+    let items: [CameraSource]
     var kind: CameraSourceKind { .phoneOverWiFi }
-    func sources() -> [CameraSource] { source.map { [$0] } ?? [] }
+    func sources() -> [CameraSource] { items }
 }
 
 extension CoordinatorController {
 
-    /// Starts or stops the phone server. It listens while the phone is the saved second camera (so a dropped phone
-    /// can come back), while the pairing sheet is open, and while a phone is connected (its card stays).
-    /// Main thread; cheap to call again.
+    /// Starts or stops the device server. R47.3: it listens while any device is paired (so a phone can come back by itself),
+    /// while the pairing sheet is open, and while a saved camera choice points at a phone. With none of those it stops, after
+    /// a short grace (`WifiDeviceRules.stopGrace`) so a device that has just scanned is not cut off. Main thread; cheap to call
+    /// again.
     func syncWifiCamera() {
-        let run = WifiCamRules.shouldListen(saved: camera2UID, mainChoices: cameraDirectorSettings.cameraUIDs, pairing: wifiCamera.pairing, phoneConnected: wifiCamera.isPhoneConnected)
-        if run {
+        if wifiShouldListen {
             wifiCamera.setRelay(camera2Relay)
             wifiCamera.start()
         } else {
-            wifiCamera.stop(clearing: camera2Relay)
+            wifiCamera.stop(clearing: camera2Relay, after: WifiDeviceRules.stopGrace) { [weak self] in
+                guard let self, !self.wifiShouldListen else { return }
+                self.wifiCamera.stop(clearing: self.camera2Relay)
+            }
         }
+    }
+
+    private var wifiShouldListen: Bool {
+        WifiCamRules.shouldListen(saved: camera2UID, mainChoices: cameraDirectorSettings.cameraUIDs, pairing: wifiCamera.pairing,
+                                  phoneConnected: wifiCamera.isPhoneConnected, paired: wifiCamera.pairedCount)
     }
 
     /// R39.7, R42.2: tells the phone whether it is on air: the Stage films it as the main camera, or the recording or the
@@ -154,25 +241,56 @@ extension CoordinatorController {
         wifiCamera.setInUse(PhoneCameraRules.inUse(mainInUse: mainInUse, secondNeeded: secondNeeded, connected: wifiCamera.isPhoneConnected))
     }
 
-    /// R42.2: the connected phone is the main camera right now.
+    /// R42.2: the connected device is the main camera right now.
     var phoneIsMainCamera: Bool {
-        guard wifiCamera.isPhoneConnected else { return false }
-        return mainCameraUID(available: LocalDeviceResolver.availableCameras().map(\.id)) == Camera2Rules.wifiPhoneUID
+        guard let live = wifiCamera.liveUID else { return false }
+        return mainCameraUID(available: LocalDeviceResolver.availableCameras().map(\.id)) == live
     }
 
-    /// R42.4: the phone connected or went. As the main camera it falls back to the next camera while it is away (the
-    /// meeting never freezes on its last picture) and returns by itself when it reconnects; one short line each way. As
-    /// the second camera R39.1's line is said. Then the slots and the server are re-checked.
-    func phoneAvailabilityChanged() {
-        let connected = wifiCamera.isPhoneConnected
+    /// R47.4: "Remove this phone": it is forgotten, leaves any slot (the main camera falls back per R42.4, the second
+    /// camera becomes none), and its page is told and stops.
+    func removeWifiDevice(uid: String) {
+        let name = wifiCamera.name(ofUID: uid) ?? "The phone"
+        var settings = cameraDirectorSettings
+        if settings.cameraUIDs.contains(uid) { settings.cameraUIDs.removeAll { $0 == uid }; cameraDirectorSettings = settings }
+        if camera2UID == uid { camera2UID = "" }
+        wifiCamera.remove(uid: uid)
+        log("\(name) removed. It leaves the camera list and any slot it had.")
+        if stage != nil { applyCameraStateLive() }
+        syncCamera2()
+    }
+
+    /// R47.6: "Disconnect": the device is paused (it stays paired and can connect again when its person taps Start).
+    func disconnectWifiDevice(uid: String) { wifiCamera.disconnect(uid: uid) }
+
+    /// R47.8: a camera choice saved by an older build (one phone, one id) moves to the device that is there.
+    private func migrateLegacyPhoneChoice() {
+        let rows = wifiCamera.state.devices
+        guard !rows.isEmpty else { return }
+        let devices = rows.map { WifiPairedDevice(id: $0.id, device: "", kind: $0.kind) }
+        if camera2UID == Camera2Rules.wifiPhoneUID { camera2UID = WifiDeviceRules.migratedUID(camera2UID, rows: rows, devices: devices) }
+        if cameraDirectorSettings.cameraUIDs.contains(Camera2Rules.wifiPhoneUID) {
+            var settings = cameraDirectorSettings
+            settings.cameraUIDs = settings.cameraUIDs.map { WifiDeviceRules.migratedUID($0, rows: rows, devices: devices) }
+            cameraDirectorSettings = settings
+        }
+    }
+
+    /// R42.4, R47: the live device changed, or one was added or removed. As the main camera it falls back to the next camera
+    /// while it is away (the meeting never freezes on its last picture) and returns by itself when it reconnects; one short
+    /// line each way. As the second camera R39.1's line is said. Then the slots and the server are re-checked.
+    func phoneAvailabilityChanged(was: String?, now: String?) {
+        migrateLegacyPhoneChoice()
         let name = wifiCamera.lastName ?? "The phone"
-        if !connected, Camera2Rules.isWifiPhone(camera2UID) {
+        let second = camera2UID
+        if was != now, Camera2Rules.isWifiPhone(second), was == second, now != second {
             let note = WifiCamRules.lostLine(name: name)
             cameraSlotNotice = note
             log(note)
         }
-        let change = PhoneCameraRules.mainChange(phoneIsSavedMain: PhoneCameraRules.isSavedMain(cameraDirectorSettings.cameraUIDs),
-                                                 wasConnected: !connected, isConnected: connected)
+        let savedMain = cameraDirectorSettings.cameraUIDs.first
+        let change = PhoneCameraRules.mainChange(phoneIsSavedMain: Camera2Rules.isWifiPhone(savedMain),
+                                                 wasConnected: was != nil && was == savedMain, isConnected: now != nil && now == savedMain)
         if change != .none {
             let note = change == .lost
                 ? PhoneCameraRules.lostMainLine(phoneName: name, fallbackName: mainCameraUID(available: LocalDeviceResolver.availableCameras().map(\.id)).flatMap { LocalDeviceResolver.cameraName(uid: $0) })

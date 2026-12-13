@@ -13,13 +13,14 @@ final class MeetingViewFlagTests: XCTestCase {
         XCTAssertEqual(entries.first?.title, "Meeting window")
     }
 
-    func testOnOffersTheWindowAndAllNineViews() {
+    func testOnOffersTheWindowAndEightViews() {
+        // Layouts-builder R51: Spotlight person is no longer offered; the view still exists (the View menu).
         let entries = MeetingViewPieces.addEntries(viewsEnabled: true)
         XCTAssertEqual(MeetingView.allCases.count, 9)
-        XCTAssertEqual(entries.count, 1 + 9)
-        XCTAssertEqual(entries.compactMap { $0.kind.view }, MeetingView.allCases)
+        XCTAssertEqual(entries.count, 1 + 8)
+        XCTAssertEqual(entries.compactMap { $0.kind.view }, MeetingView.allCases.filter { $0 != .spotlight })
         XCTAssertEqual(entries.map(\.title), ["Meeting window", "Active speaker", "Gallery", "Multi-speaker", "Speaker + strip",
-                                              "Self view", "People list", "Shared screen", "Spotlight person", "Hands up"])
+                                              "Self view", "Participants", "Shared screen", "Hands up"])
     }
 
     func testFlagReadsTheOverrideThenTheDefaultWhichIsOn() {

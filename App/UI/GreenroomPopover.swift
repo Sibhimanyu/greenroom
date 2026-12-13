@@ -155,6 +155,8 @@ private final class PopoverController {
     /// the content does, never while scrolling).
     private var reported = CGSize.zero
     private var measurePending = false
+    /// The person has scrolled or pressed a key in this popup; until then it is held at its top.
+    private var userMoved = false
     private var monitors: [Any] = []
     private var observers: [(center: NotificationCenter, token: NSObjectProtocol)] = []
     private var shown = false
@@ -198,6 +200,7 @@ private final class PopoverController {
         anchor = view
         anchorWindow = window
         shown = false
+        userMoved = false
         ideal = .zero
         reported = .zero
 
@@ -399,9 +402,11 @@ private final class PopoverController {
     private func keepScrollInRange(_ scroll: NSScrollView, top: Bool) {
         let clip = scroll.contentView
         guard let document = scroll.documentView else { return }
-        let minY = -Self.inset
-        let maxY = max(minY, document.frame.height + Self.inset - clip.bounds.height)
-        let y = top ? minY : min(max(clip.bounds.origin.y, minY), maxY)
+        // Until the person scrolls or arrows, the top stays put: a focus scroll or a resize while it
+        // opened must never leave the first row cut off (layouts-builder R51.4).
+        let y = PopoverPlacement.scrollY(current: clip.bounds.origin.y, pinnedToTop: top || !userMoved,
+                                         topInset: Self.inset, documentHeight: document.frame.height,
+                                         clipHeight: clip.bounds.height)
         if abs(y - clip.bounds.origin.y) > 0.5 || top {
             clip.scroll(to: NSPoint(x: 0, y: y))
             scroll.reflectScrolledClipView(clip)
@@ -438,11 +443,21 @@ private final class PopoverController {
             return event
         }) { monitors.append(local) }
         if let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
-            guard event.keyCode == 53, let self, self.panel != nil else { return event }
+            guard let self, self.panel != nil else { return event }
+            guard event.keyCode == 53 else { self.userMoved = true; return event }
             MainActor.assumeIsolated { self.closeCurrent(reason: .user) }
             return nil
         }) { monitors.append(local) }
 
+        if let wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
+            MainActor.assumeIsolated { if event.window === self?.panel { self?.userMoved = true } }
+            return event
+        }) { monitors.append(wheel) }
+        if let scroll {
+            observers.append((NotificationCenter.default, NotificationCenter.default.addObserver(
+                forName: NSScrollView.willStartLiveScrollNotification, object: scroll, queue: .main
+            ) { [weak self] _ in MainActor.assumeIsolated { self?.userMoved = true } }))
+        }
         let space = NSWorkspace.shared.notificationCenter
         observers.append((space, space.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main

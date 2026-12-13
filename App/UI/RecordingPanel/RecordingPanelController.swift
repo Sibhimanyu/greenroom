@@ -273,6 +273,20 @@ final class RecordingPanelController {
         startFeeding()
     }
 
+    /// The floating panel's frame while it is up (the workspace engine reads it to tell a moved window).
+    var floatingFrame: CGRect? { isOpen ? panel?.frame : nil }
+
+    /// A workspace places the panel (layouts-builder R51): opens at the rectangle's top left. The panel's
+    /// width is its own (`RecordingPanelView.width`); its height is the rectangle's, never past the screen.
+    func show(takeKey: Bool = true, at frame: NSRect) {
+        guard coordinator != nil else { return }
+        show(takeKey: takeKey)   // makes the panel, then caps its height to the screen
+        guard let panel else { return }
+        let visible = NSScreen.screens.first { $0.frame.intersects(frame) }?.visibleFrame.height ?? frame.height
+        let height = min(frame.height, RecordingPanelRules.floatingHeight(needed: fullHeight, visibleHeight: visible))
+        panel.setFrame(NSRect(x: frame.minX, y: frame.maxY - height, width: RecordingPanelView.width, height: height), display: true)
+    }
+
     func close() {
         panel?.orderOut(nil)
         if !sideOpen && !poppedOpen { stopFeeding() }

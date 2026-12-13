@@ -858,7 +858,7 @@ struct LayoutPageContent: View {
             if hasMeeting, view == .gallery || view == .speakerStrip { return "The Meeting window already has a \(view == .gallery ? "gallery" : "speaker with strip"). Remove it first." }
             if view == .speakerStrip { return "Speaker + strip already shows the active speaker. Remove the Active speaker view first." }
             return "Speaker + strip already shows the active speaker. Remove it first."
-        case .chat: return "Already in this workspace"
+        case .chat, .recordingPanel: return "Already in this workspace"
         case .roomScreen:
             return RoomScreenRules.blockReason(slot: slot, existing: version.map(\.kind), hasSecondDisplay: template.twoDisplays != nil)
         case let .app(app):
@@ -893,7 +893,7 @@ struct LayoutPageContent: View {
 
     private func sameKind(_ a: LayoutPiece.Kind, _ b: LayoutPiece.Kind) -> Bool {
         switch (a, b) {
-        case (.meeting, .meeting), (.chat, .chat), (.roomScreen, .roomScreen): return true
+        case (.meeting, .meeting), (.chat, .chat), (.roomScreen, .roomScreen), (.recordingPanel, .recordingPanel): return true
         case let (.app(x), .app(y)): return x.bundleID == y.bundleID
         case let (.view(x, _), .view(y, _)): return x == y
         default: return false
@@ -937,6 +937,8 @@ struct LayoutPageContent: View {
                                    comingLater: !MeetingViewPieces.enabled)
         case .chat:
             return LayoutPieceLook(name: "Chat", icon: nil, symbol: "bubble.left.and.bubble.right.fill")
+        case .recordingPanel:
+            return LayoutPieceLook(name: WindowListRules.recordingPanelTitle, icon: nil, symbol: WindowListRules.recordingPanelSymbol)
         case .roomScreen:
             return LayoutPieceLook(name: RoomScreenRules.title, icon: nil, symbol: RoomScreenRules.symbol)
         case let .app(app):
@@ -995,7 +997,7 @@ struct LayoutPageContent: View {
                 case let .view(_, hidden): viewControls(piece, view: piece.kind.view ?? .gallery, hidden: hidden)
                 case .roomScreen:
                     EmptyView()
-                case .chat:
+                case .chat, .recordingPanel:
                     // Nothing at rest (R35.2): the header, and the tooltip says what it is.
                     EmptyView()
                 }

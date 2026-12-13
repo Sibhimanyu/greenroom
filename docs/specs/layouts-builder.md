@@ -729,6 +729,28 @@ with what the meeting sees or what is recorded.
   `LayoutCameraStateTests`, `LayoutMigrationTests`, `OneArrangementModelTests`, `LayoutKeyRulesTests`, `HomeTilePanelRulesTests`.
   Render: `scripts/render/layouts.sh` (`18-one-display`, `2-with-second`, `19-one-display-empty`, `17-add-panel`); not tried live.
 
+**R51. The window list (owner, 2026-12-13).** "The Greenroom windows we can use are losing some and having some unwanted stuff: the
+recording control panel is missing, participants is missing, but instead we have things like Spotlight person. Everything else seems fine."
+- R51.1 **Participants.** The `people` view (saved id unchanged) is titled "Participants", subtitle "Everyone in the meeting, with actions",
+  in the Add panel, the canvas and the inspector (`MeetingView.title`, `blurb`). The in-meeting View menu reads the same enum, so it says
+  "Participants" too.
+- R51.2 **No Spotlight person in Add a window.** `MeetingViewPieces.addEntries` leaves `.spotlight` out. The view itself, its window and
+  the in-meeting View menu's entry are untouched (same enum, offered there as before).
+- R51.3 **Migration of a saved Spotlight.** A saved Spotlight piece becomes the Active speaker (same id, rectangle and Starts hidden) when
+  `LayoutTemplate` decodes (`retiringSpotlight`, both displays count as one version). If the version already has an Active speaker or a
+  Speaker + strip (a second one is not allowed), that piece stays a Spotlight and keeps working; it is only never offered again. The
+  next save writes the result. No window is lost.
+- R51.4 **Recording panel.** A placeable window, "Recording panel", subtitle "What is recorded, the scenes, Cut", symbol `film` (Home's
+  Recording tile). Kind `recordingPanel`; one per workspace, either display; no inspector rows; never in the picture. At Start (and on the
+  same passes as the chat: switch, Snap Back, display change) the panel opens as its own window at the rectangle's top left, 440 pt wide
+  (its own width), the rectangle's height capped to the screen. One the owner moved stays. If the panel is already in the Meeting window's
+  side column or popped out, nothing opens (no second copy), and Greenroom never closes it. Default size 3 x 8 cells, minimum 360 x 400 pt.
+- R51.5 **The Add panel's first row.** The pop-up is held at its very top until the person scrolls, types or arrows (`PopoverPlacement.scrollY`),
+  so its first row is never cut off. Short on room (small Settings window), the rest scrolls below.
+- R51.6 Not touched: the Room screen piece (being renamed Projector elsewhere) and the display / slot model.
+- R51.7 Tests: `WindowListTests`, `MeetingViewFlagTests`, `PopoverPlacementTests`, `ShareVisibilityTruthTests`. Render:
+  `scripts/render/layouts.sh` (`17-add-panel`, `23-recording-panel`); the pop-up scroll and the real Start placement are **not tried live**.
+
 ## Guarantees
 
 - **One truth.** (R50: the 📡 badge and Preview: Everyone no longer exist in Workspaces.) The 👁 eye, the camera cards and the
@@ -814,6 +836,7 @@ with what the meeting sees or what is recorded.
 | P14 Preview: Everyone is the real picture | R37 | built | 58fd53b, fdebb5a (review fixes: this commit) |
 | P15 Three built-ins; strip fade; wider second-display strip (Q28) | R39 to R42, R29.3 | built | this commit |
 | P16 Workspaces only tile windows: no camera, no share, a labelled Add a window (owner, 2026-12-13) | R50 | built 2026-12-13, check.sh green, rendered off screen; **not tried live** | this commit |
+| P17 The window list: Participants, no Spotlight, Recording panel, Add panel top row (owner, 2026-12-13) | R51 | built 2026-12-13, check.sh green, rendered off screen; **not tried live** | this commit |
 
 ## Known gaps
 

@@ -1922,6 +1922,8 @@ final class CoordinatorController: ObservableObject {
         observeCameraDevices()   // R36: a camera that goes or comes back is seen at once
         // R39.1: a phone that connects is one more camera; one that goes while it is the second camera says so once.
         wifiCamera.onAvailabilityChange = { [weak self] was, now in self?.phoneAvailabilityChanged(was: was, now: now) }
+        wifiCamera.onMerge = { [weak self] merge in self?.wifiDeviceMerged(merge) }   // R57.1
+        mergeDuplicateWifiDevicesOnce()   // R57.1
         // Own-apps credentials are in but no identity is stored yet: ask once, in the background.
         if zoomAccount == nil && ownS2SComplete && !zoomUser.isSignedIn {
             Task { @MainActor [weak self] in self?.refreshZoomAccount() }
@@ -2229,8 +2231,41 @@ final class CoordinatorController: ObservableObject {
         }
     }
 
+    /// R57.2: the Stage's first camera has had no picture for `CameraPictureRules.silentCardAfter`: Home's live preview then
+    /// shows the calm "no camera" card instead of black.
+    @Published private(set) var firstCameraSilent = false
+    private var firstCameraSilentSince: Date?
+    /// The name of the camera the Stage films first (a phone's card name, else the Mac camera's).
+    var firstStageCameraName: String? {
+        guard let uid = makeStageConfiguration().cameraUIDs.first else { return nil }
+        return wifiCamera.name(ofUID: uid) ?? LocalDeviceResolver.cameraName(uid: uid)
+    }
+    private func updateFirstCameraSilence(_ live: Bool?) {
+        if live == false {
+            if firstCameraSilentSince == nil {
+                firstCameraSilentSince = Date()
+                DispatchQueue.main.asyncAfter(deadline: .now() + CameraPictureRules.silentCardAfter) { [weak self] in
+                    MainActor.assumeIsolated { self?.updateFirstCameraSilence(self?.firstCameraSilentSince == nil ? nil : false) }
+                }
+            }
+            let silentFor = firstCameraSilentSince.map { Date().timeIntervalSince($0) } ?? 0
+            if CameraPictureRules.previewShowsCard(firstCameraPicture: false, silentFor: silentFor), !firstCameraSilent {
+                firstCameraSilent = true
+                let name = firstStageCameraName ?? "the first camera"
+                log("Home's preview: \(name) has sent no picture for \(Int(silentFor)) s, so the preview shows the camera card, not black. The picture uses the second camera alone while it has one.")
+            }
+        } else {
+            firstCameraSilentSince = nil
+            if firstCameraSilent {
+                firstCameraSilent = false
+                log("Home's preview: the first camera is sending a picture again.")
+            }
+        }
+    }
+
     private var lastCameraLive: Bool?
     private func camerasLiveChanged(_ live: [Bool]) {
+        updateFirstCameraSilence(live.first)
         guard phase.isSceneFullyLive, let first = live.first else { return }
         defer { lastCameraLive = first }
         guard lastCameraLive != first else { return }

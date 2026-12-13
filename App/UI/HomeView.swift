@@ -532,6 +532,14 @@ struct HomeView: View {
                 if board.isLiveStage {
                     // R25.3: My stage is the Stage picture, as before.
                     CroppedLivePicture(feed: coordinator.shapePreview, crop: previewCrop)
+                    // R57.2: the first camera sends nothing (a phone that is open but silent): the calm card, never black.
+                    if coordinator.firstCameraSilent, previewCamera == .live {
+                        GeometryReader { geo in
+                            PreviewCardFace(title: NSFullUserName().split(separator: " ").first.map(String.init) ?? "You",
+                                            note: CameraPictureRules.previewCardNote(cameraName: coordinator.firstStageCameraName), size: geo.size)
+                        }
+                        .transition(.opacity)
+                    }
                     if board.showsOutlines { layoutOverlay }
                 } else {
                     PreviewBoardView(board: board, camera: modeFeeds.camera, screen: modeFeeds.screen,

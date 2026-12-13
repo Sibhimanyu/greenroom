@@ -71,4 +71,31 @@ final class CameraPictureRulesTests: XCTestCase {
         XCTAssertFalse(CameraPictureRules.panelSummary(recordMode: true).contains("meeting"))
         XCTAssertTrue(CameraPictureRules.panelSummary(recordMode: false).contains("meeting"))
     }
+
+    // MARK: What to draw (R57.2)
+
+    // Spec: studio-recording R57.2
+    func testThePictureIsNeverBlackWhileAnyChosenCameraHasAPicture() {
+        let two = CameraArrangement.sideBySide
+        XCTAssertEqual(R.pane(arrangement: two, firstHasPicture: true, secondHasPicture: true), .both(two))
+        XCTAssertEqual(R.pane(arrangement: two, firstHasPicture: false, secondHasPicture: true), .secondOnly, "a silent phone first: the second alone")
+        XCTAssertEqual(R.pane(arrangement: two, firstHasPicture: true, secondHasPicture: false), .firstOnly)
+        XCTAssertEqual(R.pane(arrangement: nil, firstHasPicture: true, secondHasPicture: false), .firstOnly)
+        XCTAssertEqual(R.pane(arrangement: nil, firstHasPicture: true, secondHasPicture: true), .firstOnly, "One ignores the second")
+    }
+
+    // Spec: studio-recording R57.2, R54.3
+    func testWithNoPictureAtAllItIsTheCalmCardNeverBlack() {
+        XCTAssertEqual(R.pane(arrangement: .corner, firstHasPicture: false, secondHasPicture: false), .noCamera)
+        XCTAssertEqual(R.pane(arrangement: nil, firstHasPicture: false, secondHasPicture: false), .noCamera)
+    }
+
+    // Spec: studio-recording R57.2
+    func testHomesPreviewShowsTheCardOnlyAfterTheFirstCameraHasBeenSilentAWhile() {
+        XCTAssertFalse(R.previewShowsCard(firstCameraPicture: false, silentFor: 0.5), "a camera's first picture takes a moment")
+        XCTAssertTrue(R.previewShowsCard(firstCameraPicture: false, silentFor: R.silentCardAfter))
+        XCTAssertFalse(R.previewShowsCard(firstCameraPicture: true, silentFor: 60))
+        XCTAssertFalse(R.previewShowsCard(firstCameraPicture: nil, silentFor: 60), "no camera chosen is not a silent camera")
+        XCTAssertEqual(R.previewCardNote(cameraName: "Sibhi\u{2019}s iPhone (Wi-Fi)"), "No picture from Sibhi\u{2019}s iPhone (Wi-Fi) yet.")
+    }
 }

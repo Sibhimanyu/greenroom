@@ -311,4 +311,73 @@ final class WifiDeviceRulesTests: XCTestCase {
         XCTAssertEqual(WifiDeviceRules.removeMenuTitle(kind: .browser), "Remove this browser\u{2026}")
         XCTAssertTrue(WifiDeviceRules.removeConfirmTitle(name: "iPhone").contains("iPhone"))
     }
+
+    // MARK: One phone, paired twice (R57.1)
+
+    private func dev(_ id: String, seen: Double = 0, label: String = "iPhone", kind: WifiDeviceKind = .phone) -> WifiPairedDevice {
+        WifiPairedDevice(id: id, device: label, kind: kind, lastSeen: seen)
+    }
+
+    // Spec: studio-recording R57.1
+    func testNewPairingFromTheSameLabelReplacesAnEntryThatIsNotConnected() {
+        var b = WifiDeviceBook(devices: [dev("OLD", seen: 5)])
+        let a = b.hello(conn: 1, id: "NEW", device: "iPhone", kind: .phone, tokenOK: true, now: 0, wall: 9)
+        XCTAssertEqual(a, .accepted(fresh: true, replacing: nil))
+        XCTAssertEqual(b.devices.map(\.id), ["NEW"], "one phone, one entry")
+        XCTAssertEqual(b.lastMerge, .init(oldID: "OLD", newID: "NEW", device: "iPhone"))
+        let rows = WifiDeviceRules.rows(book: b, owner: "Sibhi", now: 0, sending: false)
+        XCTAssertFalse(rows[0].name.contains("(2)"))
+    }
+
+    // Spec: studio-recording R57.1
+    func testTwoPhonesThatAreBothConnectedStayDistinct() {
+        var b = WifiDeviceBook(devices: [dev("A")])
+        _ = b.hello(conn: 1, id: "A", device: "iPhone", kind: .phone, tokenOK: false, now: 0)   // A is live
+        _ = b.hello(conn: 2, id: "B", device: "iPhone", kind: .phone, tokenOK: true, now: 1)
+        XCTAssertEqual(Set(b.devices.map(\.id)), ["A", "B"])
+        XCTAssertNil(b.lastMerge)
+    }
+
+    // Spec: studio-recording R57.1
+    func testADifferentLabelOrKindIsNeverMerged() {
+        var b = WifiDeviceBook(devices: [dev("A", label: "Android"), dev("C", label: "Chrome", kind: .browser)])
+        _ = b.hello(conn: 1, id: "B", device: "iPhone", kind: .phone, tokenOK: true, now: 0)
+        XCTAssertEqual(b.devices.count, 3)
+        XCTAssertNil(b.lastMerge)
+    }
+
+    // Spec: studio-recording R57.1
+    func testKnownIdAndRefusedPairingsNeverMerge() {
+        var b = WifiDeviceBook(devices: [dev("A"), dev("B")])
+        _ = b.hello(conn: 1, id: "A", device: "iPhone", kind: .phone, tokenOK: false, now: 0)
+        XCTAssertNil(b.lastMerge, "a known id is just a hello")
+        XCTAssertEqual(b.hello(conn: 2, id: "Z", device: "iPhone", kind: .phone, tokenOK: false, now: 1), .notPaired)
+        XCTAssertEqual(b.devices.count, 2, "no code, no merge")
+    }
+
+    // Spec: studio-recording R57.1
+    func testCleanupKeepsTheEntryASlotUsesAndDropsTheOlderOne() {
+        // The owner's list: two "iPhone" entries, the newer one in the First slot.
+        let list = [dev("e8ef", seen: 1797160839), dev("d3be", seen: 1797166026)]
+        let r = WifiDeviceRules.mergeDuplicates(list, slotIDs: ["d3be"])
+        XCTAssertEqual(r.devices.map(\.id), ["d3be"])
+        XCTAssertEqual(r.merged.map(\.old), ["e8ef"])
+        XCTAssertEqual(r.merged.map(\.keeper), ["d3be"])
+    }
+
+    // Spec: studio-recording R57.1
+    func testCleanupWithNoSlotKeepsTheMostRecentAndNeverTouchesTwoSlottedPhones() {
+        XCTAssertEqual(WifiDeviceRules.mergeDuplicates([dev("a", seen: 1), dev("b", seen: 2)], slotIDs: []).devices.map(\.id), ["b"])
+        let two = WifiDeviceRules.mergeDuplicates([dev("a", seen: 1), dev("b", seen: 2)], slotIDs: ["a", "b"])
+        XCTAssertEqual(two.devices.map(\.id), ["a", "b"], "two phones, one in each slot, stay two")
+        XCTAssertTrue(two.merged.isEmpty)
+        let older = WifiDeviceRules.mergeDuplicates([dev("a", seen: 1), dev("b", seen: 2)], slotIDs: ["a"])
+        XCTAssertEqual(older.devices.map(\.id), ["a", "b"], "a newer unslotted entry is not dropped over an older slotted one")
+    }
+
+    // Spec: studio-recording R57.1
+    func testCleanupLeavesDifferentLabelsAndSingletonsAlone() {
+        let list = [dev("a", seen: 1), dev("b", seen: 2, label: "Android"), dev("c", seen: 3, label: "Chrome", kind: .browser)]
+        XCTAssertEqual(WifiDeviceRules.mergeDuplicates(list, slotIDs: []).devices, list)
+    }
 }

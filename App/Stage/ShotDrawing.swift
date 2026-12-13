@@ -124,8 +124,16 @@ final class ShotDrawing {
     /// chosen arrangement. A second camera with no fresh frame leaves the first alone.
     private func cameraPicture(_ snap: Inputs) -> CIImage? {
         let first = snap.layers?.cameraLook ?? snap.layers?.camera.map { CIImage(cvPixelBuffer: $0) }
-        guard let arrangement = snap.arrangement, let two = snap.camera2.map({ CIImage(cvPixelBuffer: $0) }) else { return first }
-        return CameraPictureDrawing.twoCameras(first: first, second: two, arrangement: arrangement, size: DirectorRules.programSize)
+        let two = snap.camera2.map { CIImage(cvPixelBuffer: $0) }
+        // R57.2: one pure decision (never black: no picture at all is nil here and the caller draws the card).
+        switch CameraPictureRules.pane(arrangement: snap.arrangement, firstHasPicture: first != nil, secondHasPicture: two != nil) {
+        case .noCamera: return nil
+        case .firstOnly: return first
+        case .both(let arrangement):
+            return CameraPictureDrawing.twoCameras(first: first, second: two!, arrangement: arrangement, size: DirectorRules.programSize)
+        case .secondOnly:
+            return CameraPictureDrawing.twoCameras(first: nil, second: two!, arrangement: snap.arrangement ?? .sideBySide, size: DirectorRules.programSize)
+        }
     }
 
     /// A people frame as a drawable picture. Core Image cannot read planar I420, so it is converted

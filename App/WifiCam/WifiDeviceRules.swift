@@ -72,6 +72,14 @@ struct WifiDeviceBook: Equatable {
     /// Removed this run: a page that comes back without the code is told so instead of "not paired" (R47.4).
     private(set) var removed: Set<String> = []
     private(set) var live: Live?
+    /// R57.1: set by the last `hello` when a NEW pairing replaced an older entry of the same device (same label, not connected).
+    private(set) var lastMerge: Merge?
+
+    struct Merge: Equatable {
+        var oldID: String
+        var newID: String
+        var device: String
+    }
 
     init(devices: [WifiPairedDevice] = []) { self.devices = devices }
 
@@ -91,11 +99,20 @@ struct WifiDeviceBook: Equatable {
     mutating func hello(conn: Int, id: String?, device: String, kind: WifiDeviceKind, tokenOK: Bool, now: Double,
                         wall: Double = Date().timeIntervalSince1970) -> Admission {
         let did = (id?.isEmpty == false ? id : nil) ?? WifiDeviceRules.legacyID(device: device)
+        lastMerge = nil
         if let at = devices.firstIndex(where: { $0.id == did }) {
             devices[at].device = device; devices[at].kind = kind; devices[at].lastSeen = wall
         } else {
             guard tokenOK else { return removed.contains(did) ? .removed : .notPaired }
-            devices.append(WifiPairedDevice(id: did, device: device, kind: kind, lastSeen: wall))
+            let fresh = WifiPairedDevice(id: did, device: device, kind: kind, lastSeen: wall)
+            // R57.1: the same phone with a page that lost its id (another browser, a cleared site, a private tab) is not a
+            // second phone: it takes the place of the entry with the same label that is not connected now.
+            if let old = devices.firstIndex(where: { $0.device == device && $0.kind == kind && $0.id != did && live?.deviceID != $0.id }) {
+                lastMerge = Merge(oldID: devices[old].id, newID: did, device: device)
+                devices[old] = fresh
+            } else {
+                devices.append(fresh)
+            }
             removed.remove(did)
         }
         if let current = live, current.conn == conn {
@@ -266,6 +283,41 @@ enum WifiDeviceRules {
     /// The pairing sheet closes by itself when a device is added while it is open (R39.3, R47.1).
     static func addedWhileOpen(idsAtOpen: Set<String>, idsNow: [String]) -> Bool {
         idsNow.contains { !idsAtOpen.contains($0) }
+    }
+
+    // MARK: One phone, paired twice (R57.1)
+
+    /// What the one-time cleanup decided about the saved list.
+    struct DuplicateCleanup: Equatable {
+        var devices: [WifiPairedDevice]
+        /// The ids dropped, with the id that stays in their place.
+        var merged: [(old: String, keeper: String, device: String)]
+        static func == (a: DuplicateCleanup, b: DuplicateCleanup) -> Bool {
+            a.devices == b.devices && a.merged.map { [$0.old, $0.keeper, $0.device] } == b.merged.map { [$0.old, $0.keeper, $0.device] }
+        }
+    }
+
+    /// R57.1: the same label and kind more than once is one phone paired twice. In each such group the entries a slot uses stay;
+    /// with none in a slot the most recently seen stays. Any other entry that is OLDER than the one that stays goes. Entries
+    /// that are in a slot are never touched (two real phones in two slots stay two).
+    static func mergeDuplicates(_ devices: [WifiPairedDevice], slotIDs: Set<String>) -> DuplicateCleanup {
+        var drop = Set<String>(); var merged: [(old: String, keeper: String, device: String)] = []
+        var groups: [String: [WifiPairedDevice]] = [:]
+        for d in devices { groups["\(d.kind.rawValue)|\(d.device)", default: []].append(d) }
+        for (_, g) in groups where g.count > 1 {
+            let slotted = g.filter { slotIDs.contains($0.id) }
+            let keepers = slotted.isEmpty ? [g.max { $0.lastSeen < $1.lastSeen }!] : slotted
+            let keeper = keepers.max { $0.lastSeen < $1.lastSeen }!
+            for d in g where !keepers.contains(where: { $0.id == d.id }) && d.lastSeen <= keeper.lastSeen {
+                drop.insert(d.id); merged.append((d.id, keeper.id, d.device))
+            }
+        }
+        return DuplicateCleanup(devices: devices.filter { !drop.contains($0.id) }, merged: merged)
+    }
+
+    /// R57.1: the log line for a merge.
+    static func mergeLine(device: String, oldID: String, newID: String) -> String {
+        "\(device) paired again with a new page id: it replaces the earlier one (\(oldID.prefix(8)) -> \(newID.prefix(8))) and keeps its camera slots"
     }
 
     // MARK: Saving

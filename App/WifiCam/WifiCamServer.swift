@@ -34,6 +34,8 @@ final class WifiCamServer {
     /// A device became the live one (its picture details), and when it stops being it: the decoder starts over.
     var onSessionStart: ((WifiCamWire.Hello) -> Void)?
     var onHello: ((WifiCamWire.Hello) -> Void)?
+    /// R57.1: a new pairing replaced an older entry of the same device: its slots move to the new id.
+    var onMerge: ((WifiDeviceBook.Merge) -> Void)?
     var onSessionEnd: (() -> Void)?
     var onConfig: ((WifiCamWire.Config) -> Void)?
     var onFrame: ((WifiCamWire.FrameHeader, Data) -> Void)?
@@ -377,7 +379,11 @@ final class WifiCamServer {
             Self.log("\(h.device) waits: \(other) is the camera right now")
             c.sendText(WifiCamWire.busyMessage(macName: macName, other: other)); c.close(code: 4002, reason: "busy")
         }
-        if book.devices.count > pairedBefore {
+        if let merge = book.lastMerge {
+            Self.log(WifiDeviceRules.mergeLine(device: merge.device, oldID: merge.oldID, newID: merge.newID))
+            onMerge?(merge)
+        }
+        if book.devices.count > pairedBefore || book.lastMerge != nil {
             // R47.4: the code pairs one device and is replaced, so a photographed QR is of no use.
             token = WifiCamWire.makeToken()
             if running, let a = address() { onAddress?(a, nil) }

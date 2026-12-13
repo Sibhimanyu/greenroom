@@ -51,12 +51,21 @@
     : /Edg\//.test(ua) ? "Edge" : /Firefox\//.test(ua) ? "Firefox" : /Chrome\//.test(ua) ? "Chrome" : /Safari\//.test(ua) ? "Safari" : "Browser";
 
   // R47.1: this page's own id, kept in localStorage so the Mac remembers it. A page that cannot store it uses one for this visit.
+  // R57.1: a cookie keeps the id too (the same host, any port), for the days a browser clears script storage but not cookies.
+  let idSource = "new", identityNoted = false;
   function deviceId() {
     const key = "greenroomDeviceId";
-    try { const known = localStorage.getItem(key); if (known) return known; } catch (_) {}
-    let id;
-    try { id = crypto.randomUUID(); } catch (_) { id = Array.from({ length: 16 }, () => Math.floor(Math.random() * 256).toString(16).padStart(2, "0")).join(""); }
+    let known = "";
+    try { known = localStorage.getItem(key) || ""; if (known) idSource = "storage"; } catch (_) {}
+    if (!known) {
+      try { const m = document.cookie.match(/(?:^|; )greenroomDeviceId=([^;]+)/); if (m) { known = decodeURIComponent(m[1]); idSource = "cookie"; } } catch (_) {}
+    }
+    let id = known;
+    if (!id) {
+      try { id = crypto.randomUUID(); } catch (_) { id = Array.from({ length: 16 }, () => Math.floor(Math.random() * 256).toString(16).padStart(2, "0")).join(""); }
+    }
     try { localStorage.setItem(key, id); } catch (_) {}
+    try { document.cookie = key + "=" + encodeURIComponent(id) + "; max-age=34560000; path=/; SameSite=Lax; Secure"; } catch (_) {}
     return id;
   }
   const myId = deviceId();
@@ -379,6 +388,7 @@
 
       openedAt = Date.now(); lastMacMsg = openedAt;
       sendHello();
+      if (!identityNoted) { identityNoted = true; note("page identity: origin " + location.origin + ", id " + myId.slice(0, 8) + " from " + idSource + ", " + (ua.match(/(CriOS|FxiOS|EdgiOS|Version)\/[\d.]+/) || ["browser"])[0]); }
       if (lastClose) { note("previous socket closed: code " + lastClose.code + " \"" + lastClose.reason + "\" clean=" + lastClose.clean + " after " + lastClose.secs + " s"); lastClose = null; }
       notesQueue.splice(0).forEach((m) => { try { sock.send(m); } catch (_) {} });
       clearInterval(pingTimer);

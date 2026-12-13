@@ -133,6 +133,40 @@ enum CameraPictureRules {
         return age <= staleAfter
     }
 
+    // MARK: What to draw (R57.2)
+
+    /// R57.2: what the camera picture draws, given which cameras have a fresh picture. Never black: with no picture at all it is
+    /// the calm "no camera" card (R54.3).
+    enum Pane: Equatable {
+        case both(CameraArrangement)
+        case firstOnly
+        /// The first camera has no picture (a phone that is open but silent): the second fills the picture alone (R49.1).
+        case secondOnly
+        case noCamera
+    }
+
+    /// `arrangement` is nil for One (or Auto-switch, which the Stage already cuts into one camera).
+    static func pane(arrangement: CameraArrangement?, firstHasPicture: Bool, secondHasPicture: Bool) -> Pane {
+        guard let arrangement else { return firstHasPicture ? .firstOnly : .noCamera }
+        switch (firstHasPicture, secondHasPicture) {
+        case (true, true): return .both(arrangement)
+        case (true, false): return .firstOnly
+        case (false, true): return .secondOnly
+        case (false, false): return .noCamera
+        }
+    }
+
+    /// R57.2: Home's live preview (the Stage's own picture, which films the first camera only) shows the calm card instead of
+    /// black once the first camera has been silent this long. A camera's first picture takes a moment, so it is not at once.
+    static let silentCardAfter: TimeInterval = 2.5
+    static func previewShowsCard(firstCameraPicture: Bool?, silentFor: TimeInterval) -> Bool {
+        firstCameraPicture == false && silentFor >= silentCardAfter
+    }
+
+    static func previewCardNote(cameraName: String?) -> String {
+        cameraName.map { "No picture from \($0) yet." } ?? "No picture from the camera yet."
+    }
+
     /// The size of the picture Zoom gets when it is two cameras (R36.2 kept: 1280 x 720, Zoom sends 720p or less).
     static let meetingSize = CGSize(width: 1280, height: 720)
 }

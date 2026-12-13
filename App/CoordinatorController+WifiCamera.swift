@@ -37,6 +37,8 @@ final class WifiCameraModel: ObservableObject {
     /// R39.1, R42, R47: the live device changed, or a device was added or removed (main thread): the camera lists and
     /// the slots are re-checked. Arguments: the camera id that was live, and the one that is now.
     var onAvailabilityChange: ((_ was: String?, _ now: String?) -> Void)?
+    /// R57.1: a new pairing replaced an older entry of the same device (main thread, before the list is published).
+    var onMerge: ((WifiDeviceBook.Merge) -> Void)?
     /// R39.3: the pairing sheet is open: the server listens so a device can be added.
     var pairing = false
     /// A device has the live socket (Ready or Connected).
@@ -78,6 +80,9 @@ final class WifiCameraModel: ObservableObject {
         server.onSessionEnd = { [decoder] in decoder.reset() }
         server.onHello = { [weak self] hello in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.update { $0.liveHello = hello; $0.everConnected = true } } }
+        }
+        server.onMerge = { [weak self] merge in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.onMerge?(merge) } }
         }
         server.onBook = { [weak self] book in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.take(book) } }
@@ -181,6 +186,11 @@ final class WifiCameraModel: ObservableObject {
         relay?.clear()
     }
 
+    /// R57.1: the saved list as it is now (for the one-time cleanup).
+    var pairedDevices: [WifiPairedDevice] { saved }
+    /// R57.1: drops entries without telling their pages (the cleanup of one phone paired twice).
+    func dropDevices(ids: [String]) { for id in ids { server.remove(deviceID: id) } }
+
     func newCode() { server.newCode() }
     /// R47.6: "Disconnect" on a device's row: it is told "paused" and stays paired.
     func disconnect(uid: String) { if let id = Camera2Rules.wifiDeviceID(fromUID: uid) { server.disconnect(deviceID: id) } }
@@ -259,6 +269,32 @@ extension CoordinatorController {
         log("\(name) removed. It leaves the camera list and any slot it had.")
         if stage != nil { applyCameraStateLive() }
         syncCamera2()
+    }
+
+    /// R57.1: the same phone paired again (its page lost its id): the slots that pointed at the old entry follow it.
+    func wifiDeviceMerged(_ merge: WifiDeviceBook.Merge) {
+        remapSlots(from: Camera2Rules.wifiDeviceUID(merge.oldID), to: Camera2Rules.wifiDeviceUID(merge.newID))
+    }
+
+    private func remapSlots(from old: String, to new: String) {
+        var settings = cameraDirectorSettings
+        if settings.cameraUIDs.contains(old) { settings.cameraUIDs = settings.cameraUIDs.map { $0 == old ? new : $0 }; cameraDirectorSettings = settings }
+        if camera2UID == old { camera2UID = new }
+    }
+
+    /// R57.1: once, at launch: one phone paired twice (same label) is merged into the entry a slot uses.
+    func mergeDuplicateWifiDevicesOnce() {
+        let key = "wifiDuplicatesMerged"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        let slots = Set(([camera2UID] + cameraDirectorSettings.cameraUIDs).compactMap { Camera2Rules.wifiDeviceID(fromUID: $0) })
+        let result = WifiDeviceRules.mergeDuplicates(wifiCamera.pairedDevices, slotIDs: slots)
+        guard !result.merged.isEmpty else { return }
+        for m in result.merged {
+            log("\(m.device) was paired twice: the older entry (\(m.old.prefix(8))) is merged into \(m.keeper.prefix(8))")
+            remapSlots(from: Camera2Rules.wifiDeviceUID(m.old), to: Camera2Rules.wifiDeviceUID(m.keeper))
+        }
+        wifiCamera.dropDevices(ids: result.merged.map(\.old))
     }
 
     /// R47.6: "Disconnect": the device is paused (it stays paired and can connect again when its person taps Start).

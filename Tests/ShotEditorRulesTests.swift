@@ -44,19 +44,6 @@ final class ShotEditorRulesTests: XCTestCase {
     }
 
     // Spec: studio-recording R33.7
-    func testBringForwardAndSendBackMoveOneStepAndTheEndsStop() {
-        let d = ShotDesign(name: "T", boxes: ["a", "b", "c"].map { ShotBox(id: $0, role: .me, rect: rect(0, 0, 0.3, 0.3)) })
-        XCTAssertEqual(R.reordering("a", .forward, in: d).boxes.map(\.id), ["b", "a", "c"])
-        XCTAssertEqual(R.reordering("c", .back, in: d).boxes.map(\.id), ["a", "c", "b"])
-        XCTAssertEqual(R.reordering("a", .toFront, in: d).boxes.map(\.id), ["b", "c", "a"])
-        XCTAssertEqual(R.reordering("c", .toBack, in: d).boxes.map(\.id), ["c", "a", "b"])
-        XCTAssertFalse(R.canMove(.forward, "c", in: d))
-        XCTAssertFalse(R.canMove(.back, "a", in: d))
-        XCTAssertEqual(R.reordering("c", .forward, in: d), d)
-        XCTAssertFalse(R.canMove(.forward, "zzz", in: d))
-    }
-
-    // Spec: studio-recording R33.7
     func testAMoveSnapsToTheCanvasCentreAndEdges() {
         let box = rect(0.1, 0.1, 0.2, 0.2)
         let centre = R.snapMove(box, toOrigin: CGPoint(x: 0.397, y: 0.2), neighbours: [], threshold: 0.01)
@@ -81,9 +68,9 @@ final class ShotEditorRulesTests: XCTestCase {
 
     // Spec: studio-recording R33.7
     func testAMoveFarFromEverythingIsFreeAndStaysOnTheCanvas() {
-        let free = R.snapMove(rect(0, 0, 0.2, 0.2), toOrigin: CGPoint(x: 0.123, y: 0.234), neighbours: [], threshold: 0.005)
+        let free = R.snapMove(rect(0, 0, 0.2, 0.2), toOrigin: CGPoint(x: 0.123, y: 0.2), neighbours: [], threshold: 0.005)
         XCTAssertEqual(free.rect.x, 0.123, accuracy: 1e-9)
-        XCTAssertEqual(free.rect.y, 0.234, accuracy: 1e-9)
+        XCTAssertEqual(free.rect.y, 0.2, accuracy: 1e-9)
         let off = R.snapMove(rect(0, 0, 0.2, 0.2), toOrigin: CGPoint(x: 3, y: -2), neighbours: [], threshold: 0.005)
         XCTAssertEqual(off.rect.maxX, 1, accuracy: 1e-9)
         XCTAssertEqual(off.rect.y, 0)
@@ -112,18 +99,6 @@ final class ShotEditorRulesTests: XCTestCase {
         XCTAssertEqual(R.nudged(rect(0.9, 0.5, 0.1, 0.1), dx: 1, dy: 0, big: false).x, 0.9, accuracy: 1e-9)
         XCTAssertEqual(R.nudged(rect(0.5, 0.5, 0.1, 0.1), dx: 1, dy: -1, big: true).x, 0.7, accuracy: 1e-9)
         XCTAssertEqual(R.nudged(rect(0.5, 0.5, 0.1, 0.1), dx: 0, dy: -1, big: false).y, 0.48, accuracy: 1e-9)
-    }
-
-    // Spec: studio-recording R33.7
-    func testTheInspectorShowsOnlyWhatARoleHas() {
-        XCTAssertFalse(R.showsLook(.chat)); XCTAssertFalse(R.showsLook(.reactions)); XCTAssertTrue(R.showsLook(.share))
-        XCTAssertFalse(R.showsFit(.everyoneGrid)); XCTAssertTrue(R.showsFit(.activeSpeaker)); XCTAssertFalse(R.showsFit(.chat))
-        XCTAssertTrue(R.showsNameChip(.sharer)); XCTAssertTrue(R.showsNameChip(.everyoneGrid))
-        XCTAssertFalse(R.showsNameChip(.share)); XCTAssertFalse(R.showsNameChip(.myScreen)); XCTAssertFalse(R.showsNameChip(.chat))
-        XCTAssertTrue(R.showsColours(ShotBackground()))
-        XCTAssertFalse(R.showsColours(ShotBackground(kind: .blurOfShare, colour: .ink)), "the swatches fold away, never grey")
-        XCTAssertEqual(R.roundingPercent(0.456), 46)
-        XCTAssertEqual(R.roundingPercent(9), 100)
     }
 
     // Spec: studio-recording R33.5
@@ -171,10 +146,22 @@ final class ShotEditorRulesTests: XCTestCase {
         XCTAssertTrue(R.newDraft(existingNames: []).boxes.isEmpty)
     }
 
-    // Spec: studio-recording R40.1
-    func testFollowTheSpeakerIsOfferedOnASecondCameraBoxOnly() {
-        XCTAssertTrue(ShotEditorRules.showsFollowSpeaker(.camera2))
-        XCTAssertFalse(ShotEditorRules.showsFollowSpeaker(.camera1))
-        XCTAssertFalse(ShotEditorRules.showsFollowSpeaker(.activeSpeaker))
+    // Spec: studio-recording R48.4
+    func testSnappingKnowsThirdsMarginsAndTheGapBesideANeighbour() {
+        let third = R.snapMove(rect(0, 0, 0.2, 0.2), toOrigin: CGPoint(x: 0.3333 + 0.004, y: 0.123), neighbours: [], threshold: 0.01)
+        XCTAssertEqual(third.rect.x, 1.0 / 3, accuracy: 1e-9)
+        let margin = R.snapMove(rect(0, 0, 0.2, 0.2), toOrigin: CGPoint(x: 0.024, y: 0.123), neighbours: [], threshold: 0.01)
+        XCTAssertEqual(margin.rect.x, ShotStandard.margin, accuracy: 1e-9)
+        let other = rect(0.1, 0.1, 0.3, 0.3)
+        let beside = R.snapMove(rect(0, 0, 0.2, 0.2), toOrigin: CGPoint(x: other.maxX + ShotStandard.gap + 0.003, y: 0.8), neighbours: [other], threshold: 0.01)
+        XCTAssertEqual(beside.rect.x, other.maxX + ShotStandard.gap, accuracy: 1e-9)
+        XCTAssertEqual(beside.guidesX, [other.maxX + ShotStandard.gap])
+        let rows = R.snapMove(rect(0, 0, 0.2, 0.2), toOrigin: CGPoint(x: 0.7, y: other.maxY + ShotStandard.gapY - 0.002), neighbours: [other], threshold: 0.01)
+        XCTAssertEqual(rows.rect.y, other.maxY + ShotStandard.gapY, accuracy: 1e-9)
+    }
+
+    // Spec: studio-recording R48.5
+    func testTheInspectorHasOneHintAndNoStylingControls() {
+        XCTAssertEqual(R.selectNothingHint, "Drag boxes to arrange the scene. Click a box to change what it shows.")
     }
 }

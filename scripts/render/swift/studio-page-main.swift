@@ -42,16 +42,13 @@ struct Harness: View {
         _on = State(initialValue: on); _chat = State(initialValue: chat)
     }
     var body: some View {
-        let shape = Binding.constant(WebcamShape.roundedRectangle)
-        let look = EditorCameraLook(shape: shape, look: CameraLookModel(background: .constant(.blur), backgroundImage: .constant(""),
-                                                                      removal: .constant(.automatic), mirror: .constant(true), chooseImage: {}))
         StudioPageContent(
             studioOn: $on, startWithMeeting: $start, chatOn: $chat, reactionsOn: $reactions,
-            looks: LookGalleryRules.cards(library: library, startsHere: selected, meetingSees: meetingSees, secondCameraInUse: secondInUse, othersInMeeting: nil),
-            library: library, selectedID: selected, meetingSeesID: meetingSees,
+            looks: LookGalleryRules.cards(library: library, startsHere: selected, meetingSees: nil, secondCameraInUse: secondInUse, othersInMeeting: nil),
+            library: library, selectedID: selected,
             resetMessage: StudioSwitchRules.resetMessage(customCount: 3, editedCount: 0),
             editor: { id in AnyView(ShotEditorView(library: library, live: .myStage, initialSelection: id, initialBox: box)
-                .inline().cameraLook(look)) })
+                .inline()) })
     }
 }
 
@@ -93,8 +90,10 @@ MainActor.assumeIsolated {
         // The page: My stage selected (its editor inline), the strip with keys, one scene for the meeting.
         write(Window { Harness(library: base, meetingSees: "custom-two") },
               size: CGSize(width: 960, height: 1000), dark: dark, to: "scenes-\(tag)")
-        // A custom scene selected with its Chat box: the chat style lives in the inspector.
-        write(Window { Harness(library: base, selected: "custom-talk", secondInUse: true, box: "c") },
+        // R48: a custom scene with its camera box selected (Shows and Delete under the canvas), and the same with none.
+        write(Window { Harness(library: base, selected: "custom-talk", secondInUse: true) },
+              size: CGSize(width: 960, height: 1050), dark: dark, to: "scene-none-\(tag)")
+        write(Window { Harness(library: base, selected: "custom-talk", secondInUse: true, box: "m") },
               size: CGSize(width: 960, height: 1050), dark: dark, to: "scene-chat-\(tag)")
         // Off: the strip and the editor are folded away, one line says what Off means.
         write(Window { Harness(library: base, on: false) },

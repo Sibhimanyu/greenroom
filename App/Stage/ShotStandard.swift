@@ -1,0 +1,86 @@
+//
+//  ShotStandard.swift
+//  Greenroom
+//
+//  R48: only the layout of a scene is the owner's. Everything else about how a scene looks is one fixed standard,
+//  so every scene looks designed and nothing in the editor can confuse anyone: one background, one corner
+//  radius, one border rule, one margin and gap, one picture fit per role, the name chip and Follow the speaker
+//  decided by the role, and the stacking order decided by the role. `normalized` applies it to any design (a
+//  saved one with its own colours and radii comes out standard on load and on every save). Foundation only;
+//  the tests compile this file as it is.
+//
+
+import Foundation
+
+enum ShotStandard {
+    /// R48.2: the one background of every scene: the dark Ink canvas, never a blurred share.
+    static let background = ShotBackground(kind: .colour, colour: .ink)
+
+    /// R48.3: the one corner rounding of a box that sits inside the canvas (0...1 of half its shorter side).
+    static let radius = 0.2
+
+    /// R48.4: the margin a box keeps from the canvas edge when it is not full-bleed, and the gap between two boxes,
+    /// as a fraction of the canvas width (the height uses the same pixels: `marginY`, `gapY`).
+    static let margin = 0.02
+    static let gap = 0.02
+    static let marginY = margin * 16.0 / 9.0
+    static let gapY = gap * 16.0 / 9.0
+
+    /// A box that touches the canvas edge is flush, so it is square and has no border (a picture meeting the edge).
+    static func isFlush(_ rect: UnitRect) -> Bool {
+        let e = 0.002
+        return rect.x <= e || rect.y <= e || rect.maxX >= 1 - e || rect.maxY >= 1 - e
+    }
+
+    /// A box that covers the whole canvas: one picture, so no name chip.
+    static func coversCanvas(_ rect: UnitRect) -> Bool {
+        let e = 0.002
+        return rect.x <= e && rect.y <= e && rect.maxX >= 1 - e && rect.maxY >= 1 - e
+    }
+
+    /// Pictures that show a person (a name chip is offered on them); the people grid draws its own names.
+    static func showsPerson(_ role: ShotRole) -> Bool {
+        switch role {
+        case .activeSpeaker, .secondSpeaker, .sharer: return true
+        default: return false
+        }
+    }
+
+    /// R48.1: stacking by role: screens at the back, people above them, chat and reactions on top. Within a layer the
+    /// order boxes were added in is kept.
+    static func layer(_ role: ShotRole) -> Int {
+        switch role {
+        case .share, .myScreen, .everyoneGrid: return 0
+        case .camera1, .camera2, .activeSpeaker, .secondSpeaker, .sharer: return 1
+        case .chat, .reactions: return 2
+        }
+    }
+
+    /// The box with the standard look. Its role and rectangle (the layout) are untouched.
+    static func normalized(_ box: ShotBox) -> ShotBox {
+        var b = box.clamped
+        let flush = isFlush(b.rect)
+        b.radius = b.role.isOverlay || flush ? 0 : radius
+        b.border = !b.role.isOverlay && !flush
+        b.fit = b.role.defaultFit
+        b.nameChip = showsPerson(b.role) && !coversCanvas(b.rect)
+        // R48.2: a second camera always follows the speaker (it was a per-box option, R40.1).
+        b.followSpeaker = b.role == .camera2 ? true : nil
+        return b
+    }
+
+    static func normalized(_ design: ShotDesign) -> ShotDesign {
+        var d = design
+        d.background = background
+        let boxes = design.boxes.map(normalized)
+        // Stable: a sort that keeps the added order inside a layer.
+        d.boxes = boxes.enumerated().sorted {
+            let a = layer($0.element.role), b = layer($1.element.role)
+            return a != b ? a < b : $0.offset < $1.offset
+        }.map(\.element)
+        return d
+    }
+
+    /// True when the design already has the standard look.
+    static func isStandard(_ design: ShotDesign) -> Bool { normalized(design) == design }
+}

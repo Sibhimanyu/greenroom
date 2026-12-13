@@ -23,7 +23,6 @@ struct StudioPageContent: View {
     let library: ShotLibrary
     /// The scene recordings start on: the selected card, and the one whose editor shows.
     var selectedID = ""
-    var meetingSeesID: String?
     /// What a reset costs, in words (`StudioSwitchRules.resetMessage`).
     var resetMessage = ""
     /// The picture on a scene card.
@@ -158,15 +157,15 @@ struct StudioPageContent: View {
 
     private func lookCard(_ card: LookCard) -> some View {
         let design = library.design(card.id)
-        let caption = card.badges.contains(.meetingSees) ? LookBadge.meetingSees.title : card.note
+        let caption = card.note   // R48: no "Meeting sees this" badge; scenes are for the recording
         return LayoutCard(title: card.name, selected: card.id == selectedID,
                           isRenaming: renamingID == card.id, draft: $renameDraft,
                           select: { select(card.id) },
                           beginRename: ShotBuiltIns.isBuiltIn(card.id) ? nil : { beginRename(card) },
                           commitRename: { commitRename() }, cancelRename: { renamingID = nil },
                           selectedValue: "Recordings start here", caption: caption,
-                          reserveCaption: looks.contains { $0.badges.contains(.meetingSees) || $0.note != nil },
-                          captionColor: card.badges.contains(.meetingSees) ? nil : .secondary,
+                          reserveCaption: looks.contains { $0.note != nil },
+                          captionColor: .secondary,
                           keyBadge: card.key, dimmed: card.note != nil) {
             Group {
                 if let design { lookPicture(design) } else { Color.secondary.opacity(0.15) }
@@ -177,7 +176,7 @@ struct StudioPageContent: View {
         }
         .contextMenu {
             if let design {
-                ForEach(LookGalleryRules.menu(for: design, library: library, startsHere: selectedID, meetingSees: meetingSeesID), id: \.title) { item in
+                ForEach(LookGalleryRules.menu(for: design, library: library, startsHere: selectedID), id: \.title) { item in
                     Button(item.title) { act(item.action, card) }
                         .disabled(!item.enabled)
                         .help(item.reason ?? "")

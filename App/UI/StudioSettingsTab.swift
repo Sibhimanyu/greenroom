@@ -40,7 +40,6 @@ struct StudioSettingsTab: View {
     private var startsHere: String {
         StudioSwitchRules.selectedID(savedID: coordinator.startingLookID, startingShot: coordinator.startingShot, library: library)
     }
-    private var meetingSees: String? { LookGalleryRules.meetingSeesID(saved: coordinator.meetingCameraID, library: library) }
 
     /// Nil outside a meeting (nothing to say); inside, how many others are there.
     private var othersInMeeting: Int? {
@@ -56,11 +55,10 @@ struct StudioSettingsTab: View {
             reactionsOn: Binding(get: { coordinator.overlaySettings.reactionsOn },
                                  set: { coordinator.overlaySettings = RecordLiteRules.settingReactions($0, from: coordinator.overlaySettings) }),
             moderate: { showModeration = true },
-            looks: LookGalleryRules.cards(library: library, startsHere: startsHere, meetingSees: meetingSees,
+            looks: LookGalleryRules.cards(library: library, startsHere: startsHere, meetingSees: nil,
                                           secondCameraInUse: coordinator.studioCameraSlots.second != nil, othersInMeeting: othersInMeeting),
             library: library,
             selectedID: startsHere,
-            meetingSeesID: meetingSees,
             resetMessage: StudioSwitchRules.resetMessage(customCount: library.saved.filter { !ShotBuiltIns.isBuiltIn($0.id) }.count,
                                                          editedCount: library.saved.filter { ShotBuiltIns.isBuiltIn($0.id) }.count),
             editor: { AnyView(editor($0)) },
@@ -82,12 +80,6 @@ struct StudioSettingsTab: View {
                        onReset: { id in change("Reset Scene") { $0.reset(id) } },
                        onDraftChanged: { editorLive.setDraft($0) })
             .inline()
-            .meetingCamera(coordinator.meetingCameraID)
-            .cameraLook(EditorCameraLook(
-                shape: $coordinator.webcamShape,
-                look: CameraLookModel(background: $coordinator.cameraBackground, backgroundImage: $coordinator.cameraBackgroundImage,
-                                      removal: $coordinator.backgroundRemoval, mirror: $coordinator.cameraMirror,
-                                      chooseImage: { coordinator.chooseCameraBackgroundImage() })))
     }
 
     private func openRequested(_ id: String) {
@@ -118,8 +110,6 @@ struct StudioSettingsTab: View {
         switch action {
         case .startHere:
             coordinator.startRecordingsHere(id)
-        case .showToMeeting:
-            coordinator.meetingCameraID = id == meetingSees ? "" : id
         case .duplicate:
             var copyID: String?
             change("Duplicate Scene") { lib in copyID = lib.duplicate(id)?.id }

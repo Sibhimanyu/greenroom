@@ -28,7 +28,7 @@ enum ShotEditorRules {
     /// A first size for a new box, in canvas units. The canvas is 16:9, so equal width and height is a 16:9 box.
     static func defaultSize(for role: ShotRole) -> (w: Double, h: Double) {
         switch role {
-        case .me, .activeSpeaker, .secondSpeaker, .sharer: return (0.4, 0.4)
+        case .me, .activeSpeaker, .secondSpeaker, .sharer, .camera2: return (0.4, 0.4)
         case .share, .myScreen: return (0.7, 0.7)
         case .everyoneGrid: return (0.9, 0.9)
         case .chat: return (0.3, 0.5)

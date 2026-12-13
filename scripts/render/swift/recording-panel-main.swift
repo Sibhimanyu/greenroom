@@ -59,7 +59,8 @@ func state(live: Shot, queued: Shot? = nil, recording: Bool, sharing: Bool = tru
     st.elapsed = recording ? 724 : nil
     let share = sharing ? ShotTileRules.Share(sharerID: 13) : nil
     st.tiles = ShotTileRules.tiles(others: people, owner: owner, share: share, recentSpeakers: [12, 11],
-                                   live: live, queued: queued, corner: .bottomRight, widthFraction: 0.25)
+                                   live: live, queued: queued, corner: .bottomRight, widthFraction: 0.25,
+                                   camera2: true)
     return st
 }
 

@@ -1,0 +1,50 @@
+//
+//  Camera2Rules.swift
+//  Greenroom
+//
+//  Camera 2 (docs/specs/studio-recording.md, R34): a second local Mac camera (an iPhone through Continuity
+//  Camera, a wifi camera app, a USB webcam) that shows beside the main camera in the recording only. These are
+//  the pure decisions: which cameras the Settings picker lists, which saved choice still counts, which built-in
+//  shots are offered, and when the camera has to be open. Foundation only; the tests compile this file as it is.
+//
+
+import Foundation
+
+enum Camera2Rules {
+
+    /// R34.1: one capture session per device, so Camera 2 can be neither the main camera nor any camera in the
+    /// camera-switch list (the list counts only while switching is on). Order of `available` is kept.
+    static func choiceIDs(available: [String], main: String?, switchList: [String], switchEnabled: Bool) -> [String] {
+        var taken = Set(switchEnabled ? switchList : [])
+        if let main { taken.insert(main) }
+        var seen = Set<String>()
+        return available.filter { !taken.contains($0) && seen.insert($0).inserted }
+    }
+
+    /// R34.1: the saved choice as it counts right now. Nothing saved, a camera that is not plugged in, or one that
+    /// has since become the main camera or a switch camera, is None.
+    static func effectiveUID(saved: String, available: [String], main: String?, switchList: [String],
+                             switchEnabled: Bool) -> String? {
+        guard !saved.isEmpty else { return nil }
+        let ok = choiceIDs(available: available, main: main, switchList: switchList, switchEnabled: switchEnabled)
+        return ok.contains(saved) ? saved : nil
+    }
+
+    /// R34.5: the built-in Camera 2 shots (an edited copy where the owner made one), offered only while a Camera 2
+    /// is chosen.
+    static func offeredBuiltIns(library: ShotLibrary, chosen: Bool) -> [ShotDesign] {
+        guard chosen else { return [] }
+        return ShotBuiltIns.camera2IDs.compactMap { library.design($0) }
+    }
+
+    /// R34.5: whether a shot may be cut to. A shot with a Camera 2 box needs a Camera 2 (it would only fall back
+    /// to My stage otherwise).
+    static func isOffered(_ shot: Shot, chosen: Bool) -> Bool { chosen || !shot.usesCamera2 }
+
+    /// R34.6: the camera is open only while a Camera 2 is chosen and the live shot, or a shot whose preview is
+    /// showing (`previewed`; empty with the panel closed), draws the camera2 role.
+    static func needsCamera2(chosen: Bool, live: Shot, previewed: [Shot]) -> Bool {
+        guard chosen else { return false }
+        return live.usesCamera2 || previewed.contains { $0.usesCamera2 }
+    }
+}

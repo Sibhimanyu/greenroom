@@ -17,6 +17,13 @@ struct StudioSettingsTab: View {
     private var style: ChatOverlayStyle { coordinator.overlaySettings.chatStyle }
     private var sharing: Bool { SharePopoutRules.isSharing(coordinator.shareTarget) }
 
+    /// A saved Camera 2 that is not in the list (unplugged, or now the main camera): shown so the picker is not blank.
+    private var missingCamera2: String? {
+        let id = coordinator.camera2UID
+        guard !id.isEmpty, !coordinator.camera2Choices.contains(where: { $0.id == id }) else { return nil }
+        return LocalDeviceResolver.cameraName(uid: id) ?? "Saved camera"
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             form
@@ -46,6 +53,17 @@ struct StudioSettingsTab: View {
                     .fullWidth()
                     Text(StudioSettingsRules.startingShotCaption).font(.caption).foregroundStyle(.secondary)
                 }
+            }
+
+            // R34.1: a second Mac camera, in the recording only; the choices leave out the main and switch cameras.
+            Section("Camera 2") {
+                Picker("Camera 2", selection: $coordinator.camera2UID) {
+                    Text("None").tag("")
+                    ForEach(coordinator.camera2Choices) { Text($0.name).tag($0.id) }
+                    if let saved = missingCamera2 { Text("\(saved) (not available)").tag(coordinator.camera2UID) }
+                }
+                Text(StudioSettingsRules.camera2Caption(chosen: coordinator.effectiveCamera2UID != nil))
+                    .font(.caption).foregroundStyle(.secondary)
             }
 
             // R18.10: the camera's look moved here from Home's Camera pop-out; it only matters with share on.

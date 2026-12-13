@@ -62,7 +62,8 @@ enum ShotTileRules {
     /// Side by side for the two most recent speakers still in the meeting.
     static func tiles(others: [PanelPerson], owner: PanelPerson, share: Share?, recentSpeakers: [UInt32],
                       live: Shot, queued: Shot? = nil, corner: Corner, widthFraction: Double,
-                      library: ShotLibrary = ShotLibrary(), chatOn: Bool = false, reactionsOn: Bool = false) -> [ShotTile] {
+                      library: ShotLibrary = ShotLibrary(), chatOn: Bool = false, reactionsOn: Bool = false,
+                      camera2: Bool = false) -> [ShotTile] {
         let everybody = others + [owner]
         let people = everybody
         let sharing = share != nil
@@ -119,14 +120,16 @@ enum ShotTileRules {
             if let edited = library.replacement(forPinned: shots[index].id) { shots[index].shot = .design(edited) }
         }
         let pinnedCount = shots.prefix { pinnedKeys[$0.id] != nil }.count
-        shots.insert(contentsOf: library.panelDesigns.map { (id: "design-\($0.id)", shot: Shot.design($0), label: $0.name) }, at: pinnedCount)
+        // R34.5: while a Camera 2 is chosen its two built-in shots come first among them (keys 4, 5; the rest follow).
+        let designs = Camera2Rules.offeredBuiltIns(library: library, chosen: camera2) + library.panelDesigns
+        shots.insert(contentsOf: designs.map { (id: "design-\($0.id)", shot: Shot.design($0), label: $0.name) }, at: pinnedCount)
 
         // R33.2: what each role has right now, for telling designs apart.
         let roleSources = DirectorSources(
             people: DirectorRules.peopleOrder(onCamera: others.filter(\.cameraOn).map(\.id), recentSpeakers: recentSpeakers),
             ownerCameraOn: owner.cameraOn, ownerScreenOn: share?.sharerID == owner.id,
             shareOn: share != nil && share?.sharerID != owner.id, speaker: recentSpeakers.first, recent: recentSpeakers,
-            sharer: share?.sharerID, chatOn: chatOn, reactionsOn: reactionsOn)
+            sharer: share?.sharerID, chatOn: chatOn, reactionsOn: reactionsOn, camera2On: camera2)
 
         // R32.2: only shots that would look different right now.
         func signature(_ shot: Shot) -> String {

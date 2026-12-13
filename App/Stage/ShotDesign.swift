@@ -19,6 +19,8 @@ import Foundation
 /// R33.1: what a box shows. A role is filled by whoever has it at the moment.
 enum ShotRole: String, Codable, CaseIterable, Equatable {
     case me, activeSpeaker, secondSpeaker, sharer, share, myScreen, everyoneGrid, chat, reactions
+    /// R34: the second local camera (an iPhone, a wifi camera app, a USB webcam), recording only.
+    case camera2
 
     var title: String {
         switch self {
@@ -31,6 +33,7 @@ enum ShotRole: String, Codable, CaseIterable, Equatable {
         case .everyoneGrid: return "Everyone"
         case .chat: return "Chat"
         case .reactions: return "Reactions"
+        case .camera2: return "Camera 2"
         }
     }
 
@@ -46,6 +49,7 @@ enum ShotRole: String, Codable, CaseIterable, Equatable {
         case .everyoneGrid: return "Everyone with a camera on, as a grid."
         case .chat: return "The chat, in a window."
         case .reactions: return "Reactions floating up."
+        case .camera2: return "Your second camera (Settings > Studio). Only in the recording."
         }
     }
 
@@ -164,6 +168,9 @@ struct ShotDesign: Codable, Equatable, Identifiable {
 enum ShotBuiltIns {
     static let activeSpeakerID = "activeSpeaker", everyoneID = "everyone", myStageID = "myStage"
     static let shareCameraID = "shareCamera", sideBySideID = "sideBySide"
+    /// R34.5: offered only while a Camera 2 is chosen (`Camera2Rules`).
+    static let meAndCamera2ID = "meAndCamera2", camera2ID = "camera2"
+    static let camera2IDs: [String] = [meAndCamera2ID, camera2ID]
 
     /// The three that keep keys 1, 2 and 3 and have their own tile (R30.5); an edit of one replaces that tile.
     static let pinned: [String] = [activeSpeakerID, everyoneID, myStageID]
@@ -186,6 +193,12 @@ enum ShotBuiltIns {
                    boxes: [ShotBox(id: "sideBySide-1", role: .activeSpeaker, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1), nameChip: true),
                            ShotBox(id: "sideBySide-2", role: .secondSpeaker, rect: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1), nameChip: true)],
                    locked: true),
+        ShotDesign(id: meAndCamera2ID, name: "Me + Camera 2",
+                   boxes: [ShotBox(id: "meAndCamera2-1", role: .me, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1)),
+                           ShotBox(id: "meAndCamera2-2", role: .camera2, rect: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1))],
+                   locked: true),
+        ShotDesign(id: camera2ID, name: "Camera 2",
+                   boxes: [ShotBox(id: "camera2-1", role: .camera2, rect: full)], locked: true),
     ]
 
     static func design(_ id: String) -> ShotDesign? { all.first { $0.id == id } }
@@ -269,7 +282,9 @@ struct ShotLibrary: Equatable {
     /// other built-ins, then the custom shots. A design that cannot resolve to anything new is dropped by the tile
     /// rules (R32.2 applies to them too).
     var panelDesigns: [ShotDesign] {
-        all.filter { d in !ShotBuiltIns.pinned.contains(d.id) && (!ShotBuiltIns.isBuiltIn(d.id) || isEdited(d.id)) }
+        all.filter { d in
+            !ShotBuiltIns.pinned.contains(d.id) && !ShotBuiltIns.camera2IDs.contains(d.id) && (!ShotBuiltIns.isBuiltIn(d.id) || isEdited(d.id))
+        }
     }
 
     /// R33.4: deleting the shot that is on air cuts the program to My stage (the caller logs it).
@@ -382,6 +397,8 @@ enum ShotDesignRules {
             if s.ownerCameraOn { list.append(.ownerCamera) }
             list += s.people.map { .person($0) }
             return Array(list.prefix(DirectorRules.maxGridCells))
+        case .camera2:
+            return s.camera2On ? [.camera2] : []
         case .chat:
             return s.chatOn ? [.stage] : []
         case .reactions:

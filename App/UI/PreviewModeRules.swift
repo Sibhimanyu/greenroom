@@ -135,6 +135,8 @@ enum PreviewModeRules {
             case .ownerScreen:
                 scr = i.screenReady
                 return PreviewTile(role: .screen, face: screenFace(i), rect: rect, label: nil)
+            case .camera2:
+                return PreviewTile(role: .placeholder, face: .card("Camera 2", "Only in the recording"), rect: rect, label: nil)
             case .share:
                 return PreviewTile(role: .placeholder, face: .card("No share", "Nobody is sharing yet"), rect: rect, label: nil)
             case .person:

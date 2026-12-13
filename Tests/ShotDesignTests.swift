@@ -115,7 +115,7 @@ final class ShotDesignTests: XCTestCase {
     func testTheBuiltInsAreLockedAndTheThreePinnedOnesComeFirst() {
         XCTAssertTrue(ShotBuiltIns.all.allSatisfy(\.locked))
         XCTAssertEqual(Array(ShotLibrary().all.map(\.id).prefix(3)), ["activeSpeaker", "everyone", "myStage"])
-        XCTAssertEqual(ShotLibrary().all.count, 5)
+        XCTAssertEqual(ShotLibrary().all.count, 7)
         XCTAssertTrue(ShotLibrary().panelDesigns.isEmpty, "an untouched library adds no tiles: the people tiles cover them")
     }
 
@@ -126,7 +126,7 @@ final class ShotDesignTests: XCTestCase {
         edited.boxes[0].radius = 0.3
         lib.save(edited)
         XCTAssertTrue(lib.isEdited("myStage"))
-        XCTAssertEqual(lib.all.count, 5, "replaced, not added")
+        XCTAssertEqual(lib.all.count, 7, "replaced, not added")
         XCTAssertEqual(lib.design("myStage")?.boxes[0].radius, 0.3)
         XCTAssertTrue(lib.design("myStage")!.locked)
         XCTAssertNotNil(lib.replacement(forPinned: "myStage"))
@@ -143,7 +143,7 @@ final class ShotDesignTests: XCTestCase {
         lib.save(design([.me]))
         XCTAssertTrue(lib.canDelete("custom-t"))
         XCTAssertTrue(lib.delete("custom-t"))
-        XCTAssertEqual(lib.all.count, 5)
+        XCTAssertEqual(lib.all.count, 7)
     }
 
     // Spec: studio-recording R33.3
@@ -207,7 +207,7 @@ final class ShotDesignTests: XCTestCase {
         SavedSettings.shotDesigns.save(lib.saved, to: suite)
         XCTAssertEqual(ShotLibrary(saved: SavedSettings.shotDesigns.load(from: suite)), lib)
         suite.set(Data("not json".utf8), forKey: "shotDesigns")
-        XCTAssertEqual(ShotLibrary(saved: SavedSettings.shotDesigns.load(from: suite)).all.count, 5)
+        XCTAssertEqual(ShotLibrary(saved: SavedSettings.shotDesigns.load(from: suite)).all.count, 7)
         let data = try JSONEncoder().encode(design([.chat]))
         XCTAssertEqual(try JSONDecoder().decode(ShotDesign.self, from: data), design([.chat]))
     }

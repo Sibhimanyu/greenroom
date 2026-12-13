@@ -36,6 +36,7 @@ extension CoordinatorController {
         shot = startingShot.shot
         made.setSpeakerFades(directorFades)
         made.setShot(shot, fadeSeconds: nil)
+        syncCamera2()
         zoomChatClient.onActiveAudio = { [weak self] ids in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -50,6 +51,7 @@ extension CoordinatorController {
     /// With the stage: the people feed off, the program let go, every choice back to its default.
     func tearDownProgram() {
         stopDirectorFeed()
+        stopCamera2()
         zoomChatClient.onActiveAudio = nil
         zoomChatClient.roomEvents.onReaction = nil
         program?.stop()
@@ -80,6 +82,7 @@ extension CoordinatorController {
         switcher = SwitcherRules.programChanged(to: next, in: switcher)
         program?.setShot(next, fadeSeconds: fadeSeconds)
         syncDirectorFeed()
+        syncCamera2()
     }
 
     // MARK: Shot designs (R33)

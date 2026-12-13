@@ -15,6 +15,15 @@ final class ShotTileRulesTests: XCTestCase {
                        live: live, corner: corner, widthFraction: 0.25)
     }
 
+    // Spec: studio-recording R34.5, R35.3
+    func testCamera2TilesComeAfterThePinnedThreeAndBeforeThePeople() {
+        let t = R.tiles(others: [ana, ben], owner: me, share: nil, recentSpeakers: [], live: .myStage,
+                        corner: .bottomRight, widthFraction: 0.25, camera2: true)
+        XCTAssertEqual(Array(t.map(\.label).prefix(5)), ["Active speaker", "Everyone", "My stage", "Me + Camera 2", "Camera 2"])
+        XCTAssertEqual(Array(t.map(\.label).suffix(2)), ["Ana", "Ben"])
+        XCTAssertFalse(tiles().map(\.label).contains("Camera 2"), "no Camera 2 chosen: no tiles")
+    }
+
     // Spec: studio-recording R20.2
     func testNoShareAndNoSpeakersGivesTheFixedThenThePeople() {
         let t = tiles()

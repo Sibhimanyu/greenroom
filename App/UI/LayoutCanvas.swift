@@ -289,7 +289,7 @@ struct LayoutCanvas: View {
                 Text(display.name.uppercased())
                     .font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .tracking(0.8)
-                    .foregroundStyle(Brand.text)
+                    .foregroundStyle(Brand.link)
             }
             if let sharedTag { sharedTag }
             if !display.connected {
@@ -1591,7 +1591,7 @@ struct AddSecondStrip: View {
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
-                .foregroundStyle(hovering ? Brand.text : Color.secondary)
+                .foregroundStyle(hovering ? Brand.link : Color.secondary)
                 .padding(.horizontal, 10)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

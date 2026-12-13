@@ -48,7 +48,7 @@ stage_layouts() {
   LAYOUT_FILES="$STAGE/LayoutSettingsTab.swift $STAGE/Brand.swift $STAGE/PresenceStub.swift $STAGE/PopStub.swift
     $(ls App/UI/Layout*.swift | grep -v 'SettingsTab\|ChoiceMenu' | tr '\n' ' ')
     App/Layout/LayoutTemplate.swift App/Layout/LayoutBuiltIns.swift App/Layout/LayoutGeometry.swift App/Layout/LayoutCamera.swift
-    App/Layout/LayoutEditorRules.swift App/Layout/LayoutEditHistory.swift App/Layout/LayoutDisplayCrossing.swift App/Layout/Visibility.swift
+    App/Layout/WorkspaceSwitchRules.swift App/Stage/OverlayRules.swift App/Stage/DirectorRules.swift App/Stage/ShotDesign.swift App/Layout/LayoutEditorRules.swift App/Layout/LayoutEditHistory.swift App/Layout/LayoutDisplayCrossing.swift App/Layout/Visibility.swift
     App/Layout/DisplayResolver.swift App/Layout/AppCatalog.swift App/Layout/AppPickerCatalog.swift App/Layout/AppPickerRules.swift App/UI/AppPickerPopover.swift App/Layout/RoomScreenRules.swift App/Layout/EveryonePicture.swift
     App/UI/VisibilitySymbols.swift App/UI/VisibilityIcon.swift App/UI/MeetingTheme.swift
     App/UI/SettingsKit.swift App/UI/PreviewCameraDrag.swift App/UI/PreviewFrameRules.swift

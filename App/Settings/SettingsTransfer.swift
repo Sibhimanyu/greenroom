@@ -67,7 +67,6 @@ struct SettingsTransfer: Codable, Equatable {
     var saveEachVoice: Bool?
     /// Added with studio-recording R21 (chat and reactions on the recording).
     var overlayChatStyle: String?
-    var overlayChatCorner: String?
     var overlayReactions: Bool?
     /// Added with studio-recording R22 (moderating the chat overlay).
     var overlayApproveFirst: Bool?

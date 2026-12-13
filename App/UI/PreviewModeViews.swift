@@ -172,7 +172,7 @@ struct PreviewOverlayView: View {
 
     var body: some View {
         TimelineView(.periodic(from: started, by: 1 / OverlayDemoRules.framesPerSecond)) { context in
-            let settings = OverlaySettings(chatStyle: marks.chat, chatCorner: marks.corner, reactionsChosen: marks.reactions)
+            let settings = OverlaySettings(chatOn: marks.chat, reactionsChosen: marks.reactions)
             let frame: OverlayFrame? = source == .live
                 ? live()
                 : OverlayDemoRules.frame(settings: settings, secondsSinceStart: sampleAt ?? context.date.timeIntervalSince(started))

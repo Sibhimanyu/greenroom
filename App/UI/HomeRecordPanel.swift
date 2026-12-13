@@ -52,10 +52,15 @@ struct HomeRecordPanel: View {
                         isOn: Binding(get: { coordinator.autoRecordOnStart }, set: { coordinator.autoRecordOnStart = $0 }),
                         help: "Off: press Record or \(ShortcutStore.phrase(.toggleRecording)). It is off again every time Greenroom opens.")
                     HomeTileToggleRow(
-                        title: "Chat and reactions on the recording",
-                        isOn: Binding(get: { RecordLiteRules.chatAndReactionsOn(coordinator.overlaySettings) },
-                                      set: { coordinator.overlaySettings = RecordLiteRules.settingChatAndReactions($0, from: coordinator.overlaySettings) }),
-                        help: RecordingPanelRules.overlayCaption)
+                        title: "Chat on the recording",
+                        isOn: Binding(get: { RecordLiteRules.chatOn(coordinator.overlaySettings) },
+                                      set: { coordinator.overlaySettings = RecordLiteRules.settingChat($0, from: coordinator.overlaySettings) }),
+                        help: StudioPageWords.chatDetail + " " + RecordingPanelRules.overlayCaption)
+                    HomeTileToggleRow(
+                        title: "Reactions on the recording",
+                        isOn: Binding(get: { coordinator.overlaySettings.reactionsOn },
+                                      set: { coordinator.overlaySettings = RecordLiteRules.settingReactions($0, from: coordinator.overlaySettings) }),
+                        help: "Hearts, claps and the like show as small rows on the recording, with or without the chat.")
                 }
             }
             // R18.10: the camera's look lives in Settings > Studio; one compact link, only with share on.

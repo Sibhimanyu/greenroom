@@ -44,8 +44,7 @@ struct PreviewTile: Equatable {
 
 /// What the chat and reactions overlay placeholders show (R25.4).
 struct PreviewOverlayMarks: Equatable {
-    var chat: ChatOverlayStyle
-    var corner: Corner
+    var chat: Bool
     var reactions: Bool
 }
 
@@ -140,7 +139,7 @@ enum PreviewModeRules {
         i.startingShot = RecordModeRules.startingShot(i.startingShot, recordMode: i.recordMode)
         i.overlays = RecordModeRules.overlays(i.overlays, recordMode: i.recordMode)
         let marks: PreviewOverlayMarks? = i.overlays.isOff ? nil
-            : PreviewOverlayMarks(chat: i.overlays.chatStyle, corner: i.overlays.chatCorner, reactions: i.overlays.reactionsOn)
+            : PreviewOverlayMarks(chat: i.overlays.chatOn, reactions: i.overlays.reactionsOn)
         if i.startingShot == .myStage {
             return PreviewBoard(tiles: [PreviewTile(role: .stage, face: .picture, rect: CGRect(x: 0, y: 0, width: 1, height: 1), label: nil)],
                                 isLiveStage: true, overlays: marks, showsOutlines: true, allowsCameraDrag: true,

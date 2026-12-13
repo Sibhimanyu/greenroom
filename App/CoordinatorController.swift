@@ -1899,9 +1899,10 @@ final class CoordinatorController: ObservableObject {
         meetingCameraID = SavedSettings.meetingCameraDesignID.load(from: defaults)
         studioOn = SavedSettings.studioOn.load(from: defaults)
         shotLibrary = ShotLibrary(saved: SavedSettings.shotDesigns.load(from: defaults), order: SavedSettings.lookOrder.load(from: defaults))
-        overlaySettings = OverlaySettings(chatStyle: SavedSettings.overlayChatStyle.load(from: defaults),
-                                          chatCorner: SavedSettings.overlayChatCorner.load(from: defaults),
-                                          reactionsChosen: SavedSettings.overlayReactions.load(from: defaults),
+        let savedChatOn = OverlaySettings.migratedChatOn(savedStyle: SavedSettings.overlayChatStyle.load(from: defaults))
+        overlaySettings = OverlaySettings(chatOn: savedChatOn,
+                                          reactionsChosen: OverlaySettings.migratedReactions(saved: SavedSettings.overlayReactions.load(from: defaults),
+                                                                                             chatOn: savedChatOn),
                                           approveFirst: SavedSettings.overlayApproveFirst.load(from: defaults),
                                           filterOn: SavedSettings.overlayFilterOn.load(from: defaults),
                                           ownerWords: ChatModerationRules.tidy(SavedSettings.overlayFilterWords.load(from: defaults)))

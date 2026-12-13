@@ -191,33 +191,20 @@ final class StudioPageRulesTests: XCTestCase {
 
     // MARK: Words
 
-    // Spec: studio-recording R38.4
-    func testChatSegmentsAndModerateFold() {
-        XCTAssertEqual(StudioPageWords.chatChoices.map(StudioPageWords.chatSegment), ["Off", "Comments", "Window"])
-        XCTAssertFalse(StudioPageWords.showsModerate(style: .off))
-        XCTAssertTrue(StudioPageWords.showsModerate(style: .window))
-        XCTAssertTrue(StudioPageWords.showsModerate(style: .liveComments))
-    }
-
-    // Spec: studio-recording R38.4
-    func testReactionsFollowTheChatChoice() {
-        var s = OverlaySettings()
-        s.chatCorner = .topRight
-        s.approveFirst = false
-        let on = StudioPageWords.settingChat(.window, from: s)
-        XCTAssertEqual(on.chatStyle, .window)
-        XCTAssertTrue(on.reactionsOn)
-        XCTAssertEqual(on.chatCorner, .topRight, "the corner is kept")
-        XCTAssertFalse(on.approveFirst, "moderation is kept")
-        let off = StudioPageWords.settingChat(.off, from: on)
-        XCTAssertFalse(off.reactionsOn)
-        XCTAssertEqual(StudioPageWords.settingChat(.liveComments, from: off).chatStyle, .liveComments)
+    // Spec: studio-recording R44.6
+    func testTheModerateLinkFoldsAwayWithTheChatOff() {
+        XCTAssertFalse(StudioPageWords.showsModerate(chatOn: false))
+        XCTAssertTrue(StudioPageWords.showsModerate(chatOn: true))
+        XCTAssertEqual(StudioPageWords.chatTitle, "Chat on the recording")
+        XCTAssertEqual(StudioPageWords.reactionsTitle, "Reactions on the recording")
+        XCTAssertEqual(StudioPageWords.overlayBoxNote(.chat), "The chat sits at the bottom left of this box.")
+        XCTAssertTrue(StudioPageWords.overlayBoxNote(.reactions).contains("bottom left"))
     }
 
     // Spec: studio-recording R38.1
     func testNoUserVisibleCameraOneOrShotWordsOnThePage() {
         let words = [StudioPageWords.subtitle, StudioPageWords.camerasHeader, StudioPageWords.looksHeader, StudioPageWords.newLook,
-                     StudioPageWords.chatDetail, StudioPageWords.startDetail, LookGalleryRules.hint, CameraCardRules.footnote(connected: 2) ?? "",
+                     StudioPageWords.chatDetail, StudioPageWords.reactionsDetail, StudioPageWords.startDetail, LookGalleryRules.hint, CameraCardRules.footnote(connected: 2) ?? "",
                      CameraCardRules.missingSecondNote, LookGalleryRules.notForMeetingReason]
         for w in words {
             XCTAssertFalse(w.contains("Camera 1") || w.contains("Camera 2"), w)

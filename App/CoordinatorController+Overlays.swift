@@ -109,8 +109,7 @@ extension CoordinatorController {
     /// A choice changed (the gear, or an imported settings file): kept, handed to the program, and noted
     /// in the layer timeline with its style (R21.6). Works mid-take with no new file and no gap.
     func overlaySettingsChanged(from old: OverlaySettings) {
-        SavedSettings.overlayChatStyle.save(overlaySettings.chatStyle, to: defaults)
-        SavedSettings.overlayChatCorner.save(overlaySettings.chatCorner, to: defaults)
+        SavedSettings.overlayChatStyle.save(overlaySettings.savedChatStyle, to: defaults)
         SavedSettings.overlayReactions.save(overlaySettings.reactionsChosen, to: defaults)
         SavedSettings.overlayApproveFirst.save(overlaySettings.approveFirst, to: defaults)
         SavedSettings.overlayFilterOn.save(overlaySettings.filterOn, to: defaults)
@@ -120,6 +119,6 @@ extension CoordinatorController {
         if old.timelineFields != overlaySettings.timelineFields {
             recorder?.noteLayerEvent("overlays", overlaySettings.timelineFields.mapValues { LayerValue.string($0) })
         }
-        log("Overlays: chat \(overlaySettings.chatStyle.title.lowercased()), reactions \(overlaySettings.reactionsOn ? "on" : "off").")
+        log("Overlays: chat \(overlaySettings.chatOn ? "on" : "off"), reactions \(overlaySettings.reactionsOn ? "on" : "off").")
     }
 }

@@ -37,8 +37,6 @@ struct ShotEditorView: View {
     var meetingCameraID: String = ""
     /// R38.5: the camera look controls on a main-camera box; nil hides them.
     var cameraLook: EditorCameraLook?
-    /// R38.5: the Chat box's corner (the setting the old chat position row held); nil hides it.
-    var chatCorner: Binding<Corner>?
     /// R38: in the Settings sheet the gallery on the page is the list, so the card strip is not shown.
     var showsStrip = true
     /// R38: open on a new look (the page's "+ New look").
@@ -48,20 +46,13 @@ struct ShotEditorView: View {
     /// R41.5: shown inline on the Studio page: no strip, no Save footer; every edit is saved by itself after a short pause
     /// (so a drag is never half-saved), and the page's undo takes it back.
     var inline = false
-    /// R41.5: the chat and reactions style (Off / Comments / Window) and the Moderate link, on the Chat box's inspector.
-    var chatStyle: Binding<ChatOverlayStyle>?
-    var moderate: (() -> Void)?
 
     /// R36.2: the shot chosen as the meeting camera.
     func meetingCamera(_ id: String) -> Self { var copy = self; copy.meetingCameraID = id; return copy }
     func cameraLook(_ look: EditorCameraLook?) -> Self { var copy = self; copy.cameraLook = look; return copy }
-    func chatCorner(_ corner: Binding<Corner>?) -> Self { var copy = self; copy.chatCorner = corner; return copy }
     func noStrip() -> Self { var copy = self; copy.showsStrip = false; return copy }
     func onClose(_ close: @escaping () -> Void) -> Self { var copy = self; copy.onClose = close; return copy }
     func inline(_ on: Bool = true) -> Self { var copy = self; copy.inline = on; copy.showsStrip = !on; return copy }
-    func chatStyle(_ style: Binding<ChatOverlayStyle>?, moderate: (() -> Void)?) -> Self {
-        var copy = self; copy.chatStyle = style; copy.moderate = moderate; return copy
-    }
 
     @State private var session: ShotEditorRules.Session
     @State private var selectedBox: String?
@@ -301,36 +292,10 @@ struct ShotEditorView: View {
         }
         Collapsible(hidden: ShotEditorRules.showsLook(box.role)) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(box.role == .chat ? "The chat shows in this box, in the style chosen here."
-                                       : "Reactions float up inside this box.")
+                // R44.6: nothing to choose here: the comment column sits bottom-left of the box, and the two switches
+                // live in Settings > Scenes and Home.
+                Text(StudioPageWords.overlayBoxNote(box.role))
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                if box.role == .chat, let style = chatStyle {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(StudioPageWords.chatTitle).font(.callout)
-                        GreenroomSegmented(StudioPageWords.chatTitle, selection: style.animatedCollapse(), options: StudioPageWords.chatChoices) {
-                            Text(StudioPageWords.chatSegment($0)).font(.system(size: 12))
-                        }
-                        .fullWidth()
-                        HStack(spacing: 4) {
-                            Text(StudioPageWords.chatDetail(style.wrappedValue)).font(.caption).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if StudioPageWords.showsModerate(style: style.wrappedValue), let moderate {
-                                Button(StudioPageWords.moderate) { moderate() }
-                                    .buttonStyle(.plain).font(.caption).foregroundStyle(Brand.link)
-                            }
-                        }
-                    }
-                }
-                if box.role == .chat, let corner = chatCorner {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Messages sit").font(.callout)
-                        Picker("Messages sit", selection: corner) {
-                            ForEach(Corner.allCases, id: \.self) { Text(RecordingPanelRules.cornerName($0)).tag($0) }
-                        }
-                        .labelsHidden()
-                        Text("Which corner of the Chat box the messages gather in.").font(.caption).foregroundStyle(.secondary)
-                    }
-                }
             }
         }
     }

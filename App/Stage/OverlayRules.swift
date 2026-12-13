@@ -3,9 +3,9 @@
 //  Greenroom
 //
 //  The pure parts of the chat and reactions overlays on the recording (docs/specs/studio-recording.md,
-//  R21): the saved settings, which chat messages may appear at all, the chat window's list, the
-//  live-comment bubbles' life (rise, hold, fade and drift, at most four at once, the oldest leaving
-//  first) and the reactions' float, each a pure function of (events with arrival times, now), and the
+//  R21): the saved settings, which chat messages may appear at all, the
+//  comment column of R44 (comments and reactions as rows that slide in at the bottom, fade as they
+//  rise and leave after their hold), a pure function of (events with arrival times, now), and the
 //  sizes in the 1920x1080 frame. Foundation and CoreGraphics only; the tests compile this file as it
 //  is. The drawing is `ShotDrawing.applyOverlays`; the state is on `ProgramCompositor`.
 //
@@ -16,50 +16,48 @@
 import CoreGraphics
 import Foundation
 
-/// R21.1: how the chat shows on the recording.
-enum ChatOverlayStyle: String, Codable, Equatable, CaseIterable {
-    case off
-    /// A glass-like panel in a corner listing the latest messages.
-    case window
-    /// Each new message rises as a bubble, holds, fades and drifts up.
-    case liveComments
-
-    /// The gear popover's words.
-    var title: String {
-        switch self {
-        case .off: return "Off"
-        case .window: return "Chat window"
-        case .liveComments: return "Live comments"
-        }
-    }
-}
-
-/// R21.1, R21.3: the choices, as saved (`SavedSettings.overlayChatStyle`, `overlayChatCorner`,
-/// `overlayReactions`).
+/// R21.1, R44.6: the choices, as saved (`SavedSettings.overlayChatStyle`, `overlayReactions`). Chat and reactions are two
+/// plain, independent switches; the chat is always the comment column, bottom-left of its box (or of the picture).
 struct OverlaySettings: Equatable {
-    var chatStyle: ChatOverlayStyle = .off
-    /// The corner or side the chat sits in (both styles).
-    var chatCorner: Corner = .bottomLeft
-    /// What the owner chose for reactions; nil until they choose, which means "on when the chat is on".
+    /// R44.6: "Chat on the recording". The saved key is still `overlayChatStyle` ("off", "window", "liveComments"):
+    /// `migratedChatOn` reads it.
+    var chatOn = false
+    /// What the owner chose for reactions; nil means never chosen, which is off.
     var reactionsChosen: Bool?
-    /// R22.1: each qualifying message waits for the owner's Show. On by default (it matters only while a
-    /// chat overlay is on).
+    /// R22.1: each qualifying message waits for the owner's Show. On by default (it matters only while the chat is on).
     var approveFirst = true
     /// R22.4: messages with a word from the built-in list or `ownerWords` are held back. On by default.
     var filterOn = true
     /// R22.4: the owner's own words, tidied (`ChatModerationRules.tidy`).
     var ownerWords: [String] = []
 
-    /// R21.3: on/off, default on when the chat overlay is on. With the chat off and nothing chosen it is
-    /// off, so a host who never opens the panel gets today's recording (R12.2).
-    var reactionsOn: Bool { reactionsChosen ?? (chatStyle != .off) }
+    /// R44.6: on or off by itself; reactions show as rows even with the chat Off. Never chosen is off, so a host
+    /// who never opens the panel gets today's recording (R12.2).
+    var reactionsOn: Bool { reactionsChosen ?? false }
 
     /// Nothing to draw, whatever arrives.
-    var isOff: Bool { chatStyle == .off && !reactionsOn }
+    var isOff: Bool { !chatOn && !reactionsOn }
+
+    /// R44.6: the saved chat style as it loads. There is no style choice any more: "off" (or nothing) is off, and both
+    /// "liveComments" and the old "window" are on (a Window user gets the comment column).
+    static func migratedChatOn(savedStyle: String?) -> Bool {
+        guard let savedStyle else { return false }
+        return savedStyle != "off"
+    }
+
+    /// R44.6: the saved reactions value as it loads. Until now an unchosen value followed the chat (on when the chat
+    /// was on), so a nil with the chat on becomes on: nobody loses the reactions they were seeing. An explicit
+    /// choice always wins.
+    static func migratedReactions(saved: Bool?, chatOn: Bool) -> Bool? {
+        saved ?? (chatOn ? true : nil)
+    }
+
+    /// What is written back to the saved key (`overlayChatStyle`), kept in the old vocabulary so an older build still reads it.
+    var savedChatStyle: String { chatOn ? "liveComments" : "off" }
 
     /// R21.6: what the layer timeline notes at each change, so the editor can show or redo it.
     var timelineFields: [String: String] {
-        ["chat": chatStyle.rawValue, "corner": chatCorner.rawValue, "reactions": reactionsOn ? "on" : "off"]
+        ["chat": chatOn ? "on" : "off", "reactions": reactionsOn ? "on" : "off"]
     }
 }
 
@@ -70,7 +68,7 @@ struct OverlayMessage: Equatable {
     let text: String
     /// When it went on the recording: the time it arrived, or the time the owner pressed Show (R22.1).
     let arrival: TimeInterval
-    /// R22.3: when the owner pressed Hide. A bubble fades out over `hideFade`; the window drops the line.
+    /// R22.3: when the owner pressed Hide. A row fades out over `hideFade`.
     var hiddenAt: TimeInterval?
 }
 
@@ -102,7 +100,7 @@ enum OverlayIndicator {
 
     /// nil when nothing is on the recording.
     static func line(settings: OverlaySettings, waiting: Int) -> Line? {
-        let chat = settings.chatStyle != .off
+        let chat = settings.chatOn
         let reactions = settings.reactionsOn
         guard chat || reactions else { return nil }
         var text = chat && reactions ? "Chat and reactions on the recording"
@@ -131,77 +129,107 @@ enum OverlayRules {
         return String(flat.prefix(maxCharacters - 1)) + "\u{2026}"
     }
 
-    // MARK: The chat window (R21.1)
+    // MARK: The comment column (R44)
+    //
+    // Live comments and reactions share one column, like a live-stream's comments: a new row slides in at
+    // the bottom and pushes the others up; a row grows fainter the higher it sits; it leaves by fading after
+    // its hold time, or at the top when pushed past the last row. All of it is a pure function of the
+    // events, their arrival times and now.
 
-    static let windowLines = 6
-    /// A line older than this leaves the window, so a quiet chat does not sit on the recording for ever
-    /// (and a default-off-by-silence recording goes back to passing the Stage through).
-    static let windowIdle: TimeInterval = 60
-
-    /// The lines to list, oldest first so the newest is at the bottom: the latest six not yet idle.
-    static func windowList(_ messages: [OverlayMessage], now: TimeInterval) -> [OverlayMessage] {
-        let live = messages.filter { $0.arrival <= now && now - $0.arrival < windowIdle && ($0.hiddenAt ?? .infinity) > now }
-        return Array(live.sorted { $0.arrival < $1.arrival }.suffix(windowLines))
-    }
-
-    // MARK: Live comments (R21.1)
-
-    static let bubbleRise: TimeInterval = 0.4
-    static let bubbleHold: TimeInterval = 6
-    static let bubbleFade: TimeInterval = 0.8
-    /// A bubble pushed out by a fifth leaves faster.
-    static let bubbleDisplacedFade: TimeInterval = 0.25
-    static let maxBubbles = 4
-    /// R22.3: a hidden bubble fades out this fast.
+    /// A new row slides in (and pushes the others up) over this long, eased out.
+    static let rowSlide: TimeInterval = 0.35
+    /// A comment stays 7 s, then fades over 0.8 s; a reaction is quicker (4 s) so a burst clears itself.
+    static let commentHold: TimeInterval = 7
+    static let reactionHold: TimeInterval = 4
+    static let rowFade: TimeInterval = 0.8
+    /// R22.3: a hidden comment fades out this fast.
     static let hideFade: TimeInterval = 0.3
-    /// How far below its place a bubble starts, and how far up it drifts while fading.
-    static let bubbleRiseDistance: CGFloat = 36
-    static let bubbleDriftDistance: CGFloat = 48
-    /// Older messages cannot matter to what is on screen; the function looks at this many.
-    static let bubbleHistory = 40
+    /// R44.3: the same reaction from several people within this long of the first one is one row ("x3").
+    static let collapseWindow: TimeInterval = 1.5
+    /// Rows the column may show, by the room there is; a row that rises past the last one is gone.
+    static let maxRowsLimit = 5
+    static let minRows = 2
+    /// Older events cannot matter to what is on screen; the function looks at this many.
+    static let feedHistory = 40
 
-    struct Bubble: Equatable {
-        let id: String
-        /// 0 to 1.
-        let opacity: Double
-        /// From its place in the stack, down positive: below while rising in, negative while drifting up.
-        let offsetY: CGFloat
+    /// How many rows fit in `height` pixels of the 1920x1080 frame (the whole picture, or a design's Chat box).
+    static func maxRows(boxHeight: CGFloat) -> Int {
+        let each = Metrics.rowHeightEstimate + Metrics.rowGap
+        return min(maxRowsLimit, max(minRows, Int((boxHeight + Metrics.rowGap) / each)))
     }
 
-    /// The bubbles on screen at `now`, oldest first (the newest is at the bottom of the stack). A message
-    /// rises in over 0.4 s, holds 6 s, then fades over 0.8 s drifting up. At most four are on screen at
-    /// any instant: the fifth waits until the oldest has gone, and the oldest leaves (0.25 s) the moment
-    /// the fifth arrives.
-    static func bubbles(_ messages: [OverlayMessage], now: TimeInterval) -> [Bubble] {
-        let list = Array(messages.filter { $0.arrival <= now }.sorted { $0.arrival < $1.arrival }.suffix(bubbleHistory))
-        var start: [TimeInterval] = [], leave: [TimeInterval] = [], end: [TimeInterval] = []
-        for i in list.indices {
-            let s = i >= maxBubbles ? max(list[i].arrival, end[i - maxBubbles]) : list[i].arrival
-            let natural = s + bubbleRise + bubbleHold
-            var l = natural, fade = bubbleFade
-            if i + maxBubbles < list.count, list[i + maxBubbles].arrival < natural {
-                l = max(s, list[i + maxBubbles].arrival)
-                fade = bubbleDisplacedFade
-            }
-            if let h = list[i].hiddenAt, h < l {
-                // R22.3: Hide takes it out at once (a quick fade); one hidden before its turn never shows.
-                l = max(s, h); fade = h <= s ? 0 : hideFade
-            }
-            start.append(s); leave.append(l); end.append(l + fade)
+    /// One row of the column, as drawn.
+    struct Row: Equatable {
+        /// The comment's id; a collapsed reaction's is its first reaction's id.
+        let id: String
+        /// The sender; for several people "Ana and 2 others".
+        let sender: String
+        /// A comment's words; nil for a reaction.
+        let text: String?
+        /// A reaction's emoji; nil for a comment.
+        let glyph: String?
+        /// People in a collapsed reaction (1 for a comment or a lone reaction).
+        let count: Int
+        /// 0 to 1: its fade for the time it has been up, its place in the column and arrival.
+        let opacity: Double
+        /// Where it sits, in rows up from the bottom: 0 is the bottom row, 1.5 is half way to the third. A
+        /// row arriving is between -1 (just below the column) and 0.
+        let slot: Double
+
+        var isReaction: Bool { glyph != nil }
+    }
+
+    /// The rows on screen at `now`, oldest first (the top of the column first, the newest last).
+    static func feed(messages: [OverlayMessage], reactions: [OverlayReaction], now: TimeInterval,
+                     maxRows: Int = maxRowsLimit) -> [Row] {
+        struct Item {
+            var id: String, sender: String, text: String?, glyph: String?
+            var first: TimeInterval, last: TimeInterval, count: Int, hiddenAt: TimeInterval?
+            var names: [String]
         }
-        var out: [Bubble] = []
-        for i in list.indices where start[i] <= now && now < end[i] {
-            if now < start[i] + bubbleRise && now < leave[i] {
-                let p = easeOut((now - start[i]) / bubbleRise)
-                out.append(Bubble(id: list[i].id, opacity: p, offsetY: CGFloat(1 - p) * bubbleRiseDistance))
-            } else if now < leave[i] {
-                out.append(Bubble(id: list[i].id, opacity: 1, offsetY: 0))
+        var items: [Item] = messages.filter { $0.arrival <= now }.map {
+            Item(id: $0.id, sender: $0.sender, text: $0.text, glyph: nil, first: $0.arrival, last: $0.arrival,
+                 count: 1, hiddenAt: $0.hiddenAt, names: [$0.sender])
+        }
+        var groups: [Item] = []
+        for r in reactions.filter({ $0.arrival <= now }).sorted(by: { $0.arrival < $1.arrival }) {
+            if let i = groups.lastIndex(where: { $0.glyph == r.glyph }), r.arrival - groups[i].first <= collapseWindow {
+                groups[i].last = r.arrival
+                groups[i].count += 1
+                if !groups[i].names.contains(r.sender) { groups[i].names.append(r.sender) }
             } else {
-                let q = (now - leave[i]) / (end[i] - leave[i])
-                out.append(Bubble(id: list[i].id, opacity: 1 - q, offsetY: -CGFloat(q) * bubbleDriftDistance))
+                groups.append(Item(id: r.id, sender: r.sender, text: nil, glyph: r.glyph, first: r.arrival, last: r.arrival,
+                                   count: 1, hiddenAt: nil, names: [r.sender]))
             }
         }
-        return out
+        items += groups
+        items = Array(items.sorted { ($0.first, $0.id) < ($1.first, $1.id) }.suffix(feedHistory))
+
+        let limit = Double(max(maxRows, 1))
+        var carried = 0.0                     // rows' worth of newer, still-present items above which this one sits
+        var rows: [Row] = []
+        for item in items.reversed() {
+            var leave = item.last + (item.glyph == nil ? commentHold : reactionHold), fade = rowFade
+            if let h = item.hiddenAt, h < leave { leave = max(item.first, h); fade = h <= item.first ? 0 : hideFade }
+            let present = now < leave ? 1.0 : (fade > 0 ? max(0, 1 - (now - leave) / fade) : 0)
+            guard present > 0 else { continue }
+            let entered = easeOut((now - item.first) / rowSlide)
+            let slot = entered - 1 + carried
+            carried += entered * present
+            let opacity = ageOpacity(slot: slot, rows: limit) * present * entered
+            guard opacity > 0.01 else { continue }
+            let people = item.count > 1 ? "\(item.names[0]) and \(item.count - 1) other" + (item.count > 2 ? "s" : "") : item.sender
+            rows.append(Row(id: item.id, sender: item.glyph == nil ? item.sender : people, text: item.text, glyph: item.glyph,
+                            count: item.count, opacity: opacity, slot: slot))
+        }
+        return rows.reversed()
+    }
+
+    /// Fully opaque at the bottom, fading with each row up, nothing by the row past the last.
+    static func ageOpacity(slot: Double, rows: Double) -> Double {
+        guard slot > 0 else { return 1 }
+        guard slot < rows else { return 0 }
+        return 1 - pow(slot / rows, 1.4)
     }
 
     /// Fast at first, settling: 0 to 1.
@@ -210,50 +238,29 @@ enum OverlayRules {
         return 1 - (1 - x) * (1 - x)
     }
 
-    // MARK: Reactions (R21.3)
+    /// R44.3, R44.6: reactions join the comments in one column (a column of reactions only with the chat Off); a shot
+    /// design with its own Reactions box (R33) gives them a column of their own in that box.
+    static func reactionsJoinComments(designHasReactionsBox: Bool) -> Bool { !designHasReactionsBox }
 
-    static let reactionLifetime: TimeInterval = 3
-    static let maxReactions = 6
-    static let reactionRiseDistance: CGFloat = 420
-    static let reactionFadeIn: TimeInterval = 0.2
-    static let reactionFadeOut: TimeInterval = 0.7
-    static let reactionLanes = 3
-    static let reactionLaneWidth: CGFloat = 190
+    // MARK: The avatar (R44.1)
 
-    struct Floater: Equatable {
-        let id: String
-        let opacity: Double
-        /// Pixels up from the bottom edge's resting place.
-        let rise: CGFloat
-        /// Pixels in from the side the reactions float on, lane plus a small sway.
-        let inset: CGFloat
+    /// Up to two initials: first letters of the first and last words ("Ana Ruiz" is AR, "Sam" is S).
+    static func initials(_ name: String) -> String {
+        let words = name.split(whereSeparator: { $0.isWhitespace }).filter { $0.contains(where: { $0.isLetter || $0.isNumber || $0.unicodeScalars.contains { $0.value > 0x2000 } }) }
+        guard let first = words.first?.first else { return "?" }
+        guard words.count > 1, let last = words.last?.first else { return String(first).uppercased() }
+        return (String(first) + String(last)).uppercased()
     }
 
-    /// The reactions in the air at `now`, oldest first: 3 s each, at most the newest six, floating up
-    /// from the bottom corner with the sender's name.
-    static func floaters(_ reactions: [OverlayReaction], now: TimeInterval) -> [Floater] {
-        let live = reactions.filter { $0.arrival <= now && now - $0.arrival < reactionLifetime }
-            .sorted { $0.arrival < $1.arrival }.suffix(maxReactions)
-        return live.map { r in
-            let age = now - r.arrival
-            let inn = min(1, age / reactionFadeIn)
-            let out = min(1, (reactionLifetime - age) / reactionFadeOut)
-            let lane = stableLane(r.id)
-            let sway = 14 * sin(age * 2.2 + Double(lane))
-            return Floater(id: r.id, opacity: max(0, min(inn, out)),
-                           rise: CGFloat(age / reactionLifetime) * reactionRiseDistance,
-                           inset: CGFloat(lane) * reactionLaneWidth + CGFloat(sway))
-        }
-    }
+    /// The avatar colours: mid-tone, so white initials read on each.
+    static let avatarPalette: [(red: Double, green: Double, blue: Double)] = [
+        (0.86, 0.36, 0.36), (0.90, 0.55, 0.20), (0.78, 0.62, 0.12), (0.30, 0.62, 0.40),
+        (0.20, 0.60, 0.66), (0.28, 0.48, 0.84), (0.52, 0.40, 0.82), (0.80, 0.36, 0.62),
+    ]
 
-    /// The same id always takes the same lane (`hashValue` is different on every launch).
-    static func stableLane(_ id: String) -> Int {
-        id.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF } % reactionLanes
-    }
-
-    /// Reactions float up the bottom-right; with the chat in that corner they take the bottom-left.
-    static func reactionCorner(chat: ChatOverlayStyle, chatCorner: Corner) -> Corner {
-        chat != .off && chatCorner == .bottomRight ? .bottomLeft : .bottomRight
+    /// The same name always has the same colour (`hashValue` is different on every launch).
+    static func avatarColourIndex(_ name: String) -> Int {
+        name.lowercased().unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) & 0xFFFFFF } % avatarPalette.count
     }
 
     // MARK: Whether anything shows
@@ -262,9 +269,9 @@ enum OverlayRules {
     /// untouched (R12.2) while the overlays are on but quiet.
     static func hasContent(_ frame: OverlayFrame) -> Bool {
         let s = frame.settings
-        if s.chatStyle == .window, !windowList(frame.messages, now: frame.now).isEmpty { return true }
-        if s.chatStyle == .liveComments, !bubbles(frame.messages, now: frame.now).isEmpty { return true }
-        if s.reactionsOn, !floaters(frame.reactions, now: frame.now).isEmpty { return true }
+        let comments = s.chatOn ? frame.messages : []
+        let reactions = s.reactionsOn ? frame.reactions : []
+        if !feed(messages: comments, reactions: reactions, now: frame.now).isEmpty { return true }
         return false
     }
 
@@ -272,19 +279,21 @@ enum OverlayRules {
 
     enum Metrics {
         static let margin: CGFloat = 48
-        /// The words: at least 28 px tall in the frame, so they read from a phone-size playback.
-        static let textSize: CGFloat = 30
-        static let nameSize: CGFloat = 28
-        static let reactionNameSize: CGFloat = 28
-        static let glyphSize: CGFloat = 64
-        static let windowWidth: CGFloat = 620
-        static let bubbleMaxWidth: CGFloat = 640
-        static let plateRadius: CGFloat = 20
+        /// The dark plate of a name chip (`ShotDrawing`).
         static let plateAlpha: CGFloat = 0.7
-        static let padding: CGFloat = 20
-        static let lineGap: CGFloat = 14
-        static let bubbleGap: CGFloat = 12
+        /// The words: at least 28 px tall in the frame, so they read from a phone-size playback.
+        static let textSize: CGFloat = 28
+        static let nameSize: CGFloat = 28
+        // The comment column (R44): a soft, translucent bubble with a round avatar to its left.
+        static let rowBubbleMaxWidth: CGFloat = 640
+        static let rowBubbleRadius: CGFloat = 34
+        static let rowBubbleAlpha: CGFloat = 0.6
+        static let avatarSize: CGFloat = 80
+        static let avatarGap: CGFloat = 14
+        static let rowGap: CGFloat = 16
+        /// A one-line comment's row height, to count how many rows a box takes.
+        static let rowHeightEstimate: CGFloat = 96
         /// Every font size the overlays use.
-        static var fontSizes: [CGFloat] { [textSize, nameSize, reactionNameSize] }
+        static var fontSizes: [CGFloat] { [textSize, nameSize] }
     }
 }

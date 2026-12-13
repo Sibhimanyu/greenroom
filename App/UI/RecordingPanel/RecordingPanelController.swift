@@ -409,7 +409,7 @@ final class RecordingPanelController {
             ShotTileRules.tiles(others: others, owner: PanelPerson(id: SpeakerDwell.owner, name: owner, cameraOn: !c.cameraIsOff),
                                 share: share, recentSpeakers: c.program?.recentSpeakerIDs ?? [],
                                 live: c.shot, queued: queued, corner: next.choices.corner, widthFraction: next.choices.widthFraction,
-                                library: c.shotLibrary, chatOn: c.overlaySettings.chatStyle != .off,
+                                library: c.shotLibrary, chatOn: c.overlaySettings.chatOn,
                                 reactionsOn: c.overlaySettings.reactionsOn,
                                 camera2: c.effectiveCamera2UID != nil, recordMode: c.phase.isRecordMode)
         }
@@ -519,8 +519,7 @@ final class RecordingPanelController {
             self.pushRequests()
         }
         a.askAgain = { [weak self] in self?.coordinator?.askRecordPermissionAgain(); self?.refresh() }
-        a.setChatStyle = { [weak self] style in self?.coordinator?.overlaySettings.chatStyle = style; self?.refresh() }
-        a.setChatCorner = { [weak self] corner in self?.coordinator?.overlaySettings.chatCorner = corner; self?.refresh() }
+        a.setChat = { [weak self] on in self?.coordinator?.overlaySettings.chatOn = on; self?.refresh() }
         a.setReactions = { [weak self] on in self?.coordinator?.overlaySettings.reactionsChosen = on; self?.refresh() }
         a.chatShow = { [weak self] id in self?.coordinator?.chatShow(id); self?.refresh() }
         a.chatSkip = { [weak self] id in self?.coordinator?.chatSkip(id); self?.refresh() }

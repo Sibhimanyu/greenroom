@@ -33,10 +33,11 @@ struct Harness: View {
     var secondInUse = false
     var box: String? = nil
     @State var on = true
-    @State var chat: ChatOverlayStyle = .liveComments
+    @State var chat = true
+    @State var reactions = true
     @State var start = false
     init(library: ShotLibrary, selected: String = ShotBuiltIns.myStageID, meetingSees: String? = nil, secondInUse: Bool = false,
-         box: String? = nil, on: Bool = true, chat: ChatOverlayStyle = .liveComments) {
+         box: String? = nil, on: Bool = true, chat: Bool = true) {
         self.library = library; self.selected = selected; self.meetingSees = meetingSees; self.secondInUse = secondInUse; self.box = box
         _on = State(initialValue: on); _chat = State(initialValue: chat)
     }
@@ -45,12 +46,12 @@ struct Harness: View {
         let look = EditorCameraLook(shape: shape, look: CameraLookModel(background: .constant(.blur), backgroundImage: .constant(""),
                                                                       removal: .constant(.automatic), mirror: .constant(true), chooseImage: {}))
         StudioPageContent(
-            studioOn: $on, startWithMeeting: $start,
+            studioOn: $on, startWithMeeting: $start, chatOn: $chat, reactionsOn: $reactions,
             looks: LookGalleryRules.cards(library: library, startsHere: selected, meetingSees: meetingSees, secondCameraInUse: secondInUse, othersInMeeting: nil),
             library: library, selectedID: selected, meetingSeesID: meetingSees,
             resetMessage: StudioSwitchRules.resetMessage(customCount: 3, editedCount: 0),
             editor: { id in AnyView(ShotEditorView(library: library, live: .myStage, initialSelection: id, initialBox: box)
-                .inline().cameraLook(look).chatCorner(.constant(.bottomLeft)).chatStyle($chat, moderate: {})) })
+                .inline().cameraLook(look)) })
     }
 }
 

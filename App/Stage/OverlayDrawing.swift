@@ -59,51 +59,47 @@ final class OverlayDrawing {
             return a.clipped ? moved.cropped(to: a.bounds) : moved
         }
 
-        switch settings.chatStyle {
-        case .off:
-            break
-        case .window:
-            let lines = OverlayRules.windowList(frame.messages, now: frame.now)
-            if !lines.isEmpty {
-                let key = "w|" + lines.map(\.id).joined(separator: ",") + "|\(scale)"
+        func maxRows(for region: CGRect?) -> Int {
+            OverlayRules.maxRows(boxHeight: (region?.height ?? DirectorRules.programSize.height - 2 * OverlayRules.Metrics.margin))
+        }
+        /// R44: the column of comment rows, newest at the bottom-left, each row
+        /// at its fractional slot between the heights of the rows around it, faded by `opacity`.
+        func column(_ rows: [OverlayRules.Row], region: CGRect?, over base: CIImage) -> CIImage {
+            guard !rows.isEmpty else { return base }
+            let gap = OverlayRules.Metrics.rowGap * scale
+            let items: [(row: OverlayRules.Row, image: CIImage)] = rows.reversed().map { row in
+                let key = "row|\(row.id)|\(row.count)|\(scale)"
                 used.insert(key)
-                let image = cachedOverlay(key) { Self.drawWindow(lines, scale: scale) }
-                out = place(image, corner: settings.chatCorner, in: regions.chat).composited(over: out)
+                return (row, cachedOverlay(key) { Self.drawRow(row, scale: scale) })
             }
-        case .liveComments:
-            let live = OverlayRules.bubbles(frame.messages, now: frame.now)
-            let byID = Dictionary(frame.messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            let gap = OverlayRules.Metrics.bubbleGap * scale
-            let bottomEdge = settings.chatCorner == .bottomLeft || settings.chatCorner == .bottomRight
-            let items: [(bubble: OverlayRules.Bubble, image: CIImage)] = live.compactMap { b in
-                guard let m = byID[b.id] else { return nil }
-                let key = "b|\(b.id)|\(scale)"
-                used.insert(key)
-                return (b, cachedOverlay(key) { Self.drawBubble(m, scale: scale) })
+            var pos: [CGFloat] = [0]
+            for item in items { pos.append(pos[pos.count - 1] + item.image.extent.height + gap) }
+            var result = base
+            for item in items {
+                let s = CGFloat(item.row.slot)
+                let offset: CGFloat
+                if s < 0 {
+                    offset = s * (item.image.extent.height + gap)
+                } else {
+                    let lo = min(Int(s.rounded(.down)), items.count - 1)
+                    offset = pos[lo] + (pos[lo + 1] - pos[lo]) * (s - CGFloat(lo))
+                }
+                result = place(item.image, corner: .bottomLeft, in: region, y: offset, opacity: item.row.opacity).composited(over: result)
             }
-            // Newest at the bottom of the stack; older ones above it. A top corner stacks down from the top.
-            let total = items.reduce(CGFloat(0)) { $0 + $1.image.extent.height + gap } - (items.isEmpty ? 0 : gap)
-            var cursor: CGFloat = 0   // from the stack's bottom edge, going up
-            for item in items.reversed() {
-                let h = item.image.extent.height
-                let stackY = bottomEdge ? cursor : h - total + cursor
-                let moved = place(item.image, corner: settings.chatCorner, in: regions.chat, y: stackY - item.bubble.offsetY * scale,
-                                  opacity: item.bubble.opacity)
-                out = moved.composited(over: out)
-                cursor += h + gap
-            }
+            return result
         }
 
-        if settings.reactionsOn {
-            let corner = OverlayRules.reactionCorner(chat: settings.chatStyle, chatCorner: settings.chatCorner)
-            let byID = Dictionary(frame.reactions.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            for f in OverlayRules.floaters(frame.reactions, now: frame.now) {
-                guard let r = byID[f.id] else { continue }
-                let key = "r|\(f.id)|\(scale)"
-                used.insert(key)
-                let image = cachedOverlay(key) { Self.drawReaction(r, scale: scale) }
-                out = place(image, corner: corner, in: regions.reactions, x: f.inset * scale, y: f.rise * scale, opacity: f.opacity).composited(over: out)
-            }
+        // R44.6: one column, bottom-left of the Chat box (or of the picture): the comments when the chat is on, and the
+        // reactions with them (a column of reactions only with the chat off). A design with its own Reactions box
+        // (R33) draws the reactions in a column of their own there.
+        let joined = OverlayRules.reactionsJoinComments(designHasReactionsBox: regions.reactions != nil)
+        let comments = settings.chatOn ? frame.messages : []
+        let withComments = joined && settings.reactionsOn ? frame.reactions : []
+        out = column(OverlayRules.feed(messages: comments, reactions: withComments, now: frame.now, maxRows: maxRows(for: regions.chat)),
+                     region: regions.chat, over: out)
+        if settings.reactionsOn, !joined {
+            out = column(OverlayRules.feed(messages: [], reactions: frame.reactions, now: frame.now, maxRows: maxRows(for: regions.reactions)),
+                         region: regions.reactions, over: out)
         }
 
         if overlayImages.count > used.count + 8 { overlayImages = overlayImages.filter { used.contains($0.key) } }
@@ -125,26 +121,6 @@ final class OverlayDrawing {
         NSFont.systemFont(ofSize: size * scale, weight: weight)
     }
 
-    private static func line(name: String, text: String, scale: CGFloat) -> NSAttributedString {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byWordWrapping
-        let out = NSMutableAttributedString(string: name + "  ", attributes: [
-            .font: font(OverlayRules.Metrics.nameSize, .semibold, scale: scale), .foregroundColor: NSColor.white, .paragraphStyle: paragraph])
-        out.append(NSAttributedString(string: text, attributes: [
-            .font: font(OverlayRules.Metrics.textSize, .regular, scale: scale), .foregroundColor: NSColor.white, .paragraphStyle: paragraph]))
-        return out
-    }
-
-    private static let maxLines: CGFloat = 4
-
-    /// The height `text` needs at `width`, at most four lines.
-    private static func height(of text: NSAttributedString, width: CGFloat, scale: CGFloat) -> CGFloat {
-        let lineHeight = font(OverlayRules.Metrics.textSize, .regular, scale: scale).boundingRectForFont.height
-        let full = text.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                                     options: [.usesLineFragmentOrigin]).height
-        return ceil(min(full, lineHeight * maxLines))
-    }
-
     private static func bitmap(width: CGFloat, height: CGFloat, _ body: (CGContext) -> Void) -> CIImage {
         let w = max(Int(ceil(width)), 1), h = max(Int(ceil(height)), 1)
         guard let cg = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
@@ -161,71 +137,56 @@ final class OverlayDrawing {
         return CIImage(cgImage: made)
     }
 
-    private static func plate(in rect: NSRect, scale: CGFloat) {
-        let r = OverlayRules.Metrics.plateRadius * scale
-        let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: r, yRadius: r)
-        NSColor.black.withAlphaComponent(OverlayRules.Metrics.plateAlpha).setFill()
-        path.fill()
-        NSColor.white.withAlphaComponent(0.18).setStroke()
-        path.lineWidth = max(1, scale * 1.5)
-        path.stroke()
-    }
-
-    /// R21.1: the chat window, its lines oldest first, the newest at the bottom.
-    private static func drawWindow(_ lines: [OverlayMessage], scale: CGFloat) -> CIImage {
-        let pad = OverlayRules.Metrics.padding * scale, gap = OverlayRules.Metrics.lineGap * scale
-        let width = OverlayRules.Metrics.windowWidth * scale
-        let inner = width - 2 * pad
-        let blocks = lines.map { line(name: $0.sender, text: $0.text, scale: scale) }
-        let heights = blocks.map { height(of: $0, width: inner, scale: scale) }
-        let total = heights.reduce(0, +) + gap * CGFloat(max(blocks.count - 1, 0)) + 2 * pad
+    /// R44.1, R44.3: one row of the comment column: a round avatar to the left (the sender's initials on a colour
+    /// from their name, or the reaction's emoji), then a soft translucent bubble with the name in bold and the
+    /// words below, two lines at most. The bubble hugs its text up to a maximum width.
+    private static func drawRow(_ row: OverlayRules.Row, scale: CGFloat) -> CIImage {
+        let m = OverlayRules.Metrics.self
+        let avatar = m.avatarSize * scale, avatarGap = m.avatarGap * scale
+        let padX = 28 * scale, padY = 15 * scale
+        let nameFont = font(m.nameSize, .bold, scale: scale), textFont = font(m.textSize, .regular, scale: scale)
+        let name = NSAttributedString(string: row.sender, attributes: [.font: nameFont, .foregroundColor: NSColor.white])
+        let words = row.text ?? (row.count > 1 ? "reacted \u{00D7}\(row.count)" : "reacted")
+        let body = NSAttributedString(string: words, attributes: [.font: textFont, .foregroundColor: NSColor.white])
+        let maxInner = m.rowBubbleMaxWidth * scale - 2 * padX
+        let nameW = ceil(name.size().width) + 2
+        let oneLine = ceil(body.boundingRect(with: CGSize(width: 10_000, height: 10_000), options: [.usesLineFragmentOrigin]).width) + 2
+        let inner = min(maxInner, max(nameW, oneLine))
+        let nameH = ceil(nameFont.boundingRectForFont.height)
+        let lineH = ceil(textFont.boundingRectForFont.height)
+        let bodyFull = body.boundingRect(with: CGSize(width: inner, height: 10_000), options: [.usesLineFragmentOrigin]).height
+        let bodyH = ceil(min(bodyFull, lineH * 2))
+        let bubbleH = nameH + bodyH + 2 * padY
+        let bubbleW = inner + 2 * padX
+        let total = max(avatar, bubbleH)
+        let width = avatar + avatarGap + bubbleW
         return bitmap(width: width, height: total) { _ in
-            plate(in: NSRect(x: 0, y: 0, width: width, height: total), scale: scale)
-            var top = total - pad
-            for (block, h) in zip(blocks, heights) {
-                block.draw(with: NSRect(x: pad, y: top - h, width: inner, height: h),
-                           options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-                top -= h + gap
+            // Avatar.
+            let circle = NSRect(x: 0, y: (total - avatar) / 2, width: avatar, height: avatar)
+            if let glyph = row.glyph {
+                NSColor.black.withAlphaComponent(m.rowBubbleAlpha).setFill()
+                NSBezierPath(ovalIn: circle).fill()
+                let g = NSAttributedString(string: glyph, attributes: [.font: NSFont.systemFont(ofSize: avatar * 0.62)])
+                let gs = g.size()
+                g.draw(at: NSPoint(x: circle.midX - gs.width / 2, y: circle.midY - gs.height / 2))
+            } else {
+                let c = OverlayRules.avatarPalette[OverlayRules.avatarColourIndex(row.sender)]
+                NSColor(srgbRed: c.red, green: c.green, blue: c.blue, alpha: 1).setFill()
+                NSBezierPath(ovalIn: circle).fill()
+                let t = NSAttributedString(string: OverlayRules.initials(row.sender), attributes: [
+                    .font: font(m.textSize * 1.1, .semibold, scale: scale), .foregroundColor: NSColor.white])
+                let ts = t.size()
+                t.draw(at: NSPoint(x: circle.midX - ts.width / 2, y: circle.midY - ts.height / 2))
             }
-        }
-    }
-
-    /// R21.1: one live comment, sized to its words.
-    private static func drawBubble(_ m: OverlayMessage, scale: CGFloat) -> CIImage {
-        let padX = OverlayRules.Metrics.padding * scale * 1.1, padY = OverlayRules.Metrics.padding * scale * 0.7
-        let text = line(name: m.sender, text: m.text, scale: scale)
-        let maxInner = OverlayRules.Metrics.bubbleMaxWidth * scale - 2 * padX
-        let natural = ceil(text.boundingRect(with: CGSize(width: 10_000, height: 10_000), options: [.usesLineFragmentOrigin]).width) + 2
-        let inner = min(maxInner, natural)
-        let h = height(of: text, width: inner, scale: scale)
-        let width = inner + 2 * padX, total = h + 2 * padY
-        return bitmap(width: width, height: total) { _ in
-            plate(in: NSRect(x: 0, y: 0, width: width, height: total), scale: scale)
-            text.draw(with: NSRect(x: padX, y: padY, width: inner, height: h),
+            // Bubble.
+            let box = NSRect(x: avatar + avatarGap, y: (total - bubbleH) / 2, width: bubbleW, height: bubbleH)
+            NSColor.black.withAlphaComponent(m.rowBubbleAlpha).setFill()
+            let r = min(m.rowBubbleRadius * scale, bubbleH / 2)
+            NSBezierPath(roundedRect: box, xRadius: r, yRadius: r).fill()
+            name.draw(with: NSRect(x: box.minX + padX, y: box.maxY - padY - nameH, width: inner, height: nameH),
                       options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-        }
-    }
-
-    /// R21.3: a reaction's glyph with the sender's name under it.
-    private static func drawReaction(_ r: OverlayReaction, scale: CGFloat) -> CIImage {
-        let pad = OverlayRules.Metrics.padding * scale * 0.7
-        let centred = NSMutableParagraphStyle()
-        centred.alignment = .center
-        centred.lineBreakMode = .byTruncatingTail
-        let glyph = NSAttributedString(string: r.glyph, attributes: [
-            .font: font(OverlayRules.Metrics.glyphSize, .regular, scale: scale), .paragraphStyle: centred])
-        let name = NSAttributedString(string: r.sender, attributes: [
-            .font: font(OverlayRules.Metrics.reactionNameSize, .semibold, scale: scale),
-            .foregroundColor: NSColor.white, .paragraphStyle: centred])
-        let glyphSize = glyph.size(), nameSize = name.size()
-        let maxName = 300 * scale
-        let inner = max(glyphSize.width, min(nameSize.width, maxName)) + 2
-        let glyphH = ceil(glyphSize.height), nameH = ceil(nameSize.height)
-        let width = inner + 2 * pad, total = glyphH + nameH + 2 * pad
-        return bitmap(width: width, height: total) { _ in
-            plate(in: NSRect(x: 0, y: 0, width: width, height: total), scale: scale)
-            name.draw(in: NSRect(x: pad, y: pad, width: inner, height: nameH))
-            glyph.draw(in: NSRect(x: pad, y: pad + nameH, width: inner, height: glyphH))
+            body.draw(with: NSRect(x: box.minX + padX, y: box.minY + padY, width: inner, height: bodyH),
+                      options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
         }
     }
 }

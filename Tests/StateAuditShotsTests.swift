@@ -32,7 +32,9 @@ final class StateAuditShotsTests: XCTestCase {
     func testTheIndicatorSaysWhatIsOnTheRecordingAndHowManyWait() {
         var s = OverlaySettings()
         XCTAssertNil(OverlayIndicator.line(settings: s, waiting: 5), "nothing on: nothing to say")
-        s.chatStyle = .window
+        s.chatOn = true
+        XCTAssertEqual(OverlayIndicator.line(settings: s, waiting: 0)?.text, "Chat on the recording", "R44.6: reactions are separate")
+        s.reactionsChosen = true
         XCTAssertEqual(OverlayIndicator.line(settings: s, waiting: 0)?.text, "Chat and reactions on the recording")
         s.reactionsChosen = false
         XCTAssertEqual(OverlayIndicator.line(settings: s, waiting: 0)?.text, "Chat on the recording")
@@ -40,7 +42,7 @@ final class StateAuditShotsTests: XCTestCase {
         XCTAssertEqual(OverlayIndicator.line(settings: s, waiting: 2)?.waiting, 2)
         s.approveFirst = false
         XCTAssertEqual(OverlayIndicator.line(settings: s, waiting: 2)?.waiting, 0, "nothing waits when approve-first is off")
-        s.chatStyle = .off
+        s.chatOn = false
         s.reactionsChosen = true
         XCTAssertEqual(OverlayIndicator.line(settings: s, waiting: 3)?.text, "Reactions on the recording", "no waiting count without chat")
     }

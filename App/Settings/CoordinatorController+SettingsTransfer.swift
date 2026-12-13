@@ -38,8 +38,7 @@ extension CoordinatorController {
             recordSystemAudio: recordSystemAudio,
             includeMeetingAudio: includeMeetingAudio,
             saveEachVoice: saveEachVoice,
-            overlayChatStyle: overlaySettings.chatStyle.rawValue,
-            overlayChatCorner: overlaySettings.chatCorner.rawValue,
+            overlayChatStyle: overlaySettings.savedChatStyle,
             overlayReactions: overlaySettings.reactionsChosen,
             overlayApproveFirst: overlaySettings.approveFirst,
             overlayFilterOn: overlaySettings.filterOn,
@@ -143,9 +142,10 @@ extension CoordinatorController {
         }
         if let value = transfer.includeMeetingAudio { includeMeetingAudio = value }
         if let value = transfer.saveEachVoice { saveEachVoice = value }
-        if let value = transfer.overlayChatStyle.flatMap(ChatOverlayStyle.init(rawValue:)) { overlaySettings.chatStyle = value }
-        if let value = transfer.overlayChatCorner.flatMap(Corner.init(rawValue:)) { overlaySettings.chatCorner = value }
-        if let value = transfer.overlayReactions { overlaySettings.reactionsChosen = value }
+        if let value = transfer.overlayChatStyle { overlaySettings.chatOn = OverlaySettings.migratedChatOn(savedStyle: value) }
+        if let value = OverlaySettings.migratedReactions(saved: transfer.overlayReactions, chatOn: overlaySettings.chatOn) {
+            overlaySettings.reactionsChosen = value   // R44.6: an old export with no value followed the chat
+        }
         if let value = transfer.overlayApproveFirst { overlaySettings.approveFirst = value }
         if let value = transfer.overlayFilterOn { overlaySettings.filterOn = value }
         if let value = transfer.overlayFilterWords { overlaySettings.ownerWords = ChatModerationRules.tidy(value) }

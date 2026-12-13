@@ -72,7 +72,7 @@ final class StudioStartRulesTests: XCTestCase {
                        "Recording starts with the meeting, on My stage.")
         XCTAssertEqual(RecordLiteRules.summary(autoRecord: false, shot: .shareAndCamera),
                        "Recording starts when you press Record, on Share + camera.")
-        XCTAssertEqual(RecordLiteRules.tileLabel, "Studio")
+        XCTAssertEqual(RecordLiteRules.tileLabel, "Scenes")
         XCTAssertEqual(RecordLiteRules.tileLabel, RecordModeRules.tileLabel, "one name in both modes (R38.9)")
         XCTAssertEqual(RecordLiteRules.headerValue(shot: .everyone), "Everyone")
         XCTAssertEqual(RecordLiteRules.tileHelp(autoRecord: true), "Recording starts by itself with the meeting.")

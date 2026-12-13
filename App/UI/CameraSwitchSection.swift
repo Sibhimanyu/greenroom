@@ -26,6 +26,8 @@ struct FacingSwitchContent<LiveDetail: View>: View {
     @Binding var dwell: Double
     @Binding var transition: CameraTransition
     let reading: CameraReading
+    /// R43.1: "Switches between A and B." under the switch, only while it is on.
+    var note: String?
     @ViewBuilder let liveDetail: () -> LiveDetail
 
     var body: some View {
@@ -34,6 +36,8 @@ struct FacingSwitchContent<LiveDetail: View>: View {
 
         // Off: nothing to aim or tune. The gauge, the delay and the transition only exist for the cut.
         Collapsible(hidden: !enabled) {
+            VStack(alignment: .leading, spacing: 6) {
+            if let note { Text(note).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).padding(.top, 2) }
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .center, spacing: 24) {
                     angleReading.frame(width: 300, alignment: .leading)
@@ -45,6 +49,7 @@ struct FacingSwitchContent<LiveDetail: View>: View {
                 }
             }
             .padding(.vertical, 4)
+            }
         }
     }
 

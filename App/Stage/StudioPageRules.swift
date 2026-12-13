@@ -71,8 +71,15 @@ enum CameraCardRules {
         switch connected {
         case 0: return "No camera connected."
         case 1: return nil
-        default: return "Pick up to two. The meeting sees your main camera unless a look says otherwise."
+        default: return "Pick up to two. The meeting sees your main camera unless a scene says otherwise."
         }
+    }
+
+    /// R43.1: under the facing switch, while it is on: which cameras it moves between. Nil with fewer than two named.
+    static func switchingLine(names: [String]) -> String? {
+        guard names.count >= 2 else { return nil }
+        let list = names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
+        return "Switches between \(list)."
     }
 
     /// R38.2: the cards show only while some camera is connected; the one-line "No camera connected." replaces them.
@@ -263,7 +270,7 @@ enum LookGalleryRules {
     }
 
     /// R41.3: under the strip.
-    static let hint = "Click a scene to make it the one a recording starts on. The number keys switch scenes in the Studio panel."
+    static let hint = "Click a scene to make it the one a recording starts on. The number keys switch scenes in the Scenes panel."
 }
 
 // MARK: The starting look
@@ -312,7 +319,7 @@ enum StartingLookRules {
     }
 
     /// Words for a look that is not available as the starting look (Record mode, nobody else): none; it simply falls back.
-    static let caption = "The look a recording starts on."
+    static let caption = "The scene a recording starts on."
 }
 
 // MARK: R41: Settings > Studio works like Workspaces
@@ -359,7 +366,7 @@ enum StudioSwitchRules {
     }
 
     /// Home's Studio tile value.
-    static func dockValue(on: Bool) -> String { on ? "Studio" : "Studio off" }
+    static func dockValue(on: Bool) -> String { on ? "Scenes" : "Scenes off" }
 
     /// R41.2: the program's shot after the switch is on or off: Off is always My stage.
     static func effective(_ shot: Shot, studioOn: Bool) -> Shot { studioOn ? shot : .myStage }
@@ -388,7 +395,7 @@ enum StudioPageWords {
     static let title = "Scenes"
     static let subtitle = "How your recordings look. Everything here can also be changed during a meeting."
     static let camerasHeader = "Cameras"
-    static let looksHeader = "Looks"
+    static let looksHeader = "Scenes"
     static let recordingHeader = "On the recording"
     static let newLook = "New scene"
     static let chatTitle = "Chat and reactions"

@@ -41,7 +41,7 @@ struct HomeCameraPanel: View {
     private var meetingSeesLine: String? {
         let id = coordinator.meetingCameraID
         guard !id.isEmpty else { return nil }
-        return PhoneCameraRules.meetingSeesLine(lookName: coordinator.shotLibrary.design(id)?.name ?? "a look that is gone")
+        return PhoneCameraRules.meetingSeesLine(lookName: coordinator.shotLibrary.design(id)?.name ?? "a scene that is gone")
     }
 
     private var missingCamera2: String? {

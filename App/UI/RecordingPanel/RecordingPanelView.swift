@@ -214,12 +214,12 @@ struct RecordingPanelView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            if !side { Text("Studio").font(.system(size: 14, weight: .semibold)) }
+            if !side { Text("Scenes").font(.system(size: 14, weight: .semibold)) }
             timerChip
             Spacer(minLength: 0)
             roundButton("questionmark", help: "Keyboard shortcuts (?)", label: "Keyboard shortcuts") { model.actions.toggleKeyMap() }
             if RecordModeRules.showsGear(recordMode: s.recordMode) { gearButton }
-            if !side { roundButton("xmark", help: "Close Studio (Esc)", label: "Close Studio") { model.actions.close() } }
+            if !side { roundButton("xmark", help: "Close Scenes (Esc)", label: "Close Scenes") { model.actions.close() } }
         }
         .frame(height: 24)
     }
@@ -261,7 +261,7 @@ struct RecordingPanelView: View {
 
     /// R20.6: chat moderation and fades (R29.4: the send-to-the-meeting switches are gone).
     private var gearButton: some View {
-        roundButton("gearshape.fill", help: "Chat moderation and fades", label: "Studio settings") { gearOpen.toggle() }
+        roundButton("gearshape.fill", help: "Chat moderation and fades", label: "Scene settings") { gearOpen.toggle() }
             .popover(isPresented: $gearOpen, arrowEdge: .bottom) {
                 switches.padding(14).frame(width: Self.gearWidth)
             }
@@ -348,7 +348,7 @@ struct RecordingPanelView: View {
                     PreviewImage(picture: previews.box(for: tile.id))
                     monitorName(tile.label)
                 } else {
-                    Text("Click a look to line it up").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    Text("Click a scene to line it up").font(.system(size: 11.5)).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center).padding(.horizontal, 12)
                 }
             }
@@ -412,11 +412,11 @@ struct RecordingPanelView: View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 cutButton
-                secondaryButton("Fade", key: "F", enabled: queued != nil, help: "Cross-fade to the lined-up look over half a second (F)",
-                                label: queued.map { "Fade to \($0.label)" } ?? "Fade, line up a look first") { model.actions.fade() }
+                secondaryButton("Fade", key: "F", enabled: queued != nil, help: "Cross-fade to the lined-up scene over half a second (F)",
+                                label: queued.map { "Fade to \($0.label)" } ?? "Fade, line up a scene first") { model.actions.fade() }
                     .frame(width: 70)
                 if RecordModeRules.showsAuto(recordMode: s.recordMode) { autoButton.frame(width: 70) }
-                iconButton("arrow.uturn.backward", enabled: s.canGoBack, help: "Back to the look before (B)", label: "Back to the previous look") { model.actions.back() }
+                iconButton("arrow.uturn.backward", enabled: s.canGoBack, help: "Back to the scene before (B)", label: "Back to the previous scene") { model.actions.back() }
             }
             .frame(height: 34)
             if s.auto == .paused {
@@ -453,7 +453,7 @@ struct RecordingPanelView: View {
         }
         .buttonStyle(HoverPressStyle(enabled: on))
         .disabled(!on)
-        .help(on ? "Cut to the lined-up look (Return)" : "Line a look up first")
+        .help(on ? "Cut to the lined-up scene (Return)" : "Line a scene up first")
         .accessibilityLabel(SwitcherRules.cutHint(nextLabel: queued?.label))
         .background(on ? PointerCursor() : nil)
     }
@@ -518,16 +518,16 @@ struct RecordingPanelView: View {
     private var shotsRegion: some View {
         VStack(spacing: 6) {
             HStack {
-                Text("SHOTS").font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
+                Text("SCENES").font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
                 Text("\u{00B7} click to line up, double-click to cut").font(.system(size: 10.5)).foregroundStyle(.secondary)
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 4)
                 Button { model.actions.editShots() } label: {
-                    Text("Edit looks\u{2026}").font(.system(size: 11, weight: .medium)).foregroundStyle(Brand.link)
+                    Text("Edit scenes\u{2026}").font(.system(size: 11, weight: .medium)).foregroundStyle(Brand.link)
                 }
                 .buttonStyle(.plain).background(PointerCursor())
-                .help("Make your own looks, or change the built-in ones, in Settings")
-                .accessibilityLabel("Edit looks")
+                .help("Make your own scenes, or change the built-in ones, in Settings")
+                .accessibilityLabel("Edit scenes")
             }
             .frame(height: 16)
             if s.studioOn {
@@ -602,8 +602,8 @@ struct RecordingPanelView: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(PressScaleStyle(scale: 0.9))
-                .help("Edit look")
-                .accessibilityLabel("Edit look \(tile.label)")
+                .help("Edit scene")
+                .accessibilityLabel("Edit scene \(tile.label)")
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .padding(4)
                 .transition(.opacity)
@@ -621,8 +621,8 @@ struct RecordingPanelView: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(tile.isLive ? .isSelected : [])
         .accessibilityAction { model.actions.pickTile(tile.id) }
-        .accessibilityAction(named: "Cut to this look") { model.actions.hotCutTile(tile.id) }
-        .accessibilityAction(named: "Edit look") { model.actions.editShot(tile.id) }
+        .accessibilityAction(named: "Cut to this scene") { model.actions.hotCutTile(tile.id) }
+        .accessibilityAction(named: "Edit scene") { model.actions.editShot(tile.id) }
         .contextMenu {
             if tile.hasCorner {
                 ForEach(Corner.allCases, id: \.self) { corner in
@@ -706,8 +706,8 @@ struct RecordingPanelView: View {
                     Text("Settings\u{2026}").font(.system(size: 11, weight: .medium)).foregroundStyle(Brand.link)
                 }
                 .buttonStyle(.plain).background(PointerCursor())
-                .help("Choose what is added to every recording, in Settings > Studio")
-                .accessibilityLabel("Studio settings")
+                .help("Choose what is added to every recording, in Settings > Scenes")
+                .accessibilityLabel("Scene settings")
             }
             if overlaysOff {
                 Text("Nothing is added to the recording").font(.system(size: 11.5)).foregroundStyle(.secondary)

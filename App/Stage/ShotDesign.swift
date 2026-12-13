@@ -63,7 +63,7 @@ enum ShotRole: String, Codable, CaseIterable, Equatable {
         case .everyoneGrid: return "Everyone with a camera on, as a grid."
         case .chat: return "The chat, in a window."
         case .reactions: return "Reactions floating up."
-        case .camera2: return "Your second camera (pick it in Settings > Studio)."
+        case .camera2: return "Your second camera (pick it in Settings > Devices)."
         }
     }
 
@@ -195,7 +195,7 @@ struct ShotDesign: Codable, Equatable, Identifiable {
 
     /// R33 (trivial states): a design with no box cannot be saved; its hint says why.
     var canSave: Bool { !boxes.isEmpty && !name.trimmingCharacters(in: .whitespaces).isEmpty }
-    static let emptyHint = "Add a box to make a look. Use + to choose what it shows."
+    static let emptyHint = "Add a box to make a scene. Use + to choose what it shows."
 }
 
 // MARK: Built-ins

@@ -1108,8 +1108,8 @@ private struct MeetingControlBarView: View {
         a.presentMenu = { [bindings = shortcuts.bindings] in
             coordinator.presentMenuEntries() + [
                 .separator,
-                .item("Studio", checked: RecordingPanelController.shared.isOpen,
-                      note: coordinator.overlayIndicator?.text ?? "Choose the looks for the recording",
+                .item("Scenes", checked: RecordingPanelController.shared.isOpen,
+                      note: coordinator.overlayIndicator?.text ?? "Choose the scenes for the recording",
                       shortcut: bindings.combo(for: .action(.toggleRecordingPanel))) {
                     RecordingPanelController.shared.toggleFloating()
                 },

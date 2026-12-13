@@ -79,9 +79,6 @@ struct DevicesCameraContent<Facing: View>: View {
         HStack(spacing: 10) {
             Image(systemName: card.kind.symbol).font(.system(size: 14)).foregroundStyle(.secondary).frame(width: 22)
             Text(card.name).font(.system(size: 13)).lineLimit(1)
-            if facingOn, let position = cutOrder.firstIndex(of: card.id) {
-                Text("cut \(position + 1)").font(.system(size: 11)).foregroundStyle(.secondary)
-            }
             Spacer(minLength: 8)
             if let badge = card.badge {
                 DevicesBadge(text: badge)
@@ -215,7 +212,7 @@ struct DevicesCameraSection: View {
                 aim: { coordinator.aimCamera(uid: $0) }) {
                     if PhoneCameraRules.showsFacingSwitch(sources: sources) {
                         FacingSwitchContent(enabled: settings.enabled, dwell: settings.dwellSeconds, transition: settings.transition,
-                                            reading: reading, liveDetail: { liveDetail })
+                                            reading: reading, note: switchingNote, liveDetail: { liveDetail })
                     }
                 }
         }
@@ -240,6 +237,12 @@ struct DevicesCameraSection: View {
     private func refresh() {
         sources = LocalDeviceResolver.cameraSources(providers: coordinator.cameraSourceProviders)
         slots = coordinator.studioCameraSlots
+    }
+
+    /// R43.1: which cameras the switch moves between, in plain words (nil with fewer than two on this Mac in the list).
+    private var switchingNote: String? {
+        let order = coordinator.cameraDirectorSettings.cameraUIDs
+        return CameraCardRules.switchingLine(names: order.compactMap { uid in sources.first { $0.id == uid }?.name })
     }
 
     /// Ticking a camera appends it, so the order follows the order they were chosen in.

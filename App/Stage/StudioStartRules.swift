@@ -58,15 +58,15 @@ enum StudioSettingsRules {
     /// R34.1, R36.1: Camera 2's line under its picker. It is a camera slot, so it can also be part of the meeting camera.
     static func camera2Caption(chosen: Bool) -> String {
         chosen
-            ? "Shows beside your main camera in the recording, in the looks \u{201C}Two cameras\u{201D} and \u{201C}Second camera\u{201D}. Everyone in the meeting sees it only if you choose a look for the meeting."
+            ? "Shows beside your main camera in the recording, in the scenes \u{201C}Two cameras\u{201D} and \u{201C}Second camera\u{201D}. Everyone in the meeting sees it only if you choose a scene for the meeting."
             : "Pick a second camera (an iPhone, a camera app, a USB webcam) to record a stage and an audience at once. It does not list your main camera or cameras in the camera-switch list."
     }
     static let cameraLookTitle = "Your camera in the recording"
     static let cameraLookCaption = "How your camera looks in the picture the recording takes. The meeting always gets your plain camera."
 
-    static let shotsCaption = "Looks are made of boxes that name roles, never people, so each one works in any meeting. A look on the recording changes when you press Save."
-    static let startingShotCaption = "The look a recording starts on. You can cut to another in the Studio panel at any time."
-    static let footer = "These set how each meeting starts. Everything can still be changed during the meeting, in the Studio panel."
+    static let shotsCaption = "Scenes are made of boxes that name roles, never people, so each one works in any meeting. A scene on the recording changes when you press Save."
+    static let startingShotCaption = "The scene a recording starts on. You can cut to another in the Scenes panel at any time."
+    static let footer = "These set how each meeting starts. Everything can still be changed during the meeting, in the Scenes panel."
 
     /// R24.6: read-only, built from the shots themselves so it cannot drift from the keys.
     static var keysLine: String {
@@ -74,13 +74,13 @@ enum StudioSettingsRules {
                                                                            widthFraction: DirectorRules.defaultWidthFraction),
                              .sideBySide(0, 0), .everyone, .myStage]
         let keys = shots.sorted { $0.key < $1.key }.map { "\($0.key) \($0.label)" }.joined(separator: ", ")
-        return "In the Studio panel, looks have keys \(keys). S cuts to the person sharing. Looks you make take the next keys."
+        return "In the Scenes panel, scenes have keys \(keys). S cuts to the person sharing. Scenes you make take the next keys."
     }
 }
 
 /// R24.7, R24.8: Home's lite Recording pop-out.
 enum RecordLiteRules {
-    static let tileLabel = "Studio"
+    static let tileLabel = "Scenes"
 
     /// R18.10: one compact link to the camera's look, only with share on (it is the plain full frame otherwise).
     static func showsCameraLookLink(sharing: Bool) -> Bool { StudioSettingsRules.showsCameraLook(sharing: sharing) }

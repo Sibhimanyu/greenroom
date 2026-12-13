@@ -97,7 +97,7 @@ struct StudioPageContent: View {
                             isPresented: Binding(get: { deleteCandidate != nil }, set: { if !$0 { deleteCandidate = nil } }),
                             titleVisibility: .visible) {
             Button("Delete scene", role: .destructive) { if let id = deleteCandidate { withAnimation(anim) { lookAction(.delete, id) } }; deleteCandidate = nil }
-        } message: { Text("It leaves the Studio panel. If it is on the recording, the recording goes back to My stage.") }
+        } message: { Text("It leaves the Scenes panel. If it is on the recording, the recording goes back to My stage.") }
         .confirmationDialog("Reset \u{201C}\(name(of: resetCandidate))\u{201D} to its default?",
                             isPresented: Binding(get: { resetCandidate != nil }, set: { if !$0 { resetCandidate = nil } }),
                             titleVisibility: .visible) {
@@ -300,6 +300,7 @@ struct SampleRoleArt: View {
             .frame(width: side * 1.5, height: side)
             .background(Capsule().fill(Color.black.opacity(0.55)))
                 .padding(max(3, side * 0.3))
+                .frame(width: g.size.width, height: g.size.height, alignment: .topTrailing)   // R43.2: top right, clear of the key badge at the card's top left
         }
     }
 

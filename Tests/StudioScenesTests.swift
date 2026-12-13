@@ -109,8 +109,8 @@ final class StudioScenesTests: XCTestCase {
     func testOffIsAlwaysMyStage() {
         XCTAssertEqual(StudioSwitchRules.effective(.everyone, studioOn: false), .myStage)
         XCTAssertEqual(StudioSwitchRules.effective(.everyone, studioOn: true), .everyone)
-        XCTAssertEqual(StudioSwitchRules.dockValue(on: false), "Studio off")
-        XCTAssertEqual(StudioSwitchRules.dockValue(on: true), "Studio")
+        XCTAssertEqual(StudioSwitchRules.dockValue(on: false), "Scenes off")
+        XCTAssertEqual(StudioSwitchRules.dockValue(on: true), "Scenes")
     }
 
     // Spec: studio-recording R41.5
@@ -150,5 +150,15 @@ final class StudioScenesTests: XCTestCase {
         XCTAssertTrue(first.first { $0.action == .moveRight }!.enabled)
         let last = LookGalleryRules.menu(for: lib.all[6], library: lib, startsHere: "", meetingSees: nil)
         XCTAssertFalse(last.first { $0.action == .moveRight }!.enabled)
+    }
+}
+
+// Spec: studio-recording R43.1, the facing switch says in plain words which cameras it switches between.
+final class SwitchingLineTests: XCTestCase {
+    func testNamesTheCamerasOnlyWithTwoOrMore() {
+        XCTAssertNil(CameraCardRules.switchingLine(names: []))
+        XCTAssertNil(CameraCardRules.switchingLine(names: ["A"]))
+        XCTAssertEqual(CameraCardRules.switchingLine(names: ["A", "B"]), "Switches between A and B.")
+        XCTAssertEqual(CameraCardRules.switchingLine(names: ["A", "B", "C"]), "Switches between A, B and C.")
     }
 }

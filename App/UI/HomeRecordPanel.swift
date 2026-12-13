@@ -29,14 +29,14 @@ struct HomeRecordPanel: View {
                 : recordMode ? RecordModeRules.startingShotCaption : RecordLiteRules.summary(autoRecord: on, shot: coordinator.startingShot),
             value: RecordLiteRules.headerValue(shot: current),
             art: DockHintVisual.record(withMeeting: on),
-            moreTitle: "More studio settings\u{2026}", onMore: more
+            moreTitle: "More scene settings\u{2026}", onMore: more
         ) {
             if sections.isEmpty {
                 Text("Recording choices wait until the meeting ends.")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }
             if sections.contains(.shot), coordinator.studioOn {
-                HomeTileSection(title: "Starts here") {
+                HomeTileSection(title: "Starting scene") {
                     HomeTileChoiceRow(
                         choices: shots.map {
                             HomeTileChoice(id: $0.rawValue, title: $0.title, symbol: $0.symbol, selected: $0 == current)
@@ -71,7 +71,7 @@ struct HomeRecordPanel: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Shape, background and mirror, in Settings > Studio")
+                .help("Shape, background and mirror, in Settings > Scenes")
             }
             if sections.contains(.folder) {
                 HomeTileSection(title: "Saved in") {

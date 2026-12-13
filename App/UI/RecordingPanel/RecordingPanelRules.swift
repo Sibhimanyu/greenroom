@@ -22,7 +22,7 @@ struct PanelPerson: Equatable, Identifiable {
 enum RecordingPanelRules {
 
     /// R21: under the overlay choices.
-    static let approveCaption = "New chat waits in the Studio panel until you press Show. Off: it shows as it arrives."
+    static let approveCaption = "New chat waits in the Scenes panel until you press Show. Off: it shows as it arrives."
     static let filterCaption = "Messages with an offensive word or one of yours are held back, never shown unless you choose."
     /// R29.4: the meeting never sees the program, so the caption no longer says it might.
     static let overlayCaption = "Only messages to everyone appear, never private ones. They are on the recording only."
@@ -176,11 +176,11 @@ enum RecordingPanelRules {
 
     /// The key map overlay's rows (R35.2), the same words the buttons use.
     static let keyMap: [(keys: String, does: String)] = [
-        ("1 \u{2013} 9", "Line a look up in Next"),
-        ("\u{21E7} 1 \u{2013} 9", "Cut straight to a look"),
+        ("1 \u{2013} 9", "Line a scene up in Next"),
+        ("\u{21E7} 1 \u{2013} 9", "Cut straight to a scene"),
         ("\u{21A9}", "Cut Next onto the recording"),
         ("F", "Fade Next onto the recording"),
-        ("B  or  \u{232B}", "Back to the look before"),
+        ("B  or  \u{232B}", "Back to the scene before"),
         ("S", "Line up whoever is sharing; again to cut"),
         ("A", "Auto on or off"),
         ("?", "This key map"),

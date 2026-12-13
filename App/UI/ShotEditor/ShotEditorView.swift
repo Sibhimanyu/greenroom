@@ -134,10 +134,10 @@ struct ShotEditorView: View {
         }
         .confirmationDialog("Delete \u{201C}\(session.draft.name)\u{201D}?", isPresented: $confirmDelete) {
             Button("Delete scene", role: .destructive) { delete() }
-        } message: { Text("It leaves the Studio panel. If it is on the recording, the recording goes back to My stage.") }
+        } message: { Text("It leaves the Scenes panel. If it is on the recording, the recording goes back to My stage.") }
         .confirmationDialog("Reset \u{201C}\(session.draft.name)\u{201D} to its default?", isPresented: $confirmReset) {
             Button("Reset to default", role: .destructive) { reset() }
-        } message: { Text("Your edits to this built-in look are removed.") }
+        } message: { Text("Your edits to this built-in scene are removed.") }
     }
 
     // MARK: The strip
@@ -164,7 +164,7 @@ struct ShotEditorView: View {
                         ShotThumbnail(design: session.draft).frame(height: 63)
                     }
                 } else {
-                    LayoutCard(title: "New look", selected: false, isRenaming: false, draft: .constant(""), select: newShot,
+                    LayoutCard(title: "New scene", selected: false, isRenaming: false, draft: .constant(""), select: newShot,
                                beginRename: nil, commitRename: {}, cancelRename: {}, reserveCaption: true) {
                         ZStack {
                             RoundedRectangle(cornerRadius: 4)
@@ -173,7 +173,7 @@ struct ShotEditorView: View {
                         }
                         .frame(height: 63)
                     }
-                    .help("Make a new look from boxes that name roles, such as the active speaker or the shared screen.")
+                    .help("Make a new scene from boxes that name roles, such as the active speaker or the shared screen.")
                 }
             }
             .padding(3)
@@ -190,7 +190,10 @@ struct ShotEditorView: View {
                     Text(session.draft.name).font(.headline)
                     Text("Built in").font(.caption).foregroundStyle(.secondary)
                 } else {
-                    TextField("Name", text: draft.name).textFieldStyle(.roundedBorder).frame(maxWidth: 240)
+                    TextField("Name", text: draft.name).labelsHidden().textFieldStyle(.plain).multilineTextAlignment(.leading)
+                        .padding(.horizontal, 8).padding(.vertical, 4).frame(maxWidth: 240, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color(nsColor: .textBackgroundColor)))
+                        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))   // R43.3: leading, like Workspaces
                 }
                 Spacer(minLength: 0)
                 if !session.isNew {
@@ -320,12 +323,12 @@ struct ShotEditorView: View {
                 }
                 if box.role == .chat, let corner = chatCorner {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Placement").font(.callout)
-                        Picker("Placement", selection: corner) {
+                        Text("Messages sit").font(.callout)
+                        Picker("Messages sit", selection: corner) {
                             ForEach(Corner.allCases, id: \.self) { Text(RecordingPanelRules.cornerName($0)).tag($0) }
                         }
                         .labelsHidden()
-                        Text("Where the chat sits when this look has no Chat box.").font(.caption).foregroundStyle(.secondary)
+                        Text("Which corner of the Chat box the messages gather in.").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -347,7 +350,7 @@ struct ShotEditorView: View {
                 .labelsHidden()
             }
             CameraLookContent(look: c.look, shape: shape)
-            Text("The same camera look in every look, on the recording. The meeting gets your plain camera.")
+            Text("The same camera look in every scene, on the recording. The meeting gets your plain camera.")
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

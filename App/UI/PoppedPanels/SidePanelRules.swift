@@ -111,7 +111,7 @@ enum SidePanelRules {
         switch panel {
         case .chat: return "Chat"
         case .people: return "Participants (\(people))"
-        case .shots: return "Studio"
+        case .shots: return "Scenes"
         case .notes: return "Notes"
         }
     }

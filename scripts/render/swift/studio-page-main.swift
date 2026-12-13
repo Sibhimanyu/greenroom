@@ -57,10 +57,10 @@ struct Harness: View {
 struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(["General", "Devices", "Workspaces", "Studio", "Shortcuts", "Zoom", "YouTube", "Cues"], id: \.self) { n in
+            ForEach(["General", "Devices", "Workspaces", "Scenes", "Shortcuts", "Zoom", "YouTube", "Cues"], id: \.self) { n in
                 Text(n).font(.system(size: 13)).padding(.horizontal, 10).padding(.vertical, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(n == "Studio" ? Brand.green.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                    .background(n == "Scenes" ? Brand.green.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
             }
             Spacer()
         }.padding(10).frame(width: 190).background(Color.secondary.opacity(0.08))

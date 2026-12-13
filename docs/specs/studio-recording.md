@@ -778,6 +778,8 @@ Status (2026-12-13, P20): built, check.sh green (`RawDataRulesTests`); needs a l
 
 ### R31. The panel is called Studio (owner, 2026-12-13)
 
+**Superseded by R43: the UI word is now Scenes.**
+
 - R31.1. The panel is called Studio, not Shots, in every user-visible word: the Meeting toolbar label, the side panel title, the Bar's Share menu item, the shortcut's name (Control-Option-Command-T), tooltips, accessibility labels and the More menu entry. The pictures inside it are still shots ("Starting shot", shot keys). Swift names are unchanged. Supersedes the name in R30.16.
 
 ### R34. Camera 2 (owner, 2026-12-13)
@@ -1195,6 +1197,33 @@ pane as a normal camera as well." Pure: `PhoneCameraRules` (tests `PhoneCameraRu
 - Not done: Aim for a phone (it is not a device on this Mac), the phone as one of the cameras the facing switch cuts between,
   Bonjour, a second phone at once.
 
+### R43. The studio is called Scenes (owner, 2026-12-13)
+
+Owner: rename "Studio" to "Scenes" and the preset meaning of "look" and "shot" to "scene", in every user-facing string. **Supersedes
+R31 and the "look" word of R38.1.** Swift names, file names, saved keys, the Settings tab id `studio`, log lines and the camera look
+(shape, background, `CameraLook`, "Camera look") are unchanged: that "look" is a different thing.
+
+- R43.0. **The rename.** Settings tab, in-meeting panel (window and side-panel title, "SCENES", "Edit scenes...", "Click a scene to line it
+  up", Fade/Back/Cut help, tile hints and accessibility labels, keys help), Meeting toolbar cell, Bar and menu-bar Share menu item, the
+  shortcut's name and help, Home's dock tile ("Scenes", "Scenes off", pop-out title, "More scene settings...", section "Starting scene"),
+  Record mode's tile, toasts and notices, the delete and reset dialogs, the editor (New scene, "Scene canvas", key line), the Devices
+  caption, and the words files (`StudioPageRules`, `StudioStartRules`, `RecordModeRules`, `ShotEditorRules`, `MeetingCameraRules`).
+  Kept on purpose: "Studio Display" (a device name), "YouTube Studio", log lines, `SettingsCatalog` notes, "Starts here" (the live tag on a
+  panel tile), "Camera look".
+- R43.1. **Devices camera list:** no "cut 1" / "cut 2" labels. With the facing switch on, one plain line under it: "Switches between A and B."
+  (`CameraCardRules.switchingLine`; nothing with fewer than two cameras listed).
+- R43.2. **Scene cards:** the camera glyph in the picture moves to the top right of its box, so the number key badge (top left of the card)
+  never covers it.
+- R43.3. **Inline editor Name field:** leading-aligned, no label inside it.
+- R43.4. **Chat box inspector:** the row is "Messages sit" with "Which corner of the Chat box the messages gather in." The corner setting
+  (`OverlaySettings.chatCorner`) is the corner of the Chat box (`regions.chat`) the messages stack in, so it makes sense only with a Chat box
+  selected and stays there; the old caption ("when this look has no Chat box") was wrong.
+- R43.5. **The Scenes switch** already uses Workspaces' own styling (small switch, callout label); in the renders it looks grey only because
+  the off-screen window is inactive.
+- R43.6. **Trivial states walked:** Scenes off (tile "Scenes off", panel note, pop-out drops the starting-scene choice), one or no second camera
+  (no switching line, "Needs a second camera"), a live meeting (panel and keys say Scenes).
+- Status: see P35.
+
 ## Phases
 
 | Phase | Delivers | Status |
@@ -1215,7 +1244,8 @@ pane as a normal camera as well." Pure: `PhoneCameraRules` (tests `PhoneCameraRu
 | P18 | Arrange my windows switch on the Workspace pop-out; "workspace" replaces "layout" in every user-visible string. R26 | built 2026-12-13, check.sh green; renders `.context/dock/` (workspace-panel-*); not tried live. Pure: `WorkspaceSwitchRules`; view `WorkspacePopout` (HomeLayoutPanel is its coordinator adapter) |
 | P16 | Settings > Studio, the lite Recording pop-out, links without lime. R24 | built 2026-12-13, check.sh green; renders `.context/dock/`; not tried live. Pure: `StudioStartRules` (`StartingShot`, `StudioSettingsRules`, `RecordLiteRules`). Switchers capped at their offered width (R24.9, `SegmentedMath.rowWidth`) |
 | P17 | Camera pop-out is a switch and sources; "Who sees my camera" removed; the look moves to Settings > Studio. R18.10 | built 2026-12-13, check.sh green; renders `.context/dock/` (camera-panel-*, studio-look-*); not tried live |
-| P24 | The panel is called Studio. R31 | built 2026-12-13, check.sh green; words only (labels, titles, help, tests, codemaps, render scripts) |
+| P35 | The studio is called Scenes; polish from the renders. R43 | built 2026-12-13, check.sh green; renders `.context/scenes-page.png`, `.context/devices-page.png`; words and layout only, **not tried live** |
+| P24 | The panel is called Studio (now Scenes, R43). R31 | built 2026-12-13, check.sh green; words only (labels, titles, help, tests, codemaps, render scripts) |
 | P22 | State audit fixes. R30 | built 2026-12-13, check.sh green; **not tried live** (Zoom's real video stop on camera Off, the shared-window-closed watch, side-panel keys). Pure: `StateAuditRules.swift` (`ShareStopRules`, `ShareEndRules`, `SharedWindowRules`, `ShotsShortcutRules`), `StopVideoRules.requestToMatch`/`joinAction`, `OverlayIndicator`, `RecordingPanelRules.panelKey`/`floatingHeight`, `MicPanelRules.recordingSection` |
 | P21 | One model: Zoom gets the plain camera and a separate share, the studio mixes only the recording. R29 | built 2026-12-13, check.sh green; **not tried live** (the external share and the plain camera need a meeting). Replaces P11's choice and R14.4's switch. Pure: `ChannelRules` (`plan`, `cameraPicture`, `stateAfterShareChange`, `recordsRefusal`, `refusalSentence`) |
 | P23 | Home's live preview: Meeting and Recording. R25 | built 2026-12-13, check.sh green; renders `.context/preview-modes/`; **not tried live**. Pure: `PreviewModeRules`; drawing `PreviewModeViews`; feeds `PreviewModeFeeds` |

@@ -1103,7 +1103,7 @@ struct HomeView: View {
         }
         .help(RecordModeRules.tileHelp)
         .accessibilityLabel(RecordModeRules.tileLabel)
-        .accessibilityValue(up ? "Opens the Studio panel" : "Choose where it starts")
+        .accessibilityValue(up ? "Opens the Scenes panel" : "Choose where it starts")
     }
 
     /// More: every other setting, in Settings (owner, 2026-11-16).

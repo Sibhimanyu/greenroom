@@ -65,7 +65,7 @@ enum MeetingCameraRules {
         switch reason {
         case .none: return nil
         case .camera2Off: return "The second camera is off, so everyone sees your main camera alone."
-        case .designGone: return "That look is gone, so everyone sees your main camera alone."
+        case .designGone: return "That scene is gone, so everyone sees your main camera alone."
         }
     }
 
@@ -88,5 +88,5 @@ enum MeetingCameraRules {
     static let aloneTitle = "Main camera"
     /// R38.7: Home's compact row.
     static let rowTitle = "The meeting sees"
-    static let caption = "What everyone in the meeting sees as your video: your main camera, or a look made of cameras only. Your screen is still shared separately."
+    static let caption = "What everyone in the meeting sees as your video: your main camera, or a scene made of cameras only. Your screen is still shared separately."
 }

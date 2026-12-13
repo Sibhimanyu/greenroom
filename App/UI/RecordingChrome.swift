@@ -190,8 +190,8 @@ private struct RecordingControlBarView: View {
             BarPresentButton(width: L.present) {
                 coordinator.presentMenuEntries() + (coordinator.phase.recordOnlyActive ? [
                     .separator,
-                    .item("Studio", checked: RecordingPanelController.shared.isOpen,
-                          note: "Choose the looks for the recording",
+                    .item("Scenes", checked: RecordingPanelController.shared.isOpen,
+                          note: "Choose the scenes for the recording",
                           shortcut: bindings.combo(for: .action(.toggleRecordingPanel))) {
                         RecordingPanelController.shared.toggleFloating()
                     },

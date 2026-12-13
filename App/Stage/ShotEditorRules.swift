@@ -211,15 +211,15 @@ enum ShotEditorRules {
 
     /// R41.4: the line under the scene's name: its key is its place in the strip.
     static func keyLine(for id: String, library: ShotLibrary) -> String {
-        if let key = SceneKeyRules.key(of: id, in: library) { return "Key \(key) in the Studio panel. Move the card to change it." }
+        if let key = SceneKeyRules.key(of: id, in: library) { return "Key \(key) in the Scenes panel. Move the card to change it." }
         if library.design(id) != nil { return "Click only: past key 9" }
-        return "Appears in the Studio panel once saved"
+        return "Appears in the Scenes panel once saved"
     }
 
     /// The keys 1 to 9 (`ShotTileRules.keyCount`).
     static let keyCount = 9
 
-    static let notSavedLine = "Not saved yet. The Studio panel and the recording use the saved look."
+    static let notSavedLine = "Not saved yet. The Scenes panel and the recording use the saved scene."
 
     // MARK: The draft (Save commits it)
 

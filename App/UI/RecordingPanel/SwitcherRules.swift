@@ -272,7 +272,7 @@ enum SwitcherRules {
         }
         if !queuedIsOffered {
             clearNext(&out)
-            out.notice = SwitcherNotice(kind: .info, text: "That look is no longer available \u{00B7} Next cleared",
+            out.notice = SwitcherNotice(kind: .info, text: "That scene is no longer available \u{00B7} Next cleared",
                                         until: now + noticeSeconds)
         }
         return out
@@ -298,7 +298,7 @@ enum SwitcherRules {
 
     /// "Cut ⏎": the button's label, and what the cut button tells VoiceOver.
     static func cutHint(nextLabel: String?) -> String {
-        guard let nextLabel else { return "Line up a look to cut" }
+        guard let nextLabel else { return "Line up a scene to cut" }
         return "Cut to \(nextLabel)"
     }
 
@@ -327,7 +327,7 @@ enum SwitcherRules {
     static func tileSpoken(label: String, key: Int?, isLive: Bool, isQueued: Bool, monitor: MonitorLabel) -> String {
         var parts: [String] = []
         let name = label.replacingOccurrences(of: " + ", with: " plus ")
-        parts.append(key.map { "Look \($0), \(name)" } ?? "Look, \(name)")
+        parts.append(key.map { "Scene \($0), \(name)" } ?? "Scene, \(name)")
         if isLive {
             switch monitor {
             case .recording: parts.append("recording now")

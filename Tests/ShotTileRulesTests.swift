@@ -142,44 +142,6 @@ final class ShotTileRulesTests: XCTestCase {
         XCTAssertFalse(t[1].hasCorner)
     }
 
-    // Spec: studio-recording R20.7
-    func testColumnsFollowTheWidth() {
-        XCTAssertEqual(R.columns(width: 288), 2, "the side panel")
-        XCTAssertEqual(R.columns(width: 408), 3, "the floating panel")
-        XCTAssertEqual(R.columns(width: 600), 4)
-        XCTAssertEqual(R.columns(width: 0), 2)
-        var last = 0
-        for w in stride(from: 100.0, through: 900.0, by: 10.0) {
-            let c = R.columns(width: CGFloat(w))
-            XCTAssertTrue((2...4).contains(c)); XCTAssertGreaterThanOrEqual(c, last); last = c
-        }
-    }
-
-    // Spec: studio-recording R20.5
-    func testVisibleRowsAtTheTop() {
-        // Rows start at 0, 88, 176; the viewport ends at 170: rows 0 and 1.
-        XCTAssertEqual(R.visible(count: 10, columns: 2, rowHeight: 80, spacing: 8, scrollOffset: 0, viewportHeight: 170), 0..<4)
-    }
-
-    // Spec: studio-recording R20.5
-    func testVisibleRowsAfterScrolling() {
-        // Offset 100: row 0 ends at 80 (gone), row 1 [88,168], row 2 [176,256], viewport to 270 reaches row 3 at 264.
-        XCTAssertEqual(R.visible(count: 10, columns: 2, rowHeight: 80, spacing: 8, scrollOffset: 100, viewportHeight: 170), 2..<8)
-    }
-
-    // Spec: studio-recording R20.5
-    func testVisibleStopsAtTheLastTileAndHandlesNothing() {
-        XCTAssertEqual(R.visible(count: 5, columns: 2, rowHeight: 80, spacing: 8, scrollOffset: 0, viewportHeight: 1000), 0..<5)
-        XCTAssertTrue(R.visible(count: 0, columns: 2, rowHeight: 80, spacing: 8, scrollOffset: 0, viewportHeight: 100).isEmpty)
-        XCTAssertTrue(R.visible(count: 5, columns: 2, rowHeight: 80, spacing: 8, scrollOffset: 0, viewportHeight: 0).isEmpty)
-        XCTAssertTrue(R.visible(count: 4, columns: 2, rowHeight: 80, spacing: 8, scrollOffset: 5000, viewportHeight: 100).isEmpty)
-    }
-
-    // Spec: studio-recording R20.5
-    func testNegativeScrollOffsetCountsAsTop() {
-        XCTAssertEqual(R.visible(count: 10, columns: 2, rowHeight: 80, spacing: 8, scrollOffset: -30, viewportHeight: 170), 0..<4)
-    }
-
     // Spec: studio-recording R20.5
     func testPreviewSizeAndRateAreCapped() {
         XCTAssertLessThanOrEqual(R.previewSize.width, 320)

@@ -1,4 +1,4 @@
-// Off-screen render of the Studio switcher (RecordingPanelView, studio-recording R35) with sample data: a fake
+// Off-screen render of the Recording panel list (RecordingPanelView, studio-recording R53; the switcher rules R35) with sample data: a fake
 // roster of four, one sharing; every picture a flat colour stand-in (never a real camera or person). The Meeting
 // window's side column (dark, 400 pt, under its own "Studio" header), the popped-out window (narrow stacked,
 // three columns, wide with the section beside), the Bar's floating glass panel, the key map overlay, and the
@@ -59,8 +59,8 @@ func state(live: Shot, queued: Shot? = nil, recording: Bool, sharing: Bool = tru
     st.elapsed = recording ? 724 : nil
     let share = sharing ? ShotTileRules.Share(sharerID: 13) : nil
     st.tiles = ShotTileRules.tiles(others: people, owner: owner, share: share, recentSpeakers: [12, 11],
-                                   live: live, queued: queued, corner: .bottomRight, widthFraction: 0.25,
-                                   camera2: true)
+                                   live: live, queued: queued, corner: .bottomRight, widthFraction: 0.25)
+    st.library = ShotLibrary()
     return st
 }
 
@@ -105,7 +105,7 @@ func saveColumn(_ st: RecordingPanelState, width: CGFloat, height: CGFloat, keyM
     feed.picture = placeholder()
     let column = VStack(spacing: 0) {
         HStack {
-            Text("Studio").font(.system(size: 14, weight: .semibold))
+            Text("Recording").font(.system(size: 14, weight: .semibold))
             Spacer()
             Image(systemName: "rectangle.portrait.and.arrow.right").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
             Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
@@ -146,6 +146,22 @@ func withChat(_ st: RecordingPanelState, waiting: Int = 2, shown: Bool = true) -
                         held: [])
     return st
 }
+
+// The R53 shots: the side column and the popped-out window, recording, Share lined up.
+saveColumn(withChat(state(live: .activeSpeaker, queued: shareShot, recording: true)), width: 400, height: 900, "panel-list-side")
+saveColumn(withChat(state(live: .activeSpeaker, queued: shareShot, recording: true)), width: 900, height: 700, "panel-list-window")
+saveColumn(state(live: .myStage, recording: false, sharing: false), width: 400, height: 760, "panel-list-side-idle")
+var alone = state(live: .myStage, recording: true, sharing: false)
+alone.tiles = ShotTileRules.tiles(others: [], owner: owner, share: nil, recentSpeakers: [], live: .myStage, corner: .bottomRight, widthFraction: 0.25)
+saveColumn(alone, width: 400, height: 760, "panel-list-side-alone")
+var off = state(live: .myStage, recording: true, sharing: false)
+off.studioOn = false
+off.tiles = []
+saveColumn(off, width: 400, height: 560, "panel-list-side-off")
+var recordTake = state(live: .myStage, recording: true, sharing: false)
+recordTake.recordMode = true
+recordTake.tiles = ShotTileRules.tiles(others: [], owner: owner, share: nil, recentSpeakers: [], live: .myStage, corner: .bottomRight, widthFraction: 0.25, recordMode: true)
+saveColumn(recordTake, width: 400, height: 700, "panel-list-side-record-take")
 
 // 1. Recording, Ben's camera on air, Ana's share lined up, chat live with two waiting.
 let queuedShare = withChat(state(live: .activeSpeaker, queued: shareShot, recording: true))

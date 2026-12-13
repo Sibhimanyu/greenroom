@@ -346,18 +346,4 @@ enum SwitcherRules {
         let h = total / 3600, m = (total % 3600) / 60, s = total % 60
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
-
-    // MARK: Layout (R35.13)
-
-    /// Under this width the two monitors stack, Recording on top.
-    static let stackBelow: CGFloat = 380
-    /// The popped-out window's grid has three columns; the "On the recording" section moves to the right past this.
-    static let sectionBesideAbove: CGFloat = 900
-
-    static func monitorsStack(width: CGFloat) -> Bool { width < stackBelow }
-
-    /// Tile columns: two by default (down to 360), three in the popped-out window (wider than the side panel can be).
-    static func gridColumns(width: CGFloat) -> Int { width > 560 ? 3 : 2 }
-
-    static func sectionBeside(width: CGFloat) -> Bool { width > sectionBesideAbove }
 }

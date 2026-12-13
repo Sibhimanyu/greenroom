@@ -310,28 +310,4 @@ enum ShotTileRules {
         guard key >= 1, key <= keyCount else { return nil }
         return tiles.first { $0.key == key || $0.extraKeys.contains(key) }
     }
-
-    // MARK: Width and scroll (R20.7, R20.5)
-
-    /// 2 columns in the side panel (288 pt of content), 3 in the floating panel (408 pt), 4 when wider.
-    static func columns(width: CGFloat) -> Int {
-        if width >= 520 { return 4 }
-        if width >= 340 { return 3 }
-        return 2
-    }
-
-    /// The tile indices whose rows touch the viewport: `scrollOffset` is how far the grid has scrolled
-    /// (0 at the top). Only these get a preview drawn.
-    static func visible(count: Int, columns: Int, rowHeight: CGFloat, spacing: CGFloat,
-                        scrollOffset: CGFloat, viewportHeight: CGFloat) -> Range<Int> {
-        guard count > 0, columns > 0, viewportHeight > 0, rowHeight > 0 else { return 0..<0 }
-        let stride = rowHeight + spacing
-        let top = max(scrollOffset, 0)
-        let bottom = top + viewportHeight
-        let rows = (count + columns - 1) / columns
-        let first = max(0, Int(((top - rowHeight) / stride).rounded(.down)) + 1)
-        let last = min(rows - 1, Int((bottom / stride).rounded(.up)) - 1)
-        guard first <= last else { return 0..<0 }
-        return (first * columns)..<min(count, (last + 1) * columns)
-    }
 }

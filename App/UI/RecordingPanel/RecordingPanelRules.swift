@@ -35,10 +35,6 @@ enum RecordingPanelRules {
         min(needed, max(floor, visibleHeight - 2 * margin))
     }
 
-    /// The side panel's tile grid keeps at least two rows of tiles; the chat list gives way first, down to a few
-    /// lines, and no taller than its full height.
-    static func sideGridMinHeight(tileHeight: CGFloat, gap: CGFloat) -> CGFloat { 2 * tileHeight + gap }
-    static let chatListMinHeight: CGFloat = 72
 
 
     /// R35.13: the Meeting window's Studio column (the other panels keep `MeetingWindowLayout.sidePanelWidth`).

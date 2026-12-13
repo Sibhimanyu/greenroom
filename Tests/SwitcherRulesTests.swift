@@ -394,18 +394,4 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(RecordingPanelRules.keyMap.count, 8)
         XCTAssertTrue(RecordingPanelRules.keyMap.allSatisfy { !$0.keys.isEmpty && !$0.does.isEmpty })
     }
-
-    // MARK: Layout
-
-    // Spec: studio-recording R35.13
-    func testResponsiveLayout() {
-        XCTAssertTrue(R.monitorsStack(width: 360))
-        XCTAssertTrue(R.monitorsStack(width: 379))
-        XCTAssertFalse(R.monitorsStack(width: 380))
-        XCTAssertEqual(R.gridColumns(width: 360), 2)
-        XCTAssertEqual(R.gridColumns(width: 560), 2)
-        XCTAssertEqual(R.gridColumns(width: 700), 3)
-        XCTAssertFalse(R.sectionBeside(width: 900))
-        XCTAssertTrue(R.sectionBeside(width: 901))
-    }
 }

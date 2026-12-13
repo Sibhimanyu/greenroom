@@ -2,12 +2,13 @@
 //  RecordingPanelView.swift
 //  Greenroom
 //
-//  The Studio panel as a switcher (docs/specs/studio-recording.md, R35; R20 for the tiles), drawn from
+//  The Recording panel as a list (docs/specs/studio-recording.md, R53; the switcher rules are R35), drawn from
 //  plain values so the off-screen render (scripts/render/recording-panel.sh) can fill it with sample data:
-//  two monitors (Next, and the Recording as it records), the transport (Cut, Fade, Auto, Back), the grid of
-//  live shot tiles (click lines up, double-click cuts), a collapsible "On the recording" section with the
-//  chat queue, and the key map overlay. One view for the Meeting window's column, the popped-out window and
-//  the Bar's floating panel (glass); text uses semantic styles.
+//  Recording now (one live picture of the program), the Scenes list (click lines up, double-click cuts), Next
+//  (the lined-up scene's one picture) with the transport (Cut, Fade, Auto, Back), a collapsible "On the
+//  recording" section with the chat queue, and the key map overlay. Only two pictures are ever drawn. One view
+//  for the Meeting window's column, the popped-out window and the Bar's floating panel (glass); text uses
+//  semantic styles.
 //
 import SwiftUI
 import AppKit
@@ -19,6 +20,8 @@ struct RecordingPanelState: Equatable {
     var people: [PanelPerson] = []
     /// R20.2: the tiles, in order.
     var tiles: [ShotTile] = []
+    /// R53.2: the scenes (their names and order), for the rows of scenes that cannot show right now.
+    var library = ShotLibrary()
     /// R35: the owner's name, Auto, the line that shows for a while, whether Back has somewhere to go, who shares
     /// (another person) and their Share + camera shot, and the take's clock.
     var ownerName = "You"
@@ -72,8 +75,6 @@ struct RecordingPanelActions {
     var editShot: (String) -> Void = { _ in }
     /// R20.3: the corner of Share + camera, from a tile's menu.
     var setCorner: (Corner) -> Void = { _ in }
-    /// R20.5: the tiles in the scroll range, so only they are drawn.
-    var setVisible: (Set<String>) -> Void = { _ in }
     var setFades: (Bool) -> Void = { _ in }
     /// R21.1, R21.3: the overlay choices.
     var setChat: (Bool) -> Void = { _ in }
@@ -123,48 +124,45 @@ struct RecordingPanelView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var rings
     @State private var gearOpen = false
-    @State private var scrollOffset: CGFloat = 0
-    @State private var viewport: CGFloat = 0
-    @State private var hoveredTile: String?
+    @State private var hoveredRow: String?
     @State private var heldOpen = false
     @State private var flash = false
+    /// The wide layout's height, so its two pictures fit it (R53.5).
+    @State private var windowHeight: CGFloat?
 
     static let width: CGFloat = 440
     /// The gear popover's outer width (14 pt padding each side); every row fits the rest (R24.9).
     static let gearWidth: CGFloat = 300
     private static let pad: CGFloat = 16
-    private static let gap: CGFloat = 8
-    /// The popped-out window's "On the recording" column, when it sits beside the shots (R35.13).
-    private static let sectionColumn: CGFloat = 320
     private static let columnGap: CGFloat = 20
+    /// The compact Next block (side panel): the picture's width; the controls take the rest.
+    private static let compactNextWidth: CGFloat = 196
     private typealias R = RecordingPanelRules
+    private typealias L = PanelListRules
 
     private var side: Bool { style == .side }
     private var s: RecordingPanelState { model.state }
     private var panelWidth: CGFloat { side ? sideWidth : Self.width }
     private var contentWidth: CGFloat { panelWidth - 2 * Self.pad }
-    private var wide: Bool { side && showsOnRecording && SwitcherRules.sectionBeside(width: panelWidth) }
-    private var mainWidth: CGFloat { wide ? contentWidth - Self.sectionColumn - Self.columnGap : contentWidth }
-    private var stacked: Bool { SwitcherRules.monitorsStack(width: panelWidth) }
-    private var columns: Int { SwitcherRules.gridColumns(width: panelWidth) }
-    private var tileWidth: CGFloat { ((mainWidth - Self.gap * CGFloat(columns - 1)) / CGFloat(columns)).rounded(.down) }
-    private var tileHeight: CGFloat { (tileWidth * 9 / 16).rounded() }
+    private var layout: L.Layout { L.layout(width: panelWidth) }
+    private var beside: Bool { layout == .beside }
+    /// R53.1: the pictures' width: the whole content width, or in a wide window what the list column leaves.
+    private var pictureWidth: CGFloat { beside ? L.pictureWidth(contentWidth: contentWidth, columnGap: Self.columnGap, height: windowHeight) : contentWidth }
     private var monitor: SwitcherRules.MonitorLabel { SwitcherRules.monitorLabel(recording: s.recording, paused: s.paused, saving: s.saving) }
     private var queued: ShotTile? { s.tiles.first(where: \.isQueued) }
     private var live: ShotTile? { s.tiles.first(where: \.isLive) }
+    private var rows: [PanelListRow] { L.rows(tiles: s.tiles, library: s.library, recordMode: s.recordMode) }
     private var spring: Animation? { reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.78) }
-
-    /// R20.5: the tiles whose rows touch the grid's viewport.
-    private var visibleIDs: [String] {
-        let range = ShotTileRules.visible(count: s.tiles.count, columns: columns, rowHeight: tileHeight, spacing: Self.gap,
-                                          scrollOffset: scrollOffset, viewportHeight: viewport)
-        return range.map { s.tiles[$0].id }
-    }
 
     var body: some View {
         Group {
             if side {
-                content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).clipped()
+                // The height on offer is measured first (not the content's own), so the wide layout's pictures fit it.
+                GeometryReader { g in
+                    content.frame(width: g.size.width, height: g.size.height, alignment: .top).clipped()
+                        .onAppear { windowHeight = g.size.height }
+                        .onChange(of: g.size.height) { _, h in windowHeight = h }
+                }
             } else {
                 // The Bar's panel: a window of a fixed, screen-capped height (R30.17); the shots give way first.
                 content
@@ -179,48 +177,79 @@ struct RecordingPanelView: View {
 
     private var content: some View {
         VStack(spacing: 12) {
-            header
-            if wide && showsOnRecording {
+            if !inlineButtons { header }
+            if beside {
                 HStack(alignment: .top, spacing: Self.columnGap) {
-                    mainColumn
-                    ScrollView { onRecordingSection }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .frame(width: Self.sectionColumn)
+                    VStack(spacing: 12) {
+                        permissionLine
+                        noticeView
+                        recordingNow
+                        if s.studioOn { nextBlock(compact: false) } else { studioOffNote }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(width: pictureWidth)
+                    VStack(spacing: 12) {
+                        if s.studioOn { scenesList }
+                        if showsOnRecording { onRecordingSection.fixedSize(horizontal: false, vertical: true).layoutPriority(2) }
+                        if !s.studioOn { Spacer(minLength: 0) }
+                    }
+                    .frame(minWidth: L.listColumn, maxWidth: .infinity)
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
             } else {
-                mainColumn
+                // Everything under the header scrolls as one if the window is shorter than it (the Next controls
+                // sit well above the chat section, so they stay in view first).
+                ScrollView {
+                    VStack(spacing: 12) {
+                        permissionLine
+                        noticeView
+                        recordingNow
+                        if s.studioOn {
+                            scenesList
+                            nextBlock(compact: true)
+                        } else {
+                            studioOffNote
+                        }
+                        if showsOnRecording { onRecordingSection.fixedSize(horizontal: false, vertical: true) }
+                    }
+                    .frame(width: contentWidth)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollIndicators(.automatic)
             }
         }
         .padding(Self.pad)
     }
 
-    /// Everything the switcher shows, top to bottom: the monitors and the transport stay put; the shots and the
-    /// section under them scroll.
-    private var mainColumn: some View {
-        VStack(spacing: 12) {
-            permissionLine
-            noticeView
-            monitors
-            transport
-            shotsRegion
-            if !wide && showsOnRecording { onRecordingSection.fixedSize(horizontal: false, vertical: true) }
-        }
-        .frame(width: mainWidth)
+    /// R41.2: Scenes off: one line instead of the list and Next.
+    private var studioOffNote: some View {
+        Text(L.studioOffNote)
+            .font(.system(size: 12)).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 4)
     }
 
     // MARK: Header (R35.1)
 
+    /// In the side column (the Meeting window has its own title) the help and gear sit on the Recording now label row.
+    private var inlineButtons: Bool { side && !beside }
+
     private var header: some View {
         HStack(spacing: 8) {
             if !side { Text("Recording").font(.system(size: 14, weight: .semibold)) }
-            timerChip
             Spacer(minLength: 0)
+            buttonCluster
+        }
+        .frame(height: 24)
+    }
+
+    private var buttonCluster: some View {
+        HStack(spacing: 8) {
             roundButton("questionmark", help: "Keyboard shortcuts (?)", label: "Keyboard shortcuts") { model.actions.toggleKeyMap() }
             if RecordModeRules.showsGear(recordMode: s.recordMode) { gearButton }
             if !side { roundButton("xmark", help: "Close Recording (Esc)", label: "Close Recording") { model.actions.close() } }
         }
-        .frame(height: 24)
     }
 
     /// Red dot and the clock while recording, amber and frozen when paused, "Not recording" otherwise.
@@ -229,6 +258,7 @@ struct RecordingPanelView: View {
             switch monitor {
             case .recording:
                 Circle().fill(MeetingTheme.red).frame(width: 8, height: 8)
+                Text("REC").font(.system(size: 11, weight: .bold)).tracking(0.4).foregroundStyle(MeetingTheme.red)
                 Text(SwitcherRules.timer(seconds: s.elapsed ?? 0)).font(.system(size: 12, weight: .semibold).monospacedDigit())
             case .paused:
                 Circle().fill(Brand.net).frame(width: 8, height: 8)
@@ -309,68 +339,25 @@ struct RecordingPanelView: View {
         }
     }
 
-    // MARK: The two monitors (R35.1)
+    // MARK: Recording now (R53.1)
 
-    private var monitorWidth: CGFloat {
-        stacked ? min(mainWidth, 300) : min(((mainWidth - 12) / 2).rounded(.down), columns >= 3 ? 320 : 380)
+    private func monitorLabel(_ text: String, color: Color) -> some View {
+        Text(text).font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(color)
+            .frame(height: 14)
     }
 
-    private var monitorHeight: CGFloat { (monitorWidth * 9 / 16).rounded() }
-
-    private var monitors: some View {
-        Group {
-            if stacked {
-                VStack(alignment: .leading, spacing: 10) { recordingMonitor; nextMonitor }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                HStack(alignment: .top, spacing: 12) { nextMonitor; recordingMonitor }
-                    .frame(maxWidth: .infinity, alignment: wide ? .leading : .center)
-            }
-        }
-    }
-
-    private func monitorLabel(_ text: String, color: Color, dot: Color? = nil) -> some View {
-        HStack(spacing: 5) {
-            if let dot { Circle().fill(dot).frame(width: 6, height: 6) }
-            Text(text).font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(color)
-        }
-        .frame(height: 14)
-    }
-
-    private var nextMonitor: some View {
-        let tile = queued
-        return VStack(alignment: .leading, spacing: 5) {
-            monitorLabel("NEXT", color: Brand.link)
-            ZStack {
-                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.07))
-                if let tile {
-                    PreviewImage(picture: previews.box(for: tile.id))
-                    monitorName(tile.label)
-                } else {
-                    Text("Click a scene to line it up").font(.system(size: 11.5)).foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center).padding(.horizontal, 12)
-                }
-            }
-            .frame(width: monitorWidth, height: monitorHeight)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(tile != nil ? AnyShapeStyle(Brand.green) : AnyShapeStyle(Color.primary.opacity(0.14)),
-                              style: StrokeStyle(lineWidth: tile != nil ? 2.5 : 1, dash: tile != nil ? [] : [4, 3])))
-            .animation(spring, value: tile?.id)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(tile.map { "Next: \($0.label)" } ?? "Next: nothing lined up")
-    }
-
-    private var recordingMonitor: some View {
+    /// One big live picture of the program, with the state and the live scene's name.
+    private var recordingNow: some View {
         let ring: Color = monitor == .recording ? MeetingTheme.red : monitor == .paused ? Brand.net : Color.primary.opacity(0.35)
+        let height = (pictureWidth * 9 / 16).rounded()
         return VStack(alignment: .leading, spacing: 5) {
-            switch monitor {
-            case .recording: monitorLabel("RECORDING", color: MeetingTheme.red, dot: MeetingTheme.red)
-            case .paused: monitorLabel("PAUSED", color: Brand.netText, dot: Brand.net)
-            case .saving: monitorLabel("SAVING", color: .secondary)
-            case .startsOn: monitorLabel("RECORDING STARTS ON", color: .secondary)
+            HStack(spacing: 8) {
+                monitorLabel(monitor == .startsOn ? "RECORDING STARTS ON" : "RECORDING NOW", color: .secondary)
+                timerChip
+                Spacer(minLength: 0)
+                if inlineButtons { buttonCluster }
             }
+            .frame(height: inlineButtons ? 24 : 16)
             ZStack {
                 RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.07))
                 if let picture = feed.picture, s.hasProgram {
@@ -381,7 +368,7 @@ struct RecordingPanelView: View {
                 }
                 if let live { monitorName(live.label) }
             }
-            .frame(width: monitorWidth, height: monitorHeight)
+            .frame(width: pictureWidth, height: height)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(ring, lineWidth: monitor == .startsOn ? 1 : 2.5))
@@ -393,7 +380,7 @@ struct RecordingPanelView: View {
                 withAnimation(.easeOut(duration: 0.15)) { flash = false }
             }
         }
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel(live.map { "Recording \(monitor == .startsOn ? "starts on" : "now"): \($0.label)" } ?? "Recording preview")
     }
 
@@ -405,37 +392,102 @@ struct RecordingPanelView: View {
             .padding(5)
     }
 
-    // MARK: Transport (R35.2, R35.4, R35.5)
+    // MARK: Next (R53.3)
 
-    private var transport: some View {
-        VStack(spacing: 8) {
-            HStack(spacing: 8) {
-                cutButton
-                secondaryButton("Fade", key: "F", enabled: queued != nil, help: "Cross-fade to the lined-up scene over half a second (F)",
-                                label: queued.map { "Fade to \($0.label)" } ?? "Fade, line up a scene first") { model.actions.fade() }
-                    .frame(width: 70)
-                if RecordModeRules.showsAuto(recordMode: s.recordMode) { autoButton.frame(width: 70) }
-                iconButton("arrow.uturn.backward", enabled: s.canGoBack, help: "Back to the scene before (B)", label: "Back to the previous scene") { model.actions.back() }
-            }
-            .frame(height: 34)
-            if s.auto == .paused {
-                HStack(spacing: 6) {
-                    Text("Auto paused").font(.system(size: 11.5)).foregroundStyle(.secondary)
-                    Text("\u{00B7}").foregroundStyle(.secondary)
-                    Button { model.actions.resumeAuto() } label: {
-                        Text("Resume").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Brand.link)
-                    }
-                    .buttonStyle(.plain).background(PointerCursor())
-                    .help("Auto follows the active speaker again")
-                    .accessibilityLabel("Resume Auto")
+    /// The lined-up scene's one picture and the controls. Compact (the side panel): the picture on the left, Cut, Fade,
+    /// Auto and Back on the right; otherwise the picture full width with the controls row under it.
+    private func nextBlock(compact: Bool) -> some View {
+        let width = compact ? Self.compactNextWidth : pictureWidth
+        let height = (width * 9 / 16).rounded()
+        return VStack(alignment: .leading, spacing: 5) {
+            monitorLabel("NEXT", color: Brand.link)
+            if compact {
+                HStack(alignment: .top, spacing: 10) {
+                    nextPicture(width: width, height: height)
+                    transport(compact: true).frame(height: height)
                 }
-                .padding(.horizontal, 10).padding(.vertical, 4)
-                .background(Capsule().fill(Color.primary.opacity(0.08)))
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+            } else {
+                nextPicture(width: width, height: height)
+                transport(compact: false).padding(.top, 3)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func nextPicture(width: CGFloat, height: CGFloat) -> some View {
+        let tile = queued
+        return ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.07))
+            if let tile {
+                PreviewImage(picture: previews.box(for: tile.id))
+                monitorName(tile.label)
+            } else {
+                Text(L.nextEmpty).font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).padding(.horizontal, 12)
+            }
+        }
+        .frame(width: width, height: height)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .strokeBorder(tile != nil ? AnyShapeStyle(Brand.green) : AnyShapeStyle(Color.primary.opacity(0.14)),
+                          style: StrokeStyle(lineWidth: tile != nil ? 2.5 : 1, dash: tile != nil ? [] : [4, 3])))
+        .animation(spring, value: tile?.id)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(tile.map { "Next: \($0.label)" } ?? "Next: nothing lined up")
+    }
+
+    // MARK: Transport (R35.2, R35.4, R35.5)
+
+    private func transport(compact: Bool) -> some View {
+        VStack(spacing: compact ? 6 : 8) {
+            if compact {
+                cutButton
+                HStack(spacing: 6) {
+                    fadeButton
+                    if RecordModeRules.showsAuto(recordMode: s.recordMode) { autoButton }
+                    backButton
+                }
+                .frame(height: 30)
+            } else {
+                HStack(spacing: 8) {
+                    cutButton
+                    fadeButton.frame(width: 70)
+                    if RecordModeRules.showsAuto(recordMode: s.recordMode) { autoButton.frame(width: 70) }
+                    backButton
+                }
+                .frame(height: 34)
+            }
+            autoPausedLine
+        }
         .animation(spring, value: s.auto)
+    }
+
+    private var fadeButton: some View {
+        secondaryButton("Fade", key: "F", enabled: queued != nil, help: "Cross-fade to the lined-up scene over half a second (F)",
+                        label: queued.map { "Fade to \($0.label)" } ?? "Fade, line up a scene first") { model.actions.fade() }
+    }
+
+    private var backButton: some View {
+        iconButton("arrow.uturn.backward", enabled: s.canGoBack, help: "Back to the scene before (B)", label: "Back to the previous scene") { model.actions.back() }
+    }
+
+    @ViewBuilder private var autoPausedLine: some View {
+        if s.auto == .paused {
+            HStack(spacing: 6) {
+                Text("Auto paused").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                Text("\u{00B7}").foregroundStyle(.secondary)
+                Button { model.actions.resumeAuto() } label: {
+                    Text("Resume").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Brand.link)
+                }
+                .buttonStyle(.plain).background(PointerCursor())
+                .help("Auto follows the active speaker again")
+                .accessibilityLabel("Resume Auto")
+            }
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(Capsule().fill(Color.primary.opacity(0.08)))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+        }
     }
 
     private var cutButton: some View {
@@ -512,118 +564,100 @@ struct RecordingPanelView: View {
         .background(PointerCursor())
     }
 
-    // MARK: The shots (R35.3)
+    // MARK: The scenes (R53.2)
 
-    private var shotsRegion: some View {
+    private var scenesList: some View {
         VStack(spacing: 6) {
             HStack {
                 Text("SCENES").font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
-                Text("\u{00B7} click to line up, double-click to cut").font(.system(size: 10.5)).foregroundStyle(.secondary)
+                Text("\u{00B7} " + L.listHint).font(.system(size: 10.5)).foregroundStyle(.secondary)
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 4)
                 Button { model.actions.editShots() } label: {
                     Text("Edit scenes\u{2026}").font(.system(size: 11, weight: .medium)).foregroundStyle(Brand.link)
                 }
                 .buttonStyle(.plain).background(PointerCursor())
-                .help("Make your own scenes, or change the built-in ones, in Settings")
+                .help("Make your own scenes, or change the built-in ones, in Settings > Recording")
                 .accessibilityLabel("Edit scenes")
             }
             .frame(height: 16)
-            if s.studioOn {
-                grid
-            } else {
-                Text(StudioSwitchRules.panelOffNote)
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.vertical, 8)
-                Spacer(minLength: 0)
-            }
-        }
-        .frame(maxHeight: .infinity)
-    }
-
-    private var grid: some View {
-        GeometryReader { geo in
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(tileWidth), spacing: Self.gap), count: columns), spacing: Self.gap) {
-                    ForEach(s.tiles) { tile in
-                        cell(tile)
-                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 8)))
+                VStack(spacing: 2) {
+                    ForEach(rows) { row in
+                        listRow(row)
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .offset(y: 4)))
                     }
                 }
-                .frame(width: mainWidth, alignment: .leading)
-                .animation(spring, value: s.tiles.map(\.id))
+                .animation(spring, value: rows.map(\.id))
                 .animation(spring, value: live?.id)
                 .animation(spring, value: queued?.id)
-                .background(GeometryReader { g in
-                    Color.clear.preference(key: GridOffsetKey.self, value: -g.frame(in: .named("shotGrid")).minY)
-                })
             }
             .scrollBounceBehavior(.basedOnSize)
-            .coordinateSpace(name: "shotGrid")
-            .onPreferenceChange(GridOffsetKey.self) { scrollOffset = $0 }
-            .onAppear { viewport = geo.size.height }
-            .onChange(of: geo.size.height) { _, h in viewport = h }
+            .frame(minHeight: L.listHeight(rows: rows.count, layout: layout).min, maxHeight: L.listHeight(rows: rows.count, layout: layout).max)
         }
-        .frame(minHeight: side && columns < 3 ? R.sideGridMinHeight(tileHeight: tileHeight, gap: Self.gap) : tileHeight, maxHeight: .infinity)
-        .layoutPriority(1)
-        .onChange(of: visibleIDs) { _, ids in model.actions.setVisible(Set(ids)) }
-        .onAppear { model.actions.setVisible(Set(visibleIDs)) }
     }
 
-    /// One shot: the picture, its key and name; the red or neutral ring and the REC / Starts here tag on the live one,
-    /// the green ring and NEXT on the lined-up one; a pencil on hover. One click lines it up, two cut.
-    private func cell(_ tile: ShotTile) -> some View {
-        let hovered = hoveredTile == tile.id
-        let ring: Color = monitor == .recording ? MeetingTheme.red : monitor == .paused ? Brand.net : Color.primary.opacity(0.8)
+    /// One scene: its key, name and a small state; a red or neutral outline on the live one, a green one on the
+    /// lined-up one; a pencil on hover. One click lines it up, two cut. A scene that cannot show is dimmed and says why.
+    private func listRow(_ row: PanelListRow) -> some View {
+        let hovered = hoveredRow == row.id
+        let onAir = row.state == .onAir, next = row.state == .next
+        let liveColor: Color = monitor == .recording ? MeetingTheme.red : monitor == .paused ? Brand.net : Color.primary.opacity(0.6)
+        let subtitle = row.tileID == "activeSpeaker" ? s.speakerName : nil
+        let stateText = L.stateText(row.state, monitor: monitor)
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         return ZStack {
-            ShotTileFace(tile: tile, picture: previews.box(for: tile.id),
-                         subtitle: tile.shot == .activeSpeaker ? s.speakerName : nil, width: tileWidth, height: tileHeight)
-            if tile.isLive {
-                RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(ring, lineWidth: 2.5)
-                    .matchedGeometryEffect(id: "ring-live", in: rings)
-                    .allowsHitTesting(false)
-            } else if tile.isQueued {
-                RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Brand.green, lineWidth: 2.5)
-                    .matchedGeometryEffect(id: "ring-next", in: rings)
-                    .allowsHitTesting(false)
+            HStack(spacing: 8) {
+                Text(row.key.map(String.init) ?? "")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 18, height: 18)
+                    .background(row.key == nil ? Color.clear : Color.primary.opacity(0.10), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                Text(row.name).font(.system(size: 13, weight: onAir || next ? .semibold : .regular)).lineLimit(1)
+                if let subtitle { Text(subtitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1) }
+                Spacer(minLength: 4)
+                if let stateText { stateView(row.state, stateText) }
             }
-            tag(for: tile)
-            ClickCatcher { count in
-                if count >= 2 { model.actions.hotCutTile(tile.id) } else { model.actions.pickTile(tile.id) }
+            .padding(.leading, 6).padding(.trailing, hovered && row.isEnabled ? 32 : 8)
+            .opacity(row.isEnabled ? 1 : 0.45)
+            if row.isEnabled {
+                ClickCatcher { count in
+                    guard let id = row.tileID else { return }
+                    if count >= 2 { model.actions.hotCutTile(id) } else { model.actions.pickTile(id) }
+                }
             }
-            if hovered {
-                Button { model.actions.editShot(tile.id) } label: {
-                    Image(systemName: "pencil").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
-                        .frame(width: 22, height: 22)
-                        .background(Color.black.opacity(0.65), in: Circle())
+            if hovered, let id = row.tileID {
+                Button { model.actions.editShot(id) } label: {
+                    Image(systemName: "pencil").font(.system(size: 9, weight: .bold)).foregroundStyle(.primary.opacity(0.8))
+                        .frame(width: 20, height: 20)
+                        .background(Color.primary.opacity(0.10), in: Circle())
                         .contentShape(Circle())
                 }
                 .buttonStyle(PressScaleStyle(scale: 0.9))
                 .help("Edit scene")
-                .accessibilityLabel("Edit scene \(tile.label)")
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .padding(4)
+                .accessibilityLabel("Edit scene \(row.name)")
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                .padding(.trailing, 6)
                 .transition(.opacity)
             }
         }
-        .frame(width: tileWidth, height: tileHeight)
-        .scaleEffect(hovered && !reduceMotion ? 1.025 : 1)
-        .animation(.easeOut(duration: 0.12), value: hovered)
+        .frame(height: L.rowHeight)
+        .background(shape.fill(rowFill(onAir: onAir, next: next, hovered: hovered && row.isEnabled, liveColor: liveColor)))
+        .overlay(shape.strokeBorder(onAir ? liveColor : next ? Brand.green : Color.clear, lineWidth: onAir || next ? 1.5 : 0))
+        .contentShape(shape)
         .onHover { inside in
-            if inside { hoveredTile = tile.id } else if hoveredTile == tile.id { hoveredTile = nil }
+            if inside { hoveredRow = row.id } else if hoveredRow == row.id { hoveredRow = nil }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(SwitcherRules.tileSpoken(label: tile.label, key: tile.key, isLive: tile.isLive, isQueued: tile.isQueued, monitor: monitor))
-        .accessibilityHint("Lines it up next. Cut with Return.")
+        .accessibilityLabel(L.spoken(row, monitor: monitor))
+        .accessibilityHint(row.isEnabled ? "Lines it up next. Cut with Return." : "")
         .accessibilityAddTraits(.isButton)
-        .accessibilityAddTraits(tile.isLive ? .isSelected : [])
-        .accessibilityAction { model.actions.pickTile(tile.id) }
-        .accessibilityAction(named: "Cut to this scene") { model.actions.hotCutTile(tile.id) }
-        .accessibilityAction(named: "Edit scene") { model.actions.editShot(tile.id) }
+        .accessibilityAddTraits(onAir ? .isSelected : [])
+        .accessibilityAction { if let id = row.tileID { model.actions.pickTile(id) } }
+        .accessibilityAction(named: "Cut to this scene") { if let id = row.tileID { model.actions.hotCutTile(id) } }
+        .accessibilityAction(named: "Edit scene") { if let id = row.tileID { model.actions.editShot(id) } }
         .contextMenu {
-            if tile.hasCorner {
+            if hasCorner(row) {
                 ForEach(Corner.allCases, id: \.self) { corner in
                     Button { model.actions.setCorner(corner) } label: {
                         if s.choices.corner == corner { Label(R.cornerName(corner), systemImage: "checkmark") }
@@ -632,24 +666,38 @@ struct RecordingPanelView: View {
                 }
             }
         }
-        .help(tile.key.map { "\(tile.label) (\($0))" } ?? tile.label)
+        .help(row.key.map { "\(row.name) (\($0))" } ?? row.name)
     }
 
-    /// REC (red), Paused (amber), Starts here (neutral) on the live tile; NEXT on the lined-up one.
-    @ViewBuilder private func tag(for tile: ShotTile) -> some View {
-        if tile.isLive || tile.isQueued {
-            let text = tile.isLive ? SwitcherRules.liveTag(monitor) : "NEXT"
-            let fill: Color = tile.isLive ? (monitor == .recording ? MeetingTheme.red : Color.black.opacity(0.65)) : Brand.labelFill
+    private func hasCorner(_ row: PanelListRow) -> Bool {
+        guard let id = row.tileID, let tile = s.tiles.first(where: { $0.id == id }) else { return false }
+        return tile.hasCorner
+    }
+
+    private func rowFill(onAir: Bool, next: Bool, hovered: Bool, liveColor: Color) -> Color {
+        if onAir { return liveColor.opacity(0.12) }
+        if hovered { return Color.primary.opacity(0.07) }
+        return Color.primary.opacity(next ? 0.05 : 0)
+    }
+
+    /// "On air" (red while a take rolls, amber paused, neutral before), "Next" (green), or a dimmed row's reason.
+    @ViewBuilder private func stateView(_ state: PanelListRow.State, _ text: String) -> some View {
+        switch state {
+        case .onAir:
             HStack(spacing: 4) {
-                if tile.isLive, monitor == .paused { Circle().fill(Brand.net).frame(width: 5, height: 5) }
-                Text(text).font(.system(size: 8.5, weight: .bold)).tracking(0.3).foregroundStyle(.white)
+                if monitor == .recording { Circle().fill(MeetingTheme.red).frame(width: 6, height: 6) }
+                if monitor == .paused { Circle().fill(Brand.net).frame(width: 6, height: 6) }
+                Text(text).font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(monitor == .recording ? MeetingTheme.red : monitor == .paused ? Brand.netText : Color.secondary)
             }
-            .padding(.horizontal, 5).padding(.vertical, 2)
-            .background(fill, in: Capsule())
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .padding(.top, 5).padding(.trailing, hoveredTile == tile.id ? 30 : 5)
-            .allowsHitTesting(false)
-            .transition(.opacity)
+        case .next:
+            Text(text).font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(Capsule().fill(Brand.labelFill))
+        case .unavailable:
+            Text(text).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+        case .idle:
+            EmptyView()
         }
     }
 
@@ -657,8 +705,8 @@ struct RecordingPanelView: View {
 
     private var waitingCount: Int { s.chat.waiting.count }
     /// How many rows the section lists before it says "and N more" (more fit in the wide window).
-    private var waitingCap: Int { wide ? 8 : 3 }
-    private var shownCap: Int { wide ? 6 : 2 }
+    private var waitingCap: Int { beside ? 8 : 3 }
+    private var shownCap: Int { beside ? 6 : 2 }
     private var overlaysOff: Bool { !s.overlays.chatOn && !s.overlays.reactionsOn }
 
     /// R36.3: the chat and reactions section is a meeting thing.
@@ -1051,70 +1099,5 @@ struct FilterWordsEditor: View {
         let next = ChatModerationRules.tidy(words + [draft])
         draft = ""
         commit(next)
-    }
-}
-
-private struct GridOffsetKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
-/// One tile's picture with its label and key (the rings, tags and pencil are the cell's, R35.3).
-struct ShotTileFace: View {
-    let tile: ShotTile
-    @ObservedObject var picture: TilePicture
-    var subtitle: String?
-    let width: CGFloat
-    let height: CGFloat
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.1))
-            if let image = picture.image {
-                Image(decorative: image, scale: 1).resizable().aspectRatio(contentMode: .fill)
-            }
-        }
-        .frame(width: width, height: height)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(alignment: tile.cornerCamera.map { ShotTileRules.labelOnLeading(corner: $0.corner) } ?? true ? .bottomLeading : .bottomTrailing) {
-            // R32.3: the label stays on the side away from the corner camera and never reaches under it.
-            VStack(alignment: .leading, spacing: 0) {
-                Text(tile.label).font(.system(size: 10, weight: .semibold)).lineLimit(1)
-                if let subtitle { Text(subtitle).font(.system(size: 9)).lineLimit(1).opacity(0.8) }
-            }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 6).padding(.vertical, 3)
-            .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .frame(maxWidth: ShotTileRules.labelMaxWidth(tileWidth: width, widthFraction: tile.cornerCamera?.widthFraction),
-                   alignment: .leading)
-            .padding(4)
-        }
-        .overlay(alignment: .topLeading) {
-            // R32.3: whose face is in the corner, on the camera itself (this preview only, never the recording).
-            if let camera = tile.cornerCamera, let name = tile.cameraName {
-                let r = ShotTileRules.cornerCamera(in: CGSize(width: width, height: height), corner: camera.corner,
-                                                   widthFraction: camera.widthFraction)
-                let chip = ShotTileRules.cameraChip(camera: r, tile: CGSize(width: width, height: height))
-                Text(name).font(.system(size: 7, weight: .semibold))
-                    .lineLimit(1).truncationMode(.tail)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 3).padding(.vertical, 1)
-                    .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 3, style: .continuous))
-                    .frame(maxWidth: chip.maxWidth, alignment: chip.trailing ? .trailing : .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .help(name)
-                    .offset(x: chip.trailing ? r.maxX - 2 - chip.maxWidth : r.minX + 2, y: r.maxY - 12)
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            if let key = tile.key {
-                Text("\(key)").font(.system(size: 9, weight: .semibold, design: .monospaced)).foregroundStyle(.white)
-                    .padding(.horizontal, 5).padding(.vertical, 1)
-                    .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                    .padding(4)
-            }
-        }
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 0.5))
-        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 }

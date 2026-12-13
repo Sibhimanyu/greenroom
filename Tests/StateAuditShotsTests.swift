@@ -55,9 +55,6 @@ final class StateAuditShotsTests: XCTestCase {
         XCTAssertEqual(R.floatingHeight(needed: 600, visibleHeight: 1000), 600, "room to spare: its own height")
         XCTAssertEqual(R.floatingHeight(needed: 880, visibleHeight: 800), 752, "capped, a margin each side")
         XCTAssertEqual(R.floatingHeight(needed: 880, visibleHeight: 200), 240, "a floor on a tiny screen")
-        XCTAssertEqual(R.sideGridMinHeight(tileHeight: 90, gap: 8), 188, "the side grid keeps two rows")
-        XCTAssertGreaterThan(R.chatListMinHeight, 0)
-        XCTAssertLessThan(R.chatListMinHeight, 250)
     }
 
     // The caption no longer says the meeting might see the program (R29.4).

@@ -282,6 +282,7 @@ targets:
       - path: App/UI/RecordingPanel/RecordingPanelRules.swift
       - path: App/UI/RecordingPanel/ShotTileRules.swift
       - path: App/UI/RecordingPanel/SwitcherRules.swift
+      - path: App/UI/RecordingPanel/PanelListRules.swift
       - path: App/UI/PoppedPanels/SidePanelRules.swift
       - path: App/Stage/I420Conversion.swift
       - path: App/Recording/MicRules.swift

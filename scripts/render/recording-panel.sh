@@ -1,5 +1,5 @@
 #!/bin/bash
-# The Studio control room (studio recording, R20) off screen, sample data: four fake people, one
+# The Recording panel list (studio recording, R53; the Studio control room before it, R20) off screen, sample data: four fake people, one
 # sharing, a take running, colour stand-ins for every picture; floating panel and Meeting window
 # side panel (side-panel-*.png, its real 320 pt width), light and dark.
 # Usage: scripts/render/recording-panel.sh [outdir]
@@ -34,5 +34,5 @@ sed -n 1,117p App/UI/SettingsKit.swift > "$STAGE/Collapse.swift"
 PANEL_NO_GLASS="$STAGE/Brand.swift App/UI/MeetingTheme.swift"
 render recording-panel-render recording-panel-main.swift $PANEL_NO_GLASS "$STAGE/Stubs.swift" \
   App/UI/RecordingPanel/RecordingPanelView.swift App/UI/RecordingPanel/RecordingPanelRules.swift App/UI/RecordingPanel/ShotTileRules.swift App/Stage/RecordModeRules.swift App/Stage/StudioStartRules.swift \
-  App/UI/RecordingPanel/ShotPreviewStore.swift App/UI/RecordingPanel/SwitcherRules.swift App/Stage/DirectorRules.swift App/Stage/Camera2Rules.swift App/Stage/ShotDesign.swift App/Layout/UnitRect.swift App/Stage/OverlayRules.swift App/Stage/ChatModerationRules.swift App/UI/Segmented.swift App/UI/SegmentedMath.swift "$STAGE/Collapse.swift" "$STAGE/ToggleRow.swift"
+  App/UI/RecordingPanel/ShotPreviewStore.swift App/UI/RecordingPanel/SwitcherRules.swift App/UI/RecordingPanel/PanelListRules.swift App/Stage/StudioPageRules.swift App/Stage/CameraSourceRules.swift App/Stage/PhoneCameraRules.swift App/WifiCam/WifiCamWire.swift App/WifiCam/WifiDeviceRules.swift App/Stage/DirectorRules.swift App/Stage/ShotStandard.swift App/Stage/Camera2Rules.swift App/Stage/ShotDesign.swift App/Layout/UnitRect.swift App/Stage/OverlayRules.swift App/Stage/ChatModerationRules.swift App/UI/Segmented.swift App/UI/SegmentedMath.swift "$STAGE/Collapse.swift" "$STAGE/ToggleRow.swift"
 finish

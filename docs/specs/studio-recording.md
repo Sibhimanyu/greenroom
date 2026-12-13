@@ -1008,6 +1008,8 @@ Status (2026-12-13, P25): built, check.sh green; renders in `.context/shot-edito
 
 ### R35. The Studio panel is a switcher (owner, 2026-12-13, "A: Switcher")
 
+(**Layout superseded by R53**: the panel is a list; the switcher rules below stand.)
+
 Replaces the R20 layout and the click-to-cut rule (R20.3), R20.4 (hover enlarge), R20.8 (the "is sharing" button) and the keys of R22.2 (Return and Delete moderate chat; chat keeps its Show and Skip buttons). Goal: someone who has never used a vision mixer directs a recording on the first try and never cuts to the wrong thing by accident. One view in all three hosts (Meeting window column, popped-out window, the Bar's floating panel). Pure rules: `SwitcherRules` (`App/UI/RecordingPanel/`), tests `SwitcherRulesTests`. Brief: `.context/studio-panel-ux.md`.
 
 - R35.1. Header: "Studio" (floating only; the side column has its native title), the timer (red dot and 12:04 while recording, amber "Paused 12:04" frozen when paused, "Not recording" otherwise), a "?" key-map button, the gear (chat moderation, Fades), close (floating) and the native Pop out.
@@ -1432,6 +1434,49 @@ column" lines of R44.2, R44.4, R44.6. Pure: `OverlayRules.floaters` (`Floater`, 
   reactions on the right and shows its comments on the left, each only when its switch is on (the three hearts are three floaters).
 - Status: see P43. Render `scripts/render/overlays.sh` (`f-reactions-float.png`; copied to `.context/reactions-float.png`).
 
+### R53. The Recording panel is a list (owner, 2026-12-13)
+
+Owner, on a screenshot of the grid of scene pictures: "It's not very easy for the user to understand. Instead: at the top is what is being
+recorded right now. Below that, a list of names of the different recording scenes we have. Then a queue part underneath: whichever one we
+click on in the list gives a preview there, instead of showing all the previews. Once we click on the name, the preview shows up in the
+queue, and then we press Enter to cut, or the Cut button, or Fade, or whatever. That may be a more economical way to run this."
+Supersedes the layout of R35 (R35.2 two monitors side by side, R35.3's tile grid, R35.8's ring moving between tiles, R35.11's tile tags,
+R35.13's columns); every rule of R35 about Next, cuts, fades, Back, Auto, the smart queue, notices and keys (R41.4) stands. Pure:
+`PanelListRules` (`App/UI/RecordingPanel/PanelListRules.swift`, tests `PanelListRulesTests`). View: `RecordingPanelView`.
+
+- R53.1. **Recording now** (top): one big live picture of the program (what is recorded, overlays included), the same width as the panel, with the
+  state (a red dot, "REC" and the clock; amber "Paused 12:04"; "Not recording" with the label "RECORDING STARTS ON") and the live scene's name on the
+  picture. Its ring is red while recording, amber paused, neutral before; a cut still flashes it (R35.8).
+- R53.2. **Scenes** (middle): one row per scene, about 30 pt: the key badge (1 to 9; none past the ninth), the name (Active speaker adds who is speaking), and a
+  small state on the right: "On air" (red with a red dot while recording, amber "Paused", neutral "Starts here" before a take), "Next" (a green pill and
+  a green outline). The automatic tiles (one person, Share + person, the two recent speakers) are rows after the scenes, with the keys the scenes leave
+  over (R41.4). A scene that cannot show right now stays listed, dimmed, with a short reason: Active speaker and Everyone "Needs someone else" (nobody else in
+  the meeting), Share + camera "Needs a shared screen", Side by side "Needs two speakers"; it cannot be clicked. A scene hidden only because another looks the
+  same (R32.2) gets no row of its own (its twin's row has its key). Click lines up, clicking the lined-up row takes it out, clicking the live row does
+  nothing, double-click cuts, the number key lines up (Shift+number cuts), a pencil on hover opens the scene in Settings > Recording, right-click on a
+  Share + row sets the corner. "Edit scenes..." in the list's header opens Settings > Recording. The list is as tall as its rows, six at most in the
+  side panel and the floating panel (then it scrolls), giving way to the section down to four rows in a wide window.
+- R53.3. **Next** (bottom): the lined-up scene's one picture (green outline and its name; "Click a scene to line it up" in a dashed box when nothing is lined up),
+  with the controls: Cut (Return, primary green, grey with nothing lined up), Fade (F), Auto (A, not in a Record take), Back (B or Delete). Auto paused
+  still shows "Auto paused . Resume" under them. Every key and the "?" key map are unchanged.
+- R53.4. **Cheaper.** Two pictures are ever drawn: Recording now (the program's 10 fps look, as before) and Next (`ShotPreviewRenderer` draws the lined-up scene alone,
+  5 fps, nothing when nothing is lined up). The per-scene tile previews, their scroll-range bookkeeping (`ShotTileRules.visible`, the `setVisible` action) and
+  `ShotTileFace` are gone; `ShotPreviewStore` now holds only Next's picture.
+- R53.5. **Hosts.** Side panel (400 pt) and the floating panel (440 pt): stacked, one column: Recording now at the full content width, the list, then Next with its
+  picture at 196 pt on the left and Cut, Fade, Auto, Back on the right, then "On the recording"; the column scrolls when the window is shorter. A window of 640 pt
+  or more (the popped-out one): Recording now over Next on the left (their width fits the window's height, 560 at most, 240 at least, `PanelListRules.pictureWidth`),
+  the controls row under Next, and on the right a 300 pt-and-more column with the list and "On the recording" under it. Chosen because the live and lined-up
+  pictures sit one over the other for comparing, and the owner's eye goes list, Next, Cut in one line. The help, gear and (floating) close buttons stay small:
+  on the Recording now label row in the side column, in a header row otherwise.
+- R53.6. **Trivial states.** Not in a meeting (a Record take): the list has only the scenes that make sense without one (Me, My camera scenes, Share + camera
+  dimmed until you share); the scenes that are about other people are left out, not dimmed. Nobody else in the meeting: Active speaker, Everyone and Side by side are
+  dimmed with their reasons; Me stays. Scenes off (R41.2): Recording now and the line "Scenes are off. The recording is just Me. Turn Scenes on in Settings to
+  switch." (no list, no Next, no keys); "On the recording" stays reachable. More than nine rows: the rest have no badge and work by click. A scene deleted while it
+  is lined up: R35.9 clears Next with its reason, the row is gone and Next shows its empty line (`testASceneDeletedWhileLinedUpHasNoRowAndNothingIsNext`).
+- Status: built 2026-12-13, check.sh green; renders `.context/panel-list-side.png`, `panel-list-window.png` (`scripts/render/recording-panel.sh`, whose compile
+  list was fixed; sample data and colour stand-ins only); **not tried live** (the real previews, double-click and the scroll feel). Decision: the neutral "Starts here"
+  replaces "On air" before a take rolls (nothing is on air then).
+
 ### R50. The phone feed survives real use (owner, 2026-12-13)
 
 Owner, live, iPhone + iOS Safari: "If I turn the Wi-Fi camera iPhone horizontally it disconnects. There are still many issues with the
@@ -1582,6 +1627,7 @@ Owner: "No scene layout should be shown to the meeting. Scenes are just for reco
 | P42 | The phone feed survives real use: reasons in the log, rotation, keepalive both ways, late-frame drop, adaptive bitrate, page states. R50 | built 2026-12-13, check.sh green; pure parts and a decoder-follows-a-turn test; **not tried with a real phone** (`WifiFeedRules`, `WifiCamDecoder`, `Web/cam.js`) |
 | P41 | The phone keeps sending: page version handshake, pump watchdog and Mac restart, key frames never dropped, one decision per turn. R51 | built 2026-12-13; pure parts tested (`WifiFeedRulesTests`, `scripts/test-wificam-page.js`); **not tried on the phone** (`WifiFeedRules`, `Web/rules.js`, `Web/cam.js`, `WifiCamServer`) |
 | P43 | Reactions float again in the see-through style, on the right; the column is chats only. R52 | built 2026-12-13, check.sh green; render `.context/reactions-float.png`; **not tried live** (real Zoom reaction cadence) |
+| P44 | The Recording panel is a list: Recording now, Scenes rows, Next with Cut/Fade/Auto/Back; two pictures drawn. R53 | built 2026-12-13, check.sh green; renders `.context/panel-list-{side,window}.png`; **not tried live** |
 | P39 | Phone and browser cameras: remembered devices, states Connected/Ready/Not connected, remove and disconnect, one-time pairing code, the list refresh fix. R47 | built 2026-12-13, check.sh green; renders `.context/devices-phones.png`, `.context/phone-page-*.png`; pure parts tested; **not tried with a real phone** |
 | P33 | Cameras live in Settings > Devices; a phone is a normal camera (main or second, from Devices or Home); Home's Camera pop-out lists, never a "The meeting sees" picker. R42 | built 2026-12-13, check.sh green; render `.context/devices-cameras.png` (`scripts/render/devices-cameras.sh`); pure parts tested; **not tried with a real phone**. Pure: `PhoneCameraRules`; app: `PhoneCameraFeed`, `CutoutPublisher(phoneSlot:)`, `DevicesCameraSection` |
 | P28 | Camera sources and slots, the meeting camera, Record-mode Studio. R36 | R36.1 to R36.3 built 2026-12-13, check.sh green; renders `.context/cameras/`; **not tried live** (needs two cameras, a meeting and a take). Pure: `CameraSourceRules`, `MeetingCameraRules`, `RecordModeRules` |

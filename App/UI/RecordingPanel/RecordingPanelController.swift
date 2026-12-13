@@ -57,7 +57,6 @@ final class RecordingPanelController {
     let feed = RecordingPreviewFeed()
     let previews = ShotPreviewStore()
     private var renderer: ShotPreviewRenderer?
-    private var visibleTiles: Set<String> = []
     /// The side panel is showing in the Meeting window (MeetingControlsModel.sidePanel == .shots).
     private(set) var sideOpen = false
     /// The Studio is popped out into a window of its own (side-panels R4); it takes the side panel's keys.
@@ -434,6 +433,7 @@ final class RecordingPanelController {
         switcher = SwitcherRules.expire(switcher, now: now)
         if switcher != c.switcher { c.switcher = switcher }
         next.studioOn = c.studioOn
+        next.library = c.shotLibrary
         next.tiles = c.studioOn ? list : []   // R41.2: with the studio off there is nothing to switch (and no keys)
         next.auto = switcher.auto
         next.notice = switcher.notice
@@ -472,9 +472,9 @@ final class RecordingPanelController {
         return nil
     }
 
-    /// R20.5: the renderer draws only the tiles the grid says are in its scroll range.
+    /// R53.4: the only per-scene picture is Next's, so the renderer draws the lined-up scene alone (none: nothing).
     private func pushRequests() {
-        renderer?.setRequests(model.state.tiles.filter { visibleTiles.contains($0.id) || $0.isQueued }
+        renderer?.setRequests(model.state.tiles.filter(\.isQueued)
             .map { ShotPreviewRenderer.Request(id: $0.id, shot: $0.shot) })
     }
 
@@ -512,11 +512,6 @@ final class RecordingPanelController {
             c.shotChoices = choices
             if let live = RecordingPanelRules.cornered(live: c.shot, corner: corner) { c.setShot(live) }
             self.refresh()
-        }
-        a.setVisible = { [weak self] ids in
-            guard let self, ids != self.visibleTiles else { return }
-            self.visibleTiles = ids
-            self.pushRequests()
         }
         a.askAgain = { [weak self] in self?.coordinator?.askRecordPermissionAgain(); self?.refresh() }
         a.setChat = { [weak self] on in self?.coordinator?.overlaySettings.chatOn = on; self?.refresh() }

@@ -56,9 +56,9 @@ struct HomePopSample: View {
             modes: CameraModeRules.available(usable: usable, saved: mode), mode: mode,
             rows: PhoneCameraRules.mainRows(usable, main: off ? nil : state.main),
             offersAddPhone: !sources.contains { $0.kind == .phoneOverWiFi },
-            first: pick(0), second: pick(1), notice: notice, fallback: fallback, dwell: 2, transition: .cut,
+            first: pick(0), second: pick(1), notice: notice, fallback: fallback,
             setMode: { _ in }, pickRow: { _ in }, pickFirst: { _ in }, pickSecond: { _ in },
-            setDwell: { _ in }, setTransition: { _ in }, addPhone: {}, more: {})
+            addPhone: {}, more: {})
     }
 }
 

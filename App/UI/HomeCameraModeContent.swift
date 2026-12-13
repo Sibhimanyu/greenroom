@@ -4,7 +4,7 @@
 //  The drawing of Home's Camera pop-out (docs/specs/studio-recording.md, R45), from plain values and closures so the
 //  off-screen render compiles it as it is: one mode choice (One camera / Two cameras /
 //  Auto-switch) with a line saying what the meeting gets, then what the mode needs: a list of cameras (One), two
-//  pickers (Two cameras), or two pickers and the switching controls (Auto-switch). The adapter that reads and writes
+//  pickers (Two cameras, Auto-switch; the switch timing and transition live in Settings > Devices). The adapter that reads and writes
 //  the coordinator is HomeCameraPanel.swift. Pure rules: CameraModeRules, CameraPanelRules.
 //
 import SwiftUI
@@ -28,14 +28,10 @@ struct HomeCameraModeContent: View {
     /// R36.1 / R36.2: one quiet line (a slot notice, or why the meeting sees the main camera alone).
     var notice: String?
     var fallback: String?
-    var dwell: Double
-    var transition: CameraTransition
     var setMode: (CameraMode) -> Void
     var pickRow: (String) -> Void
     var pickFirst: (String) -> Void
     var pickSecond: (String) -> Void
-    var setDwell: (Double) -> Void
-    var setTransition: (CameraTransition) -> Void
     var addPhone: () -> Void
     var more: () -> Void
 
@@ -61,7 +57,6 @@ struct HomeCameraModeContent: View {
                     oneCamera
                 } else {
                     pickers
-                    if mode == .auto { switching }
                 }
             }
         }
@@ -136,31 +131,6 @@ struct HomeCameraModeContent: View {
         }
     }
 
-    private var switching: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Switch after").font(.system(size: 12))
-                    Spacer()
-                    Text(String(format: "%.1f s", dwell))
-                        .font(.system(size: 11)).monospacedDigit().foregroundStyle(.secondary)
-                }
-                Slider(value: Binding(get: { dwell }, set: setDwell), in: 0.5...6, step: 0.5)
-                    .controlSize(.small)
-                    .accessibilityLabel("Switch after")
-                    .accessibilityValue(String(format: "%.1f seconds", dwell))
-            }
-            .help("How long you must face another camera before the view cuts to it.")
-            HomeTileChoiceRow(
-                choices: CameraTransition.allCases.map {
-                    HomeTileChoice(id: $0.rawValue, title: $0.label,
-                                   symbol: $0 == .cut ? "arrow.left.arrow.right" : "circle.lefthalf.filled",
-                                   selected: $0 == transition)
-                },
-                tileWidth: HomeTileMetrics.tileWidth(count: 2),
-                pick: { setTransition(CameraTransition.allCases[$0]) })
-        }
-    }
 }
 
 /// "First  [camera v]": a label and a menu of the cameras that are not the other picker's.

@@ -72,14 +72,11 @@ struct HomeCameraPanel: View {
             first: picker(pair, slot: 0), second: picker(pair, slot: 1),
             notice: coordinator.cameraSlotNotice,
             fallback: mode == .two ? MeetingCameraRules.sentence(coordinator.meetingCamera.fallback) : nil,
-            dwell: settings.dwellSeconds, transition: settings.transition,
             setMode: { apply(CameraModeRules.change(to: $0, state: state, usable: sources)) },
             // R45.8: off, the list is One camera's (a pick turns the camera on with that camera, in One camera).
             pickRow: { tap($0, slot: 0, mode: off ? .one : mode) },
             pickFirst: { tap($0, slot: 0, mode: mode) },
             pickSecond: { tap($0, slot: 1, mode: mode) },
-            setDwell: { coordinator.cameraDirectorSettings.dwellSeconds = $0 },
-            setTransition: { coordinator.cameraDirectorSettings.transition = $0 },
             addPhone: addPhone, more: more)
     }
 

@@ -1215,7 +1215,7 @@ layout (the list rules stay). Pure: `CameraModeRules` (tests `CameraModeRulesTes
   camera for you when none is saved, and turns auto-switch off. Leaving the mode puts the meeting camera back to the plain main camera.
   The recording still follows Scenes.
 - R45.4. **Auto-switch**: two pickers of device cameras on this Mac (a phone is not offered: the facing detection reads device cameras),
-  "Switch after" and Cut / Crossfade. Writes `cameraDirectorSettings.cameraUIDs` = exactly those two and `enabled = true`; meeting camera = plain.
+  nothing else on Home (owner 2026-12-13, fewer controls: "Switch after" and Cut / Crossfade stay in Settings > Devices only). Writes `cameraDirectorSettings.cameraUIDs` = exactly those two and `enabled = true`; meeting camera = plain.
 - R45.5. The mode is read from saved state, no new key: auto-switch enabled is Auto-switch; the meeting camera naming a camera-only arrangement is
   Two cameras; else One camera. With fewer than two usable cameras the mode row is hidden (one list remains); Two cameras needs two usable cameras
   (a phone counts), Auto-switch two device cameras; the saved mode is always offered. Choosing a mode: One = `cameraUIDs [main]`, auto off, meeting plain;

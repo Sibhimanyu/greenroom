@@ -68,12 +68,4 @@ final class OverlayDemoRulesTests: XCTestCase {
         XCTAssertEqual(OverlayPreviewSource.forMeeting(true), .live)
     }
 
-    // Spec: studio-recording R25.6
-    func testTheSampleChipOnlyShowsForTheSampleOnTheRecordingPreview() {
-        let on = settings(.window)
-        XCTAssertTrue(OverlayPreviewSource.showsSampleChip(mode: .recording, inMeeting: false, overlays: on))
-        XCTAssertFalse(OverlayPreviewSource.showsSampleChip(mode: .meeting, inMeeting: false, overlays: on))
-        XCTAssertFalse(OverlayPreviewSource.showsSampleChip(mode: .recording, inMeeting: true, overlays: on))
-        XCTAssertFalse(OverlayPreviewSource.showsSampleChip(mode: .recording, inMeeting: false, overlays: settings(.off, reactions: false)))
-    }
 }

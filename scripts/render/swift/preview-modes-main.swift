@@ -51,7 +51,7 @@ let cases: [Case] = [
     let board = PreviewModeRules.board(c.mode, inputs)
     let size = CGSize(width: width, height: width * 9 / 16 * 0.94)   // a card a little wider than 16:9, as Home's is
     return VStack(alignment: .leading, spacing: 6) {
-        PreviewEyebrow(mode: .constant(c.mode), showsSampleChip: OverlayPreviewSource.showsSampleChip(mode: c.mode, inMeeting: false, overlays: c.overlays)).frame(height: 22)
+        PreviewEyebrow(mode: .constant(c.mode)).frame(height: 22)
         ZStack {
             if board.isLiveStage {
                 Image(nsImage: stageImage).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped()

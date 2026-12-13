@@ -671,10 +671,9 @@ Owner: the preview header gets a small switch so Home can show what the MEETING 
   640x360 picture at 10 frames a second, only while Home shows it (`PreviewOverlayView`, a `TimelineView`; nothing is drawn with
   both overlays off). Outside a meeting it plays a looping 24 s sample (`OverlayDemoRules`): neutral names Ana, Sam and Priya, six
   short messages arriving about every 3 s, a reaction (clap, heart, laugh) floating up every 5 s; live comments rise, hold and
-  fade by `OverlayRules.bubbles`. A small "Sample" chip sits at the right of the header, never over the picture
-  (`OverlayPreviewSource.showsSampleChip`). In a meeting it draws the real recent chat and reactions from the program
-  (`ProgramCompositor.overlayPreviewFrame`), after moderation exactly as the recording would (approve-first holds, hidden, filter),
-  and no chip. Pure and tested: `OverlayDemoRules`, `OverlayPreviewSource` (`OverlayDemoRulesTests`). Render: `scripts/render/preview-modes.sh`
+  fade by `OverlayRules.bubbles`. No label marks it as a sample (owner, 2026-12-13: the "Sample" chip read as a button and was
+  removed; the made-up names and messages read as an example). In a meeting it draws the real recent chat and reactions from the program
+  (`ProgramCompositor.overlayPreviewFrame`), after moderation exactly as the recording would (approve-first holds, hidden, filter). Pure and tested: `OverlayDemoRules`, `OverlayPreviewSource` (`OverlayDemoRulesTests`). Render: `scripts/render/preview-modes.sh`
   (`recording-my-stage-chat*.png`, `*-live-comments*.png`, `*-reactions-only.png`, sample data only).
 - R25.7. Home's window is never narrower than its content (owner, 2026-12-13: after a relaunch the preview card and the mic bar ran
   past the right edge, corners cut). (a) Whatever the window's frame came from (restored from an older run, a resize that did not

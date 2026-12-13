@@ -70,10 +70,4 @@ enum OverlayPreviewSource: Equatable {
 
     static func forMeeting(_ inMeeting: Bool) -> OverlayPreviewSource { inMeeting ? .live : .sample }
 
-    /// The small "Sample" chip in the preview's header: only on the Recording preview, only while overlays are
-    /// on, only for the sample (never over the picture).
-    static func showsSampleChip(mode: PreviewMode, inMeeting: Bool, overlays: OverlaySettings) -> Bool {
-        mode == .recording && !inMeeting && !overlays.isOff
-    }
-    static let sampleChipText = "Sample"
 }

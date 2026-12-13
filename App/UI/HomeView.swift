@@ -305,10 +305,7 @@ struct HomeView: View {
     /// space is kept either way, so the picture does not jump).
     @ViewBuilder private var eyebrow: some View {
         if liveFrameReady {
-            PreviewEyebrow(mode: modeBinding, modes: PreviewModeRules.modes(recordMode: mode == .record),
-                           showsSampleChip: OverlayPreviewSource.showsSampleChip(
-                               mode: shownMode, inMeeting: isLive,
-                               overlays: RecordModeRules.overlays(coordinator.overlaySettings, recordMode: mode == .record)))
+            PreviewEyebrow(mode: modeBinding, modes: PreviewModeRules.modes(recordMode: mode == .record))
             .transition(.opacity)
         } else {
             Color.clear

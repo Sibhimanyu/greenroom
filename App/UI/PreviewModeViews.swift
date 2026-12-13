@@ -21,8 +21,6 @@ struct PreviewEyebrow: View {
     @Binding var mode: PreviewMode
     /// R36.3: Record mode offers the Recording only.
     var modes: [PreviewMode] = PreviewMode.allCases
-    /// R25.6: the chat and reactions on the picture are a sample (not in a meeting); the chip says so, in the header.
-    var showsSampleChip = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -46,15 +44,6 @@ struct PreviewEyebrow: View {
                     .help("What the recording starts on.")
             }
             Spacer(minLength: 0)
-            if showsSampleChip {
-                Text(OverlayPreviewSource.sampleChipText)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(.quaternary, in: Capsule())
-                    .help("The chat and reactions in the picture are a sample. In a meeting they are the real ones.")
-                    .accessibilityLabel("Sample chat and reactions")
-            }
         }
     }
 }

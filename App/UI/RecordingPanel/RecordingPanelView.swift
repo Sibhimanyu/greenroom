@@ -2,7 +2,7 @@
 //  RecordingPanelView.swift
 //  Greenroom
 //
-//  The Shots panel as a control room (docs/specs/studio-recording.md, R20), drawn from
+//  The Studio panel as a control room (docs/specs/studio-recording.md, R20), drawn from
 //  plain values so the off-screen render (scripts/render/recording-panel.sh) can fill it
 //  with sample data: the program large on top (red border and REC during a take, LIVE
 //  otherwise), a "<Name> is sharing" button when someone else shares (R20.8), the grid of
@@ -200,8 +200,8 @@ struct RecordingPanelView: View {
     private var closeButton: some View {
         Button { model.actions.close() } label: { chip("xmark") }
             .buttonStyle(PressScaleStyle(scale: 0.9))
-            .help("Close Shots (Esc)")
-            .accessibilityLabel("Close Shots")
+            .help("Close Studio (Esc)")
+            .accessibilityLabel("Close Studio")
     }
 
     /// R20.6: chat, reactions and Fades (R29.4: the send-to-the-meeting switches are gone).
@@ -209,7 +209,7 @@ struct RecordingPanelView: View {
         Button { gearOpen.toggle() } label: { chip("gearshape.fill") }
             .buttonStyle(PressScaleStyle(scale: 0.9))
             .help("Chat and reactions on the recording, and fades")
-            .accessibilityLabel("Shots settings")
+            .accessibilityLabel("Studio settings")
             .popover(isPresented: $gearOpen, arrowEdge: .bottom) {
                 switches.padding(14).frame(width: Self.gearWidth)
             }

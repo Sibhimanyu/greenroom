@@ -1,6 +1,6 @@
 import XCTest
 
-// Spec: studio-recording R20, the Shots panel as a control room (tile order, keys, columns, hover, visibility).
+// Spec: studio-recording R20, the Studio panel as a control room (tile order, keys, columns, hover, visibility).
 final class ShotTileRulesTests: XCTestCase {
     private typealias R = ShotTileRules
     private let ana = PanelPerson(id: 10, name: "Ana")

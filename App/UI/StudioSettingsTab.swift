@@ -4,7 +4,7 @@
 //  Settings -> Studio: how each meeting's recording STARTS (docs/specs/studio-recording.md, R24): the starting
 //  shot, whether the meeting gets the recording's picture too, camera and screen as two pictures, the chat and
 //  reactions on the recording with their position, and the moderation of the chat. All of it can still change
-//  during the meeting in the Shots panel; the overlay and channel choices are the same saved settings the panel
+//  during the meeting in the Studio panel; the overlay and channel choices are the same saved settings the panel
 //  edits, so the two stay in step. What shows is decided by `StudioSettingsRules`; dependants fold away (animated),
 //  never grey.
 //

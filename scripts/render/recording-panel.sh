@@ -1,5 +1,5 @@
 #!/bin/bash
-# The Shots control room (studio recording, R20) off screen, sample data: four fake people, one
+# The Studio control room (studio recording, R20) off screen, sample data: four fake people, one
 # sharing, a take running, colour stand-ins for every picture; floating panel and Meeting window
 # side panel (side-panel-*.png, its real 320 pt width), light and dark.
 # Usage: scripts/render/recording-panel.sh [outdir]

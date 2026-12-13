@@ -197,7 +197,7 @@ the main feature.
   - One view, two hosts: the same SwiftUI content in both places; state lives in the coordinator,
     so switching surface mid-meeting keeps the shot and choices.
 
-### R20. The Shots panel as a control room (owner, 2026-12-12)
+### R20. The Studio panel as a control room (owner, 2026-12-12)
 
 Replaces the R14.2 layout (six labelled buttons plus a choices row). R14.1, R14.4–R14.6 stand.
 
@@ -273,9 +273,9 @@ Status (2026-12-12): R20.1 to R20.8 built, rules tested (`ShotTileRulesTests`), 
 Moderation applies only to the overlays (R21). The Zoom chat itself is never changed.
 
 - R22.1. "Approve before showing", default ON whenever a chat overlay is on. Each qualifying message
-  (R21.2) waits in a queue in the Shots panel; it reaches the overlay only when the owner presses
+  (R21.2) waits in a queue in the Studio panel; it reaches the overlay only when the owner presses
   Show. With it OFF, messages show automatically (R21 as built).
-- R22.2. The queue lives in the Shots panel as a "Chat" strip under the grid: newest first, name and
+- R22.2. The queue lives in the Studio panel as a "Chat" strip under the grid: newest first, name and
   text, buttons Show and Skip, and "Show all" when 2+ wait. Waiting count on the strip header.
   Keys: Return shows the top message, Delete skips it, while the panel is key.
 - R22.3. Hide anytime: every message currently on the overlay is listed with a Hide button; Hide
@@ -322,7 +322,7 @@ OBF token (since 2026-03-02).
   needs raw data (a take with meeting audio, voices, a drawn shot, the panel's previews, the
   backup), Greenroom asks once: `canStartRawRecording`; if not allowed and
   `isSupportRequestLocalRecordingPrivilege` says yes, `requestLocalRecordingPrivilege`.
-- R16.2. While waiting, the Shots panel and the island say "Waiting for the host to allow
+- R16.2. While waiting, the Studio panel and the island say "Waiting for the host to allow
   recording." Shots that need other people show name cards; My stage keeps working.
 - R16.3. When the host allows (the record delegate's privilege-changed callback), the meeting
   audio feed and the people feed start without the owner doing anything. Being made co-host
@@ -353,7 +353,7 @@ meeting is needed for R16 (owner reverses the 2026-11-16 "guest join out of scop
   or disabled (R16.7). End reads **Leave** and only leaves.
 - R17.5. A ZAK is passed when Greenroom has one for the signed-in user (R16.6). A refusal from
   Zoom gets one plain sentence (reuse `MeetingEndWords`/join error words; error 63 has one).
-- R17.6. Recording, Shots and the ask-the-host flow (R16) work the same in a joined meeting.
+- R17.6. Recording, Studio and the ask-the-host flow (R16) work the same in a joined meeting.
 
 - R17.7. (2026-12-13) Hidden until the Marketplace approval: Home's "Join a meeting" does not show while `JoinFeature.isEnabled` is false (the one switch, in `JoinRules.swift`). Nothing is deleted. The only visible entry was Home's button; the menu bar's "My Meetings…" is the meetings list, not Join.
 
@@ -399,8 +399,8 @@ video* (Zoom's own video off) and not the camera state *Off* (GLOSSARY.md).
   When the person closes the Meeting window (red light, Command-W, or Shrink in the close sheet), whatever
   the share state, the Bar comes up (`MeetingSurface.Event.windowClosedByPerson`; `closeShrink` is no longer
   refused on Just me). Reopening the window (Bar, menu bar, Dock) follows the existing surface rules. The Bar on
-  Just me offers the Share menu's "Share again" and share choices (`PresentMenuSpec`) and the Shots
-  item (floating Shots panel).
+  Just me offers the Share menu's "Share again" and share choices (`PresentMenuSpec`) and the Studio
+  item (floating Studio panel).
 
 - R18.10. (Owner, 2026-12-13.) "Who sees my camera" is gone everywhere (Home's Camera pop-out, the Layouts camera
   inspector, the Bar and Meeting toolbar camera menus). The camera is in the meeting's picture and on the owner's
@@ -447,7 +447,7 @@ owner's camera. The SDK also takes a custom screen share (`ZoomSDKRawDataShareSo
 - R19.10. ~~(Owner, 2026-12-11.) The choice also lives on Home~~ (removed by R29.4) : in the share tile's panel (the tile
   showing "Whole screen" / the share), under "Share something", as "Send my camera and screen
   separately" with a one-line caption. It folds away while share is off (nothing to separate).
-  Same saved setting as Settings and the Shots panel; all three stay in sync.
+  Same saved setting as Settings and the Studio panel; all three stay in sync.
   Status: built, tests pass (`ScreenPanelRules.showsSeparateChannels`); render `.context/tiles/share-panel-separate-*`.
 - R19.11. (Owner, 2026-12-11, clarified.) While the share channel is running, the owner's outgoing
   share shows in the Meeting window as one more tile among the people, like a participant:
@@ -476,7 +476,7 @@ others saw a cutout (the Stage composite was being sent as the camera, R19.3).
 - R29.3. Default: camera only, no share (R23.4). Nothing shared means no share channel
   (`ChannelRules.plan(sharesNothing:)`).
 - R29.4. Removed: the `sendCameraAndScreenSeparately` setting (key no longer read, no toggle in Home's share
-  pop-out, Settings > Devices or the Shots panel gear) and "Send to the meeting too" (R14.4,
+  pop-out, Settings > Devices or the Studio panel gear) and "Send to the meeting too" (R14.4,
   `sendProgramToMeeting`, `DirectorRules.meetingSource`). The program only feeds the recorder. The Stage stays:
   it is the input to the recording's My stage shot, so a share's screen + camera look is a recording thing.
 - R29.5. The recording is unchanged (R12, default shot My stage).
@@ -515,14 +515,14 @@ and the files named below. Tests: `StateAuditRulesTests` and the suites noted.
 - R30.2. Smaller, More > Shrink, Command-M and the collapse shortcut are the person's own ask: with share off they go to
   the Bar like a close (`MeetingSurface.Event.collapseByPerson`, never refused). The first-time shrink tip is marked done
   only when the meeting really moved (`MeetingShrinkTip.markedDoneAfter`).
-- R30.3. The Shots side panel in the Meeting window takes the keys its badges show (1 to 9, S, Return, Delete) while it is
+- R30.3. The Studio side panel in the Meeting window takes the keys its badges show (1 to 9, S, Return, Delete) while it is
   open, the Meeting window is key and no text field has focus (`RecordingPanelRules.panelKey`, `sidePanelTakesKeys`). A key
   that would do nothing is not taken.
 - R30.5. Keys are pinned by identity: 1 Active speaker, 2 Everyone, 3 My stage, whatever the grid order and whoever joins or
   shares; the rest take 4 to 9 in grid order (`ShotTileRules.pinnedKeys`). Side by side is the same shot in either order.
 - R30.6. The overlay style stays a saved start setting (Settings > Studio) that carries into every meeting, so while chat or
-  reactions are on the recording the Meeting toolbar's Shots button (a chat mark, and a count while approve-first holds
-  messages) and the Bar's Share cell (the mark, its help and the Shots menu item's note) say so
+  reactions are on the recording the Meeting toolbar's Studio button (a chat mark, and a count while approve-first holds
+  messages) and the Bar's Share cell (the mark, its help and the Studio menu item's note) say so
   (`OverlayIndicator.line`: "Chat on the recording . 2 waiting"). The panel's caption no longer says the meeting might see it.
 - R30.7. The Share menu (Bar, Meeting window, menu bar) has no Layout submenu: Layout is chosen on Home, and a pick there
   silently changed the share.
@@ -533,15 +533,15 @@ and the files named below. Tests: `StateAuditRulesTests` and the suites noted.
   me; the Camera pop-out's switch and the Share pop-out's off switch no longer turn each other on). Zoom's video is off and
   the recording shows the "Audio only" card. Unchanged: with no camera device the share switch cannot be turned off (R18.3).
 - R30.10. "Stop sharing" is always allowed (no grey, no "No camera is picked" note); the Look submenu still greys with the camera off.
-- R30.12. The Shots shortcut with no live meeting opens Settings > Studio (`ShotsShortcutRules`); the panel needs a meeting.
+- R30.12. The Studio shortcut with no live meeting opens Settings > Studio (`ShotsShortcutRules`); the panel needs a meeting.
 - R30.13. The Mic pop-out's recording switches read only at a take's start: during a take one line says "Applies from the next
   recording", and in a Record session (no meeting) the whole section is hidden (`MicPanelRules.recordingSection`).
 - R30.14. Zoom refused our share because another was running: it is tried again when their share ends
   (`ChannelRules.retriesAfterOtherShareEnded`).
 - R30.15. Stop Share (toolbar, Share menu, the pill's menu) is share off while the person shares through Greenroom, so the
   Zoom share, the Stage and the recording all follow; only Zoom's own display share stops the SDK's way (`ShareStopRules`).
-- R30.16. One name: "Shots" everywhere in the UI (the Bar's Share menu item, its close and gear labels, the shortcut's name).
-- R30.17. The floating Shots panel is capped to the screen's visible height (a margin each side, floor 240 pt) and scrolls
+- R30.16. One name: "Studio" everywhere in the UI (the Bar's Share menu item, its close and gear labels, the shortcut's name).
+- R30.17. The floating Studio panel is capped to the screen's visible height (a margin each side, floor 240 pt) and scrolls
   (`RecordingPanelRules.floatingHeight`); it is pulled back on screen when a saved frame hangs off a smaller one. In the side
   panel the chat list is flexible (72 to 250 pt) and the tile grid keeps two rows.
 - R30.18. The program tag reads "Preview" when nothing records; the red outline (the program's and the live tile's) is only
@@ -594,18 +594,18 @@ no-camera fallback, saved values kept), `SavedSettingsTests` (auto-record). Rend
 
 ### R24. Recording studio settings, a lighter Recording tile, links without lime (owner, 2026-12-13)
 
-Settings > Studio sets how each meeting's recording STARTS; everything stays changeable in the Shots panel during the meeting.
+Settings > Studio sets how each meeting's recording STARTS; everything stays changeable in the Studio panel during the meeting.
 
 - R24.1. **Starting shot**, saved (`SavedSettings.startingShot`, default My stage): My stage, Active speaker,
   Share + camera or Everyone (`StartingShot`; One person and Side by side need people). The program is set to it when it
   is made (`makeProgram`), so every meeting starts on it. With no meeting running, a change also moves the live program
-  (so Home's pick shows in the Shots panel); during a meeting it only changes the next one. Travels in the settings file.
+  (so Home's pick shows in the Studio panel); during a meeting it only changes the next one. Travels in the settings file.
 - R24.2, R24.3. (Dropped, owner 2026-12-13.) Zoom always gets the plain camera as video and the screen as a real
   separate share; nothing mixed is sent to Zoom. So Settings > Studio and the Recording pop-out have no "send the
   recording's picture to the meeting" and no "send camera and screen separately" row (the old
   `sendCameraAndScreenSeparately` row is gone from Devices too, R29.4).
 - R24.4. **Chat** (Off, Chat window, Live comments), its position (folds away with chat Off) and **Reactions**: the saved
-  overlay settings (R21), the very values the Shots panel edits, so the two never disagree.
+  overlay settings (R21), the very values the Studio panel edits, so the two never disagree.
 - R24.5. **Chat moderation**: Approve before showing, Filter words and the owner's word list (R22). The group folds away
   with chat Off, the list with the filter Off (`StudioSettingsRules`). Animated, never greyed.
 - R24.6. A read-only line lists the shot keys (`StudioSettingsRules.keysLine`, built from `Shot.key`), and that S cuts to
@@ -617,10 +617,10 @@ Settings > Studio sets how each meeting's recording STARTS; everything stays cha
   minutes clippable" is only in Settings > Devices > Recording.
 - R24.8. One switch for chat and reactions: on keeps an existing chat choice (else Chat window) and shows reactions; off
   hides both and leaves position and moderation as they were.
-- R24.10. Links in Home pop-outs and the Shots panel ("Show in Finder", "More ... settings...", "Edit layouts...", "Show
+- R24.10. Links in Home pop-outs and the Studio panel ("Show in Finder", "More ... settings...", "Edit layouts...", "Show
   all", Share's setup links) use `Brand.link`: #2F6118 on light, the app accent #5FA83C on dark, never the lime fill
   (DESIGN.md). Preview capsules over a black picture keep `Brand.text`.
-- R24.9. (2026-12-13) No switcher runs past the width of the pop-out it sits in. Cause of the owner's report (the Shots
+- R24.9. (2026-12-13) No switcher runs past the width of the pop-out it sits in. Cause of the owner's report (the Studio
   gear popover clipped on both sides, Camera's pop-out clipped on the left): a native segmented Picker, and the house
   `GreenroomSegmented` (`.fixedSize(horizontal:)`), both take every segment as wide as the widest label (3 x "Live
   comments", 2 x "Remove automatically"), which is wider than the 272 / 302 pt a pop-out offers; a view wider than its
@@ -745,6 +745,10 @@ working hypothesis; the next live test confirms or refutes it.
 
 Status (2026-12-13, P20): built, check.sh green (`RawDataRulesTests`); needs a live meeting.
 
+### R31. The panel is called Studio (owner, 2026-12-13)
+
+- R31.1. The panel is called Studio, not Shots, in every user-visible word: the Meeting toolbar label, the side panel title, the Bar's Share menu item, the shortcut's name (Control-Option-Command-T), tooltips, accessibility labels and the More menu entry. The pictures inside it are still shots ("Starting shot", shot keys). Swift names are unchanged. Supersedes the name in R30.16.
+
 ## Zoom dependencies (2026-12-11)
 
 What waits on Zoom, and what does not. Owner decision: build everything now; sign-in and
@@ -773,14 +777,15 @@ cross-account joining come later.
 | P5 | Pure director rules, tested: `DirectorRules` (shot model, shot geometry for 1920x1080, grid cells, corner placement, speaker dwell, fade timing, the send-to-meeting routing, R11.2 surface rule). R11.2, R13, R14.3, R14.4 | built, tests pass |
 | P6 | `ProgramCompositor` in `App/Stage`: second renderer drawing the live shot from P2 frames and Stage sources; recorder and (optionally) `ZoomVideoSender` take frames from it. Share Nothing. R11.1, R12, R13.2, R14.4, R15 | built, tests pass; not tried live (no shot drawn from real Zoom frames yet); review fixes: no shot events on My stage, layers relayed behind their program frame, merged frames counted in the drop line, Share Nothing keeps the window (go-live, close, tile, minimise), one shared people feed |
 | P10 | Share off is just me; one camera tile. R18 | built, tests pass; not tried live. Pure: `SharePopoutRules.settingShared`, `CameraLookPanelRules`, `HomeDockRules`, `PresentMenu` (Stop sharing / Share again). `ScreenPanelRules.Tile.camera` and the Home Look tile are gone; `HomeCameraLookSection` is the Look part of the Camera pop-out. Stage: share off is always the plain full frame (R18.7). Renders: `scripts/render/tiles.sh` |
-| P11 | Separate camera and share channels: pure routing rules, external share source sender, the choice, fallback. R19 | built, tests pass; not tried live (R19.9 probe needs a meeting). **The choice and the single-picture path were replaced by R29 (P21).** `ChannelRules` is pure; `ChannelCompositor` draws the camera-only and share-plate pictures from the Stage's layer feed (no second Stage render); `ZoomShareSender` + `ZoomMeetingSDKClient+ShareChannel` start the share with `setExternalShareSource` and stop it with `stopShare`. Choice: Settings > Devices > Recording and the Shots panel; saved as `sendCameraAndScreenSeparately`. A Cutout or Presenter look sends the plain camera on the camera channel (no cutout, R19.2). Log: "Share channel:" lines in `~/Library/Logs/Greenroom-video.log`. Also: the choice on Home's share panel (R19.10) and the "Your screen" tile in the Meeting window (R19.11, `OwnShareFeed`) |
-| P12 | The Shots panel as a control room: preview tiles renderer, tile list rules, grid UI, hover, gear, the "is sharing" button. R20 | built 2026-12-12, check.sh green; untested live (CPU of the previews unmeasured) |
+| P11 | Separate camera and share channels: pure routing rules, external share source sender, the choice, fallback. R19 | built, tests pass; not tried live (R19.9 probe needs a meeting). **The choice and the single-picture path were replaced by R29 (P21).** `ChannelRules` is pure; `ChannelCompositor` draws the camera-only and share-plate pictures from the Stage's layer feed (no second Stage render); `ZoomShareSender` + `ZoomMeetingSDKClient+ShareChannel` start the share with `setExternalShareSource` and stop it with `stopShare`. Choice: Settings > Devices > Recording and the Studio panel; saved as `sendCameraAndScreenSeparately`. A Cutout or Presenter look sends the plain camera on the camera channel (no cutout, R19.2). Log: "Share channel:" lines in `~/Library/Logs/Greenroom-video.log`. Also: the choice on Home's share panel (R19.10) and the "Your screen" tile in the Meeting window (R19.11, `OwnShareFeed`) |
+| P12 | The Studio panel as a control room: preview tiles renderer, tile list rules, grid UI, hover, gear, the "is sharing" button. R20 | built 2026-12-12, check.sh green; untested live (CPU of the previews unmeasured) |
 | P13 | Overlays: chat (window, live comments) and reactions drawn into the program. R21 | built 2026-12-12, check.sh green; renders in `.context/overlays/`; untried in a live meeting (real Zoom reaction callback and live frame cost unmeasured) |
 | P14 | Moderation of the overlays: queue, approve/skip, hide, word filter. R22 | built 2026-12-12, check.sh green; renders in `.context/moderation/`; untried in a live meeting (see the R22 status for the keyboard and popover-field caveats) |
 | P15 | Home row starts with camera and mic; every launch starts with no layout, no auto-record, share off. R23 | built 2026-12-12, check.sh green; render `scripts/render/tiles.sh` into `.context/dock/` |
 | P18 | Arrange my windows switch on the Workspace pop-out; "workspace" replaces "layout" in every user-visible string. R26 | built 2026-12-13, check.sh green; renders `.context/dock/` (workspace-panel-*); not tried live. Pure: `WorkspaceSwitchRules`; view `WorkspacePopout` (HomeLayoutPanel is its coordinator adapter) |
 | P16 | Settings > Studio, the lite Recording pop-out, links without lime. R24 | built 2026-12-13, check.sh green; renders `.context/dock/`; not tried live. Pure: `StudioStartRules` (`StartingShot`, `StudioSettingsRules`, `RecordLiteRules`). Switchers capped at their offered width (R24.9, `SegmentedMath.rowWidth`) |
 | P17 | Camera pop-out is a switch and sources; "Who sees my camera" removed; the look moves to Settings > Studio. R18.10 | built 2026-12-13, check.sh green; renders `.context/dock/` (camera-panel-*, studio-look-*); not tried live |
+| P24 | The panel is called Studio. R31 | built 2026-12-13, check.sh green; words only (labels, titles, help, tests, codemaps, render scripts) |
 | P22 | State audit fixes. R30 | built 2026-12-13, check.sh green; **not tried live** (Zoom's real video stop on camera Off, the shared-window-closed watch, side-panel keys). Pure: `StateAuditRules.swift` (`ShareStopRules`, `ShareEndRules`, `SharedWindowRules`, `ShotsShortcutRules`), `StopVideoRules.requestToMatch`/`joinAction`, `OverlayIndicator`, `RecordingPanelRules.panelKey`/`floatingHeight`, `MicPanelRules.recordingSection` |
 | P21 | One model: Zoom gets the plain camera and a separate share, the studio mixes only the recording. R29 | built 2026-12-13, check.sh green; **not tried live** (the external share and the plain camera need a meeting). Replaces P11's choice and R14.4's switch. Pure: `ChannelRules` (`plan`, `cameraPicture`, `stateAfterShareChange`, `recordsRefusal`, `refusalSentence`) |
 | P23 | Home's live preview: Meeting and Recording. R25 | built 2026-12-13, check.sh green; renders `.context/preview-modes/`; **not tried live**. Pure: `PreviewModeRules`; drawing `PreviewModeViews`; feeds `PreviewModeFeeds` |
@@ -788,4 +793,4 @@ cross-account joining come later.
 | P19 | Microphone bar under Home's live preview. R27 | built 2026-12-13, check.sh green; not tried live. Pure: `MicBarRules`; view `HomeMicBar.swift` (`MicBarView`, `LiveMicBar`); `HomeView.syncMicBar` starts and stops the shared `MicLevelMonitor`. Render: `scripts/render/tiles.sh` |
 | P9 | Join a meeting from Home. R17 | **hidden until the Marketplace approval (R17.7, `JoinFeature.isEnabled`)**; built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |
-| P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). R14.6 done (2026-12-11): on the Meeting window the panel is a side panel (`MeetingSidePanel.shots`, Meeting toolbar Shots cell, first into More when narrow); on the Bar it is the floating panel from a "Shots" item in the Share menu; the Bar has no new button and is back to 713pt (cap 720). The shortcut opens the host the live surface uses and a surface change moves an open panel. Keys 1 to 6 work in the floating panel only. Renders: `scripts/render/recording-panel.sh` (floating and side) |
+| P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). R14.6 done (2026-12-11): on the Meeting window the panel is a side panel (`MeetingSidePanel.shots`, Meeting toolbar Studio cell, first into More when narrow); on the Bar it is the floating panel from a "Studio" item in the Share menu; the Bar has no new button and is back to 713pt (cap 720). The shortcut opens the host the live surface uses and a surface change moves an open panel. Keys 1 to 6 work in the floating panel only. Renders: `scripts/render/recording-panel.sh` (floating and side) |

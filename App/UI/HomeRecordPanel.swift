@@ -4,7 +4,7 @@
 //  The Recording tile's pop-out (R24.7), the LITE version of Settings > Studio: the starting shot (tiles), two
 //  switches (start with the meeting, chat and reactions on the recording), where recordings are saved, and a
 //  link to the rest. The same saved settings as Settings > Studio and the
-//  Shots panel (startingShot, autoRecordOnStart, overlaySettings). The clip buffer lives in
+//  Studio panel (startingShot, autoRecordOnStart, overlaySettings). The clip buffer lives in
 //  Settings > Devices > Recording. The tile is disabled while live, so this is only ever opened when it is not.
 //  Sections by RecordPanelRules; words by RecordLiteRules. Shell: HomeTilePanels.swift.
 //

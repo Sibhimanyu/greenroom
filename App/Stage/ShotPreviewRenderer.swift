@@ -2,7 +2,7 @@
 //  ShotPreviewRenderer.swift
 //  Greenroom
 //
-//  The live previews on the Shots panel's tiles (docs/specs/studio-recording.md, R20.5). Each
+//  The live previews on the Studio panel's tiles (docs/specs/studio-recording.md, R20.5). Each
 //  requested shot is drawn at 320x180 at most, 5 times a second, on THIS class's own serial queue,
 //  with the same drawing as the program (`ShotDrawing`) from the program's newest people, share and
 //  layer frames (`ProgramCompositor.previewInputs`). It never touches the Stage's or the program's

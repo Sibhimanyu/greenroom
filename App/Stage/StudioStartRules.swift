@@ -3,7 +3,7 @@
 //
 //  The pure decisions behind how a meeting's recording STARTS (docs/specs/studio-recording.md, R24): the
 //  starting shot and the shots that can be one, which Settings rows show, the line that lists the shot keys,
-//  and what Home's lite Recording pop-out says and does. Everything stays changeable in the Shots panel
+//  and what Home's lite Recording pop-out says and does. Everything stays changeable in the Studio panel
 //  during the meeting; these are only the starting values. Foundation only (with DirectorRules and
 //  OverlayRules); the tests compile this file as it is.
 //
@@ -58,8 +58,8 @@ enum StudioSettingsRules {
     static let cameraLookTitle = "Your camera in the recording"
     static let cameraLookCaption = "How your camera looks in the picture the recording takes. The meeting always gets your plain camera."
 
-    static let startingShotCaption = "The shot a recording starts on. You can cut to another in the Shots panel at any time."
-    static let footer = "These set how each meeting starts. Everything can still be changed during the meeting, in the Shots panel."
+    static let startingShotCaption = "The shot a recording starts on. You can cut to another in the Studio panel at any time."
+    static let footer = "These set how each meeting starts. Everything can still be changed during the meeting, in the Studio panel."
 
     /// R24.6: read-only, built from the shots themselves so it cannot drift from the keys.
     static var keysLine: String {
@@ -67,7 +67,7 @@ enum StudioSettingsRules {
                                                                            widthFraction: DirectorRules.defaultWidthFraction),
                              .sideBySide(0, 0), .everyone, .myStage]
         let keys = shots.sorted { $0.key < $1.key }.map { "\($0.key) \($0.label)" }.joined(separator: ", ")
-        return "In the Shots panel, keys \(keys). S cuts to the person sharing."
+        return "In the Studio panel, keys \(keys). S cuts to the person sharing."
     }
 }
 

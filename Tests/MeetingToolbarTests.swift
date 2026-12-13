@@ -71,7 +71,7 @@ final class MeetingToolbarLayoutTests: XCTestCase {
     }
 
     func testNotesGoFirstThenRecordThenReact() {
-        // Without the Shots button, which has its own test above.
+        // Without the Studio button, which has its own test above.
         let all = specs(host: true).filter { $0.id != .shots }
         func overflow(_ items: [ToolbarItemSpec]) -> [ToolbarItemID] {
             L.fit(specs: all, width: L.required(items: items, showsClock: true) - 1).overflow

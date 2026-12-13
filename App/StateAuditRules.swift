@@ -57,7 +57,7 @@ enum SharedWindowRules {
     static let toast = "The shared window closed, so sharing stopped."
 }
 
-/// R30.12: the Shots shortcut with no live meeting.
+/// R30.12: the Studio shortcut with no live meeting.
 enum ShotsShortcutRules {
     enum Target: Equatable { case panel, studioSettings }
 

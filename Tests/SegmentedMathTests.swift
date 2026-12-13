@@ -29,7 +29,7 @@ final class SegmentedMathTests: XCTestCase {
         XCTAssertEqual(SegmentedMath.pillRadius(capsuleRadius: 2), 0)
     }
 
-    // Spec: studio-recording R24.9: a switcher never runs past the width it is offered (the Shots gear's
+    // Spec: studio-recording R24.9: a switcher never runs past the width it is offered (the Studio gear's
     // chat choice and the Camera pop-out's Background choice were wider than their pop-outs and clipped both sides).
     func testRowNeverExceedsTheOfferedWidth() {
         XCTAssertEqual(SegmentedMath.rowWidth(ideal: 345, offered: 272), 272)

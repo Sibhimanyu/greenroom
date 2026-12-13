@@ -77,7 +77,7 @@ final class StateAuditLifecycleTests: XCTestCase {
         XCTAssertFalse(ChannelRules.retriesAfterOtherShareEnded(.idle))
     }
 
-    // MARK: R30.12 the Shots shortcut
+    // MARK: R30.12 the Studio shortcut
 
     // Spec: studio-recording R30.12
     func testTheShotsShortcutNeedsAMeeting() {

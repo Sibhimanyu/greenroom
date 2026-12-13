@@ -90,7 +90,7 @@ struct OverlayFrame: Equatable {
 }
 
 /// R30.6: the overlay style is a saved start setting (Settings > Studio) that carries into every meeting, so
-/// whenever chat or reactions are on the recording the owner can see it, on the Shots button and on the Bar.
+/// whenever chat or reactions are on the recording the owner can see it, on the Studio button and on the Bar.
 enum OverlayIndicator {
     struct Line: Equatable {
         /// "Chat on the recording", "Reactions on the recording", "Chat and reactions on the recording",

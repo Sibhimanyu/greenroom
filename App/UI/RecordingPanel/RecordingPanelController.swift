@@ -7,7 +7,7 @@
 //  is a side panel inside the window (MeetingSidePanel.shots, hosted by MeetingRootView);
 //  on the Bar it is a floating, non-activating glass panel that can still become key, so
 //  the number keys 1 to 9 (and S, R20.8) cut while it is key (R20.3) and a hotkey open never takes
-//  the keyboard from the app in front. The Meeting toolbar's Shots cell opens the side
+//  the keyboard from the app in front. The Meeting toolbar's Studio cell opens the side
 //  panel, the Bar's Share menu the floating one, the shortcut whichever the live surface
 //  uses; a surface change moves an open panel to the other host (state lives in the
 //  coordinator, so the shot and choices carry over).
@@ -93,7 +93,7 @@ final class RecordingPanelController {
         if isOpen { close() } else { show(takeKey: takeKey) }
     }
 
-    /// The Meeting toolbar's Shots cell.
+    /// The Meeting toolbar's Studio cell.
     func toggleSide() {
         guard let controls = meetingControls else { return }
         controls.sidePanel = controls.sidePanel == .shots ? nil : .shots

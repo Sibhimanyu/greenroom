@@ -11,7 +11,7 @@
 //
 //      you | the class | teaching | recording | More ...... clock  End
 //      Mute+caret  Camera+caret | Security  People  Chat  React |
-//      Share+caret  Draw  Notes | Record  Pause  Shots | More
+//      Share+caret  Draw  Notes | Record  Pause  Studio | More
 //
 //  One run, centred on the window: the same gap between any two controls, a
 //  wider one with a hairline between groups, so nothing floats loose. The

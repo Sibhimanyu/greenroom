@@ -7,7 +7,7 @@
 //  the Zoom chat itself is never touched. Each message has one state: pending (waiting for Show),
 //  shown, skipped, hidden (never returns), heldByFilter (a word matched; never queued, reviewed from
 //  the strip) or expired (waited over two minutes). `ChatModeration` is that state machine as a value;
-//  `strip` is what the Shots panel lists; `overlayMessages` is all the overlay may draw. Foundation
+//  `strip` is what the Studio panel lists; `overlayMessages` is all the overlay may draw. Foundation
 //  only; the tests compile this file as it is. Times are seconds on one clock (host `systemUptime`).
 //
 
@@ -98,7 +98,7 @@ struct ChatRow: Equatable, Identifiable {
     let text: String
 }
 
-/// What the Shots panel's "Chat" strip lists (R22.2, R22.3, R22.4), each newest first.
+/// What the Studio panel's "Chat" strip lists (R22.2, R22.3, R22.4), each newest first.
 struct ChatStrip: Equatable {
     var waiting: [ChatRow] = []
     var shown: [ChatRow] = []

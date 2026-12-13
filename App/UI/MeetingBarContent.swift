@@ -83,8 +83,8 @@ struct BarLabelledButton: View {
 struct BarPresentButton: View {
     var width: CGFloat = MeetingBarLayout.present
     var entries: () -> [MenuEntry]
-    /// R30.6: chat or reactions are on the recording. The Bar has no Shots button, so the Share cell wears the mark
-    /// and says it in its help; the Shots item in its menu says it too.
+    /// R30.6: chat or reactions are on the recording. The Bar has no Studio button, so the Share cell wears the mark
+    /// and says it in its help; the Studio item in its menu says it too.
     var overlay: OverlayIndicator.Line?
     static let help = "What everyone sees and your look"
 

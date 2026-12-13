@@ -75,7 +75,7 @@ extension MeetingRootView {
         switch panel {
         case .chat: sidePanelTitle.stringValue = "Chat"
         case .people: sidePanelTitle.stringValue = "Participants (\(roster.count + 1))"
-        case .shots: sidePanelTitle.stringValue = "Shots"
+        case .shots: sidePanelTitle.stringValue = "Studio"
         }
         sidePanelTitle.sizeToFit()
         let parts = MeetingWindowLayout.sidePanelParts(size: sidePanelHost.bounds.size, titleSize: sidePanelTitle.frame.size)

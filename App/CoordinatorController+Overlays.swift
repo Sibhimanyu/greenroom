@@ -50,13 +50,13 @@ extension CoordinatorController {
         program?.setChat(chatModeration.overlayMessages())
     }
 
-    /// R30.6: what the Shots button and the Bar say while chat or reactions are on the recording.
+    /// R30.6: what the Studio button and the Bar say while chat or reactions are on the recording.
     var overlayIndicator: OverlayIndicator.Line? {
         OverlayIndicator.line(settings: overlaySettings,
                               waiting: chatModeration.counts(now: ProcessInfo.processInfo.systemUptime).waiting)
     }
 
-    /// The Shots panel's Chat strip: what waits, what is on the recording, what the filter holds.
+    /// The Studio panel's Chat strip: what waits, what is on the recording, what the filter holds.
     func chatStrip() -> ChatStrip {
         chatModeration.strip(now: ProcessInfo.processInfo.systemUptime)
     }

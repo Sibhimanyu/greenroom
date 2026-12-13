@@ -2,7 +2,7 @@
 //  ShotTileRules.swift
 //  Greenroom
 //
-//  The pure decisions behind the Shots panel as a control room (docs/specs/
+//  The pure decisions behind the Studio panel as a control room (docs/specs/
 //  studio-recording.md, R20): which tiles there are and in what order, their
 //  labels and number keys, which one is live, how many columns a width gets, how
 //  long a hover waits, and which tiles are in the scroll range (only those get a

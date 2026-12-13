@@ -1,10 +1,10 @@
-// Off-screen render of the Shots control room (RecordingPanelView, studio-recording R20) with sample
+// Off-screen render of the Studio control room (RecordingPanelView, studio-recording R20) with sample
 // data: a fake roster of four, one sharing, one tile live, a take running; every picture a
 // flat colour stand-in (never a real camera or person). The old description: a fake
 // roster of four, a plain grey stand-in for the program preview (never a real camera or
 // person), Share + camera selected. Light and dark, plus a folded-choices variant while recording,
 // and the Meeting window's side-panel version (the side column at its real 320 pt width, under
-// the column's own "Shots" header, on a flat window-colour stand-in for the frost).
+// the column's own "Studio" header, on a flat window-colour stand-in for the frost).
 import SwiftUI
 import AppKit
 
@@ -114,7 +114,7 @@ func saveSide(_ st: RecordingPanelState, dark: Bool, height: CGFloat, _ name: St
     let width = MeetingTheme.sidePanelWidth
     let column = VStack(spacing: 0) {
         HStack {
-            Text("Shots").font(.system(size: 14, weight: .semibold))
+            Text("Studio").font(.system(size: 14, weight: .semibold))
             Spacer()
             Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
         }

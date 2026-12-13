@@ -1781,7 +1781,7 @@ final class CoordinatorController: ObservableObject {
         didSet { if oldValue != overlaySettings { overlaySettingsChanged(from: oldValue) } }
     }
     /// R24.1: the shot a recording starts on. Applied when the program is made; while no meeting runs, the live
-    /// program follows it at once (so Home's pick shows in the Shots panel); during one it only changes the next.
+    /// program follows it at once (so Home's pick shows in the Studio panel); during one it only changes the next.
     @Published var startingShot: StartingShot = SavedSettings.startingShot.defaultValue {
         didSet {
             guard oldValue != startingShot else { return }

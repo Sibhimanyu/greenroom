@@ -305,7 +305,7 @@ enum ShortcutAction: String, CaseIterable {
         case .toggleRecording: return "Start or stop recording"
         case .togglePause: return "Pause or resume recording"
         case .toggleDrawing: return "Draw on the screen"
-        case .toggleRecordingPanel: return "Show or hide Shots"
+        case .toggleRecordingPanel: return "Show or hide Studio"
         case .clip1: return "Clip the last minute"
         case .clip2: return "Clip the last 2 minutes"
         case .clip5: return "Clip the last 5 minutes"

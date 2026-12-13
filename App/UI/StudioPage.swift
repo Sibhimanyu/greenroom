@@ -23,7 +23,7 @@ struct StudioPageContent: View {
     /// What a reset costs, in words (`StudioSwitchRules.resetMessage`).
     var resetMessage = ""
     /// The picture on a scene card.
-    var lookPicture: (ShotDesign) -> AnyView = { AnyView(LookSamplePicture(design: $0)) }
+    var lookPicture: (ShotDesign) -> AnyView = { AnyView(SceneSchematic(design: $0)) }
     /// The inline editor for a scene id.
     var editor: (String) -> AnyView = { _ in AnyView(EmptyView()) }
     var select: (String) -> Void = { _ in }
@@ -213,6 +213,82 @@ struct ChatModerationSheet: View {
             HStack { Spacer(); Button("Done", action: done).keyboardShortcut(.defaultAction) }
         }
         .padding(22).frame(width: 400)
+    }
+}
+
+// MARK: Scene cards drawn like the Workspaces cards
+
+/// A scene card's picture in the Workspaces style (owner, 2026-12-13): the frame as a faint rounded area, each box a
+/// flat piece with one symbol saying what it shows. Your own cameras are green like the camera on a workspace card;
+/// other people and the grid are dark like a meeting window; a screen and the chat are light like an app window.
+/// No sample people, no colours from the design.
+struct SceneSchematic: View {
+    let design: ShotDesign
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .topLeading) {
+                RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.10))
+                ForEach(design.boxes) { box in
+                    let r = box.clamped.rect
+                    let frame = CGRect(x: r.x * geo.size.width, y: r.y * geo.size.height,
+                                       width: r.w * geo.size.width, height: r.h * geo.size.height).insetBy(dx: 1, dy: 1)
+                    piece(box.role, size: frame.size)
+                        .frame(width: max(frame.width, 0), height: max(frame.height, 0))
+                        .position(x: frame.midX, y: frame.midY)
+                }
+            }
+        }
+        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+        .accessibilityHidden(true)
+    }
+
+    private enum Tone { case mine, meeting, window }
+
+    private static func tone(_ role: ShotRole) -> Tone {
+        switch role {
+        case .camera1, .camera2: return .mine
+        case .activeSpeaker, .secondSpeaker, .sharer, .everyoneGrid: return .meeting
+        case .myScreen, .share, .chat, .reactions: return .window
+        }
+    }
+
+    static func symbol(_ role: ShotRole) -> String {
+        switch role {
+        case .camera1: return "video.fill"
+        case .camera2: return "camera.fill"
+        case .activeSpeaker: return "person.wave.2.fill"
+        case .secondSpeaker, .sharer: return "person.fill"
+        case .everyoneGrid: return "square.grid.3x2.fill"
+        case .myScreen: return "display"
+        case .share: return "rectangle.on.rectangle"
+        case .chat: return "bubble.left.and.bubble.right.fill"
+        case .reactions: return "heart.fill"
+        }
+    }
+
+    @ViewBuilder private func piece(_ role: ShotRole, size: CGSize) -> some View {
+        let side = min(size.width, size.height)
+        let tone = Self.tone(role)
+        ZStack {
+            switch tone {
+            case .mine:
+                RoundedRectangle(cornerRadius: 2).fill(Brand.green.opacity(0.55))
+                RoundedRectangle(cornerRadius: 2).strokeBorder(Brand.green, lineWidth: 0.75)
+            case .meeting:
+                RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.78))
+                RoundedRectangle(cornerRadius: 2).strokeBorder(Color.secondary.opacity(0.35), lineWidth: 0.5)
+            case .window:
+                RoundedRectangle(cornerRadius: 2).fill(Color(nsColor: .controlBackgroundColor))
+                RoundedRectangle(cornerRadius: 2).strokeBorder(Color.secondary.opacity(0.35), lineWidth: 0.5)
+            }
+            if side > 12 {
+                Image(systemName: Self.symbol(role))
+                    .resizable().scaledToFit()
+                    .frame(width: min(side * 0.42, 22), height: min(side * 0.42, 22))
+                    .foregroundStyle(tone == .window ? Color.secondary : Color.white.opacity(0.85))
+            }
+        }
     }
 }
 

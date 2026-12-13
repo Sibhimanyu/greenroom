@@ -23,17 +23,16 @@ final class LayoutMigrationTests: XCTestCase {
         XCTAssertTrue(lib.active?.oneDisplay.isEmpty ?? false)
     }
 
-    // Spec: studio-recording R23.4: share starts off ("Just me") when a camera exists.
+    // Spec: studio-recording R23.4, layouts-builder R50.2: share starts off ("Just me") when a camera exists. The share is
+    // the app's own saved value now, not a workspace's.
     func testFreshInstallStartsWithShareOffWhenACameraExists() {
-        let lib = LayoutLibrary.loadOrMigrate(from: defaults(), defaultSiteURL: site, cameraAvailable: true)
-        XCTAssertEqual(lib.active?.share?.kind, .nothing)
-        XCTAssertEqual(lib.active?.share?.kindBeforeOff, .display, "turning share on restores the whole screen")
+        let share = FreshInstallDefaults.share(cameraAvailable: true)
+        XCTAssertEqual(share.kind, .nothing)
+        XCTAssertEqual(share.kindBeforeOff, .display, "turning share on restores the whole screen")
     }
 
     // Spec: studio-recording R23.5: no camera, so share off would be an empty picture: share stays on.
     func testFreshInstallWithNoCameraKeepsTheWholeScreen() {
-        let lib = LayoutLibrary.loadOrMigrate(from: defaults(), defaultSiteURL: site, cameraAvailable: false)
-        XCTAssertEqual(lib.active?.share?.kind, .display)
         XCTAssertEqual(FreshInstallDefaults.share(cameraAvailable: false).kind, .display)
         XCTAssertEqual(FreshInstallDefaults.share(cameraAvailable: true).kind, .nothing)
     }
@@ -42,9 +41,7 @@ final class LayoutMigrationTests: XCTestCase {
 
     private func ownedLibrary() -> (LayoutLibrary, UUID) {
         var lib = LayoutLibrary(templates: LayoutLibrary.starters())
-        var mine = LayoutTemplate(name: "Raj San Mode copy")
-        var share = ShareTarget(); share.kind = .window; share.appBundleID = "com.apple.Safari"
-        mine.share = share
+        let mine = LayoutTemplate(name: "Raj San Mode copy", oneDisplay: [LayoutPiece(kind: .chat, rect: .full)])
         lib.templates.append(mine)
         lib.activeID = mine.id
         return (lib, mine.id)
@@ -53,30 +50,32 @@ final class LayoutMigrationTests: XCTestCase {
     // Spec: studio-recording R23.7: at launch the active layout is Leave my windows alone, whatever was saved.
     func testLaunchMakesLeaveMyWindowsAloneActive() {
         let (lib, _) = ownedLibrary()
-        let out = LaunchDefaults.applying(to: lib, cameraAvailable: true)
+        let out = LaunchDefaults.applying(to: lib)
         XCTAssertEqual(out.active?.starter, LayoutLibrary.leaveAlone)
     }
 
-    // Spec: studio-recording R23.7: the library is kept: every layout stays, and the person's own layout keeps its share.
-    func testLaunchKeepsEveryLayoutAndItsOwnShare() {
+    // Spec: studio-recording R23.7: the library is kept: every layout stays, and the person's own layout is untouched.
+    func testLaunchKeepsEveryLayout() {
         let (lib, id) = ownedLibrary()
-        let out = LaunchDefaults.applying(to: lib, cameraAvailable: true)
+        let out = LaunchDefaults.applying(to: lib)
         XCTAssertEqual(out.templates.count, lib.templates.count)
         XCTAssertEqual(out.template(id: id), lib.template(id: id))
     }
 
-    // Spec: studio-recording R23.8: share is off at launch, remembering the last real kind; no camera keeps it on.
+    // Spec: studio-recording R26.2: the workspace that was on is the one the switch comes back to.
+    func testLaunchRemembersTheWorkspaceThatWasOn() {
+        let (lib, id) = ownedLibrary()
+        XCTAssertEqual(LaunchDefaults.applying(to: lib).lastRealID, id)
+    }
+
+    // Spec: studio-recording R23.8, layouts-builder R50.2: share is off at launch, remembering the last real kind; no camera keeps it on.
     func testLaunchTurnsShareOffAndRemembersTheLastKind() {
-        var (lib, _) = ownedLibrary()
         var wb = ShareTarget(); wb.kind = .whiteboard
-        let i = lib.templates.firstIndex { $0.starter == LayoutLibrary.leaveAlone }!
-        lib.templates[i].share = wb
-        let out = LaunchDefaults.applying(to: lib, cameraAvailable: true)
-        let share = out.template(id: lib.templates[i].id)?.share
-        XCTAssertEqual(share?.kind, .nothing)
-        XCTAssertEqual(share?.kindBeforeOff, .whiteboard)
-        let noCam = LaunchDefaults.applying(to: lib, cameraAvailable: false)
-        XCTAssertEqual(noCam.active?.share?.kind, .whiteboard)
+        let saved = MeetingSetup.Values(cameraState: .everyoneAndMe, cameraPiece: LayoutCamera(), share: wb)
+        let out = LaunchDefaults.applying(to: saved, cameraAvailable: true)
+        XCTAssertEqual(out.share.kind, .nothing)
+        XCTAssertEqual(out.share.kindBeforeOff, .whiteboard)
+        XCTAssertEqual(LaunchDefaults.applying(to: saved, cameraAvailable: false).share.kind, .whiteboard)
     }
 
     // Spec: studio-recording R23.9: auto-record is off at launch.
@@ -84,81 +83,27 @@ final class LayoutMigrationTests: XCTestCase {
         XCTAssertFalse(LaunchDefaults.autoRecord)
     }
 
-    // Spec: studio-recording R23.6: a saved share target is a saved value; it is never replaced by the default.
-    func testASavedShareTargetIsNotOverwrittenByTheDefault() throws {
+    // Spec: studio-recording R23.6: a saved share target is a saved value; the library load never replaces it.
+    func testASavedShareTargetIsNotTouchedByLoadingTheLibrary() throws {
         var saved = ShareTarget(); saved.kind = .window; saved.appBundleID = "com.apple.Safari"
         let d = defaults([LayoutCamera.shareDefaultsKey: try JSONEncoder().encode(saved)])
-        let lib = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site, cameraAvailable: true)
-        XCTAssertNotEqual(lib.active?.share?.kind, .nothing)
+        _ = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site)
+        XCTAssertEqual(MeetingSetupStore.load(from: d, fallback: MeetingSetup.Values(
+            cameraState: .everyoneAndMe, cameraPiece: LayoutCamera(), share: ShareTarget())).share, saved)
     }
 
-    // Spec: studio-recording R23.6: an existing library keeps its share and its active layout.
+    // Spec: studio-recording R23.6: an existing library keeps its active layout.
     func testAnExistingLibraryIsLeftAlone() {
         let d = defaults()
-        var first = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site, cameraAvailable: true)
-        var raj = first.templates.first { $0.starter == LayoutLibrary.rajMode }!
-        raj.share = ShareTarget()
-        first.templates = first.templates.map { $0.id == raj.id ? raj : $0 }
+        var first = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site)
+        let raj = first.templates.first { $0.starter == LayoutLibrary.rajMode }!
         first.activeID = raj.id
         XCTAssertTrue(first.save(to: d))
-        let again = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site, cameraAvailable: true)
+        let again = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site)
         XCTAssertEqual(again.active?.starter, LayoutLibrary.rajMode)
-        XCTAssertEqual(again.active?.share?.kind, .display)
     }
 
     // MARK: Migration
-
-    // MARK: Shown-to-everyone flip
-
-    private func hiddenLibrary() -> LayoutLibrary {
-        let hidden = { (k: LayoutPiece.Kind) in LayoutPiece(kind: k, rect: .full, showsToEveryone: false) }
-        let t = LayoutTemplate(name: "Mine",
-                               oneDisplay: [hidden(.meeting(fillsDisplay: false, startsHidden: false)), hidden(.chat),
-                                            hidden(.view(.activeSpeaker, startsHidden: false)),
-                                            hidden(.app(AppPiece(bundleID: "com.apple.Safari")))],
-                               twoDisplays: TwoDisplay(second: [hidden(.meeting(fillsDisplay: true, startsHidden: false))]))
-        return LayoutLibrary(templates: [t])
-    }
-
-    // The Greenroom-window flip leaves other apps to their own migration (below); it no longer pins Safari to false.
-    func testFlipShowsEveryPieceThatOffersTheSwitch() {
-        var lib = hiddenLibrary()
-        lib.showEverythingToEveryone()
-        let t = lib.templates[0]
-        for p in t.oneDisplay + t.twoDisplays!.second where p.kind.app == nil {
-            XCTAssertTrue(p.showsToEveryone)
-        }
-    }
-
-    // R7.1, R16: pieces saved before 02169d9 carry 📡 false for apps; once, every app piece goes on so day one looks the same.
-    func testExistingAppPiecesGoOnceAndALaterOffSurvives() {
-        let d = defaults()
-        hiddenLibrary().save(to: d)
-        d.set(true, forKey: LayoutLibrary.shownToEveryoneMigratedKey)   // the old flip already ran
-        var lib = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site)
-        var mine = lib.templates.first { $0.name == "Mine" }!
-        XCTAssertTrue(mine.oneDisplay[3].showsToEveryone, "Safari 📡 on after the migration")
-        XCTAssertTrue(d.bool(forKey: LayoutLibrary.appsShownMigratedKey))
-        mine.oneDisplay[3].showsToEveryone = false
-        lib.update(mine)
-        lib.save(to: d)
-        let again = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site)
-        XCTAssertFalse(again.templates.first { $0.name == "Mine" }!.oneDisplay[3].showsToEveryone)
-    }
-
-    func testFlipRunsOnceAndALaterHideSurvives() {
-        let d = defaults()
-        hiddenLibrary().save(to: d)
-        var lib = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site)
-        XCTAssertTrue(d.bool(forKey: LayoutLibrary.shownToEveryoneMigratedKey))
-        XCTAssertTrue(lib.templates.first { $0.name == "Mine" }!.oneDisplay[1].showsToEveryone)
-        var mine = lib.templates.first { $0.name == "Mine" }!
-        mine.oneDisplay[1].showsToEveryone = false
-        lib.update(mine)
-        lib.save(to: d)
-        let again = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site)
-        XCTAssertFalse(again.templates.first { $0.name == "Mine" }!.oneDisplay[1].showsToEveryone)
-    }
 
     // Owner request: Raj Mode is now "Raj San Mode"; a saved layout still named "Raj Mode" follows, once.
     func testSavedRajModeIsRenamedOnceAndAnEditedNameIsLeftAlone() {
@@ -194,12 +139,6 @@ final class LayoutMigrationTests: XCTestCase {
         saved.save(to: d)
         XCTAssertEqual(LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site)
             .templates.first { $0.starter == LayoutLibrary.rajMode }?.name, "Raj Mode")
-    }
-
-    func testFreshInstallRecordsTheFlipAsDone() {
-        let d = defaults()
-        _ = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site)
-        XCTAssertTrue(d.bool(forKey: LayoutLibrary.shownToEveryoneMigratedKey))
     }
 
     func testDefaultSettingsMakeOnlyStartersAndNoneIsActive() {
@@ -325,17 +264,7 @@ final class LayoutMigrationTests: XCTestCase {
         XCTAssertFalse(raj.oneDisplay.contains { $0.kind.isView }, "no speaker piece")
         XCTAssertEqual(raj.oneDisplay[0].rect, UnitRect(x: 0, y: 0, w: 0.75, h: 1))
         XCTAssertEqual(raj.oneDisplay[1].rect, UnitRect(x: 0.75, y: 0, w: 0.25, h: 7.0 / 12))
-        XCTAssertTrue(raj.oneDisplay.allSatisfy(\.showsToEveryone))
-        XCTAssertEqual(raj.twoDisplays?.sharedSlot, .main)
-        XCTAssertEqual(raj.camera?.shape, .cutout)
-        XCTAssertEqual(raj.camera?.cutoutHeightFraction ?? 0, 0.45, accuracy: 1e-9)
-        XCTAssertEqual(raj.camera?.cutoutRightInset ?? 0, 0.067, accuracy: 1e-9)
-        XCTAssertEqual(raj.camera?.widthFraction, 0.24)
-        XCTAssertEqual(raj.camera?.rightInset, 0.045)
-        XCTAssertEqual(raj.camera?.bottomInset, 0.06)
-        XCTAssertEqual(raj.share?.kind, .display)
-        XCTAssertEqual(raj.share?.followsSlideShow, true)
-        XCTAssertEqual(raj.cameraState, .onlyEveryone, "Only the meeting")
+        // layouts-builder R50.1: only windows, nothing about the camera or the share.
     }
 
     func testRajModeGeometryIsValid() throws {
@@ -522,39 +451,26 @@ final class LayoutMigrationTests: XCTestCase {
 }
 
 final class LayoutShareSwitchDecodeTests: XCTestCase {
-    func testNewPiecesShowByDefault() {
-        XCTAssertTrue(LayoutPiece.defaultShowsToEveryone)
-        for kind: LayoutPiece.Kind in [.meeting(fillsDisplay: false, startsHidden: false), .chat, .view(.activeSpeaker, startsHidden: false), .view(.selfView, startsHidden: false), .view(.people, startsHidden: false)] {
-            XCTAssertTrue(LayoutPiece(kind: kind, rect: .full).showsToEveryone)
-        }
-    }
-
-    func testSavedChoiceIsKeptOverTheDefault() throws {
+    // Spec: layouts-builder R50.3: a piece has no "show to everyone" setting; an old file's key is read as nothing.
+    func testAnOldHiddenFromEveryoneKeyIsIgnored() throws {
         let json = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","kind":{"type":"chat"},"rect":{"x":0,"y":0,"w":0.5,"h":0.5},"showsToEveryone":false}"#
-        XCTAssertFalse(try JSONDecoder().decode(LayoutPiece.self, from: Data(json.utf8)).showsToEveryone)
-    }
-
-    func testPieceWithNoSavedChoiceDecodesAsShown() throws {
-        let json = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","kind":{"type":"chat"},"rect":{"x":0,"y":0,"w":0.5,"h":0.5}}"#
         let piece = try JSONDecoder().decode(LayoutPiece.self, from: Data(json.utf8))
-        XCTAssertTrue(piece.showsToEveryone)   // no saved choice: the new default
-        XCTAssertTrue(piece.offersShareSwitch)
+        XCTAssertEqual(piece.kind, .chat)
+        XCTAssertEqual(Visibility.everyoneSees(piece: piece, target: .wholeScreen), .on)
+        XCTAssertTrue(LayoutShareRule.startsShown(placedBy: piece))
     }
 
-    func testSwitchRoundTripsAndAppsNeverOfferIt() throws {
-        var piece = LayoutPiece(kind: .chat, rect: .full)
-        piece.showsToEveryone = true
-        let back = try JSONDecoder().decode(LayoutPiece.self, from: try JSONEncoder().encode(piece))
-        XCTAssertTrue(back.showsToEveryone)
-        XCTAssertFalse(LayoutPiece(kind: .app(AppPiece(bundleID: "com.apple.Safari")), rect: .full).offersShareSwitch)
+    func testAPieceRoundTripsWithoutTheKey() throws {
+        let piece = LayoutPiece(kind: .chat, rect: .full)
+        let data = try JSONEncoder().encode(piece)
+        XCTAssertFalse(String(data: data, encoding: .utf8)!.contains("showsToEveryone"))
+        XCTAssertEqual(try JSONDecoder().decode(LayoutPiece.self, from: data), piece)
     }
 }
-
 
 final class LayoutShareRuleTests: XCTestCase {
     func testOnlyAPlacedWindowFollowsItsPiece() {
         XCTAssertFalse(LayoutShareRule.startsShown(placedBy: nil))   // no layout, or not placed
         XCTAssertTrue(LayoutShareRule.startsShown(placedBy: LayoutPiece(kind: .chat, rect: .full)))
-        XCTAssertFalse(LayoutShareRule.startsShown(placedBy: LayoutPiece(kind: .chat, rect: .full, showsToEveryone: false)))
     }
 }

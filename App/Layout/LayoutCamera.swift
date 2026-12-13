@@ -2,11 +2,9 @@
 //  LayoutCamera.swift
 //  Greenroom
 //
-//  The camera piece a layout saves: its spot, size and shape (Square, Rounded,
-//  Circle, Cutout, Presenter). The camera LOOK (background, removal, mirror)
-//  stays global. A layout also saves What's shared; that is `ShareTarget`.
-//  Both are optional on `LayoutTemplate`: old files, and layouts made since,
-//  have none and use the global settings (the app's working copy).
+//  The camera piece: its spot, size and shape (Square, Rounded, Circle, Cutout, Presenter), as the
+//  floating bubble and Home's preview use it. App-wide (`MeetingSetupStore`): a workspace has no camera
+//  (layouts-builder R50). The camera LOOK (background, removal, mirror) is global too.
 //
 //  Pure, and compiled by the test target as it is.
 //
@@ -109,53 +107,7 @@ struct LayoutCamera: Codable, Equatable {
     }
 }
 
-extension LayoutLibrary {
-    static let cameraMigratedKey = "layoutCameraMigrated"
-    static let shareMigratedKey = "layoutShareMigrated"
-
-    /// One time each: copy today's global camera and share target into every layout, so day
-    /// one looks the same. A key is set only after `save` has worked, so a failed save runs
-    /// the copy again next launch; later edits and later globals are never copied again.
-    /// Returns whether anything changed and was saved.
-    @discardableResult
-    mutating func migrateCameraAndShare(camera: LayoutCamera, share: ShareTarget, defaults: UserDefaults,
-                                        save: (LayoutLibrary) -> Bool) -> Bool {
-        var keys: [String] = []
-        if !defaults.bool(forKey: Self.cameraMigratedKey) {
-            // Only layouts with no camera of their own: a built-in added since (P9) keeps the one it ships with.
-            for i in templates.indices where templates[i].camera == nil { templates[i].camera = camera }
-            keys.append(Self.cameraMigratedKey)
-        }
-        if !defaults.bool(forKey: Self.shareMigratedKey) {
-            for i in templates.indices where templates[i].share == nil { templates[i].share = share }
-            keys.append(Self.shareMigratedKey)
-        }
-        guard !keys.isEmpty else { return false }
-        guard save(self) else { return false }
-        for key in keys { defaults.set(true, forKey: key) }
-        return true
-    }
-}
-
-extension LayoutLibrary {
-    static let cameraStateMigratedKey = "layoutCameraStateMigrated"
-
-    /// meeting-setup R1.2, one time: every layout with no camera state gets the one saved for the
-    /// whole app (`saved`, from the two old keys; the keys stay readable). A built-in that ships with
-    /// one (Everyone & me) keeps it, like `migrateCameraAndShare`. The key is set only after `save`
-    /// worked, so a failed save runs again next launch. Returns whether it ran and saved.
-    @discardableResult
-    mutating func migrateCameraState(saved: CameraState, defaults: UserDefaults, save: (LayoutLibrary) -> Bool) -> Bool {
-        guard !defaults.bool(forKey: Self.cameraStateMigratedKey) else { return false }
-        for i in templates.indices where templates[i].cameraState == nil { templates[i].cameraState = saved }
-        guard save(self) else { return false }
-        defaults.set(true, forKey: Self.cameraStateMigratedKey)
-        return true
-    }
-}
-
-/// The camera look in the camera piece's inspector (R11). The look is one setting for every
-/// layout; the shape, size and spot beside it are per layout.
+/// The camera look (R11). One setting for the whole app.
 enum CameraLookRules {
     static let sameInEveryLayout = "Same in every workspace"
 
@@ -207,8 +159,7 @@ enum PlacementSpot: Hashable {
     }
 }
 
-/// The corner picker and Reset in the camera piece's inspector (R11): the
-/// Webcam tab's quick controls, now on the layout's saved camera. Pure.
+/// The corner picker and Reset for the camera piece (R11). Pure.
 enum CameraPlacementRules {
     /// A camera is 16:9 until the shape crops it square.
     private static let cameraAspect = 16.0 / 9.0
@@ -271,24 +222,5 @@ enum CameraPlacementRules {
             next.bottomInset = shipped.bottomInset
         }
         return next
-    }
-}
-
-/// Who is committing a camera drag. Settings -> Layouts is a saved edit of the dragged piece
-/// (`MeetingSetup.savedEdit`); Home's preview is a change from Home (`MeetingSetup.change`).
-enum LayoutEditSource: Equatable, CaseIterable {
-    case settingsLayouts, home
-
-    var writesSavedLayout: Bool { self == .settingsLayouts }
-}
-
-extension LayoutTemplate {
-    /// R32.2: the layout a running meeting becomes when its saved layout is edited.
-    /// The pieces, camera and share follow the edit; the shared display stays as the meeting started it until
-    /// "Apply now" (which takes the whole saved layout).
-    func adoptingEdit(_ edited: LayoutTemplate) -> LayoutTemplate {
-        var adopted = edited
-        if adopted.twoDisplays != nil { adopted.twoDisplays?.sharedSlot = twoDisplays?.sharedSlot ?? .main }
-        return adopted
     }
 }

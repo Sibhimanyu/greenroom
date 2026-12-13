@@ -2,18 +2,20 @@
 //  MeetingSetup.swift
 //  Greenroom
 //
-//  The one owner of the active layout's camera state, camera piece and what's
-//  shared (docs/specs/meeting-setup.md, ADR 0004; GLOSSARY.md "Meeting setup").
-//  For each of the three it holds the **saved** value (from the active layout)
-//  and an optional **for this meeting** change. Nobody else keeps a copy.
+//  The one owner of the camera state, camera piece and what's shared
+//  (docs/specs/meeting-setup.md, ADR 0004; GLOSSARY.md "Meeting setup").
+//  For each of the three it holds the **saved** value (kept by `MeetingSetupStore`, app-wide: no
+//  workspace carries any of them, layouts-builder R50) and an optional **for this meeting** change.
+//  Nobody else keeps a copy.
 //
 //  Three doors in, all pure:
 //   - `change(_:meetingLive:)`: Home, the bar, the toolbar, the present menu and
 //     shortcuts. Before a meeting it saves; during one it is for this meeting.
-//   - `savedEdit(_:meetingLive:)`: Settings -> Layouts. Always saves; a live
+//   - `savedEdit(_:meetingLive:)`: a settings import. Always saves; a live
 //     meeting gets it too unless that setting has a for-this-meeting change.
-//   - `apply(_:)`: Start, Snap Back, the meeting ending, a layout switch, Keep, Reset.
-//  Every call returns an `Effect`: which saved values changed (write the layout)
+//   - `apply(_:)`: Start, Snap Back, the meeting ending, Keep, Reset. Picking another
+//     workspace is not an event: it changes none of the three.
+//  Every call returns an `Effect`: which saved values changed (write the store)
 //  and which values in use changed (tell the Stage). Callers need no other rule.
 //
 //  Camera state's rules (`lastOn`, click and turn-on targets) stay in
@@ -26,8 +28,7 @@ struct MeetingSetup: Equatable {
 
     enum Setting: CaseIterable, Hashable { case cameraState, cameraPiece, share }
 
-    /// The three saved values of a layout, with no "unset": the caller resolves
-    /// a layout that saves no camera piece or share to the app's defaults.
+    /// The three saved values, with no "unset".
     struct Values: Equatable {
         var cameraState: CameraState
         var cameraPiece: LayoutCamera
@@ -53,16 +54,13 @@ struct MeetingSetup: Equatable {
     enum Event: Equatable {
         /// Start, Snap Back and the meeting ending: every for-this-meeting change goes (R5.1).
         case start, snapBack, meetingEnded
-        /// Another layout became active, by any route: its saved values come in, changes go (R5.1, R5.2),
-        /// except a camera turned Off for this meeting, which stays Off (R5.4).
-        case layoutSwitched(to: Values)
-        /// Save that setting's for-this-meeting change into the layout and clear it (R4.4).
+        /// Save that setting's for-this-meeting change and clear it (R4.4).
         case keep(Setting)
         /// Clear that setting's for-this-meeting change (R4.4).
         case reset(Setting)
     }
 
-    /// What a call changed. `saved`: write these into the active layout. `inUse`: the value
+    /// What a call changed. `saved`: write these to `MeetingSetupStore`. `inUse`: the value
     /// in use now differs, so the Stage and the screens need it.
     struct Effect: Equatable {
         var saved: Set<Setting> = []
@@ -117,7 +115,7 @@ struct MeetingSetup: Equatable {
         }
     }
 
-    /// A change from Settings -> Layouts: always saved; a live meeting gets it unless that
+    /// A change from a settings import: always saved; a live meeting gets it unless that
     /// setting has a for-this-meeting change (R4.2).
     @discardableResult
     mutating func savedEdit(_ change: Change, meetingLive: Bool) -> Effect {
@@ -130,15 +128,6 @@ struct MeetingSetup: Equatable {
             switch event {
             case .start, .snapBack, .meetingEnded:
                 Setting.allCases.forEach { me.clear($0) }
-            case .layoutSwitched(let next):
-                // R5.4 (D8): a camera turned Off for this meeting stays Off; everything else goes.
-                let keepsOff = me.camera.live == .off
-                Setting.allCases.forEach { me.clear($0) }
-                me.camera.setSaved(next.cameraState)
-                me.camera.resetToDefault()
-                if keepsOff { me.camera.setLive(.off) }
-                me.savedCameraPiece = next.cameraPiece
-                me.savedShare = next.share
             case .keep(let setting):
                 guard me.isForThisMeeting(setting) else { me.clear(setting); return }
                 switch setting {

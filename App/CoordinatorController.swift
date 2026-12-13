@@ -945,12 +945,12 @@ final class CoordinatorController: ObservableObject {
 
     // MARK: Meeting setup (docs/specs/meeting-setup.md)
 
-    /// The one owner of the active layout's camera state, camera piece and what's shared: each one's
-    /// saved value and any for-this-meeting change (App/Layout/MeetingSetup.swift). The only stored copy:
-    /// `cameraState`, `webcamShape`, the bubble fractions and `shareTarget` below are reads from it
-    /// (their setters are `changeSetup`, the Home / bar / menu door), and the layout in
-    /// `layoutLibrary` is the saved value it writes back to. Published so views refresh; written only
-    /// by `changeSetup`, `savedEditSetup`, `applySetupEvent` and `followLibraryChange`.
+    /// The one owner of the camera state, camera piece and what's shared: each one's saved value and any
+    /// for-this-meeting change (App/Layout/MeetingSetup.swift). The only stored copy: `cameraState`,
+    /// `webcamShape`, the bubble fractions and `shareTarget` below are reads from it (their setters are
+    /// `changeSetup`, the Home / bar / menu door), and `MeetingSetupStore` is the saved value it writes back
+    /// to. No workspace carries any of them (layouts-builder R50). Published so views refresh; written only
+    /// by `changeSetup`, `savedEditSetup` and `applySetupEvent`.
     @Published private(set) var meetingSetup = MeetingSetup(
         saved: .init(cameraState: .everyoneAndMe, cameraPiece: LayoutCamera(), share: ShareTarget()))
 
@@ -960,8 +960,7 @@ final class CoordinatorController: ObservableObject {
     /// and it covers a Record session, whose bar and Stage take the same changes.
     private var setupMeetingLive: Bool { phase.isSessionUp }
 
-    /// What a layout with nothing saved resolves to: the app's own values, read from the old keys for the
-    /// state where no layout is active (R6.1: read, never written).
+    /// What the app's own values are where nothing is saved: the old camera-state keys (read, never written).
     private var setupFallback: MeetingSetup.Values {
         .init(cameraState: CameraState.migrated(noCamera: CameraDirectorSettings.load().noCamera,
                                                 shownOnMyScreen: SavedSettings.cameraShownOnMyScreen.stored(in: defaults)).simplified,
@@ -970,7 +969,7 @@ final class CoordinatorController: ObservableObject {
 
     /// The camera state in use: the for-this-meeting one if there is one, else the saved one.
     var cameraState: CameraState { meetingSetup.cameraState }
-    /// The saved camera state of the active layout (what Settings -> Layouts shows).
+    /// The saved camera state.
     var savedCameraState: CameraState { meetingSetup.saved.cameraState }
 
     /// Stop video (R49): Zoom's own video is off, so nothing goes to the meeting, not even the screen.
@@ -994,7 +993,7 @@ final class CoordinatorController: ObservableObject {
         applySetupEffect(effect, before: before)
     }
 
-    /// A change from Settings -> Layouts: always saved; a live meeting gets it unless that setting has a
+    /// A change from a settings import: always saved; a live meeting gets it unless that setting has a
     /// for-this-meeting change (R4.2).
     func savedEditSetup(_ change: MeetingSetup.Change) {
         let before = meetingSetup
@@ -1002,8 +1001,9 @@ final class CoordinatorController: ObservableObject {
         applySetupEffect(effect, before: before)
     }
 
-    /// Start, Snap Back, the meeting ending and a layout switch. Also what Stop video and the
-    /// camera bubble's hidden flag do at the same moments (R49, R6.3).
+    /// Start, Snap Back and the meeting ending. Also what Stop video and the camera bubble's hidden
+    /// flag do at the same moments (R49, R6.3). A workspace switch is none of these: it changes no
+    /// setup value (layouts-builder R50).
     func applySetupEvent(_ event: MeetingSetup.Event) {
         let before = meetingSetup
         let effect = meetingSetup.apply(event)
@@ -1012,7 +1012,6 @@ final class CoordinatorController: ObservableObject {
         case .start: noteSetupMoment(.start)
         case .snapBack: noteSetupMoment(.snapBack)
         case .meetingEnded: noteSetupMoment(.end)
-        case .layoutSwitched: noteSetupMoment(.layoutSwitch); noteLayerLayoutSwitch()
         case .keep, .reset: break
         }
     }
@@ -1029,40 +1028,19 @@ final class CoordinatorController: ObservableObject {
         presenceBubbleHidden = PresenceVisibility.bubbleStartsHidden(state: cameraState)
     }
 
-    /// Settings -> Layouts: Keep and Reset (R4.4), under the row that has a for-this-meeting change.
-    func keepForThisMeeting(_ setting: MeetingSetup.Setting) { applySetupEvent(.keep(setting)) }
-    func resetForThisMeeting(_ setting: MeetingSetup.Setting) { applySetupEvent(.reset(setting)) }
-
     /// Home's one quiet line under a control: where that setting's value lives (R3.2, R4.3).
-    func homeSetupLine(_ setting: MeetingSetup.Setting) -> String? {
-        MeetingSetupLine.home(layoutName: layoutLibrary.active?.name, sessionUp: phase.isSessionUp,
-                              forThisMeeting: meetingSetup.isForThisMeeting(setting),
+    func homeSetupLine(_ setting: MeetingSetup.Setting) -> String {
+        MeetingSetupLine.home(sessionUp: phase.isSessionUp, forThisMeeting: meetingSetup.isForThisMeeting(setting),
                               recording: phase.recordOnlyActive)
     }
 
-    /// Settings -> Layouts' line under a row: "For this meeting: <value>", nil when that setting has no
-    /// change in effect (R4.4). The editor only ever shows the active layout, which is the one the setup holds.
-    func layoutsSetupLine(_ setting: MeetingSetup.Setting) -> String? {
-        let name: String
-        switch setting {
-        case .cameraState: name = meetingSetup.cameraState.name
-        case .cameraPiece: name = MeetingSetupLine.pieceName(saved: meetingSetup.saved.cameraPiece, inUse: meetingSetup.cameraPiece)
-        case .share: name = LookSummary.shareText(meetingSetup.share)
-        }
-        return MeetingSetupLine.layouts(forThisMeeting: meetingSetup.isForThisMeeting(setting), valueName: name)
-    }
-
-    /// The layout library changed (a pick, an edit, Restore original, an undo, an import): a different
-    /// active layout is a layout switch, an edit to the active one is a Layouts edit (R4.2, R5.1, R5.2).
+    /// Picking another workspace moves windows, nothing else: the camera state, the camera piece and the
+    /// share are not the workspace's (layouts-builder R50). The take's timeline still notes the switch.
     private func followLibraryChange(oldActiveID: UUID?) {
-        let before = meetingSetup
-        let effect = meetingSetup.followLibrary(oldActiveID: oldActiveID, library: layoutLibrary,
-                                                fallback: setupFallback, meetingLive: setupMeetingLive)
-        applySetupEffect(effect, before: before)
-        if layoutLibrary.activeID != oldActiveID { noteSetupMoment(.layoutSwitch); noteLayerLayoutSwitch() }
+        if layoutLibrary.activeID != oldActiveID { noteLayerLayoutSwitch() }
     }
 
-    /// Writes what the module says was saved into the active layout (which persists it), then tells the
+    /// Writes what the module says was saved to the app-wide store (`MeetingSetupStore`), then tells the
     /// Stage what is in use now (R2.5). Nobody calls `requestShapeApply()` for these three settings.
     private func applySetupEffect(_ effect: MeetingSetup.Effect, before: MeetingSetup) {
         if !effect.saved.isEmpty { writeSavedSetup(effect.saved) }
@@ -1093,19 +1071,13 @@ final class CoordinatorController: ObservableObject {
         }
     }
 
-    /// The module's saved values go into the active layout (which persists them). There is always one
-    /// (R6.1: `LayoutLibrary.ensureActive`, Leave my windows alone cannot be deleted, and a session of
-    /// either kind holds it). A damaged file with none keeps the change in memory only: the old
-    /// app-wide keys are import-only now, nothing writes them.
+    /// Writes what the module says was saved to the app-wide store (`MeetingSetupStore`): a workspace is not
+    /// involved, so a switch of workspace never reads or writes it.
     private func writeSavedSetup(_ settings: Set<MeetingSetup.Setting>) {
-        guard layoutLibrary.active != nil else { return }
-        var next = layoutLibrary
-        if next.writeActive(meetingSetup.saved, settings: settings) { layoutLibrary = next }
+        MeetingSetupStore.save(meetingSetup.saved, settings: settings, to: defaults)
     }
 
-    /// Settings -> Layouts: the saved camera state of the active layout (R4.2).
-    func setSavedCameraState(_ state: CameraState) { savedEditSetup(.cameraState(state)) }
-    /// The bar and Home: for this meeting once one is live, else saved into the active layout.
+    /// The bar and Home: for this meeting once one is live, else saved.
     func setLiveCameraState(_ state: CameraState) { changeSetup(.cameraState(state)) }
     /// Puts the camera state in use on the stage and the bubble: whether everyone sees
     /// the camera (`cameraIsOff`) and whether it shows on this screen.
@@ -1226,11 +1198,6 @@ final class CoordinatorController: ObservableObject {
     func changeCameraPiece(placing box: PresenceBox) {
         changeSetup(.cameraPiece(meetingSetup.cameraPiece.placing(box)))
     }
-    /// A drag in Settings -> Layouts: onto the SAVED piece, never a working copy (R6.2).
-    func savedEditCameraPiece(placing box: PresenceBox) {
-        savedEditSetup(.cameraPiece(meetingSetup.saved.cameraPiece.placing(box)))
-    }
-
     /// One edit of the camera piece, through the module (Home, the bubble, shortcuts: R3.1, R4.1).
     private func changePiece(_ edit: (inout LayoutCamera) -> Void) {
         var piece = meetingSetup.cameraPiece
@@ -1251,20 +1218,6 @@ final class CoordinatorController: ObservableObject {
                     showsCamera: !cameraIsOff,
                     // Only me: open for the bubble, not drawn for everyone (R6.4).
                     mirrorsCamera: cameraIsMirrorOnly)
-    }
-
-    /// The same, from the SAVED values only: what Settings -> Layouts draws and edits, never a
-    /// for-this-meeting change (R4.5).
-    var savedStageLayout: StageLayout {
-        let saved = meetingSetup.saved
-        let piece = saved.cameraPiece
-        let target = Visibility.Target(saved.share)
-        return StageLayout(widthFraction: piece.widthFraction, rightInset: piece.rightInset,
-                           bottomInset: piece.bottomInset, cutoutHeightFraction: piece.cutoutHeightFraction,
-                           cutoutRightInset: piece.cutoutRightInset, shape: piece.shape,
-                           showsContent: !saved.share.sharesNothing,
-                           showsCamera: Visibility.cameraEveryoneSees(state: saved.cameraState, target: target).isOn,
-                           mirrorsCamera: Visibility.cameraMirrorOnly(state: saved.cameraState, target: target))
     }
 
     /// Only me: a mirror for the owner's bubble. The camera runs, the picture leaves it out.
@@ -1454,9 +1407,6 @@ final class CoordinatorController: ObservableObject {
     /// Start captures `layoutLibrary.active` as `sessionTemplate`. The old
     /// workspaceLayout / mainApp* / peopleView* keys are no longer written; they are
     /// read once, to build "Your previous layout", and by a settings import.
-    /// A deep link to the camera look (the old Webcam tab's id, Home's Look and Share More...) asks
-    /// Layouts to select the camera piece and open its look group. The editor clears it once it has.
-    @Published var layoutsCameraRequested = false
     @Published var layoutLibrary: LayoutLibrary {
         didSet {
             guard layoutLibrary != oldValue else { return }
@@ -1465,19 +1415,12 @@ final class CoordinatorController: ObservableObject {
             // another card does not rearrange a class in progress (Settings offers
             // "Apply now" for that), and editing a layout the class is not using
             // touches nothing.
-            // The Meeting setup follows the library (meeting-setup R2.4, R5.1, R5.2, R4.2): another
-            // layout becoming active is a layout switch (its camera state, camera piece and share come
-            // in at once, for-this-meeting changes go); an edit to the active layout is a Layouts edit.
-            // No caller calls the Stage for these three settings (R2.5).
+            // A workspace switch changes no camera or share value (layouts-builder R50).
             followLibraryChange(oldActiveID: oldValue.activeID)
-            // R32.2: the shared display is not live-edited; only Apply now changes it (`adoptingEdit`).
             // R45: the edit is kept for the next Snap Back; no window moves now.
-            if let running = sessionTemplate, let edited = layoutLibrary.template(id: running.id) {
-                let adopted = running.adoptingEdit(edited)
-                if adopted != running {
-                    sessionTemplate = adopted
-                    noteLiveLayoutEdit()
-                }
+            if let running = sessionTemplate, let edited = layoutLibrary.template(id: running.id), edited != running {
+                sessionTemplate = edited
+                noteLiveLayoutEdit()
             }
             refreshCaptureDisplay()
         }
@@ -1527,16 +1470,9 @@ final class CoordinatorController: ObservableObject {
               let template = layoutLibrary.template(id: id) else { return }
         sessionTemplate = template
         speakerTileQuickHidden = layoutEngine.startsHidden(template)
-        // R5.1, R5.2, R5.4: the Meeting setup is the active layout's, so the layout applied is the
-        // active one (a no-op when a card pick already made it so), and its camera state, camera piece
-        // and share come into the meeting now. Whatever was set for this meeting goes, except Off.
-        // `select` fires the layout switch itself (`layoutLibrary`'s didSet -> followLibraryChange), so the
-        // event is fired here only when the layout was already active: the switch happens once either way.
-        if layoutLibrary.activeID != template.id {
-            layoutLibrary.select(template.id)
-        } else {
-            applySetupEvent(.layoutSwitched(to: template.setupValues(fallback: setupFallback)))
-        }
+        // The workspace applied is the active one (a no-op when a card pick already made it so). It moves
+        // windows only: the camera and the share stay exactly as they are (layouts-builder R50).
+        if layoutLibrary.activeID != template.id { layoutLibrary.select(template.id) }
         refreshCaptureDisplay()
         log("Applying \u{201C}\(template.name)\u{201D} now\u{2026}")
         reapplyLayout(userInitiated: false, openApps: true, trigger: .switchedLayout)
@@ -1862,31 +1798,26 @@ final class CoordinatorController: ObservableObject {
         micDeviceUID = SavedSettings.micDeviceUID.load(from: defaults)
         // First launch with this key migrates today's settings into "Your previous
         // layout" (see LayoutLibrary.loadOrMigrate); the old keys stay as they were.
-        var library = LayoutLibrary.loadOrMigrate(from: defaults, defaultSiteURL: AppLinks.site,
-                                                 cameraAvailable: !LocalDeviceResolver.availableCameras().isEmpty)
-        // P3, once each: today's global camera and share go into every layout.
-        // The keys are set only after the save worked (R16.1); a failure is logged by `save` and retried next launch.
-        library.migrateCameraAndShare(camera: .global(from: defaults), share: LayoutCamera.globalShare(from: defaults),
-                                      defaults: defaults, save: { [store = defaults] in $0.save(to: store) })
-        // meeting-setup R1.2, once: the app-wide camera state goes into every layout that has none.
-        // The two old keys stay readable; nothing reads the layout's copy yet (P3).
-        library.migrateCameraState(
-            saved: .migrated(noCamera: CameraDirectorSettings.load().noCamera,
-                             shownOnMyScreen: SavedSettings.cameraShownOnMyScreen.stored(in: defaults)),
-            defaults: defaults, save: { [store = defaults] in $0.save(to: store) })
-        // studio-recording R23.7/R23.8: every launch starts with no layout and share off. The library is kept;
-        // only the active layout and Leave my windows alone's own share change. A failed save is logged by `save`.
-        library = LaunchDefaults.applying(to: library, cameraAvailable: !LocalDeviceResolver.availableCameras().isEmpty)
+        // Workspaces only tile windows (layouts-builder R50): the camera piece, share and camera state an older
+        // build kept inside them move to the app-wide store once, before the library is read (it drops them).
+        MeetingSetupStore.migrateFromWorkspaces(defaults: defaults)
+        var library = LayoutLibrary.loadOrMigrate(from: defaults, defaultSiteURL: AppLinks.site)
+        // studio-recording R23.7: every launch starts with no workspace (Leave my windows alone). The library is
+        // kept; only which workspace is active changes. A failed save is logged by `save`.
+        library = LaunchDefaults.applying(to: library)
         _ = library.save(to: defaults)
         layoutLibrary = library
-        // meeting-setup R2.4: the one owner is built from the active layout's saved values. A layout that
-        // saves nothing (and a library with no active layout) resolves to the old keys, which are import-only (R6.1).
-        // Locals only: `self` is not whole yet, and `didSet` does not run in init.
+        // meeting-setup R2.4: the one owner is built from the saved values (`MeetingSetupStore`). R23.8: every launch
+        // starts with share off and the camera on. Locals only: `self` is not whole yet, and `didSet` does not run in init.
         let fallbackSetup = MeetingSetup.Values(
             cameraState: CameraState.migrated(noCamera: CameraDirectorSettings.load().noCamera,
                                               shownOnMyScreen: SavedSettings.cameraShownOnMyScreen.stored(in: defaults)).simplified,
-            cameraPiece: .global(from: defaults), share: LayoutCamera.globalShare(from: defaults))
-        let initialSetup = MeetingSetup(saved: library.active?.setupValues(fallback: fallbackSetup) ?? fallbackSetup)
+            cameraPiece: .global(from: defaults),
+            share: FreshInstallDefaults.share(cameraAvailable: !LocalDeviceResolver.availableCameras().isEmpty))
+        let launchSetup = LaunchDefaults.applying(to: MeetingSetupStore.load(from: defaults, fallback: fallbackSetup),
+                                                  cameraAvailable: !LocalDeviceResolver.availableCameras().isEmpty)
+        MeetingSetupStore.save(launchSetup, settings: Set(MeetingSetup.Setting.allCases), to: defaults)
+        let initialSetup = MeetingSetup(saved: launchSetup)
         meetingSetup = initialSetup
         className = SavedSettings.className.load(from: defaults)
         recordingCountdownSeconds = SavedSettings.recordingCountdownSeconds.load(from: defaults)
@@ -2327,17 +2258,9 @@ final class CoordinatorController: ObservableObject {
     private var lastReportedStageError: String?
     private var permissionWatcher: Task<Void, Never>?
 
-    /// The display the picture is taken from. A layout's two-display version says which
-    /// display everyone sees ("Everyone sees" in Settings -> Layouts) and that wins over
-    /// the Screen choice for a whole-screen share while that version is in use; with no
-    /// second display connected, a one-display layout or None, the Screen choice stands.
-    /// Recordings film the same picture.
-    var effectiveCaptureDisplayUUID: String {
-        let template = layoutChoiceLocked ? sessionTemplate : layoutLibrary.active
-        let layout = LayoutSharedDisplay.uuid(template: template, screens: LayoutEngine.connectedScreens())
-        return LayoutSharedDisplay.resolved(wholeScreen: shareTarget.kind == .display || shareTarget.kind == .app,
-                                            layout: layout, chosen: screenCaptureDisplayUUID)
-    }
+    /// The display the picture is taken from: the Screen choice. A workspace has no say in it (layouts-builder R50);
+    /// with two displays the person picks one in Home's Screen pop-out.
+    var effectiveCaptureDisplayUUID: String { screenCaptureDisplayUUID }
 
     /// Tells a running picture when the layout (or the displays) changed which display it films.
     private func refreshCaptureDisplay() {
@@ -2539,8 +2462,8 @@ final class CoordinatorController: ObservableObject {
         // The layout this class runs: the card chosen in Settings right now, held for
         // the whole class. None (nil) arranges nothing.
         sessionTemplate = layoutLibrary.active
-        // R5.1: Start drops every for-this-meeting change; the active layout's camera state, camera
-        // piece and share are what the meeting starts with (the Meeting setup already holds them).
+        // R5.1: Start drops every for-this-meeting change; the saved camera state, camera piece and share
+        // are what the meeting starts with. Starting with a workspace never changes the share (layouts-builder R50).
         applySetupEvent(.start)
         // Leave my windows alone places the camera only: it arranges nothing, as None did.
         sessionArranges = sessionTemplate?.movesWindows ?? false
@@ -4207,11 +4130,6 @@ final class CoordinatorController: ObservableObject {
 
     /// Whether this viewer's claim on the preview is held, for Home's check.
     func isShowingPreview(for viewer: PreviewViewer) -> Bool { preview.isShowing(for: viewer) }
-
-    /// The Layouts tab's claim on the picture: held only while someone looks at the camera.
-    func setLayoutsCameraPreview(_ on: Bool) {
-        if on { startShapePreview(for: .layoutsCamera) } else { stopShapePreview(for: .layoutsCamera) }
-    }
 
     func startShapePreview(for viewer: PreviewViewer) { preview.start(for: viewer) }
     func stopShapePreview(for viewer: PreviewViewer) { preview.stop(for: viewer) }

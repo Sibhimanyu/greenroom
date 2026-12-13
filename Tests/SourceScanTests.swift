@@ -26,7 +26,7 @@ final class SourceScanTests: XCTestCase {
         let allowed: [Allowance] = [
             Allowance("App/UI/WebcamShapePreview.swift", "chromaGreen = Color(red:",
                       "a chroma-key green screen in the sketch; DESIGN.md names it apart from the brand"),
-            Allowance("App/UI/LayoutEveryonePicture.swift", "Color(red: StageFrame.ink.red",
+            Allowance("App/UI/PreviewModeViews.swift", "Color(red: StageFrame.ink.red",
                       "bridges the --ink token (StageFrame.ink) into SwiftUI; no raw value"),
         ]
         let knownDrift: [Allowance] = [

@@ -7,3 +7,5 @@ We chose this over keeping the camera and share as global settings because the o
 Who sees each piece (on my screen, everyone) comes from one rule shared by the builder's badges, its Everyone preview and the real capture filter, so the builder cannot show a state the meeting does not get.
 
 _Partly superseded by [ADR 0004](0004-before-a-meeting-home-edits-the-layout.md): before a meeting, Home now edits the active layout._
+
+> **Superseded 2026-12-13** (owner; layouts-builder R50): workspaces only tile windows. The camera piece, the camera state and the share are app-wide settings (`MeetingSetupStore`).

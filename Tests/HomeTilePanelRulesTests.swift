@@ -105,21 +105,18 @@ final class SettingsTabsTests: XCTestCase {
         XCTAssertEqual(Set(tabs).count, tabs.count)
     }
 
-    // R11: every old deep link to Webcam lands on Layouts with the camera piece selected.
-    func testEveryDeepLinkToWebcamGoesToLayoutsWithTheCameraSelected() {
-        for id in ["webcam", SettingsTabs.cameraLookID] {
-            let d = SettingsTabs.destination(for: id)
-            XCTAssertEqual(d.tab, "layout", id)
-            XCTAssertTrue(d.selectsCamera, id)
+    // R11, layouts-builder R50: every old deep link to Webcam, and the share's More link, land on Devices (the camera lives
+    // there); Workspaces have no camera and no share.
+    func testEveryDeepLinkToWebcamAndShareGoesToDevices() {
+        for id in ["webcam", SettingsTabs.cameraLookID, SettingsTabs.shareID] {
+            XCTAssertEqual(SettingsTabs.destination(for: id), "devices", id)
         }
     }
 
-    // R11: other ids go where they said, and select nothing.
+    // R11: other ids go where they said.
     func testOtherDeepLinksAreUntouched() {
-        let d = SettingsTabs.destination(for: "devices")
-        XCTAssertEqual(d.tab, "devices")
-        XCTAssertFalse(d.selectsCamera)
-        XCTAssertFalse(SettingsTabs.destination(for: "layout").selectsCamera)
+        XCTAssertEqual(SettingsTabs.destination(for: "devices"), "devices")
+        XCTAssertEqual(SettingsTabs.destination(for: "layout"), "layout")
     }
 
     func testEveryTabUpToTenHasAShortcutAndNoneTraps() {
@@ -167,7 +164,7 @@ final class ScreenLayoutPanelRulesTests: XCTestCase {
 
     // The Home Layout tile's badge says what the layout does, not that a version exists.
     func testTheSecondDisplayBadgeNeedsPiecesOnTheSecond() {
-        var t = LayoutTemplate(name: "x", oneDisplay: [], camera: LayoutCamera(), share: ShareTarget())
+        var t = LayoutTemplate(name: "x", oneDisplay: [])
         XCTAssertFalse(t.usesSecondDisplay)
         t.addSecondDisplay()
         XCTAssertFalse(t.usesSecondDisplay, "an empty second arrangement does nothing")

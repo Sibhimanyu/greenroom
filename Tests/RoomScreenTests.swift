@@ -42,7 +42,6 @@ final class RoomScreenTests: XCTestCase {
     }
 
     func testDefaultsAndLooks() {
-        XCTAssertFalse(piece(room).offersShareSwitch)
         XCTAssertTrue(room.isRoomScreen)
         let cells = LayoutGeometry.defaultCells(for: room)
         XCTAssertEqual(cells.cols, LayoutGeometry.divisions)

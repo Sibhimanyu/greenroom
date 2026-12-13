@@ -94,7 +94,7 @@ final class WorkspaceSwitchRulesTests: XCTestCase {
     // Spec: studio-recording R26.2, R23.7: a launch starts off but still remembers the workspace that was active.
     func testLaunchRemembersTheActiveWorkspace() {
         let (lib, ids) = library(real: 2, active: 1)
-        let out = LaunchDefaults.applying(to: lib, cameraAvailable: true)
+        let out = LaunchDefaults.applying(to: lib)
         XCTAssertFalse(WorkspaceSwitchRules.isOn(out))
         XCTAssertEqual(out.lastRealID, ids[1])
         XCTAssertEqual(WorkspaceSwitchRules.turnedOn(out)?.activeID, ids[1])

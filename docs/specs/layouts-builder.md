@@ -1,7 +1,7 @@
 # Layouts builder
 
-One Layouts tab where the owner arranges windows and the camera piece, and
-sees exactly what everyone sees. Words follow [GLOSSARY.md](../../GLOSSARY.md).
+One Layouts tab where the owner arranges windows (R50, 2026-12-13: only windows; the camera piece and
+"what everyone sees" that this spec once placed here now live outside Workspaces). Words follow [GLOSSARY.md](../../GLOSSARY.md).
 The main decision is [ADR 0001](../adr/0001-layouts-own-camera-and-share.md).
 Statuses follow [the spec rules](README.md#status).
 
@@ -674,10 +674,65 @@ whose `bounds` is that rect, so the camera never leaves the drawn content.
 - R37.7 For every share kind the preview's content and camera rects equal the renderer's (a test composes a
   real frame and compares `lastContentRect` and the camera's coverage with the preview's numbers).
 
+**R50. Workspaces only tile windows.** (owner, 2026-12-13: "There should be no correlation. When I'm editing layouts, I should not
+be able to control what screen I'm sharing. Screen share is different, workspaces are different. A workspace is just for tiling
+windows now." Amends and in part removes R3, R4, R5, R6, R7, R11, R17, R32, R34, R37; supersedes ADR 0001 "layouts own camera and
+share"; supersedes studio-recording R46's "Layouts' Everyone sees this keeps the Share switch".) Context: Zoom gets the camera and
+the screen as separate feeds, and Recording scenes compose the recording (studio-recording R29, R41), so a workspace has nothing to do
+with what the meeting sees or what is recorded.
+- R50.1 **No camera in Workspaces.** A workspace (`LayoutTemplate`) has no camera piece, no camera state and no camera look UI: the
+  camera is not on the canvas, not in the Add panel, not on a strip card (`LayoutStripRules.thumbnailCamera` is gone), not in the
+  inspector (`CameraInspector` is deleted; the camera look group and shape tiles are no longer used by Workspaces) and not in
+  any built-in. `LayoutTemplate.camera`, `.share` and `.cameraState` are gone from the model; an old saved workspace that has them
+  decodes and the keys are dropped at the next save. The camera look settings themselves (background, removal, mirror) and the
+  controls in `CameraLookControls.swift` / `CameraShapeTiles.swift` are untouched for the camera settings to own.
+  The floating bubble and Home's preview drag still read and write one app-wide camera piece (`MeetingSetupStore`, the keys
+  `webcamShape` and the bubble fractions), not a workspace's; that code stays until the job that removes the bubble.
+- R50.2 **No share control in Workspaces.** Removed: "Everyone sees this", the share pop-out and its saved share, the "Shared
+  display" choice (`TwoDisplay.sharedSlot`, `LayoutSharedDisplay`), the "For this meeting" share and camera rows with Keep and
+  Reset, and every "everyone sees" mark. The share (`ShareTarget`), the camera state and the camera piece are app-wide values kept by
+  `MeetingSetupStore`; sharing is chosen only in Home's Share pop-out and the meeting toolbar. Picking, applying or starting a
+  meeting with a workspace never changes any of the three: `MeetingSetup` has no layout-switch event, `applyLayoutNow` moves windows
+  only, and `LaunchDefaults.applying(to: values)` (share off, camera on at every launch, studio-recording R23.8) is the only thing
+  that sets the share at launch. The display a whole-screen share captures is the Screen choice (`effectiveCaptureDisplayUUID`),
+  never a workspace's. Home's "Saved to <workspace>" line is now "Saved" (`MeetingSetupLine`).
+- R50.3 **Always My screen.** The Preview switch (My screen / Recording) and `LayoutEveryonePicture` / `EveryonePicture` are deleted;
+  "Show on screen" stays. A piece has no "show to everyone" setting (`LayoutPiece.showsToEveryone` is gone, an old file's key is
+  dropped, and a piece that was hidden from everyone is now in a whole-screen share's picture like every other piece); its
+  right-click menu and VoiceOver actions have no "everyone" row. Greenroom's own windows still start shown in a whole-screen share
+  when a workspace places them (`LayoutShareRule.startsShown`), as before. The eye (starts hidden on my screen / opens minimised)
+  stays: `Visibility.flippedEye`. A piece is spoken as "Chat, 3 of 12 columns" (+ "Starts hidden on your screen").
+- R50.4 **Deep links.** Home's Look More and the Share pop-out's More link (`SettingsTabs.cameraLookID`, `shareID`) and the old
+  `webcam` id open Settings > Devices, not Workspaces (`SettingsTabs.destination(for:)` returns the tab id).
+- R50.5 **Migration** (`MeetingSetupStore.migrateFromWorkspaces`, once, before the library is read, key `meetingSetup.leftWorkspaces`):
+  an older library file saved a camera piece, a share and a camera state in each workspace. The active workspace's (at every launch
+  that is Leave my windows alone) become the app-wide values, so day one looks the same; the library then decodes without them and the
+  next save drops them. A file with no library, none of these, or damage just sets the flag. A settings import (an older file's
+  camera, share and camera state keys) writes the app-wide values as saved edits (`importOldCameraSetup`), no longer into a workspace.
+  `migrateCameraAndShare`, `migrateCameraState`, `showEverythingToEveryone` and `showAppsToEveryone` and their keys are gone.
+- R50.6 **"Add a window".** The tiny + in each display's header is replaced by a labelled button, "Add a window" (plus icon and
+  text, bordered, regular size), left-aligned directly under that display's canvas, so it reads as acting on that display and is the
+  same on both. Help: "Add an app or the meeting window to this display"; VoiceOver: "Add a window to the main display" / "...second
+  display". The Add panel and its behaviour (and forking Leave my windows alone into "My workspace") are unchanged. An empty canvas
+  says "Drag a window here, or use Add a window below" (Leave my windows alone: "Your windows stay where they are"). The dashed
+  strip that adds a second display keeps its own words ("Second display", "For a room screen or another monitor") and now uses a
+  display glyph, not a plus, so the plus belongs to Add a window alone. Words: `LayoutEditorRules.addWindow*`, `emptyCanvasText`.
+- R50.7 **Trivial states, walked.** One display: the main canvas, its Add a window, the Second display strip. Two displays: two canvases
+  at one height, each with its own Add a window, the Second menu above the second. A workspace with no pieces: the empty hint, the
+  button, "Show on screen" disabled. Leave my windows alone: it has no editor (the switch is off); its card is a plain empty display
+  (no camera); Add a window forks it. A live meeting (R26.4): the switch and the cards lock as before; edits wait for Snap Back; Apply
+  now moves windows only. Starting with a workspace leaves the share, the camera and the bubble where they were. The Room screen piece
+  is unchanged (another job renames it to Projector); it can now sit on either display's canvas rule only as before (second display
+  only), with no "shared display" refusal.
+- R50.8 Tests: `MeetingSetupStoreTests` (store, migration, Start never touches the share, an old workspace file), `LayoutEditorRulesTests`
+  (no everyone row, Add a window words), `ShareVisibilityTruthTests`, `BuiltInLayoutsTests`, `LayoutCameraTests`,
+  `LayoutCameraStateTests`, `LayoutMigrationTests`, `OneArrangementModelTests`, `LayoutKeyRulesTests`, `HomeTilePanelRulesTests`.
+  Render: `scripts/render/layouts.sh` (`18-one-display`, `2-with-second`, `19-one-display-empty`, `17-add-panel`); not tried live.
+
 ## Guarantees
 
-- **One truth.** The 👁 and 📡 badges, Preview: Everyone and the capture's
-  exception list all come from `Visibility` (`App/Layout/Visibility.swift`). No
+- **One truth.** (R50: the 📡 badge and Preview: Everyone no longer exist in Workspaces.) The 👁 eye, the camera cards and the
+  capture's exception list all come from `Visibility` (`App/Layout/Visibility.swift`). No
   call site keeps its own rule. A new piece kind does not compile until the
   rule has an answer for it.
 - **The table test.** `Tests/ShareVisibilityTruthTests.swift` runs every piece
@@ -758,6 +813,7 @@ whose `bounds` is that rect, so the camera never leaves the drawn content.
 | P13 Refined share and inspectors | R32 to R36 | built (rules tested; rendered off screen, not driven live) | cb8fdd5 (review fixes: this commit) |
 | P14 Preview: Everyone is the real picture | R37 | built | 58fd53b, fdebb5a (review fixes: this commit) |
 | P15 Three built-ins; strip fade; wider second-display strip (Q28) | R39 to R42, R29.3 | built | this commit |
+| P16 Workspaces only tile windows: no camera, no share, a labelled Add a window (owner, 2026-12-13) | R50 | built 2026-12-13, check.sh green, rendered off screen; **not tried live** | this commit |
 
 ## Known gaps
 

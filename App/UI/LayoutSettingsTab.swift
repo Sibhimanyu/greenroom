@@ -2,11 +2,10 @@
 //  LayoutSettingsTab.swift
 //  Greenroom
 //
-//  Settings -> Layout: a layout creator. Named templates built from placed
-//  pieces (Meeting, Chat, apps) on a picture of your display; one of them, or
-//  None, is what a class start uses. Phase A of
-//  .context/layout-creator-plan.md: templates are saved and edited here, and
-//  the old runtime still places windows from the old settings until phase B.
+//  Settings -> Workspaces: a workspace creator. Named templates built from placed
+//  windows (Meeting, Chat, apps) on a picture of your display; one of them, or
+//  Leave my windows alone, is what a meeting start uses. A workspace only tiles
+//  windows (layouts-builder R50): no camera, no share, no "everyone sees".
 //
 //  `LayoutPageContent` takes plain bindings, not the coordinator, so the same
 //  view can be rendered off screen with sample values to check it by eye
@@ -28,46 +27,6 @@ struct LayoutSettingsTab: View {
     // flips the switch in System Settings.
     private let permissionTick = Timer.publish(every: 1.5, on: .main, in: .common).autoconnect()
 
-    /// The one presence placement, shared with the floating bubble and Home.
-    private var cameraModel: LayoutCameraModel {
-        // The SAVED piece, share and state, never a for-this-meeting change: the canvas and the rows agree (R4.5).
-        let layout = coordinator.savedStageLayout
-        return LayoutCameraModel(box: layout.presenceBox, shape: layout.cameraShape,
-                                 cameraOff: !Visibility.cameraOnMyScreen(state: coordinator.savedCameraState).isOn,
-                                 // The one rule decides who sees the camera (R6.1), under this layout's own share.
-                                 everyoneSees: Visibility.cameraEveryoneSees(state: coordinator.savedCameraState, target: shownTarget).isOn,
-                                 sharesNothing: coordinator.meetingSetup.saved.share.sharesNothing,
-                                 onStep: { coordinator.previewPlacementStep($0) },
-                                 onCommit: { coordinator.commitPreviewPlacement($0, source: .settingsLayouts) },
-                                 state: coordinator.savedCameraState,
-                                 setState: { coordinator.setSavedCameraState($0) },
-                                 look: CameraLookModel(
-                                     background: $coordinator.cameraBackground,
-                                     backgroundImage: $coordinator.cameraBackgroundImage,
-                                     removal: $coordinator.backgroundRemoval,
-                                     mirror: $coordinator.cameraMirror,
-                                     chooseImage: { coordinator.chooseCameraBackgroundImage() }),
-                                 preview: CameraPreviewModel(feed: coordinator.shapePreview,
-                                                             aspect: coordinator.shapePreviewAspect,
-                                                             seesYou: coordinator.cameraSeesYou || !layout.cameraShape.usesChromaKey),
-                                 previewRuns: { coordinator.setLayoutsCameraPreview($0) })
-    }
-
-    /// The layout's saved share, running or not: the canvas draws what is saved (R4.5). A for-this-meeting
-    /// share shows as its own line under the row, not in the drawing.
-    private var shownTarget: Visibility.Target {
-        Visibility.Target(coordinator.meetingSetup.saved.share)
-    }
-
-    /// The running meeting's own values for the active layout's settings, with Keep and Reset (R4.4).
-    private var meetingNotes: ForThisMeetingNotes {
-        ForThisMeetingNotes(cameraState: coordinator.layoutsSetupLine(.cameraState),
-                            cameraPiece: coordinator.layoutsSetupLine(.cameraPiece),
-                            share: coordinator.layoutsSetupLine(.share),
-                            keep: { coordinator.keepForThisMeeting($0) },
-                            reset: { coordinator.resetForThisMeeting($0) })
-    }
-
     var body: some View {
         LayoutPageContent(
             library: $coordinator.layoutLibrary,
@@ -87,16 +46,11 @@ struct LayoutSettingsTab: View {
                 AppWindowManager.openAccessibilitySettings()
             },
             showOnScreen: { template, look in
-                LayoutScreenPreview.show(LayoutScreenPreview.items(for: template, camera: cameraModel, look: look))
+                LayoutScreenPreview.show(LayoutScreenPreview.items(for: template, look: look))
             },
             liveLayoutID: coordinator.liveSessionLayoutID,
             applyNow: { coordinator.applyLayoutNow($0) },
-            camera: cameraModel,
-            share: shownTarget,
-            fallbackShare: coordinator.meetingSetup.saved.share,
-            meetingNotes: meetingNotes,
-            meetingLocked: coordinator.layoutChoiceLocked,
-            selectCamera: $coordinator.layoutsCameraRequested)
+            meetingLocked: coordinator.layoutChoiceLocked)
         .onAppear {
             AppPickerCatalog.shared.refreshIfStale()
             displays = DisplayResolver.connectedDisplays()
@@ -173,33 +127,15 @@ struct LayoutPageContent: View {
     /// not, so the editor offers "Apply now" for it.
     var liveLayoutID: UUID?
     var applyNow: (UUID) -> Void = { _ in }
-    /// The camera overlay, drawn on the shared display's canvas. Nil: none.
-    var camera: LayoutCameraModel?
-    /// What is shared right now: the badges and Preview: Everyone read it.
-    var share: Visibility.Target = .wholeScreen
-    /// The global share target, shown for a layout that has saved none.
-    var fallbackShare = ShareTarget()
-    /// The running meeting's own values for the active layout, with Keep and Reset (R4.4).
-    var meetingNotes = ForThisMeetingNotes.none
     /// A meeting runs: it keeps the workspace it started with, so the switch is disabled (R26.4, R26.7).
     var meetingLocked = false
     /// Where the editor opens, for the off-screen render (.context/lr). Nil in the app.
     var opensOn: (selection: UUID?, slot: LayoutSlot)?
     /// Draws the Add panel in place under the row, for the off-screen render.
     var previewsAddPanel = false
-    /// A deep link asked for the camera piece with its look open (Settings sets it, this clears it).
-    var selectCamera: Binding<Bool> = .constant(false)
-    /// The camera look group starts open, for the off-screen render.
-    var opensLookGroup = false
-    @State private var lookOpen = false
-    /// The "Everyone sees this" pop-out is open.
-    @State private var shareOpen = false
-
     @State private var selection: UUID?
     /// The width the canvases may use (R29), read from the page.
     @State private var panelWidth: CGFloat = 0
-    /// Preview: My screen (false, the default) or Everyone. View state only.
-    @State private var previewEveryone = false
     @State private var activeSlot: LayoutSlot = .main
     @State private var renamingID: UUID?
     @State private var renameDraft = ""
@@ -210,7 +146,7 @@ struct LayoutPageContent: View {
     @State private var confirmReset = false
     /// "Remove second display" on a second display that has pieces asks first (R30.2).
     @State private var confirmRemoveSecond = false
-    /// The canvas whose + panel is open.
+    /// The canvas whose "Add a window" panel is open.
     @State private var addPanelSlot: LayoutSlot?
     // Dragging a piece between the two displays' canvases.
     @State private var canvasFrames: [LayoutSlot: CGRect] = [:]
@@ -291,22 +227,13 @@ struct LayoutPageContent: View {
             recorder?.didRestore = { reconcileEditor() }
             focus = nil
             if let o = opensOn { selection = o.selection; activeSlot = o.slot }
-            lookOpen = opensLookGroup
-            openCameraIfRequested()
-            syncCameraPreview()
         }
-        .onChange(of: selection) { _, _ in syncCameraPreview() }
-        .onChange(of: previewEveryone) { _, _ in syncCameraPreview() }
-        .onChange(of: selectCamera.wrappedValue) { _, _ in openCameraIfRequested() }
         .onChange(of: library.activeID) { _, _ in resetEditorState() }
         .onChange(of: library) { _, new in
             recorder?.undoManager = undoManager
             recorder?.observe(new)
         }
-        .onDisappear {
-            recorder?.forget()
-            syncCameraPreview(shown: false)
-        }
+        .onDisappear { recorder?.forget() }
         .confirmationDialog("Delete \u{201C}\(deleteCandidateName)\u{201D}?",
                             isPresented: Binding(get: { deleteCandidate != nil },
                                                  set: { if !$0 { deleteCandidate = nil } }),
@@ -399,9 +326,7 @@ struct LayoutPageContent: View {
                            beginRename: { beginRename(template) },
                            commitRename: { commitRename() },
                            cancelRename: { renamingID = nil }) {
-                    // Leave my windows alone: an empty display with just the camera (R41).
-                    LayoutThumbnail(pieces: template.oneDisplay, aspect: layoutCardWidth / thumbHeight,
-                                    camera: LayoutStripRules.thumbnailCamera(for: template), look: look)
+                    LayoutThumbnail(pieces: template.oneDisplay, aspect: layoutCardWidth / thumbHeight, look: look)
                 }
                 .contextMenu {
                     Button("Rename") { beginRename(template) }
@@ -492,7 +417,7 @@ struct LayoutPageContent: View {
         var sentence: String
         switch (opens.isEmpty, places.isEmpty) {
         case (true, true):
-            return "This workspace is empty, so nothing moves yet. Add pieces below."
+            return "This workspace is empty, so nothing moves yet. Use Add a window."
         case (false, true):
             sentence = "Greenroom opens \(list(opens))."
         case (true, false):
@@ -529,14 +454,10 @@ struct LayoutPageContent: View {
         }
     }
 
-    /// Which picture the canvas draws: what you see, or what the meeting sees.
-    /// Beside it, Show on screen (no shortcut).
+    /// Show on screen (no shortcut). A workspace is always your screen: there is no preview of what the meeting
+    /// sees (layouts-builder R50).
     private func previewControls(_ template: LayoutTemplate) -> AnyView {
         AnyView(HStack(spacing: 6) {
-            GreenroomSegmented("Preview", selection: $previewEveryone, options: [false, true]) { everyone in
-                Text(everyone ? "Recording" : "My screen")
-            }
-            .help("Preview. My screen shows what you see. Recording shows your stage as the recording has it. Zoom gets your camera and your screen as separate feeds, always.")
             Button {
                 showOnScreen(template, look)
                 if template.twoDisplays != nil, secondSize(template.twoDisplays?.secondUUID ?? "") == nil {
@@ -602,8 +523,7 @@ struct LayoutPageContent: View {
                     .help("A meeting is running another workspace. This moves it to this one now; otherwise this workspace starts with the next meeting.")
             }
             Spacer(minLength: 8)
-            // Preview and Show on screen belong to the shared canvas; they sit here so every canvas
-            // header stays one line.
+            // Show on screen sits here so every canvas header stays one line.
             previewControls(template)
         }
     }
@@ -650,16 +570,12 @@ struct LayoutPageContent: View {
     // MARK: Canvases
 
     private var mainSpace: LayoutDisplaySpace {
-        let screen = DisplayResolver.mainDisplayScreen()
-        return LayoutDisplaySpace(name: "Main display", size: mainSize,
-                                  cameraSpace: screen.map { LayoutCameraSpace(frame: $0.frame, visibleFrame: $0.visibleFrame) })
+        LayoutDisplaySpace(name: "Main display", size: mainSize)
     }
 
     private func secondSpace(_ two: TwoDisplay) -> LayoutDisplaySpace {
         if let size = secondSize(two.secondUUID) {
-            let screen = LayoutScreenPreview.secondScreen(uuid: two.secondUUID)
-            return LayoutDisplaySpace(name: "Second display", size: size,
-                                      cameraSpace: screen.map { LayoutCameraSpace(frame: $0.frame, visibleFrame: $0.visibleFrame) })
+            return LayoutDisplaySpace(name: "Second display", size: size)
         }
         return LayoutDisplaySpace(name: "Second display", size: CGSize(width: 1440, height: 810), connected: false)
     }
@@ -706,7 +622,7 @@ struct LayoutPageContent: View {
         guard LayoutEditorRules.showsAddSecondStrip(hasSecondDisplay: template.twoDisplays != nil) else { return nil }
         return AnyView(AddSecondStrip {
             withAnimation(anim) {
-                // Leave my windows alone cannot take pieces: like +, the strip makes "My layout" and adds there.
+                // Leave my windows alone cannot take pieces: like Add a window, the strip makes "My workspace" and adds there.
                 let forked = !template.movesWindows
                 if library.addSecondDisplayToActive() != nil {
                     if forked { resetEditorState(); say("Made a new workspace") }
@@ -715,46 +631,6 @@ struct LayoutPageContent: View {
                 }
             }
         })
-    }
-
-    // MARK: Canvas header controls
-
-    private func sharedSlotBinding() -> Binding<LayoutSlot> {
-        Binding(get: { library.active?.effectiveSharedSlot ?? .main },
-                set: { v in
-                    guard let i = activeIndex else { return }
-                    if v == .second, !library.templates[i].canShareSecondDisplay {
-                        say("The Room screen is on the second display and would show itself. Remove it first.")
-                        return
-                    }
-                    withAnimation(anim) { library.templates[i].twoDisplays?.sharedSlot = v }
-                })
-    }
-
-    /// "Everyone sees this": opens the share pop-out Home uses (R32), for what is saved with the layout. A live
-    /// change in Home or the bar changes only the running meeting.
-    private func sharedTag(_ template: LayoutTemplate) -> AnyView {
-        let current = SharePopoutRules.readBack(template.share ?? fallbackShare)
-        let label = ShareHintRules.tileLabel(kind: current.kind, appName: current.appName)
-        return AnyView(Button { shareOpen.toggle() } label: {
-            HStack(spacing: 3) {
-                Text("Everyone sees this").font(.system(size: 11, weight: .medium))
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold))
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .greenroomPopover(isPresented: $shareOpen) {
-            LayoutSharePopout(
-                share: current, apps: apps, camera: camera,
-                set: { new in if let i = activeIndex { library.templates[i].share = new } },
-                sharedDisplay: template.twoDisplays != nil ? sharedSlotBinding() : nil)
-        }
-        .help("What everyone sees when you start this workspace: \(label)"
-              + (template.twoDisplays != nil ? ", from the display marked here. Recordings film it too." : ".")
-              + " Changing it in Home or on the bar during a meeting does not change what is saved here.")
-        .accessibilityLabel("Everyone sees this")
-        .accessibilityValue(label))
     }
 
     /// "Second": the second display's picker and Remove second display.
@@ -793,39 +669,42 @@ struct LayoutPageContent: View {
         .help("Which display is the second one (Automatic is the first that is not your main one), or remove the second display."))
     }
 
-    /// The + on one canvas: it adds to that canvas's display.
-    private func addButton(slot: LayoutSlot, template: LayoutTemplate) -> AnyView {
-        let target = slot   // each canvas's + adds to its own display
-        return AnyView(Button {
-            // Q22: Leave my windows alone stays clean. + copies it into "My layout" and adds there.
-            if !template.movesWindows {
-                withAnimation(anim) {
-                    if library.forkLeaveAlone() != nil {
-                        resetEditorState()
-                        say("Made a new workspace")
-                        addPanelSlot = .main
+    /// "Add a window", under one canvas: a labelled button, so nobody has to guess what a bare "+" adds. It acts on
+    /// that canvas's display and opens the Add panel (R50.7).
+    private func addWindowButton(slot: LayoutSlot, template: LayoutTemplate) -> AnyView {
+        let target = slot   // each canvas's button adds to its own display
+        return AnyView(HStack {
+            Button {
+                // Q22: Leave my windows alone stays clean. Add a window copies it into "My workspace" and adds there.
+                if !template.movesWindows {
+                    withAnimation(anim) {
+                        if library.forkLeaveAlone() != nil {
+                            resetEditorState()
+                            say("Made a new workspace")
+                            addPanelSlot = .main
+                        }
                     }
+                    return
                 }
-                return
+                addPanelSlot = addPanelSlot == target ? nil : target
+            } label: {
+                Label(LayoutEditorRules.addWindowTitle, systemImage: "plus")
+                    .foregroundStyle(Brand.link)
             }
-            addPanelSlot = addPanelSlot == target ? nil : target
-        } label: {
-            Image(systemName: "plus").foregroundStyle(Brand.link)
-        }
-        .controlSize(.small)
-        .help(MeetingViewPieces.enabled ? "Add the meeting, a view of it, chat or an app to this display" : "Add the meeting, chat or an app to this display")
-        .accessibilityLabel("Add to \(slot == .second ? "second display" : "this display")")
-        .greenroomPopover(isPresented: Binding(get: { addPanelSlot == target },
-                                               set: { if !$0 && addPanelSlot == target { addPanelSlot = nil } })) {
-            addPanel(slot: target, template: template)
+            .controlSize(.regular)
+            .buttonStyle(.bordered)
+            .help(LayoutEditorRules.addWindowHelp)
+            .accessibilityLabel(LayoutEditorRules.addWindowSpoken(slot: slot))
+            .greenroomPopover(isPresented: Binding(get: { addPanelSlot == target },
+                                                   set: { if !$0 && addPanelSlot == target { addPanelSlot = nil } })) {
+                addPanel(slot: target, template: template)
+            }
+            Spacer(minLength: 0)
         })
     }
 
     private func canvas(_ slot: LayoutSlot, space: LayoutDisplaySpace, template: LayoutTemplate? = nil) -> some View {
         let two = template?.twoDisplays != nil
-        let sharedSlot = template.map {
-            LayoutSharedDisplay.cameraSlot(template: $0, secondConnected: secondSize($0.twoDisplays?.secondUUID ?? "") != nil)
-        } ?? .main
         return LayoutCanvas(pieces: binding(for: slot), selection: $selection, display: space,
                      look: look,
                      accepts: { kind in
@@ -834,27 +713,16 @@ struct LayoutPageContent: View {
                      },
                      onActivate: { activeSlot = slot; addPanelSlot = nil },
                      onNotice: { say($0) },
-                     // The camera sits on the display everyone sees ("Everyone sees"); it is
-                     // not a piece, so it never crosses displays by itself.
-                     camera: slot == sharedSlot ? camera : nil,
                      slot: slot,
-                     isShared: two && slot == (template?.effectiveSharedSlot ?? .main),
                      titleMenu: (two && slot == .second) ? template?.twoDisplays.map { secondMenu($0) } : nil,
-                     sharedTag: template.flatMap { t in
-                         LayoutEditorRules.carriesSharedControls(slot: slot, template: t) ? sharedTag(t) : nil },
-                     sharedNote: template.flatMap { t in
-                         LayoutEditorRules.carriesSharedControls(slot: slot, template: t)
-                             ? AnyView(meetingNotes.view(.share)) : nil },
-                     headerAdd: template.map { addButton(slot: slot, template: $0) },
+                     addWindow: template.map { addWindowButton(slot: slot, template: $0) },
                      trailingStrip: slot == .main ? template.flatMap { addSecondStrip($0) } : nil,
                      trailingStripWidth: LayoutEditorRules.stripWidth(panelWidth: panelWidth > 0 ? panelWidth : 640),
                      crossing: two ? crossing(from: slot) : nil,
                      incoming: incoming?.slot == slot ? incoming?.preview : nil,
                      refusal: refusal?.slot == slot ? refusal?.text : nil,
                      focusRequest: focusRequest,
-                     share: share,
-                     previewEveryone: previewEveryone,
-                     emptyText: template?.movesWindows == false ? "Your windows stay where they are" : "Drag a piece here, or use + above")
+                     emptyText: template?.movesWindows == false ? LayoutEditorRules.leaveAloneCanvasText : LayoutEditorRules.emptyCanvasText)
     }
 
     // MARK: Between the two displays
@@ -992,7 +860,6 @@ struct LayoutPageContent: View {
             return "Speaker + strip already shows the active speaker. Remove it first."
         case .chat: return "Already in this workspace"
         case .roomScreen:
-            if slot == .second, let why = template.roomScreenBlockReason { return why }
             return RoomScreenRules.blockReason(slot: slot, existing: version.map(\.kind), hasSecondDisplay: template.twoDisplays != nil)
         case let .app(app):
             if version.contains(where: { $0.kind.app?.bundleID == app.bundleID }) { return "Already in this workspace" }
@@ -1054,9 +921,8 @@ struct LayoutPageContent: View {
     /// real displays, for a moment. The one action behind the Layout page's
     /// button and Home's Layout tile.
     @MainActor
-    static func showOnScreen(_ template: LayoutTemplate, canMoveApps: Bool,
-                             camera: LayoutCameraModel? = nil) {
-        LayoutScreenPreview.show(LayoutScreenPreview.items(for: template, camera: camera) {
+    static func showOnScreen(_ template: LayoutTemplate, canMoveApps: Bool) {
+        LayoutScreenPreview.show(LayoutScreenPreview.items(for: template) {
             look($0, canMoveApps: canMoveApps)
         })
     }
@@ -1093,14 +959,6 @@ struct LayoutPageContent: View {
         return template.placedPieces.first { $0.piece.id == id }
     }
 
-    /// Home's Look / Share "More...", "Adjust webcam..." and the old Webcam deep links: the camera
-    /// piece selected, its look open.
-    private func openCameraIfRequested() {
-        guard selectCamera.wrappedValue, camera != nil else { return }
-        withAnimation(anim) { selection = LayoutCameraModel.selectionID; lookOpen = true }
-        selectCamera.wrappedValue = false
-    }
-
     private func update(_ id: UUID, _ change: (inout LayoutPiece) -> Void) {
         guard let i = activeIndex else { return }
         for slot in LayoutSlot.allCases {
@@ -1129,9 +987,7 @@ struct LayoutPageContent: View {
 
     private func inspector(_ template: LayoutTemplate) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            if selection == LayoutCameraModel.selectionID, let camera {
-                cameraInspector(camera)
-            } else if let (slot, piece) = selected(in: template) {
+            if let (slot, piece) = selected(in: template) {
                 pieceHeader(piece, slot: slot, template: template)
                 switch piece.kind {
                 case let .app(app): appControls(piece, app: app, slot: slot, template: template)
@@ -1161,79 +1017,13 @@ struct LayoutPageContent: View {
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.2)))
     }
 
-    /// The camera overlay's card: the live picture, shape, size, who sees it, then its look.
-    private func cameraInspector(_ camera: LayoutCameraModel) -> some View {
-        let piece: Binding<LayoutCamera>? = activeIndex.map { i in
-            Binding<LayoutCamera>(
-                get: { library.templates[i].camera ?? LayoutCamera(shape: camera.shape, box: camera.box) },
-                set: { library.templates[i].camera = $0 })
-        }
-        return CameraInspector(camera: undoable(camera), piece: piece, canvasAspect: cameraCanvasAspect,
-                               readout: cameraReadout(camera), lookOpen: $lookOpen, notes: meetingNotes)
-    }
-
-    /// The display the camera is placed on, as width over height (the whole display, not the usable area).
-    private var cameraCanvasAspect: Double {
-        guard let template = library.active else { return 16.0 / 9.0 }
-        let slot = LayoutSharedDisplay.cameraSlot(
-            template: template, secondConnected: secondSize(template.twoDisplays?.secondUUID ?? "") != nil)
-        let space = space(for: slot, template)
-        let size = space.cameraSpace?.full ?? space.size
-        return Double(size.width / max(size.height, 1))
-    }
-
-    // MARK: Undo for the settings that live outside the library
-
-    /// A setting's write, as one undoable step (the camera state and the camera look, R9.1).
-    private func undoable<T: Equatable>(_ edit: LayoutEditHistory.SettingEdit, current: T,
-                                        set: @escaping (T) -> Void) -> (T) -> Void {
-        { new in
-            guard new != current else { return }
-            set(new)
-            recorder?.undoManager = undoManager
-            recorder?.record(edit, undo: { set(current) }, redo: { set(new) })
-        }
-    }
-
-    private func undoable(_ camera: LayoutCameraModel) -> LayoutCameraModel {
-        var c = camera
-        c.setState = undoable(.cameraState, current: camera.state, set: camera.setState)
-        c.look = camera.look.map { look in
-            CameraLookModel(
-                background: Binding(get: { look.background.wrappedValue },
-                                    set: undoable(.background, current: look.background.wrappedValue) { look.background.wrappedValue = $0 }),
-                backgroundImage: Binding(get: { look.backgroundImage.wrappedValue },
-                                         set: undoable(.backgroundPicture, current: look.backgroundImage.wrappedValue) { look.backgroundImage.wrappedValue = $0 }),
-                removal: Binding(get: { look.removal.wrappedValue },
-                                 set: undoable(.removal, current: look.removal.wrappedValue) { look.removal.wrappedValue = $0 }),
-                mirror: Binding(get: { look.mirror.wrappedValue },
-                                set: undoable(.mirror, current: look.mirror.wrappedValue) { look.mirror.wrappedValue = $0 }),
-                chooseImage: look.chooseImage)
-        }
-        return c
-    }
-
     /// An undo or redo wrote the library: the editor's own state follows it.
     private func reconcileEditor() {
         let next = LayoutEditorRules.reconciled(
             .init(activeSlot: activeSlot, selection: selection),
-            in: library.active, cameraID: LayoutCameraModel.selectionID)
+            in: library.active)
         activeSlot = next.activeSlot
         selection = next.selection
-    }
-
-    /// R11.3: the camera preview runs only while the camera piece is selected or in Preview: Everyone.
-    private func syncCameraPreview(shown: Bool = true) {
-        camera?.previewRuns(LayoutEditorRules.runsCameraPreview(
-            cameraSelected: selection == LayoutCameraModel.selectionID, previewEveryone: previewEveryone, tabShown: shown))
-    }
-
-    private func cameraReadout(_ camera: LayoutCameraModel) -> String {
-        // The saved piece, like the tiles; the live camera is only the fallback with no active layout.
-        let saved = activeIndex.flatMap { library.templates[$0].camera }
-        return PieceInspectorRules.cameraReadout(
-            shape: saved?.shape ?? camera.shape, widthFraction: saved?.widthFraction ?? camera.box.widthFraction,
-            displayWidth: DisplayResolver.mainDisplayScreen().map { Double($0.frame.size.width) })
     }
 
     /// R35: the same header for every kind: icon, name, one quiet readout, and a menu for what is secondary.
@@ -1392,29 +1182,6 @@ struct LayoutPageContent: View {
                 Spacer()
             }
         }
-    }
-}
-
-/// The share pop-out for a layout (R32, `.atStart`): the shared SharePopout, writing the layout's saved share.
-/// Plain values and closures, so it renders off screen.
-struct LayoutSharePopout: View {
-    let share: ShareTarget
-    let apps: [AppInfo]
-    var camera: LayoutCameraModel?
-    let set: (ShareTarget) -> Void
-    var sharedDisplay: Binding<LayoutSlot>?
-
-    var body: some View {
-        SharePopout(
-            context: .atStart, share: share,
-            value: ShareHintRules.tileLabel(kind: share.kind, appName: share.appName),
-            art: DockHintVisual.share(share.kind, shape: camera?.shape ?? .circle, cameraOff: camera?.cameraOff ?? false),
-            windows: apps.map { SharePopoutWindow(id: $0.bundleID, bundleID: $0.bundleID, appName: $0.name, title: "") },
-            sharedDisplay: sharedDisplay,
-            pickTile: { tile in if let next = SharePopoutRules.applying(tile, to: share) { set(next) } },
-            setShared: { on in set(SharePopoutRules.settingShared(on, in: share)) },
-            pickWindow: { w in set(SharePopoutRules.picking(bundleID: w.bundleID, appName: w.appName, title: "", in: share)) },
-            setFollows: { on in var next = share; next.followsSlideShow = on; set(next) })
     }
 }
 

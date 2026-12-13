@@ -56,35 +56,4 @@ final class LayoutEditRecorderTests: XCTestCase {
         manager.redo()
         XCTAssertNil(library.templates[0].twoDisplays)
     }
-
-    // R9.1, R6: the camera state is an undoable step, and redo puts it back.
-    func testACameraStateChangeUndoesAndRedoes() {
-        var state = CameraState.everyoneAndMe
-        grouped {
-            state = .onlyMe
-            recorder.record(.cameraState, undo: { state = .everyoneAndMe }, redo: { state = .onlyMe })
-        }
-        XCTAssertEqual(manager.undoActionName, "Change Camera State")
-        manager.undo()
-        XCTAssertEqual(state, .everyoneAndMe)
-        manager.redo()
-        XCTAssertEqual(state, .onlyMe)
-        manager.undo()
-        XCTAssertEqual(state, .everyoneAndMe, "undo again after a redo")
-    }
-
-    // R9.1, R11: each camera look setting is a named, undoable step.
-    func testTheCameraLookIsUndoable() {
-        var mirror = true
-        grouped {
-            mirror = false
-            recorder.record(.mirror, undo: { mirror = true }, redo: { mirror = false })
-        }
-        XCTAssertEqual(manager.undoActionName, "Change Mirror")
-        manager.undo()
-        XCTAssertTrue(mirror)
-        XCTAssertEqual(LayoutEditHistory.SettingEdit.allCases.map(\.name),
-                       ["Change Camera State", "Change Camera Background", "Change Background Picture",
-                        "Change Background Removal", "Change Mirror"])
-    }
 }

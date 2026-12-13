@@ -317,7 +317,6 @@ targets:
       - path: App/Stage/StageFrame.swift
       - path: App/Stage/StageRenderer.swift
       - path: App/Stage/AudioOnlyCard.swift
-      - path: App/Layout/EveryonePicture.swift
       - path: App/Stage/PresenceVisibility.swift
       - path: App/Stage/PresenceRecorderRules.swift
       - path: App/Stage/ScreenRecovery.swift
@@ -384,7 +383,7 @@ targets:
       - path: App/UI/VisibilitySymbols.swift
       - path: App/Layout/LayoutCamera.swift
       - path: App/Layout/MeetingSetup.swift
-      - path: App/Layout/MeetingSetupLibrary.swift
+      - path: App/Layout/MeetingSetupStore.swift
       - path: App/Layout/MeetingSetupLine.swift
       - path: App/Stage/ShapePreviewRules.swift
       - path: App/Stage/ShareTargetModel.swift

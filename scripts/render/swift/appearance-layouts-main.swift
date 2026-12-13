@@ -1,4 +1,4 @@
-// Off-screen render of Settings -> Layouts in light and dark (scripts/render/appearance.sh). Sample data only: no app launch,
+// Off-screen render of Settings -> Workspaces in light and dark (scripts/render/appearance.sh). Sample data only: no app launch,
 // no camera, no screen capture. The accessory activation policy never takes focus.
 import SwiftUI
 import AppKit
@@ -9,12 +9,7 @@ struct Case {
     let twoDisplays: Bool
     let select: (LayoutTemplate) -> UUID?
     let slot: LayoutSlot
-    var opensLook = false
     var addsSecond = false
-    /// What is shared, for the canvas marks (R34).
-    var target = Visibility.Target.wholeScreen
-    /// Render the share pop-out (R32) on its own instead of the page.
-    var popout = false
     var width: CGFloat = 760
 }
 
@@ -22,21 +17,9 @@ struct Host: View {
     @State var library: LayoutLibrary
     @State var restores = true
     @State var suggestions = true
-    @State var lookBackground = CameraBackground.image
-    @State var lookImage = CameraBackgroundPreset.defaultChoice
-    @State var lookRemoval = BackgroundRemoval.automatic
-    @State var lookMirror = true
     let c: Case
     let template: LayoutTemplate
-    var body: some View {
-        if c.popout {
-            LayoutSharePopout(share: { var t = ShareTarget(); t.kind = .window; t.appBundleID = "com.apple.Safari"; t.appName = "Safari"; return t }(),
-                              apps: [AppInfo(bundleID: "com.apple.Safari", name: "Safari", url: nil),
-                                     AppInfo(bundleID: "com.apple.Notes", name: "Notes", url: nil)],
-                              camera: nil, set: { _ in }, sharedDisplay: .constant(.main))
-                .background(Color(nsColor: .windowBackgroundColor))
-        } else { page.background(Color(nsColor: .windowBackgroundColor)) }
-    }
+    var body: some View { page.background(Color(nsColor: .windowBackgroundColor)) }
     @ViewBuilder var page: some View {
         let main = DisplayInfo(id: "main", displayID: 1, name: "Built-in Display", isMain: true, pixelWidth: 2880, pixelHeight: 1800)
         let second = DisplayInfo(id: "second", displayID: 2, name: "Studio Display", isMain: false, pixelWidth: 3840, pixelHeight: 2160)
@@ -49,14 +32,7 @@ struct Host: View {
             secondSize: { _ in c.twoDisplays ? CGSize(width: 1920, height: 1055) : nil },
             canMoveApps: true,
             openAccessibilitySettings: {}, showOnScreen: { _, _ in },
-            camera: LayoutCameraModel(box: PresenceBox(), shape: WebcamShape.allCases.first!,
-                                      cameraOff: c.file == "7-hidden", everyoneSees: c.file != "7-hidden",
-                                      onStep: { _ in }, onCommit: { _ in }, state: c.file == "7-hidden" ? .onlyMe : .everyoneAndMe,
-                                      look: CameraLookModel(background: $lookBackground, backgroundImage: $lookImage,
-                                                            removal: $lookRemoval, mirror: $lookMirror, chooseImage: {})),
-            share: c.target, fallbackShare: ShareTarget(),
-            opensOn: (selection: c.select(template), slot: c.slot),
-            opensLookGroup: c.opensLook)
+            opensOn: (selection: c.select(template), slot: c.slot))
         .frame(width: c.width)
     }
 }
@@ -68,8 +44,7 @@ app.setActivationPolicy(.prohibited)
 let chatID: (LayoutTemplate) -> UUID? = { $0.oneDisplay.first { $0.kind.isChat }?.id }
 let cases: [Case] = [
     Case(file: "layouts-tab", starter: LayoutLibrary.rajMode, twoDisplays: true, select: { _ in nil }, slot: .main),
-    Case(file: "layouts-camera", starter: LayoutLibrary.rajMode, twoDisplays: true, select: { _ in LayoutCameraModel.selectionID }, slot: .main),
-    Case(file: "layouts-sharepopout", starter: LayoutLibrary.rajMode, twoDisplays: true, select: { _ in nil }, slot: .main, popout: true, width: 330),
+    Case(file: "layouts-chat", starter: LayoutLibrary.rajMode, twoDisplays: true, select: chatID, slot: .main),
 ]
 
 func spin(_ s: Double) { RunLoop.main.run(until: Date().addingTimeInterval(s)) }

@@ -54,13 +54,15 @@ final class LayoutEditHistoryTests: XCTestCase {
                        "Move Chat to Second Display")
     }
 
-    // R9.1
-    func testFlippingShowToEveryoneIsNamed() {
+    // Spec: layouts-builder R50.3: there is no show-to-everyone step; an old piece's key is not even read.
+    func testThereIsNoShowToEveryoneStep() throws {
         let old = library([chat])
-        var hidden = old
-        hidden.templates[0].oneDisplay[0].showsToEveryone = false
-        XCTAssertEqual(LayoutEditHistory.describe(from: old, to: hidden, pieceName: named)?.name, "Hide Chat from Everyone")
-        XCTAssertEqual(LayoutEditHistory.describe(from: hidden, to: old, pieceName: named)?.name, "Show Chat to Everyone")
+        let json = #"{"kind":{"type":"chat"},"rect":{"x":0,"y":0,"w":0.25,"h":0.25},"showsToEveryone":false}"#
+        var changed = old
+        changed.templates[0].oneDisplay[0] = try JSONDecoder().decode(LayoutPiece.self, from: Data(json.utf8))
+        changed.templates[0].oneDisplay[0].id = old.templates[0].oneDisplay[0].id
+        XCTAssertEqual(changed.templates[0].oneDisplay[0].kind, chat.kind)
+        XCTAssertFalse(LayoutEditHistory.describe(from: old, to: changed, pieceName: named)?.name.contains("Everyone") ?? false)
     }
 
     // R9.1
@@ -121,26 +123,10 @@ final class LayoutEditHistoryTests: XCTestCase {
     }
 
     // R9.1
-    func testCameraEditsAreNamed() {
-        let old = library([chat])
-        var moved = old
-        var cam = LayoutCamera()
-        cam.rightInset = 0.2
-        moved.templates[0].camera = cam
-        XCTAssertEqual(LayoutEditHistory.describe(from: old, to: moved, pieceName: named)?.name, "Move Camera")
-        var bigger = moved
-        bigger.templates[0].camera?.widthFraction = 0.4
-        XCTAssertEqual(LayoutEditHistory.describe(from: moved, to: bigger, pieceName: named)?.name, "Resize Camera")
-        var square = bigger
-        square.templates[0].camera?.shape = .square
-        XCTAssertEqual(LayoutEditHistory.describe(from: bigger, to: square, pieceName: named)?.name, "Change Camera Shape")
-    }
-
-    // R9.1
     func testAnythingElseIsChangeLayout() {
         let old = library([chat])
         var new = old
-        new.templates[0].share = ShareTarget()
+        new.templates[0].starter = "x"
         XCTAssertEqual(LayoutEditHistory.describe(from: old, to: new, pieceName: named)?.name, "Change Workspace")
     }
 
@@ -178,31 +164,6 @@ final class LayoutEditHistoryTests: XCTestCase {
         deleted.activeID = nil
         let undone = LayoutEditHistory.restoring(old, undoing: deleted, onto: deleted)
         XCTAssertEqual(undone, old)
-    }
-
-    // R9.1: a Size slider drag is one step, not one per tick.
-    func testResizingTheCameraFoldsWhileTheSliderMoves() {
-        let old = library([chat])
-        var a = old
-        a.templates[0].camera = LayoutCamera()
-        a.templates[0].camera?.widthFraction = 0.30
-        var b = a
-        b.templates[0].camera?.widthFraction = 0.31
-        let second = LayoutEditHistory.describe(from: a, to: b, pieceName: named)
-        XCTAssertEqual(second?.name, "Resize Camera")
-        XCTAssertNotNil(second?.coalesceKey)
-        guard let step = second, let key = step.coalesceKey else { return XCTFail("no fold key") }
-        let t0 = Date(timeIntervalSince1970: 1000)
-        XCTAssertTrue(LayoutEditHistory.folds(previous: (key, t0), into: step, at: t0.addingTimeInterval(0.1)))
-    }
-
-    // R9.1: moving the camera is still its own step each time.
-    func testMovingTheCameraDoesNotFold() {
-        let old = library([chat])
-        var moved = old
-        moved.templates[0].camera = LayoutCamera()
-        moved.templates[0].camera?.rightInset = 0.2
-        XCTAssertNil(LayoutEditHistory.describe(from: old, to: moved, pieceName: named)?.coalesceKey)
     }
 
     // R9.1, R12.2: an undo can never leave no active layout: if the layout chosen since is gone, Leave my windows alone is.

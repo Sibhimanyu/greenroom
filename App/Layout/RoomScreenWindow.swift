@@ -281,7 +281,7 @@ enum RoomScreen {
     /// out, "Everyone sees this" windows in), at the display's refresh rate and size.
     private static func startOwnCapture(_ feeder: RoomFrameFeeder) {
         guard let screen = DisplayResolver.screen(forUUID: roomScreenID) else { return }
-        // A layout with a Room screen always shares its main display (LayoutTemplate.effectiveSharedSlot),
+        // The Room screen shows the main display (a workspace has no say in what is shared, layouts-builder R50),
         // so the Screen choice is not consulted: the screen shows the main display.
         let preferred = ""
         let resolved = LocalDeviceResolver.resolveCaptureDisplay(preferred: preferred).uuid

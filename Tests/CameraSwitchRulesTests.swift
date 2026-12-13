@@ -10,24 +10,10 @@ final class CameraSwitchRulesTests: XCTestCase {
         XCTAssertEqual(CameraState.off.simplified, .off)
     }
 
-    func testALayoutSavedWithOnlyTheMeetingResolvesToEveryoneAndMe() {
-        var t = LayoutTemplate(name: "Old")
-        let fallback = MeetingSetup.Values(cameraState: .onlyMe, cameraPiece: LayoutCamera(), share: ShareTarget())
-        t.cameraState = .onlyEveryone
-        XCTAssertEqual(t.setupValues(fallback: fallback).cameraState, .everyoneAndMe)
-        t.cameraState = nil
-        XCTAssertEqual(t.setupValues(fallback: fallback).cameraState, .everyoneAndMe, "the fallback is read the same way")
-        t.cameraState = .off
-        XCTAssertEqual(t.setupValues(fallback: fallback).cameraState, .off)
-    }
-
-    // The camera starts on at every launch, like auto-record.
+    // The camera starts on at every launch, like auto-record (layouts-builder R50: the saved setup, not a workspace).
     func testLaunchTurnsTheCameraOn() {
-        var lib = LayoutLibrary(templates: LayoutLibrary.starters())
-        let i = lib.templates.firstIndex { $0.starter == LayoutLibrary.leaveAlone }!
-        lib.templates[i].cameraState = .off
-        let out = LaunchDefaults.applying(to: lib, cameraAvailable: true)
-        XCTAssertEqual(out.active?.cameraState, .everyoneAndMe)
+        let saved = MeetingSetup.Values(cameraState: .off, cameraPiece: LayoutCamera(), share: ShareTarget())
+        XCTAssertEqual(LaunchDefaults.applying(to: saved, cameraAvailable: true).cameraState, .everyoneAndMe)
     }
 
     // Spec: studio-recording R30.9

@@ -19,7 +19,8 @@ import Foundation
 /// the new one's camera.
 enum ShapePreviewViewer: Hashable, CustomStringConvertible {
     case home(UUID)
-    /// Settings -> Layouts, while the camera piece is selected or Preview: Everyone is on (layouts-builder R11.3).
+    /// Was Settings -> Layouts, while the camera piece was selected. Workspaces have no camera now (layouts-builder R50),
+    /// so the app never opens it; the case stays as the second viewer the sharing rules are tested with.
     case layoutsCamera
 
     var description: String {

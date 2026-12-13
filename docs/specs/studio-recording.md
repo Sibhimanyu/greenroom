@@ -1344,7 +1344,7 @@ R31 and the "look" word of R38.1.** Swift names, file names, saved keys, the Set
 
 Owner: "Instead of having a master toggle, the UX feels weird: why don't we have it so that we can unselect that and that would resolve
 to be off? Same for the others." Applies to Home's Share (Screen) and Workspace pop-outs. **Supersedes R18.1's switch and R26.1's switch
-on Home.** Settings > Workspaces keeps its header switch (R26.7); Layouts' "Everyone sees this" keeps the Share switch (`.atStart`).
+on Home.** Settings > Workspaces keeps its header switch (R26.7); Layouts' "Everyone sees this" keeps the Share switch (`.atStart`) (**removed 2026-12-13**: Workspaces have no share control, layouts-builder R50).
 
 - R46.1. No "Share something" / "Arrange my windows" row on Home. The choice tiles carry the state: a tap on an unselected tile selects it
   (on, with that choice; "A window" opens the list and waits for a pick), a tap on the selected tile again turns it off (not sharing /

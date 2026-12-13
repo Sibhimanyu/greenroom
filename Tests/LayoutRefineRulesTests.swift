@@ -1,7 +1,7 @@
 import XCTest
 
-/// R32 to R36 (docs/specs/layouts-builder.md): the share pop-out, canvas honesty, the simple inspectors,
-/// and Home's share hint.
+/// R32 to R36 (docs/specs/layouts-builder.md): the share pop-out, the simple inspectors, and Home's share hint.
+/// The canvas marks and Preview: Everyone are gone (R50): a workspace only tiles windows.
 final class SharePopoutRulesTests: XCTestCase {
     private func sections(_ c: SharePopoutContext, _ kind: ShareTarget.Kind = .display, displays: Int = 1,
                           two: Bool = false, browsing: Bool = false, gone: Bool = false, perm: Bool = false) -> [SharePopoutRules.Section] {
@@ -29,16 +29,6 @@ final class SharePopoutRulesTests: XCTestCase {
         }
         XCTAssertTrue(sections(.atStart, .display, two: true).contains(.sharedDisplay))
         XCTAssertFalse(sections(.atStart, .display, two: false).contains(.sharedDisplay))
-    }
-
-    // R35: the camera header's readout follows the saved piece's shape, not the live camera's.
-    func testCameraReadoutUsesTheSavedShape() {
-        let circle = PieceInspectorRules.cameraReadout(shape: .circle, widthFraction: 0.24, displayWidth: 1512)
-        XCTAssertTrue(circle.hasPrefix(WebcamShape.circle.label), circle)
-        let square = PieceInspectorRules.cameraReadout(shape: .square, widthFraction: 0.24, displayWidth: 1512)
-        XCTAssertTrue(square.hasPrefix(WebcamShape.square.label), square)
-        XCTAssertEqual(PieceInspectorRules.cameraReadout(shape: .cutout, widthFraction: 0.24, displayWidth: 1512), WebcamShape.cutout.label)
-        XCTAssertEqual(PieceInspectorRules.cameraReadout(shape: .circle, widthFraction: 0.24, displayWidth: nil), WebcamShape.circle.label)
     }
 
     // R32.3
@@ -95,54 +85,6 @@ final class SharePopoutRulesTests: XCTestCase {
     }
 }
 
-final class CanvasShareRulesTests: XCTestCase {
-    private func app(_ id: String) -> LayoutPiece { LayoutPiece(kind: .app(AppPiece(bundleID: id)), rect: .full) }
-    private let chat = LayoutPiece(kind: .chat, rect: .full)
-
-    // R34.1
-    func testOneWindowTagsTheChosenAndFadesTheRest() {
-        let t = Visibility.Target.window(bundleID: "a")
-        XCTAssertEqual(CanvasShareRules.mark(piece: app("a"), target: t), .shared)
-        XCTAssertEqual(CanvasShareRules.mark(piece: app("b"), target: t), .notShared)
-        XCTAssertEqual(CanvasShareRules.mark(piece: chat, target: t), .notShared)
-        XCTAssertFalse(CanvasShareRules.fades(piece: app("a"), target: t))
-        XCTAssertTrue(CanvasShareRules.fades(piece: app("b"), target: t))
-        XCTAssertTrue(CanvasShareRules.fades(piece: chat, target: t))
-    }
-
-    // R34.1: no window chosen yet, so nothing is the shared one
-    func testOneWindowNotChosenTagsNothing() {
-        let t = Visibility.Target.window(bundleID: nil)
-        XCTAssertEqual(CanvasShareRules.mark(piece: app("a"), target: t), .notShared)
-    }
-
-    // R34.2
-    func testWhiteboardAndJustMeFadeEveryWindow() {
-        for t in [Visibility.Target.whiteboard, .justMe] {
-            for p in [app("a"), chat, LayoutPiece(kind: .meeting(fillsDisplay: false, startsHidden: false), rect: .full)] {
-                XCTAssertEqual(CanvasShareRules.mark(piece: p, target: t), .notShared)
-                XCTAssertTrue(CanvasShareRules.fades(piece: p, target: t))
-            }
-        }
-    }
-
-    // R34.3
-    func testWholeScreenHasNoTagAndNoHint() {
-        XCTAssertEqual(CanvasShareRules.mark(piece: app("a"), target: .wholeScreen), .none)
-        XCTAssertEqual(CanvasShareRules.mark(piece: chat, target: .wholeScreen), .none)
-        XCTAssertFalse(CanvasShareRules.fades(piece: chat, target: .wholeScreen))
-    }
-
-    // R34.5
-    func testTheWordsAndIcons() {
-        XCTAssertEqual(CanvasShareRules.sharedWords, "Shared")
-        XCTAssertEqual(CanvasShareRules.notSharedWords, "Not shared")
-        XCTAssertEqual(CanvasShareRules.icon(.shared), VisibilitySymbol.everyoneSees(true))
-        XCTAssertEqual(CanvasShareRules.icon(.notShared), VisibilitySymbol.everyoneSees(false))
-        XCTAssertNil(CanvasShareRules.icon(.none))
-    }
-}
-
 final class PieceInspectorRulesTests: XCTestCase {
     private let browser = AppPiece(bundleID: Visibility.builtInBrowserID)
     private let safari = AppPiece(bundleID: "com.apple.Safari")
@@ -158,12 +100,10 @@ final class PieceInspectorRulesTests: XCTestCase {
         for kind in kinds() { for slot in LayoutSlot.allCases {
             XCTAssertLessThanOrEqual(PieceInspectorRules.rows(for: kind, slot: slot).count, 2, "\(kind) \(slot)")
         } }
-        XCTAssertLessThanOrEqual(PieceInspectorRules.cameraRows.count, 2)
     }
 
     // R35.2
     func testTheRowsOfEachKind() {
-        XCTAssertEqual(PieceInspectorRules.cameraRows, [.whoSees, .shape])
         XCTAssertEqual(PieceInspectorRules.rows(for: .chat, slot: .main), [])
         XCTAssertEqual(PieceInspectorRules.rows(for: .roomScreen, slot: .second), [.showMyCamera])   // R47
         let meeting = LayoutPiece.Kind.meeting(fillsDisplay: false, startsHidden: false)
@@ -246,39 +186,5 @@ final class ShareHintRulesTests: XCTestCase {
         for k in [ShareTarget.Kind.display, .whiteboard, .nothing, .window] {
             XCTAssertLessThanOrEqual(ShareHintRules.tileLabel(kind: k, appName: "").count, ShareHintRules.maxTileChars)
         }
-    }
-}
-
-/// Preview: Everyone on a canvas that is not the shared display (R37.9): the meeting does not see
-/// that display at all, so whatever the piece rule says, nothing on it is "seen".
-final class EveryonePreviewCanvasRulesTests: XCTestCase {
-    private let meeting = LayoutPiece(kind: .meeting(fillsDisplay: false, startsHidden: false), rect: .full)
-
-    func testNotSharedDisplayDrawsItsPiecesFadedWithTheNote() {
-        let r = CanvasShareRules.everyonePreview(previewEveryone: true, showsSharedPicture: false)
-        XCTAssertEqual(r, .notShared)
-        XCTAssertTrue(r.fadesPieces)
-        XCTAssertFalse(r.showsSelection)
-        XCTAssertTrue(r.showsNote)
-        XCTAssertTrue(r.drawsEveryPiece)
-    }
-
-    func testSharedDisplayAndMyScreenAreUnchanged() {
-        for (preview, shared) in [(true, true), (false, true), (false, false)] {
-            let r = CanvasShareRules.everyonePreview(previewEveryone: preview, showsSharedPicture: shared)
-            XCTAssertEqual(r, .asDrawnToday)
-            XCTAssertFalse(r.fadesPieces)
-            XCTAssertTrue(r.showsSelection)
-            XCTAssertFalse(r.showsNote)
-        }
-    }
-
-    func testOnMyScreenEveryPieceIsDrawnWhateverTheRule() {
-        XCTAssertTrue(Visibility.everyoneSees(piece: meeting, target: .wholeScreen).isOn)
-        XCTAssertFalse(CanvasShareRules.everyonePreview(previewEveryone: false, showsSharedPicture: false).fadesPieces)
-    }
-
-    func testNoteWordsSayEveryoneNeverClass() {
-        XCTAssertEqual(CanvasShareRules.notSharedDisplayNote, "Not shared \u{00B7} everyone doesn't see this display")
     }
 }

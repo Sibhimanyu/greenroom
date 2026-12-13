@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Greenroom: use this phone as a camera</title>
+<style>
+  :root { --ink:#101828; --body:#475467; --line:#EAECF0; --soft:#F9FAFB; --brand-green:#2F6118; --brand-deep:#00401C; --accent:#5FA83C; }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin:0; background:#fff; color:var(--body); line-height:1.5; font-size:17px;
+    font-family:-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(28px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
+  main { max-width: 520px; margin: 0 auto; }
+  .eyebrow { color:var(--brand-green); font-weight:600; font-size:14px; letter-spacing:.04em; text-transform:uppercase; margin:8px 0 6px; }
+  h1 { color:var(--ink); font-size:28px; line-height:1.2; margin:0 0 10px; }
+  h2 { color:var(--ink); font-size:19px; margin:0 0 8px; }
+  p { margin:0 0 12px; }
+  .why { background:var(--soft); border:1px solid var(--line); border-radius:14px; padding:14px 16px; margin:18px 0; }
+  .why p { margin:0; }
+  ol { list-style:none; counter-reset:step; padding:0; margin:0 0 6px; }
+  ol li { counter-increment:step; position:relative; padding:0 0 14px 44px; }
+  ol li::before { content:counter(step); position:absolute; left:0; top:0; width:30px; height:30px; border-radius:50%;
+    background:var(--brand-green); color:#fff; font-weight:700; font-size:15px; display:flex; align-items:center; justify-content:center; }
+  ol li strong { color:var(--ink); display:block; }
+  .q { color:var(--ink); font-weight:600; }
+  .platform { margin: 22px 0 8px; }
+  .platform h2 { margin-bottom:12px; }
+  .platform.mine h2::after { content:" (this phone)"; color:var(--brand-green); font-weight:600; font-size:15px; }
+  .go { display:block; width:100%; text-align:center; text-decoration:none; background:var(--brand-green); color:#fff;
+    font-size:20px; font-weight:700; padding:18px 20px; border-radius:14px; margin-top:22px; }
+  .go:active { background:var(--brand-deep); }
+  .err { border:1px solid #D0D5DD; border-radius:14px; padding:18px; color:var(--ink); font-size:19px; font-weight:600; }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div id="ok" hidden>
+    <div class="eyebrow">Greenroom</div>
+    <h1>Use this phone as a camera</h1>
+    <p>On the next screen your phone will warn you about the connection. That is expected the first time. Here is what to tap.</p>
+
+    <div class="platform" id="ios">
+      <h2>iPhone or iPad (Safari)</h2>
+      <ol>
+        <li><strong>You see a warning</strong>It says <span class="q">“This Connection Is Not Private”</span>. Tap <span class="q">Show Details</span>.</li>
+        <li><strong>Open the details</strong>Tap the link <span class="q">“visit this website”</span>.</li>
+        <li><strong>Confirm</strong>Tap <span class="q">Visit Website</span>. Then tap Start camera.</li>
+      </ol>
+    </div>
+
+    <div class="platform" id="android">
+      <h2>Android (Chrome)</h2>
+      <ol>
+        <li><strong>You see a warning</strong>It says <span class="q">“Your connection is not private”</span>. Tap <span class="q">Advanced</span>.</li>
+        <li><strong>Open the details</strong>Look for the line at the bottom of the page.</li>
+        <li><strong>Confirm</strong>Tap <span class="q">Proceed to … (unsafe)</span>. Then tap Start camera.</li>
+      </ol>
+    </div>
+
+    <div class="why"><p>Why? The Mac makes its own security certificate, so your phone does not recognise it. The video never leaves your wifi.</p></div>
+
+    <a class="go" id="go" href="#">Continue</a>
+  </div>
+
+  <div id="bad" class="err" hidden>Scan the QR code on the Mac again.</div>
+</main>
+<script>
+(function () {
+  var p = new URLSearchParams(location.search);
+  var k = p.get("k"), s = p.get("s");
+  var okPort = s && /^\d{1,5}$/.test(s);
+  if (!k || !okPort) { document.getElementById("bad").hidden = false; return; }
+  document.getElementById("ok").hidden = false;
+  // Same host the phone used to reach this page, on the https port.
+  document.getElementById("go").href = "https://" + location.hostname + ":" + s + "/cam?k=" + encodeURIComponent(k);
+  var ua = navigator.userAgent || "";
+  var isAndroid = /Android/i.test(ua);
+  var isApple = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  var ios = document.getElementById("ios"), and = document.getElementById("android");
+  if (isApple) { and.hidden = true; ios.classList.add("mine"); }
+  else if (isAndroid) { ios.hidden = true; and.classList.add("mine"); }
+})();
+</script>
+</body>
+</html>

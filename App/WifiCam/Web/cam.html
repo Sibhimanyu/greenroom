@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0F0C">
+<title>Greenroom phone camera</title>
+<link rel="stylesheet" href="/cam.css">
+</head>
+<body>
+<main id="app">
+  <section id="start" class="screen start">
+    <div class="eyebrow">Greenroom</div>
+    <h1>Use this phone as a camera</h1>
+    <p class="lead">The picture goes to the Mac over your wifi. Nothing is sent to the internet.</p>
+    <button id="startBtn" class="big" type="button">Start camera</button>
+    <p id="error" class="error" role="alert" hidden></p>
+  </section>
+
+  <section id="live" class="screen live" hidden>
+    <video id="preview" playsinline muted autoplay></video>
+    <header class="top">
+      <div id="pill" class="pill" data-state="connecting"><span class="dot"></span><span id="pillText">Connecting…</span></div>
+    </header>
+    <div id="notice" class="notice" hidden>
+      <span id="noticeText"></span>
+      <button id="noticeBtn" type="button" hidden></button>
+    </div>
+    <footer class="bar">
+      <button id="flipBtn" class="ctl" type="button" aria-label="Switch camera">Back</button>
+      <div class="seg" role="group" aria-label="Quality">
+        <button id="q720" type="button" aria-pressed="false">720p</button>
+        <button id="q1080" type="button" aria-pressed="true">1080p</button>
+      </div>
+      <button id="stopBtn" class="ctl stop" type="button" aria-label="Stop camera">Stop</button>
+    </footer>
+  </section>
+</main>
+<script src="/cam.js"></script>
+</body>
+</html>

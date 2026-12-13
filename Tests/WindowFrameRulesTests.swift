@@ -226,4 +226,54 @@ final class PreviewToggleFrameTests: XCTestCase {
         XCTAssertFalse(WindowFrameRules.keepsUserSize(fullScreen: false, zoomed: true, onPage: false, returningHome: false))
         XCTAssertFalse(WindowFrameRules.keepsUserSize(fullScreen: false, zoomed: false, onPage: false, returningHome: false))
     }
+
+    // MARK: Home is never narrower than its content (R25.7)
+
+    func testRequiredWidthIsContentsOrTheScreens() {
+        XCTAssertEqual(WindowFrameRules.requiredHomeWidth(content: 820, visible: screen), 820)
+        // A small screen: the window cannot be wider than it, and the card shrinks to fit instead.
+        XCTAssertEqual(WindowFrameRules.requiredHomeWidth(content: 820, visible: NSRect(x: 0, y: 0, width: 700, height: 500)), 700)
+        XCTAssertEqual(WindowFrameRules.requiredHomeWidth(content: 820, visible: nil), 820)
+    }
+
+    func testARestoredNarrowHomeNeedsWidening() {
+        let narrow = NSRect(x: 300, y: 300, width: 592, height: 400)
+        XCTAssertTrue(WindowFrameRules.homeNeedsFix(narrow, requiredWidth: 820, visibleFrames: [screen]))
+        XCTAssertFalse(WindowFrameRules.homeNeedsFix(NSRect(x: 300, y: 300, width: 820, height: 400), requiredWidth: 820, visibleFrames: [screen]))
+        // Sub-point differences are not a fault.
+        XCTAssertFalse(WindowFrameRules.homeNeedsFix(NSRect(x: 300, y: 300, width: 819.6, height: 400), requiredWidth: 820, visibleFrames: [screen]))
+    }
+
+    func testAHomeOnNoScreenNeedsFixEvenAtTheRightWidth() {
+        // The display it was on was unplugged since the last run.
+        let gone = NSRect(x: 3000, y: 300, width: 820, height: 400)
+        XCTAssertTrue(WindowFrameRules.homeNeedsFix(gone, requiredWidth: 820, visibleFrames: [screen]))
+        // Nothing known about the screens: leave it alone.
+        XCTAssertFalse(WindowFrameRules.homeNeedsFix(gone, requiredWidth: 820, visibleFrames: []))
+    }
+
+    func testWideningKeepsTheLeftEdgeAndTopAndStaysOnTheScreen() {
+        let narrow = NSRect(x: 300, y: 300, width: 592, height: 400)
+        let f = WindowFrameRules.fixedHomeFrame(narrow, requiredWidth: 820, visibleFrames: [screen])
+        XCTAssertEqual(f.width, 820)
+        XCTAssertEqual(f.minX, 300)
+        XCTAssertEqual(f.maxY, narrow.maxY)
+        XCTAssertEqual(f.height, 400)
+        // Near the right edge it is moved left by the overflow only.
+        let right = NSRect(x: 1500, y: 300, width: 592, height: 400)
+        let g = WindowFrameRules.fixedHomeFrame(right, requiredWidth: 820, visibleFrames: [screen])
+        XCTAssertEqual(g.maxX, screen.maxX)
+        XCTAssertEqual(g.width, 820)
+    }
+
+    func testAHomeOnAGoneDisplayComesBackToTheNearestScreen() {
+        let gone = NSRect(x: 3000, y: 300, width: 820, height: 400)
+        let f = WindowFrameRules.fixedHomeFrame(gone, requiredWidth: 820, visibleFrames: [screen])
+        XCTAssertTrue(screen.contains(f))
+    }
+
+    func testFirstLaunchWithNoSavedFrameIsLeftAlone() {
+        let opened = NSRect(x: 546, y: 340, width: 820, height: 400)
+        XCTAssertFalse(WindowFrameRules.homeNeedsFix(opened, requiredWidth: 820, visibleFrames: [screen]))
+    }
 }

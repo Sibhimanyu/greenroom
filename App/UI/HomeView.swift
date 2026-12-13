@@ -157,8 +157,11 @@ struct HomeView: View {
                     if previewMounted {
                         // Level with the logo at the top and the Start button
                         // at the bottom (the column's height is the card's).
+                        // At most its natural width; in a tighter window it takes what is left beside
+                        // the column and the picture scales down inside it (R25.7), never past the edge.
                         pictureCard
-                            .frame(width: Self.cardWidth(aspect: pictureAspect))
+                            .frame(minWidth: 0, maxWidth: Self.cardWidth(aspect: pictureAspect))
+                            .layoutPriority(1)
                             .transition(.opacity)
                     }
                 }

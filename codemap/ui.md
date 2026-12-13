@@ -14,7 +14,7 @@ Everything the person sees outside a live meeting's video windows lives in `App/
 | UI/PageChrome.swift | Back button (Cmd-[) + subtitle on pages | `PageBack`, `.pageToolbar` |
 | UI/SidebarRules.swift | Sidebar visibility/width; Home toolbar min-width arithmetic | `SidebarRules`, `HomeToolbarRules` |
 | UI/WindowFrost.swift | Frosted window backdrop (only-you-see-this); the solid sheet it fades in is `SolidSheet` (UI/SolidSheet.swift, AppKit only, re-resolves its colour on light/dark, R38) | `WindowFrost`, `FrostedWindow`, `SolidSheet` |
-| UI/WindowFrameRules.swift | Window frame maths | `WindowFrameRules` |
+| UI/WindowFrameRules.swift | Window frame maths, Home width floor and restored-frame fix (R25.7) | `WindowFrameRules` |
 | UI/LaunchSplash.swift | Launch logo animation over frosted window | `LaunchSplashCover`, `SplashMarkView` |
 | UI/SessionFinishedCard.swift | Overlay after a meeting/take ends (Watch, Edit, Upload to YouTube… opens the upload sheet) | `SessionFinishedCard` |
 | UI/YouTubeGuideStep.swift | The setup guide's YouTube step, "Share recordings on YouTube" (owner, 2026-11-26), in the Zoom step's card language: card 1 "Your YouTube account" (the shared `YouTubeAppChoiceRow`; Greenroom's: Sign in with Google or the account; own: Open Google Cloud + numbered steps, Client ID / Secret, then Sign in; the only place those fields live), card 2 "After each recording" (Ask / Upload automatically / Do nothing, one line, Made for Kids and the §9.1 line when Upload automatically), one Studio footnote. One card open at a time; states and words from `YouTubeGuideFlowRules`; Settings' Set up… lands on card 1's own-app part via `youtubeGuideSpot` | `YouTubeGuideStep` (plain values, rendered by `scripts/render/youtube-guide.sh`) |

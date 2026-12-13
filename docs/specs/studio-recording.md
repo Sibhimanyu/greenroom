@@ -676,6 +676,15 @@ Owner: the preview header gets a small switch so Home can show what the MEETING 
   (`ProgramCompositor.overlayPreviewFrame`), after moderation exactly as the recording would (approve-first holds, hidden, filter),
   and no chip. Pure and tested: `OverlayDemoRules`, `OverlayPreviewSource` (`OverlayDemoRulesTests`). Render: `scripts/render/preview-modes.sh`
   (`recording-my-stage-chat*.png`, `*-live-comments*.png`, `*-reactions-only.png`, sample data only).
+- R25.7. Home's window is never narrower than its content (owner, 2026-12-13: after a relaunch the preview card and the mic bar ran
+  past the right edge, corners cut). (a) Whatever the window's frame came from (restored from an older run, a resize that did not
+  finish, a display unplugged), Home checks it once the window has stopped moving (launch +0.4 s and +1.2 s, every resize, every
+  screen change): narrower than `floorWidth` (the card shown or hidden), or on no screen, and it is widened to it, the top-left
+  kept, then moved onto a screen (`WindowFrameRules.homeNeedsFix` / `fixedHomeFrame`). Never wider than the screen
+  (`requiredHomeWidth`). Pages, full screen and a zoomed window are left to their own rules. A first launch with no saved frame
+  is already the right width and untouched. (b) The card is at most its natural width and takes what is left beside the column in a
+  tight window (`layoutPriority`), the picture scaling down inside it, so it can never overflow. Tests: `WindowFrameRulesTests`.
+  Root cause not reproduced live; see the commit message.
 
 Status (2026-12-13, P23): built, check.sh green; renders `.context/preview-modes/`; not tried live (the plain camera and the
 screen pictures need a running preview with a camera). The camera drag and the outlines now live under Recording / My stage.

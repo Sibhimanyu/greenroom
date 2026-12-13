@@ -66,7 +66,7 @@ extension CoordinatorController {
 
     // MARK: Choices (any time, mid-meeting and mid-take, R12.4)
 
-    /// `transition` is the switcher's choice (R34.4: Cut is instant, Fade is 0.5 s); nil is every other change (the
+    /// `transition` is the switcher's choice (R35.4: Cut is instant, Fade is 0.5 s); nil is every other change (the
     /// share ended, a saved design, the starting shot), which keeps the 0.3 s fade the Fades switch turns off.
     func setShot(_ next: Shot, reason: String? = nil, transition: SwitcherTransition? = nil) {
         pendingShotReason = reason.map { (next, $0) }

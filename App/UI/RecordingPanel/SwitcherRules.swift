@@ -2,7 +2,7 @@
 //  SwitcherRules.swift
 //  Greenroom
 //
-//  The pure model behind the Studio panel as a switcher (docs/specs/studio-recording.md, R34): a shot is lined
+//  The pure model behind the Studio panel as a switcher (docs/specs/studio-recording.md, R35): a shot is lined
 //  up in Next, then cut or faded onto the recording; a hot cut skips the line-up; Back returns to the shot before;
 //  Auto follows the active speaker and a manual cut pauses it; when someone starts sharing their shot is lined
 //  up (never cut); when the lined-up shot loses its source Next clears with a one-line reason. Foundation only
@@ -14,7 +14,7 @@
 
 import Foundation
 
-/// How a change reaches the recording: instantly, or as the 0.5 s cross-fade (R34.4).
+/// How a change reaches the recording: instantly, or as the 0.5 s cross-fade (R35.4).
 enum SwitcherTransition: Equatable {
     case cut
     case fade
@@ -26,7 +26,7 @@ struct SwitcherCut: Equatable {
     var transition: SwitcherTransition
 }
 
-/// R34.5: Auto follows the active speaker. Off by default (R12.2: a host who never opens the panel gets exactly
+/// R35.5: Auto follows the active speaker. Off by default (R12.2: a host who never opens the panel gets exactly
 /// today's recording); a manual cut to anything but Active speaker pauses it.
 enum AutoMode: Equatable {
     case off
@@ -47,7 +47,7 @@ struct SwitcherState: Equatable {
     /// The lined-up shot, as it was when it was clicked (the cut uses the tile's own shot, so a corner change
     /// that happened since still applies).
     var next: Shot?
-    /// People in `next` whose camera was on when it was lined up (R34.9: a camera that goes off clears Next),
+    /// People in `next` whose camera was on when it was lined up (R35.9: a camera that goes off clears Next),
     /// and every name in it, kept for the reason line after the person has left the roster.
     var nextCameras: Set<UInt32> = []
     var nextNames: [UInt32: String] = [:]
@@ -63,16 +63,16 @@ struct SwitcherState: Equatable {
 
 enum SwitcherRules {
 
-    /// R34.4: the Fade button's cross-fade.
+    /// R35.4: the Fade button's cross-fade.
     static let fadeSeconds: TimeInterval = 0.5
-    /// R34.6: the "started sharing" banner and the one-line notices fade after this long.
+    /// R35.6: the "started sharing" banner and the one-line notices fade after this long.
     static let noticeSeconds: TimeInterval = 8
-    /// R34.3: how many cuts Back can walk through.
+    /// R35.3: how many cuts Back can walk through.
     static let historyLimit = 8
 
     private static func same(_ a: Shot, _ b: Shot) -> Bool { ShotTileRules.sameShot(a, b) }
 
-    // MARK: Lining up (R34.2)
+    // MARK: Lining up (R35.2)
 
     /// A click or a number key: the shot goes to Next; the shot already in Next comes out (un-queue); the shot on
     /// the recording is never lined up (there is nothing to change).
@@ -102,7 +102,7 @@ enum SwitcherRules {
         s.nextNames = [:]
     }
 
-    // MARK: Cutting (R34.2, R34.4)
+    // MARK: Cutting (R35.2, R35.4)
 
     /// Return (cut) or F (fade): Next goes on air. `queued` is the shot of the tile that stands for Next right now.
     /// Nothing lined up: nothing happens (the buttons are disabled then).
@@ -142,7 +142,7 @@ enum SwitcherRules {
     }
 
     /// The state after `shot` goes on air from `live`: the old shot is remembered, any banner is spent, and a
-    /// manual cut away from Active speaker pauses Auto (R34.5).
+    /// manual cut away from Active speaker pauses Auto (R35.5).
     private static func commit(_ shot: Shot, _ transition: SwitcherTransition, in state: SwitcherState, live: Shot,
                                now: TimeInterval) -> SwitcherState {
         var out = state
@@ -161,7 +161,7 @@ enum SwitcherRules {
         }
     }
 
-    // MARK: Auto (R34.5)
+    // MARK: Auto (R35.5)
 
     /// The Auto button: off to on cuts to Active speaker (a fade, it is a change of mind, not a hot moment);
     /// on or paused to off changes nothing on the recording.
@@ -193,7 +193,7 @@ enum SwitcherRules {
         return out
     }
 
-    // MARK: Someone starts sharing (R34.6)
+    // MARK: Someone starts sharing (R35.6)
 
     /// The panel looks at who shares (`sharer`: another person's share, nil when none or only the owner's own).
     /// A new sharer lines their Share + camera shot up in Next with a green banner, never a cut; Next already
@@ -246,7 +246,7 @@ enum SwitcherRules {
         return programChanged(to: shot, in: out)
     }
 
-    // MARK: Time and the grid changing (R34.7, R34.9)
+    // MARK: Time and the grid changing (R35.7, R35.9)
 
     /// Notices fade away after their time.
     static func expire(_ state: SwitcherState, now: TimeInterval) -> SwitcherState {
@@ -291,10 +291,10 @@ enum SwitcherRules {
 
     // MARK: The meeting ends
 
-    /// R34.10: nothing of one meeting is lined up in the next.
+    /// R35.10: nothing of one meeting is lined up in the next.
     static let fresh = SwitcherState()
 
-    // MARK: The wording the panel and VoiceOver share (R34.12)
+    // MARK: The wording the panel and VoiceOver share (R35.12)
 
     /// "Cut ⏎": the button's label, and what the cut button tells VoiceOver.
     static func cutHint(nextLabel: String?) -> String {
@@ -303,7 +303,7 @@ enum SwitcherRules {
     }
 
     /// The Recording monitor's label: red "Recording" while a take rolls, amber "Paused", neutral "Recording
-    /// starts on" before one (R34.11).
+    /// starts on" before one (R35.11).
     enum MonitorLabel: Equatable { case recording, paused, startsOn, saving }
 
     static func monitorLabel(recording: Bool, paused: Bool, saving: Bool) -> MonitorLabel {
@@ -347,7 +347,7 @@ enum SwitcherRules {
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
     }
 
-    // MARK: Layout (R34.13)
+    // MARK: Layout (R35.13)
 
     /// Under this width the two monitors stack, Recording on top.
     static let stackBelow: CGFloat = 380

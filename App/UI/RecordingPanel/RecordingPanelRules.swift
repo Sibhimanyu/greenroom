@@ -22,7 +22,7 @@ struct PanelPerson: Equatable, Identifiable {
 enum RecordingPanelRules {
 
     /// R21: under the overlay choices.
-    static let approveCaption = "New chat waits in the Chat strip until you press Show. Off: it shows as it arrives."
+    static let approveCaption = "New chat waits in the Studio panel until you press Show. Off: it shows as it arrives."
     static let filterCaption = "Messages with an offensive word or one of yours are held back, never shown unless you choose."
     /// R29.4: the meeting never sees the program, so the caption no longer says it might.
     static let overlayCaption = "Only messages to everyone appear, never private ones. They are on the recording only."
@@ -40,6 +40,11 @@ enum RecordingPanelRules {
     static func sideGridMinHeight(tileHeight: CGFloat, gap: CGFloat) -> CGFloat { 2 * tileHeight + gap }
     static let chatListMinHeight: CGFloat = 72
 
+
+    /// R35.13: the Meeting window's Studio column (the other panels keep `MeetingWindowLayout.sidePanelWidth`).
+    static let sideColumnWidth: CGFloat = 400
+    /// R35.13: the Bar's floating panel is this tall unless the screen is not (R30.17).
+    static let floatingPanelHeight: CGFloat = 780
 
     // MARK: Where it lives (R14.6)
 
@@ -119,7 +124,7 @@ enum RecordingPanelRules {
         return n
     }
 
-    /// What a key press does in the panel (R34.2): the same set in the side panel, the popped-out window and the
+    /// What a key press does in the panel (R35.2): the same set in the side panel, the popped-out window and the
     /// floating panel. Supersedes R20.3 (a number cuts) and R22.2 (Return and Delete moderate chat): chat has its
     /// Show and Skip buttons, the keys belong to the switcher.
     enum PanelKey: Equatable {
@@ -169,7 +174,7 @@ enum RecordingPanelRules {
         }
     }
 
-    /// The key map overlay's rows (R34.2), the same words the buttons use.
+    /// The key map overlay's rows (R35.2), the same words the buttons use.
     static let keyMap: [(keys: String, does: String)] = [
         ("1 \u{2013} 9", "Line a shot up in Next"),
         ("\u{21E7} 1 \u{2013} 9", "Cut straight to a shot"),

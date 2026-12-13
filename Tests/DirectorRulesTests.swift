@@ -245,7 +245,7 @@ final class DirectorRulesTests: XCTestCase {
     }
 
     func testFadeButtonIsHalfASecond() {
-        // Spec: studio-recording R34.4
+        // Spec: studio-recording R35.4
         XCTAssertEqual(SwitcherRules.fadeSeconds, 0.5)
         XCTAssertEqual(ShotFade.mix(cutAt: 10, now: 10.25, fadesOn: true, duration: 0.5), 0.5, accuracy: 0.0001)
         XCTAssertEqual(ShotFade.mix(cutAt: 10, now: 10.5, fadesOn: true, duration: 0.5), 1, accuracy: 0.0001)

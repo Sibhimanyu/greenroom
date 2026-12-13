@@ -132,7 +132,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     // MARK: Controls (any thread)
 
     /// The live shot. `fadeSeconds` nil is a hard cut (the very next frame is the new shot); a number is a cross-fade
-    /// of that length (R34.4: 0.5 s for the Fade button, `DirectorRules.fadeSeconds` for the rest, R13.4). Either way
+    /// of that length (R35.4: 0.5 s for the Fade button, `DirectorRules.fadeSeconds` for the rest, R13.4). Either way
     /// every frame is a whole picture: the fade mixes two complete pictures, never a half-drawn one.
     func setShot(_ next: Shot, fadeSeconds: TimeInterval? = DirectorRules.fadeSeconds) {
         let now = ProcessInfo.processInfo.systemUptime

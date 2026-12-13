@@ -285,6 +285,7 @@ struct MeetingToolbarBar: View {
             cell(symbol: "film.stack", caption: "Studio", on: state.shotsOpen,
                  badge: state.overlayWaiting > 0 ? (state.overlayWaiting > 9 ? "9+" : "\(state.overlayWaiting)") : nil,
                  symbolBadge: state.overlayLine == nil ? nil : "bubble.left.fill", badgeFilled: true,
+                 recordDot: state.recording && !state.recordingPaused,   // R35.8: the tally
                  help: state.overlayLine.map { "\(base). \($0)" } ?? base,
                  value: state.overlayLine, action: actions.toggleShots)
         }

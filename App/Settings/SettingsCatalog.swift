@@ -197,6 +197,7 @@ enum SettingsCatalog {
         excluded("setupFailedProof", .unset, "Which permissions the setup guide last found allowed but not working on this Mac; each Mac proves its own."),
         excluded("setupScreenReopened", .bool(false), "Whether this Mac already reopened Greenroom for Screen Recording; per Mac."),
         excluded("watchPlayerVolume", .unset, "Per Mac listening level."),
+        excluded("studio.onRecordingOpen", .bool(true), "Whether the Studio panel's \"On the recording\" section is folded open; view state of this Mac."),
         excluded("sessionsShow", .unset, "View state of this Mac's Sessions page."),
         excluded("sessionsSort", .unset, "View state of this Mac's Sessions page."),
         excluded("sessionsNeed", .unset, "View state of this Mac's Sessions page."),

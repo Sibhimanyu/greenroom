@@ -121,11 +121,17 @@ enum SidePanelRules {
 
     // MARK: The window's size and place (R4)
 
+    /// The column the Meeting window gives a docked panel: Studio is wider (R35.13: two monitors side by side need
+    /// 400), the rest keep the standard 320.
+    static func columnWidth(_ panel: MeetingSidePanel) -> CGFloat {
+        panel == .shots ? RecordingPanelRules.sideColumnWidth : 320
+    }
+
     static func defaultSize(_ panel: MeetingSidePanel) -> CGSize {
         switch panel {
         case .chat: return CGSize(width: 360, height: 520)
         case .people: return CGSize(width: 340, height: 520)
-        case .shots: return CGSize(width: 360, height: 640)
+        case .shots: return CGSize(width: 400, height: 760)
         case .notes: return CGSize(width: 360, height: 420)
         }
     }
@@ -136,7 +142,7 @@ enum SidePanelRules {
         switch panel {
         case .chat: return CGSize(width: 300, height: 300)
         case .people: return CGSize(width: 260, height: 260)
-        case .shots: return CGSize(width: 320, height: 420)
+        case .shots: return CGSize(width: 340, height: 480)
         case .notes: return CGSize(width: 280, height: 220)
         }
     }

@@ -31,7 +31,8 @@ extension MeetingRootView {
         // Below narrowWidth the panel covers the stage's right edge instead of
         // taking a column off it, and the stage keeps its full width.
         let regions = MeetingWindowLayout.regions(size: bounds.size, topBar: barHeight, toolbar: toolbarHeight,
-                                                  slotForm: hoverChrome, panelOpen: panel != nil)
+                                                  slotForm: hoverChrome, panelOpen: panel != nil,
+                                                  panelWidth: panel.map { SidePanelRules.columnWidth($0) } ?? MeetingWindowLayout.sidePanelWidth)
         let stage = regions.stage
         let clearRight = regions.clearRight      // left of the panel
 

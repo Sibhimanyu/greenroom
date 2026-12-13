@@ -1,6 +1,6 @@
 import XCTest
 
-// Spec: studio-recording R34, the Studio panel as a switcher: Next and Recording, cut, fade, back, Auto,
+// Spec: studio-recording R35, the Studio panel as a switcher: Next and Recording, cut, fade, back, Auto,
 // the smart queue and what clears Next.
 final class SwitcherRulesTests: XCTestCase {
     private typealias R = SwitcherRules
@@ -16,7 +16,7 @@ final class SwitcherRulesTests: XCTestCase {
 
     // MARK: Lining up
 
-    // Spec: studio-recording R34.2
+    // Spec: studio-recording R35.2
     func testClickingAShotLinesItUpAndClickingItAgainTakesItOut() {
         var s = R.lineUp(.onePerson(10), in: SwitcherState(), live: .myStage)
         XCTAssertEqual(s.next, .onePerson(10))
@@ -26,7 +26,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertNil(s.next, "the tile already in Next un-queues it")
     }
 
-    // Spec: studio-recording R34.2
+    // Spec: studio-recording R35.2
     func testTheShotOnAirIsNeverLinedUp() {
         let s = R.lineUp(.myStage, in: SwitcherState(), live: .myStage)
         XCTAssertNil(s.next)
@@ -34,7 +34,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(kept.next, .everyone, "clicking the live tile leaves what is lined up")
     }
 
-    // Spec: studio-recording R34.2
+    // Spec: studio-recording R35.2
     func testALinedUpShotRemembersWhoAndWhichCamerasWereOn() {
         let s = R.lineUp(.sideBySide(10, 11), in: SwitcherState(), live: .myStage, names: [10: "Ana", 11: "Ben"], camerasOn: [10, 99])
         XCTAssertEqual(s.nextCameras, [10], "only the people in the shot")
@@ -43,7 +43,7 @@ final class SwitcherRulesTests: XCTestCase {
 
     // MARK: Cut and fade
 
-    // Spec: studio-recording R34.2
+    // Spec: studio-recording R35.2
     func testReturnCutsNextOntoTheRecordingAndEmptiesNext() {
         let r = R.take(.cut, queued: .onePerson(10), in: state(next: .onePerson(10)), live: .myStage, now: 5)
         XCTAssertEqual(r.cut, SwitcherCut(shot: .onePerson(10), transition: .cut))
@@ -51,27 +51,27 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(r.state.back, [.myStage])
     }
 
-    // Spec: studio-recording R34.2
+    // Spec: studio-recording R35.2
     func testCutWithNothingLinedUpDoesNothing() {
         let r = R.take(.cut, queued: nil, in: SwitcherState(), live: .myStage, now: 5)
         XCTAssertNil(r.cut)
         XCTAssertEqual(r.state, SwitcherState())
     }
 
-    // Spec: studio-recording R34.4
+    // Spec: studio-recording R35.4
     func testFadeIsTheSameWithTheCrossFade() {
         let r = R.take(.fade, queued: .everyone, in: state(next: .everyone), live: .myStage, now: 5)
         XCTAssertEqual(r.cut, SwitcherCut(shot: .everyone, transition: .fade))
     }
 
-    // Spec: studio-recording R34.2
+    // Spec: studio-recording R35.2
     func testNextThatIsAlreadyOnAirJustClears() {
         let r = R.take(.cut, queued: .myStage, in: state(next: .myStage), live: .myStage, now: 5)
         XCTAssertNil(r.cut)
         XCTAssertNil(r.state.next)
     }
 
-    // Spec: studio-recording R34.2
+    // Spec: studio-recording R35.2
     func testAHotCutSkipsNextAndKeepsWhatIsLinedUp() {
         let r = R.hotCut(to: .everyone, in: state(next: .onePerson(10)), live: .myStage, now: 5)
         XCTAssertEqual(r.cut, SwitcherCut(shot: .everyone, transition: .cut))
@@ -83,7 +83,7 @@ final class SwitcherRulesTests: XCTestCase {
 
     // MARK: Back
 
-    // Spec: studio-recording R34.3
+    // Spec: studio-recording R35.3
     func testBackReturnsToTheShotBeforeAsAHotCut() {
         let a = R.take(.cut, queued: .everyone, in: state(next: .everyone), live: .myStage, now: 1)
         let b = R.goBack(in: a.state, live: .everyone, available: { $0 }, now: 2)
@@ -91,7 +91,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertTrue(b.state.back.isEmpty)
     }
 
-    // Spec: studio-recording R34.3
+    // Spec: studio-recording R35.3
     func testBackWalksFurtherAndStopsWhenThereIsNothing() {
         var s = state(back: [.myStage, .everyone])
         let first = R.goBack(in: s, live: .onePerson(10), available: { $0 }, now: 1)
@@ -103,14 +103,14 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertNil(third.cut)
     }
 
-    // Spec: studio-recording R34.3
+    // Spec: studio-recording R35.3
     func testBackSkipsShotsThatAreGoneAndTheOneOnAir() {
         let s = state(back: [.myStage, .onePerson(99), .everyone])
         let r = R.goBack(in: s, live: .everyone, available: { shot in shot == .onePerson(99) ? nil : shot }, now: 1)
         XCTAssertEqual(r.cut?.shot, .myStage, "Everyone is on air and 99 left")
     }
 
-    // Spec: studio-recording R34.3
+    // Spec: studio-recording R35.3
     func testBackKeepsAtMostEightCutsAndNoRepeats() {
         var s = SwitcherState()
         var live = Shot.onePerson(1)
@@ -125,12 +125,12 @@ final class SwitcherRulesTests: XCTestCase {
 
     // MARK: Auto
 
-    // Spec: studio-recording R34.5
+    // Spec: studio-recording R35.5
     func testAutoStartsOffSoTheDefaultRecordingIsTodays() {
         XCTAssertEqual(SwitcherState().auto, .off)
     }
 
-    // Spec: studio-recording R34.5
+    // Spec: studio-recording R35.5
     func testTurningAutoOnCutsToActiveSpeakerWithAFade() {
         let r = R.toggleAuto(in: SwitcherState(), live: .myStage, now: 1)
         XCTAssertEqual(r.state.auto, .on)
@@ -143,7 +143,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertNil(off.cut)
     }
 
-    // Spec: studio-recording R34.5
+    // Spec: studio-recording R35.5
     func testAManualCutAwayFromActiveSpeakerPausesAuto() {
         let r = R.take(.cut, queued: .everyone, in: state(next: .everyone, auto: .on), live: .activeSpeaker, now: 1)
         XCTAssertEqual(r.state.auto, .paused)
@@ -151,7 +151,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(hot.state.auto, .paused)
     }
 
-    // Spec: studio-recording R34.5
+    // Spec: studio-recording R35.5
     func testAutoOffStaysOffAndACutToActiveSpeakerKeepsItOn() {
         XCTAssertEqual(R.hotCut(to: .everyone, in: state(auto: .off), live: .activeSpeaker, now: 1).state.auto, .off)
         XCTAssertEqual(R.hotCut(to: .activeSpeaker, in: state(auto: .on), live: .everyone, now: 1).state.auto, .on)
@@ -159,7 +159,7 @@ final class SwitcherRulesTests: XCTestCase {
                        "a manual cut to what Auto shows resumes it")
     }
 
-    // Spec: studio-recording R34.5
+    // Spec: studio-recording R35.5
     func testResumeCutsBackToActiveSpeakerNeverByItself() {
         let paused = state(auto: .paused)
         let r = R.resume(in: paused, live: .everyone, now: 12)
@@ -169,7 +169,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(R.expire(paused, now: 1_000).auto, .paused)
     }
 
-    // Spec: studio-recording R34.5
+    // Spec: studio-recording R35.5
     func testAShotThatFollowsTheSpeakerIsWhatAutoShows() {
         XCTAssertEqual(R.programChanged(to: .everyone, in: state(auto: .on)).auto, .paused)
         XCTAssertEqual(R.programChanged(to: .activeSpeaker, in: state(auto: .paused)).auto, .on)
@@ -178,7 +178,7 @@ final class SwitcherRulesTests: XCTestCase {
 
     // MARK: Someone starts sharing
 
-    // Spec: studio-recording R34.6
+    // Spec: studio-recording R35.6
     func testASharerLinesTheirShotUpWithABannerAndNeverCuts() {
         let s = R.observeShare(sharer: 10, name: "Ana", shot: share, in: SwitcherState(), live: .myStage, now: 100)
         XCTAssertEqual(s.next, share)
@@ -188,7 +188,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(s.knownSharer, 10)
     }
 
-    // Spec: studio-recording R34.6
+    // Spec: studio-recording R35.6
     func testTheBannerComesOnceNotEveryLook() {
         var s = R.observeShare(sharer: 10, name: "Ana", shot: share, in: SwitcherState(), live: .myStage, now: 100)
         s = R.expire(s, now: 109)
@@ -197,14 +197,14 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertNil(s.notice, "the same share is not news again")
     }
 
-    // Spec: studio-recording R34.6
+    // Spec: studio-recording R35.6
     func testSomethingAlreadyLinedUpIsNotTakenOver() {
         let s = R.observeShare(sharer: 10, name: "Ana", shot: share, in: state(next: .everyone), live: .myStage, now: 100)
         XCTAssertEqual(s.next, .everyone)
         XCTAssertEqual(s.notice?.text, "Ana started sharing \u{00B7} S to line it up")
     }
 
-    // Spec: studio-recording R34.6
+    // Spec: studio-recording R35.6
     func testNoBannerWhenTheRecordingIsAlreadyOnAShare() {
         let s = R.observeShare(sharer: 10, name: "Ana", shot: share, in: SwitcherState(), live: share, now: 100)
         XCTAssertNil(s.next)
@@ -212,7 +212,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(s.knownSharer, 10)
     }
 
-    // Spec: studio-recording R34.6
+    // Spec: studio-recording R35.6
     func testTheShareEndingClearsItsBanner() {
         var s = R.observeShare(sharer: 10, name: "Ana", shot: share, in: SwitcherState(), live: .myStage, now: 100)
         s = R.observeShare(sharer: nil, name: nil, shot: nil, in: s, live: .myStage, now: 103)
@@ -221,7 +221,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(s.sharerName, "Ana", "kept to say who stopped")
     }
 
-    // Spec: studio-recording R34.6
+    // Spec: studio-recording R35.6
     func testSLinesTheSharerUpAndTwiceCuts() {
         let first = R.sharerKey(sharerShot: share, in: SwitcherState(), live: .myStage, now: 1)
         XCTAssertEqual(first.state.next, share)
@@ -232,7 +232,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertNil(R.sharerKey(sharerShot: nil, in: SwitcherState(), live: .myStage, now: 1).cut, "no share: the key does nothing")
     }
 
-    // Spec: studio-recording R34.7
+    // Spec: studio-recording R35.7
     func testWhenALiveShareEndsTheLineSaysSo() {
         var s = R.observeShare(sharer: 10, name: "Ana", shot: share, in: SwitcherState(), live: .myStage, now: 100)
         s = R.observeShare(sharer: nil, name: nil, shot: nil, in: s, live: share, now: 150)
@@ -243,7 +243,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(unnamed.notice?.text, "The share ended \u{00B7} back to My stage")
     }
 
-    // Spec: studio-recording R34.7
+    // Spec: studio-recording R35.7
     func testTheCutBackResumesAutoThatTheShareHadPaused() {
         let s = R.shareEnded(backTo: .activeSpeaker, in: state(auto: .paused), now: 1)
         XCTAssertEqual(s.auto, .on)
@@ -251,7 +251,7 @@ final class SwitcherRulesTests: XCTestCase {
 
     // MARK: Clearing Next
 
-    // Spec: studio-recording R34.9
+    // Spec: studio-recording R35.9
     func testNextClearsWhenItsPersonLeavesAndSaysWho() {
         let queued = R.lineUp(.onePerson(11), in: SwitcherState(), live: .myStage, names: [11: "Ben"], camerasOn: [11])
         let r = R.reconcile(queued, queuedIsOffered: false, queuedIsLive: false, others: [ana], shareExists: false, now: 10)
@@ -260,7 +260,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(r.notice?.until, 18)
     }
 
-    // Spec: studio-recording R34.9
+    // Spec: studio-recording R35.9
     func testNextClearsWhenACameraGoesOffAfterBeingLinedUp() {
         let queued = R.lineUp(.onePerson(10), in: SwitcherState(), live: .myStage, names: [10: "Ana"], camerasOn: [10])
         var off = ana; off.cameraOn = false
@@ -269,7 +269,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(r.notice?.text, "Ana's camera went off \u{00B7} Next cleared")
     }
 
-    // Spec: studio-recording R34.9
+    // Spec: studio-recording R35.9
     func testALinedUpCameraOffTileStaysWhenItWasOffAlready() {
         var off = ana; off.cameraOn = false
         let queued = R.lineUp(.onePerson(10), in: SwitcherState(), live: .myStage, names: [10: "Ana"], camerasOn: [])
@@ -277,7 +277,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(r.next, .onePerson(10), "a name card was lined up on purpose")
     }
 
-    // Spec: studio-recording R34.9
+    // Spec: studio-recording R35.9
     func testNextClearsWhenTheShareEnds() {
         let queued = R.lineUp(share, in: SwitcherState(), live: .myStage, names: [10: "Ana"])
         let r = R.reconcile(queued, queuedIsOffered: true, queuedIsLive: false, others: [ana], shareExists: false, now: 10)
@@ -285,7 +285,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(r.notice?.text, "The share ended \u{00B7} Next cleared")
     }
 
-    // Spec: studio-recording R34.9, R32.2
+    // Spec: studio-recording R35.9, R32.2
     func testAShotHiddenBecauseAnotherTileLooksTheSameStaysLinedUp() {
         let queued = R.lineUp(.sideBySide(10, 11), in: SwitcherState(), live: .myStage, names: [10: "Ana", 11: "Ben"])
         let r = R.reconcile(queued, queuedIsOffered: true, queuedIsLive: false, others: [ana, ben], shareExists: false, now: 10)
@@ -293,7 +293,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertNil(r.notice)
     }
 
-    // Spec: studio-recording R34.9
+    // Spec: studio-recording R35.9
     func testNextClearsQuietlyWhenItIsOnAirAndWithAReasonWhenNoTileIsLeft() {
         let queued = state(next: .everyone)
         XCTAssertNil(R.reconcile(queued, queuedIsOffered: true, queuedIsLive: true, others: [ana], shareExists: false, now: 1).next)
@@ -303,7 +303,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(gone.notice?.text, "That shot is no longer available \u{00B7} Next cleared")
     }
 
-    // Spec: studio-recording R34.9
+    // Spec: studio-recording R35.9
     func testTheShotListChangingUnderNextLeavesItAlone() {
         let queued = R.lineUp(.onePerson(10), in: SwitcherState(), live: .myStage, names: [10: "Ana"], camerasOn: [10])
         let r = R.reconcile(queued, queuedIsOffered: true, queuedIsLive: false, others: [ana, ben, PanelPerson(id: 12, name: "Cy")],
@@ -311,14 +311,14 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(r, queued)
     }
 
-    // Spec: studio-recording R34.10
+    // Spec: studio-recording R35.10
     func testALinedUpShotNeverCarriesToTheNextMeeting() {
         XCTAssertEqual(R.fresh, SwitcherState())
     }
 
     // MARK: Tiles know which one is queued
 
-    // Spec: studio-recording R34.2, R32.2
+    // Spec: studio-recording R35.2, R32.2
     func testTheQueuedTileIsMarkedAndTheTwinStandsInForAHiddenShot() {
         let tiles = ShotTileRules.tiles(others: [ana, ben], owner: PanelPerson(id: SpeakerDwell.owner, name: "Me"), share: nil,
                                         recentSpeakers: [10, 11], live: .myStage, queued: .onePerson(11),
@@ -333,7 +333,7 @@ final class SwitcherRulesTests: XCTestCase {
 
     // MARK: Words
 
-    // Spec: studio-recording R34.11
+    // Spec: studio-recording R35.11
     func testTheRecordingMonitorsLabelsAndTags() {
         XCTAssertEqual(R.monitorLabel(recording: true, paused: false, saving: false), .recording)
         XCTAssertEqual(R.monitorLabel(recording: true, paused: true, saving: false), .paused)
@@ -344,7 +344,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(R.liveTag(.paused), "Paused")
     }
 
-    // Spec: studio-recording R34.12
+    // Spec: studio-recording R35.12
     func testVoiceOverSpeaksShotsAndTheCutButton() {
         XCTAssertEqual(R.tileSpoken(label: "Ana's screen + Ana", key: 4, isLive: true, isQueued: false, monitor: .recording),
                        "Shot 4, Ana's screen plus Ana, recording now")
@@ -355,7 +355,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(R.cutHint(nextLabel: nil), "Line up a shot to cut")
     }
 
-    // Spec: studio-recording R34.1
+    // Spec: studio-recording R35.1
     func testTheTimer() {
         XCTAssertEqual(R.timer(seconds: 724), "12:04")
         XCTAssertEqual(R.timer(seconds: 5), "0:05")
@@ -365,7 +365,7 @@ final class SwitcherRulesTests: XCTestCase {
 
     // MARK: Keys
 
-    // Spec: studio-recording R34.2
+    // Spec: studio-recording R35.2
     func testTheKeys() {
         typealias P = RecordingPanelRules
         func key(_ c: String?, _ code: UInt16, shift: Bool = false, chord: Bool = false) -> P.PanelKey? {
@@ -389,7 +389,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertNil(key("0", 29))
     }
 
-    // Spec: studio-recording R34.13
+    // Spec: studio-recording R35.13
     func testTheKeyMapNamesEveryKey() {
         XCTAssertEqual(RecordingPanelRules.keyMap.count, 8)
         XCTAssertTrue(RecordingPanelRules.keyMap.allSatisfy { !$0.keys.isEmpty && !$0.does.isEmpty })
@@ -397,7 +397,7 @@ final class SwitcherRulesTests: XCTestCase {
 
     // MARK: Layout
 
-    // Spec: studio-recording R34.13
+    // Spec: studio-recording R35.13
     func testResponsiveLayout() {
         XCTAssertTrue(R.monitorsStack(width: 360))
         XCTAssertTrue(R.monitorsStack(width: 379))

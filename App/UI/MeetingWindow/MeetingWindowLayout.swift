@@ -90,11 +90,12 @@ enum MeetingWindowLayout {
         var clearRight: CGFloat
     }
 
-    static func regions(size: CGSize, topBar: CGFloat, toolbar: CGFloat, slotForm: Bool, panelOpen: Bool) -> Regions {
+    static func regions(size: CGSize, topBar: CGFloat, toolbar: CGFloat, slotForm: Bool, panelOpen: Bool,
+                        panelWidth columnWidth: CGFloat = sidePanelWidth) -> Regions {
         let width = size.width, height = size.height
         let reserveTop = slotForm ? 0 : topBar
         let reserveBottom = slotForm ? 0 : toolbar
-        let panelWidth = panelOpen ? min(sidePanelWidth, width) : 0
+        let panelWidth = panelOpen ? min(columnWidth, width) : 0
         let stageRight = (panelOpen && !isNarrow(width: width)) ? width - panelWidth : width
         let clearRight = panelOpen ? width - panelWidth : width
         let stage = CGRect(x: 0, y: reserveBottom, width: stageRight,

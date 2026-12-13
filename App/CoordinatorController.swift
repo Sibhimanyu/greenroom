@@ -2231,7 +2231,7 @@ final class CoordinatorController: ObservableObject {
     var program: ProgramCompositor?
     /// The live shot. My stage = today's recording passed through (R12.2).
     @Published var shot: Shot = .myStage
-    /// R34: what is lined up in Next, Back's history, Auto and the notices; one meeting's, cleared with the program.
+    /// R35: what is lined up in Next, Back's history, Auto and the notices; one meeting's, cleared with the program.
     @Published var switcher = SwitcherState()
     /// R30.8: the cut that follows a share ending says why in the take's timeline (cleared by any other cut).
     var pendingShotReason: (shot: Shot, reason: String)?

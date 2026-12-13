@@ -22,7 +22,7 @@ struct ShotTile: Equatable, Identifiable {
     /// 1 to 9; nil after the ninth tile (click only).
     let key: Int?
     let isLive: Bool
-    /// R34.2: this tile stands for the shot lined up in Next (the shot itself, or the twin that hid it, R32.2).
+    /// R35.2: this tile stands for the shot lined up in Next (the shot itself, or the twin that hid it, R32.2).
     var isQueued = false
     /// Share + camera with a camera on: whose face is in the corner (the preview names it, R32.3).
     var cameraName: String? = nil
@@ -41,10 +41,6 @@ struct ShotTile: Equatable, Identifiable {
 }
 
 enum ShotTileRules {
-
-    /// R20.4
-    static let hoverDelay: TimeInterval = 0.5
-    static func hoverShows(after seconds: TimeInterval) -> Bool { seconds >= hoverDelay }
 
     /// R20.5: a preview is at most this big and this slow; the program itself stays 30 fps.
     static let previewSize = CGSize(width: 320, height: 180)
@@ -180,7 +176,7 @@ enum ShotTileRules {
         let liveSignature = signature(live)
         let liveID = shots.first { sameShot($0.shot, live) }?.id
             ?? shots.first { signature($0.shot) == liveSignature }?.id
-        // R34.2: the lined-up shot is found the same way, so a shot R32.2 hid still lights its twin.
+        // R35.2: the lined-up shot is found the same way, so a shot R32.2 hid still lights its twin.
         let queuedID = queued.flatMap { q in
             shots.first { sameShot($0.shot, q) }?.id ?? shots.first { signature($0.shot) == signature(q) }?.id
         }
@@ -267,27 +263,6 @@ enum ShotTileRules {
         let trailing = camera.midX > tile.width / 2
         let room = trailing ? camera.maxX - 2 - 2 : tile.width - camera.minX - 2 - 2
         return CameraChip(maxWidth: max(camera.width - 4, room), trailing: trailing)
-    }
-
-    // MARK: Someone starts sharing (R20.8)
-
-    struct Banner: Equatable {
-        let text: String
-        let shot: Shot
-    }
-
-    /// The key that presses the banner is a plain S.
-    static func isCutToShareKey(characters: String?, holdsChordModifier: Bool) -> Bool {
-        !holdsChordModifier && characters?.lowercased() == "s"
-    }
-
-    /// "Priya is sharing · Cut to it" while someone else shares and the program is not already on a
-    /// shot of that share (any Share + camera). Gone when the share ends. The owner's own share has none.
-    static func banner(others: [PanelPerson], share: Share?, live: Shot, corner: Corner, widthFraction: Double) -> Banner? {
-        guard let share, let sharer = share.sharerID, let person = others.first(where: { $0.id == sharer }) else { return nil }
-        if case .shareAndCamera = live { return nil }
-        return Banner(text: "\(person.name) is sharing \u{00B7} Cut to it",
-                      shot: .shareAndCamera(personID: sharer, corner: corner, widthFraction: widthFraction))
     }
 
     static func tile(forKey key: Int, in tiles: [ShotTile]) -> ShotTile? {

@@ -422,7 +422,7 @@ struct SpeakerDwell: Equatable {
 
 /// R13.4: the cross-fade's mix, 0 (old shot) to 1 (new shot).
 enum ShotFade {
-    /// R34.4: `duration` is 0.3 s for the speaker's automatic changes and 0.5 s for the Fade button.
+    /// R35.4: `duration` is 0.3 s for the speaker's automatic changes and 0.5 s for the Fade button.
     static func mix(cutAt: TimeInterval, now: TimeInterval, fadesOn: Bool, duration: TimeInterval = DirectorRules.fadeSeconds) -> Double {
         guard fadesOn, duration > 0 else { return 1 }
         return min(1, max(0, (now - cutAt) / duration))

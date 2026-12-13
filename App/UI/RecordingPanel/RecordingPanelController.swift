@@ -22,7 +22,7 @@ import Combine
 import SwiftUI
 
 final class RecordingPanel: NSPanel {
-    /// R34.2: the same keys as the side panel; the controller decides whether one does anything.
+    /// R35.2: the same keys as the side panel; the controller decides whether one does anything.
     var onKey: ((RecordingPanelRules.PanelKey) -> Bool)?
     var onEscape: (() -> Void)?
     override var canBecomeKey: Bool { true }
@@ -49,7 +49,7 @@ final class RecordingPanelController {
     static let shared = RecordingPanelController()
 
     private var panel: RecordingPanel?
-    /// The panel's full height with everything showing; the window is capped to the screen (R30.17).
+    /// The panel's own height; the window is capped to the screen (R30.17) and the shots give way first.
     private var fullHeight: CGFloat = 0
     /// R30.3: shot keys in the Meeting window's side panel.
     private var sideKeyMonitor: Any?
@@ -188,7 +188,7 @@ final class RecordingPanelController {
         return true
     }
 
-    // MARK: The switcher (R34.2)
+    // MARK: The switcher (R35.2)
 
     private var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
     private var queuedTile: ShotTile? { model.state.tiles.first(where: \.isQueued) }
@@ -324,12 +324,7 @@ final class RecordingPanelController {
 
     private func makePanel() -> RecordingPanel {
         ensureActions()
-        // Measure with the permission line showing (two lines), so the window never has to resize.
-        let measuring = RecordingPanelModel()
-        measuring.state.permissionSentence = "The host has not allowed recording yet. Greenroom asked, and will use the other people when they say yes."
-        measuring.state.banner = ShotTileRules.Banner(text: "Someone is sharing \u{00B7} Cut to it", shot: .myStage)
-        let probe = NSHostingView(rootView: RecordingPanelView(model: measuring, feed: RecordingPreviewFeed(), previews: ShotPreviewStore()).tint(Brand.green))
-        fullHeight = ceil(probe.fittingSize.height)
+        fullHeight = RecordingPanelRules.floatingPanelHeight
         let size = NSSize(width: RecordingPanelView.width, height: cappedHeight())
 
         let panel = RecordingPanel(contentRect: NSRect(origin: .zero, size: size),
@@ -344,7 +339,7 @@ final class RecordingPanelController {
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.setFrameAutosaveName("RecordingPanel")
-        let host = FirstMouseHost(rootView: RecordingPanelView(model: model, feed: feed, previews: previews, scrolls: true).tint(Brand.green))
+        let host = FirstMouseHost(rootView: RecordingPanelView(model: model, feed: feed, previews: previews).tint(Brand.green))
         panel.contentView = host
         panel.setContentSize(size)
         panel.onKey = { [weak self] key in self?.perform(key) ?? false }
@@ -381,25 +376,6 @@ final class RecordingPanelController {
         if frame != panel.frame { panel.setFrame(frame, display: true) }
     }
 
-    /// The Chat strip (R22.2) is there only while the chat overlay is on, so the floating panel is taller
-    /// then: the top edge stays and the bottom moves. The side panel fills its column and needs nothing.
-    private func fitPanelToStrip() {
-        guard let panel else { return }
-        let stripOn = model.state.overlays.chatStyle != .off
-        var measuring = RecordingPanelState()
-        measuring.permissionSentence = "The host has not allowed recording yet. Greenroom asked, and will use the other people when they say yes."
-        measuring.banner = ShotTileRules.Banner(text: "Someone is sharing \u{00B7} Cut to it", shot: .myStage)
-        measuring.overlays.chatStyle = stripOn ? .window : .off
-        let probeModel = RecordingPanelModel()
-        probeModel.state = measuring
-        let probe = NSHostingView(rootView: RecordingPanelView(model: probeModel, feed: RecordingPreviewFeed(), previews: ShotPreviewStore()).tint(Brand.green))
-        fullHeight = ceil(probe.fittingSize.height)
-        let top = panel.frame.maxY
-        panel.setContentSize(NSSize(width: RecordingPanelView.width, height: cappedHeight()))
-        panel.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: top))
-        keepOnScreen(panel)
-    }
-
     private final class FirstMouseHost<Content: View>: NSHostingView<Content> {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     }
@@ -425,7 +401,7 @@ final class RecordingPanelController {
         next.people = others
         next.ownerName = owner
         next.speakerName = RecordingPanelRules.speakerCaption(speaker: c.program?.shownSpeaker, ownerName: owner, people: others)
-        // R20.2: the tiles, with the lined-up shot marked (R34.2).
+        // R20.2: the tiles, with the lined-up shot marked (R35.2).
         let share = currentShare(c)
         func tiles(queued: Shot?) -> [ShotTile] {
             ShotTileRules.tiles(others: others, owner: PanelPerson(id: SpeakerDwell.owner, name: owner, cameraOn: !c.cameraIsOff),
@@ -436,13 +412,13 @@ final class RecordingPanelController {
         }
         var switcher = c.switcher
         var list = tiles(queued: switcher.next)
-        // R34.6: someone else's share is lined up when it starts (never cut).
+        // R35.6: someone else's share is lined up when it starts (never cut).
         let sharer = share?.sharerID.flatMap { $0 == SpeakerDwell.owner ? nil : $0 }
         let sharerTile = sharer.flatMap { id in list.first { $0.id == "share-\(id)" } }
         let sharerName = sharer.flatMap { id in others.first { $0.id == id }?.name }
         switcher = SwitcherRules.observeShare(sharer: sharer, name: sharerName, shot: sharerTile?.shot, in: switcher,
                                               live: c.shot, now: now)
-        // R34.9: the lined-up shot against the grid as it is now.
+        // R35.9: the lined-up shot against the grid as it is now.
         if switcher.next != nil {
             list = tiles(queued: switcher.next)
             let queued = list.first(where: \.isQueued)
@@ -460,7 +436,6 @@ final class RecordingPanelController {
         next.canGoBack = switcher.back.contains { shot in list.contains { ShotTileRules.sameShot($0.shot, shot) } && !ShotTileRules.sameShot(shot, c.shot) }
         next.sharerID = sharer
         next.sharerShot = sharerTile?.shot
-        next.banner = nil
         next.recording = c.isRecording
         next.paused = c.isRecordingPaused
         next.saving = c.isSavingRecording
@@ -475,9 +450,7 @@ final class RecordingPanelController {
         next.canAskAgain = c.recordPermission.canAskAgain(now: Date())
         if next != model.state {
             let idsChanged = next.tiles.map(\.id) != model.state.tiles.map(\.id)
-            let stripChanged = (next.overlays.chatStyle == .off) != (model.state.overlays.chatStyle == .off)
             model.state = next
-            if stripChanged { fitPanelToStrip() }
             if idsChanged { previews.prune(keeping: Set(next.tiles.map(\.id))) }
             pushRequests()
         }
@@ -514,6 +487,11 @@ final class RecordingPanelController {
         a.toggleAuto = { [weak self] in self?.toggleAuto() }
         a.resumeAuto = { [weak self] in self?.resumeAuto() }
         a.cutToShare = { [weak self] in self?.sharerKey() }
+        a.noticeTap = { [weak self] in
+            guard let self else { return }
+            if self.queuedTile != nil { self.take(.cut) } else { self.sharerKey() }
+        }
+        a.openStudioSettings = { [weak self] in self?.coordinator?.openSettings(tab: "studio") }
         a.toggleKeyMap = { [weak self] in self?.model.keyMapOpen.toggle() }
         a.editShot = { [weak self] id in
             guard let self, let c = self.coordinator, let tile = self.model.state.tiles.first(where: { $0.id == id }) else { return }

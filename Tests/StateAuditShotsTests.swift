@@ -5,7 +5,7 @@ import XCTest
 final class StateAuditShotsTests: XCTestCase {
     // MARK: R30.3 keys in the side panel
 
-    // Spec: studio-recording R30.3, R34.2
+    // Spec: studio-recording R30.3, R35.2
     func testThePanelKeysAreTheSameInBothHosts() {
         typealias R = RecordingPanelRules
         XCTAssertEqual(R.panelKey(characters: "4", keyCode: 21, holdsChordModifier: false), .queue(4))

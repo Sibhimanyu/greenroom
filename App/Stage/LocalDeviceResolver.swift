@@ -90,6 +90,8 @@ enum LocalDeviceResolver {
         let id: String
         let name: String
         let isBuiltIn: Bool
+        /// R36.1: what kind of camera source it is (the one list of camera sources).
+        var kind: CameraSourceKind = .external
     }
 
     /// Every real camera attached RIGHT NOW, built-in first.
@@ -105,6 +107,10 @@ enum LocalDeviceResolver {
         if #available(macOS 14.0, *) {
             deviceTypes.append(.continuityCamera)
         }
+        // R36.1: Desk View (the iPhone's overhead view of the desk) is a camera source too.
+        if #available(macOS 13.0, *) {
+            deviceTypes.append(.deskViewCamera)
+        }
         return AVCaptureDevice.DiscoverySession(deviceTypes: deviceTypes,
                                                 mediaType: .video,
                                                 position: .unspecified)
@@ -112,7 +118,8 @@ enum LocalDeviceResolver {
             .filter { CameraDeviceFilterRules.isListable(uniqueID: $0.uniqueID, modelID: $0.modelID, name: $0.localizedName) }
             .map { Camera(id: $0.uniqueID,
                           name: $0.localizedName,
-                          isBuiltIn: $0.deviceType == .builtInWideAngleCamera) }
+                          isBuiltIn: $0.deviceType == .builtInWideAngleCamera,
+                          kind: CameraSourceRules.classify(deviceTypeRaw: $0.deviceType.rawValue, name: $0.localizedName)) }
             .sorted { $0.isBuiltIn && !$1.isBuiltIn }
     }
 
@@ -132,6 +139,13 @@ enum LocalDeviceResolver {
                            isBuiltIn: device.transportType == Int32(bitPattern: kAudioDeviceTransportTypeBuiltIn))
             }
             .sorted { $0.isBuiltIn && !$1.isBuiltIn }
+    }
+
+    /// R36.1: the one list of camera sources: every video device (built-in, Continuity iPhone, USB, Desk View) and,
+    /// once a provider exists, the phone over Wi-Fi (`providers` is empty today, so that kind stays hidden).
+    static func cameraSources(providers: [CameraSourceProvider] = []) -> [CameraSource] {
+        let devices = availableCameras().map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) }
+        return CameraSourceRules.listed(devices + providers.flatMap { $0.sources() }, hasWiFiProvider: !providers.isEmpty)
     }
 
     static func cameraName(uid: String) -> String? {

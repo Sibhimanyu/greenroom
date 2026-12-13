@@ -18,13 +18,27 @@ import Foundation
 
 /// R33.1: what a box shows. A role is filled by whoever has it at the moment.
 enum ShotRole: String, Codable, CaseIterable, Equatable {
-    case me, activeSpeaker, secondSpeaker, sharer, share, myScreen, everyoneGrid, chat, reactions
-    /// R34: the second local camera (an iPhone, a wifi camera app, a USB webcam), recording only.
+    /// R36.1: Camera 1, the main camera (it was `me`, "My camera"; a saved design that says "me" still decodes).
+    case camera1
+    case activeSpeaker, secondSpeaker, sharer, share, myScreen, everyoneGrid, chat, reactions
+    /// R34, R36: the second camera slot (an iPhone, a wifi camera app, a USB webcam).
     case camera2
+
+    /// The old name of `camera1` (R36.1), for code and tests that still say it.
+    static let me = ShotRole.camera1
+
+    init(from decoder: Decoder) throws {
+        let raw = try decoder.singleValueContainer().decode(String.self)
+        // R36.1: designs saved before the rename say "me".
+        guard let role = ShotRole(rawValue: raw == "me" ? "camera1" : raw) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown shot role \(raw)"))
+        }
+        self = role
+    }
 
     var title: String {
         switch self {
-        case .me: return "My camera"
+        case .camera1: return "Camera 1"
         case .activeSpeaker: return "Active speaker"
         case .secondSpeaker: return "Second speaker"
         case .sharer: return "Sharer's camera"
@@ -40,7 +54,7 @@ enum ShotRole: String, Codable, CaseIterable, Equatable {
     /// One plain line for the role menu and the inspector.
     var detail: String {
         switch self {
-        case .me: return "Your camera, with your camera look."
+        case .camera1: return "Your main camera, with your camera look."
         case .activeSpeaker: return "Whoever is speaking now."
         case .secondSpeaker: return "The last other person who spoke."
         case .sharer: return "The camera of whoever is sharing."
@@ -49,9 +63,15 @@ enum ShotRole: String, Codable, CaseIterable, Equatable {
         case .everyoneGrid: return "Everyone with a camera on, as a grid."
         case .chat: return "The chat, in a window."
         case .reactions: return "Reactions floating up."
-        case .camera2: return "Your second camera (Settings > Studio). Only in the recording."
+        case .camera2: return "Your second camera (Camera 2 in Settings > Studio)."
         }
     }
+
+    /// R36.2: a camera slot. A design with only these boxes can be the meeting camera.
+    var isCameraRole: Bool { self == .camera1 || self == .camera2 }
+
+    /// R36.3: a role that has something to show with no meeting (the people, the share and the overlays need one).
+    var existsWithoutMeeting: Bool { self == .camera1 || self == .camera2 || self == .myScreen }
 
     /// Chat and reactions are drawn on top; they are not pictures and never keep a shot from falling back to My stage.
     var isOverlay: Bool { self == .chat || self == .reactions }
@@ -158,6 +178,16 @@ struct ShotDesign: Codable, Equatable, Identifiable {
         self.locked = locked
     }
 
+    /// R36.2: only camera boxes (Camera 1, Camera 2), at least one: this arrangement can be the meeting camera.
+    var isForMeeting: Bool { !boxes.isEmpty && boxes.allSatisfy { $0.role.isCameraRole } }
+
+    /// R36.3: every picture box has a role that exists with no meeting (an overlay box is ignored: Record mode hides
+    /// overlays), and there is at least one picture box.
+    var isForRecordMode: Bool {
+        let pictures = boxes.filter { !$0.role.isOverlay }
+        return !pictures.isEmpty && pictures.allSatisfy { $0.role.existsWithoutMeeting }
+    }
+
     /// R33 (trivial states): a design with no box cannot be saved; its hint says why.
     var canSave: Bool { !boxes.isEmpty && !name.trimmingCharacters(in: .whitespaces).isEmpty }
     static let emptyHint = "Add a box to make a shot. Use + to choose what it shows."
@@ -194,7 +224,7 @@ enum ShotBuiltIns {
                            ShotBox(id: "sideBySide-2", role: .secondSpeaker, rect: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1), nameChip: true)],
                    locked: true),
         ShotDesign(id: meAndCamera2ID, name: "Me + Camera 2",
-                   boxes: [ShotBox(id: "meAndCamera2-1", role: .me, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1)),
+                   boxes: [ShotBox(id: "meAndCamera2-1", role: .camera1, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1)),
                            ShotBox(id: "meAndCamera2-2", role: .camera2, rect: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1))],
                    locked: true),
         ShotDesign(id: camera2ID, name: "Camera 2",
@@ -376,7 +406,7 @@ enum ShotDesignRules {
     /// The pictures a role has right now; empty when the role is empty.
     static func sources(for role: ShotRole, _ s: DirectorSources) -> [ProgramSource] {
         switch role {
-        case .me:
+        case .camera1:
             return s.ownerCameraOn ? [.ownerCamera] : []
         case .activeSpeaker:
             return activeSource(s).map { [$0] } ?? []

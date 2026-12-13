@@ -40,6 +40,10 @@ me or Off. Spec: `docs/specs/recording-layers.md`.
 
 **Role**: what a box in a shot shows, by what it does in the meeting, never by who: *My camera*, *Active speaker*, *Second speaker* (the last other person who spoke), *Sharer's camera*, *Shared screen* (yours or theirs), *My stage*, *Everyone* (a grid), *Chat*, *Reactions*. Whoever fills a role changes during the meeting; a role nobody fills is empty and its box is not drawn. _Avoid_: calling a role a person, a source or a slot in UI text.
 
+**Camera source**: anything that gives Greenroom a camera picture: the Mac's own camera, an iPhone through Continuity Camera, a USB camera, Desk View, and later a phone over Wi-Fi (`CameraSource`, studio-recording R36). One list; the Wi-Fi kind stays hidden until it exists.
+
+**Camera slot**: where a camera source is used: **Camera 1** (the main camera) or **Camera 2** (`CameraSlot`). Any source can fill either slot; one source never fills both. The slots are used by the meeting camera and by shots (the roles Camera 1 and Camera 2). _Avoid_: "main camera" and "second camera" in new UI text.
+
 **Shot design**: a shot made of boxes on a 16:9 canvas, each box naming a role (`ShotDesign`, studio-recording R33). Made and edited in Settings > Studio > Shots. A **built-in** design is locked: editing it saves an edited copy that replaces it in the list, and Reset to default undoes that; it cannot be deleted. Because designs name roles only, every design works in any meeting. With no picture left (every picture role empty) a design shows My stage.
 
 ## Settings file

@@ -158,6 +158,8 @@ enum SavedSettings {
     static let meetingCameraDesignID = SavedSetting.string(key: "meetingCameraDesignID", default: "")
     /// R49.1: how two cameras sit in the camera picture ("sideBySide", "corner"); empty is not Two.
     static let cameraArrangement = SavedSetting.string(key: "cameraArrangement", default: "")
+    /// R59.1: the cameras (ids, one per line) whose picture follows you as you move.
+    static let followMeCameras = SavedSetting.string(key: "followMeCameras", default: "")
     static let copyInviteOnStart = SavedSetting.bool(key: "copyInviteOnStart", default: true)
     static let meetingViewsEnabled = SavedSetting.bool(key: "meetingViews.enabled", default: true)
 
@@ -227,7 +229,7 @@ enum SavedSettings {
     /// Every setting above, for the tests: no shared key, every key round-trips, nothing missing.
     static let all: [SavedSettingInfo] = [
         meetingMode.info, meetingPresets.info, sdkClientID.info, s2sAccountID.info, s2sClientID.info,
-        userDisplayName.info, className.info, micDeviceUID.info, screenCaptureDisplayUUID.info, camera2UID.info, meetingCameraDesignID.info, cameraArrangement.info, startingLookID.info,
+        userDisplayName.info, className.info, micDeviceUID.info, screenCaptureDisplayUUID.info, camera2UID.info, meetingCameraDesignID.info, cameraArrangement.info, followMeCameras.info, startingLookID.info,
         copyInviteOnStart.info, meetingViewsEnabled.info,
         cameraShownOnMyScreen.info, hideSelfView.info, speakerTileShortcutEnabled.info,
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,

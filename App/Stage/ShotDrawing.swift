@@ -123,8 +123,11 @@ final class ShotDrawing {
     /// camera with its look (Blur or an Image behind you, when the look has one); Two is a 16:9 picture of both in the
     /// chosen arrangement. A second camera with no fresh frame leaves the first alone.
     private func cameraPicture(_ snap: Inputs) -> CIImage? {
-        let first = snap.layers?.cameraLook ?? snap.layers?.camera.map { CIImage(cvPixelBuffer: $0) }
-        let two = snap.camera2.map { CIImage(cvPixelBuffer: $0) }
+        // R59.2: each camera cut to its person when its Follow me is on (the same crop Zoom gets).
+        let hub = FollowMeHub.shared
+        let first = (snap.layers?.cameraLook ?? snap.layers?.camera.map { CIImage(cvPixelBuffer: $0) })
+            .map { hub.follow($0, buffer: snap.layers?.camera, slot: .first) }
+        let two = snap.camera2.map { hub.follow(CIImage(cvPixelBuffer: $0), buffer: $0, slot: .second) }
         // R57.2: one pure decision (never black: no picture at all is nil here and the caller draws the card).
         switch CameraPictureRules.pane(arrangement: snap.arrangement, firstHasPicture: first != nil, secondHasPicture: two != nil) {
         case .noCamera: return nil

@@ -2,9 +2,9 @@
 //  CameraFollower.swift
 //  Greenroom
 //
-//  Follow the speaker (docs/specs/studio-recording.md, R40): finds the person in Camera 2's frames and keeps the
-//  crop (`FollowFraming`, the pure rules) that frames them. It works on ANY frame handed to
-//  `ProgramCompositor.offerCamera2`, whichever source made it.
+//  Follow me on stage (docs/specs/studio-recording.md, R59): finds the person in ONE camera's frames and keeps the
+//  crop (`FollowFraming`, the pure rules) that frames them. `FollowMeHub` owns one per followed camera and applies
+//  the crop wherever the camera picture is drawn (Zoom's picture, every scene's My camera box, Me).
 //
 //  Threads. `offer` runs on the camera's capture queue and only decides whether this frame is the next one to
 //  look at; the Vision work runs on this object's own serial queue on a copy of the frame shrunk to about 640 px
@@ -33,23 +33,31 @@ final class CameraFollower {
     /// Queue-confined: the small copy's buffer and the converter.
     private var small: CVPixelBuffer?
     private let context = CIContext(options: [.cacheIntermediates: false])
-    private var passes = 0
-    private var debugSince: TimeInterval = 0
+    private var cost = FollowMeRules.Cost()
+    private var released = false
+    /// What it says about itself (cost line); set once by the hub, any thread.
+    var label = "camera"
+    var onLog: ((String) -> Void)?
 
-    /// On or off. Off drops the framing, so the picture is the whole frame again.
+    /// On or off. R59.6: off does not jump; the crop eases out to the whole frame and then `crop(now:)` answers nil.
     func setEnabled(_ on: Bool) {
         lock.lock(); defer { lock.unlock() }
         guard enabled != on else { return }
         enabled = on
-        framing = nil
+        released = !on
+        if on { return }
+        framing?.release()
     }
 
-    /// Forget the framing (Camera 2 closed or changed): the next camera starts on the whole frame.
+    /// Off and back to the whole frame: nothing is left to ease or to draw.
+    var isIdle: Bool { lock.lock(); defer { lock.unlock() }; return !enabled && framing == nil }
+
+    /// Forget the framing (the camera closed or changed): the next camera starts on the whole frame.
     func reset() {
         lock.lock(); framing = nil; lock.unlock()
     }
 
-    /// A Camera 2 frame arrived (its capture queue). Cheap: it may start one detection pass.
+    /// A frame of this camera is being drawn (any queue). Cheap: it may start one detection pass.
     func offer(_ buffer: CVPixelBuffer) {
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
@@ -57,23 +65,26 @@ final class CameraFollower {
         busy = true; lastPass = now
         lock.unlock()
         queue.async { [self] in
+            let started = DispatchTime.now().uptimeNanoseconds
             let found = detect(in: buffer)
+            let spent = DispatchTime.now().uptimeNanoseconds - started
             let size = CGSize(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))
             let at = ProcessInfo.processInfo.systemUptime
             lock.lock()
             busy = false
             if enabled, let found {
                 if framing == nil || framing!.sourceWidth != Double(size.width) || framing!.sourceHeight != Double(size.height) {
-                    framing = FollowFraming(sourceSize: size)
+                    var config = FollowFraming.Config()
+                    config.outputAspect = Double(size.width / max(size.height, 1))   // the picture keeps its own shape (R55)
+                    framing = FollowFraming(sourceSize: size, config: config)
                     _ = framing!.advance(to: at)
                 }
                 framing!.ingest(found, at: at)
-                passes += 1
             }
-            #if DEBUG
-            logDebug(now: at)
-            #endif
+            let line = found == nil ? nil : cost.add(nanoseconds: spent, label: label)   // R59.5
+            let log = onLog
             lock.unlock()
+            if let line, let log { log(line) }
         }
     }
 
@@ -81,8 +92,10 @@ final class CameraFollower {
     /// frame). Steps the spring to `now`, so call it with the real clock for every drawn frame.
     func crop(now: TimeInterval) -> CGRect? {
         lock.lock(); defer { lock.unlock() }
-        guard enabled, framing != nil else { return nil }
-        return framing!.advance(to: now)
+        guard framing != nil else { return nil }
+        let crop = framing!.advance(to: now)
+        if released, framing!.isFullFrame { framing = nil; return nil }   // eased out: whole frame again
+        return crop
     }
 
     // MARK: Vision (queue only)
@@ -120,18 +133,4 @@ final class CameraFollower {
         context.render(image, to: small)
         return small
     }
-
-    #if DEBUG
-    /// R40.6: one line every 5 seconds. Under `lock`.
-    private func logDebug(now: TimeInterval) {
-        if debugSince == 0 { debugSince = now; return }
-        let span = now - debugSince
-        guard span >= 5 else { return }
-        let rate = Double(passes) / span
-        let line = framing.map { "Follow: subject=\($0.subjectCount) \($0.debugDescription) detections/s=\(String(format: "%.1f", rate))" }
-            ?? "Follow: no framing yet detections/s=\(String(format: "%.1f", rate))"
-        passes = 0; debugSince = now
-        DispatchQueue.main.async { CoordinatorController.sessionLog(line) }
-    }
-    #endif
 }

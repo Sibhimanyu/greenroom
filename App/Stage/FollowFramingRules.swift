@@ -2,7 +2,7 @@
 //  FollowFramingRules.swift
 //  Greenroom
 //
-//  Follow the speaker (docs/specs/studio-recording.md, R40): the pure framing maths that live-crops Camera 2
+//  Follow me on stage (docs/specs/studio-recording.md, R59; began as R40's Follow the speaker): the pure framing maths that live-crops Camera 2
 //  around the person on stage. Detection (Vision) lives in `CameraFollower`; this file only decides the crop.
 //  Foundation only; the tests compile this file as it is.
 //
@@ -169,24 +169,22 @@ struct FollowFraming {
         ideal = idealCrop(for: smoothed!)
     }
 
-    /// The union of everybody when it fits in the widest crop; otherwise the biggest, sticking with the current
-    /// subject unless another is clearly bigger for `challengeTime`.
+    /// R59.6: ONE person is followed, never the union (a second person walking through must not pull the crop). The
+    /// subject is the nearest to where they last were; with nobody to match (the first look, or they left), the
+    /// largest, nudged toward the middle of the frame. Another takes over only when clearly bigger for `challengeTime`.
     private mutating func chooseSubject(_ rects: [CGRect], at now: TimeInterval) -> CGRect {
-        let union = rects.dropFirst().reduce(rects[0]) { $0.union($1) }
-        let hMax = height(forWidth: widest)
-        if rects.count == 1 || (Double(union.width) <= 0.9 * widest && Double(union.height) <= 0.95 * hMax) {
-            subject = union; challengerSince = nil
-            return union
-        }
-        let biggest = rects.max { $0.width * $0.height < $1.width * $1.height }!
-        guard let current = subject else { subject = biggest; return biggest }
+        func score(_ r: CGRect) -> Double { Double(r.width * r.height) * (1 - 0.5 * abs(Double(r.midX) - 0.5) * 2) }
+        let best = rects.max { score($0) < score($1) }!
+        if rects.count == 1 { subject = best; challengerSince = nil; return best }
+        guard let current = subject else { subject = best; return best }
         // Who is the current subject now? The nearest person to where they were, if close enough.
         let near = rects.min { abs($0.midX - current.midX) < abs($1.midX - current.midX) }
         guard let near, abs(Double(near.midX - current.midX)) <= config.matchDistance else {
-            subject = biggest; challengerSince = nil
-            return biggest
+            subject = best; challengerSince = nil
+            return best
         }
         let incumbent = near
+        let biggest = rects.max { $0.width * $0.height < $1.width * $1.height }!
         if Double(biggest.width * biggest.height) > config.challengeRatio * Double(incumbent.width * incumbent.height),
            biggest != incumbent {
             if challengerSince == nil { challengerSince = now }
@@ -213,6 +211,16 @@ struct FollowFraming {
         let (x, y) = clamped(cx: Double(person.midX), cy: top + h / 2, w: w)
         return (x, y, w)
     }
+
+    // MARK: Release (R59.6)
+
+    /// Turned off mid-take: forget the person and let the lost path ease the crop out to the whole frame.
+    mutating func release() {
+        lastSeen = nil; ideal = nil; subject = nil; smoothed = nil; smoothedAt = nil; challengerSince = nil
+    }
+
+    /// The crop is the whole frame and still: nothing left to ease.
+    var isFullFrame: Bool { cw >= widest - 1e-9 && !engaged }
 
     // MARK: Motion
 

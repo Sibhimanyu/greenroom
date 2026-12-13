@@ -272,6 +272,7 @@ targets:
       - path: App/WifiCam/WifiCamHTTP.swift
       - path: App/WifiCam/WebSocketFraming.swift
       - path: App/Stage/FollowFramingRules.swift
+      - path: App/Stage/FollowMeRules.swift
       - path: App/Stage/ShotEditorRules.swift
       - path: App/Stage/ShotStandard.swift
       - path: App/Stage/PictureFitRules.swift

@@ -200,7 +200,8 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
         let size = DirectorRules.programSize
         var out = backdrop(size)
         if picture == .rawCamera, let raw = frame.camera {
-            let source = frame.cameraLook ?? CIImage(cvPixelBuffer: raw)   // R49.1: the look's background, never a shape or the mask
+            // R49.1: the look's background, never a shape or the mask. R59.2: cut to the person when Follow me is on.
+            let source = FollowMeHub.shared.follow(frame.cameraLook ?? CIImage(cvPixelBuffer: raw), buffer: raw, slot: .first)
             let e = source.extent
             if e.width > 1, e.height > 1 {
                 let s = min(size.width / e.width, size.height / e.height)
@@ -228,8 +229,10 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
         lastKey = nil
         guard let two else { return }
         let started = DispatchTime.now().uptimeNanoseconds
-        let first = frame.cameraLook ?? frame.camera.map { CIImage(cvPixelBuffer: $0) }
-        let image = CameraPictureDrawing.twoCameras(first: first, second: CIImage(cvPixelBuffer: two.buffer), arrangement: arrangement,
+        let hub = FollowMeHub.shared   // R59.2: each camera cut to its person when Follow me is on
+        let first = (frame.cameraLook ?? frame.camera.map { CIImage(cvPixelBuffer: $0) }).map { hub.follow($0, buffer: frame.camera, slot: .first) }
+        let image = CameraPictureDrawing.twoCameras(first: first, second: hub.follow(CIImage(cvPixelBuffer: two.buffer), buffer: two.buffer, slot: .second),
+                                                    arrangement: arrangement,
                                                     size: CameraPictureRules.meetingSize)
         deliver(image, size: CameraPictureRules.meetingSize, at: frame.time)
         noteCost(since: started, cameras: 2)

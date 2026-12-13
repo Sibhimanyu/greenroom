@@ -300,6 +300,9 @@ struct DevicesCameraSection: View {
             pickFirst: { pictureTap($0, slot: 0, mode: mode) },
             pickSecond: { pictureTap($0, slot: 1, mode: mode) },
             setArrangement: { coordinator.cameraArrangement = $0 },
+            followFirst: coordinator.isFollowingMe(camera: pair.first), followSecond: coordinator.isFollowingMe(camera: pair.second),
+            setFollowFirst: { coordinator.setFollowMe($0, camera: pair.first) },
+            setFollowSecond: { coordinator.setFollowMe($0, camera: pair.second) },
             look: CameraLookModel(background: $coordinator.cameraBackground, backgroundImage: $coordinator.cameraBackgroundImage,
                                   mirror: $coordinator.cameraMirror,
                                   chooseImage: { coordinator.chooseCameraBackgroundImage() })) {

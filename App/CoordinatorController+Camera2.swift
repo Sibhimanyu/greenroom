@@ -109,6 +109,7 @@ extension CoordinatorController {
         syncWifiCamera()
         let uid = camera2UID.isEmpty ? nil : effectiveCamera2UID
         let resolved = updateCameraPicture(secondAvailable: uid != nil)
+        syncFollowMe()
         camera2Relay.set(program: program, meeting: cameraOnlyCompositor, preview: previewCameraCompositor)
         // R42.2: where the phone's pictures go: the Stage while it is the main camera, else the second-camera relay.
         PhoneCameraFeed.shared.setRoute(PhoneCameraRules.route(mainIsPhone: phoneIsMainCamera, secondIsPhone: Camera2Rules.isWifiPhone(uid)))

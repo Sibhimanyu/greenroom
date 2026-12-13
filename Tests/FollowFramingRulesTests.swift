@@ -156,13 +156,12 @@ final class FollowFramingRulesTests: XCTestCase {
 
     // MARK: Several people
 
-    // Spec: studio-recording R40.3
-    func testTwoPeopleWhoFitAreFramedTogether() {
+    // Spec: studio-recording R59.6 (one person is followed; R40.3's "all of them" is gone)
+    func testTwoPeopleTheBiggerOneIsFollowedNotTheUnion() {
         var f = FollowFraming(sourceSize: hd)
         let crops = run(&f, from: 0, seconds: 10) { _ in [self.person(x: 0.35, height: 0.5), self.person(x: 0.6, height: 0.45)] }
         let c = crops.last!
-        XCTAssertLessThanOrEqual(Double(c.minX), 0.35 - 0.04)
-        XCTAssertGreaterThanOrEqual(Double(c.maxX), 0.6 + 0.04)
+        XCTAssertEqual(c.midX, 0.35, accuracy: 0.02)
     }
 
     // Spec: studio-recording R40.3

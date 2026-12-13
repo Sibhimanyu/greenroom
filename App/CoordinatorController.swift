@@ -1786,14 +1786,10 @@ final class CoordinatorController: ObservableObject {
             Analytics.setting("save_each_voice", on: saveEachVoice)
         }
     }
-    /// Also save the screen, the camera and the layout as layers beside the recording, for editing
-    /// later (docs/specs/recording-layers.md). Read when a recording starts.
-    @Published var saveLayersForEditing: Bool {
-        didSet {
-            SavedSettings.saveLayersForEditing.save(saveLayersForEditing, to: defaults)
-            Analytics.setting("save_layers_for_editing", on: saveLayersForEditing)
-        }
-    }
+    /// Layers (screen, camera and layout files beside the recording) are fixed OFF: about 3 GB an hour, and no
+    /// setting any more (studio-recording R37). The old `saveLayersForEditing` key is ignored, not deleted.
+    /// Takes that already have layers still open in the editor; the recorder's `recordsLayers` takes this value.
+    var saveLayersForEditing: Bool { false }
     /// R21: chat and reactions drawn on the recording. Changes at any time, mid-take (CoordinatorController+Overlays.swift).
     @Published var overlaySettings = OverlaySettings() {
         didSet { if oldValue != overlaySettings { overlaySettingsChanged(from: oldValue) } }
@@ -1827,13 +1823,9 @@ final class CoordinatorController: ObservableObject {
     @Published var shotEditorRequest: String?
     /// R22: where each chat message stands (waiting, shown, skipped, hidden, held by the filter). Main actor.
     var chatModeration = ChatModeration()
-    /// Also save the meeting's chat beside the recording. Read when a recording starts.
-    @Published var saveChatWithRecording: Bool {
-        didSet {
-            SavedSettings.saveChatWithRecording.save(saveChatWithRecording, to: defaults)
-            Analytics.setting("save_chat_with_recording", on: saveChatWithRecording)
-        }
-    }
+    /// The meeting's chat is always saved beside the recording: fixed ON, no setting (studio-recording R37).
+    /// The old `saveChatWithRecording` key is ignored, not deleted.
+    var saveChatWithRecording: Bool { true }
     /// What recordings use: the stored switch, forced off while the feature
     /// is shelved (Release builds), whatever an old default or an imported
     /// settings file says.
@@ -1884,15 +1876,10 @@ final class CoordinatorController: ObservableObject {
         let initialSetup = MeetingSetup(saved: library.active?.setupValues(fallback: fallbackSetup) ?? fallbackSetup)
         meetingSetup = initialSetup
         className = SavedSettings.className.load(from: defaults)
-        // Defaults ON: the shortcuts are useless without it, and bool(forKey:)
-        // alone cannot tell "never set" from "deliberately off".
-        clipBufferEnabled = SavedSettings.clipBufferEnabled.load(from: defaults)
         recordingCountdownSeconds = SavedSettings.recordingCountdownSeconds.load(from: defaults)
         recordSystemAudio = SavedSettings.recordSystemAudio.load(from: defaults)
         includeMeetingAudio = SavedSettings.includeMeetingAudio.load(from: defaults)
         saveEachVoice = SavedSettings.saveEachVoice.load(from: defaults)
-        saveChatWithRecording = SavedSettings.saveChatWithRecording.load(from: defaults)
-        saveLayersForEditing = SavedSettings.saveLayersForEditing.load(from: defaults)
         startingShot = SavedSettings.startingShot.load(from: defaults)
         camera2UID = SavedSettings.camera2UID.load(from: defaults)
         shotLibrary = ShotLibrary(saved: SavedSettings.shotDesigns.load(from: defaults))
@@ -3027,12 +3014,8 @@ final class CoordinatorController: ObservableObject {
     /// composite continuously, so it is a real cost on days you never clip -
     /// hence a setting rather than an assumption. Held in memory, never on disk:
     /// choosing not to record a class still ends with nothing written down.
-    @Published var clipBufferEnabled: Bool {
-        didSet {
-            SavedSettings.clipBufferEnabled.save(clipBufferEnabled, to: defaults)
-            Analytics.setting("clip_buffer", on: clipBufferEnabled)
-        }
-    }
+    /// Fixed ON, no setting (studio-recording R37); the old `clipBufferEnabled` key is ignored, not deleted.
+    var clipBufferEnabled: Bool { true }
 
     /// Where this session's recording and clips live.
     ///

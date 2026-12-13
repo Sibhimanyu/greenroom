@@ -87,12 +87,6 @@ struct HomeMicPanel: View {
                     Text("One audio file for each person, lined up with the recording.")
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
-                HomeTileToggleRow(
-                    title: "Save the chat",
-                    isOn: Binding(get: { coordinator.saveChatWithRecording }, set: { coordinator.saveChatWithRecording = $0 }),
-                    help: "A readable chat file next to the recording.")
-                Text("A readable chat file next to the recording, and the chat beside the video in Recordings.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
             } }
 
             #if DEBUG

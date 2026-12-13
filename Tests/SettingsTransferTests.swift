@@ -26,7 +26,7 @@ final class SettingsTransferTests: XCTestCase {
         t.workspaceLayout = WorkspaceLayout()
         t.layoutLibrary = LayoutLibrary()
         t.shortcutBindings = ShortcutBindings()
-        t.userDisplayName = "Ms Rao"; t.customUIMode = true; t.clipBufferEnabled = false
+        t.userDisplayName = "Ms Rao"; t.customUIMode = true
         t.participantPanelOnMainDisplay = true
         t.cameraDirector = CameraDirectorSettings()
         t.bubbleWidthFraction = 0.3; t.bubbleRightInset = 0.02; t.bubbleBottomInset = 0.04
@@ -48,7 +48,7 @@ final class SettingsTransferTests: XCTestCase {
         "screenCaptureDisplayUUID", "shareTarget", "hideSelfView", "speakerTileShortcutEnabled",
         "autoRecordOnStart", "recordingCountdownSeconds", "recordSystemAudio", "meetingPresets",
         "workspaceLayout", "layoutLibrary", "shortcutBindings", "userDisplayName", "customUIMode",
-        "clipBufferEnabled", "participantPanelOnMainDisplay", "cameraDirector",
+        "participantPanelOnMainDisplay", "cameraDirector",
         "bubbleWidthFraction", "bubbleRightInset", "bubbleBottomInset", "cutoutHeightFraction",
         "cutoutRightInset", "cuesUseWhisper", "screenroomAgent", "screenroomRubric",
         "screenroomLanguage", "chromeLayout", "chromeURL", "chromeOnStart",
@@ -82,6 +82,15 @@ final class SettingsTransferTests: XCTestCase {
     }
 
     // R3
+    // Spec: studio-recording R37 (rows removed; an old file that still names them imports fine and they are ignored)
+    func testRemovedRecordingKeysAreIgnoredOnImport() throws {
+        let json = #"{"webcamShape":"circle","clipBufferEnabled":false,"saveChatWithRecording":false,"saveLayersForEditing":true}"#
+        let t = try JSONDecoder().decode(SettingsTransfer.self, from: Data(json.utf8))
+        XCTAssertEqual(t.webcamShape, "circle")
+        let text = String(decoding: try encoded(t), as: UTF8.self)
+        XCTAssertFalse(text.contains("clipBufferEnabled") || text.contains("saveChatWithRecording") || text.contains("saveLayersForEditing"))
+    }
+
     func testUnknownKeysAreIgnored() throws {
         let json = #"{"webcamShape":"circle","somethingFromTheFuture":{"a":1}}"#
         let t = try JSONDecoder().decode(SettingsTransfer.self, from: Data(json.utf8))
@@ -112,7 +121,6 @@ final class SettingsTransferTests: XCTestCase {
       "chromeLayout" : "split",
       "chromeOnStart" : true,
       "chromeURL" : "https://example.org",
-      "clipBufferEnabled" : true,
       "cuesUseWhisper" : false,
       "customUIMode" : true,
       "cutoutHeightFraction" : 0.8,

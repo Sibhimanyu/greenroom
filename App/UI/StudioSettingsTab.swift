@@ -69,6 +69,13 @@ struct StudioSettingsTab: View {
                 Collapsible(hidden: !Camera2Rules.isWifiPhone(coordinator.camera2UID)) {
                     WifiCameraPanel(model: coordinator.wifiCamera)
                 }
+                // R36.1: folds away with no Camera 2.
+                Collapsible(hidden: coordinator.effectiveCamera2UID == nil) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Toggle("Follow the speaker", isOn: $coordinator.followSpeaker)
+                        Text(StudioSettingsRules.followSpeakerCaption).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
             }
 
             // R18.10: the camera's look moved here from Home's Camera pop-out; it only matters with share on.

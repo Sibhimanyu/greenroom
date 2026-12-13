@@ -61,6 +61,8 @@ enum StudioSettingsRules {
             ? "Shows beside your camera in the recording only, in the shots \u{201C}Me + Camera 2\u{201D} and \u{201C}Camera 2\u{201D}. Everyone in the meeting still sees just your main camera."
             : "Pick a second camera (an iPhone, a camera app, a USB webcam) to record a stage and an audience at once. It does not list your main camera or cameras in the camera-switch list."
     }
+    /// R36.1: the line under "Follow the speaker".
+    static let followSpeakerCaption = "Crops Camera 2 to the person on stage and follows them as they move."
     static let cameraLookTitle = "Your camera in the recording"
     static let cameraLookCaption = "How your camera looks in the picture the recording takes. The meeting always gets your plain camera."
 

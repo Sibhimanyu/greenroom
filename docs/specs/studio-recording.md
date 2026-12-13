@@ -846,6 +846,38 @@ contract (URLs, messages, frame header) is `.context/wificam/PROTOCOL.md`; the p
 - R35.10. `NSLocalNetworkUsageDescription` is in Info.plist. Log lines start "Wifi camera:" in the session log.
 - Not done: Bonjour, a second phone, audio from the phone, a certificate that follows the IP.
 
+### R36. Follow the speaker (owner, 2026-12-13)
+
+An iPhone's back camera points at a stage from the audience; with this on, Camera 2's picture is live-cropped around
+the person on stage and follows them as they walk: steady, not too tight, not too wide, no hunting. Works on any frame
+given to `ProgramCompositor.offerCamera2`, whichever source made it.
+
+- R36.1. Settings > Studio, under the Camera 2 picker: a "Follow the speaker" toggle with the line "Crops Camera 2 to the
+  person on stage and follows them as they move." Off by default, saved as `followSpeaker` (`SavedSettings`; it stays on
+  this Mac with Camera 2, so it is `excluded` from the settings file). It folds away (animated) while Camera 2 is None.
+  Status: built; not tried live.
+- R36.2. Detection: Vision `VNDetectHumanRectanglesRequest` (`upperBodyOnly = false`; a face rectangle stands in for a
+  body when none is found) on a copy of the frame about 640 px wide, at most every 0.11 s, on `CameraFollower`'s own
+  serial queue, dropping frames while busy. Never on the main thread or the Stage's render queue. Runs only while the
+  setting is on and Camera 2 frames arrive. Status: built; not tried live.
+- R36.3. Framing rules: pure and Foundation-only (`FollowFramingRules.swift`, `FollowFraming`), tested first
+  (`FollowFramingRulesTests`). Rectangles are normalized, top-left origin (Vision's bottom-left is flipped). Constants:
+  full height fills 70% of the crop height, headroom 10%, a person is at most 85% of the crop width; widest crop is the
+  whole frame (or the output aspect's largest crop), tightest is widest / 2.5 and never under 720 source pixels tall;
+  detections under 3% of the frame height or confidence 0.3 are ignored; detections are smoothed (0.25 s); dead zone
+  8% of the crop for the centre, 10% for the size; pan eases over about 0.7 s, zoom 1.2 s (critically damped spring,
+  no overshoot, at most one frame width a second); lost for 2 s holds, then eases out over 1.5 s, and found again eases
+  back in. Several people: all of them when they fit the widest crop, else the biggest, kept until another is 1.3x
+  bigger for 1.5 s. The output aspect is a parameter (16:9). The crop keeps it exactly and shifts, never shrinks, at the
+  edges. Not done: lead room in the direction of motion. Status: built, tested.
+- R36.4. The crop is kept by `CameraFollower`, which `ProgramCompositor` owns beside the newest Camera 2 frame, and is handed to
+  drawing as `Inputs.camera2Crop`; `ShotDrawing` cuts the Camera 2 image to it (a Core Image crop, no pixel copy) before the
+  usual fit. The spring is stepped with the real clock each time a picture is made, so motion is smooth at the drawing
+  rate. Off: the whole frame, as before. Status: built; not tried live.
+- R36.5. The program and the Studio panel's and the editor's previews share that drawing path, so they agree. The main
+  camera, the Stage and what Zoom gets are untouched. Status: built.
+- R36.6. In Debug builds only, a log line every 5 s: "Follow: subject=N crop=... zoom=...x detections/s=...". Status: built.
+
 ## Zoom dependencies (2026-12-11)
 
 What waits on Zoom, and what does not. Owner decision: build everything now; sign-in and

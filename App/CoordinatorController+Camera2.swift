@@ -42,6 +42,7 @@ extension CoordinatorController {
     /// call again.
     func syncCamera2() {
         syncWifiCamera()
+        program?.setFollowSpeaker(followSpeaker && effectiveCamera2UID != nil)   // R36.1
         let wifi = Camera2Rules.isWifiPhone(camera2UID)
         guard let program, !camera2UID.isEmpty else {
             if wifi { reportWifiCameraInUse(live: shot, previewed: []) }

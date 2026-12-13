@@ -220,7 +220,6 @@ struct LayoutPageContent: View {
     @State private var focusRequest: LayoutFocusRequest?
     @FocusState private var focus: LayoutFocus?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var stripMetrics = StripMetrics()
     /// The Settings window's undo stack: Cmd-Z, Shift-Cmd-Z and the Edit menu.
     @Environment(\.undoManager) private var undoManager
     @State private var recorder: LayoutEditRecorder?
@@ -389,103 +388,52 @@ struct LayoutPageContent: View {
 
     private var thumbHeight: CGFloat { layoutThumbHeight(for: mainSize) }
 
-    private var stripFades: LayoutStripRules.Fades {
-        LayoutStripRules.fades(offset: stripMetrics.offset, content: stripMetrics.content, viewport: stripMetrics.viewport)
-    }
-
     /// R42: the strip scrolls; a soft fade at an edge says there is more that way, and the chosen card is
-    /// kept in view.
+    /// kept in view (`CardStrip`, shared with Settings > Studio).
     private var cardStrip: some View {
-        ScrollViewReader { proxy in
-            cardStripScroller
-                .onChange(of: library.activeID) { _, id in scrollToActive(proxy, id, animated: true) }
-                .onAppear { DispatchQueue.main.async { scrollToActive(proxy, library.activeID, animated: false) } }
-        }
-    }
-
-    private func scrollToActive(_ proxy: ScrollViewProxy, _ id: UUID?, animated: Bool) {
-        guard let id else { return }
-        if animated, let anim { withAnimation(anim) { proxy.scrollTo(id, anchor: .center) } }
-        else { proxy.scrollTo(id, anchor: .center) }
-    }
-
-    private var cardStripScroller: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(WorkspaceSwitchRules.pickable(library)) { template in
-                    LayoutCard(title: template.name, selected: library.activeID == template.id,
-                               isRenaming: renamingID == template.id, draft: $renameDraft,
-                               select: { choose(template.id) },
-                               beginRename: { beginRename(template) },
-                               commitRename: { commitRename() },
-                               cancelRename: { renamingID = nil }) {
-                        // Leave my windows alone: an empty display with just the camera (R41).
-                        LayoutThumbnail(pieces: template.oneDisplay, aspect: layoutCardWidth / thumbHeight,
-                                        camera: LayoutStripRules.thumbnailCamera(for: template), look: look)
-                    }
-                    .contextMenu {
-                        Button("Rename") { beginRename(template) }
-                        Button("Duplicate") { duplicate(template.id) }
-                        if library.canRestore(template.id) {
-                            Button("Restore original\u{2026}") { restoreCandidate = template.id }
-                        }
-                        if library.canDelete(template.id) {
-                            Divider()
-                            Button("Delete\u{2026}", role: .destructive) { deleteCandidate = template.id }
-                        }
-                    }
-                    .id(template.id)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+        CardStrip(activeID: library.activeID) {
+            ForEach(WorkspaceSwitchRules.pickable(library)) { template in
+                LayoutCard(title: template.name, selected: library.activeID == template.id,
+                           isRenaming: renamingID == template.id, draft: $renameDraft,
+                           select: { choose(template.id) },
+                           beginRename: { beginRename(template) },
+                           commitRename: { commitRename() },
+                           cancelRename: { renamingID = nil }) {
+                    // Leave my windows alone: an empty display with just the camera (R41).
+                    LayoutThumbnail(pieces: template.oneDisplay, aspect: layoutCardWidth / thumbHeight,
+                                    camera: LayoutStripRules.thumbnailCamera(for: template), look: look)
                 }
-
-                LayoutCard(title: "New workspace", selected: false, isRenaming: false, draft: .constant(""),
-                           select: addLayout, beginRename: nil, commitRename: {}, cancelRename: {}) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 4)
-                            .strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                        Image(systemName: "plus")
-                            .font(.system(size: 18, weight: .light))
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(height: thumbHeight)
-                }
-                .help("Start a new, empty workspace.")
                 .contextMenu {
-                    Button("Reset to defaults\u{2026}") { confirmReset = true }
+                    Button("Rename") { beginRename(template) }
+                    Button("Duplicate") { duplicate(template.id) }
+                    if library.canRestore(template.id) {
+                        Button("Restore original\u{2026}") { restoreCandidate = template.id }
+                    }
+                    if library.canDelete(template.id) {
+                        Divider()
+                        Button("Delete\u{2026}", role: .destructive) { deleteCandidate = template.id }
+                    }
                 }
+                .id(template.id)
+                .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
-            .padding(3)
-            .background(GeometryReader { g in
-                let frame = g.frame(in: .named(Self.stripSpace))
-                Color.clear
-                    .onAppear { stripMetrics.offset = -frame.minX; stripMetrics.content = frame.width }
-                    .onChange(of: frame) { _, f in stripMetrics.offset = -f.minX; stripMetrics.content = f.width }
-            })
-        }
-        .coordinateSpace(name: Self.stripSpace)
-        .scrollClipDisabled()
-        .background(GeometryReader { g in
-            Color.clear.onAppear { stripMetrics.viewport = g.size.width }
-                .onChange(of: g.size.width) { _, w in stripMetrics.viewport = w }
-        })
-        // Fade only the scrolling edge, only while more lies that way. The mask reaches past the strip
-        // above and below so the cards' outlines are not clipped.
-        .mask(stripFadeMask)
-        .animation(reduceMotion ? nil : .easeInOut(duration: 0.15), value: stripFades)
-    }
 
-    private static let stripSpace = "LayoutStrip"
-    private static let fadeWidth: CGFloat = 28
-
-    private var stripFadeMask: some View {
-        HStack(spacing: 0) {
-            LinearGradient(colors: [stripFades.leading ? .clear : .black, .black], startPoint: .leading, endPoint: .trailing)
-                .frame(width: stripFades.leading ? Self.fadeWidth : 0)
-            Rectangle().fill(.black)
-            LinearGradient(colors: [.black, stripFades.trailing ? .clear : .black], startPoint: .leading, endPoint: .trailing)
-                .frame(width: stripFades.trailing ? Self.fadeWidth : 0)
+            LayoutCard(title: "New workspace", selected: false, isRenaming: false, draft: .constant(""),
+                       select: addLayout, beginRename: nil, commitRename: {}, cancelRename: {}) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 4)
+                        .strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    Image(systemName: "plus")
+                        .font(.system(size: 18, weight: .light))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(height: thumbHeight)
+            }
+            .help("Start a new, empty workspace.")
+            .contextMenu {
+                Button("Reset to defaults\u{2026}") { confirmReset = true }
+            }
         }
-        .padding(.vertical, -10)
     }
 
     private func choose(_ id: UUID?) {
@@ -1500,12 +1448,4 @@ struct PieceInspectorHeader<Leading: View, MenuContent: View>: View {
         }
         .help(tooltip ?? "")
     }
-}
-
-// MARK: - The card strip's scroll position (R42)
-
-struct StripMetrics: Equatable {
-    var offset: CGFloat = 0
-    var content: CGFloat = 0
-    var viewport: CGFloat = 0
 }

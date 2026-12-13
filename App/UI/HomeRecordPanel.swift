@@ -25,7 +25,8 @@ struct HomeRecordPanel: View {
         let current = RecordModeRules.startingShot(coordinator.startingShot, recordMode: recordMode)
         HomeTilePanel(
             title: RecordLiteRules.tileLabel,
-            summary: recordMode ? RecordModeRules.startingShotCaption : RecordLiteRules.summary(autoRecord: on, shot: coordinator.startingShot),
+            summary: !coordinator.studioOn ? StudioSwitchRules.offCaption   // R41.2
+                : recordMode ? RecordModeRules.startingShotCaption : RecordLiteRules.summary(autoRecord: on, shot: coordinator.startingShot),
             value: RecordLiteRules.headerValue(shot: current),
             art: DockHintVisual.record(withMeeting: on),
             moreTitle: "More studio settings\u{2026}", onMore: more
@@ -34,7 +35,7 @@ struct HomeRecordPanel: View {
                 Text("Recording choices wait until the meeting ends.")
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }
-            if sections.contains(.shot) {
+            if sections.contains(.shot), coordinator.studioOn {
                 HomeTileSection(title: "Starts here") {
                     HomeTileChoiceRow(
                         choices: shots.map {

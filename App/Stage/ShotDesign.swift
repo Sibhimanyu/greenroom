@@ -246,12 +246,16 @@ enum ShotBuiltIns {
 /// custom shots in their saved order. `saved` is what is stored (Codable JSON in the settings file).
 struct ShotLibrary: Equatable {
     var saved: [ShotDesign] = []
+    /// R41.3: the saved order of the scenes (ids). Empty is the default order (built-ins, then custom in saved order),
+    /// which is what every existing user has, so nothing migrates. Ids it does not name follow, in the default order.
+    var order: [String] = []
 
     /// R38.1: the two built-ins were once called "Me + Camera 2" and "Camera 2". A built-in cannot be renamed, so a saved
     /// copy still carrying an old default name was never renamed by the owner: it takes the new name on load.
     static let legacyBuiltInNames: [String: String] = [ShotBuiltIns.meAndCamera2ID: "Me + Camera 2", ShotBuiltIns.camera2ID: "Camera 2"]
 
-    init(saved: [ShotDesign] = []) {
+    init(saved: [ShotDesign] = [], order: [String] = []) {
+        self.order = order
         self.saved = saved.map { d in
             guard let old = Self.legacyBuiltInNames[d.id], d.name == old, let now = ShotBuiltIns.design(d.id)?.name else { return d }
             var d = d; d.name = now; return d
@@ -260,8 +264,29 @@ struct ShotLibrary: Equatable {
 
     /// The list the editor shows: every built-in (an edited copy where there is one), then the custom shots.
     var all: [ShotDesign] {
+        let defaults = defaultOrder
+        guard !order.isEmpty else { return defaults }
+        var placed: [ShotDesign] = []
+        for id in order { if let d = defaults.first(where: { $0.id == id }), !placed.contains(where: { $0.id == id }) { placed.append(d) } }
+        return placed + defaults.filter { d in !placed.contains { $0.id == d.id } }
+    }
+
+    /// Built-ins (an edited copy where there is one), then the custom shots in saved order.
+    private var defaultOrder: [ShotDesign] {
         let builtIns = ShotBuiltIns.all.map { b in saved.first { $0.id == b.id } ?? b }
         return builtIns + saved.filter { !ShotBuiltIns.isBuiltIn($0.id) }
+    }
+
+    /// R41.3: move a scene one place (-1 left, +1 right). False at an end or for an unknown id.
+    @discardableResult
+    mutating func move(_ id: String, by step: Int) -> Bool {
+        var ids = all.map(\.id)
+        guard let at = ids.firstIndex(of: id) else { return false }
+        let to = at + step
+        guard ids.indices.contains(to) else { return false }
+        ids.swapAt(at, to)
+        order = ids
+        return true
     }
 
     func design(_ id: String) -> ShotDesign? { all.first { $0.id == id } }
@@ -287,6 +312,7 @@ struct ShotLibrary: Equatable {
     mutating func delete(_ id: String) -> Bool {
         guard canDelete(id) else { return false }
         saved.removeAll { $0.id == id }
+        order.removeAll { $0 == id }
         return true
     }
 

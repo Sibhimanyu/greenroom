@@ -262,7 +262,7 @@ final class ShotDesignTests: XCTestCase {
         lib.save(design([.activeSpeaker, .me]))
         let t = panel(lib)
         XCTAssertEqual(t.prefix(5).map(\.label), ["Active speaker", "Everyone", "My stage", "T", "Ana"])
-        XCTAssertEqual(t.prefix(5).map(\.key), [1, 2, 3, 4, 5])
+        XCTAssertEqual(t.prefix(5).map(\.key), [1, 2, 3, 8, 9], "R41.4: the custom scene is the eighth in the strip")
     }
 
     // Spec: studio-recording R33.3

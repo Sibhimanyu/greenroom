@@ -129,19 +129,19 @@ final class StudioPageRulesTests: XCTestCase {
     func testTheMenuByKindOfLook() {
         let lib = ShotLibrary(saved: [custom("custom-a", [.camera1, .camera2]), custom("custom-b", [.camera1, .share])])
         let builtIn = LookGalleryRules.menu(for: ShotBuiltIns.design(ShotBuiltIns.myStageID)!, library: lib, startsHere: ShotBuiltIns.myStageID, meetingSees: nil)
-        XCTAssertEqual(builtIn.map(\.action), [.startHere, .showToMeeting, .duplicate, .rename])
-        XCTAssertFalse(builtIn[0].enabled, "already starts here")
-        XCTAssertFalse(builtIn[1].enabled)
-        XCTAssertEqual(builtIn[1].reason, "Only looks made of cameras can go to the meeting.")
-        XCTAssertFalse(builtIn[3].enabled, "built-ins keep their names")
+        // Spec: studio-recording R41.3 (clicking the card starts recordings there; the menu has moves instead)
+        XCTAssertEqual(builtIn.map(\.action), [.showToMeeting, .duplicate, .rename, .moveLeft, .moveRight])
+        XCTAssertFalse(builtIn[0].enabled)
+        XCTAssertEqual(builtIn[0].reason, "Only scenes made of cameras can go to the meeting.")
+        XCTAssertFalse(builtIn[2].enabled, "built-ins keep their names")
 
         let cameras = LookGalleryRules.menu(for: lib.design("custom-a")!, library: lib, startsHere: ShotBuiltIns.myStageID, meetingSees: nil)
-        XCTAssertEqual(cameras.map(\.action), [.startHere, .showToMeeting, .duplicate, .rename, .delete])
+        XCTAssertEqual(cameras.map(\.action), [.showToMeeting, .duplicate, .rename, .delete, .moveLeft, .moveRight])
         XCTAssertTrue(cameras.allSatisfy(\.enabled))
 
         let shown = LookGalleryRules.menu(for: lib.design("custom-a")!, library: lib, startsHere: "custom-a", meetingSees: "custom-a")
-        XCTAssertEqual(shown[1].title, "Stop showing this to the meeting")
-        XCTAssertTrue(shown[1].enabled)
+        XCTAssertEqual(shown[0].title, "Stop showing this to the meeting")
+        XCTAssertTrue(shown[0].enabled)
     }
 
     // Spec: studio-recording R38.3

@@ -19,8 +19,10 @@ struct ShotTile: Equatable, Identifiable {
     let shot: Shot
     /// "Active speaker", "Priya", "Share + Arun", "Priya + Arun".
     let label: String
-    /// 1 to 9; nil after the ninth tile (click only).
+    /// 1 to 9; nil after the ninth tile (click only). R41.4: the scene's number in the strip.
     let key: Int?
+    /// R41.4: more keys that pick this tile: a scene R32.2 hid as a duplicate keeps its number, and its key picks its kept twin.
+    var extraKeys: [Int] = []
     let isLive: Bool
     /// R35.2: this tile stands for the shot lined up in Next (the shot itself, or the twin that hid it, R32.2).
     var isQueued = false
@@ -176,6 +178,8 @@ enum ShotTileRules {
             if t.element.id == "activeSpeaker" || keptFor[sig] == nil { keptFor[sig] = keptFor[sig] ?? t.element.id }
         }
         let kept = Set(keptFor.values).union(["activeSpeaker"])
+        // R41.4: the keys 1 to 9 follow the strip. Each scene's key picks its tile, or the kept twin of the tile R32.2 hid.
+        let sceneKeys = Self.sceneKeys(shots: shots, library: library, twin: { keptFor[signature($0)] })
         shots = shots.filter { kept.contains($0.id) }
         // A share-alone tile (that person's camera is off) is named by the share, not by the person.
         for index in shots.indices {
@@ -193,29 +197,54 @@ enum ShotTileRules {
         let queuedID = queued.flatMap { q in
             shots.first { sameShot($0.shot, q) }?.id ?? shots.first { signature($0.shot) == signature(q) }?.id
         }
-        return numbered(shots, liveID: liveID, queuedID: queuedID, people: people)
+        return numbered(shots, liveID: liveID, queuedID: queuedID, people: people, sceneKeys: sceneKeys,
+                        firstFreeKey: SceneKeyRules.used(in: library) + 1)
     }
 
-    /// R30.5: the three standing shots keep their keys whatever the grid order or who is in the meeting
-    /// (1 Active speaker, 2 Everyone, 3 My stage); the rest take 4 to 9 in the order they sit.
-    /// Exactly one tile is live: the program's shot, or its kept twin when R32.2 hid the shot it is on.
+    /// R41.4: the tile id each scene key picks, 1 first. A scene with no tile right now (a Camera 2 scene with no second
+    /// camera, Share + camera with nothing shared, a scene a Record take does not offer) picks nothing, and its number
+    /// stays its own, so the numbers never shift mid-meeting.
+    private static func sceneKeys(shots: [(id: String, shot: Shot, label: String)], library: ShotLibrary,
+                                  twin: (Shot) -> String?) -> [(key: Int, tileID: String)] {
+        var result: [(key: Int, tileID: String)] = []
+        for (key, sceneID) in SceneKeyRules.ids(in: library) {
+            let own: String?
+            if ShotBuiltIns.pinned.contains(sceneID) { own = sceneID }
+            else if library.isEdited(sceneID) || !ShotBuiltIns.isBuiltIn(sceneID) || ShotBuiltIns.camera2IDs.contains(sceneID) { own = "design-\(sceneID)" }
+            else if sceneID == ShotBuiltIns.shareCameraID {
+                own = shots.first { if case .shareAndCamera = $0.shot { return true } else { return false } }?.id
+            } else if sceneID == ShotBuiltIns.sideBySideID {
+                own = shots.first { if case .sideBySide = $0.shot { return true } else { return false } }?.id
+            } else { own = nil }
+            guard let own, let entry = shots.first(where: { $0.id == own }) else { continue }
+            result.append((key, twin(entry.shot) ?? own))
+        }
+        return result
+    }
+
+    /// R41.4: the scenes' keys come first (1 to 9 by the strip's order); the automatic per-person tiles take the keys
+    /// the scenes leave over (`firstFreeKey` to 9), in the order they sit. Exactly one tile is live: the program's shot,
+    /// or its kept twin when R32.2 hid the shot it is on.
     private static func numbered(_ shots: [(id: String, shot: Shot, label: String)], liveID: String?, queuedID: String?,
-                                 people: [PanelPerson]) -> [ShotTile] {
-        var next = pinnedKeys.count + 1
+                                 people: [PanelPerson], sceneKeys: [(key: Int, tileID: String)], firstFreeKey: Int) -> [ShotTile] {
+        var next = firstFreeKey
         return shots.map { t in
+            let mine = sceneKeys.filter { $0.tileID == t.id }.map(\.key)
             let key: Int?
-            if let pinned = pinnedKeys[t.id] { key = pinned }
+            if let first = mine.first { key = first }
             else if next <= keyCount { key = next; next += 1 }
             else { key = nil }
             var camera: String?
             if case .shareAndCamera(let id, _, _) = t.shot, let id, let who = people.first(where: { $0.id == id }), who.cameraOn {
                 camera = who.name
             }
-            return ShotTile(id: t.id, shot: t.shot, label: t.label, key: key, isLive: t.id == liveID, isQueued: t.id == queuedID, cameraName: camera)
+            return ShotTile(id: t.id, shot: t.shot, label: t.label, key: key, extraKeys: Array(mine.dropFirst()), isLive: t.id == liveID,
+                            isQueued: t.id == queuedID, cameraName: camera)
         }
     }
 
-    /// R30.5
+    /// R30.5, superseded by R41.4: the default strip puts these three first, so they still have keys 1, 2, 3 until the
+    /// scenes are reordered.
     static let pinnedKeys: [String: Int] = ["activeSpeaker": 1, "everyone": 2, "myStage": 3]
 
     /// The same arrangement of sources; a Share + camera tile is live whatever its corner and size, and Side by
@@ -280,7 +309,7 @@ enum ShotTileRules {
 
     static func tile(forKey key: Int, in tiles: [ShotTile]) -> ShotTile? {
         guard key >= 1, key <= keyCount else { return nil }
-        return tiles.first { $0.key == key }
+        return tiles.first { $0.key == key || $0.extraKeys.contains(key) }
     }
 
     // MARK: Width and scroll (R20.7, R20.5)

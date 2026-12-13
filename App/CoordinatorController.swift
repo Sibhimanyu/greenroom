@@ -1813,6 +1813,17 @@ final class CoordinatorController: ObservableObject {
             if !phase.isInMeeting, program != nil { setShot(startingShotNow()) }
         }
     }
+    /// R41.2: Settings > Studio's switch. Off: no studio; the recording is My stage for the whole take and the Studio panel
+    /// has nothing to switch. Read by `setShot` (every cut passes through it) and `startingShotNow`.
+    @Published var studioOn: Bool = SavedSettings.studioOn.defaultValue {
+        didSet {
+            guard oldValue != studioOn else { return }
+            SavedSettings.studioOn.save(studioOn, to: defaults)
+            // Off cuts to My stage at once; On leaves the picture alone (nothing jumps), the panel gets its tiles back.
+            if !studioOn, program != nil { setShot(.myStage, reason: "scenes off") }
+            else if !phase.isInMeeting, program != nil { setShot(startingShotNow()) }
+        }
+    }
     /// R34.1: the second camera (a Mac camera other than the main and switch cameras), recording only; empty is None.
     /// Read through `effectiveCamera2UID`; the capture itself is `camera2Capture` (CoordinatorController+Camera2.swift).
     @Published var camera2UID: String = SavedSettings.camera2UID.defaultValue {
@@ -1843,7 +1854,13 @@ final class CoordinatorController: ObservableObject {
     let wifiCamera = WifiCameraModel()
     /// R33: the shots made or edited in the shot editor (saved; travels in the settings file).
     @Published var shotLibrary = ShotLibrary() {
-        didSet { if oldValue != shotLibrary { SavedSettings.shotDesigns.save(shotLibrary.saved, to: defaults); syncCamera2() } }
+        didSet {
+            if oldValue != shotLibrary {
+                SavedSettings.shotDesigns.save(shotLibrary.saved, to: defaults)
+                SavedSettings.lookOrder.save(shotLibrary.order, to: defaults)
+                syncCamera2()
+            }
+        }
     }
     /// R33.6: the shot the Studio panel's "Edit shots..." link asks Settings > Studio > Shots to select (taken once).
     @Published var shotEditorRequest: String?
@@ -1910,7 +1927,8 @@ final class CoordinatorController: ObservableObject {
         startingLookID = SavedSettings.startingLookID.load(from: defaults)
         camera2UID = SavedSettings.camera2UID.load(from: defaults)
         meetingCameraID = SavedSettings.meetingCameraDesignID.load(from: defaults)
-        shotLibrary = ShotLibrary(saved: SavedSettings.shotDesigns.load(from: defaults))
+        studioOn = SavedSettings.studioOn.load(from: defaults)
+        shotLibrary = ShotLibrary(saved: SavedSettings.shotDesigns.load(from: defaults), order: SavedSettings.lookOrder.load(from: defaults))
         overlaySettings = OverlaySettings(chatStyle: SavedSettings.overlayChatStyle.load(from: defaults),
                                           chatCorner: SavedSettings.overlayChatCorner.load(from: defaults),
                                           reactionsChosen: SavedSettings.overlayReactions.load(from: defaults),

@@ -6,11 +6,6 @@ let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let outDir = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."
 
-let mac = CameraSource(id: "mac", name: "MacBook camera", kind: .builtIn)
-let phone = CameraSource(id: "phone", name: "Sibhi\u{2019}s iPhone", kind: .continuity)
-let desk = CameraSource(id: "desk", name: "Desk View", kind: .deskView)
-let wifi = CameraSource(id: Camera2Rules.wifiPhoneUID, name: "Sibhi\u{2019}s iPhone (Wi-Fi)", kind: .phoneOverWiFi)
-
 func twoCameras() -> ShotDesign {
     ShotDesign(id: "custom-two", name: "Two angles", boxes: [
         ShotBox(id: "a", role: .camera1, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1)),
@@ -32,20 +27,30 @@ func interview() -> ShotDesign {
 func lib(_ extra: [ShotDesign]) -> ShotLibrary { var l = ShotLibrary(); for d in extra { l.save(d) }; return l }
 
 struct Harness: View {
-    var sources: [CameraSource]
-    var slots: CameraSlots
     var library: ShotLibrary
-    var startsHere: String = ShotBuiltIns.myStageID
+    var selected: String = ShotBuiltIns.myStageID
     var meetingSees: String? = nil
-    var secondInUse = true
+    var secondInUse = false
+    var box: String? = nil
+    @State var on = true
     @State var chat: ChatOverlayStyle = .liveComments
     @State var start = false
+    init(library: ShotLibrary, selected: String = ShotBuiltIns.myStageID, meetingSees: String? = nil, secondInUse: Bool = false,
+         box: String? = nil, on: Bool = true, chat: ChatOverlayStyle = .liveComments) {
+        self.library = library; self.selected = selected; self.meetingSees = meetingSees; self.secondInUse = secondInUse; self.box = box
+        _on = State(initialValue: on); _chat = State(initialValue: chat)
+    }
     var body: some View {
+        let shape = Binding.constant(WebcamShape.roundedRectangle)
+        let look = EditorCameraLook(shape: shape, look: CameraLookModel(background: .constant(.blur), backgroundImage: .constant(""),
+                                                                      removal: .constant(.automatic), mirror: .constant(true), chooseImage: {}))
         StudioPageContent(
-            cards: CameraCardRules.cards(sources: sources, slots: slots), slots: slots,
-            looks: LookGalleryRules.cards(library: library, startsHere: startsHere, meetingSees: meetingSees, secondCameraInUse: secondInUse, othersInMeeting: nil),
-            library: library, chatStyle: $chat, startWithMeeting: $start,
-            addPhone: {}, startsHereID: startsHere, meetingSeesID: meetingSees)
+            studioOn: $on, startWithMeeting: $start,
+            looks: LookGalleryRules.cards(library: library, startsHere: selected, meetingSees: meetingSees, secondCameraInUse: secondInUse, othersInMeeting: nil),
+            library: library, selectedID: selected, meetingSeesID: meetingSees,
+            resetMessage: StudioSwitchRules.resetMessage(customCount: 3, editedCount: 0),
+            editor: { id in AnyView(ShotEditorView(library: library, live: .myStage, initialSelection: id, initialBox: box)
+                .inline().cameraLook(look).chatCorner(.constant(.bottomLeft)).chatStyle($chat, moderate: {})) })
     }
 }
 
@@ -83,42 +88,23 @@ struct Window<C: View>: View {
 MainActor.assumeIsolated {
     for dark in [false, true] {
         let tag = dark ? "dark" : "light"
-        let size = CGSize(width: 1000, height: 1250)
         let base = lib([twoCameras(), talk(), interview()])
-        // Two cameras in use, a third free; "Two angles" for the meeting.
-        write(Window { Harness(sources: [mac, phone, desk], slots: CameraSlots(main: "mac", second: "phone"), library: base, meetingSees: "custom-two") },
-              size: size, dark: dark, to: "two-cameras-\(tag)")
-        // R39: a connected phone is one more card (second camera only), "Add a phone" ends the row.
-        write(Window { Harness(sources: [mac, wifi], slots: CameraSlots(main: "mac", second: wifi.id), library: base, meetingSees: "custom-two") },
-              size: size, dark: dark, to: "phone-card-\(tag)")
-        // R40: Follow the speaker on a second-camera box.
-        write(ShotEditorView(library: lib([twoCameras()]), live: .myStage, initialSelection: "custom-two", initialBox: "b")
-                .noStrip().onClose {}.padding(20).frame(width: 900),
-              size: CGSize(width: 900, height: 700), dark: dark, to: "editor-follow-\(tag)")
-        // One camera: no "pick up to two"; the looks that need a second camera say so.
-        write(Window { Harness(sources: [mac], slots: CameraSlots(main: "mac", second: nil), library: base, secondInUse: false) },
-              size: CGSize(width: 1000, height: 1150), dark: dark, to: "one-camera-\(tag)")
-        // No camera.
-        write(Window { Harness(sources: [], slots: CameraSlots(main: nil, second: nil), library: base, secondInUse: false, chat: .off) },
-              size: CGSize(width: 1000, height: 720), dark: dark, to: "no-camera-\(tag)")
-        // Many looks (wraps).
+        // The page: My stage selected (its editor inline), the strip with keys, one scene for the meeting.
+        write(Window { Harness(library: base, meetingSees: "custom-two") },
+              size: CGSize(width: 960, height: 1000), dark: dark, to: "scenes-\(tag)")
+        // A custom scene selected with its Chat box: the chat style lives in the inspector.
+        write(Window { Harness(library: base, selected: "custom-talk", secondInUse: true, box: "c") },
+              size: CGSize(width: 960, height: 1050), dark: dark, to: "scene-chat-\(tag)")
+        // Off: the strip and the editor are folded away, one line says what Off means.
+        write(Window { Harness(library: base, on: false) },
+              size: CGSize(width: 960, height: 300), dark: dark, to: "off-\(tag)")
+        // More than nine scenes: the strip scrolls, scenes past the ninth have no key.
         var many = [twoCameras(), talk(), interview()]
-        for i in 1...9 { var d = talk(); d.id = "custom-m\(i)"; d.name = "Look \(i)"; many.append(d) }
-        write(Window { Harness(sources: [mac, phone], slots: CameraSlots(main: "mac", second: "phone"), library: lib(many), startsHere: "custom-m3", chat: .window) },
-              size: CGSize(width: 1000, height: 1700), dark: dark, to: "many-looks-\(tag)")
-        // The moderation sheet.
+        for i in 1...6 { var d = talk(); d.id = "custom-m\(i)"; d.name = "Scene \(i)"; many.append(d) }
+        write(Window { Harness(library: lib(many), selected: "custom-m3") },
+              size: CGSize(width: 960, height: 1000), dark: dark, to: "many-\(tag)")
+        // Moderation sheet.
         write(ChatModerationSheet(approveFirst: .constant(true), filterOn: .constant(true), words: ["spoiler", "refund"]),
               size: CGSize(width: 400, height: 380), dark: dark, to: "moderation-\(tag)")
-        // The editor sheet: a main-camera box selected (camera look), and the chat box (placement).
-        let shape = Binding.constant(WebcamShape.roundedRectangle)
-        let look = EditorCameraLook(shape: shape, look: CameraLookModel(background: .constant(.blur), backgroundImage: .constant(""),
-                                                                      removal: .constant(.automatic), mirror: .constant(true), chooseImage: {}))
-        let editorLib = lib([talk()])
-        write(ShotEditorView(library: editorLib, live: .myStage, initialSelection: "custom-talk", initialBox: "m")
-                .noStrip().cameraLook(look).chatCorner(.constant(.bottomLeft)).onClose {}.padding(20).frame(width: 900),
-              size: CGSize(width: 900, height: 760), dark: dark, to: "editor-camera-\(tag)")
-        write(ShotEditorView(library: editorLib, live: .myStage, initialSelection: "custom-talk", initialBox: "c")
-                .noStrip().cameraLook(look).chatCorner(.constant(.bottomLeft)).onClose {}.padding(20).frame(width: 900),
-              size: CGSize(width: 900, height: 620), dark: dark, to: "editor-chat-\(tag)")
     }
 }

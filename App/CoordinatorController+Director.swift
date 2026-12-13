@@ -70,7 +70,8 @@ extension CoordinatorController {
 
     /// R38.3: the first shot of a meeting or take: the "Starts here" look (a deleted one falls back to the starting shot).
     func startingShotNow() -> Shot {
-        StartingLookRules.shot(savedID: startingLookID, startingShot: startingShot, library: shotLibrary, recordMode: phase.isRecordMode)
+        guard studioOn else { return .myStage }   // R41.2
+        return StartingLookRules.shot(savedID: startingLookID, startingShot: startingShot, library: shotLibrary, recordMode: phase.isRecordMode)
     }
 
     /// R38.3: "Start recordings here" on a look card.
@@ -84,7 +85,8 @@ extension CoordinatorController {
 
     /// `transition` is the switcher's choice (R35.4: Cut is instant, Fade is 0.5 s); nil is every other change (the
     /// share ended, a saved design, the starting shot), which keeps the 0.3 s fade the Fades switch turns off.
-    func setShot(_ next: Shot, reason: String? = nil, transition: SwitcherTransition? = nil) {
+    func setShot(_ requested: Shot, reason: String? = nil, transition: SwitcherTransition? = nil) {
+        let next = StudioSwitchRules.effective(requested, studioOn: studioOn)   // R41.2: with the studio off, always My stage
         pendingShotReason = reason.map { (next, $0) }
         let fadeSeconds: TimeInterval?
         switch transition {
@@ -122,6 +124,27 @@ extension CoordinatorController {
             log("The look on the recording was deleted; the program went back to My stage.")
             setShot(next, reason: "deleted")
         }
+    }
+
+    /// R41.5: the inline editor's every edit, and the strip's reorder, duplicate and delete, and Settings undo, all end here: the
+    /// whole library is replaced, and the scene on air follows its saved version (or cuts to My stage if it is gone).
+    func replaceShotLibrary(_ library: ShotLibrary) {
+        guard library != shotLibrary else { return }
+        shotLibrary = library
+        let next = StudioSwitchRules.shotAfterReplacing(live: shot, in: library)
+        if next != shot {
+            if case .design = shot, library.design({ if case .design(let d) = shot { return d.id } else { return "" } }()) == nil {
+                log("The scene on the recording was deleted; the program went back to My stage.")
+            }
+            setShot(next, reason: "edited")
+        }
+    }
+
+    /// R41.1: "Reset to defaults": the built-in scenes in the built-in order, the recording starts on My stage.
+    func resetStudioScenes() {
+        replaceShotLibrary(ShotLibrary())
+        startingLookID = ""
+        startingShot = .myStage
     }
 
     func resetShotDesign(_ id: String) {

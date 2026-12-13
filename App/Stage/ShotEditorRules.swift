@@ -209,13 +209,10 @@ enum ShotEditorRules {
         return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
     }
 
-    /// The line under the shot keys: a built-in's key is fixed; a custom shot numbers after them in saved order, up to 9.
+    /// R41.4: the line under the scene's name: its key is its place in the strip.
     static func keyLine(for id: String, library: ShotLibrary) -> String {
-        if let pinned = ShotBuiltIns.pinned.firstIndex(of: id) { return "Key \(pinned + 1)" }
-        if let at = library.panelDesigns.firstIndex(where: { $0.id == id }) {
-            let key = ShotBuiltIns.pinned.count + 1 + at
-            return key <= keyCount ? "Key \(key) in the Studio panel, after the standing looks" : "Click only: past key 9"
-        }
+        if let key = SceneKeyRules.key(of: id, in: library) { return "Key \(key) in the Studio panel. Move the card to change it." }
+        if library.design(id) != nil { return "Click only: past key 9" }
         return "Appears in the Studio panel once saved"
     }
 
@@ -241,8 +238,8 @@ enum ShotEditorRules {
 
     /// A new, empty custom shot (no box yet: Save is off and the hint shows).
     static func newDraft(existingNames: [String]) -> ShotDesign {
-        var name = "New look", n = 2
-        while existingNames.contains(name) { name = "New look \(n)"; n += 1 }
+        var name = "New scene", n = 2
+        while existingNames.contains(name) { name = "New scene \(n)"; n += 1 }
         return ShotDesign(name: name)
     }
 }

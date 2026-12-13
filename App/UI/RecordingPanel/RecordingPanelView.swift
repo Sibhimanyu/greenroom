@@ -42,6 +42,8 @@ struct RecordingPanelState: Equatable {
     var chat = ChatStrip()
     /// The program exists (a meeting's picture is being made); until then the preview waits.
     var hasProgram = true
+    /// R41.2: Settings > Studio's switch. Off: no tiles, one line saying the recording is My stage.
+    var studioOn = true
     /// R36.3: a take with no meeting: no Auto, no chat section, no gear.
     var recordMode = false
     /// R16.2, R16.4, R16.5: why the other people are not in the picture; nil when nothing is wrong.
@@ -528,7 +530,16 @@ struct RecordingPanelView: View {
                 .accessibilityLabel("Edit looks")
             }
             .frame(height: 16)
-            grid
+            if s.studioOn {
+                grid
+            } else {
+                Text(StudioSwitchRules.panelOffNote)
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 8)
+                Spacer(minLength: 0)
+            }
         }
         .frame(maxHeight: .infinity)
     }

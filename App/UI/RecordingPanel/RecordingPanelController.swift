@@ -433,7 +433,8 @@ final class RecordingPanelController {
         }
         switcher = SwitcherRules.expire(switcher, now: now)
         if switcher != c.switcher { c.switcher = switcher }
-        next.tiles = list
+        next.studioOn = c.studioOn
+        next.tiles = c.studioOn ? list : []   // R41.2: with the studio off there is nothing to switch (and no keys)
         next.auto = switcher.auto
         next.notice = switcher.notice
         next.canGoBack = switcher.back.contains { shot in list.contains { ShotTileRules.sameShot($0.shot, shot) } && !ShotTileRules.sameShot(shot, c.shot) }

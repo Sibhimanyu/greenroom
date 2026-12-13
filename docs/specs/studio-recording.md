@@ -519,7 +519,7 @@ and the files named below. Tests: `StateAuditRulesTests` and the suites noted.
 - R30.3. The Studio side panel in the Meeting window takes the keys its badges show (1 to 9, S, Return, Delete) while it is
   open, the Meeting window is key and no text field has focus (`RecordingPanelRules.panelKey`, `sidePanelTakesKeys`). A key
   that would do nothing is not taken.
-- R30.5. Keys are pinned by identity: 1 Active speaker, 2 Everyone, 3 My stage, whatever the grid order and whoever joins or
+- R30.5. (Superseded by R41.4: the keys follow the scene strip.) Keys are pinned by identity: 1 Active speaker, 2 Everyone, 3 My stage, whatever the grid order and whoever joins or
   shares; the rest take 4 to 9 in grid order (`ShotTileRules.pinnedKeys`). Side by side is the same shot in either order.
 - R30.6. The overlay style stays a saved start setting (Settings > Studio) that carries into every meeting, so while chat or
   reactions are on the recording the Meeting toolbar's Studio button (a chat mark, and a count while approve-first holds
@@ -1085,7 +1085,53 @@ stays; only where and how it is set changes. Pure: `StudioPageRules` (`CameraCar
   the badge stays, its card says "Needs a second camera", the meeting shows the main camera alone with R36.2's one line. Many looks: the gallery wraps.
   A live meeting: the page stays editable; the editor's Save follows R33.5. Previews open only while the tab is visible.
 - R38.9. **One dock tile name.** Home's dock tile is **Studio** in meeting mode (was Recording) and in Record mode, with the same icon, header and accessibility label, matching Settings > Studio and the Studio panel. Green fill still means "start recording with the meeting" in meeting mode; Record mode has no such state, so no fill. Tests `StudioStartRulesTests`.
-- Status: see P30.
+- Status: see P30. **R38.2 (Cameras), R38.3 (the gallery and its sheet), R38.4 (On the recording) and R38.6 are superseded by R41** (the page layout); the cameras move to Settings > Devices.
+
+### R41. Settings > Studio works like Workspaces (owner, 2026-12-13)
+
+Owner: "Looking at the Workspaces settings page, we have Arrange my windows on/off and a row of presets we choose from. Make the
+Studio settings tab just like this: remove all those sections and set it up so we have multiple presets that we use during
+the meeting with the numbered keys." **Supersedes R38's page layout.** Owner follow-up: the UI word is **scene** (was look)
+and the switch is titled **Scenes**; the app-wide rename of the rest is a separate sweep. Pure: `StudioPageRules.swift`
+(`SceneKeyRules`, `StudioSwitchRules`, `LookGalleryRules`), `ShotLibrary.order`, `ShotTileRules`; tests `StudioScenesTests`.
+
+- R41.1. **Same shape and feel.** A grouped Form. Section header "At start" with "Reset to defaults..." (a confirm that states the
+  cost: scenes removed, built-ins un-edited, order and the starting scene back to default; one undo restores the library) and a
+  switch at the right titled "Scenes". The strip is Workspaces' own (`CardStrip`: scroll, edge fades, the chosen card kept in view; `LayoutCard`
+  gained an optional key badge, caption colour and dim, Workspaces looks the same).
+- R41.2. **The switch** (`SavedSettings.studioOn`, key `studio.enabled`, default On). On: the studio mixes the recording from
+  the scenes and the Studio panel's number keys switch scenes. Off: no studio. `CoordinatorController.setShot` turns every cut into
+  My stage (`StudioSwitchRules.effective`), `startingShotNow` is My stage, turning it Off mid-meeting cuts to My stage once, the
+  panel lists no tiles (so no keys) and says "Scenes are off. The recording is just My stage...", and Home's Studio tile reads
+  "Studio off" and its pop-out drops the starting-scene choice. Turning it On mid-meeting leaves the picture as it is (no jump). The
+  switch is changeable in a live meeting (both directions are safe: an immediate cut to My stage, or no change). With Off the strip and editor
+  fold away (animated) and one caption says what Off means. Zoom is unaffected (it always gets the plain camera and a separate share, R29).
+  Not honoured: the automatic Auto-follow-the-speaker director is part of the panel and is simply idle (no tiles) while Off.
+- R41.3. **The strip.** One card per scene (built-ins and custom) in the saved order (`ShotLibrary.order`, key `lookOrder`; empty is
+  the current order, so nobody migrates; new scenes join the end), each with its picture (`LookSamplePicture`) and a number key badge 1 to 9
+  (none after the ninth). The selected card is the scene recordings start on (`StartingLookRules`, `startingLookID`; a deleted one falls
+  back to the starting shot, My stage by default). Click selects. Last card "+ New scene" (a custom scene with one main-camera box, saved
+  at once and selected). Right-click: Show this to the meeting (disabled with its reason), Duplicate, Rename (custom; double-click
+  the name also renames), Delete (custom), Reset to default (edited built-in), Move left, Move right. Cards that need what you do not have show
+  dimmed with a note ("Needs a second camera"); "Meeting sees this" shows under the card that is the meeting camera.
+- R41.4. **The number keys follow the strip.** In the Studio panel keys 1 to 9 go to the scenes in the strip's order (`SceneKeyRules`;
+  `ShotTileRules.numbered`; supersedes R30.5, whose three pinned keys stay only because the default strip starts Active speaker,
+  Everyone, My stage). A scene's key picks its own tile; an unedited Share + camera picks the first Share + tile, an unedited Side by
+  side the Side by side tile; a scene with no tile right now (second-camera scenes with no second camera, Share + camera with nothing shared)
+  picks nothing and keeps its number. A scene hidden as a duplicate (R32.2) keeps its number: its key picks its kept twin
+  (`ShotTile.extraKeys`). The automatic per-person tiles keep working by click and take only the keys left after the scenes (9 minus the number of scenes).
+- R41.5. **The editor inline.** Below the strip, in its own section, the selected scene's editor (`ShotEditorView`, inline mode: no strip, no
+  Save footer, no sheet). Edits save by themselves half a second after the last change (so a drag is never half-saved; R33.5's
+  intent: the scene on the recording changes only on a settled, saved edit, through `replaceShotLibrary`), and each save, duplicate, delete, reset, move and
+  rename is one Settings undo step (Edit > Undo), like Workspaces; undo also restores the picture on air. `shotEditorRequest` deep
+  links now select that card. Chat and reactions style (Off / Comments / Window, Moderate...) moved into the inspector of the Chat box.
+- R41.6. **Removed from the page:** the Cameras list and "+ Add a phone" (they move to Settings > Devices, built elsewhere), the "On the recording"
+  card, the gallery sheet. Kept: "Start recording with the meeting" in a last section "Recording" ("Turns off each time Greenroom opens.").
+- R41.7. **Trivial states.** No custom scenes: seven built-ins and "+ New scene". A second-camera scene with no second camera: dimmed
+  with its note, still numbered. The selected scene deleted: selection falls back (starting shot), and if it was on air the recording goes to
+  My stage. A live meeting: the page stays editable and the switch stays changeable (see R41.2). More than nine: the rest have no key and a
+  line in the editor says "Click only: past key 9". Off: strip and editor folded away.
+- Status: see P33.
 
 ## Phases
 
@@ -1120,6 +1166,7 @@ stays; only where and how it is set changes. Pure: `StudioPageRules` (`CameraCar
 | P27 | The Studio panel is a switcher: Next and Recording monitors, Cut, Fade, Auto, Back, smart queue, key map, On the recording. R35 | built 2026-12-13, check.sh green; renders `.context/studio-panel/`; **not tried live**. Pure: `SwitcherRules`; views `RecordingPanelView`/`RecordingPanelController`; program `setShot(fadeSeconds:)` |
 | P29 | Fewer recording settings: three rows left in Devices > Recording, auto-record moves to Settings > Studio. R37 | built 2026-12-13, check.sh green; renders `.context/settings-trim/` |
 | P30 | Settings > Studio as one calm page: camera cards, looks gallery, On the recording; look/main camera words app-wide; dock tile Studio. R38 | built 2026-12-13, check.sh green; renders `.context/studio-settings/` (`scripts/render/studio-page.sh`); **not tried live** (live camera thumbnails next to the Stage's own capture, the replace popover, the editor sheet, right-click menus) |
+| P33 | Settings > Studio works like Workspaces: scene strip with keys, a Scenes switch, the inline editor with undo, saved order. R41 | built 2026-12-13, check.sh green; render `.context/studio-presets.png` (`scripts/render/studio-page.sh`); **not tried live** (Off mid-meeting, the settle-then-save edit on a live scene, undo on air, the keys in a meeting) |
 | P9 | Join a meeting from Home. R17 | **hidden until the Marketplace approval (R17.7, `JoinFeature.isEnabled`)**; built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |
 | P7 | The recording panel UI, opening points, shortcut. R14 | built, tests pass; not tried live. Shortcut is Control-Option-Command-T (P is Pause). R14.6 done (2026-12-11): on the Meeting window the panel is a side panel (`MeetingSidePanel.shots`, Meeting toolbar Studio cell, first into More when narrow); on the Bar it is the floating panel from a "Studio" item in the Share menu; the Bar has no new button and is back to 713pt (cap 720). The shortcut opens the host the live surface uses and a surface change moves an open panel. Keys 1 to 6 work in the floating panel only. Renders: `scripts/render/recording-panel.sh` (floating and side) |

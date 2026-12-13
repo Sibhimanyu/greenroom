@@ -1,292 +1,187 @@
 //
 //  StudioPage.swift
 //
-//  Settings > Studio as ONE CALM PAGE (docs/specs/studio-recording.md, R38): a title, Cameras (a compact list, one row per
-//  connected camera, no previews, up to two in use), Looks (a gallery of look cards; a click opens the editor) and On the
-//  recording (chat and reactions, start recording with the meeting). Plain values and closures only, so the
-//  off-screen render draws it with sample data; `StudioSettingsTab` is the coordinator adapter. What each card
-//  says and which menu items exist is decided by `StudioPageRules`.
+//  Settings > Studio, built like Settings > Workspaces (docs/specs/studio-recording.md, R41; it supersedes R38's layout):
+//  a grouped Form. "At start" (with Reset to defaults and the Scenes switch at its right) holds a strip of scene cards, one
+//  per scene in the saved order, each with its number key; the chosen card is the scene recordings start on. With the
+//  switch on, the chosen scene's editor shows inline in the next section and edits save by themselves. With it off the
+//  strip and editor fold away and a line says the recording is My stage. A small last section holds "Start recording
+//  with the meeting". Plain values and closures only, so the off-screen render draws it with sample data;
+//  `StudioSettingsTab` is the coordinator adapter. What each card says and which menu items exist is decided by
+//  `StudioPageRules` (`LookGalleryRules`, `StudioSwitchRules`, `SceneKeyRules`).
 //
 import SwiftUI
 
 struct StudioPageContent: View {
-    let cards: [StudioCameraCard]
-    let slots: CameraSlots
+    @Binding var studioOn: Bool
+    @Binding var startWithMeeting: Bool
     let looks: [LookCard]
     let library: ShotLibrary
-    @Binding var chatStyle: ChatOverlayStyle
-    @Binding var startWithMeeting: Bool
-    /// The picture on a look card.
+    /// The scene recordings start on: the selected card, and the one whose editor shows.
+    var selectedID = ""
+    var meetingSeesID: String?
+    /// What a reset costs, in words (`StudioSwitchRules.resetMessage`).
+    var resetMessage = ""
+    /// The picture on a scene card.
     var lookPicture: (ShotDesign) -> AnyView = { AnyView(LookSamplePicture(design: $0)) }
-    var applySlots: (CameraSlots) -> Void = { _ in }
-    /// R39.3: the "+ Add a phone" row opens the pairing sheet; nil hides the row.
-    var addPhone: (() -> Void)? = nil
-    var disconnectPhone: () -> Void = {}
-    var openLook: (String) -> Void = { _ in }
+    /// The inline editor for a scene id.
+    var editor: (String) -> AnyView = { _ in AnyView(EmptyView()) }
+    var select: (String) -> Void = { _ in }
     var newLook: () -> Void = {}
     var lookAction: (LookAction, String) -> Void = { _, _ in }
-    var moderate: () -> Void = {}
-    var startsHereID = ""
-    var meetingSeesID: String?
+    var rename: (String, String) -> Void = { _, _ in }
+    var resetAll: () -> Void = {}
 
-    @State private var replacing: String?
+    @State private var renamingID: String?
+    @State private var renameDraft = ""
+    @State private var deleteCandidate: String?
+    @State private var resetCandidate: String?
+    @State private var confirmResetAll = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let gap: CGFloat = 12
+    private var anim: Animation? { reduceMotion ? nil : .snappy(duration: 0.25) }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(StudioPageWords.title).font(.system(size: 22, weight: .semibold))
-                    Text(StudioPageWords.subtitle).font(.system(size: 13)).foregroundStyle(.secondary)
+        Form {
+            Section {
+                Collapsible(hidden: !studioOn) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        strip
+                        Text(LookGalleryRules.hint).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 4)
                 }
-                camerasSection
-                looksSection
-                recordingSection
-            }
-            .padding(.horizontal, 28).padding(.vertical, 24)
-            .frame(maxWidth: 920, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    // MARK: Section header
-
-    private func header(_ title: String) -> some View {
-        Text(title.uppercased())
-            .font(.system(size: 11, weight: .semibold)).tracking(0.8).foregroundStyle(.secondary)
-            .accessibilityAddTraits(.isHeader)
-    }
-
-    // MARK: Cameras
-
-    private var camerasSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            header(StudioPageWords.camerasHeader)
-            if let line = CameraCardRules.footnote(connected: cards.count), cards.isEmpty {
-                Text(line).font(.system(size: 12)).foregroundStyle(.secondary)
-            }
-            if !cards.isEmpty || addPhone != nil {
-                VStack(spacing: 0) {
-                    ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
-                        if index > 0 { Divider() }
-                        cameraRow(card)
-                    }
-                    if let addPhone {
-                        if !cards.isEmpty { Divider() }
-                        addPhoneRow(addPhone)
-                    }
+                Collapsible(hidden: studioOn) {
+                    Text(StudioSwitchRules.offCaption).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 4)
                 }
-                .background(Color.secondary.opacity(0.06), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
-            }
-            if let line = CameraCardRules.footnote(connected: cards.count), !cards.isEmpty {
-                Text(line).font(.system(size: 12)).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    /// R39.3: the last row, "+ Add a phone", opens the pairing sheet.
-    private func addPhoneRow(_ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: "plus").font(.system(size: 13)).frame(width: 22)
-                Text(CameraCardRules.addPhoneTitle).font(.system(size: 13))
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(Brand.link)
-            .padding(.horizontal, 12).padding(.vertical, 9)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(CameraCardRules.addPhoneHelp)
-        .accessibilityLabel(CameraCardRules.addPhoneTitle)
-        .accessibilityHint(CameraCardRules.addPhoneHelp)
-    }
-
-    /// R38.2: one compact row per camera: a symbol for its kind, the device name, then "Main" / "In use" or "Use".
-    private func cameraRow(_ card: StudioCameraCard) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: card.kind.symbol).font(.system(size: 14)).foregroundStyle(.secondary).frame(width: 22)
-            Text(card.name).font(.system(size: 13)).lineLimit(1)
-            Spacer(minLength: 8)
-            if let badge = card.badge {
-                StudioBadge(text: badge, tint: true)
-            } else {
-                Button("Use") { use(card.id) }
-                    .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.link)
-                    .accessibilityLabel("Use \(card.name)")
-                    .greenroomPopover(isPresented: Binding(get: { replacing == card.id }, set: { if !$0 { replacing = nil } })) {
-                        replacePopover(for: card)
-                    }
-            }
-        }
-        .padding(.horizontal, 12).padding(.vertical, 9)
-        .contentShape(Rectangle())
-        .contextMenu {
-            if CameraCardRules.canMakeMain(card.id, slots: slots) {
-                Button("Make main") { applySlots(CameraCardRules.makingMain(card.id, slots: slots)) }
-            }
-            if CameraCardRules.canStopUsing(card.id, slots: slots) {
-                Button("Stop using") { applySlots(CameraCardRules.stoppingUse(of: card.id, slots: slots)) }
-            }
-            if card.showsUseLink { Button("Use") { use(card.id) } }
-            if card.kind == .phoneOverWiFi { Button(CameraCardRules.disconnectPhoneTitle) { disconnectPhone() } }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(card.name)\(card.badge.map { ", \($0)" } ?? "")")
-    }
-
-    private func use(_ id: String) {
-        let plan = CameraCardRules.use(id, slots: slots)
-        if case .askReplace = plan { replacing = id } else { applySlots(CameraCardRules.applying(plan, id: id, slots: slots)) }
-    }
-
-    /// R38.2: with two in use, a third asks which of the two to replace.
-    private func replacePopover(for card: StudioCameraCard) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(CameraCardRules.replaceTitle(newName: card.name)).font(.system(size: 12, weight: .semibold)).padding(.bottom, 2)
-            ForEach([slots.main, slots.second].compactMap { $0 }, id: \.self) { old in
-                let name = cards.first { $0.id == old }?.name ?? "Camera"
-                Button {
-                    replacing = nil
-                    applySlots(CameraCardRules.replacing(old, with: card.id, slots: slots))
-                } label: {
-                    HStack {
-                        Text(name).font(.system(size: 13))
-                        Spacer(minLength: 12)
-                        Text(CameraCardRules.replaceRowRole(isMain: old == slots.main)).font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 6)
-                    .contentShape(Rectangle())
+            } header: {
+                HStack {
+                    Text(StudioSwitchRules.sectionHeader)
+                    Spacer()
+                    Button(StudioSwitchRules.resetTitle) { confirmResetAll = true }
+                        .buttonStyle(.plain).font(.callout).foregroundStyle(.secondary)
+                        .help(StudioSwitchRules.resetHelp)
+                        .padding(.trailing, 8)
+                    Toggle(StudioSwitchRules.title, isOn: $studioOn.animatedCollapse())
+                        .toggleStyle(.switch).controlSize(.small).font(.callout)
+                        .help(StudioSwitchRules.switchHelp)
                 }
-                .buttonStyle(.plain)
+            }
+
+            if studioOn, library.design(selectedID) != nil {
+                Section {
+                    editor(selectedID).id(selectedID).padding(.vertical, 4)
+                }
+            }
+
+            Section {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(StudioPageWords.startTitle)
+                        Text(StudioPageWords.startDetail).font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 12)
+                    Toggle(StudioPageWords.startTitle, isOn: $startWithMeeting).labelsHidden().toggleStyle(.switch)
+                }
+            } header: {
+                Text(StudioSwitchRules.recordingHeader)
             }
         }
-        .padding(12).frame(width: 260)
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+        .onExitCommand { renamingID = nil }
+        .confirmationDialog("Delete \u{201C}\(name(of: deleteCandidate))\u{201D}?",
+                            isPresented: Binding(get: { deleteCandidate != nil }, set: { if !$0 { deleteCandidate = nil } }),
+                            titleVisibility: .visible) {
+            Button("Delete scene", role: .destructive) { if let id = deleteCandidate { withAnimation(anim) { lookAction(.delete, id) } }; deleteCandidate = nil }
+        } message: { Text("It leaves the Studio panel. If it is on the recording, the recording goes back to My stage.") }
+        .confirmationDialog("Reset \u{201C}\(name(of: resetCandidate))\u{201D} to its default?",
+                            isPresented: Binding(get: { resetCandidate != nil }, set: { if !$0 { resetCandidate = nil } }),
+                            titleVisibility: .visible) {
+            Button("Reset to default", role: .destructive) { if let id = resetCandidate { lookAction(.reset, id) }; resetCandidate = nil }
+        } message: { Text("Your edits to this built-in scene are removed.") }
+        .alert("Reset scenes to the defaults?", isPresented: $confirmResetAll) {
+            Button("Reset", role: .destructive) { withAnimation(anim) { resetAll() } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(resetMessage) }
     }
 
-    // MARK: Looks
+    private func name(of id: String?) -> String { id.flatMap { library.design($0)?.name } ?? "" }
 
-    private var looksSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                header(StudioPageWords.looksHeader)
-                Spacer()
-                Button { newLook() } label: { Text("+ \(StudioPageWords.newLook)") }
-                    .buttonStyle(.plain).font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.link)
+    // MARK: The strip
+
+    private var strip: some View {
+        CardStrip(activeID: selectedID) {
+            ForEach(looks) { card in lookCard(card) }
+            LayoutCard(title: StudioSwitchRules.newScene, selected: false, isRenaming: false, draft: .constant(""),
+                       select: newLook, beginRename: nil, commitRename: {}, cancelRename: {}) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 4)
+                        .strokeBorder(Color.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                    Image(systemName: "plus").font(.system(size: 18, weight: .light)).foregroundStyle(.secondary)
+                }
+                .frame(height: Self.pictureHeight)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 220), spacing: Self.gap, alignment: .top)],
-                      alignment: .leading, spacing: 16) {
-                ForEach(looks) { lookCard($0) }
-            }
-            Text(LookGalleryRules.hint).font(.system(size: 12)).foregroundStyle(.secondary)
+            .help("Make a new scene from boxes that name roles, such as the active speaker or the shared screen.")
+            .contextMenu { Button(StudioSwitchRules.resetTitle) { confirmResetAll = true } }
         }
     }
+
+    private static let pictureHeight: CGFloat = 63
 
     private func lookCard(_ card: LookCard) -> some View {
         let design = library.design(card.id)
-        let starts = card.badges.contains(.startsHere)
-        return Button { openLook(card.id) } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                Group {
-                    if let design { lookPicture(design) } else { Color.secondary.opacity(0.15) }
-                }
-                .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                .opacity(card.note == nil ? 1 : 0.55)
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(starts ? Brand.green : Color(nsColor: .separatorColor), lineWidth: starts ? 2 : 1))
-                VStack(alignment: .leading, spacing: 4) {
-                    // Name and badges on one line when they fit, else the badges drop under the name.
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 6) {
-                            Text(card.name).font(.system(size: 13)).lineLimit(1)
-                            Spacer(minLength: 4)
-                            badges(card)
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(card.name).font(.system(size: 13)).lineLimit(1)
-                            HStack(spacing: 4) { badges(card) }
-                        }
-                    }
-                    if let note = card.note { Text(note).font(.system(size: 11)).foregroundStyle(.tertiary) }
-                }
+        let caption = card.badges.contains(.meetingSees) ? LookBadge.meetingSees.title : card.note
+        return LayoutCard(title: card.name, selected: card.id == selectedID,
+                          isRenaming: renamingID == card.id, draft: $renameDraft,
+                          select: { select(card.id) },
+                          beginRename: ShotBuiltIns.isBuiltIn(card.id) ? nil : { beginRename(card) },
+                          commitRename: { commitRename() }, cancelRename: { renamingID = nil },
+                          selectedValue: "Recordings start here", caption: caption,
+                          reserveCaption: looks.contains { $0.badges.contains(.meetingSees) || $0.note != nil },
+                          captionColor: card.badges.contains(.meetingSees) ? nil : .secondary,
+                          keyBadge: card.key, dimmed: card.note != nil) {
+            Group {
+                if let design { lookPicture(design) } else { Color.secondary.opacity(0.15) }
             }
-            .contentShape(Rectangle())
+            .frame(height: Self.pictureHeight)
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
         }
-        .buttonStyle(.plain)
         .contextMenu {
             if let design {
-                ForEach(LookGalleryRules.menu(for: design, library: library, startsHere: startsHereID, meetingSees: meetingSeesID), id: \.title) { item in
-                    Button(item.title) { lookAction(item.action, card.id) }
+                ForEach(LookGalleryRules.menu(for: design, library: library, startsHere: selectedID, meetingSees: meetingSeesID), id: \.title) { item in
+                    Button(item.title) { act(item.action, card) }
                         .disabled(!item.enabled)
                         .help(item.reason ?? "")
                 }
             }
         }
-        .accessibilityLabel("\(card.name)\(card.badges.isEmpty ? "" : ", " + card.badges.map(\.title).joined(separator: ", "))")
-        .accessibilityHint("Opens the look to edit it.")
+        .id(card.id)
+        .transition(.opacity.combined(with: .scale(scale: 0.96)))
     }
 
-    @ViewBuilder private func badges(_ card: LookCard) -> some View {
-        ForEach(card.badges, id: \.title) { StudioBadge(text: $0.title, tint: $0 == .startsHere) }
-    }
-
-    // MARK: On the recording
-
-    private var recordingSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            header(StudioPageWords.recordingHeader)
-            VStack(spacing: 0) {
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(StudioPageWords.chatTitle).font(.system(size: 13))
-                        HStack(spacing: 4) {
-                            Text(StudioPageWords.chatDetail(chatStyle)).font(.system(size: 12)).foregroundStyle(.secondary)
-                            if StudioPageWords.showsModerate(style: chatStyle) {
-                                Button(StudioPageWords.moderate) { moderate() }
-                                    .buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Brand.link)
-                            }
-                        }
-                    }
-                    Spacer(minLength: 12)
-                    GreenroomSegmented(StudioPageWords.chatTitle, selection: $chatStyle.animatedCollapse(), options: StudioPageWords.chatChoices) {
-                        Text(StudioPageWords.chatSegment($0)).font(.system(size: 12))
-                    }
-                }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-                Divider()
-                HStack(alignment: .center, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(StudioPageWords.startTitle).font(.system(size: 13))
-                        Text(StudioPageWords.startDetail).font(.system(size: 12)).foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 12)
-                    Toggle(StudioPageWords.startTitle, isOn: $startWithMeeting).labelsHidden().toggleStyle(.switch)
-                }
-                .padding(.horizontal, 16).padding(.vertical, 12)
-            }
-            .background(.quinary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.5))
+    private func act(_ action: LookAction, _ card: LookCard) {
+        switch action {
+        case .rename: beginRename(card)
+        case .delete: deleteCandidate = card.id
+        case .reset: resetCandidate = card.id
+        default: withAnimation(anim) { lookAction(action, card.id) }
         }
     }
-}
 
-/// A small capsule: "In use", "Main", "Starts here", "Meeting sees this". Tinted green for what is in use or starts the
-/// recording (text `Brand.link`, never the lime), neutral for the rest.
-struct StudioBadge: View {
-    let text: String
-    var tint = false
+    private func beginRename(_ card: LookCard) {
+        renameDraft = card.name
+        renamingID = card.id
+    }
 
-    var body: some View {
-        Text(text)
-            .font(.system(size: 10.5, weight: .semibold))
-            .foregroundStyle(tint ? Brand.link : Color.secondary)
-            .padding(.horizontal, 7).padding(.vertical, 2)
-            .background(tint ? Brand.green.opacity(0.16) : Color.secondary.opacity(0.14), in: Capsule())
-            .fixedSize()
+    private func commitRename() {
+        guard let id = renamingID else { return }
+        renamingID = nil
+        rename(id, renameDraft)
     }
 }
 

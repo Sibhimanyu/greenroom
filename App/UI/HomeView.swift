@@ -1067,7 +1067,7 @@ struct HomeView: View {
     private var recordControl: some View {
         let on = coordinator.autoRecordOnStart
         return Button { recordOpen.toggle() } label: {
-            dockLabel(symbol: "rectangle.3.group", value: RecordLiteRules.tileLabel, lit: on)
+            dockLabel(symbol: "rectangle.3.group", value: StudioSwitchRules.dockValue(on: coordinator.studioOn), lit: on && coordinator.studioOn)
         }
         .buttonStyle(DockButtonStyle())
         .disabled(isLive)

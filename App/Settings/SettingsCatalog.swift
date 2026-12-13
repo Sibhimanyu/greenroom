@@ -144,6 +144,8 @@ enum SettingsCatalog {
         travels("overlayFilterWords", .derived("[]")),
         travels("startingShot", .string("myStage")),
         travels("shotDesigns", .unset),
+        excluded("studio.enabled", .bool(true), "Whether this Mac mixes recordings from scenes; a choice about this Mac's setup (studio-recording R41)."),
+        excluded("lookOrder", .derived("[]"), "The order of the scenes on this Mac; the scenes travel, their order stays here (studio-recording R41)."),
         excluded("clipBufferEnabled", .bool(true), "No setting any more: fixed on (studio-recording R37). The old value is ignored on this Mac and in imported files."),
         travels("browserRestoresTabs", .bool(true)),
         travels("browserSearchSuggestions", .bool(true)),

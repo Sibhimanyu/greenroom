@@ -116,8 +116,9 @@ final class Camera2RulesTests: XCTestCase {
         let t = tiles(camera2: true)
         XCTAssertEqual(t.prefix(3).map(\.key), [1, 2, 3], "Active speaker, Everyone and My stage keep 1 to 3")
         XCTAssertEqual(t.prefix(3).map(\.label), ["Active speaker", "Everyone", "My stage"])
-        XCTAssertEqual(t[3].label, "Two cameras"); XCTAssertEqual(t[3].key, 4)
-        XCTAssertEqual(t[4].label, "Second camera"); XCTAssertEqual(t[4].key, 5)
+        // R41.4: the keys follow the strip: Two cameras is the sixth scene, Second camera the seventh.
+        XCTAssertEqual(t[3].label, "Two cameras"); XCTAssertEqual(t[3].key, 6)
+        XCTAssertEqual(t[4].label, "Second camera"); XCTAssertEqual(t[4].key, 7)
         XCTAssertEqual(tiles(camera2: false).prefix(3).map(\.key), [1, 2, 3])
     }
 
@@ -125,7 +126,7 @@ final class Camera2RulesTests: XCTestCase {
     func testAloneInTheMeetingTheShotsAreStillOffered() {
         let t = tiles(camera2: true, others: [])
         XCTAssertEqual(t.map(\.label), ["My stage", "Two cameras", "Second camera"])
-        XCTAssertEqual(t.map(\.key), [3, 4, 5])
+        XCTAssertEqual(t.map(\.key), [3, 6, 7])
     }
 
     // Spec: studio-recording R34.5

@@ -141,8 +141,8 @@ final class ShotEditorRulesTests: XCTestCase {
     func testTheKeyLineFollowsTheBuiltInsThenSavedOrder() {
         var lib = ShotLibrary()
         lib.save(ShotDesign(id: "custom-a", name: "A", boxes: [ShotBox(role: .me, rect: rect(0, 0, 0.5, 0.5))]))
-        XCTAssertEqual(R.keyLine(for: "everyone", library: lib), "Key 2")
-        XCTAssertTrue(R.keyLine(for: "custom-a", library: lib).hasPrefix("Key 4"))
+        XCTAssertTrue(R.keyLine(for: "everyone", library: lib).hasPrefix("Key 2"))
+        XCTAssertTrue(R.keyLine(for: "custom-a", library: lib).hasPrefix("Key 8"), "R41.4: after the seven built-ins")
         XCTAssertEqual(R.keyLine(for: "custom-zzz", library: lib), "Appears in the Studio panel once saved")
         for i in 0..<8 { lib.save(ShotDesign(id: "custom-\(i)", name: "N\(i)", boxes: [ShotBox(role: .me, rect: rect(0, 0, 0.5, 0.5))])) }
         XCTAssertTrue(R.keyLine(for: "custom-7", library: lib).hasPrefix("Click only"))
@@ -150,7 +150,7 @@ final class ShotEditorRulesTests: XCTestCase {
 
     // Spec: studio-recording R33 (trivial states)
     func testADraftIsSavableOnlyWithABoxAndAChange() {
-        let blank = ShotDesign(name: "New look")
+        let blank = ShotDesign(name: "New scene")
         XCTAssertFalse(R.Session(new: blank).canSave, "no box: Save is off")
         var withBox = blank; withBox.boxes = [ShotBox(role: .me, rect: rect(0, 0, 0.5, 0.5))]
         XCTAssertTrue(R.Session(new: withBox).canSave)
@@ -164,9 +164,9 @@ final class ShotEditorRulesTests: XCTestCase {
 
     // Spec: studio-recording R33 (trivial states)
     func testNewShotNamesAreNeverTheSame() {
-        XCTAssertEqual(R.newDraft(existingNames: []).name, "New look")
-        XCTAssertEqual(R.newDraft(existingNames: ["New look"]).name, "New look 2")
-        XCTAssertEqual(R.newDraft(existingNames: ["New look", "New look 2"]).name, "New look 3")
+        XCTAssertEqual(R.newDraft(existingNames: []).name, "New scene")
+        XCTAssertEqual(R.newDraft(existingNames: ["New scene"]).name, "New scene 2")
+        XCTAssertEqual(R.newDraft(existingNames: ["New scene", "New scene 2"]).name, "New scene 3")
         XCTAssertTrue(R.newDraft(existingNames: []).id.hasPrefix("custom-"))
         XCTAssertTrue(R.newDraft(existingNames: []).boxes.isEmpty)
     }

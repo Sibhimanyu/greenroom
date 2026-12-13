@@ -193,6 +193,10 @@ enum SavedSettings {
     /// The shots made or edited in the shot editor (R33): custom shots, and an edited copy of each built-in that was
     /// changed. Built-ins that were not touched are not stored.
     static let shotDesigns = SavedSetting.json(key: "shotDesigns", default: [ShotDesign](), other: [ShotDesign(id: "custom-a", name: "A")])
+    /// R41.2: Settings > Studio's switch. On (default): the studio mixes the recording from the scenes. Off: the recording is My stage.
+    static let studioOn = SavedSetting.bool(key: "studio.enabled", default: true)
+    /// R41.3: the order of the scenes in the strip (ids); empty is the default order.
+    static let lookOrder = SavedSetting.json(key: "lookOrder", default: [String](), other: ["custom-a"])
     static let clipBufferEnabled = SavedSetting.bool(key: "clipBufferEnabled", default: true)
     static let sessionNotesEnabled = SavedSetting.bool(key: "sessionNotesEnabled", default: false)
 
@@ -229,7 +233,7 @@ enum SavedSettings {
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,
         saveEachVoice.info, saveChatWithRecording.info, saveLayersForEditing.info,
         overlayChatStyle.info, overlayChatCorner.info, overlayReactions.info, overlayApproveFirst.info, overlayFilterOn.info,
-        overlayFilterWords.info, startingShot.info, shotDesigns.info, clipBufferEnabled.info,
+        overlayFilterWords.info, startingShot.info, shotDesigns.info, studioOn.info, lookOrder.info, clipBufferEnabled.info,
         sessionNotesEnabled.info,
         browserRestoresTabs.info, browserSearchSuggestions.info,
         cuesEnabled.info, cuesVideoSearch.info, cuesUseModel.info, cuesSaveTranscript.info,

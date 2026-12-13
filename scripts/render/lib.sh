@@ -51,7 +51,7 @@ stage_layouts() {
     App/Layout/WorkspaceSwitchRules.swift App/Stage/OverlayRules.swift App/Stage/DirectorRules.swift App/Stage/ShotDesign.swift App/Layout/LayoutEditorRules.swift App/Layout/LayoutEditHistory.swift App/Layout/LayoutDisplayCrossing.swift App/Layout/Visibility.swift
     App/Layout/DisplayResolver.swift App/Layout/AppCatalog.swift App/Layout/AppPickerCatalog.swift App/Layout/AppPickerRules.swift App/UI/AppPickerPopover.swift App/Layout/RoomScreenRules.swift App/Layout/EveryonePicture.swift
     App/UI/VisibilitySymbols.swift App/UI/VisibilityIcon.swift App/UI/MeetingTheme.swift
-    App/UI/SettingsKit.swift App/UI/PreviewCameraDrag.swift App/UI/PreviewFrameRules.swift
+    App/UI/CardStrip.swift App/UI/SettingsKit.swift App/UI/PreviewCameraDrag.swift App/UI/PreviewFrameRules.swift
     App/UI/Segmented.swift App/UI/GreenroomPopover.swift App/UI/Tiles.swift App/UI/Fields.swift App/UI/TileAppearance.swift
     App/UI/Glass.swift App/UI/PopoverPlacement.swift App/UI/SegmentedMath.swift App/UI/WebcamShapePreview.swift
     App/UI/CameraLookControls.swift App/UI/CameraInspector.swift App/UI/RoomScreenInspector.swift App/UI/CameraShapeTiles.swift App/UI/SharePopout.swift

@@ -45,6 +45,12 @@ struct ShotEditorView: View {
     var startsNew = false
     /// R38: the sheet's Done button.
     var onClose: (() -> Void)?
+    /// R41.5: shown inline on the Studio page: no strip, no Save footer; every edit is saved by itself after a short pause
+    /// (so a drag is never half-saved), and the page's undo takes it back.
+    var inline = false
+    /// R41.5: the chat and reactions style (Off / Comments / Window) and the Moderate link, on the Chat box's inspector.
+    var chatStyle: Binding<ChatOverlayStyle>?
+    var moderate: (() -> Void)?
 
     /// R36.2: the shot chosen as the meeting camera.
     func meetingCamera(_ id: String) -> Self { var copy = self; copy.meetingCameraID = id; return copy }
@@ -52,11 +58,16 @@ struct ShotEditorView: View {
     func chatCorner(_ corner: Binding<Corner>?) -> Self { var copy = self; copy.chatCorner = corner; return copy }
     func noStrip() -> Self { var copy = self; copy.showsStrip = false; return copy }
     func onClose(_ close: @escaping () -> Void) -> Self { var copy = self; copy.onClose = close; return copy }
+    func inline(_ on: Bool = true) -> Self { var copy = self; copy.inline = on; copy.showsStrip = !on; return copy }
+    func chatStyle(_ style: Binding<ChatOverlayStyle>?, moderate: (() -> Void)?) -> Self {
+        var copy = self; copy.chatStyle = style; copy.moderate = moderate; return copy
+    }
 
     @State private var session: ShotEditorRules.Session
     @State private var selectedBox: String?
     @State private var confirmDelete = false
     @State private var confirmReset = false
+    @State private var commitTask: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(library: ShotLibrary, live: Shot, livePicture: CGImage? = nil, emptyBoxes: Set<String> = [], selectRequest: String? = nil,
@@ -103,19 +114,26 @@ struct ShotEditorView: View {
                 .frame(maxWidth: .infinity)
                 inspector.frame(width: 260)
             }
-            footer
+            if !inline { footer }
         }
-        .onChange(of: session.draft) { _, now in onDraftChanged(now.boxes.isEmpty ? nil : now) }
+        .onChange(of: session.draft) { _, now in
+            onDraftChanged(now.boxes.isEmpty ? nil : now)
+            if inline { scheduleCommit() }
+        }
         .onChange(of: selectRequest) { _, id in handle(request: id) }
         .onAppear { handle(request: selectRequest); onDraftChanged(session.draft.boxes.isEmpty ? nil : session.draft) }
-        .onDisappear { onDraftChanged(nil) }
+        .onDisappear {
+            commitTask?.cancel()
+            if inline { commitNow() }   // a pause that never came: keep the edit
+            onDraftChanged(nil)
+        }
         .onChange(of: library) { _, now in
             // A save (or reset, delete) elsewhere: show what is stored, unless the draft has unsaved changes.
             guard !session.isDirty else { return }
             if let d = now.design(session.draft.id) { session = .init(editing: d) } else if !session.isNew { choose(ShotBuiltIns.myStageID) }
         }
         .confirmationDialog("Delete \u{201C}\(session.draft.name)\u{201D}?", isPresented: $confirmDelete) {
-            Button("Delete look", role: .destructive) { delete() }
+            Button("Delete scene", role: .destructive) { delete() }
         } message: { Text("It leaves the Studio panel. If it is on the recording, the recording goes back to My stage.") }
         .confirmationDialog("Reset \u{201C}\(session.draft.name)\u{201D} to its default?", isPresented: $confirmReset) {
             Button("Reset to default", role: .destructive) { reset() }
@@ -280,9 +298,26 @@ struct ShotEditorView: View {
         }
         Collapsible(hidden: ShotEditorRules.showsLook(box.role)) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(box.role == .chat ? "The chat shows in this box, in the style chosen under Chat and reactions."
+                Text(box.role == .chat ? "The chat shows in this box, in the style chosen here."
                                        : "Reactions float up inside this box.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                if box.role == .chat, let style = chatStyle {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(StudioPageWords.chatTitle).font(.callout)
+                        GreenroomSegmented(StudioPageWords.chatTitle, selection: style.animatedCollapse(), options: StudioPageWords.chatChoices) {
+                            Text(StudioPageWords.chatSegment($0)).font(.system(size: 12))
+                        }
+                        .fullWidth()
+                        HStack(spacing: 4) {
+                            Text(StudioPageWords.chatDetail(style.wrappedValue)).font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if StudioPageWords.showsModerate(style: style.wrappedValue), let moderate {
+                                Button(StudioPageWords.moderate) { moderate() }
+                                    .buttonStyle(.plain).font(.caption).foregroundStyle(Brand.link)
+                            }
+                        }
+                    }
+                }
                 if box.role == .chat, let corner = chatCorner {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Placement").font(.callout)
@@ -401,6 +436,20 @@ struct ShotEditorView: View {
         session.draft.boxes[i].role = role
         // A new role starts with the fit that suits it.
         session.draft.boxes[i].fit = role.defaultFit
+    }
+
+    /// R41.5: save after the last change has rested for half a second.
+    private func scheduleCommit() {
+        commitTask?.cancel()
+        commitTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 500_000_000)
+            if !Task.isCancelled { commitNow() }
+        }
+    }
+
+    private func commitNow() {
+        guard session.isDirty, session.draft.canSave else { return }
+        save()
     }
 
     private func save() {

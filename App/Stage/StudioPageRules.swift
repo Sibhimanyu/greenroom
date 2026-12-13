@@ -164,7 +164,7 @@ enum LookBadge: Equatable {
 
 /// R38.3: what the right-click menu of a look can do.
 enum LookAction: Equatable, CaseIterable {
-    case startHere, showToMeeting, duplicate, rename, delete, reset
+    case startHere, showToMeeting, duplicate, rename, delete, reset, moveLeft, moveRight
 }
 
 struct LookMenuItem: Equatable {
@@ -182,6 +182,8 @@ struct LookCard: Identifiable, Equatable {
     /// The small dimmed note ("Needs a second camera"); nil when everything it needs is there.
     let note: String?
     let isEdited: Bool
+    /// R41.3: its number key, 1 to 9 by its place in the strip; nil after the ninth.
+    var key: Int? = nil
 }
 
 enum LookGalleryRules {
@@ -201,7 +203,7 @@ enum LookGalleryRules {
 
     /// R38.3: a look is eligible for the meeting when it is made of cameras only.
     static func canShowToMeeting(_ design: ShotDesign) -> Bool { design.isForMeeting }
-    static let notForMeetingReason = "Only looks made of cameras can go to the meeting."
+    static let notForMeetingReason = "Only scenes made of cameras can go to the meeting."
 
     /// R38.3: the roles that need other people in a meeting.
     private static let peopleRoles: Set<ShotRole> = [.activeSpeaker, .secondSpeaker, .everyoneGrid]
@@ -226,17 +228,15 @@ enum LookGalleryRules {
             if d.id == meetingSees { badges.append(.meetingSees) }
             return LookCard(id: d.id, name: d.name, badges: badges,
                             note: note(for: d, secondCameraInUse: secondCameraInUse, othersInMeeting: othersInMeeting),
-                            isEdited: library.isEdited(d.id))
+                            isEdited: library.isEdited(d.id), key: SceneKeyRules.key(of: d.id, in: library))
         }
     }
 
-    /// R38.3: the right-click menu. Delete shows for custom looks only, Reset only for edited built-ins; the other
-    /// rows always show and say why when they cannot be used.
+    /// R41.3: the right-click menu of a scene card. Delete shows for custom scenes only, Reset only for edited built-ins; the
+    /// other rows always show and say why when they cannot be used. Clicking the card is what makes it the one a
+    /// recording starts on, so there is no "start here" row any more.
     static func menu(for design: ShotDesign, library: ShotLibrary, startsHere: String, meetingSees: String?) -> [LookMenuItem] {
         var items: [LookMenuItem] = []
-        let isStart = design.id == startsHere
-        items.append(LookMenuItem(action: .startHere, title: "Start recordings here", enabled: !isStart,
-                                  reason: isStart ? "Recordings already start here." : nil))
         let isMeeting = design.id == meetingSees
         if isMeeting {
             items.append(LookMenuItem(action: .showToMeeting, title: "Stop showing this to the meeting", enabled: true, reason: nil))
@@ -248,18 +248,22 @@ enum LookGalleryRules {
         items.append(LookMenuItem(action: .duplicate, title: "Duplicate", enabled: true, reason: nil))
         let builtIn = ShotBuiltIns.isBuiltIn(design.id)
         items.append(LookMenuItem(action: .rename, title: "Rename\u{2026}", enabled: !builtIn,
-                                  reason: builtIn ? "Built-in looks keep their names. Duplicate it to name your own." : nil))
+                                  reason: builtIn ? "Built-in scenes keep their names. Duplicate it to name your own." : nil))
         if library.canDelete(design.id) {
             items.append(LookMenuItem(action: .delete, title: "Delete\u{2026}", enabled: true, reason: nil))
         }
         if library.canReset(design.id) {
             items.append(LookMenuItem(action: .reset, title: "Reset to default\u{2026}", enabled: true, reason: nil))
         }
+        let at = library.all.firstIndex { $0.id == design.id } ?? 0
+        items.append(LookMenuItem(action: .moveLeft, title: "Move left", enabled: at > 0, reason: at > 0 ? nil : "It is already first."))
+        items.append(LookMenuItem(action: .moveRight, title: "Move right", enabled: at < library.all.count - 1,
+                                  reason: at < library.all.count - 1 ? nil : "It is already last."))
         return items
     }
 
-    /// R38.3: under the gallery.
-    static let hint = "Click a look to edit it. Right-click for \u{201C}Start recordings here\u{201D} or \u{201C}Show this to the meeting\u{201D}."
+    /// R41.3: under the strip.
+    static let hint = "Click a scene to make it the one a recording starts on. The number keys switch scenes in the Studio panel."
 }
 
 // MARK: The starting look
@@ -311,15 +315,82 @@ enum StartingLookRules {
     static let caption = "The look a recording starts on."
 }
 
+// MARK: R41: Settings > Studio works like Workspaces
+
+/// R41.4: which scene has which number key. The keys 1 to 9 go to the scenes in the strip's order, whatever is in the
+/// meeting; a scene after the ninth has no key.
+enum SceneKeyRules {
+    static let keyCount = 9
+
+    /// The scene's key (1 to 9), nil after the ninth or for an unknown id.
+    static func key(of id: String, in library: ShotLibrary) -> Int? {
+        guard let at = library.all.prefix(keyCount).firstIndex(where: { $0.id == id }) else { return nil }
+        return at + 1
+    }
+
+    /// Scene ids by key, 1 first.
+    static func ids(in library: ShotLibrary) -> [(key: Int, id: String)] {
+        library.all.prefix(keyCount).enumerated().map { (key: $0.offset + 1, id: $0.element.id) }
+    }
+
+    /// How many of the keys 1 to 9 the scenes use; the rest go to the automatic per-person tiles.
+    static func used(in library: ShotLibrary) -> Int { min(library.all.count, keyCount) }
+}
+
+/// R41.2, R41.5: the Studio switch, and the live program when the scenes change under it.
+enum StudioSwitchRules {
+    static let title = "Scenes"
+    static let sectionHeader = "At start"
+    static let resetTitle = "Reset to defaults\u{2026}"
+    static let resetHelp = "Removes your scenes and your edits to the built-in ones."
+    static let switchHelp = "On: the recording is mixed from your scenes, and the number keys switch scenes. Off: the recording is just My stage."
+    static let offCaption = "Scenes are off. The recording is just My stage: your camera, and your screen when you share."
+    static let panelOffNote = "Scenes are off. The recording is just My stage. Turn Scenes on in Settings to switch."
+    static let newScene = "New scene"
+    static let recordingHeader = "Recording"
+
+    /// What a reset costs, in the person's terms.
+    static func resetMessage(customCount: Int, editedCount: Int) -> String {
+        var parts: [String] = []
+        if customCount > 0 { parts.append("removes your \(customCount == 1 ? "1 scene" : "\(customCount) scenes")") }
+        if editedCount > 0 { parts.append("undoes your edits to \(editedCount == 1 ? "1 built-in scene" : "\(editedCount) built-in scenes")") }
+        let lost = parts.isEmpty ? "Your scenes are already the built-in ones." : "This " + parts.joined(separator: " and ") + "."
+        return lost + " The order goes back to the default, and recordings start on My stage."
+    }
+
+    /// Home's Studio tile value.
+    static func dockValue(on: Bool) -> String { on ? "Studio" : "Studio off" }
+
+    /// R41.2: the program's shot after the switch is on or off: Off is always My stage.
+    static func effective(_ shot: Shot, studioOn: Bool) -> Shot { studioOn ? shot : .myStage }
+
+    /// R41.5: the live shot after the library was replaced (an undo, a reset, an edit): the scene that is on air follows its
+    /// saved version; one that is gone cuts to My stage.
+    static func shotAfterReplacing(live: Shot, in library: ShotLibrary) -> Shot {
+        guard case .design(let d) = live else { return live }
+        if let now = library.design(d.id) { return .design(now) }
+        return .myStage
+    }
+
+    /// R41.7: which scene the strip shows as selected: the one a recording starts on.
+    static func selectedID(savedID: String, startingShot: StartingShot, library: ShotLibrary) -> String {
+        LookGalleryRules.startsHereID(savedID: savedID, startingShot: startingShot, library: library)
+    }
+
+    /// R41.7: the starting scene after the scene `id` was deleted: the saved id falls back through `StartingLookRules`.
+    /// A deep link (the panel's "Edit scenes") selects this card; an unknown id is My stage.
+    static func requestedID(_ id: String, library: ShotLibrary) -> String { library.design(id) != nil ? id : ShotBuiltIns.myStageID }
+}
+
 // MARK: The page's words
 
 enum StudioPageWords {
-    static let title = "Studio"
+    static let title = "Scenes"
     static let subtitle = "How your recordings look. Everything here can also be changed during a meeting."
     static let camerasHeader = "Cameras"
     static let looksHeader = "Looks"
     static let recordingHeader = "On the recording"
-    static let newLook = "New look"
+    static let newLook = "New scene"
     static let chatTitle = "Chat and reactions"
     static let chatDetail = "Messages appear as live comments."
     static let chatDetailOff = "Chat and reactions stay off the recording."

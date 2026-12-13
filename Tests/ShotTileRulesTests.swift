@@ -77,13 +77,14 @@ final class ShotTileRulesTests: XCTestCase {
         let t = tiles(others: [ana, ben, cy], sharer: .some(10), recent: [11, 12])
         // The three standing shots hold keys 1 to 3 wherever the grid puts them (the sharer's tile leads it, R20.8).
         XCTAssertEqual(t.first?.label, "Share + Ana")
-        XCTAssertEqual(t.first?.key, 4)
-        XCTAssertEqual(t.filter { $0.key != nil }.compactMap(\.key).sorted(), Array(1...9))
-        XCTAssertTrue(t.filter { $0.key == nil }.count == t.count - 9)
+        XCTAssertEqual(t.first?.key, 4, "R41.4: Share + camera is the fourth scene")
+        // R41.4: seven scenes hold keys 1 to 7 (6 and 7 are the Camera 2 scenes, not offered here); 8 and 9 go to the first people tiles.
+        XCTAssertEqual(t.filter { $0.key != nil }.compactMap(\.key).sorted(), [1, 2, 3, 4, 5, 8, 9])
         XCTAssertEqual(R.tile(forKey: 1, in: t)?.label, "Active speaker")
         XCTAssertEqual(R.tile(forKey: 2, in: t)?.label, "Everyone")
         XCTAssertEqual(R.tile(forKey: 3, in: t)?.label, "My stage")
-        XCTAssertEqual(R.tile(forKey: 5, in: t)?.label, "Ana")
+        XCTAssertEqual(R.tile(forKey: 5, in: t)?.label, "Ben + Cy", "Side by side is the fifth scene")
+        XCTAssertEqual(R.tile(forKey: 8, in: t)?.label, "Ana")
         XCTAssertNil(R.tile(forKey: 10, in: t))
         XCTAssertNil(R.tile(forKey: 0, in: t))
     }

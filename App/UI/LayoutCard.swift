@@ -35,13 +35,22 @@ struct LayoutCard<Thumbnail: View>: View {
     /// keeps the room so a strip of cards stays level.
     var caption: String?
     var reserveCaption = false
+    /// Studio scenes (R41.3): the colour of the caption (nil: `Brand.link`), a number key badge on the picture, and whether
+    /// the picture is dimmed (a scene that needs something you do not have right now). Workspaces use none of these.
+    var captionColor: Color?
+    var keyBadge: Int?
+    var dimmed = false
     @FocusState private var fieldFocused: Bool
 
     init(title: String, selected: Bool, isRenaming: Bool, draft: Binding<String>,
          select: @escaping () -> Void, beginRename: (() -> Void)?,
          commitRename: @escaping () -> Void, cancelRename: @escaping () -> Void,
          selectedValue: String = "Start workspace", caption: String? = nil, reserveCaption: Bool = false,
+         captionColor: Color? = nil, keyBadge: Int? = nil, dimmed: Bool = false,
          @ViewBuilder thumbnail: @escaping () -> Thumbnail) {
+        self.captionColor = captionColor
+        self.keyBadge = keyBadge
+        self.dimmed = dimmed
         self.selectedValue = selectedValue
         self.caption = caption
         self.reserveCaption = reserveCaption
@@ -61,6 +70,8 @@ struct LayoutCard<Thumbnail: View>: View {
         VStack(spacing: 6) {
             thumbnail()
                 .frame(width: layoutCardWidth)
+                .opacity(dimmed ? 0.55 : 1)
+                .overlay(alignment: .topLeading) { if let keyBadge { KeyBadge(number: keyBadge).padding(3) } }
             if isRenaming {
                 TextField("Name", text: $draft)
                     .textFieldStyle(.plain)
@@ -84,7 +95,7 @@ struct LayoutCard<Thumbnail: View>: View {
             if caption != nil || reserveCaption {
                 Text(caption ?? " ")
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Brand.link)
+                    .foregroundStyle(captionColor ?? Brand.link)
                     .lineLimit(1)
                     .frame(width: layoutCardWidth)
             }
@@ -94,10 +105,24 @@ struct LayoutCard<Thumbnail: View>: View {
         .greenroomTile(role: .choice(selected: selected))
         .help(beginRename == nil ? title : "\(title)\nDouble-click the name to rename.")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
+        .accessibilityLabel(keyBadge.map { "\(title), key \($0)" } ?? title)
         .accessibilityValue(selected ? selectedValue : (caption ?? ""))
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction(.default, select)
     }
 }
 
+
+/// A number key on a scene's picture (studio-recording R41.3): a small dark key cap, white digit.
+struct KeyBadge: View {
+    let number: Int
+
+    var body: some View {
+        Text("\(number)")
+            .font(.system(size: 10, weight: .semibold, design: .rounded)).monospacedDigit()
+            .foregroundStyle(.white)
+            .frame(width: 16, height: 16)
+            .background(Color.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}

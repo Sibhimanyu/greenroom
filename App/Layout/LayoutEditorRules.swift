@@ -57,16 +57,19 @@ enum LayoutEditorRules {
         }
     }
 
-    /// "Add a display" after the last canvas. You may plan one more display than the Mac has connected
-    /// (so a room screen can be arranged at home, with "Not connected" on its canvas), never past
-    /// `LayoutTemplate.maxDisplays`. `arrangements` counts main.
+    /// "Add a display" after the last canvas: up to `LayoutTemplate.maxDisplays` (three, owner 2026-12-13), whatever
+    /// is connected now (a display that is not connected says "Not connected" on its canvas). `arrangements` counts main.
     static func canAddDisplay(arrangements: Int, connected: Int) -> Bool {
-        arrangements < min(max(connected, 1) + 1, LayoutTemplate.maxDisplays)
+        arrangements < LayoutTemplate.maxDisplays
+    }
+    /// The strip is drawn only while a display can be added (never a dimmed button at the limit). Leave my windows
+    /// alone always shows it: it makes a new workspace and adds there.
+    static func showsAddDisplay(arrangements: Int, movesWindows: Bool) -> Bool {
+        !movesWindows || arrangements < LayoutTemplate.maxDisplays
     }
     static let addDisplayTitle = "Add a display"
     static func addDisplayTooltip(canAdd: Bool, connected: Int) -> String {
-        canAdd ? "Add another display to this workspace"
-               : "This workspace already has a canvas for every display this Mac has, and one to plan ahead. Connect another display to add more."
+        canAdd ? "Add another display to this workspace" : "A workspace has at most three displays."
     }
     static let notConnectedNote = "Not connected"
     static func removeDisplayTitle(_ slot: LayoutSlot, displayCount: Int) -> String {

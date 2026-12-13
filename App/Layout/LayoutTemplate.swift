@@ -474,8 +474,8 @@ struct LayoutTemplate: Codable, Identifiable, Equatable {
     var pieceCount: Int { oneDisplay.count + extraDisplays.reduce(0) { $0 + $1.pieces.count } }
 
     static let maxApps = 4
-    /// The most displays a workspace may plan for, main included.
-    static let maxDisplays = 6
+    /// The most displays a workspace may plan for, main included (owner, 2026-12-13: three).
+    static let maxDisplays = 3
 
     /// What a version may hold: one Meeting window, one Chat, up to four apps,
     /// one piece per app (two windows of the same app cannot be told apart) and

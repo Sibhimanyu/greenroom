@@ -217,11 +217,16 @@ final class ExtraDisplaysTests: XCTestCase {
     // MARK: Adding displays (editor rule)
 
     func testYouMayPlanOneMoreDisplayThanAreConnected() {
+        // Owner 2026-12-13: three displays is the most; plan up to three whatever is connected now.
+        XCTAssertEqual(LayoutTemplate.maxDisplays, 3)
         XCTAssertTrue(LayoutEditorRules.canAddDisplay(arrangements: 1, connected: 1))
-        XCTAssertFalse(LayoutEditorRules.canAddDisplay(arrangements: 2, connected: 1))
-        XCTAssertTrue(LayoutEditorRules.canAddDisplay(arrangements: 3, connected: 3))
-        XCTAssertFalse(LayoutEditorRules.canAddDisplay(arrangements: 4, connected: 3))
-        XCTAssertFalse(LayoutEditorRules.canAddDisplay(arrangements: LayoutTemplate.maxDisplays, connected: 12))
+        XCTAssertTrue(LayoutEditorRules.canAddDisplay(arrangements: 2, connected: 1))
+        XCTAssertFalse(LayoutEditorRules.canAddDisplay(arrangements: 3, connected: 1))
+        XCTAssertFalse(LayoutEditorRules.canAddDisplay(arrangements: 3, connected: 4))
+        // At the limit the strip is not drawn at all (no dimmed button).
+        XCTAssertFalse(LayoutEditorRules.showsAddDisplay(arrangements: 3, movesWindows: true))
+        XCTAssertTrue(LayoutEditorRules.showsAddDisplay(arrangements: 2, movesWindows: true))
+        XCTAssertTrue(LayoutEditorRules.showsAddDisplay(arrangements: 1, movesWindows: false))
     }
 
     func testCanvasRowSharesThePanelAtOneHeightAndKeepsTheStripOnTheLast() {

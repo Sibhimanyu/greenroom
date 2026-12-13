@@ -765,7 +765,7 @@ struct LayoutPageContent: View {
                         template.flatMap { $0.extraDisplays.indices.contains(i) ? displayMenu(i, template: $0) : nil }
                      },
                      addWindow: template.map { addWindowButton(slot: slot, template: $0) },
-                     trailingStrip: isLast ? template.map { addDisplayStrip($0) } : nil,
+                     trailingStrip: isLast ? template.flatMap { t in LayoutEditorRules.showsAddDisplay(arrangements: t.displayCount, movesWindows: t.movesWindows) ? addDisplayStrip(t) : nil } : nil,
                      trailingStripWidth: template.map { stripWidth($0) } ?? 140,
                      crossing: hasExtras ? crossing(from: slot) : nil,
                      incoming: incoming?.slot == slot ? incoming?.preview : nil,

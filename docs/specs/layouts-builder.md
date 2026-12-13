@@ -814,6 +814,11 @@ displays.
   words), plus the updated `LayoutEditorRulesTests`, `LayoutKeyRulesTests`, `OneArrangementModelTests`, `RoomScreenTests`. Render:
   `scripts/render/layouts.sh` (`23-three-displays`, `24-three-planned-two-connected`, `25-four-displays-scroll`).
 
+- R52.x **At most three displays** (owner, 2026-12-13: "three displays are there and that is the max; why is there still an add
+  display button?"). `LayoutTemplate.maxDisplays` is 3 (main included). You may plan up to three whatever is connected now (a display
+  that is not connected says so on its canvas). At three the "Add a display" strip is not drawn at all (`showsAddDisplay`), never a
+  dimmed button. Supersedes "plan one more than connected, never past 6".
+
 **R53. Raj San Mode is three displays (owner, 2026-12-13).** "The main display is the one that's going to be shared, so that would have the
 browser with the meeting chat at the top right. The second display is for his own viewing: the recording controls about 1/3 of the screen,
 and 2/3 the gallery view of all the participants. The third screen has the Projector."

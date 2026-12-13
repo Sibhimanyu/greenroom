@@ -75,6 +75,12 @@ struct StudioSettingsTab: View {
                     .fullWidth()
                     Text(StudioSettingsRules.startingShotCaption).font(.caption).foregroundStyle(.secondary)
                 }
+                // R37: moved here from Devices; the same saved setting as Home's Recording pop-out switch.
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle("Record automatically with the meeting", isOn: $coordinator.autoRecordOnStart)
+                        .help("Off: press Record or \(ShortcutStore.phrase(.toggleRecording)). Files land in Documents/Greenroom.")
+                    Text(LaunchDefaults.autoRecordCaption).font(.caption).foregroundStyle(.secondary)
+                }
             }
 
             // R34.1, R36.1: Camera 2, a second camera slot; hidden (never greyed) when no other camera could fill it.

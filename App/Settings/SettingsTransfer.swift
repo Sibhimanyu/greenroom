@@ -65,9 +65,6 @@ struct SettingsTransfer: Codable, Equatable {
     var includeMeetingAudio: Bool?
     /// Added with recording-voices-and-chat (docs/specs/recording-voices-and-chat.md).
     var saveEachVoice: Bool?
-    var saveChatWithRecording: Bool?
-    /// Added with recording-layers (docs/specs/recording-layers.md).
-    var saveLayersForEditing: Bool?
     /// Added with studio-recording R21 (chat and reactions on the recording).
     var overlayChatStyle: String?
     var overlayChatCorner: String?
@@ -100,7 +97,6 @@ struct SettingsTransfer: Codable, Equatable {
     var userDisplayName: String?
     /// Retired: decoded so an old file reads, then ignored (SettingsCatalog.retiredTransferFields).
     var customUIMode: Bool?
-    var clipBufferEnabled: Bool?
     var participantPanelOnMainDisplay: Bool?
     /// Carried whole, including the camera identifiers. They mean nothing on
     /// another Mac, and that is handled where it matters rather than here -

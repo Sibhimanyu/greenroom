@@ -38,8 +38,6 @@ extension CoordinatorController {
             recordSystemAudio: recordSystemAudio,
             includeMeetingAudio: includeMeetingAudio,
             saveEachVoice: saveEachVoice,
-            saveChatWithRecording: saveChatWithRecording,
-            saveLayersForEditing: saveLayersForEditing,
             overlayChatStyle: overlaySettings.chatStyle.rawValue,
             overlayChatCorner: overlaySettings.chatCorner.rawValue,
             overlayReactions: overlaySettings.reactionsChosen,
@@ -52,7 +50,6 @@ extension CoordinatorController {
             layoutLibrary: layoutLibrary,
             shortcutBindings: ShortcutStore.shared.bindings,
             userDisplayName: userDisplayName,
-            clipBufferEnabled: clipBufferEnabled,
             cameraDirector: cameraDirectorSettings,
             bubbleWidthFraction: bubbleWidthFraction,
             bubbleRightInset: bubbleRightInset,
@@ -150,8 +147,6 @@ extension CoordinatorController {
         }
         if let value = transfer.includeMeetingAudio { includeMeetingAudio = value }
         if let value = transfer.saveEachVoice { saveEachVoice = value }
-        if let value = transfer.saveChatWithRecording { saveChatWithRecording = value }
-        if let value = transfer.saveLayersForEditing { saveLayersForEditing = value }
         if let value = transfer.overlayChatStyle.flatMap(ChatOverlayStyle.init(rawValue:)) { overlaySettings.chatStyle = value }
         if let value = transfer.overlayChatCorner.flatMap(Corner.init(rawValue:)) { overlaySettings.chatCorner = value }
         if let value = transfer.overlayReactions { overlaySettings.reactionsChosen = value }
@@ -161,7 +156,6 @@ extension CoordinatorController {
         if let value = transfer.startingShot.flatMap(StartingShot.init(rawValue:)) { startingShot = value }
         if let value = transfer.shotDesigns { shotLibrary = ShotLibrary(saved: value) }
         if let value = transfer.userDisplayName { userDisplayName = value }
-        if let value = transfer.clipBufferEnabled { clipBufferEnabled = value }
         if let value = transfer.cameraDirector { cameraDirectorSettings = value }
         if let value = transfer.cameraShownOnMyScreen { cameraShownOnMyScreen = value }   // import-only (R1.3)
         if let value = transfer.cuesUseWhisper { cuesUseWhisper = value }

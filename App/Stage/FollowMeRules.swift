@@ -13,6 +13,21 @@ import Foundation
 
 enum FollowMeRules {
 
+    /// R59.7: Home's one "Follow me" switch covers the cameras the picture uses now: the main camera (One), both
+    /// (Two), or the two the auto-switch cuts between.
+    static func camerasInUse(mode: CameraMode, main: String?, second: String, switchList: [String]) -> [String] {
+        switch mode {
+        case .one: return main.map { [$0] } ?? []
+        case .two: return ([main].compactMap { $0 } + [second]).filter { !$0.isEmpty }
+        case .auto: return Array(switchList.prefix(2))
+        }
+    }
+
+    /// On only when every camera in use follows (a half-on switch would read as on).
+    static func homeIsOn(inUse: [String], following: Set<String>) -> Bool {
+        !inUse.isEmpty && inUse.allSatisfy { following.contains($0) }
+    }
+
     /// R59.4: how a camera is kept on the person.
     enum Path: Equatable {
         /// The camera's own Center Stage does it; no crop of ours.

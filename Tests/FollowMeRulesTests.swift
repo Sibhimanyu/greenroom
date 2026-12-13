@@ -157,4 +157,16 @@ final class FollowMeRulesTests: XCTestCase {
         XCTAssertEqual(lines.count, 1)
         XCTAssertTrue(lines[0].contains("8.0 ms") && lines[0].contains("120 runs") && lines[0].contains("main camera"))
     }
+
+    // Spec: studio-recording R59.7
+    func testHomeSwitchCoversTheCamerasInUse() {
+        XCTAssertEqual(FollowMeRules.camerasInUse(mode: .one, main: "a", second: "b", switchList: ["a", "b", "c"]), ["a"])
+        XCTAssertEqual(FollowMeRules.camerasInUse(mode: .two, main: "a", second: "b", switchList: ["a"]), ["a", "b"])
+        XCTAssertEqual(FollowMeRules.camerasInUse(mode: .auto, main: "a", second: "", switchList: ["c", "d", "e"]), ["c", "d"])
+        XCTAssertEqual(FollowMeRules.camerasInUse(mode: .one, main: nil, second: "", switchList: []), [])
+        // On only when every camera in use follows.
+        XCTAssertTrue(FollowMeRules.homeIsOn(inUse: ["a", "b"], following: ["a", "b", "z"]))
+        XCTAssertFalse(FollowMeRules.homeIsOn(inUse: ["a", "b"], following: ["a"]))
+        XCTAssertFalse(FollowMeRules.homeIsOn(inUse: [], following: ["a"]))
+    }
 }

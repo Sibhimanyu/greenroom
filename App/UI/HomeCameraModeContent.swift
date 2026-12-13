@@ -44,6 +44,9 @@ struct HomeCameraModeContent: View {
     var arrangement: CameraArrangement? = nil
     var recordMode = false
     var setArrangement: (CameraArrangement) -> Void = { _ in }
+    /// R59.7: one "Follow me" switch for the cameras in use; nil hides it (camera off, no camera).
+    var followMe: Bool? = nil
+    var setFollowMe: (Bool) -> Void = { _ in }
     var setMode: (CameraMode) -> Void
     var pickRow: (String) -> Void
     var pickFirst: (String) -> Void
@@ -76,6 +79,10 @@ struct HomeCameraModeContent: View {
                     oneCamera
                 } else {
                     pickers
+                }
+                if let followMe, !off {
+                    HomeTileToggleRow(title: "Follow me", isOn: Binding(get: { followMe }, set: setFollowMe),
+                                      help: "Keeps you in frame as you move. Best with a wide camera.")
                 }
             }
             if let recording { recordingSections(recording) }

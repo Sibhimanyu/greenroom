@@ -41,31 +41,30 @@ Nothing makes the four agree. `autoRecordOnStart` shows the cost: a comment in `
 | `s2sClientID` | `zoomS2SClientID` | String | `""` | nothing |
 | `userDisplayName` | `userDisplayName` | String | `NSFullUserName()` | nothing |
 | `cameraShownOnMyScreen` | `cameraShownOnMyScreen` | Bool | `true` | nothing (import-only) |
-| `hideSelfView` | `hideSelfView` | Bool | `false` | analytics, `zoomChatClient.setHideSelfView` |
+| `hideSelfView` | `hideSelfView` | Bool | `false` | `zoomChatClient.setHideSelfView` |
 | `speakerTileShortcutEnabled` | `speakerTileShortcutEnabled` | Bool | `true` | nothing (import-only) |
 | `micDeviceUID` | `micDeviceUID` | String | `""` | `applyMeetingMicrophone()` while running |
-| `browserRestoresTabs` | `browserRestoresTabs` | Bool | `true` | pushes to `BrowserWindowController`, analytics |
-| `browserSearchSuggestions` | `browserSearchSuggestions` | Bool | `true` | pushes to `BrowserWindowController`, analytics |
-| `cuesEnabled` | `prompterEnabled` | Bool | `false` | analytics |
-| `cuesVideoSearch` | `prompterVideoSearch` | Bool | `true` | analytics |
-| `cuesUseModel` | `prompterUseModel` | Bool | `false` | analytics |
-| `cuesSaveTranscript` | `prompterSaveTranscript` | Bool | `true` | analytics |
-| `cuesUseWhisper` | `cuesUseWhisper` | Bool | `false` | analytics |
+| `browserRestoresTabs` | `browserRestoresTabs` | Bool | `true` | pushes to `BrowserWindowController` |
+| `browserSearchSuggestions` | `browserSearchSuggestions` | Bool | `true` | pushes to `BrowserWindowController` |
+| `cuesEnabled` | `prompterEnabled` | Bool | `false` | nothing |
+| `cuesVideoSearch` | `prompterVideoSearch` | Bool | `true` | nothing |
+| `cuesUseModel` | `prompterUseModel` | Bool | `false` | nothing |
+| `cuesSaveTranscript` | `prompterSaveTranscript` | Bool | `true` | nothing |
+| `cuesUseWhisper` | `cuesUseWhisper` | Bool | `false` | nothing |
 | `cuesLocaleIdentifier` | `prompterLocaleIdentifier` | String | `""` | nothing |
-| `youtubeUploadMode` | `youtubeUploadMode` | `YouTubeUploadMode` raw String | `off` | analytics |
-| `youtubePrivacy` | `youtubePrivacy` | String | `unlisted` | analytics |
+| `youtubeUploadMode` | `youtubeUploadMode` | `YouTubeUploadMode` raw String | `off` | nothing |
+| `youtubePrivacy` | `youtubePrivacy` | String | `unlisted` | nothing |
 | `youtubeClientID` | `youtubeClientID` | String | `""` | nothing |
 | `youtubeUsesOwnApp` | `youtubeUsesOwnApp` | Bool, may be absent | absent (`YouTubeRouteRules.initialPrefersOwnApp` decides at launch) | nothing |
 | `youtubeMadeForKids` | `youtubeMadeForKids` | Bool, may be absent | absent; setting nil removes the key | nothing |
 | `youtubeChannel` | `youtubeChannel` | JSON `YouTubeChannel`, may be absent | absent; setting nil removes the key | nothing |
-| `analyticsEnabled` | `analyticsEnabled` | Bool | `true` | `Analytics.setEnabled` |
 | `screenCaptureDisplayUUID` | `screenCaptureDisplayUUID` | String | `""` | nothing |
-| `autoRecordOnStart` | `autoRecordOnStart` | Bool | `false` | analytics |
+| `autoRecordOnStart` | `autoRecordOnStart` | Bool | `false` | nothing |
 | `recordingCountdownSeconds` | `recordingCountdownSeconds` | Int | `3` | nothing |
-| `recordSystemAudio` | `recordSystemAudio` | Bool | `false` | analytics, recorder flag, rebuilds a running capture |
+| `recordSystemAudio` | `recordSystemAudio` | Bool | `false` | recorder flag, rebuilds a running capture |
 | `className` | `className` | String | `""` | nothing |
-| `includeMeetingAudio` | `includeMeetingAudio` | Bool | `true` | analytics (added by [meeting-audio.md](meeting-audio.md)) |
-| `clipBufferEnabled` | `clipBufferEnabled` | Bool | `true` | analytics |
+| `includeMeetingAudio` | `includeMeetingAudio` | Bool | `true` | (added by [meeting-audio.md](meeting-audio.md)) |
+| `clipBufferEnabled` | `clipBufferEnabled` | Bool | `true` | nothing |
 | `copyInviteOnStart` | `copyInviteOnStart` | Bool | `true` | no property: a view's `@AppStorage`, read by `copyInviteWhenReady` |
 | `sessionNotesEnabled` | `sessionNotesEnabled` | Bool | `false` | no property: a view's `@AppStorage` |
 | `meetingViewsEnabled` | `meetingViews.enabled` | Bool | `true` | no property: read by `MeetingViewPieces` |
@@ -113,7 +112,7 @@ Nothing makes the four agree. `autoRecordOnStart` shows the cost: a comment in `
 - R5.4 The settings-transfer requirements ([settings-transfer.md](settings-transfer.md) R1 to R9) still hold; its tests pass unchanged.
 
 **R6. The other readers agree.** (D2) built
-- R6.1 `CoordinatorController.copyInviteOnStartKey`, `SessionNotesBar.enabledKey` take their key from `SavedSettings`, and the app-start analytics consent check reads through it.
+- R6.1 `CoordinatorController.copyInviteOnStartKey`, `SessionNotesBar.enabledKey` take their key from `SavedSettings`.
 - R6.2 `MeetingViewPieces.defaultsKey` and the legacy layout read of `speakerTileShortcutEnabled` (both in `LayoutTemplate.swift`) keep their own spelling, because `scripts/render` compiles that file alone. A test pins each to the declared key.
 
 ## Phases
@@ -129,3 +128,5 @@ Nothing makes the four agree. `autoRecordOnStart` shows the cost: a comment in `
 ## Needs a live check
 
 Nothing new is expected to differ. Worth a glance with a real settings store: launch with an existing install and see Settings, Home and the meeting mode as they were; flip a toggle, quit, relaunch; export then import a settings file.
+
+Removed: `analyticsEnabled` (usage analytics were taken out of Greenroom). An old settings file that still carries the key imports fine; the key is ignored, and no code reads or writes it.

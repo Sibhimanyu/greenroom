@@ -279,7 +279,7 @@
   <li>Recordings, transcripts, notes and clips are written to a folder on your Mac. Greenroom does not upload them anywhere unless you turn on YouTube upload or your own agent.</li>
   <li>Greenroom has no accounts and no database of its own. We hold no profile of you.</li>
   <li>When you sign in with Zoom, one small server checks that you are a real Zoom user. It keeps nothing.</li>
-  <li>Anonymous usage counts go to Zoho Apptics. You can switch them off.</li>
+  <li>Greenroom sends no usage analytics and no crash reports.</li>
   <li>We do not sell data. We do not show ads.</li>
 </ul>
 
@@ -290,10 +290,9 @@
     <tr><td>Your Zoom profile</td><td>On your Mac only. Your Zoom name, email, user ID and account ID, kept in Greenroom's app settings after you sign in.</td><td>To show who is signed in and to ask Zoom for your own meetings.</td></tr>
     <tr><td>Zoom sign-in tokens</td><td>The refresh token is kept in the macOS Keychain on your Mac, readable only on this Mac and only after its first unlock. The short-lived access token is held in memory only.</td><td>So you do not have to sign in every time.</td></tr>
     <tr><td>Keys and tokens you add</td><td>The Zoom app secrets you paste, your own Google app's secret and the YouTube sign-in token are stored in your Mac's Keychain, set to this Mac only. They are never sent anywhere except to Zoom or Google, to sign in. If you export your settings to a file, the pasted secrets go into that file as plain text, and Greenroom warns you first.</td><td>So the features you set up keep working.</td></tr>
-    <tr><td>Meeting IDs and links</td><td>Used while a meeting runs. A local status log on your Mac can include them. They are not sent to analytics.</td><td>To start, join and control your meetings.</td></tr>
+    <tr><td>Meeting IDs and links</td><td>Used while a meeting runs. A local status log on your Mac can include them. They are never sent anywhere by Greenroom.</td><td>To start, join and control your meetings.</td></tr>
     <tr><td>Recordings, transcripts, notes, stills, clips</td><td>A folder per session in <span class="mono">~/Documents/Greenroom</span> on your Mac.</td><td>So you can review, edit and analyse a class later.</td></tr>
     <tr><td>Meeting audio, video, chat</td><td>Zoom's servers, through Zoom's own Meeting SDK that runs inside Greenroom. Same as using Zoom directly.</td><td>It is the meeting.</td></tr>
-    <tr><td>Anonymous usage counts</td><td>Zoho Apptics (see below).</td><td>To see which features are used and where the app fails.</td></tr>
     <tr><td>Reports you send</td><td>Heresay, only when you press the Report button and send one.</td><td>So you can tell us what is broken or confusing.</td></tr>
     <tr><td>YouTube uploads</td><td>Your own YouTube channel, only if you connect it and choose to upload.</td><td>To publish a recording you chose.</td></tr>
     <tr><td>Cues search phrases</td><td>Public lookup services, only if Cues is on.</td><td>To make a link card for a book, topic or video you named.</td></tr>
@@ -322,10 +321,8 @@
 </ul>
 <p>We never see your Zoom password, and the service never gets your recordings.</p>
 
-<h2>Anonymous usage counts (Zoho Apptics)</h2>
-<p>Greenroom reports usage to Zoho Apptics. This is on by default. The report is made of counts, rough time bands and fixed codes. For example: a meeting ran 30 to 60 minutes, a clip was taken, a setting was switched on, a feature failed.</p>
-<p>Apptics also registers a random device ID for the install, which is not tied to your name or Zoom account. It never includes student or participant names, meeting IDs, file paths, web addresses, chat text, transcript text or search phrases. The status log is deliberately not sent. If Greenroom crashes, a crash report is sent as well.</p>
-<p>To turn it off: Settings, Layout, Privacy. This stops every call, crash reports included. Apptics keeps event data for about 30 days.</p>
+<h2>No usage analytics</h2>
+<p>Greenroom sends no usage analytics and no crash reports. It does not count which features you use, and it does not report when it fails. The status log stays on your Mac.</p>
 
 <h2>Reports you send (Heresay)</h2>
 <p>Greenroom has a Report button. If you press it and send a report, the text you wrote is sent to the Heresay service, and the maintainer reads it. Write only what you are happy to share.</p>
@@ -346,13 +343,12 @@
 </ul>
 
 <h2>Who else sees data</h2>
-<p>Zoom, Zoho (Apptics and the Catalyst hosting), Heresay, and Google or the lookup sites, only as described above and only for the features you use. Update checks go to GitHub. We do not sell or rent your data, and we do not use it for ads.</p>
+<p>Zoom, Zoho (the Catalyst hosting), Heresay, and Google or the lookup sites, only as described above and only for the features you use. Update checks go to GitHub. We do not sell or rent your data, and we do not use it for ads.</p>
 
 <h2>How long we keep it</h2>
 <ul>
   <li><strong>On your Mac:</strong> until you delete it. Greenroom never deletes your session folders on its own.</li>
   <li><strong>Signing server:</strong> nothing is kept by the code. See the note above about the host's platform logs.</li>
-  <li><strong>Apptics:</strong> about 30 days.</li>
   <li><strong>Heresay reports:</strong> kept in the maintainer's own Heresay account until the maintainer deletes them.</li>
 </ul>
 
@@ -361,7 +357,6 @@
   <li><strong>Sign out of Zoom:</strong> Settings, Zoom, Sign out. Greenroom asks Zoom to revoke the sign-in and removes your profile and the Keychain token from your Mac. If Zoom cannot be reached, it still removes them locally, and you can remove the app yourself in Zoom: Apps, Manage, Added Apps.</li>
   <li><strong>Your recordings and transcripts:</strong> delete the session folder in <span class="mono">~/Documents/Greenroom</span>, or delete it from Sessions in the app.</li>
   <li><strong>YouTube:</strong> Settings, YouTube, Disconnect. Videos already uploaded stay on your channel until you delete them there.</li>
-  <li><strong>Usage counts:</strong> switch them off in Settings. To ask us about data already sent, write to sibhi.gv@gmail.com.</li>
   <li><strong>Everything:</strong> delete the app and its settings. The settings are in <span class="mono">~/Library/Preferences</span> and <span class="mono">~/Library/Application Support/Greenroom</span>.</li>
 </ul>
 
@@ -372,7 +367,7 @@
 <h2>Children and schools</h2>
 <p>Greenroom is a tool for teachers and presenters. It is not made for children, and it has no accounts for children. We do not knowingly collect personal information from children under 13. The people who sign in are adults.</p>
 <p>Teachers do use it in classes, and a recording can include students' faces, voices and names. That recording stays on the teacher's Mac, and Greenroom does not send it to us. The school or teacher decides who has consent to record and who may see recordings, and has to follow the school's rules and the laws that apply, such as FERPA in the United States, and COPPA where students are under 13. If a teacher turns on YouTube upload or their own agent, they are choosing to send class material to those services.</p>
-<p>Anonymous usage counts carry no names, and the status log with student names is never sent. If you think a child's information reached us, write to sibhi.gv@gmail.com and we will delete it.</p>
+<p>Greenroom sends no usage analytics, and the status log with student names is never sent. If you think a child's information reached us, write to sibhi.gv@gmail.com and we will delete it.</p>
 
 <h2>Changes</h2>
 <p>If we change this policy, we change the date at the top and note it in the release notes. The history is public in the GitHub repository.</p>
@@ -382,7 +377,7 @@
 <ul>
   <li><strong>Access and correction.</strong> Your recordings, transcripts, notes and settings are on your Mac, where you can open and change them. Settings, Zoom shows the account you are signed in with. Your Zoom profile and meetings are held by Zoom, and you manage them in your Zoom account.</li>
   <li><strong>Deletion and withdrawing consent.</strong> Sign out in Settings, Zoom to revoke Greenroom's access at Zoom and remove the saved sign-in from your Mac. The steps above cover the rest, including removing Greenroom from your Zoom account.</li>
-  <li><strong>Data held by others.</strong> Usage counts (Apptics), reports you send (Heresay) and the host's platform logs for the signing service are not on your Mac. To ask about or delete them, write to the contact below.</li>
+  <li><strong>Data held by others.</strong> Reports you send (Heresay) and the host's platform logs for the signing service are not on your Mac. To ask about or delete them, write to the contact below.</li>
   <li><strong>Other rights.</strong> If data-protection law where you live gives you more, such as the right to object or to a copy of your data, write to the contact below. We answer within 30 days.</li>
 </ul>
 

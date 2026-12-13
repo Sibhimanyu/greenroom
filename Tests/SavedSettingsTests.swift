@@ -34,7 +34,7 @@ final class SavedSettingsTests: XCTestCase {
         let regex = try NSRegularExpression(pattern: #"static\s+let\s+(\w+)\s*=\s*SavedSetting\."#)
         let declared = regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).count
         XCTAssertEqual(SavedSettings.all.count, declared, "A SavedSetting is declared but not in SavedSettings.all (or the reverse)")
-        XCTAssertEqual(SavedSettings.all.count, 49)
+        XCTAssertEqual(SavedSettings.all.count, 48)
     }
 
     // Spec: saved-settings R1.2
@@ -78,7 +78,6 @@ final class SavedSettingsTests: XCTestCase {
         XCTAssertNil(SavedSettings.youtubeUsesOwnApp.load(from: d))
         XCTAssertNil(SavedSettings.youtubeMadeForKids.load(from: d))
         XCTAssertNil(SavedSettings.youtubeChannel.load(from: d))
-        XCTAssertEqual(SavedSettings.analyticsEnabled.load(from: d), true)
         XCTAssertEqual(SavedSettings.screenCaptureDisplayUUID.load(from: d), "")
         XCTAssertEqual(SavedSettings.autoRecordOnStart.load(from: d), false)
         XCTAssertEqual(SavedSettings.recordingCountdownSeconds.load(from: d), 3)
@@ -119,7 +118,6 @@ final class SavedSettingsTests: XCTestCase {
         d.set(true, forKey: "youtubeUsesOwnApp")
         d.set(false, forKey: "youtubeMadeForKids")
         d.set(try JSONEncoder().encode(YouTubeChannel(name: "Maths", avatarURL: nil)), forKey: "youtubeChannel")
-        d.set(false, forKey: "analyticsEnabled")
         d.set("uuid-1", forKey: "screenCaptureDisplayUUID")
         d.set(true, forKey: "autoRecordOnStart")
         d.set(10, forKey: "recordingCountdownSeconds")
@@ -155,7 +153,6 @@ final class SavedSettingsTests: XCTestCase {
         XCTAssertEqual(SavedSettings.youtubeUsesOwnApp.load(from: d), true)
         XCTAssertEqual(SavedSettings.youtubeMadeForKids.load(from: d), false)
         XCTAssertEqual(SavedSettings.youtubeChannel.load(from: d), YouTubeChannel(name: "Maths", avatarURL: nil))
-        XCTAssertEqual(SavedSettings.analyticsEnabled.load(from: d), false)
         XCTAssertEqual(SavedSettings.screenCaptureDisplayUUID.load(from: d), "uuid-1")
         XCTAssertEqual(SavedSettings.autoRecordOnStart.load(from: d), true)
         XCTAssertEqual(SavedSettings.recordingCountdownSeconds.load(from: d), 10)
@@ -213,7 +210,6 @@ final class SavedSettingsTests: XCTestCase {
         XCTAssertNil(SavedSettings.youtubeUsesOwnApp.load(from: d))
         XCTAssertNil(SavedSettings.youtubeMadeForKids.load(from: d))
         XCTAssertNil(SavedSettings.youtubeChannel.load(from: d))
-        XCTAssertNil(SavedSettings.analyticsEnabled.stored(in: d))
         d.set(false, forKey: "cameraShownOnMyScreen")
         XCTAssertEqual(SavedSettings.cameraShownOnMyScreen.stored(in: d), false)
     }
@@ -305,6 +301,14 @@ final class SavedSettingsTests: XCTestCase {
         XCTAssertEqual(SavedSettings.copyInviteOnStart.load(from: d), false)
         XCTAssertEqual(SavedSettings.sessionNotesEnabled.load(from: d), true)
         XCTAssertEqual(SavedSettings.meetingViewsEnabled.load(from: d), false)
+    }
+
+    // Analytics is gone: a file exported by an older Greenroom still carries the key, and still imports.
+    func testAnOldFileWithTheRemovedAnalyticsKeyStillDecodes() throws {
+        let json = #"{"analyticsEnabled": false, "copyInviteOnStart": false}"#
+        let file = try JSONDecoder().decode(SettingsTransfer.self, from: Data(json.utf8))
+        XCTAssertEqual(file.copyInviteOnStart, false)
+        XCTAssertFalse(SettingsCatalog.entries.contains { $0.key == "analyticsEnabled" })
     }
 
     // Spec: saved-settings R5.3

@@ -32,7 +32,7 @@ Consumers of the paused-adjusted clock:
 - Clip marks: `markClip` (`CoordinatorController.swift` ~1960) uses `recorder.elapsedMilliseconds`; marking while paused ends at the moment the pause began.
 - Screenroom notes: `SessionNotesBar.swift:150` `position` now uses `coordinator.recordingElapsed(at:)`.
 - Visible timers: meeting pill (`MeetingControls.swift:919`), window toolbar caption (`:424`), Record view chip and timer (`RecordStudioView.swift:261,307`), control bar (`RecordingChrome.swift:245`), all via `CoordinatorController.recordingElapsed(at:)` (`:1825`) = wall time since Record minus `recorder.pausedSeconds`.
-- Not touched: `recordingStartedAt` itself (still the wall-clock Record press; used for analytics duration band and the session log).
+- Not touched: `recordingStartedAt` itself (still the wall-clock Record press; used for the session log).
 
 ## Audio mixing
 

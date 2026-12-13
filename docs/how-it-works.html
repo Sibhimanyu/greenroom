@@ -278,7 +278,7 @@
 
     <figure class="viz">
       <div class="frame">
-        <svg class="svg-wide" viewBox="0 0 960 664" role="img" aria-label="System map. Inside a 'Your Mac' boundary is Greenroom, which does what your settings say, and is drawn as its eight parts, each beside the one link it makes. On the left: your screen and webcam, which Greenroom captures itself and composites into the class picture, and the recordings it writes to Documents/Greenroom; your windows, which Greenroom places without reading their contents; your microphone, a thick stream that becomes text on this Mac; and the speech model, Apple's or whisper, downloaded once. On the right, grouped by when anything leaves. Whenever you use it: the Zoom Meeting SDK to Zoom's servers, for meeting video, audio and chat; the updater to GitHub, for signed update checks. On, with a switch in Settings: analytics to Zoho Apptics, for anonymous usage counts and crash reports. Off until you turn it on: Greenroom Browser to the pages you open, plus search suggestions if that switch is on; YouTube upload to YouTube, for your recording; Cues to lookup services, for a short phrase; Get feedback to your agent, which reads one session on this Mac and sends whatever it sends to its own service, which Greenroom cannot describe; and the Report button to the Heresay inbox, only when you press Send on a report. Also whenever you sign in with Zoom: a small signing function that Greenroom's maker runs on Zoho Catalyst, which receives your Zoom access token and returns a signed pass for the Meeting SDK.">
+        <svg class="svg-wide" viewBox="0 0 960 664" role="img" aria-label="System map. Inside a 'Your Mac' boundary is Greenroom, which does what your settings say, and is drawn as its eight parts, each beside the one link it makes. On the left: your screen and webcam, which Greenroom captures itself and composites into the class picture, and the recordings it writes to Documents/Greenroom; your windows, which Greenroom places without reading their contents; your microphone, a thick stream that becomes text on this Mac; and the speech model, Apple's or whisper, downloaded once. On the right, grouped by when anything leaves. Whenever you use it: the Zoom Meeting SDK to Zoom's servers, for meeting video, audio and chat; the updater to GitHub, for signed update checks. Off until you turn it on: Greenroom Browser to the pages you open, plus search suggestions if that switch is on; YouTube upload to YouTube, for your recording; Cues to lookup services, for a short phrase; Get feedback to your agent, which reads one session on this Mac and sends whatever it sends to its own service, which Greenroom cannot describe; and the Report button to the Heresay inbox, only when you press Send on a report. Also whenever you sign in with Zoom: a small signing function that Greenroom's maker runs on Zoho Catalyst, which receives your Zoom access token and returns a signed pass for the Meeting SDK.">
           <defs>
             <marker id="ag" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0,0 L8,4 L0,8 z" fill="#2f6118"/></marker>
             <marker id="aa" markerWidth="9" markerHeight="9" refX="7" refY="4" orient="auto-start-reverse" markerUnits="userSpaceOnUse"><path d="M0,0 L8,4 L0,8 z" fill="#b9770e"/></marker>
@@ -300,9 +300,6 @@
           <rect x="276" y="184" width="188" height="44" rx="10" fill="#fff" stroke="#b8d4a6"/>
           <text x="370" y="203" font-size="12" font-weight="700" text-anchor="middle" fill="#101828">Updater</text>
           <text x="370" y="218" font-size="10" text-anchor="middle" fill="#475467">Sparkle</text>
-          <rect x="276" y="256" width="188" height="44" rx="10" fill="#fff" stroke="#b8d4a6"/>
-          <text x="370" y="275" font-size="12" font-weight="700" text-anchor="middle" fill="#101828">Analytics</text>
-          <text x="370" y="290" font-size="10" text-anchor="middle" fill="#475467">Zoho Apptics SDK</text>
           <rect x="276" y="328" width="188" height="44" rx="10" fill="#fff" stroke="#b8d4a6"/>
           <text x="370" y="347" font-size="12" font-weight="700" text-anchor="middle" fill="#101828">Greenroom Browser</text>
           <text x="370" y="362" font-size="10" text-anchor="middle" fill="#475467">if it is your main app</text>
@@ -344,7 +341,6 @@
 
           <!-- The internet, grouped by when anything leaves. Thick: a stream. Thin: one message or one file. -->
           <text x="716" y="124" font-size="10" font-weight="700" letter-spacing="1.2" fill="#667085">WHENEVER YOU USE IT</text>
-          <text x="716" y="248" font-size="10" font-weight="700" letter-spacing="1.2" fill="#667085">ON, WITH A SWITCH IN SETTINGS</text>
           <text x="716" y="320" font-size="10" font-weight="700" letter-spacing="1.2" fill="#96600a">OFF UNTIL YOU TURN IT ON</text>
           <rect x="716" y="132" width="228" height="44" rx="10" fill="#fff" stroke="#d0d5dd"/>
           <text x="830" y="151" font-size="13" font-weight="700" text-anchor="middle" fill="#101828">Zoom servers</text>
@@ -354,10 +350,6 @@
           <text x="830" y="203" font-size="13" font-weight="700" text-anchor="middle" fill="#101828">GitHub</text>
           <text x="830" y="218" font-size="10" text-anchor="middle" fill="#475467">signed update checks</text>
           <line x1="464" y1="206" x2="714" y2="206" stroke="#b9770e" stroke-width="1.4" marker-end="url(#aa)"/>
-          <rect x="716" y="256" width="228" height="44" rx="10" fill="#fff" stroke="#d0d5dd"/>
-          <text x="830" y="275" font-size="13" font-weight="700" text-anchor="middle" fill="#101828">Zoho Apptics</text>
-          <text x="830" y="290" font-size="10" text-anchor="middle" fill="#475467">usage counts, crash reports</text>
-          <line x1="464" y1="278" x2="714" y2="278" stroke="#b9770e" stroke-width="1.4" marker-end="url(#aa)"/>
           <rect x="716" y="328" width="228" height="44" rx="10" fill="#fff" stroke="#d0d5dd"/>
           <text x="830" y="347" font-size="13" font-weight="700" text-anchor="middle" fill="#101828">Pages you open</text>
           <text x="830" y="362" font-size="10" text-anchor="middle" fill="#475467">+ search suggestions, if on</text>
@@ -561,7 +553,7 @@
       <span class="chip"><span class="x">✕</span> Cues never sends audio or transcript — only the search phrase it builds</span>
       <span class="chip"><span class="x">✕</span> Greenroom captures your screen only for the class picture (a meeting, or Record, which you start) and never sends it anywhere but the meeting</span>
       <span class="chip"><span class="x">✕</span> No keylogging</span>
-      <span class="chip"><span class="x">✕</span> No student names, meeting IDs or chat in analytics</span>
+      <span class="chip"><span class="x">✕</span> No usage analytics and no crash reports: Greenroom counts nothing and reports nothing</span>
       <span class="chip"><span class="x">✕</span> No Greenroom server for your meetings or recordings &mdash; the only servers are the Report inbox (when you press Send) and the small signing function for Sign in with Zoom, which never sees a meeting or a recording</span>
       <span class="chip"><span class="x">✕</span> No OBS and no virtual camera: the picture goes to Zoom from inside Greenroom</span>
       <span class="chip"><span class="x">✕</span> Nothing runs once you quit Greenroom</span>
@@ -650,8 +642,8 @@
   <div class="wrap">
     <div class="sec-head center">
       <p class="kicker">05 · Every network call</p>
-      <h2>Eleven channels. That's the whole list.</h2>
-      <p>Five are Greenroom's own: Zoom (including the browser sign-in), the signing function used by Sign in with Zoom, the update check, anonymous analytics, and the Report button, which sends nothing until a person presses Send. Two exist only when you choose <em>Greenroom Browser</em> as the main app, and one of those has its own switch. The eighth carries class content &mdash; your recording &mdash; and the ninth carries the search phrases <em>Cues</em> builds from what you say. The tenth is not Greenroom's at all: it is whatever the agent you give <em>Get feedback</em> does with a session. Those three are off until you turn them on. The eleventh happens only when you set up a speech model, and carries nothing of yours.</p>
+      <h2>Ten channels. That's the whole list.</h2>
+      <p>Four are Greenroom's own: Zoom (including the browser sign-in), the signing function used by Sign in with Zoom, the update check, and the Report button, which sends nothing until a person presses Send. Two exist only when you choose <em>Greenroom Browser</em> as the main app, and one of those has its own switch. The seventh carries class content &mdash; your recording &mdash; and the eighth carries the search phrases <em>Cues</em> builds from what you say. The ninth is not Greenroom's at all: it is whatever the agent you give <em>Get feedback</em> does with a session. Those three are off until you turn them on. The tenth happens only when you set up a speech model, and carries nothing of yours.</p>
     </div>
     <div class="eps">
       <div class="ep">
@@ -669,18 +661,6 @@
         <span class="tag out">Leaves your Mac</span>
         <h3>github.com · sibhimanyu.github.io</h3>
         <p>A periodic update check and the download if you accept one. EdDSA-signed, verified against a key inside the app, so only genuine releases install.</p>
-      </div>
-      <div class="ep">
-        <span class="tag out">Leaves your Mac</span>
-        <h3>Zoho Apptics</h3>
-        <p>Anonymous usage analytics: which features get used, which settings are
-        switched on or off, roughly how long a session ran, whether something
-        failed, and a crash report if Greenroom crashes. Counts, coarse durations and enum codes only &mdash; never student
-        names, meeting IDs, file paths, web addresses or chat, because the status
-        log those events are derived from is deliberately never forwarded. The
-        chosen main app is reported as one of four kinds, never by name.
-        Settings &rarr; Layout &rarr; Privacy turns it off, crash reports included, which stops every call
-        including registering this Mac.</p>
       </div>
       <div class="ep">
         <span class="tag out">Leaves your Mac · only when you press Send</span>
@@ -1099,14 +1079,13 @@
             <tr><td data-label="Capability"><strong>Global shortcuts</strong></td><td data-label="How">Carbon <span class="mono">RegisterEventHotKey</span></td><td data-label="Scope / limit">Ten global defaults (⌃⌥⌘ G/E/R/P/D/S/H and 1/2/5), all customisable in Settings; ⌘M works in the meeting window only. Needs no permission; receives an opaque ID only — no event taps.</td></tr>
             <tr><td data-label="Capability"><strong>Launch/quit apps</strong></td><td data-label="How"><span class="mono">NSWorkspace</span></td><td data-label="Scope / limit">Your chosen main app.</td></tr>
             <tr><td data-label="Capability"><strong>Meetings</strong></td><td data-label="How">Zoom Meeting SDK + REST</td><td data-label="Scope / limit">Creates and starts meetings under your own Zoom account, as you after Sign in with Zoom (access token in memory, refresh token in the macOS Keychain; the SDK pass signed by the signing function) or with your own pasted Marketplace credentials (advanced); before creating one, ends any meeting still live on the account (for example one a crash left open); lists, creates, edits and deletes scheduled meetings only from Home's My Meetings tab.</td></tr>
-            <tr><td data-label="Capability"><strong>Usage analytics</strong></td><td data-label="How">Zoho Apptics SDK</td><td data-label="Scope / limit">On by default; Settings &rarr; Layout &rarr; Privacy turns it off, which stops every call. Anonymous feature counts, coarse durations and error codes, and a crash report if Greenroom crashes. Never names, meeting IDs, file paths, web addresses or chat.</td></tr>
             <tr><td data-label="Capability"><strong>Updates</strong></td><td data-label="How">Sparkle, EdDSA-signed</td><td data-label="Scope / limit">Appcast on GitHub Pages; installs only releases signed with the developer's key. System profiling disabled.</td></tr>
             <tr><td data-label="Capability"><strong>YouTube upload</strong></td><td data-label="How">YouTube Data API v3, OAuth 2.0 (PKCE, loopback)</td><td data-label="Scope / limit">Off by default. Resumable upload of a finished recording to the connected account's channel, and title changes and deletes from the Sessions page; scope <span class="mono">youtube.force-ssl</span> (manage the account's videos), also used for Cues video search when that is on. Refresh token stored in plain preferences, not the Keychain; revoked at Google on Sign out.</td></tr>
             <tr><td data-label="Capability"><strong>Speech to text</strong> (Cues)</td><td data-label="How">Apple <span class="mono">SpeechAnalyzer</span> / <span class="mono">SpeechTranscriber</span>, or <span class="mono">whisper.cpp</span></td><td data-label="Scope / limit"><strong>macOS 26</strong>, off by default. whisper is selectable in Settings &rarr; Cues and uses the same local model as Get feedback. Own <span class="mono">AVAudioEngine</span> tap on the default input device only; runs between the meeting going live and End Session, or for two minutes when you press Try it in Settings. Text held in memory (&le; 90 s) for matching, and written to <span class="mono">transcript.txt</span> in the class folder unless that is switched off. Never in analytics, never sent anywhere. Model asset from Apple via the system asset service, downloaded once from Settings. No speech-recognition permission involved.</td></tr>
             <tr><td data-label="Capability"><strong>Mention detection</strong> (Cues)</td><td data-label="How">Apple <span class="mono">FoundationModels</span> (on-device) or regex + <span class="mono">NLTagger</span></td><td data-label="Scope / limit">Reads the new sentences and returns up to five short phrases with a kind, plus a fuller search query built from the surrounding words. Off by default: measured against a recorded class it found everything but suggested about twenty-five wrong cards for every right one, so a teacher turns it on knowingly. Roster names (meeting participants, waiting room, you) are excluded, except inside a quotation; an exact match is also written to the log. <span class="mono">FoundationModels.framework</span> is weak-linked so the app launches on macOS 14/15, where the tab says the feature needs 26.</td></tr>
             <tr><td data-label="Capability"><strong>Link lookups</strong> (Cues)</td><td data-label="How"><span class="mono">URLSession</span>, HTTPS, fixed <span class="mono">User-Agent</span></td><td data-label="Scope / limit">Wikipedia REST title search (the richer phrase and the bare name at once); Google Books (keyless) and Open Library at once; Wikiquote for quotations; YouTube Data API <span class="mono">search.list</span> only with a connected account and the switch on, otherwise a search-page link. Before anything is sent: the phrase must have been spoken, a lone word that is in the Mac&rsquo;s dictionary is dropped unless it was said as a name, and roster names are dropped (quotations excepted). Per class: 80 lookups, 12 a minute, 20 YouTube; two in flight; five-minute back-off after three failures per host. Every lookup logged with its phrase and host; card pictures are fetched separately and not logged.</td></tr>
             <tr><td data-label="Capability"><strong>Entitlements</strong></td><td data-label="How">Hardened Runtime</td><td data-label="Scope / limit"><span class="mono">device.camera</span>, <span class="mono">device.audio-input</span>. Nothing else. Screen Recording and speech recognition are macOS privacy permissions rather than entitlements, and macOS asks for them only when Greenroom uses them: Screen Recording for the class picture, speech recognition for Get feedback.</td></tr>
-            <tr><td data-label="Capability"><strong>Frameworks</strong></td><td data-label="How">Apple's own + Zoom SDK + Sparkle + Zoho Apptics</td><td data-label="Scope / limit">AppKit, SwiftUI, WebKit, AVFoundation, ScreenCaptureKit, Vision, ApplicationServices, Carbon, CryptoKit, NaturalLanguage; <span class="mono">Speech</span> and <span class="mono">FoundationModels</span> weak-linked. <strong>No cloud AI SDK. Every model Greenroom runs is Apple's or whisper, on the Mac.</strong> The one route to a model elsewhere is the Get feedback agent, which is your program, not Greenroom's.</td></tr>
+            <tr><td data-label="Capability"><strong>Frameworks</strong></td><td data-label="How">Apple's own + Zoom SDK + Sparkle</td><td data-label="Scope / limit">AppKit, SwiftUI, WebKit, AVFoundation, ScreenCaptureKit, Vision, ApplicationServices, Carbon, CryptoKit, NaturalLanguage; <span class="mono">Speech</span> and <span class="mono">FoundationModels</span> weak-linked. <strong>No cloud AI SDK. Every model Greenroom runs is Apple's or whisper, on the Mac.</strong> The one route to a model elsewhere is the Get feedback agent, which is your program, not Greenroom's.</td></tr>
             <tr><td data-label="Capability"><strong>macOS versions</strong></td><td data-label="How">&mdash;</td><td data-label="Scope / limit">macOS 14 or later. Needs <strong>macOS 26</strong>: Cues; the class summary (with Apple Intelligence on); Get feedback's written pass when no agent is set up (with Apple Intelligence on). Record, notes, and Get feedback's transcription, counts and agent feedback run on macOS 14.</td></tr>
           </tbody>
         </table>

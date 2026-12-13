@@ -79,7 +79,7 @@ different order; this table is the authority.
 | Q24 | "During the meeting" settings move to the Zoom tab. |
 | Q25 | 👁 off means "starts hidden" for Greenroom windows and "opens minimised" for other apps. |
 | Q26 | Other apps' 📡 is a real switch, on by default, built on the one rule plus an exclusion in the capture filter. |
-| Q27 | Anonymous usage analytics moves to General > Privacy. |
+| Q27 | Anonymous usage analytics moves to General > Privacy. (Since removed: Greenroom sends no analytics and has no General tab.) |
 | Q28 | Owner, 2026-11-26. Amends Q4 and Q8. The built-in set is three: **Leave my windows alone** (first card, and the one active after Reset), **Raj San Mode** and **Room + laptop**, in that order. Teach from a browser, Talk to the meeting and Present are no longer built in. On an existing install they stop being built-ins and become the owner's own layouts, unchanged. |
 
 ## Requirements
@@ -290,7 +290,7 @@ different order; this table is the authority.
 **R10. Devices and General tabs.** (Q16, Q24, Q27)
 - R10.1 Devices holds cameras, the microphone, the four Recording options and
   other apps' recordings.
-- R10.2 General > Privacy holds analytics. "During the meeting" is on the Zoom tab.
+- R10.2 "During the meeting" is on the Zoom tab. (General > Privacy held analytics; both are gone.)
 - R10.3 Home's links open the right tab. Every saved key stays the same.
 
 **R11. Camera look in Layouts; Webcam tab gone.** (Q5, Q15)

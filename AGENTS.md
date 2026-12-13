@@ -14,7 +14,7 @@ Read `DESIGN.md` before any visual change.
 
 | File | Covers |
 |---|---|
-| [app-core.md](codemap/app-core.md) | `App/` root: `GreenroomApp`, `AppDelegate`, `CoordinatorController` (the orchestrator), shortcuts/hotkeys, pure `*Rules.swift` files, Account, Analytics, Audio, Browser, Chrome, Debug, YouTube |
+| [app-core.md](codemap/app-core.md) | `App/` root: `GreenroomApp`, `AppDelegate`, `CoordinatorController` (the orchestrator), shortcuts/hotkeys, pure `*Rules.swift` files, Account, Audio, Browser, Chrome, Debug, YouTube |
 | [zoom.md](codemap/zoom.md) | `App/Zoom`: SDK wrapper, start-as-host flow, the setup flow (`ZoomSetupFlow`, `ZoomActor`, `SetupForMe`), video/share subscription, chat, REST client (S2S OAuth, ZAK) |
 | [stage.md](codemap/stage.md) | `App/Stage`: compositor, screen capture, cameras, cutout/presenter looks, frame sinks, camera director, presence bubble rules |
 | [layout.md](codemap/layout.md) | `App/Layout`: layout templates, resolving against displays, moving own and other apps' windows, display changes |

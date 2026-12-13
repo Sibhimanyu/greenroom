@@ -83,7 +83,7 @@ final class HomeTilePanelRulesTests: XCTestCase {
     // R11: the Webcam tab is gone from the toolbar, the shortcuts and the More panel.
     func testMoreTabsAreTheSettingsTabsAndOnlyCuesIsBeta() {
         XCTAssertEqual(MorePanelRules.tabs.map(\.id),
-                       ["account", "layout", "devices", "studio", "general", "shortcuts", "zoom", "youtube", "cues", "transfer"])
+                       ["account", "layout", "devices", "studio", "shortcuts", "zoom", "youtube", "cues", "transfer"])
         XCTAssertEqual(MorePanelRules.tabs.map(\.id), SettingsTabs.order(includingAccount: true))
         XCTAssertEqual(MorePanelRules.tabs.filter(\.beta).map(\.id), ["cues"])
         XCTAssertEqual(Set(MorePanelRules.tabs.map(\.id)).count, MorePanelRules.tabs.count)
@@ -91,17 +91,17 @@ final class HomeTilePanelRulesTests: XCTestCase {
 
     func testMoreTabsLeaveOutAccountWhenTheBuildHasNone() {
         let release = MorePanelRules.tabs(includingAccount: false).map(\.id)
-        XCTAssertEqual(release, ["layout", "devices", "studio", "general", "shortcuts", "zoom", "youtube", "cues", "transfer"])
+        XCTAssertEqual(release, ["layout", "devices", "studio", "shortcuts", "zoom", "youtube", "cues", "transfer"])
         XCTAssertEqual(release, SettingsTabs.order(includingAccount: false))
         XCTAssertEqual(MorePanelRules.tabs(includingAccount: true).map(\.id).first, "account")
     }
 }
 
 final class SettingsTabsTests: XCTestCase {
-    func testDevicesAndGeneralAreTabsAndTheOldHomesAreNotDuplicated() {
+    func testDevicesIsATabAndTheOldHomesAreNotDuplicated() {
         let tabs = SettingsTabs.order(includingAccount: true)
         XCTAssertTrue(tabs.contains("devices"))
-        XCTAssertTrue(tabs.contains("general"))
+        XCTAssertFalse(tabs.contains("general"))
         XCTAssertEqual(Set(tabs).count, tabs.count)
     }
 

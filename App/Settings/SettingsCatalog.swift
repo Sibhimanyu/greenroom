@@ -194,7 +194,6 @@ enum SettingsCatalog {
         importOnly("cameraShownOnMyScreen", .bool(true)),   // meeting-setup R1.3: each layout carries its camera state now
 
         // Stays on this Mac.
-        excluded("analyticsEnabled", .bool(true), "Consent. Each Mac asks itself."),
         excluded("hasCompletedOnboarding", .bool(false), "A new Mac runs onboarding."),
         excluded("setupResumePermission", .unset, "The permission step the setup guide reopens on after Screen Recording relaunches this copy; per Mac, used once."),
         excluded("setupFailedProof", .unset, "Which permissions the setup guide last found allowed but not working on this Mac; each Mac proves its own."),

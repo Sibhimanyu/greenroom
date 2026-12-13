@@ -345,7 +345,6 @@ func runResolverBench(verbose: Bool) async -> Bool {
 /// and whose answer wins - and that is what this checks.
 final class StubDetector: MentionDetector, @unchecked Sendable {
     let name = "stub"
-    let analyticsCode = "stub"
     let isCheap = true
     private let output: [Mention]
     private(set) var ran = false

@@ -46,7 +46,6 @@ final class FoundationModelsDetector: MentionDetector {
     static var traceDrop: ((String) -> Void)?
 
     let name = "Apple Intelligence (on-device)"
-    let analyticsCode = "ai"
     let isCheap = false
 
     static var isAvailable: Bool {

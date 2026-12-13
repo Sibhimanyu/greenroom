@@ -135,7 +135,6 @@ final class CuesController: ObservableObject {
     @Published private(set) var testMentions: [Mention] = []
     @Published private(set) var status = ""
     private(set) var detectorName = ""
-    private(set) var detectorCode = ""
 
     private var configuration = Configuration()
     /// Links written to the prompts file this session, for the closing line.
@@ -286,7 +285,6 @@ final class CuesController: ObservableObject {
         let status = await AssetInventory.status(forModules: [Transcriber.makeTranscriber(locale: locale)])
         guard status == .installed else {
             configuration.log("Cues skipped \u{2014} the speech model isn't downloaded yet. Settings (\u{2318},) \u{2192} Cues \u{2192} Download.")
-            Analytics.failure("prompter_asset")
             return false
         }
 
@@ -299,7 +297,6 @@ final class CuesController: ObservableObject {
         configuration.log(detector is HeuristicDetector
                           ? "Cues: mentions found by word patterns."
                           : "Cues: mentions found by Apple Intelligence (on-device) \u{2014} more suggestions, more wrong ones.")
-        Analytics.feature("prompter_listen", source: detectorCode)
         return true
     }
 
@@ -361,7 +358,6 @@ final class CuesController: ObservableObject {
     /// "Stop listening for this class": the teacher's per-session off switch.
     /// Settings stay as they were; the next class starts fresh.
     func stopForClass() {
-        Analytics.feature("prompter_stop_for_class")
         let ending = configuration.transcriptFile == nil
             ? "Transcript discarded (\(transcript.totalFinalized) sentences, never written)."
             : "Transcript saved (\(transcript.totalFinalized) sentences)."
@@ -381,7 +377,6 @@ final class CuesController: ObservableObject {
     func dismiss(_ card: CueCard) {
         dismissedKeys.insert(card.normalizedKey)
         cards.removeAll { $0.id == card.id }
-        Analytics.feature("prompter_dismiss", source: card.source.analyticsCode)
     }
 
     // MARK: Settings test and debug paths
@@ -599,7 +594,6 @@ final class CuesController: ObservableObject {
                 note(.note, "Apple Intelligence is not available here \u{2014} word patterns instead")
             }
             detectorName = detector.name
-            detectorCode = detector.analyticsCode
             return
         }
         #endif
@@ -613,7 +607,6 @@ final class CuesController: ObservableObject {
             detector = HeuristicDetector()
         }
         detectorName = detector.name
-        detectorCode = detector.analyticsCode
     }
 
     private func startPipeline(input: Transcriber.Input?, locale: Locale) async -> Bool {
@@ -699,7 +692,6 @@ final class CuesController: ObservableObject {
             if why.contains("no microphone input") {
                 status = why
                 configuration.log("Cues: no microphone input \u{2014} listening is off for this session.")
-                Analytics.failure("prompter_mic")
                 stopQuietly()
             } else if why.hasPrefix(CuesWhisperTranscriber.failurePrefix) {
                 // whisper cannot run on this Mac - a model that will not load,
@@ -708,7 +700,6 @@ final class CuesController: ObservableObject {
                 // is always there: start() checked its model before anything.
                 configuration.useWhisper = false
                 configuration.log("Cues: \(why). Listening with Apple's speech recognition for the rest of this session.")
-                Analytics.failure("prompter_whisper")
                 Task { [weak self] in
                     guard let self else { return }
                     let locale = await Transcriber.resolvedLocale(preferred: self.configuration.localeIdentifier)
@@ -722,7 +713,6 @@ final class CuesController: ObservableObject {
             } else if !restartAttempted, !testMode {
                 restartAttempted = true
                 configuration.log("Cues: transcription stopped (\(why)). Trying once more\u{2026}")
-                Analytics.failure("prompter_analyzer")
                 Task { [weak self] in
                     guard let self else { return }
                     let locale = await Transcriber.resolvedLocale(preferred: self.configuration.localeIdentifier)
@@ -737,7 +727,6 @@ final class CuesController: ObservableObject {
             } else {
                 status = why
                 configuration.log("Cues: transcription stopped (\(why)). Listening is off for the rest of this session.")
-                Analytics.failure("prompter_analyzer")
                 stopQuietly()
             }
         case .finished:
@@ -927,9 +916,7 @@ final class CuesController: ObservableObject {
                 if let model = current as? FoundationModelsDetector, model.consecutiveErrors >= 3 {
                     self.detector = HeuristicDetector()
                     self.detectorName = self.detector.name
-                    self.detectorCode = self.detector.analyticsCode
                     self.configuration.log("Cues: Apple Intelligence failed three times running \u{2014} mentions found by word patterns for the rest of this session.")
-                    Analytics.failure("prompter_model")
                 }
             }
         }
@@ -954,7 +941,6 @@ final class CuesController: ObservableObject {
             if names.contains(mention.normalizedKey) {
                 note(.skip, "\u{201C}\(mention.query)\u{201D} is someone in the meeting")
                 configuration.log("Cues: skipped \u{201C}\(mention.query)\u{201D} \u{2014} matches someone in the meeting.")
-                Analytics.feature("prompter_roster_skip")
                 continue
             }
             // Already have a card for it: nothing to send. The same name as a
@@ -1010,7 +996,6 @@ final class CuesController: ObservableObject {
                 timings[card.id] = timing
                 note(.card, "\(card.kind.eyebrow) \(card.title) \u{00B7} \(card.source.label)\(resolution.searchLinkOnly ? " (search link, nothing sent)" : "") \u{00B7} \(timing.totalMs) ms after the sentence ended (wait \(timing.waitMs), detect \(timing.detectMs), lookup \(timing.lookupMs)) \u{00B7} \(card.url.absoluteString)")
                 insert(card, foundBy: mention.foundBy)
-                Analytics.feature("prompter_card", source: card.source.analyticsCode)
                 if let thumbnail = resolution.thumbnails[card.id] {
                     loadThumbnail(thumbnail, for: card.id)
                 }

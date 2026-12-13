@@ -112,10 +112,6 @@ extension CoordinatorController {
         // What import refuses is decided in SettingsImportRules; what is left
         // is assigned below, through the published properties.
         let (transfer, notes) = SettingsImportRules.sanitized(decoded, in: environment)
-        // One import assigns every field; that is not twenty deliberate changes.
-        Analytics.suppressSettingEvents = true
-        defer { Analytics.suppressSettingEvents = false }
-        Analytics.feature("settings_import")
         loadSecretsIfNeeded() // so fields the file omits keep their current values
         if let value = transfer.sdkClientID { sdkClientID = value }
         if let value = transfer.sdkClientSecret { sdkClientSecret = value }

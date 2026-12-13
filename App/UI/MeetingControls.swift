@@ -120,7 +120,6 @@ final class MeetingControlsModel: ObservableObject {
             admitAll: { client.admitEveryoneWaiting() },
             waiting: { client.waitingRoomNames().map { WaitingPerson(id: $0.id, name: $0.name) } },
             record: { [weak self] code, ok, sentence in
-                Analytics.track(.controlAction, [.action: code, .refused: ok ? "no" : "yes"])
                 self?.coordinator.log(ok ? sentence : "Zoom refused that \u{2014} nothing changed. (\(sentence))")
                 self?.refresh()
                 ParticipantGridWindowController.refreshNow()
@@ -232,7 +231,6 @@ final class MeetingControlsModel: ObservableObject {
     private func act(_ success: String, code: String,
                      _ body: (ZoomMeetingSDKClient) -> Bool) {
         let ok = body(coordinator.zoomChatClient)
-        Analytics.track(.controlAction, [.action: code, .refused: ok ? "no" : "yes"])
         coordinator.log(ok ? success : "Zoom refused that \u{2014} nothing changed. (\(success))")
         refresh()
         ParticipantGridWindowController.refreshNow()

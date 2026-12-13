@@ -94,7 +94,7 @@ design now. Builds on [personal-room-settings.md](personal-room-settings.md).
   when the waiting room is off and no passcode is typed, the sheet shows
   "Zoom needs a passcode or the waiting room. Add a passcode below." under the
   choice and Save is off. New meetings have no such rule.
-- R7.3 A passcode is never logged and never sent to analytics.
+- R7.3 A passcode is never logged and never sent anywhere.
 
 ### R8. Not changed
 

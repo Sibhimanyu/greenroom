@@ -185,7 +185,6 @@ extension CoordinatorController {
         }
 
         let privacy = details.privacy
-        Analytics.feature("youtube_upload", source: youtubeUploadMode.rawValue)
         log("Uploading to YouTube (\(privacy), made for kids: \(details.madeForKids ? "yes" : "no")): \(details.title)\u{2026} Progress is in the menu bar.")
         ToastController.show("Uploading to YouTube in the background", detail: "\(details.title) \u{2014} progress in the menu bar, a notification when it is done.", kind: .working, dismissAfter: 4)
 
@@ -217,7 +216,6 @@ extension CoordinatorController {
             ToastController.show("Uploaded to YouTube", detail: "Link copied: \(result.url.absoluteString)")
             Notifier.post(title: "Uploaded to YouTube", body: "\(details.title) \u{2014} the \(privacy) link is on your clipboard.")
         } catch {
-            Analytics.failure("youtube_upload")
             log("YouTube upload failed: \(error.localizedDescription) \u{2014} the recording is still in Documents/Greenroom.")
             noteSignInLostIfNeeded()
             reportYouTubeFailure(file, details, youtubeProblem(for: error))
@@ -290,7 +288,6 @@ extension CoordinatorController {
         NSWorkspace.shared.activateFileViewerSelecting([file])
         NSWorkspace.shared.open(YouTubeStudioHandoff.uploadURL)
         youtubeUploadDraft = nil
-        Analytics.feature("youtube_studio_handoff")
         log("Opened YouTube Studio for \(file.lastPathComponent); title and description copied.")
         ToastController.show(YouTubeStudioHandoff.toastTitle, detail: YouTubeStudioHandoff.toastDetail)
     }
@@ -308,7 +305,6 @@ extension CoordinatorController {
                 videoID: upload.videoID, title: trimmed, description: "Recorded with Greenroom.",
                 token: youtubeTokenProvider())
             SessionMetadata.updateUploadTitle(videoID: upload.videoID, to: trimmed, in: folder)
-            Analytics.feature("youtube_rename")
             log("Renamed on YouTube: \u{201C}\(trimmed)\u{201D} (\(upload.url)).")
             return nil
         } catch {
@@ -329,7 +325,6 @@ extension CoordinatorController {
         do {
             try await YouTubeUploader.delete(videoID: upload.videoID, token: youtubeTokenProvider())
             SessionMetadata.forgetUpload(videoID: upload.videoID, in: folder)
-            Analytics.feature("youtube_delete")
             log("Deleted from YouTube: \u{201C}\(upload.title)\u{201D} (\(upload.url)). The recording is still in Documents/Greenroom.")
             return nil
         } catch {
@@ -361,7 +356,6 @@ extension CoordinatorController {
             youtubeChannel = nil
             youtubeStatus = ""
             log("YouTube signed in (\(app == .shared ? "Greenroom's Google app" : "your own Google app")).")
-            Analytics.feature("youtube_connect", source: app.rawValue)
             await refreshYouTubeChannel()
         } catch {
             youtubeConnected = YouTubeAuth.isConnected

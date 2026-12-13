@@ -11,12 +11,10 @@ website (GitHub Pages) and the home of plan/design `.md` files.
 
 | Path | What it owns | Key contents |
 |---|---|---|
-| `project.yml` | XcodeGen spec: targets, SPM packages, build phases, version | `MARKETING_VERSION` (1.8.1), `CURRENT_PROJECT_VERSION` (42), packages `Sparkle` (>=2.6.0), `Apptics` (exact 3.3.17, product `AppticsAnalyticscoreWithKSCrash`), `Heresay` (>=0.2.14); `DEVELOPMENT_TEAM`; `XCODE_EMBEDS` list; pre/post build scripts |
+| `project.yml` | XcodeGen spec: targets, SPM packages, build phases, version | `MARKETING_VERSION` (1.8.1), `CURRENT_PROJECT_VERSION` (42), packages `Sparkle` (>=2.6.0), `Heresay` (>=0.2.14); `DEVELOPMENT_TEAM`; `XCODE_EMBEDS` list; pre/post build scripts |
 | `Greenroom.xcodeproj/` | GENERATED, gitignored. Never edit or commit | recreate with `xcodegen generate` |
 | `Vendor/ZoomSDK/` | Proprietary Zoom Meeting SDK 7.1.5.84750 (~600 MB, gitignored, a SYMLINK in worktrees) | `ZoomSDK.framework` + ~80 siblings |
 | `Vendor/README.md` | How to obtain the SDK; the two Marketplace apps (General/Meeting SDK + Server-to-Server OAuth) and 7 S2S scopes; same-account-only limitation | |
-| `Vendor/Apptics/` | Verbatim Apptics 3.3.17 helper scripts (`scripts/run`, `dsym_upload`, `sdk_info`...) run as a pre-build phase | `README.md` explains why vendored |
-| `apptics-config.plist` | LIVE Apptics API key, gitignored, rewritten by builds (`APP_VERSION_META`) | template: `apptics-config.plist.example` |
 | `Bench/` | `CuesBench` tool sources | `main.swift` (detector + resolver scoring), `Console.swift` (participant-window priority-ladder checks), `Resolver.swift`, `fixtures/detector.json` |
 | `Tests/` | XCTest files plus `FixturePage.swift` (the scripted Zoom), `GreenroomTests` target | see "Tests" below |
 | `scripts/release.sh` | Whole release ritual | `release.sh <version> <notes-file>` |
@@ -66,7 +64,7 @@ website (GitHub Pages) and the home of plan/design `.md` files.
 - **Cues bench.** `scripts/cues-bench.sh [--verbose]` (xcodegen + build scheme `CuesBench` + run). No network/mic/model; same input gives same score; put before/after numbers in the commit message when changing the detector. Exit 2 on build failure (judged by xcodebuild exit status, not output grep).
 - **Zoom SDK in worktrees.** `.gitignore` has `Vendor/ZoomSDK` WITHOUT a trailing slash on purpose, so a symlink is ignored too. A git worktree never copies ignored files, so link it in:
   `ln -s /Users/sibhi-zstch1643/squeak/repos/greenroom/Vendor/ZoomSDK Vendor/ZoomSDK` (this worktree already has that symlink). Without it the pre-build phase "Check the Zoom SDK is present" fails with an explicit message. The app target needs it; `GreenroomTests` and `CuesBench` do not compile Zoom code (but `scripts/cues-bench.sh` still runs the whole project generation, which is fine without the SDK for those schemes).
-- **Build phases of the app target** (`project.yml`): pre: "Check the Zoom SDK is present", "Apptics pre build" (skipped if `apptics-config.plist` missing or still the placeholder key); post: "Copy Apptics config into the bundle", "Embed remaining ZoomSDK support binaries" (rsync with `--delete` excluding the `XCODE_EMBEDS` frameworks, then `codesign --force --deep` of everything not Sparkle/Apptics).
+- **Build phases of the app target** (`project.yml`): pre: "Check the Zoom SDK is present"; post: "Embed the Google client secret", "Stamp the Debug build", "Embed remaining ZoomSDK support binaries" (rsync with `--delete` excluding the `XCODE_EMBEDS` frameworks, then `codesign --force --deep` of everything not Sparkle).
 - **Release flow** (`scripts/release.sh <version> <notes.md>`, run from `main`, no PR flow, no App Store):
   1. fetch Sparkle 2.6.4 tools into `.sparkle-tools/` if missing;
   2. bump `MARKETING_VERSION` to `<version>` and `CURRENT_PROJECT_VERSION` +1 in `project.yml` (sed);
@@ -119,7 +117,6 @@ Not covered by XCTest: the real Zoom window adapter (`ZoomMarketplaceWindow`) an
 - Score a Cues detector change -> `scripts/cues-bench.sh`; add cases to `Bench/fixtures/detector.json`; the compiled file list is `CuesBench.sources` in `project.yml`.
 - Change the DMG look -> `scripts/dmg-background.py` and `scripts/make-dmg.sh` together (window size and icon coordinates must match); use the `make-dmg` skill, never `hdiutil create -srcfolder` or `create-dmg` on this Mac.
 - Repoint site Download buttons -> `scripts/site-download-link.sh <ver> <dmg|zip>`; edit site copy in `docs/*.html`.
-- Update the Apptics vendored scripts -> replace `Vendor/Apptics/scripts/` from the matching HelperScripts.zip and keep `exactVersion` in `project.yml` in step.
 - Add a site page -> new `docs/<name>.html`; add to `docs/sitemap.xml`; follow DESIGN.md tokens.
 - Update the logo -> `Branding/` sources, then `App/Assets.xcassets` (`AppIcon`, `LogoMark`, `MenuBarMark`) and `docs/brand/`.
 - A source scan fails -> fix the line; only a legitimate use joins an allow-list in `Tests/SourceScanTests.swift`, with its reason. Fixing a `knownDrift` entry means deleting it (a stale entry fails).
@@ -130,9 +127,8 @@ Not covered by XCTest: the real Zoom window adapter (`ZoomMarketplaceWindow`) an
 
 ## Gotchas
 
-- `xcodegen generate` OVERWRITES `Greenroom.xcodeproj`; put every project setting in `project.yml`. Anything that writes into the xcodeproj (CocoaPods) is erased, which is why Apptics comes in via SPM.
+- `xcodegen generate` OVERWRITES `Greenroom.xcodeproj`; put every project setting in `project.yml`. Anything that writes into the xcodeproj (CocoaPods) is erased.
 - This is a git worktree setup: `Vendor/ZoomSDK` is a symlink to the main checkout's copy (`/Users/sibhi-zstch1643/squeak/repos/greenroom/Vendor/ZoomSDK`). Never commit it, never rsync stray files into the real folder (they get embedded and break codesign). Do not run `git stash` bare (shared stash).
-- `apptics-config.plist` holds the real API key and is rewritten by builds; gitignored; the key ships inside the app by design.
 - Do not install the dev build to /Applications on this Mac; run from DerivedData. Open the Debug build after each build only as the user's preference notes say; never drive it or start meetings without asking.
 - Release prerequisites: `xcodegen`, authed `gh`, the key file `~/.greenroom-sparkle-ed25519`, Vendor/ZoomSDK present. The script pushes and tags in the SAME run; a failure after the bump push needs a manual finish (bash 3.2 empty-array expansion bug was fixed with `${DMG_ARG[@]+"${DMG_ARG[@]}"}`).
 - `generate_appcast` scans `dist/`; the DMG is built AFTER it on purpose so it does not become an update enclosure. Sparkle updates ship as the zip; the DMG is for manual installs.

@@ -17,7 +17,7 @@ final class OverlayDemoRulesTests: XCTestCase {
         let early = R.frame(settings: settings(.window), secondsSinceStart: 0.5)!
         XCTAssertTrue(early.messages.isEmpty)
         let later = R.frame(settings: settings(.window), secondsSinceStart: 8)!
-        XCTAssertEqual(later.messages.map(\.sender), ["Ana", "Sam", "Priya"])
+        XCTAssertEqual(later.messages.map(\.sender), ["Ana Ruiz", "Sam Okoye", "Priya Nair"])
         XCTAssertEqual(later.now, 8, accuracy: 0.001)
     }
 
@@ -31,8 +31,8 @@ final class OverlayDemoRulesTests: XCTestCase {
 
     // Spec: studio-recording R25.6
     func testSampleNamesAreNeutralAndMessagesShort() {
-        XCTAssertEqual(Set(R.lines.map(\.sender)), ["Ana", "Sam", "Priya"])
-        XCTAssertTrue(R.lines.allSatisfy { $0.text.count <= 40 })
+        XCTAssertEqual(Set(R.lines.map(\.sender)), ["Ana Ruiz", "Sam Okoye", "Priya Nair"])
+        XCTAssertTrue(R.lines.allSatisfy { $0.text.count <= 50 })
         XCTAssertEqual(R.lines.map(\.at), R.lines.map(\.at).sorted())
     }
 
@@ -47,19 +47,20 @@ final class OverlayDemoRulesTests: XCTestCase {
     }
 
     // Spec: studio-recording R25.6
-    func testAReactionFloatsUpEveryFewSecondsAndEachFinishesInsideTheLoop() {
-        let gaps = zip(R.reactions, R.reactions.dropFirst()).map { $1.at - $0.at }
-        XCTAssertTrue(gaps.allSatisfy { $0 >= 4 && $0 <= 7 })
-        XCTAssertTrue(R.reactions.allSatisfy { $0.at + OverlayRules.reactionLifetime <= R.period })
+    func testAReactionJoinsTheColumnEveryFewSecondsAndEachFinishesInsideTheLoop() {
+        XCTAssertEqual(R.reactions.map(\.at), R.reactions.map(\.at).sorted())
+        let hearts = R.reactions.filter { $0.glyph == "\u{2764}\u{FE0F}" }.map(\.at)
+        XCTAssertTrue((hearts.last! - hearts.first!) <= OverlayRules.collapseWindow, "a burst of hearts shows as one row")
+        XCTAssertTrue(R.reactions.allSatisfy { $0.at + (OverlayRules.reactionHold + OverlayRules.rowFade) <= R.period })
         XCTAssertEqual(Set(R.reactions.map(\.glyph)), ["\u{1F44F}", "\u{2764}\u{FE0F}", "\u{1F602}"])
     }
 
     // Spec: studio-recording R25.6
     func testTheDemoUsesTheRecordingsOwnRules() {
-        let f = R.frame(settings: settings(.liveComments), secondsSinceStart: 9)!
-        let ids = OverlayRules.bubbles(f.messages, now: f.now).map(\.id)
-        XCTAssertEqual(ids, ["demo-m1", "demo-m2"], "the 1 s comment has faded (7.4 s + 0.8 s); the 3.5 s and 7 s ones are on screen")
-        XCTAssertEqual(OverlayRules.windowList(f.messages, now: f.now).count, 3)
+        let f = R.frame(settings: settings(.liveComments), secondsSinceStart: 9.5)!
+        let ids = OverlayRules.feed(messages: f.messages, reactions: f.reactions, now: f.now).map(\.id)
+        XCTAssertEqual(ids, ["demo-m1", "demo-m2", "demo-r0-1", "demo-m3"], "comments and the reaction share one column, oldest first")
+        XCTAssertEqual(OverlayRules.windowList(f.messages, now: f.now).count, 4)
     }
 
     // Spec: studio-recording R25.6

@@ -233,11 +233,11 @@ The program (R12) gets layers on top of whatever shot is live, like a streaming 
 - R21.1. **Chat overlay**, choice in the panel's gear: Off (default), **Chat window** (a glass
   panel in a corner listing the latest messages, name and text, newest at the bottom, at most 6
   lines), or **Live comments** (each new message rises from the bottom-left as a bubble, holds 6 s,
-  fades and drifts up; at most 4 on screen). Corner/side choosable for both.
+  fades and drifts up; at most 4 on screen; **superseded by R44.1, R44.2**: a comment column). Corner/side choosable for both.
 - R21.2. Only messages sent to everyone appear; private (direct) messages never do. A message
   longer than 140 characters is cut with an ellipsis.
 - R21.3. **Reactions overlay**, on/off (default on when the chat overlay is on): Zoom reactions
-  float up from the bottom-right with the sender's name, 3 s each, at most 6 at once.
+  float up from the bottom-right with the sender's name, 3 s each, at most 6 at once (**superseded by R44.3**: reactions are rows of the comment column, nothing floats).
 - R21.4. Overlays are drawn into the program, so the recording has them, and the meeting too when
   Send to the meeting too is on. They never change the separate chat file (recording-voices-and-chat).
 - R21.5. The panel's preview tiles show the overlays too, so what you cut to is what records.
@@ -669,9 +669,9 @@ Owner: the preview header gets a small switch so Home can show what the MEETING 
 - R25.6. The chat and reactions in Recording are live, drawn by the REAL overlay drawing (`OverlayDrawing`, the code behind
   `ShotDrawing.applyOverlays` and so the recording), in the chosen style (Chat window or Live comments) and corner, on a clear
   640x360 picture at 10 frames a second, only while Home shows it (`PreviewOverlayView`, a `TimelineView`; nothing is drawn with
-  both overlays off). Outside a meeting it plays a looping 24 s sample (`OverlayDemoRules`): neutral names Ana, Sam and Priya, six
-  short messages arriving about every 3 s, a reaction (clap, heart, laugh) floating up every 5 s; live comments rise, hold and
-  fade by `OverlayRules.bubbles`. No label marks it as a sample (owner, 2026-12-13: the "Sample" chip read as a button and was
+  both overlays off). Outside a meeting it plays a looping 24 s sample (`OverlayDemoRules`): neutral names Ana Ruiz, Sam Okoye and Priya Nair, six
+  short messages arriving every 2.5 to 3.5 s, reactions (clap, three hearts, laugh) as rows between them; live comments and reactions slide in, hold and
+  fade by `OverlayRules.feed` (R44; the names, messages and times changed with it). No label marks it as a sample (owner, 2026-12-13: the "Sample" chip read as a button and was
   removed; the made-up names and messages read as an example). In a meeting it draws the real recent chat and reactions from the program
   (`ProgramCompositor.overlayPreviewFrame`), after moderation exactly as the recording would (approve-first holds, hidden, filter). Pure and tested: `OverlayDemoRules`, `OverlayPreviewSource` (`OverlayDemoRulesTests`). Render: `scripts/render/preview-modes.sh`
   (`recording-my-stage-chat*.png`, `*-live-comments*.png`, `*-reactions-only.png`, sample data only).
@@ -1224,6 +1224,39 @@ R31 and the "look" word of R38.1.** Swift names, file names, saved keys, the Set
   (no switching line, "Needs a second camera"), a live meeting (panel and keys say Scenes).
 - Status: see P35.
 
+### R44. Chat and reactions look like a live-stream comment column (owner, 2026-12-13)
+
+Owner: "The chats appearing now and the reactions showing up and hovering is not nice. Instead go for this format [a live-stream comment column]:
+semi-transparent, and as the comments get older they fade out as they go up." **Supersedes** the bubble look and life of R21.1 (Live comments),
+the floating reactions of R21.3, and R25.6's "floating". Pure: `OverlayRules.feed` (`Row`, `ageOpacity`, `maxRows`, `initials`,
+`avatarColourIndex`, `reactionsJoinComments`), tests `OverlayRulesTests`, `OverlayDemoRulesTests`, `ChatModerationRulesTests`. Drawing:
+`OverlayDrawing.column` and `drawRow`, which the recording, Home's Recording preview (`OverlayDemoRules`) and the scene previews all go through.
+
+- R44.1. **Format.** A row is a round avatar on the left and, outside it, a soft rounded bubble (black at 60%, radius 34 px, no outline, no
+  brand colour) with the sender's name in bold white on the first line and the message in regular white below, two lines at most then
+  an ellipsis. The bubble hugs its text up to 640 px. The avatar is a circle with the sender's initials (first letters of the first and last words,
+  "?" for none) on a colour from an 8-colour mid-tone palette chosen stably from the name (`avatarColourIndex`, not `hashValue`); no photos.
+  Sizes are in the 1920x1080 frame and scale with the box or picture (avatar 80, text 28). Newest at the bottom; a top corner mirrors the column
+  (newest at the top, older rows pushed down). Window style still lists its lines in its plate (R44.4).
+- R44.2. **Motion** (`OverlayRules.feed(messages:reactions:now:maxRows:)`, a pure function of the events with arrival times and now). A new
+  row slides in from just below the column and fades in over 0.35 s (ease-out), pushing every older row up by one row over the same time. A row's
+  opacity falls with its place in the column, `1 - (slot / rows)^1.4` (rows up from the bottom: 1, 0.89, 0.72, 0.51, 0.27 for five rows, 0 at the
+  row past the top), so a row pushed past the last row has faded to nothing as it goes. A comment holds 7 s from its arrival, then fades over 0.8 s
+  in place; rows above it come down smoothly as it goes. At most `maxRows` rows (2 to 5 by the box height: 96 px a row and 16 px between;
+  5 for the whole picture) are at rest; a sixth is mid-fade while the column slides.
+- R44.3. **Reactions are rows.** Nothing floats or hovers. A reaction joins the column as a compact row: the emoji large in a dark circle (the avatar
+  place) and the sender's name in bold with "reacted" below. The same reaction from several people within 1.5 s of the first becomes one row:
+  "Ana and 2 others" over "reacted ×3". A reaction row holds 4 s (a burst clears itself), then fades 0.8 s; it ages and fades with the same rule
+  as a comment. With **Live comments** they share one column with the comments, in arrival order.
+- R44.4. **Chat window** keeps its plate (latest 6 lines, 60 s idle, R21.1); only its reactions change: they are rows in a column of their own in
+  the reactions corner (bottom right; bottom left when the window sits bottom right, as before). A shot design with a Reactions box (R33) also keeps
+  its own column in that box (`reactionsJoinComments`); with Off chat and reactions chosen, the column is reactions only.
+- R44.5. **Moderation is unchanged** (R22): approve-first, Hide (the row fades in 0.3 s; one hidden the moment it arrives never shows), the word
+  filter; the column draws only what `ChatModeration.overlayMessages` allows.
+- R44.6. **The Home sample** (`OverlayDemoRules`, 24 s loop): Ana Ruiz, Sam Okoye, Priya Nair; six messages at 1, 3, 5.5, 9, 12.5 and 16 s; reactions
+  clap at 4.5 s, three hearts at 7.5 to 8.1 s (one row, "x3"), laugh at 14.5 s, clap at 19 s; every row finishes inside the period.
+- Status: see P36. Render `scripts/render/overlays.sh` (`.context/chat-bubbles.png`).
+
 ## Phases
 
 | Phase | Delivers | Status |
@@ -1244,6 +1277,7 @@ R31 and the "look" word of R38.1.** Swift names, file names, saved keys, the Set
 | P18 | Arrange my windows switch on the Workspace pop-out; "workspace" replaces "layout" in every user-visible string. R26 | built 2026-12-13, check.sh green; renders `.context/dock/` (workspace-panel-*); not tried live. Pure: `WorkspaceSwitchRules`; view `WorkspacePopout` (HomeLayoutPanel is its coordinator adapter) |
 | P16 | Settings > Studio, the lite Recording pop-out, links without lime. R24 | built 2026-12-13, check.sh green; renders `.context/dock/`; not tried live. Pure: `StudioStartRules` (`StartingShot`, `StudioSettingsRules`, `RecordLiteRules`). Switchers capped at their offered width (R24.9, `SegmentedMath.rowWidth`) |
 | P17 | Camera pop-out is a switch and sources; "Who sees my camera" removed; the look moves to Settings > Studio. R18.10 | built 2026-12-13, check.sh green; renders `.context/dock/` (camera-panel-*, studio-look-*); not tried live |
+| P36 | Chat and reactions as a live-stream comment column: avatar and bubble rows, slide in, fade as they rise, reactions as rows. R44 | built 2026-12-13, check.sh green; render `.context/chat-bubbles.png` (`scripts/render/overlays.sh`, sample data); **not tried live** (real Zoom reaction cadence, frame cost of the row pictures). Pure: `OverlayRules.feed`; drawing `OverlayDrawing.column`/`drawRow` |
 | P35 | The studio is called Scenes; polish from the renders. R43 | built 2026-12-13, check.sh green; renders `.context/scenes-page.png`, `.context/devices-page.png`; words and layout only, **not tried live** |
 | P24 | The panel is called Studio (now Scenes, R43). R31 | built 2026-12-13, check.sh green; words only (labels, titles, help, tests, codemaps, render scripts) |
 | P22 | State audit fixes. R30 | built 2026-12-13, check.sh green; **not tried live** (Zoom's real video stop on camera Off, the shared-window-closed watch, side-panel keys). Pure: `StateAuditRules.swift` (`ShareStopRules`, `ShareEndRules`, `SharedWindowRules`, `ShotsShortcutRules`), `StopVideoRules.requestToMatch`/`joinAction`, `OverlayIndicator`, `RecordingPanelRules.panelKey`/`floatingHeight`, `MicPanelRules.recordingSection` |

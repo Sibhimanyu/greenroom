@@ -113,20 +113,19 @@ final class ChatModerationRulesTests: XCTestCase {
         let o = m.overlayMessages()
         XCTAssertEqual(o.first?.hiddenAt, 5)
         XCTAssertEqual(OverlayRules.windowList(o, now: 5), [], "the window drops it at once")
-        let list = OverlayRules.bubbles(o, now: 5.15)
+        let list = OverlayRules.feed(messages: o, reactions: [], now: 5.15)
         XCTAssertEqual(list.count, 1)
         XCTAssertEqual(list[0].opacity, 0.5, accuracy: 0.001, "a 0.3 s fade")
-        XCTAssertTrue(OverlayRules.bubbles(o, now: 5.31).isEmpty)
+        XCTAssertTrue(OverlayRules.feed(messages: o, reactions: [], now: 5.31).isEmpty)
     }
 
-    // Spec: studio-recording R22.3
-    func testAMessageHiddenBeforeItsBubbleStartsNeverFlashes() {
-        // Five shown at once: the fifth waits for a slot; hiding it while it waits leaves nothing to draw.
+    // Spec: studio-recording R22.3, R44.5
+    func testAMessageHiddenBeforeItShowsNeverFlashes() {
         var m = ChatModeration()
-        for i in 0..<5 { m.receive(msg("m\(i)"), settings: settings(approve: false), now: Double(i) * 0.01) }
-        m.hide("m4", now: 0.1)   // before its slot opens (about 0.29)
-        let ids = (0..<400).flatMap { OverlayRules.bubbles(m.overlayMessages(), now: Double($0) * 0.05).map(\.id) }
-        XCTAssertFalse(ids.contains("m4"))
+        m.receive(msg("a"), settings: settings(approve: false), now: 1)
+        m.hide("a", now: 1)
+        let ids = (0..<400).flatMap { OverlayRules.feed(messages: m.overlayMessages(), reactions: [], now: Double($0) * 0.05).map(\.id) }
+        XCTAssertFalse(ids.contains("a"))
     }
 
     // Spec: studio-recording R22.4

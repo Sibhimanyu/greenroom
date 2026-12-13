@@ -22,25 +22,28 @@ enum OverlayDemoRules {
     static let framesPerSecond = 10.0
 
     static let lines: [Line] = [
-        Line(at: 1.0, sender: "Ana", text: "Hi everyone!"),
-        Line(at: 3.5, sender: "Sam", text: "Can you hear me okay?"),
-        Line(at: 7.0, sender: "Priya", text: "Great slides so far"),
-        Line(at: 10.5, sender: "Ana", text: "Could you share the link?"),
-        Line(at: 13.5, sender: "Sam", text: "Thanks, that helps"),
-        Line(at: 17.0, sender: "Priya", text: "See you next week"),
+        Line(at: 1.0, sender: "Ana Ruiz", text: "Hi everyone!"),
+        Line(at: 3.0, sender: "Sam Okoye", text: "Can you hear me okay?"),
+        Line(at: 5.5, sender: "Priya Nair", text: "Great slides so far, the third one especially"),
+        Line(at: 9.0, sender: "Ana Ruiz", text: "Could you share the link?"),
+        Line(at: 12.5, sender: "Sam Okoye", text: "Thanks, that helps"),
+        Line(at: 16.0, sender: "Priya Nair", text: "See you next week"),
     ]
 
-    /// A reaction floats up every few seconds; the last starts early enough to finish inside the period.
+    /// Reactions join the column between the comments; three hearts within a moment show as one row (R44.3).
+    /// The last ends well inside the period.
     static let reactions: [Reaction] = [
-        Reaction(at: 4.5, sender: "Priya", glyph: "\u{1F44F}"),
-        Reaction(at: 9.5, sender: "Sam", glyph: "\u{2764}\u{FE0F}"),
-        Reaction(at: 15.0, sender: "Ana", glyph: "\u{1F602}"),
-        Reaction(at: 20.0, sender: "Sam", glyph: "\u{1F44F}"),
+        Reaction(at: 4.5, sender: "Priya Nair", glyph: "\u{1F44F}"),
+        Reaction(at: 7.5, sender: "Sam Okoye", glyph: "\u{2764}\u{FE0F}"),
+        Reaction(at: 7.8, sender: "Ana Ruiz", glyph: "\u{2764}\u{FE0F}"),
+        Reaction(at: 8.1, sender: "Priya Nair", glyph: "\u{2764}\u{FE0F}"),
+        Reaction(at: 14.5, sender: "Ana Ruiz", glyph: "\u{1F602}"),
+        Reaction(at: 19.0, sender: "Sam Okoye", glyph: "\u{1F44F}"),
     ]
 
     /// The overlay as it is `seconds` after the demo began, for the chosen settings. Nothing when the
     /// overlays are off. The time inside the loop is the "now" of the frame, so the same rules that run the
-    /// recording's bubbles, window and floaters run the demo.
+    /// recording's comment column and window run the demo.
     static func frame(settings: OverlaySettings, secondsSinceStart seconds: TimeInterval) -> OverlayFrame? {
         guard !settings.isOff else { return nil }
         let t = loopTime(seconds)

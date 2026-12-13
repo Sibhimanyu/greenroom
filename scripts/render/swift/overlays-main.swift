@@ -18,9 +18,9 @@ func base(scale: CGFloat) -> CIImage {
         CIImage(color: CIColor(red: r, green: g, blue: b)).cropped(to: CGRect(x: rect.minX * scale, y: rect.minY * scale,
                                                                               width: rect.width * scale, height: rect.height * scale))
     }
-    var out = CIImage(color: CIColor(red: 0.28, green: 0.40, blue: 0.52)).cropped(to: CGRect(origin: .zero, size: size))
-    out = block(0.52, 0.62, 0.70, CGRect(x: 120, y: 160, width: 1000, height: 760)).composited(over: out)
-    out = block(0.72, 0.62, 0.50, CGRect(x: 1180, y: 380, width: 620, height: 540)).composited(over: out)
+    var out = CIImage(color: CIColor(red: 0.50, green: 0.40, blue: 0.31)).cropped(to: CGRect(origin: .zero, size: size))
+    out = block(0.62, 0.52, 0.42, CGRect(x: 120, y: 160, width: 1000, height: 760)).composited(over: out)
+    out = block(0.78, 0.70, 0.58, CGRect(x: 1180, y: 380, width: 620, height: 540)).composited(over: out)
     return out
 }
 
@@ -65,15 +65,26 @@ func frame(_ style: ChatOverlayStyle, corner: Corner = .bottomLeft, chosen on: B
 // (a) the chat window: the latest six lines, newest at the bottom (the seventh message pushed the first out).
 save(drawing.applyOverlays(to: base(scale: 1), frame(.window, messages: chat), scale: 1), scale: 1, "a-chat-window")
 
-// (b) live comments at three ages: just arrived (rising), held, and fading as it drifts up.
+// (b) the comment column (R44) mid-animation: comments and reactions as rows in one column, the newest sliding in at
+// the bottom, the older ones fainter the higher they sit. The chat above is five seconds old at most.
 let live = [
-    message("L1", "Dara Quinn", "That makes sense now", age: 6.9),
-    message("L2", "Ben Okafor", "Could you say that last part again?", age: 2.5),
-    message("L3", "Ana Ruiz", "Thank you!", age: 0.2),
+    message("L0", "Dara Quinn", "That makes sense now", age: 6.8),
+    message("L1", "Cy Tran", "Could you go back one slide?", age: 5.2),
+    message("L2", "Ben Okafor", "I think the second answer is right because the angles have to add up to 180", age: 3.4),
 ]
-save(drawing.applyOverlays(to: base(scale: 1), frame(.liveComments, messages: live), scale: 1), scale: 1, "b-live-comments")
+let liveReactions = [
+    reaction("R1", "Ana Ruiz", "\u{2764}\u{FE0F}", age: 2.4), reaction("R2", "Cy Tran", "\u{2764}\u{FE0F}", age: 2.1),
+    reaction("R3", "Dara Quinn", "\u{2764}\u{FE0F}", age: 1.8),
+    reaction("R4", "Priya Nair", "\u{1F62E}", age: 1.0),
+]
+let incoming = [message("L3", "Ana Ruiz", "Thank you!", age: 0.18)]
+save(drawing.applyOverlays(to: base(scale: 1), frame(.liveComments, messages: live + incoming, reactions: liveReactions), scale: 1), scale: 1, "b-live-comments")
+// the same column a moment later, at rest.
+let restNow = now + 0.6
+save(drawing.applyOverlays(to: base(scale: 1), OverlayFrame(settings: OverlaySettings(chatStyle: .liveComments, chatCorner: .bottomLeft, reactionsChosen: nil),
+                                                              messages: live + incoming, reactions: liveReactions, now: restNow), scale: 1), scale: 1, "b2-live-comments-at-rest")
 
-// (c) reactions only (the chat is Off): floating up from the bottom right with the sender's name.
+// (c) reactions only (the chat is Off): rows in a column bottom right.
 save(drawing.applyOverlays(to: base(scale: 1), frame(.off, chosen: true, messages: [], reactions: reactions), scale: 1), scale: 1, "c-reactions")
 
 // (d) the window at the top right; reactions stay bottom right.

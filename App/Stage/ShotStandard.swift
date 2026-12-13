@@ -51,7 +51,7 @@ enum ShotStandard {
     static func layer(_ role: ShotRole) -> Int {
         switch role {
         case .share, .myScreen, .everyoneGrid: return 0
-        case .camera1, .camera2, .activeSpeaker, .secondSpeaker, .sharer: return 1
+        case .myCamera, .activeSpeaker, .secondSpeaker, .sharer: return 1
         case .chat, .reactions: return 2
         }
     }
@@ -64,8 +64,6 @@ enum ShotStandard {
         b.border = !b.role.isOverlay && !flush
         b.fit = b.role.defaultFit
         b.nameChip = showsPerson(b.role) && !coversCanvas(b.rect)
-        // R48.2: a second camera always follows the speaker (it was a per-box option, R40.1).
-        b.followSpeaker = b.role == .camera2 ? true : nil
         return b
     }
 

@@ -8,18 +8,19 @@
 //  camera with its background (`StageLayerFrame`). This class keeps the newest of those and,
 //  on its own serial queue at its own rate, draws one picture from them for its sinks:
 //
-//   - `.cameraOnly` (R29.1): the owner's RAW camera, aspect-fit into 1920x1080 over the Stage's
-//     backdrop. No shape, no cutout, no background or blur, no screen: the Look belongs to the
-//     recording only. A camera that is off shows the same card the Stage shows. Rate: the Stage's.
+//   - `.cameraOnly` (R29.1, R49.1): the owner's camera PICTURE, aspect-fit into 1920x1080 over the Stage's
+//     backdrop: the camera with its look's background (Blur or an Image, when the Stage made one;
+//     `StageLayerFrame.cameraLook`), else the raw camera. No shape, no cutout, no screen. A camera that is off
+//     shows the same card the Stage shows. Rate: the Stage's.
 //   - `.sharePlate` (R29.2, R19.8): the screen, window or whiteboard with the drawings on it,
 //     no camera, at the screen's own shape scaled down to fit 1920x1080 (`ChannelRules.shareFrameSize`),
 //     at most 15 fps.
 //
-//   - `.cameraOnly` with an ARRANGEMENT (R36.2): when the owner chose a meeting camera made of camera boxes only,
-//     Camera 1 (the same raw camera) and Camera 2 (its own frames, `offerCamera2`) are drawn by `ShotDrawing` at
-//     1280x720 (`MeetingCameraRules`), at most 30 a second and only when one of the two pictures is new. When
-//     Camera 2 has no fresh frame (unplugged, stalled, never opened) the picture is Camera 1 alone, as without an
-//     arrangement. Never the screen. One line in the log says what it costs (`onMeasure`).
+//   - `.cameraOnly` with an ARRANGEMENT (R49.1): when the camera picture is Two cameras, the first camera and the
+//     second (its own frames, `offerCamera2`) are drawn by `CameraPictureDrawing` at 1280x720
+//     (`CameraPictureRules.meetingSize`), at most 30 a second and only when one of the two pictures is new. When
+//     the second camera has no fresh frame (unplugged, stalled, never opened) the picture is the first camera
+//     alone. Never the screen. One line in the log says what it costs (`onMeasure`).
 //
 //  `stageDidCompose` only keeps the newest frame under a lock, so the Stage's render queue is
 //  never held up (R19.8). The Stage's layer feed is attached only while this has a sink, and a
@@ -50,8 +51,8 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
     private var attached = false
     private var latest: StageLayerFrame?
     private var drawnSize = DirectorRules.programSize
-    /// R36.2: the meeting camera arrangement (camera boxes only), and Camera 2's newest frame with when it came.
-    private var arrangement: ShotDesign?
+    /// R49.1: how two cameras sit in the picture (nil: one camera), and the second camera's newest frame with when it came.
+    private var arrangement: CameraArrangement?
     private var camera2: (buffer: CVPixelBuffer, seen: Date, seq: UInt64)?
     private var camera2Seq: UInt64 = 0
     /// R36.2: a one-line cost measure of the arrangement, called off the main thread (the owner hops).
@@ -62,7 +63,7 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
     private var lastKey: (pts: CMTime, seq: UInt64, marks: ObjectIdentifier?, hadPicture: Bool)?
     private lazy var card: CIImage? = AudioOnlyCard.image(size: DirectorRules.programSize)
     private lazy var drawing = ShotDrawing()
-    private var lastArrangement: (pts: CMTime, seq: UInt64, design: ShotDesign)?
+    private var lastArrangement: (pts: CMTime, seq: UInt64, arrangement: CameraArrangement)?
     private var measure = (frames: 0, nanoseconds: UInt64(0), logged: false)
 
     init(kind: Kind, upstream: StageLayerSource) {
@@ -88,13 +89,13 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
         detach()
     }
 
-    // MARK: The arrangement (R36.2)
+    // MARK: The arrangement (R49.1)
 
-    /// Nil is Camera 1 alone (the plain camera, R29.1). Thread-safe; the next tick draws it.
-    func setArrangement(_ design: ShotDesign?) {
+    /// Nil is one camera (R29.1). Thread-safe; the next tick draws it.
+    func setArrangement(_ value: CameraArrangement?) {
         lock.lock()
-        let changed = arrangement != design
-        arrangement = design
+        let changed = arrangement != value
+        arrangement = value
         lock.unlock()
         if changed { queue.async { [self] in lastKey = nil; lastArrangement = nil; measure = (0, 0, false) } }
     }
@@ -183,11 +184,9 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
         lock.lock(); let design = arrangement; let two = camera2; lock.unlock()
         if let design {
             let age = two.map { Date().timeIntervalSince($0.seen) }
-            let twoFresh = age.map { $0 <= MeetingCameraRules.staleAfter } ?? false
-            let wantsArrangement = MeetingCameraRules.drawsArrangement(design, camera2Age: age)
-                && (frame.camera != nil || (MeetingCameraRules.usesCamera2(design) && twoFresh))
-            if wantsArrangement {
-                drawArrangement(design, frame, camera2: twoFresh ? two : nil)
+            let twoFresh = CameraPictureRules.drawsTwo(secondAge: age)
+            if twoFresh {
+                drawArrangement(design, frame, camera2: two)
                 return
             }
         }
@@ -201,7 +200,7 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
         let size = DirectorRules.programSize
         var out = backdrop(size)
         if picture == .rawCamera, let raw = frame.camera {
-            let source = CIImage(cvPixelBuffer: raw)   // R29.1: never `cameraLook`, the mask or a shape
+            let source = frame.cameraLook ?? CIImage(cvPixelBuffer: raw)   // R49.1: the look's background, never a shape or the mask
             let e = source.extent
             if e.width > 1, e.height > 1 {
                 let s = min(size.width / e.width, size.height / e.height)
@@ -218,22 +217,22 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
         deliver(out.cropped(to: CGRect(origin: .zero, size: size)), size: size, at: frame.time)
     }
 
-    // MARK: Arrangement (R36.2)
+    // MARK: Arrangement (R49.1)
 
-    private func drawArrangement(_ design: ShotDesign, _ frame: StageLayerFrame, camera2 two: (buffer: CVPixelBuffer, seen: Date, seq: UInt64)?) {
+    private func drawArrangement(_ arrangement: CameraArrangement, _ frame: StageLayerFrame, camera2 two: (buffer: CVPixelBuffer, seen: Date, seq: UInt64)?) {
         let pts = frame.cameraPTS ?? .invalid
         let seq = two?.seq ?? 0
         // Nothing new in either picture: nothing to draw (a camera with no stamp always draws).
-        if let last = lastArrangement, last.design == design, last.seq == seq, pts.isValid, last.pts == pts { return }
-        lastArrangement = (pts, seq, design)
+        if let last = lastArrangement, last.arrangement == arrangement, last.seq == seq, pts.isValid, last.pts == pts { return }
+        lastArrangement = (pts, seq, arrangement)
         lastKey = nil
+        guard let two else { return }
         let started = DispatchTime.now().uptimeNanoseconds
-        let inputs = ShotDrawing.Inputs(stage: nil,
-                                        sources: DirectorSources(ownerCameraOn: frame.camera != nil, camera2On: two != nil),
-                                        camera2: two?.buffer, layers: frame)
-        let image = drawing.picture(for: .design(design), inputs, scale: MeetingCameraRules.scale)
-        deliver(image, size: MeetingCameraRules.size, at: frame.time)
-        noteCost(since: started, cameras: two == nil ? 1 : 2)
+        let first = frame.cameraLook ?? frame.camera.map { CIImage(cvPixelBuffer: $0) }
+        let image = CameraPictureDrawing.twoCameras(first: first, second: CIImage(cvPixelBuffer: two.buffer), arrangement: arrangement,
+                                                    size: CameraPictureRules.meetingSize)
+        deliver(image, size: CameraPictureRules.meetingSize, at: frame.time)
+        noteCost(since: started, cameras: 2)
     }
 
     /// One line, after the first 120 pictures: the average cost of drawing the arrangement (R36.2, the CPU measure).
@@ -243,8 +242,8 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
         guard !measure.logged, measure.frames >= 120 else { return }
         measure.logged = true
         let ms = Double(measure.nanoseconds) / Double(measure.frames) / 1_000_000
-        onMeasure?(String(format: "Meeting camera: %d camera%@ drawn at %dx%d, %.1f ms a picture on average over %d pictures (about %.0f%% of one core at 30 a second).",
-                          cameras, cameras == 1 ? "" : "s", Int(MeetingCameraRules.size.width), Int(MeetingCameraRules.size.height),
+        onMeasure?(String(format: "Camera picture: %d camera%@ drawn at %dx%d, %.1f ms a picture on average over %d pictures (about %.0f%% of one core at 30 a second).",
+                          cameras, cameras == 1 ? "" : "s", Int(CameraPictureRules.meetingSize.width), Int(CameraPictureRules.meetingSize.height),
                           ms, measure.frames, ms * 30 / 10))
     }
 

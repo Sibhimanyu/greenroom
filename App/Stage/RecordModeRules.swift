@@ -56,7 +56,7 @@ enum RecordModeRules {
     static func studioTile(pictureUp: Bool) -> StudioTile { pictureUp ? .openPanel : .startingShotPanel }
 
     /// The words of Home's Record-mode Studio tile.
-    static let tileLabel = "Scenes"
+    static let tileLabel = "Recording"
     static let tileHelp = "How the recording looks: where it starts now, the scenes to cut between while it records."
-    static let startingShotCaption = "The scene the recording starts on. Cut to another in the Scenes panel while it records."
+    static let startingShotCaption = "The scene the recording starts on. Cut to another in the Recording panel while it records."
 }

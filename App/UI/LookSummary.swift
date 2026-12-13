@@ -67,10 +67,14 @@ extension LookSummary {
         // sceneCameraUIDs' rule, worked against the list already held rather
         // than by calling it: it discovers the devices afresh every time.
         let settings = coordinator.cameraDirectorSettings
-        let chosen = settings.cameraUIDs.compactMap { uid in cameras.first { $0.id == uid } }
+        // R49.5: only cameras that can be used now count (a paired phone that is away does not), so the chip names the camera
+        // really in use: the saved choice when it is connected, else the stand-in.
+        let live: Set<String> = coordinator.wifiCamera.liveUID.map { [$0] } ?? []
+        let sources = cameras.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) }
+        let usable = CameraInUseRules.listable(sources, livePhoneIDs: live)
+        let chosen = settings.cameraUIDs.compactMap { uid in usable.first { $0.id == uid } }
         if settings.enabled, chosen.count >= 2 { return "\(chosen.count) cameras, switching" }
-        let camera = chosen.first ?? cameras.first { $0.isBuiltIn } ?? cameras.first
-        return camera?.name ?? "No camera found"
+        return CameraInUseRules.resolve(saved: settings.cameraUIDs.first, sources: sources, livePhoneIDs: live).name ?? "No camera found"
     }
 
     /// An empty choice follows the system's input, so it is named as that

@@ -82,52 +82,25 @@ final class StudioPageRulesTests: XCTestCase {
 
     // Spec: studio-recording R38.3
     func testStartsHereIsExactlyOneAndFallsBackWhenItsLookIsDeleted() {
-        let lib = ShotLibrary(saved: [custom("custom-a", [.camera1])])
+        let lib = ShotLibrary(saved: [custom("custom-a", [.myCamera])])
         XCTAssertEqual(LookGalleryRules.startsHereID(savedID: "custom-a", startingShot: .myStage, library: lib), "custom-a")
         XCTAssertEqual(LookGalleryRules.startsHereID(savedID: "custom-gone", startingShot: .myStage, library: lib), ShotBuiltIns.myStageID)
         XCTAssertEqual(LookGalleryRules.startsHereID(savedID: "", startingShot: .activeSpeaker, library: lib), ShotBuiltIns.activeSpeakerID)
-        let cards = LookGalleryRules.cards(library: lib, startsHere: "custom-a", meetingSees: nil, secondCameraInUse: true, othersInMeeting: nil)
+        let cards = LookGalleryRules.cards(library: lib, startsHere: "custom-a", othersInMeeting: nil)
         XCTAssertEqual(cards.filter { $0.badges.contains(.startsHere) }.map(\.id), ["custom-a"])
-    }
-
-    // Spec: studio-recording R38.3
-    func testMeetingSeesIsAtMostOneAndOnlyForCameraOnlyLooks() {
-        let lib = ShotLibrary(saved: [custom("custom-a", [.camera1, .camera2]), custom("custom-b", [.camera1, .share])])
-        XCTAssertEqual(LookGalleryRules.meetingSeesID(saved: "custom-a", library: lib), "custom-a")
-        XCTAssertNil(LookGalleryRules.meetingSeesID(saved: "custom-b", library: lib), "a look with a screen cannot go to the meeting")
-        XCTAssertNil(LookGalleryRules.meetingSeesID(saved: "custom-gone", library: lib))
-        XCTAssertNil(LookGalleryRules.meetingSeesID(saved: "", library: lib), "none means the main camera alone")
-    }
-
-    // Spec: studio-recording R38.3
-    func testALookThatNeedsASecondCameraSaysSoWhileOneIsNotInUse() {
-        let two = custom("two", [.camera1, .camera2])
-        XCTAssertEqual(LookGalleryRules.note(for: two, secondCameraInUse: false, othersInMeeting: nil), "Needs a second camera")
-        XCTAssertNil(LookGalleryRules.note(for: two, secondCameraInUse: true, othersInMeeting: nil))
-        XCTAssertNil(LookGalleryRules.note(for: custom("one", [.camera1]), secondCameraInUse: false, othersInMeeting: nil))
     }
 
     // Spec: studio-recording R38.3
     func testPeopleLooksSayNothingOutsideAMeetingAndNeedSomeoneInAnEmptyOne() {
         let speaker = custom("s", [.activeSpeaker])
-        XCTAssertNil(LookGalleryRules.note(for: speaker, secondCameraInUse: true, othersInMeeting: nil), "no meeting: fine")
-        XCTAssertEqual(LookGalleryRules.note(for: speaker, secondCameraInUse: true, othersInMeeting: 0), "Needs someone else in the meeting")
-        XCTAssertNil(LookGalleryRules.note(for: speaker, secondCameraInUse: true, othersInMeeting: 2))
-        XCTAssertEqual(LookGalleryRules.note(for: custom("x", [.camera2, .activeSpeaker]), secondCameraInUse: false, othersInMeeting: 0),
-                       "Needs a second camera", "the second camera is named first")
-    }
-
-    // Spec: studio-recording R38.3
-    func testBuiltInCamera2LooksStayInTheGalleryEvenWithoutASecondCamera() {
-        let lib = ShotLibrary()
-        let cards = LookGalleryRules.cards(library: lib, startsHere: ShotBuiltIns.myStageID, meetingSees: nil, secondCameraInUse: false, othersInMeeting: nil)
-        XCTAssertEqual(cards.count, lib.all.count)
-        XCTAssertEqual(cards.first { $0.id == ShotBuiltIns.meAndCamera2ID }?.note, "Needs a second camera")
+        XCTAssertNil(LookGalleryRules.note(for: speaker, othersInMeeting: nil), "no meeting: fine")
+        XCTAssertEqual(LookGalleryRules.note(for: speaker, othersInMeeting: 0), "Needs someone else in the meeting")
+        XCTAssertNil(LookGalleryRules.note(for: speaker, othersInMeeting: 2))
     }
 
     // Spec: studio-recording R38.3
     func testTheMenuByKindOfLook() {
-        let lib = ShotLibrary(saved: [custom("custom-a", [.camera1, .camera2]), custom("custom-b", [.camera1, .share])])
+        let lib = ShotLibrary(saved: [custom("custom-a", [.myCamera, .activeSpeaker]), custom("custom-b", [.myCamera, .share])])
         let builtIn = LookGalleryRules.menu(for: ShotBuiltIns.design(ShotBuiltIns.myStageID)!, library: lib, startsHere: ShotBuiltIns.myStageID)
         // Spec: studio-recording R41.3 (clicking the card starts recordings there; the menu has moves instead)
         XCTAssertEqual(builtIn.map(\.action), [.duplicate, .rename, .moveLeft, .moveRight], "R48: no 'Show this to the meeting'")
@@ -147,7 +120,7 @@ final class StudioPageRulesTests: XCTestCase {
         let items = LookGalleryRules.menu(for: lib.design(edited.id)!, library: lib, startsHere: ShotBuiltIns.myStageID)
         XCTAssertTrue(items.map(\.action).contains(.reset))
         XCTAssertFalse(items.map(\.action).contains(.delete), "a built-in is never deleted")
-        XCTAssertTrue(LookGalleryRules.cards(library: lib, startsHere: "x", meetingSees: nil, secondCameraInUse: true, othersInMeeting: nil)
+        XCTAssertTrue(LookGalleryRules.cards(library: lib, startsHere: "x", othersInMeeting: nil)
             .first { $0.id == edited.id }!.isEdited)
     }
 
@@ -158,13 +131,13 @@ final class StudioPageRulesTests: XCTestCase {
         let lib = ShotLibrary()
         XCTAssertEqual(StartingLookRules.choice(for: ShotBuiltIns.activeSpeakerID, library: lib), .init(startingShot: .activeSpeaker, lookID: ""))
         XCTAssertEqual(StartingLookRules.choice(for: ShotBuiltIns.sideBySideID, library: lib), .init(startingShot: nil, lookID: ShotBuiltIns.sideBySideID))
-        XCTAssertEqual(StartingLookRules.choice(for: "custom-a", library: ShotLibrary(saved: [custom("custom-a", [.camera1])])),
+        XCTAssertEqual(StartingLookRules.choice(for: "custom-a", library: ShotLibrary(saved: [custom("custom-a", [.myCamera])])),
                        .init(startingShot: nil, lookID: "custom-a"))
     }
 
     // Spec: studio-recording R38.3
     func testTheProgramStartsOnTheStartingLook() {
-        let lib = ShotLibrary(saved: [custom("custom-a", [.camera1, .camera2])])
+        let lib = ShotLibrary(saved: [custom("custom-a", [.myCamera, .activeSpeaker])])
         let a = lib.design("custom-a")!   // R48: normalized on the way in
         XCTAssertEqual(StartingLookRules.shot(savedID: "custom-a", startingShot: .myStage, library: lib, recordMode: false), .design(a))
         XCTAssertEqual(StartingLookRules.shot(savedID: "", startingShot: .everyone, library: lib, recordMode: false), .everyone)
@@ -175,7 +148,7 @@ final class StudioPageRulesTests: XCTestCase {
     // Spec: studio-recording R38.3
     func testRecordModeStartsOnMyStageWhenTheLookNeedsPeople() {
         let people = custom("custom-p", [.activeSpeaker])
-        let lib = ShotLibrary(saved: [people, custom("custom-c", [.camera1])])
+        let lib = ShotLibrary(saved: [people, custom("custom-c", [.myCamera])])
         XCTAssertEqual(StartingLookRules.shot(savedID: "custom-p", startingShot: .myStage, library: lib, recordMode: true), .myStage)
         XCTAssertEqual(StartingLookRules.shot(savedID: "", startingShot: .activeSpeaker, library: lib, recordMode: true), .myStage)
         if case .design(let d) = StartingLookRules.shot(savedID: "custom-c", startingShot: .myStage, library: lib, recordMode: true) {
@@ -198,8 +171,7 @@ final class StudioPageRulesTests: XCTestCase {
     // Spec: studio-recording R38.1
     func testNoUserVisibleCameraOneOrShotWordsOnThePage() {
         let words = [StudioPageWords.subtitle, StudioPageWords.camerasHeader, StudioPageWords.looksHeader, StudioPageWords.newLook,
-                     StudioPageWords.chatDetail, StudioPageWords.reactionsDetail, StudioPageWords.startDetail, LookGalleryRules.hint, CameraCardRules.footnote(connected: 2) ?? "",
-                     CameraCardRules.missingSecondNote, LookGalleryRules.notForMeetingReason]
+                     StudioPageWords.chatDetail, StudioPageWords.reactionsDetail, StudioPageWords.startDetail, LookGalleryRules.hint, CameraCardRules.footnote(connected: 2) ?? ""]
         for w in words {
             XCTAssertFalse(w.contains("Camera 1") || w.contains("Camera 2"), w)
             XCTAssertFalse(w.lowercased().contains("shot"), w)

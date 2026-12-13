@@ -8,9 +8,9 @@ final class RecordModeRulesTests: XCTestCase {
         ShotDesign(id: id, name: id, boxes: roles.map { ShotBox(role: $0, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 0.5)) })
     }
 
-    private func tiles(sharing: Bool, camera2: Bool = false, library: ShotLibrary = ShotLibrary(), live: Shot = .myStage) -> [ShotTile] {
+    private func tiles(sharing: Bool, library: ShotLibrary = ShotLibrary(), live: Shot = .myStage) -> [ShotTile] {
         ShotTileRules.tiles(others: [], owner: me, share: sharing ? .init(sharerID: me.id) : nil, recentSpeakers: [], live: live,
-                            corner: .bottomRight, widthFraction: 0.25, library: library, camera2: camera2, recordMode: true)
+                            corner: .bottomRight, widthFraction: 0.25, library: library, recordMode: true)
     }
 
     // Spec: studio-recording R36.3
@@ -44,34 +44,31 @@ final class RecordModeRulesTests: XCTestCase {
 
     // Spec: studio-recording R36.3
     func testAloneWithNoScreenTheOnlyShotIsMyStage() {
-        XCTAssertEqual(tiles(sharing: false).map(\.label), ["My stage"])
+        XCTAssertEqual(tiles(sharing: false).map(\.label), ["Me"])
     }
 
     // Spec: studio-recording R36.3
     func testSharingAddsCamera1AndScreenPlusCamera1() {
         let t = tiles(sharing: true)
-        XCTAssertEqual(t.map(\.label), ["My stage", "Main camera", "Screen + main camera"])
+        XCTAssertEqual(t.map(\.label), ["Me", "Main camera", "Screen + main camera"])
         XCTAssertEqual(t.first?.key, 3, "My stage keeps its key")
     }
 
     // Spec: studio-recording R36.3
     func testOnlyDesignsWithRolesThatExistWithoutAMeetingAreOffered() {
-        let lib = ShotLibrary(saved: [design("custom-ok", [.myScreen, .camera1]), design("custom-people", [.camera1, .activeSpeaker]),
+        let lib = ShotLibrary(saved: [design("custom-ok", [.myScreen, .myCamera]), design("custom-people", [.myCamera, .activeSpeaker]),
                                       design("custom-share", [.share])])
-        let labels = tiles(sharing: true, camera2: true, library: lib).map(\.label)
+        let labels = tiles(sharing: true, library: lib).map(\.label)
         XCTAssertTrue(labels.contains("custom-ok"))
         XCTAssertFalse(labels.contains("custom-people"))
         XCTAssertFalse(labels.contains("custom-share"))
-        XCTAssertTrue(labels.contains("Two cameras"))
-        XCTAssertTrue(labels.contains("Second camera"))
-        XCTAssertFalse(tiles(sharing: true, camera2: false, library: lib).map(\.label).contains("Second camera"), "one camera only: no Camera 2 shots")
     }
 
     // Spec: studio-recording R36.3
     func testMeetingTilesAreUnchanged() {
         let t = ShotTileRules.tiles(others: [], owner: me, share: .init(sharerID: me.id), recentSpeakers: [], live: .myStage,
                                     corner: .bottomRight, widthFraction: 0.25)
-        XCTAssertEqual(t.map(\.label), ["My stage", "Me", "Share + Me"])
+        XCTAssertEqual(t.map(\.label), ["Me", "Me", "Share + Me"])
     }
 
     // Spec: studio-recording R36.3

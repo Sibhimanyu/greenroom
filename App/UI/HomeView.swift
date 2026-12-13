@@ -332,7 +332,7 @@ struct HomeView: View {
             camera: previewCamera, sharing: !coordinator.shareTarget.sharesNothing,
             screenReady: coordinator.shareTarget.kind == .whiteboard || screenAllowed,
             startingShot: coordinator.startingShot, overlays: coordinator.overlaySettings,
-            meetingArrangement: coordinator.meetingCamera.plan.design, recordMode: mode == .record)
+            arrangement: coordinator.cameraPicture.plan.arrangement, recordMode: mode == .record)
     }
 
     /// R36.3: Record mode previews the Recording only.
@@ -1115,7 +1115,7 @@ struct HomeView: View {
         }
         .help(RecordModeRules.tileHelp)
         .accessibilityLabel(RecordModeRules.tileLabel)
-        .accessibilityValue(up ? "Opens the Scenes panel" : "Choose where it starts")
+        .accessibilityValue(up ? "Opens the Recording panel" : "Choose where it starts")
     }
 
     /// More: every other setting, in Settings (owner, 2026-11-16).

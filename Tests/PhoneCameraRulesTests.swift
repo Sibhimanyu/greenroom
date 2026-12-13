@@ -104,4 +104,41 @@ final class PhoneCameraRulesTests: XCTestCase {
         XCTAssertTrue(PhoneCameraRules.homeOffersAddPhone(phoneConnected: false))
         XCTAssertFalse(PhoneCameraRules.homeOffersAddPhone(phoneConnected: true))
     }
+
+    // MARK: R49.5 the camera in use now
+
+    private var macCam: CameraSource { CameraSource(id: "mac", name: "MacBook Pro Camera", kind: .builtIn) }
+    private var usbCam: CameraSource { CameraSource(id: "usb", name: "USB", kind: .external) }
+    private var wifiCam: CameraSource { CameraSource(id: "wifi.1", name: "Sibhimanyu\u{2019}s iPhone", kind: .phoneOverWiFi) }
+
+    // Spec: studio-recording R49.5
+    func testAwayPhonesAreNotListedAndConnectedOnesAre() {
+        XCTAssertEqual(CameraInUseRules.listable([macCam, wifiCam], livePhoneIDs: []).map(\.id), ["mac"])
+        XCTAssertEqual(CameraInUseRules.listable([macCam, wifiCam], livePhoneIDs: ["wifi.1"]).map(\.id), ["mac", "wifi.1"])
+    }
+
+    // Spec: studio-recording R49.5
+    func testASavedPhoneThatIsAwayStandsInWithOneLine() {
+        let r = CameraInUseRules.resolve(saved: "wifi.1", sources: [macCam, usbCam, wifiCam], livePhoneIDs: [])
+        XCTAssertEqual(r.id, "mac")
+        XCTAssertEqual(r.name, "MacBook Pro Camera")
+        XCTAssertEqual(r.awayNote, "Sibhimanyu\u{2019}s iPhone isn\u{2019}t connected. Using MacBook Pro Camera until it is.")
+    }
+
+    // Spec: studio-recording R49.5
+    func testTheSavedPhoneIsUsedAgainWhenItConnects() {
+        let r = CameraInUseRules.resolve(saved: "wifi.1", sources: [macCam, wifiCam], livePhoneIDs: ["wifi.1"])
+        XCTAssertEqual(r, CameraInUseRules.Result(id: "wifi.1", name: "Sibhimanyu\u{2019}s iPhone", awayNote: nil))
+    }
+
+    // Spec: studio-recording R49.5
+    func testOtherSavedChoicesAndNoCameraAtAll() {
+        XCTAssertEqual(CameraInUseRules.resolve(saved: "usb", sources: [macCam, usbCam], livePhoneIDs: []).id, "usb")
+        let gone = CameraInUseRules.resolve(saved: "unplugged", sources: [macCam], livePhoneIDs: [])
+        XCTAssertEqual(gone.id, "mac"); XCTAssertNil(gone.awayNote, "an unplugged Mac camera has no phone line")
+        XCTAssertEqual(CameraInUseRules.resolve(saved: nil, sources: [usbCam], livePhoneIDs: []).id, "usb")
+        let none = CameraInUseRules.resolve(saved: "wifi.1", sources: [wifiCam], livePhoneIDs: [])
+        XCTAssertNil(none.id)
+        XCTAssertEqual(none.awayNote, "Sibhimanyu\u{2019}s iPhone isn\u{2019}t connected.")
+    }
 }

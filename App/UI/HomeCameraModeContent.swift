@@ -27,7 +27,13 @@ struct HomeCameraModeContent: View {
     var second: CameraModeRules.Picker
     /// R36.1 / R36.2: one quiet line (a slot notice, or why the meeting sees the main camera alone).
     var notice: String?
+    /// R49.5: the saved main camera is a phone that is away: one quiet line naming the stand-in.
+    var awayNote: String? = nil
     var fallback: String?
+    /// R49.3: how Two cameras sit in the picture; the mode's caption words depend on it and on Record mode (R49.4).
+    var arrangement: CameraArrangement? = nil
+    var recordMode = false
+    var setArrangement: (CameraArrangement) -> Void = { _ in }
     var setMode: (CameraMode) -> Void
     var pickRow: (String) -> Void
     var pickFirst: (String) -> Void
@@ -50,7 +56,8 @@ struct HomeCameraModeContent: View {
             } else {
                 let showsModes = CameraModeRules.showsModeRow(available: modes, off: off)
                 if showsModes { modeChoice }
-                if let line = CameraModeRules.caption(mode: mode, off: off, showsModeRow: showsModes) {
+                if let line = CameraModeRules.caption(mode: mode, off: off, showsModeRow: showsModes,
+                                                  arrangement: arrangement, recordMode: recordMode) {
                     captionLines(line)
                 }
                 if off || mode == .one {
@@ -86,6 +93,11 @@ struct HomeCameraModeContent: View {
 
     @ViewBuilder private var oneCamera: some View {
         VStack(alignment: .leading, spacing: 2) {
+            if let awayNote, !off {
+                Text(awayNote).font(.system(size: 11)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 8).padding(.bottom, 4)
+            }
             list
             if offersAddPhone {
                 Button(action: addPhone) {
@@ -124,6 +136,15 @@ struct HomeCameraModeContent: View {
         VStack(alignment: .leading, spacing: 6) {
             CameraPickerRow(label: CameraModeRules.pickerLabels.first, picker: first, pick: pickFirst)
             CameraPickerRow(label: CameraModeRules.pickerLabels.second, picker: second, pick: pickSecond)
+            if mode == .two {
+                // R49.3: how the two sit in the one picture: two small tiles.
+                HomeTileChoiceRow(
+                    choices: CameraArrangement.allCases.map {
+                        HomeTileChoice(id: $0.rawValue, title: $0.title, symbol: $0.symbol, selected: $0 == (arrangement ?? .sideBySide))
+                    },
+                    tileWidth: HomeTileMetrics.tileWidth(count: 2),
+                    pick: { setArrangement(CameraArrangement.allCases[$0]) })
+            }
             if let notice {
                 Text(notice).font(.system(size: 11)).foregroundStyle(Brand.netText)
                     .fixedSize(horizontal: false, vertical: true)

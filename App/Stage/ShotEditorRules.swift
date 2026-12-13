@@ -28,7 +28,7 @@ enum ShotEditorRules {
     /// A first size for a new box, in canvas units. The canvas is 16:9, so equal width and height is a 16:9 box.
     static func defaultSize(for role: ShotRole) -> (w: Double, h: Double) {
         switch role {
-        case .camera1, .activeSpeaker, .secondSpeaker, .sharer, .camera2: return (0.4, 0.4)
+        case .myCamera, .activeSpeaker, .secondSpeaker, .sharer: return (0.4, 0.4)
         case .share, .myScreen: return (0.7, 0.7)
         case .everyoneGrid: return (0.9, 0.9)
         case .chat: return (0.3, 0.5)
@@ -159,30 +159,25 @@ enum ShotEditorRules {
     static let editedCaption = "Edited"
 
     /// The words under a card: "Live on the recording" wins; then "Edited" for a built-in with an edited copy.
-    /// R36.2: a shot of camera boxes only can be the meeting camera: its card says "For the meeting", or "Meeting
-    /// camera" while it is the one chosen (`meetingCameraID`).
-    static let forMeetingCaption = "For the meeting"
-    static let meetingCameraCaption = "Meeting camera"
-
-    static func caption(_ id: String, library: ShotLibrary, live: Shot, meetingCameraID: String = "") -> String? {
+    /// R49: scenes are only for the recording, so no card says anything about the meeting.
+    static func caption(_ id: String, library: ShotLibrary, live: Shot) -> String? {
         if ShotLibrary.isLive(id, live: live) { return liveCaption }
         var parts: [String] = []
-        if library.design(id)?.isForMeeting == true { parts.append(id == meetingCameraID ? meetingCameraCaption : forMeetingCaption) }
         if library.isEdited(id) { parts.append(editedCaption) }
         return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
     }
 
     /// R41.4: the line under the scene's name: its key is its place in the strip.
     static func keyLine(for id: String, library: ShotLibrary) -> String {
-        if let key = SceneKeyRules.key(of: id, in: library) { return "Key \(key) in the Scenes panel. Move the card to change it." }
+        if let key = SceneKeyRules.key(of: id, in: library) { return "Key \(key) in the Recording panel. Move the card to change it." }
         if library.design(id) != nil { return "Click only: past key 9" }
-        return "Appears in the Scenes panel once saved"
+        return "Appears in the Recording panel once saved"
     }
 
     /// The keys 1 to 9 (`ShotTileRules.keyCount`).
     static let keyCount = 9
 
-    static let notSavedLine = "Not saved yet. The Scenes panel and the recording use the saved scene."
+    static let notSavedLine = "Not saved yet. The Recording panel and the recording use the saved scene."
 
     // MARK: The draft (Save commits it)
 

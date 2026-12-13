@@ -37,7 +37,7 @@ enum Shot: Codable, Equatable {
         case .shareAndCamera: return "Share + camera"
         case .sideBySide: return "Side by side"
         case .everyone: return "Everyone"
-        case .myStage: return "My stage"
+        case .myStage: return "Me"
         case .design(let d): return d.name
         }
     }
@@ -62,12 +62,6 @@ enum Shot: Codable, Equatable {
         case .design(let d): return d.boxes.contains { $0.role == .activeSpeaker || $0.role == .secondSpeaker }
         default: return false
         }
-    }
-
-    /// R34.6: the shot draws a Camera 2 box (only a designed shot can).
-    var usesCamera2: Bool {
-        if case .design(let d) = self { return d.boxes.contains { $0.role == .camera2 } }
-        return false
     }
 
     /// The Zoom users the shot names, in order.
@@ -123,8 +117,6 @@ enum ProgramSource: Equatable, Hashable {
     case share
     case ownerCamera
     case ownerScreen
-    /// R34: the second local camera; recording only, never a Stage slot.
-    case camera2
     case stage
 }
 

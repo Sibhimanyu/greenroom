@@ -8,17 +8,17 @@ final class CameraModeRulesTests: XCTestCase {
     private let deskA = CameraSource(id: "deskA", name: "MacBook Pro Desk View Camera", kind: .deskView)
     private let deskB = CameraSource(id: "deskB", name: "iPhone Desk View Camera", kind: .deskView)
     private var phone: CameraSource { CameraSource(id: wifi, name: "Phone (Wi-Fi)", kind: .phoneOverWiFi) }
-    private func state(main: String? = "mac", second: String = "", list: [String] = [], meeting: String = "", arrangement: Bool = false)
+    private func state(main: String? = "mac", second: String = "", list: [String] = [], arrangement: CameraArrangement? = nil)
         -> CameraModeRules.State {
-        CameraModeRules.State(main: main, second: second, switchList: list, meetingID: meeting, meetingIsArrangement: arrangement)
+        CameraModeRules.State(main: main, second: second, switchList: list, arrangement: arrangement)
     }
 
     // Spec: studio-recording R45.5
     func testModeIsReadFromSavedState() {
-        XCTAssertEqual(CameraModeRules.mode(autoSwitchOn: true, meetingIsArrangement: false), .auto)
-        XCTAssertEqual(CameraModeRules.mode(autoSwitchOn: true, meetingIsArrangement: true), .auto)
-        XCTAssertEqual(CameraModeRules.mode(autoSwitchOn: false, meetingIsArrangement: true), .two)
-        XCTAssertEqual(CameraModeRules.mode(autoSwitchOn: false, meetingIsArrangement: false), .one)
+        XCTAssertEqual(CameraModeRules.mode(autoSwitchOn: true, arrangement: nil), .auto)
+        XCTAssertEqual(CameraModeRules.mode(autoSwitchOn: true, arrangement: .sideBySide), .auto)
+        XCTAssertEqual(CameraModeRules.mode(autoSwitchOn: false, arrangement: .sideBySide), .two)
+        XCTAssertEqual(CameraModeRules.mode(autoSwitchOn: false, arrangement: nil), .one)
     }
 
     // Spec: studio-recording R45.5
@@ -43,7 +43,7 @@ final class CameraModeRulesTests: XCTestCase {
         XCTAssertEqual(used, ["mac"])
         XCTAssertEqual(CameraModeRules.usable(all, inUse: used).map(\.id), ["mac", "usb", wifi])
         // Two cameras: only the two really used count.
-        let two = state(main: "mac", second: "usb", list: ["mac", "usb", "deskA", "deskB", wifi], arrangement: true)
+        let two = state(main: "mac", second: "usb", list: ["mac", "usb", "deskA", "deskB", wifi], arrangement: .sideBySide)
         XCTAssertEqual(CameraModeRules.usable(all, inUse: CameraModeRules.inUse(mode: .two, state: two)).map(\.id), ["mac", "usb", wifi])
     }
 
@@ -89,28 +89,28 @@ final class CameraModeRulesTests: XCTestCase {
 
     // Spec: studio-recording R45.5
     func testChoosingOneCameraTrimsTheListAndTurnsAutoAndTheArrangementOff() {
-        let from = state(main: "mac", second: "usb", list: ["mac", "usb", "deskA"], meeting: ShotBuiltIns.meAndCamera2ID, arrangement: true)
+        let from = state(main: "mac", second: "usb", list: ["mac", "usb", "deskA"], arrangement: .sideBySide)
         let change = CameraModeRules.change(to: .one, state: from, usable: [mac, usb])
-        XCTAssertEqual(change, CameraModeRules.Change(autoSwitchOn: false, cameraUIDs: ["mac"], camera2UID: nil, meetingCameraID: ""))
+        XCTAssertEqual(change, CameraModeRules.Change(autoSwitchOn: false, cameraUIDs: ["mac"], camera2UID: nil, arrangement: nil))
     }
 
     // Spec: studio-recording R45.3, R45.5
     func testChoosingTwoCamerasPicksASecondAndSendsBoth() {
         let change = CameraModeRules.change(to: .two, state: state(main: "mac"), usable: [mac, usb, phone])
         XCTAssertEqual(change, CameraModeRules.Change(autoSwitchOn: false, cameraUIDs: ["mac"], camera2UID: "usb",
-                                                      meetingCameraID: ShotBuiltIns.meAndCamera2ID))
+                                                      arrangement: .sideBySide))
         // A saved second camera is kept; an arrangement the owner chose in Settings is kept.
-        let kept = CameraModeRules.change(to: .two, state: state(main: "mac", second: wifi, meeting: "custom", arrangement: true),
+        let kept = CameraModeRules.change(to: .two, state: state(main: "mac", second: wifi, arrangement: .corner),
                                           usable: [mac, usb, phone])
         XCTAssertEqual(kept.camera2UID, wifi)
-        XCTAssertEqual(kept.meetingCameraID, "custom")
+        XCTAssertEqual(kept.arrangement, .corner)
     }
 
     // Spec: studio-recording R45.4, R45.5
     func testChoosingAutoSwitchWritesExactlyTwoDeviceCameras() {
-        let change = CameraModeRules.change(to: .auto, state: state(main: "mac", second: "usb", meeting: ShotBuiltIns.meAndCamera2ID, arrangement: true),
+        let change = CameraModeRules.change(to: .auto, state: state(main: "mac", second: "usb", arrangement: .sideBySide),
                                             usable: [mac, usb, phone])
-        XCTAssertEqual(change, CameraModeRules.Change(autoSwitchOn: true, cameraUIDs: ["mac", "usb"], camera2UID: nil, meetingCameraID: ""))
+        XCTAssertEqual(change, CameraModeRules.Change(autoSwitchOn: true, cameraUIDs: ["mac", "usb"], camera2UID: nil, arrangement: nil))
         // A phone as the main camera is not a device camera: auto starts from the Mac's cameras.
         let fromPhone = CameraModeRules.change(to: .auto, state: state(main: wifi), usable: [mac, usb, phone])
         XCTAssertEqual(fromPhone.cameraUIDs, ["mac", "usb"])
@@ -128,20 +128,20 @@ final class CameraModeRulesTests: XCTestCase {
 
     // Spec: studio-recording R45.3, R45.4
     func testPicksInEachMode() {
-        let two = state(main: "mac", second: "usb", meeting: "x", arrangement: true)
+        let two = state(main: "mac", second: "usb", arrangement: .corner)
         XCTAssertEqual(CameraModeRules.pick("phone", slot: 1, mode: .two, state: two).camera2UID, "phone")
         XCTAssertEqual(CameraModeRules.pick("usb", slot: 0, mode: .two, state: two),
-                       CameraModeRules.Change(autoSwitchOn: false, cameraUIDs: ["usb"], camera2UID: "mac", meetingCameraID: "x"))
+                       CameraModeRules.Change(autoSwitchOn: false, cameraUIDs: ["usb"], camera2UID: "mac", arrangement: .corner))
         let auto = state(main: "mac", list: ["mac", "usb", "deskA"])
         XCTAssertEqual(CameraModeRules.pick("cam3", slot: 1, mode: .auto, state: auto),
-                       CameraModeRules.Change(autoSwitchOn: true, cameraUIDs: ["mac", "cam3"], camera2UID: nil, meetingCameraID: ""))
+                       CameraModeRules.Change(autoSwitchOn: true, cameraUIDs: ["mac", "cam3"], camera2UID: nil, arrangement: nil))
         XCTAssertEqual(CameraModeRules.pick("usb", slot: 0, mode: .one, state: state()).cameraUIDs, ["usb"])
     }
 
     // Spec: studio-recording R45.1
     func testWords() {
         XCTAssertEqual(CameraMode.allCases.map(\.title), ["One camera", "Two cameras", "Auto-switch"])
-        XCTAssertEqual(CameraMode.one.caption, "The meeting sees this camera.")
+        XCTAssertEqual(CameraMode.one.caption(), "The meeting sees this camera.")
         XCTAssertEqual(CameraModeRules.headerValue(mode: .one, mainName: nil), "No camera found")
         XCTAssertEqual(CameraModeRules.headerValue(mode: .auto, mainName: "x"), "Auto-switch")
     }
@@ -151,23 +151,23 @@ final class CameraModeRulesTests: XCTestCase {
         XCTAssertEqual(CameraModeRules.tap("mac", slot: 0, mode: .one, state: state(main: "mac")), .cameraOff)
         // Another camera is just picked (and turns the camera on).
         XCTAssertEqual(CameraModeRules.tap("usb", slot: 0, mode: .one, state: state(main: "mac")),
-                       .change(CameraModeRules.Change(autoSwitchOn: false, cameraUIDs: ["usb"], camera2UID: nil, meetingCameraID: "")))
+                       .change(CameraModeRules.Change(autoSwitchOn: false, cameraUIDs: ["usb"], camera2UID: nil, arrangement: nil)))
         // Off (no main camera): any tap picks.
         XCTAssertEqual(CameraModeRules.tap("mac", slot: 0, mode: .one, state: state(main: nil)),
-                       .change(CameraModeRules.Change(autoSwitchOn: false, cameraUIDs: ["mac"], camera2UID: nil, meetingCameraID: "")))
+                       .change(CameraModeRules.Change(autoSwitchOn: false, cameraUIDs: ["mac"], camera2UID: nil, arrangement: nil)))
     }
 
     // Spec: studio-recording R45.8
     func testTwoAndAutoGoOffOnlyWhenBothAreDeselected() {
-        let two = state(main: "mac", second: "usb", meeting: "x", arrangement: true)
+        let two = state(main: "mac", second: "usb", arrangement: .corner)
         XCTAssertEqual(CameraModeRules.tap("usb", slot: 1, mode: .two, state: two),
-                       .change(CameraModeRules.Change(autoSwitchOn: false, cameraUIDs: ["mac"], camera2UID: "", meetingCameraID: "x")))
+                       .change(CameraModeRules.Change(autoSwitchOn: false, cameraUIDs: ["mac"], camera2UID: "", arrangement: .corner)))
         XCTAssertEqual(CameraModeRules.tap("mac", slot: 0, mode: .two, state: two),
-                       .change(CameraModeRules.Change(autoSwitchOn: false, cameraUIDs: ["usb"], camera2UID: "", meetingCameraID: "x")))
-        XCTAssertEqual(CameraModeRules.tap("mac", slot: 0, mode: .two, state: state(main: "mac", second: "", meeting: "x", arrangement: true)), .cameraOff)
+                       .change(CameraModeRules.Change(autoSwitchOn: false, cameraUIDs: ["usb"], camera2UID: "", arrangement: .corner)))
+        XCTAssertEqual(CameraModeRules.tap("mac", slot: 0, mode: .two, state: state(main: "mac", second: "", arrangement: .corner)), .cameraOff)
         let auto = state(main: "mac", list: ["mac", "usb"])
         XCTAssertEqual(CameraModeRules.tap("usb", slot: 1, mode: .auto, state: auto),
-                       .change(CameraModeRules.Change(autoSwitchOn: true, cameraUIDs: ["mac"], camera2UID: nil, meetingCameraID: "")))
+                       .change(CameraModeRules.Change(autoSwitchOn: true, cameraUIDs: ["mac"], camera2UID: nil, arrangement: nil)))
         XCTAssertEqual(CameraModeRules.tap("mac", slot: 0, mode: .auto, state: state(main: "mac", list: ["mac"])), .cameraOff)
     }
 
@@ -176,7 +176,7 @@ final class CameraModeRulesTests: XCTestCase {
         XCTAssertEqual(CameraModeRules.headerValue(mode: .two, mainName: "x", off: true), "Off")
         XCTAssertEqual(CameraModeRules.caption(mode: .one, off: true, showsModeRow: true), "Your camera is off. Pick a camera to turn it on.")
         XCTAssertNil(CameraModeRules.caption(mode: .one, off: false, showsModeRow: false))
-        XCTAssertEqual(CameraModeRules.caption(mode: .two, off: false, showsModeRow: false), CameraMode.two.caption)
+        XCTAssertEqual(CameraModeRules.caption(mode: .two, off: false, showsModeRow: false), CameraMode.two.caption())
         XCTAssertFalse(CameraModeRules.showsModeRow(available: [.one, .two], off: true))
         XCTAssertTrue(CameraModeRules.showsModeRow(available: [.one, .two], off: false))
         XCTAssertEqual(CameraModeRules.clickAgainHelp, "Click again to turn the camera off")

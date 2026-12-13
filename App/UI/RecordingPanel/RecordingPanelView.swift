@@ -213,12 +213,12 @@ struct RecordingPanelView: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            if !side { Text("Scenes").font(.system(size: 14, weight: .semibold)) }
+            if !side { Text("Recording").font(.system(size: 14, weight: .semibold)) }
             timerChip
             Spacer(minLength: 0)
             roundButton("questionmark", help: "Keyboard shortcuts (?)", label: "Keyboard shortcuts") { model.actions.toggleKeyMap() }
             if RecordModeRules.showsGear(recordMode: s.recordMode) { gearButton }
-            if !side { roundButton("xmark", help: "Close Scenes (Esc)", label: "Close Scenes") { model.actions.close() } }
+            if !side { roundButton("xmark", help: "Close Recording (Esc)", label: "Close Recording") { model.actions.close() } }
         }
         .frame(height: 24)
     }
@@ -260,7 +260,7 @@ struct RecordingPanelView: View {
 
     /// R20.6: chat moderation and fades (R29.4: the send-to-the-meeting switches are gone).
     private var gearButton: some View {
-        roundButton("gearshape.fill", help: "Chat moderation and fades", label: "Scene settings") { gearOpen.toggle() }
+        roundButton("gearshape.fill", help: "Chat moderation and fades", label: "Recording settings") { gearOpen.toggle() }
             .popover(isPresented: $gearOpen, arrowEdge: .bottom) {
                 switches.padding(14).frame(width: Self.gearWidth)
             }
@@ -705,8 +705,8 @@ struct RecordingPanelView: View {
                     Text("Settings\u{2026}").font(.system(size: 11, weight: .medium)).foregroundStyle(Brand.link)
                 }
                 .buttonStyle(.plain).background(PointerCursor())
-                .help("Choose what is added to every recording, in Settings > Scenes")
-                .accessibilityLabel("Scene settings")
+                .help("Choose what is added to every recording, in Settings > Recording")
+                .accessibilityLabel("Recording settings")
             }
             if overlaysOff {
                 Text("Nothing is added to the recording").font(.system(size: 11.5)).foregroundStyle(.secondary)

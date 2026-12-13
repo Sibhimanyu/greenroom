@@ -8,19 +8,19 @@ let outDir = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."
 
 func twoCameras() -> ShotDesign {
     ShotDesign(id: "custom-two", name: "Two angles", boxes: [
-        ShotBox(id: "a", role: .camera1, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1)),
+        ShotBox(id: "a", role: .myCamera, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1)),
         ShotBox(id: "b", role: .camera2, rect: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1))])
 }
 func talk() -> ShotDesign {
     ShotDesign(id: "custom-talk", name: "Talk and screen", boxes: [
         ShotBox(id: "s", role: .share, rect: UnitRect(x: 0, y: 0, w: 1, h: 1)),
-        ShotBox(id: "m", role: .camera1, rect: UnitRect(x: 0.74, y: 0.62, w: 0.24, h: 0.32), radius: 0.3, border: true),
+        ShotBox(id: "m", role: .myCamera, rect: UnitRect(x: 0.74, y: 0.62, w: 0.24, h: 0.32), radius: 0.3, border: true),
         ShotBox(id: "c", role: .chat, rect: UnitRect(x: 0.03, y: 0.7, w: 0.4, h: 0.26))])
 }
 func interview() -> ShotDesign {
     ShotDesign(id: "custom-int", name: "Interview", boxes: [
         ShotBox(id: "s", role: .myScreen, rect: UnitRect(x: 0, y: 0, w: 1, h: 1)),
-        ShotBox(id: "a", role: .camera1, rect: UnitRect(x: 0.03, y: 0.62, w: 0.22, h: 0.32), radius: 0.3, border: true),
+        ShotBox(id: "a", role: .myCamera, rect: UnitRect(x: 0.03, y: 0.62, w: 0.22, h: 0.32), radius: 0.3, border: true),
         ShotBox(id: "b", role: .activeSpeaker, rect: UnitRect(x: 0.75, y: 0.62, w: 0.22, h: 0.32), radius: 0.3, border: true)])
 }
 
@@ -44,7 +44,7 @@ struct Harness: View {
     var body: some View {
         StudioPageContent(
             studioOn: $on, startWithMeeting: $start, chatOn: $chat, reactionsOn: $reactions,
-            looks: LookGalleryRules.cards(library: library, startsHere: selected, meetingSees: nil, secondCameraInUse: secondInUse, othersInMeeting: nil),
+            looks: LookGalleryRules.cards(library: library, startsHere: selected, othersInMeeting: nil),
             library: library, selectedID: selected,
             resetMessage: StudioSwitchRules.resetMessage(customCount: 3, editedCount: 0),
             editor: { id in AnyView(ShotEditorView(library: library, live: .myStage, initialSelection: id, initialBox: box)
@@ -55,10 +55,10 @@ struct Harness: View {
 struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(["General", "Devices", "Workspaces", "Scenes", "Shortcuts", "Zoom", "YouTube", "Cues"], id: \.self) { n in
+            ForEach(["General", "Devices", "Workspaces", "Recording", "Shortcuts", "Zoom", "YouTube", "Cues"], id: \.self) { n in
                 Text(n).font(.system(size: 13)).padding(.horizontal, 10).padding(.vertical, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(n == "Scenes" ? Brand.green.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                    .background(n == "Recording" ? Brand.green.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
             }
             Spacer()
         }.padding(10).frame(width: 190).background(Color.secondary.opacity(0.08))

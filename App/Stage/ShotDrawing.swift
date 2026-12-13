@@ -24,8 +24,8 @@ final class ShotDrawing {
         var share: PeopleFrame?
         /// R34: Camera 2's newest fresh frame (BGRA), nil when it has none.
         var camera2: CVPixelBuffer?
-        /// R40.4: the part of Camera 2's frame to draw (normalized, top-left origin); nil is the whole frame.
-        var camera2Crop: CGRect?
+        /// R49.1: how the two cameras sit in the camera picture; nil draws the one camera.
+        var arrangement: CameraArrangement?
         var layers: StageLayerFrame?
         var names: [UInt32: String] = [:]
         var ownerName = "You"
@@ -68,24 +68,23 @@ final class ShotDrawing {
         return out.cropped(to: canvas)
     }
 
-    private func image(of source: ProgramSource, _ snap: Inputs, follow: Bool = false) -> CIImage? {
+    private func image(of source: ProgramSource, _ snap: Inputs) -> CIImage? {
         switch source {
         case .stage: return snap.stage.map { CIImage(cvPixelBuffer: $0) }
         case .person(let id): return snap.people[id].flatMap(converted)
         case .share: return snap.share.flatMap(converted)
-        case .ownerCamera: return snap.layers?.camera.map { CIImage(cvPixelBuffer: $0) }
+        case .ownerCamera: return cameraPicture(snap)
         case .ownerScreen: return snap.layers?.screen
-        case .camera2: return snap.camera2.map { Self.cropped(CIImage(cvPixelBuffer: $0), to: follow ? snap.camera2Crop : nil) }
         }
     }
 
-    /// R40.4: `image` cut to `crop` (normalized, top-left origin; Core Image is bottom-left). No pixels are copied.
-    private static func cropped(_ image: CIImage, to crop: CGRect?) -> CIImage {
-        guard let crop else { return image }
-        let e = image.extent
-        let rect = CGRect(x: e.minX + crop.minX * e.width, y: e.minY + (1 - crop.maxY) * e.height,
-                          width: crop.width * e.width, height: crop.height * e.height).intersection(e)
-        return rect.isNull || rect.width < 1 || rect.height < 1 ? image : image.cropped(to: rect)
+    /// R49.1: "My camera": the one camera picture. One camera (or Auto-switch, which the Stage already cuts) is the
+    /// camera with its look (Blur or an Image behind you, when the look has one); Two is a 16:9 picture of both in the
+    /// chosen arrangement. A second camera with no fresh frame leaves the first alone.
+    private func cameraPicture(_ snap: Inputs) -> CIImage? {
+        let first = snap.layers?.cameraLook ?? snap.layers?.camera.map { CIImage(cvPixelBuffer: $0) }
+        guard let arrangement = snap.arrangement, let two = snap.camera2.map({ CIImage(cvPixelBuffer: $0) }) else { return first }
+        return CameraPictureDrawing.twoCameras(first: first, second: two, arrangement: arrangement, size: DirectorRules.programSize)
     }
 
     /// A people frame as a drawable picture. Core Image cannot read planar I420, so it is converted
@@ -106,7 +105,6 @@ final class ShotDrawing {
         case .share: return "No share"
         case .ownerCamera: return snap.ownerName
         case .ownerScreen: return "No screen"
-        case .camera2: return "Second camera"
         case .stage: return ""
         }
     }
@@ -117,7 +115,7 @@ final class ShotDrawing {
     }
 
     /// `image` clipped to `rect` with the corner `radius` (points of this picture) and, when `border`, a thin light line.
-    private static func framed(_ image: CIImage, in rect: CGRect, scale: CGFloat, radius: CGFloat, border showsBorder: Bool) -> CIImage {
+    static func framed(_ image: CIImage, in rect: CGRect, scale: CGFloat, radius: CGFloat, border showsBorder: Bool) -> CIImage {
         let line = max(1, 3 * scale)
         let width = max(Int(rect.width.rounded(.up)), 1), height = max(Int(rect.height.rounded(.up)), 1)
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -144,7 +142,7 @@ final class ShotDrawing {
     }
 
     /// Aspect-fill `image` over `rect`, centred, cropped to it.
-    private static func fill(_ image: CIImage, in rect: CGRect) -> CIImage {
+    static func fill(_ image: CIImage, in rect: CGRect) -> CIImage {
         let e = image.extent
         guard e.width > 0, e.height > 0 else { return image }
         let scale = max(rect.width / e.width, rect.height / e.height)
@@ -156,7 +154,7 @@ final class ShotDrawing {
     }
 
     /// Aspect-fit `image` inside `rect`, centred, clipped to it.
-    private static func fit(_ image: CIImage, in rect: CGRect) -> CIImage {
+    static func fit(_ image: CIImage, in rect: CGRect) -> CIImage {
         let e = image.extent
         guard e.width > 0, e.height > 0 else { return image }
         let scale = min(rect.width / e.width, rect.height / e.height)
@@ -233,7 +231,7 @@ final class ShotDrawing {
                 let rect = CGRect(x: cell.rect.minX * scale, y: outputSize.height - cell.rect.maxY * scale,
                                   width: cell.rect.width * scale, height: cell.rect.height * scale)
                 var drawn: CIImage
-                if let source = image(of: cell.source, snap, follow: box.followsSpeaker) {
+                if let source = image(of: cell.source, snap) {
                     drawn = box.fit == .fill ? Self.fill(source, in: rect) : Self.fit(source, in: rect)
                 } else {
                     drawn = card(name: name(of: cell.source, snap), size: rect.size)

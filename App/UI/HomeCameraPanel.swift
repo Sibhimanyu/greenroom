@@ -3,9 +3,9 @@
 //
 //  The Camera tile's popover (R18.5, R18.10, R45): no on/off switch (nothing selected is Off, R45.8); one mode choice: One
 //  camera, Two cameras (the meeting sees both) or Auto-switch (two cameras, the meeting sees the one you face), then
-//  what that mode needs. The mode is read from settings that already exist (auto-switch on, the meeting camera) and
+//  what that mode needs. The mode is read from settings that already exist (auto-switch on, the arrangement) and
 //  choosing one writes them back (CameraModeRules). The drawing is HomeCameraModeContent.swift; this file is the
-//  adapter to the coordinator. The camera's look (shape, background, removal, mirror) is set in Settings > Scenes.
+//  adapter to the coordinator. The camera picture's look (background, removal, mirror) is set in Settings > Devices > Camera (R49.3).
 //
 import SwiftUI
 
@@ -16,10 +16,13 @@ struct HomeCameraPanel: View {
     /// R42.7: "+ Add a phone" opens the pairing sheet (Home presents it, the pop-out closes first).
     let addPhone: () -> Void
     let more: () -> Void
+    /// R49.4: Record mode has no meeting, so the caption says what the camera shows.
+    let recordMode: Bool
 
-    init(coordinator: CoordinatorController, cameras: [LocalDeviceResolver.Camera],
+    init(coordinator: CoordinatorController, cameras: [LocalDeviceResolver.Camera], recordMode: Bool = false,
          addPhone: @escaping () -> Void, more: @escaping () -> Void) {
         self.coordinator = coordinator
+        self.recordMode = recordMode
         self.allCameras = cameras
         self.addPhone = addPhone
         self.more = more
@@ -27,18 +30,23 @@ struct HomeCameraPanel: View {
 
     private var settings: CameraDirectorSettings { coordinator.cameraDirectorSettings }
     private var single: String? { coordinator.sceneCameraUIDs(limit: 1).first }
-    private var allSources: [CameraSource] { allCameras.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) } }
+    private var everySource: [CameraSource] { allCameras.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) } }
+    private var livePhones: Set<String> { coordinator.wifiCamera.liveUID.map { [$0] } ?? [] }
+    /// R49.5: Home lists only what can be used now: a paired phone that is away is not here (Settings > Devices lists it).
+    private var allSources: [CameraSource] { CameraInUseRules.listable(everySource, livePhoneIDs: livePhones) }
+    /// R49.5: the camera in use now, and the quiet line when the saved main camera is a phone that is away.
+    private var inUse: CameraInUseRules.Result {
+        CameraInUseRules.resolve(saved: settings.cameraUIDs.first, sources: everySource, livePhoneIDs: livePhones)
+    }
 
     private var state: CameraModeRules.State {
-        let id = coordinator.meetingCameraID
-        return CameraModeRules.State(
-            main: single, second: coordinator.camera2UID, switchList: settings.cameraUIDs, meetingID: id,
-            meetingIsArrangement: !id.isEmpty && coordinator.shotLibrary.design(id)?.isForMeeting == true)
+        CameraModeRules.State(main: single, second: coordinator.camera2UID, switchList: settings.cameraUIDs,
+                              arrangement: coordinator.cameraArrangement)
     }
 
     /// R45.5: the mode as saved. R45.2: what is listed depends on it, because only the cameras it really uses count.
     private var mode: CameraMode {
-        CameraModeRules.mode(autoSwitchOn: settings.enabled, meetingIsArrangement: state.meetingIsArrangement)
+        CameraModeRules.mode(autoSwitchOn: settings.enabled, arrangement: state.arrangement)
     }
 
     private var usable: [CameraSource] {
@@ -62,7 +70,7 @@ struct HomeCameraPanel: View {
         let noDevice = allCameras.isEmpty
         let off = coordinator.cameraIsOff
         HomeCameraModeContent(
-            headerValue: CameraModeRules.headerValue(mode: mode, mainName: sources.first { $0.id == single }?.name,
+            headerValue: CameraModeRules.headerValue(mode: mode, mainName: sources.first { $0.id == single }?.name ?? inUse.name,
                                                      off: off),
             art: DockHintVisual.camera(off: coordinator.cameraIsOff),
             off: off, noCameraNote: noDevice ? CameraModeRules.noCameraNote : nil,
@@ -70,8 +78,10 @@ struct HomeCameraPanel: View {
             rows: PhoneCameraRules.mainRows(sources, main: single),
             offersAddPhone: PhoneCameraRules.homeOffersAddPhone(phoneConnected: coordinator.wifiCamera.isPhoneConnected),
             first: picker(pair, slot: 0), second: picker(pair, slot: 1),
-            notice: coordinator.cameraSlotNotice,
-            fallback: mode == .two ? MeetingCameraRules.sentence(coordinator.meetingCamera.fallback) : nil,
+            notice: coordinator.cameraSlotNotice, awayNote: mode == .one ? inUse.awayNote : nil,
+            fallback: mode == .two ? CameraPictureRules.sentence(coordinator.cameraPicture.fallback) : nil,
+            arrangement: coordinator.cameraArrangement, recordMode: recordMode,
+            setArrangement: { coordinator.cameraArrangement = $0 },
             setMode: { apply(CameraModeRules.change(to: $0, state: state, usable: sources)) },
             // R45.8: off, the list is One camera's (a pick turns the camera on with that camera, in One camera).
             pickRow: { tap($0, slot: 0, mode: off ? .one : mode) },
@@ -89,7 +99,7 @@ struct HomeCameraPanel: View {
     }
 
     /// R45.5: writes what a mode or a pick says, in one go: the switch list and auto-switch, the slots (R36.1: never
-    /// the same camera in both), the meeting camera (R36.2); changes apply live as they did before.
+    /// the same camera in both), the camera picture's arrangement (R49.1); changes apply live as they did before.
     private func apply(_ change: CameraModeRules.Change) {
         var next = coordinator.cameraDirectorSettings
         next.enabled = change.autoSwitchOn
@@ -97,7 +107,7 @@ struct HomeCameraPanel: View {
         coordinator.cameraDirectorSettings = next
         if let first = change.cameraUIDs.first { coordinator.camera1Picked(first) }
         if let second = change.camera2UID { coordinator.pickCamera2(second) }
-        if coordinator.meetingCameraID != change.meetingCameraID { coordinator.meetingCameraID = change.meetingCameraID }
+        if coordinator.cameraArrangement != change.arrangement { coordinator.cameraArrangement = change.arrangement }
         // Choosing a camera is asking for it: if this meeting has the camera off, that goes back to what everyone
         // sees. The saved default is not touched.
         coordinator.turnCameraOnFromHome()

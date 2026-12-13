@@ -85,8 +85,8 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     /// R34: Camera 2's newest frame (BGRA from its own capture session) and when it came; stale like a person's.
     private var camera2: CVPixelBuffer?
     private var camera2Seen: TimeInterval = 0
-    /// R40: finds the person in Camera 2's frames and keeps the crop around them (its own queue and lock).
-    private let camera2Follower = CameraFollower()
+    /// R49.1: how two cameras sit in the camera picture (nil: the picture is one camera). Under `lock`.
+    private var arrangement: CameraArrangement?
     private var onCamera: [UInt32] = []
     private var names: [UInt32: String] = [:]
     private var ownerName = "You"
@@ -173,7 +173,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
         let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
         return ShotDrawing.Inputs(stage: stage.frame, sources: currentSources(now: now), people: fresh,
-                                  share: shareFrame, camera2: freshCamera2(now: now), camera2Crop: camera2Crop(now: now), layers: layerFrame, names: names, ownerName: ownerName,
+                                  share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, names: names, ownerName: ownerName,
                                   overlay: overlayFrame(now: now))
     }
 
@@ -254,27 +254,21 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     func offerCamera2(_ buffer: CVPixelBuffer) {
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock(); camera2 = buffer; camera2Seen = now; lock.unlock()
-        camera2Follower.offer(buffer)
     }
 
-    /// R40.1: Camera 2's picture follows the person on stage (any thread). Off is the whole frame, as before.
-    func setFollowSpeaker(_ on: Bool) { camera2Follower.setEnabled(on) }
+    /// R49.1: the camera picture's arrangement of two cameras (any thread); nil is One (or Auto-switch).
+    func setArrangement(_ value: CameraArrangement?) {
+        lock.lock(); arrangement = value; lock.unlock()
+    }
 
     /// Camera 2 closed: its last frame is let go.
     func clearCamera2() {
         lock.lock(); camera2 = nil; camera2Seen = 0; lock.unlock()
-        camera2Follower.reset()
     }
 
     /// Under `lock`.
     private func freshCamera2(now: TimeInterval) -> CVPixelBuffer? {
         now - camera2Seen < Self.staleAfter ? camera2 : nil
-    }
-
-    /// R40.4: the part of Camera 2's frame to draw now (normalized, top-left origin); nil is the whole frame.
-    /// Steps the follower's spring to `now`, so the motion is smooth at the drawing rate.
-    private func camera2Crop(now: TimeInterval) -> CGRect? {
-        camera2 == nil ? nil : camera2Follower.crop(now: now)
     }
 
     /// The people feed stopped: nothing it gave is held any longer.
@@ -305,7 +299,6 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         people = [:]; peopleSeen = [:]; share = nil
         camera2 = nil; camera2Seen = 0
         lock.unlock()
-        camera2Follower.reset()
         detachFromStage()
     }
 
@@ -417,7 +410,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
         let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
         let inputs = ShotDrawing.Inputs(stage: stage.frame, sources: currentSources(now: now), people: fresh,
-                                        share: shareFrame, camera2: freshCamera2(now: now), camera2Crop: camera2Crop(now: now), layers: layerFrame, names: names, ownerName: ownerName,
+                                        share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, names: names, ownerName: ownerName,
                                         overlay: overlayFrame(now: now))
         let snap = Snapshot(stageTime: stage.time, shot: shot, fade: fade, inputs: inputs, now: now, fadesOn: fadesOn)
         return (snap, cut != nil && shot.followsSpeaker ? cut : nil)

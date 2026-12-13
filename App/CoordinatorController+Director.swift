@@ -121,7 +121,7 @@ extension CoordinatorController {
         shotLibrary = library
         let next = ShotLibrary.shotAfterRemoving(id, live: shot)
         if next != shot {
-            log("The look on the recording was deleted; the program went back to My stage.")
+            log("The look on the recording was deleted; the program went back to Me.")
             setShot(next, reason: "deleted")
         }
     }
@@ -134,7 +134,7 @@ extension CoordinatorController {
         let next = StudioSwitchRules.shotAfterReplacing(live: shot, in: library)
         if next != shot {
             if case .design = shot, library.design({ if case .design(let d) = shot { return d.id } else { return "" } }()) == nil {
-                log("The scene on the recording was deleted; the program went back to My stage.")
+                log("The scene on the recording was deleted; the program went back to Me.")
             }
             setShot(next, reason: "edited")
         }

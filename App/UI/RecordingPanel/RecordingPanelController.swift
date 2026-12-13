@@ -411,7 +411,7 @@ final class RecordingPanelController {
                                 live: c.shot, queued: queued, corner: next.choices.corner, widthFraction: next.choices.widthFraction,
                                 library: c.shotLibrary, chatOn: c.overlaySettings.chatOn,
                                 reactionsOn: c.overlaySettings.reactionsOn,
-                                camera2: c.effectiveCamera2UID != nil, recordMode: c.phase.isRecordMode)
+                                recordMode: c.phase.isRecordMode)
         }
         var switcher = c.switcher
         var list = tiles(queued: switcher.next)

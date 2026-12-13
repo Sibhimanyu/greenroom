@@ -84,3 +84,37 @@ enum PhoneCameraRules {
     /// connected phone is already a row in the list).
     static func homeOffersAddPhone(phoneConnected: Bool) -> Bool { !phoneConnected }
 }
+
+/// R49.5: which camera is in use RIGHT NOW, so Home's chip, the pop-out's header, its tick and its one quiet line agree.
+/// A paired phone or browser is a camera only while it is connected (Ready or Connected). If the saved choice is one that is
+/// away, the stand-in (the Mac's own camera, else the first connected one) is in use and one line says so; the saved choice
+/// is kept, so the phone takes over again by itself when it connects (R42.4). Settings > Devices still lists every
+/// paired device with its state (R47).
+enum CameraInUseRules {
+    struct Result: Equatable {
+        /// The camera in use now; nil with no camera at all.
+        var id: String?
+        var name: String?
+        /// The quiet line when the saved choice is a phone that is away; nil otherwise.
+        var awayNote: String?
+    }
+
+    /// Home's list: everything that can be used now. A paired phone that is away is left out.
+    static func listable(_ sources: [CameraSource], livePhoneIDs: Set<String>) -> [CameraSource] {
+        sources.filter { $0.kind != .phoneOverWiFi || livePhoneIDs.contains($0.id) }
+    }
+
+    static func resolve(saved: String?, sources: [CameraSource], livePhoneIDs: Set<String>) -> Result {
+        let usable = listable(sources, livePhoneIDs: livePhoneIDs)
+        if let saved, let found = usable.first(where: { $0.id == saved }) {
+            return Result(id: found.id, name: found.name, awayNote: nil)
+        }
+        let standIn = usable.first { $0.kind == .builtIn } ?? usable.first
+        var note: String?
+        if let saved, let away = sources.first(where: { $0.id == saved && $0.kind == .phoneOverWiFi }) {
+            note = standIn.map { "\(away.name) isn\u{2019}t connected. Using \($0.name) until it is." } ?? "\(away.name) isn\u{2019}t connected."
+        }
+        return Result(id: standIn?.id, name: standIn?.name, awayNote: note)
+    }
+}
+

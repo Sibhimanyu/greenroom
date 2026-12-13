@@ -16,8 +16,8 @@ final class ShotDesignTests: XCTestCase {
 
     // Spec: studio-recording R33.2
     func testAnEmptyRoleBoxIsHiddenAndTheOthersStay() {
-        let r = ShotDesignRules.resolve(design([.share, .sharer, .me]), sources())
-        XCTAssertEqual(roles(r), [.me], "nobody shares: the share and the sharer's camera are skipped")
+        let r = ShotDesignRules.resolve(design([.share, .sharer, .myCamera]), sources())
+        XCTAssertEqual(roles(r), [.myCamera], "nobody shares: the share and the sharer's camera are skipped")
         XCTAssertFalse(r.fellBackToStage)
     }
 
@@ -31,22 +31,22 @@ final class ShotDesignTests: XCTestCase {
 
     // Spec: studio-recording R33.2
     func testOverlayBoxesNeverKeepAShotFromFallingBack() {
-        let r = ShotDesignRules.resolve(design([.me, .chat]), sources(me: false, chat: true))
+        let r = ShotDesignRules.resolve(design([.myCamera, .chat]), sources(me: false, chat: true))
         XCTAssertTrue(r.fellBackToStage)
         XCTAssertEqual(roles(r), [.myScreen, .chat], "My stage, with the chat drawn on top")
     }
 
     // Spec: studio-recording R33.2
     func testChatAndReactionsShowOnlyWhenTheirOverlayIsOn() {
-        XCTAssertEqual(roles(ShotDesignRules.resolve(design([.me, .chat, .reactions]), sources())), [.me])
-        XCTAssertEqual(roles(ShotDesignRules.resolve(design([.me, .chat, .reactions]), sources(chat: true, reactions: true))), [.me, .chat, .reactions])
+        XCTAssertEqual(roles(ShotDesignRules.resolve(design([.myCamera, .chat, .reactions]), sources())), [.myCamera])
+        XCTAssertEqual(roles(ShotDesignRules.resolve(design([.myCamera, .chat, .reactions]), sources(chat: true, reactions: true))), [.myCamera, .chat, .reactions])
     }
 
     // Spec: studio-recording R33.1
     func testTheRolesFindTheirPeople() {
         let s = sources(people: [10, 11, 12], speaker: 11, recent: [11, 12, 10], sharer: 12)
         func src(_ role: ShotRole) -> [ProgramSource] { ShotDesignRules.sources(for: role, s) }
-        XCTAssertEqual(src(.me), [.ownerCamera])
+        XCTAssertEqual(src(.myCamera), [.ownerCamera])
         XCTAssertEqual(src(.activeSpeaker), [.person(11)])
         XCTAssertEqual(src(.secondSpeaker), [.person(12)], "the most recent OTHER speaker")
         XCTAssertEqual(src(.sharer), [.person(12)])
@@ -85,29 +85,29 @@ final class ShotDesignTests: XCTestCase {
 
     // Spec: studio-recording R33 (trivial states)
     func testBoxesOffTheCanvasAreClampedAndTinyOnesGrow() {
-        let off = ShotBox(role: .me, rect: UnitRect(x: 0.9, y: -0.4, w: 0.5, h: 0.001)).clamped
+        let off = ShotBox(role: .myCamera, rect: UnitRect(x: 0.9, y: -0.4, w: 0.5, h: 0.001)).clamped
         XCTAssertEqual(off.rect.w, 0.5, accuracy: 1e-9)
         XCTAssertEqual(off.rect.x, 0.5, accuracy: 1e-9, "pushed back inside")
         XCTAssertEqual(off.rect.y, 0)
         XCTAssertEqual(off.rect.h, ShotBox.minimum)
-        let huge = ShotBox(role: .me, rect: UnitRect(x: 0.5, y: 0.5, w: 4, h: 4), radius: 7).clamped
+        let huge = ShotBox(role: .myCamera, rect: UnitRect(x: 0.5, y: 0.5, w: 4, h: 4), radius: 7).clamped
         XCTAssertEqual(huge.rect, UnitRect(x: 0, y: 0, w: 1, h: 1))
         XCTAssertEqual(huge.radius, 1)
-        let nan = ShotBox(role: .me, rect: UnitRect(x: .nan, y: .infinity, w: .nan, h: 0.3)).clamped
+        let nan = ShotBox(role: .myCamera, rect: UnitRect(x: .nan, y: .infinity, w: .nan, h: 0.3)).clamped
         XCTAssertTrue(nan.rect.x.isFinite && nan.rect.y.isFinite && nan.rect.w.isFinite)
     }
 
     // Spec: studio-recording R33 (trivial states)
     func testOverlappingBoxesKeepTheirZOrder() {
-        let r = ShotDesignRules.resolve(design([.share, .me, .activeSpeaker]), sources(people: [10], share: true, speaker: 10))
-        XCTAssertEqual(roles(r), [.share, .me, .activeSpeaker], "the list is back to front")
+        let r = ShotDesignRules.resolve(design([.share, .myCamera, .activeSpeaker]), sources(people: [10], share: true, speaker: 10))
+        XCTAssertEqual(roles(r), [.share, .myCamera, .activeSpeaker], "the list is back to front")
     }
 
     // Spec: studio-recording R33 (trivial states)
     func testADesignWithNoBoxesCannotBeSaved() {
         XCTAssertFalse(ShotDesign(name: "New shot").canSave)
-        XCTAssertFalse(ShotDesign(name: "  ", boxes: design([.me]).boxes).canSave)
-        XCTAssertTrue(design([.me]).canSave)
+        XCTAssertFalse(ShotDesign(name: "  ", boxes: design([.myCamera]).boxes).canSave)
+        XCTAssertTrue(design([.myCamera]).canSave)
         XCTAssertFalse(ShotDesign.emptyHint.isEmpty)
     }
 
@@ -115,7 +115,7 @@ final class ShotDesignTests: XCTestCase {
     func testTheBuiltInsAreLockedAndTheThreePinnedOnesComeFirst() {
         XCTAssertTrue(ShotBuiltIns.all.allSatisfy(\.locked))
         XCTAssertEqual(Array(ShotLibrary().all.map(\.id).prefix(3)), ["activeSpeaker", "everyone", "myStage"])
-        XCTAssertEqual(ShotLibrary().all.count, 7)
+        XCTAssertEqual(ShotLibrary().all.count, 5)
         XCTAssertTrue(ShotLibrary().panelDesigns.isEmpty, "an untouched library adds no tiles: the people tiles cover them")
     }
 
@@ -126,7 +126,7 @@ final class ShotDesignTests: XCTestCase {
         edited.boxes[0].rect = UnitRect(x: 0.1, y: 0.1, w: 0.5, h: 0.5)
         lib.save(edited)
         XCTAssertTrue(lib.isEdited("myStage"))
-        XCTAssertEqual(lib.all.count, 7, "replaced, not added")
+        XCTAssertEqual(lib.all.count, 5, "replaced, not added")
         XCTAssertEqual(lib.design("myStage")?.boxes[0].rect.w, 0.5)
         XCTAssertTrue(lib.design("myStage")!.locked)
         XCTAssertNotNil(lib.replacement(forPinned: "myStage"))
@@ -140,10 +140,10 @@ final class ShotDesignTests: XCTestCase {
         var lib = ShotLibrary()
         XCTAssertFalse(lib.canDelete("everyone"))
         XCTAssertFalse(lib.delete("everyone"))
-        lib.save(design([.me]))
+        lib.save(design([.myCamera]))
         XCTAssertTrue(lib.canDelete("custom-t"))
         XCTAssertTrue(lib.delete("custom-t"))
-        XCTAssertEqual(lib.all.count, 7)
+        XCTAssertEqual(lib.all.count, 5)
     }
 
     // Spec: studio-recording R33.3
@@ -151,8 +151,8 @@ final class ShotDesignTests: XCTestCase {
         var lib = ShotLibrary()
         var e = ShotBuiltIns.design("sideBySide")!; e.name = "Two up"
         lib.save(e)
-        lib.save(ShotDesign(id: "custom-b", name: "B", boxes: design([.me]).boxes))
-        lib.save(ShotDesign(id: "custom-a", name: "A", boxes: design([.me]).boxes))
+        lib.save(ShotDesign(id: "custom-b", name: "B", boxes: design([.myCamera]).boxes))
+        lib.save(ShotDesign(id: "custom-a", name: "A", boxes: design([.myCamera]).boxes))
         XCTAssertEqual(lib.panelDesigns.map(\.id), ["sideBySide", "custom-b", "custom-a"])
         XCTAssertNil(lib.replacement(forPinned: "sideBySide"), "not one of the three pinned tiles")
     }
@@ -172,7 +172,7 @@ final class ShotDesignTests: XCTestCase {
     // Spec: studio-recording R33.2
     func testSavingClampsTheBoxes() {
         var lib = ShotLibrary()
-        lib.save(ShotDesign(id: "custom-x", name: "X", boxes: [ShotBox(role: .me, rect: UnitRect(x: 2, y: 2, w: 0.5, h: 0.5))]))
+        lib.save(ShotDesign(id: "custom-x", name: "X", boxes: [ShotBox(role: .myCamera, rect: UnitRect(x: 2, y: 2, w: 0.5, h: 0.5))]))
         let r = lib.design("custom-x")!.boxes[0].rect
         XCTAssertEqual(r.x, 0.5, accuracy: 1e-9)
         XCTAssertEqual(r.y, 0.5, accuracy: 1e-9)
@@ -180,7 +180,7 @@ final class ShotDesignTests: XCTestCase {
 
     // Spec: studio-recording R33.4
     func testDeletingTheLiveShotFallsBackToMyStage() {
-        let d = design([.me])
+        let d = design([.myCamera])
         XCTAssertEqual(ShotLibrary.shotAfterRemoving("custom-t", live: .design(d)), .myStage)
         XCTAssertEqual(ShotLibrary.shotAfterRemoving("other", live: .design(d)), .design(d))
         XCTAssertEqual(ShotLibrary.shotAfterRemoving("custom-t", live: .everyone), .everyone)
@@ -188,7 +188,7 @@ final class ShotDesignTests: XCTestCase {
 
     // Spec: studio-recording R33.5
     func testSavingAnEditOfTheLiveShotIsWhatTheProgramGets() {
-        var d = design([.me])
+        var d = design([.myCamera])
         let live = Shot.design(d)
         d.boxes[0].radius = 0.5
         XCTAssertEqual(ShotLibrary.liveShot(afterSaving: d, live: live), .design(d))
@@ -203,11 +203,11 @@ final class ShotDesignTests: XCTestCase {
         let suite = UserDefaults(suiteName: "ShotDesignTests-\(UUID().uuidString)")!
         XCTAssertEqual(SavedSettings.shotDesigns.load(from: suite), [], "no file entry: built-ins only")
         var lib = ShotLibrary()
-        lib.save(design([.me, .share]))
+        lib.save(design([.myCamera, .share]))
         SavedSettings.shotDesigns.save(lib.saved, to: suite)
         XCTAssertEqual(ShotLibrary(saved: SavedSettings.shotDesigns.load(from: suite)), lib)
         suite.set(Data("not json".utf8), forKey: "shotDesigns")
-        XCTAssertEqual(ShotLibrary(saved: SavedSettings.shotDesigns.load(from: suite)).all.count, 7)
+        XCTAssertEqual(ShotLibrary(saved: SavedSettings.shotDesigns.load(from: suite)).all.count, 5)
         let data = try JSONEncoder().encode(design([.chat]))
         XCTAssertEqual(try JSONDecoder().decode(ShotDesign.self, from: data), design([.chat]))
     }
@@ -215,7 +215,7 @@ final class ShotDesignTests: XCTestCase {
     // Spec: studio-recording R32.2, R33
     func testTwoDesignsThatDrawTheSameDedupeAndAnEmptyOneIsMyStage() {
         let s = sources(people: [10], speaker: 10)
-        let a = design([.activeSpeaker, .me])
+        let a = design([.activeSpeaker, .myCamera])
         var b = a; b.id = "custom-u"; b.name = "U"
         XCTAssertEqual(ShotDesignRules.signature(a, s), ShotDesignRules.signature(b, s))
         var c = a; c.boxes[1].border = true
@@ -242,8 +242,8 @@ final class ShotDesignTests: XCTestCase {
 
     // Spec: studio-recording R33.2
     func testADesignFollowsTheSpeakerOnlyWithASpeakerBox() {
-        XCTAssertTrue(Shot.design(design([.me, .secondSpeaker])).followsSpeaker)
-        XCTAssertFalse(Shot.design(design([.me, .share])).followsSpeaker)
+        XCTAssertTrue(Shot.design(design([.myCamera, .secondSpeaker])).followsSpeaker)
+        XCTAssertFalse(Shot.design(design([.myCamera, .share])).followsSpeaker)
         XCTAssertTrue(Shot.activeSpeaker.followsSpeaker)
         XCTAssertFalse(Shot.everyone.followsSpeaker)
     }
@@ -259,10 +259,10 @@ final class ShotDesignTests: XCTestCase {
     // Spec: studio-recording R33.3
     func testCustomShotsFollowThePinnedTilesAndTakeTheNextKeys() {
         var lib = ShotLibrary()
-        lib.save(design([.activeSpeaker, .me]))
+        lib.save(design([.activeSpeaker, .myCamera]))
         let t = panel(lib)
-        XCTAssertEqual(t.prefix(5).map(\.label), ["Active speaker", "Everyone", "My stage", "T", "Ana"])
-        XCTAssertEqual(t.prefix(5).map(\.key), [1, 2, 3, 8, 9], "R41.4: the custom scene is the eighth in the strip")
+        XCTAssertEqual(t.prefix(5).map(\.label), ["Active speaker", "Everyone", "Me", "T", "Ana"])
+        XCTAssertEqual(t.prefix(5).map(\.key), [1, 2, 3, 6, 7], "R41.4: the custom scene is the sixth in the strip")
     }
 
     // Spec: studio-recording R33.3
@@ -272,7 +272,7 @@ final class ShotDesignTests: XCTestCase {
         lib.save(e)
         e = lib.design("everyone")!
         let t = panel(lib)
-        XCTAssertEqual(t.map(\.label).prefix(3), ["Active speaker", "Everyone", "My stage"])
+        XCTAssertEqual(t.map(\.label).prefix(3), ["Active speaker", "Everyone", "Me"])
         XCTAssertEqual(t[1].shot, .design(e))
         XCTAssertEqual(t[1].key, 2)
         XCTAssertEqual(t.filter { $0.label == "Everyone" }.count, 1)
@@ -281,8 +281,8 @@ final class ShotDesignTests: XCTestCase {
     // Spec: studio-recording R32.2, R33.3
     func testTwoCustomShotsThatLookTheSameAreOneTileAndAnEmptyOneIsDropped() {
         var lib = ShotLibrary()
-        lib.save(design([.activeSpeaker, .me]))
-        var twin = design([.activeSpeaker, .me]); twin.id = "custom-twin"; twin.name = "Twin"
+        lib.save(design([.activeSpeaker, .myCamera]))
+        var twin = design([.activeSpeaker, .myCamera]); twin.id = "custom-twin"; twin.name = "Twin"
         lib.save(twin)
         var onlyShare = design([.share]); onlyShare.id = "custom-share"; onlyShare.name = "Only share"
         lib.save(onlyShare)
@@ -295,7 +295,7 @@ final class ShotDesignTests: XCTestCase {
     // Spec: studio-recording R33.5
     func testTheDesignOnAirIsTheLiveTileWhateverItsEdits() {
         var lib = ShotLibrary()
-        let d = design([.activeSpeaker, .me])
+        let d = design([.activeSpeaker, .myCamera])
         lib.save(d)
         let t = panel(lib, live: .design(d))
         XCTAssertEqual(t.first { $0.isLive }?.label, "T")
@@ -306,7 +306,7 @@ final class ShotDesignTests: XCTestCase {
     // Spec: studio-recording R33.1
     func testChatAndReactionsBoxesGiveTheOverlaysTheirArea() {
         let d = ShotDesign(id: "custom-o", name: "O", boxes: [
-            ShotBox(role: .me, rect: UnitRect(x: 0, y: 0, w: 0.7, h: 1)),
+            ShotBox(role: .myCamera, rect: UnitRect(x: 0, y: 0, w: 0.7, h: 1)),
             ShotBox(role: .chat, rect: UnitRect(x: 0.7, y: 0, w: 0.3, h: 0.5)),
             ShotBox(role: .reactions, rect: UnitRect(x: 0.7, y: 0.5, w: 0.3, h: 0.5)),
         ])
@@ -321,7 +321,7 @@ final class ShotDesignTests: XCTestCase {
 
     // Spec: studio-recording R33.6
     func testTheEditShotsLinkSelectsTheShotOnAir() {
-        XCTAssertEqual(ShotLibrary.editorSelection(for: .design(design([.me]))), "custom-t")
+        XCTAssertEqual(ShotLibrary.editorSelection(for: .design(design([.myCamera]))), "custom-t")
         XCTAssertEqual(ShotLibrary.editorSelection(for: .myStage), "myStage")
         XCTAssertEqual(ShotLibrary.editorSelection(for: .onePerson(3)), "activeSpeaker")
         XCTAssertEqual(ShotLibrary.editorSelection(for: .shareAndCamera(personID: 3, corner: .topLeft, widthFraction: 0.3)), "shareCamera")
@@ -329,30 +329,30 @@ final class ShotDesignTests: XCTestCase {
         XCTAssertNotNil(ShotLibrary().design(ShotLibrary.editorSelection(for: .everyone)))
     }
 
-    // Spec: studio-recording R40.1
-    func testFollowTheSpeakerIsAPerBoxOptionThatOldLooksDecodeWithout() throws {
-        var box = ShotBox(role: .camera2, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1))
-        XCTAssertFalse(box.follows)
-        let old = try JSONEncoder().encode(box)
-        XCTAssertFalse(try JSONDecoder().decode(ShotBox.self, from: old).follows, "a look from before decodes without it")
-        box.followSpeaker = true
-        let round = try JSONDecoder().decode(ShotBox.self, from: try JSONEncoder().encode(box))
-        XCTAssertTrue(round.follows)
-        XCTAssertTrue(ShotLibrary(saved: [ShotDesign(name: "x", boxes: [box])]).hasFollowingSecondCamera)
-        XCTAssertTrue(ShotLibrary(saved: []).hasFollowingSecondCamera, "R48: the built-in second-camera scenes follow too")
-        let resolved = ShotDesignRules.resolve(ShotDesign(name: "x", boxes: [box]), DirectorSources(camera2On: true))
-        XCTAssertTrue(resolved.boxes.first?.followsSpeaker == true)
+    // Spec: studio-recording R49.2
+    func testSavedDesignsWithTheOldCameraRolesMigrateToMyCamera() throws {
+        func decode(_ roles: [String]) throws -> ShotDesign {
+            let boxes = roles.enumerated().map { "{\"id\":\"b\($0.offset)\",\"role\":\"\($0.element)\",\"rect\":{\"x\":0,\"y\":0,\"w\":0.5,\"h\":1},\"radius\":0,\"border\":false,\"fit\":\"fill\",\"nameChip\":false}" }
+            let json = "{\"id\":\"custom-x\",\"name\":\"X\",\"boxes\":[\(boxes.joined(separator: ","))],\"background\":{\"kind\":\"colour\",\"colour\":\"ink\"},\"locked\":false}"
+            return try JSONDecoder().decode(ShotDesign.self, from: Data(json.utf8))
+        }
+        XCTAssertEqual(try decode(["camera1", "camera2"]).boxes.map(\.role), [.myCamera], "the second camera box is removed")
+        XCTAssertEqual(try decode(["me", "share"]).boxes.map(\.role), [.myCamera, .share])
+        XCTAssertEqual(try decode(["camera2"]).boxes.map(\.role), [.myCamera], "only a second camera: it becomes My camera")
+        XCTAssertEqual(try decode(["camera2", "camera2", "chat"]).boxes.map(\.role), [.myCamera, .chat])
+        XCTAssertEqual(try decode(["camera2", "camera1"]).boxes.first?.id, "b1", "the main camera box is the one kept")
+        XCTAssertEqual(try decode(["myCamera"]).boxes.map(\.role), [.myCamera])
     }
 
-    // Spec: studio-recording R38.1
-    func testSavedCopiesOfTheCameraBuiltInsLoseTheirOldDefaultNames() {
-        var two = ShotBuiltIns.design(ShotBuiltIns.meAndCamera2ID)!; two.name = "Me + Camera 2"
-        var second = ShotBuiltIns.design(ShotBuiltIns.camera2ID)!; second.name = "Camera 2"
-        var custom = ShotDesign(name: "Camera 2"); custom.name = "Camera 2"
-        let lib = ShotLibrary(saved: [two, second, custom])
-        XCTAssertEqual(lib.design(ShotBuiltIns.meAndCamera2ID)?.name, "Two cameras")
-        XCTAssertEqual(lib.design(ShotBuiltIns.camera2ID)?.name, "Second camera")
-        XCTAssertEqual(lib.saved.last?.name, "Camera 2", "a custom look the owner named that is left alone")
-        XCTAssertFalse(lib.all.map(\.name).contains("Me + Camera 2"))
+    // Spec: studio-recording R49.2, R49.6
+    func testTheTwoCameraBuiltInsAreGoneAndMyStageIsCalledMe() {
+        var two = ShotDesign(id: "meAndCamera2", name: "Two cameras", boxes: [ShotBox(role: .myCamera, rect: UnitRect(x: 0, y: 0, w: 1, h: 1))])
+        two.locked = true
+        let lib = ShotLibrary(saved: [two])
+        XCTAssertNil(lib.design("meAndCamera2"))
+        XCTAssertNil(lib.design("camera2"))
+        XCTAssertEqual(lib.all.map(\.name), ["Active speaker", "Everyone", "Me", "Share + camera", "Side by side"])
+        var edited = ShotBuiltIns.design(ShotBuiltIns.myStageID)!; edited.name = "My stage"
+        XCTAssertEqual(ShotLibrary(saved: [edited]).design(ShotBuiltIns.myStageID)?.name, "Me", "an unedited built-in shows the new name")
     }
 }

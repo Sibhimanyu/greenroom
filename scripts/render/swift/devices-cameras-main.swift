@@ -70,7 +70,7 @@ struct HomePopSample: View {
 struct Sidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            ForEach(["General", "Devices", "Workspaces", "Scenes", "Shortcuts"], id: \.self) { n in
+            ForEach(["General", "Devices", "Workspaces", "Recording", "Shortcuts"], id: \.self) { n in
                 Text(n).font(.system(size: 13)).padding(.horizontal, 10).padding(.vertical, 6)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(n == "Devices" ? Brand.green.opacity(0.22) : Color.clear, in: RoundedRectangle(cornerRadius: 6))

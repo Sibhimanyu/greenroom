@@ -240,7 +240,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertEqual(s.notice?.text, "Ana stopped sharing \u{00B7} back to Active speaker")
         XCTAssertEqual(s.notice?.kind, .info)
         let unnamed = R.shareEnded(backTo: .myStage, in: SwitcherState(), now: 1)
-        XCTAssertEqual(unnamed.notice?.text, "The share ended \u{00B7} back to My stage")
+        XCTAssertEqual(unnamed.notice?.text, "The share ended \u{00B7} back to Me")
     }
 
     // Spec: studio-recording R35.7

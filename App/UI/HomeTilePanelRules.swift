@@ -322,7 +322,7 @@ enum MorePanelRules {
     private static let common: [Tab] = [
         Tab(id: "layout", title: "Workspaces", symbol: "rectangle.split.2x1"),
         Tab(id: "devices", title: "Devices", symbol: "headphones"),
-        Tab(id: "studio", title: "Scenes", symbol: "film"),
+        Tab(id: "studio", title: "Recording", symbol: "film"),
         Tab(id: "shortcuts", title: "Shortcuts", symbol: "command"),
         Tab(id: "zoom", title: "Zoom", symbol: "video.bubble"),
         Tab(id: "youtube", title: "YouTube", symbol: "play.rectangle.fill"),

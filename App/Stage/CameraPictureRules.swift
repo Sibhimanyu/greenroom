@@ -1,0 +1,133 @@
+//
+//  CameraPictureRules.swift
+//  Greenroom
+//
+//  Your camera is ONE picture (docs/specs/studio-recording.md, R49; GLOSSARY.md "camera picture"). The camera
+//  settings build it: which camera, two cameras (side by side, or the second one small in a corner), or
+//  auto-switch, and the look (background, removal, mirror). Zoom gets exactly that picture; every scene shows it
+//  in its single "My camera" box. Scenes are only for the recording and are never sent to the meeting. This file
+//  is the pure part: the arrangement, what the saved choice counts as right now, the words by mode, and the
+//  migration from the old "meeting camera" scene. Foundation only (with UnitRect); the tests compile it as it is.
+//
+
+import Foundation
+
+/// R49.1: how two cameras sit in the one picture.
+enum CameraArrangement: String, CaseIterable, Equatable, Identifiable {
+    case sideBySide, corner
+
+    var id: String { rawValue }
+
+    var title: String { self == .sideBySide ? "Side by side" : "In the corner" }
+
+    var symbol: String { self == .sideBySide ? "rectangle.split.2x1" : "pip" }
+
+    /// Where the two cameras go on the 16:9 picture, in unit coordinates (top-left origin).
+    var rects: (first: UnitRect, second: UnitRect) {
+        switch self {
+        case .sideBySide:
+            return (UnitRect(x: 0, y: 0, w: 0.5, h: 1), UnitRect(x: 0.5, y: 0, w: 0.5, h: 1))
+        case .corner:
+            // The standard margin (2% of the width, the same pixels vertically) and a quarter-width 16:9 box.
+            let w = 0.25, h = 0.25, margin = 0.02
+            let marginY = margin * 16 / 9
+            return (UnitRect(x: 0, y: 0, w: 1, h: 1), UnitRect(x: 1 - margin - w, y: 1 - marginY - h, w: w, h: h))
+        }
+    }
+
+    /// The small camera in a corner gets the standard rounded, thinly framed look; side by side is flush.
+    var secondIsFramed: Bool { self == .corner }
+}
+
+enum CameraPictureRules {
+
+    /// Why the picture is One camera though Two was chosen.
+    enum Fallback: Equatable {
+        /// The second camera is None, unplugged, or has no picture.
+        case secondCameraOff
+    }
+
+    /// R49.1: what Zoom gets and what "My camera" draws.
+    enum Plan: Equatable {
+        case one
+        case two(CameraArrangement)
+        /// The faced camera (CameraDirector); the picture is one camera at a time.
+        case auto
+
+        var arrangement: CameraArrangement? { if case .two(let a) = self { return a } else { return nil } }
+    }
+
+    struct Resolved: Equatable {
+        var plan: Plan
+        var fallback: Fallback?
+    }
+
+    /// R49.1: the saved mode as it counts now. Two with no usable second camera is One (with one line).
+    static func resolve(mode: CameraMode, arrangement: CameraArrangement?, secondAvailable: Bool) -> Resolved {
+        switch mode {
+        case .one: return Resolved(plan: .one, fallback: nil)
+        case .auto: return Resolved(plan: .auto, fallback: nil)
+        case .two:
+            guard secondAvailable else { return Resolved(plan: .one, fallback: .secondCameraOff) }
+            return Resolved(plan: .two(arrangement ?? .sideBySide), fallback: nil)
+        }
+    }
+
+    /// The saved arrangement string ("" is not Two); an unknown string counts as Side by side.
+    static func arrangement(saved: String) -> CameraArrangement? {
+        saved.isEmpty ? nil : (CameraArrangement(rawValue: saved) ?? .sideBySide)
+    }
+
+    // MARK: Migration (R49.1)
+
+    /// R49.1: the old meeting camera was a shot design id. The built-in "Two cameras" becomes Two, Side by side;
+    /// anything else (Camera 1 alone, a second-camera scene, a custom design) becomes One. The new setting wins
+    /// when it is already saved.
+    static func migratedArrangement(saved: String, oldMeetingCameraID: String) -> String {
+        if !saved.isEmpty { return saved }
+        return oldMeetingCameraID == "meAndCamera2" ? CameraArrangement.sideBySide.rawValue : ""
+    }
+
+    // MARK: Words (R49.4)
+
+    /// R49.4: the line under the mode choice. In a meeting it says what the meeting sees; in Record mode (no
+    /// meeting) it says what the camera shows. `off` is the camera switched off (R45.8).
+    static func caption(mode: CameraMode, arrangement: CameraArrangement?, recordMode: Bool) -> String {
+        let lead = recordMode ? "Your camera shows " : "The meeting sees "
+        switch mode {
+        case .one: return lead + "this camera."
+        case .two:
+            switch arrangement ?? .sideBySide {
+            case .sideBySide: return lead + "both, side by side."
+            case .corner: return lead + "both, one in the corner."
+            }
+        case .auto: return lead + "the camera you\u{2019}re facing."
+        }
+    }
+
+    /// R49.1: the one line when Two falls back to One.
+    static func sentence(_ fallback: Fallback?) -> String? {
+        switch fallback {
+        case .none: return nil
+        case .secondCameraOff: return "The second camera isn\u{2019}t available, so the picture is your first camera alone."
+        }
+    }
+
+    /// A notice only when the fall back is new, never every refresh.
+    static func notice(old: Fallback?, new: Fallback?) -> String? { old == new ? nil : sentence(new) }
+
+    /// R49.1: the second camera has to be open while the picture is Two.
+    static func needsSecondCamera(_ plan: Plan) -> Bool { plan.arrangement != nil }
+
+    /// R49.1: the second camera's picture counts as gone after this long without a frame (R34.4).
+    static let staleAfter: TimeInterval = 1.5
+
+    /// R49.1: Two is drawn only while the second camera has a fresh frame; otherwise it is One.
+    static func drawsTwo(secondAge: TimeInterval?) -> Bool {
+        guard let age = secondAge else { return false }
+        return age <= staleAfter
+    }
+
+    /// The size of the picture Zoom gets when it is two cameras (R36.2 kept: 1280 x 720, Zoom sends 720p or less).
+    static let meetingSize = CGSize(width: 1280, height: 720)
+}

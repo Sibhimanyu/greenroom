@@ -73,7 +73,8 @@ enum PreviewModeRules {
         var startingShot: StartingShot
         var overlays: OverlaySettings
         /// R36.2: the meeting camera arrangement (camera boxes only) while one is chosen and works; nil is Camera 1 alone.
-        var meetingArrangement: ShotDesign? = nil
+        /// R49.1: how two cameras sit in the picture; nil is one camera.
+        var arrangement: CameraArrangement? = nil
         /// R36.3: Home is in Record mode: no meeting, so no chat or reactions marks, and the starting shot is the one a
         /// take with nobody else can use.
         var recordMode = false
@@ -99,15 +100,12 @@ enum PreviewModeRules {
     static func meeting(_ i: Inputs) -> PreviewBoard {
         let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
         var cameraTiles = [PreviewTile(role: .camera, face: cameraFace(i.camera), rect: whole, label: nil)]
-        if let design = i.meetingArrangement, design.isForMeeting {
-            // R36.2: the arrangement as the meeting gets it: Camera 1 is the live camera, Camera 2 a placeholder card
-            // (its own capture runs only while the meeting needs it).
-            cameraTiles = design.boxes.map { box in
-                let r = CGRect(x: box.rect.x, y: box.rect.y, width: box.rect.w, height: box.rect.h)
-                return box.role == .camera2
-                    ? PreviewTile(role: .placeholder, face: .card("Second camera", nil), rect: r, label: nil)
-                    : PreviewTile(role: .camera, face: cameraFace(i.camera), rect: r, label: nil)
-            }
+        if let arrangement = i.arrangement {
+            // R49.1: the picture as the meeting gets it: the first camera is the live camera, the second a placeholder
+            // card (its own capture runs only while the meeting needs it).
+            func r(_ u: UnitRect) -> CGRect { CGRect(x: u.x, y: u.y, width: u.w, height: u.h) }
+            cameraTiles = [PreviewTile(role: .camera, face: cameraFace(i.camera), rect: r(arrangement.rects.first), label: nil),
+                           PreviewTile(role: .placeholder, face: .card("Second camera", nil), rect: r(arrangement.rects.second), label: nil)]
         }
         var tiles = cameraTiles
         var screenFeed = false
@@ -163,8 +161,6 @@ enum PreviewModeRules {
             case .ownerScreen:
                 scr = i.screenReady
                 return PreviewTile(role: .screen, face: screenFace(i), rect: rect, label: nil)
-            case .camera2:
-                return PreviewTile(role: .placeholder, face: .card("Second camera", nil), rect: rect, label: nil)
             case .share:
                 return PreviewTile(role: .placeholder, face: .card("No share", "Nobody is sharing yet"), rect: rect, label: nil)
             case .person:

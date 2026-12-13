@@ -18,7 +18,6 @@ import Foundation
 final class ShotDrawing {
     /// What there is to draw from, all by reference.
     struct Inputs {
-        var stage: CVPixelBuffer?
         var sources: DirectorSources
         var people: [UInt32: PeopleFrame] = [:]
         var share: PeopleFrame?
@@ -27,6 +26,10 @@ final class ShotDrawing {
         /// R49.1: how the two cameras sit in the camera picture; nil draws the one camera.
         var arrangement: CameraArrangement?
         var layers: StageLayerFrame?
+        /// R54: the Projector's picture: the same scene with every picture of the owner's camera left out (a "My camera"
+        /// box, the camera in the corner of Me, the owner in Everyone). Whoever builds the inputs also clears
+        /// `sources.ownerCameraOn`, so boxes of the role drop out; this flag makes the rest honest (Me, name cards).
+        var hidesOwnCamera = false
         var names: [UInt32: String] = [:]
         var ownerName = "You"
         /// R21: the chat and reactions to draw on top at this moment; nil when nothing shows.
@@ -70,12 +73,50 @@ final class ShotDrawing {
 
     private func image(of source: ProgramSource, _ snap: Inputs) -> CIImage? {
         switch source {
-        case .stage: return snap.stage.map { CIImage(cvPixelBuffer: $0) }
+        case .stage: return mePicture(snap)
         case .person(let id): return snap.people[id].flatMap(converted)
         case .share: return snap.share.flatMap(converted)
-        case .ownerCamera: return cameraPicture(snap)
+        case .ownerCamera: return snap.hidesOwnCamera ? nil : cameraPicture(snap)
         case .ownerScreen: return snap.layers?.screen
         }
+    }
+
+    /// R54: "Me", drawn here like any scene (the Stage no longer draws a camera over the screen). While the owner shares:
+    /// the shared screen filling the frame, with the camera picture (R49.1, so Two cameras shows both) in the fixed
+    /// standard corner, bottom right, at `ShotStandard`'s size and rounding. Not sharing: the camera picture alone.
+    /// Neither (no camera, or the Projector leaving it out): a calm card with the owner's name, never black.
+    /// Always the program's full size times `scale`; boxes then place it like any other picture.
+    private func mePicture(_ snap: Inputs, scale: CGFloat = 1) -> CIImage? {
+        let size = CGSize(width: DirectorRules.programSize.width * scale, height: DirectorRules.programSize.height * scale)
+        let canvas = CGRect(origin: .zero, size: size)
+        let ink = CIImage(color: CIColor(red: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue,
+                                         colorSpace: sRGB)!).cropped(to: canvas)
+        let camera = snap.hidesOwnCamera ? nil : cameraPicture(snap)
+        let screen = snap.layers?.screen
+        switch MeScene.decide(sharing: screen != nil, camera: camera != nil) {
+        case .card:
+            return card(name: snap.ownerName, size: size)
+        case .cameraFull:
+            return camera.map { Self.fit($0, in: canvas).composited(over: ink) }
+        case .screenOnly, .screenWithCorner:
+            guard let screen else { return nil }
+            var out = Self.fit(screen, in: canvas).composited(over: ink)
+            if let marks = snap.layers?.marks { out = Self.fit(marks, in: Self.fittedRect(of: screen, in: canvas)).composited(over: out) }
+            guard let camera else { return out }
+            let unit = ShotStandard.cornerCamera
+            let rect = CGRect(x: unit.x * size.width, y: size.height - unit.maxY * size.height,
+                              width: unit.w * size.width, height: unit.h * size.height)
+            let radius = CGFloat(ShotStandard.radius) * min(rect.width, rect.height) / 2
+            return Self.framed(Self.fill(camera, in: rect), in: rect, scale: scale, radius: radius, border: true).composited(over: out)
+        }
+    }
+
+    /// Where `Self.fit` puts `image` inside `rect`.
+    private static func fittedRect(of image: CIImage, in rect: CGRect) -> CGRect {
+        let e = image.extent
+        guard e.width > 0, e.height > 0 else { return rect }
+        let s = min(rect.width / e.width, rect.height / e.height)
+        return CGRect(x: rect.midX - e.width * s / 2, y: rect.midY - e.height * s / 2, width: e.width * s, height: e.height * s)
     }
 
     /// R49.1: "My camera": the one camera picture. One camera (or Auto-switch, which the Stage already cuts) is the

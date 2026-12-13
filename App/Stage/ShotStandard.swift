@@ -26,6 +26,10 @@ enum ShotStandard {
     static let marginY = margin * 16.0 / 9.0
     static let gapY = gap * 16.0 / 9.0
 
+    /// R54: the one corner the camera takes over a shared screen (Me, and Share + camera): bottom right, a quarter of the
+    /// canvas wide and 16:9, inside the margin. Drawn at the standard rounding with a border.
+    static let cornerCamera = UnitRect(x: 0.725, y: 0.706, w: 0.25, h: 0.25)
+
     /// A box that touches the canvas edge is flush, so it is square and has no border (a picture meeting the edge).
     static func isFlush(_ rect: UnitRect) -> Bool {
         let e = 0.002

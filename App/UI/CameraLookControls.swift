@@ -2,10 +2,8 @@
 //  CameraLookControls.swift
 //  Greenroom
 //
-//  The camera look, in the camera piece's inspector (Settings -> Layouts): background (Normal /
-//  Blur / Image), background removal (Automatic / Green screen) and Mirror. One setting for every
-//  layout (GLOSSARY.md, "Camera look"); the shape, size and spot are per layout and live beside it.
-//  A folded group, so the inspector stays light. The Webcam tab these came from is gone (R11).
+//  The camera look's controls (R49.3, R54): the background (Normal / Blur / Image) with its pictures, and
+//  Mirror. One setting for the whole app (GLOSSARY.md, "Camera look"); there is no shape, size or spot.
 //
 import ImageIO
 import SwiftUI
@@ -14,103 +12,8 @@ import SwiftUI
 struct CameraLookModel {
     var background: Binding<CameraBackground>
     var backgroundImage: Binding<String>
-    var removal: Binding<BackgroundRemoval>
     var mirror: Binding<Bool>
     var chooseImage: () -> Void
-}
-
-/// A folded group in the inspector: a chevron, a title, a note and, while closed, a one-line
-/// summary. It opens and closes with `Collapse`, so Reduce Motion makes it instant.
-struct InspectorFold<Content: View>: View {
-    let title: String
-    var note: String?
-    var summary: String?
-    var hint: String
-    @Binding var isOpen: Bool
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                Collapse.animate { isOpen.toggle() }
-            } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "chevron.right")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .rotationEffect(.degrees(isOpen ? 90 : 0))
-                        .frame(width: 12)
-                    Text(title)
-                        .font(.callout.weight(.semibold))
-                    if let note {
-                        Text(note)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 8)
-                    if !isOpen, let summary {
-                        Text(summary)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
-            .accessibilityHint(hint)
-
-            Collapsible(hidden: !isOpen) {
-                content().padding(.top, 10)
-            }
-        }
-    }
-}
-
-/// "Camera look", folded: its one-line summary and "Same in every layout" show closed. Dependent
-/// rows fold away with the shape (the house rule), never greyed.
-struct CameraLookGroup: View {
-    let look: CameraLookModel
-    let shape: WebcamShape
-    @Binding var isOpen: Bool
-
-    var body: some View {
-        InspectorFold(title: "Camera look", note: CameraLookRules.sameInEveryLayout,
-                      summary: CameraLookRules.summary(shape: shape, backgroundName: look.background.wrappedValue.rawValue,
-                                                       removal: look.removal.wrappedValue, mirror: look.mirror.wrappedValue),
-                      hint: "The background, removal and mirror are the same in every workspace.",
-                      isOpen: $isOpen) {
-            CameraLookContent(look: look, shape: shape)
-        }
-    }
-}
-
-/// The look's controls with no fold around them: the camera inspector opens them from its own row (R35.5).
-struct CameraLookContent: View {
-    let look: CameraLookModel
-    let shape: WebcamShape
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Collapsible(hidden: !CameraLookRules.showsBackground(shape: shape)) {
-                CameraBackgroundControl(mode: look.background.animatedCollapse(), image: look.backgroundImage,
-                                        choose: look.chooseImage)
-            }
-            Collapsible(hidden: !CameraLookRules.showsRemoval(shape: shape)) {
-                GreenroomSegmented("Background", selection: look.removal,
-                                   options: [BackgroundRemoval.automatic, .greenScreen]) { option in
-                    switch option {
-                    case .automatic: Label("Remove automatically", systemImage: "wand.and.stars")
-                    case .greenScreen: Label("Green screen", systemImage: "rectangle.fill")
-                    }
-                }
-                .help("Automatic finds you in the camera and removes the rest. Green screen keys out a real green backdrop instead.")
-            }
-            Toggle(CameraLookRules.mirrorTitle, isOn: look.mirror)
-                .help(CameraLookRules.mirrorHelp)
-        }
-    }
 }
 
 /// Normal, Blur or Image behind you; with Image, the pictures to pick from.

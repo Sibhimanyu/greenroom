@@ -67,7 +67,7 @@ struct LayoutAddPanel: View {
         var available: Bool { reason == nil }
     }
 
-    /// A line under a tile that needs one (the Room screen's).
+    /// A line under a tile that needs one (the Projector's).
     private static func hint(for kind: LayoutPiece.Kind) -> String? {
         kind.isRoomScreen ? RoomScreenRules.hint : nil
     }

@@ -132,7 +132,7 @@ extension CoordinatorController {
             return
         default: break
         }
-        guard let capture = CutoutPublisher(uid: uid, slot: 0, removesBackground: false) else {
+        guard let capture = CutoutPublisher(uid: uid, slot: 0) else {
             let name = LocalDeviceResolver.cameraName(uid: uid) ?? "The second camera"
             log("Couldn\u{2019}t open \u{201C}\(name)\u{201D} as the second camera. It may be unplugged or in use by another app.")
             return

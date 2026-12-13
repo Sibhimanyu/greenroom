@@ -29,6 +29,7 @@ extension CoordinatorController {
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.noteLayerShot(shot, speaker: speaker) } }
         }
         program = made
+        RoomScreen.setProgram(made)   // R54: the Projector draws from the program while it exists
         wireChannelEvents()
         wireOverlays(to: made)
         stage.onSharedWindowClosed = { [weak self] in self?.sharedWindowClosed() }
@@ -56,6 +57,7 @@ extension CoordinatorController {
         reportWifiCameraInUse(false)
         zoomChatClient.onActiveAudio = nil
         zoomChatClient.roomEvents.onReaction = nil
+        RoomScreen.setProgram(nil)
         program?.stop()
         program = nil
         shot = .myStage

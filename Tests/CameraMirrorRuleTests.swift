@@ -24,15 +24,13 @@ final class CameraMirrorRuleTests: XCTestCase {
         XCTAssertTrue(Visibility.cameraRuns(state: .everyoneAndMe, target: .justMe))
     }
 
-    // R6.4: a mirror is opened and shown in the owner's bubble but not drawn into the picture.
-    func testAMirrorOpensTheCameraAndHasABubbleButIsNotDrawn() {
+    // R6.4: a mirror opens the camera but is not drawn into the picture.
+    func testAMirrorOpensTheCameraButIsNotDrawn() {
         var layout = StageLayout()
         layout.showsCamera = false
         layout.mirrorsCamera = true
         XCTAssertTrue(layout.opensCamera)
-        XCTAssertTrue(layout.isPresencePlaceable)
         layout.mirrorsCamera = false     // Off
         XCTAssertFalse(layout.opensCamera)
-        XCTAssertFalse(layout.isPresencePlaceable)
     }
 }

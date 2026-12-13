@@ -37,10 +37,10 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
     /// Called on the capture queue with each complete frame.
     var onFrame: ((CVPixelBuffer) -> Void)?
     /// Called just before `onFrame` with the frame's own host-clock time, for
-    /// whoever measures delivery (the Room screen, DEBUG).
+    /// whoever measures delivery (the Projector, DEBUG).
     var onFrameTime: ((CMTime) -> Void)?
     /// Frames per second asked of ScreenCaptureKit and how many it may queue. The
-    /// compositor's 30 and 4 by default; the Room screen asks for the display's
+    /// compositor's 30 and 4 by default; the Projector asks for the display's
     /// 60 and 3. Set before `start()`.
     var framesPerSecond: Int32 = 30
     var queueDepth = 4

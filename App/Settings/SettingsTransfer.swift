@@ -25,8 +25,6 @@ struct SettingsTransfer: Codable, Equatable {
     var s2sAccountID: String?
     var s2sClientID: String?
     var s2sClientSecret: String?
-    var webcamShape: String?
-    var backgroundRemoval: String?
     // Import-only: files exported before the layout creator carry these. They are
     // decoded and folded into "Your previous layout"; nothing writes them now.
     var mainAppBundleID: String?
@@ -103,13 +101,6 @@ struct SettingsTransfer: Codable, Equatable {
     /// plugged in, so an imported config degrades to off instead of cutting
     /// to a device that does not exist.
     var cameraDirector: CameraDirectorSettings?
-    /// Where the webcam sits in the composite. Dragged into place by hand,
-    /// which makes it the most annoying thing in this list to redo.
-    var bubbleWidthFraction: Double?
-    var bubbleRightInset: Double?
-    var bubbleBottomInset: Double?
-    var cutoutHeightFraction: Double?
-    var cutoutRightInset: Double?
     var cuesUseWhisper: Bool?
     /// The agent command, as JSON. Portable: it is a command line, and the
     /// Mac that imports it either has that CLI or does not.

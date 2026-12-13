@@ -301,7 +301,7 @@ struct DevicesCameraSection: View {
             pickSecond: { pictureTap($0, slot: 1, mode: mode) },
             setArrangement: { coordinator.cameraArrangement = $0 },
             look: CameraLookModel(background: $coordinator.cameraBackground, backgroundImage: $coordinator.cameraBackgroundImage,
-                                  removal: $coordinator.backgroundRemoval, mirror: $coordinator.cameraMirror,
+                                  mirror: $coordinator.cameraMirror,
                                   chooseImage: { coordinator.chooseCameraBackgroundImage() })) {
             FacingSwitchContent(enabled: settings.enabled, dwell: settings.dwellSeconds, transition: settings.transition,
                                 reading: reading, note: switchingNote, liveDetail: { liveDetail })

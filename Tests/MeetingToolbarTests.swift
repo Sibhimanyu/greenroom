@@ -516,8 +516,7 @@ final class MeetingMenuSpecTests: XCTestCase {
         XCTAssertEqual(menu[present.count].kind, .separator)
         XCTAssertEqual(menu[present.count + 1].title, "Also share a display on its own")
         let titles = menu.flatTitles
-        XCTAssertLessThan(titles.firstIndex(of: "Layout") ?? titles.firstIndex(of: "Look")!,
-                          titles.firstIndex(of: "Also share a display on its own")!)
+        XCTAssertLessThan(titles.firstIndex(of: "Stop sharing")!, titles.firstIndex(of: "Also share a display on its own")!)
         XCTAssertLessThan(titles.firstIndex(of: "Also share a display on its own")!,
                           titles.firstIndex(of: "Who can share")!)
     }

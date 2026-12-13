@@ -105,7 +105,7 @@ final class PieceInspectorRulesTests: XCTestCase {
     // R35.2
     func testTheRowsOfEachKind() {
         XCTAssertEqual(PieceInspectorRules.rows(for: .chat, slot: .main), [])
-        XCTAssertEqual(PieceInspectorRules.rows(for: .roomScreen, slot: .second), [.showMyCamera])   // R47
+        XCTAssertEqual(PieceInspectorRules.rows(for: .roomScreen, slot: .second), [])   // R47
         let meeting = LayoutPiece.Kind.meeting(fillsDisplay: false, startsHidden: false)
         XCTAssertEqual(PieceInspectorRules.rows(for: meeting, slot: .main), [.startsHidden])
         XCTAssertEqual(PieceInspectorRules.rows(for: meeting, slot: .second), [.fillDisplay, .startsHidden])

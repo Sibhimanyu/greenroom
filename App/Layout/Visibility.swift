@@ -71,7 +71,7 @@ enum Visibility {
     }
 
     static let browserReason = "The Greenroom Browser is always in the picture"
-    static let roomScreenReason = "The Room screen shows the picture; it is never in it"
+    static let roomScreenReason = "The Projector shows the recording; it is never in it"
     static let whiteboardReason = "The whiteboard is the whole picture"
     static let justMeReason = "Only your camera is shared"
     static let chosenWindowReason = "This is the shared window"
@@ -149,7 +149,7 @@ enum Visibility {
     // MARK: The capture's app exclusion
 
     /// The bundle ids the capture leaves out of a whole-display share (and so out of
-    /// recordings and the Room screen): other apps whose badge answer is off. An app
+    /// recordings and the Projector): other apps whose badge answer is off. An app
     /// with several pieces leaves only when every one of them says off. Derived from
     /// `everyoneSees` alone; other targets have no display filter, so nothing.
     static func hiddenAppIDs(pieces: [LayoutPiece], target: Target) -> Set<String> {

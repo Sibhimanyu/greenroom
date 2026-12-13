@@ -117,14 +117,7 @@ enum SettingsCatalog {
         excluded("youtubeMadeForKids", .unset, "An answer the person gives about their own videos, on their own Mac."),
 
         // The picture and the person.
-        travels("webcamShape", .string("circle")),
-        travels("backgroundRemoval", .string("automatic")),
         travels("cameraDirectorSettings", .derived("CameraDirectorSettings()"), as: "cameraDirector"),
-        travels("bubbleWidthFraction", .derived("StageLayout().widthFraction")),
-        travels("bubbleRightInset", .derived("StageLayout().rightInset")),
-        travels("bubbleBottomInset", .derived("StageLayout().bottomInset")),
-        travels("cutoutHeightFraction", .derived("StageLayout().cutoutHeightFraction")),
-        travels("cutoutRightInset", .derived("StageLayout().cutoutRightInset")),
         travels("userDisplayName", .derived("NSFullUserName()")),
         travels("shareTarget", .derived("ShareTarget()")),
         travels("screenCaptureDisplayUUID", .string("")),

@@ -97,23 +97,21 @@ final class PreviewModeRulesTests: XCTestCase {
         XCTAssertFalse(denied.needsScreenFeed)
     }
 
-    // R25.2: the outlines, the drag, the chat and the reactions are recording things, never in Meeting.
+    // R25.2: the outlines, the chat and the reactions are recording things, never in Meeting.
     func testMeetingHasNoRecordingThings() {
         var o = OverlaySettings(); o.chatOn = true
         let b = PreviewModeRules.board(.meeting, inputs(sharing: true, overlays: o))
         XCTAssertFalse(b.showsOutlines)
-        XCTAssertFalse(b.allowsCameraDrag)
         XCTAssertNil(b.overlays)
         XCTAssertFalse(b.isLiveStage)
     }
 
-    // R25.3: My stage is the live Stage picture, with the outlines and the drag as today.
+    // R25.3: My stage is the live Stage picture, with the outlines as today.
     func testRecordingMyStage() {
         let b = PreviewModeRules.board(.recording, inputs(sharing: true))
         XCTAssertTrue(b.isLiveStage)
         XCTAssertEqual(b.tiles.map(\.role), [.stage])
         XCTAssertTrue(b.showsOutlines)
-        XCTAssertTrue(b.allowsCameraDrag)
         XCTAssertTrue(b.needsStageFeed)
         XCTAssertFalse(b.needsCameraFeed)
     }
@@ -128,7 +126,6 @@ final class PreviewModeRulesTests: XCTestCase {
         XCTAssertEqual(everyone.tiles[1].face, .card("A guest", "Nobody has joined yet"))
         XCTAssertTrue(everyone.needsCameraFeed)
         XCTAssertFalse(everyone.showsOutlines)
-        XCTAssertFalse(everyone.allowsCameraDrag)
     }
 
     // R25.3: Everyone with the camera off is only the guest card (the owner has no picture to put in).

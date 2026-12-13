@@ -284,43 +284,14 @@ enum DockHintVisual {
         }
     }
 
-    /// You, in the corner, in the chosen shape.
-    @ViewBuilder static func you(_ shape: WebcamShape, size: CGFloat = 40) -> some View {
-        let tile = Brand.green.opacity(0.4)
-        switch shape {
-        case .circle:
-            Person().padding(.top, size * 0.12).frame(width: size, height: size).background(tile).clipShape(Circle())
-        case .square:
-            Person().padding(.top, size * 0.12).frame(width: size, height: size).background(tile)
-                .clipShape(RoundedRectangle(cornerRadius: 2))
-        case .roundedRectangle:
-            Person().padding(.top, size * 0.12).frame(width: size * 1.2, height: size).background(tile)
-                .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
-        case .cutout, .presenterLarge:
-            Person().frame(width: size, height: size)
-        }
-    }
-
-    /// Look: you over a slide, in the shape you picked.
-    static func look(_ shape: WebcamShape, cameraOff: Bool) -> AnyView {
-        AnyView(ZStack(alignment: .bottomTrailing) {
-            stage
-            if shape == .presenterLarge && !cameraOff {
-                // The screen shrinks into a panel, you stand beside it.
-                Slide()
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(.white.opacity(0.06)))
-                    .padding(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 76))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                Person().frame(width: 64, height: 80).padding(.trailing, 6)
-            } else {
-                Slide()
-                if !cameraOff { you(shape, size: 38).padding(9) }
-            }
-        })
+    /// You, in the corner: the one standard rounded picture (R54).
+    @ViewBuilder static func you(size: CGFloat = 40) -> some View {
+        Person().padding(.top, size * 0.12).frame(width: size * 1.2, height: size).background(Brand.green.opacity(0.4))
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.22, style: .continuous))
     }
 
     /// Share: the thing behind you, outlined as the class will see it.
-    static func share(_ kind: ShareTarget.Kind, shape: WebcamShape, cameraOff: Bool) -> AnyView {
+    static func share(_ kind: ShareTarget.Kind, cameraOff: Bool) -> AnyView {
         AnyView(ZStack(alignment: .bottomTrailing) {
             stage
             switch kind {
@@ -358,11 +329,11 @@ enum DockHintVisual {
                     .padding(10)
             case .nothing:
                 if !cameraOff {
-                    you(shape == .cutout || shape == .presenterLarge ? .roundedRectangle : shape, size: 70)
+                    you(size: 70)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            if kind != .nothing && !cameraOff { you(shape, size: 34).padding(9) }
+            if kind != .nothing && !cameraOff { you(size: 34).padding(9) }
         })
     }
 

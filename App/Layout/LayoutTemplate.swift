@@ -180,7 +180,7 @@ struct LayoutPiece: Codable, Identifiable, Equatable, Hashable {
         case app(AppPiece)
         /// One part of the meeting in its own window. Needs custom UI.
         case view(MeetingView, startsHidden: Bool)
-        /// What the meeting sees, on a screen in the room (RoomScreenWindow). Only
+        /// The Projector (R54): the recording without your camera, on a screen in the room (RoomScreenWindow). Only
         /// ever on the second display of a two-display version.
         case roomScreen
     }
@@ -188,18 +188,14 @@ struct LayoutPiece: Codable, Identifiable, Equatable, Hashable {
     var id: UUID
     var kind: Kind
     var rect: UnitRect
-    /// Room screen only (R47): the owner's own webcam is drawn on the screen in the room. Off, the
-    /// room sees what everyone sees minus the camera. On by default and for layouts saved before it.
-    var showsMyCamera = true
-
-    init(id: UUID = UUID(), kind: Kind, rect: UnitRect, showsMyCamera: Bool = true) {
+    init(id: UUID = UUID(), kind: Kind, rect: UnitRect) {
         self.id = id
         self.kind = kind
         self.rect = rect
-        self.showsMyCamera = showsMyCamera
     }
 
-    private enum CodingKeys: String, CodingKey { case id, kind, rect, showsMyCamera }
+    /// A saved piece may still carry `showsMyCamera` (the Projector never draws the camera, R54): it is ignored.
+    private enum CodingKeys: String, CodingKey { case id, kind, rect }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -207,8 +203,7 @@ struct LayoutPiece: Codable, Identifiable, Equatable, Hashable {
         let kind = try c.decode(Kind.self, forKey: .kind)
         self.init(id: (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID(),
                   kind: kind,
-                  rect: (try? c.decodeIfPresent(UnitRect.self, forKey: .rect)) ?? .full,
-                  showsMyCamera: (try? c.decodeIfPresent(Bool.self, forKey: .showsMyCamera)) ?? true)
+                  rect: (try? c.decodeIfPresent(UnitRect.self, forKey: .rect)) ?? .full)
     }
 }
 

@@ -46,8 +46,8 @@ final class RoomScreenTests: XCTestCase {
         let cells = LayoutGeometry.defaultCells(for: room)
         XCTAssertEqual(cells.cols, LayoutGeometry.divisions)
         XCTAssertEqual(cells.rows, LayoutGeometry.divisions)
-        XCTAssertEqual(RoomScreenRules.title, "Room screen")
-        XCTAssertEqual(RoomScreenRules.hint, "What the meeting sees, for a screen in the room")
+        XCTAssertEqual(RoomScreenRules.title, "Projector")
+        XCTAssertEqual(RoomScreenRules.hint, "The recording, without your camera, for a screen in the room")
     }
 
     // MARK: canAdd
@@ -83,7 +83,7 @@ final class RoomScreenTests: XCTestCase {
     // R31.4: with a second display the reason is where the Room screen goes, not "add a second display".
     func testMainWithASecondDisplayTellsWhereTheRoomScreenGoes() {
         XCTAssertEqual(RoomScreenRules.blockReason(slot: .main, existing: [], hasSecondDisplay: true),
-                       "The Room screen goes on the second display")
+                       "The Projector goes on the second display")
     }
 
     // MARK: Placement
@@ -107,52 +107,59 @@ final class RoomScreenTests: XCTestCase {
         XCTAssertNil(LayoutResolver.resolve(t, screens: [main, second], primaryHeight: 875).roomScreen)
     }
 
-    // MARK: Source
+    // MARK: What the Projector shows (R54)
 
-    func testSourceFollowsTheCompositor() {
-        XCTAssertEqual(RoomScreenRules.source(compositorRunning: true), .compositor)
-        XCTAssertEqual(RoomScreenRules.source(compositorRunning: false), .ownDisplay)
+    func testThePictureIsPlaceholderWithoutAProgramAndLiveWithOne() {
+        XCTAssertEqual(RoomScreenRules.picture(windowOpen: true, hidden: false, programExists: false), .placeholder)
+        XCTAssertEqual(RoomScreenRules.picture(windowOpen: true, hidden: false, programExists: true), .live)
+        XCTAssertEqual(RoomScreenRules.picture(windowOpen: false, hidden: false, programExists: true), .none)
+        XCTAssertEqual(RoomScreenRules.picture(windowOpen: true, hidden: true, programExists: true), .none)
     }
 
-    // MARK: Show my camera (R47)
-
-    func testShowMyCameraIsOnByDefaultAndForOldLayouts() throws {
-        XCTAssertTrue(piece(room).showsMyCamera)
-        let old = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","kind":{"type":"roomScreen"},"rect":{"x":0,"y":0,"w":1,"h":1}}"#
-        XCTAssertTrue(try JSONDecoder().decode(LayoutPiece.self, from: Data(old.utf8)).showsMyCamera)
+    // R54.x: Start and Stop. The picture depends on two explicit moments only (the window placed, the program made
+    // and let go), so walking the sequence never shows anything but placeholder -> live -> placeholder.
+    func testStartAndStopNeverFlash() {
+        var seen: [RoomScreenRules.Picture] = []
+        func step(open: Bool, program: Bool) { seen.append(RoomScreenRules.picture(windowOpen: open, hidden: false, programExists: program)) }
+        step(open: false, program: false)   // before Start
+        step(open: true, program: false)    // Start places the window
+        step(open: true, program: true)     // the program is made
+        step(open: true, program: true)
+        step(open: true, program: false)    // Stop lets the program go
+        step(open: false, program: false)   // the layout closes it
+        XCTAssertEqual(seen, [.none, .placeholder, .live, .live, .placeholder, .none])
     }
 
-    func testShowMyCameraOffIsSaved() throws {
-        var p = piece(room)
-        p.showsMyCamera = false
-        let back = try JSONDecoder().decode(LayoutPiece.self, from: JSONEncoder().encode(p))
-        XCTAssertFalse(back.showsMyCamera)
-        XCTAssertEqual(back, p)
+    // R54: the camera never reaches the Projector; the screen and the other people stay.
+    func testTheProjectorsSourcesLeaveTheOwnCameraOut() {
+        let all = DirectorSources(people: [3], ownerCameraOn: true, ownerScreenOn: true, camera2On: true)
+        let out = all.withoutOwnCamera
+        XCTAssertFalse(out.ownerCameraOn)
+        XCTAssertFalse(out.camera2On)
+        XCTAssertTrue(out.ownerScreenOn)
+        XCTAssertEqual(out.people, [3])
     }
 
-    func testCameraOffTakesTheCameralessPicture() {
-        XCTAssertEqual(RoomScreenRules.source(compositorRunning: true, showsMyCamera: false), .compositorWithoutCamera)
-        XCTAssertEqual(RoomScreenRules.source(compositorRunning: true, showsMyCamera: true), .compositor)
-        // Its own capture never has the camera: the bubble is a Greenroom window, left out with the app.
-        XCTAssertEqual(RoomScreenRules.source(compositorRunning: false, showsMyCamera: false), .ownDisplay)
+    // R54: what Me draws, in every state.
+    func testMeScene() {
+        XCTAssertEqual(MeScene.decide(sharing: true, camera: true), .screenWithCorner)
+        XCTAssertEqual(MeScene.decide(sharing: true, camera: false), .screenOnly)
+        XCTAssertEqual(MeScene.decide(sharing: false, camera: true), .cameraFull)
+        XCTAssertEqual(MeScene.decide(sharing: false, camera: false), .card)
+        // The Projector: no camera, so Me is the screen alone while sharing and the card otherwise.
+        XCTAssertEqual(MeScene.decide(sharing: true, camera: false), .screenOnly)
     }
 
-    func testShowMyCameraWords() {
-        XCTAssertEqual(RoomScreenRules.showMyCameraLabel, "Show my camera")
-        let tip = RoomScreenRules.showMyCameraTip
-        XCTAssertFalse(tip.isEmpty)
-        XCTAssertFalse(tip.lowercased().contains("class"))
+    func testTheOldShowMyCameraKeyIsIgnored() throws {
+        let old = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","kind":{"type":"roomScreen"},"rect":{"x":0,"y":0,"w":1,"h":1},"showsMyCamera":false}"#
+        let p = try JSONDecoder().decode(LayoutPiece.self, from: Data(old.utf8))
+        XCTAssertTrue(p.kind.isRoomScreen)
+        XCTAssertFalse(try XCTUnwrap(String(data: JSONEncoder().encode(p), encoding: .utf8)).contains("showsMyCamera"))
     }
 
-    func testCaptureDisplayNeverTheRoomDisplay() {
-        XCTAssertEqual(RoomScreenRules.captureDisplay(preferred: "A", roomDisplay: "B", main: "M"), "A")
-        XCTAssertEqual(RoomScreenRules.captureDisplay(preferred: "B", roomDisplay: "B", main: "M"), "M")
-        XCTAssertEqual(RoomScreenRules.captureDisplay(preferred: "", roomDisplay: "B", main: "M"), "M")
-    }
-
-    func testStreamSizeIsTheRoomDisplaysPixels() {
-        XCTAssertEqual(RoomScreenRules.streamSize(roomPoints: CGSize(width: 1920, height: 1080), scale: 2),
-                       CGSize(width: 3840, height: 2160))
+    func testTheWordsAreProjector() {
+        XCTAssertEqual(RoomScreenRules.title, "Projector")
+        XCTAssertEqual(RoomScreenRules.hint, "The recording, without your camera, for a screen in the room")
     }
 
     func testTheLayoutsHideNeverHidesTheRoomScreen() {

@@ -3,22 +3,14 @@ import XCTest
 /// MeetingSetup through its one change call and its events (docs/specs/meeting-setup.md).
 final class MeetingSetupTests: XCTestCase {
 
-    private func piece(_ shape: WebcamShape, width: Double = 0.24) -> LayoutCamera {
-        var c = LayoutCamera()
-        c.shape = shape
-        c.widthFraction = width
-        return c
-    }
-
     private func share(_ kind: ShareTarget.Kind) -> ShareTarget {
         var s = ShareTarget()
         s.kind = kind
         return s
     }
 
-    private func values(_ state: CameraState = .everyoneAndMe, _ shape: WebcamShape = .circle,
-                        _ kind: ShareTarget.Kind = .display) -> MeetingSetup.Values {
-        MeetingSetup.Values(cameraState: state, cameraPiece: piece(shape), share: share(kind))
+    private func values(_ state: CameraState = .everyoneAndMe, _ kind: ShareTarget.Kind = .display) -> MeetingSetup.Values {
+        MeetingSetup.Values(cameraState: state, share: share(kind))
     }
 
     private func setup() -> MeetingSetup { MeetingSetup(saved: values()) }
@@ -38,10 +30,8 @@ final class MeetingSetupTests: XCTestCase {
         s.change(.share(share(.nothing)), meetingLive: true)
         XCTAssertEqual(s.cameraState, .onlyMe)
         XCTAssertEqual(s.share, share(.nothing))
-        XCTAssertEqual(s.cameraPiece, piece(.circle), "untouched setting still reads the saved value")
         XCTAssertTrue(s.isForThisMeeting(.cameraState))
         XCTAssertTrue(s.isForThisMeeting(.share))
-        XCTAssertFalse(s.isForThisMeeting(.cameraPiece))
     }
 
     // Spec: meeting-setup R2.2
@@ -55,7 +45,7 @@ final class MeetingSetupTests: XCTestCase {
 
     // Spec: meeting-setup R3.1
     func testBeforeAMeetingAChangeIsSavedAndNoChangeExists() {
-        for change: MeetingSetup.Change in [.cameraState(.off), .cameraPiece(piece(.cutout)), .share(share(.window))] {
+        for change: MeetingSetup.Change in [.cameraState(.off), .share(share(.window))] {
             var s = setup()
             let effect = s.change(change, meetingLive: false)
             XCTAssertEqual(effect.saved, [change.setting])
@@ -63,11 +53,9 @@ final class MeetingSetupTests: XCTestCase {
             XCTAssertFalse(s.isForThisMeeting(change.setting))
         }
         var s = setup()
-        s.change(.cameraPiece(piece(.cutout)), meetingLive: false)
         s.change(.cameraState(.onlyEveryone), meetingLive: false)
         s.change(.share(share(.window)), meetingLive: false)
-        XCTAssertEqual(s.saved, values(.onlyEveryone, .cutout, .window))
-        XCTAssertEqual(s.cameraPiece, piece(.cutout))
+        XCTAssertEqual(s.saved, values(.onlyEveryone, .window))
     }
 
     // Spec: meeting-setup R2.3
@@ -80,7 +68,7 @@ final class MeetingSetupTests: XCTestCase {
 
     // Spec: meeting-setup R4.1
     func testALiveChangeIsForThisMeetingAndLeavesSavedAlone() {
-        for change: MeetingSetup.Change in [.cameraState(.off), .cameraPiece(piece(.cutout)), .share(share(.window))] {
+        for change: MeetingSetup.Change in [.cameraState(.off), .share(share(.window))] {
             var s = setup()
             let effect = s.change(change, meetingLive: true)
             XCTAssertEqual(effect.saved, [])
@@ -103,13 +91,13 @@ final class MeetingSetupTests: XCTestCase {
     // Spec: meeting-setup R4.2
     func testLayoutsEditWhileLiveDoesNotOverrideAForThisMeetingChange() {
         var s = setup()
-        s.change(.cameraPiece(piece(.cutout)), meetingLive: true)
-        let effect = s.savedEdit(.cameraPiece(piece(.square)), meetingLive: true)
-        XCTAssertEqual(effect.saved, [.cameraPiece])
+        s.change(.share(share(.nothing)), meetingLive: true)
+        let effect = s.savedEdit(.share(share(.window)), meetingLive: true)
+        XCTAssertEqual(effect.saved, [.share])
         XCTAssertEqual(effect.inUse, [])
-        XCTAssertEqual(s.saved.cameraPiece, piece(.square))
-        XCTAssertEqual(s.cameraPiece, piece(.cutout))
-        XCTAssertTrue(s.isForThisMeeting(.cameraPiece))
+        XCTAssertEqual(s.saved.share, share(.window))
+        XCTAssertEqual(s.share, share(.nothing))
+        XCTAssertTrue(s.isForThisMeeting(.share))
     }
 
     // Spec: meeting-setup R4.2
@@ -125,14 +113,12 @@ final class MeetingSetupTests: XCTestCase {
         for event: MeetingSetup.Event in [.start, .snapBack, .meetingEnded] {
             var s = setup()
             s.change(.cameraState(.onlyMe), meetingLive: true)
-            s.change(.cameraPiece(piece(.cutout)), meetingLive: true)
             s.change(.share(share(.nothing)), meetingLive: true)
             let effect = s.apply(event)
             XCTAssertEqual(effect.saved, [])
-            XCTAssertEqual(effect.inUse, [.cameraState, .cameraPiece, .share])
+            XCTAssertEqual(effect.inUse, [.cameraState, .share])
             XCTAssertEqual(s.saved, values())
             XCTAssertEqual(s.cameraState, .everyoneAndMe)
-            XCTAssertEqual(s.cameraPiece, piece(.circle))
             XCTAssertEqual(s.share, share(.display))
             for setting in MeetingSetup.Setting.allCases { XCTAssertFalse(s.isForThisMeeting(setting)) }
         }
@@ -147,12 +133,12 @@ final class MeetingSetupTests: XCTestCase {
     // Spec: meeting-setup R4.4
     func testKeepSavesTheChangeAndClearsIt() {
         var s = setup()
-        s.change(.cameraPiece(piece(.cutout)), meetingLive: true)
-        let effect = s.apply(.keep(.cameraPiece))
-        XCTAssertEqual(effect, MeetingSetup.Effect(saved: [.cameraPiece], inUse: []))
-        XCTAssertEqual(s.saved.cameraPiece, piece(.cutout))
-        XCTAssertEqual(s.cameraPiece, piece(.cutout))
-        XCTAssertFalse(s.isForThisMeeting(.cameraPiece))
+        s.change(.share(share(.window)), meetingLive: true)
+        let effect = s.apply(.keep(.share))
+        XCTAssertEqual(effect, MeetingSetup.Effect(saved: [.share], inUse: []))
+        XCTAssertEqual(s.saved.share, share(.window))
+        XCTAssertEqual(s.share, share(.window))
+        XCTAssertFalse(s.isForThisMeeting(.share))
     }
 
     // Spec: meeting-setup R4.4

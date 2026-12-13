@@ -53,10 +53,8 @@ struct PreviewBoard: Equatable {
     /// The board is the live Stage picture filling the card (My stage), not a drawn 16:9 board.
     var isLiveStage: Bool
     var overlays: PreviewOverlayMarks?
-    /// Home's workspace outlines on the screen in the picture, and dragging the camera in it (both are
-    /// about the Stage picture, so only on My stage in Recording).
+    /// Home's workspace outlines on the screen in the picture (about the Stage picture, so only on My stage in Recording).
     var showsOutlines: Bool
-    var allowsCameraDrag: Bool
     /// Which live pictures the board needs, so the others are never drawn (CPU).
     var needsCameraFeed: Bool
     var needsScreenFeed: Bool
@@ -121,7 +119,7 @@ enum PreviewModeRules {
             }
             screenFeed = i.screenReady
         }
-        return PreviewBoard(tiles: tiles, isLiveStage: false, overlays: nil, showsOutlines: false, allowsCameraDrag: false,
+        return PreviewBoard(tiles: tiles, isLiveStage: false, overlays: nil, showsOutlines: false, 
                             needsCameraFeed: i.camera == .live, needsScreenFeed: screenFeed, needsStageFeed: false)
     }
 
@@ -140,7 +138,7 @@ enum PreviewModeRules {
             : PreviewOverlayMarks(chat: i.overlays.chatOn, reactions: i.overlays.reactionsOn)
         if i.startingShot == .myStage {
             return PreviewBoard(tiles: [PreviewTile(role: .stage, face: .picture, rect: CGRect(x: 0, y: 0, width: 1, height: 1), label: nil)],
-                                isLiveStage: true, overlays: marks, showsOutlines: true, allowsCameraDrag: true,
+                                isLiveStage: true, overlays: marks, showsOutlines: true, 
                                 needsCameraFeed: false, needsScreenFeed: false, needsStageFeed: true)
         }
         // The real director layout, with one placeholder guest standing in for people who have not joined.
@@ -168,7 +166,7 @@ enum PreviewModeRules {
                 return PreviewTile(role: .placeholder, face: .card(title, "Nobody has joined yet"), rect: rect, label: nil)
             }
         }
-        return PreviewBoard(tiles: tiles, isLiveStage: false, overlays: marks, showsOutlines: false, allowsCameraDrag: false,
+        return PreviewBoard(tiles: tiles, isLiveStage: false, overlays: marks, showsOutlines: false, 
                             needsCameraFeed: cam, needsScreenFeed: scr, needsStageFeed: stage)
     }
 

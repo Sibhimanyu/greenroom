@@ -17,8 +17,6 @@ extension CoordinatorController {
             s2sAccountID: s2sAccountID,
             s2sClientID: s2sClientID,
             s2sClientSecret: s2sClientSecret,
-            webcamShape: webcamShape.rawValue,
-            backgroundRemoval: look.exportedRemoval,
             browserRestoresTabs: browserRestoresTabs,
             browserSearchSuggestions: browserSearchSuggestions,
             prompterEnabled: cuesEnabled,
@@ -50,11 +48,6 @@ extension CoordinatorController {
             shortcutBindings: ShortcutStore.shared.bindings,
             userDisplayName: userDisplayName,
             cameraDirector: cameraDirectorSettings,
-            bubbleWidthFraction: bubbleWidthFraction,
-            bubbleRightInset: bubbleRightInset,
-            bubbleBottomInset: bubbleBottomInset,
-            cutoutHeightFraction: cutoutHeightFraction,
-            cutoutRightInset: cutoutRightInset,
             cuesUseWhisper: cuesUseWhisper,
             screenroomAgent: Self.jsonString(forKey: ScreenroomAgentSettings.key),
             screenroomRubric: Self.jsonString(forKey: "screenroomDefaultRubric"),
@@ -167,7 +160,7 @@ extension CoordinatorController {
             settings.save()
         }
         // The camera look (camera-look R4): the module applies what is present and known, the picture with the mode.
-        look = look.importing(removal: transfer.backgroundRemoval, background: transfer.cameraBackground,
+        look = look.importing(background: transfer.cameraBackground,
                               picture: transfer.cameraBackgroundImage)
         if let value = transfer.className { className = value }
         if let value = transfer.meetingMode, let mode = MeetingMode(rawValue: value) { meetingMode = mode }
@@ -217,7 +210,7 @@ extension CoordinatorController {
 }
 
 extension CoordinatorController {
-    /// A settings file's camera state, camera shape, spot, size and share: SAVED edits, one change each, never for
+    /// A settings file's camera state and share: SAVED edits, one change each, never for
     /// this meeting (an import during a live session must not become a for-this-meeting change). Keys the file omits
     /// keep what this Mac has.
     fileprivate func importOldCameraSetup(from transfer: SettingsTransfer) {
@@ -227,8 +220,6 @@ extension CoordinatorController {
                 fallback: savedCameraState)
             if state != savedCameraState { savedEditSetup(.cameraState(state)) }
         }
-        let piece = SettingsImportRules.applyingOldCameraPiece(to: meetingSetup.saved.cameraPiece, from: transfer)
-        if piece != meetingSetup.saved.cameraPiece { savedEditSetup(.cameraPiece(piece)) }
         if let value = transfer.shareTarget { savedEditSetup(.share(value)) }
     }
 }

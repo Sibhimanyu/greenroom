@@ -24,8 +24,6 @@ final class SourceScanTests: XCTestCase {
     func testNoRawRGBColoursInUI() throws {
         let rule = try NSRegularExpression(pattern: #"(?<![A-Za-z])(NS)?Color\((red|calibratedRed):"#)
         let allowed: [Allowance] = [
-            Allowance("App/UI/WebcamShapePreview.swift", "chromaGreen = Color(red:",
-                      "a chroma-key green screen in the sketch; DESIGN.md names it apart from the brand"),
             Allowance("App/UI/PreviewModeViews.swift", "Color(red: StageFrame.ink.red",
                       "bridges the --ink token (StageFrame.ink) into SwiftUI; no raw value"),
         ]
@@ -56,8 +54,7 @@ final class SourceScanTests: XCTestCase {
 
     // MARK: Rule 3: one place sets sharingType
 
-    /// What other apps' recorders see is decided by PresenceRecorderRules and
-    /// applied in one file. Nothing else assigns `sharingType`.
+    /// Nothing assigns `sharingType` (the camera bubble was the one window that did, R54).
     /// Client secrets never go into the public repo (GitHub push protection blocked 1.10.5's
     /// first push, 2026-11-26). The Google desktop secret comes from ~/.greenroom-google-oauth-secret
     /// at build time into Contents/Resources/GoogleOAuth.plist (project.yml).
@@ -77,11 +74,8 @@ final class SourceScanTests: XCTestCase {
 
     func testSharingTypeIsAssignedInOneFile() throws {
         let rule = try NSRegularExpression(pattern: #"\.sharingType\s*=(?!=)"#)
-        let allowed: [Allowance] = [
-            Allowance("App/UI/RecorderVisibility.swift", "window.sharingType = wanted",
-                      "the one file that applies PresenceRecorderRules to a window"),
-        ]
-        try check(under: "App", rule: rule, allowed: allowed, what: "sharingType assigned outside RecorderVisibility.swift") { $0.codeLines }
+        // R54: nothing assigns it any more (the camera bubble was the one window that did).
+        try check(under: "App", rule: rule, allowed: [], what: "sharingType assigned") { $0.codeLines }
     }
 
     // MARK: Rule 4: exact rect equality in App/Layout

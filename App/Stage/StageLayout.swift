@@ -2,22 +2,25 @@
 //  StageLayout.swift
 //  Greenroom
 //
-//  What the compositor is told to draw, with the shipped defaults.
+//  What the compositor is told to draw. The live Stage no longer has a camera bubble to place (R54): the
+//  placement and shape below are the one standard corner look (`ShotStandard.cornerCamera`, rounded), kept as
+//  data because the Editor recomposes old recordings' layers through the same renderer (their own shape and
+//  placement come from the recording's layer timeline).
 //
 import CoreGraphics
 import Foundation
 
 struct StageLayout: Equatable {
-    var widthFraction: Double = 0.24
-    var rightInset: Double = 0.045
-    var bottomInset: Double = 0.06
+    var widthFraction: Double = 0.25
+    var rightInset: Double = 0.025
+    var bottomInset: Double = 0.044
     var cutoutHeightFraction: Double = 0.5
     var cutoutRightInset: Double = 0.02
-    var shape: WebcamShape = .circle
+    var shape: WebcamShape = .roundedRectangle
     /// Shared content on, camera on. Both on is shared content with you in it. Content off is a talking head; camera off is the shared content alone.
     var showsContent = true
     var showsCamera = true
-    /// Only me: the camera is open for the owner's bubble but is not drawn into the picture
+    /// Only me: the camera is open but is not drawn into the picture
     /// (`Visibility.cameraMirrorOnly`). Never set with `showsCamera`.
     var mirrorsCamera = false
 
@@ -35,16 +38,4 @@ extension StageLayout {
                     cutoutHeightFraction: cutoutHeightFraction, cutoutRightInset: cutoutRightInset,
                     isCutout: cameraShape == .cutout)
     }
-
-    mutating func apply(_ box: PresenceBox) {
-        widthFraction = box.widthFraction
-        rightInset = box.rightInset
-        bottomInset = box.bottomInset
-        cutoutHeightFraction = box.cutoutHeightFraction
-        cutoutRightInset = box.cutoutRightInset
-    }
-
-    /// The look has a box the presenter can move. Presenter and the full-frame
-    /// talking head have a fixed picture, so nothing is placed.
-    var isPresencePlaceable: Bool { showsContent && opensCamera && cameraShape != .presenterLarge }
 }

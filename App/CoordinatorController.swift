@@ -945,14 +945,14 @@ final class CoordinatorController: ObservableObject {
 
     // MARK: Meeting setup (docs/specs/meeting-setup.md)
 
-    /// The one owner of the camera state, camera piece and what's shared: each one's saved value and any
-    /// for-this-meeting change (App/Layout/MeetingSetup.swift). The only stored copy: `cameraState`,
-    /// `webcamShape`, the bubble fractions and `shareTarget` below are reads from it (their setters are
+    /// The one owner of the camera state and what's shared: each one's saved value and any
+    /// for-this-meeting change (App/Layout/MeetingSetup.swift). The only stored copy: `cameraState`
+    /// and `shareTarget` below are reads from it (their setters are
     /// `changeSetup`, the Home / bar / menu door), and `MeetingSetupStore` is the saved value it writes back
     /// to. No workspace carries any of them (layouts-builder R50). Published so views refresh; written only
     /// by `changeSetup`, `savedEditSetup` and `applySetupEvent`.
     @Published private(set) var meetingSetup = MeetingSetup(
-        saved: .init(cameraState: .everyoneAndMe, cameraPiece: LayoutCamera(), share: ShareTarget()))
+        saved: .init(cameraState: .everyoneAndMe, share: ShareTarget()))
 
     /// A meeting or a Record session is up (starting, live or between takes): a change from Home, the
     /// bar, the toolbar or the present menu is then for this meeting (R4.1). `SessionPhase.isSessionUp`
@@ -964,7 +964,7 @@ final class CoordinatorController: ObservableObject {
     private var setupFallback: MeetingSetup.Values {
         .init(cameraState: CameraState.migrated(noCamera: CameraDirectorSettings.load().noCamera,
                                                 shownOnMyScreen: SavedSettings.cameraShownOnMyScreen.stored(in: defaults)).simplified,
-              cameraPiece: .global(from: defaults), share: LayoutCamera.globalShare(from: defaults))
+              share: LayoutCamera.globalShare(from: defaults))
     }
 
     /// The camera state in use: the for-this-meeting one if there is one, else the saved one.
@@ -1025,7 +1025,6 @@ final class CoordinatorController: ObservableObject {
             ownerStoppedVideoThisMeeting = false
             autoStartedVideoThisMeeting = false
         }
-        presenceBubbleHidden = PresenceVisibility.bubbleStartsHidden(state: cameraState)
     }
 
     /// Home's one quiet line under a control: where that setting's value lives (R3.2, R4.3).
@@ -1057,14 +1056,6 @@ final class CoordinatorController: ObservableObject {
             applyShareNothingSurface(old: old, new: new)
             shareChangedForChannels(old: old, new: new)
         }
-        if effect.inUse.contains(.cameraPiece) {
-            let old = before.cameraPiece, new = meetingSetup.cameraPiece
-            if old.shape != new.shape {
-                requestShapeApply()
-            } else {
-                stage?.updatePlacement(stageLayout)
-            }
-        }
         if effect.inUse.contains(.cameraState) {
             applyCameraStateLive()
             syncVideoToCameraState()   // R30.1: Off asks Zoom for a real video stop, On starts it again
@@ -1082,7 +1073,6 @@ final class CoordinatorController: ObservableObject {
     /// Puts the camera state in use on the stage and the bubble: whether everyone sees
     /// the camera (`cameraIsOff`) and whether it shows on this screen.
     func applyCameraStateLive() {
-        presenceBubbleHidden = PresenceVisibility.bubbleStartsHidden(state: cameraState)
         if stage != nil, sceneInUse || isRunning {
             if cameraRuns {
                 stageCameraUIDs = sceneCameraUIDs(limit: sessionCameraUIDs(cameraDirectorSettings).count > 1 ? nil : 1)
@@ -1091,7 +1081,6 @@ final class CoordinatorController: ObservableObject {
         } else {
             previewCamerasChanged()
         }
-        refreshPresenceBubble()
     }
     @Published var hideSelfView: Bool {
         didSet {
@@ -1160,63 +1149,11 @@ final class CoordinatorController: ObservableObject {
 
     // MARK: Defaults - persisted so Start reproduces the whole setup every time
 
-    /// Where the webcam bubble sits and how big it is, as fractions of the
-    /// canvas so it survives a resolution change.
-    ///
-    /// Clamped on the way in: a bubble placed off-canvas, or a bubble nobody can see, is indistinguishable
-    /// from a camera that stopped working.
-    var bubbleWidthFraction: Double {
-        get { meetingSetup.cameraPiece.widthFraction }
-        set { changePiece { $0.widthFraction = min(max(newValue, 0.08), 0.6) } }
-    }
-    var bubbleRightInset: Double {
-        get { meetingSetup.cameraPiece.rightInset }
-        set { changePiece { $0.rightInset = min(max(newValue, 0), 0.9) } }
-    }
-    var bubbleBottomInset: Double {
-        get { meetingSetup.cameraPiece.bottomInset }
-        set { changePiece { $0.bottomInset = min(max(newValue, 0), 0.9) } }
-    }
-
-    /// Cutout's height, as a fraction of canvas height. Floored well above zero:
-    /// the frame being too small was one of the two problems that made cutout
-    /// stop reusing the bubble box, because a raised hand left the frame and
-    /// clipped visibly.
-    var cutoutHeightFraction: Double {
-        get { meetingSetup.cameraPiece.cutoutHeightFraction }
-        set { changePiece { $0.cutoutHeightFraction = min(max(newValue, 0.3), 1.0) } }
-    }
-    /// Cutout's distance from the right edge, as a fraction of canvas width.
-    /// Allowed all the way across so the person can stand on the left when the
-    /// shared content lives on the right.
-    var cutoutRightInset: Double {
-        get { meetingSetup.cameraPiece.cutoutRightInset }
-        set { changePiece { $0.cutoutRightInset = min(max(newValue, 0), 0.95) } }
-    }
-
-    /// A drag's box taken onto the camera piece in use (only the dragged shape's numbers change).
-    func changeCameraPiece(placing box: PresenceBox) {
-        changeSetup(.cameraPiece(meetingSetup.cameraPiece.placing(box)))
-    }
-    /// One edit of the camera piece, through the module (Home, the bubble, shortcuts: R3.1, R4.1).
-    private func changePiece(_ edit: (inout LayoutCamera) -> Void) {
-        var piece = meetingSetup.cameraPiece
-        edit(&piece)
-        changeSetup(.cameraPiece(piece))
-    }
-
-    /// Every number plus the shape, as the compositor wants it.
+    /// What the compositor is told: the camera has no placement of its own (R54), so only what is shown.
     var stageLayout: StageLayout {
-        StageLayout(widthFraction: bubbleWidthFraction,
-                    rightInset: bubbleRightInset,
-                    bottomInset: bubbleBottomInset,
-                    cutoutHeightFraction: cutoutHeightFraction,
-                    cutoutRightInset: cutoutRightInset,
-                    shape: webcamShape,
-                    // The whiteboard is content too (a page behind the camera).
+        StageLayout(// The whiteboard is content too (a page behind the camera).
                     showsContent: !shareTarget.sharesNothing,
                     showsCamera: !cameraIsOff,
-                    // Only me: open for the bubble, not drawn for everyone (R6.4).
                     mirrorsCamera: cameraIsMirrorOnly)
     }
 
@@ -1267,16 +1204,7 @@ final class CoordinatorController: ObservableObject {
         }
     }
 
-    /// Automatic (no green screen) or a real green screen, for Cutout and
-    /// Presenter. Takes effect when the cameras are next opened: at Start, or
-    /// straight away in the Settings preview.
-    var backgroundRemoval: BackgroundRemoval {
-        get { look.removal }
-        set { look.removal = newValue }
-    }
-
-    /// Blur or a picture behind you, for the bubble shapes (Settings ->
-    /// Webcam). Applies live, like the shape.
+    /// Blur or a picture behind you (Settings -> Devices -> Camera). Applies live.
     var cameraBackground: CameraBackground {
         get { look.background }
         set { look.background = newValue }
@@ -1288,7 +1216,7 @@ final class CoordinatorController: ObservableObject {
         set { look.backgroundImage = newValue }
     }
 
-    /// Mirror my camera: flips only the owner's bubble on their screen (`CameraLookRules.mirrorsBubble`).
+    /// Mirror my camera: flips only the owner's own view of it .
     var cameraMirror: Bool {
         get { look.mirror }
         set { look.mirror = newValue }
@@ -1372,35 +1300,6 @@ final class CoordinatorController: ObservableObject {
         requestShapeApply()
     }
 
-    /// Whether the ACTIVE shape is still where it shipped, so Reset can be
-    /// disabled rather than offered as a no-op. Shape-aware: resetting a bubble
-    /// you cannot see while looking at a cutout would be a confusing button.
-    var bubbleIsAtDefault: Bool {
-        let shipped = StageLayout()
-        if webcamShape == .cutout {
-            return abs(cutoutHeightFraction - shipped.cutoutHeightFraction) < 0.001
-                && abs(cutoutRightInset - shipped.cutoutRightInset) < 0.001
-        }
-        return abs(bubbleWidthFraction - shipped.widthFraction) < 0.001
-            && abs(bubbleRightInset - shipped.rightInset) < 0.001
-            && abs(bubbleBottomInset - shipped.bottomInset) < 0.001
-    }
-
-    /// Back to the values the app shipped with, for the shape on screen.
-    func resetBubbleLayout() {
-        changeSetup(.cameraPiece(CameraPlacementRules.reset(meetingSetup.cameraPiece)))
-    }
-
-    /// The camera piece in use now (a for-this-meeting change included). Set: one change through the setup.
-    var currentCameraPiece: LayoutCamera {
-        get { meetingSetup.cameraPiece }
-        set { changeSetup(.cameraPiece(newValue)) }
-    }
-
-    var webcamShape: WebcamShape {
-        get { meetingSetup.cameraPiece.shape }
-        set { changePiece { $0.shape = newValue } }
-    }
     /// The layout library (Settings -> Layout): named templates, and which one a
     /// class start uses (nil = None). Saved as one JSON blob under `layoutLibrary`.
     ///
@@ -1793,7 +1692,6 @@ final class CoordinatorController: ObservableObject {
             Self.shared = self
             installStopVideoHooks()
             observeDisplays()
-            startPresenceBubble()
         }
         look = CameraLook.load(from: defaults)
         micDeviceUID = SavedSettings.micDeviceUID.load(from: defaults)
@@ -1813,11 +1711,11 @@ final class CoordinatorController: ObservableObject {
         let fallbackSetup = MeetingSetup.Values(
             cameraState: CameraState.migrated(noCamera: CameraDirectorSettings.load().noCamera,
                                               shownOnMyScreen: SavedSettings.cameraShownOnMyScreen.stored(in: defaults)).simplified,
-            cameraPiece: .global(from: defaults),
             share: FreshInstallDefaults.share(cameraAvailable: !LocalDeviceResolver.availableCameras().isEmpty))
         let launchSetup = LaunchDefaults.applying(to: MeetingSetupStore.load(from: defaults, fallback: fallbackSetup),
                                                   cameraAvailable: !LocalDeviceResolver.availableCameras().isEmpty)
         MeetingSetupStore.save(launchSetup, settings: Set(MeetingSetup.Setting.allCases), to: defaults)
+        MeetingSetupStore.dropOldBubbleKeys(from: defaults)   // R54: the camera bubble's saved shape and spot are gone
         let initialSetup = MeetingSetup(saved: launchSetup)
         meetingSetup = initialSetup
         className = SavedSettings.className.load(from: defaults)
@@ -1908,7 +1806,6 @@ final class CoordinatorController: ObservableObject {
         hideSelfView = SavedSettings.hideSelfView.load(from: defaults)
         let shownOnMyScreen = SavedSettings.cameraShownOnMyScreen.load(from: defaults)
         cameraShownOnMyScreen = shownOnMyScreen
-        presenceBubbleHidden = PresenceVisibility.bubbleStartsHidden(shownOnMyScreen: initialSetup.cameraState.shownOnMyScreen)   // init: no method calls yet
         speakerTileShortcutEnabled = SavedSettings.speakerTileShortcutEnabled.load(from: defaults)
         // didSet doesn't fire during init, and the SDK isn't up yet anyway
         // - sync just the stored preference; connect-time reads it.
@@ -2211,14 +2108,6 @@ final class CoordinatorController: ObservableObject {
     var recordPermissionPrompt: UUID?
     /// The take wants Zoom's meeting audio and is waiting for permission (or lost it mid-take).
     var meetingAudioWaiting = false
-    /// The camera as a floating bubble on the shared display (CoordinatorController+Presence.swift).
-    let presenceBubble = PresenceBubble()
-    /// "Hide my bubble" in the control bar and the Meeting window: the floating
-    /// camera bubble leaves the presenter's own screen only. The class and the
-    /// recording still see the camera at its last placement. Back to false when
-    /// the stage is torn down (the meeting or recording ends).
-    @Published var presenceBubbleHidden = false
-
     /// Home's camera and Just me controls: camera on again (not "No camera"), then re-preview.
     /// Before a meeting it is saved into the active layout; during one it is for this meeting (R3.1, R4.1).
     /// From Off it brings back the last "on" state, like the bar's camera button (R6.6).
@@ -2228,12 +2117,6 @@ final class CoordinatorController: ObservableObject {
     }
 
 
-    var presenceTimer: Timer?
-    /// A refresh is queued (bursts of changes make one); the timer's tick count; whether the stage has the self-view handler.
-    var presenceRefreshPending = false
-    var presenceTicks = 0
-    var presenceFeedInstalled = false
-    var presenceCancellables = Set<AnyCancellable>()
     /// Films the stage. Made with a session; nil outside one.
     private(set) var recorder: SessionRecorder?
     /// What the recorder's microphone is doing (running on which device, no permission, none found, failed, off).
@@ -2278,7 +2161,6 @@ final class CoordinatorController: ObservableObject {
         StageConfiguration(layout: stageLayout,
                            share: shareTarget,
                            displayUUID: effectiveCaptureDisplayUUID,
-                           backgroundRemoval: backgroundRemoval,
                            cameraBackground: cameraBackground,
                            cameraBackgroundImage: cameraBackgroundImage,
                            // nil is the idle preview: every chosen camera when
@@ -2323,14 +2205,12 @@ final class CoordinatorController: ObservableObject {
         permissionWatcher = nil
         endDrawingTools()
         cameraDirector.stop()
-        RoomScreen.setCompositor(nil)
         guard let stage else { return }
         preview.stageStopped()
         tearDownProgram()
         stage.stop()
         self.stage = nil
         applySetupEvent(.meetingEnded)
-        presenceFeedInstalled = false
         stageObservers.removeAll()
         stageCameraUIDs = nil
         followingSlideShowApp = nil
@@ -5697,7 +5577,6 @@ final class CoordinatorController: ObservableObject {
         stage.addSink(probe)
         defer { stage.removeSink(probe) }
         stage.start(configuration)
-        RoomScreen.setCompositor(stage)     // a Room screen shows what the meeting now gets
         stage.cut(toSlot: 0, fade: 0)
         attachPreview()
 

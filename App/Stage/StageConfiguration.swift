@@ -13,9 +13,7 @@ struct StageConfiguration: Equatable {
     var share = ShareTarget()
     /// `screenCaptureDisplayUUID`. Empty means the main display.
     var displayUUID = ""
-    var backgroundRemoval: BackgroundRemoval = .automatic
-    /// Blur or a picture behind you in the bubble shapes. Ignored by Cutout
-    /// and Presenter, which remove the background instead.
+    /// Blur or a picture behind you.
     var cameraBackground: CameraBackground = .normal
     /// Which picture, for `.image`: a `CameraBackgroundPreset` raw value or
     /// `custom-<stamp>` (see CameraBackgroundLibrary).

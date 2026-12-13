@@ -422,7 +422,7 @@ struct HomeView: View {
             RoomDisplayNote.note(for: $0, connectedDisplays: displays.count, isMirrored: DisplayResolver.hasMirroredDisplay())
         }
         // R36.2: one note at a time: the room display, then the share hint, then the second display. The room
-        // note stands on its own, so a layout that places no window still says its Room screen has no display.
+        // note stands on its own, so a layout that places no window still says its Projector has no display.
         if let template, let footer = ShareHintRules.footer(
             hasRow: previewRow != nil, room: room?.text,
             hint: ShareHintRules.hint(kind: coordinator.shareTarget.kind, appName: shareAppName),
@@ -519,22 +519,6 @@ struct HomeView: View {
         }
     }
 
-    /// Drag your camera in the picture: it moves for everyone, live.
-    @ViewBuilder private var cameraDragLayer: some View {
-        let layout = coordinator.stageLayout
-        if liveFrameReady, layout.isPresencePlaceable {
-            let crop = previewCrop
-            let cropped = crop.width < 0.999 || crop.height < 0.999
-            PreviewCameraDragLayer(
-                box: layout.presenceBox, shape: layout.cameraShape,
-                aspect: layout.cameraShape.cropsToSquare ? 1 : 16.0 / 9.0,
-                content: cropped ? coordinator.shapePreview.contentRect : nil,
-                onStep: { coordinator.previewPlacementStep($0) },
-                onCommit: { coordinator.commitPreviewPlacement($0) },
-                everyoneSees: !coordinator.cameraIsOff, onMyScreen: coordinator.cameraState.iSee)
-        }
-    }
-
     private func pictureFace(size: CGSize) -> some View {
         ZStack {
             // Plain black fills the whole card in every state, so the picture
@@ -547,7 +531,6 @@ struct HomeView: View {
                     // R25.3: My stage is the Stage picture, as before.
                     CroppedLivePicture(feed: coordinator.shapePreview, crop: previewCrop)
                     if board.showsOutlines { layoutOverlay }
-                    if board.allowsCameraDrag { cameraDragLayer }
                 } else {
                     PreviewBoardView(board: board, camera: modeFeeds.camera, screen: modeFeeds.screen,
                                      overlaySource: OverlayPreviewSource.forMeeting(isLive), liveOverlay: liveOverlayFrame)
@@ -627,9 +610,7 @@ struct HomeView: View {
 
     /// What the card says in words, for VoiceOver and the tooltip.
     private var lookText: String {
-        [coordinator.cameraIsOff ? nil : coordinator.webcamShape.label,
-         LookSummary.shareText(coordinator.shareTarget)]
-            .compactMap { $0 }.joined(separator: ", ")
+        LookSummary.shareText(coordinator.shareTarget)
     }
 
     /// A quiet glass capsule in the Ready row that grows the window to the

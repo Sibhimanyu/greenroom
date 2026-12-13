@@ -304,17 +304,6 @@ struct OnboardingView: View {
                 }
 
                 Divider()
-                Text("Your camera").font(.headline)
-                GreenroomSegmented("Camera shape", selection: $coordinator.webcamShape,
-                                   options: Array(WebcamShape.allCases)) { shape in
-                    Text(shape.label)
-                }
-
-                WebcamShapePreview(shape: coordinator.webcamShape)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 120)
-
-                Divider()
                 Text("When the meeting starts").font(.headline)
                 Toggle("Record automatically", isOn: $coordinator.autoRecordOnStart)
             }
@@ -355,7 +344,7 @@ struct OnboardingView: View {
                     Label(failure.detail, systemImage: "exclamationmark.triangle")
                         .font(.callout).foregroundStyle(.red)
                 }
-                summaryRow("Meeting workspace", detail: "\(WorkspaceSwitchRules.isOn(chosenTemplate) ? (chosenTemplate?.name ?? "") : WorkspaceSwitchRules.offValue) \u{00B7} \(coordinator.webcamShape.label)", page: .layout)
+                summaryRow("Meeting workspace", detail: "\(WorkspaceSwitchRules.isOn(chosenTemplate) ? (chosenTemplate?.name ?? "") : WorkspaceSwitchRules.offValue)", page: .layout)
                 summaryRow("Permissions", detail: permissionSummary, page: .permissions)
                 Divider()
                 Text("Your first meeting").font(.headline)

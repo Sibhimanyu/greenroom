@@ -45,7 +45,7 @@ final class SavedSettingsTests: XCTestCase {
 
     // Spec: saved-settings R1.2
     func testNoSettingSharesAKeyWithTheCameraLook() {
-        let look: Set<String> = [CameraLook.removalKey, CameraLook.backgroundKey, CameraLook.backgroundImageKey, CameraLook.mirrorKey]
+        let look: Set<String> = [CameraLook.backgroundKey, CameraLook.backgroundImageKey, CameraLook.mirrorKey]
         XCTAssertTrue(Set(SavedSettings.all.map(\.key)).isDisjoint(with: look))
     }
 

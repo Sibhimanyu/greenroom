@@ -15,22 +15,6 @@ enum HomeDockRules {
     static let tiles: [Tile] = [.camera, .microphone, .share, .layout, .record, .more]
 }
 
-/// What the Camera panel's Look part shows (R18.5, R18.6). Shape (and Cutout and Presenter's removal)
-/// only make sense over a screen, so they fold away while share is off; Background stays. Values are
-/// kept, only hidden.
-enum CameraLookPanelRules {
-    enum Section: Equatable { case shape, background, removal }
-
-    static func sections(sharing: Bool, shape: WebcamShape) -> [Section] {
-        guard sharing else { return [.background] }
-        return [.shape, CameraLookRules.showsBackground(shape: shape) ? .background : .removal]
-    }
-
-    /// The shape the controls should read as: with share off the camera is the plain full frame
-    /// (`StageFrame.cameraShape`), so Background shows whatever the saved shape is.
-    static func effectiveShape(sharing: Bool, saved: WebcamShape) -> WebcamShape { sharing ? saved : .square }
-}
-
 /// Arrow-key movement through a row of choices.
 enum HomeTileKeyRules {
     /// The next index after `delta` steps, clamped to the ends (no wrap: the

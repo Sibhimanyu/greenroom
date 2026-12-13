@@ -8,30 +8,26 @@
 //  the meeting too" is on), always 1920x1080 BGRA so a sink never sees a size
 //  change.
 //
-//  My stage (the default, R12.2): the Stage's own buffer is handed on untouched,
-//  on the Stage's own queue, exactly as before the program existed. Nothing is
-//  drawn. Any other shot, or a cross-fade, is drawn on this class's own serial
-//  queue with Core Image from `DirectorRules.layout`: `stageDidRender` only keeps
-//  the newest Stage frame and signals, so the Stage's render queue is never
-//  blocked (R12.3).
+//  Every shot, Me included (R54), is drawn on this class's own serial queue with
+//  Core Image (`ShotDrawing`): `stageDidRender` only keeps the newest Stage frame
+//  (it is the clock) and signals, so the Stage's render queue is never blocked
+//  (R12.3). Me is the owner's camera picture, with the shared screen behind it
+//  while they share; the Stage no longer draws a camera over the screen for it.
 //
 //  Sources:
 //   - people and the share: the newest `PeopleFrame` (P2, planar I420), offered
 //     from SDK threads. A frame older than `staleAfter` counts as no picture.
 //   - the owner's camera and screen: the Stage's own layer feed
 //     (`StageLayerFrame`: the raw camera buffer and the screen CIImage, references
-//     only). That feed is attached only while the live shot draws one of them, so
-//     the default costs the Stage nothing. The camera is the raw picture (no
-//     cutout or blur); the layout hides it in Only me / Off, and then it is a name
-//     card (R13.2).
-//   - the Stage as a whole: the Stage frame.
+//     only), attached whenever the program has a sink. The camera is the picture with
+//     its look's background (Blur or an Image, R49.1); Only me / Off leave it out, and
+//     then it is a name card (R13.2).
 //
 //  Layers (docs/specs/recording-layers.md) still come from the Stage's own layer feed,
 //  but the recorder takes them from here: this class is a `StageLayerSource` and
-//  relays each `StageLayerFrame` to its own layer sinks. On My stage the relay is
-//  immediate (same queue and order as before the program existed). On a drawn shot
-//  it is queued behind the program frame of the same tick on the program queue, so a
-//  layer never reaches the writer before its own MP4 frame. The layer keeps the
+//  relays each `StageLayerFrame` to its own layer sinks. It is queued behind the
+//  program frame of the same tick on the program queue, so a layer never reaches the
+//  writer before its own MP4 frame. The layer keeps the
 //  Stage's stamp, and the program frame carries the same time.
 //
 //  The program attaches to the Stage only while it has a sink of its own, so a
@@ -68,8 +64,6 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private let lock = NSLock()
     private var attachedToStage = false
     private var layersAttached = false
-    /// The shot previews are on (R20): they draw the owner's camera and screen, so the layer feed runs.
-    private var previewsWanted: Int = 0   // users: the panel's renderer, the shot editor's
     private var shot: Shot = .myStage
     private var fadesOn = true
     private var fadeFrom: (shot: Shot, sources: DirectorSources, cutAt: TimeInterval, duration: TimeInterval)?
@@ -157,22 +151,15 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         lock.lock(); fadesOn = on; lock.unlock()
     }
 
-    /// R20.5: the panel's previews are on or off. On, the Stage's layer feed is attached so the owner's
-    /// camera and screen can be drawn in a tile.
-    func setPreviewsWanted(_ on: Bool) {
-        lock.lock(); previewsWanted = max(0, previewsWanted + (on ? 1 : -1)); lock.unlock()
-        syncAttachment()
-    }
-
     /// What the previews draw from: the newest frames, the same ones the program uses (never mutates
     /// the program's state; any thread). Nil before the Stage has made a frame.
     func previewInputs() -> ShotDrawing.Inputs? {
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock(); defer { lock.unlock() }
-        guard let stage = latestStage else { return nil }
+        guard latestStage != nil else { return nil }
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
         let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
-        return ShotDrawing.Inputs(stage: stage.frame, sources: currentSources(now: now), people: fresh,
+        return ShotDrawing.Inputs(sources: currentSources(now: now), people: fresh,
                                   share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, names: names, ownerName: ownerName,
                                   overlay: overlayFrame(now: now))
     }
@@ -310,7 +297,8 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         // The Stage's layer feed is wanted whenever a drawn shot (or a fade out of one) may use the owner's
         // camera and screen, and whenever a layer sink of ours (the recorder) needs it relayed; My stage
         // with no such sink never asks the Stage for it.
-        let wantsLayers = wantsStage && (shot != .myStage || fadeFrom != nil || !layerSinks.isEmpty || previewsWanted > 0)
+        // R54: Me is drawn here from the owner's camera and screen, so the feed is wanted whenever there is a sink.
+        let wantsLayers = wantsStage
         let attachStage = wantsStage && !attachedToStage
         let detachStage = !wantsStage && attachedToStage
         let attachLayers = wantsLayers && !layersAttached
@@ -339,14 +327,6 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     func stageDidRender(_ frame: CVPixelBuffer, at time: CMTime) {
         lock.lock()
         latestStage = (frame, time)
-        if shot == .myStage, fadeFrom == nil, !backlog.isBusy,
-           overlayFrame(now: ProcessInfo.processInfo.systemUptime) == nil {
-            // The default: the Stage's buffer, handed on as it is (also while the overlays are on but quiet, R12.2).
-            tickWasDrawn = false
-            lock.unlock()
-            sinks.deliver(frame, at: time)
-            return
-        }
         tickWasDrawn = true
         let arrival = backlog.arrive()
         lock.unlock()
@@ -409,7 +389,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         if let f = fade, ShotFade.mix(cutAt: f.cutAt, now: now, fadesOn: true, duration: f.duration) >= 1 { fade = nil; fadeFrom = nil }
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
         let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
-        let inputs = ShotDrawing.Inputs(stage: stage.frame, sources: currentSources(now: now), people: fresh,
+        let inputs = ShotDrawing.Inputs(sources: currentSources(now: now), people: fresh,
                                         share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, names: names, ownerName: ownerName,
                                         overlay: overlayFrame(now: now))
         let snap = Snapshot(stageTime: stage.time, shot: shot, fade: fade, inputs: inputs, now: now, fadesOn: fadesOn)
@@ -434,11 +414,6 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         image = drawing.applyOverlays(to: image, snap.inputs.overlay, shot: snap.shot, sources: snap.inputs.sources)
         context.render(image, to: buffer, bounds: CGRect(origin: .zero, size: outputSize), colorSpace: sRGB)
         sinks.deliver(buffer, at: snap.stageTime)
-        // A fade back to My stage is over: let the Stage's layer feed go.
-        if snap.shot == .myStage, snap.fade == nil || ShotFade.mix(cutAt: snap.fade!.cutAt, now: snap.now, fadesOn: true, duration: snap.fade!.duration) >= 1 {
-            lock.lock(); let held = layersAttached; lock.unlock()
-            if held { syncAttachment() }
-        }
     }
 
     // MARK: Sources (under `lock`)

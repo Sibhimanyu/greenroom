@@ -28,7 +28,7 @@ extension LayoutLibrary {
         func chat(x: Double, w: Double, top: Double = 5.0 / 12) -> LayoutPiece {
             LayoutPiece(kind: .chat, rect: UnitRect(x: x, y: top, w: w, h: 1 - top))
         }
-        // The Room screen is on Second.
+        // The Projector is on Second.
         let room = LayoutTemplate(
             name: "Room + laptop", starter: roomLaptop,
             oneDisplay: [browser(width: 9 * third), chat(x: 9 * third, w: 3 * third, top: 0)],
@@ -159,7 +159,7 @@ extension LayoutLibrary {
     /// The one line the inspector shows for a built-in that is as shipped.
     static func description(forStarter key: String) -> String? {
         switch key {
-        case roomLaptop: return "People in the room watch the Room screen while you work on the laptop."
+        case roomLaptop: return "People in the room watch the Projector while you work on the laptop."
         case leaveAlone: return "Moves no windows. Add a window to start your own workspace from it."
         case rajMode: return "The browser with the chat beside it. With a second display, the meeting fills it."
         default: return nil

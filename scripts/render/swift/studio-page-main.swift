@@ -6,10 +6,10 @@ let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let outDir = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."
 
+/// R49.2: a scene saved before the camera picture (a main-camera box and a second-camera box) comes out with ONE "My camera" box.
 func twoCameras() -> ShotDesign {
-    ShotDesign(id: "custom-two", name: "Two angles", boxes: [
-        ShotBox(id: "a", role: .myCamera, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1)),
-        ShotBox(id: "b", role: .camera2, rect: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1))])
+    let json = #"{"id":"custom-two","name":"Two angles","boxes":[{"id":"a","role":"camera1","rect":{"x":0,"y":0,"w":0.5,"h":1},"radius":0,"border":false,"fit":"fill","nameChip":false},{"id":"b","role":"camera2","rect":{"x":0.5,"y":0,"w":0.5,"h":1},"radius":0,"border":false,"fit":"fill","nameChip":false}],"background":{"kind":"colour","colour":"ink"},"locked":false}"#
+    return try! JSONDecoder().decode(ShotDesign.self, from: Data(json.utf8))
 }
 func talk() -> ShotDesign {
     ShotDesign(id: "custom-talk", name: "Talk and screen", boxes: [
@@ -88,12 +88,12 @@ MainActor.assumeIsolated {
         let tag = dark ? "dark" : "light"
         let base = lib([twoCameras(), talk(), interview()])
         // The page: My stage selected (its editor inline), the strip with keys, one scene for the meeting.
-        write(Window { Harness(library: base, meetingSees: "custom-two") },
+        write(Window { Harness(library: base) },
               size: CGSize(width: 960, height: 1000), dark: dark, to: "scenes-\(tag)")
         // R48: a custom scene with its camera box selected (Shows and Delete under the canvas), and the same with none.
-        write(Window { Harness(library: base, selected: "custom-talk", secondInUse: true) },
+        write(Window { Harness(library: base, selected: "custom-talk") },
               size: CGSize(width: 960, height: 1050), dark: dark, to: "scene-none-\(tag)")
-        write(Window { Harness(library: base, selected: "custom-talk", secondInUse: true, box: "m") },
+        write(Window { Harness(library: base, selected: "custom-talk", box: "m") },
               size: CGSize(width: 960, height: 1050), dark: dark, to: "scene-chat-\(tag)")
         // Off: the strip and the editor are folded away, one line says what Off means.
         write(Window { Harness(library: base, on: false) },

@@ -73,7 +73,7 @@ enum CameraCardRules {
         switch connected {
         case 0: return "No camera connected."
         case 1: return nil
-        default: return "Pick up to two. The meeting sees your main camera unless a scene says otherwise."
+        default: return "Pick up to two. They make the one camera picture below."
         }
     }
 

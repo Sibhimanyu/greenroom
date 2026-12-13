@@ -98,19 +98,5 @@ struct HomeCameraPanel: View {
         }
     }
 
-    /// R45.5: writes what a mode or a pick says, in one go: the switch list and auto-switch, the slots (R36.1: never
-    /// the same camera in both), the camera picture's arrangement (R49.1); changes apply live as they did before.
-    private func apply(_ change: CameraModeRules.Change) {
-        var next = coordinator.cameraDirectorSettings
-        next.enabled = change.autoSwitchOn
-        next.cameraUIDs = change.cameraUIDs
-        coordinator.cameraDirectorSettings = next
-        if let first = change.cameraUIDs.first { coordinator.camera1Picked(first) }
-        if let second = change.camera2UID { coordinator.pickCamera2(second) }
-        if coordinator.cameraArrangement != change.arrangement { coordinator.cameraArrangement = change.arrangement }
-        // Choosing a camera is asking for it: if this meeting has the camera off, that goes back to what everyone
-        // sees. The saved default is not touched.
-        coordinator.turnCameraOnFromHome()
-        coordinator.previewCamerasChanged()
-    }
+    private func apply(_ change: CameraModeRules.Change) { coordinator.applyCameraChange(change) }
 }

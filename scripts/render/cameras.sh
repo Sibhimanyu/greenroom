@@ -27,7 +27,7 @@ render cameras-render cameras-main.swift "$STAGE/Brand.swift" App/UI/MeetingThem
   App/UI/RecordingPanel/RecordingPanelView.swift App/UI/RecordingPanel/RecordingPanelRules.swift App/UI/RecordingPanel/ShotTileRules.swift \
   App/UI/RecordingPanel/ShotPreviewStore.swift App/UI/RecordingPanel/SwitcherRules.swift App/Stage/DirectorRules.swift App/Stage/Camera2Rules.swift \
   App/Stage/ShotDesign.swift App/Layout/UnitRect.swift App/Stage/OverlayRules.swift App/Stage/ChatModerationRules.swift \
-  App/Stage/RecordModeRules.swift App/Stage/StudioStartRules.swift App/Stage/MeetingCameraRules.swift App/Stage/CameraSourceRules.swift \
+  App/Stage/RecordModeRules.swift App/Stage/StudioStartRules.swift App/Stage/CameraPictureRules.swift App/Stage/CameraSourceRules.swift \
   App/UI/Segmented.swift App/UI/SegmentedMath.swift \
   App/UI/HomeTilePanels.swift App/UI/Tiles.swift App/UI/TileAppearance.swift App/UI/SettingsKit.swift App/UI/HomeCalmRules.swift App/UI/HomeTilePanelRules.swift App/Stage/WebcamShape.swift "$STAGE/LookStub.swift" \
   App/UI/VisibilitySymbols.swift App/UI/VisibilityIcon.swift App/Stage/CameraState.swift

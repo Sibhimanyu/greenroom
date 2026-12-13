@@ -202,3 +202,32 @@ extension CoordinatorController {
         if second != (now.second ?? "") || (second.isEmpty && !camera2UID.isEmpty) { pickCamera2(second) }
     }
 }
+
+// MARK: The camera picture's mode, shared by Home's pop-out and Settings > Devices (R49.3)
+
+extension CoordinatorController {
+    /// The saved settings as the mode rules read them.
+    var cameraModeState: CameraModeRules.State {
+        CameraModeRules.State(main: sceneCameraUIDs(limit: 1).first, second: camera2UID, switchList: cameraDirectorSettings.cameraUIDs,
+                              arrangement: cameraArrangement)
+    }
+
+    /// R45.5, R49.1: the mode as saved.
+    var cameraMode: CameraMode { CameraModeRules.mode(autoSwitchOn: cameraDirectorSettings.enabled, arrangement: cameraArrangement) }
+
+    /// R45.5: writes what a mode or a pick says, in one go: the switch list and auto-switch, the slots (R36.1: never the
+    /// same camera in both) and the arrangement (R49.1); changes apply live.
+    func applyCameraChange(_ change: CameraModeRules.Change) {
+        var next = cameraDirectorSettings
+        next.enabled = change.autoSwitchOn
+        next.cameraUIDs = change.cameraUIDs
+        cameraDirectorSettings = next
+        if let first = change.cameraUIDs.first { camera1Picked(first) }
+        if let second = change.camera2UID { pickCamera2(second) }
+        if cameraArrangement != change.arrangement { cameraArrangement = change.arrangement }
+        // Choosing a camera is asking for it: if this meeting has the camera off, that goes back to what everyone sees.
+        turnCameraOnFromHome()
+        previewCamerasChanged()
+    }
+}
+

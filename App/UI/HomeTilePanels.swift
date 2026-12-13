@@ -28,6 +28,8 @@ struct HomeTilePanel<Content: View>: View {
     var setupLine: String?
     /// Small art at the header's leading edge (the old hover card's schematic).
     var art: AnyView?
+    /// Space between the header, the sections and the footer; the More panel packs tighter.
+    var spacing: CGFloat = HomeTileMetrics.sectionSpacing
     /// Footer link ("More look settings…"); nil hides the footer.
     var moreTitle: String?
     var onMore: (() -> Void)?
@@ -37,7 +39,7 @@ struct HomeTilePanel<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: HomeTileMetrics.sectionSpacing) {
+        VStack(alignment: .leading, spacing: spacing) {
             header
             content()
             if let moreTitle, let onMore {

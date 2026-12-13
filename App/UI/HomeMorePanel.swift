@@ -18,7 +18,10 @@ struct HomeMorePanel: View {
     @State private var keyed = false
 
     private let tabs = MorePanelRules.tabs
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 4)
+    /// Five across: (302 - 4 gaps) / 5 = 57pt a cell, so "Workspaces" (the longest label) just fits at 10pt.
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 5)
+    /// One height for every cell, beta or not: the BETA tag sits on the icon's corner, not under the label.
+    static let cellHeight: CGFloat = 66
 
     var body: some View {
         HomeTilePanel(
@@ -26,22 +29,27 @@ struct HomeMorePanel: View {
             summary: "Every other setting, one click away.",
             value: "Settings",
             art: DockHintVisual.more,
+            spacing: 8,
             moreTitle: "All settings\u{2026}", onMore: allSettings
         ) {
             HomeTileSection(title: "Settings") {
-                LazyVGrid(columns: columns, spacing: 6) {
+                LazyVGrid(columns: columns, spacing: 4) {
                     ForEach(Array(tabs.enumerated()), id: \.element.id) { offset, tab in
                         Button { openTab(tab.id) } label: {
                             VStack(spacing: 5) {
                                 Image(systemName: tab.symbol)
                                     .font(.system(size: 18))
-                                    .frame(height: 24)
-                                Text(tab.title).font(.system(size: 11))
-                                if tab.beta { CuesBetaBadge().scaleEffect(0.8).frame(height: 12) }
-                                else { Color.clear.frame(height: 12) }
+                                    .frame(width: 30, height: 24)
+                                    .overlay(alignment: .topTrailing) {
+                                        if tab.beta { MoreBetaTag().offset(x: 10, y: -5) }
+                                    }
+                                Text(tab.title)
+                                    .font(.system(size: 10))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.9)
                             }
-                            .padding(.vertical, 6)
                             .frame(maxWidth: .infinity)
+                            .frame(height: Self.cellHeight)
                         }
                         .greenroomTile(role: .browse, radius: 10)
                         .overlay { HomeTileKeyRing(show: keyed && index == offset, radius: 10) }
@@ -53,10 +61,23 @@ struct HomeMorePanel: View {
                               selected: nil, autofocus: true, pick: { openTab(tabs[$0].id) })
             }
 
-            HomeTileSection(title: "Help") {
-                HomeTileListRow(symbol: "questionmark.circle", title: "Setup guide", selected: false,
-                                action: setupGuide)
-            }
+            // One compact row, no heading of its own.
+            HomeTileListRow(symbol: "questionmark.circle", title: "Setup guide", selected: false,
+                            action: setupGuide)
         }
+    }
+}
+
+/// A small BETA capsule for an icon's corner (Cues). Amber text token, as `CuesBetaBadge`; it adds no height.
+private struct MoreBetaTag: View {
+    var body: some View {
+        Text("BETA")
+            .font(.system(size: 7, weight: .bold))
+            .foregroundStyle(Brand.netText)
+            .padding(.horizontal, 3)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(Color(nsColor: .windowBackgroundColor)))
+            .overlay(Capsule().strokeBorder(Brand.net, lineWidth: 0.75))
+            .accessibilityHidden(true)
     }
 }

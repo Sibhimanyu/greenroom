@@ -11,8 +11,13 @@
   const JPEG_FPS = 15;
   const PING_EVERY_MS = 2000;          // R50.3: both sides ping; the Mac answers with a "pong" message
   const MAC_SILENT_MS = 10000;         // no message from the Mac for this long: the socket is dead, reconnect
-  const ORIENT_DEBOUNCE_MS = 300;      // R50.2: a turn settles before the encoder is rebuilt
+  const SETTLE_MS = 500;               // R51.3: the picture's size must hold this long before the encoder is rebuilt for it
+  const SETTLE_GIVE_UP_MS = 4000;      // ... and a size that keeps changing for this long is left alone until the next frame mismatch
+  const WATCHDOG_MS = 500;             // R51.2: how often the page checks that pictures are still coming out of the encoder
   const SCALE_STEPS = [1, 0.7, 0.5, 0.35];  // R50.3: bitrate steps when the socket stays backed up
+  const Rules = window.GreenroomRules;
+  // R51.1: this page's build, read from the address of its own script (the Mac serves /cam.js?v=<build>).
+  const myVersion = (function () { try { return new URL(document.currentScript.src).searchParams.get("v") || ""; } catch (_) { return ""; } })();
   const token = new URLSearchParams(location.search).get("k") || "";
 
   // ---------- elements ----------
@@ -32,7 +37,10 @@
   let forceKey = true, droppingDelta = true, lastKeyAt = 0, lastConfigMsg = null;
   let encErrors = 0, errorSince = 0, preferJpeg = false, restartTimer = 0, wakeLock = null, noticeTimer = 0, camBusy = false;
   let lastMacMsg = 0, lastClose = null, openedAt = 0, notesQueue = [], statTimer = 0;
-  let scaleStep = 0, dropsSec = 0, calmSecs = 0, sentFrames = 0, droppedFrames = 0, sentBytes = 0, recheckTimer = 0;
+  let lastOutputAt = 0, armedAt = 0, lastActionAt = 0, restartsInRow = 0, fedCount = 0, outCount = 0, watchTimer = 0;
+  let settleTimer = 0, settleDeadline = 0;
+  const settle = Rules.createSettle(SETTLE_MS);
+  let scaleStep = 0, dropsSec = 0, calmSecs = 0, sentFrames = 0, droppedFrames = 0, sentBytes = 0;
 
   const ua = navigator.userAgent || "";
   const isApple = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
@@ -134,7 +142,7 @@
         if (!document.hidden) setTimeout(() => { if (running && (!track || track.readyState === "ended")) startCamera().then(() => showNotice("")).catch(() => {}); }, 800);
       };
       track.onmute = () => { note("camera muted by the phone"); if (running) showNotice("The phone paused the camera. Keep this page open and in front."); };
-      track.onunmute = () => { note("camera running again"); showNotice(""); forceKey = true; droppingDelta = true; scheduleCheck(); };
+      track.onunmute = () => { note("camera running again"); showNotice(""); forceKey = true; droppingDelta = true; onTurn(); };
       note("camera " + JSON.stringify(track.getSettings ? { w: track.getSettings().width, h: track.getSettings().height, fps: track.getSettings().frameRate, facing } : {}));
       video.srcObject = stream;
       try { await video.play(); } catch (_) { /* autoplay muted is normally allowed */ }
@@ -151,30 +159,42 @@
     return { w: even(w), h: even(h), fps: Math.round(s.frameRate || 30) };
   }
   // R50.2, R50.5: the picture is sent the way the phone is held, shrunk to fit the quality's long side; never stretched.
-  function encodeSize(w, h) {
-    const k = Math.min(1, QUALITY[quality].long / Math.max(w, h));
-    return { w: even(w * k), h: even(h * k) };
-  }
+  function encodeSize(w, h) { return Rules.encodeSize(w, h, QUALITY[quality].long); }
   function teardownPipeline() {
     gen++; clearTimeout(restartTimer);
     if (pipe) { try { pipe.stop(); } catch (_) {} pipe = null; }
   }
-  // R50.2: one debounced place decides whether the picture changed shape (a turn, a resize); `force` rebuilds anyway.
-  function scheduleCheck(force) {
+  // An error or a stall: rebuild the encoder soon, the socket stays open.
+  function rebuildSoon(why) {
     clearTimeout(restartTimer);
     restartTimer = setTimeout(() => {
       if (!running || !track || camBusy) return;
-      const p = pixelSize();
-      if (!force && pipe && pipe.srcW === p.w && pipe.srcH === p.h) return;
-      note("picture " + (pipe ? pipe.srcW + "x" + pipe.srcH : "none") + " -> " + p.w + "x" + p.h + (force ? " (forced)" : ""));
-      setupPipeline().catch((e) => { note("rebuild failed: " + (e && e.message)); scheduleCheck(true); });
-    }, force ? 150 : ORIENT_DEBOUNCE_MS);
+      note("rebuilding the encoder: " + why);
+      setupPipeline().catch((e) => { note("rebuild failed: " + (e && e.message)); rebuildSoon("after a failed rebuild"); });
+    }, 150);
   }
-  function onTurn() {                                     // the phone turned: iOS reports the new size a moment late
-    scheduleCheck();
-    clearTimeout(recheckTimer);
-    recheckTimer = setTimeout(scheduleCheck, 1200);
+  // R51.3: a turn or a resize. One decision: the size is watched until it has held for SETTLE_MS, then the encoder is
+  // rebuilt once if (and only if) that size differs from the one encoding now. Calling this again while watching
+  // only extends the watch (every mismatched frame calls it).
+  function onTurn() {
+    settleDeadline = Date.now() + SETTLE_GIVE_UP_MS;
+    if (settleTimer) return;
+    settle.reset();
+    settleTimer = setInterval(() => {
+      if (!running || !track) return stopSettle();
+      if (camBusy) return;
+      const now = performance.now(), p = pixelSize();
+      settle.observe(now, p.w, p.h);
+      const done = settle.settled(now);
+      if (!done) { if (Date.now() > settleDeadline) stopSettle(); return; }
+      stopSettle();
+      const cur = pipe ? { w: pipe.srcW, h: pipe.srcH } : null;
+      if (!Rules.shouldRebuild(cur, done)) return;
+      note("picture " + (cur ? cur.w + "x" + cur.h : "none") + " -> " + done.w + "x" + done.h + " (settled)");
+      setupPipeline().catch((e) => { note("rebuild failed: " + (e && e.message)); rebuildSoon("after a failed rebuild"); });
+    }, 150);
   }
+  function stopSettle() { clearInterval(settleTimer); settleTimer = 0; }
   async function pickH264(w, h, bitrate) {
     if (preferJpeg || typeof VideoEncoder === "undefined" || typeof VideoFrame === "undefined") return null;
     const big = w * h > 1280 * 720;
@@ -189,12 +209,14 @@
   }
   async function setupPipeline() {
     teardownPipeline();
+    stopSettle();
     const myGen = gen, src = pixelSize(), e = encodeSize(src.w, src.h);
     const cfg = await pickH264(e.w, e.h, QUALITY[quality].bitrate * SCALE_STEPS[scaleStep]);
     if (myGen !== gen) return;
     lastConfigMsg = null; forceKey = true; droppingDelta = true;
     pipe = cfg ? startH264(cfg, src.w, src.h, src.fps, myGen) : startJpeg(src.w, src.h, myGen);
     pipe.srcW = src.w; pipe.srcH = src.h;
+    armedAt = performance.now(); lastOutputAt = 0; fedCount = 0; outCount = 0;
     note("encoder " + pipe.codec + " " + pipe.width + "x" + pipe.height + " from " + src.w + "x" + src.h + (cfg ? " " + cfg.codec + " " + cfg.hardwareAcceleration + " " + Math.round(cfg.bitrate / 1000) + " kbps" : ""));
     sendHello();
   }
@@ -218,6 +240,7 @@
     enc = new VideoEncoder({
       output: (chunk, meta) => {
         if (stopped || myGen !== gen) return;
+        lastOutputAt = performance.now(); outCount++; restartsInRow = 0;   // R51.2: the encoder is alive
         if (meta && meta.decoderConfig && meta.decoderConfig.description) {
           const d = meta.decoderConfig.description;
           lastConfigMsg = JSON.stringify({ type: "config", codec: cfg.codec, width: cfg.width, height: cfg.height,
@@ -226,7 +249,11 @@
         }
         if (!canSend()) return;
         const isKey = chunk.type === "key";
-        if (!isKey && (droppingDelta || backedUp())) { if (backedUp()) { dropsSec++; droppedFrames++; } droppingDelta = true; forceKey = true; return; }
+        // R51.2: a key frame is never dropped for backlog (it is bigger than any limit); deltas are.
+        if (Rules.outputAction({ isKey: isKey, droppingDelta: droppingDelta, buffered: ws.bufferedAmount, limit: BUF_LIMIT }) === "drop") {
+          if (backedUp()) { dropsSec++; droppedFrames++; }
+          droppingDelta = true; forceKey = true; return;
+        }
         if (isKey) droppingDelta = false;
         const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data);
         sendFrame(isKey ? 1 : 2, chunk.timestamp, data);
@@ -238,7 +265,7 @@
         encErrors++;
         note("encoder error #" + encErrors + ": " + (e && (e.name + " " + e.message)));
         if (encErrors >= 3) { preferJpeg = true; note("falling back to JPEG"); }
-        scheduleCheck(true);                              // rebuild; the socket stays open
+        rebuildSoon("error");                              // rebuild; the socket stays open
       },
     });
     enc.configure(cfg);
@@ -246,12 +273,16 @@
     // Feed one frame; always closes it.
     function feed(frame) {
       try {
-        if (!canSend() || enc.state !== "configured" || enc.encodeQueueSize > 4) return;
-        if (backedUp()) { dropsSec++; droppedFrames++; droppingDelta = true; forceKey = true; return; }
+        if (!canSend() || enc.state !== "configured") return;
         const t = nowMs(), key = forceKey || t - lastKeyAt >= KEY_EVERY_MS;
+        if (Rules.feedAction({ keyDue: key, buffered: ws.bufferedAmount, limit: BUF_LIMIT, queue: enc.encodeQueueSize }) === "skip") {
+          if (!key) { if (backedUp()) { dropsSec++; droppedFrames++; droppingDelta = true; forceKey = true; } }
+          return;
+        }
         if (key) { forceKey = false; lastKeyAt = t; }
+        fedCount++;
         enc.encode(frame, { keyFrame: key });
-      } catch (e) { note("encode threw: " + (e && e.message)); scheduleCheck(true); } finally { frame.close(); }
+      } catch (e) { note("encode threw: " + (e && e.message)); rebuildSoon("error"); } finally { frame.close(); }
     }
 
     const useProcessor = sameSize && typeof MediaStreamTrackProcessor !== "undefined";
@@ -265,7 +296,7 @@
             const r = await reader.read().catch(() => ({ done: true }));
             if (r.done || !r.value) break;
             const f = r.value;
-            if (even(f.displayWidth) !== w || even(f.displayHeight) !== h) { f.close(); scheduleCheck(); continue; }
+            if (even(f.displayWidth) !== w || even(f.displayHeight) !== h) { f.close(); onTurn(); continue; }
             feed(f);
           }
         })();
@@ -282,7 +313,7 @@
         if (!hasVfc && t - lastFeed < 28) return;         // rAF runs at display rate; hold to ~30 fps
         lastFeed = t;
         if (!canSend()) return;
-        if (even(video.videoWidth) !== w || even(video.videoHeight) !== h) { scheduleCheck(); return; }
+        if (even(video.videoWidth) !== w || even(video.videoHeight) !== h) { onTurn(); return; }
         ctx.drawImage(video, 0, 0, cfg.width, cfg.height);
         feed(new VideoFrame(cv, { timestamp: Math.round(t * 1000) }));
       };
@@ -291,6 +322,7 @@
     }
     return {
       codec: "h264", width: cfg.width, height: cfg.height, fps: Math.min(fps, 30),
+      diag() { return "enc " + enc.state + " queue " + enc.encodeQueueSize + " fed " + fedCount + " out " + outCount + " source " + (useProcessor && started ? "processor" : hasVfcLabel()); },
       setBitrate(b) {                                     // R50.3: same size, lower bitrate; the Mac's decoder is unaffected
         try { if (enc.state === "configured") { enc.configure(Object.assign({}, cfg, { bitrate: b })); forceKey = true; } } catch (_) {}
       },
@@ -304,6 +336,8 @@
     };
   }
 
+  function hasVfcLabel() { return "requestVideoFrameCallback" in video ? "video-callback" : "animation-frame"; }
+
   // JPEG fallback: about 15 fps, long side 1280, quality 0.7, kind 3.
   function startJpeg(w, h, myGen) {
     const scale = Math.min(1, 1280 / Math.max(w, h));
@@ -313,7 +347,7 @@
     let busy = false;
     const timer = setInterval(() => {
       if (myGen !== gen || busy || !canSend() || backedUp()) return;
-      if (even(video.videoWidth) !== w || even(video.videoHeight) !== h) { scheduleCheck(); return; }
+      if (even(video.videoWidth) !== w || even(video.videoHeight) !== h) { onTurn(); return; }
       busy = true;
       const ts = performance.now() * 1000;
       ctx.drawImage(video, 0, 0, cw, ch);
@@ -322,13 +356,13 @@
         catch (_) {} finally { busy = false; }
       }, "image/jpeg", 0.7);
     }, 1000 / JPEG_FPS);
-    return { codec: "jpeg", width: cw, height: ch, fps: JPEG_FPS, stop() { clearInterval(timer); } };
+    return { codec: "jpeg", width: cw, height: ch, fps: JPEG_FPS, diag() { return "jpeg timer"; }, stop() { clearInterval(timer); } };
   }
 
   // ---------- websocket ----------
   function sendHello() {
     if (!pipe || !ws || ws.readyState !== 1) return;
-    ws.send(JSON.stringify({ type: "hello", id: myId, token: token, kind: kind, device: deviceLabel, codec: pipe.codec, width: pipe.width, height: pipe.height, fps: pipe.fps }));
+    ws.send(JSON.stringify({ type: "hello", id: myId, token: token, kind: kind, device: deviceLabel, codec: pipe.codec, width: pipe.width, height: pipe.height, fps: pipe.fps, ver: myVersion }));
     if (lastConfigMsg) ws.send(lastConfigMsg);
   }
   function sendAway(on) { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "away", on: on })); } catch (_) {} }   // R47.7
@@ -341,7 +375,8 @@
     catch (_) { return scheduleReconnect(); }
     sock.binaryType = "arraybuffer"; ws = sock; welcomed = false;
     sock.onopen = () => {
-      forceKey = true; droppingDelta = true;              // new socket: start from a key frame
+      forceKey = true; droppingDelta = true; armedAt = performance.now();   // new socket: start from a key frame
+
       openedAt = Date.now(); lastMacMsg = openedAt;
       sendHello();
       if (lastClose) { note("previous socket closed: code " + lastClose.code + " \"" + lastClose.reason + "\" clean=" + lastClose.clean + " after " + lastClose.secs + " s"); lastClose = null; }
@@ -362,12 +397,13 @@
       if (typeof ev.data !== "string") return;
       let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
       if (m.mac) macName = m.mac;
-      if (m.type === "welcome") { welcomed = true; ended = ""; retry = 0; quickFails = 0; connState = "open"; updatePill(); }
+      if (m.type === "welcome") { checkVersion(m.version); welcomed = true; ended = ""; retry = 0; quickFails = 0; connState = "open"; updatePill(); }
       else if (m.type === "removed") endedByMac("removed");
       else if (m.type === "paused") endedByMac("paused");
       else if (m.type === "refused") endedByMac("notpaired");
       else if (m.type === "busy") endedByMac("busy");
       else if (m.type === "keyframe") { forceKey = true; }
+      else if (m.type === "restart") restartPump("the Mac asked: no pictures arriving", true);
       else if (m.type === "inUse") { inUse = !!m.on; updatePill(); }
     };
     sock.onclose = (ev) => {
@@ -385,6 +421,46 @@
       scheduleReconnect();
     };
   }
+  // R51.1: the Mac says which build of this page it serves; an older page loads the new one, once per Mac build.
+  function checkVersion(server) {
+    let done = ""; try { done = sessionStorage.getItem("greenroomReloadedFor") || ""; } catch (_) { return; }   // no storage: cannot guard the loop
+    const act = Rules.versionAction(myVersion, server, done);
+    if (act === "stay-loop-guard") { note("page version " + myVersion + " differs from the Mac's " + server + " after a reload; staying"); return; }
+    if (act !== "reload") return;
+    note("page is old (" + (myVersion || "none") + ", the Mac has " + server + "): reloading");
+    try { sessionStorage.setItem("greenroomReloadedFor", server); } catch (_) { return; }
+    setTimeout(() => location.reload(), 150);
+  }
+
+  // R51.2: the pump (frame source + encoder) stopped producing pictures. Say why, rebuild it, keep the socket.
+  function restartPump(reason, fromMac, reopen) {
+    if (!running || !track || camBusy) return;
+    lastActionAt = performance.now(); restartsInRow++;
+    note("restarting the pump (" + (fromMac ? "Mac" : "page") + " #" + restartsInRow + "): " + reason + "; " + (pipe ? pipe.diag() : "no pipeline")
+      + "; video " + (video.paused ? "paused" : "playing") + " ready " + video.readyState + " track " + (track && track.readyState) + (track && track.muted ? " muted" : "")
+      + "; buffered " + (ws ? ws.bufferedAmount : 0) + " B");
+    if (video.paused) { try { video.play(); } catch (_) {} }
+    forceKey = true; droppingDelta = true;
+    if (reopen) {                  // the pipeline alone did not help: reopen the camera
+      note("reopening the camera");
+      startCamera().catch((e) => note("camera reopen failed: " + (e && e.message)));
+      return;
+    }
+    setupPipeline().catch((e) => { note("rebuild failed: " + (e && e.message)); rebuildSoon("after a failed rebuild"); });
+  }
+  function watchdogTick() {
+    const now = performance.now();
+    const act = Rules.watchdog({ now: now, lastOutputAt: lastOutputAt, armedAt: armedAt, lastActionAt: lastActionAt, restartsInRow: restartsInRow,
+      shouldSend: !!(pipe && !camBusy && canSend() && pipe.codec === "h264") });
+    if (act === "none") return;
+    const quiet = Math.round((now - Math.max(lastOutputAt, armedAt)) / 100) / 10;
+    if (backedUp() && ws.bufferedAmount > 4 * BUF_LIMIT && restartsInRow >= 2) {   // the socket itself is jammed: start a new one
+      note("socket jammed with " + ws.bufferedAmount + " B unsent: reconnecting");
+      lastActionAt = now; restartsInRow = 0; closeWith(ws, 4101, "socket jammed"); return;
+    }
+    restartPump("no encoded picture for " + quiet + " s", false, act === "camera");
+  }
+
   // R47.4, R47.5, R47.6: the Mac says why it closed the socket. The page shows it and does not reconnect by itself.
   function endedByMac(why) {
     ended = why; clearTimeout(reconnectTimer);
@@ -410,7 +486,7 @@
     hidden = document.hidden;
     if (!running) return;
     if (hidden) { forceKey = true; droppingDelta = true; sendAway(true); note("page hidden: sending pauses"); return; }      // sending is gated by `hidden`
-    sendAway(false); lastMacMsg = Date.now();
+    sendAway(false); lastMacMsg = Date.now(); armedAt = performance.now();   // the watchdog starts counting from now
     note("page visible again");
     showNotice("Sending paused while this page was in the background. Keep it open and in front.", 4000);
     requestWake();
@@ -452,7 +528,7 @@
     stopAll(); showError(cameraErrorText(e));
   }
   function stopAll() {
-    running = false; clearTimeout(reconnectTimer); clearInterval(pingTimer); clearTimeout(noticeTimer); clearInterval(statTimer);
+    running = false; clearTimeout(reconnectTimer); clearInterval(pingTimer); clearTimeout(noticeTimer); clearInterval(statTimer); clearInterval(watchTimer); stopSettle();
     teardownPipeline(); stopCamera();
     if (ws) { const old = ws; old.onclose = null; closeWith(old, 1000, "stopped on the phone"); ws = null; }
     if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
@@ -465,6 +541,7 @@
     }
     running = true; ended = ""; retry = 0; quickFails = 0; inUse = false; scaleStep = 0;
     clearInterval(statTimer); statTimer = setInterval(adapt, 1000);
+    clearInterval(watchTimer); watchTimer = setInterval(watchdogTick, WATCHDOG_MS);
     requestWake();                                        // needs this tap on iOS
     showScreen(true); syncQualityUI(); connState = "connecting"; updatePill();
     try { await startCamera(); } catch (e) { return fail(e); }

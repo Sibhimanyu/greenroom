@@ -13,6 +13,11 @@ fail() { echo "CHECK FAILED: $1"; exit 1; }
 
 python3 scripts/check-test-target.py || fail "a test names a type whose source file is not in GreenroomTests.sources"
 
+if command -v node >/dev/null 2>&1; then
+  for f in App/WifiCam/Web/cam.js App/WifiCam/Web/rules.js; do node --check "$f" || fail "$f does not parse"; done
+  node scripts/test-wificam-page.js >"$LOG" 2>&1 || { cat "$LOG"; fail "phone page rules (scripts/test-wificam-page.js)"; }
+fi
+
 xcodegen generate >"$LOG" 2>&1 || { tail -20 "$LOG"; fail "xcodegen generate"; }
 
 xcodebuild build -project Greenroom.xcodeproj -scheme Greenroom -configuration Debug \

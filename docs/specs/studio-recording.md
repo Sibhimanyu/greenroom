@@ -1468,6 +1468,33 @@ had no way to drop frames that arrived late (it only counted its own decoder que
   not: read the `socket N ended after` and `previous socket closed` lines), the iOS Safari encoder at the new sizes, the Wake Lock
   behaviour, the backpressure steps on a bad wifi, and the 300 ms late-frame limit on real networks.
 
+### R51. The phone keeps sending (owner, 2026-12-13)
+
+Owner, iPhone + iOS Safari, after R50: "When turning the Wi-Fi camera in the browser horizontal or vertical, it disconnects. When I change the
+quality or something on the phone and refresh, it works again." The Mac's log: the socket survived every turn; the phone STOPPED SENDING 5 to
+15 s after each (re)start (`stopped`), a turn (encoder rebuild) restarted it, no `phone says:` line ever appeared (the tab ran a cached, older
+`cam.js`), and the size went 1280x720 then 1920x1080 within 3.5 s (`turned`, then `resized`). Pure: `WifiFeedRules` (`pageVersion`, `shouldRestart`;
+tests `WifiFeedRulesTests`) and `App/WifiCam/Web/rules.js` (tests `scripts/test-wificam-page.js`, run by `scripts/check.sh` with `node --check`).
+- R51.1. **The page is always the Mac's build.** The welcome carries `version` (a fingerprint of cam.html, cam.js and rules.js); the Mac serves
+  `/cam.js?v=<it>` and `/rules.js?v=<it>` (everything is already `no-store`); the hello carries the page's own `ver`. A page whose version differs
+  reloads itself once per Mac build (`sessionStorage` guard, `Rules.versionAction`; no storage means no reload, never a loop) and notes it. Mac
+  log: `Wifi camera: phone page is old (<ver>), asked it to reload`.
+- R51.2. **The phone keeps sending.** Page: a watchdog (every 500 ms) notices no encoded output for 2 s while it should be sending (socket open, page
+  visible, H.264) and restarts the frame source and encoder without a reload, noting why (`restarting the pump (page #n): no encoded picture for
+  2.0 s; enc configured queue 5 fed 91 out 90 source video-callback; video playing ready 4 track live; buffered 0 B`); three restarts in a row
+  with no picture reopen the camera; a socket stuck above 4x the backlog limit is closed and reconnected (`socket jammed`). Never faster than
+  one action per 2 s. Mac: after 3 s with no frame from a live, foreground page it sends `keyframe` and `restart` (`no picture for N s from a
+  live page: asked it to restart`), at most every 4 s; the page obeys `restart` the same way. **A key frame is never dropped for backlog**
+  (`Rules.outputAction`, `Rules.feedAction`): a key frame is bigger than any sensible limit, so "drop while backed up, then wait for a key
+  frame" could never recover; now only delta frames are dropped, a due key frame is always encoded and sent.
+- R51.3. **One decision per turn.** A turn or resize starts a watch of the picture's size; only when it has held for 500 ms is the encoder rebuilt,
+  once, and only if that size differs from the one encoding (`Rules.createSettle`, `Rules.shouldRebuild`). No second recheck. The encoded size is
+  the chosen quality's cap (720p: long side 1280 at 2.5 Mbps; 1080p: 1920 at 5 Mbps; `Rules.encodeSize`), never above.
+- Status: built, pure parts tested; **not tried on the phone.** The stall's cause on iOS is not proven from the log. Candidate found in the old page:
+  `feed()` returned on `enc.encodeQueueSize > 4` and nothing ever recovered it if the encoder stopped answering (a new encoder, i.e. a turn,
+  was the only cure), and the frame source (`requestVideoFrameCallback`) was never re-armed or the video resumed after a pause. The watchdog
+  and the Mac's restart now heal any of these, and the note line says which it was.
+
 ### R48. Scenes: only the layout is yours (owner, 2026-12-13)
 
 Owner: "we are handing out way too much control; standardize everything; the only thing the user can change is the layout." Also: Scenes are ONLY for the recording; nothing in a scene is shown to the meeting (the Zoom camera channel belongs to the camera settings, built separately).
@@ -1529,6 +1556,7 @@ Owner: "No scene layout should be shown to the meeting. Scenes are just for reco
 | P31 | Phone over wifi: the phone page, the server, a connected phone as a camera card, "Add a phone". R39 | built 2026-12-13, check.sh green; pure parts tested; **not tried with a phone** |
 | P32 | Follow the speaker: framing rules, Vision detection, a per-box option on second-camera boxes. R40 | built 2026-12-13, check.sh green; **not tried live** |
 | P40 | The phone feed survives real use: reasons in the log, rotation, keepalive both ways, late-frame drop, adaptive bitrate, page states. R50 | built 2026-12-13, check.sh green; pure parts and a decoder-follows-a-turn test; **not tried with a real phone** (`WifiFeedRules`, `WifiCamDecoder`, `Web/cam.js`) |
+| P41 | The phone keeps sending: page version handshake, pump watchdog and Mac restart, key frames never dropped, one decision per turn. R51 | built 2026-12-13; pure parts tested (`WifiFeedRulesTests`, `scripts/test-wificam-page.js`); **not tried on the phone** (`WifiFeedRules`, `Web/rules.js`, `Web/cam.js`, `WifiCamServer`) |
 | P39 | Phone and browser cameras: remembered devices, states Connected/Ready/Not connected, remove and disconnect, one-time pairing code, the list refresh fix. R47 | built 2026-12-13, check.sh green; renders `.context/devices-phones.png`, `.context/phone-page-*.png`; pure parts tested; **not tried with a real phone** |
 | P33 | Cameras live in Settings > Devices; a phone is a normal camera (main or second, from Devices or Home); Home's Camera pop-out lists, never a "The meeting sees" picker. R42 | built 2026-12-13, check.sh green; render `.context/devices-cameras.png` (`scripts/render/devices-cameras.sh`); pure parts tested; **not tried with a real phone**. Pure: `PhoneCameraRules`; app: `PhoneCameraFeed`, `CutoutPublisher(phoneSlot:)`, `DevicesCameraSection` |
 | P28 | Camera sources and slots, the meeting camera, Record-mode Studio. R36 | R36.1 to R36.3 built 2026-12-13, check.sh green; renders `.context/cameras/`; **not tried live** (needs two cameras, a meeting and a take). Pure: `CameraSourceRules`, `MeetingCameraRules`, `RecordModeRules` |

@@ -37,6 +37,41 @@ final class WifiFeedRulesTests: XCTestCase {
         XCTAssertEqual(WifiFeedRules.configLine(cfg(1280, 720), from: .init(width: 720, height: 1280)), "config avc1.64001F 1280\u{00D7}720 (was 720\u{00D7}1280, turned)")
     }
 
+    // Spec: studio-recording R51.1
+    func testPageVersionChangesWithAnyFileAndIsStable() {
+        let a = WifiFeedRules.pageVersion(of: [Data("one".utf8), Data("two".utf8)])
+        XCTAssertEqual(a, WifiFeedRules.pageVersion(of: [Data("one".utf8), Data("two".utf8)]))
+        XCTAssertNotEqual(a, WifiFeedRules.pageVersion(of: [Data("one".utf8), Data("twO".utf8)]))
+        XCTAssertNotEqual(WifiFeedRules.pageVersion(of: [Data("ab".utf8), Data("c".utf8)]), WifiFeedRules.pageVersion(of: [Data("a".utf8), Data("bc".utf8)]))
+        XCTAssertEqual(a.count, 16)
+    }
+
+    // Spec: studio-recording R51.1
+    func testOldPageIsOneThatReportsNothingOrSomethingElse() {
+        XCTAssertFalse(WifiFeedRules.pageIsOld(reported: "abc", current: "abc"))
+        XCTAssertTrue(WifiFeedRules.pageIsOld(reported: "abd", current: "abc"))
+        XCTAssertTrue(WifiFeedRules.pageIsOld(reported: nil, current: "abc"))
+        XCTAssertEqual(WifiFeedRules.oldPageLine(reported: "abd"), "phone page is old (abd), asked it to reload")
+        XCTAssertEqual(WifiFeedRules.oldPageLine(reported: nil), "phone page is old (no version), asked it to reload")
+    }
+
+    // Spec: studio-recording R51.1
+    func testHelloCarriesThePageVersionAndWelcomeTheMacs() {
+        guard case .hello(let h) = WifiCamWire.parsePhoneMessage(#"{"type":"hello","device":"iPhone","codec":"h264","width":1280,"height":720,"fps":30,"ver":"abc"}"#) else { return XCTFail() }
+        XCTAssertEqual(h.pageVersion, "abc")
+        XCTAssertEqual(WifiCamWire.welcomeMessage(macName: "M", version: "abc"), "{\"mac\":\"M\",\"type\":\"welcome\",\"version\":\"abc\"}")
+        XCTAssertEqual(WifiCamWire.restartMessage, #"{"type":"restart"}"#)
+    }
+
+    // Spec: studio-recording R51.2
+    func testMacAsksForARestartAfterThreeQuietSeconds() {
+        XCTAssertFalse(WifiFeedRules.shouldRestart(silentFor: 2.9, away: false, sinceLastRestart: nil))
+        XCTAssertTrue(WifiFeedRules.shouldRestart(silentFor: 3.1, away: false, sinceLastRestart: nil))
+        XCTAssertFalse(WifiFeedRules.shouldRestart(silentFor: 30, away: true, sinceLastRestart: nil), "a page in the background is not asked")
+        XCTAssertFalse(WifiFeedRules.shouldRestart(silentFor: 5, away: false, sinceLastRestart: 2), "not twice in a row")
+        XCTAssertTrue(WifiFeedRules.shouldRestart(silentFor: 9, away: false, sinceLastRestart: 4.5))
+    }
+
     // Spec: studio-recording R50.2
     func testSameSizeNewParametersStillRebuilds() {
         guard case .rebuild = WifiFeedRules.configAction(current: cfg(1280, 720, desc: 1), new: cfg(1280, 720, desc: 9)) else { return XCTFail() }

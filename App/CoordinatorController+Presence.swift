@@ -199,17 +199,9 @@ extension CoordinatorController {
         stage?.updatePlacement(layout)
     }
 
-    /// A drag of the camera in a preview ended. Settings -> Layouts is a saved edit of the dragged piece
-    /// only, taken from the layout's own saved camera piece (R6.2, R4.2); Home's preview goes the way a
-    /// Home change goes: saved before a meeting, for this meeting during one (R3.1, R4.1).
-    func commitPreviewPlacement(_ box: PresenceBox, source: LayoutEditSource) {
-        if source.writesSavedLayout {
-            savedEditCameraPiece(placing: box)
-            // The drag moved the Stage's picture; a saved edit that leaves the piece in use alone
-            // (a for-this-meeting change is in effect) puts it back.
-            stage?.updatePlacement(stageLayout)
-        } else {
-            changeCameraPiece(placing: box)
-        }
+    /// A drag of the camera in Home's preview ended: it goes the way a Home change goes, saved before a meeting,
+    /// for this meeting during one (R3.1, R4.1).
+    func commitPreviewPlacement(_ box: PresenceBox) {
+        changeCameraPiece(placing: box)
     }
 }

@@ -2,9 +2,10 @@
 //  LayoutBuiltIns.swift
 //  Greenroom
 //
-//  The three built-in layouts (Q28, R39; six from P9 until 2026-11-26): what each places, its camera piece and its share, plus the
-//  one-line description the Layouts inspector shows when nothing is selected. Also Restore original
-//  for one built-in, and what "Leave my windows alone" means for the Start path.
+//  The three built-in workspaces (Q28, R39; six from P9 until 2026-11-26): what each places, plus the
+//  one-line description the Workspaces inspector shows when nothing is selected. Also Restore original
+//  for one built-in, and what "Leave my windows alone" means for the Start path. A workspace only tiles
+//  windows (layouts-builder R50): no camera, no share.
 //
 //  Pure (Foundation only), and compiled by the test target as it is.
 //
@@ -18,7 +19,7 @@ extension LayoutLibrary {
     static let roomLaptop = "room-laptop"
     static let leaveAlone = "leave-alone"
 
-    /// The three, in the order the strip shows them (R39.1). Each owns a camera and a share.
+    /// The three, in the order the strip shows them (R39.1).
     static func builtIns() -> [LayoutTemplate] {
         let third = 1.0 / 12
         func browser(width: Double) -> LayoutPiece {
@@ -27,42 +28,23 @@ extension LayoutLibrary {
         func chat(x: Double, w: Double, top: Double = 5.0 / 12) -> LayoutPiece {
             LayoutPiece(kind: .chat, rect: UnitRect(x: x, y: top, w: w, h: 1 - top))
         }
-        func camera(_ shape: WebcamShape, width: Double, right: Double, bottom: Double) -> LayoutCamera {
-            var c = LayoutCamera()
-            c.shape = shape
-            c.widthFraction = width
-            c.rightInset = right
-            c.bottomInset = bottom
-            return c
-        }
-        // The Main display is shared; the Room screen is on Second.
+        // The Room screen is on Second.
         let room = LayoutTemplate(
             name: "Room + laptop", starter: roomLaptop,
             oneDisplay: [browser(width: 9 * third), chat(x: 9 * third, w: 3 * third, top: 0)],
-            twoDisplays: TwoDisplay(second: [LayoutPiece(kind: .roomScreen, rect: .full)], sharedSlot: .main),
-            camera: camera(.roundedRectangle, width: 0.12, right: 0.30, bottom: 0.06), share: ShareTarget(),
-            cameraState: .everyoneAndMe)
-        // No pieces: no window moves. Only the camera has a place.
-        let leave = LayoutTemplate(
-            name: "Leave my windows alone", starter: leaveAlone,
-            camera: camera(.roundedRectangle, width: 0.12, right: 0.04, bottom: 0.06), share: ShareTarget(),
-            cameraState: .everyoneAndMe)
+            twoDisplays: TwoDisplay(second: [LayoutPiece(kind: .roomScreen, rect: .full)]))
+        // No pieces: no window moves.
+        let leave = LayoutTemplate(name: "Leave my windows alone", starter: leaveAlone)
         // Raj San Mode is the owner's own saved layout (owner, 2026-11-27: "this should be the actual defaults
         // for Raj San Mode"): the browser at three quarters of the main display and Chat in the top 7/12 of the
-        // column beside it, no speaker piece. The camera is the Cutout at 45% of the picture's height, near the
-        // right edge, shown only to the meeting (hidden on the owner's own screen). It follows a slide show.
-        var rajCamera = LayoutCamera()
-        rajCamera.shape = .cutout
-        rajCamera.cutoutHeightFraction = 0.45
-        rajCamera.cutoutRightInset = 0.067
+        // column beside it, no speaker piece.
         let rajChat = LayoutPiece(kind: .chat, rect: UnitRect(x: 0.75, y: 0, w: 0.25, h: 7.0 / 12))
         // Main kept as the one-display arrangement (ADR 0002). A second display holds the Meeting window.
         let raj = LayoutTemplate(
             name: "Raj San Mode", starter: rajMode,
             oneDisplay: [browser(width: 0.75), rajChat],
             twoDisplays: TwoDisplay(
-                second: [LayoutPiece(kind: .meeting(fillsDisplay: true, startsHidden: false), rect: .full)]),
-            camera: rajCamera, share: ShareTarget(), cameraState: .onlyEveryone)
+                second: [LayoutPiece(kind: .meeting(fillsDisplay: true, startsHidden: false), rect: .full)]))
         return [leave, raj, room]
     }
 
@@ -153,13 +135,9 @@ extension LayoutLibrary {
     /// - Meeting and chat stays, as the owner's own (starter tag cleared);
     /// - the built-ins this library lacks are added; nothing is deleted;
     /// - no active layout (None) becomes Leave my windows alone.
-    /// - a former None user's own camera and share go to Leave my windows alone, the layout that replaces
-    ///   None, so day one looks the same (Q7, R16): `legacyCamera` and `legacyShare` are today's globals,
-    ///   read before the camera and share migration copies them into the other layouts.
     /// Returns whether it ran and saved.
     @discardableResult
-    mutating func migrateBuiltInsV2(defaults: UserDefaults, legacyCamera: LayoutCamera? = nil, legacyShare: ShareTarget? = nil,
-                                    save: (LayoutLibrary) -> Bool) -> Bool {
+    mutating func migrateBuiltInsV2(defaults: UserDefaults, save: (LayoutLibrary) -> Bool) -> Bool {
         guard !defaults.bool(forKey: Self.builtInsV2MigratedKey) else { return false }
         // Meeting and chat is the owner's now.
         for i in templates.indices where templates[i].starter == Self.meetingAndChat { templates[i].starter = nil }
@@ -172,11 +150,6 @@ extension LayoutLibrary {
         if active == nil {
             activeID = nil
             ensureActive()
-            // None becomes Leave my windows alone, with the camera and share None had.
-            if let i = templates.firstIndex(where: { $0.starter == Self.leaveAlone }) {
-                if let legacyCamera { templates[i].camera = legacyCamera }
-                if let legacyShare { templates[i].share = legacyShare }
-            }
         }
         guard save(self) else { return false }
         defaults.set(true, forKey: Self.builtInsV2MigratedKey)
@@ -187,7 +160,7 @@ extension LayoutLibrary {
     static func description(forStarter key: String) -> String? {
         switch key {
         case roomLaptop: return "People in the room watch the Room screen while you work on the laptop."
-        case leaveAlone: return "Moves no windows. It only says where your camera sits. Press + to start your own workspace from it."
+        case leaveAlone: return "Moves no windows. Add a window to start your own workspace from it."
         case rajMode: return "The browser with the chat beside it. With a second display, the meeting fills it."
         default: return nil
         }
@@ -196,19 +169,19 @@ extension LayoutLibrary {
 
 extension LayoutTemplate {
     /// False for Leave my windows alone: Start, Snap Back and live edits place no window for it
-    /// (what "no layout" did), while its camera still applies.
+    /// (what "no layout" did).
     var movesWindows: Bool { starter != LayoutLibrary.leaveAlone }
 
-    /// Unedited: same name, pieces, camera, camera state and share as the shipped version (piece ids ignored).
+    /// Unedited: same name and pieces as the shipped version (piece ids ignored).
     var isAsShipped: Bool {
         guard let s = LayoutLibrary.shipped(starter) else { return false }
         func same(_ a: [LayoutPiece], _ b: [LayoutPiece]) -> Bool {
-            a.count == b.count && zip(a, b).allSatisfy { $0.kind == $1.kind && $0.rect.isClose(to: $1.rect) && $0.showsToEveryone == $1.showsToEveryone }
+            a.count == b.count && zip(a, b).allSatisfy { $0.kind == $1.kind && $0.rect.isClose(to: $1.rect) }
         }
-        guard name == s.name, camera == s.camera, share == s.share, cameraState == s.cameraState, same(oneDisplay, s.oneDisplay) else { return false }
+        guard name == s.name, same(oneDisplay, s.oneDisplay) else { return false }
         switch (twoDisplays, s.twoDisplays) {
         case (nil, nil): return true
-        case let (a?, b?): return a.sharedSlot == b.sharedSlot && same(a.second, b.second)
+        case let (a?, b?): return same(a.second, b.second)
         default: return false
         }
     }
@@ -228,27 +201,31 @@ enum FreshInstallDefaults {
 }
 
 /// What every launch starts with (studio-recording R23.7 to R23.9). Pure. The person's changes stand for the
-/// run; the next launch begins here again. The layout library itself is never edited beyond which layout is active
-/// and Leave my windows alone's own share.
+/// run; the next launch begins here again. The workspace library itself is never edited beyond which workspace
+/// is active; the camera and the share are the Meeting setup's own saved values (`MeetingSetupStore`).
 enum LaunchDefaults {
     /// Auto-record starts off (R23.9).
     static let autoRecord = false
     /// R30.19: the Settings toggle resets at every launch, so it says so.
     static let autoRecordCaption = "Turns off each time Greenroom opens."
 
-    /// Leave my windows alone active (R23.7) with share off (R23.8), keeping the last real kind it remembers.
-    /// With no camera the share stays on, as on a fresh install (R23.5). Other layouts are returned untouched.
-    static func applying(to library: LayoutLibrary, cameraAvailable: Bool) -> LayoutLibrary {
+    /// Leave my windows alone active (R23.7), remembering the workspace that was on (R26.2).
+    /// Other workspaces are returned untouched.
+    static func applying(to library: LayoutLibrary) -> LayoutLibrary {
         var out = library
         guard let i = out.templates.firstIndex(where: { $0.starter == LayoutLibrary.leaveAlone }) else { return out }
         // R26.2: off at launch, but the workspace that was on is the one the switch brings back.
         if let was = out.active, was.starter != LayoutLibrary.leaveAlone { out.lastRealID = was.id }
         out.activeID = out.templates[i].id
-        // R18.10: the camera starts on, whatever was saved (the Camera pop-out's switch).
-        out.templates[i].cameraState = .everyoneAndMe
-        let current = out.templates[i].share ?? ShareTarget()
-        out.templates[i].share = cameraAvailable ? SharePopoutRules.settingShared(false, in: current)
-                                                 : SharePopoutRules.settingShared(true, in: current)
+        return out
+    }
+
+    /// Share off (R23.8), keeping the last real kind it remembers; with no camera the share stays on, as on a
+    /// fresh install (R23.5). R18.10: the camera starts on, whatever was saved. The camera piece is kept.
+    static func applying(to values: MeetingSetup.Values, cameraAvailable: Bool) -> MeetingSetup.Values {
+        var out = values
+        out.cameraState = .everyoneAndMe
+        out.share = SharePopoutRules.settingShared(!cameraAvailable, in: values.share)
         return out
     }
 }

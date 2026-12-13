@@ -188,38 +188,18 @@ struct LayoutPiece: Codable, Identifiable, Equatable, Hashable {
     var id: UUID
     var kind: Kind
     var rect: UnitRect
-    /// "Show to everyone": Greenroom's own window for this piece (Meeting window,
-    /// Chat, a meeting view) is let into the picture the meeting sees. On by
-    /// default (owner, 2026-11-25: everything a layout places is visible);
-    /// for another app it is its 📡 badge (kept out of everyone's picture on a
-    /// whole-display share when off); fixed on for the Greenroom Browser.
-    var showsToEveryone = LayoutPiece.defaultShowsToEveryone
-
-    /// The default for a piece nobody has chosen for: a layout shows what it places.
-    static let defaultShowsToEveryone = true
-
     /// Room screen only (R47): the owner's own webcam is drawn on the screen in the room. Off, the
     /// room sees what everyone sees minus the camera. On by default and for layouts saved before it.
     var showsMyCamera = true
 
-    init(id: UUID = UUID(), kind: Kind, rect: UnitRect, showsToEveryone: Bool = LayoutPiece.defaultShowsToEveryone,
-         showsMyCamera: Bool = true) {
+    init(id: UUID = UUID(), kind: Kind, rect: UnitRect, showsMyCamera: Bool = true) {
         self.id = id
         self.kind = kind
         self.rect = rect
-        self.showsToEveryone = showsToEveryone
         self.showsMyCamera = showsMyCamera
     }
 
-    /// Whether this piece is one of Greenroom's own windows that can carry the
-    /// switch (ShareableWindow.offersSwitch): the Meeting window, Chat, a view.
-    /// Other apps' windows have a badge switch of their own (`Visibility.hiddenAppIDs`),
-    /// not a window switch; the Greenroom Browser has neither.
-    var offersShareSwitch: Bool {
-        kind.app == nil && !Visibility.everyoneSees(piece: self, target: .wholeScreen).isFixed
-    }
-
-    private enum CodingKeys: String, CodingKey { case id, kind, rect, showsToEveryone, showsMyCamera }
+    private enum CodingKeys: String, CodingKey { case id, kind, rect, showsMyCamera }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -228,7 +208,6 @@ struct LayoutPiece: Codable, Identifiable, Equatable, Hashable {
         self.init(id: (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID(),
                   kind: kind,
                   rect: (try? c.decodeIfPresent(UnitRect.self, forKey: .rect)) ?? .full,
-                  showsToEveryone: (try? c.decodeIfPresent(Bool.self, forKey: .showsToEveryone)) ?? LayoutPiece.defaultShowsToEveryone,
                   showsMyCamera: (try? c.decodeIfPresent(Bool.self, forKey: .showsMyCamera)) ?? true)
     }
 }
@@ -313,35 +292,28 @@ struct TwoDisplay: Codable, Equatable {
     /// A display UUID (DisplayResolver.uuidString), "" = the first display that
     /// is not the main one.
     var secondUUID: String
-    /// "Everyone sees": the display the meeting sees and recordings film, `.main` or
-    /// `.second`. Old files have none and keep the main display. See `LayoutSharedDisplay`.
-    var sharedSlot: LayoutSlot = .main
     /// Read from a file an older build wrote (its separate two-display main arrangement), only so
     /// the one-arrangement migration can keep it (R25.4, R27). Never written, never compared.
     var legacyMain: [LayoutPiece]?
 
-    init(second: [LayoutPiece] = [], secondUUID: String = "", sharedSlot: LayoutSlot = .main,
-         legacyMain: [LayoutPiece]? = nil) {
+    init(second: [LayoutPiece] = [], secondUUID: String = "", legacyMain: [LayoutPiece]? = nil) {
         self.second = second
         self.secondUUID = secondUUID
-        self.sharedSlot = sharedSlot == .second ? .second : .main
         self.legacyMain = legacyMain
     }
 
     static func == (a: TwoDisplay, b: TwoDisplay) -> Bool {
-        a.second == b.second && a.secondUUID == b.secondUUID && a.sharedSlot == b.sharedSlot
+        a.second == b.second && a.secondUUID == b.secondUUID
     }
 
-    private enum CodingKeys: String, CodingKey { case main, second, secondUUID
-        case sharedSlot = "sharedDisplay"
-    }
+    // An older file's `sharedDisplay` (which display "Everyone sees") is not read and not written.
+    private enum CodingKeys: String, CodingKey { case main, second, secondUUID }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         self.init(second: ((try? c.decodeIfPresent([Lossy<LayoutPiece>].self, forKey: .second)) ?? [])
                     .compactMap(\.value),
                   secondUUID: (try? c.decodeIfPresent(String.self, forKey: .secondUUID)) ?? "",
-                  sharedSlot: (try? c.decodeIfPresent(LayoutSlot.self, forKey: .sharedSlot)) ?? .main,
                   legacyMain: (try? c.decodeIfPresent([Lossy<LayoutPiece>].self, forKey: .main))?.compactMap(\.value))
     }
 
@@ -349,7 +321,6 @@ struct TwoDisplay: Codable, Equatable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(second, forKey: .second)
         try c.encode(secondUUID, forKey: .secondUUID)
-        try c.encode(sharedSlot, forKey: .sharedSlot)
     }
 }
 
@@ -364,31 +335,18 @@ struct LayoutTemplate: Codable, Identifiable, Equatable {
     var oneDisplay: [LayoutPiece]
     /// The second-display arrangement, if the layout has one; ignored while that display is not connected.
     var twoDisplays: TwoDisplay?
-    /// The camera's spot, size and shape for this layout. nil: the global settings stand
-    /// (old files, and layouts made since the migration).
-    var camera: LayoutCamera?
-    /// What this layout shares at Start. nil: the global share target stands.
-    var share: ShareTarget?
-    /// Who sees the owner's camera when this layout is active (meeting-setup R1.1). Every layout has
-    /// one, camera piece or not. Optional only on disk: a file from before the change has none, and
-    /// `LayoutLibrary.migrateCameraState` fills it once at load, so nil is "not migrated yet", never a
-    /// silent default inside the decoder. Written as the state's `raw` word.
-    var cameraState: CameraState?
-
     init(id: UUID = UUID(), name: String, starter: String? = nil,
-         oneDisplay: [LayoutPiece] = [], twoDisplays: TwoDisplay? = nil,
-         camera: LayoutCamera? = nil, share: ShareTarget? = nil, cameraState: CameraState? = nil) {
+         oneDisplay: [LayoutPiece] = [], twoDisplays: TwoDisplay? = nil) {
         self.id = id
         self.name = name
         self.starter = starter
         self.oneDisplay = oneDisplay
         self.twoDisplays = twoDisplays
-        self.camera = camera
-        self.share = share
-        self.cameraState = cameraState
     }
 
-    private enum CodingKeys: String, CodingKey { case id, name, starter, oneDisplay, twoDisplays, camera, share, cameraState }
+    // Workspaces only tile windows (layouts-builder R50): an older file's `camera`, `share` and
+    // `cameraState` keys are not read and not written, so the next save drops them.
+    private enum CodingKeys: String, CodingKey { case id, name, starter, oneDisplay, twoDisplays }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
@@ -397,9 +355,6 @@ struct LayoutTemplate: Codable, Identifiable, Equatable {
         try c.encodeIfPresent(starter, forKey: .starter)
         try c.encode(oneDisplay, forKey: .oneDisplay)
         try c.encodeIfPresent(twoDisplays, forKey: .twoDisplays)
-        try c.encodeIfPresent(camera, forKey: .camera)
-        try c.encodeIfPresent(share, forKey: .share)
-        try c.encodeIfPresent(cameraState?.raw, forKey: .cameraState)
     }
 
     init(from decoder: Decoder) throws {
@@ -409,10 +364,7 @@ struct LayoutTemplate: Codable, Identifiable, Equatable {
                   starter: try? c.decodeIfPresent(String.self, forKey: .starter),
                   oneDisplay: ((try? c.decodeIfPresent([Lossy<LayoutPiece>].self, forKey: .oneDisplay)) ?? [])
                     .compactMap(\.value),
-                  twoDisplays: try? c.decodeIfPresent(TwoDisplay.self, forKey: .twoDisplays),
-                  camera: try? c.decodeIfPresent(LayoutCamera.self, forKey: .camera),
-                  share: try? c.decodeIfPresent(ShareTarget.self, forKey: .share),
-                  cameraState: (try? c.decodeIfPresent(String.self, forKey: .cameraState)).flatMap(CameraState.init(raw:)))
+                  twoDisplays: try? c.decodeIfPresent(TwoDisplay.self, forKey: .twoDisplays))
     }
 
     // MARK: Pieces by slot
@@ -472,7 +424,6 @@ struct LayoutTemplate: Codable, Identifiable, Equatable {
         case .chat: return !existing.contains { $0.kind.isChat }
         case .roomScreen:
             return RoomScreenRules.canAdd(to: slot, existing: existing.map(\.kind))
-                && !(slot == .second && twoDisplays?.sharedSlot == .second)
         case let .app(app):
             let apps = existing.compactMap { $0.kind.app }
             return apps.count < Self.maxApps && !apps.contains { $0.bundleID == app.bundleID }
@@ -577,7 +528,7 @@ struct LayoutLibrary: Codable, Equatable {
         var name = "Workspace \(n)"
         var k = n
         while templates.contains(where: { $0.name == name }) { k += 1; name = "Workspace \(k)" }
-        let t = LayoutTemplate(name: name, camera: LayoutCamera.rounded, share: ShareTarget(), cameraState: .everyoneAndMe)
+        let t = LayoutTemplate(name: name)
         templates.append(t)
         return t.id
     }
@@ -653,10 +604,7 @@ struct LayoutLibrary: Codable, Equatable {
         for (order, fresh) in Self.starters().enumerated() {
             guard let key = fresh.starter, !known.contains(key),
                   !templates.contains(where: { $0.starter == key }) else { continue }
-            var owned = fresh
-            owned.camera = owned.camera ?? LayoutCamera()
-            owned.share = owned.share ?? ShareTarget()
-            templates.insert(owned, at: min(templates.count, order))
+            templates.insert(fresh, at: min(templates.count, order))
             added = true
         }
         return added
@@ -666,9 +614,7 @@ struct LayoutLibrary: Codable, Equatable {
     @discardableResult
     mutating func starterID(_ key: String) -> UUID? {
         if let t = templates.first(where: { $0.starter == key }) { return t.id }
-        guard var fresh = Self.starters().first(where: { $0.starter == key }) else { return nil }
-        fresh.camera = fresh.camera ?? LayoutCamera()
-        fresh.share = fresh.share ?? ShareTarget()
+        guard let fresh = Self.starters().first(where: { $0.starter == key }) else { return nil }
         templates.append(fresh)
         return fresh.id
     }
@@ -684,7 +630,7 @@ extension LayoutLibrary {
     /// arrangement and `twoDisplays.second` the second. Where an old two-display main differed from
     /// `oneDisplay` in pieces or their settings, it is kept as the owner's own layout "<name> (old
     /// two-display)" just after the original, with that main plus the same second. Raj exactly as an
-    /// earlier build shipped it simply becomes the new one (camera, share and display choice are kept).
+    /// earlier build shipped it simply becomes the new one (its pieces are kept).
     /// Returns whether it ran and saved.
     @discardableResult
     mutating func migrateOneArrangement(defaults: UserDefaults, save: (LayoutLibrary) -> Bool) -> Bool {
@@ -720,10 +666,10 @@ extension LayoutLibrary {
         return true
     }
 
-    /// Same pieces in the same order: kind, rectangle and eye (ids are ignored).
+    /// Same pieces in the same order: kind and rectangle (ids are ignored).
     static func sameArrangement(_ a: [LayoutPiece], _ b: [LayoutPiece]) -> Bool {
         a.count == b.count && zip(a, b).allSatisfy {
-            $0.kind == $1.kind && $0.rect.isClose(to: $1.rect) && $0.showsToEveryone == $1.showsToEveryone
+            $0.kind == $1.kind && $0.rect.isClose(to: $1.rect)
         }
     }
 
@@ -771,7 +717,7 @@ extension LayoutLibrary {
     /// The saved library, or - the first time - the starters plus
     /// "Your previous layout" built from today's settings (written back, so it
     /// happens once). The old keys are left exactly as they were.
-    static func loadOrMigrate(from defaults: UserDefaults, defaultSiteURL: String, cameraAvailable: Bool = true) -> LayoutLibrary {
+    static func loadOrMigrate(from defaults: UserDefaults, defaultSiteURL: String) -> LayoutLibrary {
         if var saved = load(from: defaults) {
             // ADR 0002, once: one arrangement per display. First, while the file's old two-display
             // mains are still in memory. Saves itself and sets its own key.
@@ -782,52 +728,29 @@ extension LayoutLibrary {
                 ?? Set(originalStarterKeys)
             var changed = saved.addStarters(notIn: known)
             // P9, once: the new built-ins, None becomes Leave my windows alone. Saves itself and sets its own key.
-            saved.migrateBuiltInsV2(defaults: defaults, legacyCamera: .global(from: defaults),
-                                    legacyShare: LayoutCamera.globalShare(from: defaults), save: { $0.save(to: defaults) })
+            saved.migrateBuiltInsV2(defaults: defaults, save: { $0.save(to: defaults) })
             // Q28, once, after the two above: Teach, Talk and Present become the owner's own; the three built-ins lead.
             saved.migrateThreeBuiltIns(defaults: defaults, save: { $0.save(to: defaults) })
-            // The old default was hidden; saved layouts hold it explicitly. Flip once.
-            if !defaults.bool(forKey: shownToEveryoneMigratedKey) {
-                saved.showEverythingToEveryone()
-                changed = true
-            }
-            // Pieces saved before other apps had a real 📡 switch carry false; once, turn it on.
-            if !defaults.bool(forKey: appsShownMigratedKey) {
-                saved.showAppsToEveryone()
-                changed = true
-            }
             // Raj Mode became Raj San Mode; a name the owner changed is left alone.
             if !defaults.bool(forKey: rajRenamedKey), saved.renameRajMode() { changed = true }
             // The keys follow a successful save (R16.1); with nothing to change they are simply set.
             if !changed || saved.save(to: defaults) {
-                defaults.set(true, forKey: shownToEveryoneMigratedKey)
-                defaults.set(true, forKey: appsShownMigratedKey)
                 defaults.set(true, forKey: rajRenamedKey)
             }
             recordKnownStarters(in: defaults)
             return saved
         }
-        // R23: a fresh install starts with share off. A saved share target (an upgrade) is a saved value: not touched.
-        let startingShare = defaults.data(forKey: LayoutCamera.shareDefaultsKey) == nil
-            ? FreshInstallDefaults.share(cameraAvailable: cameraAvailable) : nil
-        let library = firstRun(legacy: LegacyLayoutSettings.read(from: defaults, defaultSiteURL: defaultSiteURL),
-                               startingShare: startingShare)
+        let library = firstRun(legacy: LegacyLayoutSettings.read(from: defaults, defaultSiteURL: defaultSiteURL))
         if library.save(to: defaults) {
             defaults.set(true, forKey: oneArrangementMigratedKey)
             defaults.set(true, forKey: builtInsV2MigratedKey)
             defaults.set(true, forKey: threeBuiltInsMigratedKey)
-            defaults.set(true, forKey: shownToEveryoneMigratedKey)
-            defaults.set(true, forKey: appsShownMigratedKey)
             defaults.set(true, forKey: rajRenamedKey)
         }
         recordKnownStarters(in: defaults)
         return library
     }
 
-    /// Set once the one-time "show to everyone" flip has run; never cleared, so
-    /// a piece hidden afterwards stays hidden.
-    static let shownToEveryoneMigratedKey = "layoutLibrary.shownToEveryoneMigrated"
-    static let appsShownMigratedKey = "layoutLibrary.appsShownToEveryoneMigrated"
     /// Set once "Raj Mode" has become "Raj San Mode" (after a successful save).
     static let rajRenamedKey = "layoutLibrary.rajSanModeRenamed"
 
@@ -842,36 +765,6 @@ extension LayoutLibrary {
         return changed
     }
 
-    /// Pure: every piece that offers the switch (Meeting window, Chat, views), in
-    /// every template, one- and two-display, is set to shown.
-    mutating func showEverythingToEveryone() {
-        func flip(_ pieces: [LayoutPiece]) -> [LayoutPiece] {
-            pieces.map { var p = $0; if p.offersShareSwitch { p.showsToEveryone = true }; return p }
-        }
-        for i in templates.indices {
-            templates[i].oneDisplay = flip(templates[i].oneDisplay)
-            if var two = templates[i].twoDisplays {
-                two.second = flip(two.second)
-                templates[i].twoDisplays = two
-            }
-        }
-    }
-
-    /// Pure: every app piece (other than the Greenroom Browser, which is fixed on anyway)
-    /// has its 📡 turned on, in every template and version.
-    mutating func showAppsToEveryone() {
-        func flip(_ pieces: [LayoutPiece]) -> [LayoutPiece] {
-            pieces.map { var p = $0; if p.kind.app != nil { p.showsToEveryone = true }; return p }
-        }
-        for i in templates.indices {
-            templates[i].oneDisplay = flip(templates[i].oneDisplay)
-            if var two = templates[i].twoDisplays {
-                two.second = flip(two.second)
-                templates[i].twoDisplays = two
-            }
-        }
-    }
-
     /// Every starter key this build knows, so a later build can tell which are new.
     static let knownStartersKey = "layoutLibrary.knownStarters"
 
@@ -879,14 +772,11 @@ extension LayoutLibrary {
         defaults.set(starters().compactMap(\.starter), forKey: knownStartersKey)
     }
 
-    static func firstRun(legacy: LegacyLayoutSettings, startingShare: ShareTarget? = nil) -> LayoutLibrary {
+    static func firstRun(legacy: LegacyLayoutSettings) -> LayoutLibrary {
         var library = LayoutLibrary(templates: starters())
         if let previous = legacy.asTemplate() {
             library.templates.append(previous)
             if legacy.arrangeWindowsOnStart { library.activeID = previous.id }
-        } else if let startingShare, let i = library.templates.firstIndex(where: { $0.starter == leaveAlone }) {
-            // R23.4: only a truly fresh install (nothing of the old layout settings either).
-            library.templates[i].share = startingShare
         }
         library.ensureActive()
         return library

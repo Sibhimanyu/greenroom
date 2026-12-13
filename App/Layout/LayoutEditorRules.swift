@@ -2,30 +2,13 @@
 //  LayoutEditorRules.swift
 //  Greenroom
 //
-//  Pure rules of the Layouts editor's chrome (Direction A): which menu holds
-//  which action, which control shows on which canvas, what the inspector shows
-//  for a selection, and whether the ghost "+ Second display" canvas is there.
+//  Pure rules of the Workspaces editor's chrome (Direction A): which menu holds
+//  which action, what the inspector shows for a selection, the "Add a window"
+//  button on each display, and whether the ghost "+ Second display" canvas is there.
 //  The views only draw what this says, so the rules are tested without a window.
+//  A workspace only tiles windows (layouts-builder R50): no camera, no share.
 //
 import Foundation
-
-/// Where a piece's caption goes when the camera sits over the piece.
-enum LayoutCaptionRules {
-    /// The largest strip of `tile` (above, below, left or right of the covered part) that the
-    /// camera does not cover, so the caption and the camera's own label never draw over each
-    /// other. The whole tile when nothing is covered.
-    static func freeRegion(tile: CGRect, covered: CGRect?) -> CGRect {
-        guard let covered, covered.intersects(tile) else { return tile }
-        let c = covered.intersection(tile)
-        let strips = [
-            CGRect(x: tile.minX, y: tile.minY, width: tile.width, height: c.minY - tile.minY),
-            CGRect(x: tile.minX, y: c.maxY, width: tile.width, height: tile.maxY - c.maxY),
-            CGRect(x: tile.minX, y: tile.minY, width: c.minX - tile.minX, height: tile.height),
-            CGRect(x: c.maxX, y: tile.minY, width: tile.maxX - c.maxX, height: tile.height),
-        ]
-        return strips.filter { $0.width > 0 && $0.height > 0 }.max { $0.width * $0.height < $1.width * $1.height } ?? tile
-    }
-}
 
 enum LayoutEditorRules {
 
@@ -97,14 +80,6 @@ enum LayoutEditorRules {
         return items
     }
 
-    // MARK: The shared canvas
-
-    /// The canvas that carries the "Everyone sees this" tag, the Preview switch
-    /// and Show on screen: the main canvas, or the shared display's.
-    static func carriesSharedControls(slot: LayoutSlot, template: LayoutTemplate) -> Bool {
-        slot == (template.twoDisplays != nil ? template.effectiveSharedSlot : .main)
-    }
-
     /// The caption under the cards only while no editor is open (None).
     static func captionUnderCards(hasActiveLayout: Bool) -> Bool { !hasActiveLayout }
 
@@ -112,20 +87,16 @@ enum LayoutEditorRules {
 
     enum PieceAction: Hashable {
         case moveToOtherDisplay(toSecond: Bool)
-        case showToEveryone, hideFromEveryone
         case showOnMyScreen, hideOnMyScreen
         case remove
     }
 
     /// The rows of a piece's right-click menu, in order. A switch the rule has settled
-    /// (the Greenroom Browser is always shown to everyone; the Chat is always on your screen)
-    /// is not offered. Remove is always last.
-    static func pieceMenu(piece: LayoutPiece, target: Visibility.Target, slot: LayoutSlot,
-                          hasOtherDisplay: Bool) -> [PieceAction] {
+    /// (the Chat is always on your screen) is not offered. There is no "hide from everyone" row: a
+    /// workspace says nothing about what the meeting sees. Remove is always last.
+    static func pieceMenu(piece: LayoutPiece, slot: LayoutSlot, hasOtherDisplay: Bool) -> [PieceAction] {
         var items: [PieceAction] = []
         if hasOtherDisplay { items.append(.moveToOtherDisplay(toSecond: slot != .second)) }
-        let everyone = Visibility.everyoneSees(piece: piece, target: target)
-        if !everyone.isFixed { items.append(everyone.isOn ? .hideFromEveryone : .showToEveryone) }
         let mine = Visibility.onMyScreen(piece: piece)
         if !mine.isFixed { items.append(mine.isOn ? .hideOnMyScreen : .showOnMyScreen) }
         items.append(.remove)
@@ -161,21 +132,6 @@ enum LayoutEditorRules {
             : "The whole display shows the meeting and the people in it. Off, this is an ordinary piece and the people gallery no longer opens on this display."
     }
 
-    // MARK: Which pieces answer the pointer and the keyboard
-
-    /// Whether a piece on the canvas can be selected, dragged, resized, right-clicked and moved
-    /// by key. On My screen always: the fade on a piece the meeting does not see is only a look,
-    /// and a display that is not connected yet is still set up by hand. Preview: Everyone is the
-    /// read-only picture of what the meeting sees, so nothing in it is edited there.
-    static func piecesAreInteractive(previewEveryone: Bool) -> Bool { !previewEveryone }
-
-    // MARK: The live camera picture
-
-    /// R11.3: the camera is opened for the picture only while someone looks at it.
-    static func runsCameraPreview(cameraSelected: Bool, previewEveryone: Bool, tabShown: Bool) -> Bool {
-        tabShown && (cameraSelected || previewEveryone)
-    }
-
     // MARK: After an undo or redo
 
     /// The editor's own state: which canvas is active, what is selected.
@@ -186,11 +142,11 @@ enum LayoutEditorRules {
 
     /// The editor state made true to the library: an undo or redo can add or remove the
     /// second display or a piece, and the state must not point at what is no longer there.
-    static func reconciled(_ state: EditorState, in template: LayoutTemplate?, cameraID: UUID) -> EditorState {
+    static func reconciled(_ state: EditorState, in template: LayoutTemplate?) -> EditorState {
         var next = state
         guard let template else { return EditorState(activeSlot: .main, selection: nil) }
         if template.twoDisplays == nil { next.activeSlot = .main }
-        if let id = state.selection, id != cameraID, !template.placedPieces.contains(where: { $0.piece.id == id }) {
+        if let id = state.selection, !template.placedPieces.contains(where: { $0.piece.id == id }) {
             next.selection = nil
         }
         return next
@@ -198,15 +154,14 @@ enum LayoutEditorRules {
 
     // MARK: What VoiceOver says
 
-    /// "Chat, 3 of 12 columns, Everyone sees this". One eye says who sees it; a dashed piece also says it starts hidden.
-    static func spokenPiece(name: String, columns: Int, everyone: Bool, onMyScreen: Bool) -> String {
-        var words = "\(name), \(columns) of \(LayoutGeometry.divisions) columns, "
-            + VisibilitySymbol.everyoneSees(everyone).words
+    /// "Chat, 3 of 12 columns"; a piece that starts hidden also says so.
+    static func spokenPiece(name: String, columns: Int, onMyScreen: Bool) -> String {
+        var words = "\(name), \(columns) of \(LayoutGeometry.divisions) columns"
         if !onMyScreen { words += ", " + VisibilitySymbol.startsHidden.words }
         return words
     }
 
-    /// What dragging the camera does, said from the camera state (never a fixed "moves for everyone").
+    /// What dragging the camera in Home's preview does, said from the camera state (never a fixed "moves for everyone").
     static func cameraMoveNote(everyoneSees: Bool, onMyScreen: Bool) -> String {
         switch (everyoneSees, onMyScreen) {
         case (true, true): return "It moves for everyone."
@@ -216,27 +171,33 @@ enum LayoutEditorRules {
         }
     }
 
-    /// VoiceOver's "Show or hide for everyone" and "on my screen": only where the badge is a switch
-    /// under the current share, the same filter as the right-click menu.
-    static func offersEveryoneAction(piece: LayoutPiece, target: Visibility.Target) -> Bool {
-        !Visibility.everyoneSees(piece: piece, target: target).isFixed
-    }
-
+    /// VoiceOver's "Starts hidden on my screen": only where the eye is a switch, the same filter as the right-click menu.
     static func offersMyScreenAction(piece: LayoutPiece) -> Bool {
         !Visibility.onMyScreen(piece: piece).isFixed
     }
 
-    /// "Main display, everyone sees this".
-    static func spokenCanvas(name: String, isShared: Bool) -> String {
-        isShared ? "\(name), everyone sees this" : name
+    /// "Main display", "Second display": the canvas's spoken name.
+    static func spokenCanvas(name: String) -> String { name }
+
+    // MARK: "Add a window" (layouts-builder R50.7)
+
+    /// The labelled button under each display's canvas. The old tiny "+" in the header read as adding a screen,
+    /// or went unseen.
+    static let addWindowTitle = "Add a window"
+    /// Its tooltip; the Add panel it opens is unchanged.
+    static let addWindowHelp = "Add an app or the meeting window to this display"
+    /// Its spoken name, so a screen reader hears which display it acts on.
+    static func addWindowSpoken(slot: LayoutSlot) -> String {
+        "\(addWindowTitle) to the \(slot == .second ? "second" : "main") display"
     }
+    /// What an empty canvas says; it points at the button, which sits right under it.
+    static let emptyCanvasText = "Drag a window here, or use Add a window below"
+    static let leaveAloneCanvasText = "Your windows stay where they are"
 
     /// The words on a menu row. Another app's eye means where it opens.
     static func title(for action: PieceAction, isApp: Bool) -> String {
         switch action {
         case let .moveToOtherDisplay(toSecond): return toSecond ? "Move to second display" : "Move to main display"
-        case .showToEveryone: return "Show to everyone"
-        case .hideFromEveryone: return "Hide from everyone"
         case .showOnMyScreen: return isApp ? "Open on my screen" : "Starts on my screen"
         case .hideOnMyScreen: return isApp ? "Open minimised" : "Starts hidden on my screen"
         case .remove: return "Remove"
@@ -271,19 +232,6 @@ enum LayoutStripRules {
     /// R39.1: every layout in its order, then the New layout card, always last.
     static func items(for library: LayoutLibrary) -> [Item] {
         library.templates.map { .layout($0.id) } + [.newLayout]
-    }
-
-    /// R41.1: the camera a card's picture draws. Only Leave my windows alone has no pieces to draw, so its
-    /// picture is the empty display with the camera; every other card draws its pieces.
-    static func thumbnailCamera(for template: LayoutTemplate) -> LayoutCamera? {
-        template.movesWindows ? nil : template.camera
-    }
-
-    /// Where that camera sits in a picture of `size`, the same placement the canvas uses.
-    static func cameraRect(_ camera: LayoutCamera, in size: CGSize) -> CGRect {
-        let aspect = camera.shape.cropsToSquare ? 1.0 : 16.0 / 9.0   // as LayoutCameraRules.aspect(for:)
-        return PreviewFrameRules.cameraRect(box: camera.box, aspect: aspect, frame: size,
-                                            content: LayoutCameraRules.content(displayAspect: size.width / max(size.height, 1)))
     }
 
     struct Fades: Equatable { var leading: Bool; var trailing: Bool }

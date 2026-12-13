@@ -273,16 +273,16 @@ enum SettingsTabs {
         MorePanelRules.tabs(includingAccount: includingAccount).map(\.id)
     }
 
-    /// Home's "Look" and "Share" More…: the camera piece in Layouts, where the look now lives.
+    /// Home's "Look" More…: the camera, which Settings > Devices owns.
     static let cameraLookID = "camera"
-    /// The Share pop-out's "More screen settings…": Layouts, where the share is set, with no piece selected (R30.20).
+    /// The Share pop-out's "More screen settings…": Devices, which holds the camera and screen sources. Workspaces
+    /// have no camera and no share (layouts-builder R50), so nothing here lands on them.
     static let shareID = "share"
 
-    /// Where a deep link lands. The Webcam tab is gone (R11): its old id, and `cameraLookID`, open
-    /// Layouts with the camera piece selected. Any other id is its own tab and selects nothing.
-    static func destination(for id: String) -> (tab: String, selectsCamera: Bool) {
-        if id == shareID { return ("layout", false) }
-        return id == "webcam" || id == cameraLookID ? ("layout", true) : (id, false)
+    /// Where a deep link lands. The Webcam tab is gone (R11): its old id, `cameraLookID` and `shareID` open
+    /// Devices. Any other id is its own tab.
+    static func destination(for id: String) -> String {
+        id == "webcam" || id == cameraLookID || id == shareID ? "devices" : id
     }
 
     /// ⌘1...⌘9, then ⌘0; nothing past ten. (`Character("10")` would trap.)

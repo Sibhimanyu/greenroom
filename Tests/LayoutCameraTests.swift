@@ -1,6 +1,7 @@
 import XCTest
 
-/// P3: each layout owns the camera's spot, size and shape and what it shares.
+/// The camera piece (spot, size, shape): app-wide, read from the defaults keys and written by `MeetingSetupStore`.
+/// A workspace owns none of it (layouts-builder R50.1).
 final class LayoutCameraTests: XCTestCase {
     private func defaults(_ values: [String: Any] = [:]) -> UserDefaults {
         let name = "layout-camera-tests-\(UUID().uuidString)"
@@ -21,79 +22,16 @@ final class LayoutCameraTests: XCTestCase {
         return c
     }
 
-    private func globalShare() -> ShareTarget {
-        var s = ShareTarget()
-        s.kind = .window
-        s.appBundleID = "com.apple.Keynote"
-        s.followsSlideShow = false
-        return s
-    }
+    // MARK: A workspace owns no camera
 
-    private func library() -> LayoutLibrary {
-        let two = LayoutTemplate(name: "Two", twoDisplays: TwoDisplay())
-        return LayoutLibrary(templates: [LayoutTemplate(name: "One"), two])
-    }
-
-    // MARK: Migration
-
-    func testMigrationCopiesGlobalsIntoEveryLayoutAndVersion() {
-        var lib = library()
-        let d = defaults()
-        XCTAssertTrue(lib.migrateCameraAndShare(camera: globalCamera(), share: globalShare(), defaults: d, save: { _ in true }))
-        for t in lib.templates {
-            XCTAssertEqual(t.camera, globalCamera())
-            XCTAssertEqual(t.share, globalShare())
-        }
-        XCTAssertTrue(d.bool(forKey: LayoutLibrary.cameraMigratedKey))
-        XCTAssertTrue(d.bool(forKey: LayoutLibrary.shareMigratedKey))
-    }
-
-    func testMigrationRunsOnceAndKeepsLaterEdits() {
-        var lib = library()
-        let d = defaults()
-        _ = lib.migrateCameraAndShare(camera: globalCamera(), share: globalShare(), defaults: d, save: { _ in true })
-        lib.templates[0].camera?.shape = .square
-        lib.templates[0].share?.kind = .whiteboard
-        var changedGlobals = globalCamera(); changedGlobals.shape = .cutout
-        XCTAssertFalse(lib.migrateCameraAndShare(camera: changedGlobals, share: ShareTarget(), defaults: d, save: { _ in true }))
-        XCTAssertEqual(lib.templates[0].camera?.shape, .square)
-        XCTAssertEqual(lib.templates[0].share?.kind, .whiteboard)
-        XCTAssertEqual(lib.templates[1].camera, globalCamera())
-    }
-
-    // R16.1: a migration writes its key only after its save worked, so a failed save runs again next launch.
-    func testAFailedSaveLeavesTheMigrationKeysUnset() {
-        var lib = library()
-        let d = defaults()
-        XCTAssertFalse(lib.migrateCameraAndShare(camera: globalCamera(), share: globalShare(), defaults: d, save: { _ in false }))
-        XCTAssertFalse(d.bool(forKey: LayoutLibrary.cameraMigratedKey))
-        XCTAssertFalse(d.bool(forKey: LayoutLibrary.shareMigratedKey))
-        XCTAssertTrue(lib.migrateCameraAndShare(camera: globalCamera(), share: globalShare(), defaults: d, save: { _ in true }))
-        XCTAssertTrue(d.bool(forKey: LayoutLibrary.cameraMigratedKey))
-    }
-
-    // R4.2: a layout made after the migration owns a camera and a share from the start.
-    func testANewBlankLayoutOwnsItsCameraAndShare() {
-        var lib = library()
-        let id = lib.addBlank()
-        let t = lib.template(id: id)
-        XCTAssertEqual(t?.camera, LayoutCamera.rounded)
-        XCTAssertEqual(t?.share, ShareTarget())
-    }
-
-    // R4.2: a duplicate carries the original's camera, not the defaults.
-    func testADuplicateKeepsTheOriginalsCamera() {
-        var lib = library()
-        lib.templates[0].camera = globalCamera()
-        let id = lib.duplicate(lib.templates[0].id)!
-        XCTAssertEqual(lib.template(id: id)?.camera, globalCamera())
-    }
-
-    // R4.2: a starter added by a later version also owns its camera.
-    func testAStarterAddedLaterOwnsItsCamera() {
-        var lib = LayoutLibrary(templates: [])
-        XCTAssertTrue(lib.addStarters(notIn: []))
-        XCTAssertTrue(lib.templates.allSatisfy { $0.camera != nil && $0.share != nil })
+    // Spec: layouts-builder R50.1: a new blank workspace, a duplicate and a starter added later carry only windows.
+    func testNoWorkspaceCarriesACameraOrShare() throws {
+        var lib = LayoutLibrary(templates: [LayoutTemplate(name: "One"), LayoutTemplate(name: "Two", twoDisplays: TwoDisplay())])
+        _ = lib.addBlank()
+        _ = lib.duplicate(lib.templates[0].id)
+        lib.addStarters(notIn: [])
+        let json = try XCTUnwrap(String(data: JSONEncoder().encode(lib), encoding: .utf8))
+        for key in ["\"camera\"", "\"share\"", "\"cameraState\""] { XCTAssertFalse(json.contains(key), key) }
     }
 
     func testGlobalsReadFromDefaultsWithShippedFallbacks() {
@@ -108,11 +46,12 @@ final class LayoutCameraTests: XCTestCase {
 
     // MARK: Codable
 
-    func testOldFileDecodesWithNoCameraOrShare() throws {
-        let json = #"{"id":"\#(UUID().uuidString)","name":"Old","oneDisplay":[]}"#
+    // Spec: layouts-builder R50.5: an old file with a camera and share in the workspace loads; they are not kept.
+    func testOldFileWithACameraAndShareDecodesAndDropsThem() throws {
+        let json = #"{"id":"\#(UUID().uuidString)","name":"Old","oneDisplay":[],"camera":{"shape":"cutout"},"share":{"kind":"whiteboard"},"cameraState":"off"}"#
         let t = try JSONDecoder().decode(LayoutTemplate.self, from: Data(json.utf8))
-        XCTAssertNil(t.camera)
-        XCTAssertNil(t.share)
+        XCTAssertEqual(t.name, "Old")
+        XCTAssertEqual(t, LayoutTemplate(id: t.id, name: "Old"))
     }
 
     func testCameraDefaultsEqualTodaysGlobals() throws {
@@ -129,25 +68,15 @@ final class LayoutCameraTests: XCTestCase {
         XCTAssertEqual(odd.widthFraction, 0.3)
     }
 
-    func testCameraAndShareRoundTripThroughTheLibrary() throws {
-        var lib = library()
-        lib.templates[0].camera = globalCamera()
-        lib.templates[0].share = globalShare()
-        let back = try JSONDecoder().decode(LayoutLibrary.self, from: JSONEncoder().encode(lib))
-        XCTAssertEqual(back.templates[0].camera, globalCamera())
-        XCTAssertEqual(back.templates[0].share, globalShare())
-        XCTAssertNil(back.templates[1].camera)
-    }
-
-
-    // MARK: Who may write the saved layout
-
-    // meeting-setup R6.2: only a drag in Settings -> Layouts is a saved edit of the dragged piece; Home's goes through `change`.
-    // R11: with the Webcam tab gone, Settings -> Layouts is the only writer.
-    func testOnlySettingsLayoutsWritesTheSavedLayout() {
-        XCTAssertEqual(LayoutEditSource.allCases.filter(\.writesSavedLayout), [.settingsLayouts])
-        XCTAssertTrue(LayoutEditSource.settingsLayouts.writesSavedLayout)
-        XCTAssertFalse(LayoutEditSource.home.writesSavedLayout)
+    // Spec: layouts-builder R50.2: the camera piece goes through the store, not the library.
+    func testTheCameraPieceRoundTripsThroughTheStore() {
+        let d = defaults()
+        let fallback = MeetingSetup.Values(cameraState: .everyoneAndMe, cameraPiece: LayoutCamera(), share: ShareTarget())
+        var values = fallback
+        values.cameraPiece = globalCamera()
+        MeetingSetupStore.save(values, settings: [.cameraPiece], to: d)
+        XCTAssertEqual(MeetingSetupStore.load(from: d, fallback: fallback).cameraPiece, globalCamera())
+        XCTAssertEqual(LayoutCamera.global(from: d), globalCamera())
     }
 
     // R4.1: the camera defaults keys have one home, read by the global fallback.

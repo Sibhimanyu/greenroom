@@ -6,18 +6,20 @@ final class BuiltInLayoutsTests: XCTestCase {
         LayoutLibrary.starters().first { $0.starter == key }!
     }
 
-    // R12.1: each built-in owns its camera and share.
-    func testEveryBuiltInOwnsACameraAndAShare() {
+    // Spec: layouts-builder R50.1, R50.2: a built-in only tiles windows. Its saved form has no camera, share or
+    // camera state key, and no "shared display" key on its second display.
+    func testNoBuiltInCarriesACameraOrAShare() throws {
         for t in LayoutLibrary.starters() {
-            XCTAssertNotNil(t.camera, t.name)
-            XCTAssertNotNil(t.share, t.name)
+            let json = try XCTUnwrap(String(data: JSONEncoder().encode(t), encoding: .utf8))
+            for key in ["\"camera\"", "\"share\"", "\"cameraState\"", "\"sharedDisplay\"", "showsToEveryone"] {
+                XCTAssertFalse(json.contains(key), "\(t.name) wrote \(key)")
+            }
         }
     }
 
-    // R15.1 (Q9): Room + laptop shares Main and puts the Room screen on Second.
-    func testRoomPlusLaptopSharesMainAndPutsTheRoomScreenOnSecond() {
+    // R15.1 (Q9): Room + laptop puts the Room screen on Second.
+    func testRoomPlusLaptopPutsTheRoomScreenOnSecond() {
         let room = starter(LayoutLibrary.roomLaptop)
-        XCTAssertEqual(room.twoDisplays?.sharedSlot, .main)
         XCTAssertEqual(room.twoDisplays?.second.map(\.kind), [.roomScreen])
         XCTAssertFalse(room.oneDisplay.isEmpty, "the one-display version runs with no second display")
     }
@@ -70,7 +72,6 @@ final class BuiltInLayoutsTests: XCTestCase {
         let copy = try XCTUnwrap(lib.template(id: first))
         XCTAssertEqual(copy.name, "My workspace")
         XCTAssertNil(copy.starter)
-        XCTAssertEqual(copy.camera, starter(LayoutLibrary.leaveAlone).camera)
         XCTAssertTrue(copy.movesWindows)
         XCTAssertEqual(lib.activeID, first, "it is selected")
         XCTAssertEqual(lib.template(id: leaveID)?.oneDisplay.count, 0, "the built-in stays clean")
@@ -89,7 +90,7 @@ final class BuiltInLayoutsTests: XCTestCase {
         let talkID = talk.id
         talk.oneDisplay = []
         talk.name = "Renamed"
-        talk.camera?.shape = .square
+        talk.oneDisplay.append(LayoutPiece(kind: .chat, rect: UnitRect(x: 0, y: 0, w: 0.25, h: 0.5)))
         lib.update(talk)
         var teach = try XCTUnwrap(lib.templates.first { $0.starter == LayoutLibrary.rajMode })
         teach.name = "My teach"
@@ -134,7 +135,7 @@ final class BuiltInLayoutsTests: XCTestCase {
                 LayoutPiece(kind: .app(AppPiece(bundleID: LayoutLibrary.builtInBrowserBundleID)), rect: UnitRect(x: 0, y: 0, w: 8 * third, h: 1)),
                 LayoutPiece(kind: .view(.activeSpeaker, startsHidden: false), rect: UnitRect(x: 8 * third, y: 0, w: 4 * third, h: 5 * third)),
                 LayoutPiece(kind: .chat, rect: UnitRect(x: 8 * third, y: 5 * third, w: 4 * third, h: 7 * third)),
-            ], camera: LayoutCamera(), share: ShareTarget())
+            ])
         let meeting = LayoutTemplate(name: "Meeting and chat", starter: "meeting-chat",
                                      oneDisplay: [piece(.chat, 0.7, 0.3)])
         return LayoutLibrary(templates: [raj, teach, meeting], activeID: nil)
@@ -144,8 +145,6 @@ final class BuiltInLayoutsTests: XCTestCase {
         let d = defaults()
         let old = oldInstall()
         old.save(to: d)
-        d.set(true, forKey: LayoutLibrary.shownToEveryoneMigratedKey)
-        d.set(true, forKey: LayoutLibrary.appsShownMigratedKey)
         d.set(true, forKey: LayoutLibrary.rajRenamedKey)   // the Raj rename has its own once-only test (LayoutMigrationTests)
         return (d, old)
     }
@@ -199,16 +198,6 @@ final class BuiltInLayoutsTests: XCTestCase {
         XCTAssertFalse(lib.migrateBuiltInsV2(defaults: d, save: { _ in true }), "already done")
     }
 
-    // R4.2, R12.1: the camera migration fills only layouts with no camera, so a new built-in keeps its own.
-    func testTheCameraMigrationDoesNotOverwriteABuiltInsCamera() {
-        var lib = LayoutLibrary(templates: LayoutLibrary.starters() + [LayoutTemplate(name: "Old")])
-        var global = LayoutCamera()
-        global.shape = .square
-        lib.migrateCameraAndShare(camera: global, share: ShareTarget(), defaults: defaults(), save: { _ in true })
-        XCTAssertEqual(lib.templates.first { $0.starter == LayoutLibrary.roomLaptop }?.camera?.shape, .roundedRectangle)
-        XCTAssertEqual(lib.templates.last?.camera?.shape, .square)
-    }
-
     // R12.2, R13.1: Leave my windows alone can't be deleted (there is always one active); the others can be restored.
     func testTheMenuOffersRestoreAndNeverDeletesTheFallback() {
         XCTAssertEqual(LayoutEditorRules.layoutMenu(isBuiltIn: true, canRestore: true, canDelete: false),
@@ -249,29 +238,6 @@ final class BuiltInLayoutsTests: XCTestCase {
     }
 }
 
-// MARK: - Review fixes
-
-extension BuiltInLayoutsTests {
-    // R16, Q7: a former None user's own camera and share go to Leave my windows alone, which replaces None.
-    func testNoneUsersKeepTheirCameraAndShareOnLeaveMyWindowsAlone() throws {
-        let (d, _) = savedOldInstall()
-        d.set("square", forKey: "webcamShape")
-        d.set(0.31, forKey: "bubbleWidthFraction")
-        d.set(0.07, forKey: "bubbleRightInset")
-        d.set(0.55, forKey: "bubbleBottomInset")
-        var share = ShareTarget()
-        share.kind = .window
-        share.appBundleID = "com.apple.Keynote"
-        d.set(try JSONEncoder().encode(share), forKey: LayoutCamera.shareDefaultsKey)
-        let lib = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site)
-        let leave = try XCTUnwrap(lib.active)
-        XCTAssertEqual(leave.starter, LayoutLibrary.leaveAlone)
-        XCTAssertEqual(leave.camera, LayoutCamera.global(from: d))
-        XCTAssertEqual(leave.camera?.shape, .square)
-        XCTAssertEqual(leave.share, share)
-    }
-}
-
 // MARK: - Three built-ins (Q28, R39 to R42)
 
 extension BuiltInLayoutsTests {
@@ -283,14 +249,13 @@ extension BuiltInLayoutsTests {
     }
 
     private func markEarlierMigrationsDone(_ d: UserDefaults) {
-        for k in [LayoutLibrary.oneArrangementMigratedKey, LayoutLibrary.builtInsV2MigratedKey, LayoutLibrary.shownToEveryoneMigratedKey,
-                  LayoutLibrary.appsShownMigratedKey, LayoutLibrary.rajRenamedKey] { d.set(true, forKey: k) }
+        for k in [LayoutLibrary.oneArrangementMigratedKey, LayoutLibrary.builtInsV2MigratedKey,
+                  LayoutLibrary.rajRenamedKey] { d.set(true, forKey: k) }
     }
 
     private func old(_ name: String, _ key: String?, chatAt x: Double) -> LayoutTemplate {
         LayoutTemplate(name: name, starter: key,
-                       oneDisplay: [LayoutPiece(kind: .chat, rect: UnitRect(x: x, y: 0, w: 0.2, h: 1))],
-                       camera: LayoutCamera(), share: ShareTarget())
+                       oneDisplay: [LayoutPiece(kind: .chat, rect: UnitRect(x: x, y: 0, w: 0.2, h: 1))])
     }
 
     // R39.1: Leave my windows alone, Raj San Mode, Room + laptop, in that order.
@@ -313,7 +278,7 @@ extension BuiltInLayoutsTests {
         for t in Array(lib.templates.prefix(3)) {
             XCTAssertTrue(t.isAsShipped, t.name)
             var edited = t
-            edited.camera?.shape = .square
+            edited.oneDisplay.append(LayoutPiece(kind: .app(AppPiece(bundleID: "com.apple.Safari")), rect: UnitRect(x: 0, y: 0, w: 0.1, h: 0.1)))
             edited.name = "Edited"
             lib.update(edited)
             XCTAssertFalse(try XCTUnwrap(lib.template(id: t.id)).isAsShipped)
@@ -339,8 +304,7 @@ extension BuiltInLayoutsTests {
         let d = suite()
         markEarlierMigrationsDone(d)
         let teach = old("Teach from a browser", "teach-browser", chatAt: 0.1)
-        var talk = old("Talk to the meeting", "talk-to-meeting", chatAt: 0.2)
-        talk.camera?.shape = .square
+        let talk = old("Talk to the meeting", "talk-to-meeting", chatAt: 0.2)
         let present = old("Present", "present", chatAt: 0.3)
         let room = LayoutLibrary.shipped(LayoutLibrary.roomLaptop)!
         let leave = LayoutLibrary.shipped(LayoutLibrary.leaveAlone)!
@@ -404,21 +368,6 @@ extension BuiltInLayoutsTests {
         XCTAssertEqual(lib, after)
     }
 
-    // R41.1: only Leave my windows alone draws the camera, at its saved spot and shape's box.
-    func testOnlyLeaveMyWindowsAloneDrawsACameraOnItsCard() throws {
-        let leave = try XCTUnwrap(LayoutLibrary.shipped(LayoutLibrary.leaveAlone))
-        XCTAssertEqual(LayoutStripRules.thumbnailCamera(for: leave), leave.camera)
-        XCTAssertNil(LayoutStripRules.thumbnailCamera(for: try XCTUnwrap(LayoutLibrary.shipped(LayoutLibrary.rajMode))))
-        let size = CGSize(width: 112, height: 70)
-        let r = LayoutStripRules.cameraRect(try XCTUnwrap(leave.camera), in: size)
-        XCTAssertGreaterThan(r.width, 4)
-        XCTAssertEqual(r.width / r.height, 16.0 / 9.0, accuracy: 0.15, "Rounded keeps the 16:9 box")
-        XCTAssertGreaterThan(r.minX, size.width / 2, "right side")
-        XCTAssertGreaterThan(r.minY, size.height / 2, "bottom")
-        XCTAssertLessThanOrEqual(r.maxX, size.width)
-        XCTAssertLessThanOrEqual(r.maxY, size.height)
-    }
-
     // R42.1: a fade only on the side that has more.
     func testTheStripFadesOnlyWhereThereIsMore() {
         XCTAssertEqual(LayoutStripRules.fades(offset: 0, content: 500, viewport: 600), .init(leading: false, trailing: false), "all fits")
@@ -428,44 +377,24 @@ extension BuiltInLayoutsTests {
     }
 }
 
-// MARK: - Rounded camera by default (owner, 2026-11-26)
+// MARK: - New workspaces carry nothing but windows (layouts-builder R50)
 
 extension BuiltInLayoutsTests {
-    // R43.1, R43.2: every built-in has the Rounded camera and keeps its own spot and size; Restore and Reset bring it back.
-    func testTheBuiltInsDefaultToTheRoundedCameraAtTheirOwnSpots() throws {
-        let spots = LayoutLibrary.builtIns().map { [$0.camera!.widthFraction, $0.camera!.rightInset, $0.camera!.bottomInset] }
-        XCTAssertEqual(spots, [[0.12, 0.04, 0.06], [0.24, 0.045, 0.06], [0.12, 0.30, 0.06]], "spot and size unchanged")
-        XCTAssertEqual(LayoutLibrary.builtIns().map { $0.camera?.shape }, [.roundedRectangle, .cutout, .roundedRectangle],
-                       "Raj San Mode is the Cutout (owner correction)")
-        let raj = try XCTUnwrap(LayoutLibrary.shipped(LayoutLibrary.rajMode)?.camera)
-        XCTAssertEqual(raj.cutoutHeightFraction, 0.45)
-        XCTAssertEqual(raj.cutoutRightInset, 0.067)
-        XCTAssertLessThan(1 - raj.cutoutHeightFraction, 1.0, "bottom right")
-        XCTAssertGreaterThanOrEqual(1 - raj.cutoutHeightFraction, 5.0 / 12, "clear of Chat's top, where its caption is")
-        var lib = LayoutLibrary(templates: LayoutLibrary.builtIns())
-        var edited = lib.templates[0]
-        edited.camera?.shape = .square
-        lib.update(edited)
-        XCTAssertTrue(lib.restoreOriginal(edited.id))
-        XCTAssertEqual(lib.template(id: edited.id)?.camera?.shape, .roundedRectangle)
-        lib.resetToDefaults()
-        XCTAssertEqual(lib.templates.map { $0.camera?.shape }, [.roundedRectangle, .cutout, .roundedRectangle])
-    }
-
-    // R43.3: a new blank layout is Rounded; a fork keeps the camera it was forked from; an old saved file keeps its circle.
-    func testNewLayoutsAreRoundedButSavedOnesAndForksKeepTheirShape() throws {
+    // Spec: layouts-builder R50.1: a new blank workspace, a duplicate and a fork carry only pieces, and Restore original
+    // brings back the pieces only.
+    func testNewWorkspacesDuplicatesAndForksCarryOnlyWindows() throws {
         var lib = LayoutLibrary(templates: LayoutLibrary.builtIns())
         let blank = lib.addBlank()
-        XCTAssertEqual(lib.template(id: blank)?.camera?.shape, .roundedRectangle)
-        var circle = LayoutTemplate(name: "Mine", camera: LayoutCamera(), share: ShareTarget())
-        circle.camera?.shape = .circle
-        lib.templates.append(circle)
-        let copy = try XCTUnwrap(lib.duplicate(circle.id))
-        XCTAssertEqual(lib.template(id: copy)?.camera?.shape, .circle, "a duplicate keeps its source's camera")
+        XCTAssertEqual(lib.template(id: blank), LayoutTemplate(id: blank, name: lib.template(id: blank)!.name))
+        let copy = try XCTUnwrap(lib.duplicate(lib.templates[1].id))
+        XCTAssertEqual(lib.template(id: copy)?.oneDisplay.count, lib.templates[1].oneDisplay.count)
         lib.select(lib.leaveAloneID)
         let fork = try XCTUnwrap(lib.forkLeaveAlone())
-        XCTAssertEqual(lib.template(id: fork)?.camera, lib.template(id: lib.leaveAloneID!)?.camera)
-        let old = try JSONDecoder().decode(LayoutCamera.self, from: Data("{}".utf8))
-        XCTAssertEqual(old.shape, .circle, "saved layouts with no shape are not changed")
+        XCTAssertEqual(lib.template(id: fork)?.oneDisplay, [])
+        var edited = lib.templates[1]
+        edited.oneDisplay = []
+        lib.update(edited)
+        XCTAssertTrue(lib.restoreOriginal(edited.id))
+        XCTAssertTrue(try XCTUnwrap(lib.template(id: edited.id)).isAsShipped)
     }
 }

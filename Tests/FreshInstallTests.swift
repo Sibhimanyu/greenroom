@@ -3,8 +3,8 @@
 //  GreenroomTests
 //
 //  A brand-new Mac: no UserDefaults at all. Runs the launch-time model setup the
-//  coordinator's init runs (LayoutLibrary.loadOrMigrate with every migration in it,
-//  then the P3 camera-and-share copy), the camera and shortcut loads, and the
+//  coordinator's init runs (the move of the setup values out of the workspaces, then
+//  LayoutLibrary.loadOrMigrate with every migration in it), the camera and shortcut loads, and the
 //  surface the first meeting goes live on, against an empty defaults suite. The
 //  first Start on someone else's Mac failed (2026-11-26); this pins that nothing
 //  in the launch path assumes the owner's saved state.
@@ -31,10 +31,8 @@ final class FreshInstallTests: XCTestCase {
 
     /// What `CoordinatorController.init` does to the library, in the same order.
     private func launch() -> LayoutLibrary {
-        var library = LayoutLibrary.loadOrMigrate(from: defaults, defaultSiteURL: "https://example.com")
-        library.migrateCameraAndShare(camera: .global(from: defaults), share: LayoutCamera.globalShare(from: defaults),
-                                      defaults: defaults, save: { [store = defaults!] in $0.save(to: store) })
-        return library
+        MeetingSetupStore.migrateFromWorkspaces(defaults: defaults)
+        return LayoutLibrary.loadOrMigrate(from: defaults, defaultSiteURL: "https://example.com")
     }
 
     func testEmptyDefaultsGiveTheThreeBuiltInsWithLeaveMyWindowsAloneActive() {
@@ -45,12 +43,14 @@ final class FreshInstallTests: XCTestCase {
         XCTAssertEqual(library.active?.movesWindows, false, "a fresh Mac must not arrange windows on its first Start")
     }
 
-    func testEveryLayoutOwnsACameraAndAShareOnAFreshMac() {
+    // Spec: layouts-builder R50.1: a workspace only tiles windows; the setup values are the app's.
+    func testNoWorkspaceOwnsACameraOrAShareOnAFreshMac() throws {
         let library = launch()
-        for template in library.templates {
-            XCTAssertNotNil(template.camera, "\(template.name) has no camera piece")
-            XCTAssertNotNil(template.share, "\(template.name) has no share")
-        }
+        let json = try XCTUnwrap(String(data: JSONEncoder().encode(library), encoding: .utf8))
+        for key in ["\"camera\"", "\"share\"", "\"cameraState\""] { XCTAssertFalse(json.contains(key), key) }
+        let fallback = MeetingSetup.Values(cameraState: .everyoneAndMe, cameraPiece: LayoutCamera(),
+                                           share: FreshInstallDefaults.share(cameraAvailable: true))
+        XCTAssertEqual(MeetingSetupStore.load(from: defaults, fallback: fallback), fallback, "nothing saved yet reads as the app's own")
     }
 
     func testNoSavedDisplayIdsComeWithTheBuiltIns() {
@@ -63,9 +63,8 @@ final class FreshInstallTests: XCTestCase {
     func testEveryMigrationKeyIsSetSoTheSecondLaunchChangesNothing() {
         let first = launch()
         for key in [LayoutLibrary.oneArrangementMigratedKey, LayoutLibrary.builtInsV2MigratedKey,
-                    LayoutLibrary.threeBuiltInsMigratedKey, LayoutLibrary.shownToEveryoneMigratedKey,
-                    LayoutLibrary.appsShownMigratedKey, LayoutLibrary.rajRenamedKey,
-                    LayoutLibrary.cameraMigratedKey, LayoutLibrary.shareMigratedKey] {
+                    LayoutLibrary.threeBuiltInsMigratedKey, LayoutLibrary.rajRenamedKey,
+                    MeetingSetupStore.migratedKey] {
             XCTAssertTrue(defaults.bool(forKey: key), "\(key) not set after the first launch")
         }
         let second = launch()

@@ -30,7 +30,7 @@ enum LayoutScreenPreview {
 
     /// Resolves a template's current variant against the connected displays.
     /// `look` names a piece (the page already knows how).
-    static func items(for template: LayoutTemplate, camera: LayoutCameraModel? = nil,
+    static func items(for template: LayoutTemplate,
                       look: (LayoutPiece) -> LayoutPieceLook) -> [Item] {
         func resolve(_ pieces: [LayoutPiece], on screen: NSScreen) -> [Item] {
             pieces.map { piece in
@@ -43,27 +43,9 @@ enum LayoutScreenPreview {
         }
         guard let main = DisplayResolver.mainDisplayScreen() else { return [] }
         if let two = template.twoDisplays, let second = secondScreen(uuid: two.secondUUID) {
-            let onSecond = LayoutSharedDisplay.cameraSlot(template: template, secondConnected: true) == .second
-            let cameraItems = cameraItem(camera, on: onSecond ? second : main).map { [$0] } ?? []
-            return resolve(template.oneDisplay, on: main) + resolve(two.second, on: second) + cameraItems
+            return resolve(template.oneDisplay, on: main) + resolve(two.second, on: second)
         }
-        let cameraItems = cameraItem(camera, on: main).map { [$0] } ?? []
-        return resolve(template.oneDisplay, on: main) + cameraItems
-    }
-
-    /// The camera over the shared display, where the floating bubble sits:
-    /// the presence geometry on the whole display, as the bubble uses. Not drawn
-    /// for the Presenter look, which has no placeable box.
-    static func cameraItem(_ camera: LayoutCameraModel?, on screen: NSScreen) -> Item? {
-        guard let camera, camera.shape != .presenterLarge else { return nil }
-        let frame = screen.frame
-        let aspect = LayoutCameraRules.aspect(for: camera.shape)
-        let geometry = LayoutCameraRules.geometry(frame: frame.size, displayAspect: frame.width / max(frame.height, 1))
-        let local = geometry.frame(for: camera.box, aspect: aspect)     // y up, display at the origin
-        let rect = local.offsetBy(dx: frame.minX, dy: frame.minY)
-        return Item(frame: rect, title: CameraCaptionRules.caption(for: camera.state).text, detail: "",
-                    icon: NSImage(systemSymbolName: VisibilitySymbol.camera(camera.state).name,
-                                  accessibilityDescription: nil))
+        return resolve(template.oneDisplay, on: main)
     }
 
     /// The saved display, else the first one that is not the main (the same rule

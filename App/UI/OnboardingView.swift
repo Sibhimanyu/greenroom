@@ -273,7 +273,7 @@ struct OnboardingView: View {
                         OnboardingLayoutCard(title: template.starter == LayoutLibrary.leaveAlone ? WorkspaceSwitchRules.offValue : template.name, selected: coordinator.layoutLibrary.activeID == template.id,
                                              select: { chooseLayout(template.id) }) {
                             LayoutThumbnail(pieces: template.oneDisplay, aspect: layoutCardWidth / thumbHeight,
-                                            camera: LayoutStripRules.thumbnailCamera(for: template), look: LayoutPieceLook.thumbnail)
+                                            look: LayoutPieceLook.thumbnail)
                         }
                     }
                 }

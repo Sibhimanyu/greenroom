@@ -1,11 +1,11 @@
 import XCTest
 
-/// The Layouts editor's chrome: which menu holds what, which canvas carries
-/// which control, what the inspector shows.
+/// The Workspaces editor's chrome: which menu holds what, what the inspector shows, the "Add a window" button.
+/// A workspace only tiles windows (layouts-builder R50): nothing here is about the camera or the share.
 final class LayoutEditorRulesTests: XCTestCase {
-    private func template(two: Bool, shared: LayoutSlot = .main) -> LayoutTemplate {
+    private func template(two: Bool) -> LayoutTemplate {
         var t = LayoutTemplate(name: "T")
-        if two { t.twoDisplays = TwoDisplay(sharedSlot: shared) }
+        if two { t.twoDisplays = TwoDisplay() }
         return t
     }
 
@@ -32,49 +32,10 @@ final class LayoutEditorRulesTests: XCTestCase {
                        [.automatic, .display("a")])
     }
 
-    func testSharedControlsSitOnTheOneCanvas() {
-        XCTAssertTrue(LayoutEditorRules.carriesSharedControls(slot: .main, template: template(two: false)))
-        XCTAssertFalse(LayoutEditorRules.carriesSharedControls(slot: .second, template: template(two: false)))
-    }
-
-    func testSharedControlsFollowTheSharedDisplay() {
-        let main = template(two: true, shared: .main)
-        XCTAssertTrue(LayoutEditorRules.carriesSharedControls(slot: .main, template: main))
-        XCTAssertFalse(LayoutEditorRules.carriesSharedControls(slot: .second, template: main))
-        let second = template(two: true, shared: .second)
-        XCTAssertTrue(LayoutEditorRules.carriesSharedControls(slot: .second, template: second))
-        XCTAssertFalse(LayoutEditorRules.carriesSharedControls(slot: .main, template: second))
-    }
-
-    func testExactlyOneCanvasCarriesTheSharedControls() {
-        for two in [false, true] {
-            let t = template(two: two)
-            let slots: [LayoutSlot] = two ? [.main, .second] : [.main]
-            XCTAssertEqual(slots.filter { LayoutEditorRules.carriesSharedControls(slot: $0, template: t) }.count, 1)
-        }
-        let shown = template(two: true, shared: .second)
-        XCTAssertEqual([LayoutSlot.main, .second].filter { LayoutEditorRules.carriesSharedControls(slot: $0, template: shown) }, [.second])
-    }
-
     // R9 (editor): the description lives in the empty inspector (the view decides that by selection).
     func testTheCaptionUnderCardsOnlyWithNoLayout() {
         XCTAssertFalse(LayoutEditorRules.captionUnderCards(hasActiveLayout: true))
         XCTAssertTrue(LayoutEditorRules.captionUnderCards(hasActiveLayout: false))
-    }
-
-    // MARK: Captions and the camera (render review, 2026-11-25)
-
-    // R8.1: a piece's caption goes where the camera is not.
-    func testACaptionMovesToTheLargestPartTheCameraDoesNotCover() {
-        let tile = CGRect(x: 0, y: 0, width: 360, height: 510)
-        XCTAssertEqual(LayoutCaptionRules.freeRegion(tile: tile, covered: nil), tile)
-        XCTAssertEqual(LayoutCaptionRules.freeRegion(tile: tile, covered: CGRect(x: 500, y: 0, width: 50, height: 50)), tile)
-        let bottomRight = CGRect(x: 250, y: 400, width: 100, height: 100)
-        let free = LayoutCaptionRules.freeRegion(tile: tile, covered: bottomRight)
-        XCTAssertEqual(free, CGRect(x: 0, y: 0, width: 360, height: 400), "above the camera")
-        XCTAssertFalse(free.intersects(bottomRight))
-        let topLeft = CGRect(x: 0, y: 0, width: 300, height: 100)
-        XCTAssertEqual(LayoutCaptionRules.freeRegion(tile: tile, covered: topLeft), CGRect(x: 0, y: 100, width: 360, height: 410))
     }
 
     func testKeyboardHelpMentionsSendOnlyWithTwoDisplays() {
@@ -93,19 +54,18 @@ final class LayoutEditorRulesTests: XCTestCase {
 
     // MARK: Right-click on a piece
 
-    // R9.4
-    func testAChatMenuOffersHideFromEveryoneThenRemove() {
+    // Spec: layouts-builder R50.3: no "hide from everyone" row, whatever the piece.
+    func testAChatMenuOffersOnlyRemove() {
         let chat = LayoutPiece(kind: .chat, rect: UnitRect(x: 0, y: 0, w: 0.25, h: 0.25))
-        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: chat, target: .wholeScreen, slot: .main, hasOtherDisplay: false),
-                       [.hideFromEveryone, .remove])
+        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: chat, slot: .main, hasOtherDisplay: false), [.remove])
     }
 
     // R9.4
     func testTheOtherDisplayRowComesFirstAndNamesWhereItGoes() {
         let chat = LayoutPiece(kind: .chat, rect: UnitRect(x: 0, y: 0, w: 0.25, h: 0.25))
-        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: chat, target: .wholeScreen, slot: .main, hasOtherDisplay: true).first,
+        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: chat, slot: .main, hasOtherDisplay: true).first,
                        .moveToOtherDisplay(toSecond: true))
-        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: chat, target: .wholeScreen, slot: .second, hasOtherDisplay: true).first,
+        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: chat, slot: .second, hasOtherDisplay: true).first,
                        .moveToOtherDisplay(toSecond: false))
     }
 
@@ -113,33 +73,46 @@ final class LayoutEditorRulesTests: XCTestCase {
     func testTheEyeRowIsOfferedOnlyWhereItIsASwitch() {
         let meeting = LayoutPiece(kind: .meeting(fillsDisplay: false, startsHidden: false),
                                   rect: UnitRect(x: 0, y: 0, w: 0.5, h: 0.5))
-        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: meeting, target: .wholeScreen, slot: .main, hasOtherDisplay: false),
-                       [.hideFromEveryone, .hideOnMyScreen, .remove])
+        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: meeting, slot: .main, hasOtherDisplay: false),
+                       [.hideOnMyScreen, .remove])
         var hidden = meeting
         hidden.kind = .meeting(fillsDisplay: false, startsHidden: true)
-        hidden.showsToEveryone = false
-        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: hidden, target: .wholeScreen, slot: .main, hasOtherDisplay: false),
-                       [.showToEveryone, .showOnMyScreen, .remove])
+        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: hidden, slot: .main, hasOtherDisplay: false),
+                       [.showOnMyScreen, .remove])
         let browser = LayoutPiece(kind: .app(AppPiece(bundleID: Visibility.builtInBrowserID)),
                                   rect: UnitRect(x: 0, y: 0, w: 0.5, h: 0.5))
-        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: browser, target: .wholeScreen, slot: .main, hasOtherDisplay: false),
-                       [.remove])
+        XCTAssertEqual(LayoutEditorRules.pieceMenu(piece: browser, slot: .main, hasOtherDisplay: false), [.remove])
+        XCTAssertFalse(LayoutEditorRules.pieceMenu(piece: meeting, slot: .main, hasOtherDisplay: true).description.contains("Everyone"))
     }
 
-    // R9.7, R17.6: the single-eye words.
-    func testAPieceIsSpokenWithItsSizeAndWhoSeesIt() {
-        XCTAssertEqual(LayoutEditorRules.spokenPiece(name: "Chat", columns: 3, everyone: true, onMyScreen: true),
-                       "Chat, 3 of 12 columns, Everyone sees this")
-        XCTAssertEqual(LayoutEditorRules.spokenPiece(name: "Chat", columns: 3, everyone: false, onMyScreen: true),
-                       "Chat, 3 of 12 columns, Only you")
-        XCTAssertEqual(LayoutEditorRules.spokenPiece(name: "Chat", columns: 3, everyone: true, onMyScreen: false),
-                       "Chat, 3 of 12 columns, Everyone sees this, Starts hidden on your screen")
+    // Spec: layouts-builder R50.3: a piece is spoken with its size and whether it starts hidden, never who sees it.
+    func testAPieceIsSpokenWithItsSizeAndWhetherItStartsHidden() {
+        XCTAssertEqual(LayoutEditorRules.spokenPiece(name: "Chat", columns: 3, onMyScreen: true), "Chat, 3 of 12 columns")
+        XCTAssertEqual(LayoutEditorRules.spokenPiece(name: "Chat", columns: 3, onMyScreen: false),
+                       "Chat, 3 of 12 columns, Starts hidden on your screen")
     }
 
-    // R9.7
-    func testACanvasIsSpokenWithItsDisplayAndWhetherEveryoneSeesIt() {
-        XCTAssertEqual(LayoutEditorRules.spokenCanvas(name: "Main display", isShared: true), "Main display, everyone sees this")
-        XCTAssertEqual(LayoutEditorRules.spokenCanvas(name: "Second display", isShared: false), "Second display")
+    func testACanvasIsSpokenWithItsDisplay() {
+        XCTAssertEqual(LayoutEditorRules.spokenCanvas(name: "Main display"), "Main display")
+        XCTAssertEqual(LayoutEditorRules.spokenCanvas(name: "Second display"), "Second display")
+    }
+
+    // Spec: layouts-builder R50.7: "Add a window" is a labelled button under each display, and says which display.
+    func testAddAWindowIsLabelledAndNamesItsDisplay() {
+        XCTAssertEqual(LayoutEditorRules.addWindowTitle, "Add a window")
+        XCTAssertEqual(LayoutEditorRules.addWindowHelp, "Add an app or the meeting window to this display")
+        XCTAssertEqual(LayoutEditorRules.addWindowSpoken(slot: .main), "Add a window to the main display")
+        XCTAssertEqual(LayoutEditorRules.addWindowSpoken(slot: .second), "Add a window to the second display")
+    }
+
+    // Spec: layouts-builder R50.7: nothing calls a window a screen, and the second display's strip is worded apart from it.
+    func testAddAWindowIsNotConfusedWithAddingADisplay() {
+        XCTAssertFalse(LayoutEditorRules.addWindowTitle.lowercased().contains("screen"))
+        XCTAssertFalse(LayoutEditorRules.addWindowTitle.lowercased().contains("display"))
+        XCTAssertEqual(LayoutEditorRules.addSecondTooltip, "Add a second display")
+        XCTAssertEqual(LayoutEditorRules.stripTitle, "Second display")
+        XCTAssertNotEqual(LayoutEditorRules.addWindowTitle, LayoutEditorRules.stripTitle)
+        XCTAssertTrue(LayoutEditorRules.emptyCanvasText.contains("Add a window"))
     }
 
     // R9.4
@@ -147,8 +120,6 @@ final class LayoutEditorRulesTests: XCTestCase {
         typealias R = LayoutEditorRules
         XCTAssertEqual(R.title(for: .moveToOtherDisplay(toSecond: true), isApp: false), "Move to second display")
         XCTAssertEqual(R.title(for: .moveToOtherDisplay(toSecond: false), isApp: false), "Move to main display")
-        XCTAssertEqual(R.title(for: .showToEveryone, isApp: false), "Show to everyone")
-        XCTAssertEqual(R.title(for: .hideFromEveryone, isApp: false), "Hide from everyone")
         XCTAssertEqual(R.title(for: .showOnMyScreen, isApp: false), "Starts on my screen")
         XCTAssertEqual(R.title(for: .hideOnMyScreen, isApp: false), "Starts hidden on my screen")
         XCTAssertEqual(R.title(for: .showOnMyScreen, isApp: true), "Open on my screen")
@@ -158,7 +129,6 @@ final class LayoutEditorRulesTests: XCTestCase {
 
     // MARK: After an undo or redo the editor's own state follows the library
 
-    private let cameraID = UUID()
     private func state(two: Bool, slot: LayoutSlot, selection: UUID? = nil) -> LayoutEditorRules.EditorState {
         .init(activeSlot: slot, selection: selection)
     }
@@ -166,74 +136,48 @@ final class LayoutEditorRulesTests: XCTestCase {
     // R9.1: undoing "Add Second Display" leaves no two-display version to show.
     func testNoSecondDisplayDropsBackToMain() {
         let t = template(two: false)
-        let r = LayoutEditorRules.reconciled(state(two: true, slot: .second), in: t, cameraID: cameraID)
+        let r = LayoutEditorRules.reconciled(state(two: true, slot: .second), in: t)
         XCTAssertEqual(r, state(two: false, slot: .main))
     }
 
     // R9.1: redoing "Add Second Display" shows one display at a time on a valid canvas.
     func testASecondDisplayKeepsTheActiveCanvas() {
         let t = template(two: true)
-        XCTAssertEqual(LayoutEditorRules.reconciled(state(two: true, slot: .second), in: t, cameraID: cameraID),
+        XCTAssertEqual(LayoutEditorRules.reconciled(state(two: true, slot: .second), in: t),
                        state(two: true, slot: .second))
-        XCTAssertEqual(LayoutEditorRules.reconciled(state(two: true, slot: .main), in: t, cameraID: cameraID),
+        XCTAssertEqual(LayoutEditorRules.reconciled(state(two: true, slot: .main), in: t),
                        state(two: true, slot: .main))
     }
 
-    // R9.1: a selection whose piece an undo took away is cleared; the camera and live pieces stay.
+    // R9.1: a selection whose piece an undo took away is cleared; live pieces stay.
     func testASelectionThatNoLongerExistsIsCleared() {
         let chat = LayoutPiece(kind: .chat, rect: UnitRect(x: 0, y: 0, w: 0.25, h: 0.5))
         var t = template(two: false)
         t.oneDisplay = [chat]
-        XCTAssertEqual(LayoutEditorRules.reconciled(state(two: false, slot: .main, selection: chat.id), in: t, cameraID: cameraID).selection, chat.id)
-        XCTAssertEqual(LayoutEditorRules.reconciled(state(two: false, slot: .main, selection: cameraID), in: t, cameraID: cameraID).selection, cameraID)
-        XCTAssertNil(LayoutEditorRules.reconciled(state(two: false, slot: .main, selection: UUID()), in: t, cameraID: cameraID).selection)
+        XCTAssertEqual(LayoutEditorRules.reconciled(state(two: false, slot: .main, selection: chat.id), in: t).selection, chat.id)
+        XCTAssertNil(LayoutEditorRules.reconciled(state(two: false, slot: .main, selection: UUID()), in: t).selection)
     }
 
     // R9.1: no active layout, nothing to show.
     func testNoActiveLayoutResetsTheEditor() {
-        XCTAssertEqual(LayoutEditorRules.reconciled(state(two: true, slot: .second, selection: UUID()), in: nil, cameraID: cameraID),
+        XCTAssertEqual(LayoutEditorRules.reconciled(state(two: true, slot: .second, selection: UUID()), in: nil),
                        state(two: false, slot: .main))
     }
 
-    // R9.7: the camera's spoken note follows the camera state, never a fixed "moves for everyone".
+    // R9.7: Home's camera drag note follows the camera state, never a fixed "moves for everyone".
     func testTheCameraNoteFollowsTheCameraState() {
         XCTAssertEqual(LayoutEditorRules.cameraMoveNote(everyoneSees: true, onMyScreen: true), "It moves for everyone.")
-        XCTAssertEqual(LayoutEditorRules.cameraMoveNote(everyoneSees: true, onMyScreen: false),
-                       "It moves for everyone, but is hidden on your screen.")
-        XCTAssertEqual(LayoutEditorRules.cameraMoveNote(everyoneSees: false, onMyScreen: true),
-                       "Only you see it, so it does not move for everyone.")
-        XCTAssertEqual(LayoutEditorRules.cameraMoveNote(everyoneSees: false, onMyScreen: false),
-                       "The camera is off, so nobody sees it.")
-        for state in CameraState.allCases where state != .everyoneAndMe && state != .onlyEveryone {
-            XCTAssertFalse(LayoutEditorRules.cameraMoveNote(everyoneSees: state.everyoneSees, onMyScreen: state.iSee)
-                            .contains("moves for everyone."), "\(state)")
-        }
+        XCTAssertEqual(LayoutEditorRules.cameraMoveNote(everyoneSees: false, onMyScreen: false), "The camera is off, so nobody sees it.")
     }
 
-    // R9.7, R2.2: the "everyone" and "my screen" actions are offered only where the badge is a switch
-    // under this share, as the right-click menu does.
-    func testTheBadgeActionsAreOfferedOnlyWhereTheBadgesCanChange() {
-        let browser = LayoutPiece(kind: .app(AppPiece(bundleID: Visibility.builtInBrowserID)), rect: chat.rect)
+    // R9.7: the "starts hidden" action is offered only where the eye is a switch, as the right-click menu does.
+    func testTheEyeActionIsOfferedOnlyWhereItCanChange() {
         let safari = LayoutPiece(kind: .app(AppPiece(bundleID: "com.apple.Safari")), rect: chat.rect)
-        XCTAssertFalse(LayoutEditorRules.offersEveryoneAction(piece: browser, target: .wholeScreen))
-        XCTAssertTrue(LayoutEditorRules.offersEveryoneAction(piece: safari, target: .wholeScreen))
-        XCTAssertFalse(LayoutEditorRules.offersEveryoneAction(piece: safari, target: .justMe), "fixed off under Just my camera")
-        XCTAssertFalse(LayoutEditorRules.offersEveryoneAction(piece: safari, target: .window(bundleID: "com.apple.Notes")))
         XCTAssertFalse(LayoutEditorRules.offersMyScreenAction(piece: chat), "the Chat is always on your screen")
         XCTAssertTrue(LayoutEditorRules.offersMyScreenAction(piece: safari))
     }
 
     private var chat: LayoutPiece { LayoutPiece(kind: .chat, rect: UnitRect(x: 0, y: 0, w: 0.25, h: 0.5)) }
-
-    // R11.3: the camera preview runs only while the camera piece is selected or in Preview: Everyone,
-    // and never when the Layouts tab is not on screen.
-    func testTheCameraPreviewRunsOnlyWhereItIsLooked() {
-        typealias R = LayoutEditorRules
-        XCTAssertFalse(R.runsCameraPreview(cameraSelected: false, previewEveryone: false, tabShown: true))
-        XCTAssertTrue(R.runsCameraPreview(cameraSelected: true, previewEveryone: false, tabShown: true))
-        XCTAssertTrue(R.runsCameraPreview(cameraSelected: false, previewEveryone: true, tabShown: true))
-        XCTAssertFalse(R.runsCameraPreview(cameraSelected: true, previewEveryone: true, tabShown: false))
-    }
 }
 
 /// A Meeting window that fills its display is an ordinary piece the owner can resize.
@@ -287,16 +231,5 @@ final class LayoutFillDisplayTests: XCTestCase {
         let back = LayoutEditHistory.restoring(old, undoing: new, onto: new)
         XCTAssertEqual(back.templates[0].oneDisplay[0].rect, .full)
         XCTAssertEqual(back.templates[0].oneDisplay[0].kind, .meeting(fillsDisplay: true, startsHidden: true))
-    }
-
-    // The fade on My screen is only a look: every piece stays editable, seen by everyone or not,
-    // on a connected display or on one that is not plugged in yet. Preview: Everyone is the
-    // read-only picture of what the meeting sees.
-    func testMyScreenPiecesAreAlwaysInteractive() {
-        XCTAssertTrue(LayoutEditorRules.piecesAreInteractive(previewEveryone: false))
-    }
-
-    func testPreviewEveryoneIsReadOnly() {
-        XCTAssertFalse(LayoutEditorRules.piecesAreInteractive(previewEveryone: true))
     }
 }

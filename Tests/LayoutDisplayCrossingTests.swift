@@ -1,8 +1,8 @@
 import XCTest
 import CoreGraphics
 
-/// Moving a piece from one display of a two-display layout to the other, and the
-/// "Everyone sees" display choice.
+/// Moving a piece from one display of a two-display workspace to the other. Which display the meeting sees is
+/// not a workspace matter (layouts-builder R50.2): the "Everyone sees" display choice is gone.
 final class LayoutDisplayCrossingTests: XCTestCase {
     private let cell = LayoutGeometry.cell
     private let laptop = CGSize(width: 1440, height: 900)
@@ -10,14 +10,12 @@ final class LayoutDisplayCrossingTests: XCTestCase {
     private let meeting = LayoutPiece.Kind.meeting(fillsDisplay: false, startsHidden: false)
     private let fillingMeeting = LayoutPiece.Kind.meeting(fillsDisplay: true, startsHidden: false)
 
-    private func app(_ id: String, at rect: UnitRect, shows: Bool = true) -> LayoutPiece {
-        LayoutPiece(kind: .app(AppPiece(bundleID: id)), rect: rect, showsToEveryone: shows)
+    private func app(_ id: String, at rect: UnitRect) -> LayoutPiece {
+        LayoutPiece(kind: .app(AppPiece(bundleID: id)), rect: rect)
     }
 
-    private func template(main: [LayoutPiece] = [], second: [LayoutPiece] = [], shared: LayoutSlot = .main) -> LayoutTemplate {
-        var two = TwoDisplay(second: second)
-        two.sharedSlot = shared
-        return LayoutTemplate(name: "T", oneDisplay: main, twoDisplays: two)
+    private func template(main: [LayoutPiece] = [], second: [LayoutPiece] = []) -> LayoutTemplate {
+        LayoutTemplate(name: "T", oneDisplay: main, twoDisplays: TwoDisplay(second: second))
     }
 
     private func move(_ t: LayoutTemplate, _ id: UUID, from: LayoutSlot, to: LayoutSlot,
@@ -28,14 +26,13 @@ final class LayoutDisplayCrossingTests: XCTestCase {
     // MARK: Moving
 
     func testMoveKeepsIdAndSettingsAndChangesSide() throws {
-        let p = app("com.apple.Safari", at: UnitRect(x: 0, y: 0, w: 0.5, h: 0.5), shows: false)
+        let p = app("com.apple.Safari", at: UnitRect(x: 0, y: 0, w: 0.5, h: 0.5))
         let t = template(main: [p])
         let out = try move(t, p.id, from: .main, to: .second).get()
         XCTAssertTrue(out.oneDisplay.isEmpty)
         let landed = try XCTUnwrap(out.twoDisplays?.second.first)
         XCTAssertEqual(landed.id, p.id)
         XCTAssertEqual(landed.kind, p.kind)
-        XCTAssertFalse(landed.showsToEveryone)
     }
 
     func testLandsWhereDroppedOnTheGrid() throws {
@@ -124,90 +121,6 @@ final class LayoutDisplayCrossingTests: XCTestCase {
         let b = app("b", at: UnitRect(x: 0.5, y: 0.5, w: 0.25, h: 0.25))
         let out = try move(template(main: [a, b]), a.id, from: .main, to: .second).get()
         XCTAssertEqual(out.oneDisplay, [b])
-    }
-
-    // MARK: Everyone sees
-
-    func testSharedDisplayDefaultsToMainInOldFiles() throws {
-        let json = #"{"main":[],"second":[],"secondUUID":""}"#.data(using: .utf8)!
-        XCTAssertEqual(try JSONDecoder().decode(TwoDisplay.self, from: json).sharedSlot, .main)
-        let junk = #"{"main":[],"second":[],"sharedDisplay":"one"}"#.data(using: .utf8)!
-        XCTAssertEqual(try JSONDecoder().decode(TwoDisplay.self, from: junk).sharedSlot, .main)
-    }
-
-    func testSharedDisplayRoundTrips() throws {
-        var two = TwoDisplay()
-        two.sharedSlot = .second
-        let back = try JSONDecoder().decode(TwoDisplay.self, from: JSONEncoder().encode(two))
-        XCTAssertEqual(back.sharedSlot, .second)
-    }
-
-    func testRoomScreenCannotJoinTheSharedDisplay() {
-        let t = template(shared: .second)
-        XCTAssertFalse(t.canAdd(.roomScreen, to: .second))
-        XCTAssertNotNil(t.roomScreenBlockReason)
-        XCTAssertTrue(template(shared: .main).canAdd(.roomScreen, to: .second))
-    }
-
-    func testRoomScreenOnSecondBlocksSharingTheSecond() {
-        let room = LayoutPiece(kind: .roomScreen, rect: .full)
-        XCTAssertFalse(template(second: [room]).canShareSecondDisplay)
-        XCTAssertTrue(template(second: []).canShareSecondDisplay)
-    }
-
-    func testRoomScreenForcesMainInAHandEditedFile() {
-        let room = LayoutPiece(kind: .roomScreen, rect: .full)
-        XCTAssertEqual(template(second: [room], shared: .second).effectiveSharedSlot, .main)
-        XCTAssertEqual(template(shared: .second).effectiveSharedSlot, .second)
-    }
-
-    func testCameraSitsOnTheSharedDisplay() {
-        XCTAssertEqual(LayoutSharedDisplay.cameraSlot(template: template(shared: .main), secondConnected: true), .main)
-        XCTAssertEqual(LayoutSharedDisplay.cameraSlot(template: template(shared: .second), secondConnected: true), .second)
-    }
-
-    func testCameraFallsBackToMainWhenSharedSecondIsNotConnected() {
-        XCTAssertEqual(LayoutSharedDisplay.cameraSlot(template: template(shared: .second), secondConnected: false), .main)
-    }
-
-    func testCameraOnALayoutWithNoSecondIsOnMain() {
-        let one = LayoutTemplate(name: "One", oneDisplay: [], twoDisplays: nil)
-        XCTAssertEqual(LayoutSharedDisplay.cameraSlot(template: one, secondConnected: true), .main)
-    }
-
-    private let main = LayoutScreen(id: "MAIN", name: "Laptop", visibleFrame: CGRect(x: 0, y: 0, width: 1440, height: 875), isMain: true)
-    private let other = LayoutScreen(id: "OTHER", name: "Projector", visibleFrame: CGRect(x: 1440, y: 0, width: 1920, height: 1080), isMain: false)
-    private let third = LayoutScreen(id: "THIRD", name: "Dell", visibleFrame: CGRect(x: 3360, y: 0, width: 1920, height: 1080), isMain: false)
-
-    func testSharedDisplayUUIDFollowsTheChoice() {
-        XCTAssertEqual(LayoutSharedDisplay.uuid(template: template(shared: .main), screens: [main, other]), "MAIN")
-        XCTAssertEqual(LayoutSharedDisplay.uuid(template: template(shared: .second), screens: [main, other]), "OTHER")
-    }
-
-    func testSharedDisplayUsesTheChosenSecond() {
-        var t = template(shared: .second)
-        t.twoDisplays?.secondUUID = "THIRD"
-        XCTAssertEqual(LayoutSharedDisplay.uuid(template: t, screens: [main, other, third]), "THIRD")
-        // Saved second not plugged in: the resolver takes the first other one, so does this.
-        XCTAssertEqual(LayoutSharedDisplay.uuid(template: t, screens: [main, other]), "OTHER")
-    }
-
-    func testNoSecondDisplayFallsBackToNoOverride() {
-        XCTAssertNil(LayoutSharedDisplay.uuid(template: template(shared: .second), screens: [main]))
-        XCTAssertNil(LayoutSharedDisplay.uuid(template: nil, screens: [main, other]))
-        let one = LayoutTemplate(name: "One", oneDisplay: [])
-        XCTAssertNil(LayoutSharedDisplay.uuid(template: one, screens: [main, other]))
-    }
-
-    func testRoomScreenKeepsTheShareOnMain() {
-        let room = LayoutPiece(kind: .roomScreen, rect: .full)
-        XCTAssertEqual(LayoutSharedDisplay.uuid(template: template(second: [room], shared: .second), screens: [main, other]), "MAIN")
-    }
-
-    func testOnlyWholeScreenSharesFollowTheLayout() {
-        XCTAssertEqual(LayoutSharedDisplay.resolved(wholeScreen: true, layout: "MAIN", chosen: "X"), "MAIN")
-        XCTAssertEqual(LayoutSharedDisplay.resolved(wholeScreen: false, layout: "MAIN", chosen: "X"), "X")
-        XCTAssertEqual(LayoutSharedDisplay.resolved(wholeScreen: true, layout: nil, chosen: "X"), "X")
     }
 }
 

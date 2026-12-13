@@ -2,16 +2,14 @@
 //  Visibility.swift
 //  Greenroom
 //
-//  One truth for who sees what. The canvas badges (eye = you, broadcast = everyone),
-//  Preview: Everyone and the capture's exception list all read this and nothing
-//  else; no call site keeps its own rule. The switches over piece kinds and
+//  One truth for who sees what. The canvas eye (you), the camera cards and the capture's
+//  exception list all read this and nothing else; no call site keeps its own rule. The switches over piece kinds and
 //  window kinds have no `default`, so a new kind does not compile until it has an
 //  answer. Foundation only, so the test target compiles this file as it is.
 //
-//  Another app's broadcast badge is a real switch (on by default): off keeps that
-//  app out of everyone's picture on a whole-display share (`hiddenAppIDs`, what the
-//  capture excludes), and its eye off means it opens minimised (`opensMinimised`).
-//  The Greenroom Browser always is in (ShareVisibilityRules.alwaysShared).
+//  A workspace piece has no "hidden from everyone" setting any more (layouts-builder R50): every
+//  placed piece is in a whole-display share's picture. An app's eye off means it opens minimised
+//  (`opensMinimised`). The Greenroom Browser always is in (ShareVisibilityRules.alwaysShared).
 //
 import Foundation
 
@@ -85,9 +83,9 @@ enum Visibility {
     /// Does the meeting see this piece?
     static func everyoneSees(piece: LayoutPiece, target: Target) -> Badge {
         switch piece.kind {
-        case .meeting: return windowBadge(.meetingWindow, marked: piece.showsToEveryone, target: target)
-        case .chat: return windowBadge(.meetingChat, marked: piece.showsToEveryone, target: target)
-        case .view: return windowBadge(.meetingView, marked: piece.showsToEveryone, target: target)
+        case .meeting: return windowBadge(.meetingWindow, marked: true, target: target)
+        case .chat: return windowBadge(.meetingChat, marked: true, target: target)
+        case .view: return windowBadge(.meetingView, marked: true, target: target)
         case .roomScreen: return .fixedOff(roomScreenReason)
         case let .app(app):
             switch target {
@@ -97,7 +95,7 @@ enum Visibility {
                 return nothingElse(target)
             case .wholeScreen:
                 if app.bundleID == builtInBrowserID { return windowBadge(.browser, marked: true, target: target) }
-                return piece.showsToEveryone ? .on : .off
+                return .on
             }
         }
     }
@@ -189,37 +187,19 @@ enum Visibility {
         cameraEveryoneSees(state: state, target: target).isOn || cameraMirrorOnly(state: state, target: target)
     }
 
-    // MARK: Flipping a badge
+    // MARK: Flipping the eye
 
-    enum Side { case me, everyone }
-
-    /// The piece after a click on one of its badges. A fixed badge does not move. Turning 📡
-    /// on turns 👁 on, since a window can't be everyone-but-not-me (R2.3); turning an own
-    /// window's 👁 off turns its 📡 off. Another app's 👁 (opens minimised) never switches
-    /// its 📡 off: that badge decides the capture filter alone.
-    static func flipped(_ piece: LayoutPiece, side: Side) -> LayoutPiece {
+    /// The piece after a click on its eye (starts hidden / opens minimised). A fixed eye does not move.
+    /// There is no switch for "everyone sees it": a workspace only tiles windows (layouts-builder R50),
+    /// so every piece a workspace places is in the picture a whole-screen share draws.
+    static func flippedEye(_ piece: LayoutPiece) -> LayoutPiece {
         var p = piece
-        switch side {
-        case .everyone:
-            guard !everyoneSees(piece: piece, target: .wholeScreen).isFixed else { return piece }
-            p.showsToEveryone.toggle()
-            if p.showsToEveryone {
-                switch p.kind {
-                case let .meeting(fills, _): p.kind = .meeting(fillsDisplay: fills, startsHidden: false)
-                case let .view(view, _): p.kind = .view(view, startsHidden: false)
-                case var .app(app): app.opensMinimised = false; p.kind = .app(app)
-                case .chat, .roomScreen: break
-                }
-            }
-        case .me:
-            guard !onMyScreen(piece: piece).isFixed else { return piece }
-            switch p.kind {
-            case let .meeting(fills, hidden): p.kind = .meeting(fillsDisplay: fills, startsHidden: !hidden)
-            case let .view(view, hidden): p.kind = .view(view, startsHidden: !hidden)
-            case var .app(app): app.opensMinimised.toggle(); p.kind = .app(app); return p
-            case .chat, .roomScreen: return piece
-            }
-            if !onMyScreen(piece: p).isOn { p.showsToEveryone = false }
+        guard !onMyScreen(piece: piece).isFixed else { return piece }
+        switch p.kind {
+        case let .meeting(fills, hidden): p.kind = .meeting(fillsDisplay: fills, startsHidden: !hidden)
+        case let .view(view, hidden): p.kind = .view(view, startsHidden: !hidden)
+        case var .app(app): app.opensMinimised.toggle(); p.kind = .app(app)
+        case .chat, .roomScreen: return piece
         }
         return p
     }

@@ -32,9 +32,6 @@ struct LayoutDisplaySpace: Equatable {
     var name: String
     var size: CGSize
     var connected = true
-    /// Where the usable area sits in the whole display (the camera is placed on
-    /// the whole display). Nil: no menu bar or Dock to account for.
-    var cameraSpace: LayoutCameraSpace?
 
     var aspect: CGFloat { min(max(size.width / max(size.height, 1), 1.2), 3.0) }
 }
@@ -62,45 +59,6 @@ extension LayoutPieceLook {
     static func thumbnail(_ piece: LayoutPiece) -> LayoutPieceLook {
         LayoutPieceLook(name: "", icon: piece.kind.app.flatMap { LayoutIcons.icon($0.bundleID) }, symbol: "")
     }
-}
-
-/// The camera as the builder shows it: the one presence placement (the same
-/// numbers the floating bubble and Home's preview edit), drawn over the shared
-/// display. Not part of any template.
-struct LayoutCameraModel {
-    var box: PresenceBox
-    var shape: WebcamShape
-    /// Hidden on the owner's own screen (local only): drawn dimmed, still placeable.
-    var cameraOff = false
-    /// The meeting sees the camera (CameraState.everyoneSees). With `cameraOff` this
-    /// is "Only everyone": drawn with a dashed outline.
-    var everyoneSees = true
-    /// This layout's saved share is off (just me): the shape only makes sense over a screen, so the
-    /// inspector folds its shape tiles away (R18.6); the saved shape is kept.
-    var sharesNothing = false
-    /// A drag step: the compositor only (no @Published write, no defaults).
-    var onStep: (PresenceBox) -> Void
-    /// The drag ended: persist once.
-    var onCommit: (PresenceBox) -> Void
-    /// The saved camera state, the default at each Start (GLOSSARY.md, "Camera
-    /// state"). One setting for every layout, not a per-layout flag.
-    var state = CameraState.everyoneAndMe
-    var setState: (CameraState) -> Void = { _ in }
-    /// The camera look (background, removal, mirror), the same in every layout. Nil: not shown.
-    var look: CameraLookModel?
-    /// The live picture in the inspector. Nil: not shown (the off-screen render).
-    var preview: CameraPreviewModel?
-    /// Asks for the camera preview to run or stop (R11.3).
-    var previewRuns: (Bool) -> Void = { _ in }
-
-    /// The camera is selected in the editor by this id, in the same `selection`
-    /// the pieces use, so selecting one deselects the other. Never a piece's id.
-    static let selectionID = UUID(uuidString: "00000000-0000-0000-0000-00000000CA3E")!
-}
-
-extension LayoutCameraRules {
-    /// The camera picture's width over height after the shape's crop.
-    static func aspect(for shape: WebcamShape) -> Double { shape.cropsToSquare ? 1 : 16.0 / 9.0 }
 }
 
 /// What travels from a palette chip to a canvas when dragged.
@@ -184,20 +142,12 @@ struct LayoutCanvas: View {
     let onNotice: (String) -> Void
     /// Draws the title row above the canvas. Off when the page supplies its own.
     var showsHeader = true
-    /// The camera overlay for this display (the shared one); nil on others.
-    /// Drawn above every piece, never saved with the template.
-    var camera: LayoutCameraModel?
     /// Which display this is.
     var slot: LayoutSlot = .main
-    /// This is the display everyone sees (a two-display layout's "Everyone sees"): the header says so.
-    var isShared = false
-    /// Header pieces the page supplies (Direction A): the second display's "Second" menu
-    /// in place of its name, the "Everyone sees this" tag on the shared canvas, and the +.
+    /// The second display's "Second" menu, in place of its name (Direction A).
     var titleMenu: AnyView?
-    var sharedTag: AnyView?
-    /// "For this meeting: ..." with Keep and Reset, under the header of the display that carries the share (R4.4).
-    var sharedNote: AnyView?
-    var headerAdd: AnyView?
+    /// The labelled "Add a window" button the page supplies, drawn under this canvas (R50.7).
+    var addWindow: AnyView?
     /// The dashed strip beside the main canvas that adds a second display (R29.3): as tall as the
     /// canvas, at its right edge. Only the main canvas has one, and only without a second display.
     var trailingStrip: AnyView?
@@ -206,8 +156,6 @@ struct LayoutCanvas: View {
     private var trailingStripReserve: CGFloat { trailingStrip == nil ? 0 : trailingStripWidth + 6 }
     /// This layout has a second display: the editor's canvases are two (`crossing` is its drag between them).
     private var hasSecondDisplay: Bool { crossing != nil }
-    /// A lone canvas is the display everyone sees; with two, only the one marked shared.
-    private var showsSharedPicture: Bool { isShared || !hasSecondDisplay }
     /// Drag between the two displays; nil on a one-display layout.
     var crossing: LayoutCrossing?
     /// A piece from the other display is over this canvas right now.
@@ -215,12 +163,8 @@ struct LayoutCanvas: View {
     /// Why the last drop here was refused, shown briefly.
     var refusal: String?
     var focusRequest: LayoutFocusRequest?
-    /// What is shared, for the badges (Visibility, the one rule).
-    var share: Visibility.Target = .wholeScreen
-    /// Preview: Recording, the Stage picture the recording takes (R29), instead of My screen.
-    var previewEveryone = false
     /// What an empty canvas says (Leave my windows alone says where its windows are).
-    var emptyText = "Drag a piece here, or use + above"
+    var emptyText = LayoutEditorRules.emptyCanvasText
 
     @State private var drag: DragState?
     /// Esc cancelled the drag in flight: the gesture keeps reporting until the button
@@ -257,7 +201,6 @@ struct LayoutCanvas: View {
         VStack(alignment: .leading, spacing: 6) {
             // The header sits over the canvas, not over the strip: its right edge is the canvas's.
             if showsHeader { header.padding(.trailing, trailingStripReserve) }
-            if showsHeader, let sharedNote { sharedNote.padding(.trailing, trailingStripReserve) }
             if let trailingStrip {
                 HStack(alignment: .top, spacing: 6) {
                     bezel
@@ -266,18 +209,17 @@ struct LayoutCanvas: View {
             } else {
                 bezel
             }
+            // R50.7: the way to put a window on THIS display, in words, under its canvas.
+            if let addWindow { addWindow.padding(.trailing, trailingStripReserve) }
         }
     }
 
-    /// One line: the name (or, for the second display, its "Second" menu), the shared tag where
-    /// this canvas carries it ("Everyone sees this" is what marks the shared display), then the
-    /// canvas's own +. Preview and Show on screen sit on the layout's title row. The resolution
-    /// is not drawn: it is in the piece's inspector.
+    /// One line: the display's name (or, for the second display, its "Second" menu). Show on screen
+    /// sits on the workspace's title row. The resolution is not drawn: it is in the piece's inspector.
     private var header: some View {
         HStack(spacing: 8) {
             headerLeading
             Spacer(minLength: 4)
-            if let headerAdd { headerAdd }
         }
     }
 
@@ -291,7 +233,6 @@ struct LayoutCanvas: View {
                     .tracking(0.8)
                     .foregroundStyle(Brand.link)
             }
-            if let sharedTag { sharedTag }
             if !display.connected {
                 Text("not connected")
                     .font(.system(size: 10, design: .monospaced))
@@ -303,24 +244,7 @@ struct LayoutCanvas: View {
     /// The display's own shape, in a thin bezel so handles at the edges are not
     /// clipped and the canvas reads as a screen rather than a box.
     private var bezel: some View {
-        // Preview: Everyone on the shared canvas is the meeting's own 16:9 picture (R37).
-        Group {
-            if previewEveryone && showsSharedPicture {
-                LayoutEveryonePicture(
-                    picture: EveryonePicture.make(
-                        share: share, pieces: pieces, displaySize: display.size,
-                        camera: camera.map { EveryonePicture.Camera(box: $0.box, shape: $0.shape, everyoneSees: $0.everyoneSees) }),
-                    pieces: pieces, displaySize: display.size, look: look, camera: camera)
-                    #if DEBUG
-                    // The surface's own cross-check (below) is not drawn in this picture.
-                    .onChange(of: previewEveryone) { _, on in
-                        if on { ShareVisibleWindows.crossCheck(pieces: pieces) }
-                    }
-                    #endif
-            } else {
-                surface.aspectRatio(display.aspect, contentMode: .fit)
-            }
-        }
+        surface.aspectRatio(display.aspect, contentMode: .fit)
             .padding(Self.bezelInset)
             .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.08)))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.secondary.opacity(0.25)))
@@ -364,36 +288,17 @@ struct LayoutCanvas: View {
                 if drag != nil || dropTargeted { gridDots(canvas) }
                 if pieces.isEmpty { emptyHint }
 
-                ForEach(drawnPieces) { piece in tile(piece, canvas: canvas) }
+                ForEach(pieces) { piece in tile(piece, canvas: canvas) }
 
                 guides(canvas)
 
-                if !previewEveryone {
-                    ForEach(pieces) { piece in badges(piece, canvas: canvas) }
-                    ForEach(pieces) { piece in shareMark(piece, canvas: canvas) }
-                }
-
-                if previewLook.showsNote {
-                    Text(CanvasShareRules.notSharedDisplayNote)
-                        .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .frame(maxWidth: max(canvas.width - 16, 40))
-                        .position(x: canvas.width / 2, y: max(canvas.height - 12, 8))
-                        .zIndex(4)
-                        .allowsHitTesting(false)
-                }
-
-                if let selected = pieces.first(where: { $0.id == selection }), interactive(selected) {
+                if let selected = pieces.first(where: { $0.id == selection }) {
                     ForEach(LayoutGeometry.Handle.allCases, id: \.self) { handle in
                         handleView(handle, piece: selected, canvas: canvas)
                     }
                 }
 
                 if let d = drag, d.moved { readout(d, canvas: canvas) }
-
-                if let camera, !previewEveryone || camera.everyoneSees { cameraOverlay(camera, canvas: canvas) }
 
                 if let incoming { incomingOverlay(incoming, canvas: canvas) }
 
@@ -424,12 +329,7 @@ struct LayoutCanvas: View {
             }
             .coordinateSpace(name: Self.space)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(LayoutEditorRules.spokenCanvas(name: display.name, isShared: showsSharedPicture))
-            #if DEBUG
-            .onChange(of: previewEveryone) { _, on in
-                if on { ShareVisibleWindows.crossCheck(pieces: pieces) }
-            }
-            #endif
+            .accessibilityLabel(LayoutEditorRules.spokenCanvas(name: display.name))
             .dropDestination(for: String.self) { items, location in
                 drop(items, at: location, canvas: canvas)
             } isTargeted: { dropTargeted = $0 }
@@ -451,17 +351,15 @@ struct LayoutCanvas: View {
     private func tile(_ piece: LayoutPiece, canvas: CGSize) -> some View {
         let rect = liveRect(piece)
         let box = frame(of: rect, canvas: canvas).insetBy(dx: Self.tileInset, dy: Self.tileInset)
-        let isSelected = selection == piece.id && previewLook.showsSelection
+        let isSelected = selection == piece.id
         let isDragging = drag?.id == piece.id
         let readout = LayoutGeometry.pointSize(of: rect, display: display.size)
         let span = LayoutGeometry.cellSpan(of: rect)
         let appearance = look(piece)
-        // Where the camera covers this tile, in the tile's own points: the caption keeps clear of it.
-        let covered = cameraRect(canvas: canvas).map { $0.offsetBy(dx: -box.minX, dy: -box.minY) }
         let drawn = LayoutPieceTile(piece: piece, look: appearance, size: box.size,
                                pointSize: readout, columns: span.cols.count,
                                selected: isSelected, invalid: isDragging && (drag?.invalid ?? false),
-                               covered: covered, startsHidden: VisibilitySymbol.startsHidden.dashed && !Visibility.onMyScreen(piece: piece).isOn)
+                               startsHidden: VisibilitySymbol.startsHidden.dashed && !Visibility.onMyScreen(piece: piece).isOn)
             .frame(width: box.width, height: box.height)
         // The gesture goes before .position: that modifier fills its parent, so a
         // gesture added after it would answer across the whole canvas.
@@ -477,23 +375,20 @@ struct LayoutCanvas: View {
                 if inside { hoverID = piece.id } else if hoverID == piece.id { hoverID = nil }
                 (inside ? (NSCursor.openHand) : NSCursor.arrow).set()
             }
-            .opacity(isDragging && (drag?.crossing ?? false) ? 0.35 : (hiddenFromEveryone(piece) || previewLook.fadesPieces ? 0.5 : 1))
-            .allowsHitTesting(interactive(piece))
+            .opacity(isDragging && (drag?.crossing ?? false) ? 0.35 : 1)
             .zIndex(isDragging ? 2 : (isSelected ? 1 : 0))
             .transition(.opacity.combined(with: .scale(scale: 0.96)))
             .position(x: box.midX, y: box.midY)
             .modifier(TileAccessibility(
                 name: LayoutEditorRules.spokenPiece(
                     name: appearance.name, columns: span.cols.count,
-                    everyone: Visibility.everyoneSees(piece: piece, target: share).isOn,
                     onMyScreen: Visibility.onMyScreen(piece: piece).isOn),
                 value: spokenSpan(span), selected: isSelected,
                 select: { select(piece.id) },
                 nudge: { nudge(piece.id, cols: $0, rows: $1) },
                 grow: { grow(piece.id, cols: $0, rows: $1) },
                 remove: { remove(piece.id) },
-                flipEveryone: LayoutEditorRules.offersEveryoneAction(piece: piece, target: share) ? { flip(.everyone, piece) } : nil,
-                flipMine: LayoutEditorRules.offersMyScreenAction(piece: piece) ? { flip(.me, piece) } : nil,
+                flipMine: LayoutEditorRules.offersMyScreenAction(piece: piece) ? { flipEye(piece) } : nil,
                 sendAcross: crossing == nil ? nil : { crossing?.send(piece.id) }))
     }
 
@@ -501,23 +396,17 @@ struct LayoutCanvas: View {
     @ViewBuilder
     private func pieceMenu(_ piece: LayoutPiece) -> some View {
         let isApp = piece.kind.app != nil
-        ForEach(LayoutEditorRules.pieceMenu(piece: piece, target: share, slot: slot, hasOtherDisplay: crossing != nil),
+        ForEach(LayoutEditorRules.pieceMenu(piece: piece, slot: slot, hasOtherDisplay: crossing != nil),
                 id: \.self) { action in
             if action == .remove { Divider() }
             Button(role: action == .remove ? .destructive : nil) {
                 switch action {
                 case .moveToOtherDisplay: crossing?.send(piece.id)
-                case .showToEveryone, .hideFromEveryone: flip(.everyone, piece)
-                case .showOnMyScreen, .hideOnMyScreen: flip(.me, piece)
+                case .showOnMyScreen, .hideOnMyScreen: flipEye(piece)
                 case .remove: remove(piece.id)
                 }
             } label: {
-                let title = LayoutEditorRules.title(for: action, isApp: isApp)
-                switch action {
-                case .showToEveryone: Label(title, systemImage: VisibilitySymbol.everyoneSees(true).name)
-                case .hideFromEveryone: Label(title, systemImage: VisibilitySymbol.everyoneSees(false).name)
-                default: Text(title)
-                }
+                Text(LayoutEditorRules.title(for: action, isApp: isApp))
             }
         }
     }
@@ -615,174 +504,15 @@ struct LayoutCanvas: View {
             .allowsHitTesting(false)
     }
 
-    // MARK: Who sees what
+    // MARK: Starts hidden
 
-    /// Preview: Everyone draws the meeting's picture: only what the rule turns on.
-    private var drawnPieces: [LayoutPiece] {
-        guard previewEveryone, !previewLook.drawsEveryPiece else { return pieces }
-        return pieces.filter { Visibility.everyoneSees(piece: $0, target: share).isOn }
-    }
-
-    /// Preview: Everyone on a display that is not shared (R37.9): faded, no selection, one quiet line.
-    private var previewLook: CanvasShareRules.EveryonePreview {
-        CanvasShareRules.everyonePreview(previewEveryone: previewEveryone, showsSharedPicture: showsSharedPicture)
-    }
-
-    /// The rule for the pointer and the keyboard; the fade below never takes part in it.
-    private func interactive(_ piece: LayoutPiece) -> Bool {
-        LayoutEditorRules.piecesAreInteractive(previewEveryone: previewEveryone)
-    }
-
-    /// A piece the meeting does not see looks faded on My screen. A look only.
-    private func hiddenFromEveryone(_ piece: LayoutPiece) -> Bool {
-        !previewEveryone && CanvasShareRules.fades(piece: piece, target: share)
-    }
-
-    /// The smallest piece (points) that has room for the "Shared" / "Not shared" tag.
-    private static let shareTagMinWidth: CGFloat = 100
-    private static let shareTagMinHeight: CGFloat = 40
-
-    /// R34: with a share that is not the whole screen, the shared window says "Shared" and the others say
-    /// "Not shared" while the pointer is on them. My screen only; the icons are VisibilitySymbol's.
-    @ViewBuilder
-    private func shareMark(_ piece: LayoutPiece, canvas: CGSize) -> some View {
-        let mark = CanvasShareRules.mark(piece: piece, target: share)
-        let box = frame(of: liveRect(piece), canvas: canvas)
-        if let meaning = CanvasShareRules.icon(mark),
-           box.width >= Self.shareTagMinWidth, box.height >= Self.shareTagMinHeight,
-           mark == .shared || (hoverID == piece.id && drag == nil) {
-            let words = mark == .shared ? CanvasShareRules.sharedWords : CanvasShareRules.notSharedWords
-            HStack(spacing: 4) {
-                Image(systemName: meaning.name).font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(meaning.tint.color)
-                Text(words).font(.system(size: 10, weight: .medium)).foregroundStyle(.primary)
-            }
-            .padding(.horizontal, 7).padding(.vertical, 3)
-            .background(Capsule().fill(Color(nsColor: .controlBackgroundColor)))
-            .overlay(Capsule().strokeBorder(Color.secondary.opacity(0.3)))
-            .padding(8)
-            .frame(width: box.width, height: box.height, alignment: .topLeading)
-            .position(x: box.midX, y: box.midY)
-            .allowsHitTesting(false)
-            .zIndex(3)
-            .accessibilityLabel(words)
-            .transition(.opacity)
-        }
-    }
-
-    private enum BadgeKind { case me, everyone }
-
-    /// One small badge in the tile's top-right corner: the eye (open and amber: everyone sees it;
-    /// struck: only you). Where a piece starts hidden on your screen the tile is dashed instead,
-    /// never a second icon (R17.2). A sibling of the tile, so it
-    /// answers its own click and not a tile drag. A fixed answer is drawn as a fact
-    /// (no button, no hover highlight) with its reason as help.
-    @ViewBuilder
-    private func badges(_ piece: LayoutPiece, canvas: CGSize) -> some View {
-        let box = frame(of: liveRect(piece), canvas: canvas)
-        if box.width >= 64, box.height >= 40 {
-            badge(.everyone, Visibility.everyoneSees(piece: piece, target: share), piece: piece)
-                .position(x: box.maxX - 15, y: box.minY + 15)
-            .zIndex(3)
-        }
-    }
-
-    @ViewBuilder
-    private func badge(_ which: BadgeKind, _ state: Visibility.Badge, piece: LayoutPiece) -> some View {
-        let on = state.isOn
-        let meaning = VisibilitySymbol.everyoneSees(on)
-        let isApp = piece.kind.app != nil
-        let words = meaning.words
-        let tint: Color = on ? meaning.tint.color : meaning.tint.color.opacity(0.6)
-        let glyph = Image(systemName: meaning.name)
-            .font(.system(size: 11))
-            .foregroundStyle(tint)
-            .frame(width: 22, height: 22)
-        if let reason = state.reason {
-            glyph
-                .opacity(0.75)
-                .help(reason)
-                .accessibilityLabel(words)
-                .accessibilityValue("\(on ? "On" : "Off"), fixed. \(reason)")
-        } else {
-            Button { flip(which, piece) } label: { glyph.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .help(appHelp(which, on: on, isApp: isApp) ?? (on ? "\(words): on. Click to turn off" : "\(words): off. Click to turn on"))
-                .accessibilityLabel(words)
-                .accessibilityValue(on ? "On" : "Off")
-        }
-    }
-
-    /// Help for another app's two badges (nil for everything else).
-    private func appHelp(_ which: BadgeKind, on: Bool, isApp: Bool) -> String? {
-        guard isApp else { return nil }
-        switch (which, on) {
-        case (.me, true): return "Opens on your screen. Click to open it minimised."
-        case (.me, false): return "Opens minimised. Click to open it on your screen."
-        case (.everyone, true): return "Everyone sees this app when you share your whole screen. Click to keep it out of everyone\u{2019}s picture and recordings."
-        case (.everyone, false): return "Only you: kept out of everyone\u{2019}s picture and recordings. Click to let everyone see it."
-        }
-    }
-
-    /// Flips a badge the rule leaves open. The rule is `Visibility.flipped` (👁 off takes an own window
-    /// out of the picture; 📡 on brings 👁 on); this only writes the result, so the undo recorder
-    /// still sees one change.
-    private func flip(_ which: BadgeKind, _ piece: LayoutPiece) {
+    /// Flips "starts hidden on my screen" (opens minimised for another app). The rule is `Visibility.flippedEye`; this
+    /// only writes the result, so the undo recorder still sees one change. A workspace has no "everyone sees"
+    /// mark or switch: it only tiles windows (layouts-builder R50).
+    private func flipEye(_ piece: LayoutPiece) {
         guard let i = pieces.firstIndex(where: { $0.id == piece.id }) else { return }
-        let next = Visibility.flipped(pieces[i], side: which == .me ? .me : .everyone)
+        let next = Visibility.flippedEye(pieces[i])
         if next != pieces[i] { pieces[i] = next }
-    }
-
-    // MARK: Camera
-
-    /// The camera's rect on this canvas while it is drawn (nil: not on this canvas, or hidden in Preview: Everyone).
-    private func cameraRect(canvas: CGSize) -> CGRect? {
-        guard let camera, !previewEveryone || camera.everyoneSees else { return nil }
-        if camera.shape == .presenterLarge {
-            let h = canvas.height, w = min(h * 0.62, canvas.width * 0.3)
-            return CGRect(x: canvas.width * 0.24 - w / 2, y: 0, width: w, height: h)
-        }
-        let aspect = LayoutCameraRules.aspect(for: camera.shape)
-        let raw = display.cameraSpace.map { LayoutCameraRules.rect(box: camera.box, aspect: aspect, frame: canvas, space: $0) }
-            ?? PreviewFrameRules.cameraRect(box: camera.box, aspect: aspect, frame: canvas,
-                                            content: LayoutCameraRules.content(displayAspect: display.aspect))
-        return LayoutCameraRules.clamped(raw, to: LayoutCameraRules.drawable(frame: canvas, space: display.cameraSpace))
-    }
-
-    /// My screen: the state's own caption. Preview: Everyone draws what the meeting gets, plainly.
-    private func standInCaption(_ camera: LayoutCameraModel) -> CameraCanvasCaption {
-        CameraCaptionRules.caption(for: previewEveryone ? .everyoneAndMe : camera.state)
-    }
-
-    @ViewBuilder
-    private func cameraOverlay(_ camera: LayoutCameraModel, canvas: CGSize) -> some View {
-        if camera.shape == .presenterLarge {
-            presenterStandIn(camera, canvas: canvas)
-        } else {
-            PreviewCameraDragLayer(
-                box: camera.box, shape: camera.shape, aspect: LayoutCameraRules.aspect(for: camera.shape),
-                content: LayoutCameraRules.content(displayAspect: display.aspect),
-                space: display.cameraSpace,
-                onStep: camera.onStep, onCommit: camera.onCommit,
-                everyoneSees: camera.everyoneSees, onMyScreen: !camera.cameraOff,
-                selected: selection == LayoutCameraModel.selectionID,
-                onSelect: { selection = LayoutCameraModel.selectionID; takeKeyboard(); onActivate() },
-                fill: { size in AnyView(CameraStandIn(shape: camera.shape, caption: standInCaption(camera), size: size)) })
-                .frame(width: canvas.width, height: canvas.height)
-                .zIndex(6)
-        }
-    }
-
-    /// Presenter is the big, fixed placement (you stand left, the screen sits
-    /// right): shown, not draggable, and click-through so the tiles stay usable.
-    private func presenterStandIn(_ camera: LayoutCameraModel, canvas: CGSize) -> some View {
-        let h = canvas.height, w = min(h * 0.62, canvas.width * 0.3)
-        return CameraStandIn(shape: .presenterLarge, caption: standInCaption(camera), size: CGSize(width: w, height: h))
-            .frame(width: w, height: h)
-            .position(x: canvas.width * 0.24, y: canvas.height / 2)
-            .allowsHitTesting(false)
-            .zIndex(6)
-            .accessibilityLabel("Your camera, Presenter look, fixed")
     }
 
     // MARK: Handles
@@ -969,7 +699,6 @@ struct LayoutCanvas: View {
                                            hasSelection: selection != nil, hasOtherDisplay: crossing != nil,
                                            isDragging: drag != nil)
         let id = selection
-        if previewEveryone, !(action == .ignore) { return .ignored }
         switch action {
         case .ignore: return .ignored
         case let .cycle(backwards): return cycle(backwards: backwards)
@@ -981,16 +710,16 @@ struct LayoutCanvas: View {
         case let .nudge(cols, rows): if let id { nudge(id, cols: cols, rows: rows) }
         case let .grow(cols, rows): if let id { grow(id, cols: cols, rows: rows) }
         case .sendToOtherDisplay:
-            if let id, id != LayoutCameraModel.selectionID { crossing?.send(id) }
+            if let id { crossing?.send(id) }
         }
         return .handled
     }
 
-    /// Reading order (the camera last), so Tab walks the canvas the way the eye does.
+    /// Reading order, so Tab walks the canvas the way the eye does.
     /// Past the last one it lets go, so the next canvas takes the keys and the
     /// keyboard is never trapped here.
     private func cycle(backwards: Bool) -> KeyPress.Result {
-        let order = LayoutKeyRules.readingOrder(pieces) + (camera == nil ? [] : [LayoutCameraModel.selectionID])
+        let order = LayoutKeyRules.readingOrder(pieces)
         guard let next = LayoutKeyRules.cycleTarget(order: order, current: selection, backwards: backwards) else {
             return .ignored
         }
@@ -998,13 +727,9 @@ struct LayoutCanvas: View {
         return .handled
     }
 
-    /// Delete: the piece goes; the camera says why it stays.
+    /// Delete: the selected piece goes.
     private func removeSelection() {
-        switch LayoutKeyRules.removal(selection: selection, cameraID: LayoutCameraModel.selectionID) {
-        case let .piece(id): remove(id)
-        case let .notice(text): onNotice(text)
-        case .nothing: break
-        }
+        if case let .piece(id) = LayoutKeyRules.removal(selection: selection) { remove(id) }
     }
 
     private func nudge(_ id: UUID, cols: Int, rows: Int) {
@@ -1076,7 +801,6 @@ private struct TileAccessibility: ViewModifier {
     let nudge: (Int, Int) -> Void
     let grow: (Int, Int) -> Void
     let remove: () -> Void
-    var flipEveryone: (() -> Void)?
     var flipMine: (() -> Void)?
     var sendAcross: (() -> Void)?
 
@@ -1096,7 +820,7 @@ private struct TileAccessibility: ViewModifier {
             }
             .modifier(TileMoveActions(nudge: nudge))
             .modifier(TileSizeActions(grow: grow, remove: remove))
-            .modifier(TileBadgeActions(flipEveryone: flipEveryone, flipMine: flipMine, sendAcross: sendAcross))
+            .modifier(TileBadgeActions(flipMine: flipMine, sendAcross: sendAcross))
     }
 }
 
@@ -1111,14 +835,12 @@ private struct TileMoveActions: ViewModifier {
     }
 }
 
-/// The badges and the other display, which are clicks and a drag for everyone else.
+/// Starts hidden and the other display, which are clicks and a drag for everyone else.
 private struct TileBadgeActions: ViewModifier {
-    let flipEveryone: (() -> Void)?
     let flipMine: (() -> Void)?
     let sendAcross: (() -> Void)?
     func body(content: Content) -> some View {
         content
-            .accessibilityAction(named: "Show or hide for everyone") { flipEveryone?() }
             .accessibilityAction(named: "Show or hide on my screen") { flipMine?() }
             .accessibilityAction(named: "Move to the other display") { sendAcross?() }
     }
@@ -1150,16 +872,10 @@ struct LayoutPieceTile: View {
     let columns: Int
     let selected: Bool
     var invalid = false
-    /// The part of the tile the camera covers (tile points), or nil. The content is laid out in
-    /// the largest part left free, so the caption and the camera's own label never draw over each other.
-    var covered: CGRect?
-    /// Starts hidden on the owner's screen (opens minimised): a dashed outline, the same look as the
-    /// camera's "Only everyone" (R17.2).
+    /// Starts hidden on the owner's screen (opens minimised): a dashed outline (R17.2).
     var startsHidden = false
 
-    private var free: CGRect {
-        LayoutCaptionRules.freeRegion(tile: CGRect(origin: .zero, size: size), covered: covered)
-    }
+    private var free: CGRect { CGRect(origin: .zero, size: size) }
 
     /// The Meeting window and the views are dark tiles, like a video tile.
     private var isMeeting: Bool { piece.kind.isMeetingSurface }
@@ -1337,23 +1053,12 @@ struct LayoutPieceTile: View {
 struct LayoutThumbnail: View {
     let pieces: [LayoutPiece]
     var aspect: CGFloat = 1.6
-    /// The camera drawn at its saved spot and shape (`LayoutStripRules.thumbnailCamera`): Leave my windows
-    /// alone has no pieces, so its card is the empty display with just this.
-    var camera: LayoutCamera?
     var look: (LayoutPiece) -> LayoutPieceLook
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.10))
-                if let camera {
-                    let r = LayoutStripRules.cameraRect(camera, in: geo.size)
-                    cameraShape(camera.shape, r)
-                        .fill(Brand.green.opacity(0.55))
-                        .overlay { cameraShape(camera.shape, r).stroke(Brand.green, lineWidth: 0.75) }
-                        .frame(width: r.width, height: r.height)
-                        .position(x: r.midX, y: r.midY)
-                }
                 ForEach(pieces) { piece in
                     let r = piece.rect
                     let box = CGRect(x: r.x * geo.size.width, y: r.y * geo.size.height,
@@ -1379,14 +1084,6 @@ struct LayoutThumbnail: View {
         }
         .aspectRatio(aspect, contentMode: .fit)
         .accessibilityHidden(true)
-    }
-
-    private func cameraShape(_ shape: WebcamShape, _ r: CGRect) -> AnyShape {
-        switch shape {
-        case .circle: return AnyShape(Circle())
-        case .roundedRectangle: return AnyShape(RoundedRectangle(cornerRadius: min(r.width, r.height) * 0.22, style: .continuous))
-        default: return AnyShape(RoundedRectangle(cornerRadius: 1.5))
-        }
     }
 }
 
@@ -1473,93 +1170,6 @@ struct MeetingViewDiagram: Shape {
 }
 
 
-// MARK: - The camera's stand-in
-
-/// What the camera looks like on the builder: the shape's own outline filled
-/// with a translucent plate so the tiles under it stay readable, a camera icon
-/// and "Your camera". A Cutout is a person standing on the bottom edge.
-struct CameraStandIn: View {
-    let shape: WebcamShape
-    /// Which camera state this stands for: its words, Zoom's icon (never the eye, R17.3), the dashed
-    /// outline of Only the meeting and the dimming of Off (`CameraCaptionRules`).
-    let caption: CameraCanvasCaption
-    let size: CGSize
-    private var meaning: VisibilitySymbol { caption.symbol }
-    private var off: Bool { caption.dimmed }
-    private var dashed: Bool { caption.dashed }
-
-    var body: some View {
-        ZStack {
-            switch shape {
-            case .cutout, .presenterLarge:
-                RoundedRectangle(cornerRadius: 6).fill(Brand.green.opacity(0.10))
-                Image(systemName: "person.fill")
-                    .resizable().scaledToFit()
-                    .foregroundStyle(Brand.green.opacity(0.55))
-                    .padding(.top, size.height * 0.12)
-                    .padding(.horizontal, size.width * 0.12)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-                    .frame(maxWidth: .infinity)
-                label.padding(.top, 4).frame(maxHeight: .infinity, alignment: .top)
-            default:
-                plate
-                label
-            }
-        }
-        .opacity(off ? 0.5 : 1)
-        .overlay {
-            if dashed {
-                clip.stroke(Brand.net, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
-            }
-        }
-        .overlay {
-            if shape == .cutout || shape == .presenterLarge {
-                RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(Brand.green.opacity(0.7), style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
-            }
-        }
-        .frame(width: size.width, height: size.height)
-        .clipped()
-        .accessibilityHidden(true)
-    }
-
-    private var clip: AnyShape {
-        switch shape {
-        case .circle: return AnyShape(Circle())
-        case .roundedRectangle:
-            return AnyShape(RoundedRectangle(cornerRadius: min(size.width, size.height) * 0.18, style: .continuous))
-        default: return AnyShape(Rectangle())
-        }
-    }
-
-    private var plate: some View {
-        ZStack {
-            clip.fill(Color(nsColor: .windowBackgroundColor).opacity(0.7))
-            clip.fill(Color.black.opacity(0.10))
-            clip.stroke(Brand.green, lineWidth: 1.5)
-        }
-    }
-
-    private var label: some View {
-        let small = min(size.width, size.height) < 64
-        return VStack(spacing: 2) {
-            Image(systemName: meaning.name)
-                .font(.system(size: small ? 11 : 15, weight: .medium))
-                .symbolBadge(meaning.badge, size: small ? 7 : 9)
-            if !small && size.width > 84 {
-                Text(caption.text)
-                    .font(.system(size: 10, weight: .semibold))
-                    .lineLimit(1)
-            }
-        }
-        .foregroundStyle(.primary)
-        // Its own small background, so the label reads over whatever piece sits under the camera.
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .windowBackgroundColor).opacity(0.85)))
-    }
-}
-
 // MARK: - Adding a second display
 
 /// The panel's width, so two canvases can share it (`LayoutEditorRules.canvasWidths`).
@@ -1568,8 +1178,8 @@ struct LayoutPanelWidth: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
-/// R29.3: a tall dashed strip at the main canvas's right edge. Centred and stacked: a symbol, "Second
-/// display" and a line of what it is for. Clicking adds an empty second-display arrangement.
+/// R29.3: a tall dashed strip at the main canvas's right edge. Centred and stacked: a display symbol (never a plus: that
+/// belongs to "Add a window"), "Second display" and a line of what it is for. Clicking adds an empty second-display arrangement.
 struct AddSecondStrip: View {
     let action: () -> Void
     @State private var hovering = false
@@ -1582,7 +1192,7 @@ struct AddSecondStrip: View {
                 RoundedRectangle(cornerRadius: 10)
                     .strokeBorder(Color.secondary.opacity(hovering ? 0.8 : 0.5), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
                 VStack(spacing: 6) {
-                    Image(systemName: "plus")
+                    Image(systemName: "display")
                         .font(.system(size: 16, weight: .light))
                     Text(LayoutEditorRules.stripTitle)
                         .font(.callout)

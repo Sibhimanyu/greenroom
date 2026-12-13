@@ -17,7 +17,7 @@ import UniformTypeIdentifiers
 extension Notification.Name {
     /// Home's Layout chip and Zoom readiness pill: Settings, on the tab named
     /// by the notification's object ("layout", "devices", "zoom", ...; `SettingsTabs`). The old
-    /// "webcam" id and `SettingsTabs.cameraLookID` open Layouts with the camera piece selected.
+    /// "webcam" id and `SettingsTabs.cameraLookID` open Devices.
     static let showSettingsTab = Notification.Name("GreenroomShowSettingsTab")
 }
 
@@ -133,9 +133,8 @@ extension SettingsView {
     /// old id such as "webcam" lands on Layouts with the camera piece selected.
     fileprivate func show(tabID id: String) {
         let destination = SettingsTabs.destination(for: id)
-        guard Self.tabOrder.contains(destination.tab) else { return }
-        if destination.selectsCamera { coordinator.layoutsCameraRequested = true }
-        tab = destination.tab
+        guard Self.tabOrder.contains(destination) else { return }
+        tab = destination
     }
 }
 

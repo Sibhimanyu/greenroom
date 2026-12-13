@@ -59,8 +59,8 @@ struct PreviewBoardView: View {
     var liveOverlay: () -> OverlayFrame? = { nil }
     var sampleAt: TimeInterval? = nil
 
-    /// `--ink`, the compositor's backdrop (one token, `LayoutEveryonePicture.backdrop`).
-    static let ink = LayoutEveryonePicture.backdrop
+    /// `--ink`, the compositor's backdrop (`StageFrame.ink`).
+    static let ink = Color(red: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue)
 
     var body: some View {
         GeometryReader { geo in

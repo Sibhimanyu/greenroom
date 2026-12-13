@@ -530,7 +530,7 @@ struct HomeView: View {
                 aspect: layout.cameraShape.cropsToSquare ? 1 : 16.0 / 9.0,
                 content: cropped ? coordinator.shapePreview.contentRect : nil,
                 onStep: { coordinator.previewPlacementStep($0) },
-                onCommit: { coordinator.commitPreviewPlacement($0, source: .home) },
+                onCommit: { coordinator.commitPreviewPlacement($0) },
                 everyoneSees: !coordinator.cameraIsOff, onMyScreen: coordinator.cameraState.iSee)
         }
     }

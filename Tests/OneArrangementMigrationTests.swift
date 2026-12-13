@@ -16,8 +16,6 @@ final class OneArrangementMigrationTests: XCTestCase {
         d.set(LegacyFile.library(entries, activeID: active), forKey: LayoutLibrary.defaultsKey)
         d.set(true, forKey: LayoutLibrary.builtInsV2MigratedKey)
         d.set(true, forKey: LayoutLibrary.threeBuiltInsMigratedKey)
-        d.set(true, forKey: LayoutLibrary.shownToEveryoneMigratedKey)
-        d.set(true, forKey: LayoutLibrary.appsShownMigratedKey)
         d.set(true, forKey: LayoutLibrary.rajRenamedKey)
         d.set(LayoutLibrary.starters().compactMap(\.starter), forKey: LayoutLibrary.knownStartersKey)
         return d
@@ -25,7 +23,7 @@ final class OneArrangementMigrationTests: XCTestCase {
 
     /// A layout that had both versions: `oneDisplay` is the laptop-only one.
     private func both(_ name: String = "Mine", one: [LayoutPiece], second: [LayoutPiece]) -> LayoutTemplate {
-        var t = LayoutTemplate(name: name, oneDisplay: one, camera: LayoutCamera(), share: ShareTarget())
+        var t = LayoutTemplate(name: name, oneDisplay: one)
         t.addSecondDisplay()
         t.setPieces(second, for: .second)
         return t
@@ -65,16 +63,15 @@ final class OneArrangementMigrationTests: XCTestCase {
         XCTAssertEqual(copy.pieces(for: .main).map(\.rect), oldMain.map(\.rect), "the old main is the copy's main")
         XCTAssertEqual(copy.pieces(for: .main).map(\.kind), oldMain.map(\.kind))
         XCTAssertEqual(copy.pieces(for: .second).map(\.kind), [meeting.kind], "the same second")
-        XCTAssertEqual(copy.camera, original.camera)
-        XCTAssertEqual(copy.share, original.share)
         XCTAssertEqual(lib.active?.id, lib.leaveAloneID, "the active layout is not moved")
     }
 
-    // R27.2: "settings" count: an eye turned off in the old main is a difference.
+    // R27.2: "settings" count: an app that opens minimised in the old main is a difference.
     func testADifferentEyeInTheOldMainIsADifference() throws {
         let t = both(one: [browser, chat], second: [meeting])
-        var hiddenChat = chat; hiddenChat.showsToEveryone = false
-        let lib = load(install([(t, oldMain: [browser, hiddenChat])]))
+        var minimisedBrowser = browser
+        minimisedBrowser.kind = .app(AppPiece(bundleID: LayoutLibrary.builtInBrowserBundleID, opensMinimised: true))
+        let lib = load(install([(t, oldMain: [minimisedBrowser, chat])]))
         XCTAssertEqual(lib.templates.count, 2)
     }
 
@@ -120,8 +117,6 @@ final class OneArrangementMigrationTests: XCTestCase {
             XCTAssertEqual(lib.templates[0].id, raj.template.id)
             var asShipped = lib.templates[0]
             asShipped.name = "Raj San Mode"   // the rename is its own migration, done already here
-            asShipped.camera = LayoutLibrary.shipped(LayoutLibrary.rajMode)?.camera   // the owner's own camera shape is kept (R43)
-            asShipped.cameraState = LayoutLibrary.shipped(LayoutLibrary.rajMode)?.cameraState   // filled by the coordinator's one-time camera-state migration (meeting-setup R1.2), not by this load
             XCTAssertTrue(asShipped.isAsShipped, "the pieces are the new Raj San Mode (\(middle))")
         }
     }
@@ -140,9 +135,8 @@ final class OneArrangementMigrationTests: XCTestCase {
         let raj = try XCTUnwrap(lib.templates.first { $0.starter == LayoutLibrary.rajMode })
         XCTAssertEqual(raj.id, UUID(uuidString: "6DE73CCD-5DDF-4E08-AEAD-3869B2BBC49B"), "replaced in place")
         let fresh = try XCTUnwrap(LayoutLibrary.shipped(LayoutLibrary.rajMode))
-        func shown(_ p: [LayoutPiece]) -> [LayoutPiece] { p.map { var q = $0; q.showsToEveryone = true; return q } }
-        XCTAssertTrue(LayoutLibrary.sameArrangement(shown(raj.pieces(for: .main)), shown(fresh.oneDisplay)), "the new Raj San Mode's main")
-        XCTAssertTrue(LayoutLibrary.sameArrangement(shown(raj.pieces(for: .second)), shown(fresh.twoDisplays?.second ?? [])))
+        XCTAssertTrue(LayoutLibrary.sameArrangement(raj.pieces(for: .main), fresh.oneDisplay), "the new Raj San Mode's main")
+        XCTAssertTrue(LayoutLibrary.sameArrangement(raj.pieces(for: .second), fresh.twoDisplays?.second ?? []))
         XCTAssertEqual(lib.activeID, UUID(uuidString: "E629DAD6-93AE-4234-BD4A-5F0246FEB5AB"), "the active layout is kept")
     }
 
@@ -200,7 +194,7 @@ final class OneArrangementMigrationTests: XCTestCase {
     private enum OldRajMiddle { case meetingWindow, activeSpeaker }
 
     /// Raj Mode as origin/main (a2a8e99) shipped it, with the literal values its builder wrote (5 / 12 for the
-    /// top right piece's height and Chat's top, every eye off), not the detector's own arithmetic.
+    /// top right piece's height and Chat's top), not the detector's own arithmetic.
     private func oldShippedRaj(_ middle: OldRajMiddle = .meetingWindow) -> (template: LayoutTemplate, oldMain: [LayoutPiece]) {
         let third = 1.0 / 12
         let b = LayoutPiece(kind: .app(AppPiece(bundleID: LayoutLibrary.builtInBrowserBundleID)), rect: UnitRect(x: 0, y: 0, w: 9 * third, h: 1))
@@ -208,14 +202,10 @@ final class OneArrangementMigrationTests: XCTestCase {
             ? .meeting(fillsDisplay: false, startsHidden: false) : .view(.activeSpeaker, startsHidden: false)
         let s = LayoutPiece(kind: kind, rect: UnitRect(x: 9 * third, y: 0, w: 3 * third, h: 5 * third))
         let c = LayoutPiece(kind: .chat, rect: UnitRect(x: 9 * third, y: 5 * third, w: 3 * third, h: 7 * third))
-        var t = LayoutTemplate(name: "Raj Mode", starter: LayoutLibrary.rajMode, oneDisplay: [b, s, c],
-                               camera: LayoutCamera(), share: ShareTarget())
+        var t = LayoutTemplate(name: "Raj Mode", starter: LayoutLibrary.rajMode, oneDisplay: [b, s, c])
         t.addSecondDisplay()
         t.setPieces([LayoutPiece(kind: .meeting(fillsDisplay: true, startsHidden: false), rect: .full)], for: .second)
         let oldMain = [b, LayoutPiece(kind: .chat, rect: UnitRect(x: 9 * third, y: 0, w: 3 * third, h: 1))]
-        func off(_ p: [LayoutPiece]) -> [LayoutPiece] { p.map { var q = $0; q.showsToEveryone = false; return q } }
-        t.oneDisplay = off(t.oneDisplay)
-        t.setPieces(off(t.pieces(for: .second)), for: .second)
-        return (t, off(oldMain))
+        return (t, oldMain)
     }
 }

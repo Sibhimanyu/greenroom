@@ -77,12 +77,10 @@ final class LayoutKeyRulesTests: XCTestCase {
         XCTAssertEqual(LayoutKeyRules.cycleTarget(order: ids, current: UUID(), backwards: true), ids[1])
     }
 
-    // R9.2
-    func testDeleteOnTheCameraSaysItCannotBeRemoved() {
-        let camera = UUID(), piece = UUID()
-        XCTAssertEqual(LayoutKeyRules.removal(selection: camera, cameraID: camera),
-                       .notice("Your camera can\u{2019}t be removed. Hide it on your screen instead."))
-        XCTAssertEqual(LayoutKeyRules.removal(selection: piece, cameraID: camera), .piece(piece))
-        XCTAssertEqual(LayoutKeyRules.removal(selection: nil, cameraID: camera), .nothing)
+    // R9.2, layouts-builder R50.1: Delete removes the selected piece; there is no camera piece to refuse.
+    func testDeleteRemovesTheSelectedPiece() {
+        let piece = UUID()
+        XCTAssertEqual(LayoutKeyRules.removal(selection: piece), .piece(piece))
+        XCTAssertEqual(LayoutKeyRules.removal(selection: nil), .nothing)
     }
 }

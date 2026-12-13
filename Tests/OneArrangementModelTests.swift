@@ -128,7 +128,6 @@ final class OneArrangementModelTests: XCTestCase {
         let room = try XCTUnwrap(LayoutLibrary.shipped(LayoutLibrary.roomLaptop))
         XCTAssertEqual(room.pieces(for: .main).count, 2)
         XCTAssertEqual(room.pieces(for: .second).map(\.kind.isRoomScreen), [true])
-        XCTAssertEqual(room.twoDisplays?.sharedSlot, .main)
     }
 
     // R28.3
@@ -150,17 +149,16 @@ final class OneArrangementModelTests: XCTestCase {
 
     // MARK: R29, R30
 
-    // R32.2: editing the saved layout mid-meeting must not move the shared display; only Apply now does.
-    func testARunningMeetingKeepsItsSharedDisplayWhenTheSavedLayoutIsEdited() {
-        var running = LayoutTemplate(name: "x", oneDisplay: [], camera: LayoutCamera(), share: ShareTarget())
-        running.addSecondDisplay()
-        var edited = running
-        edited.twoDisplays?.sharedSlot = .second
-        edited.setPieces([LayoutPiece(kind: .chat, rect: .full)], for: .main)
-        let adopted = running.adoptingEdit(edited)
-        XCTAssertEqual(adopted.effectiveSharedSlot, .main, "the live shared display waits for Apply now")
-        XCTAssertEqual(adopted.oneDisplay.count, 1, "the edit to the pieces still reaches the running meeting")
-        XCTAssertEqual(edited.twoDisplays?.sharedSlot, .second, "the saved layout keeps the pick")
+    // Spec: layouts-builder R50.2: a workspace has no say in which display the meeting sees, so an old file's
+    // `sharedDisplay` key is read and dropped, and the second display's Room screen has no "shared display" refusal.
+    func testAnOldSharedDisplayKeyIsDropped() throws {
+        let json = #"{"second":[{"kind":{"type":"roomScreen"},"rect":{"x":0,"y":0,"w":1,"h":1}}],"secondUUID":"","sharedDisplay":"second"}"#
+        let two = try JSONDecoder().decode(TwoDisplay.self, from: Data(json.utf8))
+        XCTAssertEqual(two.second.count, 1)
+        XCTAssertFalse(String(data: try JSONEncoder().encode(two), encoding: .utf8)!.contains("sharedDisplay"))
+        var t = LayoutTemplate(name: "x", twoDisplays: two)
+        t.setPieces([], for: .second)
+        XCTAssertTrue(t.canAdd(.roomScreen, to: .second), "nothing marks the second display as the shared one")
     }
 
     // R29.3: the strip also shows on Leave my windows alone; clicking it forks (like +) and adds the second there.
@@ -239,10 +237,10 @@ final class OneArrangementModelTests: XCTestCase {
     // R30.4: undo or redo leaves the editor on a canvas that exists.
     func testAfterRemovingTheSecondTheActiveCanvasIsMain() {
         let t = LayoutTemplate(name: "T", oneDisplay: [chat])
-        let r = LayoutEditorRules.reconciled(.init(activeSlot: .second, selection: nil), in: t, cameraID: UUID())
+        let r = LayoutEditorRules.reconciled(.init(activeSlot: .second, selection: nil), in: t)
         XCTAssertEqual(r.activeSlot, .main)
         let two = withSecond(main: [chat], second: [])
-        XCTAssertEqual(LayoutEditorRules.reconciled(.init(activeSlot: .second, selection: nil), in: two, cameraID: UUID()).activeSlot, .second)
+        XCTAssertEqual(LayoutEditorRules.reconciled(.init(activeSlot: .second, selection: nil), in: two).activeSlot, .second)
     }
 }
 

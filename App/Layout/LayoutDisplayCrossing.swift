@@ -2,11 +2,10 @@
 //  LayoutDisplayCrossing.swift
 //  Greenroom
 //
-//  Two pure rules of a layout's two-display version, Foundation only so the
-//  tests compile them:
-//    1. moving a piece from one display's canvas to the other (drag, or
-//       Option-arrow), and
-//    2. "Everyone sees": which display the meeting sees and recordings film.
+//  Pure rules of a workspace's two-display version, Foundation only so the
+//  tests compile them: moving a piece from one display's canvas to the other
+//  (drag, or Option-arrow), and the canvas keys. Which display the meeting
+//  sees is not a workspace matter (layouts-builder R50): it is the Screen choice.
 //
 import CoreGraphics
 import Foundation
@@ -14,7 +13,7 @@ import Foundation
 /// Why a piece could not cross to the other display. `message` is the short
 /// reason the target canvas shows.
 enum LayoutPieceMoveRefusal: Error, Equatable {
-    case notFound, needsTwoDisplays, sameDisplay, roomScreenOnSecondOnly, roomScreenOnSharedDisplay, noRoom
+    case notFound, needsTwoDisplays, sameDisplay, roomScreenOnSecondOnly, noRoom
 
     var message: String {
         switch self {
@@ -22,7 +21,6 @@ enum LayoutPieceMoveRefusal: Error, Equatable {
         case .needsTwoDisplays: return "Add a second display first."
         case .sameDisplay: return "It is already on that display."
         case .roomScreenOnSecondOnly: return "The Room screen can only sit on the second display."
-        case .roomScreenOnSharedDisplay: return "Everyone sees the second display, so the Room screen would show itself."
         case .noRoom: return "No room there. Make some space first."
         }
     }
@@ -44,7 +42,6 @@ extension LayoutTemplate {
         guard let piece = pieces(for: from).first(where: { $0.id == id }) else { return .failure(.notFound) }
         if piece.kind.isRoomScreen {
             guard to == .second else { return .failure(.roomScreenOnSecondOnly) }
-            if twoDisplays?.sharedSlot == .second { return .failure(.roomScreenOnSharedDisplay) }
         }
         let cell = LayoutGeometry.cell
         let minimum = LayoutGeometry.minimumCells(for: piece.kind, display: toDisplay)
@@ -96,56 +93,6 @@ extension LayoutTemplate {
 
     /// The second arrangement has pieces: the layout does something on a second display.
     var usesSecondDisplay: Bool { !(twoDisplays?.second.isEmpty ?? true) }
-
-    // MARK: Everyone sees
-
-    /// A Room screen on the second display shows what everyone sees, so that display
-    /// cannot be the one that is shared.
-    var canShareSecondDisplay: Bool {
-        !(twoDisplays?.second.contains { $0.kind.isRoomScreen } ?? false)
-    }
-
-    /// The chosen display, with a hand-edited file that asks for the impossible kept on main.
-    var effectiveSharedSlot: LayoutSlot {
-        twoDisplays?.sharedSlot == .second && canShareSecondDisplay ? .second : .main
-    }
-
-    /// Why the Room screen cannot be added to the second display because of "Everyone sees".
-    var roomScreenBlockReason: String? {
-        twoDisplays?.sharedSlot == .second ? LayoutPieceMoveRefusal.roomScreenOnSharedDisplay.message : nil
-    }
-}
-
-/// Which display the meeting sees and recordings film, for a layout's two-display version.
-enum LayoutSharedDisplay {
-
-    /// The display to capture while this layout's two-display version is in use, or nil
-    /// (leave the Screen choice alone): no layout, a one-display layout, or no second
-    /// display connected (the one-display version then runs on the main display, which is
-    /// what is shared). Picks the second display exactly as `LayoutResolver.resolve` does.
-    static func uuid(template: LayoutTemplate?, screens: [LayoutScreen]) -> String? {
-        guard let two = template?.twoDisplays, let template,
-              let main = screens.first(where: \.isMain) ?? screens.first else { return nil }
-        let others = screens.filter { $0.id != main.id }
-        guard let second = (!two.secondUUID.isEmpty ? others.first { $0.id == two.secondUUID } : nil) ?? others.first
-        else { return nil }
-        return template.effectiveSharedSlot == .second ? second.id : main.id
-    }
-
-    /// The canvas the camera overlay belongs on: the display everyone sees. A layout with no second
-    /// arrangement has only main; a shared second that is not connected falls back to main,
-    /// as the capture does (`uuid` is nil then).
-    static func cameraSlot(template: LayoutTemplate, secondConnected: Bool) -> LayoutSlot {
-        guard template.twoDisplays != nil else { return .main }
-        return template.effectiveSharedSlot == .second && secondConnected ? .second : .main
-    }
-
-    /// The display the stage captures: the layout's choice for a whole-screen share,
-    /// else the Screen choice. A window or app is captured where it is.
-    static func resolved(wholeScreen: Bool, layout: String?, chosen: String) -> String {
-        guard wholeScreen, let layout else { return chosen }
-        return layout
-    }
 }
 
 // MARK: - Canvas keys
@@ -196,15 +143,10 @@ enum LayoutKeyRules {
 
     enum Removal: Equatable {
         case piece(UUID)
-        /// The camera is not a piece; say so, and where to hide it instead.
-        case notice(String)
         case nothing
     }
 
-    static let cameraCannotBeRemoved = "Your camera can\u{2019}t be removed. Hide it on your screen instead."
-
-    static func removal(selection: UUID?, cameraID: UUID) -> Removal {
-        guard let selection else { return .nothing }
-        return selection == cameraID ? .notice(cameraCannotBeRemoved) : .piece(selection)
+    static func removal(selection: UUID?) -> Removal {
+        selection.map(Removal.piece) ?? .nothing
     }
 }

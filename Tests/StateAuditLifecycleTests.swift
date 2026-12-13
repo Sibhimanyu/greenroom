@@ -85,11 +85,9 @@ final class StateAuditLifecycleTests: XCTestCase {
         XCTAssertEqual(ShotsShortcutRules.target(meetingLive: false), .studioSettings)
     }
 
-    // Spec: studio-recording R30.20
-    func testTheShareLinkOpensLayoutsWithNoCameraPiece() {
-        let d = SettingsTabs.destination(for: SettingsTabs.shareID)
-        XCTAssertEqual(d.tab, "layout")
-        XCTAssertFalse(d.selectsCamera, "the share part, not the camera piece")
-        XCTAssertTrue(SettingsTabs.destination(for: SettingsTabs.cameraLookID).selectsCamera)
+    // Spec: studio-recording R30.20, layouts-builder R50
+    func testTheShareLinkNoLongerOpensWorkspaces() {
+        XCTAssertEqual(SettingsTabs.destination(for: SettingsTabs.shareID), "devices")
+        XCTAssertEqual(SettingsTabs.destination(for: SettingsTabs.cameraLookID), "devices")
     }
 }

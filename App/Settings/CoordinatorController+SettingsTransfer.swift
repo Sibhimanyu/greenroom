@@ -176,13 +176,9 @@ extension CoordinatorController {
         look.mirror = CameraLook.load(from: .standard).mirror // the bridge wrote the key; keep the one copy in step (R4.4)
         if let value = transfer.meetingPresets { meetingPresets = value }
         if let value = transfer.shortcutBindings { ShortcutStore.shared.replace(with: value) }
-        var importedOldLayoutIsActive = false
         if let library = transfer.layoutLibrary {
             // Already cleaned of second displays that are not connected here.
-            // R1.3: an old file's layouts have no camera state; the file's app-wide one goes to each.
-            layoutLibrary = SettingsImportRules.applyingOldCameraState(
-                library, noCamera: transfer.cameraDirector?.noCamera,
-                shownOnMyScreen: transfer.cameraShownOnMyScreen, fallback: savedCameraState)
+            layoutLibrary = library
         } else if transfer.workspaceLayout != nil || transfer.chromeLayout != nil {
             // An older file: the old keys it carries (import-only now) laid over
             // this Mac's own, then built into one more template. Keys the file
@@ -207,31 +203,30 @@ extension CoordinatorController {
             if var imported = legacy.asTemplate().map({ SettingsImportRules.withLocalDisplays($0, connected: environment.connectedDisplayUUIDs) }) {
                 var library = layoutLibrary
                 if library.templates.contains(where: { $0.name == imported.name }) { imported.name = "Imported workspace" }
-                // R1.3: the file's own camera state, camera piece and share go into the layout it brings in,
-                // so when that layout becomes active it is complete (no fall back to this Mac's old keys).
-                imported = SettingsImportRules.completingOldFileLayout(
-                    imported, from: transfer, baseCamera: meetingSetup.saved.cameraPiece,
-                    baseShare: meetingSetup.saved.share, cameraFallback: savedCameraState)
                 library.templates.append(imported)
                 if legacy.arrangeWindowsOnStart { library.select(imported.id) }
                 layoutLibrary = library
-                importedOldLayoutIsActive = library.activeID == imported.id
             }
         }
-        // An older file brings the camera piece and share alone when no layout of its own became active:
-        // a saved edit of the active layout (never for this meeting, even during a live session).
-        if transfer.layoutLibrary == nil, !importedOldLayoutIsActive { importOldCameraPiece(from: transfer) }
+        // The file's camera state, camera piece and share are app-wide settings (layouts-builder R50), not part of
+        // the workspaces it brings in: saved edits, one change each, never for this meeting.
+        importOldCameraSetup(from: transfer)
         log("Imported settings.")
         return SettingsImportReport(notes: notes)
     }
 }
 
 extension CoordinatorController {
-    /// An older settings file's camera shape, spot, size and share (no layouts inside it), when no layout of
-    /// its own took over: a SAVED edit of the active layout, one change each, never for this meeting (an
-    /// import during a live session must not become a for-this-meeting change). Keys the file omits keep
-    /// what the layout has.
-    fileprivate func importOldCameraPiece(from transfer: SettingsTransfer) {
+    /// A settings file's camera state, camera shape, spot, size and share: SAVED edits, one change each, never for
+    /// this meeting (an import during a live session must not become a for-this-meeting change). Keys the file omits
+    /// keep what this Mac has.
+    fileprivate func importOldCameraSetup(from transfer: SettingsTransfer) {
+        if transfer.cameraDirector?.noCamera != nil || transfer.cameraShownOnMyScreen != nil {
+            let state = SettingsImportRules.oldCameraState(
+                noCamera: transfer.cameraDirector?.noCamera, shownOnMyScreen: transfer.cameraShownOnMyScreen,
+                fallback: savedCameraState)
+            if state != savedCameraState { savedEditSetup(.cameraState(state)) }
+        }
         let piece = SettingsImportRules.applyingOldCameraPiece(to: meetingSetup.saved.cameraPiece, from: transfer)
         if piece != meetingSetup.saved.cameraPiece { savedEditSetup(.cameraPiece(piece)) }
         if let value = transfer.shareTarget { savedEditSetup(.share(value)) }

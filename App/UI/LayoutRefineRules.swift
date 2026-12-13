@@ -3,15 +3,16 @@
 //  Greenroom
 //
 //  The pure rules behind the refined share and inspector UI (R32 to R36, docs/specs/layouts-builder.md):
-//  the one share pop-out (Home live, Layouts saved), the canvas's Shared / Not shared marks, the simple
-//  piece inspectors, and Home's hint when the share is not the whole screen. Foundation only, so the
+//  the one share pop-out (Home), the simple piece inspectors, and Home's hint when the share is not the
+//  whole screen. Workspaces no longer carry a share (R50): the `.atStart` context and its "Shared display" section
+//  have no host now and stay only until the share pop-out is next reworked. Foundation only, so the
 //  test target compiles this file as it is.
 //
 import Foundation
 
 // MARK: - R32 The share pop-out
 
-/// Where the pop-out opens: Home (the meeting that runs) or Layouts (what is saved to start with).
+/// Where the pop-out opens: Home (the meeting that runs). `.atStart` was Layouts (what is saved to start with); nothing opens it now.
 enum SharePopoutContext: Equatable { case thisMeeting, atStart }
 
 enum SharePopoutRules {
@@ -184,72 +185,13 @@ enum SharePopoutRules {
     static func groupsByApp(_ c: SharePopoutContext) -> Bool { c == .thisMeeting }
 }
 
-// MARK: - R34 Canvas honesty
-
-enum CanvasShareMark: Equatable { case none, shared, notShared }
-
-enum CanvasShareRules {
-    static let sharedWords = "Shared"
-    static let notSharedWords = "Not shared"
-
-    /// What the piece says on My screen about the share. Whole screen says nothing: the piece's eye does.
-    static func mark(piece: LayoutPiece, target: Visibility.Target) -> CanvasShareMark {
-        if target == .wholeScreen { return .none }
-        return Visibility.everyoneSees(piece: piece, target: target).isOn ? .shared : .notShared
-    }
-
-    /// A look only: the piece the meeting does not see is faded.
-    static func fades(piece: LayoutPiece, target: Visibility.Target) -> Bool {
-        !Visibility.everyoneSees(piece: piece, target: target).isOn
-    }
-
-    // MARK: Preview: Everyone on a display that is not shared (R37.9)
-
-    /// The meeting's picture is one display. The piece rule (`Visibility.everyoneSees`) says what a
-    /// piece would be if its display were shared, and the real capture only ever takes the shared
-    /// display, so a piece on another display is never seen however the rule answers. This is what
-    /// that canvas looks like in Preview: Everyone.
-    enum EveryonePreview: Equatable {
-        case asDrawnToday, notShared
-        var fadesPieces: Bool { self == .notShared }
-        var showsSelection: Bool { self != .notShared }
-        var showsNote: Bool { self == .notShared }
-        var drawsEveryPiece: Bool { self == .notShared }
-    }
-
-    static let notSharedDisplayNote = "Not shared \u{00B7} everyone doesn't see this display"
-
-    static func everyonePreview(previewEveryone: Bool, showsSharedPicture: Bool) -> EveryonePreview {
-        previewEveryone && !showsSharedPicture ? .notShared : .asDrawnToday
-    }
-
-    static func icon(_ mark: CanvasShareMark) -> VisibilitySymbol? {
-        switch mark {
-        case .none: return nil
-        case .shared: return .everyoneSees(true)
-        case .notShared: return .everyoneSees(false)
-        }
-    }
-}
-
 // MARK: - R35 Every piece inspector
 
 enum PieceInspectorRules {
-    enum Row: Hashable { case whoSees, shape, app, opensAtStart, startsHidden, fillDisplay, showMyCamera }
+    enum Row: Hashable { case app, opensAtStart, startsHidden, fillDisplay, showMyCamera }
     enum MenuItem: Hashable { case closesOnStop, opensMinimised, reopenLastTabs, searchSuggestions, remove }
 
     static let maxRowsAtRest = 2
-
-    /// The camera header's one readout: the shape's name and its pixel size on the main display.
-    /// It reads the saved piece's shape (what the tiles show), never the live camera's.
-    static func cameraReadout(shape: WebcamShape, widthFraction: Double, displayWidth: Double?) -> String {
-        let name = shape.label
-        guard shape != .presenterLarge, shape != .cutout, let displayWidth else { return name }
-        let w = Int((widthFraction * displayWidth).rounded())
-        let h = Int((Double(w) / (shape.cropsToSquare ? 1 : 16.0 / 9.0)).rounded())
-        return "\(name) \u{00B7} \(w)\u{00D7}\(h)"
-    }
-    static let cameraRows: [Row] = [.whoSees, .shape]
 
     static func rows(for kind: LayoutPiece.Kind, slot: LayoutSlot) -> [Row] {
         switch kind {

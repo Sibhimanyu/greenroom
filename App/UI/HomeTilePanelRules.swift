@@ -253,8 +253,9 @@ enum RecordPanelRules {
 
     /// Recording choices change nothing mid-meeting (the tile is disabled then),
     /// so a panel that is somehow open while live shows nothing to change.
-    static func sections(isLive: Bool) -> [Section] {
-        isLive ? [] : [.shot, .switches, .folder]
+    static func sections(isLive: Bool, recordMode: Bool = false) -> [Section] {
+        // R36.3: in Record mode there is no meeting to start with and no chat to show: the shot and the folder.
+        isLive ? [] : (recordMode ? [.shot, .folder] : [.shot, .switches, .folder])
     }
 }
 

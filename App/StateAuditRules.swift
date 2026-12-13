@@ -64,4 +64,7 @@ enum ShotsShortcutRules {
     /// The panel needs a meeting (its choices reset at the start); without one the shortcut opens Settings > Studio,
     /// where the starting shot and the overlay choices are.
     static func target(meetingLive: Bool) -> Target { meetingLive ? .panel : .studioSettings }
+
+    /// R36.3: a Record take has a program too, so the panel opens there as well.
+    static func target(meetingLive: Bool, recordTakeUp: Bool) -> Target { meetingLive || recordTakeUp ? .panel : .studioSettings }
 }

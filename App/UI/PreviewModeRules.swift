@@ -75,7 +75,16 @@ enum PreviewModeRules {
         var overlays: OverlaySettings
         /// R36.2: the meeting camera arrangement (camera boxes only) while one is chosen and works; nil is Camera 1 alone.
         var meetingArrangement: ShotDesign? = nil
+        /// R36.3: Home is in Record mode: no meeting, so no chat or reactions marks, and the starting shot is the one a
+        /// take with nobody else can use.
+        var recordMode = false
     }
+
+    /// R36.3: Record mode previews the Recording only (there is no meeting to preview); Meeting mode keeps the choice.
+    static func mode(recordMode: Bool, remembered: PreviewMode) -> PreviewMode { recordMode ? .recording : remembered }
+
+    /// R36.3: the modes the preview's switch offers.
+    static func modes(recordMode: Bool) -> [PreviewMode] { recordMode ? [.recording] : PreviewMode.allCases }
 
     static func board(_ mode: PreviewMode, _ i: Inputs) -> PreviewBoard {
         switch mode {
@@ -126,7 +135,10 @@ enum PreviewModeRules {
     /// Placeholder guest for shots that need other people: nobody has joined yet.
     static let guestID: UInt32 = 1
 
-    static func recording(_ i: Inputs) -> PreviewBoard {
+    static func recording(_ input: Inputs) -> PreviewBoard {
+        var i = input
+        i.startingShot = RecordModeRules.startingShot(i.startingShot, recordMode: i.recordMode)
+        i.overlays = RecordModeRules.overlays(i.overlays, recordMode: i.recordMode)
         let marks: PreviewOverlayMarks? = i.overlays.isOff ? nil
             : PreviewOverlayMarks(chat: i.overlays.chatStyle, corner: i.overlays.chatCorner, reactions: i.overlays.reactionsOn)
         if i.startingShot == .myStage {

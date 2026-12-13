@@ -63,7 +63,7 @@ enum ShotTileRules {
     static func tiles(others: [PanelPerson], owner: PanelPerson, share: Share?, recentSpeakers: [UInt32],
                       live: Shot, queued: Shot? = nil, corner: Corner, widthFraction: Double,
                       library: ShotLibrary = ShotLibrary(), chatOn: Bool = false, reactionsOn: Bool = false,
-                      camera2: Bool = false) -> [ShotTile] {
+                      camera2: Bool = false, recordMode: Bool = false) -> [ShotTile] {
         let everybody = others + [owner]
         let people = everybody
         let sharing = share != nil
@@ -121,8 +121,18 @@ enum ShotTileRules {
         }
         let pinnedCount = shots.prefix { pinnedKeys[$0.id] != nil }.count
         // R34.5: while a Camera 2 is chosen its two built-in shots come first among them (keys 4, 5; the rest follow).
-        let designs = Camera2Rules.offeredBuiltIns(library: library, chosen: camera2) + library.panelDesigns
+        // R36.3: with no meeting only the designs whose roles exist without one (My stage, Camera 1, Camera 2) are offered.
+        let designs = (Camera2Rules.offeredBuiltIns(library: library, chosen: camera2) + library.panelDesigns)
+            .filter { RecordModeRules.offers($0, recordMode: recordMode) }
         shots.insert(contentsOf: designs.map { (id: "design-\($0.id)", shot: Shot.design($0), label: $0.name) }, at: pinnedCount)
+
+        // R36.3: in a Record take the owner's own tiles are named for the slot, not by name.
+        if recordMode {
+            for index in shots.indices {
+                if shots[index].id == "one-\(owner.id)" { shots[index].label = RecordModeRules.cameraLabel }
+                if shots[index].id == "share-\(owner.id)" { shots[index].label = RecordModeRules.cameraAndScreenLabel }
+            }
+        }
 
         // R33.2: what each role has right now, for telling designs apart.
         let roleSources = DirectorSources(

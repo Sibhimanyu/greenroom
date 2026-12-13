@@ -14,15 +14,19 @@ import SwiftUI
 struct HomeRecordPanel: View {
     @ObservedObject var coordinator: CoordinatorController
     let isLive: Bool
+    /// R36.3: Record mode: the starting shots that fit a take with nobody else, no meeting switches.
+    var recordMode = false
     let more: () -> Void
 
     var body: some View {
         let on = coordinator.autoRecordOnStart
-        let sections = RecordPanelRules.sections(isLive: isLive)
+        let sections = RecordPanelRules.sections(isLive: isLive, recordMode: recordMode)
+        let shots = recordMode ? RecordModeRules.startingShots : StartingShot.allCases
+        let current = RecordModeRules.startingShot(coordinator.startingShot, recordMode: recordMode)
         HomeTilePanel(
-            title: "Record",
-            summary: RecordLiteRules.summary(autoRecord: on, shot: coordinator.startingShot),
-            value: RecordLiteRules.headerValue(shot: coordinator.startingShot),
+            title: recordMode ? RecordModeRules.tileLabel : "Record",
+            summary: recordMode ? RecordModeRules.startingShotCaption : RecordLiteRules.summary(autoRecord: on, shot: coordinator.startingShot),
+            value: RecordLiteRules.headerValue(shot: current),
             art: DockHintVisual.record(withMeeting: on),
             moreTitle: "More studio settings\u{2026}", onMore: more
         ) {
@@ -33,11 +37,11 @@ struct HomeRecordPanel: View {
             if sections.contains(.shot) {
                 HomeTileSection(title: "Starting shot") {
                     HomeTileChoiceRow(
-                        choices: StartingShot.allCases.map {
-                            HomeTileChoice(id: $0.rawValue, title: $0.title, symbol: $0.symbol, selected: $0 == coordinator.startingShot)
+                        choices: shots.map {
+                            HomeTileChoice(id: $0.rawValue, title: $0.title, symbol: $0.symbol, selected: $0 == current)
                         },
-                        tileWidth: HomeTileMetrics.tileWidth(count: StartingShot.allCases.count), labelLines: 2, autofocus: true,
-                        pick: { coordinator.startingShot = StartingShot.allCases[$0] })
+                        tileWidth: HomeTileMetrics.tileWidth(count: shots.count), labelLines: 2, autofocus: true,
+                        pick: { coordinator.startingShot = shots[$0] })
                 }
             }
             if sections.contains(.switches) {

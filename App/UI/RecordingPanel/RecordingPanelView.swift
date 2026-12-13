@@ -42,6 +42,8 @@ struct RecordingPanelState: Equatable {
     var chat = ChatStrip()
     /// The program exists (a meeting's picture is being made); until then the preview waits.
     var hasProgram = true
+    /// R36.3: a take with no meeting: no Auto, no chat section, no gear.
+    var recordMode = false
     /// R16.2, R16.4, R16.5: why the other people are not in the picture; nil when nothing is wrong.
     var permissionSentence: String?
     /// R16.4: show Ask again (refused, and a minute since the last ask).
@@ -140,7 +142,7 @@ struct RecordingPanelView: View {
     private var s: RecordingPanelState { model.state }
     private var panelWidth: CGFloat { side ? sideWidth : Self.width }
     private var contentWidth: CGFloat { panelWidth - 2 * Self.pad }
-    private var wide: Bool { side && SwitcherRules.sectionBeside(width: panelWidth) }
+    private var wide: Bool { side && showsOnRecording && SwitcherRules.sectionBeside(width: panelWidth) }
     private var mainWidth: CGFloat { wide ? contentWidth - Self.sectionColumn - Self.columnGap : contentWidth }
     private var stacked: Bool { SwitcherRules.monitorsStack(width: panelWidth) }
     private var columns: Int { SwitcherRules.gridColumns(width: panelWidth) }
@@ -177,7 +179,7 @@ struct RecordingPanelView: View {
     private var content: some View {
         VStack(spacing: 12) {
             header
-            if wide {
+            if wide && showsOnRecording {
                 HStack(alignment: .top, spacing: Self.columnGap) {
                     mainColumn
                     ScrollView { onRecordingSection }
@@ -201,7 +203,7 @@ struct RecordingPanelView: View {
             monitors
             transport
             shotsRegion
-            if !wide { onRecordingSection.fixedSize(horizontal: false, vertical: true) }
+            if !wide && showsOnRecording { onRecordingSection.fixedSize(horizontal: false, vertical: true) }
         }
         .frame(width: mainWidth)
     }
@@ -214,7 +216,7 @@ struct RecordingPanelView: View {
             timerChip
             Spacer(minLength: 0)
             roundButton("questionmark", help: "Keyboard shortcuts (?)", label: "Keyboard shortcuts") { model.actions.toggleKeyMap() }
-            gearButton
+            if RecordModeRules.showsGear(recordMode: s.recordMode) { gearButton }
             if !side { roundButton("xmark", help: "Close Studio (Esc)", label: "Close Studio") { model.actions.close() } }
         }
         .frame(height: 24)
@@ -411,7 +413,7 @@ struct RecordingPanelView: View {
                 secondaryButton("Fade", key: "F", enabled: queued != nil, help: "Cross-fade to the lined-up shot over half a second (F)",
                                 label: queued.map { "Fade to \($0.label)" } ?? "Fade, line up a shot first") { model.actions.fade() }
                     .frame(width: 70)
-                autoButton.frame(width: 70)
+                if RecordModeRules.showsAuto(recordMode: s.recordMode) { autoButton.frame(width: 70) }
                 iconButton("arrow.uturn.backward", enabled: s.canGoBack, help: "Back to the shot before (B)", label: "Back to the previous shot") { model.actions.back() }
             }
             .frame(height: 34)
@@ -648,6 +650,9 @@ struct RecordingPanelView: View {
     private var waitingCap: Int { wide ? 8 : 3 }
     private var shownCap: Int { wide ? 6 : 2 }
     private var overlaysOff: Bool { s.overlays.chatStyle == .off && !s.overlays.reactionsOn }
+
+    /// R36.3: the chat and reactions section is a meeting thing.
+    private var showsOnRecording: Bool { RecordModeRules.showsOnTheRecording(recordMode: s.recordMode) }
 
     private var onRecordingSection: some View {
         VStack(alignment: .leading, spacing: 8) {

@@ -33,7 +33,8 @@ extension CoordinatorController {
         wireOverlays(to: made)
         stage.onSharedWindowClosed = { [weak self] in self?.sharedWindowClosed() }
         // R24.1: a meeting starts on the saved starting shot (My stage until chosen).
-        shot = startingShot.shot
+        // R24.1, R36.3: a meeting starts on the saved starting shot; a Record take on the one that fits with nobody else there.
+        shot = RecordModeRules.startingShot(startingShot, recordMode: phase.isRecordMode).shot
         made.setSpeakerFades(directorFades)
         made.setShot(shot, fadeSeconds: nil)
         syncCamera2()

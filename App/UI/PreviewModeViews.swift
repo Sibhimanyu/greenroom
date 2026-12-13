@@ -19,6 +19,8 @@ import SwiftUI
 /// green, never the lime (DESIGN.md); the switch caps to the width left beside the label.
 struct PreviewEyebrow: View {
     @Binding var mode: PreviewMode
+    /// R36.3: Record mode offers the Recording only.
+    var modes: [PreviewMode] = PreviewMode.allCases
     /// R25.6: the chat and reactions on the picture are a sample (not in a meeting); the chip says so, in the header.
     var showsSampleChip = false
 
@@ -34,10 +36,15 @@ struct PreviewEyebrow: View {
                     .fixedSize()
             }
             .accessibilityElement(children: .combine)
-            GreenroomSegmented("Preview shows", selection: $mode, options: PreviewMode.allCases) {
-                Text($0.title).font(.system(size: 11))
+            if modes.count > 1 {
+                GreenroomSegmented("Preview shows", selection: $mode, options: modes) {
+                    Text($0.title).font(.system(size: 11))
+                }
+                .help("Meeting: what everyone in the meeting gets. Recording: what the recording starts on.")
+            } else {
+                Text(modes.first?.title ?? "Recording").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                    .help("What the recording starts on.")
             }
-            .help("Meeting: what everyone in the meeting gets. Recording: what the recording starts on.")
             Spacer(minLength: 0)
             if showsSampleChip {
                 Text(OverlayPreviewSource.sampleChipText)

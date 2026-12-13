@@ -28,6 +28,22 @@ final class PreviewModeRulesTests: XCTestCase {
         for t in b.tiles { XCTAssertTrue(CGRect(x: 0, y: 0, width: 1, height: 1).contains(t.rect)) }
     }
 
+    // R36.3: Home in Record mode previews the Recording only, with no overlay marks and a starting shot that fits.
+    func testRecordModePreviewsTheRecordingOnly() {
+        XCTAssertEqual(PreviewModeRules.mode(recordMode: true, remembered: .meeting), .recording)
+        XCTAssertEqual(PreviewModeRules.mode(recordMode: false, remembered: .meeting), .meeting)
+        XCTAssertEqual(PreviewModeRules.modes(recordMode: true), [.recording])
+        XCTAssertEqual(PreviewModeRules.modes(recordMode: false), [.meeting, .recording])
+        var chat = OverlaySettings(); chat.chatStyle = .window
+        var i = inputs(shot: .everyone, overlays: chat)
+        i.recordMode = true
+        let b = PreviewModeRules.board(.recording, i)
+        XCTAssertNil(b.overlays, "chat and reactions are not in a Record take")
+        XCTAssertTrue(b.isLiveStage, "Everyone is about other people: My stage")
+        i.recordMode = false
+        XCTAssertNotNil(PreviewModeRules.board(.recording, i).overlays)
+    }
+
     // R25.1
     func testModesAndDefault() {
         XCTAssertEqual(PreviewMode.allCases, [.meeting, .recording])

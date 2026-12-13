@@ -186,7 +186,17 @@ private struct RecordingControlBarView: View {
                           spoken: paused ? "Resume recording" : "Pause recording") { coordinator.togglePauseRecording() }
             BarDivider()
             // What is recorded, your look: the same Present menu as the meeting bar's.
-            BarPresentButton(width: L.present) { coordinator.presentMenuEntries() }
+            // R36.3: and the Studio, once the take's picture is up (floating panel; the same item as the meeting Bar's).
+            BarPresentButton(width: L.present) {
+                coordinator.presentMenuEntries() + (coordinator.phase.recordOnlyActive ? [
+                    .separator,
+                    .item("Studio", checked: RecordingPanelController.shared.isOpen,
+                          note: "Choose the shots for the recording",
+                          shortcut: bindings.combo(for: .action(.toggleRecordingPanel))) {
+                        RecordingPanelController.shared.toggleFloating()
+                    },
+                ] : [])
+            }
             // Draw on the screen being recorded (phase 5).
             BarIconButton(
                 symbol: "pencil.and.scribble", width: L.draw, on: coordinator.isDrawing,

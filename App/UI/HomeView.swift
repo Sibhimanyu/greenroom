@@ -301,9 +301,10 @@ struct HomeView: View {
     /// space is kept either way, so the picture does not jump).
     @ViewBuilder private var eyebrow: some View {
         if liveFrameReady {
-            PreviewEyebrow(mode: modeBinding,
-                           showsSampleChip: OverlayPreviewSource.showsSampleChip(mode: previewMode, inMeeting: isLive,
-                                                                                 overlays: coordinator.overlaySettings))
+            PreviewEyebrow(mode: modeBinding, modes: PreviewModeRules.modes(recordMode: mode == .record),
+                           showsSampleChip: OverlayPreviewSource.showsSampleChip(
+                               mode: shownMode, inMeeting: isLive,
+                               overlays: RecordModeRules.overlays(coordinator.overlaySettings, recordMode: mode == .record)))
             .transition(.opacity)
         } else {
             Color.clear
@@ -314,7 +315,7 @@ struct HomeView: View {
     private func liveOverlayFrame() -> OverlayFrame? { coordinator.program?.overlayPreviewFrame() }
 
     private var modeBinding: Binding<PreviewMode> {
-        Binding(get: { previewMode }, set: { previewMode = $0; PreviewModeMemory.mode = $0; syncModeFeeds() })
+        Binding(get: { shownMode }, set: { previewMode = $0; PreviewModeMemory.mode = $0; syncModeFeeds() })
     }
 
     // MARK: The two modes (R25)
@@ -329,10 +330,13 @@ struct HomeView: View {
             camera: previewCamera, sharing: !coordinator.shareTarget.sharesNothing,
             screenReady: coordinator.shareTarget.kind == .whiteboard || screenAllowed,
             startingShot: coordinator.startingShot, overlays: coordinator.overlaySettings,
-            meetingArrangement: coordinator.meetingCamera.plan.design)
+            meetingArrangement: coordinator.meetingCamera.plan.design, recordMode: mode == .record)
     }
 
-    private var board: PreviewBoard { PreviewModeRules.board(previewMode, modeInputs) }
+    /// R36.3: Record mode previews the Recording only.
+    private var shownMode: PreviewMode { PreviewModeRules.mode(recordMode: mode == .record, remembered: previewMode) }
+
+    private var board: PreviewBoard { PreviewModeRules.board(shownMode, modeInputs) }
 
     /// Attach the plain camera and the screen only while the board in view draws them, and only while the card is live.
     private func syncModeFeeds() {
@@ -616,7 +620,7 @@ struct HomeView: View {
         .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: liveFrameReady)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(showLive ? "Live preview. \(PreviewModeRules.summary(previewMode, modeInputs))" : "Picture people will see: \(lookText)")
+        .accessibilityLabel(showLive ? "Live preview. \(PreviewModeRules.summary(shownMode, modeInputs))" : "Picture people will see: \(lookText)")
     }
 
     /// What the card says in words, for VoiceOver and the tooltip.
@@ -787,7 +791,7 @@ struct HomeView: View {
             micChip
             shareChip
             layoutChip
-            if mode != .record { recordControl }
+            if mode != .record { recordControl } else { studioControl }
             moreControl
         }
         .padding(6)
@@ -1077,6 +1081,27 @@ struct HomeView: View {
         .help(RecordLiteRules.tileHelp(autoRecord: on))
         .accessibilityLabel(RecordLiteRules.tileLabel)
         .accessibilityValue(on ? "Starts with the meeting" : "Starts when I press Record")
+    }
+
+    /// R36.3: Record mode's Studio tile. Before the take it is the starting shot (the lite pop-out); once the take's picture is
+    /// up it opens the Studio panel (the floating one), where shots are cut while it records.
+    private var studioControl: some View {
+        let up = RecordModeRules.studioTile(pictureUp: coordinator.phase.recordOnlyActive) == .openPanel
+        return Button {
+            if up { RecordingPanelController.shared.toggleFloating() } else { recordOpen.toggle() }
+        } label: {
+            dockLabel(symbol: "rectangle.3.group", value: RecordModeRules.tileLabel, lit: up && RecordingPanelController.shared.isOpen)
+        }
+        .buttonStyle(DockButtonStyle())
+        .greenroomPopover(isPresented: $recordOpen) {
+            HomeRecordPanel(coordinator: coordinator, isLive: false, recordMode: true) {
+                recordOpen = false
+                openSettingsTab("studio")
+            }
+        }
+        .help(RecordModeRules.tileHelp)
+        .accessibilityLabel(RecordModeRules.tileLabel)
+        .accessibilityValue(up ? "Opens the Studio panel" : "Choose the starting shot")
     }
 
     /// More: every other setting, in Settings (owner, 2026-11-16).

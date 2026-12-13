@@ -179,7 +179,9 @@ final class RecordingPanelController {
         case .back:
             guard model.state.canGoBack else { return false }
             goBack()
-        case .toggleAuto: toggleAuto()
+        case .toggleAuto:
+            guard RecordModeRules.showsAuto(recordMode: model.state.recordMode) else { return false }
+            toggleAuto()
         case .queueSharer:
             guard model.state.sharerShot != nil else { return false }
             sharerKey()
@@ -409,7 +411,7 @@ final class RecordingPanelController {
                                 live: c.shot, queued: queued, corner: next.choices.corner, widthFraction: next.choices.widthFraction,
                                 library: c.shotLibrary, chatOn: c.overlaySettings.chatStyle != .off,
                                 reactionsOn: c.overlaySettings.reactionsOn,
-                                camera2: c.effectiveCamera2UID != nil)
+                                camera2: c.effectiveCamera2UID != nil, recordMode: c.phase.isRecordMode)
         }
         var switcher = c.switcher
         var list = tiles(queued: switcher.next)
@@ -446,6 +448,7 @@ final class RecordingPanelController {
         next.overlays = c.overlaySettings
         next.chat = c.chatStrip()
         next.hasProgram = c.program != nil
+        next.recordMode = c.phase.isRecordMode
         next.permissionSentence = c.recordPermission.sentence
         next.offersAskAgain = c.recordPermission.offersAskAgain
         next.canAskAgain = c.recordPermission.canAskAgain(now: Date())
@@ -459,6 +462,8 @@ final class RecordingPanelController {
 
     /// Someone else's share (Zoom's), or the owner's own screen share while the meeting runs.
     private func currentShare(_ c: CoordinatorController) -> ShotTileRules.Share? {
+        // R36.3: with no meeting, your own screen is the share while you share it (Screen + Camera 1).
+        if c.phase.isRecordMode { return c.shareTarget.sharesNothing ? nil : .init(sharerID: SpeakerDwell.owner) }
         if let theirs = c.zoomChatClient.shareViewer.current { return .init(sharerID: theirs.userID) }
         if !c.shareTarget.sharesNothing && c.program != nil && c.zoomChatClient.shareViewer.selfSharing {
             return .init(sharerID: SpeakerDwell.owner)

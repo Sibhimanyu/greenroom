@@ -44,6 +44,8 @@ me or Off. Spec: `docs/specs/recording-layers.md`.
 
 **Meeting camera**: what everyone in the meeting sees as the owner's video (`meetingCameraDesignID`, studio-recording R36.2): **Camera 1 alone** (the default) or a camera-only arrangement, a shot design whose boxes are only Camera 1 and Camera 2. Never the screen: that is always the separate Zoom share. Falls back to Camera 1 alone, with one line, when Camera 2 is off or gone.
 
+**Record-mode Studio**: the Studio panel and the starting shot in a take with no meeting (studio-recording R36.3). Only shots whose roles exist with no meeting (My stage, Camera 1, Camera 2); no chat, reactions or Auto.
+
 **Camera slot**: where a camera source is used: **Camera 1** (the main camera) or **Camera 2** (`CameraSlot`). Any source can fill either slot; one source never fills both. The slots are used by the meeting camera and by shots (the roles Camera 1 and Camera 2). _Avoid_: "main camera" and "second camera" in new UI text.
 
 **Shot design**: a shot made of boxes on a 16:9 canvas, each box naming a role (`ShotDesign`, studio-recording R33). Made and edited in Settings > Studio > Shots. A **built-in** design is locked: editing it saves an edited copy that replaces it in the list, and Reset to default undoes that; it cannot be deleted. Because designs name roles only, every design works in any meeting. With no picture left (every picture role empty) a design shows My stage.

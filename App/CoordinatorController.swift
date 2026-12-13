@@ -1805,7 +1805,7 @@ final class CoordinatorController: ObservableObject {
             guard oldValue != startingShot else { return }
             SavedSettings.startingShot.save(startingShot, to: defaults)
             Analytics.setting("starting_shot", startingShot.rawValue)
-            if !phase.isInMeeting, program != nil { setShot(startingShot.shot) }
+            if !phase.isInMeeting, program != nil { setShot(RecordModeRules.startingShot(startingShot, recordMode: phase.isRecordMode).shot) }
         }
     }
     /// R34.1: the second camera (a Mac camera other than the main and switch cameras), recording only; empty is None.

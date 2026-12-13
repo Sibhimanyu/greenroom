@@ -112,10 +112,10 @@ final class ChatModerationRulesTests: XCTestCase {
         m.hide("a", now: 5)
         let o = m.overlayMessages()
         XCTAssertEqual(o.first?.hiddenAt, 5)
-        let list = OverlayRules.feed(messages: o, reactions: [], now: 5.15)
+        let list = OverlayRules.feed(messages: o, now: 5.15)
         XCTAssertEqual(list.count, 1)
         XCTAssertEqual(list[0].opacity, 0.5, accuracy: 0.001, "a 0.3 s fade")
-        XCTAssertTrue(OverlayRules.feed(messages: o, reactions: [], now: 5.31).isEmpty)
+        XCTAssertTrue(OverlayRules.feed(messages: o, now: 5.31).isEmpty)
     }
 
     // Spec: studio-recording R22.3, R44.5
@@ -123,7 +123,7 @@ final class ChatModerationRulesTests: XCTestCase {
         var m = ChatModeration()
         m.receive(msg("a"), settings: settings(approve: false), now: 1)
         m.hide("a", now: 1)
-        let ids = (0..<400).flatMap { OverlayRules.feed(messages: m.overlayMessages(), reactions: [], now: Double($0) * 0.05).map(\.id) }
+        let ids = (0..<400).flatMap { OverlayRules.feed(messages: m.overlayMessages(), now: Double($0) * 0.05).map(\.id) }
         XCTAssertFalse(ids.contains("a"))
     }
 

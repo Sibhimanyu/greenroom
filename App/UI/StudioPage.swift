@@ -21,6 +21,9 @@ struct StudioPageContent: View {
     /// The picture on a look card.
     var lookPicture: (ShotDesign) -> AnyView = { AnyView(LookSamplePicture(design: $0)) }
     var applySlots: (CameraSlots) -> Void = { _ in }
+    /// R39.3: the "+ Add a phone" card opens the pairing sheet; nil hides the card.
+    var addPhone: (() -> Void)? = nil
+    var disconnectPhone: () -> Void = {}
     var openLook: (String) -> Void = { _ in }
     var newLook: () -> Void = {}
     var lookAction: (LookAction, String) -> Void = { _, _ in }
@@ -62,16 +65,37 @@ struct StudioPageContent: View {
     private var camerasSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             header(StudioPageWords.camerasHeader)
-            if CameraCardRules.showsCards(connected: cards.count) {
+            if CameraCardRules.showsCards(connected: cards.count) || addPhone != nil {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 210, maximum: 300), spacing: Self.gap, alignment: .top)],
                           alignment: .leading, spacing: Self.gap) {
                     ForEach(cards) { cameraCard($0) }
+                    if let addPhone { addPhoneCard(addPhone) }
                 }
             }
             if let line = CameraCardRules.footnote(connected: cards.count) {
                 Text(line).font(.system(size: 12)).foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// R39.3: a small dashed card, same 16:9 shape as a camera, last in the row.
+    private func addPhoneCard(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color(nsColor: .separatorColor), style: StrokeStyle(lineWidth: 1, dash: [5, 4]))
+                    Image(systemName: "plus").font(.system(size: 22, weight: .light)).foregroundStyle(.secondary)
+                }
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                Text(CameraCardRules.addPhoneTitle).font(.system(size: 13)).foregroundStyle(Brand.link)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(CameraCardRules.addPhoneHelp)
+        .accessibilityLabel(CameraCardRules.addPhoneTitle)
+        .accessibilityHint(CameraCardRules.addPhoneHelp)
     }
 
     private func cameraCard(_ card: StudioCameraCard) -> some View {
@@ -104,6 +128,7 @@ struct StudioPageContent: View {
                 Button("Stop using") { applySlots(CameraCardRules.stoppingUse(of: card.id, slots: slots)) }
             }
             if card.showsUseLink { Button("Use") { use(card.id) } }
+            if card.kind == .phoneOverWiFi { Button(CameraCardRules.disconnectPhoneTitle) { disconnectPhone() } }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(card.name)\(card.badge.map { ", \($0)" } ?? "")")

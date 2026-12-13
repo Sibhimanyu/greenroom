@@ -24,6 +24,8 @@ final class ShotDrawing {
         var share: PeopleFrame?
         /// R34: Camera 2's newest fresh frame (BGRA), nil when it has none.
         var camera2: CVPixelBuffer?
+        /// R40.4: the part of Camera 2's frame to draw (normalized, top-left origin); nil is the whole frame.
+        var camera2Crop: CGRect?
         var layers: StageLayerFrame?
         var names: [UInt32: String] = [:]
         var ownerName = "You"
@@ -66,15 +68,24 @@ final class ShotDrawing {
         return out.cropped(to: canvas)
     }
 
-    private func image(of source: ProgramSource, _ snap: Inputs) -> CIImage? {
+    private func image(of source: ProgramSource, _ snap: Inputs, follow: Bool = false) -> CIImage? {
         switch source {
         case .stage: return snap.stage.map { CIImage(cvPixelBuffer: $0) }
         case .person(let id): return snap.people[id].flatMap(converted)
         case .share: return snap.share.flatMap(converted)
         case .ownerCamera: return snap.layers?.camera.map { CIImage(cvPixelBuffer: $0) }
         case .ownerScreen: return snap.layers?.screen
-        case .camera2: return snap.camera2.map { CIImage(cvPixelBuffer: $0) }
+        case .camera2: return snap.camera2.map { Self.cropped(CIImage(cvPixelBuffer: $0), to: follow ? snap.camera2Crop : nil) }
         }
+    }
+
+    /// R40.4: `image` cut to `crop` (normalized, top-left origin; Core Image is bottom-left). No pixels are copied.
+    private static func cropped(_ image: CIImage, to crop: CGRect?) -> CIImage {
+        guard let crop else { return image }
+        let e = image.extent
+        let rect = CGRect(x: e.minX + crop.minX * e.width, y: e.minY + (1 - crop.maxY) * e.height,
+                          width: crop.width * e.width, height: crop.height * e.height).intersection(e)
+        return rect.isNull || rect.width < 1 || rect.height < 1 ? image : image.cropped(to: rect)
     }
 
     /// A people frame as a drawable picture. Core Image cannot read planar I420, so it is converted
@@ -222,7 +233,7 @@ final class ShotDrawing {
                 let rect = CGRect(x: cell.rect.minX * scale, y: outputSize.height - cell.rect.maxY * scale,
                                   width: cell.rect.width * scale, height: cell.rect.height * scale)
                 var drawn: CIImage
-                if let source = image(of: cell.source, snap) {
+                if let source = image(of: cell.source, snap, follow: box.followsSpeaker) {
                     drawn = box.fit == .fill ? Self.fill(source, in: rect) : Self.fit(source, in: rect)
                 } else {
                     drawn = card(name: name(of: cell.source, snap), size: rect.size)

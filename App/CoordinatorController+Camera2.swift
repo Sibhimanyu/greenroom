@@ -26,7 +26,20 @@ extension CoordinatorController {
         let cameras = LocalDeviceResolver.availableCameras()
         let ids = Camera2Rules.choiceIDs(available: cameras.map(\.id), main: mainCameraUID(available: cameras.map(\.id)),
                                          switchList: cameraDirectorSettings.cameraUIDs, switchEnabled: cameraDirectorSettings.enabled)
-        return cameras.filter { ids.contains($0.id) }
+        var choices = cameras.filter { ids.contains($0.id) }
+        // R39.1: a connected phone is one more camera, last in the list.
+        if let phone = wifiCamera.sourceForList(owner: Self.ownerFirstName) {
+            choices.append(LocalDeviceResolver.Camera(id: phone.id, name: phone.name, isBuiltIn: false, kind: .phoneOverWiFi))
+        }
+        return choices
+    }
+
+    /// R39.1: the Mac user's first name, for "Sibhi's iPhone (Wi-Fi)"; empty when unknown.
+    static var ownerFirstName: String { NSFullUserName().split(separator: " ").first.map(String.init) ?? "" }
+
+    /// R36.1: the providers of camera sources beyond the Mac's own devices: the phone over Wi-Fi, only while connected.
+    var cameraSourceProviders: [CameraSourceProvider] {
+        wifiCamera.sourceForList(owner: Self.ownerFirstName) == nil ? [] : [wifiCamera.provider(owner: Self.ownerFirstName)]
     }
 
     /// R34.1: the saved Camera 2 as it counts now; nil (None) when it is unset, unplugged, or has become the main
@@ -35,7 +48,8 @@ extension CoordinatorController {
         guard !camera2UID.isEmpty else { return nil }
         let ids = LocalDeviceResolver.availableCameras().map(\.id)
         return Camera2Rules.effectiveUID(saved: camera2UID, available: ids, main: mainCameraUID(available: ids),
-                                         switchList: cameraDirectorSettings.cameraUIDs, switchEnabled: cameraDirectorSettings.enabled)
+                                         switchList: cameraDirectorSettings.cameraUIDs, switchEnabled: cameraDirectorSettings.enabled,
+                                         wifiConnected: wifiCamera.isPhoneConnected)
     }
 
     /// R36.1: the slot rules for picking Camera 2 ("" is None): the same device never fills both slots.
@@ -85,16 +99,25 @@ extension CoordinatorController {
     /// Studio panel) that draws the camera2 role, or the meeting camera while it is an arrangement with Camera 2.
     /// Main thread; cheap to call again.
     func syncCamera2() {
+        syncWifiCamera()
         let uid = camera2UID.isEmpty ? nil : effectiveCamera2UID
         let resolved = updateMeetingCamera(camera2Available: uid != nil)
         camera2Relay.set(program: program, meeting: cameraOnlyCompositor)
-        guard let uid else { stopCamera2(); return }
+        // R40.1: the follower runs only while a look with a following second-camera box can be drawn.
+        program?.setFollowSpeaker(uid != nil && shotLibrary.hasFollowingSecondCamera)
+        guard let uid else { reportWifiCameraInUse(false); stopCamera2(); return }
         var previewed: [Shot] = []
         if program != nil, directorPanelOpen {
             previewed = (Camera2Rules.offeredBuiltIns(library: shotLibrary, chosen: true) + shotLibrary.panelDesigns).map { .design($0) }
         }
         let meetingNeeds = phase.isInMeeting && cameraOnlyCompositor != nil && MeetingCameraRules.needsCamera2(resolved.plan)
         let programNeeds = program != nil && Camera2Rules.needsCamera2(chosen: true, live: shot, previewed: previewed)
+        if Camera2Rules.isWifiPhone(uid) {
+            // R39: no capture device to open; the phone's pictures arrive through `camera2Relay`.
+            if camera2Capture != nil { stopCamera2() }
+            reportWifiCameraInUse(meetingNeeds || programNeeds)
+            return
+        }
         guard meetingNeeds || programNeeds else { stopCamera2(); return }
         if camera2Capture?.uid == uid { return }
         stopCamera2()

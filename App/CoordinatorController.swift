@@ -1839,6 +1839,8 @@ final class CoordinatorController: ObservableObject {
     @Published var meetingCamera = MeetingCameraRules.Resolved(plan: .camera1Alone, fallback: nil)
     /// R36.1: the line after a pick changed the other slot ("... Camera 2 is now None"); shown by the pop-out, cleared on the next pick.
     @Published var cameraSlotNotice: String?
+    /// R39: Camera 2 as a phone over wifi (CoordinatorController+WifiCamera.swift).
+    let wifiCamera = WifiCameraModel()
     /// R33: the shots made or edited in the shot editor (saved; travels in the settings file).
     @Published var shotLibrary = ShotLibrary() {
         didSet { if oldValue != shotLibrary { SavedSettings.shotDesigns.save(shotLibrary.saved, to: defaults); syncCamera2() } }
@@ -2099,6 +2101,16 @@ final class CoordinatorController: ObservableObject {
         cameraDirector.log = { [weak self] line in self?.log(line) }
         wireDrawing()
         observeCameraDevices()   // R36: a camera that goes or comes back is seen at once
+        // R39.1: a phone that connects is one more camera; one that goes while it is the second camera says so once.
+        wifiCamera.onAvailabilityChange = { [weak self] in
+            guard let self else { return }
+            if !self.wifiCamera.isPhoneConnected, Camera2Rules.isWifiPhone(self.camera2UID) {
+                let note = WifiCamRules.lostLine(name: self.wifiCamera.lastName ?? "The phone")
+                self.cameraSlotNotice = note
+                self.log(note)
+            }
+            self.syncCamera2()
+        }
         // Own-apps credentials are in but no identity is stored yet: ask once, in the background.
         if zoomAccount == nil && ownS2SComplete && !zoomUser.isSignedIn {
             Task { @MainActor [weak self] in self?.refreshZoomAccount() }

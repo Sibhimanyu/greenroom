@@ -327,4 +327,19 @@ final class ShotDesignTests: XCTestCase {
         XCTAssertEqual(ShotLibrary.editorSelection(for: .sideBySide(1, 2)), "sideBySide")
         XCTAssertNotNil(ShotLibrary().design(ShotLibrary.editorSelection(for: .everyone)))
     }
+
+    // Spec: studio-recording R40.1
+    func testFollowTheSpeakerIsAPerBoxOptionThatOldLooksDecodeWithout() throws {
+        var box = ShotBox(role: .camera2, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1))
+        XCTAssertFalse(box.follows)
+        let old = try JSONEncoder().encode(box)
+        XCTAssertFalse(String(decoding: old, as: UTF8.self).contains("followSpeaker"), "off is absent, not false")
+        box.followSpeaker = true
+        let round = try JSONDecoder().decode(ShotBox.self, from: try JSONEncoder().encode(box))
+        XCTAssertTrue(round.follows)
+        XCTAssertTrue(ShotLibrary(saved: [ShotDesign(name: "x", boxes: [box])]).hasFollowingSecondCamera)
+        XCTAssertFalse(ShotLibrary(saved: []).hasFollowingSecondCamera)
+        let resolved = ShotDesignRules.resolve(ShotDesign(name: "x", boxes: [box]), DirectorSources(camera2On: true))
+        XCTAssertTrue(resolved.boxes.first?.followsSpeaker == true)
+    }
 }

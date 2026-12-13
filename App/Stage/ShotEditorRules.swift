@@ -174,6 +174,10 @@ enum ShotEditorRules {
     static func showsLook(_ role: ShotRole) -> Bool { !role.isOverlay }
     /// Fill or fit: a single picture. Everyone's grid cells are fixed 16:9 and Chat / Reactions are not pictures.
     static func showsFit(_ role: ShotRole) -> Bool { !role.isOverlay && role != .everyoneGrid }
+    /// R40.1: Follow the speaker is an option of a second-camera box only.
+    static func showsFollowSpeaker(_ role: ShotRole) -> Bool { role == .camera2 }
+    static let followSpeakerTitle = "Follow the speaker"
+    static let followSpeakerCaption = "Crops this picture to the person on stage and follows them as they move."
     /// The name chip: a box that shows a person.
     static func showsNameChip(_ role: ShotRole) -> Bool {
         switch role {

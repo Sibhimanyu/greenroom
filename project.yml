@@ -59,6 +59,12 @@ targets:
     platform: macOS
     sources:
       - path: App
+        # R39: the phone's page is served as files, so it is bundled as one folder reference ("Web"), not
+        # flattened into Resources with the other assets.
+        excludes: ["WifiCam/Web/**"]
+      - path: App/WifiCam/Web
+        type: folder
+        optional: true
     settings:
       base:
         PRODUCT_NAME: Greenroom
@@ -338,6 +344,10 @@ targets:
       - path: App/Stage/MeetingCameraRules.swift
       - path: App/Stage/StudioPageRules.swift
       - path: App/Stage/RecordModeRules.swift
+      - path: App/WifiCam/WifiCamWire.swift
+      - path: App/WifiCam/WifiCamHTTP.swift
+      - path: App/WifiCam/WebSocketFraming.swift
+      - path: App/Stage/FollowFramingRules.swift
       - path: App/Stage/ShotEditorRules.swift
       - path: App/Stage/ChannelRules.swift
       - path: App/StateAuditRules.swift

@@ -267,6 +267,12 @@ struct ShotEditorView: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                Collapsible(hidden: !ShotEditorRules.showsFollowSpeaker(box.role)) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Toggle(ShotEditorRules.followSpeakerTitle, isOn: Binding(get: { box.follows }, set: { session.draft.boxes[i].followSpeaker = $0 ? true : nil }))
+                        Text(ShotEditorRules.followSpeakerCaption).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Collapsible(hidden: !ShotEditorRules.showsNameChip(box.role)) {
                     Toggle("Name chip", isOn: Binding(get: { box.nameChip }, set: { session.draft.boxes[i].nameChip = $0 }))
                 }

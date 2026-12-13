@@ -224,4 +224,18 @@ final class StudioPageRulesTests: XCTestCase {
             XCTAssertFalse(w.lowercased().contains("shot"), w)
         }
     }
+
+    // Spec: studio-recording R39.1
+    func testAPhoneCardTakesTheSecondSlotAndNeverTheMain() {
+        let wifi = CameraSource(id: Camera2Rules.wifiPhoneUID, name: "Sibhi\u{2019}s iPhone (Wi-Fi)", kind: .phoneOverWiFi)
+        let slots = CameraSlots(main: "mac", second: "desk")
+        XCTAssertEqual(CameraCardRules.use(wifi.id, slots: slots), .becomeSecond, "no popover: it can only be the second camera")
+        XCTAssertEqual(CameraCardRules.use(wifi.id, slots: CameraSlots(main: nil, second: nil)), .becomeSecond)
+        let with = CameraSlots(main: "mac", second: wifi.id)
+        XCTAssertFalse(CameraCardRules.canMakeMain(wifi.id, slots: with))
+        XCTAssertFalse(CameraCardRules.canStopUsing("mac", slots: with), "the phone cannot take over as the main camera")
+        XCTAssertTrue(CameraCardRules.canStopUsing(wifi.id, slots: with))
+        let cards = CameraCardRules.cards(sources: [mac, wifi], slots: with)
+        XCTAssertEqual(cards.map(\.badge), ["Main", "In use"])
+    }
 }

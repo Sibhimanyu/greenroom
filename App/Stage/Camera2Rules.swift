@@ -12,6 +12,12 @@ import Foundation
 
 enum Camera2Rules {
 
+    /// R39.1: the reserved Camera 2 choice "Phone over wifi". No AVCaptureDevice has this id; the frames come from a
+    /// phone's browser over the local network (`WifiCam*`), so it is always offered and never competes with the
+    /// main or switch cameras for a capture session.
+    static let wifiPhoneUID = "greenroom.wifi-phone"
+    static func isWifiPhone(_ uid: String?) -> Bool { uid == wifiPhoneUID }
+
     /// R34.1: one capture session per device, so Camera 2 can be neither the main camera nor any camera in the
     /// camera-switch list (the list counts only while switching is on). Order of `available` is kept.
     static func choiceIDs(available: [String], main: String?, switchList: [String], switchEnabled: Bool) -> [String] {
@@ -24,8 +30,10 @@ enum Camera2Rules {
     /// R34.1: the saved choice as it counts right now. Nothing saved, a camera that is not plugged in, or one that
     /// has since become the main camera or a switch camera, is None.
     static func effectiveUID(saved: String, available: [String], main: String?, switchList: [String],
-                             switchEnabled: Bool) -> String? {
+                             switchEnabled: Bool, wifiConnected: Bool = true) -> String? {
         guard !saved.isEmpty else { return nil }
+        // R39.1: a phone counts only while it is connected; the choice is kept, so it counts again when it comes back.
+        if saved == wifiPhoneUID { return wifiConnected ? wifiPhoneUID : nil }
         let ok = choiceIDs(available: available, main: main, switchList: switchList, switchEnabled: switchEnabled)
         return ok.contains(saved) ? saved : nil
     }

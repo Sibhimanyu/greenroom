@@ -875,6 +875,97 @@ layout. And Record mode should also have the recording studio to set up how the 
   the screen shots show their cards), Camera 2 unplugged mid-take (its box drops out, R33.2), no camera (My stage falls back
   as before). Status: built, tested (`RecordModeRulesTests`, `PreviewModeRulesTests`); not tried live.
 
+### R39. Phone over wifi (owner, 2026-12-13)
+
+A phone with no app becomes Camera 2: the Mac serves a page on the local wifi, the phone's browser sends compressed
+video over a secure WebSocket, and the Mac decodes it and feeds `ProgramCompositor.offerCamera2`, the exact path a local
+Camera 2 uses. Every R34 rule still holds: recording only, never a Stage slot, never Zoom, never the director. The wire
+contract (URLs, messages, frame header) is `.context/wificam/PROTOCOL.md`; the phone's page is `App/WifiCam/Web/`.
+
+- R39.1. **A connected phone is one more camera source** (fitted into R36.1/R38 on merge, 2026-12-13). A reserved id
+  (`Camera2Rules.wifiPhoneUID`, "greenroom.wifi-phone") and kind `phoneOverWiFi` with a `CameraSourceProvider`
+  (`WifiPhoneProvider`): while a phone is connected, Settings > Studio's Cameras row has one more card named
+  `WifiCamWire.cardName` ("Sibhi's iPhone (Wi-Fi)"), no live thumbnail (the symbol), and Home's second-camera picker lists it.
+  Not connected, no card. A phone is a second camera only (the Stage films the main camera from a device on this Mac;
+  `WifiCamRules.canBeMainCamera`): its "Use" never asks which to replace and right-click offers "Disconnect" (drops the
+  phone) beside "Stop using", never "Make main". The saved second-camera choice is kept while the phone is away
+  (`effectiveUID(wifiConnected:)` is nil, so a look that needs it says "Needs a second camera" and the meeting camera falls
+  back per R36.2); it counts again when the phone reconnects. Going while it is the second camera: one line
+  (`WifiCamRules.lostLine`, log and the Home pop-out notice). Its pictures take the same relay as a Mac camera
+  (`Camera2Relay`: the program and the meeting camera). One phone at a time: a second phone that connects replaces the
+  first (one card, the new name). Status: built, tested (pure parts); not tried with a phone.
+- R39.2. The address: the Mac's LAN IPv4 (`WifiCamWire.chooseLANAddress`: en0 first, then other en*, never loopback,
+  link-local or tunnels), plain HTTP on 8742 and HTTPS on 8743 (any free port if taken), the QR code encodes
+  `http://<ip>:<http>/?k=<token>&s=<https>`. The token is 32 random bytes, base64url, compared in constant time, replaced
+  by "New code" (which drops the phone), kept until then. The address follows a network change (NWPathMonitor). Status:
+  built, tested (pure parts); the network side was exercised with a script over loopback, not with a phone.
+- R39.3. A small dashed "Add a phone" card ends the Cameras row on Settings > Studio and opens a sheet: the QR code
+  (CoreImage, redrawn at whole pixels, about 180 pt, black on white so it scans in dark mode), the address in words, a status
+  line ("Waiting for a phone...", "Connected: iPhone · 1920x1080 · 30 fps", "Phone stopped sending", or the reason the
+  server could not start), a "New code" button, and "Phone and Mac must be on the same wifi. The phone shows a warning
+  the first time: tap Show Details, then visit the website." The sheet closes by itself when a phone connects (its card
+  appears). Status: built; not looked at live.
+- R39.4. The server listens (`WifiCamRules.shouldListen`) while the phone is the saved second camera (from launch, so a
+  dropped phone can come back), while the "Add a phone" sheet is open, and while a phone is connected; otherwise it stops and
+  lets go of the last picture. Network.framework `NWListener`s (HTTP; TLS for HTTPS and the socket). The HTTP request reader and the RFC 6455
+  server (handshake, masked frames, 16/64-bit lengths, fragments, ping/pong, close, 8 MB cap) are hand-written pure files
+  (`WifiCamHTTP`, `WebSocketFraming`), tested including the RFC's example key. One phone at a time: a second valid
+  connection replaces the first (close 4000); silence for 10 s drops it. Status: built, tested; socket handshake and a
+  70 KB frame checked over loopback.
+- R39.5. Messages as in the contract: hello and config in, binary frames with the 9-byte header (`WifiCamWire.parseFrameHeader`),
+  welcome, keyframe and inUse out. Status: built, tested.
+- R39.6. Decoding (`WifiCamDecoder`, its own serial queue, never the Stage's): H.264 through a `VTDecompressionSession`
+  made from the avcC record (`WifiCamWire.parseAVCC`), 32BGRA, IOSurface-backed; no decoding until a key frame; a decode
+  error, a new config or a backlog (more than 6 waiting) rebuilds and sends `{"type":"keyframe"}` (at most once a second).
+  JPEG (kind 3) through ImageIO into a BGRA buffer. Frames are decoded whenever a phone is connected and offered only
+  while a program exists. Status: built; real x264 High-profile frames decoded in a script (30 of 30); a phone's own
+  encoder output untested.
+- R39.7. `{"type":"inUse","on":...}` follows `Camera2Rules.needsCamera2` (and is false when the program ends). Best effort.
+  Status: built.
+- R39.8. The picture stops counting after `staleAfter` (R34.4) when the phone stops, so a drop shows as "no Camera 2".
+  The status line says "Phone stopped sending" when no picture arrived for 2 s. Status: built.
+- R39.9. TLS identity: a self-signed certificate ("Greenroom on this Mac", SAN localhost, 127.0.0.1 and the LAN IP at the
+  time), made once with `/usr/bin/openssl` (LibreSSL ships with macOS, so no new package), kept as a .p12 in Application
+  Support/Greenroom, its random password in the Keychain through `SecretStore`. Imported to memory on macOS 15+; on 14 into
+  a keychain file of its own (not tried). The phone warns once. Status: built; memory-only import and a TLS handshake
+  checked on this Mac.
+- R39.10. `NSLocalNetworkUsageDescription` is in Info.plist. Log lines start "Wifi camera:" in the session log.
+- Not done: Bonjour, a second phone, audio from the phone, a certificate that follows the IP.
+
+### R40. Follow the speaker (owner, 2026-12-13)
+
+An iPhone's back camera points at a stage from the audience; with this on, Camera 2's picture is live-cropped around
+the person on stage and follows them as they walk: steady, not too tight, not too wide, no hunting. Works on any frame
+given to `ProgramCompositor.offerCamera2`, whichever source made it.
+
+- R40.1. A per-box option, not a global switch: on a second-camera box in the look editor (Settings > Studio > a look),
+  "Follow the speaker" with the line "Crops this picture to the person on stage and follows them as they move."
+  (`ShotBox.followSpeaker`, nil when off so saved looks are unchanged; `ShotEditorRules.showsFollowSpeaker`). Only a box with
+  it on draws the crop (`ResolvedBox.followsSpeaker`); the detector runs only while a second camera is in use and some look has
+  such a box (`ShotLibrary.hasFollowingSecondCamera`). Not applied to the meeting camera's own drawing. Pom's first cut was a
+  global `followSpeaker` setting under the Camera 2 picker; it never shipped and is gone. Status: built; not tried live.
+- R40.2. Detection: Vision `VNDetectHumanRectanglesRequest` (`upperBodyOnly = false`; a face rectangle stands in for a
+  body when none is found) on a copy of the frame about 640 px wide, at most every 0.11 s, on `CameraFollower`'s own
+  serial queue, dropping frames while busy. Never on the main thread or the Stage's render queue. Runs only while the
+  setting is on and Camera 2 frames arrive. Status: built; not tried live.
+- R40.3. Framing rules: pure and Foundation-only (`FollowFramingRules.swift`, `FollowFraming`), tested first
+  (`FollowFramingRulesTests`). Rectangles are normalized, top-left origin (Vision's bottom-left is flipped). Constants:
+  full height fills 70% of the crop height, headroom 10%, a person is at most 85% of the crop width; widest crop is the
+  whole frame (or the output aspect's largest crop), tightest is widest / 2.5 and never under 720 source pixels tall;
+  detections under 3% of the frame height or confidence 0.3 are ignored; detections are smoothed (0.25 s); dead zone
+  8% of the crop for the centre, 10% for the size; pan eases over about 0.7 s, zoom 1.2 s (critically damped spring,
+  no overshoot, at most one frame width a second); lost for 2 s holds, then eases out over 1.5 s, and found again eases
+  back in. Several people: all of them when they fit the widest crop, else the biggest, kept until another is 1.3x
+  bigger for 1.5 s. The output aspect is a parameter (16:9). The crop keeps it exactly and shifts, never shrinks, at the
+  edges. Not done: lead room in the direction of motion. Status: built, tested.
+- R40.4. The crop is kept by `CameraFollower`, which `ProgramCompositor` owns beside the newest Camera 2 frame, and is handed to
+  drawing as `Inputs.camera2Crop`; `ShotDrawing` cuts the Camera 2 image to it (a Core Image crop, no pixel copy) before the
+  usual fit. The spring is stepped with the real clock each time a picture is made, so motion is smooth at the drawing
+  rate. Off: the whole frame, as before. Status: built; not tried live.
+- R40.5. The program and the Studio panel's and the editor's previews share that drawing path, so they agree. The main
+  camera, the Stage and what Zoom gets are untouched. Status: built.
+- R40.6. In Debug builds only, a log line every 5 s: "Follow: subject=N crop=... zoom=...x detections/s=...". Status: built.
+
 ## Zoom dependencies (2026-12-11)
 
 What waits on Zoom, and what does not. Owner decision: build everything now; sign-in and
@@ -1024,6 +1115,8 @@ stays; only where and how it is set changes. Pure: `StudioPageRules` (`CameraCar
 | P20 | Raw video and remote shares for the people feed: one raw-recording owner, retry that never gives up, shares found by asking. R28 | built 2026-12-13, check.sh green; **needs a live meeting** (the NoLicense link to raw recording is a hypothesis). Pure: `RawRecordingLedger`, `SubscribeRetry`, `ShareReconcile` in `App/Zoom/RawDataRules.swift` |
 | P19 | Microphone bar under Home's live preview. R27 | built 2026-12-13, check.sh green; not tried live. Pure: `MicBarRules`; view `HomeMicBar.swift` (`MicBarView`, `LiveMicBar`); `HomeView.syncMicBar` starts and stops the shared `MicLevelMonitor`. Render: `scripts/render/tiles.sh` |
 | P25 | The shot editor: shot designs made of roles, drawn by the program, edited in Settings > Studio > Shots. R33 | built 2026-12-13, check.sh green; renders `.context/shot-editor/`; **not tried live**. Pure: `ShotDesign` (model, `ShotLibrary`, `ShotDesignRules`), `ShotEditorRules`; drawing `ShotDrawing.designPicture`, `OverlayDrawing` regions; views `App/UI/ShotEditor/` |
+| P31 | Phone over wifi: the phone page, the server, a connected phone as a camera card, "Add a phone". R39 | built 2026-12-13, check.sh green; pure parts tested; **not tried with a phone** |
+| P32 | Follow the speaker: framing rules, Vision detection, a per-box option on second-camera boxes. R40 | built 2026-12-13, check.sh green; **not tried live** |
 | P28 | Camera sources and slots, the meeting camera, Record-mode Studio. R36 | R36.1 to R36.3 built 2026-12-13, check.sh green; renders `.context/cameras/`; **not tried live** (needs two cameras, a meeting and a take). Pure: `CameraSourceRules`, `MeetingCameraRules`, `RecordModeRules` |
 | P27 | The Studio panel is a switcher: Next and Recording monitors, Cut, Fade, Auto, Back, smart queue, key map, On the recording. R35 | built 2026-12-13, check.sh green; renders `.context/studio-panel/`; **not tried live**. Pure: `SwitcherRules`; views `RecordingPanelView`/`RecordingPanelController`; program `setShot(fadeSeconds:)` |
 | P29 | Fewer recording settings: three rows left in Devices > Recording, auto-record moves to Settings > Studio. R37 | built 2026-12-13, check.sh green; renders `.context/settings-trim/` |

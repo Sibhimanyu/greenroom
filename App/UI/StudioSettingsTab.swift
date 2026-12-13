@@ -17,7 +17,8 @@ struct StudioSettingsTab: View {
     private enum Sheet: Identifiable, Equatable {
         case editor(id: String?)   // nil: a new look
         case moderation
-        var id: String { switch self { case .editor(let id): return "editor-\(id ?? "new")"; case .moderation: return "moderation" } }
+        case addPhone
+        var id: String { switch self { case .editor(let id): return "editor-\(id ?? "new")"; case .moderation: return "moderation"; case .addPhone: return "add-phone" } }
     }
 
     @State private var sheet: Sheet?
@@ -41,6 +42,11 @@ struct StudioSettingsTab: View {
             .onChange(of: coordinator.shotEditorRequest) { _, id in if let id { openRequested(id) } }
             .onChange(of: coordinator.phase.isInMeeting) { _, inMeeting in editorLive.attach(inMeeting ? coordinator.program : nil) }
             .onChange(of: coordinator.camera2UID) { _, _ in refreshCameras() }
+            // R39.1: a phone that connects or goes is one more card, or one less.
+            .onReceive(coordinator.wifiCamera.$state.map { $0.phone != nil }.removeDuplicates()) { connected in
+                refreshCameras()
+                if connected, sheet == .addPhone { sheet = nil }
+            }
             .onChange(of: coordinator.cameraDirectorSettings.cameraUIDs) { _, _ in refreshCameras() }
             .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)) { _ in refreshCameras() }
             .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)) { _ in refreshCameras() }
@@ -48,6 +54,7 @@ struct StudioSettingsTab: View {
                 switch sheet {
                 case .editor(let id): editorSheet(id)
                 case .moderation: moderationSheet
+                case .addPhone: addPhoneSheet
                 }
             }
             .alert("Rename look", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
@@ -91,6 +98,8 @@ struct StudioSettingsTab: View {
                 coordinator.applyStudioCameraSlots(next)
                 refreshCameras()
             },
+            addPhone: { sheet = .addPhone },
+            disconnectPhone: { coordinator.wifiCamera.disconnect() },
             openLook: { sheet = .editor(id: $0) },
             newLook: { sheet = .editor(id: nil) },
             lookAction: { action, id in perform(action, on: id) },
@@ -102,10 +111,10 @@ struct StudioSettingsTab: View {
     // MARK: Cameras
 
     private func refreshCameras() {
-        sources = LocalDeviceResolver.cameraSources()
+        sources = LocalDeviceResolver.cameraSources(providers: coordinator.cameraSourceProviders)
         slots = coordinator.studioCameraSlots
         // R38.2: live thumbnails only while the tab is on screen.
-        thumbs.sync(visible ? Set(sources.map(\.id)) : [])
+        thumbs.sync(visible ? Set(sources.filter { $0.kind.isDevice }.map(\.id)) : [])
     }
 
     // MARK: Sheets
@@ -133,6 +142,18 @@ struct StudioSettingsTab: View {
             .onClose { sheet = nil }
             .padding(20)
             .frame(minWidth: 780, idealWidth: 860, minHeight: 520)
+    }
+
+    /// R39.3: the QR code and what the phone is doing; the server listens while this is open.
+    private var addPhoneSheet: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text(CameraCardRules.addPhoneTitle).font(.system(size: 17, weight: .semibold))
+            WifiCameraPanel(model: coordinator.wifiCamera)
+            HStack { Spacer(); Button("Done") { sheet = nil }.keyboardShortcut(.defaultAction) }
+        }
+        .padding(20).frame(width: 480)
+        .onAppear { coordinator.wifiCamera.pairing = true; coordinator.syncWifiCamera() }
+        .onDisappear { coordinator.wifiCamera.pairing = false; coordinator.syncWifiCamera() }
     }
 
     private var moderationSheet: some View {

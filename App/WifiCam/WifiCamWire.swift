@@ -1,0 +1,223 @@
+//
+//  WifiCamWire.swift
+//  Greenroom
+//
+//  Phone over wifi (docs/specs/studio-recording.md, R39): the pure parts of the contract in
+//  .context/wificam/PROTOCOL.md. The one-time token, the address the phone is told to visit, which of this Mac's
+//  addresses to use, the binary frame header, and the text messages. Foundation only; the tests compile this
+//  file as it is.
+//
+
+import Foundation
+import Security
+
+enum WifiCamWire {
+
+    // MARK: Ports
+
+    static let preferredHTTPPort: UInt16 = 8742
+    static let preferredHTTPSPort: UInt16 = 8743
+
+    // MARK: Token
+
+    /// 32 random bytes as base64url without padding (43 characters).
+    static func makeToken() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        if SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) != errSecSuccess {
+            for i in bytes.indices { bytes[i] = UInt8.random(in: 0...255) }
+        }
+        return base64URL(Data(bytes))
+    }
+
+    static func base64URL(_ data: Data) -> String {
+        data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
+    }
+
+    /// Constant-time comparison, so a wrong guess does not reveal how much of it was right.
+    static func tokensMatch(_ a: String?, _ b: String) -> Bool {
+        guard let a else { return false }
+        let x = Array(a.utf8), y = Array(b.utf8)
+        var diff = x.count ^ y.count
+        for i in 0..<max(x.count, y.count) {
+            let p: UInt8 = i < x.count ? x[i] : 0
+            let q: UInt8 = i < y.count ? y[i] : 0
+            diff |= Int(p ^ q)
+        }
+        return diff == 0
+    }
+
+    // MARK: Address
+
+    /// The address in the QR code: http://<ip>:<httpPort>/?k=<token>&s=<httpsPort>
+    static func visitURL(ip: String, httpPort: UInt16, httpsPort: UInt16, token: String) -> String {
+        "http://\(ip):\(httpPort)/?k=\(token)&s=\(httpsPort)"
+    }
+
+    /// Which of this Mac's IPv4 addresses the phone should use. Wi-Fi first (`preferred`, en0 on most Macs), then
+    /// any other en* interface, then anything else that is a real network; never loopback, link-local, or a
+    /// tunnel / peer-to-peer / virtual interface.
+    static func chooseLANAddress(_ pairs: [(name: String, address: String)], preferred: [String] = ["en0"]) -> String? {
+        let skipPrefixes = ["lo", "utun", "awdl", "llw", "ap", "gif", "stf", "anpi", "ipsec", "bridge", "vmnet", "vboxnet", "docker", "veth"]
+        let usable = pairs.filter { pair in
+            isUsableIPv4(pair.address) && !skipPrefixes.contains { pair.name.hasPrefix($0) }
+        }
+        for name in preferred { if let hit = usable.first(where: { $0.name == name }) { return hit.address } }
+        if let hit = usable.first(where: { $0.name.hasPrefix("en") }) { return hit.address }
+        return usable.first?.address
+    }
+
+    static func isUsableIPv4(_ s: String) -> Bool {
+        let parts = s.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return false }
+        let nums = parts.compactMap { UInt8($0) }
+        guard nums.count == 4 else { return false }
+        if nums[0] == 127 || nums[0] == 0 { return false }
+        if nums[0] == 169 && nums[1] == 254 { return false }
+        return true
+    }
+
+    // MARK: Frames
+
+    enum FrameKind: UInt8 { case h264Key = 1, h264Delta = 2, jpeg = 3 }
+
+    struct FrameHeader: Equatable {
+        let kind: FrameKind
+        /// The phone's capture time, microseconds.
+        let timestampMicros: UInt64
+        /// Where the picture bytes start.
+        static let payloadOffset = 9
+    }
+
+    /// Byte 0 the kind, bytes 1 to 8 the capture time (unsigned 64-bit big-endian), then the payload.
+    static func parseFrameHeader(_ data: Data) -> FrameHeader? {
+        guard data.count > FrameHeader.payloadOffset, let kind = FrameKind(rawValue: data[data.startIndex]) else { return nil }
+        var t: UInt64 = 0
+        for i in 1...8 { t = (t << 8) | UInt64(data[data.startIndex + i]) }
+        return FrameHeader(kind: kind, timestampMicros: t)
+    }
+
+    static func frameHeaderBytes(kind: FrameKind, timestampMicros: UInt64) -> Data {
+        var d = Data([kind.rawValue])
+        for shift in stride(from: 56, through: 0, by: -8) { d.append(UInt8((timestampMicros >> UInt64(shift)) & 0xFF)) }
+        return d
+    }
+
+    // MARK: avcC
+
+    /// The pieces of an AVCDecoderConfigurationRecord (what WebCodecs gives as `description`).
+    struct AVCConfig: Equatable {
+        var sps: [Data]
+        var pps: [Data]
+        /// Bytes in each NAL unit's length prefix in the frames (almost always 4).
+        var nalLengthSize: Int
+    }
+
+    static func parseAVCC(_ data: Data) -> AVCConfig? {
+        let b = [UInt8](data)
+        guard b.count >= 7, b[0] == 1 else { return nil }
+        let lengthSize = Int(b[4] & 0x03) + 1
+        var pos = 5
+        func readSets(count: Int) -> [Data]? {
+            var out: [Data] = []
+            for _ in 0..<count {
+                guard pos + 2 <= b.count else { return nil }
+                let n = Int(b[pos]) << 8 | Int(b[pos + 1]); pos += 2
+                guard n > 0, pos + n <= b.count else { return nil }
+                out.append(Data(b[pos..<(pos + n)])); pos += n
+            }
+            return out
+        }
+        let spsCount = Int(b[pos] & 0x1F); pos += 1
+        guard let sps = readSets(count: spsCount), !sps.isEmpty else { return nil }
+        guard pos < b.count else { return nil }
+        let ppsCount = Int(b[pos]); pos += 1
+        guard let pps = readSets(count: ppsCount), !pps.isEmpty else { return nil }
+        return AVCConfig(sps: sps, pps: pps, nalLengthSize: lengthSize)
+    }
+
+    // MARK: Messages from the phone
+
+    struct Hello: Equatable {
+        var device: String
+        var codec: String
+        var width: Int
+        var height: Int
+        var fps: Int
+    }
+
+    struct Config: Equatable {
+        var codec: String
+        var width: Int
+        var height: Int
+        /// The avcC record.
+        var description: Data
+    }
+
+    enum PhoneMessage: Equatable {
+        case hello(Hello)
+        case config(Config)
+        case ping
+        case unknown
+    }
+
+    static func parsePhoneMessage(_ text: String) -> PhoneMessage {
+        guard let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
+              let type = obj["type"] as? String else { return .unknown }
+        func int(_ k: String) -> Int { (obj[k] as? Int) ?? Int((obj[k] as? Double) ?? 0) }
+        switch type {
+        case "hello":
+            let device = ((obj["device"] as? String) ?? "Phone").trimmingCharacters(in: .whitespacesAndNewlines)
+            return .hello(Hello(device: String(device.prefix(40)).isEmpty ? "Phone" : String(device.prefix(40)),
+                                codec: (obj["codec"] as? String) ?? "", width: int("width"), height: int("height"), fps: int("fps")))
+        case "config":
+            guard let b64 = obj["description"] as? String, let desc = Data(base64Encoded: b64), !desc.isEmpty else { return .unknown }
+            return .config(Config(codec: (obj["codec"] as? String) ?? "", width: int("width"), height: int("height"), description: desc))
+        case "ping": return .ping
+        default: return .unknown
+        }
+    }
+
+    // MARK: Messages to the phone
+
+    static func welcomeMessage(macName: String) -> String { json(["type": "welcome", "mac": macName]) }
+    static let keyframeMessage = #"{"type":"keyframe"}"#
+    static func inUseMessage(_ on: Bool) -> String { #"{"type":"inUse","on":\#(on ? "true" : "false")}"# }
+
+    private static func json(_ obj: [String: Any]) -> String {
+        let d = (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
+        return String(decoding: d, as: UTF8.self)
+    }
+
+    /// R39.1: the phone's card name in the camera list: "Sibhi's iPhone (Wi-Fi)", or "iPhone (Wi-Fi)" without a name.
+    static func cardName(device: String, owner: String) -> String {
+        let d = device.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Phone" : device.trimmingCharacters(in: .whitespacesAndNewlines)
+        let o = owner.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (o.isEmpty ? d : "\(o)\u{2019}s \(d)") + " (Wi-Fi)"
+    }
+
+    /// The status line under the QR code.
+    static func statusLine(phone: Hello?, sending: Bool, everConnected: Bool) -> String {
+        guard let phone else { return everConnected ? "Phone stopped sending" : "Waiting for a phone\u{2026}" }
+        guard sending else { return everConnected ? "Phone stopped sending" : "Waiting for a phone\u{2026}" }
+        var parts = [phone.device]
+        if phone.width > 0, phone.height > 0 { parts.append("\(phone.width)\u{00D7}\(phone.height)") }
+        if phone.fps > 0 { parts.append("\(phone.fps) fps") }
+        return "Connected: " + parts.joined(separator: " \u{00B7} ")
+    }
+}
+
+/// R39.1, R39.3: when the phone server listens, and what the camera cards may do with a phone. Pure.
+enum WifiCamRules {
+    /// The server listens while the phone is the saved second camera (a dropped phone can come back), while the
+    /// pairing sheet is open, and while a phone is connected (its card stays until it is disconnected).
+    static func shouldListen(saved: String, pairing: Bool, phoneConnected: Bool) -> Bool {
+        saved == Camera2Rules.wifiPhoneUID || pairing || phoneConnected
+    }
+
+    /// A phone is a second camera only: the Stage films the main camera from a capture device on this Mac.
+    static func canBeMainCamera(_ id: String) -> Bool { id != Camera2Rules.wifiPhoneUID }
+
+    /// R39.1: the one line when the phone was the second camera and went away mid-meeting or mid-take.
+    static func lostLine(name: String) -> String { "\(name) disconnected. The second camera is off until it connects again." }
+}

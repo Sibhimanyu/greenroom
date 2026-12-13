@@ -88,6 +88,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ShortcutRuntime.shared.start()
             // The menu bar icon: AppKit, not MenuBarExtra (Spaces). Held by itself.
             MenuBarStatusItem.install()
+            // R39: a saved "Phone over wifi" Camera 2 listens from launch, so the phone can connect beforehand.
+            DispatchQueue.main.async { MainActor.assumeIsolated { CoordinatorController.shared?.syncWifiCamera() } }
             #if DEBUG
             DebugTour.start()
             ZoomMarketplaceProbe.startIfRequested()

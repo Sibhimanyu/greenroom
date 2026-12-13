@@ -170,4 +170,11 @@ final class ShotEditorRulesTests: XCTestCase {
         XCTAssertTrue(R.newDraft(existingNames: []).id.hasPrefix("custom-"))
         XCTAssertTrue(R.newDraft(existingNames: []).boxes.isEmpty)
     }
+
+    // Spec: studio-recording R40.1
+    func testFollowTheSpeakerIsOfferedOnASecondCameraBoxOnly() {
+        XCTAssertTrue(ShotEditorRules.showsFollowSpeaker(.camera2))
+        XCTAssertFalse(ShotEditorRules.showsFollowSpeaker(.camera1))
+        XCTAssertFalse(ShotEditorRules.showsFollowSpeaker(.activeSpeaker))
+    }
 }

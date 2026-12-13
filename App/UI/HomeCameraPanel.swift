@@ -42,7 +42,7 @@ struct HomeCameraPanel: View {
     private var missingCamera2: String? {
         let id = coordinator.camera2UID
         guard !id.isEmpty, !coordinator.camera2Choices.contains(where: { $0.id == id }) else { return nil }
-        return LocalDeviceResolver.cameraName(uid: id) ?? "Saved camera"
+        return Camera2Rules.isWifiPhone(id) ? "Phone" : (LocalDeviceResolver.cameraName(uid: id) ?? "Saved camera")
     }
 
     private var missingArrangement: String? {

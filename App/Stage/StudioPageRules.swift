@@ -81,6 +81,8 @@ enum CameraCardRules {
     /// R38.2: "Use" on a free card.
     static func use(_ id: String, slots: CameraSlots) -> CameraUsePlan {
         if id == slots.main || id == slots.second { return .nothing }
+        // R39.1: a phone is a second camera only (the Stage films the main camera from a device on this Mac).
+        guard WifiCamRules.canBeMainCamera(id) else { return .becomeSecond }
         guard let main = slots.main else { return .becomeMain }
         guard let second = slots.second else { _ = main; return .becomeSecond }
         return .askReplace(main: main, second: second)
@@ -106,7 +108,9 @@ enum CameraCardRules {
     }
 
     /// R38.2: right-click "Make main" on the second camera: the two swap.
-    static func canMakeMain(_ id: String, slots: CameraSlots) -> Bool { id == slots.second && slots.main != nil }
+    static func canMakeMain(_ id: String, slots: CameraSlots) -> Bool {
+        id == slots.second && slots.main != nil && WifiCamRules.canBeMainCamera(id)
+    }
 
     static func makingMain(_ id: String, slots: CameraSlots) -> CameraSlots {
         guard canMakeMain(id, slots: slots) else { return slots }
@@ -116,7 +120,7 @@ enum CameraCardRules {
     /// R38.2: right-click "Stop using": the second camera is simply released; the main camera can be released only while
     /// there is a second camera to take over (one camera is always in use while any is connected).
     static func canStopUsing(_ id: String, slots: CameraSlots) -> Bool {
-        id == slots.second || (id == slots.main && slots.second != nil)
+        id == slots.second || (id == slots.main && slots.second.map(WifiCamRules.canBeMainCamera) == true)
     }
 
     static func stoppingUse(of id: String, slots: CameraSlots) -> CameraSlots {
@@ -124,6 +128,12 @@ enum CameraCardRules {
         if id == slots.second { return CameraSlots(main: slots.main, second: nil) }
         return CameraSlots(main: slots.second, second: nil)
     }
+
+    /// R39.3: the little card at the end of the Cameras row, and what it says.
+    static let addPhoneTitle = "Add a phone"
+    static let addPhoneHelp = "Use a phone on the same Wi-Fi as a second camera."
+    /// R39.1: right-click on a phone's card.
+    static let disconnectPhoneTitle = "Disconnect"
 
     /// R38.2: the popover's title and the two rows (the camera's name and its role).
     static func replaceTitle(newName: String) -> String { "Use \(newName) instead of\u{2026}" }

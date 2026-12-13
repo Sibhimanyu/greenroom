@@ -132,9 +132,13 @@ struct ShotBox: Codable, Equatable, Identifiable {
     var fit: ShotFit
     /// The person's name on a small plate at the box's foot.
     var nameChip = false
+    /// R40.1: on a second-camera box, the picture is cropped to the person on stage and follows them. nil (never
+    /// false) when off, so a saved look from before this option decodes and compares the same.
+    var followSpeaker: Bool?
+    var follows: Bool { followSpeaker == true }
 
     init(id: String = UUID().uuidString, role: ShotRole, rect: UnitRect, radius: Double = 0, border: Bool = false,
-         fit: ShotFit? = nil, nameChip: Bool = false) {
+         fit: ShotFit? = nil, nameChip: Bool = false, followSpeaker: Bool? = nil) {
         self.id = id
         self.role = role
         self.rect = rect
@@ -142,6 +146,7 @@ struct ShotBox: Codable, Equatable, Identifiable {
         self.border = border
         self.fit = fit ?? role.defaultFit
         self.nameChip = nameChip
+        self.followSpeaker = followSpeaker
     }
 
     /// The smallest a box may be, as a fraction of the canvas (about 115 x 65 px of the 1920 x 1080 program).
@@ -251,6 +256,8 @@ struct ShotLibrary: Equatable {
     }
 
     func design(_ id: String) -> ShotDesign? { all.first { $0.id == id } }
+    /// R40.1: some look has a second-camera box that follows the speaker.
+    var hasFollowingSecondCamera: Bool { all.contains { $0.boxes.contains { $0.role == .camera2 && $0.follows } } }
 
     /// R33.2: this built-in has an edited copy ("Reset to default" undoes it).
     func isEdited(_ id: String) -> Bool { ShotBuiltIns.isBuiltIn(id) && saved.contains { $0.id == id } }
@@ -367,6 +374,8 @@ struct ResolvedBox: Equatable {
     let border: Bool
     let fit: ShotFit
     let nameChip: Bool
+    /// R40.1: a second-camera box that follows the speaker.
+    var followsSpeaker = false
 }
 
 struct ResolvedShot: Equatable {
@@ -391,7 +400,8 @@ enum ShotDesignRules {
             let rect = CGRect(x: box.rect.x * program.width, y: box.rect.y * program.height,
                               width: box.rect.w * program.width, height: box.rect.h * program.height)
             out.append(ResolvedBox(id: box.id, role: box.role, sources: sources, rect: rect, radius: box.radius,
-                                   border: box.border, fit: box.fit, nameChip: box.nameChip))
+                                   border: box.border, fit: box.fit, nameChip: box.nameChip,
+                                   followsSpeaker: box.role == .camera2 && box.follows))
         }
         var fellBack = false
         if !out.contains(where: { !$0.role.isOverlay }) {

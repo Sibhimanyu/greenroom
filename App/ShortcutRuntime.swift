@@ -152,7 +152,7 @@ final class ShortcutRuntime {
                 controls.toggleChat()
             case .toggleNotes:
                 guard SessionNotes.sessionIsLive(c) else { return }
-                SessionNotes.shared.toggle()
+                if let controls = c.meetingControls { controls.toggleNotes() } else { SessionNotes.shared.toggle() }
             case .showMeetingWindow:
                 c.openMeetingWindow() // custom-UI meetings only; guards itself
             case .toggleMeetingBar:

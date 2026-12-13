@@ -192,6 +192,8 @@ enum MeetingWindowLayout {
         var body: CGRect
         var divider: CGRect
         var close: CGRect
+        /// Pop out, left of Close.
+        var popOut: CGRect
         var title: CGRect
     }
 
@@ -201,8 +203,9 @@ enum MeetingWindowLayout {
             body: CGRect(x: 0, y: 0, width: width, height: max(0, height - head)),
             divider: CGRect(x: 0, y: 0, width: 1, height: height),
             close: CGRect(x: width - 36, y: height - head + 10, width: 24, height: 24),
+            popOut: CGRect(x: width - 64, y: height - head + 10, width: 24, height: 24),
             title: CGRect(x: 16, y: height - head + (head - titleSize.height) / 2,
-                          width: min(titleSize.width, max(0, width - 64)), height: titleSize.height))
+                          width: min(titleSize.width, max(0, width - 92)), height: titleSize.height))
     }
 
     /// The needs block and Cues take what they want, up to 45% of the body.

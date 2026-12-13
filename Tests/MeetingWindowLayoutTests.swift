@@ -190,9 +190,10 @@ final class MeetingWindowLayoutTests: XCTestCase {
         XCTAssertEqual(parts.body, rect(0, 0, 320, 556))
         XCTAssertEqual(parts.divider, rect(0, 0, 1, 600))
         XCTAssertEqual(parts.close, rect(284, 566, 24, 24))
+        XCTAssertEqual(parts.popOut, rect(256, 566, 24, 24), "side-panels R3: Pop out sits left of Close")
         XCTAssertEqual(parts.title, rect(16, 569.5, 100, 17))
         let wide = L.sidePanelParts(size: CGSize(width: 320, height: 600), titleSize: CGSize(width: 400, height: 17))
-        XCTAssertEqual(wide.title.width, 256)
+        XCTAssertEqual(wide.title.width, 228)
         let thin = L.sidePanelParts(size: CGSize(width: 40, height: 600), titleSize: CGSize(width: 100, height: 17))
         XCTAssertEqual(thin.title.width, 0)
     }

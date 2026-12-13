@@ -61,6 +61,8 @@ final class RecordingPanelController {
     private var visibleTiles: Set<String> = []
     /// The side panel is showing in the Meeting window (MeetingControlsModel.sidePanel == .shots).
     private(set) var sideOpen = false
+    /// The Studio is popped out into a window of its own (side-panels R4); it takes the side panel's keys.
+    private(set) var poppedOpen = false
     private var feeding = false
     private var sink: StagePreviewSink?
     private weak var sinkProgram: ProgramCompositor?
@@ -83,6 +85,8 @@ final class RecordingPanelController {
     /// The shortcut: the host the live surface uses (R14.6). `takeKey` is false for the
     /// hotkey, which must not take the keyboard from whatever is in front.
     func toggle(takeKey: Bool = true) {
+        // Popped out: its window comes forward, never a second copy (side-panels R5).
+        if poppedOpen { PoppedPanels.shared.bringForward(.shots); return }
         apply(RecordingPanelRules.toggle(surfaceIsWindow: surfaceIsWindow, sideOpen: sideOpen, floatingOpen: isOpen),
               takeKey: takeKey)
     }
@@ -90,28 +94,38 @@ final class RecordingPanelController {
     /// The Bar's Share menu item: always the floating panel (the Bar is the surface), and a
     /// second choice closes it.
     func toggleFloating(takeKey: Bool = true) {
+        if poppedOpen { PoppedPanels.shared.bringForward(.shots); return }
         if isOpen { close() } else { show(takeKey: takeKey) }
     }
 
     /// The Meeting toolbar's Studio cell.
     func toggleSide() {
         guard let controls = meetingControls else { return }
+        if controls.bringPoppedForward(.shots) { return }
         controls.sidePanel = controls.sidePanel == .shots ? nil : .shots
         controls.refresh()
     }
 
     /// The live surface changed: an open panel follows it to the other host.
     func surfaceChanged() {
+        if poppedOpen { return } // its own window follows no surface
         guard let surface = MeetingSurfaceOwner.model.surface else { return }
         apply(RecordingPanelRules.surfaceChanged(surfaceIsWindow: surface == .window, sideOpen: sideOpen, floatingOpen: isOpen),
               takeKey: false)
     }
 
-    /// `MeetingControlsModel.sidePanel` changed.
-    func sidePanelChanged(isShots: Bool) {
-        guard isShots != sideOpen else { return }
-        sideOpen = isShots
-        if isShots { startFeeding(); installSideKeys() } else { removeSideKeys(); if !isOpen { stopFeeding() } }
+    /// `MeetingControlsModel.sidePanel` or the popped-out windows changed: the panel is hosted in the side
+    /// column, in its own window, or neither. Either keeps the preview feed and the shot keys running.
+    func hostsChanged() {
+        let side = meetingControls?.sidePanel == .shots
+        let popped = PoppedPanels.shared.isOpen(.shots)
+        guard side != sideOpen || popped != poppedOpen else { return }
+        let wasInWindow = sideOpen || poppedOpen
+        sideOpen = side
+        poppedOpen = popped
+        let inWindow = side || popped
+        if inWindow == wasInWindow { return }
+        if inWindow { startFeeding(); installSideKeys() } else { removeSideKeys(); if !isOpen { stopFeeding() } }
     }
 
     /// R30.3: the side panel shows the same key badges as the floating one (1 to 9, S, Return, Delete), so it takes
@@ -131,8 +145,11 @@ final class RecordingPanelController {
 
     private func handleSideKey(_ event: NSEvent) -> Bool {
         let window = ParticipantGridWindowController.meetingWindow
+        let poppedWindow = PoppedPanels.shared.window(for: .shots)
         let editing = event.window?.firstResponder is NSText   // a field's editor (Chat, a filter word) is an NSText
-        guard RecordingPanelRules.sidePanelTakesKeys(sideOpen: sideOpen, meetingWindowIsKey: window != nil && event.window === window,
+        // The Meeting window with the Studio in its column, or the Studio's own window: the same keys (side-panels R4).
+        let keyHere = (sideOpen && window != nil && event.window === window) || (poppedWindow != nil && event.window === poppedWindow)
+        guard RecordingPanelRules.sidePanelTakesKeys(sideOpen: sideOpen || poppedOpen, meetingWindowIsKey: keyHere,
                                                     textFieldFocused: editing) else { return false }
         let chord = !event.modifierFlags.intersection([.command, .control, .option]).isEmpty
         guard let key = RecordingPanelRules.panelKey(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode,
@@ -182,7 +199,7 @@ final class RecordingPanelController {
 
     func close() {
         panel?.orderOut(nil)
-        if !sideOpen { stopFeeding() }
+        if !sideOpen && !poppedOpen { stopFeeding() }
     }
 
     // MARK: Feeding (either host)

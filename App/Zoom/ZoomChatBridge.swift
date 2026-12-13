@@ -110,8 +110,20 @@ struct ChatMessage: Identifiable {
     var avatarColor: SwiftUI.Color { AvatarStyle.color(for: senderName) }
 }
 
+/// What is being typed in the chat composer, kept apart from the view so it survives the chat moving
+/// between the side panel, a popped-out window and the Bar's chat (side-panels R4).
+@MainActor
+final class ChatComposerState: ObservableObject {
+    @Published var draft = ""
+    @Published var replyingTo: ChatMessage?
+    func clear() { draft = ""; replyingTo = nil }
+}
+
 @MainActor
 final class ZoomChatBridge: NSObject, ObservableObject {
+
+    /// The composer's text and the message being answered; shared by every view of this chat.
+    let composer = ChatComposerState()
 
     @Published private(set) var messages: [ChatMessage] = []
     /// Set while a file is on its way out, so the composer can show it.
@@ -154,6 +166,7 @@ final class ZoomChatBridge: NSObject, ObservableObject {
         Task { @MainActor in ParticipantAvatarStore.shared.reset() }
         pendingReceivers.removeAll()
         lastError = nil
+        composer.clear()
     }
 
     // MARK: Sending

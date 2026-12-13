@@ -351,6 +351,20 @@ final class ShotTileRulesTests: XCTestCase {
         XCTAssertEqual(R.labelMaxWidth(tileWidth: 140, widthFraction: nil), 132)
     }
 
+    // Spec: studio-recording R32.4
+    func testTheCameraNameChipHasRoomBeyondTheSmallCameraAndStaysInTheTile() {
+        let tile = CGSize(width: 140, height: 79)
+        for corner in [Corner.topLeft, .topRight, .bottomLeft, .bottomRight] {
+            let camera = R.cornerCamera(in: tile, corner: corner, widthFraction: 0.25)
+            let chip = R.cameraChip(camera: camera, tile: tile)
+            XCTAssertGreaterThan(chip.maxWidth, camera.width - 4, "a short name must fit whole: \(corner)")
+            let left = chip.trailing ? camera.maxX - 2 - chip.maxWidth : camera.minX + 2
+            XCTAssertGreaterThanOrEqual(left, 0)
+            XCTAssertLessThanOrEqual(left + chip.maxWidth, tile.width)
+            XCTAssertEqual(chip.trailing, corner == .topRight || corner == .bottomRight)
+        }
+    }
+
     // Spec: studio-recording R32.3
     func testAShareTileKnowsWhoseFaceIsInTheCorner() {
         let t = tiles(sharer: .some(10))

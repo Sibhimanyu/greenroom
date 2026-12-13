@@ -69,7 +69,14 @@ enum PeoplePopOutController {
     /// the bar's one-second tick fills it straight from Zoom, so the waiting
     /// room can be answered from here (it was empty, 2026-11-16).
     static func feedWithoutWindow(client: ZoomMeetingSDKClient, controls: MeetingControlsModel) {
-        guard let view, !ParticipantGridWindowController.isOpen else { return }
+        guard !ParticipantGridWindowController.isOpen else { return }
+        // The Bar's pop-out and the popped-out Participants window (side-panels R4) take the same list.
+        for target in [view, PoppedPanels.shared.peopleView].compactMap({ $0 }) {
+            feed(target, client: client, controls: controls)
+        }
+    }
+
+    private static func feed(_ view: MeetingPeopleView, client: ZoomMeetingSDKClient, controls: MeetingControlsModel) {
         let roster = client.meetingRoster()
         let myID = roster.first(where: \.isMyself)?.id
         let viewer = ParticipantActionRunner.viewer(me: roster.first(where: \.isMyself), client: client)

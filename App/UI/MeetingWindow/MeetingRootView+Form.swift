@@ -85,9 +85,17 @@ extension MeetingRootView {
             .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
         sidePanelClose.contentTintColor = MeetingTheme.secondaryTextNS
         sidePanelClose.toolTip = "Close panel"
+        sidePanelClose.setAccessibilityLabel("Close panel")
+        sidePanelPopOut.imagePosition = .imageOnly
+        sidePanelPopOut.image = NSImage(systemSymbolName: "rectangle.portrait.and.arrow.right",
+                                        accessibilityDescription: SidePanelRules.popOutLabel)?
+            .withSymbolConfiguration(.init(pointSize: 11, weight: .medium))
+        sidePanelPopOut.contentTintColor = MeetingTheme.secondaryTextNS
+        sidePanelPopOut.toolTip = SidePanelRules.popOutLabel
+        sidePanelPopOut.setAccessibilityLabel(SidePanelRules.popOutLabel)
         sidePanelCount.font = .systemFont(ofSize: 12)
         sidePanelCount.textColor = MeetingTheme.secondaryTextNS
-        for view in [sidePanelDivider, sidePanelTitle, sidePanelCount, inviteButton, sidePanelClose, queueScroll, peopleView] as [NSView] {
+        for view in [sidePanelDivider, sidePanelTitle, sidePanelCount, inviteButton, sidePanelClose, sidePanelPopOut, queueScroll, peopleView] as [NSView] {
             sidePanelHost.addSubview(view)
         }
         peopleView.onSelect = { [weak self] id in

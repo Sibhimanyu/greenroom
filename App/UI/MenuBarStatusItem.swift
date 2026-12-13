@@ -152,7 +152,7 @@ final class MenuBarStatusItem: NSObject {
         s.isPaused = coordinator.isRecordingPaused
         s.isSavingRecording = coordinator.isSavingRecording
         s.recordingElapsed = coordinator.recordingElapsed()
-        s.notesShown = notes.effectiveEnabled
+        s.notesShown = notes.effectiveEnabled || notes.inPanel
         s.layoutToolsAvailable = coordinator.layoutToolsAvailable
         s.speakerTileHidden = coordinator.speakerTileQuickHidden
         s.canToggleSpeakerTile = coordinator.canToggleMeeting
@@ -326,7 +326,7 @@ final class MenuBarStatusItem: NSObject {
         case .quit: NSApp.terminate(nil)
         case .toggleRecording: coordinator.toggleRecording()
         case .togglePause: coordinator.togglePauseRecording()
-        case .toggleNotes: notes.toggle()
+        case .toggleNotes: if let controls = coordinator.meetingControls { controls.toggleNotes() } else { notes.toggle() }
         case .snapBack: coordinator.snapWindowsBack()
         case .toggleSpeakerTile: coordinator.toggleSpeakerTile()
         case .toggleDrawing: coordinator.toggleDrawing()

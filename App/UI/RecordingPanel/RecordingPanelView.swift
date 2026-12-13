@@ -112,7 +112,9 @@ struct RecordingPanelView: View {
     private static let gap: CGFloat = 8
     /// What the side panel's column gives the content: its width less the padding both sides.
     static let sideContentWidth: CGFloat = MeetingTheme.sidePanelWidth - 2 * pad
-    private var contentWidth: CGFloat { (style == .side ? Self.sideContentWidth : Self.width - 2 * Self.pad) }
+    /// The side style's column width: the Meeting window's, or the popped-out window's own (side-panels R4).
+    var sideWidth: CGFloat = MeetingTheme.sidePanelWidth
+    private var contentWidth: CGFloat { (style == .side ? sideWidth - 2 * Self.pad : Self.width - 2 * Self.pad) }
     private var side: Bool { style == .side }
     private typealias R = RecordingPanelRules
 
@@ -630,13 +632,16 @@ struct ShotTileFace: View {
             if let camera = tile.cornerCamera, let name = tile.cameraName {
                 let r = ShotTileRules.cornerCamera(in: CGSize(width: width, height: height), corner: camera.corner,
                                                    widthFraction: camera.widthFraction)
-                Text(name).font(.system(size: large ? 9 : 7, weight: .semibold)).lineLimit(1)
+                let chip = ShotTileRules.cameraChip(camera: r, tile: CGSize(width: width, height: height))
+                Text(name).font(.system(size: large ? 9 : 7, weight: .semibold))
+                    .lineLimit(1).truncationMode(.tail)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 3).padding(.vertical, 1)
-                    .frame(maxWidth: r.width - 4, alignment: .leading)
                     .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 3, style: .continuous))
-                    .offset(x: r.minX + 2, y: r.maxY - (large ? 16 : 12))
-                    .allowsHitTesting(false)
+                    .frame(maxWidth: chip.maxWidth, alignment: chip.trailing ? .trailing : .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(name)
+                    .offset(x: chip.trailing ? r.maxX - 2 - chip.maxWidth : r.minX + 2, y: r.maxY - (large ? 16 : 12))
             }
         }
         .overlay(alignment: .topLeading) {

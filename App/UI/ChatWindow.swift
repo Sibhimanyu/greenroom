@@ -35,13 +35,26 @@ struct ChatWindowView: View {
     @Environment(\.controlActiveState) private var activeState
 
     @Environment(\.colorScheme) private var colorScheme
-    @State private var draft = ""
-    @State private var replyingTo: ChatMessage?
+    @ObservedObject private var typing: ChatComposerState
     @State private var dropTargeted = false
     /// Index of the first message that arrived while the window was not the
     /// key window. The chat usually sits in a side column while the teacher
     /// works in Chrome, so "what did I miss" is the normal question.
     @State private var firstUnreadID: String?
+
+    init(chat: ZoomChatBridge) {
+        self.chat = chat
+        _typing = ObservedObject(wrappedValue: chat.composer)
+    }
+
+    private var draft: String {
+        get { typing.draft }
+        nonmutating set { typing.draft = newValue }
+    }
+    private var replyingTo: ChatMessage? {
+        get { typing.replyingTo }
+        nonmutating set { typing.replyingTo = newValue }
+    }
 
     var body: some View {
         content
@@ -120,6 +133,11 @@ struct ChatWindowView: View {
                     }
                     .padding(.vertical, 10)
                     .padding(.horizontal, 12)
+                }
+                // A chat that opens (or moves into a window of its own) starts at the newest message.
+                .onAppear {
+                    guard let last = chat.messages.last else { return }
+                    proxy.scrollTo(last.id, anchor: .bottom)
                 }
                 .onChange(of: chat.messages.count) { _ in
                     guard let last = chat.messages.last else { return }
@@ -200,7 +218,7 @@ struct ChatWindowView: View {
                       : "File sharing is switched off for this meeting")
                 .accessibilityLabel("Share a file")
 
-                ChatMessageField(text: $draft,
+                ChatMessageField(text: $typing.draft,
                                  placeholder: ChatGrouping.placeholder(privateTo: privateRecipient?.name,
                                                                        replying: replyingTo != nil),
                                  onSend: send,

@@ -60,6 +60,18 @@ final class SessionNotes: ObservableObject {
     /// Flips the effective state into the override.
     func toggle() { manualOverride = !effectiveEnabled }
 
+    /// Notes is open as a panel of the Meeting window (its side column or a window of its own,
+    /// side-panels R10). The same notes, so the floating bar steps away; closing the panel leaves
+    /// Notes closed rather than bringing the bar back.
+    @Published private(set) var inPanel = false
+
+    func setInPanel(_ on: Bool) {
+        guard on != inPanel else { return }
+        inPanel = on
+        if on { manualOverride = false }
+        update()
+    }
+
     /// A session is under way: a Zoom class, a live stage, a recording, or a
     /// Record-mode session (live from "Ready to record", before Record).
     static func sessionIsLive(_ c: CoordinatorController) -> Bool {
@@ -122,12 +134,18 @@ final class SessionNotes: ObservableObject {
     func update() {
         let live = liveFolder
         if live == nil {
-            // The session ended: the setting is the default again.
-            if wasLive { wasLive = false; manualOverride = nil }
+            // The session ended: the setting is the default again, and a Notes panel is closed once
+            // close() below has written the draft (side-panels R8).
+            if wasLive {
+                wasLive = false
+                manualOverride = nil
+                inPanel = false
+                PoppedPanels.shared.close(.notes)
+            }
         } else {
             wasLive = true
         }
-        guard effectiveEnabled, let live else { close(); return }
+        guard effectiveEnabled || inPanel, let live else { close(); return }
         if live != folder {
             // A new session. Pick up anything already written, so turning
             // the switch off and on mid-class does not lose the count.
@@ -136,7 +154,8 @@ final class SessionNotes: ObservableObject {
             notes = ScreenroomNotesFile.load(in: live)
             clearDraft()
         }
-        show()
+        startTicker()
+        if SidePanelRules.notesBarShows(wanted: effectiveEnabled, inPanel: inPanel) { show() } else { panel?.orderOut(nil) }
     }
 
     // MARK: Timing
@@ -218,6 +237,14 @@ final class SessionNotes: ObservableObject {
 
     static let barSize = NSSize(width: 520, height: 64)
 
+    /// The clock beside the field moves while the bar or the panel is up.
+    private func startTicker() {
+        guard ticker == nil else { return }
+        ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.now = Date() }
+        }
+    }
+
     private func show() {
         if panel == nil { panel = makePanel() }
         guard let panel, !panel.isVisible else { return }
@@ -227,10 +254,6 @@ final class SessionNotes: ObservableObject {
         // Once, at the start of the session. orderFrontRegardless puts it up
         // without activating the app or taking key - see the file note.
         panel.orderFrontRegardless()
-        ticker?.invalidate()
-        ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.now = Date() }
-        }
     }
 
     /// The control bar has just been moved, collapsed or expanded. If it has
@@ -450,5 +473,71 @@ private struct NotesBarDragSurface: NSViewRepresentable {
             dragging = false
             SessionNotes.shared.dropped(window)
         }
+    }
+}
+
+// MARK: - The Notes panel
+
+/// Notes as a panel of the Meeting window: the side column's body and the popped-out window's. The
+/// same notes as the floating bar (a note is stamped at its first keystroke, Return saves), with this
+/// session's notes listed below, newest first.
+struct SessionNotesPanelView: View {
+    @ObservedObject var notes: SessionNotes
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(notes.stampLabel)
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .monospacedDigit()
+                        .foregroundStyle(notes.draft.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.text))
+                        .help(notes.timingRecording
+                              ? "Where this note lands in the recording. It is stamped at your first keystroke."
+                              : "Not recording, so this note is timed from the start of the session.")
+                    TextField("Type a note, Return to save", text: $notes.draft)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 14))
+                        .focused($focused)
+                        .onSubmit { notes.commit() }
+                        .onExitCommand { notes.draft = "" }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Text(notes.timingRecording ? "Timed to the recording" : "Timed from the start of the session")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            .padding(12)
+            Divider()
+            if notes.notes.isEmpty {
+                Text("No notes yet. Type one above; it saves with this session.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(notes.notes.reversed()) { note in
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text(ScreenroomAnalysisPane.stamp(note.atMs))
+                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                Text(note.text)
+                                    .font(.system(size: 13))
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                    .padding(12)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onAppear { focused = true }
     }
 }

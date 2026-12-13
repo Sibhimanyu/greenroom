@@ -33,6 +33,7 @@ final class CoordinatorController: ObservableObject {
         for viewer in preview.viewers { stopShapePreview(for: viewer) }
         ChatWindowController.close()
         PeoplePopOutController.close()
+        PoppedPanels.shared.closeForMeetingEnd()
         customUIGridTask?.cancel()
         customUIGridTask = nil
         MeetingControlBarController.close()
@@ -2158,6 +2159,7 @@ final class CoordinatorController: ObservableObject {
         meetingControls?.stop()
         meetingControls = nil
         PeoplePopOutController.close()
+        PoppedPanels.shared.closeForMeetingEnd()
         if ChatWindowController.isOpen {
             ChatWindowController.close()
         }
@@ -2848,6 +2850,7 @@ final class CoordinatorController: ObservableObject {
             meetingControls?.stop()
             meetingControls = nil
             PeoplePopOutController.close()
+            PoppedPanels.shared.closeForMeetingEnd()
             if ChatWindowController.isOpen {
                 ChatWindowController.close()
                 log("Left the meeting chat.")

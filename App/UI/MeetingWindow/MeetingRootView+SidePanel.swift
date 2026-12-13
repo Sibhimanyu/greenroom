@@ -70,16 +70,13 @@ extension MeetingRootView {
             sidePanelHost.addSubview(sidePanelDivider, positioned: .above, relativeTo: nil)
         }
         // Zoom's panel headers: "Participants (N)" and "Chat".
-        switch panel {
-        case .chat: sidePanelTitle.stringValue = "Chat"
-        case .people: sidePanelTitle.stringValue = "Participants (\(roster.count + 1))"
-        case .shots: sidePanelTitle.stringValue = "Studio"
-        }
+        sidePanelTitle.stringValue = SidePanelRules.title(panel, people: roster.count + 1)
         sidePanelTitle.sizeToFit()
         let parts = MeetingWindowLayout.sidePanelParts(size: sidePanelHost.bounds.size, titleSize: sidePanelTitle.frame.size)
         sidePanelDivider.frame = parts.divider
         sidePanelTitle.frame = parts.title
         sidePanelClose.frame = parts.close
+        sidePanelPopOut.frame = parts.popOut
         // The count and Invite moved into the Participants panel itself (its
         // footer), as Zoom has them.
         sidePanelCount.isHidden = true
@@ -96,6 +93,7 @@ extension MeetingRootView {
             chatHost?.isHidden = false
             chatHost?.frame = body
             shotsHost?.isHidden = true
+            notesHost?.isHidden = true
             queueScroll.isHidden = true
             peopleView.isHidden = true
         case .shots:
@@ -110,11 +108,26 @@ extension MeetingRootView {
             shotsHost?.isHidden = false
             shotsHost?.frame = body
             chatHost?.isHidden = true
+            notesHost?.isHidden = true
+            queueScroll.isHidden = true
+            peopleView.isHidden = true
+        case .notes:
+            // Notes in the window's column (side-panels R1, R10): the same notes as the floating bar.
+            if notesHost == nil {
+                let host = FirstMouseHostingView(rootView: SessionNotesPanelView(notes: SessionNotes.shared).tint(Brand.green))
+                sidePanelHost.addSubview(host)
+                notesHost = host
+            }
+            notesHost?.isHidden = false
+            notesHost?.frame = body
+            chatHost?.isHidden = true
+            shotsHost?.isHidden = true
             queueScroll.isHidden = true
             peopleView.isHidden = true
         case .people:
             chatHost?.isHidden = true
             shotsHost?.isHidden = true
+            notesHost?.isHidden = true
             peopleView.isHidden = false
             // The needs block and Cues sit at the top, taking what they want up
             // to under half the panel and scrolling inside that; the roster has

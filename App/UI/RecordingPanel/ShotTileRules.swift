@@ -214,6 +214,20 @@ enum ShotTileRules {
         return max(0, tileWidth - 8 - cameraSpan - 4)
     }
 
+    /// The name chip on the corner camera (R32.3): sized by its own text, not by the camera's small
+    /// rectangle, so a short name fits whole and a long one truncates. It hangs from the camera's edge that
+    /// faces the tile's middle, so it stays inside the tile; `trailing` is the right-hand corners.
+    struct CameraChip: Equatable {
+        var maxWidth: CGFloat
+        var trailing: Bool
+    }
+
+    static func cameraChip(camera: CGRect, tile: CGSize) -> CameraChip {
+        let trailing = camera.midX > tile.width / 2
+        let room = trailing ? camera.maxX - 2 - 2 : tile.width - camera.minX - 2 - 2
+        return CameraChip(maxWidth: max(camera.width - 4, room), trailing: trailing)
+    }
+
     // MARK: Someone starts sharing (R20.8)
 
     struct Banner: Equatable {

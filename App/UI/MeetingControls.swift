@@ -20,9 +20,6 @@ import Combine
 
 // MARK: - State
 
-/// Which panel the meeting window's right column shows. One at a time.
-enum MeetingSidePanel: Equatable { case chat, people, shots }
-
 /// What the controls show. The SDK has no change callbacks for your own mic and
 /// camera, so they are polled once a second, as the participant panel does.
 @MainActor
@@ -60,8 +57,16 @@ final class MeetingControlsModel: ObservableObject {
     /// the window it opens a panel in cannot disagree about which is showing.
     /// `.shots` is the recording panel (studio-recording R14.6); the controller feeds it while it shows.
     @Published var sidePanel: MeetingSidePanel? {
-        didSet { RecordingPanelController.shared.sidePanelChanged(isShots: sidePanel == .shots) }
+        didSet {
+            RecordingPanelController.shared.hostsChanged()
+            syncNotesPanel()
+        }
     }
+    /// Panels in windows of their own (side-panels R4); `PoppedPanels` owns the windows.
+    @Published private(set) var poppedOut: Set<MeetingSidePanel> = []
+    /// What the side column showed when the Meeting window closed, to come back with it (R7).
+    private var rememberedSide: MeetingSidePanel?
+    private var poppedSub: AnyCancellable?
     /// Drives the two clocks; the views redraw on it.
     @Published private(set) var now = Date()
 
@@ -81,6 +86,14 @@ final class MeetingControlsModel: ObservableObject {
 
     init(coordinator: CoordinatorController) {
         self.coordinator = coordinator
+        poppedOut = PoppedPanels.shared.open
+        poppedSub = PoppedPanels.shared.$open.dropFirst().sink { [weak self] open in
+            // Published fires before the value lands; take it as given, and tell the rest next turn.
+            self?.poppedOut = open
+            self?.syncNotesPanel()
+            RecordingPanelController.shared.hostsChanged()
+            Task { @MainActor in self?.refresh() }
+        }
         chatSub = coordinator.zoomChatBridge.$messages.sink { [weak self] _ in
             // Published fires before the value lands; read it next turn.
             Task { @MainActor in self?.refresh() }
@@ -175,18 +188,25 @@ final class MeetingControlsModel: ObservableObject {
                 cannotShare = client.cannotShareReason()
             }
             raisedHands = client.meetingRoster().filter { $0.isRaisingHand && !$0.isMyself }.count
-            if PeoplePopOutController.isOpen { PeoplePopOutController.feedWithoutWindow(client: client, controls: self) }
+            if PeoplePopOutController.isOpen || PoppedPanels.shared.isOpen(.people) { PeoplePopOutController.feedWithoutWindow(client: client, controls: self) }
             // Device lists are not worth asking for every second.
             if ticks % 5 == 1 { refreshDevices() }
             // Stale reactions clear themselves from the ledger.
             client.roomEvents.pruneReactions(present: Set(client.participantUserIDs(excludingSelf: false)))
         }
+        let windowWasOpen = meetingWindowOpen
         meetingWindowOpen = coordinator.meetingWindowOpen
-        if !meetingWindowOpen, sidePanel != nil { sidePanel = nil }
+        // The window closing hands the controls to the Bar: the side column goes, and comes back with the
+        // window (R7). Popped-out windows stay where they are.
+        if !meetingWindowOpen, sidePanel != nil {
+            apply(SidePanelRules.windowClosed(from: panelsNow))
+        } else if meetingWindowOpen, !windowWasOpen {
+            apply(SidePanelRules.windowReopened(from: panelsNow))
+        }
         // A chat panel in a hidden window is not an open chat: the bar would
         // offer "Close Chat" for something nobody can see.
         chatOpen = (sidePanel == .chat && ParticipantGridWindowController.meetingWindowIsShowing)
-            || ChatWindowController.isOpen
+            || ChatWindowController.isOpen || poppedOut.contains(.chat)
         let incoming = coordinator.zoomChatBridge.messages.filter { !$0.isOutgoing }.count
         if chatOpen { seenIncoming = incoming }
         unread = max(0, incoming - seenIncoming)
@@ -378,6 +398,69 @@ final class MeetingControlsModel: ObservableObject {
     func muteAll() { act("Muted everyone", code: "mute_all") { $0.muteEveryone() } }
     func askAllToUnmute() { act("Asked everyone to unmute", code: "ask_unmute_all") { $0.askEveryoneToUnmute() } }
 
+    // MARK: Where the panels are (side-panels)
+
+    /// Every panel's place now, for the rules.
+    var panelsNow: SidePanelRules.Where {
+        var floating: Set<MeetingSidePanel> = []
+        if ChatWindowController.isOpen { floating.insert(.chat) }
+        if PeoplePopOutController.isOpen { floating.insert(.people) }
+        if RecordingPanelController.shared.isOpen { floating.insert(.shots) }
+        if SidePanelRules.notesBarShows(wanted: SessionNotes.shared.effectiveEnabled, inPanel: SessionNotes.shared.inPanel) {
+            floating.insert(.notes)
+        }
+        return SidePanelRules.Where(side: sidePanel, poppedOut: poppedOut, floating: floating, remembered: rememberedSide)
+    }
+
+    private func apply(_ state: SidePanelRules.Where) {
+        rememberedSide = state.remembered
+        if sidePanel != state.side { sidePanel = state.side }
+    }
+
+    /// Notes is a panel of the Meeting window, so the floating notes bar steps away while it is one.
+    private func syncNotesPanel() {
+        SessionNotes.shared.setInPanel(sidePanel == .notes || poppedOut.contains(.notes))
+    }
+
+    /// A press on a panel's button when that panel is in a window of its own: the window comes forward
+    /// instead of a second copy opening (R5). True when it did.
+    func bringPoppedForward(_ panel: MeetingSidePanel) -> Bool {
+        guard poppedOut.contains(panel) else { return false }
+        PoppedPanels.shared.bringForward(panel)
+        return true
+    }
+
+    /// The side panel's Pop out button (R4): the panel moves to a window of its own. Its state is the
+    /// panel's own (chat draft, Studio selection, notes), so it carries over. The window opens before the
+    /// column closes, so Notes never sees a moment with no panel.
+    func popOut(_ panel: MeetingSidePanel) {
+        guard sidePanel == panel else { return }
+        PoppedPanels.shared.show(panel)
+        poppedOut = PoppedPanels.shared.open
+        sidePanel = nil
+        refresh()
+    }
+
+    /// "Back to the side" (R6): the panel takes the column, the Meeting window comes up if it is away.
+    func dock(_ panel: MeetingSidePanel) {
+        sidePanel = panel
+        PoppedPanels.shared.close(panel)
+        if !ParticipantGridWindowController.meetingWindowIsShowing { coordinator.openMeetingWindow() }
+        refresh()
+    }
+
+    /// Notes (R1, R2, R10): in the Meeting window it is the side panel; from the Bar, the floating bar.
+    func toggleNotes() {
+        let source: SidePanelRules.Source = ParticipantGridWindowController.meetingWindowIsShowing ? .meetingWindow : .bar
+        switch SidePanelRules.toggle(.notes, from: source, at: panelsNow) {
+        case .bringForward: PoppedPanels.shared.bringForward(.notes)
+        case .showSide: sidePanel = .notes
+        case .closeSide: sidePanel = nil
+        case .showFloating, .closeFloating: SessionNotes.shared.toggle()
+        }
+        refresh()
+    }
+
     /// With the meeting window open the chat is a panel in it (or the column
     /// window, in an arranged session); closed, it is a window of its own,
     /// opened on demand and then left alone: no layout, so no tiling pass ever
@@ -403,6 +486,7 @@ final class MeetingControlsModel: ObservableObject {
     }
 
     func toggleChat() {
+        if bringPoppedForward(.chat) { return }
         // The window must be SHOWING, not just open: collapsed into the bar it
         // is open but hidden, and the chat panel then opened inside a window
         // nobody could see. The bar's Chat button did nothing (owner, 2026-11-14).
@@ -425,6 +509,7 @@ final class MeetingControlsModel: ObservableObject {
     /// The roster panel in the meeting window; with no window up, it is the
     /// window that opens, People panel showing.
     func togglePeople() {
+        if bringPoppedForward(.people) { return }
         if coordinator.meetingWindowOpen {
             sidePanel = sidePanel == .people ? nil : .people
         } else {
@@ -440,6 +525,7 @@ final class MeetingControlsModel: ObservableObject {
     /// click closes it. With the window up on another desktop, it comes here,
     /// People open.
     func showPeople() {
+        if bringPoppedForward(.people) { return }
         if ParticipantGridWindowController.meetingWindowIsShowing {
             sidePanel = sidePanel == .people ? nil : .people
         } else if ParticipantGridWindowController.meetingWindowIsElsewhere {
@@ -459,7 +545,8 @@ final class MeetingControlsModel: ObservableObject {
     /// From a row in the People pop-out: the Meeting window, People panel open.
     func openPeopleInWindow() {
         PeoplePopOutController.close()
-        sidePanel = .people
+        // The list in a window of its own stays there; the Meeting window opens on the person.
+        if !poppedOut.contains(.people) { sidePanel = .people }
         coordinator.expandMeetingFromBar()
         refresh()
     }
@@ -559,8 +646,8 @@ struct MeetingToolbarView: View {
         s.isHost = model.isHost
         s.participants = model.participantCount
         s.waiting = model.waitingCount
-        s.peopleOpen = model.sidePanel == .people
-        s.chatOpen = model.sidePanel == .chat || (model.chatOpen && model.sidePanel == nil)
+        s.peopleOpen = model.sidePanel == .people || model.poppedOut.contains(.people)
+        s.chatOpen = model.sidePanel == .chat || model.poppedOut.contains(.chat) || (model.chatOpen && model.sidePanel == nil)
         s.unread = model.unread
         s.handRaised = model.handRaised
         s.sharing = model.sharing
@@ -570,10 +657,10 @@ struct MeetingToolbarView: View {
         s.recordCaption = coordinator.isRecording
             ? MeetingControlsModel.clock(seconds: { _ = model.now; return coordinator.recordingElapsed() ?? 0 }())
             : "Record"
-        s.notesOn = notes.effectiveEnabled
+        s.notesOn = model.sidePanel == .notes || model.poppedOut.contains(.notes)
         s.drawing = coordinator.isDrawing
         s.canDraw = coordinator.canDraw
-        s.shotsOpen = model.sidePanel == .shots
+        s.shotsOpen = model.sidePanel == .shots || model.poppedOut.contains(.shots)
         let overlay = coordinator.overlayIndicator
         s.overlayLine = overlay?.text
         s.overlayWaiting = overlay?.waiting ?? 0
@@ -599,7 +686,7 @@ struct MeetingToolbarView: View {
         a.toggleChat = model.toggleChat
         a.toggleRecording = { coordinator.toggleRecording() }
         a.togglePause = { coordinator.togglePauseRecording() }
-        a.toggleNotes = notes.toggle
+        a.toggleNotes = model.toggleNotes
         a.toggleDraw = { coordinator.toggleDrawing() }
         a.toggleShots = { RecordingPanelController.shared.toggleSide() }
         a.stopSharing = model.stopShare
@@ -977,7 +1064,7 @@ private struct MeetingControlBarView: View {
         s.drawing = coordinator.isDrawing
         s.canDraw = coordinator.canDraw
         s.chatOpen = model.chatOpen
-        s.notesOpen = notes.effectiveEnabled
+        s.notesOpen = notes.effectiveEnabled || notes.inPanel
         s.hasViews = MeetingViewPieces.enabled
         s.endName = coordinator.liveExitState.kind == .host ? LiveExitChoice.endMeetingForAll.title
                                                             : LiveExitChoice.leaveMeeting.title
@@ -1030,7 +1117,7 @@ private struct MeetingControlBarView: View {
                 },
             ]
         }
-        a.toggleNotes = { notes.toggle() }
+        a.toggleNotes = { model.toggleNotes() }
         a.viewsMenu = { model.viewsMenu() }
         a.collapse = { MeetingControlBarController.setCollapsed(true) }
         return a

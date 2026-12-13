@@ -225,7 +225,15 @@ final class MeetingRootView: NSView {
 
     lazy var sidePanelClose = MeetingBarButton { [weak self] in self?.controls?.sidePanel = nil }
 
+    /// Moves the open panel into a window of its own (side-panels R3, R4).
+    lazy var sidePanelPopOut = MeetingBarButton { [weak self] in
+        guard let self, let panel = self.controls?.sidePanel else { return }
+        self.controls?.popOut(panel)
+    }
+
     var chatHost: NSView?
+    /// Notes in the side column (hosted on first use).
+    var notesHost: NSView?
     /// The recording panel in the side column (hosted on first use).
     var shotsHost: NSView?
 
@@ -380,6 +388,7 @@ final class MeetingRootView: NSView {
         syncTiles()
         updateChromeText()
         if let popOut = PeoplePopOutController.view { feedPeople(popOut) }
+        if let popped = PoppedPanels.shared.peopleView { feedPeople(popped) }
         // Rebuilt ONLY when something the inspector actually shows has changed:
         // tearing buttons down on every tick of a one-second poll races the
         // accessibility tree and drops clicks that land mid-teardown.

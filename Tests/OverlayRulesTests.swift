@@ -84,8 +84,8 @@ final class OverlayRulesTests: XCTestCase {
     private func rx(_ id: String, _ who: String = "Ben", _ glyph: String = "\u{2764}\u{FE0F}", at t: TimeInterval) -> OverlayReaction {
         OverlayReaction(id: id, sender: who, glyph: glyph, arrival: t)
     }
-    private func feed(_ m: [OverlayMessage], _ r: [OverlayReaction] = [], now: TimeInterval, rows: Int = 5) -> [R.Row] {
-        R.feed(messages: m, reactions: r, now: now, maxRows: rows)
+    private func feed(_ m: [OverlayMessage], now: TimeInterval, rows: Int = 5) -> [R.Row] {
+        R.feed(messages: m, now: now, maxRows: rows)
     }
 
     // Spec: studio-recording R44.2
@@ -150,36 +150,69 @@ final class OverlayRulesTests: XCTestCase {
         XCTAssertEqual(R.maxRows(boxHeight: 40), R.minRows)
     }
 
-    // Spec: studio-recording R44.3
-    func testAReactionIsARowInTheSameColumnAndFadesLikeAComment() {
-        let rows = feed([msg("a", at: 0)], [rx("r1", "Priya", "\u{1F44F}", at: 1)], now: 2)
-        XCTAssertEqual(rows.map(\.id), ["a", "r1"], "arrival order, one column")
-        let r = rows.last!
-        XCTAssertTrue(r.isReaction); XCTAssertEqual(r.glyph, "\u{1F44F}"); XCTAssertEqual(r.sender, "Priya"); XCTAssertNil(r.text)
-        XCTAssertLessThan(rows[0].opacity, 1, "the older comment above it is fainter")
-        XCTAssertTrue(feed([], [rx("r1", at: 1)], now: 1 + R.reactionHold + R.rowFade).isEmpty)
+    // Spec: studio-recording R52.1
+    func testTheColumnHoldsChatsOnly() {
+        let rows = feed([msg("a", at: 0), msg("b", at: 1)], now: 2)
+        XCTAssertEqual(rows.map(\.id), ["a", "b"])
+        // The feed takes no reactions at all: a Row has no glyph and nothing collapses to "x3".
+        XCTAssertTrue(rows.allSatisfy { $0.text.hasPrefix("hello") })
     }
 
-    // Spec: studio-recording R44.3
-    func testTheSameReactionFromSeveralPeopleCollapsesToOneRow() {
-        let rs = [rx("r1", "Ana", at: 1), rx("r2", "Ben", at: 1.4), rx("r3", "Cy", at: 1.9)]
-        let rows = feed([], rs, now: 2.5)
-        XCTAssertEqual(rows.count, 1)
-        XCTAssertEqual(rows[0].count, 3)
-        XCTAssertEqual(rows[0].sender, "Ana and 2 others")
-        XCTAssertEqual(feed([], Array(rs.prefix(2)), now: 2.5)[0].sender, "Ana and 1 other")
-        XCTAssertEqual(feed([], rs, now: 1.2)[0].count, 1, "only those that have arrived")
-        // Different glyphs, or a later one, stay apart.
-        XCTAssertEqual(feed([], [rx("a", at: 1), rx("b", "Ben", "\u{1F44F}", at: 1.1)], now: 2.5).count, 2)
-        XCTAssertEqual(feed([], [rx("a", at: 1), rx("b", at: 1 + R.collapseWindow + 0.1)], now: 3).count, 2)
-        // A late joiner keeps the row up.
-        XCTAssertFalse(feed([], rs, now: 1.9 + R.reactionHold - 0.1).isEmpty)
+    // Spec: studio-recording R52.2
+    func testAReactionRisesSwaysGrowsAndFadesOverItsLife() {
+        let r = [rx("r1", at: 10)]
+        XCTAssertTrue(R.floaters(r, now: 9.9).isEmpty, "not yet")
+        XCTAssertEqual(R.floaters(r, now: 10).first!.opacity, 0, accuracy: 0.001, "fades in from nothing")
+        let early = R.floaters(r, now: 10.5).first!, mid = R.floaters(r, now: 11.8).first!, late = R.floaters(r, now: 13.2).first!
+        XCTAssertLessThan(early.rise, mid.rise); XCTAssertLessThan(mid.rise, late.rise)
+        XCTAssertGreaterThan(late.rise, 0.8, "near the top at the end")
+        XCTAssertEqual(early.opacity, 1, accuracy: 0.001); XCTAssertEqual(mid.opacity, 1, accuracy: 0.001)
+        XCTAssertLessThan(late.opacity, 0.5, "fading near the top")
+        XCTAssertLessThan(early.scale, late.scale, "grows slightly")
+        XCTAssertNotEqual(early.x, mid.x, "sways")
+        XCTAssertTrue(R.floaters(r, now: 10 + R.reactionLife + 0.01).isEmpty, "gone after its life")
+        XCTAssertTrue((2.5...4.5).contains(R.reactionLife))
+        for t in stride(from: 10.0, to: 13.6, by: 0.1) {
+            let f = R.floaters(r, now: t).first!
+            XCTAssertTrue((0...1).contains(f.x) && (0...1).contains(f.rise) && (0...1).contains(f.opacity), "at \(t)")
+        }
     }
 
-    // Spec: studio-recording R44.3, R44.6
-    func testReactionsJoinTheCommentsUnlessADesignHasAReactionsBox() {
-        XCTAssertTrue(R.reactionsJoinComments(designHasReactionsBox: false))
-        XCTAssertFalse(R.reactionsJoinComments(designHasReactionsBox: true))
+    // Spec: studio-recording R52.2
+    func testTheRandomnessIsTheSameEveryTimeAndSpreadsAcrossTheBand() {
+        let rs = (0..<8).map { rx("id-\($0)", at: Double($0) * 1.0) }
+        XCTAssertEqual(R.floaters(rs, now: 8), R.floaters(rs, now: 8), "stable for renders and tests")
+        XCTAssertEqual(R.stableHash("abc"), R.stableHash("abc"))
+        XCTAssertNotEqual(R.stableHash("abc"), R.stableHash("abd"))
+        // A reaction's place does not depend on what arrives after it.
+        let alone = R.floaters([rs[0]], now: 1.5).first!
+        XCTAssertEqual(R.floaters(rs, now: 1.5).first { $0.id == "id-0" }!, alone)
+        let xs = Set((0..<20).map { i in R.floaters([rx("k\(i)", at: 0)], now: 1.0).first!.x.rounded(toPlaces: 2) })
+        XCTAssertGreaterThan(xs.count, 6, "many different positions")
+    }
+
+    // Spec: studio-recording R52.3
+    func testAtMostTwelveAtOnceAndABurstStaysIndividualAndSpread() {
+        let burst = (0..<20).map { rx("b\($0)", "Ben", at: 5 + Double($0) * 0.05) }
+        let up = R.floaters(burst, now: 6.2)
+        XCTAssertEqual(up.count, R.maxReactions)
+        XCTAssertEqual(up.map(\.id), (8..<20).map { "b\($0)" }, "the newest twelve")
+        XCTAssertEqual(Set(up.map(\.id)).count, up.count, "each its own, nothing collapses")
+        // Four in the same instant take four different lanes (so four different places), not one pile.
+        let four = (0..<4).map { rx("z\($0)", at: 1) }
+        let at = R.floaters(four, now: 1.0 + 0.5)
+        XCTAssertEqual(Set(at.map { ($0.x * 10).rounded() }).count, 4, "spread")
+        // A lane is not reused within laneGap: three in a row 0.3 s apart are three places.
+        let row3 = (0..<3).map { rx("q\($0)", at: Double($0) * 0.3) }
+        XCTAssertEqual(Set(R.floaters(row3, now: 1.0).map { ($0.x * 10).rounded() }).count, 3)
+    }
+
+    // Spec: studio-recording R52.4
+    func testReactionsFloatOnTheRightBandOfTheRightSize() {
+        let m = R.Metrics.self
+        XCTAssertLessThanOrEqual(m.reactionBandWidth + 2 * m.margin, 1920 / 2, "only the right side; the chat column sits bottom-left")
+        XCTAssertGreaterThan(m.reactionBandWidth, 4 * m.reactionSize, "a lane is wider than a bubble (no overlap)")
+        XCTAssertGreaterThan(R.Metrics.reactionRiseFraction, 0.5)
     }
 
     // Spec: studio-recording R44.5
@@ -230,4 +263,8 @@ final class OverlayRulesTests: XCTestCase {
         for size in R.Metrics.fontSizes { XCTAssertGreaterThanOrEqual(size, 28) }
         XCTAssertLessThan(R.Metrics.rowBubbleMaxWidth + R.Metrics.avatarSize + R.Metrics.avatarGap + R.Metrics.margin, DirectorRules.programSize.width / 2)
     }
+}
+
+private extension Double {
+    func rounded(toPlaces n: Int) -> Double { let m = pow(10.0, Double(n)); return (self * m).rounded() / m }
 }

@@ -64,8 +64,8 @@ func frame(chat: Bool, reactionsOn on: Bool = true, messages m: [OverlayMessage]
 // (a) the chat alone (R44.6: reactions switched off): the comment column holds only the comments.
 save(drawing.applyOverlays(to: base(scale: 1), frame(chat: true, reactionsOn: false, messages: chat), scale: 1), scale: 1, "a-chat-only")
 
-// (b) the comment column (R44) mid-animation: comments and reactions as rows in one column, the newest sliding in at
-// the bottom, the older ones fainter the higher they sit. The chat above is five seconds old at most.
+// (b) the comment column (R44) mid-animation: chats as rows, the newest sliding in at
+// the bottom, the older ones fainter the higher they sit (reactions float on the right, R52). The chat above is five seconds old at most.
 let live = [
     message("L0", "Dara Quinn", "That makes sense now", age: 6.8),
     message("L1", "Cy Tran", "Could you go back one slide?", age: 5.2),
@@ -83,9 +83,16 @@ let restNow = now + 0.6
 save(drawing.applyOverlays(to: base(scale: 1), OverlayFrame(settings: OverlaySettings(chatOn: true, reactionsChosen: true),
                                                               messages: live + incoming, reactions: liveReactions, now: restNow), scale: 1), scale: 1, "b2-live-comments-at-rest")
 
-// (c) reactions only (the chat is off): the same column, holding only reactions.
+// (c) reactions only (the chat is off): they float up the right side (R52).
 save(drawing.applyOverlays(to: base(scale: 1), frame(chat: false, messages: [], reactions: reactions), scale: 1), scale: 1, "c-reactions-only")
 
 // (e) the same as a preview tile, 320x180 (R21.5), blown up 3x nearest-neighbour is not done: the real size.
 let tile: CGFloat = 320.0 / 1920
 save(drawing.applyOverlays(to: base(scale: tile), frame(chat: true, messages: live, reactions: reactions), scale: tile), scale: tile, "e-preview-tile-320")
+
+// (f) R52: comments on the left, reactions rising on the right, mid-animation (ages from 0.2 to 3.4 s).
+let burst: [(String, String)] = [("\u{1F44F}", "Ana Ruiz"), ("\u{2764}\u{FE0F}", "Ben Okafor"), ("\u{2764}\u{FE0F}", "Cy Tran"), ("\u{1F389}", "Dara Quinn"),
+                                 ("\u{1F44D}", "Ana Ruiz"), ("\u{1F602}", "Ben Okafor"), ("\u{2764}\u{FE0F}", "Priya Nair"), ("\u{1F44F}", "Cy Tran"),
+                                 ("\u{1F62E}", "Dara Quinn"), ("\u{1F389}", "Priya Nair")]
+let floatingSet = burst.enumerated().map { reaction("f\($0.offset)", $0.element.1, $0.element.0, age: 0.2 + Double($0.offset) * 0.35) }
+save(drawing.applyOverlays(to: base(scale: 1), frame(chat: true, messages: live + incoming, reactions: floatingSet), scale: 1), scale: 1, "f-reactions-float")

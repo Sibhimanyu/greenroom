@@ -30,8 +30,7 @@ enum OverlayDemoRules {
         Line(at: 16.0, sender: "Priya Nair", text: "See you next week"),
     ]
 
-    /// Reactions join the column between the comments; three hearts within a moment show as one row (R44.3).
-    /// The last ends well inside the period.
+    /// Reactions float up the right side (R52); three hearts within a moment stay three. The last ends well inside the period.
     static let reactions: [Reaction] = [
         Reaction(at: 4.5, sender: "Priya Nair", glyph: "\u{1F44F}"),
         Reaction(at: 7.5, sender: "Sam Okoye", glyph: "\u{2764}\u{FE0F}"),
@@ -43,7 +42,7 @@ enum OverlayDemoRules {
 
     /// The overlay as it is `seconds` after the demo began, for the chosen settings. Nothing when the
     /// overlays are off. The time inside the loop is the "now" of the frame, so the same rules that run the
-    /// recording's comment column and window run the demo.
+    /// recording's comment column and floating reactions run the demo.
     static func frame(settings: OverlaySettings, secondsSinceStart seconds: TimeInterval) -> OverlayFrame? {
         guard !settings.isOff else { return nil }
         let t = loopTime(seconds)

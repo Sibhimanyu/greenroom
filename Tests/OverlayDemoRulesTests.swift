@@ -47,19 +47,18 @@ final class OverlayDemoRulesTests: XCTestCase {
     }
 
     // Spec: studio-recording R25.6
-    func testAReactionJoinsTheColumnEveryFewSecondsAndEachFinishesInsideTheLoop() {
+    func testAReactionFloatsEveryFewSecondsAndEachFinishesInsideTheLoop() {
         XCTAssertEqual(R.reactions.map(\.at), R.reactions.map(\.at).sorted())
-        let hearts = R.reactions.filter { $0.glyph == "\u{2764}\u{FE0F}" }.map(\.at)
-        XCTAssertTrue((hearts.last! - hearts.first!) <= OverlayRules.collapseWindow, "a burst of hearts shows as one row")
-        XCTAssertTrue(R.reactions.allSatisfy { $0.at + (OverlayRules.reactionHold + OverlayRules.rowFade) <= R.period })
+        XCTAssertTrue(R.reactions.allSatisfy { $0.at + OverlayRules.reactionLife <= R.period })
         XCTAssertEqual(Set(R.reactions.map(\.glyph)), ["\u{1F44F}", "\u{2764}\u{FE0F}", "\u{1F602}"])
     }
 
     // Spec: studio-recording R25.6
     func testTheDemoUsesTheRecordingsOwnRules() {
         let f = R.frame(settings: settings(true, reactions: true), secondsSinceStart: 9.5)!
-        let ids = OverlayRules.feed(messages: f.messages, reactions: f.reactions, now: f.now).map(\.id)
-        XCTAssertEqual(ids, ["demo-m1", "demo-m2", "demo-r0-1", "demo-m3"], "comments and the reaction share one column, oldest first")
+        let ids = OverlayRules.feed(messages: f.messages, now: f.now).map(\.id)
+        XCTAssertEqual(ids, ["demo-m1", "demo-m2", "demo-m3"], "the column is chats only (R52.1)")
+        XCTAssertEqual(OverlayRules.floaters(f.reactions, now: f.now).map(\.id), ["demo-r0-1", "demo-r0-2", "demo-r0-3"], "the three hearts float, each its own (R52.5)")
     }
 
     // Spec: studio-recording R44.6 (the sample shows exactly what is switched on, for each combination)

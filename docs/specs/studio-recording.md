@@ -237,7 +237,7 @@ The program (R12) gets layers on top of whatever shot is live, like a streaming 
 - R21.2. Only messages sent to everyone appear; private (direct) messages never do. A message
   longer than 140 characters is cut with an ellipsis.
 - R21.3. **Reactions overlay**, on/off (default on when the chat overlay is on): Zoom reactions
-  float up from the bottom-right with the sender's name, 3 s each, at most 6 at once (**superseded by R44.3**: reactions are rows of the comment column, nothing floats).
+  float up from the bottom-right with the sender's name, 3 s each, at most 6 at once (R44.3 made them rows; **superseded again by R52**: they float again, in the see-through style, on the right).
 - R21.4. Overlays are drawn into the program, so the recording has them, and the meeting too when
   Send to the meeting too is on. They never change the separate chat file (recording-voices-and-chat).
 - R21.5. The panel's preview tiles show the overlays too, so what you cut to is what records.
@@ -1384,12 +1384,12 @@ the floating reactions of R21.3, and R25.6's "floating". Pure: `OverlayRules.fee
   row past the top), so a row pushed past the last row has faded to nothing as it goes. A comment holds 7 s from its arrival, then fades over 0.8 s
   in place; rows above it come down smoothly as it goes. At most `maxRows` rows (2 to 5 by the box height: 96 px a row and 16 px between;
   5 for the whole picture) are at rest; a sixth is mid-fade while the column slides.
-- R44.3. **Reactions are rows.** Nothing floats or hovers. A reaction joins the column as a compact row: the emoji large in a dark circle (the avatar
+- R44.3. (**Superseded by R52**: reactions float again and are never rows.) **Reactions are rows.** Nothing floats or hovers. A reaction joins the column as a compact row: the emoji large in a dark circle (the avatar
   place) and the sender's name in bold with "reacted" below. The same reaction from several people within 1.5 s of the first becomes one row:
   "Ana and 2 others" over "reacted ×3". A reaction row holds 4 s (a burst clears itself), then fades 0.8 s; it ages and fades with the same rule
   as a comment. With **Live comments** they share one column with the comments, in arrival order.
 - R44.4. **No Chat window.** The Chat window style is gone (see R44.6): the chat is always the comment column. A shot design with a Reactions
-  box (R33) still gives reactions a column of their own in that box (`reactionsJoinComments`).
+  box (R33) still gives reactions their own place in that box (R52.4).
 - R44.5. **Moderation is unchanged** (R22): approve-first, Hide (the row fades in 0.3 s; one hidden the moment it arrives never shows), the word
   filter; the column draws only what `ChatModeration.overlayMessages` allows.
 - R44.6. **Two plain switches, nothing else to choose (owner, 2026-12-13: "the only thing the user can change in a scene is the layout").**
@@ -1407,6 +1407,30 @@ the floating reactions of R21.3, and R25.6's "floating". Pure: `OverlayRules.fee
   Priya Nair; six messages at 1, 3, 5.5, 9, 12.5 and 16 s; reactions clap at 4.5 s, three hearts at 7.5 to 8.1 s (one row, "x3"), laugh at 14.5 s, clap
   at 19 s; every row finishes inside the period.
 - Status: see P37. Render `scripts/render/overlays.sh` (`.context/chat-bubbles.png`).
+
+### R52. Reactions float again, in the see-through style (owner, 2026-12-13)
+
+Owner: "You seem to have merged reactions and chats. The template I gave you (the transparent profile-style chats coming in on the side and
+fading away) is only for chats. You initially had randomized reactions floating to the top and disappearing, which is what I want to keep for
+reactions. And those reactions can also be in that transparent style." **Supersedes R44.3** (reactions as rows) and the "reactions share the
+column" lines of R44.2, R44.4, R44.6. Pure: `OverlayRules.floaters` (`Floater`, `stableHash`, `reactionLife`, `maxReactions`, `reactionLanes`,
+`laneGap`), tests `OverlayRulesTests`, `OverlayDemoRulesTests`. Drawing: `OverlayDrawing` `floating` and `drawReaction`.
+
+- R52.1. The comment column (R44) shows chats only. `OverlayRules.feed` takes messages only; a reaction never becomes a row, never reads
+  "reacted" or "x3".
+- R52.2. **Reactions float.** Each appears near the bottom (of the picture, or of its Reactions box), in one of 4 lanes picked from a stable hash of
+  its id (plus a small jitter), so renders and tests are repeatable. It rises about 72% of the picture's height (the box's height inside a box),
+  slowing a little, with a gentle sideways sway, pops in from 60% and grows 20% as it goes, fades in over 0.25 s and out over the last 1.1 s;
+  3.6 s of life. Lanes are handed out in arrival order and a lane is free again 0.9 s after its last reaction, so a burst spreads out
+  and a reaction keeps its lane for its whole life.
+- R52.3. **See-through style.** The emoji sits in a soft dark circle (black at 60%, the chat bubbles' value, no outline), 88 px in the 1920x1080
+  frame, no sender name (the calmer choice; the chat is where names live). At most 12 in the air (the newest); the same emoji from several
+  people stays individual.
+- R52.4. **Placement.** By default along the RIGHT side of the picture, in a 420 px band inside the margin; the chat column is bottom-left, so
+  they never cross. A scene with a Reactions box floats them inside that box (clipped to it).
+- R52.5. **Switches unchanged** (R44.6): "Chat on the recording" and "Reactions on the recording" are independent. Home's sample loop floats its
+  reactions on the right and shows its comments on the left, each only when its switch is on (the three hearts are three floaters).
+- Status: see P43. Render `scripts/render/overlays.sh` (`f-reactions-float.png`; copied to `.context/reactions-float.png`).
 
 ### R50. The phone feed survives real use (owner, 2026-12-13)
 
@@ -1555,8 +1579,9 @@ Owner: "No scene layout should be shown to the meeting. Scenes are just for reco
 | P25 | The shot editor: shot designs made of roles, drawn by the program, edited in Settings > Studio > Shots. R33 | built 2026-12-13, check.sh green; renders `.context/shot-editor/`; **not tried live**. Pure: `ShotDesign` (model, `ShotLibrary`, `ShotDesignRules`), `ShotEditorRules`; drawing `ShotDrawing.designPicture`, `OverlayDrawing` regions; views `App/UI/ShotEditor/` |
 | P31 | Phone over wifi: the phone page, the server, a connected phone as a camera card, "Add a phone". R39 | built 2026-12-13, check.sh green; pure parts tested; **not tried with a phone** |
 | P32 | Follow the speaker: framing rules, Vision detection, a per-box option on second-camera boxes. R40 | built 2026-12-13, check.sh green; **not tried live** |
-| P40 | The phone feed survives real use: reasons in the log, rotation, keepalive both ways, late-frame drop, adaptive bitrate, page states. R50 | built 2026-12-13, check.sh green; pure parts and a decoder-follows-a-turn test; **not tried with a real phone** (`WifiFeedRules`, `WifiCamDecoder`, `Web/cam.js`) |
+| P42 | The phone feed survives real use: reasons in the log, rotation, keepalive both ways, late-frame drop, adaptive bitrate, page states. R50 | built 2026-12-13, check.sh green; pure parts and a decoder-follows-a-turn test; **not tried with a real phone** (`WifiFeedRules`, `WifiCamDecoder`, `Web/cam.js`) |
 | P41 | The phone keeps sending: page version handshake, pump watchdog and Mac restart, key frames never dropped, one decision per turn. R51 | built 2026-12-13; pure parts tested (`WifiFeedRulesTests`, `scripts/test-wificam-page.js`); **not tried on the phone** (`WifiFeedRules`, `Web/rules.js`, `Web/cam.js`, `WifiCamServer`) |
+| P43 | Reactions float again in the see-through style, on the right; the column is chats only. R52 | built 2026-12-13, check.sh green; render `.context/reactions-float.png`; **not tried live** (real Zoom reaction cadence) |
 | P39 | Phone and browser cameras: remembered devices, states Connected/Ready/Not connected, remove and disconnect, one-time pairing code, the list refresh fix. R47 | built 2026-12-13, check.sh green; renders `.context/devices-phones.png`, `.context/phone-page-*.png`; pure parts tested; **not tried with a real phone** |
 | P33 | Cameras live in Settings > Devices; a phone is a normal camera (main or second, from Devices or Home); Home's Camera pop-out lists, never a "The meeting sees" picker. R42 | built 2026-12-13, check.sh green; render `.context/devices-cameras.png` (`scripts/render/devices-cameras.sh`); pure parts tested; **not tried with a real phone**. Pure: `PhoneCameraRules`; app: `PhoneCameraFeed`, `CutoutPublisher(phoneSlot:)`, `DevicesCameraSection` |
 | P28 | Camera sources and slots, the meeting camera, Record-mode Studio. R36 | R36.1 to R36.3 built 2026-12-13, check.sh green; renders `.context/cameras/`; **not tried live** (needs two cameras, a meeting and a take). Pure: `CameraSourceRules`, `MeetingCameraRules`, `RecordModeRules` |

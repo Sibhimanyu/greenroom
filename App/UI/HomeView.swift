@@ -1062,12 +1062,12 @@ struct HomeView: View {
         .accessibilityValue(WorkspaceSwitchRules.dockValue(name: coordinator.layoutChoiceName, on: workspaceOn))
     }
 
-    /// Recording (R24.7): the lite studio pop-out. Lit green while recording starts with the meeting, so a
+    /// Studio (R24.7, named Studio in both modes by R38.9): the lite studio pop-out. Lit green while recording starts with the meeting, so a
     /// recording that starts by itself is never a surprise.
     private var recordControl: some View {
         let on = coordinator.autoRecordOnStart
         return Button { recordOpen.toggle() } label: {
-            dockLabel(symbol: "record.circle", value: RecordLiteRules.tileLabel, lit: on)
+            dockLabel(symbol: "rectangle.3.group", value: RecordLiteRules.tileLabel, lit: on)
         }
         .buttonStyle(DockButtonStyle())
         .disabled(isLive)
@@ -1090,7 +1090,7 @@ struct HomeView: View {
         return Button {
             if up { RecordingPanelController.shared.toggleFloating() } else { recordOpen.toggle() }
         } label: {
-            dockLabel(symbol: "rectangle.3.group", value: RecordModeRules.tileLabel, lit: up && RecordingPanelController.shared.isOpen)
+            dockLabel(symbol: "rectangle.3.group", value: RecordModeRules.tileLabel, lit: false)   // R38.9: green means "starts with the meeting"; no such state in Record mode
         }
         .buttonStyle(DockButtonStyle())
         .greenroomPopover(isPresented: $recordOpen) {

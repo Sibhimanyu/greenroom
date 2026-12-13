@@ -31,7 +31,7 @@ struct DockRow: View {
                     case .layout: DockFace(symbol: WorkspaceSwitchRules.dockSymbol(on: workspace != nil),
                                            value: WorkspaceSwitchRules.dockValue(name: workspace ?? "", on: workspace != nil),
                                            lit: false, warn: false, meter: nil)
-                    case .record: DockFace(symbol: "record.circle", value: RecordLiteRules.tileLabel, lit: autoRecord, warn: false, meter: nil)
+                    case .record: DockFace(symbol: "rectangle.3.group", value: RecordLiteRules.tileLabel, lit: autoRecord, warn: false, meter: nil)
                     case .more: DockFace(symbol: "ellipsis", value: "More", lit: false, warn: false, meter: nil)
                     }
                 }.buttonStyle(DockButtonStyle())

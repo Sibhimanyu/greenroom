@@ -80,7 +80,7 @@ enum StudioSettingsRules {
 
 /// R24.7, R24.8: Home's lite Recording pop-out.
 enum RecordLiteRules {
-    static let tileLabel = "Recording"
+    static let tileLabel = "Studio"
 
     /// R18.10: one compact link to the camera's look, only with share on (it is the plain full frame otherwise).
     static func showsCameraLookLink(sharing: Bool) -> Bool { StudioSettingsRules.showsCameraLook(sharing: sharing) }

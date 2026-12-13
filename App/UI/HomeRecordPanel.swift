@@ -24,7 +24,7 @@ struct HomeRecordPanel: View {
         let shots = recordMode ? RecordModeRules.startingShots : StartingShot.allCases
         let current = RecordModeRules.startingShot(coordinator.startingShot, recordMode: recordMode)
         HomeTilePanel(
-            title: recordMode ? RecordModeRules.tileLabel : "Record",
+            title: RecordLiteRules.tileLabel,
             summary: recordMode ? RecordModeRules.startingShotCaption : RecordLiteRules.summary(autoRecord: on, shot: coordinator.startingShot),
             value: RecordLiteRules.headerValue(shot: current),
             art: DockHintVisual.record(withMeeting: on),

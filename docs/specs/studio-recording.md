@@ -994,6 +994,7 @@ stays; only where and how it is set changes. Pure: `StudioPageRules` (`CameraCar
   looks say so, the meeting falls back. The starting look deleted: falls back to My stage. "Meeting sees this" look loses its second camera:
   the badge stays, its card says "Needs a second camera", the meeting shows the main camera alone with R36.2's one line. Many looks: the gallery wraps.
   A live meeting: the page stays editable; the editor's Save follows R33.5. Previews open only while the tab is visible.
+- R38.9. **One dock tile name.** Home's dock tile is **Studio** in meeting mode (was Recording) and in Record mode, with the same icon, header and accessibility label, matching Settings > Studio and the Studio panel. Green fill still means "start recording with the meeting" in meeting mode; Record mode has no such state, so no fill. Tests `StudioStartRulesTests`.
 - Status: see P30.
 
 ## Phases

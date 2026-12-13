@@ -39,7 +39,7 @@ extension MeetingRootView {
                                           reservedRight: stripReservedRight)
     }
 
-    /// Multi-speaker's strip leaves its right end to your preview.
+    /// The strips keep one tile's room for your preview, their last tile.
     private var stripReservedRight: CGFloat {
         MeetingWindowLayout.reservedRight(mode: layoutMode, stripHeight: Self.stripHeight, hidesSelf: hideSelfView)
     }
@@ -275,12 +275,14 @@ extension MeetingRootView {
     private func layoutFilmstrip() {
         let visible = pageRoster
         guard !visible.isEmpty else { return }
-        // Zoom's strip, along the top of Speaker view. The corner preview owns
-        // the strip's right end (the grid host stops short of it).
+        // Zoom's strip, along the top of Speaker view.
         let tileHeight = Self.stripHeight - 8
         let size = NSSize(width: gridHost.bounds.width, height: gridHost.bounds.height - 4)
-        let frames = MeetingVideoLayout.strip(count: visible.count, in: size, tileHeight: tileHeight)
-        for (entry, target) in zip(visible, frames) {
+        // You are the strip's last tile: one centred row, no gap in the middle.
+        let inStrip = !hideSelfView
+        let frames = MeetingVideoLayout.stripWithSelf(others: visible.count, includeSelf: inStrip, in: size, tileHeight: tileHeight)
+        placeSelf(frames.me)
+        for (entry, target) in zip(visible, frames.others) {
             guard let tile = tiles[entry.id], tile.frame != target else { continue }
             tile.frame = target
         }

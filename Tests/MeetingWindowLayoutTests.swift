@@ -46,7 +46,8 @@ final class MeetingWindowLayoutTests: XCTestCase {
         XCTAssertEqual(L.stripCapacity(gridWidth: 9000, stripHeight: 104, reservedRight: 0), 8)
         XCTAssertEqual(L.reservedRight(mode: .multiSpeaker, stripHeight: 104, hidesSelf: false), 179)
         XCTAssertEqual(L.reservedRight(mode: .multiSpeaker, stripHeight: 104, hidesSelf: true), 0)
-        XCTAssertEqual(L.reservedRight(mode: .speaker, stripHeight: 104, hidesSelf: false), 0)
+        XCTAssertEqual(L.reservedRight(mode: .speaker, stripHeight: 104, hidesSelf: false), 179)
+        XCTAssertEqual(L.reservedRight(mode: .speaker, stripHeight: 104, hidesSelf: true), 0)
         XCTAssertEqual(L.reservedRight(mode: .gallery, stripHeight: 104, hidesSelf: false), 0)
     }
 
@@ -132,7 +133,7 @@ final class MeetingWindowLayoutTests: XCTestCase {
         XCTAssertEqual(L.gridHostFrame(area: area, areaRight: 680, mode: .gallery, hasOthers: true, inStrip: false, stripHeight: 104, tileGap: 4),
                        rect(4, 68, 672, 592))
         XCTAssertEqual(L.gridHostFrame(area: area, areaRight: 680, mode: .speaker, hasOthers: true, inStrip: true, stripHeight: 104, tileGap: 4),
-                       rect(0, 560, 501, 104))
+                       rect(0, 560, 680, 104), "the band is the full width: you are a tile in its centred row")
         XCTAssertEqual(L.gridHostFrame(area: area, areaRight: 680, mode: .speaker, hasOthers: true, inStrip: false, stripHeight: 104, tileGap: 4),
                        rect(0, 560, 680, 104))
         XCTAssertEqual(L.gridHostFrame(area: area, areaRight: 680, mode: .speaker, hasOthers: false, inStrip: false, stripHeight: 104, tileGap: 4),

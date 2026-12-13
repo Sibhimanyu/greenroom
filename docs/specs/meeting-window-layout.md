@@ -36,7 +36,7 @@ Speaker lists as many people as the strip holds. Multi-speaker lists its large t
 Status: built.
 
 ### R4. Strip capacity and your reserved end
-The strip holds what `MeetingVideoLayout.stripCapacity` says for the grid width minus the reserved right end (never below 0), at tile height `stripHeight - 8`. Only Multi-speaker reserves a right end, and only while your own picture is shown: your preview's width plus 8.
+The strip holds what `MeetingVideoLayout.stripCapacity` says for the grid width minus the reserved right end (never below 0), at tile height `stripHeight - 8`. Speaker and Multi-speaker reserve a right end (Speaker's since studio-recording R32), and only while your own picture is shown: your preview's width plus 8.
 Status: built.
 
 ### R5. Your preview in a strip
@@ -59,13 +59,13 @@ Status: built.
 ### R9. Your preview
 Your preview's right limit is the smaller of the area's right edge and clear right. It is in the strip when your picture is shown and either Speaker has other people or Multi-speaker has people beyond the large tiles. In the strip it is 16 by 9 (R5); otherwise it is 192 by 108.
 - Gallery, or Speaker with nobody else: bottom right of the area, 12 in from the right and from the bottom.
-- Speaker, in the strip: top right of the area, 4 in from the right and the top.
+- Speaker, in the strip: the last tile of the strip's one centred row (R32 of studio-recording; `placeSelf` from `MeetingVideoLayout.stripWithSelf`), 4 in from the top. This formula only seeds it.
 - Multi-speaker, in the strip: bottom right, a tile gap in from the right and from the bottom.
 Status: built.
 
 ### R10. Grid host
 - Gallery: the area inset by the tile gap on every side.
-- Speaker: a band along the top of the area, as tall as the strip (the strip height, or 0 with nobody else), from the area's left to the right limit. When your preview is in the strip the band stops short of it by its width plus 8.
+- Speaker: a band along the top of the area, as tall as the strip (the strip height, or 0 with nobody else), from the area's left to the right limit, always the full width (you are a tile in its centred row).
 - Multi-speaker: the area inset by the tile gap, with the right limit as its right edge.
 Status: built.
 

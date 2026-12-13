@@ -364,6 +364,15 @@ enum MeetingVideoLayout {
         }
     }
 
+    /// The strip with you as its last tile, all one centred row (Speaker view and
+    /// Multi-speaker alike): `others` tiles, then you, a gap apart.
+    static func stripWithSelf(others: Int, includeSelf: Bool, in size: CGSize, tileHeight: CGFloat,
+                              gap: CGFloat = defaultGap) -> (others: [CGRect], me: CGRect?) {
+        var frames = strip(count: others + (includeSelf ? 1 : 0), in: size, tileHeight: tileHeight, gap: gap)
+        let me = includeSelf ? frames.popLast() : nil
+        return (frames, me)
+    }
+
     /// How many strip tiles fit in `width`.
     static func stripCapacity(width: CGFloat, tileHeight: CGFloat, gap: CGFloat = defaultGap) -> Int {
         let tile = (tileHeight * 16 / 9).rounded() + gap

@@ -765,6 +765,11 @@ cross-account joining come later.
 - **Not affected:** hosting your own meetings, My stage, voices, chat, R11 and R18, joining
   meetings on your own account.
 
+### R32. Speaker view's strip is one row (owner, live, 2026-12-13)
+- R32.1. With someone else sharing, the strip above the share is one contiguous row: the other people's tiles then yours, each a standard tile gap (4) apart, all the same height, the whole row centred over the stage. You are never pinned to the strip's far end. Pure rule `MeetingVideoLayout.stripWithSelf`; the grid host is the full strip width and `reservedRight(.speaker)` keeps one tile's room for you, so what fits is unchanged. Hide self view drops your tile and the others stay centred. With nobody else, you are the corner preview as before. Your screen's own-share tile is an ordinary roster entry in the row.
+- Cause: the others were centred in a grid host cut short by your tile's width while your preview was pinned to the area's right edge, so with two people they sat far apart.
+Status: built 2026-12-13; test: MeetingViewRulesTests.testSpeakerStrip*, MeetingWindowLayoutTests.
+
 ## Phases
 
 | Phase | Delivers | Status |

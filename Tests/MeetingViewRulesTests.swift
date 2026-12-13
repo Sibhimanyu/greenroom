@@ -339,6 +339,41 @@ final class MeetingSelfTileTests: XCTestCase {
                                                      stripHeight: 104, includeSelf: false).me)
     }
 
+    // Spec: studio-recording R32 (Speaker view's strip is one contiguous row with you in it)
+    func testSpeakerStripWithYouIsOneContiguousCentredRow() {
+        let tileHeight: CGFloat = 96
+        let tileWidth = (tileHeight * 16 / 9).rounded()
+        for width in [1065, 1430 - 355, 700, 1800] as [CGFloat] {
+            let size = CGSize(width: width, height: 100)
+            let room = MeetingVideoLayout.stripCapacity(width: width - tileWidth - 8, tileHeight: tileHeight)
+            for others in 1...6 where others <= room {
+                let f = MeetingVideoLayout.stripWithSelf(others: others, includeSelf: true, in: size, tileHeight: tileHeight)
+                let me = try! XCTUnwrap(f.me)
+                let row = f.others + [me]
+                XCTAssertEqual(f.others.count, others)
+                for (a, b) in zip(row, row.dropFirst()) {
+                    XCTAssertEqual(b.minX - a.maxX, MeetingVideoLayout.defaultGap, "tiles touch with the standard gap")
+                }
+                XCTAssertEqual(Set(row.map(\.height)), [tileHeight])
+                XCTAssertEqual(Set(row.map(\.minY)).count, 1)
+                // Centred: equal margin left and right (to a whole point).
+                XCTAssertLessThanOrEqual(abs(row.first!.minX - (width - row.last!.maxX)), 1)
+            }
+        }
+    }
+
+    func testSpeakerStripWithoutYouIsTheOthersCentred() {
+        let f = MeetingVideoLayout.stripWithSelf(others: 3, includeSelf: false, in: CGSize(width: 1000, height: 100), tileHeight: 96)
+        XCTAssertNil(f.me)
+        XCTAssertEqual(f.others, MeetingVideoLayout.strip(count: 3, in: CGSize(width: 1000, height: 100), tileHeight: 96))
+    }
+
+    func testSpeakerStripWithNobodyElseHasJustYou() {
+        let f = MeetingVideoLayout.stripWithSelf(others: 0, includeSelf: true, in: CGSize(width: 1000, height: 100), tileHeight: 96)
+        XCTAssertTrue(f.others.isEmpty)
+        XCTAssertEqual(try! XCTUnwrap(f.me).midX, 500, accuracy: 1)
+    }
+
     func testMultiSpeakerPutsYouInTheStripLastWithoutOverlaps() {
         let size = CGSize(width: 1000, height: 600)
         // The window caps the strip at what fits beside your own tile.

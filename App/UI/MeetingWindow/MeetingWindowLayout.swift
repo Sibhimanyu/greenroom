@@ -53,9 +53,10 @@ enum MeetingWindowLayout {
         MeetingVideoLayout.stripCapacity(width: max(0, gridWidth - reservedRight), tileHeight: stripHeight - 8)
     }
 
-    /// Multi-speaker's strip leaves its right end to your preview.
+    /// The strips (Speaker's and Multi-speaker's) keep a tile's room for you, who
+    /// are their last tile, while your picture is shown.
     static func reservedRight(mode: Mode, stripHeight: CGFloat, hidesSelf: Bool) -> CGFloat {
-        guard mode == .multiSpeaker, !hidesSelf else { return 0 }
+        guard mode != .gallery, !hidesSelf else { return 0 }
         return stripSelfSize(stripHeight: stripHeight).width + 8
     }
 
@@ -128,9 +129,9 @@ enum MeetingWindowLayout {
         case .speaker:
             // Zoom puts the strip of small tiles along the TOP in Speaker view.
             let strip: CGFloat = hasOthers ? stripHeight : 0
-            let preview = stripSelfSize(stripHeight: stripHeight).width
+            // You are a tile in the strip's one centred row, so the band is the full width.
             return CGRect(x: area.minX, y: area.maxY - strip,
-                          width: max(0, areaRight - area.minX - (inStrip ? preview + 8 : 0)), height: strip)
+                          width: max(0, areaRight - area.minX), height: strip)
         case .multiSpeaker:
             return CGRect(x: area.minX + tileGap, y: area.minY + tileGap,
                           width: max(0, areaRight - area.minX - tileGap * 2),

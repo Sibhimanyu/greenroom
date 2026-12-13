@@ -37,6 +37,15 @@ enum RecordingPanelRules {
 
 
 
+    /// A workspace places the panel at its rectangle's full size (layouts-builder R51.4): the rectangle's width
+    /// and height, never smaller than the panel's minimum 360 x 400 and never bigger than the screen's visible
+    /// area. The top left stays where the rectangle's is (the caller's).
+    static let minimumSize = CGSize(width: 360, height: 400)
+    static func placedSize(rect: CGSize, visible: CGSize) -> CGSize {
+        CGSize(width: min(max(rect.width, minimumSize.width), max(minimumSize.width, visible.width)),
+               height: min(max(rect.height, minimumSize.height), max(minimumSize.height, visible.height)))
+    }
+
     /// R35.13: the Meeting window's Studio column (the other panels keep `MeetingWindowLayout.sidePanelWidth`).
     static let sideColumnWidth: CGFloat = 400
     /// R35.13: the Bar's floating panel is this tall unless the screen is not (R30.17).

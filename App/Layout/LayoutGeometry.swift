@@ -52,7 +52,7 @@ enum LayoutGeometry {
         case .app: return CGSize(width: 400, height: 300)
         case let .view(view, _): return view.minimumPoints
         case .roomScreen: return CGSize(width: 320, height: 180)
-        // The panel is 440 wide whatever the space (RecordingPanelView.width); R51.5.
+        // A workspace sizes the panel to its rectangle, never below this (R51.4).
         case .recordingPanel: return CGSize(width: 360, height: 400)
         }
     }

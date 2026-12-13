@@ -274,12 +274,13 @@ final class LayoutMigrationTests: XCTestCase {
         XCTAssertEqual(raj.oneDisplay.first?.kind.app?.bundleID, LayoutLibrary.builtInBrowserBundleID)
         XCTAssertEqual(raj.oneDisplay.first?.kind.app?.opensAtStart, true)
         XCTAssertTrue(raj.oneDisplay[1].kind.isChat)
-        let two = try XCTUnwrap(raj.twoDisplays)
-        XCTAssertEqual(two.second.first?.kind, .meeting(fillsDisplay: true, startsHidden: false))
-        XCTAssertEqual(two.second.first?.rect, .full)
+        // Three displays since 2026-12-13 (layouts-builder R53): Recording panel + Gallery, then the Projector.
+        XCTAssertEqual(raj.extraDisplays.count, 2)
+        XCTAssertEqual(raj.extraDisplays[0].pieces.map { cells($0.rect) }, [[0, 0, 4, 12], [4, 0, 8, 12]])
+        XCTAssertEqual(raj.extraDisplays[1].pieces.first?.kind, .roomScreen)
 
         // No overlap and the minimums hold, on a laptop and a large display.
-        let versions = [raj.oneDisplay, two.second]
+        let versions = [raj.oneDisplay] + raj.extraDisplays.map(\.pieces)
         for display in [CGSize(width: 1280, height: 720), CGSize(width: 1440, height: 900), CGSize(width: 2560, height: 1440)] {
             for pieces in versions {
                 for (i, p) in pieces.enumerated() {
@@ -419,6 +420,7 @@ final class LayoutMigrationTests: XCTestCase {
         XCTAssertEqual(t.oneDisplay[0].rect, moved[0].rect)
         t.setPieces(Array(t.oneDisplay.dropFirst()), for: .main)
         XCTAssertEqual(t.oneDisplay.count, moved.count - 1)
+        t.removeSecondDisplay()
         t.removeSecondDisplay()
         XCTAssertNil(t.twoDisplays)
         t.addSecondDisplay()

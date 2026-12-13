@@ -742,8 +742,9 @@ recording control panel is missing, participants is missing, but instead we have
   next save writes the result. No window is lost.
 - R51.4 **Recording panel.** A placeable window, "Recording panel", subtitle "What is recorded, the scenes, Cut", symbol `film` (Home's
   Recording tile). Kind `recordingPanel`; one per workspace, either display; no inspector rows; never in the picture. At Start (and on the
-  same passes as the chat: switch, Snap Back, display change) the panel opens as its own window at the rectangle's top left, 440 pt wide
-  (its own width), the rectangle's height capped to the screen. One the owner moved stays. If the panel is already in the Meeting window's
+  same passes as the chat: switch, Snap Back, display change) the panel opens as its own window at the rectangle's top left and takes the rectangle's full size
+  (2026-12-13: width and height, clamped to the screen's visible area and to the panel's minimum 360 x 400; `RecordingPanelRules.placedSize`). Its
+  list layout adapts to the width it gets (R53 of studio-recording: 640 pt and wider is the two-column window; the floating panel is 440 until placed). One the owner moved stays. If the panel is already in the Meeting window's
   side column or popped out, nothing opens (no second copy), and Greenroom never closes it. Default size 3 x 8 cells, minimum 360 x 400 pt.
 - R51.5 **The Add panel's first row.** The pop-up is held at its very top until the person scrolls, types or arrows (`PopoverPlacement.scrollY`),
   so its first row is never cut off. Short on room (small Settings window), the rest scrolls below.
@@ -812,6 +813,26 @@ displays.
   unplugged, explicit versus automatic, the same display asked twice, mirrored, resolver, Projector on a third display, canvas row,
   words), plus the updated `LayoutEditorRulesTests`, `LayoutKeyRulesTests`, `OneArrangementModelTests`, `RoomScreenTests`. Render:
   `scripts/render/layouts.sh` (`23-three-displays`, `24-three-planned-two-connected`, `25-four-displays-scroll`).
+
+**R53. Raj San Mode is three displays (owner, 2026-12-13).** "The main display is the one that's going to be shared, so that would have the
+browser with the meeting chat at the top right. The second display is for his own viewing: the recording controls about 1/3 of the screen,
+and 2/3 the gallery view of all the participants. The third screen has the Projector."
+- R53.1 **The shipped Raj San Mode** (`LayoutLibrary.builtIns()`; same id and `starter` "raj"). All on the 12 x 12 grid, so the pieces tile with no
+  gap or overlap (there is no gap rule in the resolver; snapping only acts while editing). Main display (shared): Greenroom Browser x 0, w 9/12
+  (0.75), full height; Chat x 0.75, y 0, w 0.25, h 7/12 (58%), top right. Display 2 (automatic): Recording panel x 0, w 4/12 (1/3), full
+  height; Gallery (meeting view) x 4/12, w 8/12 (2/3), full height. Display 3 (automatic): the Projector full screen. Blurb: "Share the
+  browser with chat; your Recording panel and everyone on the second screen; the Projector on the third."
+- R53.2 **Fewer displays** (R52.3): two connected skip the Projector (no window; `RoomScreen.close`) and the rest works; one connected arranges the
+  main display only. Home's line says "Uses 3 displays when connected" (`LayoutPanelRules.displaysNote`), "Using 3 displays" when all are there.
+  Show on screen and the card thumbnail draw all three displays (R52.5, R52.6, unchanged code).
+- R53.3 **Users who already have Raj San Mode.** A library is saved, so the new default reaches a person only through a one-time migration
+  (`LayoutLibrary.migrateRajThreeDisplays`, key `layoutLibrary.rajThreeDisplaysMigrated`, after the rename, set only after a successful save): a
+  Raj that is exactly the previous shipped one (named "Raj San Mode", browser 3/4 + Chat, one extra display with a full Meeting) becomes the new
+  one in place (same id, so the selection stays; a saved display choice for display 2 is kept). A Raj the person edited in any way, renamed, or
+  deleted is left as it is, theirs; Restore original brings the new one back. `migrateOneArrangement` now also replaces an old shipped Raj with
+  every display of the new one.
+- R53.4 Tests: `RajSanModeTests` (the arrangement, tiling, minimums, 1/2/3 displays, the Home line, the migration, `placedSize`), plus the updated
+  `LayoutMigrationTests`, `OneArrangementModelTests`. Render: `scripts/render/layouts.sh` (`26-raj-san-mode`).
 
 ## Guarantees
 

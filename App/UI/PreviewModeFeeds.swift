@@ -20,6 +20,9 @@ final class PreviewModeFeeds: ObservableObject {
     private var cameraSource: ChannelCompositor?
     private var screenSource: ChannelCompositor?
     private var stageID: ObjectIdentifier?
+    /// Told when the camera picture's compositor appears or goes (R57.3): the coordinator then feeds it the second
+    /// camera and opens that camera only while this is non-nil.
+    var onCameraSource: ((ChannelCompositor?) -> Void)?
 
     /// Attach what the board needs and let go of the rest. Cheap to call again; a new Stage re-attaches.
     func sync(stage: StageCompositor?, needsCamera: Bool, needsScreen: Bool) {
@@ -30,8 +33,10 @@ final class PreviewModeFeeds: ObservableObject {
             let c = ChannelCompositor(kind: .cameraOnly, upstream: stage)
             c.addSink(cameraSink)
             cameraSource = c
+            onCameraSource?(c)
         } else if !needsCamera, let c = cameraSource {
             c.removeSink(cameraSink); c.stop(); cameraSource = nil; camera = nil
+            onCameraSource?(nil)
         }
         if needsScreen, screenSource == nil {
             screenSink.onPicture = { [weak self] image, _ in self?.screen = image }
@@ -44,7 +49,9 @@ final class PreviewModeFeeds: ObservableObject {
     }
 
     func stop() {
+        let hadCamera = cameraSource != nil
         cameraSource?.removeSink(cameraSink); cameraSource?.stop(); cameraSource = nil
+        if hadCamera { onCameraSource?(nil) }
         screenSource?.removeSink(screenSink); screenSource?.stop(); screenSource = nil
         camera = nil; screen = nil; stageID = nil
     }

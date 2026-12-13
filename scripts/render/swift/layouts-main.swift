@@ -88,6 +88,9 @@ let cases: [Case] = [
     Case(file: "23-three-displays", starter: LayoutLibrary.rajMode, twoDisplays: true, select: { _ in nil }, slot: .main, connected: 3, extraArrangements: 1),
     Case(file: "24-three-planned-two-connected", starter: LayoutLibrary.rajMode, twoDisplays: true, select: { _ in nil }, slot: .main, connected: 2, extraArrangements: 1),
     Case(file: "25-four-displays-scroll", starter: LayoutLibrary.rajMode, twoDisplays: true, select: { _ in nil }, slot: .main, connected: 4, extraArrangements: 2),
+    // layouts-builder R53: Raj San Mode as shipped, three displays connected: the browser with Chat at the top
+    // right; the Recording panel and the Gallery; the Projector.
+    Case(file: "26-raj-san-mode", starter: LayoutLibrary.rajMode, twoDisplays: true, select: { _ in nil }, slot: .main, connected: 3),
     Case(file: "22-strip-scrolls-last-chosen", starter: LayoutLibrary.leaveAlone, twoDisplays: false, select: { _ in nil }, slot: .main, extraLayouts: 4),
 ]
 

@@ -276,15 +276,15 @@ final class RecordingPanelController {
     /// The floating panel's frame while it is up (the workspace engine reads it to tell a moved window).
     var floatingFrame: CGRect? { isOpen ? panel?.frame : nil }
 
-    /// A workspace places the panel (layouts-builder R52): opens at the rectangle's top left. The panel's
-    /// width is its own (`RecordingPanelView.width`); its height is the rectangle's, never past the screen.
+    /// A workspace places the panel (layouts-builder R51.4): its rectangle's top left and full size, clamped to the
+    /// screen and to the panel's minimum (`RecordingPanelRules.placedSize`). The view adapts to the width it gets.
     func show(takeKey: Bool = true, at frame: NSRect) {
         guard coordinator != nil else { return }
-        show(takeKey: takeKey)   // makes the panel, then caps its height to the screen
+        show(takeKey: takeKey)
         guard let panel else { return }
-        let visible = NSScreen.screens.first { $0.frame.intersects(frame) }?.visibleFrame.height ?? frame.height
-        let height = min(frame.height, RecordingPanelRules.floatingHeight(needed: fullHeight, visibleHeight: visible))
-        panel.setFrame(NSRect(x: frame.minX, y: frame.maxY - height, width: RecordingPanelView.width, height: height), display: true)
+        let visible = NSScreen.screens.first { $0.frame.intersects(frame) }?.visibleFrame.size ?? frame.size
+        let size = RecordingPanelRules.placedSize(rect: frame.size, visible: visible)
+        panel.setFrame(NSRect(x: frame.minX, y: frame.maxY - size.height, width: size.width, height: size.height), display: true)
     }
 
     func close() {
@@ -377,7 +377,7 @@ final class RecordingPanelController {
         let height = cappedHeight()
         guard abs(panel.frame.height - height) > 0.5 else { return }
         let top = panel.frame.maxY
-        panel.setContentSize(NSSize(width: RecordingPanelView.width, height: height))
+        panel.setContentSize(NSSize(width: panel.frame.width, height: height))
         panel.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: top))
         keepOnScreen(panel)
     }

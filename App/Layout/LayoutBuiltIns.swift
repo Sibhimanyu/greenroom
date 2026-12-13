@@ -35,16 +35,19 @@ extension LayoutLibrary {
             twoDisplays: TwoDisplay(second: [LayoutPiece(kind: .roomScreen, rect: .full)]))
         // No pieces: no window moves.
         let leave = LayoutTemplate(name: "Leave my windows alone", starter: leaveAlone)
-        // Raj San Mode is the owner's own saved layout (owner, 2026-11-27: "this should be the actual defaults
-        // for Raj San Mode"): the browser at three quarters of the main display and Chat in the top 7/12 of the
-        // column beside it, no speaker piece.
+        // Raj San Mode (owner, 2026-12-13, three displays): the main display is the one that is shared, so the
+        // browser with the meeting Chat at its top right; the second is the owner's own (the Recording panel on
+        // the left third, everyone's Gallery on the right two thirds); the third holds the Projector. All on the
+        // 12 x 12 grid: the browser is columns 1 to 9, Chat columns 10 to 12 and rows 1 to 7 (so the browser and
+        // Chat never overlap), the panel columns 1 to 4 and the Gallery columns 5 to 12, both full height.
         let rajChat = LayoutPiece(kind: .chat, rect: UnitRect(x: 0.75, y: 0, w: 0.25, h: 7.0 / 12))
-        // Main kept as the one-display arrangement (ADR 0002). A second display holds the Meeting window.
+        let rajPanel = LayoutPiece(kind: .recordingPanel, rect: UnitRect(x: 0, y: 0, w: 4 * third, h: 1))
+        let rajGallery = LayoutPiece(kind: .view(.gallery, startsHidden: false), rect: UnitRect(x: 4 * third, y: 0, w: 8 * third, h: 1))
         let raj = LayoutTemplate(
             name: "Raj San Mode", starter: rajMode,
             oneDisplay: [browser(width: 0.75), rajChat],
-            twoDisplays: TwoDisplay(
-                second: [LayoutPiece(kind: .meeting(fillsDisplay: true, startsHidden: false), rect: .full)]))
+            extraDisplays: [ExtraDisplay(pieces: [rajPanel, rajGallery]),
+                            ExtraDisplay(pieces: [LayoutPiece(kind: .roomScreen, rect: .full)])])
         return [leave, raj, room]
     }
 
@@ -140,6 +143,39 @@ extension LayoutLibrary {
         return true
     }
 
+    static let rajThreeDisplaysMigratedKey = "layoutLibrary.rajThreeDisplaysMigrated"
+
+    /// Raj San Mode as the last build shipped it (browser 3/4 and Chat beside it on the main display, a full-display
+    /// Meeting on the second), pieces and rectangles only (ids and Starts hidden are ignored).
+    private static func isPreviousShippedRaj(_ t: LayoutTemplate) -> Bool {
+        let third = 1.0 / 12
+        let browser = LayoutPiece(kind: .app(AppPiece(bundleID: builtInBrowserBundleID)), rect: UnitRect(x: 0, y: 0, w: 0.75, h: 1))
+        let chat = LayoutPiece(kind: .chat, rect: UnitRect(x: 0.75, y: 0, w: 0.25, h: 7 * third))
+        let meeting = LayoutPiece(kind: .meeting(fillsDisplay: true, startsHidden: false), rect: .full)
+        return t.name == "Raj San Mode" && sameArrangement(t.oneDisplay, [browser, chat])
+            && t.extraDisplays.count == 1 && sameArrangement(t.extraDisplays[0].pieces, [meeting])
+    }
+
+    /// One time, with its own key, set only after `save` worked (owner, 2026-12-13, three displays): a Raj San Mode
+    /// that is exactly the one the last build shipped becomes the new one (same id and place, so a selection
+    /// stays; a saved display choice is kept). One the owner edited in any way is left as it is, theirs;
+    /// "Restore original" brings the new one back. A Raj the owner deleted stays deleted.
+    @discardableResult
+    mutating func migrateRajThreeDisplays(defaults: UserDefaults, save: (LayoutLibrary) -> Bool) -> Bool {
+        guard !defaults.bool(forKey: Self.rajThreeDisplaysMigratedKey) else { return false }
+        for i in templates.indices where templates[i].starter == Self.rajMode && Self.isPreviousShippedRaj(templates[i]) {
+            guard var fresh = Self.shipped(Self.rajMode) else { continue }
+            fresh.id = templates[i].id
+            if let uuid = templates[i].extraDisplays.first?.displayUUID, !fresh.extraDisplays.isEmpty {
+                fresh.extraDisplays[0].displayUUID = uuid
+            }
+            templates[i] = fresh
+        }
+        guard save(self) else { return false }
+        defaults.set(true, forKey: Self.rajThreeDisplaysMigratedKey)
+        return true
+    }
+
     /// One time, with its own key, set only after `save` worked (R16.1):
     /// - Raj stays as the owner edited it;
     /// - Teach from a browser is left alone (since Q28 it is not built in; `migrateThreeBuiltIns` frees it);
@@ -172,7 +208,7 @@ extension LayoutLibrary {
         switch key {
         case roomLaptop: return "People in the room watch the Projector while you work on the laptop."
         case leaveAlone: return "Moves no windows. Add a window to start your own workspace from it."
-        case rajMode: return "The browser with the chat beside it. With a second display, the meeting fills it."
+        case rajMode: return "Share the browser with chat; your Recording panel and everyone on the second screen; the Projector on the third."
         default: return nil
         }
     }

@@ -97,14 +97,9 @@ enum PreviewModeRules {
     /// separate tile beside it, as Zoom shows a share. No labels over the pictures (R25.5). No outlines, no chat, no reactions.
     static func meeting(_ i: Inputs) -> PreviewBoard {
         let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
-        var cameraTiles = [PreviewTile(role: .camera, face: cameraFace(i.camera), rect: whole, label: nil)]
-        if let arrangement = i.arrangement {
-            // R49.1: the picture as the meeting gets it: the first camera is the live camera, the second a placeholder
-            // card (its own capture runs only while the meeting needs it).
-            func r(_ u: UnitRect) -> CGRect { CGRect(x: u.x, y: u.y, width: u.w, height: u.h) }
-            cameraTiles = [PreviewTile(role: .camera, face: cameraFace(i.camera), rect: r(arrangement.rects.first), label: nil),
-                           PreviewTile(role: .placeholder, face: .card("Second camera", nil), rect: r(arrangement.rects.second), label: nil)]
-        }
+        // R57.3: with two cameras the one picture is already drawn as the meeting gets it (the feed is
+        // `CameraPictureDrawing`'s, both real cameras), so it is one tile, never two halves.
+        let cameraTiles = [PreviewTile(role: .camera, face: cameraFace(i.camera), rect: whole, label: nil)]
         var tiles = cameraTiles
         var screenFeed = false
         if i.sharing {

@@ -7,25 +7,36 @@ final class PreviewModeRulesTests: XCTestCase {
         .init(camera: camera, sharing: sharing, screenReady: screenReady, startingShot: shot, overlays: overlays)
     }
 
-    // R49.1: the camera picture's arrangement is what Meeting shows: the first camera live, the second a placeholder card.
-    func testMeetingShowsTheArrangement() {
+    // R57.3: two cameras are one picture, drawn as the meeting gets it (both real cameras): one tile, never two halves
+    // and never a placeholder card for the second camera.
+    func testMeetingShowsTheTwoCameraPictureAsOneTile() {
         var i = inputs()
         i.arrangement = .sideBySide
         let b = PreviewModeRules.board(.meeting, i)
-        XCTAssertEqual(b.tiles.map(\.role), [.camera, .placeholder])
-        XCTAssertEqual(b.tiles[1].face, .card("Second camera", nil))
-        XCTAssertEqual(b.tiles[0].rect, CGRect(x: 0, y: 0, width: 0.5, height: 1))
+        XCTAssertEqual(b.tiles.map(\.role), [.camera])
+        XCTAssertEqual(b.tiles[0].face, .picture)
+        XCTAssertEqual(b.tiles[0].rect, CGRect(x: 0, y: 0, width: 1, height: 1))
         XCTAssertTrue(b.needsCameraFeed)
     }
 
-    // R36.2: with a share the whole arrangement shrinks into the small camera area, beside the screen.
+    // R36.2: with a share the whole camera picture shrinks into the small camera area, beside the screen.
     func testMeetingArrangementSharesTheCameraArea() {
         var i = inputs(sharing: true)
         i.arrangement = .sideBySide
         let b = PreviewModeRules.board(.meeting, i)
-        XCTAssertEqual(b.tiles.map(\.role), [.screen, .camera, .placeholder])
+        XCTAssertEqual(b.tiles.map(\.role), [.screen, .camera])
         for t in b.tiles.dropFirst() { XCTAssertFalse(b.tiles[0].rect.intersects(t.rect)) }
         for t in b.tiles { XCTAssertTrue(CGRect(x: 0, y: 0, width: 1, height: 1).contains(t.rect)) }
+    }
+
+    // R57.3: the second camera opens while the picture is Two and something draws it, Home's preview included.
+    func testTheSecondCameraOpensForTheVisiblePreview() {
+        let two = CameraPictureRules.Plan.two(.sideBySide)
+        XCTAssertTrue(CameraPictureRules.secondCameraOpens(plan: two, meeting: false, program: false, preview: true))
+        XCTAssertFalse(CameraPictureRules.secondCameraOpens(plan: two, meeting: false, program: false, preview: false), "preview hidden: closed, no CPU")
+        XCTAssertFalse(CameraPictureRules.secondCameraOpens(plan: .one, meeting: true, program: true, preview: true))
+        XCTAssertFalse(CameraPictureRules.secondCameraOpens(plan: .auto, meeting: true, program: true, preview: true), "auto-switch opens its own cameras")
+        XCTAssertEqual(CameraPictureRules.secondCameraDrawers(meeting: true, program: false, preview: true), ["the meeting", "Home\u{2019}s preview"])
     }
 
     // R36.3: Home in Record mode previews the Recording only, with no overlay marks and a starting shot that fits.

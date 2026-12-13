@@ -342,6 +342,7 @@ struct HomeView: View {
 
     /// Attach the plain camera and the screen only while the board in view draws them, and only while the card is live.
     private func syncModeFeeds() {
+        modeFeeds.onCameraSource = { [weak coordinator] c in coordinator?.previewCameraCompositor = c }
         let b = board
         let on = showLive && windowSeen && liveFrameReady && !b.isLiveStage
         modeFeeds.sync(stage: on ? coordinator.stage : nil, needsCamera: b.needsCameraFeed, needsScreen: b.needsScreenFeed)

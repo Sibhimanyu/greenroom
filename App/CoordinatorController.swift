@@ -2093,6 +2093,11 @@ final class CoordinatorController: ObservableObject {
     /// R29: how the share channel stands, and the two pictures Zoom gets (CoordinatorController+Channels.swift).
     @Published var shareChannelState = ChannelRules.ShareChannelState.idle { didSet { syncOwnShareFeed() } }
     var cameraOnlyCompositor: ChannelCompositor?
+    /// R57.3: Home's live preview's camera picture, while the preview is on screen. It draws two cameras exactly as
+    /// Zoom's picture does, so the second camera opens for it (`syncCamera2`) and closes when it goes.
+    weak var previewCameraCompositor: ChannelCompositor? {
+        didSet { if previewCameraCompositor !== oldValue { syncCamera2() } }
+    }
     var sharePlateCompositor: ChannelCompositor?
     /// R13.4: the 0.3 s cross-fade between shots.
     @Published var directorFades = true

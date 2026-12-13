@@ -1590,6 +1590,19 @@ Owner: "No scene layout should be shown to the meeting. Scenes are just for reco
 - R49.8. **The feature is called Recording** (owner): Settings tab, the in-meeting panel, toolbar cell, menus, "Show or hide Recording", Home's dock tile and pop-out ("Recording" / "Recording off", "More recording settings..."), accessibility labels and captions ("in the Recording panel"). Presets stay "scene"/"scenes"; the switch on the page is still "Scenes"; the page's section "Recording" is now "When recording". Supersedes R43's feature name.
 - Status: see P40. Renders `scripts/render/devices-cameras.sh` (`camera-picture-*`) and `studio-page.sh`.
 
+### R55. A portrait picture is never cut off (owner, live, 2026-12-13)
+
+Owner, in a live meeting: "Active speaker is in portrait, then why does the Active speaker recording cut it off like that? Don't do
+that." A phone held upright in Zoom filled the 16:9 Active speaker scene and lost most of the picture. Pure: `PictureFitRules`
+(tests `PictureFitRulesTests`).
+
+- R55.1. A face box (cameras, speakers, people) fills its box only when the picture has about the same shape (aspect ratios within
+  1.4 of each other, so a 4:3 webcam still fills 16:9). Otherwise the whole picture is shown, centred, over a blurred and darkened
+  fill of itself (`ShotDrawing.fitOverBlur`), never cropped, never on flat bars. Applies to every scene box and to the two-camera
+  camera picture (R49).
+- R55.2. Screens and shares always fit, as before.
+- Status: built 2026-12-13, check.sh green; not tried live.
+
 ## Phases
 
 | Phase | Delivers | Status |

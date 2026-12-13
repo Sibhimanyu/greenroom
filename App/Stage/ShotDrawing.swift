@@ -153,6 +153,16 @@ final class ShotDrawing {
         return image.transformed(by: t).cropped(to: rect)
     }
 
+    /// R55: the whole picture, centred, over a blurred and darkened fill of itself, so an upright phone in a wide box
+    /// is never cropped and never sits on flat bars.
+    static func fitOverBlur(_ image: CIImage, in rect: CGRect) -> CIImage {
+        let behind = fill(image, in: rect).clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: max(rect.width, rect.height) / 40])
+            .applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: -0.18, kCIInputSaturationKey: 0.8])
+            .cropped(to: rect)
+        return fit(image, in: rect).composited(over: behind).cropped(to: rect)
+    }
+
     /// Aspect-fit `image` inside `rect`, centred, clipped to it.
     static func fit(_ image: CIImage, in rect: CGRect) -> CIImage {
         let e = image.extent
@@ -232,7 +242,12 @@ final class ShotDrawing {
                                   width: cell.rect.width * scale, height: cell.rect.height * scale)
                 var drawn: CIImage
                 if let source = image(of: cell.source, snap) {
-                    drawn = box.fit == .fill ? Self.fill(source, in: rect) : Self.fit(source, in: rect)
+                    // R55: a picture of another shape (an upright phone in a wide box) is shown whole, never cut off.
+                    switch PictureFitRules.way(source: source.extent.size, box: rect.size, wantsFill: box.fit == .fill) {
+                    case .fill: drawn = Self.fill(source, in: rect)
+                    case .fit: drawn = Self.fit(source, in: rect)
+                    case .fitOverBlur: drawn = Self.fitOverBlur(source, in: rect)
+                    }
                 } else {
                     drawn = card(name: name(of: cell.source, snap), size: rect.size)
                         .transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))

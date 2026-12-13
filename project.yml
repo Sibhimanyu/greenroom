@@ -273,6 +273,7 @@ targets:
       - path: App/Stage/FollowFramingRules.swift
       - path: App/Stage/ShotEditorRules.swift
       - path: App/Stage/ShotStandard.swift
+      - path: App/Stage/PictureFitRules.swift
       - path: App/Stage/ChannelRules.swift
       - path: App/StateAuditRules.swift
       - path: App/Stage/OverlayRules.swift

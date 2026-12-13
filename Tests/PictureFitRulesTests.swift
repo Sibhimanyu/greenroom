@@ -1,0 +1,27 @@
+import XCTest
+
+// Spec: studio-recording R55, a portrait camera is never cropped to fill a wide box.
+final class PictureFitRulesTests: XCTestCase {
+    // Spec: studio-recording R55.1
+    func testSameShapeFills() {
+        XCTAssertEqual(PictureFitRules.way(source: CGSize(width: 1280, height: 720), box: CGSize(width: 1920, height: 1080), wantsFill: true), .fill)
+        XCTAssertEqual(PictureFitRules.way(source: CGSize(width: 640, height: 480), box: CGSize(width: 1920, height: 1080), wantsFill: true), .fill)
+    }
+
+    // Spec: studio-recording R55.1
+    func testPortraitInAWideBoxIsShownWholeOverItsOwnBlur() {
+        XCTAssertEqual(PictureFitRules.way(source: CGSize(width: 720, height: 1280), box: CGSize(width: 1920, height: 1080), wantsFill: true), .fitOverBlur)
+        XCTAssertEqual(PictureFitRules.way(source: CGSize(width: 1920, height: 1080), box: CGSize(width: 540, height: 960), wantsFill: true), .fitOverBlur)
+    }
+
+    // Spec: studio-recording R55.2
+    func testScreensStayFit() {
+        XCTAssertEqual(PictureFitRules.way(source: CGSize(width: 720, height: 1280), box: CGSize(width: 1920, height: 1080), wantsFill: false), .fit)
+        XCTAssertEqual(PictureFitRules.way(source: CGSize(width: 1920, height: 1080), box: CGSize(width: 1920, height: 1080), wantsFill: false), .fit)
+    }
+
+    // Spec: studio-recording R55.1
+    func testEmptySizesNeverCrash() {
+        XCTAssertEqual(PictureFitRules.way(source: .zero, box: CGSize(width: 10, height: 10), wantsFill: true), .fill)
+    }
+}

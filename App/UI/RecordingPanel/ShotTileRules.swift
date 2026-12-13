@@ -57,63 +57,111 @@ enum ShotTileRules {
     static func tiles(others: [PanelPerson], owner: PanelPerson, share: Share?, recentSpeakers: [UInt32],
                       live: Shot, corner: Corner, widthFraction: Double) -> [ShotTile] {
         let everybody = others + [owner]
+        let people = everybody
+        let sharing = share != nil
         // R30 (lower list): alone in the meeting there is nobody to switch between, so only the shots that differ.
         // Active speaker and Everyone would all be you. My stage; then You only when it differs from My stage, that
         // is while a screen is shared (alone and not sharing, My stage is already your camera).
+        var shots: [(id: String, shot: Shot, label: String)] = []
         if others.isEmpty {
-            var alone: [(id: String, shot: Shot, label: String)] = [("myStage", .myStage, "My stage")]
+            shots.append(("myStage", .myStage, "My stage"))
             if share != nil {
-                alone.append(("one-\(owner.id)", .onePerson(owner.id), owner.name))
-                alone.append(("share-\(owner.id)",
+                shots.append(("one-\(owner.id)", .onePerson(owner.id), owner.name))
+                shots.append(("share-\(owner.id)",
                               .shareAndCamera(personID: owner.id, corner: corner, widthFraction: widthFraction),
                               "Share + \(owner.name)"))
             }
-            return numbered(alone, live: live)
-        }
-        var shots: [(id: String, shot: Shot, label: String)] = [
-            ("activeSpeaker", .activeSpeaker, "Active speaker"),
-            ("everyone", .everyone, "Everyone"),
-            ("myStage", .myStage, "My stage"),
-        ]
-        for p in everybody { shots.append(("one-\(p.id)", .onePerson(p.id), p.name)) }
-        if let share {
-            var order = everybody
-            if let sharer = share.sharerID, let at = order.firstIndex(where: { $0.id == sharer }) {
-                order.insert(order.remove(at: at), at: 0)
+        } else {
+            shots = [
+                ("activeSpeaker", .activeSpeaker, "Active speaker"),
+                ("everyone", .everyone, "Everyone"),
+                ("myStage", .myStage, "My stage"),
+            ]
+            for p in everybody { shots.append(("one-\(p.id)", .onePerson(p.id), p.name)) }
+            if let share {
+                var order = everybody
+                if let sharer = share.sharerID, let at = order.firstIndex(where: { $0.id == sharer }) {
+                    order.insert(order.remove(at: at), at: 0)
+                }
+                for p in order {
+                    shots.append(("share-\(p.id)",
+                                  .shareAndCamera(personID: p.id, corner: corner, widthFraction: widthFraction),
+                                  "Share + \(p.name)"))
+                }
             }
-            for p in order {
-                shots.append(("share-\(p.id)",
-                              .shareAndCamera(personID: p.id, corner: corner, widthFraction: widthFraction),
-                              "Share + \(p.name)"))
+            // R20.8: someone else's share tile leads the whole grid.
+            if let share, let sharer = share.sharerID, sharer != owner.id,
+               let at = shots.firstIndex(where: { $0.id == "share-\(sharer)" }) {
+                shots.insert(shots.remove(at: at), at: 0)
+            }
+            var pair: [PanelPerson] = []
+            for id in recentSpeakers {
+                guard let person = everybody.first(where: { $0.id == id }), !pair.contains(where: { $0.id == id }) else { continue }
+                pair.append(person)
+                if pair.count == 2 { break }
+            }
+            if pair.count == 2 {
+                shots.append(("side-\(pair[0].id)-\(pair[1].id)", .sideBySide(pair[0].id, pair[1].id),
+                              "\(pair[0].name) + \(pair[1].name)"))
             }
         }
-        // R20.8: someone else's share tile leads the whole grid.
-        if let share, let sharer = share.sharerID, sharer != owner.id,
-           let at = shots.firstIndex(where: { $0.id == "share-\(sharer)" }) {
-            shots.insert(shots.remove(at: at), at: 0)
+
+        // R32.2: only shots that would look different right now.
+        func signature(_ shot: Shot) -> String {
+            func cameraOn(_ id: UInt32?) -> Bool { id.flatMap { id in people.first { $0.id == id }?.cameraOn } ?? false }
+            func grid(_ ids: [UInt32]) -> String { "grid:" + ids.sorted().map(String.init).joined(separator: ",") }
+            switch shot {
+            case .activeSpeaker: return "active"
+            case .everyone: return grid(people.map(\.id))
+            case .myStage: return sharing ? "myStage" : "cam:\(owner.id)"
+            case .onePerson(let id): return "cam:\(id)"
+            case .sideBySide(let a, let b): return grid([a, b])
+            case .shareAndCamera(let id, _, _): return cameraOn(id) ? "share+cam:\(id!)" : "share"
+            }
         }
-        var pair: [PanelPerson] = []
-        for id in recentSpeakers {
-            guard let person = everybody.first(where: { $0.id == id }), !pair.contains(where: { $0.id == id }) else { continue }
-            pair.append(person)
-            if pair.count == 2 { break }
+        func priority(_ shot: Shot) -> Int {
+            switch shot {
+            case .activeSpeaker: return 0
+            case .everyone: return 1
+            case .myStage: return 2
+            case .shareAndCamera: return 3
+            case .onePerson: return 4
+            case .sideBySide: return 5
+            }
         }
-        if pair.count == 2 {
-            shots.append(("side-\(pair[0].id)-\(pair[1].id)", .sideBySide(pair[0].id, pair[1].id), "\(pair[0].name) + \(pair[1].name)"))
+        var keptFor: [String: String] = [:]   // signature -> id of the tile that holds it
+        for t in shots.enumerated().sorted(by: { (priority($0.element.shot), $0.offset) < (priority($1.element.shot), $1.offset) }) {
+            let sig = signature(t.element.shot)
+            if t.element.shot == .activeSpeaker || keptFor[sig] == nil { keptFor[sig] = keptFor[sig] ?? t.element.id }
         }
-        return numbered(shots, live: live)
+        let kept = Set(keptFor.values).union(["activeSpeaker"])
+        shots = shots.filter { kept.contains($0.id) }
+        // A share-alone tile (that person's camera is off) is named by the share, not by the person.
+        for index in shots.indices {
+            guard case .shareAndCamera(let id, _, _) = shots[index].shot, signature(shots[index].shot) == "share" else { continue }
+            let sharer = share?.sharerID
+            if let sharer, sharer == owner.id { shots[index].label = "Your screen" }
+            else if let sharer, let who = people.first(where: { $0.id == sharer }) { shots[index].label = "\(who.name)'s screen" }
+            else if sharer == nil, let id, id == owner.id { shots[index].label = "Your screen" }
+            else { shots[index].label = "Shared screen" }
+        }
+        let liveSignature = signature(live)
+        let liveID = shots.first { sameShot($0.shot, live) }?.id
+            ?? shots.first { signature($0.shot) == liveSignature }?.id
+        return numbered(shots, liveID: liveID)
     }
 
     /// R30.5: the three standing shots keep their keys whatever the grid order or who is in the meeting
     /// (1 Active speaker, 2 Everyone, 3 My stage); the rest take 4 to 9 in the order they sit.
-    private static func numbered(_ shots: [(id: String, shot: Shot, label: String)], live: Shot) -> [ShotTile] {
+    /// Exactly one tile is live: the program's shot, or its kept twin when R32.2 hid the shot it is on.
+    private static func numbered(_ shots: [(id: String, shot: Shot, label: String)], liveID: String?) -> [ShotTile] {
         var next = pinnedKeys.count + 1
         return shots.map { t in
             let key: Int?
             if let pinned = pinnedKeys[t.id] { key = pinned }
             else if next <= keyCount { key = next; next += 1 }
             else { key = nil }
-            return ShotTile(id: t.id, shot: t.shot, label: t.label, key: key, isLive: sameShot(t.shot, live))
+            return ShotTile(id: t.id, shot: t.shot, label: t.label, key: key, isLive: t.id == liveID)
         }
     }
 

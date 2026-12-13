@@ -18,8 +18,8 @@ final class ShotTileRulesTests: XCTestCase {
     // Spec: studio-recording R20.2
     func testNoShareAndNoSpeakersGivesTheFixedThenThePeople() {
         let t = tiles()
-        XCTAssertEqual(t.map(\.label), ["Active speaker", "Everyone", "My stage", "Ana", "Ben", "Me"])
-        XCTAssertEqual(t.map(\.shot), [.activeSpeaker, .everyone, .myStage, .onePerson(10), .onePerson(11), .onePerson(SpeakerDwell.owner)])
+        XCTAssertEqual(t.map(\.label), ["Active speaker", "Everyone", "My stage", "Ana", "Ben"], "R32.2: your own tile is My stage while you do not share")
+        XCTAssertEqual(t.map(\.shot), [.activeSpeaker, .everyone, .myStage, .onePerson(10), .onePerson(11)])
     }
 
     // Spec: studio-recording R20.2
@@ -222,5 +222,91 @@ final class ShotTileRulesTests: XCTestCase {
         XCTAssertLessThanOrEqual(R.previewSize.height, 180)
         XCTAssertLessThanOrEqual(R.previewFramesPerSecond, 5)
         XCTAssertEqual(R.previewSize.width / R.previewSize.height, 16.0 / 9.0, accuracy: 0.001)
+    }
+
+    // MARK: R32.2 only shots that look different right now
+
+    private func labels(_ t: [ShotTile]) -> [String] { t.map(\.label) }
+
+    // Spec: studio-recording R32.2
+    func testNotSharingHidesYourOwnPersonTileBecauseMyStageIsThatPicture() {
+        let t = tiles()
+        XCTAssertEqual(labels(t), ["Active speaker", "Everyone", "My stage", "Ana", "Ben"])
+        XCTAssertFalse(t.contains { $0.shot == .onePerson(SpeakerDwell.owner) })
+    }
+
+    // Spec: studio-recording R32.2
+    func testAloneNotSharingIsJustMyStage() {
+        XCTAssertEqual(labels(tiles(others: [])), ["My stage"])
+    }
+
+    // Spec: studio-recording R32.2
+    func testYourPersonTileComesBackWhileYouShare() {
+        // My stage stays one tile; with a share going, your camera alone is a different picture.
+        let t = tiles(sharer: .some(SpeakerDwell.owner))
+        XCTAssertTrue(t.contains { $0.shot == .onePerson(SpeakerDwell.owner) })
+    }
+
+    // Spec: studio-recording R32.2
+    func testSideBySideOfTheOnlyTwoPeopleIsEveryoneSoItIsHidden() {
+        // Ana and you are the whole meeting: Everyone is that grid.
+        let both = tiles(others: [ana], recent: [10, SpeakerDwell.owner])
+        XCTAssertFalse(both.contains { if case .sideBySide = $0.shot { return true } else { return false } })
+        XCTAssertTrue(both.contains { $0.shot == .everyone })
+        // With a third person the pair is a different picture.
+        let three = tiles(others: [ana, ben], recent: [10, 11])
+        XCTAssertTrue(three.contains { if case .sideBySide = $0.shot { return true } else { return false } })
+    }
+
+    // Spec: studio-recording R32.2
+    func testShareWithACameraOffPersonIsTheShareAloneNamedByTheShare() {
+        let off = PanelPerson(id: 10, name: "Ana", cameraOn: false)
+        let off2 = PanelPerson(id: 11, name: "Ben", cameraOn: false)
+        let t = tiles(others: [off, off2], sharer: .some(10))
+        let shares = t.filter { if case .shareAndCamera = $0.shot { return true } else { return false } }
+        XCTAssertEqual(shares.map(\.label), ["Ana's screen", "Share + Me"], "one share-alone tile, then the one with a camera")
+        XCTAssertEqual(t.first?.label, "Ana's screen", "R20.8: the sharer's tile still leads")
+    }
+
+    // Spec: studio-recording R32.2
+    func testOwnShareAloneIsLabelledYourScreen() {
+        let off = PanelPerson(id: SpeakerDwell.owner, name: "Me", cameraOn: false)
+        let t = R.tiles(others: [ana], owner: off, share: R.Share(sharerID: SpeakerDwell.owner), recentSpeakers: [],
+                        live: .myStage, corner: .bottomRight, widthFraction: 0.25)
+        XCTAssertTrue(labels(t).contains("Your screen"))
+        XCTAssertFalse(labels(t).contains("Share + Me"))
+    }
+
+    // Spec: studio-recording R32.2
+    func testTheKeptTwinIsLiveWhenTheProgramIsOnAHiddenShot() {
+        // The program is on your person tile (hidden) with no share: My stage is the same picture.
+        let t = tiles(live: .onePerson(SpeakerDwell.owner))
+        XCTAssertEqual(t.filter(\.isLive).map(\.label), ["My stage"])
+        // The program is on Side by side of two people who are the whole meeting: Everyone is live.
+        let u = tiles(others: [ana], recent: [10, SpeakerDwell.owner], live: .sideBySide(10, SpeakerDwell.owner))
+        XCTAssertEqual(u.filter(\.isLive).map(\.label), ["Everyone"])
+        // Share + Ben (camera off) live: the share-alone tile is live.
+        let off = PanelPerson(id: 11, name: "Ben", cameraOn: false)
+        let v = tiles(others: [ana, off], sharer: .some(11),
+                      live: .shareAndCamera(personID: 11, corner: .topLeft, widthFraction: 0.25))
+        XCTAssertEqual(v.filter(\.isLive).count, 1)
+    }
+
+    // Spec: studio-recording R32.2
+    func testPinnedKeysHoldWhenTilesAreHiddenAndComeAndGo() {
+        let off = PanelPerson(id: 10, name: "Ana", cameraOn: false)
+        for others in [[], [off], [off, ben]] {
+            for sharer in [UInt32??.none, .some(10), .some(SpeakerDwell.owner)] {
+                let t = tiles(others: others, sharer: sharer)
+                if others.isEmpty {
+                    XCTAssertEqual(R.tile(forKey: 3, in: t)?.shot, .myStage)
+                    continue
+                }
+                XCTAssertEqual(R.tile(forKey: 1, in: t)?.shot, .activeSpeaker)
+                XCTAssertEqual(R.tile(forKey: 2, in: t)?.shot, .everyone)
+                XCTAssertEqual(R.tile(forKey: 3, in: t)?.shot, .myStage)
+                XCTAssertEqual(Set(t.map(\.id)).count, t.count)
+            }
+        }
     }
 }

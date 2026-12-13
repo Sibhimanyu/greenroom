@@ -74,6 +74,7 @@ final class MeetingControlsModel: ObservableObject {
     private var chatSub: AnyCancellable?
     /// Someone asking to record the meeting: the island's Allow / Deny (participant-recording R2).
     private var recordNotice: RecordRequestNotice?
+    private var waitingNotice: WaitingNotice?
     private var ticks = 0
     /// Incoming messages the teacher has had the chance to read.
     private var seenIncoming = 0
@@ -97,14 +98,30 @@ final class MeetingControlsModel: ObservableObject {
         recordNotice = notice
         client.recordingEvents.onRequestsChanged = { notice.sync() }
         client.recordingEvents.onNote = { coordinator.log($0 + ".") }
-        client.roomEvents.onWaitingJoin = { [weak self] person, total in
-            let words = WaitingRoomWords.joined(person.name, total: total)
-            // A click on the island opens the Meeting window on People, wherever
-            // it is, to admit them (owner, 2026-11-16). Only with Greenroom's own
-            // meeting window; the Zoom app's own windows are Zoom's.
-            let open: (() -> Void)? = client.didInit ? { self?.openPeopleInWindow() } : nil
-            ToastController.show(words.title, detail: words.detail, kind: .working, dismissAfter: 6, action: open)
-            coordinator.log(words.title + ".")
+        // Admit and Admit all, from every list and from the island, are one model's work
+        // (WaitingAdmitModel); this wires it to Zoom for the length of the meeting.
+        let admitter = WaitingAdmitModel.shared
+        admitter.reset()
+        admitter.backend = .init(
+            admitOne: { client.admitFromWaitingRoom(userID: $0) },
+            admitAll: { client.admitEveryoneWaiting() },
+            waiting: { client.waitingRoomNames().map { WaitingPerson(id: $0.id, name: $0.name) } },
+            record: { [weak self] code, ok, sentence in
+                Analytics.track(.controlAction, [.action: code, .refused: ok ? "no" : "yes"])
+                self?.coordinator.log(ok ? sentence : "Zoom refused that \u{2014} nothing changed. (\(sentence))")
+                self?.refresh()
+                ParticipantGridWindowController.refreshNow()
+            })
+        // Zoom's own word that the person left the waiting room: the row animates out.
+        client.roomEvents.onWaitingLeft = { id in admitter.waitingLeft(id) }
+        let doorNotice = WaitingNotice(model: admitter)
+        waitingNotice = doorNotice
+        client.roomEvents.onWaitingJoin = { person, _ in
+            let waiting = client.waitingRoomNames().map { WaitingPerson(id: $0.id, name: $0.name) }
+            // The newcomer may not be in Zoom's list yet when the callback fires.
+            let list = waiting.contains { $0.id == person.id } ? waiting : waiting + [person]
+            doorNotice.show(person, waiting: list)
+            coordinator.log(WaitingRoomWords.joined(person.name, total: list.count).title + ".")
         }
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -122,6 +139,10 @@ final class MeetingControlsModel: ObservableObject {
         let client = coordinator.zoomChatClient
         client.roomEvents.onChange = nil
         client.roomEvents.onWaitingJoin = nil
+        client.roomEvents.onWaitingLeft = nil
+        waitingNotice?.hide()
+        waitingNotice = nil
+        WaitingAdmitModel.shared.reset()
         client.recordingEvents.onRequestsChanged = nil
         client.recordingEvents.onNote = nil
         recordNotice?.sync()
@@ -146,6 +167,8 @@ final class MeetingControlsModel: ObservableObject {
             let waitingList = client.waitingRoomNames()
             waitingCount = waitingList.count
             waitingPeople = waitingList.map { WaitingPerson(id: $0.id, name: $0.name) }
+            WaitingAdmitModel.shared.sync(present: Set(waitingList.map(\.id)))
+            waitingNotice?.sync(waiting: Set(waitingList.map(\.id)))
             sharing = client.shareViewer.selfSharing
             if isHost {
                 security = client.securityState()
@@ -298,10 +321,6 @@ final class MeetingControlsModel: ObservableObject {
 
     // MARK: Waiting room
 
-    func admit(_ person: WaitingPerson) {
-        act("Admitted \(person.name)", code: "admit") { $0.admitFromWaitingRoom(userID: person.id) }
-    }
-
     func deny(_ person: WaitingPerson) {
         act("Denied \(person.name)", code: "deny") { $0.denyWaiting(userID: person.id) }
     }
@@ -358,7 +377,6 @@ final class MeetingControlsModel: ObservableObject {
 
     func muteAll() { act("Muted everyone", code: "mute_all") { $0.muteEveryone() } }
     func askAllToUnmute() { act("Asked everyone to unmute", code: "ask_unmute_all") { $0.askEveryoneToUnmute() } }
-    func admitAll() { act("Admitted everyone waiting", code: "admit_all") { $0.admitEveryoneWaiting() } }
 
     /// With the meeting window open the chat is a panel in it (or the column
     /// window, in an arranged session); closed, it is a window of its own,

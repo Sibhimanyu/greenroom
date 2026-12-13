@@ -22,10 +22,8 @@ extension MeetingRootView {
             self.selectionChanged()
             self.controls?.openPeopleInWindow()
         }
-        popOut.onAdmit = peopleView.onAdmit
         popOut.onDeny = peopleView.onDeny
         popOut.onInvite = peopleView.onInvite
-        popOut.onAdmitAll = peopleView.onAdmitAll
         popOut.onMuteAll = peopleView.onMuteAll
         popOut.onAskAllToUnmute = peopleView.onAskAllToUnmute
         popOut.onQuick = peopleView.onQuick

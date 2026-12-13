@@ -71,6 +71,7 @@ requirement is never "verified live" because a test passed: tests prove
 | [crash-safe-recording.md](crash-safe-recording.md) | A crash, force-quit or power cut loses at most the last 2 s of any file a take writes: fragmented voice files, a marker for a running take, live files for the small finals, and a launch-time recovery pass, with a kill -9 test | R1 to R12 |
 | [meeting-video-size.md](meeting-video-size.md) | The picture sent to Zoom starts at the last size Zoom lowered it to, so a missing size change cannot leave a full-HD picture that Zoom shows cropped | R1 to R2 |
 | [crash-reports.md](crash-reports.md) | After a crash, the next launch offers once to report it through Heresay with the version, how it crashed, what was live and the last log lines, names and links removed; the person sees it all and decides | R1 to R6 |
+| [waiting-room-admit.md](waiting-room-admit.md) | Admit all in every waiting list and on the island, and Admit shows it was clicked (Admitting, row leaves on Zoom's confirm, plain line on failure or after 5 s) | R1 to R3 |
 
 ## Related
 

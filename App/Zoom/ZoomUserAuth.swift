@@ -27,14 +27,13 @@ struct ZoomUserProfile: Codable, Equatable {
 }
 
 enum ZoomUserAuthError: LocalizedError, Equatable {
-    case cancelled, timedOut, noPort(String), refused(String)
+    case cancelled, timedOut, refused(String)
     case notSignedIn, signInExpired, requestFailed(String), badResponse
 
     var errorDescription: String? {
         switch self {
         case .cancelled: return "Sign-in was cancelled."
         case .timedOut: return "Zoom didn\u{2019}t answer within five minutes. Try signing in again."
-        case .noPort(let why): return "Greenroom couldn\u{2019}t open a local page for Zoom to come back to (\(why))."
         case .refused(let why): return why
         case .notSignedIn: return "You\u{2019}re not signed in with Zoom. Settings \u{2192} Zoom \u{2192} Sign in with Zoom."
         case .signInExpired: return "Your Zoom sign-in has expired. Sign in again in Settings \u{2192} Zoom."
@@ -65,6 +64,9 @@ final class ZoomUserAuth: ObservableObject {
 
     private var tokens: ZoomTokenSet?
     private var signInTask: Task<Void, Error>?
+    /// The one sign-in waiting for Zoom's answer: its state, and where the
+    /// callback (greenroom://zoom/callback) lands. Nil when none is waiting.
+    private var pendingCallback: (state: String, deliver: (Result<String, Error>) -> Void)?
     private var refreshTask: Task<ZoomTokenSet, Error>?
     private let defaults = UserDefaults.standard
 
@@ -174,18 +176,63 @@ final class ZoomUserAuth: ObservableObject {
         return revoked
     }
 
+    /// The app was opened with a greenroom://zoom/callback address (the website
+    /// page's hand-off). Delivers the code to the one pending sign-in; with
+    /// none waiting, or a state that does not match, nothing is believed.
+    func handleCallback(_ url: URL) {
+        let outcome = ZoomCallback.parse(url: url, expectedState: pendingCallback?.state)
+        switch outcome {
+        case .notCallback:
+            CoordinatorController.sessionLog("Zoom sign-in: ignored an address that is not a callback")
+        case .noPendingSignIn:
+            CoordinatorController.sessionLog("Zoom sign-in: ignored a callback, no sign-in was waiting")
+        case .code(let code):
+            finishPending(.success(code))
+        case .refused(let error, let description):
+            let words = ZoomSignInWords.refusal(error: error, description: description)
+            finishPending(.failure(error == "access_denied" ? ZoomUserAuthError.cancelled : ZoomUserAuthError.refused(words)))
+        case .stateMismatch:
+            CoordinatorController.sessionLog("Zoom sign-in: rejected a callback whose state did not match")
+            finishPending(.failure(ZoomUserAuthError.refused("The sign-in did not match the one Greenroom started. Try again.")))
+        }
+    }
+
+    private func finishPending(_ result: Result<String, Error>) {
+        guard let pending = pendingCallback else { return }
+        pendingCallback = nil
+        pending.deliver(result)
+    }
+
+    private func waitForCallback(state: String) async throws -> String {
+        let timeout = ZoomOAuth.signInTimeout
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<String, Error>) in
+                pendingCallback = (state, { continuation.resume(with: $0) })
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                    self?.finishPendingIfState(state, .failure(ZoomUserAuthError.timedOut))
+                }
+            }
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.finishPendingIfState(state, .failure(ZoomUserAuthError.cancelled)) }
+        }
+    }
+
+    private func finishPendingIfState(_ state: String, _ result: Result<String, Error>) {
+        guard pendingCallback?.state == state else { return }
+        finishPending(result)
+    }
+
     private func performSignIn() async throws {
         let pkce = ZoomPKCE.pair()
         let state = ZoomPKCE.randomState()
-        let listener = try ZoomLoopbackListener.start()
-        defer { listener.stop() }
-        let redirectURI = ZoomOAuth.redirectURI(port: listener.port)
+        let redirectURI = ZoomOAuth.redirectURI
         guard let url = ZoomAuthRequest.authorizeURL(clientID: ZoomOAuth.publicClientID, redirectURI: redirectURI,
                                                      state: state, challenge: pkce.challenge) else {
             throw ZoomUserAuthError.badResponse
         }
         NSWorkspace.shared.open(url)
-        let code = try await listener.waitForCode(expectedState: state, timeout: ZoomOAuth.signInTimeout)
+        let code = try await waitForCallback(state: state)
         // Signing in again while signed in must not sign anyone out if it fails.
         let previousTokens = tokens, previousProfile = profile
         do {
@@ -201,12 +248,10 @@ final class ZoomUserAuth: ObservableObject {
             defaults.set(ZoomOAuth.publicClientID, forKey: Self.clientIDKey)
             refreshMissingScopes()
             refreshRenewal()
-            listener.reply(success: true, detail: "")
         } catch {
             tokens = previousTokens
             profile = previousProfile
             if let data = previousProfile.flatMap({ try? JSONEncoder().encode($0) }) { defaults.set(data, forKey: Self.profileKey) }
-            listener.reply(success: false, detail: Self.map(error).errorDescription ?? "")
             throw error
         }
     }

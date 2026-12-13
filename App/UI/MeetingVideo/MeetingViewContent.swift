@@ -137,9 +137,7 @@ final class MeetingViewContentView: NSView {
             addSubview(hands)
         case .people:
             people.onSelect = { [weak self] in self?.peopleActions.select($0) }
-            people.onAdmit = { [weak self] in self?.peopleActions.admit($0) }
             people.onDeny = { [weak self] in self?.peopleActions.deny($0) }
-            people.onAdmitAll = { [weak self] in self?.peopleActions.admitAll() }
             people.onInvite = { [weak self] in self?.peopleActions.invite() }
             people.onMuteAll = { [weak self] in self?.peopleActions.muteAll() }
             people.onAskAllToUnmute = { [weak self] in self?.peopleActions.askAllToUnmute() }

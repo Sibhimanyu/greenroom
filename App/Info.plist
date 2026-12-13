@@ -4,6 +4,17 @@
 <dict>
 	<key>AP_INFOPLIST_FILE</key>
 	<string>apptics-config.plist</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.sibhimanyu.greenroom</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>greenroom</string>
+			</array>
+		</dict>
+	</array>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.video</string>
 	<key>NSAccentColorName</key>

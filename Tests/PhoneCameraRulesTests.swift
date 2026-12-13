@@ -106,4 +106,19 @@ final class PhoneCameraRulesTests: XCTestCase {
         XCTAssertNil(PhoneCameraRules.meetingSeesLine(lookName: nil))
         XCTAssertEqual(PhoneCameraRules.meetingSeesLine(lookName: "Two cameras"), "The meeting sees: Two cameras \u{00B7} Change in Settings")
     }
+
+    // Spec: studio-recording R42.7
+    func testHomeQuickListLeavesOutDeskViewUnlessInUse() {
+        let desk = CameraSource(id: "desk", name: "MacBook Pro Desk View Camera", kind: .deskView)
+        let all = [mac, desk, usb]
+        XCTAssertEqual(PhoneCameraRules.quickList(all, inUse: ["mac"]).map(\.id), ["mac", "usb"])
+        XCTAssertEqual(PhoneCameraRules.quickList(all, inUse: ["desk"]).map(\.id), ["mac", "desk", "usb"])
+        XCTAssertEqual(PhoneCameraRules.quickList([desk], inUse: []).map(\.id), [])
+    }
+
+    // Spec: studio-recording R42.7
+    func testHomeOffersAddAPhoneOnlyWithNoPhoneConnected() {
+        XCTAssertTrue(PhoneCameraRules.homeOffersAddPhone(phoneConnected: false))
+        XCTAssertFalse(PhoneCameraRules.homeOffersAddPhone(phoneConnected: true))
+    }
 }

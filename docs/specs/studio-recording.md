@@ -1196,6 +1196,7 @@ pane as a normal camera as well." Pure: `PhoneCameraRules` (tests `PhoneCameraRu
   `PhoneCameraRules.mainRows/secondRows/showsSecondSection/meetingSeesLine/showsFacingSwitch`.
 - Not done: Aim for a phone (it is not a device on this Mac), the phone as one of the cameras the facing switch cuts between,
   Bonjour, a second phone at once.
+- R42.7. **Home's quick camera list** (owner, 2026-12-13): Desk View cameras are left out of Home's Camera pop-out (`PhoneCameraRules.quickList`) unless one is in use (so its tick is never lost); Settings > Devices still lists them. The main list ends with "+ Add a phone" while no phone is connected (`homeOffersAddPhone`); it closes the pop-out and opens the same pairing sheet as Devices over Home, which closes by itself when the phone connects. Tests `PhoneCameraRulesTests`.
 
 ### R43. The studio is called Scenes (owner, 2026-12-13)
 

@@ -124,6 +124,8 @@ struct HomeView: View {
     @State private var screenAllowed = StageCompositor.screenRecordingGranted
     @State private var cameraAccess = AVCaptureDevice.authorizationStatus(for: .video)
     @State private var cameraOpen = false
+    /// R42.7: the phone pairing sheet, opened from the Camera pop-out.
+    @State private var phonePairing = false
     @State private var shareOpen = false
     @State private var layoutOpen = false
     @State private var recordOpen = false
@@ -941,10 +943,22 @@ struct HomeView: View {
         }
         .buttonStyle(DockButtonStyle())
         .greenroomPopover(isPresented: $cameraOpen) {
-            HomeCameraPanel(coordinator: coordinator, cameras: cameras) {
+            HomeCameraPanel(coordinator: coordinator, cameras: cameras, addPhone: {
+                // R42.7: the pop-out closes, then Home shows the same pairing sheet as Settings > Devices.
+                cameraOpen = false
+                DispatchQueue.main.async { phonePairing = true }
+            }) {
                 cameraOpen = false
                 openSettingsTab("devices")
             }
+        }
+        .sheet(isPresented: $phonePairing) {
+            PhonePairingSheet(model: coordinator.wifiCamera) { phonePairing = false }
+                .onAppear { coordinator.wifiCamera.pairing = true; coordinator.syncWifiCamera() }
+                .onDisappear { coordinator.wifiCamera.pairing = false; coordinator.syncWifiCamera() }
+                .onReceive(coordinator.wifiCamera.$state.map { $0.phone != nil }.removeDuplicates()) { connected in
+                    if connected { phonePairing = false }
+                }
         }
         // The panel explains itself, so no hover card.
         .help(coordinator.videoStopped ? "\(StopVideoRules.stoppedWords). \(StopVideoRules.stopNote)"

@@ -90,4 +90,14 @@ enum PhoneCameraRules {
 
     /// R42.6: the facing switch needs somewhere to cut to: two cameras that are devices on this Mac.
     static func showsFacingSwitch(sources: [CameraSource]) -> Bool { sources.filter { $0.kind.isDevice }.count >= 2 }
+
+    /// R42.7: Home's quick camera list leaves out Desk View cameras (owner, 2026-12-13), unless one is in use, so the
+    /// tick is never lost. Settings > Devices still lists them.
+    static func quickList(_ sources: [CameraSource], inUse: Set<String>) -> [CameraSource] {
+        sources.filter { $0.kind != .deskView || inUse.contains($0.id) }
+    }
+
+    /// R42.7: Home's camera pop-out ends with "+ Add a phone" while no phone is connected (one phone at a time; a
+    /// connected phone is already a row in the list).
+    static func homeOffersAddPhone(phoneConnected: Bool) -> Bool { !phoneConnected }
 }

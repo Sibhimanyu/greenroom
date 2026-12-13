@@ -11,8 +11,28 @@ import SwiftUI
 
 struct HomeCameraPanel: View {
     @ObservedObject var coordinator: CoordinatorController
-    let cameras: [LocalDeviceResolver.Camera]
+    /// Every connected camera; the pop-out shows `cameras` (R42.7: no Desk View unless it is in use).
+    let allCameras: [LocalDeviceResolver.Camera]
+    /// R42.7: "+ Add a phone" opens the pairing sheet (Home presents it, the pop-out closes first).
+    let addPhone: () -> Void
     let more: () -> Void
+
+    init(coordinator: CoordinatorController, cameras: [LocalDeviceResolver.Camera],
+         addPhone: @escaping () -> Void, more: @escaping () -> Void) {
+        self.coordinator = coordinator
+        self.allCameras = cameras
+        self.addPhone = addPhone
+        self.more = more
+    }
+
+    private var cameras: [LocalDeviceResolver.Camera] {
+        var inUse = Set(settings.cameraUIDs)
+        if let single { inUse.insert(single) }
+        inUse.insert(coordinator.effectiveCamera2UID ?? "")
+        let keep = Set(PhoneCameraRules.quickList(allCameras.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) },
+                                                  inUse: inUse).map(\.id))
+        return allCameras.filter { keep.contains($0.id) }
+    }
 
     private struct Row: Identifiable {
         var id: String
@@ -66,7 +86,7 @@ struct HomeCameraPanel: View {
 
     var body: some View {
         let switchOn = settings.enabled
-        let noDevice = cameras.isEmpty
+        let noDevice = allCameras.isEmpty
         let cameraSwitch = CameraPanelRules.cameraSwitch(
             noDevice: noDevice, cameraOff: coordinator.cameraIsOff)
         let showsSources = CameraPanelRules.showsSources(noDevice: noDevice, cameraOff: coordinator.cameraIsOff)
@@ -95,6 +115,20 @@ struct HomeCameraPanel: View {
             HomeTileDependents(hidden: !showsSources) {
                 HomeTileSection(title: showsCamera2 ? "Main camera" : "Cameras") {
                     cameraList(switchOn: switchOn)
+                    if PhoneCameraRules.homeOffersAddPhone(phoneConnected: coordinator.wifiCamera.isPhoneConnected) {
+                        Button(action: addPhone) {
+                            HStack(spacing: 10) {
+                                Image(systemName: "plus").font(.system(size: 13)).frame(width: 24)
+                                Text(CameraCardRules.addPhoneTitle).font(.system(size: 12))
+                                Spacer(minLength: 0)
+                            }
+                            .foregroundStyle(Brand.link)
+                            .padding(.horizontal, 8).padding(.vertical, 6)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(CameraCardRules.addPhoneHelp)
+                    }
                 }
 
                 // R42.6: the second camera, listed like the main camera: "None" first, never the main camera.

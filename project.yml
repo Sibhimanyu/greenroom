@@ -334,6 +334,7 @@ targets:
       - path: App/Stage/DirectorRules.swift
       - path: App/Stage/ShotDesign.swift
       - path: App/Stage/Camera2Rules.swift
+      - path: App/Stage/ShotEditorRules.swift
       - path: App/Stage/ChannelRules.swift
       - path: App/StateAuditRules.swift
       - path: App/Stage/OverlayRules.swift
@@ -352,6 +353,7 @@ targets:
       - path: App/Recording/LayerTimeline.swift
       - path: App/Recording/ChatLogRules.swift
       - path: App/Recording/CrashRecoveryRules.swift
+      - path: App/Layout/UnitRect.swift
       - path: App/Layout/LayoutTemplate.swift
       - path: App/Layout/LayoutBuiltIns.swift
       - path: App/Layout/WorkspaceSwitchRules.swift

@@ -64,6 +64,7 @@ enum StudioSettingsRules {
     static let cameraLookTitle = "Your camera in the recording"
     static let cameraLookCaption = "How your camera looks in the picture the recording takes. The meeting always gets your plain camera."
 
+    static let shotsCaption = "Shots are made of boxes that name roles, never people, so each one works in any meeting. A shot on the recording changes when you press Save."
     static let startingShotCaption = "The shot a recording starts on. You can cut to another in the Studio panel at any time."
     static let footer = "These set how each meeting starts. Everything can still be changed during the meeting, in the Studio panel."
 

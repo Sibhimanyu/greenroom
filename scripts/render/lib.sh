@@ -47,7 +47,7 @@ stage_layouts() {
   printf 'import SwiftUI\nstruct MenuPopUpOverlay: View { let label: String; let entries: () -> [MenuEntry]; var body: some View { Color.clear } }\n' > "$STAGE/PopStub.swift"
   LAYOUT_FILES="$STAGE/LayoutSettingsTab.swift $STAGE/Brand.swift $STAGE/PresenceStub.swift $STAGE/PopStub.swift
     $(ls App/UI/Layout*.swift | grep -v 'SettingsTab\|ChoiceMenu' | tr '\n' ' ')
-    App/Layout/LayoutTemplate.swift App/Layout/LayoutBuiltIns.swift App/Layout/LayoutGeometry.swift App/Layout/LayoutCamera.swift
+    App/Layout/UnitRect.swift App/Layout/LayoutTemplate.swift App/Layout/LayoutBuiltIns.swift App/Layout/LayoutGeometry.swift App/Layout/LayoutCamera.swift
     App/Layout/LayoutEditorRules.swift App/Layout/LayoutEditHistory.swift App/Layout/LayoutDisplayCrossing.swift App/Layout/Visibility.swift
     App/Layout/DisplayResolver.swift App/Layout/AppCatalog.swift App/Layout/AppPickerCatalog.swift App/Layout/AppPickerRules.swift App/UI/AppPickerPopover.swift App/Layout/RoomScreenRules.swift App/Layout/EveryonePicture.swift
     App/UI/VisibilitySymbols.swift App/UI/VisibilityIcon.swift App/UI/MeetingTheme.swift

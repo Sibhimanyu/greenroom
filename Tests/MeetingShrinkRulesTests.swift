@@ -38,7 +38,7 @@ final class MeetingShrinkRulesTests: XCTestCase {
 
     func testTipMessageCarriesTheBoundShortcut() {
         XCTAssertEqual(MeetingShrinkTip.message(shortcut: "\u{2318}M"),
-                       "Make the meeting smaller to get back to your slides. \u{2318}M")
-        XCTAssertEqual(MeetingShrinkTip.message(shortcut: ""), "Make the meeting smaller to get back to your slides.")
+                       "Shrink the meeting to the Bar to get back to your slides. \u{2318}M")
+        XCTAssertEqual(MeetingShrinkTip.message(shortcut: ""), "Shrink the meeting to the Bar to get back to your slides.")
     }
 }

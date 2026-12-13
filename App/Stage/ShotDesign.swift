@@ -247,7 +247,16 @@ enum ShotBuiltIns {
 struct ShotLibrary: Equatable {
     var saved: [ShotDesign] = []
 
-    init(saved: [ShotDesign] = []) { self.saved = saved }
+    /// R38.1: the two built-ins were once called "Me + Camera 2" and "Camera 2". A built-in cannot be renamed, so a saved
+    /// copy still carrying an old default name was never renamed by the owner: it takes the new name on load.
+    static let legacyBuiltInNames: [String: String] = [ShotBuiltIns.meAndCamera2ID: "Me + Camera 2", ShotBuiltIns.camera2ID: "Camera 2"]
+
+    init(saved: [ShotDesign] = []) {
+        self.saved = saved.map { d in
+            guard let old = Self.legacyBuiltInNames[d.id], d.name == old, let now = ShotBuiltIns.design(d.id)?.name else { return d }
+            var d = d; d.name = now; return d
+        }
+    }
 
     /// The list the editor shows: every built-in (an edited copy where there is one), then the custom shots.
     var all: [ShotDesign] {

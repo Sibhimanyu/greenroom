@@ -270,7 +270,7 @@ struct ShotEditorView: View {
                 Collapsible(hidden: !ShotEditorRules.showsFollowSpeaker(box.role)) {
                     VStack(alignment: .leading, spacing: 2) {
                         Toggle(ShotEditorRules.followSpeakerTitle, isOn: Binding(get: { box.follows }, set: { session.draft.boxes[i].followSpeaker = $0 ? true : nil }))
-                        Text(ShotEditorRules.followSpeakerCaption).font(.caption).foregroundStyle(.secondary)
+                        Text(ShotEditorRules.followSpeakerCaption).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Collapsible(hidden: !ShotEditorRules.showsNameChip(box.role)) {

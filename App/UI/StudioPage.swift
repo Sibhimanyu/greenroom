@@ -361,8 +361,11 @@ struct SampleRoleArt: View {
 
     var body: some View {
         switch role {
-        case .camera1, .camera2, .activeSpeaker, .secondSpeaker, .sharer:
-            person(variant: role == .camera2 ? 1 : (role == .camera1 ? 0 : variant))
+        case .camera1, .camera2:
+            // A camera role carries a small camera glyph, so "Two cameras" reads apart from "Side by side" (two people).
+            person(variant: role == .camera2 ? 1 : 0).overlay(alignment: .topLeading) { cameraGlyph }
+        case .activeSpeaker, .secondSpeaker, .sharer:
+            person(variant: variant)
         case .myScreen, .share:
             slide
         case .everyoneGrid:
@@ -383,6 +386,21 @@ struct SampleRoleArt: View {
             }
         case .reactions:
             ZStack { Color.clear; Circle().fill(Color.yellow.opacity(0.85)).frame(width: 10, height: 10) }
+        }
+    }
+
+    private var cameraGlyph: some View {
+        GeometryReader { g in
+            let side = min(max(min(g.size.width, g.size.height) * 0.2, 9), 18)
+            // A little camera drawn from shapes (a body and a lens), so it needs no symbol name.
+            HStack(spacing: side * 0.06) {
+                RoundedRectangle(cornerRadius: side * 0.12, style: .continuous).frame(width: side * 0.5, height: side * 0.36)
+                Triangle().frame(width: side * 0.2, height: side * 0.3)
+            }
+            .foregroundStyle(.white)
+            .frame(width: side * 1.5, height: side)
+            .background(Capsule().fill(Color.black.opacity(0.55)))
+                .padding(max(3, side * 0.3))
         }
     }
 
@@ -412,5 +430,14 @@ struct SampleRoleArt: View {
                 .padding(.leading, g.size.width * 0.1).padding(.top, g.size.height * 0.22)
             }
         }
+    }
+}
+
+/// Points left: the lens of the sample camera glyph.
+private struct Triangle: Shape {
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.maxX, y: r.minY)); p.addLine(to: CGPoint(x: r.maxX, y: r.maxY)); p.addLine(to: CGPoint(x: r.minX, y: r.midY))
+        p.closeSubpath(); return p
     }
 }

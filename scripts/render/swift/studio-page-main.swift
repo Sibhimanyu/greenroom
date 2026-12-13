@@ -9,6 +9,7 @@ let outDir = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."
 let mac = CameraSource(id: "mac", name: "MacBook camera", kind: .builtIn)
 let phone = CameraSource(id: "phone", name: "Sibhi\u{2019}s iPhone", kind: .continuity)
 let desk = CameraSource(id: "desk", name: "Desk View", kind: .deskView)
+let wifi = CameraSource(id: Camera2Rules.wifiPhoneUID, name: "Sibhi\u{2019}s iPhone (Wi-Fi)", kind: .phoneOverWiFi)
 
 func twoCameras() -> ShotDesign {
     ShotDesign(id: "custom-two", name: "Two angles", boxes: [
@@ -45,7 +46,7 @@ struct Harness: View {
             looks: LookGalleryRules.cards(library: library, startsHere: startsHere, meetingSees: meetingSees, secondCameraInUse: secondInUse, othersInMeeting: nil),
             library: library, chatStyle: $chat, startWithMeeting: $start,
             cameraPicture: { card in AnyView(SampleCamera(id: card.id)) },
-            startsHereID: startsHere, meetingSeesID: meetingSees)
+            addPhone: {}, startsHereID: startsHere, meetingSeesID: meetingSees)
     }
 }
 
@@ -53,7 +54,7 @@ struct SampleCamera: View {
     let id: String
     var body: some View {
         let v = id == "mac" ? 0 : (id == "phone" ? 1 : 2)
-        SampleRoleArt(role: .camera1, variant: v)
+        SampleRoleArt(role: .activeSpeaker, variant: v)
     }
 }
 
@@ -96,6 +97,13 @@ MainActor.assumeIsolated {
         // Two cameras in use, a third free; "Two angles" for the meeting.
         write(Window { Harness(sources: [mac, phone, desk], slots: CameraSlots(main: "mac", second: "phone"), library: base, meetingSees: "custom-two") },
               size: size, dark: dark, to: "two-cameras-\(tag)")
+        // R39: a connected phone is one more card (second camera only), "Add a phone" ends the row.
+        write(Window { Harness(sources: [mac, wifi], slots: CameraSlots(main: "mac", second: wifi.id), library: base, meetingSees: "custom-two") },
+              size: size, dark: dark, to: "phone-card-\(tag)")
+        // R40: Follow the speaker on a second-camera box.
+        write(ShotEditorView(library: lib([twoCameras()]), live: .myStage, initialSelection: "custom-two", initialBox: "b")
+                .noStrip().onClose {}.padding(20).frame(width: 900),
+              size: CGSize(width: 900, height: 700), dark: dark, to: "editor-follow-\(tag)")
         // One camera: no "pick up to two"; the looks that need a second camera say so.
         write(Window { Harness(sources: [mac], slots: CameraSlots(main: "mac", second: nil), library: base, secondInUse: false) },
               size: CGSize(width: 1000, height: 1150), dark: dark, to: "one-camera-\(tag)")

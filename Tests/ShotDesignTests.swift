@@ -342,4 +342,16 @@ final class ShotDesignTests: XCTestCase {
         let resolved = ShotDesignRules.resolve(ShotDesign(name: "x", boxes: [box]), DirectorSources(camera2On: true))
         XCTAssertTrue(resolved.boxes.first?.followsSpeaker == true)
     }
+
+    // Spec: studio-recording R38.1
+    func testSavedCopiesOfTheCameraBuiltInsLoseTheirOldDefaultNames() {
+        var two = ShotBuiltIns.design(ShotBuiltIns.meAndCamera2ID)!; two.name = "Me + Camera 2"
+        var second = ShotBuiltIns.design(ShotBuiltIns.camera2ID)!; second.name = "Camera 2"
+        var custom = ShotDesign(name: "Camera 2"); custom.name = "Camera 2"
+        let lib = ShotLibrary(saved: [two, second, custom])
+        XCTAssertEqual(lib.design(ShotBuiltIns.meAndCamera2ID)?.name, "Two cameras")
+        XCTAssertEqual(lib.design(ShotBuiltIns.camera2ID)?.name, "Second camera")
+        XCTAssertEqual(lib.saved.last?.name, "Camera 2", "a custom look the owner named that is left alone")
+        XCTAssertFalse(lib.all.map(\.name).contains("Me + Camera 2"))
+    }
 }

@@ -169,8 +169,8 @@
       "group": "THE APP ITSELF",
       "col": 3,
       "row": 2,
-      "plain": "checks for updates, counts usage, takes your reports",
-      "eng": "Sparkle, Heresay, Apptics",
+      "plain": "checks for updates, takes your reports",
+      "eng": "Sparkle, Heresay",
       "area": "app-core",
       "part": "app-core/app-shell"
     },
@@ -181,9 +181,9 @@
       "zone": "internet",
       "col": 4,
       "row": 2,
-      "plain": "GitHub for updates, Zoho for usage, Heresay for reports",
-      "eng": "appcast.xml (Sparkle), Apptics, Heresay",
-      "note": "usage on by default; reports on Send",
+      "plain": "GitHub for updates, Heresay for reports",
+      "eng": "appcast.xml (Sparkle), Heresay",
+      "note": "reports on Send",
       "area": "app-core",
       "part": "app-core/account"
     },

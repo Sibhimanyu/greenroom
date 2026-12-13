@@ -323,7 +323,6 @@ enum MorePanelRules {
         Tab(id: "layout", title: "Workspaces", symbol: "rectangle.split.2x1"),
         Tab(id: "devices", title: "Devices", symbol: "headphones"),
         Tab(id: "studio", title: "Studio", symbol: "film"),
-        Tab(id: "general", title: "General", symbol: "gearshape"),
         Tab(id: "shortcuts", title: "Shortcuts", symbol: "command"),
         Tab(id: "zoom", title: "Zoom", symbol: "video.bubble"),
         Tab(id: "youtube", title: "YouTube", symbol: "play.rectangle.fill"),

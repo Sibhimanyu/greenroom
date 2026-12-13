@@ -46,7 +46,6 @@ struct SettingsView: View {
         case "cues": return 480
         case "account": return 560
         case "zoom": return 640
-        case "general": return 360
         case "youtube": return 640
         default: return 730
         }
@@ -80,11 +79,6 @@ struct SettingsView: View {
                 .settingsPageClip()
                 .tabItem { Label("Studio", systemImage: "film") }
                 .tag("studio")
-
-            GeneralSettingsTab()
-                .settingsPageClip()
-                .tabItem { Label("General", systemImage: "gearshape") }
-                .tag("general")
 
             ShortcutsSettingsTab()
                 .settingsPageClip()

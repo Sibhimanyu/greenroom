@@ -155,7 +155,6 @@ extension CoordinatorController {
             ParticipantGridWindowController.applyCues(state)
             if !cuesSurfaceReported {
                 cuesSurfaceReported = true
-                Analytics.track(.surfaceShown, [.surface: "cues", .placement: "reference_display"])
             }
             engine.markSeen()
         } else {
@@ -170,7 +169,6 @@ extension CoordinatorController {
                 cuesMenuBar.onStopForClass = { [weak self] in self?.stopCuesForClass() }
                 if !cuesSurfaceReported {
                     cuesSurfaceReported = true
-                    Analytics.track(.surfaceShown, [.surface: "cues", .placement: "menu_bar"])
                 }
             }
             let statusText = engine.isPaused ? "Paused \u{2014} you are muted"
@@ -203,7 +201,6 @@ extension CoordinatorController {
     /// Greenroom Browser gets a background tab; any other browser is asked
     /// to open the URL without activating.
     func openCueCard(_ card: CueCard) {
-        Analytics.feature("prompter_open", source: card.source.analyticsCode)
         // A dictionary card opens in Dictionary.app, not a browser: it never
         // was a web page, and nothing is sent.
         guard card.url.scheme == "https" || card.url.scheme == "http" else {
@@ -245,7 +242,6 @@ extension CoordinatorController {
         // A word card has no page to send; the class gets the definition.
         let message = card.kind == .word ? "\(card.title): \(card.subtitle)" : card.url.absoluteString
         zoomChatBridge.send(message)
-        Analytics.feature("prompter_send", source: card.source.analyticsCode)
         log("Cues: sent \(card.kind == .word ? "the definition of \u{201C}\(card.title)\u{201D}" : card.url.absoluteString) to the class chat.")
         if let folder = sessionFolder {
             SessionMetadata.recordLink(in: folder, kind: card.kind.rawValue, title: card.title,

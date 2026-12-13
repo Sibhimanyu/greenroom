@@ -1,15 +1,6 @@
 {
-  "originHash" : "fed45fe98a73fa0ab69527bdb00d5e9eddd74380027f4c8fdacadca5aa725d0d",
+  "originHash" : "308515291c2a77392fbb60623c2464e913f0b890f67ce9abf455967cbaecbcda",
   "pins" : [
-    {
-      "identity" : "apptics",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/zoho/Apptics",
-      "state" : {
-        "revision" : "f5f10c4191f4ceed97d2064a42e8465d0cb6870f",
-        "version" : "3.3.17"
-      }
-    },
     {
       "identity" : "heresay-swift",
       "kind" : "remoteSourceControl",

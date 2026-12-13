@@ -41,9 +41,7 @@ dist/
 __pycache__/
 .gstack/
 
-# Apptics: holds a live API_KEY, and this repo is public. Copy
-# apptics-config.plist.example to create it. The build script also rewrites it
-# (APP_VERSION_META) whenever a new app version is registered.
+# Analytics was removed. A stray key file from an older checkout must never be committed.
 apptics-config.plist
 
 # impeccable design hook: per-session cache (config.json is shared)

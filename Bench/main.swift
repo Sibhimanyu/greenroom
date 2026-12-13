@@ -14,8 +14,8 @@
 //  `fixtures/detector.json` that must produce nothing is there to make that
 //  class of mistake fail here first, in under a second, with no meeting.
 //
-//  Deliberately NOT an XCTest bundle. The app target links ZoomSDK, Sparkle and
-//  Apptics, so a hosted test bundle would drag all three in to exercise two
+//  Deliberately NOT an XCTest bundle. The app target links ZoomSDK and Sparkle,
+//  so a hosted test bundle would drag both in to exercise two
 //  files that import Foundation. Keeping the bench to a plain tool also keeps
 //  the detector honest: the moment it reaches for anything in the app, this
 //  stops compiling.

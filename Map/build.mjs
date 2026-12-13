@@ -50,7 +50,7 @@ const PARTS = {
     ['meeting-surface', 'Meeting surface owner', R('^Meeting/')],
     ['shortcuts', 'Shortcuts and hotkeys', R('^(Shortcut|HotkeyManager)')],
     ['settings-data', 'Saved settings', R('^Settings/')],
-    ['account', 'Account and analytics', R('^(Account|Analytics)/')],
+    ['account', 'Account', R('^Account/')],
     ['audio', 'Audio helpers', R('^Audio/')],
     ['browser', 'Built-in browser and chrome windows', R('^(Browser|Chrome)/')],
     ['debug', 'Debug tools', R('^Debug/')],
@@ -147,7 +147,7 @@ const PARTS = {
 // Parts of the build area are not Swift. Their files come from named folders and are listed
 // from disk, so the map stays true when scripts are added.
 const BUILD_PARTS = [
-  ['project', 'Project and build files', ['project.yml', 'Vendor', 'Bench', 'apptics-config.plist.example']],
+  ['project', 'Project and build files', ['project.yml', 'Vendor', 'Bench']],
   ['tests', 'Tests', ['Tests']],
   ['scripts', 'Scripts', ['scripts']],
   ['site', 'Website and docs', ['docs']],

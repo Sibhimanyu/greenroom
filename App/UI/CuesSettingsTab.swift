@@ -127,14 +127,12 @@ struct CuesSetupRows: View {
     private func download() {
         let language = ModelAssets.displayName(assets.resolvedLocale)
         coordinator.log("Cues: downloading the speech model from Apple (\(language))\u{2026}")
-        Analytics.feature("prompter_model_download")
         Task {
             await assets.download(preferredLocale: coordinator.cuesLocaleIdentifier)
             switch assets.status {
             case .installed: coordinator.log("Cues: speech model installed (\(language)).")
             case .failed(let why):
                 coordinator.log("Cues: speech model download failed \u{2014} \(why)")
-                Analytics.failure("prompter_asset")
             default: break
             }
         }

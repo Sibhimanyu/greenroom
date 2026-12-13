@@ -13,49 +13,11 @@
 //      the cameras and screen capture are stopped (windDownForQuit).
 //
 import AppKit
-import Apptics
 import Carbon.HIToolbox
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
 
-    /// Zoho Apptics: sessions, screens and events.
-    ///
-    /// Gated on AP_INFOPLIST_FILE, which the Apptics pre-build script writes
-    /// into Info.plist only when apptics-config.plist exists. That makes the
-    /// key an honest signal for "this build was actually wired up", so a clone
-    /// without an API key launches silently instead of logging SDK errors at
-    /// every start.
-    ///
-    /// Crash reporting IS active here, via AppticsCrashKit + KSCrash. It only
-    /// covers Greenroom's own process.
-    private func startAnalytics() {
-        guard Bundle.main.object(forInfoDictionaryKey: "AP_INFOPLIST_FILE") != nil else { return }
-        #if DEBUG
-        Apptics.initialize(withVerbose: true)
-        #else
-        Apptics.initialize(withVerbose: false)
-        #endif
-        // Honour a previous opt-out before anything is sent. setCompleteOff
-        // suppresses every call including device registration, so a user who
-        // turned analytics off stays off across launches rather than
-        // re-registering each time.
-        if SavedSettings.analyticsEnabled.stored(in: .standard) == false {
-            // Same shape as applicationDidFinishLaunching below: the delegate
-            // callback is nonisolated, and everything it reaches here is
-            // main-actor work already running on the main thread.
-            MainActor.assumeIsolated { Analytics.setEnabled(false) }
-        }
-    }
-
-    /// Apptics is started here, not in `applicationDidFinishLaunching`.
-    ///
-    /// Zoho documents this specifically for macOS: "For Mac applications, make
-    /// sure you call Apptics.initializewithVerbose: in
-    /// applicationWillFinishLaunching:". Starting it a phase later appears to
-    /// work and quietly misses the earliest part of the session, which is also
-    /// where launch crashes happen.
     func applicationWillFinishLaunching(_ notification: Notification) {
-        startAnalytics()
         // Secrets: read the Keychain item once and finish the one-time move
         // out of UserDefaults (it runs earlier if something asks first).
         SecretStore.prepare()

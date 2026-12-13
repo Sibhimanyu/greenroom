@@ -131,20 +131,6 @@ struct CueCard: Identifiable, Hashable {
             case .images: return "Images"
             }
         }
-
-        /// The bucket analytics sees. Never the query or the URL.
-        var analyticsCode: String {
-            switch self {
-            case .googleBooks, .openLibrary: return "books"
-            case .wikipedia: return "wikipedia"
-            case .wikiquote: return "quotes"
-            case .youtube: return "youtube"
-            case .search: return "search"
-            case .dictionary: return "dictionary"
-            case .officialSite: return "official_site"
-            case .images: return "images"
-            }
-        }
     }
 
     let id: UUID

@@ -45,9 +45,9 @@ The coordinator no longer finds, parks, pins or demotes SDK windows (`parkBuiltI
 Acceptance: build and full test suite pass; nothing remains that is reachable only when custom UI is off.
 Status: built.
 
-### R5. Layout pieces and the analytics key
+### R5. Layout pieces
 
-A Meeting piece is always "Meeting window"; the view pieces (Active speaker and so on) never show "Needs Greenroom's window". The `custom_ui` analytics dimension stops being sent.
+A Meeting piece is always "Meeting window"; the view pieces (Active speaker and so on) never show "Needs Greenroom's window".
 
 Status: built.
 

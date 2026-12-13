@@ -104,8 +104,6 @@ extension CoordinatorController {
         let request = StopVideoRules.request(videoStopped: videoStopped || cameraState == .off)
         let accepted = sendMyVideoRequest(on: request == .start)
         if request == .stop, accepted { ownerStoppedVideoThisMeeting = true }
-        Analytics.track(.controlAction, [.action: request == .stop ? "stop_video" : "start_video",
-                                         .refused: accepted ? "no" : "yes"])
         if let line = StopVideoRules.refusalLine(request, accepted: accepted) { log(line) }
         if accepted {
             setCameraStateWithoutVideoRequest(request == .stop ? .off : (meetingSetup.cameraTurnOnTarget ?? .everyoneAndMe))

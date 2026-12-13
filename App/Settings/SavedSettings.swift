@@ -221,9 +221,6 @@ enum SavedSettings {
     static let youtubeMadeForKids = SavedSetting.optionalBool(key: "youtubeMadeForKids")
     static let youtubeChannel = SavedSetting.optionalJSON(key: "youtubeChannel", other: YouTubeChannel(name: "A", avatarURL: nil))
 
-    // Privacy
-    static let analyticsEnabled = SavedSetting.bool(key: "analyticsEnabled", default: true)
-
     /// Every setting above, for the tests: no shared key, every key round-trips, nothing missing.
     static let all: [SavedSettingInfo] = [
         meetingMode.info, meetingPresets.info, sdkClientID.info, s2sAccountID.info, s2sClientID.info,
@@ -240,6 +237,5 @@ enum SavedSettings {
         cuesUseWhisper.info, cuesLocaleIdentifier.info,
         youtubeUploadMode.info, youtubePrivacy.info, youtubeClientID.info, youtubeUsesOwnApp.info,
         youtubeMadeForKids.info, youtubeChannel.info,
-        analyticsEnabled.info,
     ]
 }

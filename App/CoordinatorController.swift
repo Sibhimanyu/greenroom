@@ -357,7 +357,6 @@ final class CoordinatorController: ObservableObject {
         didSet {
             guard cameraDirectorSettings != oldValue else { return }
             cameraDirectorSettings.save(defaults)
-            Analytics.setting("camera_director", on: cameraDirectorSettings.isUsable)
             syncCamera2()   // R34.1: a camera that joined the switch list can no longer be Camera 2
             // Applied live: a teacher who turns it on mid-class should not
             // have to end the session to get it.
@@ -1083,7 +1082,6 @@ final class CoordinatorController: ObservableObject {
         if effect.inUse.contains(.cameraPiece) {
             let old = before.cameraPiece, new = meetingSetup.cameraPiece
             if old.shape != new.shape {
-                Analytics.setting("webcam_shape", new.shape.rawValue)
                 requestShapeApply()
             } else {
                 stage?.updatePlacement(stageLayout)
@@ -1126,7 +1124,6 @@ final class CoordinatorController: ObservableObject {
     @Published var hideSelfView: Bool {
         didSet {
             SavedSettings.hideSelfView.save(hideSelfView, to: defaults)
-            Analytics.setting("hide_self_view", on: hideSelfView)
             zoomChatClient.setHideSelfView(hideSelfView)
         }
     }
@@ -1169,7 +1166,6 @@ final class CoordinatorController: ObservableObject {
             return
         }
         let meeting = layoutEngine.placedMeeting(template)
-        Analytics.track(.quickHide)
         let hide = !speakerTileQuickHidden
         // The meeting window is ours, so hiding it is just ordering it out.
         speakerTileQuickHidden = hide
@@ -1465,9 +1461,6 @@ final class CoordinatorController: ObservableObject {
         didSet {
             guard layoutLibrary != oldValue else { return }
             layoutLibrary.save(to: defaults)
-            if layoutLibrary.activeID != oldValue.activeID || layoutLibrary.templates.count != oldValue.templates.count {
-                Analytics.layoutChanged(layoutLibrary)
-            }
             // Only an edit to the layout THIS class is running re-tiles it. Picking
             // another card does not rearrange a class in progress (Settings offers
             // "Apply now" for that), and editing a layout the class is not using
@@ -1579,7 +1572,6 @@ final class CoordinatorController: ObservableObject {
         didSet {
             SavedSettings.browserRestoresTabs.save(browserRestoresTabs, to: defaults)
             BrowserWindowController.restoresTabs = browserRestoresTabs
-            Analytics.setting("browser_restore_tabs", on: browserRestoresTabs)
         }
     }
     /// Built-in browser only: whether the address bar asks Google for
@@ -1589,7 +1581,6 @@ final class CoordinatorController: ObservableObject {
         didSet {
             SavedSettings.browserSearchSuggestions.save(browserSearchSuggestions, to: defaults)
             BrowserWindowController.searchSuggestions = browserSearchSuggestions
-            Analytics.setting("browser_search_suggestions", on: browserSearchSuggestions)
         }
     }
     // MARK: Cues - see App/Cues/. Off by default. Listens to the
@@ -1598,7 +1589,6 @@ final class CoordinatorController: ObservableObject {
     @Published var cuesEnabled: Bool {
         didSet {
             SavedSettings.cuesEnabled.save(cuesEnabled, to: defaults)
-            Analytics.setting("prompter", on: cuesEnabled)
         }
     }
     /// Whether video mentions may use the YouTube Data API (when a Google
@@ -1606,7 +1596,6 @@ final class CoordinatorController: ObservableObject {
     @Published var cuesVideoSearch: Bool {
         didSet {
             SavedSettings.cuesVideoSearch.save(cuesVideoSearch, to: defaults)
-            Analytics.setting("prompter_video_search", on: cuesVideoSearch)
         }
     }
     /// Whether Apple's on-device model finds mentions instead of the word
@@ -1615,7 +1604,6 @@ final class CoordinatorController: ObservableObject {
     @Published var cuesUseModel: Bool {
         didSet {
             SavedSettings.cuesUseModel.save(cuesUseModel, to: defaults)
-            Analytics.setting("prompter_model_detector", on: cuesUseModel)
         }
     }
     /// Whether the class transcript is written to the session folder beside
@@ -1624,7 +1612,6 @@ final class CoordinatorController: ObservableObject {
     @Published var cuesSaveTranscript: Bool {
         didSet {
             SavedSettings.cuesSaveTranscript.save(cuesSaveTranscript, to: defaults)
-            Analytics.setting("prompter_save_transcript", on: cuesSaveTranscript)
         }
     }
     /// Transcription language, as a locale identifier. Empty = the system's.
@@ -1638,7 +1625,6 @@ final class CoordinatorController: ObservableObject {
     @Published var cuesUseWhisper: Bool {
         didSet {
             SavedSettings.cuesUseWhisper.save(cuesUseWhisper, to: defaults)
-            Analytics.setting("cues_whisper", on: cuesUseWhisper)
         }
     }
 
@@ -1667,14 +1653,12 @@ final class CoordinatorController: ObservableObject {
     @Published var youtubeUploadMode: YouTubeUploadMode {
         didSet {
             SavedSettings.youtubeUploadMode.save(youtubeUploadMode, to: defaults)
-            Analytics.setting("youtube_upload", youtubeUploadMode.rawValue)
         }
     }
     /// "unlisted" (anyone with the link) or "private" (the channel's account only).
     @Published var youtubePrivacy: String {
         didSet {
             SavedSettings.youtubePrivacy.save(youtubePrivacy, to: defaults)
-            Analytics.setting("youtube_privacy", youtubePrivacy)
         }
     }
     @Published var youtubeClientID: String {
@@ -1712,14 +1696,6 @@ final class CoordinatorController: ObservableObject {
     @Published var youtubeUploadProgress: Double?
     /// The last connect / disconnect outcome, shown under the button.
     @Published var youtubeStatus = ""
-    /// Whether anonymous usage analytics are sent. On by default, and the switch
-    /// is honoured immediately as well as on the next launch.
-    @Published var analyticsEnabled: Bool {
-        didSet {
-            SavedSettings.analyticsEnabled.save(analyticsEnabled, to: defaults)
-            Analytics.setEnabled(analyticsEnabled)
-        }
-    }
     /// Which display the screen capture shares. Empty means "the main one",
     /// which is what almost everyone wants and what this always did. Stored by
     /// display UUID so the choice survives unplugging and reconnecting.
@@ -1746,7 +1722,6 @@ final class CoordinatorController: ObservableObject {
     @Published var autoRecordOnStart: Bool {
         didSet {
             SavedSettings.autoRecordOnStart.save(autoRecordOnStart, to: defaults)
-            Analytics.setting("auto_record", on: autoRecordOnStart)
         }
     }
     /// Seconds counted down, on screen, before a recording a person starts
@@ -1762,7 +1737,6 @@ final class CoordinatorController: ObservableObject {
     @Published var recordSystemAudio: Bool {
         didSet {
             SavedSettings.recordSystemAudio.save(recordSystemAudio, to: defaults)
-            Analytics.setting("record_system_audio", on: recordSystemAudio)
             recorder?.recordsSystemAudio = recordsMacSound
             // The sound comes through the screen capture, which is built with
             // or without it, so a running picture rebuilds its capture.
@@ -1775,7 +1749,6 @@ final class CoordinatorController: ObservableObject {
     @Published var includeMeetingAudio: Bool {
         didSet {
             SavedSettings.includeMeetingAudio.save(includeMeetingAudio, to: defaults)
-            Analytics.setting("include_meeting_audio", on: includeMeetingAudio)
         }
     }
     /// Also save one audio file per person beside the recording (needs `includeMeetingAudio`;
@@ -1783,7 +1756,6 @@ final class CoordinatorController: ObservableObject {
     @Published var saveEachVoice: Bool {
         didSet {
             SavedSettings.saveEachVoice.save(saveEachVoice, to: defaults)
-            Analytics.setting("save_each_voice", on: saveEachVoice)
         }
     }
     /// Layers (screen, camera and layout files beside the recording) are fixed OFF: about 3 GB an hour, and no
@@ -1800,7 +1772,6 @@ final class CoordinatorController: ObservableObject {
         didSet {
             guard oldValue != startingShot else { return }
             SavedSettings.startingShot.save(startingShot, to: defaults)
-            Analytics.setting("starting_shot", startingShot.rawValue)
             if !phase.isInMeeting, program != nil { setShot(startingShotNow()) }
         }
     }
@@ -1842,7 +1813,6 @@ final class CoordinatorController: ObservableObject {
         didSet {
             guard oldValue != meetingCameraID else { return }
             SavedSettings.meetingCameraDesignID.save(meetingCameraID, to: defaults)
-            Analytics.setting("meeting_camera", on: !meetingCameraID.isEmpty)
             syncCamera2()
         }
     }
@@ -1960,9 +1930,6 @@ final class CoordinatorController: ObservableObject {
                 && !(SecretStore.get("youtubeClientSecret") ?? "").isEmpty)
         youtubeMadeForKids = SavedSettings.youtubeMadeForKids.load(from: defaults)
         youtubeChannel = SavedSettings.youtubeChannel.load(from: defaults)
-        // Absent means never answered, which is opted IN - matching the consent
-        // the Apptics setup already carries. An explicit false stays false.
-        analyticsEnabled = SavedSettings.analyticsEnabled.load(from: defaults)
         screenCaptureDisplayUUID = SavedSettings.screenCaptureDisplayUUID.load(from: defaults)
         // On unless the teacher turned it off; Macs that stored the old default
         // (off) are flipped once, so the new default actually reaches them.
@@ -2596,16 +2563,6 @@ final class CoordinatorController: ObservableObject {
         sessionFolder = SessionFolders.uniqueSessionFolder(
             named: SessionFolders.sessionFolderName(className: className, started: startedAt),
             in: SessionFolders.recordingsDirectory)
-        // Shape only. No meeting number, no preset name - see Analytics.swift.
-        Analytics.track(.sessionStart, [
-            .mode: startMode == .join ? "join" : "start",
-            .displays: String(NSScreen.screens.count),
-            .mainApp: sessionTemplate.flatMap { template in
-                layoutEngine.resolve(template).apps.first?.piece.kind.app.map { Analytics.mainAppKind(bundleID: $0.bundleID) }
-            } ?? "none",
-            .layoutTemplates: String(layoutLibrary.templates.count),
-            .layoutPieces: Analytics.layoutPieceKinds(sessionTemplate)
-        ])
 
         beginStartChoreography()
         resetStartReadiness()
@@ -2822,7 +2779,6 @@ final class CoordinatorController: ObservableObject {
                 }
                 let message = failure.message
                 log("Failed: \(message)")
-                Analytics.failure("start")
                 // Left on screen rather than cleared. The panel is the surface
                 // the teacher has been watching for the last several seconds,
                 // so it is where the failure belongs, named against the step it
@@ -2881,9 +2837,6 @@ final class CoordinatorController: ObservableObject {
         }
         // Ending some other way (the menu, Zoom, a failure) answers the End question too.
         disarmExit()
-        Analytics.track(.sessionEnd, [
-            .durationBand: Analytics.band(seconds: sessionStartedAt.map { Date().timeIntervalSince($0) } ?? 0)
-        ])
         sessionStartedAt = nil
         discardEmptySessionFolder()
         sessionFolder = nil
@@ -3445,11 +3398,9 @@ final class CoordinatorController: ObservableObject {
             // nothing and cuts losslessly from the real file. The buffer is for
             // when there is no master to mark.
             guard isRecording else {
-                Analytics.feature("clip_\(minutes)", source: "buffer")
                 await clipFromBuffer(minutes: minutes, into: folder)
                 return
             }
-            Analytics.feature("clip_\(minutes)", source: "recording")
             guard let position = recorder?.elapsedMilliseconds else {
                 log("Couldn't clip \u{2014} the recording hasn't written a picture yet. Try again in a moment.")
                 return
@@ -3598,9 +3549,6 @@ final class CoordinatorController: ObservableObject {
                     stopLayerEvents()
                     let url = await recorder?.stop()
                     apply(.takeSaved)
-                    Analytics.track(.recordingEnd, [
-                        .durationBand: Analytics.band(seconds: recordingStartedAt.map { Date().timeIntervalSince($0) } ?? 0)
-                    ])
                     recordingStartedAt = nil
                     if let url {
                         let path = url.path
@@ -3624,7 +3572,6 @@ final class CoordinatorController: ObservableObject {
             } catch {
                 apply(.takeSaved)
                 log("Recording failed: \(error.localizedDescription) \u{2014} press Start first if the session isn't running.")
-                Analytics.failure("record")
             }
         }
     }
@@ -3689,7 +3636,6 @@ final class CoordinatorController: ObservableObject {
         if wantsMeetingAudio { startMeetingAudio(for: recorder) }
         apply(.takeBegan)
         recordingStartedAt = Date()
-        Analytics.track(.recordingStart)
         log("Recording\u{2026} (screen + webcam composite)")
         // Confirmation where it can be seen - mid-session the
         // main window is buried behind the main app. The menu
@@ -3856,10 +3802,6 @@ final class CoordinatorController: ObservableObject {
         lastStartWasRecordFlow = true
         recordFlowHUD = true
         statusLines = []
-        Analytics.track(.sessionStart, [
-            .mode: "record",
-            .displays: String(NSScreen.screens.count)
-        ])
         startReadiness = .init(steps: RecordStartFlow.stepLabels.map { .init(label: $0, state: .pending) })
 
         recordPrompt.flowBegan()
@@ -3932,7 +3874,6 @@ final class CoordinatorController: ObservableObject {
                 } else {
                     let message = error.localizedDescription
                     log("Couldn\u{2019}t start recording: \(message)")
-                    Analytics.failure("record_start")
                     await abandonRecordFlow()
                     // The island keeps the failure, with Try again and Close.
                     failStartReadiness(message)
@@ -4178,15 +4119,7 @@ final class CoordinatorController: ObservableObject {
             } else {
                 log("Recording stopped, but no picture was written \u{2014} nothing was saved.")
             }
-            Analytics.track(.recordingEnd, [
-                .durationBand: Analytics.band(seconds: recordingStartedAt.map { Date().timeIntervalSince($0) } ?? 0)
-            ])
             recordingStartedAt = nil
-        }
-        if let started = sessionStartedAt {
-            Analytics.track(.sessionEnd, [
-                .durationBand: Analytics.band(seconds: Date().timeIntervalSince(started))
-            ])
         }
         discardEmptySessionFolder()
         sessionFolder = nil
@@ -4694,12 +4627,6 @@ final class CoordinatorController: ObservableObject {
             ParticipantGridWindowController.refresh(on: target.screen, session: session, form: target.form)
             return true
         }
-        if meetingSurfaceTarget() != nil {
-            Analytics.track(.surfaceShown, [
-                .surface: "participants",
-                .placement: "main_window"
-            ])
-        }
         // Once now, so the window exists by the time the caller places it.
         _ = tick()
         customUIGridTask = Task {
@@ -4715,8 +4642,7 @@ final class CoordinatorController: ObservableObject {
     /// the follow loop (re)starts: session start, layout re-apply, Snap
     /// Windows Back - each of those is an explicit re-arm.
     /// Custom-UI gallery refresh. Cancelled with the session.
-    /// When the current session began, for the coarse duration band reported at
-    /// the end. Never sent as a timestamp - see Analytics.band(seconds:).
+    /// When the current session began.
     /// Readable so the notes bar can time a note taken before the tape rolls.
     /// Published for the control bar's clock.
     @Published private(set) var sessionStartedAt: Date?
@@ -5252,7 +5178,6 @@ final class CoordinatorController: ObservableObject {
             userInitiated: userInitiated, layoutStartsHidden: layoutEngine.startsHidden(template),
             hasPlacedSurface: layoutEngine.hasPlacedSurface(template), wasHidden: speakerTileQuickHidden)
         if userInitiated {
-            Analytics.feature("snap_back")
             // R5.1: Snap Back drops every for-this-meeting change; the layout's own values return.
             applySetupEvent(.snapBack)
         }
@@ -5598,7 +5523,6 @@ final class CoordinatorController: ObservableObject {
     /// it in the encrypted pwd= form joins accept - the same parsing as
     /// Paste Link.
     func selectScheduledMeeting(_ meeting: ZoomServerToServerClient.ScheduledMeeting) {
-        Analytics.feature("scheduled_pick")
         if let parsed = ZoomMeetingLinkParser.parse(meeting.joinURL) {
             meetingNumber = parsed.number
             meetingPassword = parsed.password
@@ -5616,7 +5540,6 @@ final class CoordinatorController: ObservableObject {
     /// Fills the meeting number from the personal room: its PMI, and the
     /// passcode its link carries, if any (the host start needs none).
     func selectPersonalRoom(_ room: ZoomPersonalRoom) {
-        Analytics.feature("personal_room_pick")
         meetingNumber = room.meetingNumber
         meetingPassword = ZoomMeetingLinkParser.parse(room.joinURL)?.password ?? ""
         log("Selected your personal room (\(room.spacedNumber)).")
@@ -5637,7 +5560,6 @@ final class CoordinatorController: ObservableObject {
         loadSecretsIfNeeded()
         let access = try requireZoomAccess()
         let created = try await access.createScheduledMeeting(spec)
-        Analytics.feature("scheduled_create")
         if let result = try? await access.listScheduledMeetings() {
             scheduledMeetings = result.meetings
         }
@@ -5952,9 +5874,6 @@ final class CoordinatorController: ObservableObject {
         guard isRecording else { return }
         stopMeetingAudio()
         apply(.recorderStoppedItself)
-        Analytics.track(.recordingEnd, [
-            .durationBand: Analytics.band(seconds: recordingStartedAt.map { Date().timeIntervalSince($0) } ?? 0)
-        ])
         recordingStartedAt = nil
         Notifier.post(title: "Recording stopped", body: message)
         if let url = recorder?.recordingURL, FileManager.default.fileExists(atPath: url.path) {

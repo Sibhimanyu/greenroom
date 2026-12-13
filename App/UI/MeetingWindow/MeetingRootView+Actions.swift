@@ -158,7 +158,6 @@ extension MeetingRootView {
         // The success string is a sentence for the status log and can name a
         // student, so it is NEVER the event. Only the outcome travels, plus the
         // kind of control, derived from the sentence's fixed opening words.
-        Analytics.track(.controlAction, [.action: actionCode(for: success), .refused: ok ? "no" : "yes"])
         // Redraw immediately rather than at the next poll tick, so the control
         // that was just pressed reflects what it did.
         ParticipantGridWindowController.refreshNow()

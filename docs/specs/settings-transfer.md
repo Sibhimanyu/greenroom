@@ -105,7 +105,7 @@ Status: built.
 
 ### R9. Import assigns through the published properties
 
-Import still assigns through the coordinator's `@Published` properties so `didSet` runs, mutes analytics setting events during import, and keeps the legacy-layout migration.
+Import still assigns through the coordinator's `@Published` properties so `didSet` runs, and keeps the legacy-layout migration.
 
 Acceptance: code review plus the Debug build; the manual check below.
 Status: built (verified live waits on the owner).
@@ -114,7 +114,6 @@ Status: built (verified live waits on the owner).
 
 | Key | Reason |
 |---|---|
-| `analyticsEnabled` | Consent. Each Mac asks itself. |
 | `hasCompletedOnboarding` | A new Mac runs onboarding. |
 | `watchPlayerVolume` | Per Mac listening level. |
 | `sessionsShow`, `sessionsSort`, `sessionsNeed`, `sessionsSidebarHidden`, `sessionPanelHidden` | View state of this Mac's window. |

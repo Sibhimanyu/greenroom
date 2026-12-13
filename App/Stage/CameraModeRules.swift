@@ -33,7 +33,7 @@ enum CameraMode: String, CaseIterable, Equatable, Identifiable {
         }
     }
 
-    /// R45.1, R49.4: the one line under the choice (meeting wording; Record mode says "Your camera shows ...").
+    /// R45.1, R49.4: the one line under the choice (meeting wording; Record mode says "The recording shows ...").
     func caption(arrangement: CameraArrangement? = nil, recordMode: Bool = false) -> String {
         CameraPictureRules.caption(mode: self, arrangement: arrangement, recordMode: recordMode)
     }

@@ -98,7 +98,7 @@ enum CameraPictureRules {
     }
 
     static func caption(mode: CameraMode, arrangement: CameraArrangement?, recordMode: Bool) -> String {
-        let lead = recordMode ? "Your camera shows " : "The meeting sees "
+        let lead = recordMode ? "The recording shows " : "The meeting sees "
         switch mode {
         case .one: return lead + "this camera."
         case .two:

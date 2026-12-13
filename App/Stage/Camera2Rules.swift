@@ -16,7 +16,18 @@ enum Camera2Rules {
     /// phone's browser over the local network (`WifiCam*`), so it is always offered and never competes with the
     /// main or switch cameras for a capture session.
     static let wifiPhoneUID = "greenroom.wifi-phone"
-    static func isWifiPhone(_ uid: String?) -> Bool { uid == wifiPhoneUID }
+    /// R47.1: every paired device is its own camera id: the reserved one, a dot, the device's id. The bare reserved id is
+    /// the one an older build saved; it still counts as "a phone" until it is moved (`WifiDeviceRules.migratedUID`).
+    static func wifiDeviceUID(_ deviceID: String) -> String { wifiPhoneUID + "." + deviceID }
+    static func isWifiPhone(_ uid: String?) -> Bool {
+        guard let uid else { return false }
+        return uid == wifiPhoneUID || uid.hasPrefix(wifiPhoneUID + ".")
+    }
+    /// The device id inside a camera id made by `wifiDeviceUID`; nil for anything else.
+    static func wifiDeviceID(fromUID uid: String?) -> String? {
+        guard let uid, uid.hasPrefix(wifiPhoneUID + ".") else { return nil }
+        return String(uid.dropFirst(wifiPhoneUID.count + 1))
+    }
 
     /// R34.1: one capture session per device, so Camera 2 can be neither the main camera nor any camera in the
     /// camera-switch list (the list counts only while switching is on). Order of `available` is kept.
@@ -34,7 +45,7 @@ enum Camera2Rules {
         guard !saved.isEmpty else { return nil }
         // R39.1: a phone counts only while it is connected; the choice is kept, so it counts again when it comes back.
         // R42.4: and never while it is the main camera (one phone cannot fill both slots).
-        if saved == wifiPhoneUID { return wifiConnected && main != wifiPhoneUID ? wifiPhoneUID : nil }
+        if isWifiPhone(saved) { return wifiConnected && main != saved ? saved : nil }
         let ok = choiceIDs(available: available, main: main, switchList: switchList, switchEnabled: switchEnabled)
         return ok.contains(saved) ? saved : nil
     }

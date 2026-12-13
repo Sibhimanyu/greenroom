@@ -2088,7 +2088,7 @@ final class CoordinatorController: ObservableObject {
         wireDrawing()
         observeCameraDevices()   // R36: a camera that goes or comes back is seen at once
         // R39.1: a phone that connects is one more camera; one that goes while it is the second camera says so once.
-        wifiCamera.onAvailabilityChange = { [weak self] in self?.phoneAvailabilityChanged() }
+        wifiCamera.onAvailabilityChange = { [weak self] was, now in self?.phoneAvailabilityChanged(was: was, now: now) }
         // Own-apps credentials are in but no identity is stored yet: ask once, in the background.
         if zoomAccount == nil && ownS2SComplete && !zoomUser.isSignedIn {
             Task { @MainActor [weak self] in self?.refreshZoomAccount() }

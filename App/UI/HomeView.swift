@@ -126,6 +126,7 @@ struct HomeView: View {
     @State private var cameraOpen = false
     /// R42.7: the phone pairing sheet, opened from the Camera pop-out.
     @State private var phonePairing = false
+    @State private var phoneIDsAtOpen: Set<String> = []
     @State private var shareOpen = false
     @State private var layoutOpen = false
     @State private var recordOpen = false
@@ -253,7 +254,7 @@ struct HomeView: View {
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)) { _ in refreshDevices() }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)) { _ in refreshDevices() }
         // R42.3: a paired phone that connects or goes is one more camera in the list, or one less.
-        .onReceive(coordinator.wifiCamera.$state.map { $0.phone != nil }.removeDuplicates()) { _ in refreshDevices() }
+        .onReceive(coordinator.wifiCamera.$state.map(\.devices).removeDuplicates()) { _ in refreshDevices() }   // R47.2: any state change
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             displays = DisplayResolver.connectedDisplays()
         }
@@ -951,10 +952,10 @@ struct HomeView: View {
         }
         .sheet(isPresented: $phonePairing) {
             PhonePairingSheet(model: coordinator.wifiCamera) { phonePairing = false }
-                .onAppear { coordinator.wifiCamera.pairing = true; coordinator.syncWifiCamera() }
+                .onAppear { phoneIDsAtOpen = Set(coordinator.wifiCamera.state.devices.map(\.id)); coordinator.wifiCamera.pairing = true; coordinator.syncWifiCamera() }
                 .onDisappear { coordinator.wifiCamera.pairing = false; coordinator.syncWifiCamera() }
-                .onReceive(coordinator.wifiCamera.$state.map { $0.phone != nil }.removeDuplicates()) { connected in
-                    if connected { phonePairing = false }
+                .onReceive(coordinator.wifiCamera.$state.map { $0.devices.map(\.id) }.removeDuplicates()) { ids in
+                    if WifiDeviceRules.addedWhileOpen(idsAtOpen: phoneIDsAtOpen, idsNow: ids) { phonePairing = false }
                 }
         }
         // The panel explains itself, so no hover card.
@@ -1566,7 +1567,7 @@ struct HomeView: View {
     // MARK: Refresh
 
     private func refreshDevices() {
-        cameras = LocalDeviceResolver.availableCameras()
+        cameras = LocalDeviceResolver.availableCamerasWithPaired()   // R47.1: paired devices that are away are listed too
         microphones = LocalDeviceResolver.availableMicrophones()
         displays = DisplayResolver.connectedDisplays()
     }

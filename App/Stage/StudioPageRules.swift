@@ -27,6 +27,8 @@ struct StudioCameraCard: Identifiable, Equatable {
     let use: CameraUse
     /// "Main" or "In use" on a card in use; nil on the others (they show the "Use" link instead).
     let badge: String?
+    /// R47.1: a paired device's state in a word ("Connected", "Ready", "Not connected"); nil for a Mac camera.
+    var detail: String? = nil
 
     var isInUse: Bool { use != .free }
     var showsUseLink: Bool { use == .free }
@@ -62,7 +64,7 @@ enum CameraCardRules {
             case .second: badge = "In use"
             case .free: badge = nil
             }
-            return StudioCameraCard(id: s.id, name: s.name, kind: s.kind, use: use, badge: badge)
+            return StudioCameraCard(id: s.id, name: s.name, kind: s.kind, use: use, badge: badge, detail: s.detail)
         }
     }
 

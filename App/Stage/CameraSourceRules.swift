@@ -47,6 +47,8 @@ struct CameraSource: Identifiable, Equatable {
     let id: String
     let name: String
     let kind: CameraSourceKind
+    /// R47.1: a paired device's state in a word ("Connected", "Ready", "Not connected"); nil for a Mac camera.
+    var detail: String? = nil
 }
 
 /// R36.1: where a camera source is used.

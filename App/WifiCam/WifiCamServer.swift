@@ -5,9 +5,12 @@
 //  Phone over wifi (R39): the two listeners and the one phone. Plain HTTP serves only the intro page; HTTPS (a
 //  self-signed certificate, `WifiCamIdentity`) serves the camera page, its two files and the WebSocket the video
 //  comes in on. Everything runs on one serial queue; the parsing and framing are the pure files beside this one
-//  (`WifiHTTPRequest`, `WebSocketParser`, `WifiCamWire`). Only one phone at a time: a second valid connection
-//  replaces the first (close code 4000), and "New code" drops it (4001). Callbacks arrive on `queue`; the
-//  coordinator hops to the main thread for anything published.
+//  (`WifiHTTPRequest`, `WebSocketParser`, `WifiCamWire`). Who may connect is decided by `WifiDeviceBook` (R47): the
+//  page's first message is a hello with its device id; a known device needs no code, a new one needs the one-time
+//  code from the QR (which is replaced after it pairs a device). One live socket at a time: the same device on a new
+//  socket replaces its old one (close 4000), another device waits while one is sending (4002), a device that is not
+//  paired or was removed is refused (4003, 4004), "Disconnect" closes with 4005. Callbacks arrive on `queue`; the
+//  model hops to the main thread for anything published.
 //
 
 import Foundation
@@ -26,11 +29,14 @@ final class WifiCamServer {
     // MARK: Callbacks (on `queue`)
 
     var onAddress: ((Address?, String?) -> Void)?      // the address when listening, or nil with a reason
-    var onPhoneConnected: (() -> Void)?
+    /// R47.2: the book changed (paired, connected, gone, removed); the model turns it into rows.
+    var onBook: ((WifiDeviceBook) -> Void)?
+    /// A device became the live one (its picture details), and when it stops being it: the decoder starts over.
+    var onSessionStart: ((WifiCamWire.Hello) -> Void)?
     var onHello: ((WifiCamWire.Hello) -> Void)?
+    var onSessionEnd: (() -> Void)?
     var onConfig: ((WifiCamWire.Config) -> Void)?
     var onFrame: ((WifiCamWire.FrameHeader, Data) -> Void)?
-    var onPhoneGone: (() -> Void)?
 
     let queue = DispatchQueue(label: "greenroom.wificam.server", qos: .userInitiated)
 
@@ -43,8 +49,16 @@ final class WifiCamServer {
     private var running = false
     private var generation = 0
     private var connections: [ObjectIdentifier: Connection] = [:]
-    private var phone: Connection?
+    private var bySerial: [Int: Connection] = [:]
+    private var serial = 0
+    private var book: WifiDeviceBook
     private var inUse = false
+
+    init(devices: [WifiPairedDevice] = []) { book = WifiDeviceBook(devices: devices) }
+
+    private var macName: String { Host.current().localizedName ?? "Mac" }
+    private var clock: Double { ProcessInfo.processInfo.systemUptime }
+    private var live: Connection? { book.live.flatMap { bySerial[$0.conn] } }
 
     // MARK: Lifecycle
 
@@ -89,30 +103,54 @@ final class WifiCamServer {
             running = false; generation += 1
             httpListener?.cancel(); httpsListener?.cancel(); httpListener = nil; httpsListener = nil
             monitor?.cancel(); monitor = nil
+            let hadLive = book.live != nil
             for c in connections.values { c.cancel() }
-            connections.removeAll(); phone = nil
+            connections.removeAll(); bySerial.removeAll(); book.dropLive()
             ip = nil; httpPort = 0; httpsPort = 0; inUse = false
             Self.log("stopped")
+            if hadLive { onSessionEnd?(); onBook?(book) }
         }
     }
 
-    /// "New code": a fresh token; the current phone is dropped.
+    /// "New code": a fresh token. Devices already paired keep working (R47); only the old QR stops pairing.
     func newCode() {
         queue.async { [self] in
             token = WifiCamWire.makeToken()
-            phone?.close(code: 4001, reason: "new code")
             Self.log("new code")
             if running, let a = address() { onAddress?(a, nil) }
         }
     }
 
-    func sendKeyframeRequest() { queue.async { [self] in phone?.sendText(WifiCamWire.keyframeMessage) } }
+    /// R47.4: forget a device. If it is connected it is told ("removed") and the socket closes.
+    func remove(deviceID: String) {
+        queue.async { [self] in
+            let result = book.remove(id: deviceID)
+            guard result.existed else { return }
+            if let n = result.closeConn, let c = bySerial[n] {
+                c.sendText(WifiCamWire.removedMessage(macName: macName)); c.close(code: 4004, reason: "removed")
+                onSessionEnd?()
+            }
+            onBook?(book)
+        }
+    }
+
+    /// R47.6: "Disconnect": the device is told ("paused") and the socket closes; it stays paired.
+    func disconnect(deviceID: String) {
+        queue.async { [self] in
+            guard let n = book.pause(id: deviceID), let c = bySerial[n] else { return }
+            c.sendText(WifiCamWire.pausedMessage(macName: macName)); c.close(code: 4005, reason: "paused")
+            onSessionEnd?()
+            onBook?(book)
+        }
+    }
+
+    func sendKeyframeRequest() { queue.async { [self] in live?.sendText(WifiCamWire.keyframeMessage) } }
 
     func setInUse(_ on: Bool) {
         queue.async { [self] in
             guard on != inUse else { return }
             inUse = on
-            phone?.sendText(WifiCamWire.inUseMessage(on))
+            live?.sendText(WifiCamWire.inUseMessage(on))
         }
     }
 
@@ -199,14 +237,17 @@ final class WifiCamServer {
     // MARK: Connections
 
     private func accept(_ nw: NWConnection, secure: Bool) {
-        let c = Connection(nw, secure: secure, server: self)
+        serial += 1
+        let c = Connection(nw, secure: secure, server: self, serial: serial)
         connections[ObjectIdentifier(c)] = c
+        bySerial[c.serial] = c
         c.start()
     }
 
     fileprivate func finished(_ c: Connection) {
         connections[ObjectIdentifier(c)] = nil
-        if phone === c { phone = nil; Self.log("phone gone"); onPhoneGone?() }
+        bySerial[c.serial] = nil
+        if book.closed(conn: c.serial) != nil { onSessionEnd?(); onBook?(book) }
     }
 
     /// A page or file for a path, or nil.
@@ -230,41 +271,74 @@ final class WifiCamServer {
     fileprivate func handle(_ req: WifiHTTPRequest, on c: Connection) {
         guard req.method == "GET" else { c.respond(WifiHTTPResponse.page(status: 405, text: "Not allowed.")); return }
         if c.secure, req.path == "/ws" {
-            guard WifiCamWire.tokensMatch(req.query["k"], token) else { c.respond(WifiHTTPResponse.page(status: 403, text: "This code is not valid.")); return }
+            // R47.4: no code is checked here any more: the page's first message says who it is, and a known device needs none.
             guard req.isWebSocketUpgrade, let key = req.headers["sec-websocket-key"] else {
                 c.respond(WifiHTTPResponse.page(status: 400, text: "Not a socket request.")); return
             }
-            if let old = phone, old !== c { old.close(code: 4000, reason: "replaced") }
-            phone = c
+            c.urlToken = req.query["k"]
             c.becomeSocket(handshake: WebSocketHandshake.upgradeResponse(clientKey: key))
-            c.sendText(WifiCamWire.welcomeMessage(macName: Host.current().localizedName ?? "Mac"))
-            if inUse { c.sendText(WifiCamWire.inUseMessage(true)) }
-            Self.log("phone connected")
-            onPhoneConnected?()
             return
         }
-        if c.secure, req.path == "/cam", !WifiCamWire.tokensMatch(req.query["k"], token) {
-            c.respond(WifiHTTPResponse.page(status: 403, text: "This code is not valid. Scan the code on the Mac again.")); return
-        }
+        // The page itself is served to anyone on the network: it is only HTML, and what it may do is decided by its hello.
         guard let f = file(for: req.path, secure: c.secure) else { c.respond(WifiHTTPResponse.page(status: 404, text: "Not found.")); return }
         if f.data.isEmpty { c.respond(WifiHTTPResponse.page(status: 404, text: "This page is missing from this build of Greenroom.")); return }
         c.respond(WifiHTTPResponse.make(status: 200, contentType: WifiHTTPResponse.contentType(forFile: f.name), body: f.data))
     }
 
     fileprivate func socketMessage(_ m: WebSocketParser.Message, from c: Connection) {
-        guard phone === c else { return }
         switch m {
         case .text(let t):
-            switch WifiCamWire.parsePhoneMessage(t) {
-            case .hello(let h): onHello?(h)
+            let message = WifiCamWire.parsePhoneMessage(t)
+            if case .hello(let h) = message { handleHello(h, from: c); return }
+            guard book.live?.conn == c.serial else { return }   // only the live socket may do anything else
+            switch message {
             case .config(let cfg): onConfig?(cfg)
-            case .ping, .unknown: break
+            case .away(let on): book.away(conn: c.serial, on); c.away = on
+            case .hello, .ping, .unknown: break
             }
         case .binary(let d):
-            if let h = WifiCamWire.parseFrameHeader(d) { onFrame?(h, Data(d.dropFirst(WifiCamWire.FrameHeader.payloadOffset))) }
+            guard book.live?.conn == c.serial, let h = WifiCamWire.parseFrameHeader(d) else { return }
+            book.frame(conn: c.serial, now: clock)
+            onFrame?(h, Data(d.dropFirst(WifiCamWire.FrameHeader.payloadOffset)))
         default: break
         }
     }
+
+    /// R47.1, R47.4, R47.5: who a hello is, and what it is told.
+    private func handleHello(_ h: WifiCamWire.Hello, from c: Connection) {
+        c.helloed = true
+        let tokenOK = WifiCamWire.tokensMatch(h.token ?? c.urlToken, token)
+        let pairedBefore = book.devices.count
+        let admission = book.hello(conn: c.serial, id: h.id, device: h.device, kind: h.kind, tokenOK: tokenOK, now: clock)
+        switch admission {
+        case .accepted(let fresh, let replacing):
+            if let n = replacing, let old = bySerial[n], old !== c { old.close(code: 4000, reason: "replaced") }
+            if fresh {
+                c.away = false
+                c.sendText(WifiCamWire.welcomeMessage(macName: macName))
+                if inUse { c.sendText(WifiCamWire.inUseMessage(true)) }
+                onSessionStart?(h)
+            }
+            onHello?(h)
+        case .notPaired:
+            Self.log("a device was not paired and had no valid code")
+            c.sendText(WifiCamWire.notPairedMessage(macName: macName)); c.close(code: 4003, reason: "not paired")
+        case .removed:
+            Self.log("a removed device tried to connect without the code")
+            c.sendText(WifiCamWire.removedMessage(macName: macName)); c.close(code: 4004, reason: "removed")
+        case .busy(let other):
+            Self.log("\(h.device) waits: \(other) is the camera right now")
+            c.sendText(WifiCamWire.busyMessage(macName: macName, other: other)); c.close(code: 4002, reason: "busy")
+        }
+        if book.devices.count > pairedBefore {
+            // R47.4: the code pairs one device and is replaced, so a photographed QR is of no use.
+            token = WifiCamWire.makeToken()
+            if running, let a = address() { onAddress?(a, nil) }
+        }
+        onBook?(book)
+    }
+
+    fileprivate func silenceLimit(for c: Connection) -> Double { WifiDeviceRules.silenceLimit(away: c.away) }
 
     // MARK: Addresses
 
@@ -303,7 +377,13 @@ enum WifiCamLog {
 private final class Connection {
     let nw: NWConnection
     let secure: Bool
+    let serial: Int
     unowned let server: WifiCamServer
+    /// The code in the socket's URL (an older page sends it there instead of in its hello).
+    var urlToken: String?
+    var helloed = false
+    /// The page said it went to the background (R47.7).
+    var away = false
     private var head = Data()
     private var parser = WebSocketParser()
     private var isSocket = false
@@ -311,7 +391,7 @@ private final class Connection {
     private var lastHeard = Date()
     private var watchdog: DispatchSourceTimer?
 
-    init(_ nw: NWConnection, secure: Bool, server: WifiCamServer) { self.nw = nw; self.secure = secure; self.server = server }
+    init(_ nw: NWConnection, secure: Bool, server: WifiCamServer, serial: Int) { self.nw = nw; self.secure = secure; self.server = server; self.serial = serial }
 
     func start() {
         nw.stateUpdateHandler = { [self] state in
@@ -380,15 +460,18 @@ private final class Connection {
     func becomeSocket(handshake: Data) {
         isSocket = true
         send(handshake)
-        // The phone pings every 5 s; ten quiet seconds means it is gone.
+        // The page pings every 5 s; ten quiet seconds means it is gone (longer once it said it went to the background).
         let t = DispatchSource.makeTimerSource(queue: server.queue)
         t.schedule(deadline: .now() + 2, repeating: 2)
         t.setEventHandler { [weak self] in
             guard let self, !self.done else { return }
-            if Date().timeIntervalSince(self.lastHeard) > 10 { WifiCamServer.log("phone silent for 10 s"); self.cancel() }
+            let limit = self.server.silenceLimit(for: self)
+            if Date().timeIntervalSince(self.lastHeard) > limit { WifiCamServer.log("device silent for \(Int(limit)) s"); self.cancel() }
         }
         t.resume()
         watchdog = t
+        // R47.1: a socket has to say hello soon (the page does it the moment it opens).
+        server.queue.asyncAfter(deadline: .now() + WifiDeviceRules.helloDeadline) { [self] in if !helloed && !done { cancel() } }
         if !head.isEmpty { head = Data() }
     }
 

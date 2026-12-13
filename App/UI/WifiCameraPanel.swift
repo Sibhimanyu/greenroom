@@ -36,7 +36,7 @@ struct WifiCameraPanel: View {
                         Text(model.state.problem ?? model.statusLine).font(.callout)
                     }
                     Button("New code") { model.newCode() }
-                        .help("Makes a new code. A phone that is connected now is dropped.")
+                        .help("Makes a new code. Phones and browsers already added keep working.")
                     Text(Self.help).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }

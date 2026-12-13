@@ -9,17 +9,22 @@ let outDir = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "."
 let mac = CameraSource(id: "mac", name: "MacBook Pro Camera", kind: .builtIn)
 let usb = CameraSource(id: "usb", name: "Studio Display Camera", kind: .external)
 let continuity = CameraSource(id: "iph", name: "Sibhi\u{2019}s iPhone Camera", kind: .continuity)
-let wifi = CameraSource(id: Camera2Rules.wifiPhoneUID, name: "Sibhi\u{2019}s iPhone (Wi-Fi)", kind: .phoneOverWiFi)
+let wifi = CameraSource(id: Camera2Rules.wifiDeviceUID("A"), name: "Sibhi\u{2019}s iPhone (Wi-Fi)", kind: .phoneOverWiFi, detail: WifiLink.connected.title)
+// R47: paired devices in each state (sample names only).
+let ipad = CameraSource(id: Camera2Rules.wifiDeviceUID("B"), name: "Sibhi\u{2019}s iPad (Wi-Fi)", kind: .phoneOverWiFi, detail: WifiLink.ready.title)
+let chrome = CameraSource(id: Camera2Rules.wifiDeviceUID("C"), name: "Chrome browser camera", kind: .phoneOverWiFi, detail: WifiLink.notConnected.title)
+let android = CameraSource(id: Camera2Rules.wifiDeviceUID("D"), name: "Android (Wi-Fi)", kind: .phoneOverWiFi, detail: WifiLink.notConnected.title)
 
 struct DevicesSample: View {
     var sources: [CameraSource]
     var slots: CameraSlots
     var facingOn = false
     var notice: String? = nil
+    var chosenAway: Set<String> = []
     var body: some View {
         Form {
             Section("Camera") {
-                DevicesCameraContent(cards: CameraCardRules.cards(sources: sources, slots: slots), slots: slots, notice: notice,
+                DevicesCameraContent(cards: CameraCardRules.cards(sources: sources, slots: slots), slots: slots, chosenAway: chosenAway, notice: notice,
                                      facingOn: facingOn, cutOrder: facingOn ? ["mac", "usb"] : []) {
                     if PhoneCameraRules.showsFacingSwitch(sources: sources) {
                         FacingSwitchContent(enabled: .constant(facingOn), dwell: .constant(2), transition: .constant(.cut),
@@ -97,6 +102,9 @@ MainActor.assumeIsolated {
               size: CGSize(width: 900, height: 420), dark: dark, to: "devices-cameras-phone-main-\(tag)")
         write(page(DevicesSample(sources: [mac, usb, continuity, wifi], slots: CameraSlots(main: "mac", second: wifi.id), facingOn: true), h: 780),
               size: CGSize(width: 900, height: 780), dark: dark, to: "devices-cameras-phone-second-facing-\(tag)")
+        write(page(DevicesSample(sources: [mac, wifi, ipad, chrome, android], slots: CameraSlots(main: "mac", second: wifi.id),
+                                 chosenAway: [chrome.id]), h: 470),
+              size: CGSize(width: 900, height: 470), dark: dark, to: "devices-cameras-phone-states-\(tag)")
         write(page(DevicesSample(sources: [mac], slots: CameraSlots(main: "mac", second: nil)), h: 300),
               size: CGSize(width: 900, height: 300), dark: dark, to: "devices-cameras-one-\(tag)")
         write(page(DevicesSample(sources: [], slots: CameraSlots(main: nil, second: nil)), h: 280),

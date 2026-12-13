@@ -16,7 +16,7 @@ extension View { func greenroomPopover<C: View>(isPresented: Binding<Bool>, @Vie
 SWIFT
 render devices-cameras-render devices-cameras-main.swift "$STAGE/Brand.swift" "$STAGE/Collapse.swift" "$STAGE/DevicesCameraContent.swift" "$STAGE/Stubs.swift" \
   App/UI/CameraSwitchSection.swift App/Stage/StudioPageRules.swift App/Stage/CameraSourceRules.swift App/Stage/Camera2Rules.swift App/Stage/PhoneCameraRules.swift \
-  App/WifiCam/WifiCamWire.swift App/Stage/ShotDesign.swift App/Stage/DirectorRules.swift App/Stage/OverlayRules.swift App/Stage/ChatModerationRules.swift App/Layout/UnitRect.swift \
+  App/WifiCam/WifiCamWire.swift App/WifiCam/WifiDeviceRules.swift App/Stage/ShotDesign.swift App/Stage/DirectorRules.swift App/Stage/OverlayRules.swift App/Stage/ChatModerationRules.swift App/Layout/UnitRect.swift \
   App/Stage/StudioStartRules.swift App/Stage/MeetingCameraRules.swift App/Stage/RecordModeRules.swift App/Stage/CameraDirectorSettings.swift \
   App/UI/Tiles.swift App/UI/TileAppearance.swift App/UI/Segmented.swift App/UI/SegmentedMath.swift App/UI/Glass.swift \
   App/UI/HomeCameraModeContent.swift App/Stage/CameraModeRules.swift App/UI/HomeTilePanels.swift App/UI/HomeTilePanelRules.swift App/UI/HomeCalmRules.swift App/UI/MeetingTheme.swift \

@@ -102,7 +102,7 @@ struct LookSummaryLine: View {
             .onAppear(perform: refresh)
             .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)) { _ in refresh() }
             .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)) { _ in refresh() }
-            .onReceive(coordinator.wifiCamera.$state.map { $0.phone != nil }.removeDuplicates()) { _ in refresh() }   // R42.3
+            .onReceive(coordinator.wifiCamera.$state.map(\.devices).removeDuplicates()) { _ in refresh() }   // R42.3, R47.2
     }
 
     private func refresh() {

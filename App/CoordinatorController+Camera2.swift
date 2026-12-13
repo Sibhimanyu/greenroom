@@ -32,9 +32,9 @@ extension CoordinatorController {
     /// R39.1: the Mac user's first name, for "Sibhi's iPhone (Wi-Fi)"; empty when unknown.
     static var ownerFirstName: String { NSFullUserName().split(separator: " ").first.map(String.init) ?? "" }
 
-    /// R36.1: the providers of camera sources beyond the Mac's own devices: the phone over Wi-Fi, only while connected.
+    /// R36.1, R47.1: the providers of camera sources beyond the Mac's own devices: every paired phone or browser, connected or not.
     var cameraSourceProviders: [CameraSourceProvider] {
-        wifiCamera.sourceForList(owner: Self.ownerFirstName) == nil ? [] : [wifiCamera.provider(owner: Self.ownerFirstName)]
+        wifiCamera.pairedCount == 0 ? [] : [wifiCamera.provider()]
     }
 
     /// R34.1: the saved Camera 2 as it counts now; nil (None) when it is unset, unplugged, or has become the main
@@ -44,7 +44,7 @@ extension CoordinatorController {
         let ids = LocalDeviceResolver.availableCameras().map(\.id)
         return Camera2Rules.effectiveUID(saved: camera2UID, available: ids, main: mainCameraUID(available: ids),
                                          switchList: cameraDirectorSettings.cameraUIDs, switchEnabled: cameraDirectorSettings.enabled,
-                                         wifiConnected: wifiCamera.isPhoneConnected)
+                                         wifiConnected: wifiCamera.isLive(uid: camera2UID))
     }
 
     /// R36.1: the slot rules for picking Camera 2 ("" is None): the same device never fills both slots.
@@ -63,7 +63,7 @@ extension CoordinatorController {
         defer {
             // R42.2: choosing the phone as the main camera, or leaving it, takes effect at once (the Stage opens or lets go
             // of its input), even mid-meeting. Other cameras keep their own rule (a change waits for the next Start).
-            if uid == Camera2Rules.wifiPhoneUID || phoneWasMain {
+            if Camera2Rules.isWifiPhone(uid) || phoneWasMain {
                 if stage != nil, sceneInUse || isRunning { applyCameraStateLive() }
                 syncCamera2()
             }

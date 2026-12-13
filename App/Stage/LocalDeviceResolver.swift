@@ -124,8 +124,10 @@ enum LocalDeviceResolver {
         var cameras = devices.filter(\.isBuiltIn) + devices.filter { !$0.isBuiltIn }
         // R42: a connected phone (Settings > Devices > Add a phone) is one more camera, last in the list. It is a camera
         // like any other for the main and second slots; the Stage reads its pictures from `PhoneCameraFeed`.
-        if let phone = PhoneCameraFeed.shared.phoneName {
-            cameras.append(Camera(id: Camera2Rules.wifiPhoneUID, name: phone, isBuiltIn: false, kind: .phoneOverWiFi))
+        // R47: only the device that is live counts as available (the main-camera fallback and the Stage read this list); the
+        // ones that are away are listed by `cameraSources` and `availableCamerasWithPaired`, so they can still be chosen.
+        if let phone = PhoneCameraFeed.shared.live {
+            cameras.append(Camera(id: phone.uid, name: phone.name, isBuiltIn: false, kind: .phoneOverWiFi))
         }
         return cameras
     }
@@ -151,11 +153,21 @@ enum LocalDeviceResolver {
     /// R36.1: the one list of camera sources: every video device (built-in, Continuity iPhone, USB, Desk View) and,
     /// once a provider exists, the phone over Wi-Fi (`providers` is empty today, so that kind stays hidden).
     static func cameraSources(providers: [CameraSourceProvider] = []) -> [CameraSource] {
-        let devices = availableCameras().map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) }
+        // R47.1: a paired device is listed by its provider (with its state, connected or not), so it is left out here.
+        let devices = availableCameras().filter { !Camera2Rules.isWifiPhone($0.id) }.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) }
         return CameraSourceRules.listed(devices + providers.flatMap { $0.sources() }, hasWiFiProvider: !providers.isEmpty)
     }
 
     static func cameraName(uid: String) -> String? {
-        availableCameras().first { $0.id == uid }?.name
+        availableCameras().first { $0.id == uid }?.name ?? PhoneCameraFeed.shared.rows.first { $0.uid == uid }?.name
+    }
+
+    /// R47.1: every camera attached now, then every paired device that is away (Not connected), so Home's lists can offer it
+    /// too. A device that is away can be chosen; until it connects the main camera falls back (R42.4).
+    static func availableCamerasWithPaired() -> [Camera] {
+        let now = availableCameras()
+        let away = PhoneCameraFeed.shared.rows.filter { row in !now.contains { $0.id == row.uid } }
+            .map { Camera(id: $0.uid, name: $0.name, isBuiltIn: false, kind: .phoneOverWiFi) }
+        return now + away
     }
 }

@@ -17,6 +17,9 @@ struct RecordingExtras {
     var pickScene: (String) -> Void
     var openPanel: () -> Void
     var showFolder: () -> Void
+    /// R60.9: the shape of your camera where it sits over your screen.
+    var shape: RecordingCameraShape = .rounded
+    var setShape: (RecordingCameraShape) -> Void = { _ in }
 }
 
 struct HomeCameraModeContent: View {
@@ -117,6 +120,7 @@ struct HomeCameraModeContent: View {
                 }
             }
         }
+        HomeCameraShapeSection(shape: extra.shape, set: extra.setShape)
         HomeSavedInSection(show: extra.showFolder)
     }
 
@@ -244,6 +248,34 @@ struct CameraPickerRow: View {
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
             .accessibilityLabel("\(label) camera")
             .accessibilityValue(picker.title)
+        }
+    }
+}
+
+/// R60.9: "Your camera in the recording" on Home (Meeting mode's Recording pop-out and Record mode's Recording tile): the
+/// same saved setting as Settings > Recording. Rounded / Circle / Cutout, where your camera sits over your screen.
+struct HomeCameraShapeSection: View {
+    let shape: RecordingCameraShape
+    let set: (RecordingCameraShape) -> Void
+
+    static func symbol(_ s: RecordingCameraShape) -> String {
+        switch s {
+        case .rounded: return "person.crop.rectangle"
+        case .circle: return "person.crop.circle"
+        case .cutout: return "person.fill"
+        }
+    }
+
+    var body: some View {
+        let all = RecordingCameraShape.allCases
+        HomeTileSection(title: "Your camera in the recording") {
+            HomeTileChoiceRow(
+                choices: all.map { HomeTileChoice(id: $0.rawValue, title: $0.title, symbol: Self.symbol($0),
+                                                  selected: $0 == shape, help: $0.detail) },
+                tileWidth: HomeTileMetrics.tileWidth(count: all.count),
+                pick: { set(all[$0]) })
+            Text("Used where your camera sits over your screen. Zoom always gets the plain picture.")
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }
 }

@@ -117,7 +117,8 @@ struct HomeCameraPanel: View {
                 let url = SessionFolders.recordingsDirectory
                 try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
                 NSWorkspace.shared.open(url)
-            })
+            },
+            shape: coordinator.recordingCameraShape, setShape: { coordinator.recordingCameraShape = $0 })
     }
 
     /// R45.8: the checked camera tapped again is deselected; with nothing left selected the camera goes off.

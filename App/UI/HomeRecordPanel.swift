@@ -58,8 +58,11 @@ struct HomeRecordPanel: View {
                         title: "Reactions on the recording",
                         isOn: Binding(get: { coordinator.overlaySettings.reactionsOn },
                                       set: { coordinator.overlaySettings = RecordLiteRules.settingReactions($0, from: coordinator.overlaySettings) }),
-                        help: "Hearts, claps and the like show as small rows on the recording, with or without the chat.")
+                        help: "Hearts, claps and the like float up the side of the recording, with or without the chat.")
                 }
+            }
+            if sections.contains(.switches) {
+                HomeCameraShapeSection(shape: coordinator.recordingCameraShape) { coordinator.recordingCameraShape = $0 }
             }
             if sections.contains(.folder) {
                 HomeSavedInSection(show: showFolder)
@@ -73,3 +76,4 @@ struct HomeRecordPanel: View {
         NSWorkspace.shared.open(url)
     }
 }
+

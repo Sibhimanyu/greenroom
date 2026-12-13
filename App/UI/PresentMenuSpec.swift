@@ -42,9 +42,6 @@ enum PresentMenu {
         var windows: [WindowChoice] = []
         var windowBundleID = ""
         var windowTitle = ""
-        var cameraOff = false
-        var shapes: [Choice] = []
-        var shapeID = ""
     }
 
     struct Actions {
@@ -53,10 +50,8 @@ enum PresentMenu {
         var setShared: (Bool) -> Void = { _ in }
         var pickDisplay: (String) -> Void = { _ in }
         var pickWindow: (WindowChoice) -> Void = { _ in }
-        var pickShape: (String) -> Void = { _ in }
     }
 
-    static let cameraOffNote = "No camera is picked, so there is no look to choose."
     static let stopSharingTitle = "Stop sharing"
     static let shareAgainTitle = "Share again"
 
@@ -95,14 +90,6 @@ enum PresentMenu {
             out.append(.item(stopSharingTitle) { a.setShared(false) })
         }
 
-        // Look: the shapes only make sense over something shared, so they fold away with share off (R18.8).
-        out.append(.separator)
-        if s.kind != .nothing {
-            out.append(.submenu("Look", enabled: !s.cameraOff, note: s.cameraOff ? cameraOffNote : nil,
-                                s.shapes.map { shape in
-                .item(shape.title, checked: s.shapeID == shape.id) { a.pickShape(shape.id) }
-            }))
-        }
 
         // R30.7: no Layout submenu. Layout is chosen on Home, and a pick here silently changed the share.
         return out

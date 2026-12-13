@@ -99,18 +99,6 @@ enum SettingsImportRules {
         CameraState(noCamera: noCamera ?? fallback.noCamera, shownOnMyScreen: shownOnMyScreen ?? fallback.shownOnMyScreen)
     }
 
-    /// An older file's camera shape, spot and size laid over `base` (keys the file omits keep it).
-    static func applyingOldCameraPiece(to base: LayoutCamera, from t: SettingsTransfer) -> LayoutCamera {
-        var piece = base
-        if let value = t.webcamShape, let shape = WebcamShape(rawValue: value) { piece.shape = shape }
-        if let value = t.bubbleWidthFraction { piece.widthFraction = value }
-        if let value = t.bubbleRightInset { piece.rightInset = value }
-        if let value = t.bubbleBottomInset { piece.bottomInset = value }
-        if let value = t.cutoutHeightFraction { piece.cutoutHeightFraction = value }
-        if let value = t.cutoutRightInset { piece.cutoutRightInset = value }
-        return piece
-    }
-
     /// A template with its saved second display cleared when that display is not
     /// connected to this Mac: an exported UUID from another Mac matches nothing
     /// here, and "automatic" finds the right one.

@@ -11,7 +11,7 @@
 //  change window focus."
 //
 //  Every path that moves a window during a meeting asks here first:
-//  `LayoutEngine` (apps, Chat, views, Room screen, the neighbour that grows into
+//  `LayoutEngine` (apps, Chat, views, Projector, the neighbour that grows into
 //  the Meeting's gap), the coordinator (Snap Back, Apply now, a display change,
 //  an edit to the running layout, the Meeting coming back) and the Meeting
 //  window's one-second loop. Pure: Foundation and CoreGraphics only.

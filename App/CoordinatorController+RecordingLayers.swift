@@ -50,11 +50,6 @@ extension CoordinatorController {
         ])
     }
 
-    func noteLayerCameraPiece() {
-        let piece = meetingSetup.cameraPiece
-        recorder?.noteLayerEvent("cameraPiece", ["shape": .string(piece.shape.rawValue)])
-    }
-
     func noteLayerLayoutSwitch() {
         let active = layoutLibrary.active
         recorder?.noteLayerEvent("layoutSwitched", [
@@ -72,10 +67,9 @@ extension CoordinatorController {
         recorder?.noteLayerEvent("pausedHere", ["paused": .bool(paused)])
     }
 
-    /// What `applySetupEffect` changed in use: one moment for each of the three settings.
+    /// What `applySetupEffect` changed in use: one moment for each of the settings.
     func noteLayerSetup(_ inUse: Set<MeetingSetup.Setting>) {
         if inUse.contains(.cameraState) { noteLayerCameraState() }
-        if inUse.contains(.cameraPiece) { noteLayerCameraPiece() }
         if inUse.contains(.share) { noteLayerShare() }
     }
 }

@@ -2,31 +2,21 @@
 //  RoomScreenWindow.swift
 //  Greenroom
 //
-//  The Room screen piece at run time: a borderless window on the big screen in
-//  the room (set as an extended display, because mirroring copies private
-//  windows too) that shows what the meeting sees, Greenroom's private windows
-//  left out. Pure rules are in RoomScreenRules.
+//  The Projector piece at run time (R54; the piece kind is still `.roomScreen` in saved workspaces): a
+//  borderless-looking window on the big screen in the room (set as an extended display) that shows the
+//  recording, the scene on air, WITHOUT the owner's camera. Pure rules are in RoomScreenRules.
 //
 //  Where the picture comes from:
-//   - the compositor is running (a session): its output frames, camera overlay
-//     included, exactly what the meeting gets (`StageFrameSink`);
-//   - otherwise a capture of its own: `StageScreenSource(.display)`, whose filter
-//     already leaves out every Greenroom window not marked "Everyone sees this".
-//     At 60 fps, queue depth 3, sized to the room display's pixels, cursor on.
+//   - a session runs (the program exists): `ProjectorRenderer` draws the live scene again with every camera
+//     of the owner's left out, only while this window is placed and not hidden;
+//   - otherwise a calm placeholder card (never a capture of the desktop, which could show notes).
 //
-//  Speed: no CIImage, no CGImage, no copy. The newest IOSurface-backed
-//  CVPixelBuffer's surface becomes a plain CALayer's contents, once per main-queue
-//  turn (`RoomFrameFeeder`); the GPU shows it straight from the surface. Not an
-//  AVSampleBufferDisplayLayer: its image queue froze on the room display (2026-11-26).
-//  Health goes to os_log (category RoomScreen) every 5 s while open.
-//
-//  Out of Greenroom's own share and recordings: the display capture excludes the
-//  whole of Greenroom. Other apps' captures may see it (default sharingType). No glass:
-//  the picture on black, aspect fit. A real macOS window (R46): title bar see-through
-//  over the picture, drag and resize like any window; a piece that fills the display
-//  goes into native full screen on it (title bar on hover, the green button and ⌃⌘F
-//  leave it). Once the owner moves, resizes or changes its full screen by hand,
-//  `place` leaves it where they put it (`RoomScreenRules.Ownership`).
+//  Speed: no CGImage, no copy on the way to the window. The newest IOSurface-backed CVPixelBuffer's surface
+//  becomes a plain CALayer's contents, once per main-queue turn (`RoomFrameFeeder`). Not an
+//  AVSampleBufferDisplayLayer: its image queue froze on the room display (2026-11-26). Health goes to os_log
+//  (category RoomScreen) every 5 s while open. A real macOS window (R46): title bar see-through over the
+//  picture, drag and resize; a piece that fills the display goes into native full screen on it. Once the owner
+//  moves, resizes or changes its full screen by hand, `place` leaves it where they put it.
 //
 import AppKit
 import CoreMedia
@@ -36,9 +26,6 @@ import os
 // MARK: - Feeding the layer
 
 /// The feeder itself lives in RoomFrameFeeder.swift (testable on its own).
-extension RoomFrameFeeder: StageFrameSink {
-    func stageDidRender(_ frame: CVPixelBuffer, at time: CMTime) { show(frame, stampedAt: time) }
-}
 
 // MARK: - The view
 
@@ -87,34 +74,28 @@ enum RoomScreen {
     private static var feeder: RoomFrameFeeder?
     private static var roomScreenID = ""
     private static var hidden = false
-    /// The piece's "Show my camera" (R47): off takes the compositor's camera-less picture.
-    private static var showsMyCamera = true
     private static var observer: NSObjectProtocol?
     private static var occlusionObserver: NSObjectProtocol?
     private static var healthTimer: Timer?
     private static let healthLog = Logger(subsystem: "com.sibhimanyu.greenroom", category: "RoomScreen")
 
-    /// The compositor while one runs; set by the coordinator after Start's
-    /// `stage.start` and cleared when the stage is torn down.
-    private static weak var compositor: StageCompositor?
-    private static var sourceInUse: RoomScreenRules.Source?
-    private static var sinkedStage: StageCompositor?
-    private static var own: StageScreenSource?
-    private static var ownTask: Task<Void, Never>?
+    /// The program while a session runs; set when it is made and cleared when it is let go (the one lifecycle
+    /// the Projector follows: it never reads settling inputs).
+    private static weak var program: ProgramCompositor?
+    private static var renderer: ProjectorRenderer?
 
     static var isOpen: Bool { window != nil }
 
-    private static func log(_ line: String) { CoordinatorController.sessionLog("Room screen: " + line) }
+    private static func log(_ line: String) { CoordinatorController.sessionLog("Projector: " + line) }
 
     // MARK: Coordinator and engine API
 
     /// Opens the window at `frame` on the display `screenID`, or places it there: native full screen
     /// on that display when the piece fills it, else a window at `frame`
     /// (`RoomScreenRules.placeSteps`). Nothing moves once the owner has moved it by hand.
-    static func place(frame: NSRect, rect: UnitRect, screenID: String, hidden: Bool, showsMyCamera: Bool = true) {
+    static func place(frame: NSRect, rect: UnitRect, screenID: String, hidden: Bool) {
         guard DisplayResolver.screen(forUUID: screenID) != nil else { close(); return }
         roomScreenID = screenID
-        Self.showsMyCamera = showsMyCamera
         let win = window ?? makeWindow()
         let fullScreen = win.styleMask.contains(.fullScreen)
         let steps = RoomScreenRules.placeSteps(rect: rect, pieceFrame: frame, currentFrame: win.frame,
@@ -148,10 +129,9 @@ enum RoomScreen {
         syncSource()
     }
 
-    /// The stage started (or stopped): the picture comes from it, or from the
-    /// screen's own capture.
-    static func setCompositor(_ stage: StageCompositor?) {
-        compositor = stage
+    /// The program was made (a session runs) or let go: the picture comes from it, or is the placeholder.
+    static func setProgram(_ program: ProgramCompositor?) {
+        Self.program = program
         syncSource()
     }
 
@@ -225,7 +205,7 @@ enum RoomScreen {
                 let (received, applied) = feeder.takeCounts()
                 let visible = window.occlusionState.contains(.visible)
                 let screen = window.screen?.localizedName ?? "none"
-                healthLog.notice("Room screen: \(received) frames in, \(applied) shown in 5 s; visible \(visible); on \(screen, privacy: .public)")
+                healthLog.notice("Projector: \(received) frames in, \(applied) shown in 5 s; visible \(visible); on \(screen, privacy: .public)")
                 if received > 0, applied == 0 { log("frames arrive but none reached the layer in 5 s.") }
             }
         }
@@ -252,69 +232,23 @@ enum RoomScreen {
     // MARK: Sources
 
     private static func syncSource() {
-        guard window != nil, !hidden, let feeder else { stopSources(); return }
-        let wanted = RoomScreenRules.source(compositorRunning: compositor != nil, showsMyCamera: showsMyCamera)
-        if wanted == sourceInUse, wanted == .ownDisplay || sinkedStage === compositor { return }
         stopSources()
-        sourceInUse = wanted
-        switch wanted {
-        case .compositor, .compositorWithoutCamera:
-            guard let stage = compositor else { return }
-            if wanted == .compositor { stage.addSink(feeder) } else { stage.addCameralessSink(feeder) }
-            sinkedStage = stage
-        case .ownDisplay:
-            startOwnCapture(feeder)
+        guard let feeder else { return }
+        switch RoomScreenRules.picture(windowOpen: window != nil, hidden: hidden, programExists: program != nil) {
+        case .none: return
+        case .placeholder:
+            if let card = ProjectorRenderer.placeholder() { feeder.show(card, stampedAt: .invalid) }
+        case .live:
+            guard let program else { return }
+            let made = ProjectorRenderer(program: program)
+            made.onFrame = { [weak feeder] buffer, time in feeder?.show(buffer, stampedAt: time) }
+            made.start()
+            renderer = made
         }
     }
 
     private static func stopSources() {
-        if let stage = sinkedStage, let feeder { stage.removeSink(feeder) }
-        sinkedStage = nil
-        ownTask?.cancel()
-        ownTask = nil
-        own?.stop(because: "the Room screen no longer needs it")
-        own = nil
-        sourceInUse = nil
-    }
-
-    /// The same screen source the share uses (same filter: Greenroom's windows
-    /// out, "Everyone sees this" windows in), at the display's refresh rate and size.
-    private static func startOwnCapture(_ feeder: RoomFrameFeeder) {
-        guard let screen = DisplayResolver.screen(forUUID: roomScreenID) else { return }
-        // The Room screen shows the main display (a workspace has no say in what is shared, layouts-builder R50),
-        // so the Screen choice is not consulted: the screen shows the main display.
-        let preferred = ""
-        let resolved = LocalDeviceResolver.resolveCaptureDisplay(preferred: preferred).uuid
-        let target = RoomScreenRules.captureDisplay(preferred: resolved ?? "", roomDisplay: roomScreenID,
-                                                    main: LocalDeviceResolver.mainDisplayUUID)
-        let size = RoomScreenRules.streamSize(roomPoints: screen.frame.size, scale: screen.backingScaleFactor)
-        let source = StageScreenSource(target: .display, displayUUID: target, maxSize: size)
-        source.framesPerSecond = 60
-        source.queueDepth = 3
-        source.quietFailures = true
-        #if DEBUG
-        // Both callbacks run on the capture queue, one after the other: the stamp is the frame's own.
-        source.onFrameTime = { [weak feeder] time in feeder?.captureStamp = time }
-        source.onFrame = { [weak feeder] pixels in
-            guard let feeder else { return }
-            feeder.show(pixels, stampedAt: feeder.captureStamp)
-        }
-        #else
-        source.onFrame = { [weak feeder] pixels in feeder?.show(pixels, stampedAt: .invalid) }
-        #endif
-        source.onStop = { _ in
-            Task { @MainActor in
-                // macOS ended the capture: start it again while the screen is still wanted.
-                guard own === source else { return }
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                if own === source, !hidden, window != nil { stopSources(); syncSource() }
-            }
-        }
-        own = source
-        ownTask = Task {
-            do { try await source.start() } catch {
-                log("couldn\u{2019}t start its capture: \(error.localizedDescription)")
-            }
-        }
+        renderer?.stop()
+        renderer = nil
     }
 }

@@ -1,15 +1,15 @@
 //
 //  RoomDisplayNote.swift
 //
-//  R15.2: Home's note when the active layout puts a Room screen on a second
+//  R15.2: Home's note when the active layout puts a Projector on a second
 //  display and that display is not usable. Pure (Foundation only) so it is
 //  tested; it never blocks Start (Q10): the layout's main arrangement runs and
-//  the Room screen is skipped.
+//  the Projector is skipped.
 //
 import Foundation
 
 extension LayoutTemplate {
-    /// The one place that reads where the Room screen sits, so a change to the
+    /// The one place that reads where the Projector sits, so a change to the
     /// two-display model touches this line alone.
     var putsRoomScreenOnSecondDisplay: Bool {
         twoDisplays?.second.contains { $0.kind == .roomScreen } ?? false
@@ -26,7 +26,7 @@ enum RoomDisplayNote: Equatable {
     var text: String {
         switch self {
         case .connect: return "Connect the room display"
-        case .mirrored: return "Your room display is mirrored. Set it to extended to use the Room screen."
+        case .mirrored: return "Your room display is mirrored. Set it to extended to use the Projector."
         }
     }
 

@@ -12,7 +12,7 @@ final class CameraSwitchRulesTests: XCTestCase {
 
     // The camera starts on at every launch, like auto-record (layouts-builder R50: the saved setup, not a workspace).
     func testLaunchTurnsTheCameraOn() {
-        let saved = MeetingSetup.Values(cameraState: .off, cameraPiece: LayoutCamera(), share: ShareTarget())
+        let saved = MeetingSetup.Values(cameraState: .off,  share: ShareTarget())
         XCTAssertEqual(LaunchDefaults.applying(to: saved, cameraAvailable: true).cameraState, .everyoneAndMe)
     }
 

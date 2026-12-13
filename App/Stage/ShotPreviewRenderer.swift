@@ -52,7 +52,6 @@ final class ShotPreviewRenderer {
 
     func start() {
         guard timer == nil else { return }
-        program?.setPreviewsWanted(true)
         let t = DispatchSource.makeTimerSource(queue: queue)
         t.schedule(deadline: .now(), repeating: 1.0 / Double(ShotTileRules.previewFramesPerSecond), leeway: .milliseconds(20))
         t.setEventHandler { [weak self] in self?.tick() }
@@ -63,7 +62,6 @@ final class ShotPreviewRenderer {
     func stop() {
         timer?.cancel()
         timer = nil
-        program?.setPreviewsWanted(false)
     }
 
     deinit { timer?.cancel() }

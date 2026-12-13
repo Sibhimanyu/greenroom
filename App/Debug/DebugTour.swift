@@ -734,16 +734,12 @@ extension Notification.Name {
     static func render(dir: String, dark: Bool) -> [String] {
         let sampleLayout = CoordinatorController.shared?.layoutLibrary.templates.first { $0.pieceCount > 0 }?.oneDisplay
         let cards: [(String, DockHintContent)] = [
-            ("look-circle", .init(title: "Look", value: "Circle", text: "How you appear over what you share.",
-                                  visual: DockHintVisual.look(.circle, cameraOff: false))),
-            ("look-presenter", .init(title: "Look", value: "Presenter", text: "How you appear over what you share.",
-                                     visual: DockHintVisual.look(.presenterLarge, cameraOff: false))),
             ("share-window", .init(title: "Share", value: "Keynote", text: "What everyone sees behind you.",
-                                   visual: DockHintVisual.share(.window, shape: .roundedRectangle, cameraOff: false))),
+                                   visual: DockHintVisual.share(.window, cameraOff: false))),
             ("share-display", .init(title: "Share", value: "Whole screen", text: "What everyone sees behind you.",
-                                    visual: DockHintVisual.share(.display, shape: .circle, cameraOff: false))),
+                                    visual: DockHintVisual.share(.display, cameraOff: false))),
             ("share-whiteboard", .init(title: "Share", value: "Whiteboard", text: "What everyone sees behind you.",
-                                       visual: DockHintVisual.share(.whiteboard, shape: .square, cameraOff: false))),
+                                       visual: DockHintVisual.share(.whiteboard, cameraOff: false))),
             ("camera", .init(title: "Camera", value: "MacBook Pro Camera", text: "Which camera you appear on.",
                              visual: DockHintVisual.camera(off: false))),
             ("mic", .init(title: "Microphone", value: "MacBook Pro Microphone",

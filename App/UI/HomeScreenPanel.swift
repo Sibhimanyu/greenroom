@@ -33,7 +33,7 @@ struct HomeScreenPanel: View {
     var body: some View {
         SharePopout(
             context: .thisMeeting, share: share, value: value,
-            art: DockHintVisual.share(share.kind, shape: coordinator.webcamShape, cameraOff: coordinator.cameraIsOff),
+            art: DockHintVisual.share(share.kind, cameraOff: coordinator.cameraIsOff),
             windows: windows.map {
                 SharePopoutWindow(id: "\($0.id)", bundleID: $0.bundleID, appName: $0.appName, title: $0.title,
                                   suffix: $0.placement.menuSuffix)

@@ -188,7 +188,7 @@ enum SharePopoutRules {
 // MARK: - R35 Every piece inspector
 
 enum PieceInspectorRules {
-    enum Row: Hashable { case app, opensAtStart, startsHidden, fillDisplay, showMyCamera }
+    enum Row: Hashable { case app, opensAtStart, startsHidden, fillDisplay }
     enum MenuItem: Hashable { case closesOnStop, opensMinimised, reopenLastTabs, searchSuggestions, remove }
 
     static let maxRowsAtRest = 2
@@ -196,7 +196,7 @@ enum PieceInspectorRules {
     static func rows(for kind: LayoutPiece.Kind, slot: LayoutSlot) -> [Row] {
         switch kind {
         case .chat: return []
-        case .roomScreen: return [.showMyCamera]   // R47
+        case .roomScreen: return []
         case .meeting: return slot == .second ? [.fillDisplay, .startsHidden] : [.startsHidden]
         case .view: return [.startsHidden]
         case .app: return [.app, .opensAtStart]
@@ -213,7 +213,7 @@ enum PieceInspectorRules {
     static func tooltip(for kind: LayoutPiece.Kind) -> String {
         switch kind {
         case .roomScreen:
-            return "What the meeting sees, on the screen in the room. Greenroom\u{2019}s private windows are left out. Set that screen as an extended display, not mirrored."
+            return "The recording, without your camera, on the screen in the room. Set that screen as an extended display, not mirrored."
         case .chat: return "The meeting chat window. It opens in this space when the meeting starts."
         case .meeting: return "The meeting window, in this space."
         case .view: return "One part of the meeting in its own window."
@@ -261,7 +261,7 @@ enum ShareHintRules {
     struct Footer: Equatable { var note: FooterNote?; var showsOutline: Bool }
 
     /// The preview footer. The room note stands on its own: a layout that places no window (an empty main
-    /// and a Room screen on a display that is missing) still says so. The hint, the second-display note and
+    /// and a Projector on a display that is missing) still says so. The hint, the second-display note and
     /// Show on screen need a row (a layout that places windows).
     static func footer(hasRow: Bool, room: String?, hint: String?, secondDisplay: String?) -> Footer? {
         guard hasRow || room != nil else { return nil }

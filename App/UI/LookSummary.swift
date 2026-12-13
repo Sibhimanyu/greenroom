@@ -19,7 +19,6 @@ import SwiftUI
 
 /// What the line says, worked out from the settings.
 struct LookSummary: Equatable {
-    var shape: WebcamShape
     var showsContent: Bool
     var showsCamera: Bool
     /// "Cutout", "Keynote window", "MacBook Pro Camera", "AirPods Pro".
@@ -40,13 +39,11 @@ extension LookSummary {
         let showsContent = share.kind != .nothing
         let showsCamera = !coordinator.cameraIsOff
         var parts: [String] = []
-        // The look only matters when there is a camera to give it to.
-        if showsCamera { parts.append(coordinator.webcamShape.label) }
         parts.append(shareText(share))
         parts.append(cameraText(coordinator, cameras: cameras))
         parts.append(microphoneText(uid: coordinator.micDeviceUID, microphones: microphones,
                                     system: systemMicrophone))
-        return LookSummary(shape: coordinator.webcamShape, showsContent: showsContent,
+        return LookSummary(showsContent: showsContent,
                            showsCamera: showsCamera, parts: parts)
     }
 
@@ -125,7 +122,7 @@ struct LookSummaryRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            LookThumbnail(shape: summary.shape, showsContent: summary.showsContent,
+            LookThumbnail(showsContent: summary.showsContent,
                           showsCamera: summary.showsCamera)
             Text(summary.text)
                 .font(.callout)
@@ -148,7 +145,6 @@ struct LookSummaryRow: View {
 /// The look as a picture the size of a word: a dark frame (the backdrop the
 /// scene draws on), the shared content as a grey panel, you in green.
 private struct LookThumbnail: View {
-    let shape: WebcamShape
     let showsContent: Bool
     let showsCamera: Bool
 
@@ -161,9 +157,7 @@ private struct LookThumbnail: View {
             if showsContent {
                 RoundedRectangle(cornerRadius: 1.5)
                     .fill(Color.white.opacity(0.22))
-                    .frame(width: shape.isPresenterStyle && showsCamera ? 20 : 28,
-                           height: shape.isPresenterStyle && showsCamera ? 12 : 14)
-                    .offset(x: shape.isPresenterStyle && showsCamera ? 4 : 0)
+                    .frame(width: 28, height: 14)
             }
             if showsCamera { person(width: width, height: height) }
         }
@@ -179,22 +173,10 @@ private struct LookThumbnail: View {
                 .resizable().scaledToFit()
                 .foregroundStyle(Brand.text)
                 .frame(height: height - 4)
-        } else if shape.usesChromaKey {
-            Image(systemName: "person.fill")
-                .resizable().scaledToFit()
-                .foregroundStyle(Brand.text)
-                .frame(height: shape.isPresenterStyle ? height - 4 : 9)
-                .offset(x: shape.isPresenterStyle ? -10 : 9, y: shape.isPresenterStyle ? 1 : 3)
         } else {
-            Group {
-                switch shape {
-                case .circle: Circle().fill(Brand.green)
-                case .roundedRectangle: RoundedRectangle(cornerRadius: 1.5).fill(Brand.green)
-                default: Rectangle().fill(Brand.green)
-                }
-            }
-            .frame(width: shape == .circle ? 6 : 8, height: 6)
-            .offset(x: 10, y: 4)
+            RoundedRectangle(cornerRadius: 1.5).fill(Brand.green)
+                .frame(width: 8, height: 6)
+                .offset(x: 10, y: 4)
         }
     }
 }

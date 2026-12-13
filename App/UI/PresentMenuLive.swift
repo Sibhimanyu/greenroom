@@ -36,9 +36,6 @@ extension CoordinatorController {
         }
         s.windowBundleID = target.appBundleID
         s.windowTitle = target.windowTitle
-        s.cameraOff = cameraIsOff
-        s.shapes = WebcamShape.allCases.map { .init(id: $0.rawValue, title: $0.label) }
-        s.shapeID = webcamShape.rawValue
         return s
     }
 
@@ -72,10 +69,6 @@ extension CoordinatorController {
             target.windowTitle = w.title
             self.shareTarget = target
             self.bringSharedWindowForward(bundleID: w.bundleID, title: w.title)
-        }
-        a.pickShape = { [weak self] id in
-            guard let self, let shape = WebcamShape(rawValue: id) else { return }
-            self.webcamShape = shape
         }
         return a
     }

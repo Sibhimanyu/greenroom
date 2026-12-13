@@ -20,7 +20,7 @@ enum LayoutPieceMoveRefusal: Error, Equatable {
         case .notFound: return "That piece is not in this workspace."
         case .needsTwoDisplays: return "Add a second display first."
         case .sameDisplay: return "It is already on that display."
-        case .roomScreenOnSecondOnly: return "The Room screen can only sit on the second display."
+        case .roomScreenOnSecondOnly: return "The Projector can only sit on the second display."
         case .noRoom: return "No room there. Make some space first."
         }
     }

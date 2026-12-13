@@ -2,7 +2,7 @@
 //  RoomFrameFeeder.swift
 //  Greenroom
 //
-//  Hands the Room screen's frames (the compositor's output, or its own display
+//  Hands the Projector's frames (the compositor's output, or its own display
 //  capture) to the layer on the big screen in the room. RoomScreenWindow.swift
 //  makes it a `StageFrameSink`.
 //
@@ -58,7 +58,7 @@ final class RoomFrameFeeder: @unchecked Sendable {   // lock-guarded; `applied` 
     }
 
     /// Frames handed in and frames put on the layer since the last call (main thread).
-    /// Room screen health: frames arriving but none applied means the main thread is stuck.
+    /// Projector health: frames arriving but none applied means the main thread is stuck.
     func takeCounts() -> (received: Int, applied: Int) {
         lock.lock()
         let r = received
@@ -108,7 +108,7 @@ private final class DeliveryStats {
         if report { total = 0; count = 0 }
         lock.unlock()
         if report {
-            Self.log.debug("Room screen: average delivery \(average, format: .fixed(precision: 2)) ms over \(n) frames")
+            Self.log.debug("Projector: average delivery \(average, format: .fixed(precision: 2)) ms over \(n) frames")
         }
     }
 }

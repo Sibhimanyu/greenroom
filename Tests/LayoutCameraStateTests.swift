@@ -28,7 +28,7 @@ final class LayoutCameraStateTests: XCTestCase {
     // Spec: layouts-builder R50.2: the state is saved on its own key, and Restore original on a built-in never touches it.
     func testTheStateLivesInTheStoreAndRestoreOriginalLeavesItAlone() throws {
         let d = defaults()
-        let fallback = MeetingSetup.Values(cameraState: .everyoneAndMe, cameraPiece: LayoutCamera(), share: ShareTarget())
+        let fallback = MeetingSetup.Values(cameraState: .everyoneAndMe, share: ShareTarget())
         var values = fallback
         values.cameraState = .off
         MeetingSetupStore.save(values, settings: [.cameraState], to: d)
@@ -59,18 +59,11 @@ final class LayoutCameraStateTests: XCTestCase {
         XCTAssertEqual(SettingsImportRules.oldCameraState(noCamera: false, shownOnMyScreen: nil, fallback: .onlyMe), .everyoneAndMe)
     }
 
-    // Spec: meeting-setup R1.3: an old file's camera piece is laid over this Mac's; what it omits keeps this Mac's.
-    func testAnOldFilesCameraPieceIsLaidOverThisMacs() throws {
-        let json = #"{"webcamShape":"cutout","bubbleWidthFraction":0.3,"cutoutHeightFraction":0.45,"cutoutRightInset":0.07}"#
+    // Spec: studio-recording R54: an old file's camera shape, spot and size are ignored; the rest decodes.
+    func testAnOldFilesCameraPieceIsIgnored() throws {
+        let json = #"{"webcamShape":"cutout","bubbleWidthFraction":0.3,"cutoutHeightFraction":0.45,"cutoutRightInset":0.07,"hideSelfView":true}"#
         let t = try JSONDecoder().decode(SettingsTransfer.self, from: Data(json.utf8))
-        var base = LayoutCamera(); base.bottomInset = 0.11
-        let out = SettingsImportRules.applyingOldCameraPiece(to: base, from: t)
-        XCTAssertEqual(out.shape, .cutout)
-        XCTAssertEqual(out.widthFraction, 0.3)
-        XCTAssertEqual(out.cutoutHeightFraction, 0.45)
-        XCTAssertEqual(out.cutoutRightInset, 0.07)
-        XCTAssertEqual(out.bottomInset, 0.11, "what the file omits keeps the base")
-        XCTAssertEqual(SettingsImportRules.applyingOldCameraPiece(to: base, from: SettingsTransfer()), base)
+        XCTAssertEqual(t.hideSelfView, true)
     }
 
     // Spec: meeting-setup R1.3: the old key is import-only in the catalog.

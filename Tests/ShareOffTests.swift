@@ -141,25 +141,6 @@ final class ShareOffTests: XCTestCase {
         XCTAssertFalse(HomeDockRules.tiles.map(\.rawValue).contains("look"))
     }
 
-    // Spec: studio-recording R18.5, R18.6
-    func testCameraLookFoldsShapeAndRemovalWithShareOff() {
-        typealias R = CameraLookPanelRules
-        XCTAssertEqual(R.sections(sharing: true, shape: .circle), [.shape, .background])
-        XCTAssertEqual(R.sections(sharing: true, shape: .roundedRectangle), [.shape, .background])
-        XCTAssertEqual(R.sections(sharing: true, shape: .cutout), [.shape, .removal])
-        XCTAssertEqual(R.sections(sharing: true, shape: .presenterLarge), [.shape, .removal])
-        for shape in WebcamShape.allCases {
-            XCTAssertEqual(R.sections(sharing: false, shape: shape), [.background], "background stays, \(shape)")
-        }
-    }
-
-    // Spec: studio-recording R18.6
-    func testTheLastShapeIsKeptNotChangedByHiding() {
-        // The rule reads the shape only to choose sections; it never produces a new one.
-        XCTAssertEqual(CameraLookPanelRules.effectiveShape(sharing: false, saved: .cutout), .square)
-        XCTAssertEqual(CameraLookPanelRules.effectiveShape(sharing: true, saved: .cutout), .cutout)
-    }
-
     // Spec: studio-recording R18.7
     func testWithNothingSharedTheCameraIsAlwaysThePlainFullFrame() {
         for shape in WebcamShape.allCases {

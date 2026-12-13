@@ -327,13 +327,12 @@ final class LayoutEngine {
         }
     }
 
-    /// The Room screen: opens on its display at its rectangle, stays up from Start to Stop whatever the
+    /// The Projector: opens on its display at its rectangle, stays up from Start to Stop whatever the
     /// layout's hide does (it is the room's view, not the owner's), and closes when the layout has none, the second display is gone or it
     /// is mirrored (no second slot then; `RoomScreenRules.placement`).
     private func placeRoomScreen(_ r: Resolution, frames: [UUID: LayoutFrames], layoutHidden: Bool) {
         guard let room = r.roomScreen, let frame = frames[room.piece.id]?.ns else { RoomScreen.close(); return }
-        RoomScreen.place(frame: frame, rect: room.piece.rect, screenID: room.screen.id, hidden: RoomScreenRules.isHidden(layoutHidden: layoutHidden),
-                         showsMyCamera: room.piece.showsMyCamera)
+        RoomScreen.place(frame: frame, rect: room.piece.rect, screenID: room.screen.id, hidden: RoomScreenRules.isHidden(layoutHidden: layoutHidden))
     }
 
     /// Opens the Chat piece at its frame: the join of a class.

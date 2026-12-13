@@ -26,7 +26,7 @@ final class RoomDisplayNoteTests: XCTestCase {
     func testMirroredDisplayGetsItsOwnWords() {
         XCTAssertEqual(RoomDisplayNote.note(for: roomLayout(), connectedDisplays: 1, isMirrored: true), .mirrored)
         XCTAssertEqual(RoomDisplayNote.mirrored.text,
-                       "Your room display is mirrored. Set it to extended to use the Room screen.")
+                       "Your room display is mirrored. Set it to extended to use the Projector.")
     }
     func testMirroredFlagIgnoredWhenAnExtendedSecondExists() {
         XCTAssertNil(RoomDisplayNote.note(for: roomLayout(), connectedDisplays: 2, isMirrored: true))

@@ -437,7 +437,7 @@ enum LayoutResolver {
         var chat: Placed? { placed.first { $0.piece.kind.isChat } }
         var apps: [Placed] { placed.filter { $0.piece.kind.app != nil } }
         var views: [Placed] { placed.filter { $0.piece.kind.isView } }
-        /// The Room screen, when it may show: see `RoomScreenRules.placement`.
+        /// The Projector, when it may show: see `RoomScreenRules.placement`.
         var roomScreen: Placed? { RoomScreenRules.placement(in: self) }
     }
 

@@ -152,9 +152,6 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
     var onSharedWindowClosed: (() -> Void)?
 
     private let sinks = StageSinkList()
-    /// Sinks that take the picture without the owner's camera (a Room screen with "Show my camera"
-    /// off, R47). Rendered only while one is attached and a camera is drawn.
-    private let cameralessSinks = StageSinkList()
     /// Layer recorders (docs/specs/recording-layers.md R11): told what each tick was drawn from.
     private let layerSinks = StageLayerSinkList()
     private let renderer: StageRenderer
@@ -208,9 +205,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
     var lastCameraCoverage: CIImage? { renderer.lastCameraCoverage }
     /// Shape-preview R10: are cameras chosen, and how fresh is the newest camera frame. Any thread.
     var cameraFreshness: (hasSlots: Bool, freshestAge: TimeInterval?) { board.cameraFreshness() }
-    func removeSink(_ sink: StageFrameSink) { sinks.remove(sink); cameralessSinks.remove(sink) }
-    /// The picture without the owner's camera: the same content and layout, the camera's place left empty.
-    func addCameralessSink(_ sink: StageFrameSink) { cameralessSinks.add(sink) }
+    func removeSink(_ sink: StageFrameSink) { sinks.remove(sink) }
 
     /// Where the Mac's sound goes (the recorder). Called on the capture queue.
     private let systemAudioHandler = LockedBox<((CMSampleBuffer) -> Void)?>(nil)
@@ -339,25 +334,6 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
     /// Nothing here blanks the picture.
     func update(_ configuration: StageConfiguration) { apply(configuration) }
 
-    /// Moves or resizes the camera for the very next frame, without the rest
-    /// of `apply` (no camera reopening, no screen sync). The presence bubble
-    /// calls this on every drag step.
-    func updatePlacement(_ layout: StageLayout) {
-        renderQueue.async { [self] in
-            scene.layout.widthFraction = layout.widthFraction
-            scene.layout.rightInset = layout.rightInset
-            scene.layout.bottomInset = layout.bottomInset
-            scene.layout.cutoutHeightFraction = layout.cutoutHeightFraction
-            scene.layout.cutoutRightInset = layout.cutoutRightInset
-        }
-    }
-
-    /// Called on the render queue with the live camera's processed picture
-    /// (effects and cutout applied, unmirrored) for every frame composed. The
-    /// presence bubble shows it; the handler must return quickly.
-    func setSelfViewHandler(_ handler: ((CIImage) -> Void)?) { selfViewHandler.withLock { $0 = handler } }
-    private let selfViewHandler = LockedBox<((CIImage) -> Void)?>(nil)
-
     /// Where the display was drawn in the last frame (canvas pixels, top-left
     /// origin), or nil when no screen was drawn.
     var lastContentRect: CGRect? { renderer.lastContentRect }
@@ -410,10 +386,8 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
 
     private func apply(_ cfg: StageConfiguration) {
         let layout = cfg.normalizedLayout
-        let wantsRemoval = layout.shape.usesChromaKey && layout.opensCamera && cfg.backgroundRemoval == .automatic
-        // Blur and Image are for the bubble shapes; Cutout and Presenter
-        // remove the background themselves.
-        let background = layout.shape.usesChromaKey ? CameraBackground.normal : cfg.cameraBackground
+        // R54: no shapes any more, so the camera picture always gets its look (R49).
+        let background = cfg.cameraBackground
 
         // Cameras wanted: none when "No camera" was chosen.
         let uids = layout.opensCamera ? cfg.cameraUIDs : []
@@ -422,7 +396,6 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
 
         renderQueue.async { [self] in
             scene.layout = layout
-            scene.removal = cfg.backgroundRemoval
             scene.background = background
             scene.backgroundImage = cfg.cameraBackgroundImage
             slotUIDs = uids
@@ -447,7 +420,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
             StageScreenSource.log("Screen wanted: \(cfg.share.kind.rawValue)\(cfg.share.appBundleID.isEmpty ? "" : " " + cfg.share.appBundleID)\(cfg.share.windowTitle.isEmpty ? "" : " \u{201C}" + cfg.share.windowTitle + "\u{201D}"), display \(cfg.displayUUID.isEmpty ? "automatic" : cfg.displayUUID) (round \(generation)).")
         }
 
-        controlQueue.async { [self] in syncCameras(uids: uids, removal: wantsRemoval, background: background, backgroundImage: cfg.cameraBackgroundImage) }
+        controlQueue.async { [self] in syncCameras(uids: uids, background: background, backgroundImage: cfg.cameraBackgroundImage) }
         if restartScreen { Task.detached { [self] in await syncScreen(cfg, generation: generation) } }
     }
 
@@ -529,7 +502,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
     /// Every camera open at once, like `ensureCameraInputs`: a cut is a
     /// change of which one is drawn, nothing to open and nothing to wait for.
     /// Cameras already open are left alone so the picture does not blink.
-    private func syncCameras(uids: [String], removal: Bool, background: CameraBackground, backgroundImage: String) {
+    private func syncCameras(uids: [String], background: CameraBackground, backgroundImage: String) {
         // Loaded here, off the render queue; cached by choice.
         let picture = background == .image ? CameraBackgroundLibrary.image(for: backgroundImage) : nil
         if background != .normal { CameraEffects.warmUp() }
@@ -549,7 +522,6 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         var failure: String?
         for (slot, uid) in uids.enumerated() {
             if let publisher = existing[uid] {
-                publisher.removesBackground = removal
                 publisher.setBackground(background, image: picture)
                 publisher.setAllowsStandIn(standIn)
                 continue
@@ -566,8 +538,8 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
                 }
             }
             guard let publisher = isPhone
-                    ? CutoutPublisher(phoneSlot: slot, uid: uid, removesBackground: removal)
-                    : CutoutPublisher(uid: uid, slot: slot, removesBackground: removal, allowsStandIn: standIn) else {
+                    ? CutoutPublisher(phoneSlot: slot, uid: uid)
+                    : CutoutPublisher(uid: uid, slot: slot, allowsStandIn: standIn) else {
                 let name = LocalDeviceResolver.cameraName(uid: uid) ?? "the camera"
                 failure = "Couldn\u{2019}t open \u{201C}\(name)\u{201D}. It may be unplugged or in use by another app."
                 continue
@@ -767,7 +739,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         #endif
         let snap = board.snapshot()
         pushStatus(snap, now: now)
-        guard !sinks.isEmpty || !cameralessSinks.isEmpty || !layerSinks.isEmpty else { return }
+        guard !sinks.isEmpty || !layerSinks.isEmpty else { return }
         #if DEBUG
         PreviewFpsLog.count(.tick)
         #endif
@@ -783,13 +755,9 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         if let fade = scene.fade { needed.append(fade.outgoing) }
         for slot in needed where slotUIDs.indices.contains(slot) {
             if let frame = snap.cameras[slotUIDs[slot]] {
-                cameras[slot] = StageCameraInput(raw: CIImage(cvPixelBuffer: frame.raw), cutout: frame.cutout,
+                cameras[slot] = StageCameraInput(raw: CIImage(cvPixelBuffer: frame.raw), cutout: nil,
                                                       background: frame.background)
             }
-        }
-        if let handler = selfViewHandler.withLock({ $0 }), let input = cameras[scene.liveSlot],
-           let picture = renderer.pixels(of: input, scene: scene) {
-            handler(picture)
         }
         // Marks belong to the real screen; the whiteboard page has its own ink.
         let marks = snap.whiteboardMode ? nil : marksOverlay.withLock { $0 }
@@ -802,15 +770,6 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         let stamp = CMClockGetTime(CMClockGetHostTimeClock())
         sinks.deliver(buffer, at: stamp)
         if !layerSinks.isEmpty { deliverLayers(snap, marks: marks, stamp: stamp) }
-        // R47: the picture without the owner's camera, for a Room screen with "Show my camera" off.
-        // A second compose and render only while such a sink is attached and a camera is drawn
-        // (after the meeting's frame, so it never delays it); otherwise it is the same frame.
-        guard !cameralessSinks.isEmpty else { return }
-        guard !cameras.isEmpty, scene.layout.showsCamera else { cameralessSinks.deliver(buffer, at: stamp); return }
-        guard let bare = pool.make() else { return }
-        renderer.render(renderer.compose(scene: scene, screen: snap.screen?.image, marks: marks, cameras: [:],
-                                         recordsCoverage: false), to: bare)
-        cameralessSinks.deliver(bare, at: stamp)
     }
 
     /// The layers' view of this tick (docs/specs/recording-layers.md R11.3): references only, no copy and no

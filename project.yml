@@ -256,6 +256,7 @@ targets:
       - path: App/Recording/VoiceRules.swift
       - path: App/Recording/PeopleRules.swift
       - path: App/Stage/DirectorRules.swift
+      - path: App/Stage/MeSceneRules.swift
       - path: App/Stage/ShotDesign.swift
       - path: App/Stage/Camera2Rules.swift
       - path: App/Stage/PhoneCameraRules.swift
@@ -318,8 +319,6 @@ targets:
       - path: App/Stage/StageFrame.swift
       - path: App/Stage/StageRenderer.swift
       - path: App/Stage/AudioOnlyCard.swift
-      - path: App/Stage/PresenceVisibility.swift
-      - path: App/Stage/PresenceRecorderRules.swift
       - path: App/Stage/ScreenRecovery.swift
       - path: App/Stage/CameraAimRules.swift
       - path: App/UI/WindowFrameRules.swift

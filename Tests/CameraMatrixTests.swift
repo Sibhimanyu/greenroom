@@ -23,41 +23,30 @@ final class CameraMatrixTests: XCTestCase {
         let homeValue: String
         // The camera shortcut's toast.
         let toast: String
-        // The camera bubble on the owner's screen.
-        let bubble: Bool
         // The stage picture (and so the recording and Zoom's own render of the owner).
         let stageDrawsCamera: Bool
         let cameraOpen: Bool
-        // The Room screen, with "Show my camera" on and off.
-        let roomOn: Bool
-        let roomOff: Bool
         // The "You" tile's mark.
         let selfMark: String?
-        // Other apps' recorders and the bubble window.
-        let bubbleRecordable: Bool
     }
 
     private let rows: [Row] = [
         Row(state: .everyoneAndMe, symbol: "video.fill", badge: nil, lit: false, homeValue: "FaceTime HD",
-            toast: "Camera: Everyone & me", bubble: true, stageDrawsCamera: true, cameraOpen: true,
-            roomOn: true, roomOff: false, selfMark: nil, bubbleRecordable: true),
+            toast: "Camera: Everyone & me", stageDrawsCamera: true, cameraOpen: true,
+            selfMark: nil),
         Row(state: .onlyEveryone, symbol: "video.fill", badge: nil, lit: true, homeValue: "FaceTime HD",
-            toast: "Camera: Only the meeting", bubble: false, stageDrawsCamera: true, cameraOpen: true,
-            roomOn: true, roomOff: false, selfMark: nil, bubbleRecordable: true),
+            toast: "Camera: Only the meeting", stageDrawsCamera: true, cameraOpen: true,
+            selfMark: nil),
         Row(state: .onlyMe, symbol: "video.fill", badge: "eye.slash", lit: true, homeValue: "Only me",
-            toast: "Camera: Only me", bubble: true, stageDrawsCamera: false, cameraOpen: true,
-            roomOn: false, roomOff: false, selfMark: "video.fill", bubbleRecordable: false),
+            toast: "Camera: Only me", stageDrawsCamera: false, cameraOpen: true,
+            selfMark: "video.fill"),
         Row(state: .off, symbol: "video.slash", badge: nil, lit: false, homeValue: "Off",
-            toast: "Camera: Off", bubble: false, stageDrawsCamera: false, cameraOpen: false,
-            roomOn: false, roomOff: false, selfMark: "video.slash", bubbleRecordable: true),
+            toast: "Camera: Off", stageDrawsCamera: false, cameraOpen: false,
+            selfMark: "video.slash"),
     ]
 
     private func inPicture(_ s: CameraState, _ t: Visibility.Target = .wholeScreen) -> Bool {
         Visibility.cameraEveryoneSees(state: s, target: t).isOn
-    }
-
-    private func roomDrawsCamera(_ s: CameraState, showsMyCamera: Bool) -> Bool {
-        RoomScreenRules.source(compositorRunning: true, showsMyCamera: showsMyCamera) == .compositor && inPicture(s)
     }
 
     func testEveryCellOfTheMatrix() {
@@ -74,17 +63,11 @@ final class CameraMatrixTests: XCTestCase {
             XCTAssertEqual(CameraTileRules.chipValue(state: s, cameraInPicture: inPicture(s), deviceName: "FaceTime HD"),
                            r.homeValue, "Home chip value, \(name)")
             XCTAssertEqual(M.cameraShortcutToast(s), r.toast, "shortcut toast, \(name)")
-            XCTAssertEqual(!PresenceVisibility.bubbleStartsHidden(state: s), r.bubble, "bubble, \(name)")
-            XCTAssertEqual(Visibility.cameraOnMyScreen(state: s).isOn, r.bubble, "bubble rule, \(name)")
             XCTAssertEqual(inPicture(s), r.stageDrawsCamera, "stage, \(name)")
             XCTAssertEqual(Visibility.cameraRuns(state: s, target: .wholeScreen), r.cameraOpen, "camera open, \(name)")
-            XCTAssertEqual(roomDrawsCamera(s, showsMyCamera: true), r.roomOn, "Room screen, Show my camera on, \(name)")
-            XCTAssertEqual(roomDrawsCamera(s, showsMyCamera: false), r.roomOff, "Room screen, Show my camera off, \(name)")
             let mark = SelfViewRules.mark(state: s, cameraInPicture: inPicture(s))
             XCTAssertEqual(mark?.symbol.name, r.selfMark, "You tile mark, \(name)")
             if let mark { XCTAssertEqual(mark.label, "Camera: \(name)") }
-            XCTAssertEqual(PresenceRecorderRules.cameraBubbleSharing(cameraState: s) == .readOnly, r.bubbleRecordable,
-                           "bubble recordable by other apps, \(name)")
             XCTAssertEqual(SelfViewRules.ownRowCameraOff(cameraInPicture: inPicture(s), zoomVideoOn: true),
                            !r.stageDrawsCamera, "own People row, \(name)")
         }
@@ -126,9 +109,7 @@ final class CameraMatrixTests: XCTestCase {
                 XCTAssertEqual(M.cameraShortcutToast(s), r.toast, "shortcut toast, \(what)")
                 // Local things keep going: they read the camera state only.
                 XCTAssertEqual(inPicture(s), r.stageDrawsCamera, "stage and recording, \(what)")
-                XCTAssertEqual(roomDrawsCamera(s, showsMyCamera: true), r.roomOn, "Room screen, \(what)")
-                XCTAssertEqual(Visibility.cameraOnMyScreen(state: s).isOn, r.bubble, "bubble rule, \(what)")
-                // The You tile: Zoom's video-off look (the name) with a "Video stopped" corner mark.
+                        // The You tile: Zoom's video-off look (the name) with a "Video stopped" corner mark.
                 let mark = SelfViewRules.mark(state: s, cameraInPicture: inPicture(s), videoStopped: stopped)
                 XCTAssertEqual(mark?.symbol.name, stopped ? "video.slash.fill" : r.selfMark, "You tile mark, \(what)")
                 if stopped { XCTAssertEqual(mark?.label, "Video stopped") }

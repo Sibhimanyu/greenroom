@@ -2,20 +2,12 @@
 //  CutoutPublisher.swift
 //  Greenroom
 //
-//  One camera, opened by StageCompositor, with the background removed in
-//  software when the look wants it.
-//
-//  Cutout and Presenter used to need a real green screen: the green was keyed
-//  out, and without one the whole room came along. Most people do not own a
-//  green screen, so for most people those two looks did not exist. This opens
-//  the camera, asks Vision where the person is
-//  (VNGeneratePersonSegmentationRequest, on device), and hands the compositor
-//  both the untouched frame and a cutout with everything else transparent.
-//
-//  For the bubble shapes there is nothing to remove, so the cutout is left
-//  out and the frame goes through untouched. That keeps one opener per camera
-//  whatever the shape, which is what lets the shape change mid-class without
-//  reopening anything.
+//  One camera, opened by StageCompositor, with a Blur or an Image behind the person when the
+//  camera look wants one (R49). This opens the camera, asks Vision where the person is
+//  (VNGeneratePersonSegmentationRequest, on device) only while a background is on, and hands the
+//  compositor the untouched frame and, when asked, the frame with its background replaced.
+//  There are no Cutout or Presenter shapes any more (R54): the person's mask is only ever used
+//  for Blur and Image.
 //
 //  Measured before building (docs/stage-and-looks-plan.md, spike result):
 //  `.balanced` takes about 12 ms a 720p frame on an M5 Pro with clean edges
@@ -31,10 +23,8 @@ import Vision
 //  Camera backgrounds (Blur, Image) and camera recovery, added in the
 //  Recorditor port (docs/recorditor-integration/camera-port-log.md):
 //
-//   - The same segmentation answers for Cutout/Presenter (`cutout`) and for
-//     Blur/Image (`background`). Only one of them is made for a frame, and
-//     nothing is segmented at all while the look is a plain bubble set to
-//     Normal.
+//   - The segmentation answers for Blur/Image (`background`); nothing is segmented at all
+//     while the background is Normal.
 //   - If the camera this publisher was opened for is unplugged mid-session
 //     (or its session fails), it is rebuilt around what is there: the
 //     system default camera stands in, and the chosen camera gets five
@@ -48,16 +38,10 @@ final class CutoutPublisher: NSObject {
     struct Frame {
         /// The camera's own picture, untouched.
         let raw: CVPixelBuffer
-        /// The same frame with everything but the person transparent. Nil
-        /// unless `removesBackground` was on when the frame arrived. Empty
-        /// (fully clear) when nobody was found.
-        let cutout: CIImage?
         /// The same frame with Blur or an Image behind the person. Nil
-        /// unless a background was asked for (and then only for the bubble
-        /// shapes: Cutout and Presenter take their own path above).
+        /// unless a background was asked for.
         let background: CIImage?
-        /// The mask the look used: Vision's person mask for Cutout and Presenter, the refined one for Blur
-        /// and Image; nil when the look uses none or Vision found nobody. One component, 8 bits. The layer
+        /// The mask the look used: the refined person mask for Blur and Image; nil when the look uses none or Vision found nobody. One component, 8 bits. The layer
         /// recorder writes it into the camera layer's alpha (docs/specs/recording-layers.md).
         var mask: CVPixelBuffer? = nil
         /// When the camera captured the frame.
@@ -71,13 +55,6 @@ final class CutoutPublisher: NSObject {
     let uid: String
     let slot: Int
 
-    /// Cut the person out, or pass the frame through. Read on the capture
-    /// queue, written from the main thread, so it is guarded.
-    var removesBackground: Bool {
-        get { lock.withLock { _removesBackground } }
-        set { lock.withLock { _removesBackground = newValue } }
-    }
-    private var _removesBackground = false
     private let lock = NSLock()
 
     /// Called on the main thread when the camera starts or stops seeing
@@ -88,7 +65,7 @@ final class CutoutPublisher: NSObject {
     private var lastPersonSeen = Date()
     private var reportedInView = true
 
-    /// Blur or an Image behind the person, for the bubble shapes. Read on
+    /// Blur or an Image behind the person. Read on
     /// the capture queue, written from the control queue.
     func setBackground(_ mode: CameraBackground, image: CIImage?) {
         lock.withLock { _background = (mode, image) }
@@ -140,10 +117,9 @@ final class CutoutPublisher: NSObject {
     private var lastFrameAt: CFAbsoluteTime = 0   // under `lock`
 
     /// Nil when no camera can be opened. `allowsStandIn`: see `setAllowsStandIn`.
-    init?(uid: String, slot: Int, removesBackground: Bool, allowsStandIn: Bool = false) {
+    init?(uid: String, slot: Int, allowsStandIn: Bool = false) {
         self.uid = uid
         self.slot = slot
-        self._removesBackground = removesBackground
         self.allowsStandIn = allowsStandIn
         super.init()
 
@@ -166,11 +142,10 @@ final class CutoutPublisher: NSObject {
     }
 
     /// R42.2: a phone's decoded pictures instead of a capture device (`PhoneCameraFeed`). No session is ever opened; the
-    /// pictures arrive through `submit` and take the same cutout, shape and background path as a camera's.
-    init(phoneSlot slot: Int, uid: String, removesBackground: Bool) {
+    /// pictures arrive through `submit` and take the same background path as a camera's.
+    init(phoneSlot slot: Int, uid: String) {
         self.uid = uid
         self.slot = slot
-        self._removesBackground = removesBackground
         self.isPhone = true
         super.init()
         segmentation.qualityLevel = .balanced
@@ -366,43 +341,20 @@ final class CutoutPublisher: NSObject {
         #endif
         let width = CVPixelBufferGetWidth(frame), height = CVPixelBufferGetHeight(frame)
         let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-        var image = CIImage(cvPixelBuffer: frame)
+        let image = CIImage(cvPixelBuffer: frame)
         lock.withLock { lastFrameAt = CFAbsoluteTimeGetCurrent() }
 
-        let removing = removesBackground
         let effect = lock.withLock { _background }
         // Vision runs only when something will use the answer.
-        let wantsEffect = !removing && effect.mode != .normal
+        let wantsEffect = effect.mode != .normal
         var found: CVPixelBuffer?
-        if removing || wantsEffect {
+        if wantsEffect {
             found = (try? sequence.perform([segmentation], on: frame)) != nil
                 ? segmentation.results?.first?.pixelBuffer : nil
-            // Main person only: a static object at the edge of the view is
-            // not part of the picture. Runs before any smoothing.
-            if removing { found = refiner.keepMainPerson(found) }
-        }
-
-        if removing {
-            notePerson(found.map(Self.hasPerson) ?? false)
-            if let mask = found {
-                var matte = CIImage(cvPixelBuffer: mask)
-                matte = matte.transformed(by: CGAffineTransform(
-                    scaleX: CGFloat(width) / matte.extent.width,
-                    y: CGFloat(height) / matte.extent.height))
-                image = image.applyingFilter("CIBlendWithMask", parameters: [
-                    kCIInputBackgroundImageKey: CIImage(color: .clear).cropped(to: bounds),
-                    kCIInputMaskImageKey: matte
-                ])
-            } else {
-                // No person found, or Vision failed on this frame: send
-                // nothing rather than the room. The class sees the shared
-                // screen for a frame, not your kitchen.
-                image = CIImage(color: .clear).cropped(to: bounds)
-            }
         }
 
         var background: CIImage?
-        var usedMask: CVPixelBuffer? = removing ? found : nil
+        var usedMask: CVPixelBuffer?
         if wantsEffect {
             effectWasOn = true
             let refined = refiner.refine(found)
@@ -414,8 +366,8 @@ final class CutoutPublisher: NSObject {
             refiner.reset()
         }
 
-        if !removing { notePerson(true) }
-        onFrame?(Frame(raw: frame, cutout: removing ? image : nil, background: background, mask: usedMask, pts: pts))
+        notePerson(true)
+        onFrame?(Frame(raw: frame, background: background, mask: usedMask, pts: pts))
     }
 
     /// Whether the mask covers more than a sliver of the frame. Sampled on a

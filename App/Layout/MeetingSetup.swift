@@ -2,7 +2,7 @@
 //  MeetingSetup.swift
 //  Greenroom
 //
-//  The one owner of the camera state, camera piece and what's shared
+//  The one owner of the camera state and what's shared
 //  (docs/specs/meeting-setup.md, ADR 0004; GLOSSARY.md "Meeting setup").
 //  For each of the three it holds the **saved** value (kept by `MeetingSetupStore`, app-wide: no
 //  workspace carries any of them, layouts-builder R50) and an optional **for this meeting** change.
@@ -26,25 +26,22 @@ import Foundation
 
 struct MeetingSetup: Equatable {
 
-    enum Setting: CaseIterable, Hashable { case cameraState, cameraPiece, share }
+    enum Setting: CaseIterable, Hashable { case cameraState, share }
 
-    /// The three saved values, with no "unset".
+    /// The saved values, with no "unset".
     struct Values: Equatable {
         var cameraState: CameraState
-        var cameraPiece: LayoutCamera
         var share: ShareTarget
     }
 
     /// One new value, naming its setting.
     enum Change: Equatable {
         case cameraState(CameraState)
-        case cameraPiece(LayoutCamera)
         case share(ShareTarget)
 
         var setting: Setting {
             switch self {
             case .cameraState: return .cameraState
-            case .cameraPiece: return .cameraPiece
             case .share: return .share
             }
         }
@@ -67,32 +64,28 @@ struct MeetingSetup: Equatable {
         var inUse: Set<Setting> = []
     }
 
-    private(set) var savedCameraPiece: LayoutCamera
     private(set) var savedShare: ShareTarget
     private var camera: CameraStateSession
-    private var pieceChange: LayoutCamera?
     private var shareChange: ShareTarget?
 
     init(saved: Values) {
-        savedCameraPiece = saved.cameraPiece
         savedShare = saved.share
         camera = CameraStateSession(saved: saved.cameraState)
     }
 
     // MARK: Queries
 
-    var saved: Values { Values(cameraState: camera.saved, cameraPiece: savedCameraPiece, share: savedShare) }
+    var saved: Values { Values(cameraState: camera.saved, share: savedShare) }
+
 
     /// The values in use: the for-this-meeting change if there is one, else the saved value.
     var cameraState: CameraState { camera.current }
-    var cameraPiece: LayoutCamera { pieceChange ?? savedCameraPiece }
     var share: ShareTarget { shareChange ?? savedShare }
 
     /// A change that differs from the saved value is in effect; one equal to it is not.
     func isForThisMeeting(_ setting: Setting) -> Bool {
         switch setting {
         case .cameraState: return camera.live.map { $0 != camera.saved } ?? false
-        case .cameraPiece: return pieceChange.map { $0 != savedCameraPiece } ?? false
         case .share: return shareChange.map { $0 != savedShare } ?? false
         }
     }
@@ -132,7 +125,6 @@ struct MeetingSetup: Equatable {
                 guard me.isForThisMeeting(setting) else { me.clear(setting); return }
                 switch setting {
                 case .cameraState: me.camera.keepLive()
-                case .cameraPiece: me.savedCameraPiece = me.pieceChange ?? me.savedCameraPiece; me.pieceChange = nil
                 case .share: me.savedShare = me.shareChange ?? me.savedShare; me.shareChange = nil
                 }
             case .reset(let setting):
@@ -146,7 +138,6 @@ struct MeetingSetup: Equatable {
     private mutating func setForThisMeeting(_ change: Change) {
         switch change {
         case .cameraState(let s): camera.setLive(s)
-        case .cameraPiece(let p): pieceChange = p
         case .share(let s): shareChange = s
         }
     }
@@ -157,9 +148,6 @@ struct MeetingSetup: Equatable {
         case .cameraState(let s):
             if alsoInUse { camera.resetToDefault() }
             camera.setSaved(s)
-        case .cameraPiece(let p):
-            savedCameraPiece = p
-            if alsoInUse { pieceChange = nil }
         case .share(let s):
             savedShare = s
             if alsoInUse { shareChange = nil }
@@ -169,7 +157,6 @@ struct MeetingSetup: Equatable {
     private mutating func clear(_ setting: Setting) {
         switch setting {
         case .cameraState: camera.resetToDefault()
-        case .cameraPiece: pieceChange = nil
         case .share: shareChange = nil
         }
     }
@@ -180,10 +167,8 @@ struct MeetingSetup: Equatable {
         body(&self)
         var effect = Effect()
         if before.saved.cameraState != saved.cameraState { effect.saved.insert(.cameraState) }
-        if before.savedCameraPiece != savedCameraPiece { effect.saved.insert(.cameraPiece) }
         if before.savedShare != savedShare { effect.saved.insert(.share) }
         if before.cameraState != cameraState { effect.inUse.insert(.cameraState) }
-        if before.cameraPiece != cameraPiece { effect.inUse.insert(.cameraPiece) }
         if before.share != share { effect.inUse.insert(.share) }
         return effect
     }

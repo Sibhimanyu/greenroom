@@ -2,10 +2,9 @@
 //  RoomScreenRules.swift
 //  Greenroom
 //
-//  The pure rules of the Room screen piece: a window on a second display (a big
-//  screen behind the teacher, set as extended, not mirrored) that shows what the
-//  meeting sees, with Greenroom's private windows left out. Foundation only, so
-//  the tests compile it.
+//  The pure rules of the Projector piece (R54, once the "Projector"): a window on a second display (a big
+//  screen in the room, set as extended, not mirrored) that shows the recording without the owner's camera.
+//  Foundation only, so the tests compile it.
 //
 import CoreGraphics
 import Foundation
@@ -13,12 +12,12 @@ import Foundation
 enum RoomScreenRules {
 
     /// The hide shortcut and "Starts hidden" are about the owner's own screen; the people in the
-    /// room keep their view from Start to Stop, so the layout's hide never reaches the Room screen.
+    /// room keep their view from Start to Stop, so the layout's hide never reaches the Projector.
     static func isHidden(layoutHidden: Bool) -> Bool { false }
 
     /// The hint under the tile in the Add panel.
-    static let hint = "What the meeting sees, for a screen in the room"
-    static let title = "Room screen"
+    static let hint = "The recording, without your camera, for a screen in the room"
+    static let title = "Projector"
     static let symbol = "tv"
 
     /// At most one per layout, and only on the second display's arrangement: on the display it copies it would show itself.
@@ -33,13 +32,13 @@ enum RoomScreenRules {
         if existing.contains(where: { $0.isRoomScreen }) { return "Already in this workspace" }
         if slot == .main {
             return hasSecondDisplay
-                ? "The Room screen goes on the second display"
+                ? "The Projector goes on the second display"
                 : "Needs a second display, set as extended, not mirrored. Add a second display first."
         }
         return "Put it on the second display: on the main display it would show itself."
     }
 
-    /// The Room screen to draw right now, or nil. Only the two-display variant
+    /// The Projector to draw right now, or nil. Only the two-display variant
     /// qualifies, on its second slot, on a display that is not the main one. A
     /// mirrored set is one display, so the resolver gives the one-display variant
     /// and there is nothing to place; so does an unplugged second display.
@@ -48,33 +47,15 @@ enum RoomScreenRules {
         return result.placed.first { $0.piece.kind.isRoomScreen && $0.slot == .second && !$0.screen.isMain }
     }
 
-    enum Source: Equatable {
-        /// The compositor's own output frames: what the meeting gets, camera included.
-        case compositor
-        /// The compositor's picture without the owner's camera (R47, "Show my camera" off).
-        case compositorWithoutCamera
-        /// The Room screen's own capture of the shared display, same filter.
-        case ownDisplay
-    }
+    /// What the Projector window shows, decided from three explicit facts only (R54.x): there is a window, the
+    /// layout hid it, and the program exists. The program is made at Start and let go at Stop, so the picture
+    /// moves placeholder -> live -> placeholder exactly with those two moments; nothing settles or is polled, so
+    /// nothing can flash in between.
+    enum Picture: Equatable { case none, placeholder, live }
 
-    /// A live compositor is the one source of truth; without one the screen runs
-    /// its own capture.
-    /// "Show my camera" off takes the compositor's camera-less picture. The own capture never has the
-    /// camera: the bubble is a Greenroom window, left out with the whole app.
-    static func source(compositorRunning: Bool, showsMyCamera: Bool = true) -> Source {
-        guard compositorRunning else { return .ownDisplay }
-        return showsMyCamera ? .compositor : .compositorWithoutCamera
-    }
-
-    /// The Room screen inspector's one row (R47).
-    static let showMyCameraLabel = "Show my camera"
-    static let showMyCameraTip = "Draws your webcam on the screen in the room, as everyone in the meeting sees it. Off, the room sees the same picture without your camera."
-
-    /// Which display the own capture takes: the shared one, never the room display
-    /// itself (it would show itself), else the main one.
-    static func captureDisplay(preferred: String, roomDisplay: String, main: String?) -> String {
-        if !preferred.isEmpty, preferred != roomDisplay { return preferred }
-        return main ?? preferred
+    static func picture(windowOpen: Bool, hidden: Bool, programExists: Bool) -> Picture {
+        guard windowOpen, !hidden else { return .none }
+        return programExists ? .live : .placeholder
     }
 
     /// True when the piece fills the whole display (the layout builder's "full" rectangle, a hair of
@@ -134,11 +115,5 @@ enum RoomScreenRules {
                 oursExpected = false
             }
         }
-    }
-
-    /// The capture's largest size: the room display's pixels.
-    static func streamSize(roomPoints: CGSize, scale: CGFloat) -> CGSize {
-        CGSize(width: max(2, (roomPoints.width * max(scale, 1)).rounded()),
-               height: max(2, (roomPoints.height * max(scale, 1)).rounded()))
     }
 }

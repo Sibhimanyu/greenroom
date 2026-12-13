@@ -242,7 +242,7 @@ enum ShotBuiltIns {
         ShotDesign(id: shareCameraID, name: "Share + camera",
                    boxes: [ShotBox(id: "shareCamera-1", role: .share, rect: full),
                            ShotBox(id: "shareCamera-2", role: .sharer,
-                                   rect: UnitRect(x: 0.725, y: 0.706, w: 0.25, h: 0.25),
+                                   rect: ShotStandard.cornerCamera,
                                    radius: ShotStandard.radius, border: true, nameChip: true)], locked: true),
         ShotDesign(id: sideBySideID, name: "Side by side",
                    boxes: [ShotBox(id: "sideBySide-1", role: .activeSpeaker, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1), nameChip: true),

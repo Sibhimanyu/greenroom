@@ -9,7 +9,6 @@ final class SettingsTransferTests: XCTestCase {
         var t = SettingsTransfer()
         t.sdkClientID = "sdk-id"; t.sdkClientSecret = "sdk-secret"
         t.s2sAccountID = "acct"; t.s2sClientID = "s2s-id"; t.s2sClientSecret = "s2s-secret"
-        t.webcamShape = "circle"; t.backgroundRemoval = "automatic"
         t.mainAppBundleID = "com.apple.Safari"; t.mainAppURL = "https://example.com"; t.mainAppOnStart = true
         t.browserRestoresTabs = false; t.browserSearchSuggestions = false; t.browserClosesOnStop = true
         t.prompterEnabled = true; t.prompterVideoSearch = false; t.prompterUseModel = true
@@ -29,8 +28,6 @@ final class SettingsTransferTests: XCTestCase {
         t.userDisplayName = "Ms Rao"; t.customUIMode = true
         t.participantPanelOnMainDisplay = true
         t.cameraDirector = CameraDirectorSettings()
-        t.bubbleWidthFraction = 0.3; t.bubbleRightInset = 0.02; t.bubbleBottomInset = 0.04
-        t.cutoutHeightFraction = 0.8; t.cutoutRightInset = 0.01
         t.cuesUseWhisper = true
         t.screenroomAgent = "{}"; t.screenroomRubric = "{}"; t.screenroomLanguage = "en-GB"
         t.chromeLayout = "split"; t.chromeURL = "https://example.org"; t.chromeOnStart = true
@@ -40,7 +37,7 @@ final class SettingsTransferTests: XCTestCase {
     /// The keys a file exported before this work can contain (R2, R8).
     static let todaysKeys: Set<String> = [
         "sdkClientID", "sdkClientSecret", "s2sAccountID", "s2sClientID", "s2sClientSecret",
-        "webcamShape", "backgroundRemoval", "mainAppBundleID", "mainAppURL", "mainAppOnStart",
+        "mainAppBundleID", "mainAppURL", "mainAppOnStart",
         "browserRestoresTabs", "browserSearchSuggestions", "browserClosesOnStop",
         "prompterEnabled", "prompterVideoSearch", "prompterUseModel", "prompterSaveTranscript",
         "prompterLocaleIdentifier", "youtubeUploadMode", "youtubePrivacy", "youtubeClientID",
@@ -49,8 +46,7 @@ final class SettingsTransferTests: XCTestCase {
         "autoRecordOnStart", "recordingCountdownSeconds", "recordSystemAudio", "meetingPresets",
         "workspaceLayout", "layoutLibrary", "shortcutBindings", "userDisplayName", "customUIMode",
         "participantPanelOnMainDisplay", "cameraDirector",
-        "bubbleWidthFraction", "bubbleRightInset", "bubbleBottomInset", "cutoutHeightFraction",
-        "cutoutRightInset", "cuesUseWhisper", "screenroomAgent", "screenroomRubric",
+        "cuesUseWhisper", "screenroomAgent", "screenroomRubric",
         "screenroomLanguage", "chromeLayout", "chromeURL", "chromeOnStart",
     ]
 
@@ -76,9 +72,9 @@ final class SettingsTransferTests: XCTestCase {
     // R2
     func testEncodingIsPrettyPrintedAndSorted() throws {
         var t = SettingsTransfer()
-        t.webcamShape = "circle"; t.autoRecordOnStart = true
+        t.autoRecordOnStart = true
         let text = String(decoding: try encoded(t), as: UTF8.self)
-        XCTAssertEqual(text, "{\n  \"autoRecordOnStart\" : true,\n  \"webcamShape\" : \"circle\"\n}")
+        XCTAssertEqual(text, "{\n  \"autoRecordOnStart\" : true\n}")
     }
 
     // R3
@@ -86,7 +82,7 @@ final class SettingsTransferTests: XCTestCase {
     func testRemovedRecordingKeysAreIgnoredOnImport() throws {
         let json = #"{"webcamShape":"circle","clipBufferEnabled":false,"saveChatWithRecording":false,"saveLayersForEditing":true}"#
         let t = try JSONDecoder().decode(SettingsTransfer.self, from: Data(json.utf8))
-        XCTAssertEqual(t.webcamShape, "circle")
+        XCTAssertNil(t.sdkClientID, "an old bubble key is ignored, the rest decodes")
         let text = String(decoding: try encoded(t), as: UTF8.self)
         XCTAssertFalse(text.contains("clipBufferEnabled") || text.contains("saveChatWithRecording") || text.contains("saveLayersForEditing"))
     }
@@ -94,7 +90,7 @@ final class SettingsTransferTests: XCTestCase {
     func testUnknownKeysAreIgnored() throws {
         let json = #"{"webcamShape":"circle","somethingFromTheFuture":{"a":1}}"#
         let t = try JSONDecoder().decode(SettingsTransfer.self, from: Data(json.utf8))
-        XCTAssertEqual(t.webcamShape, "circle")
+        XCTAssertNil(t.sdkClientID, "an old bubble key is ignored, the rest decodes")
     }
 
     // MARK: R8, a file exported before the D1 settings existed
@@ -156,7 +152,6 @@ final class SettingsTransferTests: XCTestCase {
         let t = try JSONDecoder().decode(SettingsTransfer.self, from: Data(Self.todaysExport.utf8))
         XCTAssertEqual(t.sdkClientID, "sdk-id")
         XCTAssertEqual(t.s2sClientSecret, "s2s-secret")
-        XCTAssertEqual(t.webcamShape, "circle")
         XCTAssertEqual(t.recordingCountdownSeconds, 3)
         XCTAssertEqual(t.meetingPresets?.first?.name, "Maths")
         XCTAssertEqual(t.cameraDirector?.cameraUIDs, ["cam-a", "cam-b"])

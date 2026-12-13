@@ -103,13 +103,6 @@ final class CameraStateTests: XCTestCase {
         XCTAssertEqual(s.saved, .off)
     }
 
-    func testTheBubbleStartsHiddenUnlessTheStateShowsItToYou() {
-        XCTAssertFalse(PresenceVisibility.bubbleStartsHidden(state: .everyoneAndMe))
-        XCTAssertTrue(PresenceVisibility.bubbleStartsHidden(state: .onlyEveryone))
-        XCTAssertFalse(PresenceVisibility.bubbleStartsHidden(state: .onlyMe))
-        XCTAssertTrue(PresenceVisibility.bubbleStartsHidden(state: .off))
-    }
-
     func testBadgesReadTheState() {
         for s in CameraState.allCases {
             XCTAssertEqual(Visibility.cameraEveryoneSees(state: s, target: .wholeScreen).isOn, s.everyoneSees)

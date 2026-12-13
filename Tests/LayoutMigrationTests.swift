@@ -71,7 +71,7 @@ final class LayoutMigrationTests: XCTestCase {
     // Spec: studio-recording R23.8, layouts-builder R50.2: share is off at launch, remembering the last real kind; no camera keeps it on.
     func testLaunchTurnsShareOffAndRemembersTheLastKind() {
         var wb = ShareTarget(); wb.kind = .whiteboard
-        let saved = MeetingSetup.Values(cameraState: .everyoneAndMe, cameraPiece: LayoutCamera(), share: wb)
+        let saved = MeetingSetup.Values(cameraState: .everyoneAndMe,  share: wb)
         let out = LaunchDefaults.applying(to: saved, cameraAvailable: true)
         XCTAssertEqual(out.share.kind, .nothing)
         XCTAssertEqual(out.share.kindBeforeOff, .whiteboard)
@@ -89,7 +89,7 @@ final class LayoutMigrationTests: XCTestCase {
         let d = defaults([LayoutCamera.shareDefaultsKey: try JSONEncoder().encode(saved)])
         _ = LayoutLibrary.loadOrMigrate(from: d, defaultSiteURL: site)
         XCTAssertEqual(MeetingSetupStore.load(from: d, fallback: MeetingSetup.Values(
-            cameraState: .everyoneAndMe, cameraPiece: LayoutCamera(), share: ShareTarget())).share, saved)
+            cameraState: .everyoneAndMe,  share: ShareTarget())).share, saved)
     }
 
     // Spec: studio-recording R23.6: an existing library keeps its active layout.

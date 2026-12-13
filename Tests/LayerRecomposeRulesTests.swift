@@ -92,7 +92,7 @@ final class LayerRecomposeRulesTests: XCTestCase {
         let probes: [Double] = [0, 0.001, 4.999, 5, 5.001, 6, 7.9, 8, 8.0001, 9.4999, 9.5, 9.6, 100]
         for p in probes { XCTAssertEqual(index.scene(at: p), t.scene(at: p), "scene at \(p)") }
         XCTAssertEqual(index.scene(at: 5)?.shape, "square", "an event at exactly t applies")
-        XCTAssertEqual(index.scene(at: 4.999)?.shape, "circle")
+        XCTAssertEqual(index.scene(at: 4.999)?.shape, "roundedRectangle")
     }
 
     func testAFrameTakesAChangeMadeJustAfterItsStamp() {
@@ -102,8 +102,8 @@ final class LayerRecomposeRulesTests: XCTestCase {
         t.observe(scene { $0.layout.shape = .square }, at: 5.0002)
         let index = LayerSceneIndex(events: t.events)
         XCTAssertEqual(index.scene(forFrameAt: 5.0)?.shape, "square")
-        XCTAssertEqual(index.scene(forFrameAt: 4.9667)?.shape, "circle", "the frame before is not early")
-        XCTAssertEqual(index.scene(forFrameAt: 4.9833)?.shape, "circle", "a change a frame away is never taken early")
+        XCTAssertEqual(index.scene(forFrameAt: 4.9667)?.shape, "roundedRectangle", "the frame before is not early")
+        XCTAssertEqual(index.scene(forFrameAt: 4.9833)?.shape, "roundedRectangle", "a change a frame away is never taken early")
         XCTAssertEqual(index.scene(forFrameAt: 5.0334)?.shape, "square")
     }
 

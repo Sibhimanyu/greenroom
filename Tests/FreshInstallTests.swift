@@ -48,7 +48,7 @@ final class FreshInstallTests: XCTestCase {
         let library = launch()
         let json = try XCTUnwrap(String(data: JSONEncoder().encode(library), encoding: .utf8))
         for key in ["\"camera\"", "\"share\"", "\"cameraState\""] { XCTAssertFalse(json.contains(key), key) }
-        let fallback = MeetingSetup.Values(cameraState: .everyoneAndMe, cameraPiece: LayoutCamera(),
+        let fallback = MeetingSetup.Values(cameraState: .everyoneAndMe, 
                                            share: FreshInstallDefaults.share(cameraAvailable: true))
         XCTAssertEqual(MeetingSetupStore.load(from: defaults, fallback: fallback), fallback, "nothing saved yet reads as the app's own")
     }

@@ -12,8 +12,6 @@ final class PresentMenuTests: XCTestCase {
             .init(bundleID: "com.google.Chrome", appName: "Chrome", title: "Lesson", label: "Chrome \u{2013} Lesson"),
             .init(bundleID: "com.apple.Keynote", appName: "Keynote", title: "", label: "Keynote window"),
         ]
-        s.shapes = [choice("circle", "Circle"), choice("square", "Square")]
-        s.shapeID = "circle"
         edit(&s)
         return s
     }
@@ -21,10 +19,10 @@ final class PresentMenuTests: XCTestCase {
     private func menu(_ s: P.State, _ a: P.Actions = .init()) -> [MenuEntry] { P.entries(s, a) }
 
     // Spec: studio-recording R30.7
-    func testOrderIsWhatTheClassSeesThenLookAndNoLayout() {
+    func testOrderIsWhatTheClassSees() {
         let titles = menu(state()).filter { $0.kind != .separator }.map(\.title)
         XCTAssertEqual(titles, ["What everyone sees", "Whole screen", "One window",
-                                "Whiteboard", "Stop sharing", "Look"])
+                                "Whiteboard", "Stop sharing"])
         XCTAssertEqual(menu(state()).first?.kind, .header)
     }
 
@@ -39,8 +37,6 @@ final class PresentMenuTests: XCTestCase {
         let off = menu(state { $0.kind = .nothing })
         for title in ["Whole screen", "One window", "Whiteboard"] { XCTAssertEqual(off.entry(titled: title)?.checked, false, title) }
         XCTAssertNil(off.entry(titled: "Just my camera"))
-        XCTAssertEqual(menu(state()).entry(titled: "Circle")?.checked, true)
-        XCTAssertEqual(menu(state()).entry(titled: "Square")?.checked, false)
     }
 
     func testOneAppIsNotOffered() {
@@ -87,7 +83,6 @@ final class PresentMenuTests: XCTestCase {
         a.setShared = { log.append("shared:\($0)") }
         a.pickDisplay = { log.append("display:\($0)") }
         a.pickWindow = { log.append("window:\($0.bundleID)/\($0.title)") }
-        a.pickShape = { log.append("shape:\($0)") }
         let m = menu(state(), a)
         m.entry(titled: "Automatic (main display)")?.action?()
         m.entry(titled: "Studio \u{2014} 2560\u{00D7}1440")?.action?()
@@ -97,22 +92,17 @@ final class PresentMenuTests: XCTestCase {
         menu(state { $0.kind = .nothing }, a).entry(titled: "Share again")?.action?()
         m.entry(titled: "Square")?.action?()
         XCTAssertEqual(log, ["display:", "display:B", "window:com.google.Chrome/Lesson",
-                             "kind:whiteboard", "shared:false", "shared:true", "shape:square"])
+                             "kind:whiteboard", "shared:false", "shared:true"])
         let single = menu(state { $0.displays = [] }, a)
         single.entry(titled: "Whole screen")?.action?()
         XCTAssertEqual(log.last, "kind:display")
     }
 
-    // Spec: studio-recording R30.10
-    func testNoCameraGreysTheLookButNeverStopSharing() {
-        let m = menu(state { $0.cameraOff = true })
-        let stop = m.entry(titled: "Stop sharing")
-        XCTAssertEqual(stop?.enabled, true, "Stop sharing is always allowed; the recording shows a card")
-        XCTAssertNil(stop?.note)
-        let look = m.entry(titled: "Look")
-        XCTAssertEqual(look?.enabled, false)
-        XCTAssertEqual(look?.note, P.cameraOffNote)
-        // The screen choices still work.
+    // Spec: studio-recording R30.10, R54: there is no Look submenu; Stop sharing is always allowed.
+    func testStopSharingIsAlwaysAllowedAndThereIsNoLook() {
+        let m = menu(state())
+        XCTAssertEqual(m.entry(titled: "Stop sharing")?.enabled, true)
+        XCTAssertNil(m.entry(titled: "Look"))
         XCTAssertEqual(m.entry(titled: "Whiteboard")?.enabled, true)
         XCTAssertEqual(m.entry(titled: "One window")?.enabled, true)
     }
@@ -123,16 +113,13 @@ final class PresentMenuTests: XCTestCase {
         XCTAssertEqual(m.entry(titled: "Stop sharing")?.enabled, true)
         XCTAssertNil(m.entry(titled: "Stop sharing")?.note)
         XCTAssertNil(m.entry(titled: "Share again"), "only one of the two rows at a time")
-        XCTAssertEqual(m.entry(titled: "Look")?.enabled, true)
     }
 
     // Spec: studio-recording R18.4, R18.8
-    func testShareOffOffersShareAgainAndFoldsTheLookAway() {
+    func testShareOffOffersShareAgain() {
         let m = menu(state { $0.kind = .nothing })
         XCTAssertNil(m.entry(titled: "Stop sharing"))
         XCTAssertEqual(m.entry(titled: "Share again")?.enabled, true)
-        XCTAssertNil(m.entry(titled: "Look"), "the shapes only make sense over a screen")
-        XCTAssertNil(m.entry(titled: "Circle"))
     }
 
     // Spec: studio-recording R30.7

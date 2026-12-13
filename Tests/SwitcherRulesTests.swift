@@ -300,7 +300,7 @@ final class SwitcherRulesTests: XCTestCase {
         XCTAssertNil(R.reconcile(queued, queuedIsOffered: true, queuedIsLive: true, others: [ana], shareExists: false, now: 1).notice)
         let gone = R.reconcile(queued, queuedIsOffered: false, queuedIsLive: false, others: [ana], shareExists: false, now: 1)
         XCTAssertNil(gone.next)
-        XCTAssertEqual(gone.notice?.text, "That shot is no longer available \u{00B7} Next cleared")
+        XCTAssertEqual(gone.notice?.text, "That look is no longer available \u{00B7} Next cleared")
     }
 
     // Spec: studio-recording R35.9
@@ -347,12 +347,12 @@ final class SwitcherRulesTests: XCTestCase {
     // Spec: studio-recording R35.12
     func testVoiceOverSpeaksShotsAndTheCutButton() {
         XCTAssertEqual(R.tileSpoken(label: "Ana's screen + Ana", key: 4, isLive: true, isQueued: false, monitor: .recording),
-                       "Shot 4, Ana's screen plus Ana, recording now")
+                       "Look 4, Ana's screen plus Ana, recording now")
         XCTAssertEqual(R.tileSpoken(label: "Everyone", key: 2, isLive: false, isQueued: true, monitor: .recording),
-                       "Shot 2, Everyone, lined up next")
-        XCTAssertEqual(R.tileSpoken(label: "Everyone", key: nil, isLive: false, isQueued: false, monitor: .recording), "Shot, Everyone")
+                       "Look 2, Everyone, lined up next")
+        XCTAssertEqual(R.tileSpoken(label: "Everyone", key: nil, isLive: false, isQueued: false, monitor: .recording), "Look, Everyone")
         XCTAssertEqual(R.cutHint(nextLabel: "Active speaker"), "Cut to Active speaker")
-        XCTAssertEqual(R.cutHint(nextLabel: nil), "Line up a shot to cut")
+        XCTAssertEqual(R.cutHint(nextLabel: nil), "Line up a look to cut")
     }
 
     // Spec: studio-recording R35.1

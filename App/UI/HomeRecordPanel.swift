@@ -35,7 +35,7 @@ struct HomeRecordPanel: View {
                     .font(.system(size: 11)).foregroundStyle(.secondary)
             }
             if sections.contains(.shot) {
-                HomeTileSection(title: "Starting shot") {
+                HomeTileSection(title: "Starts here") {
                     HomeTileChoiceRow(
                         choices: shots.map {
                             HomeTileChoice(id: $0.rawValue, title: $0.title, symbol: $0.symbol, selected: $0 == current)

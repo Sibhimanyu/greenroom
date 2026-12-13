@@ -53,7 +53,7 @@ struct CameraSource: Identifiable, Equatable {
 enum CameraSlot: String, CaseIterable, Equatable {
     case camera1, camera2
 
-    var title: String { self == .camera1 ? "Camera 1" : "Camera 2" }
+    var title: String { self == .camera1 ? "Main camera" : "Second camera" }
     var other: CameraSlot { self == .camera1 ? .camera2 : .camera1 }
 }
 
@@ -113,12 +113,12 @@ enum CameraSourceRules {
         switch slot {
         case .camera1:
             if !uid.isEmpty, uid == camera2 {
-                return Pick(camera1: uid, camera2: "", notice: "\(name) was Camera 2, so Camera 2 is now None. One camera cannot be both.")
+                return Pick(camera1: uid, camera2: "", notice: "\(name) is now your main camera, so it is no longer the second camera. One camera cannot be both.")
             }
             return Pick(camera1: uid, camera2: camera2, notice: nil)
         case .camera2:
             if !uid.isEmpty, uid == camera1 {
-                return Pick(camera1: camera1, camera2: camera2, notice: "\(name) is already Camera 1. Pick another camera for Camera 2.")
+                return Pick(camera1: camera1, camera2: camera2, notice: "\(name) is already your main camera. Pick another camera as the second.")
             }
             return Pick(camera1: camera1, camera2: uid, notice: nil)
         }

@@ -38,8 +38,8 @@ enum RecordModeRules {
     static func offers(_ design: ShotDesign, recordMode: Bool) -> Bool { !recordMode || design.isForRecordMode }
 
     /// R36.3: the panel's labels for the owner's own tiles in a Record take: the camera is Camera 1.
-    static let cameraLabel = "Camera 1"
-    static let cameraAndScreenLabel = "Screen + Camera 1"
+    static let cameraLabel = "Main camera"
+    static let cameraAndScreenLabel = "Screen + main camera"
 
     // MARK: What the panel shows
 
@@ -57,6 +57,6 @@ enum RecordModeRules {
 
     /// The words of Home's Record-mode Studio tile.
     static let tileLabel = "Studio"
-    static let tileHelp = "How the recording looks: the starting shot now, the shots to cut between while it records."
-    static let startingShotCaption = "The shot the recording starts on. Cut to another in the Studio while it records."
+    static let tileHelp = "How the recording looks: where it starts now, the looks to cut between while it records."
+    static let startingShotCaption = "The look the recording starts on. Cut to another in the Studio while it records."
 }

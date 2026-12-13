@@ -59,7 +59,7 @@ struct ShotEditorCanvas: View {
             .focused($focused)
             .onKeyPress(phases: [.down, .repeat]) { handleKey($0) }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Shot canvas")
+            .accessibilityLabel("Look canvas")
     }
 
     private var canvas: some View {

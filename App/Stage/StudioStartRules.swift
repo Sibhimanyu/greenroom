@@ -58,14 +58,14 @@ enum StudioSettingsRules {
     /// R34.1, R36.1: Camera 2's line under its picker. It is a camera slot, so it can also be part of the meeting camera.
     static func camera2Caption(chosen: Bool) -> String {
         chosen
-            ? "Shows beside your camera in the recording, in the shots \u{201C}Me + Camera 2\u{201D} and \u{201C}Camera 2\u{201D}. Everyone in the meeting sees it only if you arrange it in the meeting camera below."
+            ? "Shows beside your main camera in the recording, in the looks \u{201C}Two cameras\u{201D} and \u{201C}Second camera\u{201D}. Everyone in the meeting sees it only if you choose a look for the meeting."
             : "Pick a second camera (an iPhone, a camera app, a USB webcam) to record a stage and an audience at once. It does not list your main camera or cameras in the camera-switch list."
     }
     static let cameraLookTitle = "Your camera in the recording"
     static let cameraLookCaption = "How your camera looks in the picture the recording takes. The meeting always gets your plain camera."
 
-    static let shotsCaption = "Shots are made of boxes that name roles, never people, so each one works in any meeting. A shot on the recording changes when you press Save."
-    static let startingShotCaption = "The shot a recording starts on. You can cut to another in the Studio panel at any time."
+    static let shotsCaption = "Looks are made of boxes that name roles, never people, so each one works in any meeting. A look on the recording changes when you press Save."
+    static let startingShotCaption = "The look a recording starts on. You can cut to another in the Studio panel at any time."
     static let footer = "These set how each meeting starts. Everything can still be changed during the meeting, in the Studio panel."
 
     /// R24.6: read-only, built from the shots themselves so it cannot drift from the keys.
@@ -74,7 +74,7 @@ enum StudioSettingsRules {
                                                                            widthFraction: DirectorRules.defaultWidthFraction),
                              .sideBySide(0, 0), .everyone, .myStage]
         let keys = shots.sorted { $0.key < $1.key }.map { "\($0.key) \($0.label)" }.joined(separator: ", ")
-        return "In the Studio panel, keys \(keys). S cuts to the person sharing. Shots you make under Shots take the next keys."
+        return "In the Studio panel, looks have keys \(keys). S cuts to the person sharing. Looks you make take the next keys."
     }
 }
 

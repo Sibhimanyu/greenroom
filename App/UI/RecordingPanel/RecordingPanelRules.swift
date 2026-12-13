@@ -176,11 +176,11 @@ enum RecordingPanelRules {
 
     /// The key map overlay's rows (R35.2), the same words the buttons use.
     static let keyMap: [(keys: String, does: String)] = [
-        ("1 \u{2013} 9", "Line a shot up in Next"),
-        ("\u{21E7} 1 \u{2013} 9", "Cut straight to a shot"),
+        ("1 \u{2013} 9", "Line a look up in Next"),
+        ("\u{21E7} 1 \u{2013} 9", "Cut straight to a look"),
         ("\u{21A9}", "Cut Next onto the recording"),
         ("F", "Fade Next onto the recording"),
-        ("B  or  \u{232B}", "Back to the shot before"),
+        ("B  or  \u{232B}", "Back to the look before"),
         ("S", "Line up whoever is sharing; again to cut"),
         ("A", "Auto on or off"),
         ("?", "This key map"),

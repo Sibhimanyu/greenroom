@@ -210,7 +210,7 @@ enum ShotEditorRules {
         if let pinned = ShotBuiltIns.pinned.firstIndex(of: id) { return "Key \(pinned + 1)" }
         if let at = library.panelDesigns.firstIndex(where: { $0.id == id }) {
             let key = ShotBuiltIns.pinned.count + 1 + at
-            return key <= keyCount ? "Key \(key) in the Studio panel, after the standing shots" : "Click only: past key 9"
+            return key <= keyCount ? "Key \(key) in the Studio panel, after the standing looks" : "Click only: past key 9"
         }
         return "Appears in the Studio panel once saved"
     }
@@ -237,8 +237,8 @@ enum ShotEditorRules {
 
     /// A new, empty custom shot (no box yet: Save is off and the hint shows).
     static func newDraft(existingNames: [String]) -> ShotDesign {
-        var name = "New shot", n = 2
-        while existingNames.contains(name) { name = "New shot \(n)"; n += 1 }
+        var name = "New look", n = 2
+        while existingNames.contains(name) { name = "New look \(n)"; n += 1 }
         return ShotDesign(name: name)
     }
 }

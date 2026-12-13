@@ -281,7 +281,7 @@ struct MeetingToolbarBar: View {
         case .notes:
             cell(symbol: "note.text", caption: "Notes", on: state.notesOn, action: actions.toggleNotes)
         case .shots:
-            let base = state.shotsOpen ? "Close Studio" : "Choose the shots for the recording"
+            let base = state.shotsOpen ? "Close Studio" : "Choose the looks for the recording"
             cell(symbol: "film.stack", caption: "Studio", on: state.shotsOpen,
                  badge: state.overlayWaiting > 0 ? (state.overlayWaiting > 9 ? "9+" : "\(state.overlayWaiting)") : nil,
                  symbolBadge: state.overlayLine == nil ? nil : "bubble.left.fill", badgeFilled: true,

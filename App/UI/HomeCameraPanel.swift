@@ -48,7 +48,7 @@ struct HomeCameraPanel: View {
     private var missingArrangement: String? {
         let id = coordinator.meetingCameraID
         guard !id.isEmpty, !MeetingCameraRules.eligible(coordinator.shotLibrary).contains(where: { $0.id == id }) else { return nil }
-        return coordinator.shotLibrary.design(id)?.name ?? "Saved arrangement"
+        return coordinator.shotLibrary.design(id)?.name ?? "Saved look"
     }
 
     private var rows: [Row] {
@@ -84,14 +84,14 @@ struct HomeCameraPanel: View {
             }
 
             HomeTileDependents(hidden: !showsSources) {
-                HomeTileSection(title: showsCamera2 ? "Camera 1" : "Cameras") {
+                HomeTileSection(title: showsCamera2 ? "Main camera" : "Cameras") {
                     cameraList(switchOn: switchOn)
                 }
 
                 // R36.1: Camera 2, a second camera slot. One camera only: no row at all.
                 HomeTileDependents(hidden: !showsCamera2) {
-                    HomeTileSection(title: "Camera 2") {
-                        Picker("Camera 2", selection: Binding(get: { coordinator.camera2UID }, set: { coordinator.pickCamera2($0) })) {
+                    HomeTileSection(title: "Second camera") {
+                        Picker("Second camera", selection: Binding(get: { coordinator.camera2UID }, set: { coordinator.pickCamera2($0) })) {
                             Text("None").tag("")
                             ForEach(coordinator.camera2Choices) { Text($0.name).tag($0.id) }
                             if let saved = missingCamera2 { Text("\(saved) (not available)").tag(coordinator.camera2UID) }
@@ -104,15 +104,19 @@ struct HomeCameraPanel: View {
                     }
                 }
 
-                // R36.2: what the meeting gets: Camera 1 alone, or an arrangement of the cameras.
+                // R36.2, R38.7: what the meeting sees: the main camera, or a look made of cameras. One compact row.
                 HomeTileDependents(hidden: !showsMeetingCamera) {
-                    HomeTileSection(title: "Meeting camera") {
-                        Picker("Meeting camera", selection: $coordinator.meetingCameraID) {
-                            Text(MeetingCameraRules.aloneTitle).tag("")
-                            ForEach(MeetingCameraRules.eligible(coordinator.shotLibrary)) { Text($0.name).tag($0.id) }
-                            if let gone = missingArrangement { Text("\(gone) (not available)").tag(coordinator.meetingCameraID) }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 8) {
+                            Text(MeetingCameraRules.rowTitle).font(.system(size: 12))
+                            Spacer(minLength: 4)
+                            Picker(MeetingCameraRules.rowTitle, selection: $coordinator.meetingCameraID) {
+                                Text(MeetingCameraRules.aloneTitle).tag("")
+                                ForEach(MeetingCameraRules.eligible(coordinator.shotLibrary)) { Text($0.name).tag($0.id) }
+                                if let gone = missingArrangement { Text("\(gone) (not available)").tag(coordinator.meetingCameraID) }
+                            }
+                            .labelsHidden().pickerStyle(.menu).fixedSize()
                         }
-                        .labelsHidden().pickerStyle(.menu)
                         if let line = MeetingCameraRules.sentence(coordinator.meetingCamera.fallback) {
                             Text(line).font(.system(size: 11)).foregroundStyle(Brand.netText)
                                 .fixedSize(horizontal: false, vertical: true)

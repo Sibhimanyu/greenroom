@@ -170,8 +170,18 @@ struct StudioPageContent: View {
                 .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(starts ? Brand.green : Color(nsColor: .separatorColor), lineWidth: starts ? 2 : 1))
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(card.name).font(.system(size: 13)).lineLimit(1)
-                    ForEach(card.badges, id: \.title) { StudioBadge(text: $0.title, tint: $0 == .startsHere) }
+                    // Name and badges on one line when they fit, else the badges drop under the name.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            Text(card.name).font(.system(size: 13)).lineLimit(1)
+                            Spacer(minLength: 4)
+                            badges(card)
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(card.name).font(.system(size: 13)).lineLimit(1)
+                            HStack(spacing: 4) { badges(card) }
+                        }
+                    }
                     if let note = card.note { Text(note).font(.system(size: 11)).foregroundStyle(.tertiary) }
                 }
             }
@@ -189,6 +199,10 @@ struct StudioPageContent: View {
         }
         .accessibilityLabel("\(card.name)\(card.badges.isEmpty ? "" : ", " + card.badges.map(\.title).joined(separator: ", "))")
         .accessibilityHint("Opens the look to edit it.")
+    }
+
+    @ViewBuilder private func badges(_ card: LookCard) -> some View {
+        ForEach(card.badges, id: \.title) { StudioBadge(text: $0.title, tint: $0 == .startsHere) }
     }
 
     // MARK: On the recording

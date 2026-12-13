@@ -118,7 +118,7 @@ extension CoordinatorController {
         shotLibrary = library
         let next = ShotLibrary.shotAfterRemoving(id, live: shot)
         if next != shot {
-            log("The shot on the recording was deleted; the program went back to My stage.")
+            log("The look on the recording was deleted; the program went back to My stage.")
             setShot(next, reason: "deleted")
         }
     }

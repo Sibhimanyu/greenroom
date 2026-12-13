@@ -95,7 +95,7 @@ final class ShotDrawing {
         case .share: return "No share"
         case .ownerCamera: return snap.ownerName
         case .ownerScreen: return "No screen"
-        case .camera2: return "Camera 2"
+        case .camera2: return "Second camera"
         case .stage: return ""
         }
     }

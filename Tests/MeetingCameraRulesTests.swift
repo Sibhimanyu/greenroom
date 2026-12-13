@@ -62,7 +62,7 @@ final class MeetingCameraRulesTests: XCTestCase {
 
     // Spec: studio-recording R36.2
     func testTheNoticeSaysTheFallbackOnceNotEveryRefresh() {
-        XCTAssertEqual(MeetingCameraRules.notice(old: nil, new: .camera2Off), "Camera 2 is off, so everyone sees Camera 1 alone.")
+        XCTAssertEqual(MeetingCameraRules.notice(old: nil, new: .camera2Off), "The second camera is off, so everyone sees your main camera alone.")
         XCTAssertNil(MeetingCameraRules.notice(old: .camera2Off, new: .camera2Off))
         XCTAssertNil(MeetingCameraRules.notice(old: .camera2Off, new: nil), "Camera 2 coming back says nothing")
         XCTAssertNotNil(MeetingCameraRules.notice(old: .camera2Off, new: .designGone))

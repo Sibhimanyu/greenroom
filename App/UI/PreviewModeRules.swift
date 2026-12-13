@@ -106,7 +106,7 @@ enum PreviewModeRules {
             cameraTiles = design.boxes.map { box in
                 let r = CGRect(x: box.rect.x, y: box.rect.y, width: box.rect.w, height: box.rect.h)
                 return box.role == .camera2
-                    ? PreviewTile(role: .placeholder, face: .card("Camera 2", nil), rect: r, label: nil)
+                    ? PreviewTile(role: .placeholder, face: .card("Second camera", nil), rect: r, label: nil)
                     : PreviewTile(role: .camera, face: cameraFace(i.camera), rect: r, label: nil)
             }
         }
@@ -165,7 +165,7 @@ enum PreviewModeRules {
                 scr = i.screenReady
                 return PreviewTile(role: .screen, face: screenFace(i), rect: rect, label: nil)
             case .camera2:
-                return PreviewTile(role: .placeholder, face: .card("Camera 2", nil), rect: rect, label: nil)
+                return PreviewTile(role: .placeholder, face: .card("Second camera", nil), rect: rect, label: nil)
             case .share:
                 return PreviewTile(role: .placeholder, face: .card("No share", "Nobody is sharing yet"), rect: rect, label: nil)
             case .person:

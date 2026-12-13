@@ -19,7 +19,7 @@ final class ShotTileRulesTests: XCTestCase {
     func testCamera2TilesComeAfterThePinnedThreeAndBeforeThePeople() {
         let t = R.tiles(others: [ana, ben], owner: me, share: nil, recentSpeakers: [], live: .myStage,
                         corner: .bottomRight, widthFraction: 0.25, camera2: true)
-        XCTAssertEqual(Array(t.map(\.label).prefix(5)), ["Active speaker", "Everyone", "My stage", "Me + Camera 2", "Camera 2"])
+        XCTAssertEqual(Array(t.map(\.label).prefix(5)), ["Active speaker", "Everyone", "My stage", "Two cameras", "Second camera"])
         XCTAssertEqual(Array(t.map(\.label).suffix(2)), ["Ana", "Ben"])
         XCTAssertFalse(tiles().map(\.label).contains("Camera 2"), "no Camera 2 chosen: no tiles")
     }

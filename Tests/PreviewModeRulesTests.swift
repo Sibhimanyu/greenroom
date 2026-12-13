@@ -13,7 +13,7 @@ final class PreviewModeRulesTests: XCTestCase {
         i.meetingArrangement = ShotBuiltIns.design(ShotBuiltIns.meAndCamera2ID)
         let b = PreviewModeRules.board(.meeting, i)
         XCTAssertEqual(b.tiles.map(\.role), [.camera, .placeholder])
-        XCTAssertEqual(b.tiles[1].face, .card("Camera 2", nil))
+        XCTAssertEqual(b.tiles[1].face, .card("Second camera", nil))
         XCTAssertEqual(b.tiles[0].rect, CGRect(x: 0, y: 0, width: 0.5, height: 1))
         XCTAssertTrue(b.needsCameraFeed)
     }

@@ -100,13 +100,13 @@ extension CoordinatorController {
         stopCamera2()
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .denied, .restricted:
-            log("Camera access is off for Greenroom, so Camera 2 can\u{2019}t open. System Settings \u{2192} Privacy & Security \u{2192} Camera.")
+            log("Camera access is off for Greenroom, so the second camera can\u{2019}t open. System Settings \u{2192} Privacy & Security \u{2192} Camera.")
             return
         default: break
         }
         guard let capture = CutoutPublisher(uid: uid, slot: 0, removesBackground: false) else {
-            let name = LocalDeviceResolver.cameraName(uid: uid) ?? "Camera 2"
-            log("Couldn\u{2019}t open \u{201C}\(name)\u{201D} as Camera 2. It may be unplugged or in use by another app.")
+            let name = LocalDeviceResolver.cameraName(uid: uid) ?? "The second camera"
+            log("Couldn\u{2019}t open \u{201C}\(name)\u{201D} as the second camera. It may be unplugged or in use by another app.")
             return
         }
         let relay = camera2Relay

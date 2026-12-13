@@ -52,7 +52,7 @@ final class CameraSourceRulesTests: XCTestCase {
         let p = CameraSourceRules.pick("b", for: .camera1, camera1: "a", camera2: "b", nameOf: { _ in "iPhone" })
         XCTAssertEqual(p.camera1, "b")
         XCTAssertEqual(p.camera2, "")
-        XCTAssertEqual(p.notice, "iPhone was Camera 2, so Camera 2 is now None. One camera cannot be both.")
+        XCTAssertEqual(p.notice, "iPhone is now your main camera, so it is no longer the second camera. One camera cannot be both.")
     }
 
     // Spec: studio-recording R36.1

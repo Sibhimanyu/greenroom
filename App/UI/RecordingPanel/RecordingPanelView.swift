@@ -346,7 +346,7 @@ struct RecordingPanelView: View {
                     PreviewImage(picture: previews.box(for: tile.id))
                     monitorName(tile.label)
                 } else {
-                    Text("Click a shot to line it up").font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    Text("Click a look to line it up").font(.system(size: 11.5)).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center).padding(.horizontal, 12)
                 }
             }
@@ -410,11 +410,11 @@ struct RecordingPanelView: View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 cutButton
-                secondaryButton("Fade", key: "F", enabled: queued != nil, help: "Cross-fade to the lined-up shot over half a second (F)",
-                                label: queued.map { "Fade to \($0.label)" } ?? "Fade, line up a shot first") { model.actions.fade() }
+                secondaryButton("Fade", key: "F", enabled: queued != nil, help: "Cross-fade to the lined-up look over half a second (F)",
+                                label: queued.map { "Fade to \($0.label)" } ?? "Fade, line up a look first") { model.actions.fade() }
                     .frame(width: 70)
                 if RecordModeRules.showsAuto(recordMode: s.recordMode) { autoButton.frame(width: 70) }
-                iconButton("arrow.uturn.backward", enabled: s.canGoBack, help: "Back to the shot before (B)", label: "Back to the previous shot") { model.actions.back() }
+                iconButton("arrow.uturn.backward", enabled: s.canGoBack, help: "Back to the look before (B)", label: "Back to the previous look") { model.actions.back() }
             }
             .frame(height: 34)
             if s.auto == .paused {
@@ -451,7 +451,7 @@ struct RecordingPanelView: View {
         }
         .buttonStyle(HoverPressStyle(enabled: on))
         .disabled(!on)
-        .help(on ? "Cut to the lined-up shot (Return)" : "Line a shot up first")
+        .help(on ? "Cut to the lined-up look (Return)" : "Line a look up first")
         .accessibilityLabel(SwitcherRules.cutHint(nextLabel: queued?.label))
         .background(on ? PointerCursor() : nil)
     }
@@ -521,11 +521,11 @@ struct RecordingPanelView: View {
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 4)
                 Button { model.actions.editShots() } label: {
-                    Text("Edit shots\u{2026}").font(.system(size: 11, weight: .medium)).foregroundStyle(Brand.link)
+                    Text("Edit looks\u{2026}").font(.system(size: 11, weight: .medium)).foregroundStyle(Brand.link)
                 }
                 .buttonStyle(.plain).background(PointerCursor())
-                .help("Make your own shots, or change the built-in ones, in Settings")
-                .accessibilityLabel("Edit shots")
+                .help("Make your own looks, or change the built-in ones, in Settings")
+                .accessibilityLabel("Edit looks")
             }
             .frame(height: 16)
             grid
@@ -591,8 +591,8 @@ struct RecordingPanelView: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(PressScaleStyle(scale: 0.9))
-                .help("Edit shot")
-                .accessibilityLabel("Edit shot \(tile.label)")
+                .help("Edit look")
+                .accessibilityLabel("Edit look \(tile.label)")
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .padding(4)
                 .transition(.opacity)
@@ -610,8 +610,8 @@ struct RecordingPanelView: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAddTraits(tile.isLive ? .isSelected : [])
         .accessibilityAction { model.actions.pickTile(tile.id) }
-        .accessibilityAction(named: "Cut to this shot") { model.actions.hotCutTile(tile.id) }
-        .accessibilityAction(named: "Edit shot") { model.actions.editShot(tile.id) }
+        .accessibilityAction(named: "Cut to this look") { model.actions.hotCutTile(tile.id) }
+        .accessibilityAction(named: "Edit look") { model.actions.editShot(tile.id) }
         .contextMenu {
             if tile.hasCorner {
                 ForEach(Corner.allCases, id: \.self) { corner in

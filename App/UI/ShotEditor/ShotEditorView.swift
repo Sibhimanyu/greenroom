@@ -50,6 +50,7 @@ struct ShotEditorView: View {
     func meetingCamera(_ id: String) -> Self { var copy = self; copy.meetingCameraID = id; return copy }
     func cameraLook(_ look: EditorCameraLook?) -> Self { var copy = self; copy.cameraLook = look; return copy }
     func chatCorner(_ corner: Binding<Corner>?) -> Self { var copy = self; copy.chatCorner = corner; return copy }
+    func noStrip() -> Self { var copy = self; copy.showsStrip = false; return copy }
     func onClose(_ close: @escaping () -> Void) -> Self { var copy = self; copy.onClose = close; return copy }
 
     @State private var session: ShotEditorRules.Session

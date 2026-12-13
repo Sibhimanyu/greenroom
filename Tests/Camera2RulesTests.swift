@@ -61,14 +61,14 @@ final class Camera2RulesTests: XCTestCase {
     func testTheCamera2RoleIsPresentOnlyWithAFreshFrame() {
         XCTAssertEqual(ShotDesignRules.sources(for: .camera2, sources(camera2: true)), [.camera2])
         XCTAssertEqual(ShotDesignRules.sources(for: .camera2, sources(camera2: false)), [])
-        XCTAssertEqual(ShotRole.camera2.title, "Camera 2")
+        XCTAssertEqual(ShotRole.camera2.title, "Second camera")
         XCTAssertFalse(ShotRole.camera2.isOverlay)
     }
 
     // Spec: studio-recording R34.5
     func testMeAndCamera2SitSideBySideAndDropTheEmptyBox() throws {
         let d = try XCTUnwrap(ShotBuiltIns.design(ShotBuiltIns.meAndCamera2ID))
-        XCTAssertEqual(d.name, "Me + Camera 2")
+        XCTAssertEqual(d.name, "Two cameras")
         let both = ShotDesignRules.resolve(d, sources(camera2: true))
         XCTAssertEqual(both.boxes.map(\.rect), [CGRect(x: 0, y: 0, width: 960, height: 1080), CGRect(x: 960, y: 0, width: 960, height: 1080)])
         XCTAssertEqual(both.boxes.map(\.sources), [[.ownerCamera], [.camera2]])
@@ -95,7 +95,7 @@ final class Camera2RulesTests: XCTestCase {
         var e = ShotBuiltIns.design(ShotBuiltIns.camera2ID)!; e.name = "Phone"
         lib.save(e)
         XCTAssertTrue(lib.panelDesigns.isEmpty, "an edited Camera 2 shot still waits for a Camera 2")
-        XCTAssertEqual(Camera2Rules.offeredBuiltIns(library: lib, chosen: true).map(\.name), ["Me + Camera 2", "Phone"])
+        XCTAssertEqual(Camera2Rules.offeredBuiltIns(library: lib, chosen: true).map(\.name), ["Two cameras", "Phone"])
         XCTAssertTrue(Camera2Rules.offeredBuiltIns(library: lib, chosen: false).isEmpty)
     }
 
@@ -108,7 +108,7 @@ final class Camera2RulesTests: XCTestCase {
     func testTheStudioPanelOffersTheShotsOnlyWithACamera2() {
         XCTAssertFalse(tiles(camera2: false).contains { $0.shot.usesCamera2 })
         let t = tiles(camera2: true)
-        XCTAssertEqual(t.filter { $0.shot.usesCamera2 }.map(\.label), ["Me + Camera 2", "Camera 2"])
+        XCTAssertEqual(t.filter { $0.shot.usesCamera2 }.map(\.label), ["Two cameras", "Second camera"])
     }
 
     // Spec: studio-recording R34.5
@@ -116,15 +116,15 @@ final class Camera2RulesTests: XCTestCase {
         let t = tiles(camera2: true)
         XCTAssertEqual(t.prefix(3).map(\.key), [1, 2, 3], "Active speaker, Everyone and My stage keep 1 to 3")
         XCTAssertEqual(t.prefix(3).map(\.label), ["Active speaker", "Everyone", "My stage"])
-        XCTAssertEqual(t[3].label, "Me + Camera 2"); XCTAssertEqual(t[3].key, 4)
-        XCTAssertEqual(t[4].label, "Camera 2"); XCTAssertEqual(t[4].key, 5)
+        XCTAssertEqual(t[3].label, "Two cameras"); XCTAssertEqual(t[3].key, 4)
+        XCTAssertEqual(t[4].label, "Second camera"); XCTAssertEqual(t[4].key, 5)
         XCTAssertEqual(tiles(camera2: false).prefix(3).map(\.key), [1, 2, 3])
     }
 
     // Spec: studio-recording R34.5
     func testAloneInTheMeetingTheShotsAreStillOffered() {
         let t = tiles(camera2: true, others: [])
-        XCTAssertEqual(t.map(\.label), ["My stage", "Me + Camera 2", "Camera 2"])
+        XCTAssertEqual(t.map(\.label), ["My stage", "Two cameras", "Second camera"])
         XCTAssertEqual(t.map(\.key), [3, 4, 5])
     }
 

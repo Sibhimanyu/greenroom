@@ -64,8 +64,8 @@ enum MeetingCameraRules {
     static func sentence(_ reason: Reason?) -> String? {
         switch reason {
         case .none: return nil
-        case .camera2Off: return "Camera 2 is off, so everyone sees Camera 1 alone."
-        case .designGone: return "The meeting camera arrangement is gone, so everyone sees Camera 1 alone."
+        case .camera2Off: return "The second camera is off, so everyone sees your main camera alone."
+        case .designGone: return "That look is gone, so everyone sees your main camera alone."
         }
     }
 
@@ -85,6 +85,8 @@ enum MeetingCameraRules {
 
     /// The Meeting camera picker's choices: Camera 1 alone, then each eligible design. A saved id that no longer
     /// qualifies is shown by the caller as "not available".
-    static let aloneTitle = "Camera 1 alone"
-    static let caption = "What everyone in the meeting sees as your video. Arrange your cameras in Settings \u{203A} Studio \u{203A} Shots (a shot of camera boxes only). Your screen is still shared separately."
+    static let aloneTitle = "Main camera"
+    /// R38.7: Home's compact row.
+    static let rowTitle = "The meeting sees"
+    static let caption = "What everyone in the meeting sees as your video: your main camera, or a look made of cameras only. Your screen is still shared separately."
 }

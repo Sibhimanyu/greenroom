@@ -38,7 +38,7 @@ enum ShotRole: String, Codable, CaseIterable, Equatable {
 
     var title: String {
         switch self {
-        case .camera1: return "Camera 1"
+        case .camera1: return "Main camera"
         case .activeSpeaker: return "Active speaker"
         case .secondSpeaker: return "Second speaker"
         case .sharer: return "Sharer's camera"
@@ -47,7 +47,7 @@ enum ShotRole: String, Codable, CaseIterable, Equatable {
         case .everyoneGrid: return "Everyone"
         case .chat: return "Chat"
         case .reactions: return "Reactions"
-        case .camera2: return "Camera 2"
+        case .camera2: return "Second camera"
         }
     }
 
@@ -63,7 +63,7 @@ enum ShotRole: String, Codable, CaseIterable, Equatable {
         case .everyoneGrid: return "Everyone with a camera on, as a grid."
         case .chat: return "The chat, in a window."
         case .reactions: return "Reactions floating up."
-        case .camera2: return "Your second camera (Camera 2 in Settings > Studio)."
+        case .camera2: return "Your second camera (pick it in Settings > Studio)."
         }
     }
 
@@ -190,7 +190,7 @@ struct ShotDesign: Codable, Equatable, Identifiable {
 
     /// R33 (trivial states): a design with no box cannot be saved; its hint says why.
     var canSave: Bool { !boxes.isEmpty && !name.trimmingCharacters(in: .whitespaces).isEmpty }
-    static let emptyHint = "Add a box to make a shot. Use + to choose what it shows."
+    static let emptyHint = "Add a box to make a look. Use + to choose what it shows."
 }
 
 // MARK: Built-ins
@@ -223,11 +223,11 @@ enum ShotBuiltIns {
                    boxes: [ShotBox(id: "sideBySide-1", role: .activeSpeaker, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1), nameChip: true),
                            ShotBox(id: "sideBySide-2", role: .secondSpeaker, rect: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1), nameChip: true)],
                    locked: true),
-        ShotDesign(id: meAndCamera2ID, name: "Me + Camera 2",
+        ShotDesign(id: meAndCamera2ID, name: "Two cameras",
                    boxes: [ShotBox(id: "meAndCamera2-1", role: .camera1, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1)),
                            ShotBox(id: "meAndCamera2-2", role: .camera2, rect: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1))],
                    locked: true),
-        ShotDesign(id: camera2ID, name: "Camera 2",
+        ShotDesign(id: camera2ID, name: "Second camera",
                    boxes: [ShotBox(id: "camera2-1", role: .camera2, rect: full)], locked: true),
     ]
 

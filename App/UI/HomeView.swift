@@ -1101,7 +1101,7 @@ struct HomeView: View {
         }
         .help(RecordModeRules.tileHelp)
         .accessibilityLabel(RecordModeRules.tileLabel)
-        .accessibilityValue(up ? "Opens the Studio panel" : "Choose the starting shot")
+        .accessibilityValue(up ? "Opens the Studio panel" : "Choose where it starts")
     }
 
     /// More: every other setting, in Settings (owner, 2026-11-16).

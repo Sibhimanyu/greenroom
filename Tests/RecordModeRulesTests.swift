@@ -50,7 +50,7 @@ final class RecordModeRulesTests: XCTestCase {
     // Spec: studio-recording R36.3
     func testSharingAddsCamera1AndScreenPlusCamera1() {
         let t = tiles(sharing: true)
-        XCTAssertEqual(t.map(\.label), ["My stage", "Camera 1", "Screen + Camera 1"])
+        XCTAssertEqual(t.map(\.label), ["My stage", "Main camera", "Screen + main camera"])
         XCTAssertEqual(t.first?.key, 3, "My stage keeps its key")
     }
 
@@ -62,9 +62,9 @@ final class RecordModeRulesTests: XCTestCase {
         XCTAssertTrue(labels.contains("custom-ok"))
         XCTAssertFalse(labels.contains("custom-people"))
         XCTAssertFalse(labels.contains("custom-share"))
-        XCTAssertTrue(labels.contains("Me + Camera 2"))
-        XCTAssertTrue(labels.contains("Camera 2"))
-        XCTAssertFalse(tiles(sharing: true, camera2: false, library: lib).map(\.label).contains("Camera 2"), "one camera only: no Camera 2 shots")
+        XCTAssertTrue(labels.contains("Two cameras"))
+        XCTAssertTrue(labels.contains("Second camera"))
+        XCTAssertFalse(tiles(sharing: true, camera2: false, library: lib).map(\.label).contains("Second camera"), "one camera only: no Camera 2 shots")
     }
 
     // Spec: studio-recording R36.3

@@ -20,7 +20,7 @@ final class PreviewModeRulesTests: XCTestCase {
         let b = PreviewModeRules.board(.meeting, inputs())
         XCTAssertEqual(b.tiles.map(\.role), [.camera])
         XCTAssertEqual(b.tiles[0].face, .picture)
-        XCTAssertEqual(b.tiles[0].label, "Your camera")
+        XCTAssertNil(b.tiles[0].label) // R25.5: nothing written over the preview
         XCTAssertTrue(b.needsCameraFeed)
         XCTAssertFalse(b.needsScreenFeed)
         XCTAssertFalse(b.needsStageFeed)
@@ -36,11 +36,11 @@ final class PreviewModeRulesTests: XCTestCase {
         XCTAssertFalse(none.needsCameraFeed)
     }
 
-    // R25.2: sharing puts the screen large and the camera as a small separate tile, both labelled, no overlap.
+    // R25.2, R25.5: sharing puts the screen large and the camera as a small separate tile, unlabelled, no overlap.
     func testMeetingSharing() {
         let b = PreviewModeRules.board(.meeting, inputs(sharing: true))
         XCTAssertEqual(b.tiles.map(\.role), [.screen, .camera])
-        XCTAssertEqual(b.tiles.map(\.label), ["Your screen", "Your camera"])
+        XCTAssertEqual(b.tiles.map(\.label), [nil, nil])
         let (screen, camera) = (b.tiles[0].rect, b.tiles[1].rect)
         XCTAssertGreaterThan(screen.width, camera.width * 2)
         XCTAssertFalse(screen.intersects(camera))

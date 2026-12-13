@@ -75,9 +75,6 @@ enum PreviewModeRules {
         var overlays: OverlaySettings
     }
 
-    static let cameraLabel = "Your camera"
-    static let screenLabel = "Your screen"
-
     static func board(_ mode: PreviewMode, _ i: Inputs) -> PreviewBoard {
         switch mode {
         case .meeting: return meeting(i)
@@ -88,14 +85,14 @@ enum PreviewModeRules {
     // MARK: Meeting (R25.2)
 
     /// A 16:9 board. Camera only: one tile filling it. Sharing: the screen large and the camera a small
-    /// separate tile beside it, as Zoom shows a share, each labelled. No outlines, no chat, no reactions.
+    /// separate tile beside it, as Zoom shows a share. No labels over the pictures (R25.5). No outlines, no chat, no reactions.
     static func meeting(_ i: Inputs) -> PreviewBoard {
-        let cam = PreviewTile(role: .camera, face: cameraFace(i.camera), rect: CGRect(x: 0, y: 0, width: 1, height: 1), label: cameraLabel)
+        let cam = PreviewTile(role: .camera, face: cameraFace(i.camera), rect: CGRect(x: 0, y: 0, width: 1, height: 1), label: nil)
         var tiles = [cam]
         var screenFeed = false
         if i.sharing {
             // 16:9 tiles on a 16:9 board: a fraction of the width is the same fraction of the height.
-            let screen = PreviewTile(role: .screen, face: screenFace(i), rect: CGRect(x: 0.02, y: 0.15, width: 0.70, height: 0.70), label: screenLabel)
+            let screen = PreviewTile(role: .screen, face: screenFace(i), rect: CGRect(x: 0.02, y: 0.15, width: 0.70, height: 0.70), label: nil)
             var camera = cam
             camera.rect = CGRect(x: 0.74, y: 0.15, width: 0.24, height: 0.24)
             tiles = [screen, camera]

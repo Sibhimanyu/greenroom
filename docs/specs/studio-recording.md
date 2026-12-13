@@ -663,6 +663,8 @@ Owner: the preview header gets a small switch so Home can show what the MEETING 
 - Pure: `PreviewModeRules` (`board`, `meeting`, `recording`, `summary`; tests `PreviewModeRulesTests`). Drawing:
   `PreviewModeViews.swift` (`PreviewEyebrow`, `PreviewBoardView`, `PreviewOverlayMarksView`). Render: `scripts/render/preview-modes.sh`
   (sample pictures only, never a real frame).
+- R25.5. No words are drawn over the Meeting preview's pictures ("Your camera", "Your screen" removed, owner 2026-12-13):
+  a label on the picture reads as part of what is sent or recorded.
 
 Status (2026-12-13, P23): built, check.sh green; renders `.context/preview-modes/`; not tried live (the plain camera and the
 screen pictures need a running preview with a camera). The camera drag and the outlines now live under Recording / My stage.

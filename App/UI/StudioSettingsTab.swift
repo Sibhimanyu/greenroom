@@ -12,11 +12,30 @@ import SwiftUI
 
 struct StudioSettingsTab: View {
     @EnvironmentObject private var coordinator: CoordinatorController
+    @StateObject private var editorLive = ShotEditorLive()
 
     private var style: ChatOverlayStyle { coordinator.overlaySettings.chatStyle }
     private var sharing: Bool { SharePopoutRules.isSharing(coordinator.shareTarget) }
 
     var body: some View {
+        ScrollViewReader { proxy in
+            form
+                .onChange(of: coordinator.shotEditorRequest) { _, id in
+                    if id != nil { withAnimation { proxy.scrollTo(Self.shotsAnchor, anchor: .top) } }
+                }
+                .onAppear {
+                    editorLive.attach(coordinator.phase.isInMeeting ? coordinator.program : nil)
+                    if coordinator.shotEditorRequest != nil { DispatchQueue.main.async { proxy.scrollTo(Self.shotsAnchor, anchor: .top) } }
+                }
+                .onChange(of: coordinator.phase.isInMeeting) { _, inMeeting in
+                    editorLive.attach(inMeeting ? coordinator.program : nil)
+                }
+        }
+    }
+
+    private static let shotsAnchor = "studio-shots"
+
+    private var form: some View {
         Form {
             Section("Recording studio") {
                 VStack(alignment: .leading, spacing: 6) {
@@ -89,6 +108,20 @@ struct StudioSettingsTab: View {
                         }
                     }
                 }
+            }
+
+            // R33: the shot editor. Collapsing: nothing in it folds on a toggle of this tab.
+            Section("Shots") {
+                ShotEditorView(library: coordinator.shotLibrary, live: coordinator.shot,
+                               livePicture: editorLive.picture, emptyBoxes: editorLive.emptyBoxes,
+                               selectRequest: coordinator.shotEditorRequest,
+                               onSave: { coordinator.saveShotDesign($0) },
+                               onDelete: { coordinator.deleteShotDesign($0) },
+                               onReset: { coordinator.resetShotDesign($0) },
+                               onDraftChanged: { editorLive.setDraft($0) },
+                               onRequestHandled: { coordinator.shotEditorRequest = nil })
+                    .id(Self.shotsAnchor)
+                Text(StudioSettingsRules.shotsCaption).font(.caption).foregroundStyle(.secondary)
             }
 
             Section("Shot keys") {

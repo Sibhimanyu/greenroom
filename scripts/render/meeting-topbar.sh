@@ -17,7 +17,7 @@ printf 'import AppKit\n@MainActor enum MeetingMenuBuilder { static func popUp(_ 
 grep -q trailingTitleReserve "$STAGE/ShareStub.swift" || { echo "render: trailingTitleReserve not found" >&2; exit 1; }
 write_brand
 # The model files the share rules pull in (LayoutPiece and what it holds), as in stage_layouts.
-MODEL="App/Layout/LayoutTemplate.swift App/Layout/LayoutBuiltIns.swift App/Layout/LayoutGeometry.swift App/Layout/LayoutCamera.swift
+MODEL="App/Layout/UnitRect.swift App/Layout/LayoutTemplate.swift App/Layout/LayoutBuiltIns.swift App/Layout/LayoutGeometry.swift App/Layout/LayoutCamera.swift
   App/Layout/Visibility.swift App/Layout/RoomScreenRules.swift App/Layout/DisplayResolver.swift App/Layout/AppCatalog.swift
   App/Stage/CameraState.swift App/Stage/WebcamShape.swift App/Stage/ShareTargetModel.swift App/Stage/PresenceGeometry.swift
   App/Stage/CameraEffects.swift App/Stage/CameraBackgroundChoice.swift App/Stage/StageLayout.swift App/Stage/StageFrame.swift

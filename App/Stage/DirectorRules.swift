@@ -140,7 +140,7 @@ enum DirectorRules {
     static let fadeSeconds: TimeInterval = 0.3
     static let defaultCorner: Corner = .bottomRight
     static let defaultWidthFraction = 0.25
-    static let margin: CGFloat = 32
+    static let margin: CGFloat = 48
     static let maxGridCells = 9
 
     private static var frame: CGRect { CGRect(origin: .zero, size: programSize) }
@@ -154,6 +154,17 @@ enum DirectorRules {
         case 5, 6: return 6
         default: return 9
         }
+    }
+
+    /// Share + camera: the camera's rectangle in program space (top-left origin), a margin in from its corner
+    /// on both sides, so it sits fully inside the frame and clear of the preview tiles' rounded corners (R32.3).
+    static func cornerCameraRect(corner: Corner, widthFraction: Double) -> CGRect {
+        let f = min(max(widthFraction, 0.1), 0.5)
+        let w = programSize.width * f
+        let h = w * 9 / 16
+        let x = (corner == .topLeft || corner == .bottomLeft) ? margin : programSize.width - margin - w
+        let y = (corner == .topLeft || corner == .topRight) ? margin : programSize.height - margin - h
+        return CGRect(x: x, y: y, width: w, height: h)
     }
 
     /// Ordered cells to draw, back to front.
@@ -176,12 +187,7 @@ enum DirectorRules {
             var cells = [ProgramCell(source: back, rect: frame)]
             let camera: ProgramSource? = id.map { personSource($0) } ?? (sources.ownerCameraOn ? .ownerCamera : nil)
             if let camera {
-                let f = min(max(fraction, 0.1), 0.5)
-                let w = programSize.width * f
-                let h = w * 9 / 16
-                let x = (corner == .topLeft || corner == .bottomLeft) ? margin : programSize.width - margin - w
-                let y = (corner == .topLeft || corner == .topRight) ? margin : programSize.height - margin - h
-                cells.append(ProgramCell(source: camera, rect: CGRect(x: x, y: y, width: w, height: h)))
+                cells.append(ProgramCell(source: camera, rect: cornerCameraRect(corner: corner, widthFraction: fraction)))
             }
             return cells
         case .everyone:

@@ -22,6 +22,14 @@ struct ShotTile: Equatable, Identifiable {
     /// 1 to 9; nil after the ninth tile (click only).
     let key: Int?
     let isLive: Bool
+    /// Share + camera with a camera on: whose face is in the corner (the preview names it, R32.3).
+    var cameraName: String? = nil
+
+    /// The corner and size of a Share + camera tile.
+    var cornerCamera: (corner: Corner, widthFraction: Double)? {
+        if case .shareAndCamera(_, let corner, let fraction) = shot { return (corner, fraction) }
+        return nil
+    }
 
     /// Share + camera keeps a corner, changed from the tile's right-click menu (R20.3).
     var hasCorner: Bool {
@@ -148,20 +156,25 @@ enum ShotTileRules {
         let liveSignature = signature(live)
         let liveID = shots.first { sameShot($0.shot, live) }?.id
             ?? shots.first { signature($0.shot) == liveSignature }?.id
-        return numbered(shots, liveID: liveID)
+        return numbered(shots, liveID: liveID, people: people)
     }
 
     /// R30.5: the three standing shots keep their keys whatever the grid order or who is in the meeting
     /// (1 Active speaker, 2 Everyone, 3 My stage); the rest take 4 to 9 in the order they sit.
     /// Exactly one tile is live: the program's shot, or its kept twin when R32.2 hid the shot it is on.
-    private static func numbered(_ shots: [(id: String, shot: Shot, label: String)], liveID: String?) -> [ShotTile] {
+    private static func numbered(_ shots: [(id: String, shot: Shot, label: String)], liveID: String?,
+                                 people: [PanelPerson]) -> [ShotTile] {
         var next = pinnedKeys.count + 1
         return shots.map { t in
             let key: Int?
             if let pinned = pinnedKeys[t.id] { key = pinned }
             else if next <= keyCount { key = next; next += 1 }
             else { key = nil }
-            return ShotTile(id: t.id, shot: t.shot, label: t.label, key: key, isLive: t.id == liveID)
+            var camera: String?
+            if case .shareAndCamera(let id, _, _) = t.shot, let id, let who = people.first(where: { $0.id == id }), who.cameraOn {
+                camera = who.name
+            }
+            return ShotTile(id: t.id, shot: t.shot, label: t.label, key: key, isLive: t.id == liveID, cameraName: camera)
         }
     }
 
@@ -176,6 +189,29 @@ enum ShotTileRules {
             return (a1 == b1 && a2 == b2) || (a1 == b2 && a2 == b1)
         }
         return a == b
+    }
+
+    // MARK: The corner camera in a Share + X tile (R32.3)
+
+    /// The corner camera's rectangle in a tile of `size` (top-left origin): the program's own rectangle, scaled.
+    static func cornerCamera(in size: CGSize, corner: Corner, widthFraction: Double) -> CGRect {
+        let r = DirectorRules.cornerCameraRect(corner: corner, widthFraction: widthFraction)
+        let k = size.width / DirectorRules.programSize.width
+        return CGRect(x: r.minX * k, y: r.minY * k, width: r.width * k, height: r.height * k)
+    }
+
+    /// The name label goes bottom-left unless the camera is on the left; then bottom-right.
+    static func labelOnLeading(corner: Corner?) -> Bool {
+        guard let corner else { return true }
+        return corner == .bottomRight || corner == .topRight
+    }
+
+    /// The widest the label may be so it never reaches under the corner camera (4 pt padding each side).
+    static func labelMaxWidth(tileWidth: CGFloat, widthFraction: Double?) -> CGFloat {
+        guard let widthFraction else { return tileWidth - 8 }
+        let f = CGFloat(min(max(widthFraction, 0.1), 0.5))
+        let cameraSpan = DirectorRules.margin / DirectorRules.programSize.width * tileWidth + tileWidth * f
+        return max(0, tileWidth - 8 - cameraSpan - 4)
     }
 
     // MARK: Someone starts sharing (R20.8)

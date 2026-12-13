@@ -28,12 +28,22 @@ func placeholder() -> NSImage {
 }
 
 /// A flat colour 16:9 stand-in for a tile's picture, a different hue per tile.
-func swatch(_ i: Int) -> CGImage {
+func swatch(_ i: Int, corner: (Corner, Double)? = nil) -> CGImage {
     let size = NSSize(width: 320, height: 180)
     let image = NSImage(size: size)
     image.lockFocus()
     NSColor(hue: CGFloat(i % 9) / 9, saturation: 0.25, brightness: 0.5, alpha: 1).setFill(); NSRect(origin: .zero, size: size).fill()
     NSColor(white: 1, alpha: 0.18).setFill(); NSRect(x: 40, y: 30, width: 150, height: 100).fill()
+    // A Share + camera tile: the corner camera at the program's own rectangle (R32.3), rounded and framed
+    // like ShotDrawing.framed, as a flat stand-in (never a real face).
+    if let (c, f) = corner {
+        let r = DirectorRules.cornerCameraRect(corner: c, widthFraction: f)
+        let k = size.width / DirectorRules.programSize.width
+        let box = NSRect(x: r.minX * k, y: size.height - r.maxY * k, width: r.width * k, height: r.height * k)
+        let path = NSBezierPath(roundedRect: box, xRadius: 14 * k, yRadius: 14 * k)
+        NSColor(hue: 0.08, saturation: 0.5, brightness: 0.8, alpha: 1).setFill(); path.fill()
+        NSColor(white: 1, alpha: 0.85).setStroke(); path.lineWidth = max(1, 3 * k); path.stroke()
+    }
     image.unlockFocus()
     return image.cgImage(forProposedRect: nil, context: nil, hints: nil)!
 }
@@ -56,7 +66,7 @@ func state(live: Shot, recording: Bool) -> RecordingPanelState {
 
 func store(_ st: RecordingPanelState) -> ShotPreviewStore {
     let previews = ShotPreviewStore()
-    for (i, t) in st.tiles.enumerated() { previews.box(for: t.id).image = swatch(i) }
+    for (i, t) in st.tiles.enumerated() { previews.box(for: t.id).image = swatch(i, corner: t.cornerCamera.map { ($0.corner, $0.widthFraction) }) }
     return previews
 }
 

@@ -612,7 +612,8 @@ struct ShotTileFace: View {
         }
         .frame(width: width, height: height)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(alignment: .bottomLeading) {
+        .overlay(alignment: tile.cornerCamera.map { ShotTileRules.labelOnLeading(corner: $0.corner) } ?? true ? .bottomLeading : .bottomTrailing) {
+            // R32.3: the label stays on the side away from the corner camera and never reaches under it.
             VStack(alignment: .leading, spacing: 0) {
                 Text(tile.label).font(.system(size: large ? 12 : 10, weight: .semibold)).lineLimit(1)
                 if let subtitle { Text(subtitle).font(.system(size: large ? 11 : 9)).lineLimit(1).opacity(0.8) }
@@ -620,7 +621,23 @@ struct ShotTileFace: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 6).padding(.vertical, 3)
             .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .frame(maxWidth: ShotTileRules.labelMaxWidth(tileWidth: width, widthFraction: tile.cornerCamera?.widthFraction),
+                   alignment: .leading)
             .padding(4)
+        }
+        .overlay(alignment: .topLeading) {
+            // R32.3: whose face is in the corner, on the camera itself (this preview only, never the recording).
+            if let camera = tile.cornerCamera, let name = tile.cameraName {
+                let r = ShotTileRules.cornerCamera(in: CGSize(width: width, height: height), corner: camera.corner,
+                                                   widthFraction: camera.widthFraction)
+                Text(name).font(.system(size: large ? 9 : 7, weight: .semibold)).lineLimit(1)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 3).padding(.vertical, 1)
+                    .frame(maxWidth: r.width - 4, alignment: .leading)
+                    .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 3, style: .continuous))
+                    .offset(x: r.minX + 2, y: r.maxY - (large ? 16 : 12))
+                    .allowsHitTesting(false)
+            }
         }
         .overlay(alignment: .topLeading) {
             if let key = tile.key {

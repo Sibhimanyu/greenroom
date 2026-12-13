@@ -309,4 +309,56 @@ final class ShotTileRulesTests: XCTestCase {
             }
         }
     }
+
+    // MARK: R32.3 the corner camera is visible in a Share + X tile
+
+    // Spec: studio-recording R32.3
+    func testTheCornerCameraSitsFullyInsideTheTileWithRoomForTheRoundedCorner() {
+        let tile = CGSize(width: 140, height: 79)
+        for corner in Corner.allCases {
+            let r = R.cornerCamera(in: tile, corner: corner, widthFraction: 0.25)
+            XCTAssertGreaterThanOrEqual(r.minX, 3, "clear of the tile's 8 pt rounded corner")
+            XCTAssertGreaterThanOrEqual(r.minY, 3)
+            XCTAssertLessThanOrEqual(r.maxX, tile.width - 3)
+            XCTAssertLessThanOrEqual(r.maxY, tile.height - 3)
+            XCTAssertEqual(r.width / r.height, 16.0 / 9.0, accuracy: 0.01)
+        }
+    }
+
+    // Spec: studio-recording R32.3: the tile draws the program's rectangle, scaled.
+    func testTheCornerCameraIsTheProgramsRectangleScaled() {
+        let program = DirectorRules.cornerCameraRect(corner: .topRight, widthFraction: 0.3)
+        let r = R.cornerCamera(in: CGSize(width: 192, height: 108), corner: .topRight, widthFraction: 0.3)
+        XCTAssertEqual(r.minX, program.minX * 0.1, accuracy: 0.001)
+        XCTAssertEqual(r.minY, program.minY * 0.1, accuracy: 0.001)
+        XCTAssertEqual(r.width, program.width * 0.1, accuracy: 0.001)
+    }
+
+    // Spec: studio-recording R32.3
+    func testTheNameLabelSitsOnTheSideAwayFromTheCornerCamera() {
+        XCTAssertEqual(R.labelOnLeading(corner: .bottomRight), true)
+        XCTAssertEqual(R.labelOnLeading(corner: .topRight), true)
+        XCTAssertEqual(R.labelOnLeading(corner: .bottomLeft), false)
+        XCTAssertEqual(R.labelOnLeading(corner: .topLeft), false)
+        XCTAssertEqual(R.labelOnLeading(corner: nil), true, "no corner camera: the usual place")
+    }
+
+    // Spec: studio-recording R32.3
+    func testTheLabelNeverReachesUnderTheCornerCamera() {
+        let w = R.labelMaxWidth(tileWidth: 140, widthFraction: 0.25)
+        let camera = R.cornerCamera(in: CGSize(width: 140, height: 79), corner: .bottomRight, widthFraction: 0.25)
+        XCTAssertLessThanOrEqual(4 + w, camera.minX)
+        XCTAssertEqual(R.labelMaxWidth(tileWidth: 140, widthFraction: nil), 132)
+    }
+
+    // Spec: studio-recording R32.3
+    func testAShareTileKnowsWhoseFaceIsInTheCorner() {
+        let t = tiles(sharer: .some(10))
+        XCTAssertEqual(t.first { $0.id == "share-10" }?.cameraName, "Ana")
+        XCTAssertEqual(t.first { $0.id == "share-11" }?.cameraName, "Ben")
+        XCTAssertNil(t.first { $0.id == "everyone" }?.cameraName)
+        let off = PanelPerson(id: 10, name: "Ana", cameraOn: false)
+        XCTAssertNil(tiles(others: [off, ben], sharer: .some(10)).first { $0.id == "share-10" }?.cameraName,
+                     "camera off: it is the share alone")
+    }
 }

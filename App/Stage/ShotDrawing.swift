@@ -43,7 +43,8 @@ final class ShotDrawing {
         let canvas = CGRect(origin: .zero, size: outputSize)
         var out = CIImage(color: CIColor(red: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue,
                                          colorSpace: sRGB)!).cropped(to: canvas)
-        for cell in DirectorRules.layout(for: shot, sources: snap.sources) {
+        let isShareShot: Bool = { if case .shareAndCamera = shot { return true } else { return false } }()
+        for (index, cell) in DirectorRules.layout(for: shot, sources: snap.sources).enumerated() {
             // The layout is top-left origin, Core Image bottom-left.
             let rect = CGRect(x: cell.rect.minX * scale, y: outputSize.height - cell.rect.maxY * scale,
                               width: cell.rect.width * scale, height: cell.rect.height * scale)
@@ -55,7 +56,12 @@ final class ShotDrawing {
                 drawn = card(name: name(of: cell.source, snap), size: rect.size)
                     .transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
             }
-            out = drawn.composited(over: out)
+            // R32.3: the corner camera is a rounded, thinly framed picture, so it reads apart from the share.
+            if isShareShot, index > 0 {
+                out = Self.framed(drawn, in: rect, scale: scale).composited(over: out)
+            } else {
+                out = drawn.composited(over: out)
+            }
         }
         return out.cropped(to: canvas)
     }
@@ -90,6 +96,32 @@ final class ShotDrawing {
         case .ownerScreen: return "No screen"
         case .stage: return ""
         }
+    }
+
+    /// `image` clipped to a rounded rectangle at `rect` with a thin light border (R32.3), sized for `scale`.
+    private static func framed(_ image: CIImage, in rect: CGRect, scale: CGFloat) -> CIImage {
+        let radius = max(2, 14 * scale)
+        let line = max(1, 3 * scale)
+        let width = max(Int(rect.width.rounded(.up)), 1), height = max(Int(rect.height.rounded(.up)), 1)
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        func layer(draw: (CGContext, CGRect) -> Void) -> CIImage? {
+            guard let cg = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            draw(cg, CGRect(x: 0, y: 0, width: width, height: height))
+            return cg.makeImage().map { CIImage(cgImage: $0).transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY)) }
+        }
+        let mask = layer { cg, box in
+            cg.setFillColor(CGColor(gray: 1, alpha: 1))
+            cg.addPath(CGPath(roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil)); cg.fillPath()
+        }
+        let border = layer { cg, box in
+            cg.setStrokeColor(CGColor(gray: 1, alpha: 0.85)); cg.setLineWidth(line)
+            cg.addPath(CGPath(roundedRect: box.insetBy(dx: line / 2, dy: line / 2), cornerWidth: radius, cornerHeight: radius,
+                              transform: nil)); cg.strokePath()
+        }
+        guard let mask, let border else { return image }
+        let clipped = image.applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: mask])
+        return border.composited(over: clipped)
     }
 
     /// Aspect-fit `image` inside `rect`, centred, clipped to it.

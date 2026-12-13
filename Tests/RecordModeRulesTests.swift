@@ -26,11 +26,11 @@ final class RecordModeRulesTests: XCTestCase {
     // Spec: studio-recording R36.3
     func testOverlaysAreHiddenInARecordTakeOnly() {
         var saved = OverlaySettings()
-        saved.chatStyle = .window
+        saved.chatOn = true
         saved.reactionsChosen = true
         XCTAssertTrue(RecordModeRules.overlays(saved, recordMode: true).isOff)
         XCTAssertEqual(RecordModeRules.overlays(saved, recordMode: false), saved)
-        XCTAssertEqual(RecordModeRules.overlays(saved, recordMode: true).chatCorner, saved.chatCorner, "the saved choices are kept for meetings")
+        XCTAssertEqual(RecordModeRules.overlays(saved, recordMode: true).approveFirst, saved.approveFirst, "the saved choices are kept for meetings")
     }
 
     // Spec: studio-recording R36.3

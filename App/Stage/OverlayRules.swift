@@ -3,7 +3,7 @@
 //  Greenroom
 //
 //  The pure parts of the chat and reactions overlays on the recording (docs/specs/studio-recording.md,
-//  R21): the saved settings, which chat messages may appear at all, the chat window's list, the
+//  R21): the saved settings, which chat messages may appear at all, the
 //  comment column of R44 (comments and reactions as rows that slide in at the bottom, fade as they
 //  rise and leave after their hold), a pure function of (events with arrival times, now), and the
 //  sizes in the 1920x1080 frame. Foundation and CoreGraphics only; the tests compile this file as it
@@ -16,50 +16,48 @@
 import CoreGraphics
 import Foundation
 
-/// R21.1: how the chat shows on the recording.
-enum ChatOverlayStyle: String, Codable, Equatable, CaseIterable {
-    case off
-    /// A glass-like panel in a corner listing the latest messages.
-    case window
-    /// Each new message rises as a bubble, holds, fades and drifts up.
-    case liveComments
-
-    /// The gear popover's words.
-    var title: String {
-        switch self {
-        case .off: return "Off"
-        case .window: return "Chat window"
-        case .liveComments: return "Live comments"
-        }
-    }
-}
-
-/// R21.1, R21.3: the choices, as saved (`SavedSettings.overlayChatStyle`, `overlayChatCorner`,
-/// `overlayReactions`).
+/// R21.1, R44.6: the choices, as saved (`SavedSettings.overlayChatStyle`, `overlayReactions`). Chat and reactions are two
+/// plain, independent switches; the chat is always the comment column, bottom-left of its box (or of the picture).
 struct OverlaySettings: Equatable {
-    var chatStyle: ChatOverlayStyle = .off
-    /// The corner or side the chat sits in (both styles).
-    var chatCorner: Corner = .bottomLeft
-    /// What the owner chose for reactions; nil until they choose, which means "on when the chat is on".
+    /// R44.6: "Chat on the recording". The saved key is still `overlayChatStyle` ("off", "window", "liveComments"):
+    /// `migratedChatOn` reads it.
+    var chatOn = false
+    /// What the owner chose for reactions; nil means never chosen, which is off.
     var reactionsChosen: Bool?
-    /// R22.1: each qualifying message waits for the owner's Show. On by default (it matters only while a
-    /// chat overlay is on).
+    /// R22.1: each qualifying message waits for the owner's Show. On by default (it matters only while the chat is on).
     var approveFirst = true
     /// R22.4: messages with a word from the built-in list or `ownerWords` are held back. On by default.
     var filterOn = true
     /// R22.4: the owner's own words, tidied (`ChatModerationRules.tidy`).
     var ownerWords: [String] = []
 
-    /// R21.3: on/off, default on when the chat overlay is on. With the chat off and nothing chosen it is
-    /// off, so a host who never opens the panel gets today's recording (R12.2).
-    var reactionsOn: Bool { reactionsChosen ?? (chatStyle != .off) }
+    /// R44.6: on or off by itself; reactions show as rows even with the chat Off. Never chosen is off, so a host
+    /// who never opens the panel gets today's recording (R12.2).
+    var reactionsOn: Bool { reactionsChosen ?? false }
 
     /// Nothing to draw, whatever arrives.
-    var isOff: Bool { chatStyle == .off && !reactionsOn }
+    var isOff: Bool { !chatOn && !reactionsOn }
+
+    /// R44.6: the saved chat style as it loads. There is no style choice any more: "off" (or nothing) is off, and both
+    /// "liveComments" and the old "window" are on (a Window user gets the comment column).
+    static func migratedChatOn(savedStyle: String?) -> Bool {
+        guard let savedStyle else { return false }
+        return savedStyle != "off"
+    }
+
+    /// R44.6: the saved reactions value as it loads. Until now an unchosen value followed the chat (on when the chat
+    /// was on), so a nil with the chat on becomes on: nobody loses the reactions they were seeing. An explicit
+    /// choice always wins.
+    static func migratedReactions(saved: Bool?, chatOn: Bool) -> Bool? {
+        saved ?? (chatOn ? true : nil)
+    }
+
+    /// What is written back to the saved key (`overlayChatStyle`), kept in the old vocabulary so an older build still reads it.
+    var savedChatStyle: String { chatOn ? "liveComments" : "off" }
 
     /// R21.6: what the layer timeline notes at each change, so the editor can show or redo it.
     var timelineFields: [String: String] {
-        ["chat": chatStyle.rawValue, "corner": chatCorner.rawValue, "reactions": reactionsOn ? "on" : "off"]
+        ["chat": chatOn ? "on" : "off", "reactions": reactionsOn ? "on" : "off"]
     }
 }
 
@@ -70,7 +68,7 @@ struct OverlayMessage: Equatable {
     let text: String
     /// When it went on the recording: the time it arrived, or the time the owner pressed Show (R22.1).
     let arrival: TimeInterval
-    /// R22.3: when the owner pressed Hide. A bubble fades out over `hideFade`; the window drops the line.
+    /// R22.3: when the owner pressed Hide. A row fades out over `hideFade`.
     var hiddenAt: TimeInterval?
 }
 
@@ -102,7 +100,7 @@ enum OverlayIndicator {
 
     /// nil when nothing is on the recording.
     static func line(settings: OverlaySettings, waiting: Int) -> Line? {
-        let chat = settings.chatStyle != .off
+        let chat = settings.chatOn
         let reactions = settings.reactionsOn
         guard chat || reactions else { return nil }
         var text = chat && reactions ? "Chat and reactions on the recording"
@@ -129,19 +127,6 @@ enum OverlayRules {
         guard !flat.isEmpty else { return nil }
         guard flat.count > maxCharacters else { return flat }
         return String(flat.prefix(maxCharacters - 1)) + "\u{2026}"
-    }
-
-    // MARK: The chat window (R21.1)
-
-    static let windowLines = 6
-    /// A line older than this leaves the window, so a quiet chat does not sit on the recording for ever
-    /// (and a default-off-by-silence recording goes back to passing the Stage through).
-    static let windowIdle: TimeInterval = 60
-
-    /// The lines to list, oldest first so the newest is at the bottom: the latest six not yet idle.
-    static func windowList(_ messages: [OverlayMessage], now: TimeInterval) -> [OverlayMessage] {
-        let live = messages.filter { $0.arrival <= now && now - $0.arrival < windowIdle && ($0.hiddenAt ?? .infinity) > now }
-        return Array(live.sorted { $0.arrival < $1.arrival }.suffix(windowLines))
     }
 
     // MARK: The comment column (R44)
@@ -253,16 +238,9 @@ enum OverlayRules {
         return 1 - (1 - x) * (1 - x)
     }
 
-    /// R44.3: reactions join the comments in one column with Live comments; with the Chat window, or when a
-    /// shot design has its own Reactions box, they have a column of their own.
-    static func reactionsJoinComments(chat: ChatOverlayStyle, designHasReactionsBox: Bool) -> Bool {
-        chat == .liveComments && !designHasReactionsBox
-    }
-
-    /// A reaction column of its own takes the bottom-right; with the chat in that corner, the bottom-left.
-    static func reactionCorner(chat: ChatOverlayStyle, chatCorner: Corner) -> Corner {
-        chat != .off && chatCorner == .bottomRight ? .bottomLeft : .bottomRight
-    }
+    /// R44.3, R44.6: reactions join the comments in one column (a column of reactions only with the chat Off); a shot
+    /// design with its own Reactions box (R33) gives them a column of their own in that box.
+    static func reactionsJoinComments(designHasReactionsBox: Bool) -> Bool { !designHasReactionsBox }
 
     // MARK: The avatar (R44.1)
 
@@ -291,8 +269,7 @@ enum OverlayRules {
     /// untouched (R12.2) while the overlays are on but quiet.
     static func hasContent(_ frame: OverlayFrame) -> Bool {
         let s = frame.settings
-        if s.chatStyle == .window, !windowList(frame.messages, now: frame.now).isEmpty { return true }
-        let comments = s.chatStyle == .liveComments ? frame.messages : []
+        let comments = s.chatOn ? frame.messages : []
         let reactions = s.reactionsOn ? frame.reactions : []
         if !feed(messages: comments, reactions: reactions, now: frame.now).isEmpty { return true }
         return false
@@ -302,14 +279,11 @@ enum OverlayRules {
 
     enum Metrics {
         static let margin: CGFloat = 48
+        /// The dark plate of a name chip (`ShotDrawing`).
+        static let plateAlpha: CGFloat = 0.7
         /// The words: at least 28 px tall in the frame, so they read from a phone-size playback.
         static let textSize: CGFloat = 28
         static let nameSize: CGFloat = 28
-        static let windowWidth: CGFloat = 620
-        static let plateRadius: CGFloat = 20
-        static let plateAlpha: CGFloat = 0.7
-        static let padding: CGFloat = 20
-        static let lineGap: CGFloat = 14
         // The comment column (R44): a soft, translucent bubble with a round avatar to its left.
         static let rowBubbleMaxWidth: CGFloat = 640
         static let rowBubbleRadius: CGFloat = 34

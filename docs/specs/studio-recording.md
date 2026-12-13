@@ -230,7 +230,7 @@ Replaces the R14.2 layout (six labelled buttons plus a choices row). R14.1, R14.
 
 The program (R12) gets layers on top of whatever shot is live, like a streaming studio.
 
-- R21.1. **Chat overlay**, choice in the panel's gear: Off (default), **Chat window** (a glass
+- R21.1. **Chat overlay**, choice in the panel's gear: Off (default), **Chat window** (gone, R44.6; a glass
   panel in a corner listing the latest messages, name and text, newest at the bottom, at most 6
   lines), or **Live comments** (each new message rises from the bottom-left as a bubble, holds 6 s,
   fades and drifts up; at most 4 on screen; **superseded by R44.1, R44.2**: a comment column). Corner/side choosable for both.
@@ -616,7 +616,7 @@ Settings > Studio sets how each meeting's recording STARTS; everything stays cha
   starting shot; Starting shot tiles; switches Start recording with the meeting (`autoRecordOnStart`, still reset off at
   every launch, R23.9) and Chat and reactions on the recording (`RecordLiteRules.settingChatAndReactions`); Saved in; "More studio settings..." opens Settings > Studio. "Keep the last few
   minutes clippable" is only in Settings > Devices > Recording.
-- R24.8. One switch for chat and reactions: on keeps an existing chat choice (else Chat window) and shows reactions; off
+- R24.8. (Superseded by R44.6: two switches.) One switch for chat and reactions: on keeps an existing chat choice (else Chat window) and shows reactions; off
   hides both and leaves position and moderation as they were.
 - R24.10. Links in Home pop-outs and the Studio panel ("Show in Finder", "More ... settings...", "Edit layouts...", "Show
   all", Share's setup links) use `Brand.link`: #2F6118 on light, the app accent #5FA83C on dark, never the lime fill
@@ -1072,7 +1072,7 @@ stays; only where and how it is set changes. Pure: `StudioPageRules` (`CameraCar
 - R38.4. **On the recording.** One card, two rows: "Chat and reactions" (segmented Off / Comments / Window, with a "Moderate..." link
   that opens a small sheet: approve first, filter words, the words; the link folds away with Off) and "Start recording
   with the meeting" with "Turns off each time Greenroom opens." Reactions follow the chat choice: Off hides both, Comments and Window show both
-  (R24.8's one switch, now the segments). The chat's corner is set in the editor, on the Chat box.
+  (R24.8's one switch, now the segments; **superseded by R44.6**: two independent switches). The chat's corner is set in the editor, on the Chat box.
 - R38.5. **The editor gains the camera look.** Selecting a main-camera box shows its shape (Rectangle, Rounded, Circle, Cutout), background, removal and
   mirror, the saved camera look of R18.10 (one setting for every look, applied to the recording per R29). The old
   "Your camera in the recording" group is gone from the page.
@@ -1237,7 +1237,7 @@ the floating reactions of R21.3, and R25.6's "floating". Pure: `OverlayRules.fee
   an ellipsis. The bubble hugs its text up to 640 px. The avatar is a circle with the sender's initials (first letters of the first and last words,
   "?" for none) on a colour from an 8-colour mid-tone palette chosen stably from the name (`avatarColourIndex`, not `hashValue`); no photos.
   Sizes are in the 1920x1080 frame and scale with the box or picture (avatar 80, text 28). Newest at the bottom; a top corner mirrors the column
-  (newest at the top, older rows pushed down). Window style still lists its lines in its plate (R44.4).
+  (the column is always bottom-left, R44.6). 
 - R44.2. **Motion** (`OverlayRules.feed(messages:reactions:now:maxRows:)`, a pure function of the events with arrival times and now). A new
   row slides in from just below the column and fades in over 0.35 s (ease-out), pushing every older row up by one row over the same time. A row's
   opacity falls with its place in the column, `1 - (slot / rows)^1.4` (rows up from the bottom: 1, 0.89, 0.72, 0.51, 0.27 for five rows, 0 at the
@@ -1248,13 +1248,24 @@ the floating reactions of R21.3, and R25.6's "floating". Pure: `OverlayRules.fee
   place) and the sender's name in bold with "reacted" below. The same reaction from several people within 1.5 s of the first becomes one row:
   "Ana and 2 others" over "reacted ×3". A reaction row holds 4 s (a burst clears itself), then fades 0.8 s; it ages and fades with the same rule
   as a comment. With **Live comments** they share one column with the comments, in arrival order.
-- R44.4. **Chat window** keeps its plate (latest 6 lines, 60 s idle, R21.1); only its reactions change: they are rows in a column of their own in
-  the reactions corner (bottom right; bottom left when the window sits bottom right, as before). A shot design with a Reactions box (R33) also keeps
-  its own column in that box (`reactionsJoinComments`); with Off chat and reactions chosen, the column is reactions only.
+- R44.4. **No Chat window.** The Chat window style is gone (see R44.6): the chat is always the comment column. A shot design with a Reactions
+  box (R33) still gives reactions a column of their own in that box (`reactionsJoinComments`).
 - R44.5. **Moderation is unchanged** (R22): approve-first, Hide (the row fades in 0.3 s; one hidden the moment it arrives never shows), the word
   filter; the column draws only what `ChatModeration.overlayMessages` allows.
-- R44.6. **The Home sample** (`OverlayDemoRules`, 24 s loop): Ana Ruiz, Sam Okoye, Priya Nair; six messages at 1, 3, 5.5, 9, 12.5 and 16 s; reactions
-  clap at 4.5 s, three hearts at 7.5 to 8.1 s (one row, "x3"), laugh at 14.5 s, clap at 19 s; every row finishes inside the period.
+- R44.6. **Two plain switches, nothing else to choose (owner, 2026-12-13: "the only thing the user can change in a scene is the layout").**
+  Chat has no style (Off / Comments / Window dropped) and no corner: it is the comment column, bottom-left of the Chat box (or of the picture).
+  "Chat on the recording" and "Reactions on the recording" are two independent switches (`OverlaySettings.chatOn`, `reactionsChosen`; a never-chosen
+  reactions value is off). They live in Home's Scenes pop-out and in Settings > Scenes > Recording, under "Start recording with the meeting";
+  the panel's gear and chips use the same two. Reactions show as rows even with the chat off (the column then holds only reactions). "Moderate..."
+  is a small link under the Chat switch in Settings > Scenes > Recording (the moderation sheet is unchanged) and folds away with the chat off.
+  The scene editor's inspector has no chat style, no reactions row and no "Messages sit" corner; a Chat or Reactions box says one line
+  (`StudioPageWords.overlayBoxNote`). **Migration** (`OverlaySettings.migratedChatOn`, `migratedReactions`): saved chat style "off" or nothing is off,
+  "liveComments" and the old "window" are on (a Window user gets the column); a never-chosen reactions value that used to follow the chat becomes on
+  when the chat was on; an explicit reactions choice wins; the saved key stays `overlayChatStyle` ("off" / "liveComments"); `overlayChatCorner` is
+  dropped. Tests: `OverlayRulesTests`, `StudioStartRulesTests`, `StudioPageRulesTests`.
+- R44.7. **The Home sample** (`OverlayDemoRules`, 24 s loop) draws exactly what is switched on (chat only, reactions only, both): Ana Ruiz, Sam Okoye,
+  Priya Nair; six messages at 1, 3, 5.5, 9, 12.5 and 16 s; reactions clap at 4.5 s, three hearts at 7.5 to 8.1 s (one row, "x3"), laugh at 14.5 s, clap
+  at 19 s; every row finishes inside the period.
 - Status: see P36. Render `scripts/render/overlays.sh` (`.context/chat-bubbles.png`).
 
 ## Phases
@@ -1277,7 +1288,7 @@ the floating reactions of R21.3, and R25.6's "floating". Pure: `OverlayRules.fee
 | P18 | Arrange my windows switch on the Workspace pop-out; "workspace" replaces "layout" in every user-visible string. R26 | built 2026-12-13, check.sh green; renders `.context/dock/` (workspace-panel-*); not tried live. Pure: `WorkspaceSwitchRules`; view `WorkspacePopout` (HomeLayoutPanel is its coordinator adapter) |
 | P16 | Settings > Studio, the lite Recording pop-out, links without lime. R24 | built 2026-12-13, check.sh green; renders `.context/dock/`; not tried live. Pure: `StudioStartRules` (`StartingShot`, `StudioSettingsRules`, `RecordLiteRules`). Switchers capped at their offered width (R24.9, `SegmentedMath.rowWidth`) |
 | P17 | Camera pop-out is a switch and sources; "Who sees my camera" removed; the look moves to Settings > Studio. R18.10 | built 2026-12-13, check.sh green; renders `.context/dock/` (camera-panel-*, studio-look-*); not tried live |
-| P36 | Chat and reactions as a live-stream comment column: avatar and bubble rows, slide in, fade as they rise, reactions as rows. R44 | built 2026-12-13, check.sh green; render `.context/chat-bubbles.png` (`scripts/render/overlays.sh`, sample data); **not tried live** (real Zoom reaction cadence, frame cost of the row pictures). Pure: `OverlayRules.feed`; drawing `OverlayDrawing.column`/`drawRow` |
+| P36 | Chat and reactions as a live-stream comment column: avatar and bubble rows, slide in, fade as they rise, reactions as rows. R44 | built 2026-12-13, check.sh green; renders `.context/chat-bubbles.png` (`scripts/render/overlays.sh`) and `.context/chat-bubbles-settings.png` (`studio-page.sh`), sample data; **not tried live** (real Zoom reaction cadence, frame cost of the row pictures). Pure: `OverlayRules.feed`; drawing `OverlayDrawing.column`/`drawRow` |
 | P35 | The studio is called Scenes; polish from the renders. R43 | built 2026-12-13, check.sh green; renders `.context/scenes-page.png`, `.context/devices-page.png`; words and layout only, **not tried live** |
 | P24 | The panel is called Studio (now Scenes, R43). R31 | built 2026-12-13, check.sh green; words only (labels, titles, help, tests, codemaps, render scripts) |
 | P22 | State audit fixes. R30 | built 2026-12-13, check.sh green; **not tried live** (Zoom's real video stop on camera Off, the shared-window-closed watch, side-panel keys). Pure: `StateAuditRules.swift` (`ShareStopRules`, `ShareEndRules`, `SharedWindowRules`, `ShotsShortcutRules`), `StopVideoRules.requestToMatch`/`joinAction`, `OverlayIndicator`, `RecordingPanelRules.panelKey`/`floatingHeight`, `MicPanelRules.recordingSection` |

@@ -76,8 +76,7 @@ struct RecordingPanelActions {
     var setVisible: (Set<String>) -> Void = { _ in }
     var setFades: (Bool) -> Void = { _ in }
     /// R21.1, R21.3: the overlay choices.
-    var setChatStyle: (ChatOverlayStyle) -> Void = { _ in }
-    var setChatCorner: (Corner) -> Void = { _ in }
+    var setChat: (Bool) -> Void = { _ in }
     var setReactions: (Bool) -> Void = { _ in }
     /// R22: moderating the chat overlay. Show, Skip, Show all, Hide, Show anyway, and the gear's switches.
     var chatShow: (String) -> Void = { _ in }
@@ -660,7 +659,7 @@ struct RecordingPanelView: View {
     /// How many rows the section lists before it says "and N more" (more fit in the wide window).
     private var waitingCap: Int { wide ? 8 : 3 }
     private var shownCap: Int { wide ? 6 : 2 }
-    private var overlaysOff: Bool { s.overlays.chatStyle == .off && !s.overlays.reactionsOn }
+    private var overlaysOff: Bool { !s.overlays.chatOn && !s.overlays.reactionsOn }
 
     /// R36.3: the chat and reactions section is a meeting thing.
     private var showsOnRecording: Bool { RecordModeRules.showsOnTheRecording(recordMode: s.recordMode) }
@@ -712,7 +711,7 @@ struct RecordingPanelView: View {
             if overlaysOff {
                 Text("Nothing is added to the recording").font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
-            if s.overlays.chatStyle != .off { queue }
+            if s.overlays.chatOn { queue }
         }
     }
 
@@ -737,28 +736,9 @@ struct RecordingPanelView: View {
             .background(PointerCursor())
     }
 
-    private var chatChipTitle: String {
-        switch s.overlays.chatStyle {
-        case .off: return "Chat: Off"
-        case .window: return "Chat: Window"
-        case .liveComments: return "Chat: Live comments"
-        }
-    }
-
+    /// R44.6: Chat and Reactions are two plain chips.
     private var chatChip: some View {
-        Menu {
-            ForEach(ChatOverlayStyle.allCases, id: \.self) { style in
-                Button { model.actions.setChatStyle(style) } label: {
-                    if s.overlays.chatStyle == style { Label(style.title, systemImage: "checkmark") } else { Text(style.title) }
-                }
-            }
-        } label: {
-            chipFace(chatChipTitle, on: s.overlays.chatStyle != .off, menu: true)
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .help("Show the meeting's chat on the recording")
-        .accessibilityLabel("Chat on the recording")
-        .accessibilityValue(s.overlays.chatStyle.title)
+        chip("Chat", on: s.overlays.chatOn, help: R.overlayCaption) { model.actions.setChat(!s.overlays.chatOn) }
     }
 
     /// The waiting queue: messages slide in at the bottom, each with Show and Skip; shown ones carry Hide.
@@ -925,19 +905,9 @@ extension RecordingPanelView {
     /// R21.1, R21.3: chat and reactions on the recording. The corner folds away with the chat Off.
     fileprivate var overlayChoices: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Chat on the recording").font(.system(size: 13))
-            // The house switcher, filling the popover's width: the native segmented Picker gave every segment the
-            // widest label's width (3 x "Live comments") and ran past both edges of the 300 pt popover (R24.9).
-            GreenroomSegmented("Chat on the recording", selection: Binding(get: { s.overlays.chatStyle }, set: { model.actions.setChatStyle($0) }),
-                               options: ChatOverlayStyle.allCases) { Text($0.title).font(.system(size: 11)) }
-                .fullWidth()
-            Collapsible(hidden: s.overlays.chatStyle == .off) {
-                Picker("Chat corner", selection: Binding(get: { s.overlays.chatCorner }, set: { model.actions.setChatCorner($0) })) {
-                    ForEach(Corner.allCases, id: \.self) { Text(RecordingPanelRules.cornerName($0)).tag($0) }
-                }
-                .pickerStyle(.menu)
-                .font(.system(size: 13))
-            }
+            HomeTileToggleRow(title: "Chat on the recording",
+                              isOn: Binding(get: { s.overlays.chatOn }, set: { model.actions.setChat($0) }),
+                              help: RecordingPanelRules.overlayCaption)
             HomeTileToggleRow(title: "Reactions on the recording",
                               isOn: Binding(get: { s.overlays.reactionsOn }, set: { model.actions.setReactions($0) }),
                               help: RecordingPanelRules.overlayCaption)
@@ -1023,7 +993,7 @@ extension RecordingPanelView {
 
     /// R22.1, R22.4: in the gear, under the chat choice; they fold away with the chat Off.
     fileprivate var moderationChoices: some View {
-        Collapsible(hidden: s.overlays.chatStyle == .off) {
+        Collapsible(hidden: !s.overlays.chatOn) {
             VStack(alignment: .leading, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     HomeTileToggleRow(title: "Approve before showing",

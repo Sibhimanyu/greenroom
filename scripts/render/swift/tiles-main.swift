@@ -170,7 +170,8 @@ struct RecordLitePanel: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 HomeTileToggleRow(title: "Start recording with the meeting", isOn: .constant(autoRecord))
-                HomeTileToggleRow(title: "Chat and reactions on the recording", isOn: .constant(chat))
+                HomeTileToggleRow(title: "Chat on the recording", isOn: .constant(chat))
+                HomeTileToggleRow(title: "Reactions on the recording", isOn: .constant(chat))
             }
             if RecordLiteRules.showsCameraLookLink(sharing: sharing) {
                 HStack(spacing: 8) {

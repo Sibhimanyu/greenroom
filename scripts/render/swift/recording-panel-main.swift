@@ -137,7 +137,7 @@ func saveFloating(_ st: RecordingPanelState, dark: Bool, height: CGFloat? = nil,
 
 func withChat(_ st: RecordingPanelState, waiting: Int = 2, shown: Bool = true) -> RecordingPanelState {
     var st = st
-    st.overlays = OverlaySettings(chatStyle: .liveComments, chatCorner: .bottomLeft, reactionsChosen: true, approveFirst: true,
+    st.overlays = OverlaySettings(chatOn: true, reactionsChosen: true, approveFirst: true,
                                   filterOn: true, ownerWords: ["spoiler"])
     let rows = [ChatRow(id: "w2", sender: "Dara Quinn", text: "Can you zoom into the diagram?"),
                 ChatRow(id: "w1", sender: "Ana Ruiz", text: "Loved the demo! Can you show the pricing page again?")]
@@ -198,4 +198,4 @@ func saveGear(_ overlays: OverlaySettings, dark: Bool, _ name: String) {
     let probe = NSHostingView(rootView: content)
     render(content, size: NSSize(width: 300, height: ceil(probe.fittingSize.height)), dark: dark, name)
 }
-saveGear(OverlaySettings(chatStyle: .window, chatCorner: .topRight, reactionsChosen: nil, approveFirst: true, filterOn: true, ownerWords: ["spoiler", "plot twist"]), dark: true, "gear-popover-dark")
+saveGear(OverlaySettings(chatOn: true, reactionsChosen: nil, approveFirst: true, filterOn: true, ownerWords: ["spoiler", "plot twist"]), dark: true, "gear-popover-dark")

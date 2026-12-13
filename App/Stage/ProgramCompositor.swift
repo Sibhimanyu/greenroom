@@ -464,7 +464,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         return DirectorSources(people: ids, ownerCameraOn: ownerCameraOn, ownerScreenOn: ownerScreenOn,
                                shareOn: now - shareSeen < Self.staleAfter && share != nil,
                                speaker: dwell.shown, recent: recentSpeakers, sharer: sharer,
-                               chatOn: overlaySettings.chatStyle != .off, reactionsOn: overlaySettings.reactionsOn,
+                               chatOn: overlaySettings.chatOn, reactionsOn: overlaySettings.reactionsOn,
                                camera2On: freshCamera2(now: now) != nil)
     }
 }

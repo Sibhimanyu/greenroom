@@ -62,12 +62,11 @@ final class OverlayDrawing {
         func maxRows(for region: CGRect?) -> Int {
             OverlayRules.maxRows(boxHeight: (region?.height ?? DirectorRules.programSize.height - 2 * OverlayRules.Metrics.margin))
         }
-        /// R44: the column of comment rows, newest at the bottom (a top corner mirrors it: newest at the top), each row
+        /// R44: the column of comment rows, newest at the bottom-left, each row
         /// at its fractional slot between the heights of the rows around it, faded by `opacity`.
-        func column(_ rows: [OverlayRules.Row], corner: Corner, region: CGRect?, over base: CIImage) -> CIImage {
+        func column(_ rows: [OverlayRules.Row], region: CGRect?, over base: CIImage) -> CIImage {
             guard !rows.isEmpty else { return base }
             let gap = OverlayRules.Metrics.rowGap * scale
-            let fromBottom = corner == .bottomLeft || corner == .bottomRight
             let items: [(row: OverlayRules.Row, image: CIImage)] = rows.reversed().map { row in
                 let key = "row|\(row.id)|\(row.count)|\(scale)"
                 used.insert(key)
@@ -85,34 +84,21 @@ final class OverlayDrawing {
                     let lo = min(Int(s.rounded(.down)), items.count - 1)
                     offset = pos[lo] + (pos[lo + 1] - pos[lo]) * (s - CGFloat(lo))
                 }
-                result = place(item.image, corner: corner, in: region, y: fromBottom ? offset : -offset, opacity: item.row.opacity).composited(over: result)
+                result = place(item.image, corner: .bottomLeft, in: region, y: offset, opacity: item.row.opacity).composited(over: result)
             }
             return result
         }
 
-        switch settings.chatStyle {
-        case .off:
-            break
-        case .window:
-            let lines = OverlayRules.windowList(frame.messages, now: frame.now)
-            if !lines.isEmpty {
-                let key = "w|" + lines.map(\.id).joined(separator: ",") + "|\(scale)"
-                used.insert(key)
-                let image = cachedOverlay(key) { Self.drawWindow(lines, scale: scale) }
-                out = place(image, corner: settings.chatCorner, in: regions.chat).composited(over: out)
-            }
-        case .liveComments:
-            let joined = OverlayRules.reactionsJoinComments(chat: .liveComments, designHasReactionsBox: regions.reactions != nil)
-            let rows = OverlayRules.feed(messages: frame.messages, reactions: joined && settings.reactionsOn ? frame.reactions : [],
-                                         now: frame.now, maxRows: maxRows(for: regions.chat))
-            out = column(rows, corner: settings.chatCorner, region: regions.chat, over: out)
-        }
-
-        // R44.3, R44.4: reactions in a column of their own, for the Chat window and for a design with a Reactions box.
-        // The rows age and fade exactly like comments.
-        if settings.reactionsOn, !OverlayRules.reactionsJoinComments(chat: settings.chatStyle, designHasReactionsBox: regions.reactions != nil) {
-            let rows = OverlayRules.feed(messages: [], reactions: frame.reactions, now: frame.now, maxRows: maxRows(for: regions.reactions))
-            out = column(rows, corner: OverlayRules.reactionCorner(chat: settings.chatStyle, chatCorner: settings.chatCorner),
+        // R44.6: one column, bottom-left of the Chat box (or of the picture): the comments when the chat is on, and the
+        // reactions with them (a column of reactions only with the chat off). A design with its own Reactions box
+        // (R33) draws the reactions in a column of their own there.
+        let joined = OverlayRules.reactionsJoinComments(designHasReactionsBox: regions.reactions != nil)
+        let comments = settings.chatOn ? frame.messages : []
+        let withComments = joined && settings.reactionsOn ? frame.reactions : []
+        out = column(OverlayRules.feed(messages: comments, reactions: withComments, now: frame.now, maxRows: maxRows(for: regions.chat)),
+                     region: regions.chat, over: out)
+        if settings.reactionsOn, !joined {
+            out = column(OverlayRules.feed(messages: [], reactions: frame.reactions, now: frame.now, maxRows: maxRows(for: regions.reactions)),
                          region: regions.reactions, over: out)
         }
 
@@ -135,26 +121,6 @@ final class OverlayDrawing {
         NSFont.systemFont(ofSize: size * scale, weight: weight)
     }
 
-    private static func line(name: String, text: String, scale: CGFloat) -> NSAttributedString {
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.lineBreakMode = .byWordWrapping
-        let out = NSMutableAttributedString(string: name + "  ", attributes: [
-            .font: font(OverlayRules.Metrics.nameSize, .semibold, scale: scale), .foregroundColor: NSColor.white, .paragraphStyle: paragraph])
-        out.append(NSAttributedString(string: text, attributes: [
-            .font: font(OverlayRules.Metrics.textSize, .regular, scale: scale), .foregroundColor: NSColor.white, .paragraphStyle: paragraph]))
-        return out
-    }
-
-    private static let maxLines: CGFloat = 4
-
-    /// The height `text` needs at `width`, at most four lines.
-    private static func height(of text: NSAttributedString, width: CGFloat, scale: CGFloat) -> CGFloat {
-        let lineHeight = font(OverlayRules.Metrics.textSize, .regular, scale: scale).boundingRectForFont.height
-        let full = text.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
-                                     options: [.usesLineFragmentOrigin]).height
-        return ceil(min(full, lineHeight * maxLines))
-    }
-
     private static func bitmap(width: CGFloat, height: CGFloat, _ body: (CGContext) -> Void) -> CIImage {
         let w = max(Int(ceil(width)), 1), h = max(Int(ceil(height)), 1)
         guard let cg = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
@@ -169,35 +135,6 @@ final class OverlayDrawing {
         NSGraphicsContext.restoreGraphicsState()
         guard let made = cg.makeImage() else { return CIImage(color: .clear).cropped(to: CGRect(x: 0, y: 0, width: w, height: h)) }
         return CIImage(cgImage: made)
-    }
-
-    private static func plate(in rect: NSRect, scale: CGFloat) {
-        let r = OverlayRules.Metrics.plateRadius * scale
-        let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: r, yRadius: r)
-        NSColor.black.withAlphaComponent(OverlayRules.Metrics.plateAlpha).setFill()
-        path.fill()
-        NSColor.white.withAlphaComponent(0.18).setStroke()
-        path.lineWidth = max(1, scale * 1.5)
-        path.stroke()
-    }
-
-    /// R21.1: the chat window, its lines oldest first, the newest at the bottom.
-    private static func drawWindow(_ lines: [OverlayMessage], scale: CGFloat) -> CIImage {
-        let pad = OverlayRules.Metrics.padding * scale, gap = OverlayRules.Metrics.lineGap * scale
-        let width = OverlayRules.Metrics.windowWidth * scale
-        let inner = width - 2 * pad
-        let blocks = lines.map { line(name: $0.sender, text: $0.text, scale: scale) }
-        let heights = blocks.map { height(of: $0, width: inner, scale: scale) }
-        let total = heights.reduce(0, +) + gap * CGFloat(max(blocks.count - 1, 0)) + 2 * pad
-        return bitmap(width: width, height: total) { _ in
-            plate(in: NSRect(x: 0, y: 0, width: width, height: total), scale: scale)
-            var top = total - pad
-            for (block, h) in zip(blocks, heights) {
-                block.draw(with: NSRect(x: pad, y: top - h, width: inner, height: h),
-                           options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-                top -= h + gap
-            }
-        }
     }
 
     /// R44.1, R44.3: one row of the comment column: a round avatar to the left (the sender's initials on a colour

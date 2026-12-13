@@ -23,8 +23,8 @@ let stageImage = sample("sample stage", NSColor(srgbRed: 0.5, green: 0.62, blue:
 struct Case { let name: String; let mode: PreviewMode; var camera = PreviewCamera.live; var sharing = false; var screenReady = true
     var shot = StartingShot.myStage; var overlays = OverlaySettings(); var at: TimeInterval = 0 }
 
-var chat = OverlaySettings(); chat.chatStyle = .window; chat.chatCorner = .bottomLeft
-var live = OverlaySettings(); live.chatStyle = .liveComments; live.chatCorner = .topRight
+var chat = OverlaySettings(); chat.chatOn = true
+var live = OverlaySettings(); live.chatOn = true
 var reactionsOnly = OverlaySettings(); reactionsOnly.reactionsChosen = true
 
 let cases: [Case] = [

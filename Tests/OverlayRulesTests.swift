@@ -27,38 +27,58 @@ final class OverlayRulesTests: XCTestCase {
         XCTAssertTrue(cut.hasPrefix(String(repeating: "x", count: 139)))
     }
 
-    // Spec: studio-recording R21.1, R21.3
-    func testReactionsDefaultFollowsTheChatAndAChoiceWins() {
+    // Spec: studio-recording R44.6
+    func testReactionsAreTheirOwnSwitchAndNeverChosenIsOff() {
         var s = OverlaySettings()
         XCTAssertTrue(s.isOff, "a host who never opens the panel gets today's recording")
-        s.chatStyle = .window
+        s.chatOn = true
+        XCTAssertFalse(s.reactionsOn, "the chat no longer turns reactions on")
+        s.reactionsChosen = true
         XCTAssertTrue(s.reactionsOn)
         s.reactionsChosen = false
         XCTAssertFalse(s.reactionsOn)
-        s.chatStyle = .off
+        s.chatOn = false
         s.reactionsChosen = true
         XCTAssertTrue(s.reactionsOn)
         XCTAssertFalse(s.isOff)
     }
 
+    // Spec: studio-recording R44.6
+    func testTheOldCombinedValueMigratesSoNobodyLosesTheirState() {
+        typealias S = OverlaySettings
+        XCTAssertEqual(S.migratedReactions(saved: nil, chatOn: true), true, "reactions used to follow the chat")
+        XCTAssertEqual(S.migratedReactions(saved: nil, chatOn: true), true)
+        XCTAssertNil(S.migratedReactions(saved: nil, chatOn: false), "never chosen, no chat: still off")
+        XCTAssertEqual(S.migratedReactions(saved: false, chatOn: true), false, "an explicit choice wins")
+        XCTAssertEqual(S.migratedReactions(saved: true, chatOn: false), true)
+        let migrated = S(chatOn: true, reactionsChosen: S.migratedReactions(saved: nil, chatOn: true))
+        XCTAssertTrue(migrated.reactionsOn)
+    }
+
+    // Spec: studio-recording R44.6
+    func testReactionsShowAsRowsWithTheChatOffAndTheChatShowsWithoutReactions() {
+        let m = [msg("a", at: 9)], r = [OverlayReaction(id: "r", sender: "B", glyph: "x", arrival: 9)]
+        let reactionsOnly = OverlayFrame(settings: OverlaySettings(chatOn: false, reactionsChosen: true), messages: m, reactions: r, now: 10)
+        XCTAssertTrue(R.hasContent(reactionsOnly))
+        let chatOnly = OverlayFrame(settings: OverlaySettings(chatOn: true, reactionsChosen: false), messages: [], reactions: r, now: 10)
+        XCTAssertFalse(R.hasContent(chatOnly), "a reaction with reactions off is nothing, whatever the chat")
+    }
+
     // Spec: studio-recording R21.6
     func testTimelineFieldsNameTheStyle() {
-        let s = OverlaySettings(chatStyle: .liveComments, chatCorner: .topRight, reactionsChosen: nil)
-        XCTAssertEqual(s.timelineFields, ["chat": "liveComments", "corner": "topRight", "reactions": "on"])
+        let s = OverlaySettings(chatOn: true, reactionsChosen: nil)
+        XCTAssertEqual(s.timelineFields, ["chat": "on", "reactions": "off"])
     }
 
-    // Spec: studio-recording R21.1
-    func testWindowKeepsTheLatestSixNewestLast() {
-        let all = (0..<9).map { msg("m\($0)", at: Double($0)) }
-        let list = R.windowList(all, now: 10)
-        XCTAssertEqual(list.map(\.id), ["m3", "m4", "m5", "m6", "m7", "m8"])
-    }
-
-    // Spec: studio-recording R21.1
-    func testWindowLinesGoIdleAndFutureOnesWait() {
-        let all = [msg("old", at: 0), msg("new", at: 100), msg("later", at: 200)]
-        XCTAssertEqual(R.windowList(all, now: 110).map(\.id), ["new"])
-        XCTAssertEqual(R.windowList(all, now: 50).map(\.id), ["old"], "a line is listed once it has arrived")
+    // Spec: studio-recording R44.6
+    func testTheOldChatStyleMigratesToOnOrOffAndWindowBecomesTheColumn() {
+        XCTAssertFalse(OverlaySettings.migratedChatOn(savedStyle: nil))
+        XCTAssertFalse(OverlaySettings.migratedChatOn(savedStyle: "off"))
+        XCTAssertTrue(OverlaySettings.migratedChatOn(savedStyle: "liveComments"))
+        XCTAssertTrue(OverlaySettings.migratedChatOn(savedStyle: "window"), "a Window user gets the comment column")
+        XCTAssertEqual(OverlaySettings(chatOn: true).savedChatStyle, "liveComments")
+        XCTAssertEqual(OverlaySettings().savedChatStyle, "off")
+        XCTAssertFalse(OverlaySettings.migratedChatOn(savedStyle: OverlaySettings().savedChatStyle))
     }
 
     private func rx(_ id: String, _ who: String = "Ben", _ glyph: String = "\u{2764}\u{FE0F}", at t: TimeInterval) -> OverlayReaction {
@@ -156,12 +176,10 @@ final class OverlayRulesTests: XCTestCase {
         XCTAssertFalse(feed([], rs, now: 1.9 + R.reactionHold - 0.1).isEmpty)
     }
 
-    // Spec: studio-recording R44.3
-    func testReactionsJoinTheCommentsOnlyInLiveCommentsWithoutAReactionsBox() {
-        XCTAssertTrue(R.reactionsJoinComments(chat: .liveComments, designHasReactionsBox: false))
-        XCTAssertFalse(R.reactionsJoinComments(chat: .liveComments, designHasReactionsBox: true))
-        XCTAssertFalse(R.reactionsJoinComments(chat: .window, designHasReactionsBox: false), "R44.4: the window keeps reactions apart")
-        XCTAssertFalse(R.reactionsJoinComments(chat: .off, designHasReactionsBox: false))
+    // Spec: studio-recording R44.3, R44.6
+    func testReactionsJoinTheCommentsUnlessADesignHasAReactionsBox() {
+        XCTAssertTrue(R.reactionsJoinComments(designHasReactionsBox: false))
+        XCTAssertFalse(R.reactionsJoinComments(designHasReactionsBox: true))
     }
 
     // Spec: studio-recording R44.5
@@ -185,28 +203,21 @@ final class OverlayRulesTests: XCTestCase {
         XCTAssertGreaterThan(Set(["Ana", "Ben", "Cy", "Dara", "Priya", "Sam"].map(R.avatarColourIndex)).count, 2, "names spread over the palette")
     }
 
-    // Spec: studio-recording R21.3
-    func testReactionsMoveAsideForAChatInTheBottomRight() {
-        XCTAssertEqual(R.reactionCorner(chat: .window, chatCorner: .bottomRight), .bottomLeft)
-        XCTAssertEqual(R.reactionCorner(chat: .window, chatCorner: .bottomLeft), .bottomRight)
-        XCTAssertEqual(R.reactionCorner(chat: .off, chatCorner: .bottomRight), .bottomRight)
-    }
-
     // Spec: studio-recording R21.4 (quiet overlays leave the Stage passing through)
     func testHasContentOnlyWhenSomethingShows() {
-        var f = OverlayFrame(settings: OverlaySettings(chatStyle: .window, chatCorner: .bottomLeft, reactionsChosen: nil),
+        var f = OverlayFrame(settings: OverlaySettings(chatOn: true, reactionsChosen: nil),
                              messages: [], reactions: [], now: 10)
         XCTAssertFalse(R.hasContent(f))
         f.messages = [msg("a", at: 9)]
         XCTAssertTrue(R.hasContent(f))
-        f.settings.chatStyle = .off
+        f.settings.chatOn = false
         XCTAssertFalse(R.hasContent(f), "off draws nothing however many messages")
         f.reactions = [OverlayReaction(id: "r", sender: "B", glyph: "x", arrival: 9)]
         f.settings.reactionsChosen = false
         XCTAssertFalse(R.hasContent(f))
         f.settings.reactionsChosen = true
         XCTAssertTrue(R.hasContent(f))
-        f.settings.chatStyle = .liveComments
+        f.settings.chatOn = true
         f.settings.reactionsChosen = false
         f.reactions = []
         f.messages = [msg("a", at: 0)]
@@ -217,6 +228,6 @@ final class OverlayRulesTests: XCTestCase {
     // Spec: studio-recording R21.7
     func testTextIsAtLeast28PxTallInTheFrame() {
         for size in R.Metrics.fontSizes { XCTAssertGreaterThanOrEqual(size, 28) }
-        XCTAssertLessThan(R.Metrics.windowWidth + R.Metrics.margin, DirectorRules.programSize.width / 2)
+        XCTAssertLessThan(R.Metrics.rowBubbleMaxWidth + R.Metrics.avatarSize + R.Metrics.avatarGap + R.Metrics.margin, DirectorRules.programSize.width / 2)
     }
 }

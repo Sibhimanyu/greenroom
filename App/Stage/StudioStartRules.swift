@@ -43,14 +43,11 @@ enum StartingShot: String, CaseIterable {
 
 /// R24.2 to R24.6: the Settings "Recording studio" section.
 enum StudioSettingsRules {
-    /// The chat's corner only means something while a chat overlay is on (the house rule: fold, never grey).
-    static func showsChatPosition(style: ChatOverlayStyle) -> Bool { style != .off }
+    /// R22.1, R44.6: moderation applies only to the chat; its "Moderate..." link under the Chat switch folds away with chat off.
+    static func showsModeration(chatOn: Bool) -> Bool { chatOn }
 
-    /// R22.1: moderation applies only to the chat overlay.
-    static func showsModeration(style: ChatOverlayStyle) -> Bool { style != .off }
-
-    /// R22.4: the owner's words only while the filter is on (and the chat overlay is).
-    static func showsWordList(style: ChatOverlayStyle, filterOn: Bool) -> Bool { showsModeration(style: style) && filterOn }
+    /// R22.4: the owner's words only while the filter is on (and the chat is).
+    static func showsWordList(chatOn: Bool, filterOn: Bool) -> Bool { showsModeration(chatOn: chatOn) && filterOn }
 
     /// R18.10: how the camera looks in the recording (shape, background, removal) is set here, and only matters
     /// with share on: with share off the camera is always the plain full frame (R18.7).
@@ -95,20 +92,20 @@ enum RecordLiteRules {
         autoRecord ? "Recording starts by itself with the meeting." : "Recording starts when you press Record."
     }
 
-    /// One switch for the whole overlay: on while the chat or the reactions show.
-    static func chatAndReactionsOn(_ s: OverlaySettings) -> Bool { s.chatStyle != .off || s.reactionsOn }
+    /// R44.6: chat and reactions are two switches. Chat is on while its switch is.
+    static func chatOn(_ s: OverlaySettings) -> Bool { s.chatOn }
 
-    /// Turning it on keeps an existing chat choice (else a chat window) and shows reactions; off hides both.
-    /// Position and moderation are left as they were.
-    static func settingChatAndReactions(_ on: Bool, from s: OverlaySettings) -> OverlaySettings {
+    /// Chat on or off by itself; reactions and moderation are left as they were.
+    static func settingChat(_ on: Bool, from s: OverlaySettings) -> OverlaySettings {
         var next = s
-        if on {
-            if next.chatStyle == .off { next.chatStyle = .window }
-            next.reactionsChosen = true
-        } else {
-            next.chatStyle = .off
-            next.reactionsChosen = false
-        }
+        next.chatOn = on
+        return next
+    }
+
+    /// Reactions on or off by themselves; the chat is left as it was.
+    static func settingReactions(_ on: Bool, from s: OverlaySettings) -> OverlaySettings {
+        var next = s
+        next.reactionsChosen = on
         return next
     }
 }

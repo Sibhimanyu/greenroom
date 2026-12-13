@@ -34,7 +34,7 @@ final class PreviewModeRulesTests: XCTestCase {
         XCTAssertEqual(PreviewModeRules.mode(recordMode: false, remembered: .meeting), .meeting)
         XCTAssertEqual(PreviewModeRules.modes(recordMode: true), [.recording])
         XCTAssertEqual(PreviewModeRules.modes(recordMode: false), [.meeting, .recording])
-        var chat = OverlaySettings(); chat.chatStyle = .window
+        var chat = OverlaySettings(); chat.chatOn = true
         var i = inputs(shot: .everyone, overlays: chat)
         i.recordMode = true
         let b = PreviewModeRules.board(.recording, i)
@@ -99,7 +99,7 @@ final class PreviewModeRulesTests: XCTestCase {
 
     // R25.2: the outlines, the drag, the chat and the reactions are recording things, never in Meeting.
     func testMeetingHasNoRecordingThings() {
-        var o = OverlaySettings(); o.chatStyle = .window
+        var o = OverlaySettings(); o.chatOn = true
         let b = PreviewModeRules.board(.meeting, inputs(sharing: true, overlays: o))
         XCTAssertFalse(b.showsOutlines)
         XCTAssertFalse(b.allowsCameraDrag)
@@ -156,11 +156,11 @@ final class PreviewModeRulesTests: XCTestCase {
     // R25.4: chat and reactions placeholders follow the saved overlay settings, in Recording only.
     func testRecordingOverlays() {
         XCTAssertNil(PreviewModeRules.board(.recording, inputs()).overlays, "both off: nothing drawn")
-        var o = OverlaySettings(); o.chatStyle = .liveComments; o.chatCorner = .topRight
+        var o = OverlaySettings(); o.chatOn = true
         let on = PreviewModeRules.board(.recording, inputs(shot: .everyone, overlays: o))
-        XCTAssertEqual(on.overlays, PreviewOverlayMarks(chat: .liveComments, corner: .topRight, reactions: true))
+        XCTAssertEqual(on.overlays, PreviewOverlayMarks(chat: true, reactions: false), "R44.6: the chat alone")
         var onlyReactions = OverlaySettings(); onlyReactions.reactionsChosen = true
-        XCTAssertEqual(PreviewModeRules.board(.recording, inputs(overlays: onlyReactions)).overlays?.chat, .off)
+        XCTAssertEqual(PreviewModeRules.board(.recording, inputs(overlays: onlyReactions)).overlays?.chat, false)
     }
 
     // R25.3: the recording has no labels on it.

@@ -9,7 +9,7 @@ final class ChatModerationRulesTests: XCTestCase {
 
     private func settings(approve: Bool = true, filter: Bool = true, words: [String] = []) -> OverlaySettings {
         var s = OverlaySettings()
-        s.chatStyle = .window
+        s.chatOn = true
         s.approveFirst = approve
         s.filterOn = filter
         s.ownerWords = words
@@ -112,7 +112,6 @@ final class ChatModerationRulesTests: XCTestCase {
         m.hide("a", now: 5)
         let o = m.overlayMessages()
         XCTAssertEqual(o.first?.hiddenAt, 5)
-        XCTAssertEqual(OverlayRules.windowList(o, now: 5), [], "the window drops it at once")
         let list = OverlayRules.feed(messages: o, reactions: [], now: 5.15)
         XCTAssertEqual(list.count, 1)
         XCTAssertEqual(list[0].opacity, 0.5, accuracy: 0.001, "a 0.3 s fade")

@@ -28,7 +28,7 @@ enum RecordModeRules {
     static func overlays(_ saved: OverlaySettings, recordMode: Bool) -> OverlaySettings {
         guard recordMode else { return saved }
         var off = saved
-        off.chatStyle = .off
+        off.chatOn = false
         off.reactionsChosen = false
         return off
     }

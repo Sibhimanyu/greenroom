@@ -137,7 +137,6 @@ enum SettingsCatalog {
         excluded("saveChatWithRecording", .bool(true), "No setting any more: fixed on (studio-recording R37). The old value is ignored on this Mac and in imported files."),
         excluded("saveLayersForEditing", .bool(false), "No setting any more: fixed off (studio-recording R37). The old value is ignored on this Mac and in imported files."),
         travels("overlayChatStyle", .string("off")),
-        travels("overlayChatCorner", .string("bottomLeft")),
         travels("overlayReactions", .unset),
         travels("overlayApproveFirst", .bool(true)),
         travels("overlayFilterOn", .bool(true)),

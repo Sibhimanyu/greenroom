@@ -398,44 +398,21 @@ enum StudioPageWords {
     static let looksHeader = "Scenes"
     static let recordingHeader = "On the recording"
     static let newLook = "New scene"
-    static let chatTitle = "Chat and reactions"
-    static let chatDetail = "Messages appear as live comments."
-    static let chatDetailOff = "Chat and reactions stay off the recording."
-    static let chatDetailWindow = "Messages show in a window on the recording."
+    static let chatTitle = "Chat on the recording"
+    static let chatDetail = "Messages from everyone show as live comments, bottom left."
+    static let reactionsTitle = "Reactions on the recording"
+    static let reactionsDetail = "Hearts, claps and the like show as small rows, with or without the chat."
     static let startTitle = "Start recording with the meeting"
     static let startDetail = "Turns off each time Greenroom opens."
     static let moderate = "Moderate\u{2026}"
     static let moderateTitle = "Moderate the chat"
     static let moderateNote = "Applies to chat on the recording."
 
-    /// R38.4: the line under the chat row, by what is chosen.
-    static func chatDetail(_ style: ChatOverlayStyle) -> String {
-        switch style {
-        case .off: return chatDetailOff
-        case .window: return chatDetailWindow
-        case .liveComments: return chatDetail
-        }
+    /// R44.6: the one line the editor's inspector says for a Chat or Reactions box.
+    static func overlayBoxNote(_ role: ShotRole) -> String {
+        role == .chat ? "The chat sits at the bottom left of this box." : "Reactions show as rows at the bottom left of this box."
     }
 
-    /// R38.4: the three segments, in this order, with these short names.
-    static let chatChoices: [ChatOverlayStyle] = [.off, .liveComments, .window]
-    static func chatSegment(_ style: ChatOverlayStyle) -> String {
-        switch style {
-        case .off: return "Off"
-        case .liveComments: return "Comments"
-        case .window: return "Window"
-        }
-    }
-
-    /// R38.4: picking a segment: reactions follow chat (Off hides both, Comments and Window show both). The corner and the
-    /// moderation are left as they were.
-    static func settingChat(_ style: ChatOverlayStyle, from s: OverlaySettings) -> OverlaySettings {
-        var next = s
-        next.chatStyle = style
-        next.reactionsChosen = style != .off
-        return next
-    }
-
-    /// R38.4: Moderate shows only while there is a chat to moderate (it folds away with chat Off).
-    static func showsModerate(style: ChatOverlayStyle) -> Bool { StudioSettingsRules.showsModeration(style: style) }
+    /// R44.6: "Moderate..." is a small link under the Chat switch, only while the chat is on.
+    static func showsModerate(chatOn: Bool) -> Bool { StudioSettingsRules.showsModeration(chatOn: chatOn) }
 }

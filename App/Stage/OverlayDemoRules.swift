@@ -48,7 +48,7 @@ enum OverlayDemoRules {
         guard !settings.isOff else { return nil }
         let t = loopTime(seconds)
         let loop = Int((max(seconds, 0) / period).rounded(.down))
-        let messages: [OverlayMessage] = settings.chatStyle == .off ? [] : lines.enumerated().compactMap { i, l in
+        let messages: [OverlayMessage] = !settings.chatOn ? [] : lines.enumerated().compactMap { i, l in
             l.at <= t ? OverlayMessage(id: "demo-m\(i)", sender: l.sender, text: l.text, arrival: l.at) : nil
         }
         let floating: [OverlayReaction] = !settings.reactionsOn ? [] : reactions.enumerated().compactMap { i, r in

@@ -15,6 +15,10 @@ import SwiftUI
 struct StudioPageContent: View {
     @Binding var studioOn: Bool
     @Binding var startWithMeeting: Bool
+    /// R44.6: two plain, independent switches, and the Moderate link under the Chat one.
+    @Binding var chatOn: Bool
+    @Binding var reactionsOn: Bool
+    var moderate: () -> Void = {}
     let looks: [LookCard]
     let library: ShotLibrary
     /// The scene recordings start on: the selected card, and the one whose editor shows.
@@ -85,6 +89,26 @@ struct StudioPageContent: View {
                     }
                     Spacer(minLength: 12)
                     Toggle(StudioPageWords.startTitle, isOn: $startWithMeeting).labelsHidden().toggleStyle(.switch)
+                }
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(StudioPageWords.chatTitle)
+                        Text(StudioPageWords.chatDetail).font(.callout).foregroundStyle(.secondary)
+                        Collapsible(hidden: !StudioPageWords.showsModerate(chatOn: chatOn)) {
+                            Button(StudioPageWords.moderate) { moderate() }
+                                .buttonStyle(.plain).font(.callout).foregroundStyle(Brand.link)
+                        }
+                    }
+                    Spacer(minLength: 12)
+                    Toggle(StudioPageWords.chatTitle, isOn: $chatOn.animatedCollapse()).labelsHidden().toggleStyle(.switch)
+                }
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(StudioPageWords.reactionsTitle)
+                        Text(StudioPageWords.reactionsDetail).font(.callout).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 12)
+                    Toggle(StudioPageWords.reactionsTitle, isOn: $reactionsOn).labelsHidden().toggleStyle(.switch)
                 }
             } header: {
                 Text(StudioSwitchRules.recordingHeader)

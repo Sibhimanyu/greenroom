@@ -57,13 +57,12 @@ let reactions = [
     reaction("r5", "Ana Ruiz", "\u{1F602}", age: 2.6),
 ]
 
-func frame(_ style: ChatOverlayStyle, corner: Corner = .bottomLeft, chosen on: Bool? = nil,
-           messages m: [OverlayMessage], reactions r: [OverlayReaction] = []) -> OverlayFrame {
-    OverlayFrame(settings: OverlaySettings(chatStyle: style, chatCorner: corner, reactionsChosen: on), messages: m, reactions: r, now: now)
+func frame(chat: Bool, reactionsOn on: Bool = true, messages m: [OverlayMessage], reactions r: [OverlayReaction] = []) -> OverlayFrame {
+    OverlayFrame(settings: OverlaySettings(chatOn: chat, reactionsChosen: on), messages: m, reactions: r, now: now)
 }
 
-// (a) the chat window: the latest six lines, newest at the bottom (the seventh message pushed the first out).
-save(drawing.applyOverlays(to: base(scale: 1), frame(.window, messages: chat), scale: 1), scale: 1, "a-chat-window")
+// (a) the chat alone (R44.6: reactions switched off): the comment column holds only the comments.
+save(drawing.applyOverlays(to: base(scale: 1), frame(chat: true, reactionsOn: false, messages: chat), scale: 1), scale: 1, "a-chat-only")
 
 // (b) the comment column (R44) mid-animation: comments and reactions as rows in one column, the newest sliding in at
 // the bottom, the older ones fainter the higher they sit. The chat above is five seconds old at most.
@@ -78,19 +77,15 @@ let liveReactions = [
     reaction("R4", "Priya Nair", "\u{1F62E}", age: 1.0),
 ]
 let incoming = [message("L3", "Ana Ruiz", "Thank you!", age: 0.18)]
-save(drawing.applyOverlays(to: base(scale: 1), frame(.liveComments, messages: live + incoming, reactions: liveReactions), scale: 1), scale: 1, "b-live-comments")
+save(drawing.applyOverlays(to: base(scale: 1), frame(chat: true, messages: live + incoming, reactions: liveReactions), scale: 1), scale: 1, "b-live-comments")
 // the same column a moment later, at rest.
 let restNow = now + 0.6
-save(drawing.applyOverlays(to: base(scale: 1), OverlayFrame(settings: OverlaySettings(chatStyle: .liveComments, chatCorner: .bottomLeft, reactionsChosen: nil),
+save(drawing.applyOverlays(to: base(scale: 1), OverlayFrame(settings: OverlaySettings(chatOn: true, reactionsChosen: true),
                                                               messages: live + incoming, reactions: liveReactions, now: restNow), scale: 1), scale: 1, "b2-live-comments-at-rest")
 
-// (c) reactions only (the chat is Off): rows in a column bottom right.
-save(drawing.applyOverlays(to: base(scale: 1), frame(.off, chosen: true, messages: [], reactions: reactions), scale: 1), scale: 1, "c-reactions")
-
-// (d) the window at the top right; reactions stay bottom right.
-save(drawing.applyOverlays(to: base(scale: 1), frame(.window, corner: .topRight, messages: Array(chat.suffix(3)), reactions: reactions), scale: 1),
-     scale: 1, "d-window-top-right-with-reactions")
+// (c) reactions only (the chat is off): the same column, holding only reactions.
+save(drawing.applyOverlays(to: base(scale: 1), frame(chat: false, messages: [], reactions: reactions), scale: 1), scale: 1, "c-reactions-only")
 
 // (e) the same as a preview tile, 320x180 (R21.5), blown up 3x nearest-neighbour is not done: the real size.
 let tile: CGFloat = 320.0 / 1920
-save(drawing.applyOverlays(to: base(scale: tile), frame(.liveComments, messages: live, reactions: reactions), scale: tile), scale: tile, "e-preview-tile-320")
+save(drawing.applyOverlays(to: base(scale: tile), frame(chat: true, messages: live, reactions: reactions), scale: tile), scale: tile, "e-preview-tile-320")

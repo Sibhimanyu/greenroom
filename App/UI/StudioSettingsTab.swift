@@ -51,6 +51,11 @@ struct StudioSettingsTab: View {
         StudioPageContent(
             studioOn: $coordinator.studioOn,
             startWithMeeting: $coordinator.autoRecordOnStart,
+            chatOn: Binding(get: { coordinator.overlaySettings.chatOn },
+                            set: { coordinator.overlaySettings = RecordLiteRules.settingChat($0, from: coordinator.overlaySettings) }),
+            reactionsOn: Binding(get: { coordinator.overlaySettings.reactionsOn },
+                                 set: { coordinator.overlaySettings = RecordLiteRules.settingReactions($0, from: coordinator.overlaySettings) }),
+            moderate: { showModeration = true },
             looks: LookGalleryRules.cards(library: library, startsHere: startsHere, meetingSees: meetingSees,
                                           secondCameraInUse: coordinator.studioCameraSlots.second != nil, othersInMeeting: othersInMeeting),
             library: library,
@@ -83,10 +88,6 @@ struct StudioSettingsTab: View {
                 look: CameraLookModel(background: $coordinator.cameraBackground, backgroundImage: $coordinator.cameraBackgroundImage,
                                       removal: $coordinator.backgroundRemoval, mirror: $coordinator.cameraMirror,
                                       chooseImage: { coordinator.chooseCameraBackgroundImage() })))
-            .chatCorner($coordinator.overlaySettings.chatCorner)
-            .chatStyle(Binding(get: { coordinator.overlaySettings.chatStyle },
-                               set: { coordinator.overlaySettings = StudioPageWords.settingChat($0, from: coordinator.overlaySettings) }),
-                       moderate: { showModeration = true })
     }
 
     private func openRequested(_ id: String) {

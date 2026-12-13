@@ -176,11 +176,11 @@ enum SavedSettings {
     /// A screen file, a camera file and the layout beside the recording, for editing later
     /// (docs/specs/recording-layers.md R1.1). Off by default; read when a recording starts.
     static let saveLayersForEditing = SavedSetting.bool(key: "saveLayersForEditing", default: false)
-    /// Chat on the recording: off, a window, or live comments (docs/specs/studio-recording.md R21.1).
-    static let overlayChatStyle = SavedSetting.choice(key: "overlayChatStyle", default: ChatOverlayStyle.off)
-    /// The corner the chat overlay sits in (R21.1).
-    static let overlayChatCorner = SavedSetting.choice(key: "overlayChatCorner", default: Corner.bottomLeft)
-    /// Reactions on the recording (R21.3). Absent until chosen; absent means "on when the chat overlay is on".
+    /// Chat on the recording (docs/specs/studio-recording.md R21.1, R44.6): "off" or on. Older builds wrote "window" or
+    /// "liveComments"; both mean on (`OverlaySettings.migratedChatOn`). There is no corner setting any more (R44.6).
+    static let overlayChatStyle = SavedSetting.string(key: "overlayChatStyle", default: "off")
+    /// Reactions on the recording (R21.3, R44.6). Absent until chosen; an old absent value followed the chat
+    /// (`OverlaySettings.migratedReactions`).
     static let overlayReactions = SavedSetting.optionalBool(key: "overlayReactions")
     /// Each chat message waits for the owner's Show before it reaches the overlay (R22.1). On by default.
     static let overlayApproveFirst = SavedSetting.bool(key: "overlayApproveFirst", default: true)
@@ -229,7 +229,7 @@ enum SavedSettings {
         cameraShownOnMyScreen.info, hideSelfView.info, speakerTileShortcutEnabled.info,
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,
         saveEachVoice.info, saveChatWithRecording.info, saveLayersForEditing.info,
-        overlayChatStyle.info, overlayChatCorner.info, overlayReactions.info, overlayApproveFirst.info, overlayFilterOn.info,
+        overlayChatStyle.info, overlayReactions.info, overlayApproveFirst.info, overlayFilterOn.info,
         overlayFilterWords.info, startingShot.info, shotDesigns.info, studioOn.info, lookOrder.info, clipBufferEnabled.info,
         sessionNotesEnabled.info,
         browserRestoresTabs.info, browserSearchSuggestions.info,

@@ -139,7 +139,7 @@ final class EveryonePictureTests: XCTestCase {
             ("window, rounded", .window(bundleID: browserID), CGSize(width: 1134, height: 884), false, .roundedRectangle),
             ("whiteboard", .whiteboard, CGSize(width: 1920, height: 1080), true, .circle),
             ("presenter", .wholeScreen, display, true, .presenterLarge),
-            ("just me", .justMe, display, true, .circle),
+            ("not sharing", .justMe, display, true, .circle),
         ]
         for (name, target, source, whole, shape) in cases {
             let cameraSpec = EveryonePicture.Camera(box: PresenceBox(), shape: shape)

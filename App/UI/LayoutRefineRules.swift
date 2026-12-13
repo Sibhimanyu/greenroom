@@ -286,7 +286,7 @@ enum ShareHintRules {
         switch kind {
         case .display, .app: return "Whole screen"
         case .whiteboard: return "Whiteboard"
-        case .nothing: return "Just me"
+        case .nothing: return "Not sharing"
         case .window:
             guard !appName.isEmpty else { return "A window" }
             guard appName.count > maxTileChars else { return appName }

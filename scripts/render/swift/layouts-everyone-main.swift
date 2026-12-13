@@ -41,7 +41,7 @@ struct Grid: View {
             }
             HStack(alignment: .top, spacing: 16) {
                 EHost(pieces: [safari, chat], share: .whiteboard, title: "Whiteboard", size: display)
-                EHost(pieces: [safari, chat], share: .justMe, title: "Just me", size: display)
+                EHost(pieces: [safari, chat], share: .justMe, title: "Not sharing", size: display)
             }
         }
         .padding(16)

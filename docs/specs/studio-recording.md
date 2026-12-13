@@ -412,6 +412,7 @@ video* (Zoom's own video off) and not the camera state *Off* (GLOSSARY.md).
   removal, mirror) moved to Settings > Studio, "Your camera in the recording", shown only with share on and folded away
   otherwise, with one compact link in the Recording pop-out (R24.7). The camera menus keep the cameras and Stop video.
   Tests: `CameraSwitchRulesTests`.
+- R18.11. (Owner, 2026-12-13.) Share off is worded "Not sharing" wherever it was "Just me" in what people read: the Home dock's Share tile (`ShareHintRules.tileLabel`), the layout share label, tests and render samples. "Just me" meant nothing to the owner. Sentences that used it as a noun say "you're not sharing your screen". The slashed icon stays; no Swift type is renamed (`ShareTarget.Kind.nothing`). Test: LayoutRefineRulesTests.
 
 ### R19. Camera and screen as separate Zoom channels (owner, 2026-12-11)
 

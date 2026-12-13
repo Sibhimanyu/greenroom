@@ -34,7 +34,7 @@ final class WhiteboardOpenRulesTests: XCTestCase {
         XCTAssertEqual(WhiteboardOpenRules.closeOutcome(wasSuspended: true, shareIsWhiteboard: false, shareIsNothing: false), .resumeCanvas)
         XCTAssertEqual(WhiteboardOpenRules.closeOutcome(wasSuspended: false, shareIsWhiteboard: false, shareIsNothing: false), .drawingOff)
         XCTAssertEqual(WhiteboardOpenRules.closeOutcome(wasSuspended: true, shareIsWhiteboard: false, shareIsNothing: true), .drawingOff,
-                       "Just me: no screen to draw on, but nothing stays stuck")
+                       "Not sharing: no screen to draw on, but nothing stays stuck")
         XCTAssertEqual(WhiteboardOpenRules.closeOutcome(wasSuspended: true, shareIsWhiteboard: true, shareIsNothing: false), .untouched)
     }
 

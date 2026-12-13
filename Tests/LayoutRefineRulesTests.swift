@@ -233,7 +233,7 @@ final class ShareHintRulesTests: XCTestCase {
         XCTAssertEqual(ShareHintRules.tileLabel(kind: .display, appName: ""), "Whole screen")
         XCTAssertEqual(ShareHintRules.tileLabel(kind: .app, appName: "X"), "Whole screen")
         XCTAssertEqual(ShareHintRules.tileLabel(kind: .whiteboard, appName: ""), "Whiteboard")
-        XCTAssertEqual(ShareHintRules.tileLabel(kind: .nothing, appName: ""), "Just me")
+        XCTAssertEqual(ShareHintRules.tileLabel(kind: .nothing, appName: ""), "Not sharing")
         XCTAssertEqual(ShareHintRules.tileLabel(kind: .window, appName: ""), "A window")
         XCTAssertEqual(ShareHintRules.tileLabel(kind: .window, appName: "Notes"), "Notes")
     }

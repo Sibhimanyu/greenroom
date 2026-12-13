@@ -45,7 +45,7 @@ struct ScreenSample: View {
                       moreTitle: "More screen settings\u{2026}", onMore: {}) {
             HomeTileSection(title: "Share") {
                 HomeTileChoiceRow(
-                    choices: [("Whole screen", "rectangle.on.rectangle"), ("A window", "macwindow"), ("Whiteboard", "scribble"), ("Just me", "person.crop.rectangle")]
+                    choices: [("Whole screen", "rectangle.on.rectangle"), ("A window", "macwindow"), ("Whiteboard", "scribble"), ("Not sharing", "person.crop.rectangle")]
                         .enumerated().map { HomeTileChoice(id: "\($0.offset)", title: $0.element.0, symbol: $0.element.1, selected: $0.offset == 0) },
                     pick: { _ in })
             }

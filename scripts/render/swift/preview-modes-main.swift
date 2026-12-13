@@ -21,7 +21,7 @@ let screenImage = sample("sample screen", NSColor(srgbRed: 0.93, green: 0.94, bl
 let stageImage = sample("sample stage", NSColor(srgbRed: 0.5, green: 0.62, blue: 0.78, alpha: 1), NSColor(srgbRed: 0.2, green: 0.26, blue: 0.4, alpha: 1), size: NSSize(width: 960, height: 540))
 
 struct Case { let name: String; let mode: PreviewMode; var camera = PreviewCamera.live; var sharing = false; var screenReady = true
-    var shot = StartingShot.myStage; var overlays = OverlaySettings() }
+    var shot = StartingShot.myStage; var overlays = OverlaySettings(); var at: TimeInterval = 0 }
 
 var chat = OverlaySettings(); chat.chatStyle = .window; chat.chatCorner = .bottomLeft
 var live = OverlaySettings(); live.chatStyle = .liveComments; live.chatCorner = .topRight
@@ -34,11 +34,15 @@ let cases: [Case] = [
     Case(name: "meeting-video-off", mode: .meeting, camera: .videoOff),
     Case(name: "meeting-no-camera", mode: .meeting, camera: .noDevice),
     Case(name: "meeting-no-permission", mode: .meeting, sharing: true, screenReady: false),
-    Case(name: "recording-my-stage-chat", mode: .recording, sharing: false, overlays: chat),
+    Case(name: "recording-my-stage-chat", mode: .recording, sharing: false, overlays: chat, at: 11.5),
+    Case(name: "recording-my-stage-chat-early", mode: .recording, sharing: false, overlays: chat, at: 4.2),
+    Case(name: "recording-my-stage-live-comments", mode: .recording, sharing: false, overlays: live, at: 8.0),
+    Case(name: "recording-my-stage-live-comments-late", mode: .recording, sharing: false, overlays: live, at: 14.8),
+    Case(name: "recording-my-stage-reactions-only", mode: .recording, sharing: false, overlays: reactionsOnly, at: 10.2),
     Case(name: "recording-everyone", mode: .recording, shot: .everyone),
-    Case(name: "recording-everyone-live-comments", mode: .recording, shot: .everyone, overlays: live),
-    Case(name: "recording-active-speaker", mode: .recording, shot: .activeSpeaker, overlays: reactionsOnly),
-    Case(name: "recording-share-camera", mode: .recording, sharing: true, shot: .shareAndCamera, overlays: chat),
+    Case(name: "recording-everyone-live-comments", mode: .recording, shot: .everyone, overlays: live, at: 12),
+    Case(name: "recording-active-speaker", mode: .recording, shot: .activeSpeaker, overlays: reactionsOnly, at: 15.8),
+    Case(name: "recording-share-camera", mode: .recording, sharing: true, shot: .shareAndCamera, overlays: chat, at: 9),
     Case(name: "recording-share-camera-no-share", mode: .recording, shot: .shareAndCamera),
 ]
 
@@ -47,13 +51,13 @@ let cases: [Case] = [
     let board = PreviewModeRules.board(c.mode, inputs)
     let size = CGSize(width: width, height: width * 9 / 16 * 0.94)   // a card a little wider than 16:9, as Home's is
     return VStack(alignment: .leading, spacing: 6) {
-        PreviewEyebrow(mode: .constant(c.mode)).frame(height: 22)
+        PreviewEyebrow(mode: .constant(c.mode), showsSampleChip: OverlayPreviewSource.showsSampleChip(mode: c.mode, inMeeting: false, overlays: c.overlays)).frame(height: 22)
         ZStack {
             if board.isLiveStage {
                 Image(nsImage: stageImage).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped()
-                if let marks = board.overlays { PreviewOverlayMarksView(marks: marks) }
+                if let marks = board.overlays { PreviewOverlayView(marks: marks, source: .sample, sampleAt: c.at) }
             } else {
-                PreviewBoardView(board: board, camera: cameraImage, screen: screenImage)
+                PreviewBoardView(board: board, camera: cameraImage, screen: screenImage, overlaySource: .sample, sampleAt: c.at)
             }
         }
         .frame(width: size.width, height: size.height)

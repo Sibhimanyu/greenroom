@@ -10,6 +10,7 @@
 //  low rate and small size, so the preview's existing Stage picture, frame rate and CPU are untouched.
 //
 import AppKit
+import CoreImage
 import SwiftUI
 
 // MARK: The header
@@ -18,6 +19,8 @@ import SwiftUI
 /// green, never the lime (DESIGN.md); the switch caps to the width left beside the label.
 struct PreviewEyebrow: View {
     @Binding var mode: PreviewMode
+    /// R25.6: the chat and reactions on the picture are a sample (not in a meeting); the chip says so, in the header.
+    var showsSampleChip = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -36,6 +39,15 @@ struct PreviewEyebrow: View {
             }
             .help("Meeting: what everyone in the meeting gets. Recording: what the recording starts on.")
             Spacer(minLength: 0)
+            if showsSampleChip {
+                Text(OverlayPreviewSource.sampleChipText)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background(.quaternary, in: Capsule())
+                    .help("The chat and reactions in the picture are a sample. In a meeting they are the real ones.")
+                    .accessibilityLabel("Sample chat and reactions")
+            }
         }
     }
 }
@@ -47,6 +59,9 @@ struct PreviewBoardView: View {
     let board: PreviewBoard
     let camera: NSImage?
     let screen: NSImage?
+    var overlaySource: OverlayPreviewSource = .sample
+    var liveOverlay: () -> OverlayFrame? = { nil }
+    var sampleAt: TimeInterval? = nil
 
     /// `--ink`, the compositor's backdrop (one token, `LayoutEveryonePicture.backdrop`).
     static let ink = LayoutEveryonePicture.backdrop
@@ -60,7 +75,7 @@ struct PreviewBoardView: View {
                     ForEach(Array(board.tiles.enumerated()), id: \.offset) { _, tile in
                         tileView(tile, board: rect.size)
                     }
-                    if let marks = board.overlays { PreviewOverlayMarksView(marks: marks) }
+                    if let marks = board.overlays { PreviewOverlayView(marks: marks, source: overlaySource, live: liveOverlay, sampleAt: sampleAt) }
                 }
                 .frame(width: rect.width, height: rect.height, alignment: .topLeading)
                 .offset(x: rect.minX, y: rect.minY)
@@ -143,60 +158,56 @@ struct PreviewCardFace: View {
     }
 }
 
-/// R25.4: where the chat and the reactions will sit on the recording. Drawn over the picture it covers
-/// (the board, or My stage's Stage picture). Plain placeholders: no real messages.
-struct PreviewOverlayMarksView: View {
+/// R25.4, R25.6: the chat and reactions as the recording will draw them, in the chosen style and corner. The
+/// picture is made by the REAL overlay drawing (`OverlayDrawing`, the code the recording uses) on a clear
+/// 640x360 canvas, ten times a second, only while this view is on screen. Outside a meeting it plays the
+/// looping sample (`OverlayDemoRules`); in a meeting it draws what `live` gives (the real recent chat and
+/// reactions after moderation, as the recording would).
+struct PreviewOverlayView: View {
     let marks: PreviewOverlayMarks
+    var source: OverlayPreviewSource = .sample
+    /// In a meeting: the real overlay frame (nil: nothing to draw).
+    var live: () -> OverlayFrame? = { nil }
+    /// The sample's clock, for a fixed moment (the render script); nil plays from when the view appeared.
+    var sampleAt: TimeInterval? = nil
+
+    @State private var started = Date()
+    @State private var renderer = OverlayPreviewRenderer()
 
     var body: some View {
-        GeometryReader { geo in
-            let right = marks.corner == .topRight || marks.corner == .bottomRight
-            let bottom = marks.corner == .bottomLeft || marks.corner == .bottomRight
-            let pad = max(6, geo.size.height * 0.04)
-            ZStack {
-                if marks.chat != .off {
-                    chat
-                        .frame(width: geo.size.width * 0.26)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity,
-                               alignment: Alignment(horizontal: right ? .trailing : .leading, vertical: bottom ? .bottom : .top))
-                        .padding(pad)
-                }
-                if marks.reactions {
-                    // On the side away from the chat, so they never sit on each other.
-                    Image(systemName: "hand.thumbsup.fill")
-                        .font(.system(size: max(11, geo.size.height * 0.06)))
-                        .foregroundStyle(.white)
-                        .padding(7)
-                        .background(.black.opacity(0.6), in: Circle())
-                        .frame(maxWidth: .infinity, maxHeight: .infinity,
-                               alignment: Alignment(horizontal: marks.chat != .off && right ? .leading : .trailing, vertical: .bottom))
-                        .padding(pad)
+        TimelineView(.periodic(from: started, by: 1 / OverlayDemoRules.framesPerSecond)) { context in
+            let settings = OverlaySettings(chatStyle: marks.chat, chatCorner: marks.corner, reactionsChosen: marks.reactions)
+            let frame: OverlayFrame? = source == .live
+                ? live()
+                : OverlayDemoRules.frame(settings: settings, secondsSinceStart: sampleAt ?? context.date.timeIntervalSince(started))
+            Group {
+                if let image = renderer.image(for: frame) {
+                    Image(decorative: image, scale: 1).resizable().aspectRatio(16.0 / 9.0, contentMode: .fit)
+                } else {
+                    Color.clear
                 }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+}
 
-    @ViewBuilder private var chat: some View {
-        if marks.chat == .window {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Chat").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
-                ForEach(0..<3, id: \.self) { i in
-                    Capsule().fill(.white.opacity(0.35)).frame(height: 4).padding(.trailing, CGFloat(i) * 10)
-                }
-            }
-            .padding(7)
-            .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        } else {
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(0..<2, id: \.self) { i in
-                    Capsule().fill(.black.opacity(0.55)).frame(height: 14).padding(.trailing, CGFloat(i) * 16)
-                        .overlay(alignment: .leading) {
-                            Capsule().fill(.white.opacity(0.5)).frame(height: 3.5).padding(.horizontal, 7).padding(.trailing, CGFloat(i) * 18)
-                        }
-                }
-            }
-        }
+/// Draws an overlay frame to a transparent picture with `OverlayDrawing`. Main thread only (it keeps the drawing's text cache).
+final class OverlayPreviewRenderer {
+    static let size = CGSize(width: 640, height: 360)
+    private let drawing = OverlayDrawing()
+    private let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+    private lazy var context: CIContext = CIContext(options: [.cacheIntermediates: false, .workingColorSpace: sRGB, .outputColorSpace: sRGB])
+
+    /// The frame drawn at 1/3 of the recording's size over nothing; nil when there is nothing to draw.
+    func image(for frame: OverlayFrame?) -> CGImage? {
+        guard let frame, !frame.settings.isOff else { return nil }
+        let bounds = CGRect(origin: .zero, size: Self.size)
+        let scale = Self.size.width / DirectorRules.programSize.width
+        let clear = CIImage(color: .clear).cropped(to: bounds)
+        let out = drawing.apply(to: clear, frame, scale: scale)
+        return context.createCGImage(out, from: bounds, format: .RGBA8, colorSpace: sRGB)
     }
 }

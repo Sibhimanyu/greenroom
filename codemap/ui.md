@@ -149,7 +149,7 @@ Record is `MeetingMode.record` (enum in CoordinatorController.swift; Create / My
 - Change Home dock chips (Share/Camera/Mic/Layout) -> `HomeView.shareChip/cameraChip/micChip/layoutChip`; summary wording in `HomeCalmRules.SetupSummary`; readiness pills `HomeView.readyRow`, `ReadinessSummary`.
 - Change Start/Record button -> `HomeView.primaryButton`, `recordControl`, `recordPicker`.
 - Home window size / minimum width -> `HomeView.columnHeight/sideMargin`, `ContentView.homeWindowHeight/minimumWindowWidth/defaultWindowWidth`.
-- Change what Home's preview shows in Meeting / Recording mode -> `PreviewModeRules` (decisions), `PreviewModeViews` (drawing), `HomeView.board`.
+- Change what Home's preview shows in Meeting / Recording mode -> `PreviewModeRules` (decisions), `PreviewModeViews` (drawing; `PreviewOverlayView` draws the chat and reactions with the real `OverlayDrawing`, R25.6, sample from `OverlayDemoRules` outside a meeting, real from `ProgramCompositor.overlayPreviewFrame` in one), `HomeView.board`.
 - Change the live preview crop / camera drag -> `PreviewFrameRules`, `PreviewCameraDragLayer`, `PreviewOutlineRules`.
 - Change sessions grid filters/sort/chips -> `SessionsQuery.swift` (`SessionsShow/Status/Sort`, `SessionChips`), sidebar in `SessionsSidebar`.
 - Change a session row/card -> `SessionsRow.swift`, `SessionsContent.swift`.

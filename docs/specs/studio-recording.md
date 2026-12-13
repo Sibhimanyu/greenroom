@@ -654,8 +654,8 @@ Owner: the preview header gets a small switch so Home can show what the MEETING 
   speaking" name card, Share + camera is your screen with the camera in the corner (a "No share" card when nothing is shared;
   the "No screen" card without permission). A camera that is not live leaves its cell out, as the director does. No labels on the
   recording's picture.
-- R25.4. With the chat and reactions switch on (`OverlaySettings`), Recording draws placeholders for them where they will sit
-  (a chat window or two live-comment bubbles in the chosen corner, a reaction mark on the other side). Nothing in Meeting.
+- R25.4. With the chat and reactions switch on (`OverlaySettings`), Recording draws them where they will sit, as the recording
+  draws them (R25.6; it was placeholders). Nothing in Meeting.
 - R25.5. Cost: the Stage preview (frame rate, size) is untouched. The plain camera (15 fps, 640 wide) and the screen (10 fps,
   960 wide) are separate `ChannelCompositor`s with their own preview sinks (`PreviewModeFeeds`), attached only while the board in
   view draws them and the card is live and seen, and dropped on a switch, on hide and when Home goes away. They never touch
@@ -665,6 +665,17 @@ Owner: the preview header gets a small switch so Home can show what the MEETING 
   (sample pictures only, never a real frame).
 - R25.5. No words are drawn over the Meeting preview's pictures ("Your camera", "Your screen" removed, owner 2026-12-13):
   a label on the picture reads as part of what is sent or recorded.
+
+- R25.6. The chat and reactions in Recording are live, drawn by the REAL overlay drawing (`OverlayDrawing`, the code behind
+  `ShotDrawing.applyOverlays` and so the recording), in the chosen style (Chat window or Live comments) and corner, on a clear
+  640x360 picture at 10 frames a second, only while Home shows it (`PreviewOverlayView`, a `TimelineView`; nothing is drawn with
+  both overlays off). Outside a meeting it plays a looping 24 s sample (`OverlayDemoRules`): neutral names Ana, Sam and Priya, six
+  short messages arriving about every 3 s, a reaction (clap, heart, laugh) floating up every 5 s; live comments rise, hold and
+  fade by `OverlayRules.bubbles`. A small "Sample" chip sits at the right of the header, never over the picture
+  (`OverlayPreviewSource.showsSampleChip`). In a meeting it draws the real recent chat and reactions from the program
+  (`ProgramCompositor.overlayPreviewFrame`), after moderation exactly as the recording would (approve-first holds, hidden, filter),
+  and no chip. Pure and tested: `OverlayDemoRules`, `OverlayPreviewSource` (`OverlayDemoRulesTests`). Render: `scripts/render/preview-modes.sh`
+  (`recording-my-stage-chat*.png`, `*-live-comments*.png`, `*-reactions-only.png`, sample data only).
 
 Status (2026-12-13, P23): built, check.sh green; renders `.context/preview-modes/`; not tried live (the plain camera and the
 screen pictures need a running preview with a camera). The camera drag and the outlines now live under Recording / My stage.

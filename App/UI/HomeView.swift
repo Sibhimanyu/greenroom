@@ -298,12 +298,17 @@ struct HomeView: View {
     /// space is kept either way, so the picture does not jump).
     @ViewBuilder private var eyebrow: some View {
         if liveFrameReady {
-            PreviewEyebrow(mode: modeBinding)
+            PreviewEyebrow(mode: modeBinding,
+                           showsSampleChip: OverlayPreviewSource.showsSampleChip(mode: previewMode, inMeeting: isLive,
+                                                                                 overlays: coordinator.overlaySettings))
             .transition(.opacity)
         } else {
             Color.clear
         }
     }
+
+    /// R25.6: in a meeting, the real recent chat and reactions the recording is drawing.
+    private func liveOverlayFrame() -> OverlayFrame? { coordinator.program?.overlayPreviewFrame() }
 
     private var modeBinding: Binding<PreviewMode> {
         Binding(get: { previewMode }, set: { previewMode = $0; PreviewModeMemory.mode = $0; syncModeFeeds() })
@@ -534,9 +539,12 @@ struct HomeView: View {
                     if board.showsOutlines { layoutOverlay }
                     if board.allowsCameraDrag { cameraDragLayer }
                 } else {
-                    PreviewBoardView(board: board, camera: modeFeeds.camera, screen: modeFeeds.screen)
+                    PreviewBoardView(board: board, camera: modeFeeds.camera, screen: modeFeeds.screen,
+                                     overlaySource: OverlayPreviewSource.forMeeting(isLive), liveOverlay: liveOverlayFrame)
                 }
-                if board.isLiveStage, let marks = board.overlays { PreviewOverlayMarksView(marks: marks) }
+                if board.isLiveStage, let marks = board.overlays {
+                    PreviewOverlayView(marks: marks, source: OverlayPreviewSource.forMeeting(isLive), live: liveOverlayFrame)
+                }
             } else if showLive, previewStalled {
                 HStack(spacing: 8) {
                     Text("The preview didn\u{2019}t start")

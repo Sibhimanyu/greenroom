@@ -8,5 +8,5 @@ write_brand
 printf 'import SwiftUI\nstruct LayoutEveryonePicture { static let backdrop = Color(red: 16.0/255, green: 24.0/255, blue: 40.0/255) }\n' > "$STAGE/BackdropStub.swift"
 render preview-modes-render preview-modes-main.swift "$STAGE/Brand.swift" "$STAGE/BackdropStub.swift" \
   App/UI/PreviewModeViews.swift App/UI/PreviewModeRules.swift App/UI/Segmented.swift App/UI/SegmentedMath.swift \
-  App/Stage/DirectorRules.swift App/Stage/OverlayRules.swift App/Stage/StudioStartRules.swift
+  App/Stage/DirectorRules.swift App/Stage/OverlayRules.swift App/Stage/OverlayDrawing.swift App/Stage/OverlayDemoRules.swift App/Stage/StudioStartRules.swift
 finish

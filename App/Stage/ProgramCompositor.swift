@@ -191,6 +191,15 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         lock.unlock()
     }
 
+    /// R25.6: the overlay as the recording would draw it right now, for Home's Recording preview. Nil with both
+    /// off. Unlike `overlayFrame` it is returned even when nothing shows yet. Any thread.
+    func overlayPreviewFrame() -> OverlayFrame? {
+        let now = ProcessInfo.processInfo.systemUptime
+        lock.lock(); defer { lock.unlock() }
+        guard !overlaySettings.isOff else { return nil }
+        return OverlayFrame(settings: overlaySettings, messages: overlayMessages, reactions: overlayReactions, now: now)
+    }
+
     /// The overlays as they are at `now` (under `lock`), nil when nothing shows: the Stage may then pass through.
     private func overlayFrame(now: TimeInterval) -> OverlayFrame? {
         guard !overlaySettings.isOff else { return nil }

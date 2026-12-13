@@ -29,6 +29,28 @@ struct HomeCameraPanel: View {
         CameraPanelRules.chosen(order: settings.cameraUIDs, available: cameras.map(\.id)).count
     }
 
+    /// R36.1: Camera 2's rows show when another camera could fill the slot, or one is saved.
+    private var showsCamera2: Bool {
+        CameraSourceRules.showsCamera2(choices: coordinator.camera2Choices.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) })
+            || !coordinator.camera2UID.isEmpty
+    }
+
+    private var showsMeetingCamera: Bool {
+        MeetingCameraRules.showsRow(camera2Chosen: coordinator.effectiveCamera2UID != nil, saved: coordinator.meetingCameraID)
+    }
+
+    private var missingCamera2: String? {
+        let id = coordinator.camera2UID
+        guard !id.isEmpty, !coordinator.camera2Choices.contains(where: { $0.id == id }) else { return nil }
+        return LocalDeviceResolver.cameraName(uid: id) ?? "Saved camera"
+    }
+
+    private var missingArrangement: String? {
+        let id = coordinator.meetingCameraID
+        guard !id.isEmpty, !MeetingCameraRules.eligible(coordinator.shotLibrary).contains(where: { $0.id == id }) else { return nil }
+        return coordinator.shotLibrary.design(id)?.name ?? "Saved arrangement"
+    }
+
     private var rows: [Row] {
         cameras.map { Row(id: $0.id, name: $0.name, symbol: CameraPanelRules.symbol(name: $0.name, isBuiltIn: $0.isBuiltIn)) }
     }
@@ -62,8 +84,40 @@ struct HomeCameraPanel: View {
             }
 
             HomeTileDependents(hidden: !showsSources) {
-                HomeTileSection(title: "Cameras") {
+                HomeTileSection(title: showsCamera2 ? "Camera 1" : "Cameras") {
                     cameraList(switchOn: switchOn)
+                }
+
+                // R36.1: Camera 2, a second camera slot. One camera only: no row at all.
+                HomeTileDependents(hidden: !showsCamera2) {
+                    HomeTileSection(title: "Camera 2") {
+                        Picker("Camera 2", selection: Binding(get: { coordinator.camera2UID }, set: { coordinator.pickCamera2($0) })) {
+                            Text("None").tag("")
+                            ForEach(coordinator.camera2Choices) { Text($0.name).tag($0.id) }
+                            if let saved = missingCamera2 { Text("\(saved) (not available)").tag(coordinator.camera2UID) }
+                        }
+                        .labelsHidden().pickerStyle(.menu)
+                        if let notice = coordinator.cameraSlotNotice {
+                            Text(notice).font(.system(size: 11)).foregroundStyle(Brand.netText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+
+                // R36.2: what the meeting gets: Camera 1 alone, or an arrangement of the cameras.
+                HomeTileDependents(hidden: !showsMeetingCamera) {
+                    HomeTileSection(title: "Meeting camera") {
+                        Picker("Meeting camera", selection: $coordinator.meetingCameraID) {
+                            Text(MeetingCameraRules.aloneTitle).tag("")
+                            ForEach(MeetingCameraRules.eligible(coordinator.shotLibrary)) { Text($0.name).tag($0.id) }
+                            if let gone = missingArrangement { Text("\(gone) (not available)").tag(coordinator.meetingCameraID) }
+                        }
+                        .labelsHidden().pickerStyle(.menu)
+                        if let line = MeetingCameraRules.sentence(coordinator.meetingCamera.fallback) {
+                            Text(line).font(.system(size: 11)).foregroundStyle(Brand.netText)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                 }
 
                 if CameraPanelRules.showsSwitchToggle(availableCount: cameras.count) {
@@ -142,6 +196,7 @@ struct HomeCameraPanel: View {
         var next = coordinator.cameraDirectorSettings
         next.cameraUIDs = CameraPanelRules.tapped(uid: row.id, switchOn: next.enabled, order: next.cameraUIDs)
         coordinator.cameraDirectorSettings = next
+        if next.cameraUIDs.contains(row.id) { coordinator.camera1Picked(row.id) }   // R36.1: not both slots
         // Choosing a camera is asking for it: if this meeting has the camera off,
         // that goes back to what everyone sees. The saved default is not touched.
         coordinator.turnCameraOnFromHome()

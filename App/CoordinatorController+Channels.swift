@@ -41,7 +41,13 @@ extension CoordinatorController {
     func channelCompositor(_ kind: ChannelCompositor.Kind, for stage: StageCompositor) -> ChannelCompositor? {
         switch kind {
         case .cameraOnly:
-            if cameraOnlyCompositor == nil { cameraOnlyCompositor = ChannelCompositor(kind: .cameraOnly, upstream: stage) }
+            if cameraOnlyCompositor == nil {
+                let made = ChannelCompositor(kind: .cameraOnly, upstream: stage)
+                made.onMeasure = { [weak self] line in DispatchQueue.main.async { MainActor.assumeIsolated { self?.log(line) } } }
+                cameraOnlyCompositor = made
+                // R36.2: the meeting camera arrangement (and Camera 2 for it) applies from the first picture.
+                DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.syncCamera2() } }
+            }
             return cameraOnlyCompositor
         case .sharePlate:
             if sharePlateCompositor == nil { sharePlateCompositor = ChannelCompositor(kind: .sharePlate, upstream: stage) }
@@ -92,6 +98,7 @@ extension CoordinatorController {
     func tearDownChannels() {
         zoomChatClient.stopShareChannel()
         cameraOnlyCompositor?.stop(); cameraOnlyCompositor = nil
+        camera2Relay.set(program: program, meeting: nil)
         sharePlateCompositor?.stop(); sharePlateCompositor = nil
         shareChannelState = .idle
     }

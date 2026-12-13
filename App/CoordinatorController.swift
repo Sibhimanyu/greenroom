@@ -1819,6 +1819,21 @@ final class CoordinatorController: ObservableObject {
     }
     /// R34.3: Camera 2's own capture, outside the Stage. Main thread only.
     var camera2Capture: CutoutPublisher?
+    /// R36.2: where Camera 2's frames go (the program and the meeting camera); safe to call from the capture queue.
+    let camera2Relay = Camera2Relay()
+    /// R36.2: the meeting camera: empty is Camera 1 alone, else the id of a camera-only shot (Settings > Studio).
+    @Published var meetingCameraID: String = SavedSettings.meetingCameraDesignID.defaultValue {
+        didSet {
+            guard oldValue != meetingCameraID else { return }
+            SavedSettings.meetingCameraDesignID.save(meetingCameraID, to: defaults)
+            Analytics.setting("meeting_camera", on: !meetingCameraID.isEmpty)
+            syncCamera2()
+        }
+    }
+    /// R36.2: what the meeting camera counts as right now, and the one line when it fell back to Camera 1 alone.
+    @Published var meetingCamera = MeetingCameraRules.Resolved(plan: .camera1Alone, fallback: nil)
+    /// R36.1: the line after a pick changed the other slot ("... Camera 2 is now None"); shown by the pop-out, cleared on the next pick.
+    @Published var cameraSlotNotice: String?
     /// R33: the shots made or edited in the shot editor (saved; travels in the settings file).
     @Published var shotLibrary = ShotLibrary() {
         didSet { if oldValue != shotLibrary { SavedSettings.shotDesigns.save(shotLibrary.saved, to: defaults); syncCamera2() } }
@@ -1895,6 +1910,7 @@ final class CoordinatorController: ObservableObject {
         saveLayersForEditing = SavedSettings.saveLayersForEditing.load(from: defaults)
         startingShot = SavedSettings.startingShot.load(from: defaults)
         camera2UID = SavedSettings.camera2UID.load(from: defaults)
+        meetingCameraID = SavedSettings.meetingCameraDesignID.load(from: defaults)
         shotLibrary = ShotLibrary(saved: SavedSettings.shotDesigns.load(from: defaults))
         overlaySettings = OverlaySettings(chatStyle: SavedSettings.overlayChatStyle.load(from: defaults),
                                           chatCorner: SavedSettings.overlayChatCorner.load(from: defaults),
@@ -2085,6 +2101,7 @@ final class CoordinatorController: ObservableObject {
 
         cameraDirector.log = { [weak self] line in self?.log(line) }
         wireDrawing()
+        observeCameraDevices()   // R36: a camera that goes or comes back is seen at once
         // Own-apps credentials are in but no identity is stored yet: ask once, in the background.
         if zoomAccount == nil && ownS2SComplete && !zoomUser.isSignedIn {
             Task { @MainActor [weak self] in self?.refreshZoomAccount() }

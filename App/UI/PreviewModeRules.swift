@@ -73,6 +73,8 @@ enum PreviewModeRules {
         var screenReady: Bool
         var startingShot: StartingShot
         var overlays: OverlaySettings
+        /// R36.2: the meeting camera arrangement (camera boxes only) while one is chosen and works; nil is Camera 1 alone.
+        var meetingArrangement: ShotDesign? = nil
     }
 
     static func board(_ mode: PreviewMode, _ i: Inputs) -> PreviewBoard {
@@ -87,15 +89,30 @@ enum PreviewModeRules {
     /// A 16:9 board. Camera only: one tile filling it. Sharing: the screen large and the camera a small
     /// separate tile beside it, as Zoom shows a share. No labels over the pictures (R25.5). No outlines, no chat, no reactions.
     static func meeting(_ i: Inputs) -> PreviewBoard {
-        let cam = PreviewTile(role: .camera, face: cameraFace(i.camera), rect: CGRect(x: 0, y: 0, width: 1, height: 1), label: nil)
-        var tiles = [cam]
+        let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
+        var cameraTiles = [PreviewTile(role: .camera, face: cameraFace(i.camera), rect: whole, label: nil)]
+        if let design = i.meetingArrangement, design.isForMeeting {
+            // R36.2: the arrangement as the meeting gets it: Camera 1 is the live camera, Camera 2 a placeholder card
+            // (its own capture runs only while the meeting needs it).
+            cameraTiles = design.boxes.map { box in
+                let r = CGRect(x: box.rect.x, y: box.rect.y, width: box.rect.w, height: box.rect.h)
+                return box.role == .camera2
+                    ? PreviewTile(role: .placeholder, face: .card("Camera 2", nil), rect: r, label: nil)
+                    : PreviewTile(role: .camera, face: cameraFace(i.camera), rect: r, label: nil)
+            }
+        }
+        var tiles = cameraTiles
         var screenFeed = false
         if i.sharing {
             // 16:9 tiles on a 16:9 board: a fraction of the width is the same fraction of the height.
             let screen = PreviewTile(role: .screen, face: screenFace(i), rect: CGRect(x: 0.02, y: 0.15, width: 0.70, height: 0.70), label: nil)
-            var camera = cam
-            camera.rect = CGRect(x: 0.74, y: 0.15, width: 0.24, height: 0.24)
-            tiles = [screen, camera]
+            let area = CGRect(x: 0.74, y: 0.15, width: 0.24, height: 0.24)
+            tiles = [screen] + cameraTiles.map { t in
+                var t = t
+                t.rect = CGRect(x: area.minX + t.rect.minX * area.width, y: area.minY + t.rect.minY * area.height,
+                                width: t.rect.width * area.width, height: t.rect.height * area.height)
+                return t
+            }
             screenFeed = i.screenReady
         }
         return PreviewBoard(tiles: tiles, isLiveStage: false, overlays: nil, showsOutlines: false, allowsCameraDrag: false,
@@ -136,7 +153,7 @@ enum PreviewModeRules {
                 scr = i.screenReady
                 return PreviewTile(role: .screen, face: screenFace(i), rect: rect, label: nil)
             case .camera2:
-                return PreviewTile(role: .placeholder, face: .card("Camera 2", "Only in the recording"), rect: rect, label: nil)
+                return PreviewTile(role: .placeholder, face: .card("Camera 2", nil), rect: rect, label: nil)
             case .share:
                 return PreviewTile(role: .placeholder, face: .card("No share", "Nobody is sharing yet"), rect: rect, label: nil)
             case .person:

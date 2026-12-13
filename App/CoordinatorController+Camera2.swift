@@ -17,7 +17,7 @@ import Foundation
 extension CoordinatorController {
 
     /// The camera the Stage films as the main one: the first connected camera of the camera list, else the Mac's own.
-    private func mainCameraUID(available: [String]) -> String? {
+    func mainCameraUID(available: [String]) -> String? {
         cameraDirectorSettings.cameraUIDs.first { available.contains($0) } ?? LocalDeviceResolver.physicalCameraUID()
     }
 
@@ -38,16 +38,64 @@ extension CoordinatorController {
                                          switchList: cameraDirectorSettings.cameraUIDs, switchEnabled: cameraDirectorSettings.enabled)
     }
 
-    /// R34.6: opens or closes Camera 2 to match what the program and the open panel draw. Main thread; cheap to
-    /// call again.
-    func syncCamera2() {
-        guard let program, !camera2UID.isEmpty else { stopCamera2(); return }
-        let uid = effectiveCamera2UID
-        var previewed: [Shot] = []
-        if directorPanelOpen {
-            previewed = (Camera2Rules.offeredBuiltIns(library: shotLibrary, chosen: uid != nil) + shotLibrary.panelDesigns).map { .design($0) }
+    /// R36.1: the slot rules for picking Camera 2 ("" is None): the same device never fills both slots.
+    func pickCamera2(_ uid: String) {
+        let ids = LocalDeviceResolver.availableCameras().map(\.id)
+        let pick = CameraSourceRules.pick(uid, for: .camera2, camera1: mainCameraUID(available: ids) ?? "", camera2: camera2UID,
+                                          nameOf: { LocalDeviceResolver.cameraName(uid: $0) })
+        cameraSlotNotice = pick.notice
+        camera2UID = pick.camera2
+    }
+
+    /// R36.1: Home's Camera 1 picks go through here after the choice is saved: if the camera just chosen is Camera 2, Camera 2
+    /// becomes None and one line says so.
+    func camera1Picked(_ uid: String) {
+        let pick = CameraSourceRules.pick(uid, for: .camera1, camera1: uid, camera2: camera2UID,
+                                          nameOf: { LocalDeviceResolver.cameraName(uid: $0) })
+        cameraSlotNotice = pick.notice
+        if pick.camera2 != camera2UID { camera2UID = pick.camera2 }
+    }
+
+    /// R36: keeps the camera slots in step with what is plugged in: a camera that goes (Camera 2 mid-meeting, a
+    /// Continuity iPhone that drops) is seen at once, and one that comes back opens again. Called once at start-up.
+    func observeCameraDevices() {
+        let center = NotificationCenter.default
+        for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.syncCamera2() }
+            }
         }
-        guard let uid, Camera2Rules.needsCamera2(chosen: true, live: shot, previewed: previewed) else { stopCamera2(); return }
+    }
+
+    /// R36.2: what the meeting camera counts as right now. Sets the arrangement on the camera-only picture, says once
+    /// (log and toast in a meeting) when it falls back to Camera 1 alone, and returns the answer.
+    @discardableResult
+    func updateMeetingCamera(camera2Available: Bool) -> MeetingCameraRules.Resolved {
+        let resolved = MeetingCameraRules.resolve(saved: meetingCameraID, library: shotLibrary, camera2Available: camera2Available)
+        if let note = MeetingCameraRules.notice(old: meetingCamera.fallback, new: resolved.fallback) {
+            log(note)
+            if phase.isInMeeting { ToastController.show(note, kind: .info, dismissAfter: 8) }
+        }
+        if resolved != meetingCamera { meetingCamera = resolved }
+        cameraOnlyCompositor?.setArrangement(resolved.plan.design)
+        return resolved
+    }
+
+    /// R34.6, R36: opens or closes Camera 2 to match what needs it: the live shot or a shown shot preview (the open
+    /// Studio panel) that draws the camera2 role, or the meeting camera while it is an arrangement with Camera 2.
+    /// Main thread; cheap to call again.
+    func syncCamera2() {
+        let uid = camera2UID.isEmpty ? nil : effectiveCamera2UID
+        let resolved = updateMeetingCamera(camera2Available: uid != nil)
+        camera2Relay.set(program: program, meeting: cameraOnlyCompositor)
+        guard let uid else { stopCamera2(); return }
+        var previewed: [Shot] = []
+        if program != nil, directorPanelOpen {
+            previewed = (Camera2Rules.offeredBuiltIns(library: shotLibrary, chosen: true) + shotLibrary.panelDesigns).map { .design($0) }
+        }
+        let meetingNeeds = phase.isInMeeting && cameraOnlyCompositor != nil && MeetingCameraRules.needsCamera2(resolved.plan)
+        let programNeeds = program != nil && Camera2Rules.needsCamera2(chosen: true, live: shot, previewed: previewed)
+        guard meetingNeeds || programNeeds else { stopCamera2(); return }
         if camera2Capture?.uid == uid { return }
         stopCamera2()
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -61,17 +109,42 @@ extension CoordinatorController {
             log("Couldn\u{2019}t open \u{201C}\(name)\u{201D} as Camera 2. It may be unplugged or in use by another app.")
             return
         }
-        capture.onFrame = { [weak program] frame in program?.offerCamera2(frame.raw) }
+        let relay = camera2Relay
+        capture.onFrame = { frame in relay.send(frame.raw) }
         camera2Capture = capture
         capture.start()
     }
 
     /// Closes Camera 2 and lets its last picture go. The stop blocks on the capture session, so it runs off the main thread.
     func stopCamera2() {
-        guard let capture = camera2Capture else { program?.clearCamera2(); return }
+        guard let capture = camera2Capture else { camera2Relay.clear(); return }
         camera2Capture = nil
         capture.onFrame = nil
-        program?.clearCamera2()
+        camera2Relay.clear()
         DispatchQueue.global(qos: .userInitiated).async { capture.stop() }
+    }
+}
+
+/// R36.2: hands each Camera 2 frame to everything that draws it (the program, the meeting camera). The capture queue
+/// calls `send`; the coordinator sets the targets on the main thread. Targets are held weakly.
+final class Camera2Relay {
+    private let lock = NSLock()
+    private weak var program: ProgramCompositor?
+    private weak var meeting: ChannelCompositor?
+
+    func set(program: ProgramCompositor?, meeting: ChannelCompositor?) {
+        lock.lock(); self.program = program; self.meeting = meeting; lock.unlock()
+    }
+
+    func send(_ buffer: CVPixelBuffer) {
+        lock.lock(); let p = program, m = meeting; lock.unlock()
+        p?.offerCamera2(buffer)
+        m?.offerCamera2(buffer)
+    }
+
+    func clear() {
+        lock.lock(); let p = program, m = meeting; lock.unlock()
+        p?.clearCamera2()
+        m?.clearCamera2()
     }
 }

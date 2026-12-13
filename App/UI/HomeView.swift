@@ -328,7 +328,8 @@ struct HomeView: View {
         PreviewModeRules.Inputs(
             camera: previewCamera, sharing: !coordinator.shareTarget.sharesNothing,
             screenReady: coordinator.shareTarget.kind == .whiteboard || screenAllowed,
-            startingShot: coordinator.startingShot, overlays: coordinator.overlaySettings)
+            startingShot: coordinator.startingShot, overlays: coordinator.overlaySettings,
+            meetingArrangement: coordinator.meetingCamera.plan.design)
     }
 
     private var board: PreviewBoard { PreviewModeRules.board(previewMode, modeInputs) }

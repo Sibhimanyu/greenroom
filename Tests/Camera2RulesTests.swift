@@ -46,7 +46,7 @@ final class Camera2RulesTests: XCTestCase {
 
     // Spec: studio-recording R34.1
     func testTheSettingsCaptionSaysItIsRecordingOnly() {
-        XCTAssertTrue(StudioSettingsRules.camera2Caption(chosen: true).contains("recording only"))
+        XCTAssertTrue(StudioSettingsRules.camera2Caption(chosen: true).contains("in the recording"))
         XCTAssertFalse(StudioSettingsRules.camera2Caption(chosen: true).lowercased().contains("class"))
         XCTAssertFalse(StudioSettingsRules.camera2Caption(chosen: false).lowercased().contains("class"))
     }

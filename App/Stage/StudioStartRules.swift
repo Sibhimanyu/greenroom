@@ -55,10 +55,10 @@ enum StudioSettingsRules {
     /// R18.10: how the camera looks in the recording (shape, background, removal) is set here, and only matters
     /// with share on: with share off the camera is always the plain full frame (R18.7).
     static func showsCameraLook(sharing: Bool) -> Bool { sharing }
-    /// R34.1: Camera 2's line under its picker. The meeting never gets it.
+    /// R34.1, R36.1: Camera 2's line under its picker. It is a camera slot, so it can also be part of the meeting camera.
     static func camera2Caption(chosen: Bool) -> String {
         chosen
-            ? "Shows beside your camera in the recording only, in the shots \u{201C}Me + Camera 2\u{201D} and \u{201C}Camera 2\u{201D}. Everyone in the meeting still sees just your main camera."
+            ? "Shows beside your camera in the recording, in the shots \u{201C}Me + Camera 2\u{201D} and \u{201C}Camera 2\u{201D}. Everyone in the meeting sees it only if you arrange it in the meeting camera below."
             : "Pick a second camera (an iPhone, a camera app, a USB webcam) to record a stage and an audience at once. It does not list your main camera or cameras in the camera-switch list."
     }
     static let cameraLookTitle = "Your camera in the recording"

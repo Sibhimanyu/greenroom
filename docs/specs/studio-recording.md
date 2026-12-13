@@ -834,6 +834,29 @@ layout. And Record mode should also have the recording studio to set up how the 
   ("Camera 1"): a saved design that says `me` still decodes (it is written back as `camera1`); `ShotRole.me` stays as an
   alias in code. Status: built, tested.
 
+- R36.2. **The meeting camera** (bends R29.1's "always the plain camera" by owner decision, 2026-12-13; still never the
+  screen, which stays the separate Zoom share, R29.2). Setting `meetingCameraDesignID` (Settings > Studio > "Meeting
+  camera", Home's Camera pop-out; stays on this Mac, excluded from the settings file): empty = **Camera 1 alone**
+  (default, exactly R29.1); otherwise the id of a shot design whose boxes are ONLY camera roles (`ShotDesign.isForMeeting`;
+  built-ins "Me + Camera 2" and "Camera 2" qualify; shot cards of such designs say "For the meeting", the chosen one
+  "Meeting camera"). Pure: `MeetingCameraRules` (`eligible`, `resolve`, `sentence`, `notice`, `drawsArrangement`).
+  Zoom gets that arrangement through the existing camera-only channel: `ChannelCompositor.setArrangement` makes it draw
+  with `ShotDrawing` from Camera 1's raw camera and Camera 2's frames (`offerCamera2`, relayed by `Camera2Relay`) at
+  1280 x 720 (`MeetingCameraRules.size`; Zoom's sender scales to what it negotiated), at most 30 a second and only when
+  a picture is new. Camera 2 is opened for the meeting while the arrangement names it (`syncCamera2`, with
+  `Camera2Rules.needsCamera2`'s program need). Falls back to **Camera 1 alone** (the plain camera path) when: Camera 2 is
+  None, unplugged, taken by Camera 1 or has no frame for 1.5 s; or the saved shot was deleted or gained a screen box.
+  One line says it, once per change, in the log and a toast in a meeting ("Camera 2 is off, so everyone sees Camera 1
+  alone."), and stays under the Meeting camera row while it holds. Camera 2 coming back or a Continuity iPhone
+  reconnecting returns to the arrangement (device connect and disconnect notifications call `syncCamera2`). The row is
+  hidden with one camera only (no Camera 2 and nothing chosen), never greyed. Home's Camera pop-out has Camera 1 (the
+  existing list; picking the device that is Camera 2 empties Camera 2 and says so), Camera 2 (menu, None default) and
+  Meeting camera (menu). Home's Meeting preview (R25.2) shows the arrangement: Camera 1 live, Camera 2 a labelled
+  card (no second live capture in Home), shrunk into the small camera area while sharing. CPU: one line in the log
+  after 120 pictures with the average draw time (`Meeting camera: 2 cameras drawn at 1280x720, ...`); **not measured
+  on a live meeting yet**. The recording and Zoom's share are untouched. Status: built, tested (`MeetingCameraRulesTests`,
+  `PreviewModeRulesTests`); not tried live.
+
 ## Zoom dependencies (2026-12-11)
 
 What waits on Zoom, and what does not. Owner decision: build everything now; sign-in and
@@ -924,7 +947,7 @@ Status (2026-12-13, P27): built, check.sh green; renders `.context/studio-panel/
 | P20 | Raw video and remote shares for the people feed: one raw-recording owner, retry that never gives up, shares found by asking. R28 | built 2026-12-13, check.sh green; **needs a live meeting** (the NoLicense link to raw recording is a hypothesis). Pure: `RawRecordingLedger`, `SubscribeRetry`, `ShareReconcile` in `App/Zoom/RawDataRules.swift` |
 | P19 | Microphone bar under Home's live preview. R27 | built 2026-12-13, check.sh green; not tried live. Pure: `MicBarRules`; view `HomeMicBar.swift` (`MicBarView`, `LiveMicBar`); `HomeView.syncMicBar` starts and stops the shared `MicLevelMonitor`. Render: `scripts/render/tiles.sh` |
 | P25 | The shot editor: shot designs made of roles, drawn by the program, edited in Settings > Studio > Shots. R33 | built 2026-12-13, check.sh green; renders `.context/shot-editor/`; **not tried live**. Pure: `ShotDesign` (model, `ShotLibrary`, `ShotDesignRules`), `ShotEditorRules`; drawing `ShotDrawing.designPicture`, `OverlayDrawing` regions; views `App/UI/ShotEditor/` |
-| P28 | Camera sources and slots, the meeting camera, Record-mode Studio. R36 | R36.1 built 2026-12-13 (pure model, role alias); later parts: see R36 |
+| P28 | Camera sources and slots, the meeting camera, Record-mode Studio. R36 | R36.1 and R36.2 built 2026-12-13, check.sh green; R36.3: see R36; **not tried live** (needs two cameras and a meeting) |
 | P27 | The Studio panel is a switcher: Next and Recording monitors, Cut, Fade, Auto, Back, smart queue, key map, On the recording. R35 | built 2026-12-13, check.sh green; renders `.context/studio-panel/`; **not tried live**. Pure: `SwitcherRules`; views `RecordingPanelView`/`RecordingPanelController`; program `setShot(fadeSeconds:)` |
 | P9 | Join a meeting from Home. R17 | **hidden until the Marketplace approval (R17.7, `JoinFeature.isEnabled`)**; built, tests pass; not tried live (needs someone else's meeting). `JoinRules` is pure; Home has "Join a meeting" beside Start (`HomeJoinAction`), the panel is `JoinMeetingSheet`; the coordinator's `joinMeeting` runs the Start sequence with `joinByLink` in place of the host start. A join skips the host-video PATCH, personal-room host key, local-recording account setting, invite copy and the "account refused" memory. ZAK: `zoomAccess.fetchZAK()` when there is one (for the signed-in route it is the user's own; with own Zoom apps it is the account's), else joined without. End reads Leave and only leaves (`joinedAsGuest`). Renders: `scripts/render/join.sh` |
 | P8 | Recording as a participant: ask the host, wait, start on allow, refusal words, ZAK on external join. R16 | built, tests pass; not tried live (needs a meeting hosted by someone else). `RecordPermissionRules` is pure; the coordinator (`+RecordPermission`) gates the meeting audio, voices and people feed on it. R16.6: `join(...)` accepts `zak`, but the app has no join-another-meeting path and no per-user ZAK (only the account's server-to-server host ZAK), so nothing passes one yet. R16.5 sentence is ours: "The host took recording permission away, so only your own picture and sound are recorded." |

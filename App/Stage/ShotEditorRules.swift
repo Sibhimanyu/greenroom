@@ -192,9 +192,17 @@ enum ShotEditorRules {
     static let editedCaption = "Edited"
 
     /// The words under a card: "Live on the recording" wins; then "Edited" for a built-in with an edited copy.
-    static func caption(_ id: String, library: ShotLibrary, live: Shot) -> String? {
+    /// R36.2: a shot of camera boxes only can be the meeting camera: its card says "For the meeting", or "Meeting
+    /// camera" while it is the one chosen (`meetingCameraID`).
+    static let forMeetingCaption = "For the meeting"
+    static let meetingCameraCaption = "Meeting camera"
+
+    static func caption(_ id: String, library: ShotLibrary, live: Shot, meetingCameraID: String = "") -> String? {
         if ShotLibrary.isLive(id, live: live) { return liveCaption }
-        return library.isEdited(id) ? editedCaption : nil
+        var parts: [String] = []
+        if library.design(id)?.isForMeeting == true { parts.append(id == meetingCameraID ? meetingCameraCaption : forMeetingCaption) }
+        if library.isEdited(id) { parts.append(editedCaption) }
+        return parts.isEmpty ? nil : parts.joined(separator: " \u{00B7} ")
     }
 
     /// The line under the shot keys: a built-in's key is fixed; a custom shot numbers after them in saved order, up to 9.

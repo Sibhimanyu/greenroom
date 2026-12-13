@@ -26,6 +26,11 @@ struct ShotEditorView: View {
     /// The draft that is on the canvas, for the live feed (nil when there is none).
     var onDraftChanged: (ShotDesign?) -> Void = { _ in }
     var onRequestHandled: () -> Void = {}
+    /// R36.2: the shot chosen as the meeting camera (its card says "Meeting camera"); empty is Camera 1 alone.
+    var meetingCameraID: String = ""
+
+    /// R36.2: the shot chosen as the meeting camera.
+    func meetingCamera(_ id: String) -> Self { var copy = self; copy.meetingCameraID = id; return copy }
 
     @State private var session: ShotEditorRules.Session
     @State private var selectedBox: String?
@@ -104,7 +109,7 @@ struct ShotEditorView: View {
                     let isThis = design.id == session.draft.id && !session.isNew
                     LayoutCard(title: isThis ? session.draft.name : design.name, selected: isThis, isRenaming: false, draft: .constant(""),
                                select: { choose(design.id) }, beginRename: nil, commitRename: {}, cancelRename: {},
-                               selectedValue: "Editing", caption: ShotEditorRules.caption(design.id, library: library, live: live),
+                               selectedValue: "Editing", caption: ShotEditorRules.caption(design.id, library: library, live: live, meetingCameraID: meetingCameraID),
                                reserveCaption: true) {
                         ShotThumbnail(design: isThis ? session.draft : design).frame(height: 63)
                     }

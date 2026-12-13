@@ -7,6 +7,27 @@ final class PreviewModeRulesTests: XCTestCase {
         .init(camera: camera, sharing: sharing, screenReady: screenReady, startingShot: shot, overlays: overlays)
     }
 
+    // R36.2: the meeting camera arrangement is what Meeting shows: Camera 1 live, Camera 2 a placeholder card.
+    func testMeetingShowsTheArrangement() {
+        var i = inputs()
+        i.meetingArrangement = ShotBuiltIns.design(ShotBuiltIns.meAndCamera2ID)
+        let b = PreviewModeRules.board(.meeting, i)
+        XCTAssertEqual(b.tiles.map(\.role), [.camera, .placeholder])
+        XCTAssertEqual(b.tiles[1].face, .card("Camera 2", nil))
+        XCTAssertEqual(b.tiles[0].rect, CGRect(x: 0, y: 0, width: 0.5, height: 1))
+        XCTAssertTrue(b.needsCameraFeed)
+    }
+
+    // R36.2: with a share the whole arrangement shrinks into the small camera area, beside the screen.
+    func testMeetingArrangementSharesTheCameraArea() {
+        var i = inputs(sharing: true)
+        i.meetingArrangement = ShotBuiltIns.design(ShotBuiltIns.meAndCamera2ID)
+        let b = PreviewModeRules.board(.meeting, i)
+        XCTAssertEqual(b.tiles.map(\.role), [.screen, .camera, .placeholder])
+        for t in b.tiles.dropFirst() { XCTAssertFalse(b.tiles[0].rect.intersects(t.rect)) }
+        for t in b.tiles { XCTAssertTrue(CGRect(x: 0, y: 0, width: 1, height: 1).contains(t.rect)) }
+    }
+
     // R25.1
     func testModesAndDefault() {
         XCTAssertEqual(PreviewMode.allCases, [.meeting, .recording])

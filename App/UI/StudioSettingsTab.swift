@@ -24,6 +24,28 @@ struct StudioSettingsTab: View {
         return LocalDeviceResolver.cameraName(uid: id) ?? "Saved camera"
     }
 
+    /// R36.1: Camera 2's rows show when some other camera could fill the slot, or one is saved.
+    private var showsCamera2: Bool {
+        CameraSourceRules.showsCamera2(choices: coordinator.camera2Choices.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) })
+            || !coordinator.camera2UID.isEmpty
+    }
+
+    private var showsMeetingCamera: Bool {
+        MeetingCameraRules.showsRow(camera2Chosen: coordinator.effectiveCamera2UID != nil, saved: coordinator.meetingCameraID)
+    }
+
+    /// A saved arrangement that no longer qualifies (deleted, or a screen box added): named so the picker is not blank.
+    private var missingArrangement: String? {
+        let id = coordinator.meetingCameraID
+        guard !id.isEmpty, !MeetingCameraRules.eligible(coordinator.shotLibrary).contains(where: { $0.id == id }) else { return nil }
+        return coordinator.shotLibrary.design(id)?.name ?? "Saved arrangement"
+    }
+
+    /// R36.1: picking a Camera 2 goes through the slot rules (the same device never fills both slots).
+    private var camera2Binding: Binding<String> {
+        Binding(get: { coordinator.camera2UID }, set: { coordinator.pickCamera2($0) })
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             form
@@ -55,15 +77,35 @@ struct StudioSettingsTab: View {
                 }
             }
 
-            // R34.1: a second Mac camera, in the recording only; the choices leave out the main and switch cameras.
-            Section("Camera 2") {
-                Picker("Camera 2", selection: $coordinator.camera2UID) {
-                    Text("None").tag("")
-                    ForEach(coordinator.camera2Choices) { Text($0.name).tag($0.id) }
-                    if let saved = missingCamera2 { Text("\(saved) (not available)").tag(coordinator.camera2UID) }
+            // R34.1, R36.1: Camera 2, a second camera slot; hidden (never greyed) when no other camera could fill it.
+            if showsCamera2 {
+                Section("Camera 2") {
+                    Picker("Camera 2", selection: camera2Binding) {
+                        Text("None").tag("")
+                        ForEach(coordinator.camera2Choices) { Text($0.name).tag($0.id) }
+                        if let saved = missingCamera2 { Text("\(saved) (not available)").tag(coordinator.camera2UID) }
+                    }
+                    Text(StudioSettingsRules.camera2Caption(chosen: coordinator.effectiveCamera2UID != nil))
+                        .font(.caption).foregroundStyle(.secondary)
+                    if let notice = coordinator.cameraSlotNotice {
+                        Text(notice).font(.caption).foregroundStyle(Brand.netText)
+                    }
                 }
-                Text(StudioSettingsRules.camera2Caption(chosen: coordinator.effectiveCamera2UID != nil))
-                    .font(.caption).foregroundStyle(.secondary)
+            }
+
+            // R36.2: what everyone in the meeting gets as your video: Camera 1 alone, or an arrangement of cameras.
+            if showsMeetingCamera {
+                Section("Meeting camera") {
+                    Picker("Meeting camera", selection: $coordinator.meetingCameraID) {
+                        Text(MeetingCameraRules.aloneTitle).tag("")
+                        ForEach(MeetingCameraRules.eligible(coordinator.shotLibrary)) { Text($0.name).tag($0.id) }
+                        if let gone = missingArrangement { Text("\(gone) (not available)").tag(coordinator.meetingCameraID) }
+                    }
+                    Text(MeetingCameraRules.caption).font(.caption).foregroundStyle(.secondary)
+                    if let line = MeetingCameraRules.sentence(coordinator.meetingCamera.fallback) {
+                        Text(line).font(.caption).foregroundStyle(Brand.netText)
+                    }
+                }
             }
 
             // R18.10: the camera's look moved here from Home's Camera pop-out; it only matters with share on.
@@ -138,6 +180,7 @@ struct StudioSettingsTab: View {
                                onReset: { coordinator.resetShotDesign($0) },
                                onDraftChanged: { editorLive.setDraft($0) },
                                onRequestHandled: { coordinator.shotEditorRequest = nil })
+                    .meetingCamera(coordinator.meetingCameraID)
                     .id(Self.shotsAnchor)
                 Text(StudioSettingsRules.shotsCaption).font(.caption).foregroundStyle(.secondary)
             }

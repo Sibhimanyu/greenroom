@@ -34,7 +34,8 @@ extension CoordinatorController {
         stage.onSharedWindowClosed = { [weak self] in self?.sharedWindowClosed() }
         // R24.1: a meeting starts on the saved starting shot (My stage until chosen).
         shot = startingShot.shot
-        made.setShot(shot, fades: directorFades)
+        made.setSpeakerFades(directorFades)
+        made.setShot(shot, fadeSeconds: nil)
         zoomChatClient.onActiveAudio = { [weak self] ids in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -54,6 +55,7 @@ extension CoordinatorController {
         program?.stop()
         program = nil
         shot = .myStage
+        switcher = SwitcherRules.fresh
         pendingShotReason = nil
         shareEndWatch = ShareEndRules.Watch()
         lastRemoteShare = false
@@ -64,10 +66,19 @@ extension CoordinatorController {
 
     // MARK: Choices (any time, mid-meeting and mid-take, R12.4)
 
-    func setShot(_ next: Shot, reason: String? = nil) {
+    /// `transition` is the switcher's choice (R34.4: Cut is instant, Fade is 0.5 s); nil is every other change (the
+    /// share ended, a saved design, the starting shot), which keeps the 0.3 s fade the Fades switch turns off.
+    func setShot(_ next: Shot, reason: String? = nil, transition: SwitcherTransition? = nil) {
         pendingShotReason = reason.map { (next, $0) }
+        let fadeSeconds: TimeInterval?
+        switch transition {
+        case .cut: fadeSeconds = nil
+        case .fade: fadeSeconds = SwitcherRules.fadeSeconds
+        case nil: fadeSeconds = directorFades ? DirectorRules.fadeSeconds : nil
+        }
         shot = next
-        program?.setShot(next, fades: directorFades)
+        switcher = SwitcherRules.programChanged(to: next, in: switcher)
+        program?.setShot(next, fadeSeconds: fadeSeconds)
         syncDirectorFeed()
     }
 
@@ -108,7 +119,7 @@ extension CoordinatorController {
 
     func setDirectorFades(_ on: Bool) {
         directorFades = on
-        program?.setShot(shot, fades: on)
+        program?.setSpeakerFades(on)
     }
 
     /// What Zoom gets (R29). The camera channel always carries the plain camera (`ChannelCompositor.cameraOnly`),

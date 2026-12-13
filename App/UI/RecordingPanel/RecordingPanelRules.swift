@@ -119,19 +119,67 @@ enum RecordingPanelRules {
         return n
     }
 
-    /// What a key press does in the panel (R20.2, R20.8, R22.2), in the order the floating panel always tried them.
+    /// What a key press does in the panel (R34.2): the same set in the side panel, the popped-out window and the
+    /// floating panel. Supersedes R20.3 (a number cuts) and R22.2 (Return and Delete moderate chat): chat has its
+    /// Show and Skip buttons, the keys belong to the switcher.
     enum PanelKey: Equatable {
-        case shot(Int)
-        case cutToShare
-        case chat(ChatModerationRules.Key)
+        /// 1 to 9: line the shot up in Next.
+        case queue(Int)
+        /// Shift + 1 to 9: cut straight to it.
+        case hotCut(Int)
+        /// Return: cut Next onto the recording.
+        case cut
+        /// F: fade Next onto the recording (0.5 s).
+        case fade
+        /// B or Delete: back to the shot before.
+        case back
+        /// A: Auto on or off.
+        case toggleAuto
+        /// S: line up the person who shares; pressed again it cuts.
+        case queueSharer
+        /// ?: the key map.
+        case keyMap
     }
 
-    static func panelKey(characters: String?, keyCode: UInt16, holdsChordModifier: Bool) -> PanelKey? {
-        if let n = shotKey(characters: characters, holdsChordModifier: holdsChordModifier) { return .shot(n) }
-        if ShotTileRules.isCutToShareKey(characters: characters, holdsChordModifier: holdsChordModifier) { return .cutToShare }
-        if let k = ChatModerationRules.key(keyCode: keyCode, holdsChordModifier: holdsChordModifier) { return .chat(k) }
-        return nil
+    /// The digit keys' key codes (the ANSI row and the keypad), for Shift + number, where the characters
+    /// are the shifted symbols.
+    private static let digitKeyCodes: [UInt16: Int] = [
+        18: 1, 19: 2, 20: 3, 21: 4, 23: 5, 22: 6, 26: 7, 28: 8, 25: 9,
+        83: 1, 84: 2, 85: 3, 86: 4, 87: 5, 88: 6, 89: 7, 91: 8, 92: 9,
+    ]
+
+    static func panelKey(characters: String?, keyCode: UInt16, holdsChordModifier: Bool, shift: Bool = false) -> PanelKey? {
+        guard !holdsChordModifier else { return nil }
+        if shift, let n = digitKeyCodes[keyCode] { return .hotCut(n) }
+        if let n = shotKey(characters: characters, holdsChordModifier: false) { return .queue(n) }
+        switch keyCode {
+        case 36, 76: return .cut
+        case 51, 117: return .back
+        default: break
+        }
+        guard let c = characters?.lowercased(), c.count == 1 else { return nil }
+        switch c {
+        case "f": return .fade
+        case "b": return .back
+        case "a": return .toggleAuto
+        case "s": return .queueSharer
+        case "?": return .keyMap
+        case "/": return shift ? .keyMap : nil
+        default: return nil
+        }
     }
+
+    /// The key map overlay's rows (R34.2), the same words the buttons use.
+    static let keyMap: [(keys: String, does: String)] = [
+        ("1 \u{2013} 9", "Line a shot up in Next"),
+        ("\u{21E7} 1 \u{2013} 9", "Cut straight to a shot"),
+        ("\u{21A9}", "Cut Next onto the recording"),
+        ("F", "Fade Next onto the recording"),
+        ("B  or  \u{232B}", "Back to the shot before"),
+        ("S", "Line up whoever is sharing; again to cut"),
+        ("A", "Auto on or off"),
+        ("?", "This key map"),
+    ]
 
     /// R30.3: the side panel in the Meeting window takes the same keys as the floating panel, but only while it is
     /// open, the Meeting window is the key window, and no text field has focus (typing in Chat or a filter field is

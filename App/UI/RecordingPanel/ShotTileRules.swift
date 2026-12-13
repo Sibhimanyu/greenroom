@@ -22,6 +22,8 @@ struct ShotTile: Equatable, Identifiable {
     /// 1 to 9; nil after the ninth tile (click only).
     let key: Int?
     let isLive: Bool
+    /// R34.2: this tile stands for the shot lined up in Next (the shot itself, or the twin that hid it, R32.2).
+    var isQueued = false
     /// Share + camera with a camera on: whose face is in the corner (the preview names it, R32.3).
     var cameraName: String? = nil
 
@@ -63,7 +65,7 @@ enum ShotTileRules {
     /// then, while a share exists, Share + camera for each of them (the sharer's camera first); then
     /// Side by side for the two most recent speakers still in the meeting.
     static func tiles(others: [PanelPerson], owner: PanelPerson, share: Share?, recentSpeakers: [UInt32],
-                      live: Shot, corner: Corner, widthFraction: Double,
+                      live: Shot, queued: Shot? = nil, corner: Corner, widthFraction: Double,
                       library: ShotLibrary = ShotLibrary(), chatOn: Bool = false, reactionsOn: Bool = false) -> [ShotTile] {
         let everybody = others + [owner]
         let people = everybody
@@ -178,13 +180,17 @@ enum ShotTileRules {
         let liveSignature = signature(live)
         let liveID = shots.first { sameShot($0.shot, live) }?.id
             ?? shots.first { signature($0.shot) == liveSignature }?.id
-        return numbered(shots, liveID: liveID, people: people)
+        // R34.2: the lined-up shot is found the same way, so a shot R32.2 hid still lights its twin.
+        let queuedID = queued.flatMap { q in
+            shots.first { sameShot($0.shot, q) }?.id ?? shots.first { signature($0.shot) == signature(q) }?.id
+        }
+        return numbered(shots, liveID: liveID, queuedID: queuedID, people: people)
     }
 
     /// R30.5: the three standing shots keep their keys whatever the grid order or who is in the meeting
     /// (1 Active speaker, 2 Everyone, 3 My stage); the rest take 4 to 9 in the order they sit.
     /// Exactly one tile is live: the program's shot, or its kept twin when R32.2 hid the shot it is on.
-    private static func numbered(_ shots: [(id: String, shot: Shot, label: String)], liveID: String?,
+    private static func numbered(_ shots: [(id: String, shot: Shot, label: String)], liveID: String?, queuedID: String?,
                                  people: [PanelPerson]) -> [ShotTile] {
         var next = pinnedKeys.count + 1
         return shots.map { t in
@@ -196,7 +202,7 @@ enum ShotTileRules {
             if case .shareAndCamera(let id, _, _) = t.shot, let id, let who = people.first(where: { $0.id == id }), who.cameraOn {
                 camera = who.name
             }
-            return ShotTile(id: t.id, shot: t.shot, label: t.label, key: key, isLive: t.id == liveID, cameraName: camera)
+            return ShotTile(id: t.id, shot: t.shot, label: t.label, key: key, isLive: t.id == liveID, isQueued: t.id == queuedID, cameraName: camera)
         }
     }
 

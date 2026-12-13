@@ -21,8 +21,17 @@ struct RecordingPanelState: Equatable {
     var people: [PanelPerson] = []
     /// R20.2: the tiles, in order.
     var tiles: [ShotTile] = []
-    /// R20.8
+    /// R20.8 (superseded by `notice`, R34.6)
     var banner: ShotTileRules.Banner?
+    /// R34: the owner's name, Auto, the line that shows for a while, whether Back has somewhere to go, who shares
+    /// (another person) and their Share + camera shot, and the take's clock.
+    var ownerName = "You"
+    var auto: AutoMode = .off
+    var notice: SwitcherNotice?
+    var canGoBack = false
+    var sharerID: UInt32?
+    var sharerShot: Shot?
+    var elapsed: TimeInterval?
     /// Who Active speaker is showing right now.
     var speakerName: String?
     var recording = false
@@ -47,8 +56,17 @@ struct RecordingPanelState: Equatable {
 struct RecordingPanelActions {
     /// A tile (by id) or its number key was pressed: cut to it (R20.3).
     var pickTile: (String) -> Void = { _ in }
-    /// R20.8: the "is sharing" button.
+    /// R34.6: S, and the banner's button: line the sharer up (again: cut).
     var cutToShare: () -> Void = {}
+    /// R34: double-click (hot cut), Cut, Fade, Back, Auto, Resume, the key map, the hover pencil.
+    var hotCutTile: (String) -> Void = { _ in }
+    var cut: () -> Void = {}
+    var fade: () -> Void = {}
+    var back: () -> Void = {}
+    var toggleAuto: () -> Void = {}
+    var resumeAuto: () -> Void = {}
+    var toggleKeyMap: () -> Void = {}
+    var editShot: (String) -> Void = { _ in }
     /// R20.3: the corner of Share + camera, from a tile's menu.
     var setCorner: (Corner) -> Void = { _ in }
     /// R20.5: the tiles in the scroll range, so only they are drawn.
@@ -80,6 +98,8 @@ final class RecordingPreviewFeed: ObservableObject {
 
 final class RecordingPanelModel: ObservableObject {
     @Published var state = RecordingPanelState()
+    /// R34.2: the key map overlay (opened by "?" from any host).
+    @Published var keyMapOpen = false
     var actions = RecordingPanelActions()
 }
 

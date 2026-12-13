@@ -72,7 +72,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private var previewsWanted: Int = 0   // users: the panel's renderer, the shot editor's
     private var shot: Shot = .myStage
     private var fadesOn = true
-    private var fadeFrom: (shot: Shot, sources: DirectorSources, cutAt: TimeInterval)?
+    private var fadeFrom: (shot: Shot, sources: DirectorSources, cutAt: TimeInterval, duration: TimeInterval)?
     private var dwell = SpeakerDwell()
     private var latestSpeaker: UInt32?
     private var recentSpeakers: [UInt32] = []
@@ -131,19 +131,25 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
 
     // MARK: Controls (any thread)
 
-    /// The live shot. A change cuts, with a cross-fade when fades are on (R13.4).
-    func setShot(_ next: Shot, fades: Bool = true) {
+    /// The live shot. `fadeSeconds` nil is a hard cut (the very next frame is the new shot); a number is a cross-fade
+    /// of that length (R34.4: 0.5 s for the Fade button, `DirectorRules.fadeSeconds` for the rest, R13.4). Either way
+    /// every frame is a whole picture: the fade mixes two complete pictures, never a half-drawn one.
+    func setShot(_ next: Shot, fadeSeconds: TimeInterval? = DirectorRules.fadeSeconds) {
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
-        fadesOn = fades
         guard next != shot else { lock.unlock(); return }
         let before = currentSources(now: now)
-        if fades { fadeFrom = (shot, before, now) } else { fadeFrom = nil }
+        if let fadeSeconds, fadeSeconds > 0 { fadeFrom = (shot, before, now, fadeSeconds) } else { fadeFrom = nil }
         shot = next
         let shown = dwell.shown
         lock.unlock()
         syncAttachment()
         if DirectorRules.notesShotEvent(.shotChanged, shot: next) { onCut?(next, shown) }
+    }
+
+    /// R13.4: Active speaker's own changes of person fade (0.3 s) or cut, by the Fades switch.
+    func setSpeakerFades(_ on: Bool) {
+        lock.lock(); fadesOn = on; lock.unlock()
     }
 
     /// R20.5: the panel's previews are on or off. On, the Stage's layer feed is attached so the owner's
@@ -353,7 +359,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private struct Snapshot {
         var stageTime: CMTime
         var shot: Shot
-        var fade: (shot: Shot, sources: DirectorSources, cutAt: TimeInterval)?
+        var fade: (shot: Shot, sources: DirectorSources, cutAt: TimeInterval, duration: TimeInterval)?
         var inputs: ShotDrawing.Inputs
         var now: TimeInterval
         var fadesOn: Bool
@@ -370,10 +376,10 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         if cut != nil, shot.followsSpeaker, fadesOn {
             var old = currentSources(now: now)
             old.speaker = cutFrom
-            fade = (shot, old, now)
+            fade = (shot, old, now, DirectorRules.fadeSeconds)
             fadeFrom = fade
         }
-        if let f = fade, ShotFade.mix(cutAt: f.cutAt, now: now, fadesOn: fadesOn) >= 1 { fade = nil; fadeFrom = nil }
+        if let f = fade, ShotFade.mix(cutAt: f.cutAt, now: now, fadesOn: true, duration: f.duration) >= 1 { fade = nil; fadeFrom = nil }
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
         let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
         let inputs = ShotDrawing.Inputs(stage: stage.frame, sources: currentSources(now: now), people: fresh,
@@ -389,7 +395,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         guard let snap, let pool, let buffer = pool.make() else { return }
         var image = drawing.picture(for: snap.shot, snap.inputs)
         if let fade = snap.fade {
-            let mix = ShotFade.mix(cutAt: fade.cutAt, now: snap.now, fadesOn: snap.fadesOn)
+            let mix = ShotFade.mix(cutAt: fade.cutAt, now: snap.now, fadesOn: true, duration: fade.duration)
             if mix < 1 {
                 var oldSnap = snap
                 oldSnap.inputs.sources = fade.sources
@@ -402,7 +408,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         context.render(image, to: buffer, bounds: CGRect(origin: .zero, size: outputSize), colorSpace: sRGB)
         sinks.deliver(buffer, at: snap.stageTime)
         // A fade back to My stage is over: let the Stage's layer feed go.
-        if snap.shot == .myStage, snap.fade == nil || ShotFade.mix(cutAt: snap.fade!.cutAt, now: snap.now, fadesOn: snap.fadesOn) >= 1 {
+        if snap.shot == .myStage, snap.fade == nil || ShotFade.mix(cutAt: snap.fade!.cutAt, now: snap.now, fadesOn: true, duration: snap.fade!.duration) >= 1 {
             lock.lock(); let held = layersAttached; lock.unlock()
             if held { syncAttachment() }
         }

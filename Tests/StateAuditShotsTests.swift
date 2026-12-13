@@ -5,13 +5,13 @@ import XCTest
 final class StateAuditShotsTests: XCTestCase {
     // MARK: R30.3 keys in the side panel
 
-    // Spec: studio-recording R30.3
+    // Spec: studio-recording R30.3, R34.2
     func testThePanelKeysAreTheSameInBothHosts() {
         typealias R = RecordingPanelRules
-        XCTAssertEqual(R.panelKey(characters: "4", keyCode: 21, holdsChordModifier: false), .shot(4))
-        XCTAssertEqual(R.panelKey(characters: "s", keyCode: 1, holdsChordModifier: false), .cutToShare)
-        XCTAssertEqual(R.panelKey(characters: "\r", keyCode: 36, holdsChordModifier: false), .chat(.show))
-        XCTAssertEqual(R.panelKey(characters: nil, keyCode: 51, holdsChordModifier: false), .chat(.skip))
+        XCTAssertEqual(R.panelKey(characters: "4", keyCode: 21, holdsChordModifier: false), .queue(4))
+        XCTAssertEqual(R.panelKey(characters: "s", keyCode: 1, holdsChordModifier: false), .queueSharer)
+        XCTAssertEqual(R.panelKey(characters: "\r", keyCode: 36, holdsChordModifier: false), .cut)
+        XCTAssertEqual(R.panelKey(characters: nil, keyCode: 51, holdsChordModifier: false), .back)
         XCTAssertNil(R.panelKey(characters: "4", keyCode: 21, holdsChordModifier: true), "Command-4 is someone else's")
         XCTAssertNil(R.panelKey(characters: "x", keyCode: 7, holdsChordModifier: false))
     }

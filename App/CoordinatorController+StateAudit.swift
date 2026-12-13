@@ -36,6 +36,8 @@ extension CoordinatorController {
         guard let next = ShareEndRules.cutAfterShareEnded(live: shot, shareStillExists: false, otherPeople: others) else { return }
         log(ShareEndRules.logLine(to: next))
         setShot(next, reason: ShareEndRules.timelineReason)
+        // R34.7: the panel says so in one line.
+        switcher = SwitcherRules.shareEnded(backTo: next, in: switcher, now: ProcessInfo.processInfo.systemUptime)
     }
 
     /// The shared window closed (or its app quit): the Zoom share stops and share is off (Just me). Share again

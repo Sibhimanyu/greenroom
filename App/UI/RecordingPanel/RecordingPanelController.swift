@@ -22,22 +22,21 @@ import Combine
 import SwiftUI
 
 final class RecordingPanel: NSPanel {
-    var onShotKey: ((Int) -> Void)?
-    var onCutToShare: (() -> Void)?
+    /// R34.2: the same keys as the side panel; the controller decides whether one does anything.
+    var onKey: ((RecordingPanelRules.PanelKey) -> Bool)?
     var onEscape: (() -> Void)?
-    /// R22.2: Return shows the newest waiting chat message, Delete skips it.
-    var onChatKey: ((ChatModerationRules.Key) -> Void)?
     override var canBecomeKey: Bool { true }
 
     override func keyDown(with event: NSEvent) {
+        // A text field in the panel keeps its keys (the field editor is an NSText).
+        if firstResponder is NSText { super.keyDown(with: event); return }
         let chord = !event.modifierFlags.intersection([.command, .control, .option]).isEmpty
-        if let key = RecordingPanelRules.shotKey(characters: event.charactersIgnoringModifiers, holdsChordModifier: chord) {
-            onShotKey?(key)
-        } else if ShotTileRules.isCutToShareKey(characters: event.charactersIgnoringModifiers, holdsChordModifier: chord) {
-            onCutToShare?()
-        } else if let key = ChatModerationRules.key(keyCode: event.keyCode, holdsChordModifier: chord) {
-            onChatKey?(key)
-        } else if event.keyCode == 53 {
+        if let key = RecordingPanelRules.panelKey(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode,
+                                                 holdsChordModifier: chord, shift: event.modifierFlags.contains(.shift)),
+           onKey?(key) == true {
+            return
+        }
+        if event.keyCode == 53 {
             onEscape?()
         } else {
             super.keyDown(with: event)
@@ -152,25 +151,101 @@ final class RecordingPanelController {
         guard RecordingPanelRules.sidePanelTakesKeys(sideOpen: sideOpen || poppedOpen, meetingWindowIsKey: keyHere,
                                                     textFieldFocused: editing) else { return false }
         let chord = !event.modifierFlags.intersection([.command, .control, .option]).isEmpty
+        // Esc closes the key map first.
+        if event.keyCode == 53, model.keyMapOpen { model.keyMapOpen = false; return true }
         guard let key = RecordingPanelRules.panelKey(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode,
-                                                     holdsChordModifier: chord) else { return false }
-        // Only a key that does something is taken; the rest keep their meaning in the Meeting window.
+                                                     holdsChordModifier: chord, shift: event.modifierFlags.contains(.shift)) else { return false }
+        return perform(key)
+    }
+
+    /// One key, from either host. Returns whether it did something: a key that would do nothing is not taken, so it
+    /// keeps its meaning in the Meeting window (R30.3). While the key map shows, any panel key just closes it.
+    @discardableResult
+    private func perform(_ key: RecordingPanelRules.PanelKey) -> Bool {
+        if model.keyMapOpen { model.keyMapOpen = false; return true }
         switch key {
-        case .shot(let n): guard ShotTileRules.tile(forKey: n, in: model.state.tiles) != nil else { return false }
-        case .cutToShare: guard model.state.banner != nil else { return false }
-        case .chat: guard !model.state.chat.waiting.isEmpty else { return false }
+        case .queue(let n):
+            guard let tile = ShotTileRules.tile(forKey: n, in: model.state.tiles) else { return false }
+            lineUp(tile)
+        case .hotCut(let n):
+            guard let tile = ShotTileRules.tile(forKey: n, in: model.state.tiles) else { return false }
+            hotCut(tile)
+        case .cut:
+            guard queuedTile != nil else { return false }
+            take(.cut)
+        case .fade:
+            guard queuedTile != nil else { return false }
+            take(.fade)
+        case .back:
+            guard model.state.canGoBack else { return false }
+            goBack()
+        case .toggleAuto: toggleAuto()
+        case .queueSharer:
+            guard model.state.sharerShot != nil else { return false }
+            sharerKey()
+        case .keyMap: model.keyMapOpen = true
         }
-        perform(key)
         return true
     }
 
-    /// One key, from either host.
-    private func perform(_ key: RecordingPanelRules.PanelKey) {
-        switch key {
-        case .shot(let n): pickKey(n)
-        case .cutToShare: actions.cutToShare()
-        case .chat(let k): coordinator?.chatKey(k); refresh()
-        }
+    // MARK: The switcher (R34.2)
+
+    private var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
+    private var queuedTile: ShotTile? { model.state.tiles.first(where: \.isQueued) }
+
+    /// Puts a result on the coordinator: the new switcher state, and the cut when there is one.
+    private func put(_ result: (state: SwitcherState, cut: SwitcherCut?)) {
+        guard let c = coordinator else { return }
+        c.switcher = result.state
+        if let cut = result.cut { c.setShot(cut.shot, transition: cut.transition) }
+        refresh()
+    }
+
+    /// A click or a number key: the tile goes to Next, or comes out of it.
+    private func lineUp(_ tile: ShotTile) {
+        guard let c = coordinator else { return }
+        let people = model.state.people
+        var names: [UInt32: String] = [:]
+        for id in tile.shot.people { names[id] = people.first { $0.id == id }?.name ?? model.state.ownerName }
+        let cameras = Set(people.filter(\.cameraOn).map(\.id))
+        // The twin that stands for a hidden shot is clicked as the shot itself.
+        let shot = tile.isQueued ? (c.switcher.next ?? tile.shot) : tile.shot
+        c.switcher = SwitcherRules.lineUp(shot, in: c.switcher, live: c.shot, names: names, camerasOn: cameras)
+        refresh()
+    }
+
+    private func hotCut(_ tile: ShotTile) {
+        guard let c = coordinator else { return }
+        put(SwitcherRules.hotCut(to: tile.shot, in: c.switcher, live: c.shot, now: uptime))
+    }
+
+    private func take(_ transition: SwitcherTransition) {
+        guard let c = coordinator else { return }
+        put(SwitcherRules.take(transition, queued: queuedTile?.shot, in: c.switcher, live: c.shot, now: uptime))
+    }
+
+    private func goBack() {
+        guard let c = coordinator else { return }
+        let tiles = model.state.tiles
+        put(SwitcherRules.goBack(in: c.switcher, live: c.shot,
+                                 available: { shot in tiles.first { ShotTileRules.sameShot($0.shot, shot) }?.shot }, now: uptime))
+    }
+
+    private func toggleAuto() {
+        guard let c = coordinator else { return }
+        put(SwitcherRules.toggleAuto(in: c.switcher, live: c.shot, now: uptime))
+    }
+
+    private func resumeAuto() {
+        guard let c = coordinator else { return }
+        put(SwitcherRules.resume(in: c.switcher, live: c.shot, now: uptime))
+    }
+
+    private func sharerKey() {
+        guard let c = coordinator else { return }
+        let who = model.state.sharerID.flatMap { id in model.state.people.first { $0.id == id } }
+        put(SwitcherRules.sharerKey(sharerShot: model.state.sharerShot, in: c.switcher, live: c.shot, now: uptime,
+                                    names: who.map { [$0.id: $0.name] } ?? [:]))
     }
 
     private func apply(_ opening: RecordingPanelRules.Opening, takeKey: Bool) {
@@ -272,10 +347,11 @@ final class RecordingPanelController {
         let host = FirstMouseHost(rootView: RecordingPanelView(model: model, feed: feed, previews: previews, scrolls: true).tint(Brand.green))
         panel.contentView = host
         panel.setContentSize(size)
-        panel.onShotKey = { [weak self] key in self?.pickKey(key) }
-        panel.onCutToShare = { [weak self] in self?.actions.cutToShare() }
-        panel.onEscape = { [weak self] in self?.close() }
-        panel.onChatKey = { [weak self] key in self?.coordinator?.chatKey(key); self?.refresh() }
+        panel.onKey = { [weak self] key in self?.perform(key) ?? false }
+        panel.onEscape = { [weak self] in
+            guard let self else { return }
+            if self.model.keyMapOpen { self.model.keyMapOpen = false } else { self.close() }
+        }
         return panel
     }
 
@@ -342,23 +418,53 @@ final class RecordingPanelController {
         let roster = c.zoomChatClient.meetingRoster()
         let others = roster.filter { !$0.isMyself }.map { PanelPerson(id: $0.id, name: $0.name, cameraOn: $0.videoOn) }
         let owner = roster.first(where: \.isMyself)?.name ?? "You"
+        let now = uptime
         var next = RecordingPanelState()
         next.shot = c.shot
         next.choices = RecordingPanelRules.choices(c.shotChoices, showing: c.shot)
         next.people = others
+        next.ownerName = owner
         next.speakerName = RecordingPanelRules.speakerCaption(speaker: c.program?.shownSpeaker, ownerName: owner, people: others)
-        // R20.2, R20.8: the tiles and the "is sharing" button.
+        // R20.2: the tiles, with the lined-up shot marked (R34.2).
         let share = currentShare(c)
-        next.tiles = ShotTileRules.tiles(others: others, owner: PanelPerson(id: SpeakerDwell.owner, name: owner, cameraOn: !c.cameraIsOff),
-                                         share: share, recentSpeakers: c.program?.recentSpeakerIDs ?? [],
-                                         live: c.shot, corner: next.choices.corner, widthFraction: next.choices.widthFraction,
-                                         library: c.shotLibrary, chatOn: c.overlaySettings.chatStyle != .off,
-                                         reactionsOn: c.overlaySettings.reactionsOn)
-        next.banner = ShotTileRules.banner(others: others, share: share, live: c.shot,
-                                           corner: next.choices.corner, widthFraction: next.choices.widthFraction)
+        func tiles(queued: Shot?) -> [ShotTile] {
+            ShotTileRules.tiles(others: others, owner: PanelPerson(id: SpeakerDwell.owner, name: owner, cameraOn: !c.cameraIsOff),
+                                share: share, recentSpeakers: c.program?.recentSpeakerIDs ?? [],
+                                live: c.shot, queued: queued, corner: next.choices.corner, widthFraction: next.choices.widthFraction,
+                                library: c.shotLibrary, chatOn: c.overlaySettings.chatStyle != .off,
+                                reactionsOn: c.overlaySettings.reactionsOn)
+        }
+        var switcher = c.switcher
+        var list = tiles(queued: switcher.next)
+        // R34.6: someone else's share is lined up when it starts (never cut).
+        let sharer = share?.sharerID.flatMap { $0 == SpeakerDwell.owner ? nil : $0 }
+        let sharerTile = sharer.flatMap { id in list.first { $0.id == "share-\(id)" } }
+        let sharerName = sharer.flatMap { id in others.first { $0.id == id }?.name }
+        switcher = SwitcherRules.observeShare(sharer: sharer, name: sharerName, shot: sharerTile?.shot, in: switcher,
+                                              live: c.shot, now: now)
+        // R34.9: the lined-up shot against the grid as it is now.
+        if switcher.next != nil {
+            list = tiles(queued: switcher.next)
+            let queued = list.first(where: \.isQueued)
+            switcher = SwitcherRules.reconcile(switcher, queuedIsOffered: queued != nil, queuedIsLive: queued?.isLive == true,
+                                               others: others, shareExists: share != nil, now: now)
+            if switcher.next == nil { list = tiles(queued: nil) }
+        } else {
+            list = tiles(queued: nil)
+        }
+        switcher = SwitcherRules.expire(switcher, now: now)
+        if switcher != c.switcher { c.switcher = switcher }
+        next.tiles = list
+        next.auto = switcher.auto
+        next.notice = switcher.notice
+        next.canGoBack = switcher.back.contains { shot in list.contains { ShotTileRules.sameShot($0.shot, shot) } && !ShotTileRules.sameShot(shot, c.shot) }
+        next.sharerID = sharer
+        next.sharerShot = sharerTile?.shot
+        next.banner = nil
         next.recording = c.isRecording
         next.paused = c.isRecordingPaused
         next.saving = c.isSavingRecording
+        next.elapsed = c.recordingElapsed()
         next.shareRefusal = c.channelPlan.refusalSentence
         next.fades = c.directorFades
         next.overlays = c.overlaySettings
@@ -388,32 +494,31 @@ final class RecordingPanelController {
 
     /// R20.5: the renderer draws only the tiles the grid says are in its scroll range.
     private func pushRequests() {
-        renderer?.setRequests(model.state.tiles.filter { visibleTiles.contains($0.id) }
+        renderer?.setRequests(model.state.tiles.filter { visibleTiles.contains($0.id) || $0.isQueued }
             .map { ShotPreviewRenderer.Request(id: $0.id, shot: $0.shot) })
-    }
-
-    /// R20.3: cut to a tile's shot. Share + camera uses the last corner.
-    private func cut(to tile: ShotTile) {
-        guard let c = coordinator else { return }
-        c.setShot(tile.shot)
-        refresh()
-    }
-
-    private func pickKey(_ key: Int) {
-        guard let tile = ShotTileRules.tile(forKey: key, in: model.state.tiles) else { return }
-        cut(to: tile)
     }
 
     private var actions: RecordingPanelActions {
         var a = RecordingPanelActions()
         a.pickTile = { [weak self] id in
             guard let self, let tile = self.model.state.tiles.first(where: { $0.id == id }) else { return }
-            self.cut(to: tile)
+            self.lineUp(tile)
         }
-        a.cutToShare = { [weak self] in
-            guard let self, let banner = self.model.state.banner, let c = self.coordinator else { return }
-            c.setShot(banner.shot)
-            self.refresh()
+        a.hotCutTile = { [weak self] id in
+            guard let self, let tile = self.model.state.tiles.first(where: { $0.id == id }) else { return }
+            self.hotCut(tile)
+        }
+        a.cut = { [weak self] in self?.take(.cut) }
+        a.fade = { [weak self] in self?.take(.fade) }
+        a.back = { [weak self] in self?.goBack() }
+        a.toggleAuto = { [weak self] in self?.toggleAuto() }
+        a.resumeAuto = { [weak self] in self?.resumeAuto() }
+        a.cutToShare = { [weak self] in self?.sharerKey() }
+        a.toggleKeyMap = { [weak self] in self?.model.keyMapOpen.toggle() }
+        a.editShot = { [weak self] id in
+            guard let self, let c = self.coordinator, let tile = self.model.state.tiles.first(where: { $0.id == id }) else { return }
+            c.shotEditorRequest = ShotLibrary.editorSelection(for: tile.shot)
+            c.openSettings(tab: "studio")
         }
         a.setCorner = { [weak self] corner in
             guard let self, let c = self.coordinator else { return }

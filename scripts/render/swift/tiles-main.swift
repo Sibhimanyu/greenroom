@@ -16,11 +16,13 @@ struct DockRow: View {
     var autoRecord = true
     /// Sample workspace for the Workspace tile; nil is Arrange my windows off (R26.1).
     var workspace: String? = "Raj San Mode"
+    /// R58.1: Record mode's dock: the camera tile is the Recording tile and there is no second one.
+    var recordMode = false
     var body: some View {
         // The Look tile is gone: Camera, Mic, Share, Layout, Record, More (HomeDockRules.tiles).
         let share = SharePopoutRules.settingShared(sharing, in: ShareTarget())
         HStack(spacing: 2) {
-            ForEach(HomeDockRules.tiles, id: \.rawValue) { tile in
+            ForEach(HomeDockRules.tiles(recordMode: recordMode), id: \.rawValue) { tile in
                 Button {} label: {
                     switch tile {
                     case .share:
@@ -116,9 +118,7 @@ struct StudioLookGroup: View {
             Collapsible(hidden: !StudioSettingsRules.showsCameraLook(sharing: sharing)) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text(StudioSettingsRules.cameraLookCaption).font(.caption).foregroundStyle(.secondary)
-                    HomeCameraLookSection(sharing: true, shape: shape, pickShape: { _ in },
-                                          look: CameraLookModel(background: $background, backgroundImage: $image,
-                                                                removal: $removal, mirror: $mirror, chooseImage: {}))
+                    Text("(look controls: Settings > Devices)").font(.caption).foregroundStyle(.secondary)
                     HomeTileToggleRow(title: CameraLookRules.mirrorTitle, isOn: $mirror)
                 }
             }
@@ -211,6 +211,8 @@ for dark in [false, true] {
     shoot(DockRow(sharing: false), "dock-share-off", dark: dark)
     // Spec: studio-recording R26 (the Workspace tile and its pop-out: on, off, none saved, a meeting running)
     shoot(DockRow(sharing: true, workspace: nil), "dock-workspace-off", dark: dark)
+    shoot(DockRow(sharing: true, recordMode: true), "dock-record-mode", dark: dark)
+    shoot(DockRow(sharing: false, recordMode: true), "dock-record-mode-share-off", dark: dark)
     shoot(WorkspacePanel(), "workspace-panel-on", dark: dark)
     shoot(WorkspacePanel(on: false), "workspace-panel-off", dark: dark)
     shoot(WorkspacePanel(on: false, none: true), "workspace-panel-none-saved", dark: dark)

@@ -40,6 +40,8 @@ struct PreviewTile: Equatable {
     var face: Face
     var rect: CGRect
     var label: String?
+    /// R58.6: drawn like the recording's corner camera: rounded by `ShotStandard.radius` with a thin light border.
+    var framed = false
 }
 
 /// What the chat and reactions overlay placeholders show (R25.4).
@@ -131,6 +133,7 @@ enum PreviewModeRules {
         i.overlays = RecordModeRules.overlays(i.overlays, recordMode: i.recordMode)
         let marks: PreviewOverlayMarks? = i.overlays.isOff ? nil
             : PreviewOverlayMarks(chat: i.overlays.chatOn, reactions: i.overlays.reactionsOn)
+        if let board = cameraPictureBoard(i, marks: marks) { return board }
         if i.startingShot == .myStage {
             return PreviewBoard(tiles: [PreviewTile(role: .stage, face: .picture, rect: CGRect(x: 0, y: 0, width: 1, height: 1), label: nil)],
                                 isLiveStage: true, overlays: marks, showsOutlines: true, 
@@ -163,6 +166,30 @@ enum PreviewModeRules {
         }
         return PreviewBoard(tiles: tiles, isLiveStage: false, overlays: marks, showsOutlines: false, 
                             needsCameraFeed: cam, needsScreenFeed: scr, needsStageFeed: stage)
+    }
+
+    /// R58.6: the scenes Me and Share + camera are drawn from the camera picture (`HomePreviewScene.decide`), so the preview
+    /// is the recording's first frame, with both cameras when the camera is Two cameras. nil: the other shots, or no live
+    /// camera (the live Stage picture / the shot's own tiles).
+    static func cameraPictureBoard(_ i: Inputs, marks: PreviewOverlayMarks?) -> PreviewBoard? {
+        guard i.camera == .live,
+              let scene = HomePreviewScene.decide(shot: i.startingShot, sharing: i.sharing, twoCameras: i.arrangement != nil) else { return nil }
+        let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let camera = PreviewTile(role: .camera, face: .picture, rect: whole, label: nil)
+        switch scene {
+        case .liveStage: return nil
+        case .cameraFull:
+            return PreviewBoard(tiles: [camera], isLiveStage: false, overlays: marks, showsOutlines: false,
+                                needsCameraFeed: true, needsScreenFeed: false, needsStageFeed: false)
+        case .screenWithCorner:
+            let u = ShotStandard.cornerCamera
+            var corner = camera
+            corner.rect = CGRect(x: u.x, y: u.y, width: u.w, height: u.h)
+            corner.framed = true
+            return PreviewBoard(tiles: [PreviewTile(role: .screen, face: screenFace(i), rect: whole, label: nil), corner],
+                                isLiveStage: false, overlays: marks, showsOutlines: false,
+                                needsCameraFeed: true, needsScreenFeed: i.screenReady, needsStageFeed: false)
+        }
     }
 
     /// Active speaker and Everyone are about other people.

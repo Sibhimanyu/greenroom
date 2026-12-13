@@ -69,6 +69,8 @@ struct HomePopSample: View {
     var arrangement: CameraArrangement? = nil
     var recordMode = false
     var awayNote: String? = nil
+    /// R58: Record mode's merged Recording tile (nil: the plain Camera pop-out).
+    var recording: RecordingExtras? = nil
     var body: some View {
         let usable = CameraModeRules.usable(sources, inUse: CameraModeRules.inUse(mode: mode, state: state))
         let pair = CameraModeRules.pair(mode: mode, state: state)
@@ -86,7 +88,7 @@ struct HomePopSample: View {
             first: pick(0), second: pick(1), notice: notice, awayNote: awayNote, fallback: fallback,
             arrangement: arrangement, recordMode: recordMode,
             setMode: { _ in }, pickRow: { _ in }, pickFirst: { _ in }, pickSecond: { _ in },
-            addPhone: {}, more: {})
+            addPhone: {}, more: {}, recording: recording)
     }
 }
 
@@ -163,5 +165,33 @@ MainActor.assumeIsolated {
         pop(HomePopSample(sources: [mac], mode: .one, state: st(list: ["mac"])), name: "camera-modes-onecam-\(tag)", h: 240)
         pop(HomePopSample(sources: [mac, wifi], mode: .one, state: st(list: ["mac"])), name: "camera-modes-phone-\(tag)", h: 300)
         pop(HomePopSample(sources: [], mode: .one, state: st(main: nil, list: [])), name: "camera-modes-none-\(tag)", h: 200)
+        // R58: Record mode's one Recording tile (sample cameras and scene names only).
+        func extras(_ scenes: RecordTileRules.SceneSection, selected: String = ShotBuiltIns.myStageID) -> RecordingExtras {
+            RecordingExtras(scenes: scenes, selectedSceneID: selected, pickScene: { _ in }, openPanel: {}, showFolder: {})
+        }
+        var withScenes = ShotLibrary()
+        withScenes.saved = [ShotDesign(id: "custom-talk", name: "Talk", boxes: [ShotBox(id: "a", role: .myScreen, rect: UnitRect(x: 0, y: 0, w: 1, h: 1)),
+                                                                              ShotBox(id: "b", role: .myCamera, rect: ShotStandard.cornerCamera)]),
+                            ShotDesign(id: "custom-cam", name: "Camera only", boxes: [ShotBox(id: "c", role: .myCamera, rect: UnitRect(x: 0, y: 0, w: 1, h: 1))])]
+        let builtInsOnly = RecordTileRules.sceneSection(library: ShotLibrary(), studioOn: true, takeUp: false)
+        let withCustom = RecordTileRules.sceneSection(library: withScenes, studioOn: true, takeUp: false)
+        pop(HomePopSample(sources: [mac, usb], mode: .one, state: st(list: ["mac"]), recordMode: true, recording: extras(builtInsOnly)),
+            name: "record-mode-tile-one-\(tag)", h: 440)
+        pop(HomePopSample(sources: [mac, usb], mode: .two, state: st(second: "usb", arrangement: .corner), arrangement: .corner, recordMode: true,
+                          recording: extras(builtInsOnly)), name: "record-mode-tile-two-\(tag)", h: 420)
+        pop(HomePopSample(sources: [mac, usb], mode: .one, state: st(list: ["mac"]), recordMode: true, recording: extras(withCustom, selected: "custom-talk")),
+            name: "record-mode-tile-scenes-\(tag)", h: 560)
+        pop(HomePopSample(sources: [mac, usb], mode: .one, state: st(list: ["mac"]), recordMode: true,
+                          recording: extras(RecordTileRules.sceneSection(library: withScenes, studioOn: false, takeUp: false))),
+            name: "record-mode-tile-scenes-off-\(tag)", h: 460)
+        pop(HomePopSample(sources: [mac, usb], mode: .one, state: st(list: ["mac"]), recordMode: true,
+                          recording: extras(RecordTileRules.sceneSection(library: withScenes, studioOn: true, takeUp: true))),
+            name: "record-mode-tile-take-running-\(tag)", h: 460)
+        pop(HomePopSample(sources: [], mode: .one, state: st(main: nil, list: []), recordMode: true, recording: extras(withCustom)),
+            name: "record-mode-tile-no-camera-\(tag)", h: 460)
+        pop(HomePopSample(sources: [mac, usb], mode: .two, state: st(main: nil), off: true, recordMode: true, recording: extras(builtInsOnly)),
+            name: "record-mode-tile-camera-off-\(tag)", h: 420)
+        pop(HomePopSample(sources: [mac, usb], mode: .one, state: st(main: "mac", list: ["mac"]), recordMode: true, awayNote: away.awayNote,
+                          recording: extras(builtInsOnly)), name: "record-mode-tile-phone-away-\(tag)", h: 440)
     }
 }

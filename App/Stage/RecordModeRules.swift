@@ -49,14 +49,4 @@ enum RecordModeRules {
     static func showsAuto(recordMode: Bool) -> Bool { !recordMode }
     /// The gear holds chat moderation and the speaker fades: both are meeting things.
     static func showsGear(recordMode: Bool) -> Bool { !recordMode }
-
-    /// R36.3: the Studio can be opened once the Record take's picture is up (the program exists); before that Home's
-    /// Studio tile sets the starting shot.
-    enum StudioTile: Equatable { case openPanel, startingShotPanel }
-    static func studioTile(pictureUp: Bool) -> StudioTile { pictureUp ? .openPanel : .startingShotPanel }
-
-    /// The words of Home's Record-mode Studio tile.
-    static let tileLabel = "Recording"
-    static let tileHelp = "How the recording looks: where it starts now, the scenes to cut between while it records."
-    static let startingShotCaption = "The scene the recording starts on. Cut to another in the Recording panel while it records."
 }

@@ -265,6 +265,7 @@ targets:
       - path: App/Stage/CameraPictureRules.swift
       - path: App/Stage/StudioPageRules.swift
       - path: App/Stage/RecordModeRules.swift
+      - path: App/Stage/RecordTileRules.swift
       - path: App/WifiCam/WifiCamWire.swift
       - path: App/WifiCam/WifiFeedRules.swift
       - path: App/WifiCam/WifiCamDecoder.swift
@@ -358,6 +359,7 @@ targets:
       - path: App/UI/PreviewFrameRules.swift
       - path: App/UI/HomePreviewRules.swift
       - path: App/UI/PreviewModeRules.swift
+      - path: App/UI/HomePreviewScene.swift
       - path: App/UI/MainWindow.swift
       - path: App/UI/LayoutAppOrdering.swift
       - path: App/Settings/SettingsTransfer.swift

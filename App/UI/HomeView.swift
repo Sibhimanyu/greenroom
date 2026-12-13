@@ -237,6 +237,8 @@ struct HomeView: View {
             syncMicBar()
         }
         .onChange(of: coordinator.isRunning) { _, _ in syncMicBar() }
+        // R58.5: the Meeting-mode Recording pop-out has no tile in Record mode; close it rather than leave it floating.
+        .onChange(of: mode) { _, _ in if RecordTileRules.closesRecordPopout(recordMode: mode == .record) { recordOpen = false } }
         .onChange(of: coordinator.mainPage.isHome) { _, _ in syncMicBar() }
         .onChange(of: windowSeen) { _, _ in syncMicBar() }
         .onChange(of: coordinator.micDeviceUID) { _, _ in syncMicBar() }
@@ -262,8 +264,8 @@ struct HomeView: View {
         // DebugTour `popup name=`: opens one dock popup, as its button does.
         .onReceive(NotificationCenter.default.publisher(for: .debugTourPopup)) { note in
             let name = note.userInfo?["name"] as? String ?? ""
-            cameraOpen = name == "camera"; shareOpen = name == "share"
-            layoutOpen = name == "layout"; recordOpen = name == "record"; micOpen = name == "mic"
+            cameraOpen = name == "camera" || (name == "record" && mode == .record); shareOpen = name == "share"
+            layoutOpen = name == "layout"; recordOpen = name == "record" && mode != .record; micOpen = name == "mic"
             moreOpen = name == "more"
         }
         #endif
@@ -785,7 +787,8 @@ struct HomeView: View {
             micChip
             shareChip
             layoutChip
-            if mode != .record { recordControl } else { studioControl }
+            // R58.1: Record mode's camera tile is the one Recording tile; no second tile.
+            if mode != .record { recordControl }
             moreControl
         }
         .padding(6)
@@ -898,15 +901,16 @@ struct HomeView: View {
         .greenroomPopover(isPresented: $shareOpen) {
             HomeScreenPanel(coordinator: coordinator, displays: displays, windows: windows,
                             gone: shareGone, permissionMissing: problem("screen"), value: shareValue,
-                            cameraCount: cameras.count,
+                            cameraCount: cameras.count, recordMode: mode == .record,
                             more: { shareOpen = false; openSettingsTab(SettingsTabs.shareID) },
                             close: { shareOpen = false })
         }
         // The panel explains itself, so no hover card.
         .help(shareGone ? SetupSummary.shareGoneHelp
               : problem("screen") ? "Screen: Greenroom needs Screen Recording permission to share. The line under the dock opens it."
+              : mode == .record ? RecordTileRules.screenDockHelp
               : "Screen: what everyone sees behind you.")
-        .accessibilityLabel("Behind you")
+        .accessibilityLabel(mode == .record ? "Screen" : "Behind you")
         .accessibilityValue(LookSummary.shareText(coordinator.shareTarget))
     }
 
@@ -933,7 +937,10 @@ struct HomeView: View {
         }
         .buttonStyle(DockButtonStyle())
         .greenroomPopover(isPresented: $cameraOpen) {
-            HomeCameraPanel(coordinator: coordinator, cameras: cameras, recordMode: mode == .record, addPhone: {
+            HomeCameraPanel(coordinator: coordinator, cameras: cameras, recordMode: mode == .record, openRecordingPanel: {
+                cameraOpen = false
+                RecordingPanelController.shared.toggleFloating()
+            }, addPhone: {
                 // R42.7: the pop-out closes, then Home shows the same pairing sheet as Settings > Devices.
                 cameraOpen = false
                 DispatchQueue.main.async { phonePairing = true }
@@ -954,8 +961,9 @@ struct HomeView: View {
         .help(coordinator.videoStopped ? "\(StopVideoRules.stoppedWords). \(StopVideoRules.stopNote)"
               : cameras.isEmpty && !coordinator.cameraIsOff ? SetupSummary.cameraMissingHelp
               : coordinator.cameraIsOff ? "Camera: \(coordinator.cameraState.name). \(coordinator.cameraState.detail)"
+              : mode == .record ? "\(RecordTileRules.tileHelp) Camera: \(name)."
               : "Camera: \(name). Which camera you appear on.")
-        .accessibilityLabel("Camera")
+        .accessibilityLabel(mode == .record ? RecordTileRules.label : "Camera")
         .accessibilityValue(CameraTileRules.chipValue(state: coordinator.cameraState, cameraInPicture: !coordinator.cameraIsOff,
                                                       deviceName: name, videoStopped: coordinator.videoStopped))
     }
@@ -1087,27 +1095,6 @@ struct HomeView: View {
         .help(RecordLiteRules.tileHelp(autoRecord: on))
         .accessibilityLabel(RecordLiteRules.tileLabel)
         .accessibilityValue(on ? "Starts with the meeting" : "Starts when I press Record")
-    }
-
-    /// R36.3: Record mode's Studio tile. Before the take it is the starting shot (the lite pop-out); once the take's picture is
-    /// up it opens the Studio panel (the floating one), where shots are cut while it records.
-    private var studioControl: some View {
-        let up = RecordModeRules.studioTile(pictureUp: coordinator.phase.recordOnlyActive) == .openPanel
-        return Button {
-            if up { RecordingPanelController.shared.toggleFloating() } else { recordOpen.toggle() }
-        } label: {
-            dockLabel(symbol: "rectangle.3.group", value: RecordModeRules.tileLabel, lit: false)   // R38.9: green means "starts with the meeting"; no such state in Record mode
-        }
-        .buttonStyle(DockButtonStyle())
-        .greenroomPopover(isPresented: $recordOpen) {
-            HomeRecordPanel(coordinator: coordinator, isLive: false, recordMode: true) {
-                recordOpen = false
-                openSettingsTab("studio")
-            }
-        }
-        .help(RecordModeRules.tileHelp)
-        .accessibilityLabel(RecordModeRules.tileLabel)
-        .accessibilityValue(up ? "Opens the Recording panel" : "Choose where it starts")
     }
 
     /// More: every other setting, in Settings (owner, 2026-11-16).

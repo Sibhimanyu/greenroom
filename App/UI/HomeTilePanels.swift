@@ -137,6 +137,25 @@ struct HomeTileSection<Content: View>: View {
     }
 }
 
+/// "Saved in Documents/Greenroom · Show in Finder": the recordings folder (the Recording pop-outs, R24.7, R58.2).
+struct HomeSavedInSection: View {
+    let show: () -> Void
+    var body: some View {
+        HomeTileSection(title: "Saved in") {
+            HStack(spacing: 8) {
+                Image(systemName: "folder").font(.system(size: 13)).foregroundStyle(.secondary)
+                Text("Documents/Greenroom").font(.system(size: 12)).lineLimit(1)
+                Spacer(minLength: 8)
+                Button("Show in Finder", action: show)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Brand.link)
+                    .help("Open the recordings folder")
+            }
+        }
+    }
+}
+
 // MARK: - Choice tiles
 
 struct HomeTileChoice: Identifiable {

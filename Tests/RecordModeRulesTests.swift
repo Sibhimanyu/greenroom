@@ -70,10 +70,4 @@ final class RecordModeRulesTests: XCTestCase {
                                     corner: .bottomRight, widthFraction: 0.25)
         XCTAssertEqual(t.map(\.label), ["Me", "Me", "Share + Me"])
     }
-
-    // Spec: studio-recording R36.3
-    func testHomesStudioTileOpensThePanelOnceThePictureIsUp() {
-        XCTAssertEqual(RecordModeRules.studioTile(pictureUp: true), .openPanel)
-        XCTAssertEqual(RecordModeRules.studioTile(pictureUp: false), .startingShotPanel)
-    }
 }

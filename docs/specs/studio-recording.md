@@ -799,6 +799,53 @@ Under R29's one model Zoom still gets the plain main camera and a separate share
   Record mode with no extra work; Zoom's people feed simply has nobody then.
 - Not done: a Camera 2 name chip, mirroring, a picture-in-picture shot, and Camera 2 in Home's live preview.
 
+### R35. Phone over wifi (owner, 2026-12-13)
+
+A phone with no app becomes Camera 2: the Mac serves a page on the local wifi, the phone's browser sends compressed
+video over a secure WebSocket, and the Mac decodes it and feeds `ProgramCompositor.offerCamera2`, the exact path a local
+Camera 2 uses. Every R34 rule still holds: recording only, never a Stage slot, never Zoom, never the director. The wire
+contract (URLs, messages, frame header) is `.context/wificam/PROTOCOL.md`; the phone's page is `App/WifiCam/Web/`.
+
+- R35.1. Settings > Studio > Camera 2 lists "Phone over wifi", a reserved `camera2UID` (`Camera2Rules.wifiPhoneUID`,
+  "greenroom.wifi-phone"). Always offered; `effectiveUID` keeps it though no capture device has that id; it never takes
+  a capture session, so it does not compete with the main or switch cameras. Status: built, tested.
+- R35.2. The address: the Mac's LAN IPv4 (`WifiCamWire.chooseLANAddress`: en0 first, then other en*, never loopback,
+  link-local or tunnels), plain HTTP on 8742 and HTTPS on 8743 (any free port if taken), the QR code encodes
+  `http://<ip>:<http>/?k=<token>&s=<https>`. The token is 32 random bytes, base64url, compared in constant time, replaced
+  by "New code" (which drops the phone), kept until then. The address follows a network change (NWPathMonitor). Status:
+  built, tested (pure parts); the network side was exercised with a script over loopback, not with a phone.
+- R35.3. Under the picker, folded away (animated) unless "Phone over wifi" is chosen: the QR code (CoreImage, redrawn
+  at whole pixels, about 180 pt, black on white so it scans in dark mode), the address in words, a status line
+  ("Waiting for a phone...", "Connected: iPhone · 1920x1080 · 30 fps", "Phone stopped sending", or the
+  reason the server could not start), a "New code" button, and "Phone and Mac must be on the same wifi. The phone shows
+  a warning the first time: tap Show Details, then visit the website." Status: built; not looked at live.
+- R35.4. The server runs from launch (when saved) or the moment the choice is made, for as long as it is chosen, not
+  only while a shot uses it, so the phone can connect beforehand; another choice stops it and lets go of the last
+  picture. Network.framework `NWListener`s (HTTP; TLS for HTTPS and the socket). The HTTP request reader and the RFC 6455
+  server (handshake, masked frames, 16/64-bit lengths, fragments, ping/pong, close, 8 MB cap) are hand-written pure files
+  (`WifiCamHTTP`, `WebSocketFraming`), tested including the RFC's example key. One phone at a time: a second valid
+  connection replaces the first (close 4000); silence for 10 s drops it. Status: built, tested; socket handshake and a
+  70 KB frame checked over loopback.
+- R35.5. Messages as in the contract: hello and config in, binary frames with the 9-byte header (`WifiCamWire.parseFrameHeader`),
+  welcome, keyframe and inUse out. Status: built, tested.
+- R35.6. Decoding (`WifiCamDecoder`, its own serial queue, never the Stage's): H.264 through a `VTDecompressionSession`
+  made from the avcC record (`WifiCamWire.parseAVCC`), 32BGRA, IOSurface-backed; no decoding until a key frame; a decode
+  error, a new config or a backlog (more than 6 waiting) rebuilds and sends `{"type":"keyframe"}` (at most once a second).
+  JPEG (kind 3) through ImageIO into a BGRA buffer. Frames are decoded whenever a phone is connected and offered only
+  while a program exists. Status: built; real x264 High-profile frames decoded in a script (30 of 30); a phone's own
+  encoder output untested.
+- R35.7. `{"type":"inUse","on":...}` follows `Camera2Rules.needsCamera2` (and is false when the program ends). Best effort.
+  Status: built.
+- R35.8. The picture stops counting after `staleAfter` (R34.4) when the phone stops, so a drop shows as "no Camera 2".
+  The status line says "Phone stopped sending" when no picture arrived for 2 s. Status: built.
+- R35.9. TLS identity: a self-signed certificate ("Greenroom on this Mac", SAN localhost, 127.0.0.1 and the LAN IP at the
+  time), made once with `/usr/bin/openssl` (LibreSSL ships with macOS, so no new package), kept as a .p12 in Application
+  Support/Greenroom, its random password in the Keychain through `SecretStore`. Imported to memory on macOS 15+; on 14 into
+  a keychain file of its own (not tried). The phone warns once. Status: built; memory-only import and a TLS handshake
+  checked on this Mac.
+- R35.10. `NSLocalNetworkUsageDescription` is in Info.plist. Log lines start "Wifi camera:" in the session log.
+- Not done: Bonjour, a second phone, audio from the phone, a certificate that follows the IP.
+
 ## Zoom dependencies (2026-12-11)
 
 What waits on Zoom, and what does not. Owner decision: build everything now; sign-in and

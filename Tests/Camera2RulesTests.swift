@@ -151,4 +151,18 @@ final class Camera2RulesTests: XCTestCase {
         XCTAssertTrue(Camera2Rules.needsCamera2(chosen: true, live: cam2, previewed: []), "the live shot uses it")
         XCTAssertTrue(Camera2Rules.needsCamera2(chosen: true, live: .myStage, previewed: [plain, cam2]), "a shown preview uses it")
     }
+
+    // MARK: R35.1 Phone over wifi
+
+    // Spec: studio-recording R35.1
+    func testPhoneOverWifiIsAlwaysAKeptChoice() {
+        let w = Camera2Rules.wifiPhoneUID
+        XCTAssertEqual(Camera2Rules.effectiveUID(saved: w, available: [], main: nil, switchList: [], switchEnabled: false), w)
+        XCTAssertEqual(Camera2Rules.effectiveUID(saved: w, available: cams, main: "built-in", switchList: cams, switchEnabled: true), w)
+        XCTAssertTrue(Camera2Rules.isWifiPhone(w))
+        XCTAssertFalse(Camera2Rules.isWifiPhone("usb"))
+        XCTAssertFalse(Camera2Rules.isWifiPhone(nil))
+        XCTAssertFalse(Camera2Rules.choiceIDs(available: cams, main: nil, switchList: [], switchEnabled: false).contains(w),
+                       "it is not a capture device, the picker adds it itself")
+    }
 }

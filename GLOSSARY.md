@@ -185,6 +185,8 @@ neighbours. Spec: `docs/specs/zoom-setup-flow.md`. Decision: `docs/adr/0003-one-
 
 **Camera look**: the owner's background (Normal, Blur or a picture), background removal for Cutout and Presenter, and Mirror my camera. One camera look for all layouts. It affects the recording only: Zoom always gets the plain camera (studio-recording R29). Not the camera devices, and not the camera piece (spot, size, shape), which is per layout.
 
+**Phone over wifi**: Camera 2 sent by a phone's browser over the local network (studio-recording R35). The Mac shows a QR code, the phone opens the page and sends video; it is recording only like any Camera 2. Not Continuity Camera (a Mac camera device the system lists).
+
 **Look**: the one value that holds the camera look (`CameraLook`). The coordinator keeps one; every screen reads it and every change goes through it (docs/specs/camera-look.md).
 
 **Saved setting**: one value the app remembers between launches in UserDefaults, declared once in `SavedSettings` with its key, type and default (docs/specs/saved-settings.md). The camera look, the meeting window's choices and the Keychain secrets are not in that list.

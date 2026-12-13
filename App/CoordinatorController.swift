@@ -1819,6 +1819,8 @@ final class CoordinatorController: ObservableObject {
     }
     /// R34.3: Camera 2's own capture, outside the Stage. Main thread only.
     var camera2Capture: CutoutPublisher?
+    /// R35: Camera 2 as a phone over wifi (CoordinatorController+WifiCamera.swift).
+    let wifiCamera = WifiCameraModel()
     /// R33: the shots made or edited in the shot editor (saved; travels in the settings file).
     @Published var shotLibrary = ShotLibrary() {
         didSet { if oldValue != shotLibrary { SavedSettings.shotDesigns.save(shotLibrary.saved, to: defaults); syncCamera2() } }

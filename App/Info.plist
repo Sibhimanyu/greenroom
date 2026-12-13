@@ -23,6 +23,8 @@
 	<string>Greenroom arranges Google Chrome windows for you (e.g. tiling a new window to half the screen).</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Greenroom puts you in the class picture (your screen with you in it), sends that picture to the Zoom meeting from inside the app, and records it when you press Record, so it needs your camera. It also checks which camera you are facing so it can cut between them. The picture and any recording stay on this Mac, apart from what the meeting itself receives.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Greenroom uses your local network to receive video from a phone you connect as Camera 2.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Your microphone goes to the Zoom meeting, drives the level meter on the participants panel, and is recorded with the class picture when you record (the file stays on this Mac). With Cues turned on (off by default, macOS 26 only), Greenroom also turns your speech into text on this Mac to suggest links; the audio and the text never leave the Mac and are not saved.</string>
 	<!-- Cues does NOT need this key: it uses SpeechAnalyzer with audio the

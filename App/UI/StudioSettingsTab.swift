@@ -20,7 +20,7 @@ struct StudioSettingsTab: View {
     /// A saved Camera 2 that is not in the list (unplugged, or now the main camera): shown so the picker is not blank.
     private var missingCamera2: String? {
         let id = coordinator.camera2UID
-        guard !id.isEmpty, !coordinator.camera2Choices.contains(where: { $0.id == id }) else { return nil }
+        guard !id.isEmpty, !Camera2Rules.isWifiPhone(id), !coordinator.camera2Choices.contains(where: { $0.id == id }) else { return nil }
         return LocalDeviceResolver.cameraName(uid: id) ?? "Saved camera"
     }
 
@@ -57,13 +57,18 @@ struct StudioSettingsTab: View {
 
             // R34.1: a second Mac camera, in the recording only; the choices leave out the main and switch cameras.
             Section("Camera 2") {
-                Picker("Camera 2", selection: $coordinator.camera2UID) {
+                Picker("Camera 2", selection: $coordinator.camera2UID.animatedCollapse()) {
                     Text("None").tag("")
+                    Text("Phone over wifi").tag(Camera2Rules.wifiPhoneUID)
                     ForEach(coordinator.camera2Choices) { Text($0.name).tag($0.id) }
                     if let saved = missingCamera2 { Text("\(saved) (not available)").tag(coordinator.camera2UID) }
                 }
                 Text(StudioSettingsRules.camera2Caption(chosen: coordinator.effectiveCamera2UID != nil))
                     .font(.caption).foregroundStyle(.secondary)
+                // R35.3: the QR code and status, folded away unless the phone is the chosen Camera 2.
+                Collapsible(hidden: !Camera2Rules.isWifiPhone(coordinator.camera2UID)) {
+                    WifiCameraPanel(model: coordinator.wifiCamera)
+                }
             }
 
             // R18.10: the camera's look moved here from Home's Camera pop-out; it only matters with share on.

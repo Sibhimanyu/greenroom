@@ -51,6 +51,8 @@ extension CoordinatorController {
     func tearDownProgram() {
         stopDirectorFeed()
         stopCamera2()
+        wifiCamera.setProgram(nil)
+        reportWifiCameraInUse(live: .myStage, previewed: [])
         zoomChatClient.onActiveAudio = nil
         zoomChatClient.roomEvents.onReaction = nil
         program?.stop()

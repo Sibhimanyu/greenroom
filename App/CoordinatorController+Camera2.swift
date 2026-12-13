@@ -41,11 +41,22 @@ extension CoordinatorController {
     /// R34.6: opens or closes Camera 2 to match what the program and the open panel draw. Main thread; cheap to
     /// call again.
     func syncCamera2() {
-        guard let program, !camera2UID.isEmpty else { stopCamera2(); return }
+        syncWifiCamera()
+        let wifi = Camera2Rules.isWifiPhone(camera2UID)
+        guard let program, !camera2UID.isEmpty else {
+            if wifi { reportWifiCameraInUse(live: shot, previewed: []) }
+            stopCamera2(); return
+        }
         let uid = effectiveCamera2UID
         var previewed: [Shot] = []
         if directorPanelOpen {
             previewed = (Camera2Rules.offeredBuiltIns(library: shotLibrary, chosen: uid != nil) + shotLibrary.panelDesigns).map { .design($0) }
+        }
+        if wifi {
+            // R35: no capture device to open; the phone's pictures arrive by `wifiCamera`.
+            if camera2Capture != nil { stopCamera2() }
+            reportWifiCameraInUse(live: shot, previewed: previewed)
+            return
         }
         guard let uid, Camera2Rules.needsCamera2(chosen: true, live: shot, previewed: previewed) else { stopCamera2(); return }
         if camera2Capture?.uid == uid { return }

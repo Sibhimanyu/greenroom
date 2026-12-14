@@ -174,3 +174,12 @@ extension CoordinatorController: SessionStageHost {
         greenScreenFound = []
     }
 }
+
+// MARK: The countdown (RecordCountdown)
+
+extension CoordinatorController: RecordCountdownHost {
+    var countdownSeconds: Int { recordingCountdownSeconds }
+    func showCountdown(_ remaining: Int?) { recordingCountdown = remaining }
+    func announceGo() { NotchStatusController.shared.countdownGo() }
+    func waitOneSecond() async { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+}

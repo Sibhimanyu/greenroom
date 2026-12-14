@@ -2745,8 +2745,8 @@ final class CoordinatorController: ObservableObject {
     @Published private(set) var isRecordingPaused = false
     /// The number on screen while a recording a person started counts down to
     /// its start; nil when no countdown is running.
-    @Published private(set) var recordingCountdown: Int?
-    private var countdownToken: UUID?
+    @Published var recordingCountdown: Int?
+    private(set) lazy var recordCountdown = RecordCountdown(host: self)
     /// Draws the countdown, the control bar and the border (RecordingChrome.swift).
     private let recordingChrome = RecordingChrome()
     /// Drawing on the screen and the whiteboard (phase 5, drawing-port-log.md).
@@ -2830,36 +2830,13 @@ final class CoordinatorController: ObservableObject {
     /// every timer and note position uses; it is the same clock as the file.
     func recordingElapsed(at now: Date = Date()) -> TimeInterval? { sessionRun.elapsed(at: now) }
 
-    /// Counts down on screen, then returns true; false when it was cancelled
-    /// (Esc, Cancel, the start shortcut again, or the session ending). Returns
-    /// at once with true when the countdown is Off.
+    /// Counts down on screen (`RecordCountdown`): true when it reached zero or the countdown is Off.
     private func runRecordingCountdown(announceGo: Bool = true) async -> Bool {
-        let seconds = recordingCountdownSeconds
-        guard seconds > 0 else { return true }
-        let token = UUID()
-        countdownToken = token
-        for case .tick(let remaining) in IslandRules.countdownSequence(seconds: seconds) {
-            guard countdownToken == token else { return false }
-            recordingCountdown = remaining
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-        }
-        let finished = countdownToken == token
-        if finished {
-            countdownToken = nil
-            // "Recording" on the island for a beat, then it retracts.
-            if announceGo { NotchStatusController.shared.countdownGo() }
-        }
-        recordingCountdown = nil
-        return finished
+        await recordCountdown.run(announceGo: announceGo)
     }
 
     /// Stops a countdown before it reaches zero. Nothing is recorded.
-    func cancelRecordingCountdown() {
-        guard recordingCountdown != nil else { return }
-        countdownToken = nil
-        recordingCountdown = nil
-        log("Recording cancelled during the countdown.")
-    }
+    func cancelRecordingCountdown() { recordCountdown.cancel() }
 
     /// What the live capture shows, in global CoreGraphics points. For the border.
     func capturedScreenFrame(onThisDesktop: Bool = false) -> CGRect? { stage?.capturedScreenFrame(onThisDesktop: onThisDesktop) }

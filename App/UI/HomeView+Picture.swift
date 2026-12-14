@@ -258,7 +258,8 @@ extension HomeView {
                             // change reaches the recording through the director, R65.2), the outline drawn live meanwhile.
                             PreviewArranger(items: meetingArrangeItems, onChange: { _, _ in },
                                             onCommit: { id, rect in
-                                                coordinator.replaceShotLibrary(MeetingArrangeRules.library(coordinator.shotLibrary, afterMoving: id, to: rect, inSceneID: scene.id))
+                                                coordinator.replaceShotLibrary(MeetingArrangeRules.library(coordinator.shotLibrary, afterMoving: id, to: rect, inSceneID: scene.id),
+                                                               named: "Move in Meeting", undoManager: undoManager)
                                             })
                         }
                     }

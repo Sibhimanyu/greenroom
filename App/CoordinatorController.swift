@@ -1544,16 +1544,21 @@ final class CoordinatorController: ObservableObject {
     @Published var cameraSlotNotice: String?
     /// R39: Camera 2 as a phone over wifi (CoordinatorController+WifiCamera.swift).
     let wifiCamera = WifiCameraModel()
-    /// R33: the shots made or edited in the shot editor (saved; travels in the settings file).
-    @Published var shotLibrary = ShotLibrary() {
+    /// R33: the shots made or edited in the shot editor (saved; the scenes travel in the settings file, their order stays here).
+    /// R75: read-only outside this class. Every surface sends its edit to `replaceShotLibrary` / `editShotLibrary`
+    /// (CoordinatorController+SceneLibrary.swift), which commit it here, with undo.
+    @Published private(set) var shotLibrary = ShotLibrary() {
         didSet {
             if oldValue != shotLibrary {
-                SavedSettings.shotDesigns.save(shotLibrary.saved, to: defaults)
-                SavedSettings.lookOrder.save(shotLibrary.order, to: defaults)
+                SceneLibraryStore.save(shotLibrary, replacing: oldValue, to: defaults)
                 direct(.libraryChanged(shotLibrary))   // R65.2: the scene on air follows its saved version
             }
         }
     }
+    /// R75.3: undo and redo of the library, shared by every surface that edits it.
+    var sceneHistory = SceneLibraryHistory()
+    /// The one writer of `shotLibrary` (called by CoordinatorController+SceneLibrary.swift).
+    func commitShotLibrary(_ library: ShotLibrary) { shotLibrary = library }
     /// R33.6: the shot the Studio panel's "Edit shots..." link asks Settings > Studio > Shots to select (taken once).
     @Published var shotEditorRequest: String?
     /// R22: where each chat message stands (waiting, shown, skipped, hidden, held by the filter). Main actor.
@@ -1611,7 +1616,7 @@ final class CoordinatorController: ObservableObject {
         cameraArrangement = CameraPictureRules.arrangement(saved: migrated)
         followMeCameras = FollowMeRules.decode(SavedSettings.followMeCameras.load(from: defaults))
         if SavedSettings.meetingCameraDesignID.load(from: defaults) != "" { SavedSettings.meetingCameraDesignID.save("", to: defaults) }
-        shotLibrary = ShotLibrary(saved: SavedSettings.shotDesigns.load(from: defaults), order: SavedSettings.lookOrder.load(from: defaults))
+        shotLibrary = SceneLibraryStore.load(from: defaults)
         let savedChatOn = OverlaySettings.migratedChatOn(savedStyle: SavedSettings.overlayChatStyle.load(from: defaults))
         overlaySettings = OverlaySettings(chatOn: savedChatOn,
                                           reactionsChosen: OverlaySettings.migratedReactions(saved: SavedSettings.overlayReactions.load(from: defaults),

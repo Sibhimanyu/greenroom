@@ -24,7 +24,7 @@ struct SharePopoutWindow: Identifiable, Hashable {
 struct SharePopout: View {
     let context: SharePopoutContext
     /// R58.3: Record mode (no meeting): the words say "the recording", never "everyone" or "this meeting".
-    var recordMode = false
+    var sessionMode: SessionMode = .meeting
     let share: ShareTarget
     /// Trailing on the header line.
     let value: String
@@ -89,8 +89,8 @@ struct SharePopout: View {
         let selectedTile = ScreenPanelRules.tile(for: SharePopoutRules.shareKind(effective.kind))
         let sharing = SharePopoutRules.isSharing(share)
         HomeTilePanel(
-            title: recordMode ? RecordTileRules.screenTitle : SharePopoutRules.title(context),
-            summary: recordMode ? RecordTileRules.screenSummary : "What everyone sees behind you.", value: value,
+            title: sessionMode == .record ? RecordTileRules.screenTitle : SharePopoutRules.title(context),
+            summary: sessionMode == .record ? RecordTileRules.screenSummary : "What everyone sees behind you.", value: value,
             setupLine: setupLine, art: art, moreTitle: moreTitle, onMore: more
         ) {
             ForEach(sections, id: \.self) { section in
@@ -132,7 +132,7 @@ struct SharePopout: View {
                         }
                     }
                 case .gone:
-                    note(recordMode ? RecordTileRules.screenGone(goneName) : "\(goneName) isn\u{2019}t open, so everyone would see your whole screen.",
+                    note(sessionMode == .record ? RecordTileRules.screenGone(goneName) : "\(goneName) isn\u{2019}t open, so everyone would see your whole screen.",
                          action: ("Pick another window", { browsing = true }))
                 case .permission:
                     note("Greenroom needs Screen Recording permission to share your screen. The line under the dock opens it.")
@@ -155,7 +155,7 @@ struct SharePopout: View {
                     HomeTileToggleRow(
                         title: "Follow slide shows",
                         isOn: Binding(get: { share.followsSlideShow }, set: setFollows),
-                        help: recordMode ? RecordTileRules.screenFollowHelp : "When the window goes full screen for a slide show, everyone sees that, and back when it ends.")
+                        help: sessionMode == .record ? RecordTileRules.screenFollowHelp : "When the window goes full screen for a slide show, everyone sees that, and back when it ends.")
                 }
             }
         }

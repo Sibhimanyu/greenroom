@@ -55,7 +55,7 @@ struct HomeCameraModeContent: View {
     var fallback: String?
     /// R49.3: how Two cameras sit in the picture; the mode's caption words depend on it and on Record mode (R49.4).
     var arrangement: CameraArrangement? = nil
-    var recordMode = false
+    var sessionMode: SessionMode = .meeting
     var setArrangement: (CameraArrangement) -> Void = { _ in }
     /// R59.7: one "Follow me" switch for the cameras in use; nil hides it (camera off, no camera).
     var followMe: Bool? = nil
@@ -77,7 +77,7 @@ struct HomeCameraModeContent: View {
     var body: some View {
         HomeTilePanel(
             title: recording == nil ? "Camera" : RecordTileRules.label,
-            summary: recording == nil ? CameraPictureRules.panelSummary(recordMode: recordMode) : RecordTileRules.summary,
+            summary: recording == nil ? CameraPictureRules.panelSummary(recordMode: sessionMode == .record) : RecordTileRules.summary,
             value: headerValue, art: art,
             moreTitle: recording == nil ? "More camera settings\u{2026}" : RecordTileRules.moreTitle, onMore: more
         ) {
@@ -87,7 +87,7 @@ struct HomeCameraModeContent: View {
                 let showsModes = CameraModeRules.showsModeRow(available: modes, off: off)
                 if showsModes { modeChoice }
                 if let line = CameraModeRules.caption(mode: mode, off: off, showsModeRow: showsModes,
-                                                  arrangement: arrangement, recordMode: recordMode) {
+                                                  arrangement: arrangement, recordMode: sessionMode == .record) {
                     captionLines(line)
                 }
                 if off || mode == .one {
@@ -96,7 +96,7 @@ struct HomeCameraModeContent: View {
                     pickers
                 }
                 if let look, HomeCameraLookRules.showsSection(cameraOff: off) {
-                    HomeCameraBackgroundSection(look: look, recordMode: recordMode, mode: mode)
+                    HomeCameraBackgroundSection(look: look, sessionMode: sessionMode, mode: mode)
                 }
                 if let followMe, !off {
                     HomeTileToggleRow(title: "Follow me", isOn: Binding(get: { followMe }, set: setFollowMe),
@@ -200,7 +200,7 @@ struct HomeCameraModeContent: View {
         VStack(alignment: .leading, spacing: 6) {
             CameraPickerRow(label: CameraModeRules.pickerLabels.first, picker: first, pick: pickFirst)
             CameraPickerRow(label: CameraModeRules.pickerLabels.second, picker: second, pick: pickSecond)
-            if mode == .two, !recordMode {
+            if mode == .two, sessionMode != .record {
                 // R49.3: how the two sit in the one picture: two small tiles.
                 HomeTileChoiceRow(
                     choices: CameraArrangement.allCases.map {
@@ -293,7 +293,7 @@ struct HomeCameraShapeSection: View {
 /// off), the picture thumbnails when Image is chosen, and one caption true by mode.
 struct HomeCameraBackgroundSection: View {
     let look: HomeCameraLook
-    let recordMode: Bool
+    let sessionMode: SessionMode
     let mode: CameraMode
 
     private typealias Rules = HomeCameraLookRules
@@ -311,7 +311,7 @@ struct HomeCameraBackgroundSection: View {
             Collapsible(hidden: !Rules.showsPictures(look.background)) {
                 pictures.padding(.vertical, 2)
             }
-            Text(Rules.caption(recordMode: recordMode, mode: mode))
+            Text(Rules.caption(recordMode: sessionMode == .record, mode: mode))
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

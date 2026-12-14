@@ -17,16 +17,13 @@ struct HomeCameraPanel: View {
     /// R42.7: "+ Add a phone" opens the pairing sheet (Home presents it, the pop-out closes first).
     let addPhone: () -> Void
     let more: () -> Void
-    /// R49.4: Record mode has no meeting, so the caption says what the camera shows.
-    let recordMode: Bool
     /// R58: Record mode's merged tile: the Recording panel opens from the pop-out while a take runs.
     let openRecordingPanel: () -> Void
 
-    init(coordinator: CoordinatorController, cameras: [LocalDeviceResolver.Camera], recordMode: Bool = false,
+    init(coordinator: CoordinatorController, cameras: [LocalDeviceResolver.Camera],
          openRecordingPanel: @escaping () -> Void = {}, addPhone: @escaping () -> Void, more: @escaping () -> Void) {
         self.coordinator = coordinator
         self.openRecordingPanel = openRecordingPanel
-        self.recordMode = recordMode
         self.allCameras = cameras
         self.addPhone = addPhone
         self.more = more
@@ -88,7 +85,7 @@ struct HomeCameraPanel: View {
             first: picker(pair, slot: 0), second: picker(pair, slot: 1),
             notice: coordinator.cameraSlotNotice, awayNote: mode == .one ? inUse.awayNote : nil,
             fallback: mode == .two ? CameraPictureRules.sentence(coordinator.cameraPicture.fallback) : nil,
-            arrangement: coordinator.cameraArrangement, recordMode: recordMode,
+            arrangement: coordinator.cameraArrangement, sessionMode: coordinator.sessionMode,
             setArrangement: { coordinator.cameraArrangement = $0 },
             followMe: followIDs.isEmpty ? nil : FollowMeRules.homeIsOn(inUse: followIDs, following: Set(coordinator.followMeCameras)),
             setFollowMe: { on in followIDs.forEach { coordinator.setFollowMe(on, camera: $0) } },
@@ -104,7 +101,7 @@ struct HomeCameraPanel: View {
             pickFirst: { tap($0, slot: 0, mode: mode) },
             pickSecond: { tap($0, slot: 1, mode: mode) },
             addPhone: addPhone, more: more,
-            recording: recordMode ? recordingExtras : nil)
+            recording: coordinator.sessionMode == .record ? recordingExtras : nil)
     }
 
     /// R58.2, R61: the camera shape, Reset arrangement (only when the pieces are not at their start), then the folder.

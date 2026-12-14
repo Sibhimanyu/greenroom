@@ -55,7 +55,7 @@ enum ShotStandard {
     static func layer(_ role: ShotRole) -> Int {
         switch role {
         case .share, .myScreen, .everyoneGrid: return 0
-        case .myCamera, .activeSpeaker, .secondSpeaker, .sharer: return 1
+        case .myCamera, .mainCamera, .secondCamera, .activeSpeaker, .secondSpeaker, .sharer: return 1
         case .chat, .reactions: return 2
         }
     }

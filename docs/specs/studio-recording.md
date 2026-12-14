@@ -1724,6 +1724,8 @@ Owner (screenshot of Record mode's preview, two cameras as one small picture in 
 - R61.6. **Everywhere the Record-mode live preview is**: Home's preview, and while a take records, the same preview (edits change the take from that frame on). The preview shows the real pictures; a piece with no picture yet shows its name card in its box.
 - R61.7. Trivial states: camera off (no camera piece; the screen alone, or the calm card with nothing); Two chosen but the second camera unplugged (the Camera 2 piece drops out; its saved place is kept); share chosen but Screen Recording not allowed (the Screen piece shows its card); the share window closed (as R58.3); a piece dragged to the very edge (clamped).
 - R61.8. Meeting mode: dragging on the Recording preview edits the scene that is on air (or starts) the same way. Queued after R61.1-R61.7.
+- R61.9. A screen fills its box when its shape is close (within 1.2x: 16:10 and 3:2 screens fill, cropping a little top and bottom, centred); otherwise it is shown whole over a blurred copy of itself (R55). Never plain black bars anywhere in the recording.
+- Status (2026-12-14): R61.1-R61.4, R61.7, R61.9 built on branch record-pieces (rules, roles, drawing, coordinator, Recording tile); R61.5, R61.6, R61.8 are the UI and preview work.
 
 ### R62. One picture of the recording: the preview IS the recording (owner, 2026-12-14)
 
@@ -1734,6 +1736,18 @@ Owner (Home, Meeting mode, Share + camera, Cutout chosen; the preview still drew
 - R62.3. **One configuration.** Everything the recording depends on (shot or Record arrangement, camera plan and second camera, camera shape, overlays and their style, speaker fades, names, record mode) is one value `ProgramConfiguration`, made by a pure function from the coordinator's state and applied in one place whenever any input changes (and when a program starts). No other code calls the program's setters. A new setting is added to that value once and the preview, the take and the Projector all follow.
 - R62.4. Before a meeting, chat and reactions in the preview are sample messages drawn by the program itself (preview only, never recorded; `OverlayDemoRules`).
 - R62.5. Tests: the configuration function (every setting reaches it; Record vs Meeting); the viewer count (start, stop, overlapping viewers). Render: Home's Recording preview with Cutout, Circle, two cameras.
+
+### R63. A session's Timeline (owner, 2026-12-14)
+
+Owner: "When I am watching the video, at the side I have the Notes tab; instead change that to Timeline and have everything that happened there with a filter: clips, notes, comments, reactions, etc. That way I can remove comments post video from there as well, and view clips and everything easily on the timeline."
+
+- R63.1. The session page's side card: **Timeline** replaces **Notes** and **Chat** (Transcript, Takes, Voices, Links stay). One time-ordered list of everything in the take: clips, notes, chat messages, reactions, scene cuts, share starts and stops, pauses. Each row: time, a glyph, who/what, one line. Click seeks the video; the row at the playhead is marked while playing (as the chat panel does today).
+- R63.2. **Filter**: one row of chips (All, Clips, Notes, Chat, Reactions, Moments), only chips with something behind them; the choice is remembered per app run. Empty: one calm line.
+- R63.3. Reactions are logged per take (like the chat log, crash-safe JSONL then a final file) so they can be listed; takes from before have none.
+- R63.4. **Removing a comment or reaction from the video**: a row's menu "Remove from the video" marks it hidden (saved beside the take, undoable, the row stays dimmed with "Removed"). What that changes depends on R63.6.
+- R63.5. Clips play from their row (the existing clip actions move here); notes keep add / edit / delete.
+- R63.6. (Owner, choice A.) **Chat and reactions are never drawn into the take's video file.** The recorder gets the program picture without overlays; the live preview and the Projector still show them. The take saves what is needed to draw them later: the chat log, the reactions log (R63.3) and, over time, where the overlays sat and their style (the shot's overlay regions and the overlay settings, logged on every change). The session page's player draws them on top while watching (the same `OverlayDrawing` the program uses, R62's one-renderer rule), and every export (clips, Edit mode, share) burns them in, leaving out what was removed (R63.4). The raw file in Finder has none; the session page says so once ("Chat and reactions are added when you export."). Takes from before keep theirs burned in and the Timeline says "Already in this video" on their chat rows (Remove is off).
+- Status (2026-12-14): R63.1 to R63.5 built, tests pass (`SessionTimelineRulesTests`); render `scripts/render/session-timeline.sh`. Not tried in the running app. R63.3 reactions are logged only for takes that save chat; a crashed take's `.reactions.jsonl` is listed but not finalised by the launch recovery. R63.4 saves the marks only: the MP4 and the overlay drawing are unchanged until R63.6. The chip row hides when the take has fewer than two sorts of thing.
 
 ## Phases
 

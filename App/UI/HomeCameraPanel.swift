@@ -101,24 +101,17 @@ struct HomeCameraPanel: View {
             recording: recordMode ? recordingExtras : nil)
     }
 
-    /// R58.2: the scene choice (only a real one), then the folder. Me is checked when the saved start is a built-in that
-    /// Record mode hides (the recording starts on Me then).
+    /// R58.2, R61: the camera shape, Reset arrangement (only when the pieces are not at their start), then the folder.
     private var recordingExtras: RecordingExtras {
-        let section = RecordTileRules.sceneSection(library: coordinator.shotLibrary, studioOn: coordinator.studioOn,
-                                                   takeUp: coordinator.phase.recordOnlyActive)
-        let startsHere = LookGalleryRules.startsHereID(savedID: coordinator.startingLookID, startingShot: coordinator.startingShot,
-                                                       library: coordinator.shotLibrary)
-        var rows: [RecordTileRules.SceneRow] = []
-        if case .choices(let found) = section { rows = found }
-        return RecordingExtras(
-            scenes: section, selectedSceneID: RecordTileRules.selectedID(startsHere: startsHere, rows: rows),
-            pickScene: { coordinator.startRecordingsHere($0) }, openPanel: openRecordingPanel,
+        RecordingExtras(
             showFolder: {
                 let url = SessionFolders.recordingsDirectory
                 try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
                 NSWorkspace.shared.open(url)
             },
-            shape: coordinator.recordingCameraShape, setShape: { coordinator.recordingCameraShape = $0 })
+            shape: coordinator.recordingCameraShape, setShape: { coordinator.recordingCameraShape = $0 },
+            resetArrangement: RecordTileRules.showsReset(edited: coordinator.recordArrangementIsEdited)
+                ? { coordinator.resetRecordArrangement() } : nil)
     }
 
     /// R45.8: the checked camera tapped again is deselected; with nothing left selected the camera goes off.

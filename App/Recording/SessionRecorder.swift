@@ -79,6 +79,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     var recordsLayers = false
     /// Also keep the chat (`appendChat`). Read when a recording starts.
     var recordsChat = false
+    /// Also keep the Zoom reactions (`appendReaction`; studio-recording R63.3). Read when a recording starts.
+    var recordsReactions = false
     /// Where a clip-buffer save lands. Defaults to the recording's folder,
     /// then the temporary folder. Set it to the session folder.
     var clipBufferFolder: URL?
@@ -138,6 +140,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     private var pendingLayerHops = 0
     private var handOffDrops = 0
     private var chatEntries: [ChatLogEntry] = []
+    private var reactionEntries: [ReactionLogEntry] = []
+    private var reactionsURL: URL?
     private var chatURL: URL?
 
     private var recording: StageEncoder?
@@ -300,6 +304,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         // below, and their handlers queue behind this block.
         let wantsVoices = recordsVoices && recordsMeetingAudio
         let wantsChat = recordsChat
+        let wantsReactions = recordsReactions
         let wantsLayers = LayerRules.wantsLayers(setting: recordsLayers, fullTake: true, hasLayerSource: layerSource != nil)
         let ownerName = voiceOwnerName, ownerID = voiceOwnerUserID, lookup = voiceNameLookup
         queue.async { [self] in
@@ -309,6 +314,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
             sizeMismatches = 0
             chatEntries = []
             chatURL = wantsChat ? url : nil
+            reactionEntries = []
+            reactionsURL = wantsReactions ? url : nil
             if wantsLayers {
                 let made = TakeLayers(folder: LayerStore.folder(for: url), takeName: url.lastPathComponent,
                                       canvas: source.outputSize, frameRate: source.frameRate,
@@ -415,7 +422,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
             await Self.closeTake(detached, seconds: 0, log: log)
             try? FileManager.default.removeItem(at: VoiceStore.folder(for: url))
             try? FileManager.default.removeItem(at: LayerStore.folder(for: url))
-            for u in [ChatLogStore.textURL(for: url), ChatLogStore.jsonURL(for: url), ChatLogStore.linesURL(for: url)] {
+            for u in [ChatLogStore.textURL(for: url), ChatLogStore.jsonURL(for: url), ChatLogStore.linesURL(for: url),
+                      ReactionLogStore.jsonURL(for: url), ReactionLogStore.linesURL(for: url)] {
                 try? FileManager.default.removeItem(at: u)
             }
             log("Recording stopped before any picture arrived; nothing was saved.")
@@ -971,6 +979,23 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         }
     }
 
+    /// One Zoom reaction. `positionMs` is stamped here, as for chat (R63.3). Needs `recordsReactions`.
+    func appendReaction(_ reaction: ReactionLogEntry) {
+        guard recordsReactions else { return }
+        lock.lock()
+        let wanted = recordingActive
+        var entry = reaction
+        entry.positionMs = recordingActive && firstFrameTime != nil
+            ? Int(fileSeconds(first: firstFrameTime!) * 1000) : 0
+        lock.unlock()
+        guard wanted else { return }
+        queue.async { [weak self] in
+            guard let self, let url = self.reactionsURL else { return }
+            self.reactionEntries.append(entry)
+            ReactionLogStore.append(entry, for: url)
+        }
+    }
+
     /// Microphone buffer, on `queue`. With system sound on it goes through the
     /// mixer; without, straight to the writers as it always did.
     private func handleMicrophone(_ buffer: CMSampleBuffer) {
@@ -1016,14 +1041,18 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         var voices: TakeVoices?
         var chat: [ChatLogEntry] = []
         var chatURL: URL?
+        var reactions: [ReactionLogEntry] = []
+        var reactionsURL: URL?
         var layers: TakeLayers?
     }
 
     /// On `queue`. Takes the voices and chat; stops the timer. The chat is written here (small).
     private func detachTake() -> DetachedTake {
         voiceTimer?.cancel(); voiceTimer = nil
-        let taken = DetachedTake(voices: voices, chat: chatEntries, chatURL: chatURL, layers: layers)
+        let taken = DetachedTake(voices: voices, chat: chatEntries, chatURL: chatURL,
+                                 reactions: reactionEntries, reactionsURL: reactionsURL, layers: layers)
         voices = nil; chatEntries = []; chatURL = nil
+        reactionEntries = []; reactionsURL = nil
         if layers != nil {
             layers = nil
             lock.lock(); layersActive = false; lock.unlock()
@@ -1033,6 +1062,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
             #endif
         }
         if let url = taken.chatURL { ChatLogStore.finish(taken.chat, for: url) }
+        if let url = taken.reactionsURL { ReactionLogStore.finish(taken.reactions, for: url) }
         return taken
     }
 

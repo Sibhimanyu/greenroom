@@ -108,34 +108,43 @@ final class SessionDetailRulesTests: XCTestCase {
         SessionDetailRules.sideTabs(takeCount: takes, clipCount: clips, showsLinks: links).map(\.rawValue)
     }
 
-    func testOneTakeAndNoClipsKeepsNotesAndTranscript() {
-        XCTAssertEqual(tabs(), ["Notes", "Transcript"])
+    // Spec: studio-recording R63.1
+    func testOneTakeAndNoClipsKeepsTimelineAndTranscript() {
+        XCTAssertEqual(tabs(), ["Timeline", "Transcript"])
     }
 
     func testTwoTakesShowTheOneList() {
-        XCTAssertEqual(tabs(takes: 2), ["Notes", "Transcript", "Takes and clips"])
+        XCTAssertEqual(tabs(takes: 2), ["Timeline", "Transcript", "Takes and clips"])
     }
 
     func testATakeAndAClipShowBothSoThereIsAWayBackToTheTake() {
-        XCTAssertEqual(tabs(takes: 1, clips: 1), ["Notes", "Transcript", "Takes and clips"])
-        XCTAssertEqual(tabs(takes: 2, clips: 3), ["Notes", "Transcript", "Takes and clips"])
+        XCTAssertEqual(tabs(takes: 1, clips: 1), ["Timeline", "Transcript", "Takes and clips"])
+        XCTAssertEqual(tabs(takes: 2, clips: 3), ["Timeline", "Transcript", "Takes and clips"])
     }
 
     func testClipsOnlyStillShowsTheOneList() {
-        XCTAssertEqual(tabs(takes: 0, clips: 2), ["Notes", "Transcript", "Takes and clips"])
-        XCTAssertEqual(tabs(takes: 0, clips: 1), ["Notes", "Transcript", "Takes and clips"])
+        XCTAssertEqual(tabs(takes: 0, clips: 2), ["Timeline", "Transcript", "Takes and clips"])
+        XCTAssertEqual(tabs(takes: 0, clips: 1), ["Timeline", "Transcript", "Takes and clips"])
+    }
+
+    // Spec: studio-recording R63.1
+    func testTimelineReplacesNotesAndChatAndVoicesStaysAfterTheList() {
+        let shown = SessionDetailRules.sideTabs(takeCount: 2, clipCount: 0, showsLinks: true, hasVoices: true)
+        XCTAssertEqual(shown.map(\.rawValue), ["Timeline", "Transcript", "Takes and clips", "Voices", "Links"])
+        XCTAssertFalse(shown.map(\.rawValue).contains("Notes"))
+        XCTAssertFalse(shown.map(\.rawValue).contains("Chat"))
     }
 
     func testLinksStaysLastWhenShown() {
-        XCTAssertEqual(tabs(takes: 1, clips: 1, links: true), ["Notes", "Transcript", "Takes and clips", "Links"])
-        XCTAssertEqual(tabs(links: true), ["Notes", "Transcript", "Links"])
+        XCTAssertEqual(tabs(takes: 1, clips: 1, links: true), ["Timeline", "Transcript", "Takes and clips", "Links"])
+        XCTAssertEqual(tabs(links: true), ["Timeline", "Transcript", "Links"])
     }
 
     func testAGoneTabFallsBackToTheFirst() {
         let shown = SessionDetailRules.sideTabs(takeCount: 1, clipCount: 0, showsLinks: false)
-        XCTAssertEqual(SessionDetailRules.resolved("Takes and clips", in: shown), .notes)
+        XCTAssertEqual(SessionDetailRules.resolved("Takes and clips", in: shown), .timeline)
         XCTAssertEqual(SessionDetailRules.resolved("Transcript", in: shown), .transcript)
-        XCTAssertEqual(SessionDetailRules.resolved("nonsense", in: shown), .notes)
+        XCTAssertEqual(SessionDetailRules.resolved("nonsense", in: shown), .timeline)
     }
 
     func testEqualTimesPutTheClipFirstAndKeepInputOrder() {

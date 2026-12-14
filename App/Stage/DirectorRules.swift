@@ -116,6 +116,8 @@ enum ProgramSource: Equatable, Hashable {
     case person(UInt32)
     case share
     case ownerCamera
+    /// R61.1: one camera of the owner, alone (Record mode's Camera 1 and Camera 2 pieces), not the two-camera picture.
+    case camera1, camera2
     case ownerScreen
     case stage
 }

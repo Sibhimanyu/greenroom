@@ -18,10 +18,15 @@ extension CoordinatorController {
         program.setChat(chatModeration.overlayMessages())
         zoomChatClient.roomEvents.onReaction = { [weak self, weak program] userID, glyph in
             // Main actor: RoomEvents is.
-            guard let self, let program else { return }
+            guard let self else { return }
             let name = self.zoomChatClient.meetingRoster().first(where: { $0.id == userID })?.name ?? "Someone"
-            program.noteReaction(OverlayReaction(id: UUID().uuidString, sender: name, glyph: glyph,
-                                                 arrival: ProcessInfo.processInfo.systemUptime))
+            let id = UUID().uuidString
+            // R63.3: kept for the take's Timeline whether or not the overlay is on; the recorder stamps the position.
+            if let recorder = self.recorder, recorder.isRecording, recorder.recordsReactions {
+                recorder.appendReaction(ReactionLogEntry(id: id, sender: name, glyph: glyph, time: Date(), positionMs: 0))
+            }
+            program?.noteReaction(OverlayReaction(id: id, sender: name, glyph: glyph,
+                                                  arrival: ProcessInfo.processInfo.systemUptime))
         }
     }
 

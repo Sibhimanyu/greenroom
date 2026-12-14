@@ -76,6 +76,7 @@ extension CoordinatorController {
 
     /// R38.3: the first shot of a meeting or take: the "Starts here" look (a deleted one falls back to the starting shot).
     func startingShotNow() -> Shot {
+        if phase.isRecordMode { return recordShotNow() }   // R61: a Record take is the arrangement of its pieces, not a scene
         guard studioOn else { return StudioSwitchRules.scenesOffShot(recordMode: phase.isRecordMode) }   // R41.2, R60.8
         return StartingLookRules.shot(savedID: startingLookID, startingShot: startingShot, library: shotLibrary, recordMode: phase.isRecordMode)
     }
@@ -92,7 +93,8 @@ extension CoordinatorController {
     /// `transition` is the switcher's choice (R35.4: Cut is instant, Fade is 0.5 s); nil is every other change (the
     /// share ended, a saved design, the starting shot), which keeps the 0.3 s fade the Fades switch turns off.
     func setShot(_ requested: Shot, reason: String? = nil, transition: SwitcherTransition? = nil) {
-        let next = StudioSwitchRules.effective(requested, studioOn: studioOn, recordMode: phase.isRecordMode)   // R41.2, R60.8: with the studio off, Share + camera (Me when nobody shares)
+        // R61: Record mode ignores scenes and the Scenes switch: the take is always the arrangement.
+        let next = phase.isRecordMode ? recordShotNow() : StudioSwitchRules.effective(requested, studioOn: studioOn, recordMode: false)   // R41.2, R60.8: with the studio off, Share + camera (Me when nobody shares)
         pendingShotReason = reason.map { (next, $0) }
         shot = next
         switcher = SwitcherRules.programChanged(to: next, in: switcher)

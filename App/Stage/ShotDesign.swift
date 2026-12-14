@@ -22,6 +22,10 @@ enum ShotRole: String, Codable, CaseIterable, Equatable {
     /// its look). Designs saved with "me", "camera1" or "camera2" decode to it (`ShotDesign` then drops the extra box).
     case myCamera
     case activeSpeaker, secondSpeaker, sharer, share, myScreen, everyoneGrid, chat, reactions
+    /// R61.1: Record mode's own pieces. Each draws ONE camera with its look, never the two-camera picture; they are made by
+    /// `RecordArrangementRules`, never offered in the scene editor. (New raw values: the legacy "camera1"/"camera2" names
+    /// still decode to My camera.)
+    case mainCamera, secondCamera
 
     /// R49.2: the names the camera roles had before there was one camera picture.
     static let legacyCameraNames: Set<String> = ["me", "camera1", "camera2"]
@@ -45,6 +49,8 @@ enum ShotRole: String, Codable, CaseIterable, Equatable {
         case .everyoneGrid: return "Everyone"
         case .chat: return "Chat"
         case .reactions: return "Reactions"
+        case .mainCamera: return "Camera 1"
+        case .secondCamera: return "Camera 2"
         }
     }
 
@@ -60,11 +66,19 @@ enum ShotRole: String, Codable, CaseIterable, Equatable {
         case .everyoneGrid: return "Everyone with a camera on, as a grid."
         case .chat: return "The chat, in a window."
         case .reactions: return "Reactions floating up."
+        case .mainCamera: return "Your first camera, with its look."
+        case .secondCamera: return "Your second camera."
         }
     }
 
     /// R36.3: a role that has something to show with no meeting (the people, the share and the overlays need one).
-    var existsWithoutMeeting: Bool { self == .myCamera || self == .myScreen }
+    var existsWithoutMeeting: Bool { self == .myCamera || self == .myScreen || isRecordPiece }
+
+    /// R61.1: a piece of a Record take (made by `RecordArrangementRules`, not offered in the scene editor).
+    var isRecordPiece: Bool { self == .mainCamera || self == .secondCamera }
+
+    /// The roles the scene editor offers.
+    static var editable: [ShotRole] { allCases.filter { !$0.isRecordPiece } }
 
     /// Chat and reactions are drawn on top; they are not pictures and never keep a shot from falling back to My stage.
     var isOverlay: Bool { self == .chat || self == .reactions }
@@ -463,6 +477,10 @@ enum ShotDesignRules {
         switch role {
         case .myCamera:
             return s.ownerCameraOn ? [.ownerCamera] : []
+        case .mainCamera:
+            return s.ownerCameraOn ? [.camera1] : []
+        case .secondCamera:
+            return [.camera2]   // R61.6: the box exists only while the take has Camera 2; no picture yet shows its card
         case .activeSpeaker:
             return activeSource(s).map { [$0] } ?? []
         case .secondSpeaker:

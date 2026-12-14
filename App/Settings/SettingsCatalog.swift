@@ -139,6 +139,7 @@ enum SettingsCatalog {
         travels("overlayFilterWords", .derived("[]")),
         travels("startingShot", .string("myStage")),
         travels("recordingCameraShape", .string("rounded")),
+        excluded("recordArrangement", .derived("RecordArrangement()"), "Where Record mode's pieces sit on this Mac, per combination (studio-recording R61)."),
         travels("shotDesigns", .unset),
         excluded("studio.enabled", .bool(true), "Whether this Mac mixes recordings from scenes; a choice about this Mac's setup (studio-recording R41)."),
         excluded("lookOrder", .derived("[]"), "The order of the scenes on this Mac; the scenes travel, their order stays here (studio-recording R41)."),

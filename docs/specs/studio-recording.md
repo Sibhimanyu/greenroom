@@ -1735,6 +1735,17 @@ Owner (Home, Meeting mode, Share + camera, Cutout chosen; the preview still drew
 - R62.4. Before a meeting, chat and reactions in the preview are sample messages drawn by the program itself (preview only, never recorded; `OverlayDemoRules`).
 - R62.5. Tests: the configuration function (every setting reaches it; Record vs Meeting); the viewer count (start, stop, overlapping viewers). Render: Home's Recording preview with Cutout, Circle, two cameras.
 
+### R63. A session's Timeline (owner, 2026-12-14)
+
+Owner: "When I am watching the video, at the side I have the Notes tab; instead change that to Timeline and have everything that happened there with a filter: clips, notes, comments, reactions, etc. That way I can remove comments post video from there as well, and view clips and everything easily on the timeline."
+
+- R63.1. The session page's side card: **Timeline** replaces **Notes** and **Chat** (Transcript, Takes, Voices, Links stay). One time-ordered list of everything in the take: clips, notes, chat messages, reactions, scene cuts, share starts and stops, pauses. Each row: time, a glyph, who/what, one line. Click seeks the video; the row at the playhead is marked while playing (as the chat panel does today).
+- R63.2. **Filter**: one row of chips (All, Clips, Notes, Chat, Reactions, Moments), only chips with something behind them; the choice is remembered per app run. Empty: one calm line.
+- R63.3. Reactions are logged per take (like the chat log, crash-safe JSONL then a final file) so they can be listed; takes from before have none.
+- R63.4. **Removing a comment or reaction from the video**: a row's menu "Remove from the video" marks it hidden (saved beside the take, undoable, the row stays dimmed with "Removed"). What that changes depends on R63.6.
+- R63.5. Clips play from their row (the existing clip actions move here); notes keep add / edit / delete.
+- R63.6. (Owner decision pending) whether chat and reactions are drawn into the video file during the take, or kept separate and drawn on playback and export so a removal really takes them out.
+
 ## Phases
 
 | Phase | Delivers | Status |

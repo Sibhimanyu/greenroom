@@ -439,6 +439,7 @@ targets:
       - path: App/Recording/SessionStage.swift
       - path: App/Recording/RecordCountdown.swift
       - path: App/Recording/ExitAsker.swift
+      - path: App/Recording/RecordSession.swift
       - path: App/Recording/RecorderError.swift
       - path: App/Meeting/MeetingSurface.swift
       - path: App/UI/MeetingToolbarLayout.swift

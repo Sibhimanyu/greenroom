@@ -130,3 +130,49 @@ Nothing makes the four agree. `autoRecordOnStart` shows the cost: a comment in `
 Nothing new is expected to differ. Worth a glance with a real settings store: launch with an existing install and see Settings, Home and the meeting mode as they were; flip a toggle, quit, relaunch; export then import a settings file.
 
 Removed: `analyticsEnabled` (usage analytics were taken out of Greenroom). An old settings file that still carries the key imports fine; the key is ignored, and no code reads or writes it.
+
+## One declaration per setting (branch sibhimanyu/settings-once, 2026-12-14)
+
+### Problem
+
+`SavedSettings` made the key, type and default one place. A setting still cost six edits: its declaration; a hand-typed twin in `SettingsCatalog` (key, default and disposition typed again); a field in `SettingsTransfer`; an argument in `exportSettingsData`; a line in `importSettings` (or a line in `SettingsDefaultsBridge`); a `@Published` property whose `didSet` saves, plus its load in `init`. And `SavedSettingsTests` pinned the number of settings (`53`), so every merge that added one broke it.
+
+### Decisions
+
+- D9. The declaration carries everything about the setting except what is Combine or UI: key, default, codec (as before), plus its **file role** (`file:`): `.travels("field", \.field)` (written by export, read by import), `.importOnly("field", \.field)`, or `.excluded("reason")`. A travelling setting names its `SettingsTransfer` field and the key path to it, so one declaration also says how its value is put into the file and read back. A choice (enum) setting uses `.travels("field", raw: \.field)`. A few settings keep hand-written file code because import has real logic for them (the chat overlay, shot designs): they say `.travelsByHand("field")`.
+- D10. `SettingsCatalog.entries` is the declared settings' catalog entries plus `SettingsCatalog.otherEntries`: only keys that are not saved settings (secrets, the camera look, the meeting window's choices, layouts, view state, tokens). A key is spelled in one of the two, never both.
+- D11. The shape with the smallest interface is the plain declaration plus one `BoundSetting` line per coordinator property, not a property wrapper. Why not a wrapper: D6 still holds (a wrapper cannot sit under `@Published`, and the views bind `$coordinator.x` and the code subscribes to `$x`). Why not a generic `SettingsStore` with typed keys: it would replace every `coordinator.x` the views touch. A `BoundSetting` is `bind(SavedSettings.x, \.x, \.$x)`: it ties a `@Published` property to its declaration and, from that one line, saves the property whenever it changes, exports it into the file and imports it from the file (the assignment goes through the property, so every real `didSet` side effect still runs). The property itself loads with `= SavedSettings.x.load(from: .standard)` as its initial value.
+- D12. A `didSet` stays only where it does real work (`direct(...)`, `applyProgramConfiguration()`, a push to the browser). Persistence is no longer a `didSet`'s job. Saving happens in the property's `willSet` publisher, so it still runs before the `didSet` body, as before.
+- D13. Settings with no coordinator property (copy invite, notes, meeting views) say `home: .defaults`: `SettingsDefaultsBridge` exports and imports whatever is declared that way, so it no longer names them.
+- D14. Keys, stored types, JSON keys and defaults do not change. The catalog derived from the declarations equals the old hand-written one (a golden file pins it).
+- D15. No number is pinned. Tests walk the declarations: every one round-trips; every declared key is in the catalog exactly once; every travelling declaration exports to, and imports from, the field it names.
+
+### Requirements
+
+**R7. The old world still loads.** (D14) 
+- R7.1 A fixture of UserDefaults values as today's builds write them (every saved setting, with the stored types: Bool, Int, String, JSON `Data`) loads each setting to the expected value, and saving what was loaded writes the same stored value back.
+- R7.2 A settings file as today's export writes it decodes, imports into a store, and the same store exports to a file with the same fields (JSON equal).
+- R7.3 An old file with fields no setting stands behind (retired, import-only) still imports; keys of excluded settings in a file are ignored.
+- R7.4 The catalog before this change, as a golden file, equals the catalog after (key, default, disposition, note; order aside).
+
+**R8. One declaration is enough.** (D9, D10, D13)
+- R8.1 `SettingsCatalog.entries` contains one entry per declared saved setting, built from its file role, and `SettingsCatalog.otherEntries` holds no key that is declared.
+- R8.2 Every declared key is in the catalog exactly once.
+- R8.3 For every travelling or import-only declaration with a wire, exporting its non-default value into a blank file sets exactly the field it names; importing a file with that field gives the value back.
+- R8.4 `SettingsDefaultsBridge` exports and imports every `home: .defaults` declaration that travels, and nothing it does not declare.
+- R8.5 No test, and no file under `App/`, states how many settings there are.
+
+**R9. The coordinator goes through the declaration.** (D11, D12)
+- R9.1 `BoundSetting.bind` saves a property to its declared key when it changes, before the `didSet` body.
+- R9.2 Export and import for every bound property come from its declaration; `exportSettingsData` and `importSettings` hold no line for them.
+- R9.3 Every `didSet` with real side effects keeps them, in the same order.
+- R9.4 A bound property loads at its declaration. Where `init` does more than load (the browser's static flag, auto-record's launch default), it stays in `init`.
+
+### Phases
+
+| Phase | Delivers | Status |
+| --- | --- | --- |
+| Q1 | This section; golden catalog, UserDefaults and settings-file fixtures; tests R7 against today's code | built |
+| Q2 | File roles on the declarations; catalog and bridge derived; hand mirrors deleted (R8) | built |
+| Q3 | `BoundSetting`; 35 coordinator properties moved (R9). Left by hand: `youtubeUsesOwnApp`, `speakerTileShortcutEnabled`, `cameraArrangement`, `followMeCameras`, `shotLibrary`, the overlay settings | built |
+| Q4 | The count test replaced (R8.5); codemaps | built |

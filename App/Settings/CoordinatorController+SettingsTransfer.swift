@@ -12,53 +12,27 @@ extension CoordinatorController {
     func exportSettingsData() throws -> Data {
         loadSecretsIfNeeded()
         var transfer = SettingsTransfer(
-            sdkClientID: sdkClientID,
             sdkClientSecret: sdkClientSecret,
-            s2sAccountID: s2sAccountID,
-            s2sClientID: s2sClientID,
             s2sClientSecret: s2sClientSecret,
-            browserRestoresTabs: browserRestoresTabs,
-            browserSearchSuggestions: browserSearchSuggestions,
-            prompterEnabled: cuesEnabled,
-            prompterVideoSearch: cuesVideoSearch,
-            prompterUseModel: cuesUseModel,
-            prompterSaveTranscript: cuesSaveTranscript,
-            prompterLocaleIdentifier: cuesLocaleIdentifier,
-            youtubeUploadMode: youtubeUploadMode.rawValue,
-            youtubePrivacy: youtubePrivacy,
-            youtubeClientID: youtubeClientID,
             youtubeClientSecret: youtubeClientSecret,
-            screenCaptureDisplayUUID: screenCaptureDisplayUUID,
             shareTarget: shareTarget,
-            hideSelfView: hideSelfView,
-            autoRecordOnStart: autoRecordOnStart,
-            recordingCountdownSeconds: recordingCountdownSeconds,
-            recordSystemAudio: recordSystemAudio,
-            includeMeetingAudio: includeMeetingAudio,
-            saveEachVoice: saveEachVoice,
             overlayChatStyle: overlaySettings.savedChatStyle,
             overlayReactions: overlaySettings.reactionsChosen,
             overlayApproveFirst: overlaySettings.approveFirst,
             overlayFilterOn: overlaySettings.filterOn,
             overlayFilterWords: overlaySettings.ownerWords,
-            startingShot: startingShot.rawValue,
-            recordingCameraShape: recordingCameraShape.rawValue,
             shotDesigns: shotLibrary.saved,
-            meetingPresets: meetingPresets,
             layoutLibrary: layoutLibrary,
             shortcutBindings: ShortcutStore.shared.bindings,
-            userDisplayName: userDisplayName,
             cameraDirector: cameraDirectorSettings,
-            cuesUseWhisper: cuesUseWhisper,
             screenroomAgent: Self.jsonString(forKey: ScreenroomAgentSettings.key),
             screenroomRubric: Self.jsonString(forKey: "screenroomDefaultRubric"),
             screenroomLanguage: ScreenroomTranscriberSettings.load().language,
             cameraBackground: look.exportedBackground,
             cameraBackgroundImage: look.exportedBackgroundImage,
-            className: className,
-            meetingMode: meetingMode.rawValue,
-            micDeviceUID: micDeviceUID
         )
+        // Every saved setting the coordinator holds names its own file field (CoordinatorController+SavedSettings.swift).
+        for bound in Self.boundSettings { bound.export(self, &transfer) }
         // The settings kept only in UserDefaults (the meeting window's choices and so on).
         SettingsDefaultsBridge().read(into: &transfer)
         let encoder = JSONEncoder()
@@ -106,36 +80,14 @@ extension CoordinatorController {
         // is assigned below, through the published properties.
         let (transfer, notes) = SettingsImportRules.sanitized(decoded, in: environment)
         loadSecretsIfNeeded() // so fields the file omits keep their current values
-        if let value = transfer.sdkClientID { sdkClientID = value }
+        // Every saved setting the coordinator holds: assigned through its property, so each real didSet runs.
+        for bound in Self.boundSettings { bound.importFile(transfer, self) }
         if let value = transfer.sdkClientSecret { sdkClientSecret = value }
-        if let value = transfer.s2sAccountID { s2sAccountID = value }
-        if let value = transfer.s2sClientID { s2sClientID = value }
         if let value = transfer.s2sClientSecret { s2sClientSecret = value }
-        if let value = transfer.browserRestoresTabs { browserRestoresTabs = value }
-        if let value = transfer.browserSearchSuggestions { browserSearchSuggestions = value }
-        if let value = transfer.prompterEnabled { cuesEnabled = value }
-        if let value = transfer.prompterVideoSearch { cuesVideoSearch = value }
-        if let value = transfer.prompterUseModel { cuesUseModel = value }
-        if let value = transfer.prompterSaveTranscript { cuesSaveTranscript = value }
-        if let value = transfer.prompterLocaleIdentifier { cuesLocaleIdentifier = value }
         // The OAuth client travels (a colleague shares the same Google Cloud
         // app); the connected account never does - each Mac connects its own.
-        if let value = transfer.youtubeUploadMode, let mode = YouTubeUploadMode(rawValue: value) { youtubeUploadMode = mode }
-        if let value = transfer.youtubePrivacy { youtubePrivacy = value }
-        if let value = transfer.youtubeClientID { youtubeClientID = value }
         if let value = transfer.youtubeClientSecret { youtubeClientSecret = value }
-        if let value = transfer.screenCaptureDisplayUUID { screenCaptureDisplayUUID = value }
-        if let value = transfer.hideSelfView { hideSelfView = value }
-        if let value = transfer.speakerTileShortcutEnabled { speakerTileShortcutEnabled = value }
-        if let value = transfer.autoRecordOnStart { autoRecordOnStart = value }
-        if let value = transfer.recordingCountdownSeconds { recordingCountdownSeconds = value }
-        // Shelved (docs/specs/shelved.md): the value is kept, but a Release build
-        // never turns it on.
-        if let value = transfer.recordSystemAudio {
-            recordSystemAudio = Shelved.effectiveMacSound(stored: value, macSoundAvailable: Shelved.macSound)
-        }
-        if let value = transfer.includeMeetingAudio { includeMeetingAudio = value }
-        if let value = transfer.saveEachVoice { saveEachVoice = value }
+        if let value = transfer.speakerTileShortcutEnabled { speakerTileShortcutEnabled = value }   // import-only, not published, so not bound
         if let value = transfer.overlayChatStyle { overlaySettings.chatOn = OverlaySettings.migratedChatOn(savedStyle: value) }
         if let value = OverlaySettings.migratedReactions(saved: transfer.overlayReactions, chatOn: overlaySettings.chatOn) {
             overlaySettings.reactionsChosen = value   // R44.6: an old export with no value followed the chat
@@ -143,13 +95,8 @@ extension CoordinatorController {
         if let value = transfer.overlayApproveFirst { overlaySettings.approveFirst = value }
         if let value = transfer.overlayFilterOn { overlaySettings.filterOn = value }
         if let value = transfer.overlayFilterWords { overlaySettings.ownerWords = ChatModerationRules.tidy(value) }
-        if let value = transfer.startingShot.flatMap(StartingShot.init(rawValue:)) { startingShot = value }
-        if let value = transfer.recordingCameraShape.flatMap(RecordingCameraShape.init(rawValue:)) { recordingCameraShape = value }
         if let value = transfer.shotDesigns { shotLibrary = ShotLibrary(saved: value) }
-        if let value = transfer.userDisplayName { userDisplayName = value }
         if let value = transfer.cameraDirector { cameraDirectorSettings = value }
-        if let value = transfer.cameraShownOnMyScreen { cameraShownOnMyScreen = value }   // import-only (R1.3)
-        if let value = transfer.cuesUseWhisper { cuesUseWhisper = value }
         if let value = transfer.screenroomAgent {
             Self.setJSONString(value, forKey: ScreenroomAgentSettings.key)
         }
@@ -164,12 +111,8 @@ extension CoordinatorController {
         // The camera look (camera-look R4): the module applies what is present and known, the picture with the mode.
         look = look.importing(background: transfer.cameraBackground,
                               picture: transfer.cameraBackgroundImage)
-        if let value = transfer.className { className = value }
-        if let value = transfer.meetingMode, let mode = MeetingMode(rawValue: value) { meetingMode = mode }
-        if let value = transfer.micDeviceUID { micDeviceUID = value }
         SettingsDefaultsBridge().apply(transfer)
         look.mirror = CameraLook.load(from: .standard).mirror // the bridge wrote the key; keep the one copy in step (R4.4)
-        if let value = transfer.meetingPresets { meetingPresets = value }
         if let value = transfer.shortcutBindings { ShortcutStore.shared.replace(with: value) }
         if let library = transfer.layoutLibrary {
             // Already cleaned of second displays that are not connected here.

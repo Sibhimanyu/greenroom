@@ -499,9 +499,8 @@ final class CoordinatorController: ObservableObject {
     /// keeps whatever the user pasted (e.g. "465 230 8563"); everything
     /// that acts on the number — guards, comparisons, joins — uses this.
     var meetingNumberDigits: String { ZoomMeetingLinkParser.digits(meetingNumber) }
-    @Published var meetingMode: MeetingMode {
+    @Published var meetingMode: MeetingMode = SavedSettings.meetingMode.load(from: .standard) {
         didSet {
-            SavedSettings.meetingMode.save(meetingMode, to: defaults)
             syncSessionMode()   // R65.1: Home's switch is the session mode while nothing runs
         }
     }
@@ -509,13 +508,7 @@ final class CoordinatorController: ObservableObject {
     /// Saved Join Existing shortcuts (name + number + passcode) - one
     /// click to fill the fields for a meeting you join regularly.
     /// Persisted as JSON and carried in the settings-transfer file.
-    @Published var meetingPresets: [MeetingPreset] = [] {
-        didSet { persistPresets() } // not called during init (Swift skips observers there)
-    }
-
-    private func persistPresets() {
-        SavedSettings.meetingPresets.save(meetingPresets, to: defaults)
-    }
+    @Published var meetingPresets: [MeetingPreset] = SavedSettings.meetingPresets.load(from: .standard)
 
     // MARK: First-run onboarding - shown once automatically, reopenable
     // from the main window's ? button.
@@ -545,9 +538,7 @@ final class CoordinatorController: ObservableObject {
     // Vendor/ZoomSDK/README.md). The Client ID is in UserDefaults, the
     // Secret in the Keychain via SecretStore; the secret is loaded lazily.
 
-    @Published var sdkClientID: String {
-        didSet { SavedSettings.sdkClientID.save(sdkClientID, to: defaults) }
-    }
+    @Published var sdkClientID: String = SavedSettings.sdkClientID.load(from: .standard)
     @Published var sdkClientSecret: String {
         didSet {
             guard !isRestoringSecret else { return }
@@ -917,15 +908,13 @@ final class CoordinatorController: ObservableObject {
     // UserDefaults, the Secret in the Keychain via SecretStore, loaded
     // lazily like the SDK secret.
 
-    @Published var s2sAccountID: String {
+    @Published var s2sAccountID: String = SavedSettings.s2sAccountID.load(from: .standard) {
         didSet {
-            SavedSettings.s2sAccountID.save(s2sAccountID, to: defaults)
             if s2sAccountID != oldValue { zoomAccount = nil }
         }
     }
-    @Published var s2sClientID: String {
+    @Published var s2sClientID: String = SavedSettings.s2sClientID.load(from: .standard) {
         didSet {
-            SavedSettings.s2sClientID.save(s2sClientID, to: defaults)
             if s2sClientID != oldValue { zoomAccount = nil }
         }
     }
@@ -937,9 +926,7 @@ final class CoordinatorController: ObservableObject {
         }
     }
 
-    @Published var userDisplayName: String {
-        didSet { SavedSettings.userDisplayName.save(userDisplayName, to: defaults) }
-    }
+    @Published var userDisplayName: String = SavedSettings.userDisplayName.load(from: .standard)
     /// Zoom's "Hide Self View" for the built-in client. ON (default): the
     /// speaker tile and participant view show only the others. OFF: your
     /// own tile appears among them like anyone else's. Local rendering
@@ -947,9 +934,7 @@ final class CoordinatorController: ObservableObject {
     /// The old app-wide "Show my camera on my screen" key. Import-only now (meeting-setup R1.3,
     /// R6.1): each layout carries its camera state, and this is read once at launch and by a
     /// settings import. With no layout active it is also where a saved camera state lands.
-    @Published var cameraShownOnMyScreen: Bool {
-        didSet { SavedSettings.cameraShownOnMyScreen.save(cameraShownOnMyScreen, to: defaults) }
-    }
+    @Published var cameraShownOnMyScreen: Bool
 
     // MARK: Meeting setup (docs/specs/meeting-setup.md)
 
@@ -1092,9 +1077,8 @@ final class CoordinatorController: ObservableObject {
             previewCamerasChanged()
         }
     }
-    @Published var hideSelfView: Bool {
+    @Published var hideSelfView: Bool = SavedSettings.hideSelfView.load(from: .standard) {
         didSet {
-            SavedSettings.hideSelfView.save(hideSelfView, to: defaults)
             zoomChatClient.setHideSelfView(hideSelfView)
         }
     }
@@ -1271,9 +1255,8 @@ final class CoordinatorController: ObservableObject {
 
     /// The microphone the meeting and the recording take. Empty means the
     /// system's input.
-    @Published var micDeviceUID: String {
+    @Published var micDeviceUID: String = SavedSettings.micDeviceUID.load(from: .standard) {
         didSet {
-            SavedSettings.micDeviceUID.save(micDeviceUID, to: defaults)
             // The meeting can switch microphones mid-class, and the recorder's
             // own microphone follows it right away.
             recorder?.microphoneUID = micDeviceUID
@@ -1415,7 +1398,6 @@ final class CoordinatorController: ObservableObject {
     /// open when Greenroom last quit, alongside the configured page.
     @Published var browserRestoresTabs: Bool {
         didSet {
-            SavedSettings.browserRestoresTabs.save(browserRestoresTabs, to: defaults)
             BrowserWindowController.restoresTabs = browserRestoresTabs
         }
     }
@@ -1424,41 +1406,24 @@ final class CoordinatorController: ObservableObject {
     /// its own account, so it is a switch.
     @Published var browserSearchSuggestions: Bool {
         didSet {
-            SavedSettings.browserSearchSuggestions.save(browserSearchSuggestions, to: defaults)
             BrowserWindowController.searchSuggestions = browserSearchSuggestions
         }
     }
     // MARK: Cues - see App/Cues/. Off by default. Listens to the
     // teacher's microphone during a class, on this Mac, and offers link cards;
     // the only thing that leaves is the search phrase, and each one is logged.
-    @Published var cuesEnabled: Bool {
-        didSet {
-            SavedSettings.cuesEnabled.save(cuesEnabled, to: defaults)
-        }
-    }
+    @Published var cuesEnabled: Bool = SavedSettings.cuesEnabled.load(from: .standard)
     /// Whether video mentions may use the YouTube Data API (when a Google
     /// account is connected). Off means every video card is a search link.
-    @Published var cuesVideoSearch: Bool {
-        didSet {
-            SavedSettings.cuesVideoSearch.save(cuesVideoSearch, to: defaults)
-        }
-    }
+    @Published var cuesVideoSearch: Bool = SavedSettings.cuesVideoSearch.load(from: .standard)
     /// Whether Apple's on-device model finds mentions instead of the word
     /// patterns. Off by default: it finds more and interrupts more - measured
     /// at 264 lookups a class against the patterns' 16.
-    @Published var cuesUseModel: Bool {
-        didSet {
-            SavedSettings.cuesUseModel.save(cuesUseModel, to: defaults)
-        }
-    }
+    @Published var cuesUseModel: Bool = SavedSettings.cuesUseModel.load(from: .standard)
     /// Whether the class transcript is written to the session folder beside
     /// the recording. On by default: a teacher who turned Cues on wants
     /// the record of what was said. Off keeps it in memory only.
-    @Published var cuesSaveTranscript: Bool {
-        didSet {
-            SavedSettings.cuesSaveTranscript.save(cuesSaveTranscript, to: defaults)
-        }
-    }
+    @Published var cuesSaveTranscript: Bool = SavedSettings.cuesSaveTranscript.load(from: .standard)
     /// Transcription language, as a locale identifier. Empty = the system's.
     /// Listen through whisper instead of Apple's recogniser.
     ///
@@ -1467,15 +1432,9 @@ final class CoordinatorController: ObservableObject {
     /// whisper hears names properly - which is the difference between a card
     /// and no card for a book title - and costs about a second more before a
     /// word is settled. Which matters more is a judgement about the class.
-    @Published var cuesUseWhisper: Bool {
-        didSet {
-            SavedSettings.cuesUseWhisper.save(cuesUseWhisper, to: defaults)
-        }
-    }
+    @Published var cuesUseWhisper: Bool = SavedSettings.cuesUseWhisper.load(from: .standard)
 
-    @Published var cuesLocaleIdentifier: String {
-        didSet { SavedSettings.cuesLocaleIdentifier.save(cuesLocaleIdentifier, to: defaults) }
-    }
+    @Published var cuesLocaleIdentifier: String = SavedSettings.cuesLocaleIdentifier.load(from: .standard)
     /// Mirrors for the macOS 14+ UI (menu bar, main window): the engine
     /// itself is macOS 26-only and lives behind `cuesEngine`.
     @Published var cuesListening = false
@@ -1495,20 +1454,10 @@ final class CoordinatorController: ObservableObject {
 
     // MARK: YouTube upload - see CoordinatorController+YouTube.swift. Off by
     // default; the one place class content can leave the Mac.
-    @Published var youtubeUploadMode: YouTubeUploadMode {
-        didSet {
-            SavedSettings.youtubeUploadMode.save(youtubeUploadMode, to: defaults)
-        }
-    }
+    @Published var youtubeUploadMode: YouTubeUploadMode = SavedSettings.youtubeUploadMode.load(from: .standard)
     /// "unlisted" (anyone with the link) or "private" (the channel's account only).
-    @Published var youtubePrivacy: String {
-        didSet {
-            SavedSettings.youtubePrivacy.save(youtubePrivacy, to: defaults)
-        }
-    }
-    @Published var youtubeClientID: String {
-        didSet { SavedSettings.youtubeClientID.save(youtubeClientID, to: defaults) }
-    }
+    @Published var youtubePrivacy: String = SavedSettings.youtubePrivacy.load(from: .standard)
+    @Published var youtubeClientID: String = SavedSettings.youtubeClientID.load(from: .standard)
     @Published var youtubeClientSecret: String {
         didSet {
             guard !isRestoringSecret else { return }
@@ -1523,13 +1472,9 @@ final class CoordinatorController: ObservableObject {
     }
     /// The Made for Kids answer, nil until the person first gives one (the
     /// upload sheet preselects it; automatic uploads need it).
-    @Published var youtubeMadeForKids: Bool? {
-        didSet { SavedSettings.youtubeMadeForKids.save(youtubeMadeForKids, to: defaults) }
-    }
+    @Published var youtubeMadeForKids: Bool? = SavedSettings.youtubeMadeForKids.load(from: .standard)
     /// The signed-in account's channel, for "Signed in as".
-    @Published var youtubeChannel: YouTubeChannel? {
-        didSet { SavedSettings.youtubeChannel.save(youtubeChannel, to: defaults) }
-    }
+    @Published var youtubeChannel: YouTubeChannel? = SavedSettings.youtubeChannel.load(from: .standard)
     /// The upload sheet, when it is up (main window).
     @Published var youtubeUploadDraft: YouTubeUploadDraft?
     /// The last upload that failed, with its plain words and buttons.
@@ -1544,9 +1489,7 @@ final class CoordinatorController: ObservableObject {
     /// Which display the screen capture shares. Empty means "the main one",
     /// which is what almost everyone wants and what this always did. Stored by
     /// display UUID so the choice survives unplugging and reconnecting.
-    @Published var screenCaptureDisplayUUID: String {
-        didSet { SavedSettings.screenCaptureDisplayUUID.save(screenCaptureDisplayUUID, to: defaults) }
-    }
+    @Published var screenCaptureDisplayUUID: String = SavedSettings.screenCaptureDisplayUUID.load(from: .standard)
 
     /// The whole display, one app or one window. Changes apply live: the
     /// compositor starts the new share beside the old one and swaps when its
@@ -1564,24 +1507,17 @@ final class CoordinatorController: ObservableObject {
     /// Recording starts by itself once the meeting is up (the Record
     /// button and \u{2325}\u{2318}R stay available as the manual
     /// trigger either way).
-    @Published var autoRecordOnStart: Bool {
-        didSet {
-            SavedSettings.autoRecordOnStart.save(autoRecordOnStart, to: defaults)
-        }
-    }
+    @Published var autoRecordOnStart: Bool
     /// Seconds counted down, on screen, before a recording a person starts
     /// begins: 0 (off), 3, 5 or 10. Not used when a meeting starts the
     /// recording by itself (auto-record).
-    @Published var recordingCountdownSeconds: Int {
-        didSet { SavedSettings.recordingCountdownSeconds.save(recordingCountdownSeconds, to: defaults) }
-    }
+    @Published var recordingCountdownSeconds: Int = SavedSettings.recordingCountdownSeconds.load(from: .standard)
     /// Also record the Mac's own sound (what is playing from the shared
     /// screen or app), mixed with the microphone into the one audio track.
     /// Off by default. Greenroom's and the meeting's own sound is left out.
     /// SHELVED 2026-11-27 (see `Shelved`): Release ignores it via `recordsMacSound`.
-    @Published var recordSystemAudio: Bool {
+    @Published var recordSystemAudio: Bool = SavedSettings.recordSystemAudio.load(from: .standard) {
         didSet {
-            SavedSettings.recordSystemAudio.save(recordSystemAudio, to: defaults)
             recorder?.recordsSystemAudio = recordsMacSound
             // The sound comes through the screen capture, which is built with
             // or without it, so a running picture rebuilds its capture.
@@ -1591,18 +1527,10 @@ final class CoordinatorController: ObservableObject {
     /// Also record everyone else's voices from Zoom (its raw mixed audio), mixed with
     /// the microphone, when a recording runs in a meeting. On by default. Zoom tells the
     /// meeting it is being recorded; docs/specs/meeting-audio.md. Read when a recording starts.
-    @Published var includeMeetingAudio: Bool {
-        didSet {
-            SavedSettings.includeMeetingAudio.save(includeMeetingAudio, to: defaults)
-        }
-    }
+    @Published var includeMeetingAudio: Bool = SavedSettings.includeMeetingAudio.load(from: .standard)
     /// Also save one audio file per person beside the recording (needs `includeMeetingAudio`;
     /// docs/specs/recording-voices-and-chat.md). Read when a recording starts.
-    @Published var saveEachVoice: Bool {
-        didSet {
-            SavedSettings.saveEachVoice.save(saveEachVoice, to: defaults)
-        }
-    }
+    @Published var saveEachVoice: Bool = SavedSettings.saveEachVoice.load(from: .standard)
     /// Layers (screen, camera and layout files beside the recording) are fixed OFF: about 3 GB an hour, and no
     /// setting any more (studio-recording R37). The old `saveLayersForEditing` key is ignored, not deleted.
     /// Takes that already have layers still open in the editor; the recorder's `recordsLayers` takes this value.
@@ -1613,47 +1541,42 @@ final class CoordinatorController: ObservableObject {
     }
     /// R24.1: the shot a recording starts on. Applied when the program is made; while no meeting runs, the live
     /// program follows it at once (so Home's pick shows in the Studio panel); during one it only changes the next.
-    @Published var startingShot: StartingShot = SavedSettings.startingShot.defaultValue {
+    @Published var startingShot: StartingShot = SavedSettings.startingShot.load(from: .standard) {
         didSet {
             guard oldValue != startingShot else { return }
-            SavedSettings.startingShot.save(startingShot, to: defaults)
             sendStartingLook()
         }
     }
     /// R60.1: how your camera is drawn where it sits over something in the recording (Rounded, Circle, Cutout). Zoom's
     /// picture is never shaped. Applies live: the program draws with it, and a Cutout asks the cameras for the person mask.
-    @Published var recordingCameraShape: RecordingCameraShape = SavedSettings.recordingCameraShape.defaultValue {
+    @Published var recordingCameraShape: RecordingCameraShape = SavedSettings.recordingCameraShape.load(from: .standard) {
         didSet {
             guard oldValue != recordingCameraShape else { return }
-            SavedSettings.recordingCameraShape.save(recordingCameraShape, to: defaults)
             applyRecordingCameraShape()
         }
     }
     /// R38.3: the look a recording starts on when it is not one of the starting shots; empty means `startingShot`.
     /// Read through `StartingLookRules` (a deleted look falls back). Same live-follow rule as `startingShot`.
-    @Published var startingLookID: String = SavedSettings.startingLookID.defaultValue {
+    @Published var startingLookID: String = SavedSettings.startingLookID.load(from: .standard) {
         didSet {
             guard oldValue != startingLookID else { return }
-            SavedSettings.startingLookID.save(startingLookID, to: defaults)
             sendStartingLook()
         }
     }
     /// R41.2: Settings > Studio's switch. Off: no studio; the recording is My stage for the whole take and the Studio panel
     /// has nothing to switch. Read by the director (R65).
-    @Published var studioOn: Bool = SavedSettings.studioOn.defaultValue {
+    @Published var studioOn: Bool = SavedSettings.studioOn.load(from: .standard) {
         didSet {
             guard oldValue != studioOn else { return }
-            SavedSettings.studioOn.save(studioOn, to: defaults)
             // Off cuts to My stage at once; On leaves the picture alone (nothing jumps), the panel gets its tiles back.
             direct(.scenesSwitched(studioOn))
         }
     }
     /// R34.1: the second camera (a Mac camera other than the main and switch cameras), recording only; empty is None.
     /// Read through `effectiveCamera2UID`; the camera itself is `secondCamera` (R66).
-    @Published var camera2UID: String = SavedSettings.camera2UID.defaultValue {
+    @Published var camera2UID: String = SavedSettings.camera2UID.load(from: .standard) {
         didSet {
             guard oldValue != camera2UID else { return }
-            SavedSettings.camera2UID.save(camera2UID, to: defaults)
             cameraSetupChanged()
         }
     }
@@ -1690,10 +1613,9 @@ final class CoordinatorController: ObservableObject {
         didSet { if oldValue.plan != cameraPicture.plan { sendRecordCombo() } }   // R61.1: Two cameras / the second camera going away
     }
     /// R61.4: where each Record-mode piece sits, per combination (saved; CoordinatorController+RecordArrangement.swift).
-    @Published var recordArrangement = RecordArrangement() {
+    @Published var recordArrangement = SavedSettings.recordArrangement.load(from: .standard) {
         didSet {
             guard oldValue != recordArrangement else { return }
-            SavedSettings.recordArrangement.save(recordArrangement, to: defaults)
             direct(.arrangementChanged(recordArrangement))
         }
     }
@@ -1731,6 +1653,7 @@ final class CoordinatorController: ObservableObject {
 
     init() {
         defer {
+            savedSettingSubscriptions = Self.boundSettings.map { $0.observe(self, defaults) }   // after every load above: loading is not a change
             preview.connect(self)
             Self.shared = self
             installStopVideoHooks()
@@ -1738,7 +1661,6 @@ final class CoordinatorController: ObservableObject {
             startProgramConfigurationPipeline()
         }
         look = CameraLook.load(from: defaults)
-        micDeviceUID = SavedSettings.micDeviceUID.load(from: defaults)
         // First launch with this key migrates today's settings into "Your previous
         // layout" (see LayoutLibrary.loadOrMigrate); the old keys stay as they were.
         // Workspaces only tile windows (layouts-builder R50): the camera piece, share and camera state an older
@@ -1762,23 +1684,12 @@ final class CoordinatorController: ObservableObject {
         MeetingSetupStore.dropOldBubbleKeys(from: defaults)   // R54: the camera bubble's saved shape and spot are gone
         let initialSetup = MeetingSetup(saved: launchSetup)
         meetingSetup = initialSetup
-        className = SavedSettings.className.load(from: defaults)
-        recordingCountdownSeconds = SavedSettings.recordingCountdownSeconds.load(from: defaults)
-        recordSystemAudio = SavedSettings.recordSystemAudio.load(from: defaults)
-        includeMeetingAudio = SavedSettings.includeMeetingAudio.load(from: defaults)
-        saveEachVoice = SavedSettings.saveEachVoice.load(from: defaults)
-        startingShot = SavedSettings.startingShot.load(from: defaults)
-        recordingCameraShape = SavedSettings.recordingCameraShape.load(from: defaults)
-        recordArrangement = SavedSettings.recordArrangement.load(from: defaults)
-        startingLookID = SavedSettings.startingLookID.load(from: defaults)
-        camera2UID = SavedSettings.camera2UID.load(from: defaults)
         // R49.1: the old meeting camera (a scene id) becomes the arrangement; the old key is cleared once migrated.
         let migrated = CameraPictureRules.migratedArrangement(saved: SavedSettings.cameraArrangement.load(from: defaults),
                                                               oldMeetingCameraID: SavedSettings.meetingCameraDesignID.load(from: defaults))
         cameraArrangement = CameraPictureRules.arrangement(saved: migrated)
         followMeCameras = FollowMeRules.decode(SavedSettings.followMeCameras.load(from: defaults))
         if SavedSettings.meetingCameraDesignID.load(from: defaults) != "" { SavedSettings.meetingCameraDesignID.save("", to: defaults) }
-        studioOn = SavedSettings.studioOn.load(from: defaults)
         shotLibrary = ShotLibrary(saved: SavedSettings.shotDesigns.load(from: defaults), order: SavedSettings.lookOrder.load(from: defaults))
         let savedChatOn = OverlaySettings.migratedChatOn(savedStyle: SavedSettings.overlayChatStyle.load(from: defaults))
         overlaySettings = OverlaySettings(chatOn: savedChatOn,
@@ -1796,30 +1707,16 @@ final class CoordinatorController: ObservableObject {
         let searchSuggestions = SavedSettings.browserSearchSuggestions.load(from: defaults)
         browserSearchSuggestions = searchSuggestions
         BrowserWindowController.searchSuggestions = searchSuggestions
-        cuesEnabled = SavedSettings.cuesEnabled.load(from: defaults)
-        cuesVideoSearch = SavedSettings.cuesVideoSearch.load(from: defaults)
-        cuesUseModel = SavedSettings.cuesUseModel.load(from: defaults)
-        cuesSaveTranscript = SavedSettings.cuesSaveTranscript.load(from: defaults)
-        cuesUseWhisper = SavedSettings.cuesUseWhisper.load(from: defaults)
-        cuesLocaleIdentifier = SavedSettings.cuesLocaleIdentifier.load(from: defaults)
-        youtubeUploadMode = SavedSettings.youtubeUploadMode.load(from: defaults)
-        youtubePrivacy = SavedSettings.youtubePrivacy.load(from: defaults)
-        youtubeClientID = SavedSettings.youtubeClientID.load(from: defaults)
         youtubeClientSecret = "" // loaded lazily via loadSecretsIfNeeded()
         youtubeUsesOwnApp = YouTubeRouteRules.initialPrefersOwnApp(
             saved: SavedSettings.youtubeUsesOwnApp.load(from: defaults),
             ownClientComplete: !SavedSettings.youtubeClientID.load(from: defaults).isEmpty
                 && !(SecretStore.get("youtubeClientSecret") ?? "").isEmpty)
-        youtubeMadeForKids = SavedSettings.youtubeMadeForKids.load(from: defaults)
-        youtubeChannel = SavedSettings.youtubeChannel.load(from: defaults)
-        screenCaptureDisplayUUID = SavedSettings.screenCaptureDisplayUUID.load(from: defaults)
         // On unless the teacher turned it off; Macs that stored the old default
         // (off) are flipped once, so the new default actually reaches them.
         // R23.9: auto-record starts off at every launch; a change this run is saved as usual.
         autoRecordOnStart = LaunchDefaults.autoRecord
         SavedSettings.autoRecordOnStart.save(LaunchDefaults.autoRecord, to: defaults)
-        meetingMode = SavedSettings.meetingMode.load(from: defaults)
-        meetingPresets = SavedSettings.meetingPresets.load(from: defaults)
         showOnboarding = !defaults.bool(forKey: "hasCompletedOnboarding")
         // Screen Recording applies after a relaunch: the guide comes back on that step, once.
         if let resume = SetupStepRules.resume(defaults.string(forKey: SetupStepRules.resumeKey)) {
@@ -1827,10 +1724,7 @@ final class CoordinatorController: ObservableObject {
             showOnboarding = true
             defaults.removeObject(forKey: SetupStepRules.resumeKey)   // once: a refusal does not reopen the guide every launch
         }
-        sdkClientID = SavedSettings.sdkClientID.load(from: defaults)
         sdkClientSecret = "" // loaded lazily via loadSecretsIfNeeded() - never at launch
-        s2sAccountID = SavedSettings.s2sAccountID.load(from: defaults)
-        s2sClientID = SavedSettings.s2sClientID.load(from: defaults)
         s2sClientSecret = "" // loaded lazily via loadSecretsIfNeeded() - never at launch
         // The choice between the two ways is explicit; with none saved (a fresh
         // install, or the first launch after it became explicit), pick and save one.
@@ -1845,12 +1739,10 @@ final class CoordinatorController: ObservableObject {
             saved: savedChoice, signedIn: zoomUser.isSignedIn, ownAppsComplete: storedOwnAppsComplete)
         zoomPrefersSignIn = initialChoice
         if savedChoice == nil { defaults.set(initialChoice, forKey: Self.zoomPrefersSignInKey) }
-        userDisplayName = SavedSettings.userDisplayName.load(from: defaults)
         // Default OFF (show self): the teacher's own tile belongs in the
         // extended display's participant grid alongside the students
         // (explicit request); the speaker tile stays clean regardless
         // because spotlight-my-video and the thumbnail strip are disabled.
-        hideSelfView = SavedSettings.hideSelfView.load(from: defaults)
         let shownOnMyScreen = SavedSettings.cameraShownOnMyScreen.load(from: defaults)
         cameraShownOnMyScreen = shownOnMyScreen
         speakerTileShortcutEnabled = SavedSettings.speakerTileShortcutEnabled.load(from: defaults)
@@ -1984,6 +1876,8 @@ final class CoordinatorController: ObservableObject {
     }
 
     private var cancellables = Set<AnyCancellable>()
+    /// One per bound setting: saves its property under its declared key when it changes (`boundSettings`).
+    var savedSettingSubscriptions: [AnyCancellable] = []
     /// The take's layer timeline listens to the stage's share label while a take with layers runs.
     var layerEventCancellables = Set<AnyCancellable>()
 
@@ -2926,9 +2820,7 @@ final class CoordinatorController: ObservableObject {
     /// product would spend that click on an answer that is almost always
     /// yesterday's. Left empty it falls back to a timestamp, so nothing ever
     /// blocks on it.
-    @Published var className: String {
-        didSet { SavedSettings.className.save(className, to: defaults) }
-    }
+    @Published var className: String = SavedSettings.className.load(from: .standard)
 
     /// Keeps the last few minutes clippable even when nothing is being recorded.
     ///

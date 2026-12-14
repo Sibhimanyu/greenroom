@@ -7,8 +7,9 @@
 //  (an older file may carry it; nothing writes it), or is EXCLUDED with a
 //  written reason. docs/specs/settings-transfer.md.
 //
-//  Adding a persisted setting means adding a line here. SettingsCatalogTests
-//  scans the sources and fails, naming the key, when one is missing.
+//  A saved setting is declared once in SavedSettings and appears here by itself;
+//  `otherEntries` lists the persisted keys that are not saved settings.
+//  SettingsCatalogTests scans the sources and fails, naming the key, when one is missing.
 //
 import Foundation
 
@@ -93,66 +94,28 @@ enum SettingsCatalog {
         SettingsEntry(key: key, defaultValue: def, disposition: .excluded(reason: reason))
     }
 
-    static let entries: [SettingsEntry] = [
+    /// Every persisted key (docs/specs/saved-settings.md D10): the saved settings, each built from its own
+    /// declaration (`SavedSettings`), and the keys that are not saved settings (`otherEntries`).
+    static let entries: [SettingsEntry] = SavedSettings.all.map(\.catalogEntry) + otherEntries
+
+    /// Keys that are not saved settings: Keychain secrets, the camera look, the meeting window's choices, layouts,
+    /// shortcuts, Screenroom, view state, tokens. A saved setting never has a line here; it is declared once.
+    static let otherEntries: [SettingsEntry] = [
         // Zoom and YouTube credentials (the secrets live in the Keychain).
-        travels("zoomSDKClientID", .string(""), as: "sdkClientID"),
         travels("zoomSDKClientSecret", .string(""), as: "sdkClientSecret"),
-        travels("zoomS2SAccountID", .string(""), as: "s2sAccountID"),
-        travels("zoomS2SClientID", .string(""), as: "s2sClientID"),
         travels("zoomS2SClientSecret", .string(""), as: "s2sClientSecret"),
-        excluded("meetingCameraDesignID", .string(""), "Only read to migrate the old meeting camera; the arrangement replaced it."),
-        excluded("cameraArrangement", .string(""), "Two cameras need a second camera on this Mac; the choice stays here."),
-        excluded("followMeCameras", .string(""), "Camera ids on this Mac; an id means nothing on another Mac."),
-        excluded("startingLookID", .string(""), "It names a look that may not exist on another Mac; the looks travel, the choice stays here."),
-        excluded("camera2UID", .string(""), "A camera on this Mac; its id means nothing on another Mac."),
         excluded("wifiPairedDevices", .unset, "The phones and browsers paired with this Mac over wifi; a device is paired to one Mac, so the list stays here."),
         excluded("zoomSDKAppID", .unset, "The Marketplace app ID the Zoom window last saw for the Meeting app; it only builds links on this Mac."),
         excluded("zoomS2SAppID", .unset, "The Marketplace app ID the Zoom window last saw for the Hosting app; it only builds links on this Mac."),
         excluded("zoomRefusedAccountIDs", .string(""), "Zoom accounts that Zoom refused on this Mac's sign-in; learned per Mac."),
         excluded("zoomPrefersSignIn", .bool(false), "Picks between this Mac's Zoom sign-in and the pasted apps; the sign-in does not travel, so neither does the choice."),
-        travels("youtubeClientID", .string("")),
         travels("youtubeClientSecret", .string("")),
-        travels("youtubeUploadMode", .string("off")),
-        travels("youtubePrivacy", .string("unlisted")),
-        excluded("youtubeUsesOwnApp", .derived("your own Google app when one was pasted before, else Greenroom's"), "Picks between Greenroom's Google app and the pasted one for this Mac's sign-in; the sign-in does not travel, so neither does the choice."),
-        excluded("youtubeMadeForKids", .unset, "An answer the person gives about their own videos, on their own Mac."),
 
         // The picture and the person.
         travels("cameraDirectorSettings", .derived("CameraDirectorSettings()"), as: "cameraDirector"),
-        travels("userDisplayName", .derived("NSFullUserName()")),
         travels("shareTarget", .derived("ShareTarget()")),
-        travels("screenCaptureDisplayUUID", .string("")),
-        travels("hideSelfView", .bool(false)),
 
         // Recording, Cues, browser, layouts, shortcuts, Screenroom.
-        travels("autoRecordOnStart", .bool(false)),
-        travels("recordingCountdownSeconds", .int(3)),
-        travels("recordSystemAudio", .bool(false)),
-        travels("includeMeetingAudio", .bool(true)),
-        travels("saveEachVoice", .bool(true)),
-        excluded("saveChatWithRecording", .bool(true), "No setting any more: fixed on (studio-recording R37). The old value is ignored on this Mac and in imported files."),
-        excluded("saveLayersForEditing", .bool(false), "No setting any more: fixed off (studio-recording R37). The old value is ignored on this Mac and in imported files."),
-        travels("overlayChatStyle", .string("off")),
-        travels("overlayReactions", .unset),
-        travels("overlayApproveFirst", .bool(true)),
-        travels("overlayFilterOn", .bool(true)),
-        travels("overlayFilterWords", .derived("[]")),
-        travels("startingShot", .string("myStage")),
-        travels("recordingCameraShape", .string("rounded")),
-        excluded("recordArrangement", .derived("RecordArrangement()"), "Where Record mode's pieces sit on this Mac, per combination (studio-recording R61)."),
-        travels("shotDesigns", .unset),
-        excluded("studio.enabled", .bool(true), "Whether this Mac mixes recordings from scenes; a choice about this Mac's setup (studio-recording R41)."),
-        excluded("lookOrder", .derived("[]"), "The order of the scenes on this Mac; the scenes travel, their order stays here (studio-recording R41)."),
-        excluded("clipBufferEnabled", .bool(true), "No setting any more: fixed on (studio-recording R37). The old value is ignored on this Mac and in imported files."),
-        travels("browserRestoresTabs", .bool(true)),
-        travels("browserSearchSuggestions", .bool(true)),
-        travels("prompterEnabled", .bool(false)),
-        travels("prompterVideoSearch", .bool(true)),
-        travels("prompterUseModel", .bool(false)),
-        travels("prompterSaveTranscript", .bool(true)),
-        travels("prompterLocaleIdentifier", .string("")),
-        travels("cuesUseWhisper", .bool(false)),
-        travels("meetingPresets", .unset),
         travels("layoutLibrary", .derived("LayoutLibrary.loadOrMigrate")),
         travels("shortcuts.bindings", .unset, as: "shortcutBindings"),
         travels("screenroomAgentSettings", .unset, as: "screenroomAgent"),
@@ -164,22 +127,14 @@ enum SettingsCatalog {
         travels(SettingsKeys.cameraBackground, .string("Normal"), as: "cameraBackground"),
         travels(SettingsKeys.cameraBackgroundImage, .string("studio"), as: "cameraBackgroundImage",
                 note: "A custom picture is a file on the exporting Mac; import falls back to Blur without it."),
-        travels(SettingsKeys.className, .string(""), as: "className"),
-        travels(SettingsKeys.meetingMode, .string("create"), as: "meetingMode"),
-        travels(SettingsKeys.micDeviceUID, .string(""), as: "micDeviceUID",
-                note: "Applied only if that microphone is connected to the importing Mac."),
-        travels(SettingsKeys.copyInviteOnStart, .bool(true), as: "copyInviteOnStart"),
-        travels(SettingsKeys.sessionNotesEnabled, .bool(false), as: "sessionNotesEnabled"),
         travels(SettingsKeys.mirrorSelfView, .bool(true), as: "mirrorSelfView"),
         travels(SettingsKeys.meetingWindowView, .string("gallery"), as: "meetingWindowView"),
         travels(SettingsKeys.meetingWindowShareLayout, .string("standard"), as: "meetingWindowShareLayout"),
         travels(SettingsKeys.meetingWindowShareSplit, .derived("MeetingSplit.defaultFraction"), as: "meetingWindowShareSplit"),
         travels(SettingsKeys.meetingWindowHideSelfView, .bool(false), as: "meetingWindowHideSelfView"),
         travels(SettingsKeys.meetingWindowHideVideoOff, .bool(false), as: "meetingWindowHideVideoOff"),
-        travels(SettingsKeys.meetingViewsEnabled, .bool(true), as: "meetingViewsEnabled"),
 
         // Read from older files, never written now.
-        importOnly("speakerTileShortcutEnabled", .bool(true)),
         importOnly("browserClosesOnStop", .bool(false)),
         importOnly("workspaceLayout", .unset),
         importOnly("chromeLayout", .unset),
@@ -190,7 +145,6 @@ enum SettingsCatalog {
         importOnly("mainAppOnStart", .unset),
         importOnly("peopleViewOnStart", .unset),
         importOnly("peopleViewDisplayUUID", .unset),
-        importOnly("cameraShownOnMyScreen", .bool(true)),   // meeting-setup R1.3: each layout carries its camera state now
 
         // Stays on this Mac.
         excluded("hasCompletedOnboarding", .bool(false), "A new Mac runs onboarding."),
@@ -230,7 +184,6 @@ enum SettingsCatalog {
         excluded("wifiCameraIdentityPassword", .unset, "The password of this Mac's own phone-over-wifi certificate; it never leaves the Keychain."),
         excluded("youtubeRefreshToken", .unset, "A token: each Mac connects its own account."),
         excluded("youtubeTokenApp", .unset, "Which Google app issued this Mac's token; goes with the token."),
-        excluded("youtubeChannel", .unset, "The signed-in account's channel name and picture; each Mac signs in itself."),
         excluded("zoomUserRefreshToken", .unset, "A token: each Mac signs in itself."),
         excluded("zoomUserProfile", .unset, "An account: each Mac signs in itself."),
         excluded("zoomUserGrantedScopes", .unset, "An account: each Mac signs in itself."),

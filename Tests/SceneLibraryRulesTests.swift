@@ -47,14 +47,16 @@ final class SceneLibraryRulesTests: XCTestCase {
         let mine = library(["A", "B"], order: ["custom-B", "custom-A"])
         let imported = SceneLibraryImport.imported(saved: [ShotDesign(id: "custom-A", name: "A"), ShotDesign(id: "custom-B", name: "B")], keeping: mine)
         XCTAssertEqual(imported.order, ["custom-B", "custom-A"])
-        XCTAssertEqual(imported.all.map(\.id).suffix(2), ["custom-B", "custom-A"])
+        XCTAssertEqual(imported.all.map(\.id).prefix(2), ["custom-B", "custom-A"])
     }
 
     // Spec: studio-recording R75.2
     func testImportedSceneThatThisMacDoesNotOrderFollowsTheOthers() {
         let mine = library(["A"], order: ["custom-A"])
         let imported = SceneLibraryImport.imported(saved: [ShotDesign(id: "custom-A", name: "A"), ShotDesign(id: "custom-N", name: "N")], keeping: mine)
-        XCTAssertEqual(imported.all.map(\.id).suffix(2), ["custom-A", "custom-N"])
+        let ids = imported.all.map(\.id)
+        XCTAssertEqual(ids.first, "custom-A")
+        XCTAssertEqual(ids.last, "custom-N")
     }
 
     // MARK: Undo

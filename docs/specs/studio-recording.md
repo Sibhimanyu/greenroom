@@ -1948,3 +1948,11 @@ Before: two saved values (`startingShot`, which travelled in the settings file, 
 - R72.4. **Migration.** With no `startingSceneID` saved, `StartingScene.load` derives it from the old keys exactly as `startsHereID` did: the saved look while the library has it, else the legacy shot's built-in, else Me. Loading never writes; the key is saved the first time the owner changes it.
 - R72.5. Deleted: `StartingLookRules`, `LookGalleryRules.startsHereID`, `StudioSwitchRules.selectedID`. `StartingShot` stays for the four quick tiles, the legacy-shot mapping and the migration.
 - Status: built; tests `StartingSceneTests` (resolve/fallback, migration in every combination, old-file import, Home's custom pick named and honoured), `ProgramDirectorTests`, `MeetingArrangeRulesTests`, catalog golden updated. Not tried live: Home's pop-out with a custom scene, an old settings file imported through the real Import menu.
+
+### R75. The scene library owns its saving, import and undo (architecture review #4, 2026-12-14)
+
+- R75.1. **Saving.** `SceneLibraryStore` (App/Stage/SceneLibraryRules.swift) loads and saves the library (scenes and order) through `SavedSettings`; `shotLibrary` is `private(set)` and its didSet saves, then tells the director (`libraryChanged`, R65.2).
+- R75.2. **Import keeps this Mac's order.** A settings file brings the scenes; `SceneLibraryImport.imported` keeps the order of this Mac (it is declared "stays here"; importing used to wipe it).
+- R75.3. **One undo for every surface.** `SceneLibraryHistory` lives on the coordinator; Settings' editor, Home's preview arranger and Reset all send edits through `replaceShotLibrary` / `editShotLibrary`, so Edit > Undo/Redo takes back an edit made on the other surface. Edits of one kind within one second (a drag) are one step.
+- R75.4. Deleted: the 0-caller `saveShotDesign`, `deleteShotDesign`, `resetShotDesign`. `overlaySettings` and `cameraDirectorSettings` are left as they were.
+- Status: built; tests `SceneLibraryRulesTests`. Not tried live: Edit > Undo in Settings after a drag in Home's preview, and the reverse; importing a settings file on a Mac with a custom scene order.

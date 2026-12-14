@@ -7,7 +7,16 @@ final class StateAuditCameraTests: XCTestCase {
 
     // Spec: studio-recording R30.15
     func testStopShareIsShareOffWhileSharingThroughGreenroom() {
-        XCTAssertTrue(ShareStopRules.stopsGreenroomShare(sharesNothing: false))
-        XCTAssertFalse(ShareStopRules.stopsGreenroomShare(sharesNothing: true))
+        XCTAssertTrue(ShareStopRules.stopsGreenroomShare(sharesWithMeeting: true))
+        XCTAssertFalse(ShareStopRules.stopsGreenroomShare(sharesWithMeeting: false))
+    }
+
+    // Spec: studio-recording R97.1
+    /// Zoom ended (or refused) the Greenroom share, the target stands, and the owner then shared a display
+    /// through Zoom on its own: Stop Share must stop that Zoom share, not switch the target off and leave it running.
+    func testStopShareStopsZoomsOwnDisplayShareWhenZoomEndedTheGreenroomOne() {
+        let sharesWithMeeting = ChannelRules.sharesWithMeeting(targetSharesNothing: false, shareChannel: .refused("ended"))
+        XCTAssertFalse(sharesWithMeeting)
+        XCTAssertFalse(ShareStopRules.stopsGreenroomShare(sharesWithMeeting: sharesWithMeeting))
     }
 }

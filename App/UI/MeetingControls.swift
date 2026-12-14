@@ -238,6 +238,11 @@ final class MeetingControlsModel: ObservableObject {
 
     func toggleMute() {
         let client = coordinator.zoomChatClient
+        // R97.2: off the meeting's audio there is nothing to mute (Zoom refuses, silently): join it.
+        if MuteHintRules.joinsAudioInsteadOfMuting(inMeeting: client.myUserID != nil, hasAudio: client.iHaveJoinedAudio) {
+            joinAudio()
+            return
+        }
         _ = client.setMyMute(!client.iAmMuted)
         refresh()
     }
@@ -1046,6 +1051,7 @@ private struct MeetingControlBarView: View {
         var s = MeetingBarSnapshot()
         s.inMeeting = model.inMeeting
         s.muted = model.muted
+        s.hasAudio = model.hasAudio
         s.cameraOn = model.cameraOn
         s.cameraState = coordinator.cameraState
         s.videoStopped = coordinator.videoStopped
@@ -1613,17 +1619,10 @@ enum MeetingControlBarController {
         if model?.sharing ?? false {
             menu.append(.item("Stop Share") { model?.stopShare() })
         }
-        let recording = coordinator?.isRecording ?? false
-        if recording {
-            menu.append(.item((coordinator?.isRecordingPaused ?? false) ? "Resume recording" : "Pause recording",
-                              enabled: !(coordinator?.isSavingRecording ?? false)) {
-                coordinator?.togglePauseRecording()
-            })
-        }
-        menu.append(.item("Stop Recording",
-                          enabled: recording && !(coordinator?.isSavingRecording ?? false)) {
-            coordinator?.toggleRecording()
-        })
+        menu += MeetingBarModel.puckRecordingRows(
+            recording: coordinator?.isRecording ?? false, paused: coordinator?.isRecordingPaused ?? false,
+            saving: coordinator?.isSavingRecording ?? false,
+            togglePause: { coordinator?.togglePauseRecording() }, stop: { coordinator?.toggleRecording() })
         menu.append(.separator)
         // Asks first, exactly as the pill's End does.
         menu.append(.item("End\u{2026}") { coordinator?.confirmAndStop() })

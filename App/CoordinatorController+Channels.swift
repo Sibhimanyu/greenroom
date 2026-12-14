@@ -171,7 +171,7 @@ extension CoordinatorController {
     /// (`OwnShareStopLedger`), so no warning; only a display shared through Zoom's own sharing stops the SDK's way,
     /// through the same recording door.
     func stopOwnShare() {
-        if ShareStopRules.stopsGreenroomShare(sharesNothing: shareTarget.sharesNothing) {
+        if ShareStopRules.stopsGreenroomShare(sharesWithMeeting: sharesWithMeeting) {
             shareTarget = SharePopoutRules.settingShared(false, in: shareTarget)
             log("Stopped sharing")
         } else {

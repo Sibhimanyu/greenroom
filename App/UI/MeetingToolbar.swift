@@ -204,7 +204,7 @@ struct MeetingToolbarBar: View {
         switch id {
         case .mute:
             withCaret(menus.audio, label: "Choose microphone and speaker") {
-                if state.inMeeting && !state.hasAudio {
+                if MuteHintRules.joinsAudioInsteadOfMuting(inMeeting: state.inMeeting, hasAudio: state.hasAudio) {
                     cell(symbol: "headphones", caption: "Join audio", tint: MeetingTheme.red, action: actions.joinAudio)
                 } else {
                     cell(symbol: state.muted ? "mic.slash" : "mic",

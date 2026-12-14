@@ -46,6 +46,11 @@ enum MeetingSurfaces {
         visible && !miniaturized && !onActiveSpace
     }
 
+    /// R97.3: the Views menu ticks "Meeting window" for what is on screen. Open but not showing (collapsed to the bar,
+    /// minimised, covered) is not ticked: the bar's menu is up for exactly that state, and choosing the item brings
+    /// the window up (`toggleMeetingWindow` decides on showing, so the tick and the action now read one fact).
+    static func meetingWindowTicked(open: Bool, showing: Bool) -> Bool { open && showing }
+
     /// The chat lives in one place at a time. The pop-out is for while the bar
     /// carries the controls; once the Meeting window is in view again it folds
     /// into the window's Chat panel. A layout's chat is a placed piece of its

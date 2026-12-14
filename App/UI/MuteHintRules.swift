@@ -18,6 +18,10 @@ enum MuteHintRules {
         muted && inMeeting && hasAudio && recording && !paused && !saving
     }
 
+    /// R97.2: this Mac is not on the meeting's audio at all, so a Mute press has nothing to mute: it joins the audio
+    /// (the toolbar's cell says "Join audio"; the bar, the puck's Mute and the Mute shortcut do the same).
+    static func joinsAudioInsteadOfMuting(inMeeting: Bool, hasAudio: Bool) -> Bool { inMeeting && !hasAudio }
+
     /// The hover text: the hint while the recording hears you, else the control's usual words.
     static func tooltip(hearsYou: Bool, plain: String) -> String { hearsYou ? hint : plain }
 

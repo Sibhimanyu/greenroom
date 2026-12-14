@@ -311,18 +311,24 @@ struct MeetingBarContent: View {
                           spoken: "Open the Meeting window", action: a.meeting)
     }
 
-    private var micButton: some View {
-        let name = s.muted ? "Unmute" : "Mute"
-        let hears = MuteHintRules.recordingHearsYou(
-            muted: s.muted, inMeeting: s.inMeeting, recording: s.phase.isRecording,
-            paused: s.phase == .paused, saving: false)
-        let plain = s.muted ? "Unmute: everyone hears you again" : "Mute your microphone"
-        return BarIconButton(symbol: s.muted ? "mic.slash.fill" : "mic.fill",
-                             tint: s.muted ? .red : .primary, recordDot: hears,
-                             help: hears ? MuteHintRules.hint : help(plain, .toggleMic),
-                             spoken: name, value: MuteHintRules.spokenValue(hearsYou: hears),
-                             action: a.toggleMute)
-            .disabled(!s.inMeeting)
+    @ViewBuilder private var micButton: some View {
+        // R97.2: off the meeting's audio the cell is the toolbar's "Join audio", not a Mute that does nothing.
+        if MuteHintRules.joinsAudioInsteadOfMuting(inMeeting: s.inMeeting, hasAudio: s.hasAudio) {
+            BarIconButton(symbol: "headphones", tint: .red,
+                          help: "Join the meeting's audio", spoken: "Join audio", action: a.toggleMute)
+        } else {
+            let name = s.muted ? "Unmute" : "Mute"
+            let hears = MuteHintRules.recordingHearsYou(
+                muted: s.muted, inMeeting: s.inMeeting, hasAudio: s.hasAudio, recording: s.phase.isRecording,
+                paused: s.phase == .paused, saving: false)
+            let plain = s.muted ? "Unmute: everyone hears you again" : "Mute your microphone"
+            BarIconButton(symbol: s.muted ? "mic.slash.fill" : "mic.fill",
+                          tint: s.muted ? .red : .primary, recordDot: hears,
+                          help: hears ? MuteHintRules.hint : help(plain, .toggleMic),
+                          spoken: name, value: MuteHintRules.spokenValue(hearsYou: hears),
+                          action: a.toggleMute)
+                .disabled(!s.inMeeting)
+        }
     }
 
     /// The one camera button: its icon is the state (a click turns the camera off for everyone, or

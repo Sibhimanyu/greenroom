@@ -46,6 +46,8 @@ enum MeetingBarRecordPhase: Equatable {
 struct MeetingBarSnapshot: Equatable {
     var inMeeting = true
     var muted = false
+    /// This Mac is on the meeting's audio. Off it, the mic cell joins instead of muting (R97.2).
+    var hasAudio = true
     var cameraOn = true
     /// Who sees the camera right now (this meeting's state).
     var cameraState = CameraState.everyoneAndMe
@@ -188,6 +190,17 @@ enum MeetingBarModel {
                 .item("Stop Recording", shortcut: key(.toggleRecording), a.stop),
             ]
         }
+    }
+
+    /// R97.4: the puck's recording rows. Nothing recording: none (a greyed Stop Recording is an item that cannot
+    /// apply). The puck cannot show the stop question, so these act at once, as the bar's menu does.
+    static func puckRecordingRows(recording: Bool, paused: Bool, saving: Bool,
+                                  togglePause: @escaping () -> Void, stop: @escaping () -> Void) -> [MenuEntry] {
+        guard recording else { return [] }
+        return [
+            .item(paused ? "Resume recording" : "Pause recording", enabled: !saving, togglePause),
+            .item("Stop Recording", enabled: !saving, stop),
+        ]
     }
 
     /// One icon cell: its glyph, hover help (with the key the person bound) and

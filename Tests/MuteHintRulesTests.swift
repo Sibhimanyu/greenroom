@@ -45,4 +45,11 @@ final class MuteHintRulesTests: XCTestCase {
         XCTAssertEqual(R.spokenValue(hearsYou: true), R.hint)
         XCTAssertNil(R.spokenValue(hearsYou: false))
     }
+
+    // Spec: studio-recording R97.2
+    func testNotOnTheMeetingsAudioTheMutePressJoinsIt() {
+        XCTAssertTrue(R.joinsAudioInsteadOfMuting(inMeeting: true, hasAudio: false))
+        XCTAssertFalse(R.joinsAudioInsteadOfMuting(inMeeting: true, hasAudio: true))
+        XCTAssertFalse(R.joinsAudioInsteadOfMuting(inMeeting: false, hasAudio: false))
+    }
 }

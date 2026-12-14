@@ -283,7 +283,9 @@ enum MeetingViewWindows {
 
     /// The Views menu's checkmarks and offer.
     static var menuState: MeetingMenus.ViewsMenuState {
-        MeetingMenus.ViewsMenuState(meetingWindowOpen: ParticipantGridWindowController.meetingWindowIsOpen,
+        MeetingMenus.ViewsMenuState(meetingWindowOpen: MeetingSurfaces.meetingWindowTicked(
+                                        open: ParticipantGridWindowController.meetingWindowIsOpen,
+                                        showing: ParticipantGridWindowController.meetingWindowIsShowing),
                                     openViews: openViews,
                                     viewsAvailable: MeetingViewPieces.enabled && !meetingWindowOnly
                                         && (client?.didInit ?? true))

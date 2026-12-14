@@ -13,7 +13,7 @@ import Foundation
 extension MeetingMenus {
 
     struct ViewsMenuState: Equatable {
-        /// Greenroom's meeting window is open.
+        /// Greenroom's meeting window is open and showing (`MeetingSurfaces.meetingWindowTicked`, R97.3).
         var meetingWindowOpen = false
         /// The views that have a window open now.
         var openViews: Set<MeetingView> = []

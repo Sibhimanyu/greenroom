@@ -18,6 +18,15 @@ final class ViewsMenuTests: XCTestCase {
         XCTAssertTrue(none.filter(\.checked).isEmpty)
     }
 
+    // Spec: studio-recording R97.3
+    /// The bar is up exactly while the Meeting window is open but not showing (collapsed, minimised, covered):
+    /// its Views menu must not tick "Meeting window" then, and choosing it brings the window up.
+    func testMeetingWindowIsTickedOnlyWhileItShows() {
+        XCTAssertTrue(MeetingSurfaces.meetingWindowTicked(open: true, showing: true))
+        XCTAssertFalse(MeetingSurfaces.meetingWindowTicked(open: true, showing: false))
+        XCTAssertFalse(MeetingSurfaces.meetingWindowTicked(open: false, showing: false))
+    }
+
     func testChoosingAnItemTogglesThatWindow() {
         var toggled: [MeetingView] = []
         var meetingToggled = 0

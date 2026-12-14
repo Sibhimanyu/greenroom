@@ -277,4 +277,26 @@ final class MeetingBarModelTests: XCTestCase {
         XCTAssertNil(LiveExit.endPrompt(s))
         XCTAssertNil(LiveExit.endPrompt(LiveExitState()))
     }
+
+    // MARK: R97.4 the puck's recording rows
+
+    // Spec: studio-recording R97.4
+    func testPuckOffersNoRecordingRowsWhenNothingIsRecording() {
+        let rows = MeetingBarModel.puckRecordingRows(recording: false, paused: false, saving: false,
+                                                     togglePause: {}, stop: {})
+        XCTAssertTrue(rows.isEmpty, "Stop Recording greyed out with nothing recording is an item that cannot apply")
+    }
+
+    // Spec: studio-recording R97.4
+    func testPuckOffersPauseAndStopWhileRecording() {
+        let rolling = MeetingBarModel.puckRecordingRows(recording: true, paused: false, saving: false,
+                                                        togglePause: {}, stop: {})
+        XCTAssertEqual(rolling.map(\.title), ["Pause recording", "Stop Recording"])
+        let paused = MeetingBarModel.puckRecordingRows(recording: true, paused: true, saving: false,
+                                                       togglePause: {}, stop: {})
+        XCTAssertEqual(paused.map(\.title), ["Resume recording", "Stop Recording"])
+        let saving = MeetingBarModel.puckRecordingRows(recording: true, paused: false, saving: true,
+                                                       togglePause: {}, stop: {})
+        XCTAssertTrue(saving.allSatisfy { !$0.enabled })
+    }
 }

@@ -110,6 +110,15 @@ struct ChatWindowView: View {
                     .padding(.vertical, 10)
                     .padding(.horizontal, 12)
                 }
+                // R63 polish: room above the first day rule so "Today" is whole at the top of the list, and
+                // anything scrolled up under the header eases out instead of being cut mid-line.
+                .contentMargins(.top, 8, for: .scrollContent)
+                .mask(alignment: .top) {
+                    VStack(spacing: 0) {
+                        LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14)
+                        Color.black
+                    }
+                }
                 // A chat that opens (or moves into a window of its own) starts at the newest message.
                 .onAppear {
                     guard let last = chat.messages.last else { return }

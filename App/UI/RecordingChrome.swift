@@ -86,7 +86,13 @@ final class RecordingChrome {
 /// view has those); phase 5 added the Draw button.
 @MainActor
 final class RecordingControlBarController {
-    static let size = CGSize(width: MeetingBarLayout.recordOnlyWidth, height: MeetingBarLayout.height)
+    /// R92: one cell narrower without Draw; armed (the stop question) keeps the full width.
+    static func size(showsDraw: Bool = true, armed: Bool = false) -> CGSize {
+        CGSize(width: MeetingBarLayout.recordOnlyWidth(showsDraw: showsDraw, armed: armed), height: MeetingBarLayout.height)
+    }
+    private static func size(of coordinator: CoordinatorController) -> CGSize {
+        size(showsDraw: coordinator.showsDraw, armed: coordinator.exitAsk == .stopTake)
+    }
     private static let frameKey = "recordingControlBar.frame"
 
     private var panel: NSPanel?
@@ -94,7 +100,8 @@ final class RecordingControlBarController {
 
     func show(coordinator: CoordinatorController) {
         if panel == nil {
-            let created = BarPanel(contentRect: NSRect(origin: .zero, size: Self.size),
+            let size = Self.size(of: coordinator)
+            let created = BarPanel(contentRect: NSRect(origin: .zero, size: size),
                                    styleMask: [.borderless, .nonactivatingPanel],
                                    backing: .buffered, defer: false)
             created.isReleasedWhenClosed = false
@@ -108,8 +115,10 @@ final class RecordingControlBarController {
             created.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
             // Other apps may record the bar; Greenroom's own capture excludes it through
             // the app-wide filter, not sharingType (see the file header).
-            let host = FirstMouseHost(rootView: RecordingControlBarView(coordinator: coordinator).tint(Brand.green))
-            host.frame = NSRect(origin: .zero, size: Self.size)
+            let host = FirstMouseHost(rootView: RecordingControlBarView(coordinator: coordinator,
+                                                                        fit: { [weak self] in self?.fit(coordinator: coordinator) })
+                .tint(Brand.green))
+            host.frame = NSRect(origin: .zero, size: size)
             created.contentView = host
             panel = created
             moveObserver = NotificationCenter.default.addObserver(
@@ -126,12 +135,23 @@ final class RecordingControlBarController {
         // Default: bottom centre of the screen being recorded (else the main one).
         let home = (coordinator.recordedScreen ?? NSScreen.main ?? NSScreen.screens.first)?.visibleFrame
             ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
-        panel.setFrame(MeetingBarPlacement.restore(saved: saved, size: Self.size, areas: areas, defaultArea: home),
+        panel.setFrame(MeetingBarPlacement.restore(saved: saved, size: panel.frame.size, areas: areas, defaultArea: home),
                        display: true)
         panel.orderFrontRegardless()
     }
 
     func hide() { panel?.orderOut(nil) }
+
+    /// R92: Draw came or went with the share (or the stop question opened): the panel takes the capsule's
+    /// width, keeping the edge or corner nearest the screen edge where it is (as the meeting bar does).
+    private func fit(coordinator: CoordinatorController) {
+        guard let panel else { return }
+        let want = Self.size(of: coordinator)
+        guard panel.frame.size != want else { return }
+        let areas = NSScreen.screens.map(\.visibleFrame)
+        let area = MeetingBarPlacement.area(for: panel.frame, in: areas) ?? areas.first ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        panel.setFrame(MeetingBarPlacement.resized(from: panel.frame, to: want, in: area), display: true)
+    }
 
     func bringForward() { panel?.orderFrontRegardless() }
 
@@ -151,10 +171,16 @@ final class RecordingControlBarController {
 ///   [dot REC 1:29] [pause] | [Share] [pencil] [Notes] | [End]
 private struct RecordingControlBarView: View {
     @ObservedObject var coordinator: CoordinatorController
+    /// Asks the panel to take the width the content now has (R92).
+    var fit: () -> Void = {}
     @ObservedObject private var shortcuts = ShortcutStore.shared
     @ObservedObject private var notes = SessionNotes.shared
 
     private typealias L = MeetingBarLayout
+
+    private var size: CGSize {
+        RecordingControlBarController.size(showsDraw: coordinator.showsDraw, armed: coordinator.exitAsk == .stopTake)
+    }
 
     var body: some View {
         let paused = coordinator.isRecordingPaused
@@ -163,8 +189,9 @@ private struct RecordingControlBarView: View {
             if coordinator.exitAsk == .stopTake { armedStrip } else { row(paused: paused, bindings: bindings) }
         }
         .animation(.easeOut(duration: 0.15), value: coordinator.exitAsk == .stopTake)
-        .frame(width: RecordingControlBarController.size.width, height: RecordingControlBarController.size.height)
+        .frame(width: size.width, height: size.height)
         .greenroomGlass(in: Capsule(), interactive: true)
+        .onChange(of: size) { fit() }
     }
 
     /// End recording armed: the same strip as the meeting bar's End (EndConfirmStrip), with the
@@ -197,15 +224,14 @@ private struct RecordingControlBarView: View {
                     },
                 ] : [])
             }
-            // Draw on the screen being recorded (phase 5).
-            BarIconButton(
+            // Draw on the screen being recorded (phase 5). Absent, not greyed, with nothing shared (R92).
+            if coordinator.showsDraw { BarIconButton(
                 symbol: "pencil.and.scribble", width: L.draw, on: coordinator.isDrawing,
                 help: MeetingBarModel.help(coordinator.isDrawing ? "Close the drawing tools" : "Draw on the screen",
                                            .toggleDrawing, bindings),
                 spoken: coordinator.isDrawing ? "Close drawing tools" : "Draw on the screen") {
                 coordinator.toggleDrawing()
-            }
-            .disabled(!coordinator.canDraw && !coordinator.isDrawing)
+            } }
             // The notes bar: the same action and window as the menu bar's Show Notes.
             BarLabelledButton(
                 symbol: "note.text", title: "Notes", width: L.notes, on: notes.effectiveEnabled,

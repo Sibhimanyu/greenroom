@@ -18,6 +18,10 @@ enum ShareStopRules {
 
     /// R90.7: Draw is for a picture that is up while the share is real (not chosen but ended by Zoom).
     static func canDraw(pictureUp: Bool, sharing: Bool) -> Bool { pictureUp && sharing }
+
+    /// R92: Draw is absent, not greyed, when it cannot apply. It stays while the tools are open so they can be closed.
+    /// Every surface (toolbar, bar, record-only bar) and the sizes they derive from it read this one answer.
+    static func showsDraw(canDraw: Bool, drawing: Bool) -> Bool { canDraw || drawing }
 }
 
 /// R30.8: the screen the program uses goes away, so the recording must not sit on a name card.

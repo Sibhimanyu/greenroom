@@ -793,7 +793,8 @@ struct MeetingControlBarRoot: View {
         Color.clear.overlay {
           ZStack {
             MeetingControlBarView(model: model, coordinator: coordinator)
-                .frame(width: MeetingControlBarController.width(videoButtons: model.videoButtons),
+                .frame(width: MeetingControlBarController.width(videoButtons: model.videoButtons,
+                                                                showsDraw: coordinator.showsDraw),
                        height: MeetingControlBarController.height)
                 .opacity(collapsed || starting ? 0 : 1)
                 .allowsHitTesting(!collapsed && !starting)
@@ -813,6 +814,9 @@ struct MeetingControlBarRoot: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(Capsule())
         .greenroomGlass(in: Capsule(), interactive: true)
+        // R92: Draw appears or goes with the share, and the panel follows the capsule's new width.
+        .onChange(of: coordinator.showsDraw) { MeetingControlBarController.fitToContent() }
+        .onChange(of: model.videoButtons) { MeetingControlBarController.fitToContent() }
         .animation(Collapse.animation, value: collapsed)
         .animation(Collapse.animation, value: starting)
     }
@@ -1133,7 +1137,9 @@ enum MeetingControlBarController {
     /// grip, Meeting, mic and camera, the REC pill with Pause, Share, Draw, chat, people,
     /// More and End. Without Greenroom's own meeting window there is no Meeting button.
     static let width: CGFloat = MeetingBarLayout.width(videoButtons: false)
-    static func width(videoButtons: Bool) -> CGFloat { MeetingBarLayout.width(videoButtons: videoButtons) }
+    static func width(videoButtons: Bool, showsDraw: Bool = true) -> CGFloat {
+        MeetingBarLayout.width(videoButtons: videoButtons, showsDraw: showsDraw)
+    }
     static let height: CGFloat = MeetingBarLayout.height
     static let puckSize: CGFloat = 44
     /// Gap under the pill, and between it and what stacks above it.
@@ -1207,7 +1213,26 @@ enum MeetingControlBarController {
     private static func size(collapsed: Bool) -> CGSize {
         if isStarting { return CGSize(width: StartChoreography.startingBarWidth, height: height) }
         return collapsed ? CGSize(width: puckSize, height: puckSize)
-                  : CGSize(width: width(videoButtons: model?.videoButtons ?? false), height: height)
+                  : CGSize(width: width(videoButtons: model?.videoButtons ?? false,
+                                        showsDraw: coordinator?.showsDraw ?? true), height: height)
+    }
+
+    /// R92: the content's width changed (Draw came or went with the share, or the Meeting button did): the
+    /// panel follows, by the same resize and spring as a collapse (the edge nearest the screen edge stays put).
+    /// Not while collapsed (the puck does not change), starting or mid-morph; `render` asks again after those.
+    private static var fitted: CGSize?
+
+    static func fitToContent() {
+        guard let panel, let state, !state.collapsed, !isStarting, morphTimeline == nil else { return }
+        let want = size(collapsed: false)
+        // `fitted`: a spring already heading there is not restarted by every render.
+        guard panel.frame.size != want, fitted != want else { return }
+        fitted = want
+        let old = panel.frame
+        let area = MeetingBarPlacement.area(for: old, in: screenAreas) ?? mainArea
+        let target = MeetingBarPlacement.resized(from: old, to: want, in: area)
+        move(to: target)
+        avoidBar(target)
     }
 
     /// Builds the pill for this session and starts watching the meeting window.
@@ -1347,6 +1372,7 @@ enum MeetingControlBarController {
             panel.orderFrontRegardless()
         }
         self.model?.foldPopOutChatIntoWindow()
+        fitToContent()
     }
 
     /// A shrink or expand animation is running.

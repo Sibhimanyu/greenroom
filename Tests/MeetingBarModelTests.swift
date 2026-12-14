@@ -200,6 +200,32 @@ final class MeetingBarModelTests: XCTestCase {
         XCTAssertLessThan(L.width(videoButtons: true), 720)
     }
 
+    // Spec: studio-recording R92.1
+    func testWithoutDrawTheBarIsOneCellNarrowerEverywhere() {
+        typealias L = MeetingBarLayout
+        for video in [true, false] {
+            XCTAssertEqual(L.cells(videoButtons: video, showsDraw: false).count, L.cells(videoButtons: video).count - 1)
+            XCTAssertEqual(L.width(videoButtons: video) - L.width(videoButtons: video, showsDraw: false),
+                           L.draw + L.spacing)
+            let cells = L.cells(videoButtons: video, showsDraw: false)
+            let i = cells.firstIndex(of: L.recCell)! + 2
+            XCTAssertEqual(cells[i], L.present)
+            XCTAssertEqual(cells[i + 1], L.icon, "Notes follows Share directly")
+            XCTAssertEqual(L.width(videoButtons: video, showsDraw: false),
+                           L.leadingPad + L.trailingPad + cells.reduce(0, +) + L.spacing * CGFloat(cells.count - 1))
+        }
+        XCTAssertEqual(L.cells(videoButtons: true, showsDraw: true), L.cells(videoButtons: true))
+    }
+
+    // Spec: studio-recording R92.1
+    func testRecordOnlyBarShrinksWithoutDrawAndKeepsRoomForTheArmedStrip() {
+        typealias L = MeetingBarLayout
+        XCTAssertEqual(L.recordOnlyWidth(showsDraw: true), L.recordOnlyWidth)
+        XCTAssertEqual(L.recordOnlyWidth(showsDraw: true) - L.recordOnlyWidth(showsDraw: false), L.draw + L.spacing)
+        XCTAssertEqual(L.recordOnlyWidth(showsDraw: false, armed: true), L.recordOnlyWidth(showsDraw: true),
+                       "the armed question keeps the full width")
+    }
+
     func testTheBarHasOneCameraCellAfterTheMic() {
         typealias L = MeetingBarLayout
         let cells = L.cells(videoButtons: false)

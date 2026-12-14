@@ -2506,6 +2506,9 @@ final class CoordinatorController: ObservableObject {
         ShareStopRules.canDraw(pictureUp: stage != nil && phase.isCameraBusy, sharing: sharesWithMeeting)
     }
 
+    /// R92: Draw is offered (toolbar, bar, record-only bar) only when it can apply, or while the tools are open.
+    var showsDraw: Bool { ShareStopRules.showsDraw(canDraw: canDraw, drawing: isDrawing) }
+
     private func wireDrawing() {
         drawing.onClose = { [weak self] in self?.stopDrawing() }
         drawing.onWhiteboard = { [weak self] in self?.whiteboardFromTools() }

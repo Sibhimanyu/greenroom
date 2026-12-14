@@ -55,8 +55,10 @@ struct MeetingToolbarState {
     /// R30.6: chat or reactions are on the recording (the words), and how many messages wait for Show.
     var overlayLine: String?
     var overlayWaiting = 0
-    /// There is a screen to draw on (the bar greys Draw the same way).
+    /// There is a screen to draw on.
     var canDraw = true
+    /// R92: Draw is on the toolbar (and in More) only when it can apply, or while the tools are open.
+    var showsDraw: Bool { ShareStopRules.showsDraw(canDraw: canDraw, drawing: drawing) }
     var clock = "0:00"
     /// What End is called: "End Meeting for All" for the host, "Leave Meeting"
     /// for everyone else (LiveExitChoice's titles, as the bar and island use).
@@ -130,7 +132,8 @@ struct MeetingToolbarBar: View {
     var body: some View {
         GeometryReader { geo in
             let fit = MeetingToolbarLayout.fit(
-                specs: MeetingToolbarLayout.specs(showsSecurity: state.isHost, recording: state.recording),
+                specs: MeetingToolbarLayout.specs(showsSecurity: state.isHost, recording: state.recording,
+                                                  showsDraw: state.showsDraw),
                 // Armed End is wider than End; the fit makes room while it shows.
                 width: geo.size.width, endWidth: endWidth)
             // Zoom centres the tools on the window: one pad, as wide as what
@@ -276,8 +279,6 @@ struct MeetingToolbarBar: View {
                  help: state.drawing ? "Close the drawing tools"
                                      : "Draw on the screen you share (marks show to the meeting and in the recording)",
                  action: actions.toggleDraw)
-                .disabled(!state.canDraw && !state.drawing)
-                .opacity(!state.canDraw && !state.drawing ? 0.4 : 1)
         case .notes:
             cell(symbol: "note.text", caption: "Notes", on: state.notesOn, action: actions.toggleNotes)
         case .shots:
@@ -338,7 +339,7 @@ struct MeetingToolbarBar: View {
                          actions.toggleRecording)
         case .draw:
             return .item(state.drawing ? "Close Drawing Tools" : "Draw on the Screen",
-                         checked: state.drawing, enabled: state.canDraw || state.drawing, actions.toggleDraw)
+                         checked: state.drawing, actions.toggleDraw)
         case .notes: return .item("Notes", checked: state.notesOn, actions.toggleNotes)
         case .shots: return .item("Recording", checked: state.shotsOpen, actions.toggleShots)
         }

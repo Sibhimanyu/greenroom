@@ -254,7 +254,7 @@ struct MeetingBarContent: View {
             if s.endArmed { endConfirmStrip.transition(.opacity) } else { row.transition(.opacity) }
         }
         .animation(.easeOut(duration: 0.15), value: s.endArmed)
-        .frame(width: L.width(videoButtons: s.videoButtons), height: L.height)
+        .frame(width: L.width(videoButtons: s.videoButtons, showsDraw: s.showsDraw), height: L.height)
     }
 
     /// The confirm state: the whole bar becomes the question and its two
@@ -283,7 +283,7 @@ struct MeetingBarContent: View {
             recordCell
             BarDivider()
             BarPresentButton(entries: a.presentMenu, overlay: s.overlay)
-            drawButton
+            if s.showsDraw { drawButton }
             notesButton
             BarDivider()
             chatButton
@@ -464,8 +464,6 @@ struct MeetingBarContent: View {
                                  : "Draw on the screen you share (marks show to the meeting and in the recording)",
                        .toggleDrawing),
             spoken: name, action: a.toggleDraw)
-            .disabled(!s.canDraw && !s.drawing)
-            .opacity(!s.canDraw && !s.drawing ? 0.45 : 1)
     }
 
     private var chatButton: some View {

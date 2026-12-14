@@ -292,6 +292,7 @@ targets:
       - path: App/Stage/ShotEditorRules.swift
       - path: App/UI/PreviewArrangerRules.swift
       - path: App/UI/MeetingArrangeRules.swift
+      - path: App/UI/PreviewBoxTargetRules.swift
       - path: App/Stage/ShotStandard.swift
       - path: App/Stage/RecordArrangementRules.swift
       - path: App/Stage/RecordLayoutRules.swift

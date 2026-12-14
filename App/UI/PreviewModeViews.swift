@@ -61,6 +61,8 @@ struct PreviewBoardView: View {
     let board: PreviewBoard
     let camera: NSImage?
     let screen: NSImage?
+    /// R82: a double-click on a tile (or its "Change" action) with the dock tile that source belongs to.
+    var onOpen: ((HomeDockRules.Tile) -> Void)? = nil
 
     /// `--ink`, the compositor's backdrop (`StageFrame.ink`).
     static let ink = Color(red: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue)
@@ -132,6 +134,7 @@ struct PreviewBoardView: View {
                     .strokeBorder(.white.opacity(PictureLook.borderWhite), lineWidth: look.borderWidth)
             }
         }
+        .modifier(OpensTile(tile: PreviewBoxTargetRules.tile(boardRole: tile.role), onOpen: onOpen))
         .offset(x: tile.rect.minX * board.width, y: tile.rect.minY * board.height)
     }
 
@@ -150,6 +153,24 @@ struct PreviewBoardView: View {
                 // Not here yet: the flat Ink card, never a flash of black.
                 PreviewCardFace(title: nil, note: nil, size: size)
             }
+        }
+    }
+}
+
+/// R82: double-click (and an accessibility action) on a board tile opens the dock pop-out of its source.
+private struct OpensTile: ViewModifier {
+    let tile: HomeDockRules.Tile?
+    let onOpen: ((HomeDockRules.Tile) -> Void)?
+
+    func body(content: Content) -> some View {
+        if let tile, let onOpen {
+            content
+                .contentShape(Rectangle())
+                .onTapGesture(count: 2) { onOpen(tile) }
+                .help(PreviewBoxTargetRules.help)
+                .accessibilityAction(named: PreviewBoxTargetRules.actionName) { onOpen(tile) }
+        } else {
+            content
         }
     }
 }

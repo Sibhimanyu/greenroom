@@ -1712,6 +1712,19 @@ Owner: "Say I don't want my cam view to look like that; maybe I want cutout or c
 - R60.9. **On Home too:** the same three tiles ("Your camera in the recording", Rounded / Circle / Cutout, one caption) in Meeting mode's Recording pop-out and Record mode's Recording tile (`HomeCameraShapeSection`), above "Saved in". One saved setting.
 - Status: see P50. Tests `CameraShapeRulesTests`. Renders `scripts/render/camera-shape.sh` (`.context/camera-shape-*.png`), `studio-page.sh` (`camera-shape-*`).
 
+### R61. Record mode: pick cameras and screen, arrange them on the live preview (owner, 2026-12-14)
+
+Owner (screenshot of Record mode's preview, two cameras as one small picture in the corner): "I should be able to resize and place cameras and screens. The workflow for record mode: I add the number of cameras I want, one or two, then I select if I want to screen share or not, and whatever I have selected shows up in the live preview, and throughout the app I should be able to drag around and edit from the live preview." Supersedes, for Record mode only, R49's "the camera is one picture" and R58's starting scenes. Meeting mode and Zoom's channel are unchanged (R49 still decides what Zoom gets).
+
+- R61.1. **Pieces.** A Record take shows up to three pieces, each its own box: **Camera 1** (always, the main camera with its look), **Camera 2** (when the camera choice is Two cameras and a second camera is set), **Screen** (when something is shared; Share off has no Screen piece). Auto-switch in Record mode is one camera piece showing the faced camera. No scenes in Record mode: the Recording tile has no "Starting scene" rows; the take records the arrangement.
+- R61.2. **The two choices** live on Home's Recording tile (Record mode): cameras One / Two (the existing camera mode tiles; Two shows its second-camera picker) and the Screen tile (what to share, or Off). Nothing else decides what is in the recording.
+- R61.3. **Starting arrangements** (16:9, `ShotStandard` margins): one camera = full frame; two cameras = side by side, halves; screen + one camera = screen full, camera in the standard corner; screen + two cameras = screen full, the two cameras as two corner boxes side by side along the bottom right (the standard gap between).
+- R61.4. **Each combination remembers its own arrangement** (one camera, two cameras, screen + one, screen + two), saved across launches (`recordArrangement`). Editing one never moves another. "Reset arrangement" puts the current combination back to R61.3.
+- R61.5. **Editing on the live preview.** Hover a piece: thin outline and its name. Drag to move; the four corners and four edges resize; snapping and guides are the scene editor's (`ShotEditorRules.snapMove`/`snapResize`), never off the canvas, never under `ShotBox.minimum`. Cameras are always above the screen; between cameras, the one last touched is on top. A camera fills its box (cropped; a portrait camera follows R55); the screen is shown whole. Camera shape (R60) applies to a camera that sits over the screen. Edits are saved when the drag ends and drawn live during it.
+- R61.6. **Everywhere the Record-mode live preview is**: Home's preview, and while a take records, the same preview (edits change the take from that frame on). The preview shows the real pictures; a piece with no picture yet shows its name card in its box.
+- R61.7. Trivial states: camera off (no camera piece; the screen alone, or the calm card with nothing); Two chosen but the second camera unplugged (the Camera 2 piece drops out; its saved place is kept); share chosen but Screen Recording not allowed (the Screen piece shows its card); the share window closed (as R58.3); a piece dragged to the very edge (clamped).
+- R61.8. Meeting mode: dragging on the Recording preview edits the scene that is on air (or starts) the same way. Queued after R61.1-R61.7.
+
 ## Phases
 
 | Phase | Delivers | Status |

@@ -263,7 +263,7 @@ final class CoordinatorController: ObservableObject {
             // REST create (instant start) or the host-key fetch (scheduled start).
             // A scheduled start with a warm host key has nothing to wait for.
             let skipped = (step == .tiling && !sessionArranges) || (step == .recording && !autoRecordOnStart)
-                || (step == .creating && (guestJoin != nil || (meetingMode == .join && validPrefetchedZAK() != nil)))
+                || (step == .creating && (guestJoin != nil || (meetingMode == .join && meetingsDirectory.freshZAK(for: meetingNumberDigits) != nil)))
             return .init(label: label, state: skipped ? .skipped : .pending)
         })
     }
@@ -626,104 +626,42 @@ final class CoordinatorController: ObservableObject {
             guard zoomPrefersSignIn != oldValue else { return }
             defaults.set(zoomPrefersSignIn, forKey: Self.zoomPrefersSignInKey)
             // The list and a warmed host key belong to the other account.
-            scheduledMeetings = []
-            personalRoom = nil
-            prefetchedZAK = nil
+            meetingsDirectory.forgetList()
         }
     }
     static let zoomPrefersSignInKey = "zoomPrefersSignIn"
 
-    /// A secret counts once it is stored, even before the lazy load reads it,
-    /// so Home's readiness and Settings' line are right from launch.
-    private func secretPresent(_ value: String, key: String) -> Bool {
-        if secretsLoaded { return !value.isEmpty }
-        return !(SecretStore.get(key) ?? "").isEmpty
+    private var ownKeys: ZoomOwnKeys {
+        ZoomOwnKeys(sdkClientID: sdkClientID, sdkClientSecret: sdkClientSecret,
+                    s2sAccountID: s2sAccountID, s2sClientID: s2sClientID, s2sClientSecret: s2sClientSecret,
+                    secretsLoaded: secretsLoaded,
+                    storedSecretPresent: { !(SecretStore.get($0) ?? "").isEmpty })
     }
-    private var ownS2SComplete: Bool {
-        !s2sAccountID.isEmpty && !s2sClientID.isEmpty && secretPresent(s2sClientSecret, key: "zoomS2SClientSecret")
-    }
-    private var ownSDKKeysPresent: Bool {
-        !sdkClientID.isEmpty && secretPresent(sdkClientSecret, key: "zoomSDKClientSecret")
-    }
-    private var ownAppsComplete: Bool { ownSDKKeysPresent && ownS2SComplete }
+    private var ownS2SComplete: Bool { ownKeys.s2sComplete }
+    private var ownAppsComplete: Bool { ownKeys.complete }
 
-    var zoomRouteFacts: ZoomRouteFacts {
-        ZoomRouteFacts(signedIn: zoomUser.isSignedIn,
-                       accountName: zoomUser.profile?.name ?? "",
-                       accountEmail: zoomUser.profile?.email ?? "",
-                       endpointSet: !ZoomOAuth.sdkSignatureEndpoint.isEmpty,
-                       ownSDKComplete: ownSDKKeysPresent,
-                       ownS2SComplete: ownS2SComplete,
-                       sdkClientID: sdkClientID,
-                       prefersSignIn: zoomPrefersSignIn,
-                       signInComingSoon: ZoomSignInAvailability.isComingSoon)
-    }
-
+    /// Where the credentials come from and which route Start takes: App/Zoom/ZoomCredentials.swift.
+    /// The properties below forward to it; the typed keys and Settings' choice stay here.
+    lazy var zoomCredentials = ZoomCredentials(user: zoomUser, keys: { [unowned self] in ownKeys },
+                                               prefersSignIn: { [unowned self] in zoomPrefersSignIn })
+    var zoomRouteFacts: ZoomRouteFacts { zoomCredentials.routeFacts }
     /// The route Start will use right now.
-    var zoomRoute: ZoomRoute { ZoomRouteRules.route(zoomRouteFacts) }
+    var zoomRoute: ZoomRoute { zoomCredentials.route }
     /// What Settings -> Zoom shows for the chosen way (`ZoomRouteChoiceRules`).
-    var zoomRouteChoice: ZoomRouteChoice {
-        ZoomRouteChoiceRules.choice(ZoomRouteChoiceFacts(
-            route: zoomRouteFacts,
-            ownSDKStarted: !sdkClientID.isEmpty || secretPresent(sdkClientSecret, key: "zoomSDKClientSecret"),
-            ownS2SStarted: !s2sAccountID.isEmpty || !s2sClientID.isEmpty
-                || secretPresent(s2sClientSecret, key: "zoomS2SClientSecret"),
-            signingIn: zoomSigningIn))
-    }
-
-    /// REST follows the route. With no usable route the chosen way still
-    /// answers if its REST half works, so a half set-up account can be listed
-    /// and tested, but never the way that is not chosen.
-    var zoomRESTSource: ZoomCredentialRules.RESTSource {
-        let route = zoomRoute
-        if route.isUsable { return ZoomRouteRules.restSource(route) }
-        // While Sign in with Zoom is coming soon a saved sign-in choice never answers.
-        if zoomRouteFacts.choosesSignIn { return zoomUser.isSignedIn ? .signedIn : .none }
-        return ownS2SComplete ? .ownApps : .none
-    }
-
+    var zoomRouteChoice: ZoomRouteChoice { zoomCredentials.routeChoice }
+    var zoomRESTSource: ZoomCredentialRules.RESTSource { zoomCredentials.restSource }
     /// nil when neither a Zoom sign-in nor pasted S2S credentials exist.
-    var zoomAccess: ZoomRESTAccess? {
-        switch zoomRESTSource {
-        case .signedIn: return .signedIn(zoomUser)
-        case .ownApps: return .ownApps(accountID: s2sAccountID, clientID: s2sClientID, clientSecret: s2sClientSecret)
-        case .none: return nil
-        }
-    }
-
+    var zoomAccess: ZoomRESTAccess? { zoomCredentials.access }
     /// Can Greenroom create, list and host meetings right now?
-    var zoomHostingReady: Bool { zoomRESTSource != .none }
-
+    var zoomHostingReady: Bool { zoomCredentials.hostingReady }
     /// The SDK's JWT follows the same route as REST.
-    var zoomSDKAuthChoice: ZoomCredentialRules.SDKAuth { ZoomRouteRules.sdkAuth(zoomRoute) }
-
+    var zoomSDKAuthChoice: ZoomCredentialRules.SDKAuth { zoomCredentials.sdkAuthChoice }
     /// Can the Meeting SDK be authorised right now?
-    var zoomSDKReady: Bool { zoomSDKAuthChoice == .worker || zoomSDKAuthChoice == .ownKeys }
-
+    var zoomSDKReady: Bool { zoomCredentials.sdkReady }
     /// How the SDK gets its JWT, or the plain-words reason it can't.
-    func zoomSDKSigner() throws -> ZoomMeetingSDKClient.Signer {
-        switch zoomSDKAuthChoice {
-        case .ownKeys:
-            return .local(clientID: sdkClientID, clientSecret: sdkClientSecret)
-        case .worker:
-            let user = zoomUser
-            let identity = user.profile.map { $0.accountID + "/" + $0.id } ?? "signed-in"
-            return .fetched(identity: identity) {
-                try await user.sdkSignature(endpoint: ZoomOAuth.sdkSignatureEndpoint)
-            }
-        case .notFinished:
-            throw NSError(domain: "Greenroom", code: 25, userInfo: [NSLocalizedDescriptionKey: ZoomCredentialRules.notFinishedText])
-        case .missingKeys:
-            throw NSError(domain: "Greenroom", code: 21, userInfo: [
-                NSLocalizedDescriptionKey: zoomRouteMissingText
-            ])
-        }
-    }
-
+    func zoomSDKSigner() throws -> ZoomMeetingSDKClient.Signer { try zoomCredentials.sdkSigner() }
     /// Why Start can't run, in the route's words.
-    private var zoomRouteMissingText: String {
-        ZoomRouteWords.line(zoomRoute) + " Settings (\u{2318},) \u{2192} Zoom."
-    }
+    private var zoomRouteMissingText: String { zoomCredentials.missingText }
 
     /// Home's Zoom pill and the menu bar: where their Zoom problem opens
     /// (the setup guide for someone who used Sign in with Zoom while it is coming soon).
@@ -750,9 +688,9 @@ final class CoordinatorController: ObservableObject {
 
     /// Where the guide's flow stands, from the keys and the last check.
     var zoomGuideFacts: ZoomGuideFlowFacts {
-        ZoomGuideFlowRules.facts(sdkFields: [sdkClientID, secretPresent(sdkClientSecret, key: "zoomSDKClientSecret") ? "x" : ""],
+        ZoomGuideFlowRules.facts(sdkFields: [sdkClientID, ownKeys.sdkSecretPresent ? "x" : ""],
                                  s2sFields: [s2sAccountID, s2sClientID,
-                                             secretPresent(s2sClientSecret, key: "zoomS2SClientSecret") ? "x" : ""],
+                                             ownKeys.s2sSecretPresent ? "x" : ""],
                                  lines: zoomSetupChecker.lines, running: zoomSetupChecker.isRunning)
     }
     /// Settings' one button into the guide: "Set up…" or "Edit setup…", and where it lands.
@@ -785,9 +723,7 @@ final class CoordinatorController: ObservableObject {
         set {
             objectWillChange.send()
             UserDefaults.standard.set(newValue, forKey: ZoomSignInAvailability.debugSignInOnKey)
-            scheduledMeetings = []
-            personalRoom = nil
-            prefetchedZAK = nil
+            meetingsDirectory.forgetList()
         }
     }
     #endif
@@ -894,10 +830,7 @@ final class CoordinatorController: ObservableObject {
     /// Returns true when Zoom confirmed the revoke, false when only the local copy was deleted.
     func signOutOfZoom() async -> Bool {
         let revoked = await zoomUser.signOut()
-        scheduledMeetings = []
-        personalRoom = nil
-        zoomAccount = nil
-        prefetchedZAK = nil
+        meetingsDirectory.forgetEverything()
         return revoked
     }
     let zoomChatBridge = ZoomChatBridge()
@@ -912,19 +845,19 @@ final class CoordinatorController: ObservableObject {
 
     @Published var s2sAccountID: String = SavedSettings.s2sAccountID.load(from: .standard) {
         didSet {
-            if s2sAccountID != oldValue { zoomAccount = nil }
+            if s2sAccountID != oldValue { meetingsDirectory.forgetAccount() }
         }
     }
     @Published var s2sClientID: String = SavedSettings.s2sClientID.load(from: .standard) {
         didSet {
-            if s2sClientID != oldValue { zoomAccount = nil }
+            if s2sClientID != oldValue { meetingsDirectory.forgetAccount() }
         }
     }
     @Published var s2sClientSecret: String {
         didSet {
             guard !isRestoringSecret else { return }
             SecretStore.set(s2sClientSecret, forKey: "zoomS2SClientSecret")
-            if s2sClientSecret != oldValue { zoomAccount = nil }
+            if s2sClientSecret != oldValue { meetingsDirectory.forgetAccount() }
         }
     }
 
@@ -1809,18 +1742,16 @@ final class CoordinatorController: ObservableObject {
 
         // The own-apps identity stored at the last /users/me answer, kept only while the
         // own-apps credentials are still complete; reports are named from launch, not from Home.
-        if ownS2SComplete, let data = defaults.data(forKey: Self.zoomAccountKey),
-           let stored = try? JSONDecoder().decode(ZoomPersonalRoom.Account.self, from: data), !stored.isEmpty {
-            zoomAccount = stored
-        } else {
-            defaults.removeObject(forKey: Self.zoomAccountKey)
-        }
+        meetingsDirectory.restoreStoredAccount(keep: ownS2SComplete)
+        meetingsDirectory.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
 
         // Heresay reports say who sent them: the Sign in with Zoom profile when signed in
         // (fires once at launch for a restored sign-in), else the own-apps account from
         // GET /users/me (stored, so it holds from launch), else nobody.
         zoomUser.$profile
-            .combineLatest($zoomAccount)
+            .combineLatest(meetingsDirectory.$account)
             .sink { profile, account in
                 func clean(_ s: String?) -> String? {
                     let t = s?.trimmingCharacters(in: .whitespaces) ?? ""
@@ -4336,7 +4267,7 @@ final class CoordinatorController: ObservableObject {
             await ensureHostVideoBeforeStart(meetingNumber: meetingNumberDigits)
             try Task.checkCancellation()
             let zak: String
-            if let prefetched = validPrefetchedZAK() {
+            if let prefetched = meetingsDirectory.freshZAK(for: meetingNumberDigits) {
                 // Warmed when the meeting was picked from the Scheduled
                 // menu - saves the fetch's network time (step stays skipped).
                 zak = prefetched
@@ -5350,107 +5281,51 @@ final class CoordinatorController: ObservableObject {
     // offer the account's recurring class meeting instead of making the
     // user paste an ID every morning.
 
-    @Published private(set) var scheduledMeetings: [ZoomServerToServerClient.ScheduledMeeting] = []
+    /// The account's meetings, the personal room, who the account is and the warmed host key:
+    /// one module (App/Zoom/MeetingsDirectory.swift). The properties below forward to it so
+    /// the views keep reading the coordinator.
+    lazy var meetingsDirectory = MeetingsDirectory(
+        service: { [unowned self] in zoomAccess },
+        unavailableText: { [unowned self] in zoomRouteMissingText },
+        prepare: { [unowned self] in loadSecretsIfNeeded() },
+        log: { [unowned self] in log($0) },
+        defaults: defaults)
+
+    var scheduledMeetings: [ZoomServerToServerClient.ScheduledMeeting] { meetingsDirectory.scheduledMeetings }
     /// The account's personal room (PMI), pinned first on the My Meetings list.
-    /// nil without the scope or a PMI: the list works without it.
-    @Published private(set) var personalRoom: ZoomPersonalRoom?
-    /// Who the own-Zoom-apps account is (GET /users/me, read with the room); nil until
-    /// that answers and after sign-out. Feeds Heresay's sender when Sign in with Zoom is not used.
-    @Published private(set) var zoomAccount: ZoomPersonalRoom.Account? {
-        didSet {
-            if let zoomAccount, let data = try? JSONEncoder().encode(zoomAccount) {
-                defaults.set(data, forKey: Self.zoomAccountKey)
-            } else {
-                defaults.removeObject(forKey: Self.zoomAccountKey)
-            }
-        }
-    }
-    static let zoomAccountKey = "zoomS2SAccountIdentity"
+    var personalRoom: ZoomPersonalRoom? { meetingsDirectory.personalRoom }
+    /// Who the own-Zoom-apps account is; nil until /users/me answers and after sign-out.
+    var zoomAccount: ZoomPersonalRoom.Account? { meetingsDirectory.account }
+    var isLoadingScheduled: Bool { meetingsDirectory.isLoading }
+    /// What the My Meetings picker lists: the personal room first, then the meetings.
+    var scheduledEntries: [ScheduledEntry] { meetingsDirectory.entries }
 
     /// Reads GET /users/me on the own-apps route so Heresay knows the sender without Home's list.
-    /// Called at launch (nothing stored yet), by Check Zoom setup, and by the list load. A failure
-    /// keeps whatever is stored; only a successful answer replaces it.
+    /// Called at launch (nothing stored yet), by Check Zoom setup, and by the list load.
     func refreshZoomAccount() {
         loadSecretsIfNeeded()
-        guard zoomRESTSource == .ownApps, let access = zoomAccess else { return }
-        Task {
-            switch await access.personalRoom() {
-            case .room(_, let account), .noRoom(let account): zoomAccount = account
-            case .missingScope, .failed: break
-            }
-        }
-    }
-    @Published private(set) var isLoadingScheduled = false
-
-    /// What the My Meetings picker lists: the personal room first, then the meetings.
-    var scheduledEntries: [ScheduledEntry] {
-        ScheduledListRules.entries(room: personalRoom, meetings: scheduledMeetings)
+        guard zoomRESTSource == .ownApps else { return }
+        meetingsDirectory.refreshAccount()
     }
 
-    func refreshScheduledMeetings() {
-        loadSecretsIfNeeded()
-        guard !isLoadingScheduled else { return }
-        guard let access = zoomAccess else {
-            log("Can't list your Zoom meetings \u{2014} \(zoomRouteMissingText)")
-            return
-        }
-        isLoadingScheduled = true
-        Task {
-            // Its own call, so a missing user scope never costs the list.
-            switch await access.personalRoom() {
-            case .room(let room, let account):
-                personalRoom = room
-                zoomAccount = account
-            case .noRoom(let account):
-                personalRoom = nil
-                zoomAccount = account
-            case .missingScope:
-                personalRoom = nil
-                log("Your personal room isn\u{2019}t listed: Zoom didn\u{2019}t allow reading it. Check Zoom setup shows the permission to add.")
-            case .failed(let message):
-                personalRoom = nil
-                log("Couldn\u{2019}t read your personal room: \(message)")
-            }
-            do {
-                let result = try await access.listScheduledMeetings()
-                scheduledMeetings = result.meetings
-                if let warning = result.warning { log(warning) }
-                if scheduledMeetings.isEmpty && personalRoom == nil {
-                    log("No scheduled meetings on this Zoom account. Recurring ones scheduled at zoom.us/meeting/schedule will show up here.")
-                }
-            } catch {
-                log(error.localizedDescription)
-            }
-            isLoadingScheduled = false
-        }
-    }
+    func refreshScheduledMeetings() { meetingsDirectory.refresh() }
 
     /// Fills the meeting number from a picked scheduled meeting.
-    /// The list endpoint omits the raw passcode, but the join URL carries
-    /// it in the encrypted pwd= form joins accept - the same parsing as
-    /// Paste Link.
     func selectScheduledMeeting(_ meeting: ZoomServerToServerClient.ScheduledMeeting) {
-        if let parsed = ZoomMeetingLinkParser.parse(meeting.joinURL) {
-            meetingNumber = parsed.number
-            meetingPassword = parsed.password
-        } else {
-            meetingNumber = String(meeting.id)
-            meetingPassword = ""
-        }
+        let choice = MeetingChoice.scheduled(meeting)
+        meetingNumber = choice.number
+        meetingPassword = choice.password
         log("Selected \u{201C}\(meeting.topic)\u{201D} (\(meetingNumber)).")
-        // Warm the host key while the human reaches for Start - own
-        // meetings get host-started with a ZAK, and this fetch is pure
-        // network time otherwise sitting inside the start.
-        prefetchZAK(for: meetingNumberDigits)
+        meetingsDirectory.prefetchZAK(for: meetingNumberDigits)
     }
 
-    /// Fills the meeting number from the personal room: its PMI, and the
-    /// passcode its link carries, if any (the host start needs none).
+    /// Fills the meeting number from the personal room.
     func selectPersonalRoom(_ room: ZoomPersonalRoom) {
-        meetingNumber = room.meetingNumber
-        meetingPassword = ZoomMeetingLinkParser.parse(room.joinURL)?.password ?? ""
+        let choice = MeetingChoice.personalRoom(room)
+        meetingNumber = choice.number
+        meetingPassword = choice.password
         log("Selected your personal room (\(room.spacedNumber)).")
-        prefetchZAK(for: meetingNumberDigits)
+        meetingsDirectory.prefetchZAK(for: meetingNumberDigits)
     }
 
     func selectScheduledEntry(_ entry: ScheduledEntry) {
@@ -5460,104 +5335,34 @@ final class CoordinatorController: ObservableObject {
         }
     }
 
-    /// Schedules a meeting on the Zoom account, then refreshes the list,
-    /// picks the new one, and copies its invite link. Throws Zoom's error so
-    /// the sheet can show it.
+    /// Schedules a meeting on the Zoom account, then picks the new one and copies its invite link.
+    /// Throws Zoom's error so the sheet can show it.
     func createScheduledMeeting(_ spec: NewMeetingRequest) async throws {
-        loadSecretsIfNeeded()
-        let access = try requireZoomAccess()
-        let created = try await access.createScheduledMeeting(spec)
-        if let result = try? await access.listScheduledMeetings() {
-            scheduledMeetings = result.meetings
-        }
-        let meeting = scheduledMeetings.first { $0.id == created.id }
-            ?? ZoomServerToServerClient.ScheduledMeeting(
-                id: created.id, topic: created.topic, startTime: nil,
-                isRecurring: spec.weekly, joinURL: created.joinURL)
-        if !scheduledMeetings.contains(where: { $0.id == created.id }) { scheduledMeetings.append(meeting) }
-        selectScheduledMeeting(meeting)
+        let created = try await meetingsDirectory.create(spec)
+        selectScheduledMeeting(created.meeting)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(created.joinURL, forType: .string)
         log("Created \(created.topic). Invite link copied.")
     }
 
-    private func requireZoomAccess() throws -> ZoomRESTAccess {
-        guard let access = zoomAccess else {
-            throw NSError(domain: "Greenroom", code: 27, userInfo: [
-                NSLocalizedDescriptionKey: zoomRouteMissingText
-            ])
-        }
-        return access
-    }
-
     /// What an edit sheet pre-fills from: the settings, and the invite (link, passcode).
     func loadMeetingForEdit(id: Int64) async throws -> MeetingEditLoad {
-        loadSecretsIfNeeded()
-        return MeetingEditLoad(json: try await requireZoomAccess().meetingDetails(id: id))
+        try await meetingsDirectory.loadForEdit(id: id)
     }
 
-    /// Saves an edit (either sheet): PATCH with only what changed, then read the
-    /// meeting back, because Zoom answers 204 even when it keeps the old value
-    /// (passcode rule, admin lock). Returns what Zoom now says and which asked
-    /// settings it kept. `schedule` is true for a scheduled meeting (name and
-    /// time are part of the edit). Never logs or reports the passcode.
+    /// Saves an edit (either sheet); see `MeetingsDirectory.saveEdit`.
     func saveMeetingEdit(id: Int64, original: NewMeetingRequest, request: NewMeetingRequest, schedule: Bool,
                          label: String) async throws -> (now: MeetingEditLoad, kept: [MeetingSetting], sentence: String?) {
-        loadSecretsIfNeeded()
-        let access = try requireZoomAccess()
-        let body = schedule ? request.patchBody(from: original) : request.options.patch(from: original.options)
-        if !body.isEmpty { try await access.patchMeeting(id: id, body: body) }
-        let now: MeetingEditLoad
-        do {
-            now = MeetingEditLoad(json: try await access.meetingDetails(id: id))
-        } catch {
-            throw PersonalRoomSettingsError.couldNotConfirm
-        }
-        let kept = MeetingEditRules.kept(asked: request.options, original: original.options,
-                                         now: now.request.options, invite: now.invite)
-        let outcome = PersonalRoomSettingsRules.outcome(
-            asked: !request.studentsJoinDirectly,
-            after: .init(waitingRoom: !now.request.studentsJoinDirectly, hasPasscode: now.invite.hasPasscode,
-                         authenticatedOnly: now.invite.authenticatedOnly))
-        if schedule, let result = try? await access.listScheduledMeetings() {
-            scheduledMeetings = result.meetings
-            if let meeting = scheduledMeetings.first(where: { $0.id == id }) { selectScheduledMeeting(meeting) }
-        }
-        let sentence = MeetingEditRules.keptSentence(kept, waitingRoom: outcome)
-        let names = request.options.changed(from: original.options).map(\.rawValue).joined(separator: ", ")
-        log(kept.isEmpty ? "Saved \(label)." : "\(label): Zoom kept \(kept.map(\.rawValue).joined(separator: ", ")) as it was (asked: \(names)).")
-        return (now, kept, sentence)
+        let result = try await meetingsDirectory.saveEdit(id: id, original: original, request: request,
+                                                          schedule: schedule, label: label)
+        if let meeting = result.reselect { selectScheduledMeeting(meeting) }
+        return (result.now, result.kept, result.sentence)
     }
 
     /// Deletes the meeting, refreshes the list and clears the selection.
     func deleteScheduledMeeting(id: Int64, name: String) async throws {
-        loadSecretsIfNeeded()
-        let access = try requireZoomAccess()
-        try await access.deleteScheduledMeeting(id: id)
-        scheduledMeetings.removeAll { $0.id == id }
-        if let result = try? await access.listScheduledMeetings() {
-            scheduledMeetings = result.meetings
-        }
+        try await meetingsDirectory.delete(id: id, name: name)
         if meetingNumberDigits == String(id) { meetingNumber = ""; meetingPassword = "" }
-        log("Deleted \(name).")
-    }
-
-    private var prefetchedZAK: (meetingNumber: String, zak: String, fetchedAt: Date)?
-
-    /// The warmed host key for the chosen scheduled meeting, if it is still fresh.
-    private func validPrefetchedZAK() -> String? {
-        guard let p = prefetchedZAK, p.meetingNumber == meetingNumberDigits,
-              Date().timeIntervalSince(p.fetchedAt) < 600 else { return nil }
-        return p.zak
-    }
-
-    private func prefetchZAK(for number: String) {
-        guard let access = zoomAccess else { return }
-        Task {
-            if let zak = try? await access.fetchZAK() {
-                prefetchedZAK = (number, zak, Date())
-            }
-        }
     }
 
     /// The reference display: the one the layout's Meeting piece fills (the

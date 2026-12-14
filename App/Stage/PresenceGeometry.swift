@@ -13,8 +13,8 @@ import Foundation
 /// bottom).
 struct PresenceBox: Equatable {
     var widthFraction = 0.25
-    var rightInset = 0.025
-    var bottomInset = 0.044
+    var rightInset = ShotStandard.margin       // R71: the standard corner (ShotStandard.cornerCamera)
+    var bottomInset = ShotStandard.marginY
     var cutoutHeightFraction = 0.5
     var cutoutRightInset = 0.02
     var isCutout = false

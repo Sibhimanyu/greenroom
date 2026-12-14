@@ -46,7 +46,6 @@ final class ShotDrawing {
     /// R61.5: which single camera a Record piece draws.
     private enum OneCamera { case first, second }
 
-    private let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
     private var cards: [String: CIImage] = [:]
     private var convertedCache: [UInt32: (time: CMTime, image: CIImage)] = [:]
     /// R60.2: the last good person masks (this instance's queue only).
@@ -59,8 +58,7 @@ final class ShotDrawing {
         if case .design(let design) = shot { return designPicture(design, snap, scale: scale) }
         let outputSize = CGSize(width: DirectorRules.programSize.width * scale, height: DirectorRules.programSize.height * scale)
         let canvas = CGRect(origin: .zero, size: outputSize)
-        var out = CIImage(color: CIColor(red: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue,
-                                         colorSpace: sRGB)!).cropped(to: canvas)
+        var out = PictureKit.backdrop(canvas)
         let isShareShot: Bool = { if case .shareAndCamera = shot { return true } else { return false } }()
         for (index, cell) in DirectorRules.layout(for: shot, sources: snap.sources).enumerated() {
             // The layout is top-left origin, Core Image bottom-left.
@@ -69,7 +67,7 @@ final class ShotDrawing {
             // R13.2: no picture shows the name card, never black.
             let drawn: CIImage
             if let source = image(of: cell.source, snap) {
-                drawn = Self.screenOrFit(source, of: cell.source, in: rect)
+                drawn = Self.placed(source, of: cell.source, in: rect)
             } else {
                 drawn = card(name: name(of: cell.source, snap), size: rect.size)
                     .transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
@@ -79,7 +77,7 @@ final class ShotDrawing {
                 if case .ownerCamera = cell.source, let shaped = shapedCamera(snap, in: rect, scale: scale) {
                     out = shaped.composited(over: out)   // R60.8: my camera in the corner takes the chosen shape
                 } else {
-                    out = Self.framed(drawn, in: rect, scale: scale).composited(over: out)
+                    out = PictureKit.framedStandard(drawn, in: rect, canvasHeight: outputSize.height).composited(over: out)
                 }
             } else {
                 out = drawn.composited(over: out)
@@ -107,12 +105,11 @@ final class ShotDrawing {
     private func mePicture(_ snap: Inputs, scale: CGFloat = 1) -> CIImage? {
         let size = CGSize(width: DirectorRules.programSize.width * scale, height: DirectorRules.programSize.height * scale)
         let canvas = CGRect(origin: .zero, size: size)
-        let ink = CIImage(color: CIColor(red: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue,
-                                         colorSpace: sRGB)!).cropped(to: canvas)
+        let ink = PictureKit.backdrop(canvas)
         let camera = snap.hidesOwnCamera ? nil : cameraPicture(snap)
         switch MeScene.decide(camera: camera != nil) {
         case .card: return card(name: snap.ownerName, size: size)
-        case .cameraFull: return camera.map { Self.fit($0, in: canvas).composited(over: ink) }
+        case .cameraFull: return camera.map { PictureKit.placeCamera($0, in: canvas).composited(over: ink) }   // R71: fill, or whole over blur
         }
     }
 
@@ -209,125 +206,22 @@ final class ShotDrawing {
         }
     }
 
-    /// `image` clipped to a rounded rectangle at `rect` with a thin light border (R32.3), sized for `scale`.
-    private static func framed(_ image: CIImage, in rect: CGRect, scale: CGFloat) -> CIImage {
-        framed(image, in: rect, scale: scale, radius: max(2, 14 * scale), border: true)
-    }
-
-    /// `image` clipped to `rect` with the corner `radius` (points of this picture) and, when `border`, a thin light line.
-    static func framed(_ image: CIImage, in rect: CGRect, scale: CGFloat, radius: CGFloat, border showsBorder: Bool) -> CIImage {
-        let line = max(1, 3 * scale)
-        let width = max(Int(rect.width.rounded(.up)), 1), height = max(Int(rect.height.rounded(.up)), 1)
-        let space = CGColorSpace(name: CGColorSpace.sRGB)!
-        func layer(draw: (CGContext, CGRect) -> Void) -> CIImage? {
-            guard let cg = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
-            draw(cg, CGRect(x: 0, y: 0, width: width, height: height))
-            return cg.makeImage().map { CIImage(cgImage: $0).transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY)) }
-        }
-        let mask = layer { cg, box in
-            cg.setFillColor(CGColor(gray: 1, alpha: 1))
-            cg.addPath(CGPath(roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil)); cg.fillPath()
-        }
-        guard let mask else { return image }
-        let clipped = radius > 0.5
-            ? image.applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: mask])
-            : image
-        guard showsBorder, let border = layer(draw: { cg, box in
-            cg.setStrokeColor(CGColor(gray: 1, alpha: 0.85)); cg.setLineWidth(line)
-            cg.addPath(CGPath(roundedRect: box.insetBy(dx: line / 2, dy: line / 2), cornerWidth: radius, cornerHeight: radius,
-                              transform: nil)); cg.strokePath()
-        }) else { return clipped }
-        return border.composited(over: clipped)
-    }
-
-    /// R61.9: a screen fills close shapes and sits over its own blur otherwise; anything else keeps the plain fit.
-    private static func screenOrFit(_ image: CIImage, of source: ProgramSource, in rect: CGRect) -> CIImage {
-        guard source == .share || source == .ownerScreen else { return fit(image, in: rect) }
-        switch PictureFitRules.screenWay(source: image.extent.size, box: rect.size) {
-        case .fill: return fill(image, in: rect)
-        default: return fitOverBlur(image, in: rect)
-        }
-    }
-
-    /// Aspect-fill `image` over `rect`, centred, cropped to it.
-    static func fill(_ image: CIImage, in rect: CGRect) -> CIImage {
-        let e = image.extent
-        guard e.width > 0, e.height > 0 else { return image }
-        let scale = max(rect.width / e.width, rect.height / e.height)
-        let w = e.width * scale, h = e.height * scale
-        let t = CGAffineTransform(translationX: -e.minX, y: -e.minY)
-            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-            .concatenating(CGAffineTransform(translationX: rect.minX + (rect.width - w) / 2, y: rect.minY + (rect.height - h) / 2))
-        return image.transformed(by: t).cropped(to: rect)
-    }
-
-    /// R55: the whole picture, centred, over a blurred and darkened fill of itself, so an upright phone in a wide box
-    /// is never cropped and never sits on flat bars.
-    static func fitOverBlur(_ image: CIImage, in rect: CGRect) -> CIImage {
-        let behind = fill(image, in: rect).clampedToExtent()
-            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: max(rect.width, rect.height) / 40])
-            .applyingFilter("CIColorControls", parameters: [kCIInputBrightnessKey: -0.18, kCIInputSaturationKey: 0.8])
-            .cropped(to: rect)
-        return fit(image, in: rect).composited(over: behind).cropped(to: rect)
-    }
-
-    /// Aspect-fit `image` inside `rect`, centred, clipped to it.
-    static func fit(_ image: CIImage, in rect: CGRect) -> CIImage {
-        let e = image.extent
-        guard e.width > 0, e.height > 0 else { return image }
-        let scale = min(rect.width / e.width, rect.height / e.height)
-        let w = e.width * scale, h = e.height * scale
-        let t = CGAffineTransform(translationX: -e.minX, y: -e.minY)
-            .concatenating(CGAffineTransform(scaleX: scale, y: scale))
-            .concatenating(CGAffineTransform(translationX: rect.minX + (rect.width - w) / 2, y: rect.minY + (rect.height - h) / 2))
-        return image.transformed(by: t).cropped(to: rect)
+    /// R71: a screen fills only when its shape matches the box, else it sits whole over its own blur; a camera or a person
+    /// fills within `PictureFitRules.fillTolerance`, else the same fit over blur. Never plain bars.
+    private static func placed(_ image: CIImage, of source: ProgramSource, in rect: CGRect) -> CIImage {
+        source == .share || source == .ownerScreen ? PictureKit.placeScreen(image, in: rect) : PictureKit.placeCamera(image, in: rect)
     }
 
     // MARK: Name cards (R13.2)
 
-    /// A dark plate with the name, from the DESIGN.md neutrals only (`--ink`, white, the
-    /// plate lightened by white at low alpha), like `AudioOnlyCard`. Cached per name and size.
+    /// R71: the flat Ink card with the name (`PictureKit.card`), cached per name and size.
     private func card(name: String, size: CGSize) -> CIImage {
         let key = "\(name)|\(Int(size.width))x\(Int(size.height))"
         if let hit = cards[key] { return hit }
-        let image = Self.drawCard(name: name, size: size)
+        let image = PictureKit.card(name: name, size: size)
         if cards.count > 24 { cards.removeAll() }
         cards[key] = image
         return image
-    }
-
-    private static func drawCard(name: String, size: CGSize) -> CIImage {
-        let width = max(Int(size.width), 1), height = max(Int(size.height), 1)
-        guard let cg = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-                                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
-            return CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size))
-        }
-        let graphics = NSGraphicsContext(cgContext: cg, flipped: false)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = graphics
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSColor(srgbRed: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue, alpha: 1).setFill()
-        NSRect(origin: .zero, size: size).fill()
-        NSColor.white.withAlphaComponent(0.08).setFill()
-        let inset = min(size.width, size.height) * 0.04
-        NSBezierPath(roundedRect: NSRect(origin: .zero, size: size).insetBy(dx: inset, dy: inset),
-                     xRadius: inset, yRadius: inset).fill()
-
-        let fontSize = max(14, min(size.height * 0.09, size.width * 0.08))
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
-        paragraph.lineBreakMode = .byTruncatingTail
-        let text = NSAttributedString(string: name, attributes: [
-            .font: NSFont.systemFont(ofSize: fontSize, weight: .semibold),
-            .foregroundColor: NSColor.white,
-            .paragraphStyle: paragraph,
-        ])
-        let box = NSRect(x: inset * 2, y: (size.height - fontSize * 1.4) / 2, width: size.width - inset * 4, height: fontSize * 1.4)
-        text.draw(in: box)
-        guard let made = cg.makeImage() else { return CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size)) }
-        return CIImage(cgImage: made)
     }
 
     // MARK: Overlays (R21)
@@ -341,7 +235,7 @@ final class ShotDrawing {
         let outputSize = CGSize(width: DirectorRules.programSize.width * scale, height: DirectorRules.programSize.height * scale)
         let canvas = CGRect(origin: .zero, size: outputSize)
         let resolved = ShotDesignRules.resolve(design, snap.sources)
-        var out = background(resolved.background, snap, canvas: canvas)
+        var out = PictureKit.backdrop(canvas)   // R71: Ink, whatever the design records
         for (index, box) in resolved.boxes.enumerated() where !box.role.isOverlay {
             // R60.4: my camera (a My camera box, or my camera as the sharer's in the corner) over a box behind it.
             // R61.5: a Record camera piece is shaped only over the screen (not over the other camera).
@@ -368,18 +262,14 @@ final class ShotDrawing {
                 if let source = image(of: cell.source, snap) {
                     // R55: a picture of another shape (an upright phone in a wide box) is shown whole, never cut off.
                     let isScreen = cell.source == .share || cell.source == .ownerScreen
-                    switch isScreen ? PictureFitRules.screenWay(source: source.extent.size, box: rect.size)   // R61.9
-                                    : PictureFitRules.way(source: source.extent.size, box: rect.size, wantsFill: box.fit == .fill) {
-                    case .fill: drawn = Self.fill(source, in: rect)
-                    case .fit: drawn = Self.fit(source, in: rect)
-                    case .fitOverBlur: drawn = Self.fitOverBlur(source, in: rect)
-                    }
+                    drawn = isScreen ? PictureKit.placeScreen(source, in: rect)   // R61.9
+                                     : PictureKit.placeCamera(source, in: rect, wantsFill: box.fit == .fill)
                 } else {
                     drawn = card(name: name(of: cell.source, snap), size: rect.size)
                         .transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
                 }
                 let radius = CGFloat(box.radius) * min(rect.width, rect.height) / 2
-                if radius > 0.5 || box.border { drawn = Self.framed(drawn, in: rect, scale: scale, radius: radius, border: box.border) }
+                if radius > 0.5 || box.border { drawn = PictureKit.framed(drawn, in: rect, canvasHeight: outputSize.height, radius: radius, border: box.border) }
                 if box.nameChip, let text = chipName(of: cell.source, snap) {
                     drawn = chip(name: text, in: rect, scale: scale).composited(over: drawn)
                 }
@@ -387,21 +277,6 @@ final class ShotDrawing {
             }
         }
         return out.cropped(to: canvas)
-    }
-
-    private func background(_ b: ShotBackground, _ snap: Inputs, canvas: CGRect) -> CIImage {
-        let c = b.colour.rgb
-        let colour = CIImage(color: CIColor(red: c.red, green: c.green, blue: c.blue, colorSpace: sRGB)!).cropped(to: canvas)
-        guard b.kind == .blurOfShare else { return colour }
-        let source = snap.share.flatMap(converted) ?? snap.layers?.screen
-        guard let source else { return colour }
-        let filled = Self.fill(source, in: canvas)
-        let blurred = filled.clampedToExtent()
-            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 40 * canvas.width / DirectorRules.programSize.width])
-            .cropped(to: canvas)
-        // A little of the backdrop colour over it, so boxes on top read clearly.
-        return CIImage(color: CIColor(red: c.red, green: c.green, blue: c.blue, alpha: 0.35, colorSpace: sRGB)!).cropped(to: canvas)
-            .composited(over: blurred)
     }
 
     /// The name on a box's chip: a person's, or yours; a screen has none.

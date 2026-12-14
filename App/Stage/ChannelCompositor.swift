@@ -8,8 +8,8 @@
 //  camera with its background (`StageLayerFrame`). This class keeps the newest of those and,
 //  on its own serial queue at its own rate, draws one picture from them for its sinks:
 //
-//   - `.cameraOnly` (R29.1, R49.1): the owner's camera PICTURE, aspect-fit into 1920x1080 over the Stage's
-//     backdrop: the camera with its look's background (Blur or an Image, when the Stage made one;
+//   - `.cameraOnly` (R29.1, R49.1): the owner's camera PICTURE, fill or fit over blur in 1920x1080 over the one Ink
+//     backdrop (`PictureKit`): the camera with its look's background (Blur or an Image, when the Stage made one;
 //     `StageLayerFrame.cameraLook`), else the raw camera. No shape, no cutout, no screen. A camera that is off
 //     shows the same card the Stage shows. Rate: the Stage's.
 //   - `.sharePlate` (R29.2, R19.8): the screen, window or whiteboard with the drawings on it,
@@ -61,8 +61,8 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
     // Queue only.
     private var pool: StageBufferPool?
     private var lastKey: (pts: CMTime, seq: UInt64, marks: ObjectIdentifier?, hadPicture: Bool)?
-    private lazy var card: CIImage? = AudioOnlyCard.image(size: DirectorRules.programSize)
-    private lazy var drawing = ShotDrawing()
+    /// R71: a camera that is off shows the one flat Ink card (`PictureKit.card`), the same as everywhere.
+    private lazy var card: CIImage = PictureKit.card(name: "Camera off", size: DirectorRules.programSize)
     private var lastArrangement: (pts: CMTime, seq: UInt64, arrangement: CameraArrangement)?
     /// The share plate's last picture (R70.2); the camera kinds use `lastKey`.
     private var plateKey: ShareSurfaceRules.PlateKey?
@@ -168,11 +168,6 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
         return pool?.make()
     }
 
-    private func backdrop(_ size: CGSize) -> CIImage {
-        CIImage(color: CIColor(red: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue, colorSpace: sRGB)!)
-            .cropped(to: CGRect(origin: .zero, size: size))
-    }
-
     private func deliver(_ image: CIImage, size: CGSize, at time: CMTime) {
         guard let buffer = output(size: size) else { return }
         context.render(image, to: buffer, bounds: CGRect(origin: .zero, size: size), colorSpace: sRGB)
@@ -200,21 +195,15 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
            key.hadPicture ? (key.pts.isValid && last.pts == key.pts) : true { return }
         lastKey = key
         let size = DirectorRules.programSize
-        var out = backdrop(size)
+        let rect = CGRect(origin: .zero, size: size)
+        var out = PictureKit.backdrop(rect)
         if picture == .rawCamera, let raw = frame.camera {
             // R49.1: the look's background, never a shape or the mask. R59.2: cut to the person when Follow me is on.
+            // R71: fill when the shape is close, else the whole picture over its own blur; never plain bars.
             let source = FollowMeHub.shared.follow(frame.cameraLook ?? CIImage(cvPixelBuffer: raw), buffer: raw, slot: .first)
             let e = source.extent
-            if e.width > 1, e.height > 1 {
-                let s = min(size.width / e.width, size.height / e.height)
-                let w = e.width * s, h = e.height * s
-                let placed = source
-                    .transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
-                    .transformed(by: CGAffineTransform(scaleX: s, y: s))
-                    .transformed(by: CGAffineTransform(translationX: (size.width - w) / 2, y: (size.height - h) / 2))
-                out = placed.composited(over: out)
-            }
-        } else if let card {
+            if e.width > 1, e.height > 1 { out = PictureKit.placeCamera(source, in: rect).composited(over: out) }
+        } else {
             out = card.composited(over: out)
         }
         deliver(out.cropped(to: CGRect(origin: .zero, size: size)), size: size, at: frame.time)
@@ -265,6 +254,7 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
         let e = screen.extent
         guard e.width > 1, e.height > 1 else { return }
         let size = ChannelRules.shareFrameSize(screen: e.size)
+        // R71: the plate keeps the screen's own shape (no bars by design), so it is stretched to the plate, not fitted.
         func fitted(_ image: CIImage) -> CIImage {
             let b = image.extent
             return image.transformed(by: CGAffineTransform(translationX: -b.minX, y: -b.minY))

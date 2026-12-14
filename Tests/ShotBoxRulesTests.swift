@@ -57,6 +57,20 @@ final class ShotBoxRulesTests: XCTestCase {
         XCTAssertTrue(boxes[1].border)
     }
 
+    // Spec: studio-recording R71.2: a legacy corner box records the standard radius as a 0...1 fraction (it was 14, which clamped
+    // to a pill when the take was edited from its layers), and the legacy corner is the one corner camera place.
+    func testTheLegacyCornerBoxRecordsTheStandardRadiusFraction() {
+        let shot = Shot.shareAndCamera(personID: nil, corner: .bottomRight, widthFraction: 0.25)
+        let corner = ShotBoxRules.boxes(shot: shot, sources: src(screen: true))[1]
+        XCTAssertEqual(corner.radius, ShotStandard.radius)
+        XCTAssertTrue(corner.border)
+        XCTAssertLessThanOrEqual(corner.radius, 1)
+        let r = DirectorRules.cornerCameraRect(corner: .bottomRight, widthFraction: 0.25)
+        let u = PictureLook.cornerCamera, p = DirectorRules.programSize
+        XCTAssertEqual(r.minX / p.width, u.x, accuracy: 1e-9)
+        XCTAssertEqual(r.minY / p.height, u.y, accuracy: 1e-9)
+    }
+
     func testRolesAndSourcesOfTheOtherBuiltIns() {
         XCTAssertEqual(ShotBoxRules.boxes(shot: .myStage, sources: src()).map(\.role), ["myScreen"])
         XCTAssertEqual(ShotBoxRules.boxes(shot: .activeSpeaker, sources: src(people: [7], speaker: 7)).map(\.sources), [["person(7)"]])

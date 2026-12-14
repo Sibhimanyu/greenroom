@@ -48,6 +48,13 @@ final class CameraPictureRulesTests: XCTestCase {
         XCTAssertEqual(R.caption(mode: .two, arrangement: .corner, session: .record), "The recording shows two camera boxes. Drag them on the preview.")
     }
 
+    // Spec: studio-recording R71.5: the two-camera corner is the one corner camera place (intended change: it had its own margins).
+    func testTheCornerArrangementUsesTheOneCornerCamera() {
+        XCTAssertEqual(CameraArrangement.corner.rects.second, ShotStandard.cornerCamera)
+        XCTAssertEqual(ShotStandard.cornerCamera.x + ShotStandard.cornerCamera.w, 1 - ShotStandard.margin, accuracy: 1e-9)
+        XCTAssertEqual(ShotStandard.cornerCamera.y + ShotStandard.cornerCamera.h, 1 - ShotStandard.marginY, accuracy: 1e-9)
+    }
+
     func testArrangementGeometry() {
         let side = CameraArrangement.sideBySide.rects
         XCTAssertEqual(side.first.w + side.second.w, 1, accuracy: 0.0001)

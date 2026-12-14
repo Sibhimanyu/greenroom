@@ -33,8 +33,8 @@ enum CameraShapeDrawing {
         var out: CIImage?
         for (piece, slot) in zip(pieces, slots) {
             // Centre crop to the square: the face is usually mid-frame; the picture is never stretched.
-            let drawn = ShotDrawing.framed(ShotDrawing.fill(piece.look, in: slot), in: slot, scale: scale,
-                                           radius: slot.width / 2, border: true)
+            let drawn = PictureKit.framed(PictureKit.fill(piece.look, in: slot), in: slot,
+                                          canvasHeight: DirectorRules.programSize.height * scale, radius: slot.width / 2, border: true)
             out = out.map { drawn.composited(over: $0) } ?? drawn
         }
         return out
@@ -46,7 +46,7 @@ enum CameraShapeDrawing {
         for (piece, slot) in zip(pieces, slots) {
             guard let mask = piece.mask else { return nil }
             let person = CameraEffects.cutout(piece.raw, maskBuffer: mask)
-            let placed = ShotDrawing.fill(person, in: CameraShapeRules.zoomedSlot(slot)).cropped(to: slot)
+            let placed = PictureKit.fill(person, in: CameraShapeRules.zoomedSlot(slot)).cropped(to: slot)
             // A soft shadow from the person's own outline, so a light shirt still reads over a light slide.
             let shadow = placed.applyingFilter("CIColorMatrix", parameters: [
                 "inputRVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: 0, z: 0, w: 0),

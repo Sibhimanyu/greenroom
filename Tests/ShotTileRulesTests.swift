@@ -238,15 +238,15 @@ final class ShotTileRulesTests: XCTestCase {
 
     // MARK: R32.3 the corner camera is visible in a Share + X tile
 
-    // Spec: studio-recording R32.3
+    // Spec: studio-recording R32.3; R71.5 (intended change: the corner keeps the standard 2% margin, 2.8 pt on this tile, was 3.4).
     func testTheCornerCameraSitsFullyInsideTheTileWithRoomForTheRoundedCorner() {
         let tile = CGSize(width: 140, height: 79)
         for corner in Corner.allCases {
             let r = R.cornerCamera(in: tile, corner: corner, widthFraction: 0.25)
-            XCTAssertGreaterThanOrEqual(r.minX, 3, "clear of the tile's 8 pt rounded corner")
-            XCTAssertGreaterThanOrEqual(r.minY, 3)
-            XCTAssertLessThanOrEqual(r.maxX, tile.width - 3)
-            XCTAssertLessThanOrEqual(r.maxY, tile.height - 3)
+            XCTAssertGreaterThanOrEqual(r.minX, 2.5, "clear of the tile's 8 pt rounded corner")
+            XCTAssertGreaterThanOrEqual(r.minY, 2.5)
+            XCTAssertLessThanOrEqual(r.maxX, tile.width - 2.5)
+            XCTAssertLessThanOrEqual(r.maxY, tile.height - 2.5)
             XCTAssertEqual(r.width / r.height, 16.0 / 9.0, accuracy: 0.01)
         }
     }

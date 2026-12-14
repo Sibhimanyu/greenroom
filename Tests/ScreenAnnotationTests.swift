@@ -143,27 +143,6 @@ final class ScreenAnnotationTests: XCTestCase {
         XCTAssertGreaterThan(corner, 0.95)
     }
 
-    // MARK: The Audio only card
-
-    func testAudioOnlyCardIsAnOpaqueInkPictureTheSizeOfTheCanvas() throws {
-        let card = try XCTUnwrap(AudioOnlyCard.image(size: CGSize(width: 1920, height: 1080)))
-        XCTAssertEqual(card.extent.width, 1920)
-        XCTAssertEqual(card.extent.height, 1080)
-        let context = CIContext()
-        let cg = try XCTUnwrap(context.createCGImage(card, from: card.extent))
-        XCTAssertEqual(alpha(of: cg, x: 4, y: 4), 1, accuracy: 0.001)
-        let (r, g, b) = rgb(of: cg, x: 4, y: 4)
-        XCTAssertEqual(r, 16.0 / 255, accuracy: 0.02)
-        XCTAssertEqual(g, 24.0 / 255, accuracy: 0.02)
-        XCTAssertEqual(b, 40.0 / 255, accuracy: 0.02)
-        // Something is drawn in the middle (the glyph and the words), not a bare ground.
-        var lit = false
-        for y in stride(from: 300, to: 780, by: 6) {
-            for x in stride(from: 600, to: 1320, by: 6) where rgb(of: cg, x: x, y: y).0 > 0.6 { lit = true }
-        }
-        XCTAssertTrue(lit)
-    }
-
     // MARK: pixels
 
     /// Alpha 0...1 at a top-down pixel.

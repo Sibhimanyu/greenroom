@@ -294,6 +294,7 @@ targets:
       - path: App/Stage/RecordArrangementRules.swift
       - path: App/Stage/PictureFitRules.swift
       - path: App/Stage/PictureLook.swift
+      - path: App/Stage/PictureKit.swift
       - path: App/Stage/ChannelRules.swift
       - path: App/StateAuditRules.swift
       - path: App/Stage/OverlayRules.swift
@@ -357,7 +358,6 @@ targets:
       - path: App/Stage/StageLayout.swift
       - path: App/Stage/StageFrame.swift
       - path: App/Stage/StageRenderer.swift
-      - path: App/Stage/AudioOnlyCard.swift
       - path: App/Stage/ScreenRecovery.swift
       - path: App/Stage/CameraAimRules.swift
       - path: App/UI/WindowFrameRules.swift
@@ -499,7 +499,6 @@ targets:
       - path: App/Recording/AudioMixer.swift
       - path: App/Recording/ScreenAnnotation.swift
       - path: App/Recording/CameraWhiteboard.swift
-      - path: App/Stage/AudioOnlyCard.swift
       - path: App/Stage/SlideShowFollow.swift
       - path: App/UI/TileAppearance.swift
       - path: App/UI/MainWindow.swift

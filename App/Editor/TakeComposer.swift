@@ -145,7 +145,8 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
         var background = ShotBackground()
         if let kind = layout.backgroundKind.flatMap(ShotBackground.Kind.init(rawValue:)) { background.kind = kind }
         if let colour = layout.backgroundColour.flatMap(ShotColour.init(rawValue:)) { background.colour = colour }
-        return ShotDesign(id: "take", name: layout.shot, boxes: boxes, background: background)
+        // R71: whatever the take recorded, it is redrawn in the one standard look.
+        return ShotStandard.normalized(ShotDesign(id: "take", name: layout.shot, boxes: boxes, background: background))
     }
 
     /// `StageLayerFrame` wants a scene; the program's drawing of boxes does not read it.

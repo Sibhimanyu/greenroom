@@ -28,10 +28,8 @@ enum CameraArrangement: String, CaseIterable, Equatable, Identifiable {
         case .sideBySide:
             return (UnitRect(x: 0, y: 0, w: 0.5, h: 1), UnitRect(x: 0.5, y: 0, w: 0.5, h: 1))
         case .corner:
-            // The standard margin (2% of the width, the same pixels vertically) and a quarter-width 16:9 box.
-            let w = 0.25, h = 0.25, margin = 0.02
-            let marginY = margin * 16 / 9
-            return (UnitRect(x: 0, y: 0, w: 1, h: 1), UnitRect(x: 1 - margin - w, y: 1 - marginY - h, w: w, h: h))
+            // R71: the one corner camera place (`ShotStandard.cornerCamera`).
+            return (UnitRect(x: 0, y: 0, w: 1, h: 1), ShotStandard.cornerCamera)
         }
     }
 

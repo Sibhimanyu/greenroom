@@ -46,7 +46,8 @@ final class StageRenderer {
     let context: CIContext
     private let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
     private var masks: [String: CIImage] = [:]
-    private lazy var audioOnlyCard: CIImage? = AudioOnlyCard.image(size: canvas)
+    /// R71: nothing to show is the one flat Ink card (`PictureKit.card`), the same as everywhere.
+    private lazy var audioOnlyCard: CIImage = PictureKit.card(name: "Audio only", size: canvas)
     private lazy var chromaKey: CIFilter? = GreenScreenKey.makeCube()
 
     /// Where the shared screen was drawn in the last composed frame, in canvas
@@ -104,11 +105,7 @@ final class StageRenderer {
     // MARK: Compose
 
     /// `--ink`, the backdrop colour (`StageFrame.ink`).
-    private var backdrop: CIImage {
-        CIImage(color: CIColor(red: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue,
-                               colorSpace: sRGB)!)
-            .cropped(to: CGRect(origin: .zero, size: canvas))
-    }
+    private var backdrop: CIImage { PictureKit.backdrop(CGRect(origin: .zero, size: canvas)) }
 
     func compose(scene: StageScene, screen: CIImage?, marks: CIImage? = nil, cameras: [Int: StageCameraInput]) -> CIImage {
         let layout = scene.layout
@@ -130,12 +127,8 @@ final class StageRenderer {
             // Before the panel mask, so a rounded panel cuts them too.
             if let marks { contentImage = stretch(marks, to: placed.rect).composited(over: contentImage) }
             if presenter {
-                // Panel mask: radius 2.5% of the drawn width (2.5% of the drawn width).
-                let rect = placed.rect
-                let r = rect.width * 0.025
-                contentImage = masked(contentImage, rect: rect, path: { r0 in
-                    CGPath(roundedRect: r0, cornerWidth: r, cornerHeight: r, transform: nil)
-                }, key: { "panel-\(Int(rect.width))x\(Int(rect.height))" })
+                // R71: the panel is a box inside the canvas, so it takes the one standard rounding and border.
+                contentImage = PictureKit.framedStandard(contentImage, in: ci(placed.rect), canvasHeight: canvas.height)
             }
             out = contentImage.composited(over: out)
         }
@@ -176,8 +169,8 @@ final class StageRenderer {
         // plugged in, or not delivering yet). The recording still needs a
         // picture, so it is a clean card instead of an empty backdrop.
         placementLock.lock(); cameraCoverage_ = coverage; cameraRect_ = liveRect; placementLock.unlock()
-        if !layout.showsContent, !drewCamera, let card = audioOnlyCard {
-            out = card.composited(over: out)
+        if !layout.showsContent, !drewCamera {
+            out = audioOnlyCard.composited(over: out)
         }
         return out.cropped(to: CGRect(origin: .zero, size: canvas))
     }
@@ -206,9 +199,10 @@ final class StageRenderer {
         let aspect = image.extent.width / image.extent.height
         let W = canvas.width, H = canvas.height
 
-        // Nothing shared: full frame, aspect-fit, centred (layoutCameraFullFrame :1524).
+        // Nothing shared: full frame (layoutCameraFullFrame :1524). R71: fill when the shape is close, else the whole
+        // picture over its own blur; never plain bars.
         guard layout.showsContent else {
-            return place(image, inside: CGRect(x: 0, y: 0, width: W, height: H)).image
+            return PictureKit.placeCamera(image, in: CGRect(x: 0, y: 0, width: W, height: H))
         }
 
         switch layout.cameraShape {
@@ -242,12 +236,8 @@ final class StageRenderer {
                     return CGPath(ellipseIn: r.insetBy(dx: inset, dy: inset), transform: nil)
                 } key: { "circle-\(Int(rect.width))x\(Int(rect.height))" }
             case .roundedRectangle:
-                return masked(placed, rect: rect) { r in
-                    let inset = r.width / 512 * 2
-                    let box = r.insetBy(dx: inset, dy: inset)
-                    let radius = min(box.width, box.height) * 0.18
-                    return CGPath(roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil)
-                } key: { "rounded-\(Int(rect.width))x\(Int(rect.height))" }
+                // R71: the standard rounding and border, not a look of its own.
+                return PictureKit.framedStandard(placed, in: ci(rect), canvasHeight: canvas.height)
             default:
                 return placed
             }
@@ -275,19 +265,6 @@ final class StageRenderer {
             if let out = f.outputImage { return out }
         }
         return image.transformed(by: CGAffineTransform(scaleX: s, y: s))
-    }
-
-    /// Aspect-fit into `box` (top-left coordinates), centred.
-    private func place(_ source: CIImage, inside box: CGRect) -> (image: CIImage, rect: CGRect) {
-        let image = normalized(source)
-        let w = image.extent.width, h = image.extent.height
-        let s = min(box.width / w, box.height / h)
-        let drawn = CGRect(x: box.midX - w * s / 2, y: box.midY - h * s / 2, width: w * s, height: h * s)
-        let target = ci(drawn)
-        let out = normalized(scaled(image, by: s))
-            .transformed(by: CGAffineTransform(translationX: target.minX, y: target.minY))
-            .cropped(to: target)
-        return (out, drawn)
     }
 
     /// Fills `rect` (top-left coordinates) with the picture, uniformly: every

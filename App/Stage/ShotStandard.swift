@@ -28,7 +28,9 @@ enum ShotStandard {
 
     /// R54: the one corner the camera takes over a shared screen (Me, and Share + camera): bottom right, a quarter of the
     /// canvas wide and 16:9, inside the margin. Drawn at the standard rounding with a border.
-    static let cornerCamera = UnitRect(x: 0.725, y: 0.706, w: 0.25, h: 0.25)
+    /// R71: derived from the standard margin, so the one corner is the same everywhere (the two-camera picture, the
+    /// legacy corner camera and the Stage's presence box all read it).
+    static let cornerCamera = UnitRect(x: 1 - margin - 0.25, y: 1 - marginY - 0.25, w: 0.25, h: 0.25)
 
     /// A box that touches the canvas edge is flush, so it is square and has no border (a picture meeting the edge).
     static func isFlush(_ rect: UnitRect) -> Bool {

@@ -337,6 +337,16 @@ struct HomeView: View {
     /// R36.3: Record mode previews the Recording only.
     private var shownMode: PreviewMode { PreviewModeRules.mode(recordMode: mode == .record, remembered: previewMode) }
 
+    /// R61.5: the Record pieces in the current combination, back to front, for the arranger on the preview.
+    private var recordArrangeItems: [ArrangeItem] {
+        let combo = coordinator.recordCombo
+        let rects = coordinator.recordArrangement.rects(for: combo)
+        let order = coordinator.recordArrangement.drawOrder(combo)
+        return order.compactMap { piece in
+            rects[piece].map { ArrangeItem(id: piece.rawValue, title: piece.title, rect: $0, isOnTop: piece == order.last) }
+        }
+    }
+
     /// The Meeting tab's board: what Zoom gets (R57.3). The Recording tab has none: it shows the program's own picture (R62.1).
     private var meetingBoard: PreviewBoard { PreviewModeRules.meeting(modeInputs) }
 
@@ -474,6 +484,12 @@ struct HomeView: View {
                                                 note: CameraPictureRules.previewCardNote(cameraName: coordinator.firstStageCameraName), size: geo.size)
                             }
                             .transition(.opacity)
+                        }
+                        // R61.5: in Record mode the pieces are arranged right here, on the recording's own picture.
+                        if mode == .record {
+                            PreviewArranger(items: recordArrangeItems,
+                                            onChange: { id, rect in RecordPiece(rawValue: id).map { coordinator.setRecordPiece($0, rect: rect) } },
+                                            onCommit: { id, rect in RecordPiece(rawValue: id).map { coordinator.setRecordPiece($0, rect: rect) } })
                         }
                     }
                 } else {

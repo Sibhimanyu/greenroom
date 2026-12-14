@@ -305,7 +305,8 @@ struct DevicesCameraSection: View {
             setFollowSecond: { coordinator.setFollowMe($0, camera: pair.second) },
             look: CameraLookModel(background: $coordinator.cameraBackground, backgroundImage: $coordinator.cameraBackgroundImage,
                                   mirror: $coordinator.cameraMirror,
-                                  chooseImage: { coordinator.chooseCameraBackgroundImage() })) {
+                                  chooseImage: { coordinator.chooseCameraBackgroundImage() }),
+            greenScreenNotes: GreenScreenRules.noteLines(found: coordinator.greenScreenFound)) {
             FacingSwitchContent(dwell: settings.dwellSeconds, transition: settings.transition,
                                 reading: reading, note: switchingNote, liveDetail: { liveDetail })
         }

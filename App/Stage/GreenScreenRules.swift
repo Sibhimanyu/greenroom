@@ -19,6 +19,15 @@ import Foundation
 
 enum GreenScreenRules {
 
+    // MARK: The quiet note in Settings (R67.4)
+
+    /// The lines Settings > Devices shows under the camera's look: one per camera whose green screen is found
+    /// now (`found[slot]`), none when none is. With one camera slot the line is plain; with two it names the camera.
+    static func noteLines(found: [Bool]) -> [String] {
+        if found.count <= 1 { return found.first == true ? ["Green screen in use"] : [] }
+        return found.enumerated().filter { $0.element }.map { "Camera \($0.offset + 1): green screen in use" }
+    }
+
     // MARK: Numbers (R67.1)
 
     /// Found when at least this share of the background is screen green...

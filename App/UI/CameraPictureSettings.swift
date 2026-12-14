@@ -29,6 +29,8 @@ struct CameraPictureContent<Auto: View>: View {
     var setFollowFirst: (Bool) -> Void = { _ in }
     var setFollowSecond: (Bool) -> Void = { _ in }
     var look: CameraLookModel
+    /// R67.4: quiet lines under the look while a camera's green screen is found (`GreenScreenRules.noteLines`).
+    var greenScreenNotes: [String] = []
     @ViewBuilder var auto: () -> Auto
 
     var body: some View {
@@ -65,6 +67,9 @@ struct CameraPictureContent<Auto: View>: View {
             Text("Background").font(.callout.weight(.semibold))
             CameraBackgroundControl(mode: look.background.animatedCollapse(), image: look.backgroundImage, choose: look.chooseImage)
             Toggle(CameraLookRules.mirrorTitle, isOn: look.mirror).help(CameraLookRules.mirrorHelp)
+            ForEach(greenScreenNotes, id: \.self) { note in
+                Text(note).font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }

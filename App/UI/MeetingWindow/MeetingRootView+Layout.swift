@@ -110,7 +110,7 @@ extension MeetingRootView {
         if !isSpeakerMode { selfShareCard.isHidden = true }
         let shareArea = side?.share ?? MeetingWindowLayout.shareArea(stage: stage, clearRight: clearRight)
         layoutShareChip(in: shareArea)
-        emptyState.isHidden = !(roster.isEmpty || plan.everyoneHidden) || shareOnStage || selfCardShown
+        updateEmptyNote()
         emptyState.frame = MeetingWindowLayout.emptyNoteFrame(area: area, areaRight: areaRight)
 
         inspector.isHidden = selected == nil

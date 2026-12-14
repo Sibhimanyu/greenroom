@@ -2089,3 +2089,10 @@ Owner compared the Recording panel's "Everyone" (two people in 16:9 cells on pla
 ### R91. The Share cell wears no chat badge (owner, 2026-12-14)
 
 - R91.1. The bar's Share glyph no longer carries a chat-bubble badge when chat or reactions are on the recording (R30.6): beside the Chat button it read as a chat icon stuck on the share symbol. The cell's help and the Share menu's "Recording: Chat and reactions on the recording" line still say it. Untested on screen.
+### R89. The empty note shows only when nothing is drawn (owner, 2026-12-14)
+
+Alone in the meeting, sharing your screen with your camera on, the window drew "Your screen" and "You" side by side with "Waiting for others. They appear here as they join." showing over the edge between them. Its visibility was a hand-built boolean (`roster.isEmpty || everyoneHidden`, minus a share on stage and your share card) that did not know "Your screen" is a tile in the plan.
+
+- R89.1. `MeetingEmptyNote.text(_:)` (MeetingViewRules.swift, Foundation only) is the one decision: nil when the plan has any tile (the stage, large or rest, "Your screen" included), someone's share is on the stage or beside, or your share card is drawn; else the filter note when everyone is hidden, else the admit text when people wait, else "Waiting for others". The view only applies it (`MeetingRootView.updateEmptyNote`, from layout and `updateChromeText`).
+- R89.2. Unchanged: alone with only your own camera (the corner picture, no share) still shows "Waiting for others".
+- R89.3. Tests: `MeetingEmptyNoteTests` (in `MeetingViewRulesTests.swift`). Status: built 2026-12-14; untested live.

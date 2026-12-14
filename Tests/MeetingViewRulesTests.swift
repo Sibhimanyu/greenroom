@@ -420,3 +420,48 @@ final class MeetingSelfTileTests: XCTestCase {
         XCTAssertEqual(plan.rest, [7])
     }
 }
+
+// Spec: studio-recording R89
+/// The empty note is one decision from what the window actually draws.
+final class MeetingEmptyNoteTests: XCTestCase {
+    private func note(tiles: Int = 0, share: Bool = false, selfCard: Bool = false,
+                      hidden: Bool = false, waiting: Int = 0) -> String? {
+        MeetingEmptyNote.text(MeetingEmptyNote.Facts(tilesDrawn: tiles, shareDrawn: share, selfCardDrawn: selfCard,
+                                                     everyoneHidden: hidden, waiting: waiting))
+    }
+
+    func testAloneWithNothingDrawnWaitsForOthers() {
+        XCTAssertEqual(note(), "Waiting for others.\nThey appear here as they join.")
+    }
+
+    func testOwnShareTileIsATileSoTheNoteIsGone() {
+        // Alone, sharing your screen, camera on: "Your screen" is in the plan, the camera is the corner picture.
+        XCTAssertNil(note(tiles: 1))
+        XCTAssertNil(note(tiles: 2))
+    }
+
+    func testAShareOnStageOrBesideOrYourShareCardHidesIt() {
+        XCTAssertNil(note(share: true))
+        XCTAssertNil(note(selfCard: true))
+    }
+
+    func testEveryoneHiddenSaysTheFilterNote() {
+        XCTAssertEqual(note(hidden: true), MeetingTileFilter.emptyNote)
+        XCTAssertEqual(note(hidden: true, waiting: 2), MeetingTileFilter.emptyNote)
+        XCTAssertNil(note(tiles: 1, hidden: true))
+    }
+
+    func testWaitingPeopleAskForAnAdmitOnlyWhenNothingElseIsDrawn() {
+        XCTAssertEqual(note(waiting: 3), "3 waiting to be let in.\nOpen Participants to admit them.")
+        XCTAssertNil(note(tiles: 1, waiting: 3))
+        XCTAssertNil(note(share: true, waiting: 3))
+    }
+
+    func testFactsComeFromThePlan() {
+        let shown = MeetingTilePlan(mode: .speaker, stage: 5, large: [], rest: [6, 7], everyoneHidden: false)
+        XCTAssertEqual(MeetingEmptyNote.tilesDrawn(in: shown), 3)
+        let multi = MeetingTilePlan(mode: .multiSpeaker, stage: nil, large: [1, 2], rest: [3], everyoneHidden: false)
+        XCTAssertEqual(MeetingEmptyNote.tilesDrawn(in: multi), 3)
+        XCTAssertEqual(MeetingEmptyNote.tilesDrawn(in: .empty), 0)
+    }
+}

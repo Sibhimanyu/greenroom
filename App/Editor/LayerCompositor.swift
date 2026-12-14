@@ -52,6 +52,8 @@ final class LayerInstruction: NSObject, AVVideoCompositionInstructionProtocol {
         case layers(screen: CMPersistentTrackID, camera: CMPersistentTrackID, mask: CMPersistentTrackID?)
         /// A joined clip of the picture track.
         case clip(track: CMPersistentTrackID, segment: Int)
+        /// R64.3: the take composed with the program's own drawing from screen, Camera 1 and Camera 2 (`TakeComposer`).
+        case program(ids: TakeTrackIDs, composer: TakeFrameDrawing)
     }
 
     let timeRange: CMTimeRange
@@ -69,6 +71,8 @@ final class LayerInstruction: NSObject, AVVideoCompositionInstructionProtocol {
             requiredSourceTrackIDs = ([screen, camera] + (mask.map { [$0] } ?? [])).map { NSNumber(value: $0) }
         case .clip(let track, _):
             requiredSourceTrackIDs = [NSNumber(value: track)]
+        case .program(let ids, _):
+            requiredSourceTrackIDs = ids.all.map { NSNumber(value: $0) }
         }
         super.init()
     }
@@ -153,6 +157,8 @@ final class LayerVideoCompositor: NSObject, AVVideoCompositing {
                 picture = Self.layered(request, recipe: recipe, at: t, screen: screen, camera: camera, mask: mask)
             case .clip(let track, let segment):
                 picture = Self.clip(request, recipe: recipe, track: track, segment: segment)
+            case .program(let ids, let composer):
+                picture = Self.program(request, recipe: recipe, ids: ids, composer: composer)
             }
             let size = recipe.geometry.renderSize
             let finished = recipe.post?(picture, t) ?? picture
@@ -202,6 +208,21 @@ final class LayerVideoCompositor: NSObject, AVVideoCompositing {
         }
         recipe.noteRebuilt()
         return crop(composite, geometry: geometry)
+    }
+
+    /// R64.3: the take drawn by the program's own drawing from its layers at the take's time, scaled to the canvas, then the crop.
+    private static func program(_ request: AVAsynchronousVideoCompositionRequest, recipe: LayerRecipe,
+                                ids: TakeTrackIDs, composer: TakeFrameDrawing) -> CIImage {
+        let geometry = recipe.geometry
+        let t = recipe.map.recordingTime(atFinal: request.compositionTime.seconds) ?? 0
+        var picture = composer.drawFrame(from: request, ids: ids, at: t)
+        let program = TakeComposeRules.programSize
+        if abs(geometry.canvas.width - program.width) > 0.5 || abs(geometry.canvas.height - program.height) > 0.5 {
+            picture = picture.transformed(by: CGAffineTransform(scaleX: geometry.canvas.width / program.width,
+                                                                y: geometry.canvas.height / program.height))
+        }
+        recipe.noteRebuilt()
+        return crop(picture, geometry: geometry)
     }
 
     /// A joined clip: scaled to fit the first clip's canvas, then the crop; the same geometry the

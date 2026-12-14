@@ -38,6 +38,9 @@ struct ExportRecipe {
     var layers: LayerSource?
     /// The per-layer edits over the recorded scenes (Spec: editor-layers R11); `.none` with no edits.
     var layerOverrides = LayerOverrides.none
+    /// R64.3: the take composed from its layers with the program's own drawing, and the arrangement laid over its layout.
+    var program: TakeComposeSource?
+    var arrangement = TakeArrangement()
 
     /// A crop, or any clip after the first, needs a transform composition.
     var needsTransformComposition: Bool {
@@ -80,7 +83,7 @@ enum VideoExporter {
         let needsTransformComposition = recipe.needsTransformComposition
         // R63.6: the take's chat and reactions are drawn in (minus what was removed) where the picture is the take's own. Not with a
         // crop or a joined clip: the overlay's place on the picture would not hold there.
-        let overlayStep: (@Sendable (CIImage, Double) -> CIImage)? = needsTransformComposition ? nil
+        let overlayStep: (@Sendable (CIImage, Double) -> CIImage)? = needsTransformComposition || recipe.program != nil ? nil
             : recipe.segmentURLs.first.flatMap(OverlayBurnIn.forTake)?.exportStep(pieces: recipe.pieces, speed: recipe.speedRanges)
 
         // Edit from layers: ONE pass. The custom compositor rebuilds the take, applies the crop and then the
@@ -92,6 +95,20 @@ enum VideoExporter {
                 overrides: recipe.layerOverrides)
             else { throw ExportError.nothingToExport }
             try await FastExportEngine.render(asset: composition, videoComposition: layered, audioMix: audioMix,
+                                              audioPitch: audioPitch, to: outputURL, fileType: fileType, hevc: hevc,
+                                              maxHeight: maxHeight, onProgress: onProgress)
+            onProgress(1.0)
+            return
+        }
+
+        // R64.3: the take drawn by the program's own drawing from its layers, the chat and reactions included; ONE pass.
+        if built.programTracks != nil {
+            guard let drawn = EditComposition.programVideoComposition(
+                for: built, composer: TakeComposer(source: built.programTracks!.source, arrangement: recipe.arrangement),
+                crop: recipe.cropRectNormalized,
+                post: effects.map { EffectsRenderer.postStep(effects: $0, size: videoComposition.renderSize) })
+            else { throw ExportError.nothingToExport }
+            try await FastExportEngine.render(asset: composition, videoComposition: drawn, audioMix: audioMix,
                                               audioPitch: audioPitch, to: outputURL, fileType: fileType, hevc: hevc,
                                               maxHeight: maxHeight, onProgress: onProgress)
             onProgress(1.0)
@@ -209,7 +226,7 @@ enum VideoExporter {
         -> (EditComposition.Built, AVMutableVideoComposition) {
         let built = try await EditComposition.build(urls: recipe.segmentURLs, pieces: recipe.pieces,
                                                     speed: recipe.speedRanges, voices: recipe.voiceURLs,
-                                                    layers: recipe.layers)
+                                                    layers: recipe.layers, program: recipe.program)
         guard let videoComposition = EditComposition.videoComposition(for: built,
                                                                       crop: recipe.cropRectNormalized)
         else { throw ExportError.nothingToExport }

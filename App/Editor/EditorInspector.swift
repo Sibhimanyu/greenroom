@@ -386,6 +386,7 @@ private struct ThisVideoSections: View {
         if showsPicture {
             InspectorSection(title: "Picture") {
                 EditorLayersSection(layers: vm.layers)
+                EditorTakeComposeSection(compose: vm.takeCompose)
                 if InspectorRules.showsRecordedInput(hasEvents: vm.hasRecordedEvents) {
                     VStack(alignment: .leading, spacing: 6) {
                         Toggle("Click ripples", isOn: $vm.showClickRipples)

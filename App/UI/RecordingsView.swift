@@ -164,6 +164,8 @@ struct RecordingsView: View {
     @State private var timelineEdits = TimelineEdits()
     /// R63.6: the take's layout and overlay timeline; nil for a take from before (its chat and reactions are in the picture).
     @State private var takeLayout: ProgramLayoutTimeline?
+    /// R64.3: the player is composing the take from its layers (an edit exists), so the chat and reactions are drawn by it, not over it.
+    @State private var watchComposed = false
     @State private var timelineFilter = SessionTimelineMemory.filter
     @State private var search = ""
     /// What the sidebar shows. Persisted, because a teacher who marks
@@ -837,7 +839,7 @@ struct RecordingsView: View {
     @ViewBuilder private func stage(for session: Session) -> some View {
         if selection != nil {
             if let player {
-                PlayerView(player: player, overlay: overlayBurn)
+                PlayerView(player: player, overlay: watchComposed ? nil : overlayBurn)
             } else {
                 ProgressView().controlSize(.small)
             }
@@ -1206,6 +1208,19 @@ struct RecordingsView: View {
                 .sink { size in stageAspect = SessionDetailRules.aspect(of: size) })
         }
         playerWatchers = watchers
+        // R64.3: an edit exists (a camera moved in Edit mode): watch the take composed from its layers.
+        if TakeArrangementStore.exists(for: recording.url) {
+            let url = recording.url
+            Task {
+                guard let composed = await TakeComposedPlayback.item(for: url), player === item else { return }
+                let at = item.currentTime()
+                let wasPlaying = item.timeControlStatus != .paused
+                item.replaceCurrentItem(with: composed)
+                await item.seek(to: at, toleranceBefore: .zero, toleranceAfter: .zero)
+                if wasPlaying { item.play() }
+                watchComposed = true
+            }
+        }
         // Loaded, not played. Opening a class to read its transcript or copy
         // its link started the recording with sound, on a Mac that is often
         // in a staffroom.
@@ -1227,6 +1242,7 @@ struct RecordingsView: View {
         timeObserver = nil
         player?.pause()
         player = nil
+        watchComposed = false
         playerWatchers = []
         isPlaying = false
     }

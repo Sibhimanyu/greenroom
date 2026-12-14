@@ -366,12 +366,14 @@ targets:
       - path: App/Editor/SaveSheetRules.swift
       - path: App/Editor/ExportScaler.swift
       - path: App/Editor/LayerRecomposeRules.swift
+      - path: App/Editor/TakeComposeRules.swift
       - path: App/Editor/LayerEdits.swift
       - path: App/Editor/LayerEditUIRules.swift
       - path: App/Editor/ViewerDirectRules.swift
       - path: App/Editor/TakeJoinRules.swift
       - path: App/Editor/LayerFrameRebuilder.swift
       - path: App/Editor/LayerCompositor.swift
+      - path: App/Editor/TakeComposeSource.swift
       - path: App/Stage/CameraEffects.swift
       - path: App/UI/PreviewFrameRules.swift
       - path: App/UI/HomePreviewRules.swift

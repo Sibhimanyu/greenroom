@@ -150,4 +150,17 @@ final class ProgramLayoutTimelineTests: XCTestCase {
         XCTAssertFalse(OverlayPlaybackRules.canRemove(burnedIn: true))
         XCTAssertTrue(OverlayPlaybackRules.canRemove(burnedIn: false))
     }
+
+    // Spec: studio-recording R64.3 (the look and backdrop are additive: an earlier file has none)
+    func testSnapshotLookFieldsAreAdditive() throws {
+        var s = snap()
+        s.look = "Blur"; s.lookImage = "forest"; s.backgroundKind = "colour"; s.backgroundColour = "ink"
+        let back = try JSONDecoder().decode(ProgramLayoutSnapshot.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(back, s)
+        var old = try JSONSerialization.jsonObject(with: JSONEncoder().encode(snap())) as! [String: Any]
+        for key in ["look", "lookImage", "backgroundKind", "backgroundColour"] { old[key] = nil }
+        let decoded = try JSONDecoder().decode(ProgramLayoutSnapshot.self, from: JSONSerialization.data(withJSONObject: old))
+        XCTAssertNil(decoded.look)
+        XCTAssertNil(decoded.backgroundKind)
+    }
 }

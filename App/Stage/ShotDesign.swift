@@ -246,6 +246,9 @@ enum ShotBuiltIns {
 
     private static let full = UnitRect(x: 0, y: 0, w: 1, h: 1)
 
+    /// R85: Side by side is two 16:9 boxes centred on the Ink (was two full-height halves, which blurred a 16:9 camera).
+    private static let pair = ShotStandard.row(count: 2)
+
     static let all: [ShotDesign] = [
         ShotDesign(id: activeSpeakerID, name: "Active speaker",
                    boxes: [ShotBox(id: "activeSpeaker-1", role: .activeSpeaker, rect: full)], locked: true),
@@ -259,8 +262,8 @@ enum ShotBuiltIns {
                                    rect: ShotStandard.cornerCamera,
                                    radius: ShotStandard.radius, border: true, nameChip: true)], locked: true),
         ShotDesign(id: sideBySideID, name: "Side by side",
-                   boxes: [ShotBox(id: "sideBySide-1", role: .activeSpeaker, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 1), nameChip: true),
-                           ShotBox(id: "sideBySide-2", role: .secondSpeaker, rect: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1), nameChip: true)],
+                   boxes: [ShotBox(id: "sideBySide-1", role: .activeSpeaker, rect: pair[0], radius: ShotStandard.radius, border: true, nameChip: true),
+                           ShotBox(id: "sideBySide-2", role: .secondSpeaker, rect: pair[1], radius: ShotStandard.radius, border: true, nameChip: true)],
                    locked: true),
     ]
 

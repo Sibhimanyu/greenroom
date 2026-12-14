@@ -150,9 +150,12 @@ final class DirectorRulesTests: XCTestCase {
         let cells = DirectorRules.layout(for: .sideBySide(1, 2), sources: .init(people: [1, 2]))
         XCTAssertEqual(cells.count, 2)
         XCTAssertEqual(cells[0].source, .person(1))
-        XCTAssertEqual(cells[0].rect, CGRect(x: 0, y: 0, width: 960, height: 1080))
+        // R85 (intended change: was two full-height halves): two 16:9 cells centred, like the Everyone grid.
+        let pair = ShotStandard.row(count: 2).map { CGRect(x: $0.x * 1920, y: $0.y * 1080, width: $0.w * 1920, height: $0.h * 1080) }
+        near(cells[0].rect, pair[0])
         XCTAssertEqual(cells[1].source, .person(2))
-        XCTAssertEqual(cells[1].rect, CGRect(x: 960, y: 0, width: 960, height: 1080))
+        near(cells[1].rect, pair[1])
+        XCTAssertEqual(cells[0].rect.width / cells[0].rect.height, 16.0 / 9.0, accuracy: 1e-6)
     }
 
     private func near(_ a: CGRect, _ b: CGRect, file: StaticString = #filePath, line: UInt = #line) {

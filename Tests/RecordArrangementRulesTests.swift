@@ -36,8 +36,9 @@ final class RecordArrangementRulesTests: XCTestCase {
     func testStartingArrangements() {
         let m = ShotStandard.margin, g = ShotStandard.gap
         XCTAssertEqual(RecordArrangementRules.defaults(one), [.camera1: full])
-        XCTAssertEqual(RecordArrangementRules.defaults(two), [.camera1: UnitRect(x: 0, y: 0, w: 0.5, h: 1),
-                                                              .camera2: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1)])
+        // R85 (intended change: was two full-height halves 0.5 x 1): two 16:9 boxes side by side, centred.
+        let pair = ShotStandard.row(count: 2)
+        XCTAssertEqual(RecordArrangementRules.defaults(two), [.camera1: pair[0], .camera2: pair[1]])
         XCTAssertEqual(RecordArrangementRules.defaults(screenOne), [.screen: full, .camera1: ShotStandard.cornerCamera])
         let d = RecordArrangementRules.defaults(screenTwo)
         XCTAssertEqual(d[.screen], full)

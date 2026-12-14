@@ -48,16 +48,14 @@ enum RecordLayoutRules {
             return [
                 Preset(id: "full", title: "Full frame", short: "Full frame", rects: start),
                 Preset(id: "framed", title: "Framed", short: "Framed",
-                       rects: [.camera1: UnitRect(x: m, y: mY, w: inner, h: 1 - 2 * mY)]),
+                       rects: [.camera1: ShotStandard.row(count: 1)[0]]),   // R85: 16:9 inside the margins, centred
             ]
         case (false, true):
-            let w = (inner - gap) / 2
             return [
                 Preset(id: "sideBySide", title: "Side by side", short: "Side by side", rects: start, cameraOnTop: nil),
                 Preset(id: "inset", title: "Picture in picture", short: "Inset",
                        rects: [.camera1: whole, .camera2: ShotStandard.cornerCamera], cameraOnTop: .camera2),
-                Preset(id: "framedPair", title: "Framed pair", short: "Framed pair",
-                       rects: [.camera1: centred(x: m, w: w), .camera2: centred(x: m + w + gap, w: w)]),
+                // R85: "Framed pair" is gone: the starting side by side is now exactly that (16:9 boxes, centred).
             ]
         case (true, false):
             let usable = inner - gap

@@ -2054,3 +2054,13 @@ Before: built-in scenes went on air as named-case `Shot`s (`.myStage`, `.activeS
 
 
 - R61.10. **Reset link** (owner, 2026-12-14): under the Recording preview, while the scene being arranged is a built-in that was edited (a drag on the preview can do that quietly), a calm "Reset <scene>" link puts it back (one undo step). Not shown for the owner's own scenes.
+
+### R85. Camera boxes keep the camera's own 16:9 shape (owner, 2026-12-14; refines R71)
+
+Owner compared the Recording panel's "Everyone" (two people in 16:9 cells on plain Ink) with Home's Recording preview, two cameras Side by side (each camera in a full-height half, 8:9: the 16:9 camera fit over a heavy blur band). "Here you have plain bg but here blur bg, we have to uniformize it." Chosen: boxes keep the camera's 16:9, centred on plain Ink; blur only when a picture truly has another shape (a phone held upright).
+
+- R85.1. `ShotStandard.row(count:in:gap:)` is the one helper: the largest `count` boxes side by side in an area (default `ShotStandard.safeArea`, the margins), each 16:9 (unit w == unit h on the 16:9 canvas), a standard gap apart, the group centred both ways.
+- R85.2. Every built-in, preset and starting box that holds a camera or person is 16:9: `RecordArrangementRules.defaults` (two cameras: `row(2)`, old: halves 0.5 x 1), `RecordLayoutRules` (one camera Framed: `row(1)`; "Framed pair" removed, it is now the starting Side by side; the screen presets were already 16:9), `CameraArrangement.sideBySide` (what Zoom gets with Two cameras: `row(2)`, both boxes framed like R71.2), `ShotBuiltIns` Side by side (`row(2)`). Full-canvas boxes were already 16:9. Screen slots stay 16:9 too (a 16:10 screen fits with a hair of blur, R61.9).
+- R85.3. Saved arrangements are the owner's and are not rewritten, except a saved place equal to the old starting halves (`RecordArrangementRules.legacyDefaults`), which `RecordArrangement.rects(for:)` reads as the new starting place. A saved copy of the old built-in Side by side scene or old Framed preset is left as saved (it shows as Custom).
+- R85.4. Tests: `SixteenByNineBoxesTests` (in `ShotStandardTests.swift`), plus the pinned rects in `RecordArrangementRulesTests`, `CameraPictureRulesTests` and `RecordLayoutRulesTests` updated (intended change).
+- Status: built 2026-12-14, check.sh result in the commit; untested live (the Home preview, the Zoom picture and a take with two cameras).

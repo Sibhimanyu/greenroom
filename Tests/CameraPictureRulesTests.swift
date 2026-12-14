@@ -58,7 +58,10 @@ final class CameraPictureRulesTests: XCTestCase {
 
     func testArrangementGeometry() {
         let side = CameraArrangement.sideBySide.rects
-        XCTAssertEqual(side.first.w + side.second.w, 1, accuracy: 0.0001)
+        // R85 (intended change: was two halves 0.5 x 1): two 16:9 boxes, centred, a standard gap apart.
+        XCTAssertEqual(side.first.w, side.first.h, accuracy: 1e-9)
+        XCTAssertEqual(side.second.x - side.first.maxX, ShotStandard.gap, accuracy: 1e-9)
+        XCTAssertTrue(CameraArrangement.sideBySide.firstIsFramed)
         let corner = CameraArrangement.corner.rects
         XCTAssertEqual(corner.first.w, 1)
         XCTAssertLessThan(corner.second.x + corner.second.w, 1)

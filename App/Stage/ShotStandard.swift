@@ -40,6 +40,22 @@ enum ShotStandard {
         return UnitRect(x: left ? margin : 1 - margin - f, y: top ? marginY : 1 - marginY - f, w: f, h: f)
     }
 
+    /// R85: the area a box may use: inside the standard margins (the same pixels on every side).
+    static var safeArea: UnitRect { UnitRect(x: margin, y: marginY, w: 1 - 2 * margin, h: 1 - 2 * marginY) }
+
+    /// R85 (owner, 2026-12-14: "plain bg here, blur bg there, uniformize it"): the largest `count` camera boxes side by side
+    /// in `area`, each 16:9 (equal fractions of the 16:9 canvas), `gap` apart, the group centred in the area both ways. A
+    /// 16:9 camera fills its box, so no blur; the Ink shows around, like the Everyone grid. `area` defaults to the safe area.
+    static func row(count: Int, in area: UnitRect? = nil, gap: Double = ShotStandard.gap) -> [UnitRect] {
+        guard count > 0 else { return [] }
+        let a = area ?? safeArea
+        let n = Double(count)
+        let side = max(0, min((a.w - gap * (n - 1)) / n, a.h))
+        let total = side * n + gap * (n - 1)
+        let x0 = a.x + (a.w - total) / 2, y = a.y + (a.h - side) / 2
+        return (0..<count).map { UnitRect(x: x0 + Double($0) * (side + gap), y: y, w: side, h: side) }
+    }
+
     /// A box that touches the canvas edge is flush, so it is square and has no border (a picture meeting the edge).
     static func isFlush(_ rect: UnitRect) -> Bool {
         let e = 0.002

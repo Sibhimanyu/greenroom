@@ -26,15 +26,20 @@ enum CameraArrangement: String, CaseIterable, Equatable, Identifiable {
     var rects: (first: UnitRect, second: UnitRect) {
         switch self {
         case .sideBySide:
-            return (UnitRect(x: 0, y: 0, w: 0.5, h: 1), UnitRect(x: 0.5, y: 0, w: 0.5, h: 1))
+            // R85: two 16:9 boxes centred on the Ink, like the Record default and the Everyone grid.
+            let two = ShotStandard.row(count: 2)
+            return (two[0], two[1])
         case .corner:
             // R71: the one corner camera place (`ShotStandard.cornerCamera`).
             return (UnitRect(x: 0, y: 0, w: 1, h: 1), ShotStandard.cornerCamera)
         }
     }
 
-    /// The small camera in a corner gets the standard rounded, thinly framed look; side by side is flush.
+    /// The small camera in a corner gets the standard rounded, thinly framed look.
     var secondIsFramed: Bool { self == .corner }
+
+    /// R85: side by side the boxes sit inside the canvas, so both are framed (R71.2); in the corner the first fills the canvas.
+    var firstIsFramed: Bool { self == .sideBySide }
 }
 
 enum CameraPictureRules {

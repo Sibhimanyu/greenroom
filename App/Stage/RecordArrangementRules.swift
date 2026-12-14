@@ -71,8 +71,12 @@ struct RecordArrangement: Codable, Equatable {
     /// canvas, never under `ShotBox.minimum`).
     func rects(for combo: RecordCombo) -> [RecordPiece: UnitRect] {
         var out = RecordArrangementRules.defaults(combo)
+        let legacy = RecordArrangementRules.legacyDefaults(combo)
         for piece in combo.pieces {
-            if let rect = saved[combo.key]?[piece.rawValue] { out[piece] = Self.clamp(rect) }
+            guard let rect = saved[combo.key]?[piece.rawValue] else { continue }
+            // R85: a place saved equal to an OLD starting place is the new starting place (a saved copy of the old default).
+            if let old = legacy[piece], rect.isClose(to: old, tolerance: 1e-6) { continue }
+            out[piece] = Self.clamp(rect)
         }
         return out
     }
@@ -138,7 +142,9 @@ enum RecordArrangementRules {
         case (false, false):
             return [.camera1: whole]
         case (false, true):
-            return [.camera1: UnitRect(x: 0, y: 0, w: 0.5, h: 1), .camera2: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1)]
+            // R85: two 16:9 boxes side by side, the group centred on the Ink (was two full-height halves, 8:9, which blurred).
+            let two = ShotStandard.row(count: 2)
+            return [.camera1: two[0], .camera2: two[1]]
         case (true, false):
             return [.screen: whole, .camera1: ShotStandard.cornerCamera]
         case (true, true):
@@ -148,6 +154,13 @@ enum RecordArrangementRules {
             let first = UnitRect(x: corner.x - ShotStandard.gap - corner.w, y: corner.y, w: corner.w, h: corner.h)
             return [.screen: whole, .camera1: first, .camera2: corner]
         }
+    }
+
+    /// R85: the starting places before the 16:9 change (two full-height halves). Saved places equal to these count as the new
+    /// starting places, so existing users get the new look; anything else they saved is theirs.
+    static func legacyDefaults(_ combo: RecordCombo) -> [RecordPiece: UnitRect] {
+        guard !combo.screen, combo.twoCameras else { return [:] }
+        return [.camera1: UnitRect(x: 0, y: 0, w: 0.5, h: 1), .camera2: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1)]
     }
 
     /// R61.5, R60.4: the camera sits over the screen (so the camera shape applies): it does not fill the frame and overlaps

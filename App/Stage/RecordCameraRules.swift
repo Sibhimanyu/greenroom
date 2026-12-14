@@ -6,7 +6,7 @@
 //  number selected is the number of sources (none: camera off; one; two, the most Record mode lays out), and the
 //  Recording tile picks the layout for that number (R77). A tap becomes the same `CameraModeRules.Change` the Meeting
 //  mode's pop-out writes (Two cameras, auto-switch off), so one coordinator path applies it. The look (background,
-//  mirror) is one saved setting for the camera picture, so each selected row opens the same controls.
+//  is one saved setting for the camera picture (Record mode shows no Mirror, R81.4), so each selected row opens the same controls.
 //  Foundation only (with CameraModeRules); the tests compile this file as it is.
 //
 import Foundation

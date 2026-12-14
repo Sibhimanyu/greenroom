@@ -4,7 +4,7 @@
 //  Record mode's Camera pop-out (studio-recording R81): a plain list of camera sources, each on or off. Selecting a
 //  second one makes the recording two cameras (the Recording tile then offers layouts for two, R77); none selected is
 //  the camera off; a third is not taken and one calm line says so. A selected row has a small "Look" button that opens
-//  that camera's look controls (background, mirror), collapsed until asked. The look is one saved setting for the camera
+//  that camera's look controls (background; no mirror: a recording is never mirrored), collapsed until asked. The look is one saved setting for the camera
 //  picture, not one per camera, so the controls are the same wherever they open and a note says so with two cameras.
 //  Meeting mode keeps `HomeCameraPanel`. Pure rules: `RecordCameraRules`.
 //
@@ -76,7 +76,7 @@ struct HomeRecordCameraPanel: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .help("Look: background and mirror")
+                    .help("Look: background")
                     .accessibilityLabel("Look for \(source.name)")
                     .accessibilityValue(open ? "Shown" : "Hidden")
                 }
@@ -84,9 +84,7 @@ struct HomeRecordCameraPanel: View {
             Collapsible(hidden: !open) {
                 VStack(alignment: .leading, spacing: 8) {
                     HomeCameraBackgroundSection(look: lookModel, sessionMode: .record, mode: .one)
-                    HomeTileToggleRow(title: HomeCameraLookRules.mirrorTitle,
-                                      isOn: Binding(get: { coordinator.cameraMirror }, set: { coordinator.cameraMirror = $0 }),
-                                      help: HomeCameraLookRules.mirrorHelp)
+                    // R81.4 (owner, 2026-12-14): no Mirror here. It flips only your own view in a meeting; a recording is never mirrored.
                     if let note = RecordCameraRules.lookNote(selectedCount: count) {
                         Text(note).font(.system(size: 11)).foregroundStyle(.secondary)
                     }

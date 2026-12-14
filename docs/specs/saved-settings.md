@@ -172,7 +172,7 @@ Removed: `analyticsEnabled` (usage analytics were taken out of Greenroom). An ol
 
 | Phase | Delivers | Status |
 | --- | --- | --- |
-| Q1 | This section; golden catalog, UserDefaults and settings-file fixtures; tests R7 against today's code | in progress |
-| Q2 | File roles on the declarations; catalog and bridge derived; hand mirrors deleted (R8) | open |
-| Q3 | `BoundSetting`; coordinator properties moved in batches (R9) | open |
-| Q4 | The count test replaced (R8.5); codemaps | open |
+| Q1 | This section; golden catalog, UserDefaults and settings-file fixtures; tests R7 against today's code | built |
+| Q2 | File roles on the declarations; catalog and bridge derived; hand mirrors deleted (R8) | built |
+| Q3 | `BoundSetting`; 35 coordinator properties moved (R9). Left by hand: `youtubeUsesOwnApp`, `speakerTileShortcutEnabled`, `cameraArrangement`, `followMeCameras`, `shotLibrary`, the overlay settings | built |
+| Q4 | The count test replaced (R8.5); codemaps | built |

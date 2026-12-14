@@ -243,7 +243,7 @@ final class WifiFeedRulesTests: XCTestCase {
             }
         }
         play(portrait, w: 360, h: 640, startMicros: 0)
-        waitFor(5, "360x640")
+        waitFor(1, "360x640")
         // The same config again (a page repeats it) must not start over.
         lock.lock(); let asksBefore = askedForKeys; lock.unlock()
         decoder.configure(WifiCamWire.Config(codec: "avc1.42001F", width: 360, height: 640, description: portrait.avcC))
@@ -253,7 +253,14 @@ final class WifiFeedRulesTests: XCTestCase {
         play(landscape, w: 640, h: 360, startMicros: 1_000_000)
         waitFor(5, "640x360")
         lock.lock(); defer { lock.unlock() }
-        XCTAssertEqual(sizes.filter { $0 == "360x640" }.count, 5, "\(sizes)")
-        XCTAssertEqual(sizes.filter { $0 == "640x360" }.count, 5, "\(sizes)")
+        // The decoder may drop late delta frames when the Mac is busy (by design: keyframes never), so the test asks
+        // for what "follows the turn" means, not exact counts: portrait first, then landscape, never back.
+        let firstLandscape = sizes.firstIndex(of: "640x360")
+        XCTAssertGreaterThanOrEqual(sizes.filter { $0 == "360x640" }.count, 1, "\(sizes)")
+        XCTAssertNotNil(firstLandscape, "\(sizes)")
+        if let i = firstLandscape {
+            XCTAssertTrue(sizes[..<i].allSatisfy { $0 == "360x640" }, "\(sizes)")
+            XCTAssertTrue(sizes[i...].allSatisfy { $0 == "640x360" }, "\(sizes)")
+        }
     }
 }

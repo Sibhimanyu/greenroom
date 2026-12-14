@@ -89,6 +89,8 @@ struct PreviewBoardView: View {
 
     @ViewBuilder private func tileView(_ tile: PreviewTile, board: CGSize) -> some View {
         let w = tile.rect.width * board.width, h = tile.rect.height * board.height
+        let look = PictureLookRules.boxLook(rect: UnitRect(x: tile.rect.minX, y: tile.rect.minY, w: tile.rect.width, h: tile.rect.height),
+                                            canvas: board)
         ZStack(alignment: .bottomLeading) {
             face(tile, size: CGSize(width: w, height: h))
             if let label = tile.label {
@@ -101,7 +103,14 @@ struct PreviewBoardView: View {
             }
         }
         .frame(width: w, height: h)
-        .clipShape(RoundedRectangle(cornerRadius: tile.rect.width < 0.5 ? 5 : 3, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: look.radius, style: .continuous))
+        .overlay {
+            // R71: the border of a box inside the canvas; none on a flush box.
+            if look.borderWidth > 0 {
+                RoundedRectangle(cornerRadius: look.radius, style: .continuous)
+                    .strokeBorder(.white.opacity(PictureLook.borderWhite), lineWidth: look.borderWidth)
+            }
+        }
         .offset(x: tile.rect.minX * board.width, y: tile.rect.minY * board.height)
     }
 
@@ -112,60 +121,61 @@ struct PreviewBoardView: View {
         case .picture:
             let image = tile.role == .screen ? screen : (tile.role == .camera ? camera : nil)
             if let image {
-                // R55: a picture of about the box's shape fills it; otherwise the whole picture sits over its own blur,
-                // never over plain bars (as `ShotDrawing` does for the recording).
-                if tile.role == .camera,
-                   PictureFitRules.way(source: image.size, box: size, wantsFill: true) != .fit {
-                    cameraPicture(image, size: size)
-                } else {
-                    ZStack {
-                        Self.ink
-                        Image(nsImage: image).resizable().scaledToFit()
-                    }
-                }
+                // R71: the one look. A picture of about the box's shape fills it; otherwise the whole picture sits over a
+                // blurred, darkened copy of itself (camera and screen alike), never over plain bars.
+                LookPicturePreview(image: image, size: size,
+                                   way: PictureLookRules.way(tile.role == .screen ? .screen : .camera, source: image.size, box: size))
             } else {
-                // Not here yet: the plain plate, never a flash of black.
+                // Not here yet: the flat Ink card, never a flash of black.
                 PreviewCardFace(title: nil, note: nil, size: size)
             }
         }
     }
 }
 
-extension PreviewBoardView {
-    @ViewBuilder fileprivate func cameraPicture(_ image: NSImage, size: CGSize) -> some View {
-        switch PictureFitRules.way(source: image.size, box: size, wantsFill: true) {
+/// A picture in a box by the one look (`PictureLook`): fill, or fit over its own blurred, darkened, desaturated copy.
+struct LookPicturePreview: View {
+    let image: NSImage
+    let size: CGSize
+    let way: PictureFitRules.Way
+
+    var body: some View {
+        switch way {
         case .fill:
             Image(nsImage: image).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped()
         default:
             ZStack {
+                PreviewBoardView.ink
                 Image(nsImage: image).resizable().scaledToFill().frame(width: size.width, height: size.height)
-                    .blur(radius: 18).clipped()
-                Image(nsImage: image).resizable().scaledToFit()
+                    .blur(radius: PictureLook.blurRadius(box: size))
+                    .brightness(PictureLook.blurBrightness)
+                    .saturation(PictureLook.blurSaturation)
+                    .clipped()
+                Image(nsImage: image).resizable().scaledToFit().frame(width: size.width, height: size.height)
             }
+            .frame(width: size.width, height: size.height).clipped()
         }
     }
 }
 
-/// A dark plate with a name, from the DESIGN.md neutrals (the same look as `ShotDrawing`'s name cards).
+/// The card for a box with no picture (R71): flat Ink to the box's own edges, the name in white semibold, no inset plate.
 struct PreviewCardFace: View {
     let title: String?
     let note: String?
     let size: CGSize
 
     var body: some View {
+        let font = PictureLook.cardFontSize(box: size)
         ZStack {
             PreviewBoardView.ink
-            RoundedRectangle(cornerRadius: min(size.width, size.height) * 0.04, style: .continuous)
-                .fill(.white.opacity(0.08))
-                .padding(min(size.width, size.height) * 0.04)
             if let title {
                 VStack(spacing: 3) {
                     Text(title)
-                        .font(.system(size: min(max(11, size.height * 0.09), 20), weight: .semibold))
+                        .font(.system(size: font, weight: .semibold))
                         .foregroundStyle(.white)
                     if let note {
                         Text(note)
-                            .font(.system(size: min(max(9.5, size.height * 0.055), 12)))
+                            .font(.system(size: max(8, font * 0.6)))
                             .foregroundStyle(.white.opacity(0.7))
                             .multilineTextAlignment(.center)
                     }

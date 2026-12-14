@@ -330,20 +330,27 @@ struct ShotEditorView: View {
 
 // MARK: Thumbnail
 
-/// A card's picture of a shot: the canvas colour with each box as a rounded rectangle, in neutral tokens.
+/// A card's picture of a shot: the Ink canvas with each box as a rectangle of its real look (R71), in neutral tokens.
 struct ShotThumbnail: View {
     let design: ShotDesign
 
     var body: some View {
         GeometryReader { geo in
-            let c = design.background.colour.rgb
+            let c = PictureLook.backdrop
             ZStack(alignment: .topLeading) {
                 Color(.sRGB, red: c.red, green: c.green, blue: c.blue)
                 ForEach(design.boxes) { box in
                     let r = box.clamped.rect
-                    RoundedRectangle(cornerRadius: CGFloat(box.radius) * min(r.w, r.h) * min(geo.size.width, geo.size.height) / 2 + 1, style: .continuous)
+                    // R71: the real look of the box at the thumbnail's size.
+                    let look = PictureLookRules.boxLook(rect: r, canvas: geo.size, overlay: box.role.isOverlay)
+                    RoundedRectangle(cornerRadius: look.radius, style: .continuous)
                         .fill(.white.opacity(box.role.isOverlay ? 0.22 : 0.4))
-                        .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(.white.opacity(box.border ? 0.9 : 0.25), lineWidth: 0.75))
+                        .overlay {
+                            if look.borderWidth > 0 {
+                                RoundedRectangle(cornerRadius: look.radius, style: .continuous)
+                                    .strokeBorder(.white.opacity(PictureLook.borderWhite), lineWidth: look.borderWidth)
+                            }
+                        }
                         .frame(width: r.w * geo.size.width, height: r.h * geo.size.height)
                         .offset(x: r.x * geo.size.width, y: r.y * geo.size.height)
                 }

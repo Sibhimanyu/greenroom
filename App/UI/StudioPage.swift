@@ -263,12 +263,15 @@ struct SceneSchematic: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.10))
+                RoundedRectangle(cornerRadius: 4)
+                    .fill(Color(.sRGB, red: PictureLook.backdrop.red, green: PictureLook.backdrop.green, blue: PictureLook.backdrop.blue))
                 ForEach(design.boxes) { box in
                     let r = box.clamped.rect
                     let frame = CGRect(x: r.x * geo.size.width, y: r.y * geo.size.height,
-                                       width: r.w * geo.size.width, height: r.h * geo.size.height).insetBy(dx: 1, dy: 1)
-                    piece(box.role, size: frame.size, shape: shape(of: box))
+                                       width: r.w * geo.size.width, height: r.h * geo.size.height)
+                    // R71: radius from the box's own size, border from the card's height; flush boxes square.
+                    let look = PictureLookRules.boxLook(rect: r, canvas: geo.size, overlay: box.role.isOverlay)
+                    piece(box.role, size: frame.size, shape: shape(of: box), look: look)
                         .frame(width: max(frame.width, 0), height: max(frame.height, 0))
                         .position(x: frame.midX, y: frame.midY)
                 }
@@ -276,6 +279,17 @@ struct SceneSchematic: View {
         }
         .aspectRatio(16.0 / 9.0, contentMode: .fit)
         .accessibilityHidden(true)
+    }
+
+    /// A flat piece with the one look's rounding and border.
+    private func plate(_ fill: Color, _ look: PictureLookRules.BoxLook) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: look.radius, style: .continuous).fill(fill)
+            if look.borderWidth > 0 {
+                RoundedRectangle(cornerRadius: look.radius, style: .continuous)
+                    .strokeBorder(.white.opacity(PictureLook.borderWhite), lineWidth: look.borderWidth)
+            }
+        }
     }
 
     private enum Tone { case mine, meeting, window }
@@ -301,7 +315,7 @@ struct SceneSchematic: View {
         }
     }
 
-    @ViewBuilder private func piece(_ role: ShotRole, size: CGSize, shape: RecordingCameraShape = .rounded) -> some View {
+    @ViewBuilder private func piece(_ role: ShotRole, size: CGSize, shape: RecordingCameraShape = .rounded, look: PictureLookRules.BoxLook) -> some View {
         let side = min(size.width, size.height)
         let tone = Self.tone(role)
         ZStack {
@@ -314,14 +328,11 @@ struct SceneSchematic: View {
                 Image(systemName: "person.fill").resizable().scaledToFit().frame(width: side * 0.8, height: side * 0.8)
                     .foregroundStyle(Brand.green).shadow(color: .black.opacity(0.35), radius: 1.5, y: 1)
             case .mine:
-                RoundedRectangle(cornerRadius: 2).fill(Brand.green.opacity(0.55))
-                RoundedRectangle(cornerRadius: 2).strokeBorder(Brand.green, lineWidth: 0.75)
+                plate(Brand.green.opacity(0.55), look)
             case .meeting:
-                RoundedRectangle(cornerRadius: 2).fill(Color.black.opacity(0.78))
-                RoundedRectangle(cornerRadius: 2).strokeBorder(Color.secondary.opacity(0.35), lineWidth: 0.5)
+                plate(Color.white.opacity(0.16), look)
             case .window:
-                RoundedRectangle(cornerRadius: 2).fill(Color(nsColor: .controlBackgroundColor))
-                RoundedRectangle(cornerRadius: 2).strokeBorder(Color.secondary.opacity(0.35), lineWidth: 0.5)
+                plate(Color(nsColor: .controlBackgroundColor), look)
             }
             if side > 12, !(tone == .mine && shape == .cutout) {
                 Image(systemName: Self.symbol(role))

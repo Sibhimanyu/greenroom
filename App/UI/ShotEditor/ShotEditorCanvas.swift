@@ -86,25 +86,23 @@ struct ShotEditorCanvas: View {
 
     // MARK: Drawing
 
+    /// R71: the one backdrop, Ink (`PictureLook.backdrop`), whatever an old saved design says.
     private var colour: Color {
-        let c = draft.background.colour.rgb
+        let c = PictureLook.backdrop
         return Color(.sRGB, red: c.red, green: c.green, blue: c.blue)
+    }
+
+    /// R71: the box's look by the one rule: radius from its own size, border from the canvas height, flush and overlay
+    /// boxes square without border.
+    private func boxLook(_ box: ShotBox, canvas: CGSize) -> PictureLookRules.BoxLook {
+        PictureLookRules.boxLook(rect: liveRect(box), canvas: canvas, overlay: box.role.isOverlay)
     }
 
     @ViewBuilder private var background: some View {
         if let picture {
             Image(decorative: picture, scale: 1).resizable()
         } else {
-            ZStack {
-                colour
-                if draft.background.kind == .blurOfShare {
-                    // A stand-in for the blurred share: a soft wash, labelled.
-                    LinearGradient(colors: [.white.opacity(0.16), .white.opacity(0.03)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    Text("Blurred share")
-                        .font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.5))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading).padding(6)
-                }
-            }
+            colour
         }
     }
 
@@ -121,12 +119,17 @@ struct ShotEditorCanvas: View {
         let f = frame(of: liveRect(box), canvas: canvas)
         let selected = selection == box.id
         let empty = emptyBoxes.contains(box.id)
-        let radius = CGFloat(box.radius) * min(f.width, f.height) / 2
+        let look = boxLook(box, canvas: canvas)
+        let radius = look.radius
         ZStack {
-            if picture == nil { placeholder(box, size: f.size, radius: radius) }
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .strokeBorder(selected ? Brand.green : Color.white.opacity(picture == nil ? 0.28 : 0.6),
-                              style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: empty ? [4, 3] : []))
+            if picture == nil { placeholder(box, size: f.size, look: look) }
+            // The editor's own outline: over the real picture (which already has the look's border) always; over a
+            // placeholder (which draws it) only when selected or empty.
+            if picture != nil || selected || empty {
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(selected ? Brand.green : Color.white.opacity(0.6),
+                                  style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: empty ? [4, 3] : []))
+            }
             if picture != nil || empty {
                 Text(empty ? "\(box.role.title): nobody now" : box.role.title)
                     .font(.system(size: 10, weight: .medium)).foregroundStyle(.white)
@@ -150,13 +153,11 @@ struct ShotEditorCanvas: View {
     }
 
     /// A labelled role card in the neutral tokens (the ink plate and white text of the program's own name cards).
-    private func placeholder(_ box: ShotBox, size: CGSize, radius: CGFloat) -> some View {
+    private func placeholder(_ box: ShotBox, size: CGSize, look: PictureLookRules.BoxLook) -> some View {
         let small = min(size.width, size.height)
         return ZStack {
-            Color(.sRGB, red: ShotColour.ink.rgb.red, green: ShotColour.ink.rgb.green, blue: ShotColour.ink.rgb.blue)
-            // Flat to the box's own edges: an inset card with its own corners would suggest padding and a radius
-            // the scene does not have.
-            Color.white.opacity(0.08)
+            // Flat Ink to the box's own edges (the card of `PictureLook`): no inset plate, no corners of its own.
+            colour
             VStack(spacing: 4) {
                 if box.role == .chat {
                     VStack(alignment: .leading, spacing: 3) {
@@ -172,16 +173,19 @@ struct ShotEditorCanvas: View {
             }
             .padding(small * 0.1)
         }
-        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: look.radius, style: .continuous))
         .overlay {
-            if box.border { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(.white.opacity(0.85), lineWidth: 1.5) }
+            if look.borderWidth > 0 {
+                RoundedRectangle(cornerRadius: look.radius, style: .continuous)
+                    .strokeBorder(.white.opacity(PictureLook.borderWhite), lineWidth: look.borderWidth)
+            }
         }
     }
 
     /// The green outline of the selected box, drawn above every box (it may sit behind another) and never taking clicks.
     private func selectionOutline(_ box: ShotBox, canvas: CGSize) -> some View {
         let f = frame(of: liveRect(box), canvas: canvas)
-        let radius = CGFloat(box.radius) * min(f.width, f.height) / 2
+        let radius = boxLook(box, canvas: canvas).radius
         return RoundedRectangle(cornerRadius: radius, style: .continuous)
             .strokeBorder(Brand.green, lineWidth: 2)
             .frame(width: f.width, height: f.height)

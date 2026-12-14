@@ -112,6 +112,8 @@ enum TakeComposeRules {
 
     static let otherPeopleLine = "This take shows other people, who are only in the recording, so it is edited from the recording."
     static let noLayersLine = "This take saved no layers, so it is edited from the recording."
+    /// A layout timeline from before every shot recorded its boxes (built-in shots wrote none): what was on air is not known.
+    static let noBoxesLine = "This take did not record what was on screen, so it is edited from the recording."
     static let noMaskLine = "This camera was recorded without a person cut-out, so its background cannot be changed. It can still be moved and resized."
 
     private static let drawableSources: Set<String> = ["ownerScreen", "camera1", "camera2", "ownerCamera", "stage"]
@@ -152,6 +154,10 @@ enum TakeComposeRules {
         let snapshots = timeline.entries.compactMap(\.layout)
         let boxes = snapshots.flatMap(\.boxes).filter { !overlayRoles.contains($0.role) }
         guard !manifest.entries.isEmpty else { return .flatOnly(noLayersLine) }
+        // A snapshot with no picture box is from before built-in shots recorded theirs (a designed shot always has one, at
+        // worst Me): composing it would draw "your camera" for whatever was really on air. The layers exist; say so.
+        let hasPicture: (ProgramLayoutSnapshot) -> Bool = { $0.boxes.contains { !overlayRoles.contains($0.role) } }
+        if snapshots.isEmpty || !snapshots.allSatisfy(hasPicture) { return .flatOnly(noBoxesLine) }
 
         var needs: Set<TakeLayerKind> = []
         for box in boxes {
@@ -163,7 +169,7 @@ enum TakeComposeRules {
             return .flatOnly(otherPeopleLine)
         }
         let ordered = TakeLayerKind.allCases.filter(needs.contains)
-        guard !ordered.isEmpty else { return .flatOnly(noLayersLine) }
+        guard !ordered.isEmpty else { return .flatOnly(noBoxesLine) }
         var entries: [TakeLayerEntry] = []
         for kind in ordered {
             guard let entry = manifest.entry(kind), entry.status == .ok else {

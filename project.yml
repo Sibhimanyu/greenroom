@@ -267,6 +267,7 @@ targets:
       - path: App/Stage/GreenScreenRules.swift
       - path: App/Stage/GreenScreenKey.swift
       - path: App/Stage/ShotDesign.swift
+      - path: App/Stage/ShotBoxRules.swift
       - path: App/Stage/Camera2Rules.swift
       - path: App/Stage/PhoneCameraRules.swift
       - path: App/Stage/CameraModeRules.swift

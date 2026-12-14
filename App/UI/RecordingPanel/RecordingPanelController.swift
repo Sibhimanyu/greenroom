@@ -314,7 +314,18 @@ final class RecordingPanelController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.setFrameAutosaveName("RecordingPanel")
         let host = FirstMouseHost(rootView: RecordingPanelView(model: model, feed: feed, previews: previews).tint(Brand.green))
-        panel.contentView = host
+        // R87.3: the same dark frost as the meeting's other windows (Chat, Participants), not the clearer Liquid Glass,
+        // so the two read alike side by side and the dimmed rows stay readable over a bright desktop.
+        panel.appearance = NSAppearance(named: .darkAqua)
+        let frost = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
+        frost.material = WindowFrost.material
+        frost.blendingMode = .behindWindow
+        frost.state = .active
+        frost.maskImage = Self.roundedMask(radius: 14)
+        host.frame = frost.bounds
+        host.autoresizingMask = [.width, .height]
+        frost.addSubview(host)
+        panel.contentView = frost
         panel.setContentSize(size)
         panel.onKey = { [weak self] key in self?.perform(key) ?? false }
         panel.onEscape = { [weak self] in
@@ -322,6 +333,19 @@ final class RecordingPanelController {
             if self.model.keyMapOpen { self.model.keyMapOpen = false } else { self.close() }
         }
         return panel
+    }
+
+    /// A stretchable rounded-rectangle mask for the frost's corners.
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let edge = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
     }
 
     /// R30.17: never taller than the screen's visible height (less a margin each side); taller content scrolls.

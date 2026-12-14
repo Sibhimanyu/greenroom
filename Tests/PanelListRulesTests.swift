@@ -121,11 +121,21 @@ final class PanelListRulesTests: XCTestCase {
         XCTAssertEqual(R.layout(width: 400), .stacked)
         XCTAssertEqual(R.layout(width: 639), .stacked)
         XCTAssertEqual(R.layout(width: 640), .beside)
-        XCTAssertEqual(R.pictureWidth(contentWidth: 1000, columnGap: 20), 560)
+        XCTAssertEqual(R.pictureWidth(contentWidth: 1000, columnGap: 20), 680, "R87.2: no fixed cap, the pictures take what the list leaves")
         XCTAssertEqual(R.pictureWidth(contentWidth: 640, columnGap: 20), 320)
         XCTAssertEqual(R.pictureWidth(contentWidth: 100, columnGap: 20), 0)
-        XCTAssertEqual(R.pictureWidth(contentWidth: 1000, columnGap: 20, height: 1400), 560, "a tall window keeps the cap")
+        XCTAssertEqual(R.pictureWidth(contentWidth: 1000, columnGap: 20, height: 1400), 680, "a tall window lets them grow to the width")
         XCTAssertEqual(R.pictureWidth(contentWidth: 1000, columnGap: 20, height: 700), 471, "a short window makes the pictures smaller so both and the controls fit")
         XCTAssertEqual(R.pictureWidth(contentWidth: 1000, columnGap: 20, height: 300), 240, "never smaller than the floor")
+    }
+
+    // Spec: studio-recording R87.1
+    func testATallWindowStacksSoTheRecordingPictureIsBig() {
+        // The owner's window: about 950 x 1570, five rows. Beside would give two 598-wide pictures and empty space under them.
+        XCTAssertEqual(R.layout(width: 950, height: 1570, rows: 5), .stacked)
+        XCTAssertEqual(R.layout(width: 1000, height: 700, rows: 5), .beside, "a landscape window keeps both pictures side by side with the list")
+        XCTAssertEqual(R.layout(width: 1440, height: 900, rows: 5), .beside)
+        XCTAssertEqual(R.layout(width: 600, height: 1570, rows: 5), .stacked, "narrow is always stacked")
+        XCTAssertEqual(R.layout(width: 950, height: nil, rows: 5), .beside, "not measured yet: by width, as before")
     }
 }

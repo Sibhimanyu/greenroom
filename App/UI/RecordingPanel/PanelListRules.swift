@@ -146,15 +146,31 @@ enum PanelListRules {
 
     static func layout(width: CGFloat) -> Layout { width >= besideFrom ? .beside : .stacked }
 
+    /// What the stacked layout spends on everything but the Recording now picture and the list: the header, labels,
+    /// the compact Next block, the gaps and the padding.
+    static let stackedChrome: CGFloat = 300
+
+    /// R87.1: the layout that makes the Recording now picture biggest in this window. Wide enough for beside, a window
+    /// still stacks when one full-width picture beats beside's by a quarter (beside also shows Next big, so it gets that
+    /// much credit). `height` nil (not measured yet): by width alone.
+    static func layout(width: CGFloat, height: CGFloat?, rows: Int, padding: CGFloat = 16, columnGap: CGFloat = 20) -> Layout {
+        guard width >= besideFrom, let height else { return layout(width: width) }
+        let contentWidth = width - 2 * padding, contentHeight = height - 2 * padding
+        let beside = pictureWidth(contentWidth: contentWidth, columnGap: columnGap, height: height)
+        let list = listHeight(rows: rows, layout: .stacked).max
+        let stacked = min(contentWidth, max(0, (contentHeight - stackedChrome - list) * 16 / 9))
+        return stacked > beside * 1.25 ? .stacked : .beside
+    }
+
     /// What the wide layout spends on everything but the two pictures: the header, the labels, the controls row, the gaps
     /// and the padding.
     static let besideChrome: CGFloat = 170
     static let pictureWidthFloor: CGFloat = 240
 
-    /// The pictures' width in the wide layout: what is left of the window beside the list, no wider than 560, and no wider
-    /// than two 16:9 pictures plus the controls fit in the window's height (`height` nil: not measured yet).
+    /// The pictures' width in the wide layout: what is left of the window beside the list (R87.2: no fixed cap), and no
+    /// wider than two 16:9 pictures plus the controls fit in the window's height (`height` nil: not measured yet).
     static func pictureWidth(contentWidth: CGFloat, columnGap: CGFloat, height: CGFloat? = nil) -> CGFloat {
-        let byWidth = min(560, max(0, contentWidth - listColumn - columnGap))
+        let byWidth = max(0, contentWidth - listColumn - columnGap)
         guard let height else { return byWidth }
         let byHeight = ((height - besideChrome) / 2 * 16 / 9).rounded(.down)
         return max(min(byWidth, pictureWidthFloor), min(byWidth, byHeight))

@@ -2071,3 +2071,10 @@ Owner compared the Recording panel's "Everyone" (two people in 16:9 cells on pla
 - R86.1. Two crashes on 2026-12-14 (09:18 and 21:13, the second two minutes into a live meeting) were the same: the shared dispatch worker carrying the screen capture's sound ran out of its 512 KB stack on a short, ordinary path (sound router lookup; buffer conversion). The exact consumer was not found from the reports.
 - R86.2. `SoundLane` (App/Stage/SoundLane.swift, Foundation only) carries that work instead: one thread per capture with an 8 MB stack, items in order, one at a time; `stop()` ends it (called from `StageScreenSource.stop(because:)` and `deinit`).
 - R86.3. Tests: `SoundLaneTests` (order, off the caller's thread, stack size given, nothing after stop). Untested live.
+
+### R87. The Recording window reads like the meeting's other windows and uses its space (owner, 2026-12-14)
+
+- R87.1. The layout is the one that makes the Recording now picture biggest: wide enough for beside (640), a window still stacks when one full-width picture beats beside's by a quarter (beside also shows Next big). A tall window (the owner's ~950 x 1570) stacks; a landscape one stays beside. `PanelListRules.layout(width:height:rows:)`.
+- R87.2. Beside, the pictures take what the list leaves (the 560 cap is gone), still fitted to the height.
+- R87.3. The floating Recording panel sits on the same dark frost as Chat and Participants (`WindowFrost.material`, dark appearance, 14 pt corners, a hairline), not Liquid Glass: it is a panel of content, which DESIGN.md keeps off glass, and the two now look alike side by side.
+- R87.4. Tests: `PanelListRulesTests` (layout by size, uncapped pictures). Untested on screen.

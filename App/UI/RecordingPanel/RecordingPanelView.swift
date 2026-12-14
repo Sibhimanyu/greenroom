@@ -148,7 +148,7 @@ struct RecordingPanelView: View {
     private var s: RecordingPanelState { model.state }
     private var panelWidth: CGFloat { side ? sideWidth : floatingWidth }
     private var contentWidth: CGFloat { panelWidth - 2 * Self.pad }
-    private var layout: L.Layout { L.layout(width: panelWidth) }
+    private var layout: L.Layout { L.layout(width: panelWidth, height: windowHeight, rows: rows.count, padding: Self.pad, columnGap: Self.columnGap) }
     private var beside: Bool { layout == .beside }
     /// R53.1: the pictures' width: the whole content width, or in a wide window what the list column leaves.
     private var pictureWidth: CGFloat { beside ? L.pictureWidth(contentWidth: contentWidth, columnGap: Self.columnGap, height: windowHeight) : contentWidth }
@@ -173,7 +173,8 @@ struct RecordingPanelView: View {
                 GeometryReader { g in
                     content
                         .frame(width: g.size.width)
-                        .greenroomGlass(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        // R87.3: the window behind is the meeting windows' dark frost (RecordingPanelController); only a hairline here.
+                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.white.opacity(0.12), lineWidth: 1))
                         .frame(maxHeight: .infinity, alignment: .top)
                         .onAppear { floatingWidth = g.size.width; windowHeight = g.size.height }
                         .onChange(of: g.size) { _, size in floatingWidth = size.width; windowHeight = size.height }

@@ -1,4 +1,5 @@
-// Off-screen render of Home's preview modes (studio-recording R25), sample pictures only.
+// Off-screen render of Home's Meeting tab and the header (studio-recording R25), sample pictures only.
+// The Recording tab is the program's own picture now (R62.1): see program-preview.sh.
 import SwiftUI
 import AppKit
 
@@ -25,15 +26,9 @@ let twoCameraImage = NSImage(size: NSSize(width: 640, height: 360), flipped: fal
     return true
 }
 let screenImage = sample("sample screen", NSColor(srgbRed: 0.93, green: 0.94, blue: 0.96, alpha: 1), NSColor(srgbRed: 0.72, green: 0.78, blue: 0.9, alpha: 1), size: NSSize(width: 960, height: 600))
-let stageImage = sample("sample stage", NSColor(srgbRed: 0.5, green: 0.62, blue: 0.78, alpha: 1), NSColor(srgbRed: 0.2, green: 0.26, blue: 0.4, alpha: 1), size: NSSize(width: 960, height: 540))
 
 struct Case { let name: String; let mode: PreviewMode; var camera = PreviewCamera.live; var sharing = false; var screenReady = true
-    var shot = StartingShot.myStage; var overlays = OverlaySettings(); var at: TimeInterval = 0
-    var arrangement: CameraArrangement? = nil; var recordMode = false }
-
-var chat = OverlaySettings(); chat.chatOn = true
-var live = OverlaySettings(); live.chatOn = true
-var reactionsOnly = OverlaySettings(); reactionsOnly.reactionsChosen = true
+    var twoCameras = false }
 
 let cases: [Case] = [
     Case(name: "meeting-camera", mode: .meeting),
@@ -42,34 +37,17 @@ let cases: [Case] = [
     Case(name: "meeting-video-off", mode: .meeting, camera: .videoOff),
     Case(name: "meeting-no-camera", mode: .meeting, camera: .noDevice),
     Case(name: "meeting-no-permission", mode: .meeting, sharing: true, screenReady: false),
-    Case(name: "recording-my-stage-chat", mode: .recording, sharing: false, overlays: chat, at: 11.5),
-    Case(name: "recording-my-stage-chat-early", mode: .recording, sharing: false, overlays: chat, at: 4.2),
-    Case(name: "recording-my-stage-live-comments", mode: .recording, sharing: false, overlays: live, at: 8.0),
-    Case(name: "recording-my-stage-live-comments-late", mode: .recording, sharing: false, overlays: live, at: 14.8),
-    Case(name: "recording-my-stage-reactions-only", mode: .recording, sharing: false, overlays: reactionsOnly, at: 10.2),
-    Case(name: "recording-everyone", mode: .recording, shot: .everyone),
-    Case(name: "recording-everyone-live-comments", mode: .recording, shot: .everyone, overlays: live, at: 12),
-    Case(name: "recording-active-speaker", mode: .recording, shot: .activeSpeaker, overlays: reactionsOnly, at: 15.8),
-    Case(name: "recording-share-camera", mode: .recording, sharing: true, shot: .shareAndCamera, overlays: chat, at: 9),
-    Case(name: "record-preview-two-cameras", mode: .recording, arrangement: .sideBySide, recordMode: true),
-    Case(name: "record-preview-two-cameras-sharing", mode: .recording, sharing: true, shot: .shareAndCamera, arrangement: .sideBySide, recordMode: true),
-    Case(name: "recording-share-camera-no-share", mode: .recording, shot: .shareAndCamera),
+    Case(name: "meeting-two-cameras", mode: .meeting, twoCameras: true),
 ]
 
 @MainActor func card(_ c: Case, width: CGFloat) -> some View {
-    let inputs = PreviewModeRules.Inputs(camera: c.camera, sharing: c.sharing, screenReady: c.screenReady, startingShot: c.shot, overlays: c.overlays,
-                                          arrangement: c.arrangement, recordMode: c.recordMode)
-    let board = PreviewModeRules.board(c.mode, inputs)
+    let inputs = PreviewModeRules.Inputs(camera: c.camera, sharing: c.sharing, screenReady: c.screenReady)
+    let board = PreviewModeRules.meeting(inputs)
     let size = CGSize(width: width, height: width * 9 / 16 * 0.94)   // a card a little wider than 16:9, as Home's is
     return VStack(alignment: .leading, spacing: 6) {
         PreviewEyebrow(mode: .constant(c.mode)).frame(height: 22)
         ZStack {
-            if board.isLiveStage {
-                Image(nsImage: stageImage).resizable().scaledToFill().frame(width: size.width, height: size.height).clipped()
-                if let marks = board.overlays { PreviewOverlayView(marks: marks, source: .sample, sampleAt: c.at) }
-            } else {
-                PreviewBoardView(board: board, camera: c.arrangement == nil ? cameraImage : twoCameraImage, screen: screenImage, overlaySource: .sample, sampleAt: c.at)
-            }
+            PreviewBoardView(board: board, camera: c.twoCameras ? twoCameraImage : cameraImage, screen: screenImage)
         }
         .frame(width: size.width, height: size.height)
         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))

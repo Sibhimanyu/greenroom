@@ -36,9 +36,10 @@ extension CoordinatorController {
         // R24.1: a meeting starts on the saved starting shot (My stage until chosen).
         // R24.1, R36.3: a meeting starts on the saved starting shot; a Record take on the one that fits with nobody else there.
         shot = startingShotNow()
-        made.setSpeakerFades(directorFades)
-        made.setCameraShape(recordingCameraShape)   // R60
-        made.setShot(shot, fadeSeconds: nil)
+        // R62.3: every setting (shot, camera shape, overlays, fades, arrangement, names) goes in as one configuration; the
+        // first is a hard cut onto the starting shot.
+        applyProgramConfiguration(transition: .cut)
+        syncProgramPreview()
         syncCamera2()
         zoomChatClient.onActiveAudio = { [weak self] ids in
             DispatchQueue.main.async {
@@ -61,6 +62,8 @@ extension CoordinatorController {
         RoomScreen.setProgram(nil)
         program?.stop()
         program = nil
+        syncProgramPreview()
+        programPeople = ProgramPeople()
         shot = .myStage
         switcher = SwitcherRules.fresh
         pendingShotReason = nil
@@ -93,15 +96,9 @@ extension CoordinatorController {
         // R61: Record mode ignores scenes and the Scenes switch: the take is always the arrangement.
         let next = phase.isRecordMode ? recordShotNow() : StudioSwitchRules.effective(requested, studioOn: studioOn, recordMode: false)   // R41.2, R60.8: with the studio off, Share + camera (Me when nobody shares)
         pendingShotReason = reason.map { (next, $0) }
-        let fadeSeconds: TimeInterval?
-        switch transition {
-        case .cut: fadeSeconds = nil
-        case .fade: fadeSeconds = SwitcherRules.fadeSeconds
-        case nil: fadeSeconds = directorFades ? DirectorRules.fadeSeconds : nil
-        }
         shot = next
         switcher = SwitcherRules.programChanged(to: next, in: switcher)
-        program?.setShot(next, fadeSeconds: fadeSeconds)
+        applyProgramConfiguration(transition: transition)   // R62.3
         syncDirectorFeed()
         syncCamera2()
     }
@@ -164,7 +161,7 @@ extension CoordinatorController {
 
     func setDirectorFades(_ on: Bool) {
         directorFades = on
-        program?.setSpeakerFades(on)
+        applyProgramConfiguration()
     }
 
     /// What Zoom gets (R29). The camera channel always carries the plain camera (`ChannelCompositor.cameraOnly`),
@@ -255,10 +252,12 @@ extension CoordinatorController {
         feed.sync(people: others.map(\.id), shareSourceID: zoomChatClient.shareViewer.current?.sourceID,
                   cameraOn: Set(others.filter(\.videoOn).map(\.id)))
         let theirShare = zoomChatClient.shareViewer.current?.userID
-        program.setSharer(theirShare ?? (!shareTarget.sharesNothing && zoomChatClient.shareViewer.selfSharing ? SpeakerDwell.owner : nil))
-        program.setPeople(onCamera: others.filter(\.videoOn).map(\.id),
-                          names: Dictionary(others.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
-                          ownerName: roster.first(where: \.isMyself)?.name ?? "You")
+        programPeople = ProgramPeople(
+            ownerName: roster.first(where: \.isMyself)?.name ?? "You",
+            names: Dictionary(others.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
+            onCamera: others.filter(\.videoOn).map(\.id),
+            sharer: theirShare ?? (!shareTarget.sharesNothing && zoomChatClient.shareViewer.selfSharing ? SpeakerDwell.owner : nil))
+        applyProgramConfiguration()
     }
 
     // MARK: Share Nothing (R11)

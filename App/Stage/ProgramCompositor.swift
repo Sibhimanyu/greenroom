@@ -33,6 +33,11 @@
 //  The program attaches to the Stage only while it has a sink of its own, so a
 //  Stage with nothing to feed keeps its early return.
 //
+//  One configuration (R62.3): every setting arrives as a `ProgramConfiguration` through `apply`, which
+//  is idempotent (it does only what changed). Frames, people frames, chat and reactions are data and
+//  have their own entries. Home's Recording preview (R62.1) is a preview sink (`addPreviewSink`): while
+//  only previews watch, the program draws at the preview's rate, not the Stage's.
+//
 
 import AppKit
 import CoreImage
@@ -54,6 +59,8 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
 
     private weak var upstream: Upstream?
     private let sinks = StageSinkList()
+    /// R62.1: Home's preview (a small, slow feed). Counted for attachment, but a program that only they watch draws slowly.
+    private let previewSinks = StageSinkList()
     private let layerSinks = StageLayerSinkList()
     private let queue = DispatchQueue(label: "greenroom.stage.program", qos: .userInteractive)
     private let context: CIContext
@@ -66,6 +73,11 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private var layersAttached = false
     private var shot: Shot = .myStage
     private var fadesOn = true
+    /// R62.3: what `apply` last took; the next one does only what differs.
+    private var applied: ProgramConfiguration?
+    private var demoOverlays = false
+    private var demoStartedAt: TimeInterval = 0
+    private var lastPreviewDraw: TimeInterval = 0
     private var fadeFrom: (shot: Shot, sources: DirectorSources, cutAt: TimeInterval, duration: TimeInterval)?
     private var dwell = SpeakerDwell()
     private var latestSpeaker: UInt32?
@@ -122,6 +134,13 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     func addSink(_ sink: StageFrameSink) { sinks.add(sink); syncAttachment() }
     func removeSink(_ sink: StageFrameSink) { sinks.remove(sink); syncAttachment() }
 
+    /// R62.1: a sink that only previews the picture (Home). Hands it the same frames; the Stage is wanted while it is there.
+    func addPreviewSink(_ sink: StageFrameSink) { previewSinks.add(sink); syncAttachment() }
+    func removePreviewSink(_ sink: StageFrameSink) { previewSinks.remove(sink); syncAttachment() }
+
+    /// Draw rate while only previews watch (the preview sink takes about this many a second).
+    static let previewOnlyFramesPerSecond = 15.0
+
     // MARK: StageLayerSource (handed to the Stage)
 
     func addLayerSink(_ sink: StageLayerSink) { layerSinks.add(sink); syncAttachment() }
@@ -133,10 +152,33 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
 
     // MARK: Controls (any thread)
 
-    /// The live shot. `fadeSeconds` nil is a hard cut (the very next frame is the new shot); a number is a cross-fade
-    /// of that length (R35.4: 0.5 s for the Fade button, `DirectorRules.fadeSeconds` for the rest, R13.4). Either way
-    /// every frame is a whole picture: the fade mixes two complete pictures, never a half-drawn one.
-    func setShot(_ next: Shot, fadeSeconds: TimeInterval? = DirectorRules.fadeSeconds) {
+    /// R62.3: the one way every setting reaches the program. Idempotent: a configuration equal to the last one does nothing,
+    /// otherwise only what differs is taken. `shotFade` is how a changed `shot` arrives: nil is a hard cut (the very next frame
+    /// is the new shot); a number is a cross-fade of that length (R35.4: 0.5 s for the Fade button, `DirectorRules.fadeSeconds`
+    /// for the rest, R13.4). Either way every frame is a whole picture: the fade mixes two complete pictures, never a half-drawn
+    /// one. Any thread.
+    func apply(_ config: ProgramConfiguration, shotFade: TimeInterval? = DirectorRules.fadeSeconds) {
+        lock.lock()
+        guard config != applied else { lock.unlock(); return }
+        applied = config
+        fadesOn = config.speakerFades
+        cameraShape = config.cameraShape
+        arrangement = config.arrangement
+        overlaySettings = config.overlays
+        if config.demoOverlays, !demoOverlays { demoStartedAt = ProcessInfo.processInfo.systemUptime }
+        demoOverlays = config.demoOverlays
+        onCamera = config.onCamera
+        names = config.names
+        ownerName = config.ownerName
+        sharer = config.sharer
+        lock.unlock()
+        cut(to: config.shot, fadeSeconds: shotFade)
+    }
+
+    /// The configuration last applied (nil before the first). Any thread.
+    var appliedConfiguration: ProgramConfiguration? { lock.lock(); defer { lock.unlock() }; return applied }
+
+    private func cut(to next: Shot, fadeSeconds: TimeInterval?) {
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
         guard next != shot else { lock.unlock(); return }
@@ -147,11 +189,6 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         lock.unlock()
         syncAttachment()
         if DirectorRules.notesShotEvent(.shotChanged, shot: next) { onCut?(next, shown) }
-    }
-
-    /// R13.4: Active speaker's own changes of person fade (0.3 s) or cut, by the Fades switch.
-    func setSpeakerFades(_ on: Bool) {
-        lock.lock(); fadesOn = on; lock.unlock()
     }
 
     /// What the previews draw from: the newest frames, the same ones the program uses (never mutates
@@ -168,11 +205,6 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     }
 
     // MARK: Overlays (R21)
-
-    /// The chat and reactions choices; take effect on the next frame, mid-take included.
-    func setOverlays(_ next: OverlaySettings) {
-        lock.lock(); overlaySettings = next; lock.unlock()
-    }
 
     /// The messages the owner let through (R22: `ChatModeration.overlayMessages`, shown ones stamped with
     /// their show time, hidden ones with `hiddenAt`). Replaces the list. Any thread.
@@ -200,13 +232,18 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock(); defer { lock.unlock() }
         guard !overlaySettings.isOff else { return nil }
+        if demoOverlays { return OverlayDemoRules.frame(settings: overlaySettings, secondsSinceStart: now - demoStartedAt) }
         return OverlayFrame(settings: overlaySettings, messages: overlayMessages, reactions: overlayReactions, now: now)
     }
 
     /// The overlays as they are at `now` (under `lock`), nil when nothing shows: the Stage may then pass through.
     private func overlayFrame(now: TimeInterval) -> OverlayFrame? {
         guard !overlaySettings.isOff else { return nil }
-        let frame = OverlayFrame(settings: overlaySettings, messages: overlayMessages, reactions: overlayReactions, now: now)
+        // R62.4: before a meeting the program draws the looping sample itself (preview only: the flag is false for a take).
+        let frame = demoOverlays
+            ? OverlayDemoRules.frame(settings: overlaySettings, secondsSinceStart: now - demoStartedAt)
+            : OverlayFrame(settings: overlaySettings, messages: overlayMessages, reactions: overlayReactions, now: now)
+        guard let frame else { return nil }
         return OverlayRules.hasContent(frame) ? frame : nil
     }
 
@@ -217,20 +254,6 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
 
     /// Who Active speaker is showing right now (after the dwell); nil before anyone spoke. Any thread.
     var shownSpeaker: UInt32? { lock.lock(); defer { lock.unlock() }; return dwell.shown }
-
-    /// Who is in the room with a camera on, their names, and the owner's name. From the roster.
-    func setPeople(onCamera ids: [UInt32], names: [UInt32: String], ownerName: String) {
-        lock.lock()
-        onCamera = ids
-        self.names = names
-        self.ownerName = ownerName
-        lock.unlock()
-    }
-
-    /// R33: who is sharing right now, for shot designs' Sharer's camera box (from the roster tick).
-    func setSharer(_ id: UInt32?) {
-        lock.lock(); sharer = id; lock.unlock()
-    }
 
     /// A person's or the share's newest frame (the P2 feed's `onFrame`, SDK threads).
     func offer(_ frame: PeopleFrame) {
@@ -244,16 +267,6 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     func offerCamera2(_ buffer: CVPixelBuffer, mask: CVPixelBuffer? = nil) {
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock(); camera2 = buffer; camera2Mask = mask; camera2Seen = now; lock.unlock()
-    }
-
-    /// R60: how my camera is drawn where it sits over something (any thread).
-    func setCameraShape(_ value: RecordingCameraShape) {
-        lock.lock(); cameraShape = value; lock.unlock()
-    }
-
-    /// R49.1: the camera picture's arrangement of two cameras (any thread); nil is One (or Auto-switch).
-    func setArrangement(_ value: CameraArrangement?) {
-        lock.lock(); arrangement = value; lock.unlock()
     }
 
     /// Camera 2 closed: its last frame is let go.
@@ -301,7 +314,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
 
     private func syncAttachment() {
         lock.lock()
-        let wantsStage = !sinks.isEmpty
+        let wantsStage = !sinks.isEmpty || !previewSinks.isEmpty
         // The Stage's layer feed is wanted whenever a drawn shot (or a fade out of one) may use the owner's
         // camera and screen, and whenever a layer sink of ours (the recorder) needs it relayed; My stage
         // with no such sink never asks the Stage for it.
@@ -334,6 +347,12 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
 
     func stageDidRender(_ frame: CVPixelBuffer, at time: CMTime) {
         lock.lock()
+        // Only previews watch: draw at their rate, not the Stage's (R62.2, the preview costs little).
+        if sinks.isEmpty {
+            let now = ProcessInfo.processInfo.systemUptime
+            if now - lastPreviewDraw < 1 / Self.previewOnlyFramesPerSecond { lock.unlock(); return }
+            lastPreviewDraw = now
+        }
         latestStage = (frame, time)
         tickWasDrawn = true
         let arrival = backlog.arrive()
@@ -422,6 +441,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         image = drawing.applyOverlays(to: image, snap.inputs.overlay, shot: snap.shot, sources: snap.inputs.sources)
         context.render(image, to: buffer, bounds: CGRect(origin: .zero, size: outputSize), colorSpace: sRGB)
         sinks.deliver(buffer, at: snap.stageTime)
+        previewSinks.deliver(buffer, at: snap.stageTime)
     }
 
     // MARK: Sources (under `lock`)

@@ -97,7 +97,7 @@ extension CoordinatorController {
         }
         if resolved != cameraPicture { cameraPicture = resolved }
         cameraOnlyCompositor?.setArrangement(resolved.plan.arrangement)
-        program?.setArrangement(resolved.plan.arrangement)
+        applyProgramConfiguration()   // R62.3: the program reads the arrangement from `cameraPicture`
         previewCameraCompositor?.setArrangement(resolved.plan.arrangement)
         return resolved
     }
@@ -154,7 +154,7 @@ extension CoordinatorController {
     /// R60: the camera shape changed (or was loaded): the program draws with it, the Stage and the second camera find the
     /// person only while it is a Cutout.
     func applyRecordingCameraShape() {
-        program?.setCameraShape(recordingCameraShape)
+        applyProgramConfiguration()   // R62.3
         camera2Capture?.setWantsPersonMask(CameraShapeRules.wantsPersonMask(recordingCameraShape))
         requestShapeApply()
     }

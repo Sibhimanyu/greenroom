@@ -1596,9 +1596,10 @@ final class CoordinatorController: ObservableObject {
         meetingSetup = initialSetup
         followMeCameras = FollowMeRules.decode(SavedSettings.followMeCameras.load(from: defaults))
         // R49.1: the old meeting camera (a scene id) becomes the arrangement when the setup loads; save that, then clear the old key.
-        cameraSetup = CameraSetup.load(from: defaults, oldMeetingCameraID: SavedSettings.meetingCameraDesignID.load(from: defaults))
+        let launchCameraSetup = CameraSetup.load(from: defaults, oldMeetingCameraID: SavedSettings.meetingCameraDesignID.load(from: defaults))
+        cameraSetup = launchCameraSetup
         if SavedSettings.meetingCameraDesignID.load(from: defaults) != "" {
-            cameraSetup.save(to: defaults)
+            launchCameraSetup.save(to: defaults)
             SavedSettings.meetingCameraDesignID.save("", to: defaults)
         }
         shotLibrary = ShotLibrary(saved: SavedSettings.shotDesigns.load(from: defaults), order: SavedSettings.lookOrder.load(from: defaults))

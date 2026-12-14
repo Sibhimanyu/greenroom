@@ -507,7 +507,7 @@ enum DebugTour {
         if let k = savedShareKind { c.shareTarget.kind = k; savedShareKind = nil }
         NotificationCenter.default.post(name: .debugTourPopup, object: nil, userInfo: ["name": "none"])
         if let b = savedBehavior { MainWindow.current?.collectionBehavior = b; savedBehavior = nil }
-        if let cs = savedCameraSettings { c.cameraDirectorSettings = cs; savedCameraSettings = nil }
+        if let cs = savedCameraSettings { c.applyCameraSetup(.setAutoSwitch(cs.enabled)); c.cameraDirectorSettings = cs; savedCameraSettings = nil }
         try? await Task.sleep(nanoseconds: 300_000_000)
     }
     private static var savedBehavior: NSWindow.CollectionBehavior?

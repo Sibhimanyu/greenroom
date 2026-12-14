@@ -928,8 +928,26 @@ struct RecordingsView: View {
         case .links where showsLinks(session):
             linksDetail(for: session)
         default:
-            timelineDetail(for: session)
+            VStack(spacing: 0) {
+                if let line = layersLine() {
+                    Text(line)
+                        .font(.caption).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12).padding(.vertical, 6)
+                }
+                timelineDetail(for: session)
+            }
         }
+    }
+
+    /// R64.4: one calm line saying what cannot be edited when a layer of the playing take could not be saved.
+    /// Takes with no layers, or only the one-camera ones, say nothing (R64.5).
+    private func layersLine() -> String? {
+        guard let selection else { return nil }
+        let folder = LayerStore.folder(for: selection.url)
+        let manifest = TakeLayerManifest(document: LayerStore.readFinal(in: folder),
+                                         fileExists: { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) })
+        return TakeLayerRules.cannotEditLine(manifest)
     }
 
     /// Edit mode's transcript: the same sentences, each one a way to cut.

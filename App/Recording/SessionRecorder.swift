@@ -455,7 +455,10 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         let kept = await Self.closeTake(detached, seconds: seconds, log: log)
         if kept > 0 { line += " Saved \(kept) separate voice\(kept == 1 ? "" : "s")." }
         if let layerSummary, layerSummary.kept {
-            line += " Saved layers: \(layerSummary.screen.frames) screen and \(layerSummary.camera.frames) camera frames."
+            line += " Saved layers: \(layerSummary.screen.frames) screen, \(layerSummary.camera.frames) camera"
+                + (layerSummary.camera2.map { " and \($0.frames) camera 2" } ?? "") + " frames."
+            // R64.4: the measured size, once.
+            if let cost = TakeLayerRules.costLine(bytes: layerSummary.bytes, seconds: seconds) { line += " " + cost }
         }
         log(line)
         Self.takeClosed(url)

@@ -366,6 +366,12 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         lock.lock()
         layerFrame = frame
         let drawn = tickWasDrawn
+        // R64.1: Camera 2 raw with its mask, only while the camera is in the picture and two cameras are drawn.
+        var frame = frame
+        if frame.camera != nil, arrangement != nil, let two = freshCamera2(now: ProcessInfo.processInfo.systemUptime) {
+            frame.camera2 = two
+            frame.camera2Mask = camera2Mask
+        }
         lock.unlock()
         switch DirectorRules.layerRelay(tickWasDrawn: drawn) {
         case .now:

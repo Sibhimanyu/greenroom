@@ -308,6 +308,7 @@ targets:
       - path: App/UI/SetupStepRules.swift
       - path: App/Recording/LayerRules.swift
       - path: App/Recording/LayerTimeline.swift
+      - path: App/Recording/TakeLayerManifest.swift
       - path: App/Recording/ChatLogRules.swift
       - path: App/Recording/SessionTimelineRules.swift
       - path: App/Recording/CrashRecoveryRules.swift

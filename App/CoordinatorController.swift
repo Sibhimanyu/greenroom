@@ -1531,10 +1531,10 @@ final class CoordinatorController: ObservableObject {
     /// Also save one audio file per person beside the recording (needs `includeMeetingAudio`;
     /// docs/specs/recording-voices-and-chat.md). Read when a recording starts.
     @Published var saveEachVoice: Bool = SavedSettings.saveEachVoice.load(from: .standard)
-    /// Layers (screen, camera and layout files beside the recording) are fixed OFF: about 3 GB an hour, and no
-    /// setting any more (studio-recording R37). The old `saveLayersForEditing` key is ignored, not deleted.
-    /// Takes that already have layers still open in the editor; the recorder's `recordsLayers` takes this value.
-    var saveLayersForEditing: Bool { false }
+    /// Layers (screen, cameras and layout files beside the recording) are always saved: about 3 GB an hour, and no
+    /// setting (studio-recording R64.1 supersedes R37.1's "always off"). The old `saveLayersForEditing` key is
+    /// ignored, not deleted. The recorder's `recordsLayers` takes this value.
+    var saveLayersForEditing: Bool { true }
     /// R21: chat and reactions drawn on the recording. Changes at any time, mid-take (CoordinatorController+Overlays.swift).
     @Published var overlaySettings = OverlaySettings() {
         didSet { if oldValue != overlaySettings { overlaySettingsChanged(from: oldValue) } }

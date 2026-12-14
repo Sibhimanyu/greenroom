@@ -97,6 +97,11 @@ struct StageLayerFrame {
     /// R60: the person mask of the camera when the recording's camera shape is a Cutout (also set with a Blur or Image
     /// look); never written into the layers (`mask` is the look's). One component, 8 bits.
     var personMask: CVPixelBuffer? = nil
+    /// R64.1: the second camera's raw picture and its person mask, when two cameras are in the picture. Added by
+    /// the program on its way to the layers (the Stage has no second camera). Nil otherwise (R6.1: never while the
+    /// camera is out of the picture).
+    var camera2: CVPixelBuffer? = nil
+    var camera2Mask: CVPixelBuffer? = nil
 }
 
 /// A source that can lose frames before they reach a sink (the program merges frames while it draws).

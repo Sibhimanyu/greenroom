@@ -166,6 +166,9 @@ struct RecordingsView: View {
     @State private var takeLayout: ProgramLayoutTimeline?
     /// One read of the selected take's files (`TakeFolder`): what its layers can do and the calm line.
     @State private var takeContents: TakeContents?
+    /// R64.7: bytes the selected take's editing files (its layers) use, and whether "Remove the editing files?" is asked.
+    @State private var editingFilesBytes: Int64 = 0
+    @State private var confirmingRemoveEditingFiles = false
     /// R64.3: the player is composing the take from its layers (an edit exists), so the chat and reactions are drawn by it, not over it.
     @State private var watchComposed = false
     @State private var timelineFilter = SessionTimelineMemory.filter
@@ -547,6 +550,13 @@ struct RecordingsView: View {
             Button("Cancel", role: .cancel) { confirmingTrash = nil }
         } message: {
             Text(confirmingTrash.map { SessionTrashPlan.message(trash: $0.ids.count, skipped: $0.skipped) } ?? "")
+        }
+        .confirmationDialog(EditingFilesRules.confirmTitle, isPresented: $confirmingRemoveEditingFiles,
+                            titleVisibility: .visible) {
+            Button(EditingFilesRules.removeButton, role: .destructive) { removeEditingFiles() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(EditingFilesRules.message(hasArrangement: selection.map { TakeFolder.hasArrangement($0.url) } ?? false))
         }
         .confirmationDialog("Move this recording to the Trash?",
                             isPresented: Binding(get: { confirmingDelete != nil },
@@ -941,6 +951,7 @@ struct RecordingsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 12).padding(.vertical, 6)
                 }
+                editingFilesRow
                 timelineDetail(for: session)
             }
         }
@@ -951,6 +962,41 @@ struct RecordingsView: View {
     private func layersLine() -> String? {
         guard let selection else { return nil }
         return takeContents?.capabilities.cannotEditLine
+    }
+
+    /// R64.7: one quiet line with the size of the take's editing files and a Remove that deletes only them. Not shown on a
+    /// take with none, nor on the take that is recording right now.
+    @ViewBuilder private var editingFilesRow: some View {
+        if let selection,
+           EditingFilesRules.shows(bytes: editingFilesBytes,
+                                   isRecordingNow: coordinator.isRecording && coordinator.recorder?.recordingURL == selection.url),
+           let line = EditingFilesRules.line(bytes: editingFilesBytes) {
+            HStack(spacing: 8) {
+                Text(line).font(.caption).foregroundStyle(.secondary)
+                Button(EditingFilesRules.removeButton) { confirmingRemoveEditingFiles = true }
+                    .buttonStyle(.link).font(.caption)
+                    .help("Free the space the separate screen and camera files take")
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 4)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func removeEditingFiles() {
+        guard let take = selection else { return }
+        // A player showing the take composed from its layers goes back to the video before its files go.
+        if watchComposed, let player {
+            let at = player.currentTime()
+            let wasPlaying = player.timeControlStatus != .paused
+            player.replaceCurrentItem(with: AVPlayerItem(url: take.url))
+            player.seek(to: at, toleranceBefore: .zero, toleranceAfter: .zero)
+            if wasPlaying { player.play() }
+        }
+        let freed = TakeFolder.removeLayers(of: take.url)
+        coordinator.log("Removed the editing files of \(take.url.lastPathComponent) (\(EditingFilesRules.sizeText(freed))).")
+        watchComposed = false
+        loadTakeExtras(take)
     }
 
     /// Edit mode's transcript: the same sentences, each one a way to cut.
@@ -1142,6 +1188,7 @@ struct RecordingsView: View {
         takeReactions = contents?.reactions ?? []
         timelineEdits = contents?.removals ?? TimelineEdits()
         takeLayout = contents?.layout
+        editingFilesBytes = recording.map { TakeFolder.layersSize(of: $0.url) } ?? 0
     }
 
     /// R63.6: what the player draws over the picture, and what exports draw in; nil when the picture already has them.

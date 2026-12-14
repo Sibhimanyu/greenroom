@@ -321,6 +321,9 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         lock.lock(); let startLayout = latestLayout; lock.unlock()
         queue.async { [self] in
             recording = encoder
+            // R64.6: the clip buffer sleeps while a take records (a clip key marks the take instead); what it held ends at the
+            // take's start, so it starts over, empty, when the take ends.
+            if ClipBufferRules.dropsBufferWhenTakeStarts(armed: bufferActive_()) { dropClipBufferEncoder() }
             // R63.6: the marker first, so even a take with no change says its chat and reactions are not in the picture.
             if wantsLayout {
                 layoutTimeline = ProgramLayoutTimeline()
@@ -512,6 +515,15 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
             old?.cancel(label: "clip buffer", keepAlive: oldRing, log: log)
             oldRing?.reset()
         }
+    }
+
+    /// On `queue`: lets go of the buffer's encoder and what it held; the next frame the buffer is allowed to take starts a
+    /// fresh one (R64.6). The buffer stays armed.
+    private func dropClipBufferEncoder() {
+        let old = bufferEncoder
+        bufferEncoder = nil
+        old?.cancel(label: "clip buffer", keepAlive: ring, log: log)
+        ring?.reset()
     }
 
     /// Writes the newest
@@ -898,7 +910,10 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         }
 
         // The clip buffer follows its own copy of the pauses (it outlives a recording).
-        if bufferActive_(), let ring, let moved = bufferClock.offset(at: time.seconds) {
+        let takeRecording = isRecording
+        if takeRecording, bufferEncoder != nil { dropClipBufferEncoder() }   // a frame that raced the take's start
+        if ClipBufferRules.encodesFrames(armed: bufferActive_(), takeRecording: takeRecording),
+           let ring, let moved = bufferClock.offset(at: time.seconds) {
             let mapped = PauseClock.shifted(time, by: moved)
             if bufferEncoder == nil, Date().timeIntervalSince(bufferFailedAt) > 5 {
                 ring.reset()

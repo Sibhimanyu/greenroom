@@ -59,7 +59,7 @@ Record is `MeetingMode.record` (enum in CoordinatorController.swift; Create / My
 ### Sessions, watch page, report
 | path | owns | key types |
 |---|---|---|
-| UI/RecordingsView.swift | The page host: scan of ~/Documents/Greenroom, grid/detail/report routing by `coordinator.mainPage`, rename/upload dialogs | `RecordingsView`, `.Session`, `.Recording` |
+| UI/RecordingsView.swift | The page host: scan of ~/Documents/Greenroom, grid/detail/report routing by `coordinator.mainPage`, rename/upload dialogs; the Timeline tab's "Editing files: 3.2 GB · Remove" row (`EditingFilesRules`, `TakeFolder.removeLayers`, R64.7) | `RecordingsView`, `.Session`, `.Recording` |
 | UI/SessionsSidebar.swift | Sidebar column (filters, badges) + View menu commands | `SessionsSidebar`, `SessionsSidebarModel`, `SidebarCommands` |
 | UI/SessionsContent.swift / SessionsRow.swift | Timeline grouped by day; row; card; inspector model | `SessionsLayout`, `SessionCard`, `SessionRow`, `SessionInspectorModel` |
 | UI/SessionsQuery.swift / SessionsIndex.swift | Pure filter/sort/count/chips/transcript search; per-folder extras | `SessionsQuery`, `SessionChips`, `TranscriptSearch`, `SessionsIndex` |

@@ -324,3 +324,10 @@ enum OverlayRules {
         static var fontSizes: [CGFloat] { [textSize, nameSize] }
     }
 }
+
+/// R33: where a shot design's Chat and Reactions boxes sit, in the program's 1920x1080 space (top-left origin);
+/// nil for a side means the settings' corner of the whole picture.
+struct OverlayRegions: Equatable {
+    var chat: CGRect?
+    var reactions: CGRect?
+}

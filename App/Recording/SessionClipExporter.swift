@@ -110,10 +110,14 @@ enum SessionClipExporter {
         // AVAssetExportSession refuses to write over an existing file.
         try? FileManager.default.removeItem(at: output)
 
+        // R63.6: a take whose chat and reactions are not in its picture gets them drawn in (minus what was removed), which
+        // re-encodes; a take with them already in it, or with nothing to draw, is still cut without touching the picture.
+        let burn = OverlayBurnIn.forTake(recording)
         guard let session = AVAssetExportSession(asset: asset,
-                                                 presetName: AVAssetExportPresetPassthrough) else {
+                                                 presetName: burn == nil ? AVAssetExportPresetPassthrough : AVAssetExportPresetHighestQuality) else {
             throw Failure.noExportSession
         }
+        if let burn { session.videoComposition = burn.videoComposition(for: asset) }
         session.outputURL = output
         session.outputFileType = session.supportedFileTypes.contains(.mp4) ? .mp4 : .mov
         session.timeRange = CMTimeRange(

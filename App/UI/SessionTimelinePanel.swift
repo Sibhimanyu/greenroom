@@ -42,6 +42,10 @@ struct SessionTimelinePanel: View {
     var onPutBack: (TimelineEntry) -> Void = { _ in }
     var onReveal: (TimelineEntry) -> Void = { _ in }
     var onExportAll: () -> Void = {}
+    /// R63.6: a take from before the overlays were kept apart has its chat and reactions in the picture: they cannot be removed.
+    var overlaysBurnedIn = false
+    /// R63.6: said once, above the list, for a take whose chat and reactions are drawn on export.
+    var exportNote: String?
 
     private enum Undo: Equatable { case deleted(String), removed(TimelineEntry) }
 
@@ -62,6 +66,12 @@ struct SessionTimelinePanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let exportNote {
+                Text(exportNote)
+                    .font(.caption).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 6).padding(.bottom, 6)
+            }
             if !chips.isEmpty { chipRow }
             if entries.isEmpty {
                 empty
@@ -269,7 +279,7 @@ struct SessionTimelinePanel: View {
                 Button("Play from the start of this clip") { onSeek(entry.time) }
                 if exportedClipIDs.contains(entry.id) { Button("Show exported file in Finder") { onReveal(entry) } }
             }
-            if entry.kind.canRemoveFromVideo {
+            if entry.kind.canRemoveFromVideo, OverlayPlaybackRules.canRemove(burnedIn: overlaysBurnedIn) {
                 if entry.isRemoved {
                     Button("Put back in the video") { onPutBack(entry) }
                 } else {
@@ -285,7 +295,9 @@ struct SessionTimelinePanel: View {
     /// What sits at the row's trailing edge: the Removed mark with its way back, the clip's cut-to-file check,
     /// or (on hover) the remove button for a chat message or reaction.
     @ViewBuilder private func trailing(_ entry: TimelineEntry) -> some View {
-        if entry.isRemoved {
+        if entry.kind.canRemoveFromVideo, let note = OverlayPlaybackRules.rowNote(burnedIn: overlaysBurnedIn) {
+            Text(note).font(.caption).foregroundStyle(.secondary)
+        } else if entry.isRemoved {
             Text("Removed").font(.caption).foregroundStyle(.secondary)
             Button("Put back") { onPutBack(entry) }
                 .buttonStyle(.link).font(.caption)
@@ -294,7 +306,7 @@ struct SessionTimelinePanel: View {
                 .font(.system(size: 12))
                 .foregroundStyle(Brand.text)
                 .help("Cut to a file next to the recording.")
-        } else if entry.kind.canRemoveFromVideo, hovering == entry.id {
+        } else if entry.kind.canRemoveFromVideo, !overlaysBurnedIn, hovering == entry.id {
             Button { remove(entry) } label: { Image(systemName: "minus.circle").font(.system(size: 11)) }
                 .buttonStyle(.borderless)
                 .help("Remove from the video")

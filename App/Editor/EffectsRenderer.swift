@@ -116,13 +116,15 @@ enum EffectsRenderer {
     /// CI-handler composition drawing `effects` over any asset (a flat file
     /// or an edited AVComposition) — compositionTime is that asset's own
     /// timeline, which for our edited compositions IS the final timeline.
-    static func handlerComposition(for asset: AVAsset, effects: EditedEffects,
-                                   size: CGSize) -> AVMutableVideoComposition {
-        let compositor = Compositor(effects: effects, size: size)
+    /// `overlay` (R63.6) draws the take's chat and reactions first, so the effects act on them as on the rest of the picture.
+    static func handlerComposition(for asset: AVAsset, effects: EditedEffects?,
+                                   size: CGSize, overlay: (@Sendable (CIImage, Double) -> CIImage)? = nil) -> AVMutableVideoComposition {
+        let compositor = effects.map { Compositor(effects: $0, size: size) }
         let composition = AVMutableVideoComposition(asset: asset) { request in
-            request.finish(with: compositor.compose(request.sourceImage,
-                                                    at: request.compositionTime.seconds),
-                           context: nil)
+            let t = request.compositionTime.seconds
+            var image = request.sourceImage
+            if let overlay { image = overlay(image, t) }
+            request.finish(with: compositor?.compose(image, at: t) ?? image, context: nil)
         }
         composition.renderSize = size
         return composition

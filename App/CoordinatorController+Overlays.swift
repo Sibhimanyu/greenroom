@@ -25,6 +25,11 @@ extension CoordinatorController {
             if let recorder = self.recorder, recorder.isRecording, recorder.recordsReactions {
                 recorder.appendReaction(ReactionLogEntry(id: id, sender: name, glyph: glyph, time: Date(), positionMs: 0))
             }
+            // R63.6: the overlay is drawn later from the take, so a reaction that was on the overlay is kept in its timeline.
+            if let recorder = self.recorder, recorder.isRecording, recorder.overlaysSeparate,
+               program?.appliedConfiguration?.overlays.reactionsOn == true {
+                recorder.noteOverlayEvent(ProgramLayoutEntry(t: 0, sender: name, reaction: id, glyph: glyph))
+            }
             program?.noteReaction(OverlayReaction(id: id, sender: name, glyph: glyph,
                                                   arrival: ProcessInfo.processInfo.systemUptime))
         }
@@ -47,11 +52,18 @@ extension CoordinatorController {
     func resetOverlaysForMeeting() {
         chatModeration.clear()
         chatSeen = []
+        loggedChatShown = []; loggedChatHidden = []
         program?.clearOverlays()
     }
 
     private func pushChatToProgram() {
-        program?.setChat(chatModeration.overlayMessages())
+        let messages = chatModeration.overlayMessages()
+        program?.setChat(messages)
+        // R63.6: each message the owner let through (and each they took off) is kept in the take's timeline with its words.
+        let events = OverlayPlaybackRules.chatEvents(messages: messages, shown: &loggedChatShown, hidden: &loggedChatHidden)
+        guard let recorder, recorder.isRecording, recorder.overlaysSeparate else { return }
+        for m in events.shown { recorder.noteOverlayEvent(ProgramLayoutEntry(t: 0, chatShown: m.id, sender: m.sender, text: m.text)) }
+        for id in events.hidden { recorder.noteOverlayEvent(ProgramLayoutEntry(t: 0, chatHidden: id)) }
     }
 
     /// R30.6: what the Studio button and the Bar say while chat or reactions are on the recording.

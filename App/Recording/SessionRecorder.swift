@@ -537,6 +537,9 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         }
         let wanted = Double(lastSeconds ?? bufferSeconds)
         let covered = try ring.write(lastSeconds: wanted, to: url)
+        // R63.6: the replay is the picture without chat or reactions. While a take with a timeline is rolling, say where in it
+        // this file ends, so its clip can have them drawn in (`FinishedVideo.replay`). Within a segment or two of the truth.
+        if isRecording, overlaysSeparate, let take = recordingURL { FinishedVideo.noteReplay(url, of: take, endsAt: elapsed) }
         log("Clip buffer saved: \(Int(covered.rounded())) s.")
         return url
     }

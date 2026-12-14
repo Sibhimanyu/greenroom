@@ -2,7 +2,8 @@
 //  SessionClipExporter.swift
 //  Greenroom
 //
-//  Cuts a marked range out of a finished recording.
+//  Cuts a marked range out of a finished recording. The picture comes from `FinishedVideo` (chat and reactions drawn in when
+//  the stretch has any, R63.6).
 //
 //  Passthrough, not re-encode: the bytes are copied straight across, so a
 //  five-minute clip of a class costs a few seconds and loses nothing. The price
@@ -92,7 +93,12 @@ enum SessionClipExporter {
     @discardableResult
     static func export(_ clip: SessionClip, from recording: URL,
                        to explicitOutput: URL? = nil) async throws -> Export {
-        let output = explicitOutput ?? exportURL(for: clip, from: recording)
+        try await export(clip, of: FinishedVideo.of(recording), to: explicitOutput ?? exportURL(for: clip, from: recording))
+    }
+
+    /// The cut itself, for any file `FinishedVideo` describes: a take, or a clip-buffer replay.
+    private static func export(_ clip: SessionClip, of finished: FinishedVideo, to output: URL) async throws -> Export {
+        let recording = finished.file
         let asset = AVURLAsset(url: recording)
 
         guard let total = try? await asset.load(.duration), total.isValid, total.seconds > 0 else {
@@ -107,39 +113,22 @@ enum SessionClipExporter {
 
         try? FileManager.default.createDirectory(at: output.deletingLastPathComponent(),
                                                  withIntermediateDirectories: true)
-        // AVAssetExportSession refuses to write over an existing file.
-        try? FileManager.default.removeItem(at: output)
 
-        // R63.6: a take whose chat and reactions are not in its picture gets them drawn in (minus what was removed), which
-        // re-encodes; a take with them already in it, or with nothing to draw, is still cut without touching the picture.
-        let burn = OverlayBurnIn.forTake(recording)
-        guard let session = AVAssetExportSession(asset: asset,
-                                                 presetName: burn == nil ? AVAssetExportPresetPassthrough : AVAssetExportPresetHighestQuality) else {
-            throw Failure.noExportSession
-        }
-        if let burn { session.videoComposition = burn.videoComposition(for: asset) }
-        session.outputURL = output
-        session.outputFileType = session.supportedFileTypes.contains(.mp4) ? .mp4 : .mov
-        session.timeRange = CMTimeRange(
-            start: CMTime(seconds: start, preferredTimescale: 600),
-            duration: CMTime(seconds: end - start, preferredTimescale: 600))
-        // Nothing here is streamed; skipping the interleave pass is faster.
-        session.shouldOptimizeForNetworkUse = false
-
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            // The completion-handler form, not the async export(to:as:) - that
-            // one is macOS 15 and this app targets 14.
-            session.exportAsynchronously { continuation.resume() }
-        }
-
-        guard session.status == .completed else {
-            let reason = session.error?.localizedDescription
-                ?? "The export stopped before it finished."
+        // R63.6: `FinishedVideo` decides. A stretch with chat or reactions in it is drawn (and so re-encoded); a take with them
+        // already in it, or with nothing showing there, is still cut without touching the picture.
+        let produced: Double
+        do {
+            produced = try await finished.cut(range: start...end, to: output)
+        } catch let failure as FinishedVideo.Failure {
+            switch failure {
+            case .noExportSession: throw Failure.noExportSession
+            case .noVideoTrack, .nothingToExport: throw Failure.rangeOutsideRecording
+            case .exportFailed(let reason): throw Failure.exportFailed(reason)
+            }
+        } catch {
             try? FileManager.default.removeItem(at: output)
-            throw Failure.exportFailed(reason)
+            throw Failure.exportFailed(error.localizedDescription)
         }
-
-        let produced = (try? await AVURLAsset(url: output).load(.duration))?.seconds ?? (end - start)
         return Export(url: output, requested: clip, actualDuration: produced)
     }
 
@@ -175,14 +164,18 @@ enum SessionClipExporter {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? FileManager.default.removeItem(at: output)
 
+        // A replay of a take that was rolling carries that take's chat and reactions (`FinishedVideo.noteReplay`).
+        defer { FinishedVideo.forgetReplay(source) }
+        let finished = FinishedVideo.replay(source)
+
         // The ring already IS what was asked for. Copying a few hundred MB to
-        // achieve a rename would be silly.
-        if wanted >= seconds - 1.0 {
+        // achieve a rename would be silly (unless chat or reactions have to be drawn into it).
+        if wanted >= seconds - 1.0, finished.plan(fileDuration: seconds) == .asRecorded {
             try FileManager.default.moveItem(at: source, to: output)
             return Export(url: output, requested: clip, actualDuration: seconds)
         }
 
-        let export = try await export(clip, from: source, to: output)
+        let export = try await export(clip, of: finished, to: output)
         try? FileManager.default.removeItem(at: source)
         return export
     }

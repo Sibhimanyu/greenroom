@@ -989,6 +989,8 @@ final class EditorViewModel: ObservableObject {
     /// lengths); trims, cuts and speed do not change it.
     private var previewSignature: [String] = []
     private var previewBuilt: EditComposition.Built?
+    /// R63.6: each clip's own chat and reactions for the flat preview, from `FinishedVideo`, the function the save uses. Nil: none.
+    private var previewOverlays: FinishedVideo.EditOverlays?
     private var previewBuildTask: Task<Void, Never>?
 
     private func currentPreviewSignature() -> [String] {
@@ -1022,6 +1024,10 @@ final class EditorViewModel: ObservableObject {
                 voices: voices.activeURLs, layers: layers.activeSource, program: takeCompose.activeSource)
             guard !Task.isCancelled, signature == currentPreviewSignature() else { return }
             previewBuilt = built
+            previewOverlays = built.layerTracks == nil && built.programTracks == nil
+                ? FinishedVideo.overlays(forEditOf: segments.map(\.url),
+                                         pieces: EditComposition.wholeFilePieces(fileDurations: segments.map(\.fileDuration)), speed: [])
+                : nil
             let wasPlaying = player.timeControlStatus == .playing
             let item = AVPlayerItem(asset: built.composition)
             item.audioTimePitchAlgorithm = .spectral
@@ -1385,6 +1391,24 @@ final class EditorViewModel: ObservableObject {
             return
         }
 
+        // R63.6: chat and reactions are not in the take's picture; they are drawn here by the function the save uses, over each
+        // clip's own frame, then the crop and the recorded-input effects, so what is seen is what is saved.
+        if let overlays = previewOverlays, let first = built.infos.first {
+            let shown = EditComposition.geometry(canvas: first.size, crop: validCrop ? crop : nil)
+            guard shown.isValid else { return }
+            var post: (@Sendable (CIImage, Double) -> CIImage)?
+            if hasRecordedEvents, !isCropping {
+                let map = timelineToFinalMap(identity: !previewEdits)
+                if let effects = builtEffects(map: map, crop: crop, includeAnnotations: false) {
+                    let step = EffectsRenderer.postStep(effects: effects, size: shown.renderSize)
+                    post = { image, t in map(t).map { step(image, $0) } ?? image }
+                }
+            }
+            item.videoComposition = FinishedVideo.editComposition(for: item.asset, geometry: shown, infos: built.infos,
+                                                                  placements: built.placements, overlays: overlays, post: post)
+            return
+        }
+
         // Recorded-input effects (never while cropping).
         if hasRecordedEvents, !isCropping, videoSize != .zero, geometry.isValid {
             let map = timelineToFinalMap(identity: !previewEdits)
@@ -1561,6 +1585,7 @@ final class EditorViewModel: ObservableObject {
         takeCompose.close()
         previewBuildTask?.cancel()
         previewBuilt = nil
+        previewOverlays = nil
         previewSignature = []
         duration = 0
         videoSize = .zero

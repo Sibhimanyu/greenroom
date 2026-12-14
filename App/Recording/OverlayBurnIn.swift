@@ -3,7 +3,7 @@
 //  Greenroom
 //
 //  Chat and reactions are not in a take's MP4 (docs/specs/studio-recording.md R63.6). This draws them from the take's layout timeline
-//  with the program's own `OverlayDrawing` (R62.1: one renderer): as an AVVideoComposition for exports (clips, share) and as a
+//  with the program's own `OverlayDrawing` (R62.1: one renderer): as a per-frame painter for every export (through `FinishedVideo`, the one way outputs get their picture) and as a
 //  transparent picture for the session page's player. What the owner removed (R63.4) is left out. A take from before R63.6 has them
 //  in its picture already, so nothing here applies to it.
 //
@@ -61,29 +61,4 @@ struct OverlayBurnIn: Equatable {
     }
 
     func painter() -> Painter { Painter(self) }
-
-    /// A composition that draws the overlays over each frame of `asset`. `offset` is the take time at the asset's time zero.
-    func videoComposition(for asset: AVAsset, offset: Double = 0) -> AVMutableVideoComposition {
-        let painter = painter()
-        return AVMutableVideoComposition(asset: asset) { request in
-            request.finish(with: painter.draw(over: request.sourceImage, at: offset + request.compositionTime.seconds), context: nil)
-        }
-    }
-
-    /// For Edit mode's export: a step over each finished frame, given the FINAL time (after cuts and speed changes). The take's own
-    /// pieces and speed ranges map it back to the take's time; a frame with no take time (a joined clip) is left plain.
-    func exportStep(pieces: [EditSequence.Piece], speed: [EditSpeedRange]) -> @Sendable (CIImage, Double) -> CIImage {
-        var mapped: [LayerTimeMap.Piece] = []
-        var edited = 0.0
-        for p in pieces {
-            if p.segmentIndex == 0 { mapped.append(.init(editedStart: edited, length: p.length, sourceStart: p.srcStart)) }
-            edited += p.length
-        }
-        let map = LayerTimeMap(pieces: mapped, speed: speed, videoStart: 0)
-        let painter = painter()
-        return { image, final in
-            guard let t = map.recordingTime(atFinal: final) else { return image }
-            return painter.draw(over: image, at: t)
-        }
-    }
 }

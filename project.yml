@@ -293,6 +293,7 @@ targets:
       - path: App/Stage/ShotStandard.swift
       - path: App/Stage/RecordArrangementRules.swift
       - path: App/Stage/PictureFitRules.swift
+      - path: App/Stage/PictureLook.swift
       - path: App/Stage/ChannelRules.swift
       - path: App/StateAuditRules.swift
       - path: App/Stage/OverlayRules.swift

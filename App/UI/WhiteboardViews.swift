@@ -356,7 +356,9 @@ final class WhiteboardWindowController: NSObject, NSWindowDelegate {
     var isVisible: Bool { window?.isVisible ?? false }
     var screen: NSScreen? { window?.screen }
 
-    func show(board: CameraWhiteboardModel, onDone: @escaping () -> Void) {
+    /// `frame` (content rect, screen coordinates) places the window as it opens; nil leaves it where it is (centred
+    /// the first time). `activates: false` shows it without taking keyboard focus (R70.4: a window Start opens).
+    func show(board: CameraWhiteboardModel, onDone: @escaping () -> Void, frame: NSRect? = nil, activates: Bool = true) {
         if window == nil {
             let size = NSSize(width: 960, height: 540)
             let created = NSWindow(contentRect: NSRect(origin: .zero, size: size),
@@ -379,7 +381,8 @@ final class WhiteboardWindowController: NSObject, NSWindowDelegate {
             created.center()
             window = created
         }
-        window?.makeKeyAndOrderFront(nil)
+        if let frame, let window { window.setFrame(window.frameRect(forContentRect: frame), display: false) }
+        if activates { window?.makeKeyAndOrderFront(nil) } else { window?.orderFrontRegardless() }
         // Each opening starts visible to everyone (ShareableWindow.startsShown, R8.6); the owner's eye
         // choice then holds while it is open. Set after ordering front: the registry needs a window number.
         if mode == .local { share?.set(ShareableWindow.localWhiteboard.startsShown) }

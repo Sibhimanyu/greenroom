@@ -387,6 +387,7 @@ final class CoordinatorController: ObservableObject {
         syncSessionMode()
         if directorState.meetingLive != phase.isInMeeting { direct(.sessionChanged(meetingLive: phase.isInMeeting)) }
         if !tookBefore, phase.isRecording { direct(.takeStarted) }   // R65.3: a Record take begins on the arrangement
+        syncWhiteboardWindow(.sessionCameLive)   // R70.3: the meeting came up (or ended) with the whiteboard shared
     }
 
     private func syncFlags(recordingFirst: Bool) {
@@ -1048,6 +1049,7 @@ final class CoordinatorController: ObservableObject {
             // Choosing a screen-based tile is asking for the screen: the permission pane opens once (requestShapeApply).
             requestShapeApply(rebuild: new.kind != old.kind)
             refreshCaptureDisplay()
+            syncShareSurface()
             applyShareNothingSurface(old: old, new: new)
             shareChangedForChannels(old: old, new: new)
         }
@@ -2882,6 +2884,9 @@ final class CoordinatorController: ObservableObject {
     private var drawingSuspended = false
     private var lastShareKind: ShareTarget.Kind?
     private var whiteboardPushPending = false
+    /// The owner closed the presented whiteboard's window with its own button; it stays closed while the same share
+    /// and meeting stand (`ShareSurfaceRules.ownerClosedAfter`).
+    private var whiteboardOwnerClosed = false
     /// A recording has been stopped and its file is still being closed. The
     /// Record control reads "Saving\u{2026}" and is disabled, and nothing may
     /// start a new recording until it is done.
@@ -3058,6 +3063,8 @@ final class CoordinatorController: ObservableObject {
             .store(in: &cancellables)
         whiteboardWindow.onClosed = { [weak self] in
             guard let self, self.shareTarget.kind == .whiteboard else { return }
+            // R70.6: the owner put it away; it stays away until the share or the meeting changes.
+            self.whiteboardOwnerClosed = true
             self.isDrawing = false
         }
         localWhiteboardWindow.onClosed = { [weak self] in self?.closeLocalWhiteboard() }
@@ -3157,10 +3164,8 @@ final class CoordinatorController: ObservableObject {
             // The presented whiteboard replaces a locally opened one.
             localWhiteboardWindow.hide()
             pushWhiteboardPage()
-            guard canDraw else { return }
-            // The screen canvas steps aside (its marks are kept) and the page opens.
-            if drawing.isActive { drawingSuspended = true; drawing.suspend() }
-            showWhiteboardWindow()
+            // R70.3: in a live meeting the page opens now; before one, only the preview follows it.
+            syncWhiteboardWindow(.chosen)
         case .display, .app, .window:
             let wasWhiteboard = whiteboardWindow.isVisible
             whiteboardWindow.hide()
@@ -3182,9 +3187,55 @@ final class CoordinatorController: ObservableObject {
         }
     }
 
-    private func showWhiteboardWindow() {
-        whiteboardWindow.show(board: whiteboardModel) { [weak self] in self?.leaveWhiteboardShare() }
+    private func showWhiteboardWindow(frame: NSRect? = nil, activates: Bool = true) {
+        whiteboardOwnerClosed = false
+        whiteboardWindow.show(board: whiteboardModel, onDone: { [weak self] in self?.leaveWhiteboardShare() },
+                              frame: frame, activates: activates)
         isDrawing = true
+    }
+
+    // MARK: One share, every reader (R70)
+
+    /// Everything that depends on WHAT is shared, in one step, in dependency order: the whiteboard page first (so the
+    /// Stage never has the mode without the page), then the Stage's configuration at once (the debounced apply of
+    /// `requestShapeApply` still follows and finds nothing to change), then the whiteboard window. The Stage, the
+    /// program, Home's two previews, the Zoom share plate and the layers all read the Stage's one picture, so one
+    /// correct step here reaches all of them.
+    func syncShareSurface() {
+        if let stage {
+            pushWhiteboardPage(to: stage)
+            if stage.status.isRunning || phase.isCameraBusy { stage.update(makeStageConfiguration()) }
+        }
+        syncWhiteboardWindow(.chosen)
+    }
+
+    /// The whiteboard window is open exactly while the whiteboard is shared in a live meeting (or Record session).
+    /// Called when the share changes and whenever the session's phase changes. `reason` decides focus: a window the
+    /// start opens never takes it (the start hands focus over once, at its end).
+    func syncWhiteboardWindow(_ reason: ShareSurfaceRules.OpenReason) {
+        let shareIsWhiteboard = shareTarget.kind == .whiteboard
+        let live = phase.isSceneFullyLive && !phase.isStopping
+        whiteboardOwnerClosed = ShareSurfaceRules.ownerClosedAfter(whiteboardOwnerClosed, shareIsWhiteboard: shareIsWhiteboard,
+                                                                   sessionLive: live)
+        let action = ShareSurfaceRules.windowAction(.init(shareIsWhiteboard: shareIsWhiteboard, sessionLive: live,
+                                                          ownerClosed: whiteboardOwnerClosed, isOpen: whiteboardWindow.isVisible))
+        switch action {
+        case .open:
+            // The screen canvas steps aside (its marks are kept) and the page opens.
+            if drawing.isActive { drawingSuspended = true; drawing.suspend() }
+            // Layouts have no whiteboard piece, so the default place on the main display is used (R70.5).
+            let screen = DisplayResolver.mainDisplayScreen() ?? NSScreen.main ?? NSScreen.screens.first
+            let frame = screen.map { ShareSurfaceRules.frame(layoutFrame: nil, visible: $0.visibleFrame) }
+            showWhiteboardWindow(frame: frame, activates: ShareSurfaceRules.opensActive(reason))
+            log("The whiteboard is open for everyone to see.")
+        case .close:
+            whiteboardWindow.hide()
+            // Drawing is over unless the screen canvas (suspended or live) or the tools' own whiteboard still draws;
+            // `shareKindChanged` puts the screen canvas back when the share moved to a screen.
+            if !drawing.isActive, !drawingSuspended, !localWhiteboardWindow.isVisible { isDrawing = false }
+        case .none:
+            break
+        }
     }
 
     /// Renders the page for the Stage, at most ~30 times a second.

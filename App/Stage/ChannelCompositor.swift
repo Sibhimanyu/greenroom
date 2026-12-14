@@ -64,6 +64,8 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
     private lazy var card: CIImage? = AudioOnlyCard.image(size: DirectorRules.programSize)
     private lazy var drawing = ShotDrawing()
     private var lastArrangement: (pts: CMTime, seq: UInt64, arrangement: CameraArrangement)?
+    /// The share plate's last picture (R70.2); the camera kinds use `lastKey`.
+    private var plateKey: ShareSurfaceRules.PlateKey?
     private var measure = (frames: 0, nanoseconds: UInt64(0), logged: false)
 
     init(kind: Kind, upstream: StageLayerSource) {
@@ -137,7 +139,7 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
         lock.lock(); attached = false; lock.unlock()
         queue.async { [self] in
             timer?.cancel(); timer = nil
-            lastKey = nil; pool = nil
+            lastKey = nil; plateKey = nil; pool = nil
         }
     }
 
@@ -253,10 +255,13 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
     // MARK: Share plate (R29.2, R19.8)
 
     private func drawShare(_ frame: StageLayerFrame) {
-        guard let screen = frame.screen else { return }
-        let key = (pts: CMTime.invalid, seq: frame.screenSeq, marks: frame.marks.map(ObjectIdentifier.init), hadPicture: true)
-        if let last = lastKey, last.seq == key.seq, last.marks == key.marks { return }
-        lastKey = key
+        // R70.2: nothing to draw (share off, or the page not there yet): forget what was drawn, so the next picture is
+        // always drawn, and never let an earlier one (the desktop, before a switch to the whiteboard) stand for it.
+        guard let screen = frame.screen else { plateKey = nil; return }
+        let key = ShareSurfaceRules.PlateKey(seq: frame.screenSeq, marks: frame.marks.map(ObjectIdentifier.init),
+                                             content: frame.scene.whiteboardMode ? .page : .capture)
+        guard ShareSurfaceRules.plateNeedsRedraw(last: plateKey, now: key) else { return }
+        plateKey = key
         let e = screen.extent
         guard e.width > 1, e.height > 1 else { return }
         let size = ChannelRules.shareFrameSize(screen: e.size)

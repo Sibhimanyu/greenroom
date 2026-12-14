@@ -261,6 +261,7 @@ targets:
       - path: App/Stage/MeSceneRules.swift
       - path: App/Stage/CameraShapeRules.swift
       - path: App/Stage/ShareDeliveryRules.swift
+      - path: App/Stage/ShareSurfaceRules.swift
       - path: App/Stage/GreenScreenRules.swift
       - path: App/Stage/GreenScreenKey.swift
       - path: App/Stage/ShotDesign.swift

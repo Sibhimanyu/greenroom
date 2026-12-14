@@ -40,12 +40,7 @@ struct ShareTarget: Codable, Equatable {
 
         /// A picture comes from ScreenCaptureKit (a display, an app or a
         /// window). The whiteboard has content but captures nothing.
-        var capturesScreen: Bool {
-            switch self {
-            case .display, .app, .window: return true
-            case .whiteboard, .nothing: return false
-            }
-        }
+        var capturesScreen: Bool { ShareSurfaceRules.plan(kind: self).capturesScreen }
 
     }
 

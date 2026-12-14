@@ -321,8 +321,16 @@ extension MeetingRootView {
     }
 
     func updateChromeText() {
-        emptyState.stringValue = plan.everyoneHidden ? MeetingTileFilter.emptyNote : waiting.isEmpty
-            ? "Waiting for others.\nThey appear here as they join."
-            : "\(waiting.count) waiting to be let in.\nOpen Participants to admit them."
+        updateEmptyNote()
+    }
+
+    /// The empty note's words and whether it shows: one decision (`MeetingEmptyNote`) from what is drawn.
+    func updateEmptyNote() {
+        let facts = MeetingEmptyNote.Facts(tilesDrawn: MeetingEmptyNote.tilesDrawn(in: plan),
+                                           shareDrawn: shareOnStage || shareBeside, selfCardDrawn: selfCardShown,
+                                           everyoneHidden: plan.everyoneHidden, waiting: waiting.count)
+        let words = MeetingEmptyNote.text(facts)
+        emptyState.isHidden = words == nil
+        if let words { emptyState.stringValue = words }
     }
 }

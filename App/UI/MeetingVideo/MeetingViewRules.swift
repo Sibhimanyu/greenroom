@@ -281,6 +281,37 @@ struct MeetingTilePlan: Equatable {
     }
 }
 
+/// The meeting window's empty note (studio-recording R89): one decision from what the window draws.
+/// It had been a hand-built boolean that did not know about every tile, so "Waiting for others" showed
+/// between "Your screen" and your own camera when you were alone and sharing.
+enum MeetingEmptyNote {
+    struct Facts: Equatable {
+        /// Tiles in the plan: the stage, the large ones and the rest, "Your screen" among them.
+        var tilesDrawn: Int
+        /// Someone's share fills the stage or sits beside the view.
+        var shareDrawn: Bool
+        /// Your own share's card is where the picture would be.
+        var selfCardDrawn: Bool
+        /// "Hide participants with video off" hid everyone else.
+        var everyoneHidden: Bool
+        var waiting: Int
+    }
+
+    static let waitingForOthers = "Waiting for others.\nThey appear here as they join."
+
+    static func tilesDrawn(in plan: MeetingTilePlan) -> Int {
+        (plan.stage == nil ? 0 : 1) + plan.large.count + plan.rest.count
+    }
+
+    /// nil when anything is drawn; else the words.
+    static func text(_ facts: Facts) -> String? {
+        if facts.tilesDrawn > 0 || facts.shareDrawn || facts.selfCardDrawn { return nil }
+        if facts.everyoneHidden { return MeetingTileFilter.emptyNote }
+        if facts.waiting > 0 { return "\(facts.waiting) waiting to be let in.\nOpen Participants to admit them." }
+        return waitingForOthers
+    }
+}
+
 /// The Multi-speaker window's places nobody fills yet (docs/specs/video-subscriptions.md
 /// R13). Each keeps its place and says what it waits for: the layout never moves
 /// when someone speaks (a resize can cross a size tier, a request, R2.1), and a

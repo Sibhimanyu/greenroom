@@ -126,3 +126,6 @@ enum ZoomRESTAccess {
         }
     }
 }
+
+/// The meetings list talks to Zoom through this one adapter, on either route.
+extension ZoomRESTAccess: ZoomMeetingsService {}

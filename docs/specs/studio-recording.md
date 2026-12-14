@@ -1999,3 +1999,13 @@ Owner: "for record mode ... just a list of camera sources which I can select and
 - R81.3. Record mode holds two cameras: a third tap is not taken and one calm line says so.
 - R81.4. A selected row has a small Look button that opens the look controls (Background: Blur / Image, Mirror), collapsed until asked. The look is ONE saved setting for the camera picture (`cameraBackground`, `cameraMirror`), not per camera (only camera 2's person mask is separate), so the controls are the same from each row and a note says so with two cameras. Per-camera looks need a pipeline change and were not made.
 - Status (2026-12-14): built; tests `RecordCameraRulesTests`; not tried live.
+
+### R80. The scene on air follows my own screen (owner, 2026-12-14)
+
+Owner (screenshot): Share pop-out Whole screen + In my video, Home's preview ("Everyone and the recording see this") showed only the camera. The starting scene is Me, which never shows the screen (R60.8), and the director moved to a share scene only on Zoom's share events, which never fire for my own share with In my video, nor before a meeting.
+
+- R80.1. **The rule** (`OwnerShareFollowRules`, pure): a scene shows the screen when it is Share + camera or a design with a Shared screen (`.share`) box. Me (`.myScreen`) is the camera picture only and does not count. While my screen is on, a scene with no screen is replaced by Share + camera (the library's copy, so edits apply).
+- R80.2. **The director** gets one event, `ownerShareChanged(on:)`, sent by the coordinator (`syncOwnerShareToDirector`: when the share changes, when the session phase changes, on the 0.5 s tick, and when the program is made) with `on = share chosen is not Nothing`. On: the scene on air changes if it has no screen, and remembers what it replaced. Off: it goes back to that (the starting scene, or the scene the owner had chosen). A scene that already shows the screen stays. A program that starts while sharing starts on Share + camera. In a meeting, someone else's share ending does not cut away from my own screen.
+- R80.3. A cut the owner makes by hand while sharing wins: stopping the share then leaves it alone; the next share change follows again.
+- R80.4. Record mode (R61 arrangement) and Scenes off (already Share + camera, R41.2) are not affected.
+- Status: built; tests `OwnerShareFollowTests` (rule + director). Not tried live: Home's preview with a real In my video share, a screen share started and stopped before and during a meeting.

@@ -357,7 +357,7 @@ final class CoordinatorController: ObservableObject {
         didSet {
             guard cameraDirectorSettings != oldValue else { return }
             cameraDirectorSettings.save(defaults)
-            syncCamera2()   // R34.1: a camera that joined the switch list can no longer be Camera 2
+            cameraSetupChanged()   // R34.1: a camera that joined the switch list can no longer be Camera 2
             // Applied live: a teacher who turns it on mid-class should not
             // have to end the session to get it.
             if sceneInUse, stage != nil {
@@ -1643,24 +1643,28 @@ final class CoordinatorController: ObservableObject {
         }
     }
     /// R34.1: the second camera (a Mac camera other than the main and switch cameras), recording only; empty is None.
-    /// Read through `effectiveCamera2UID`; the capture itself is `camera2Capture` (CoordinatorController+Camera2.swift).
+    /// Read through `effectiveCamera2UID`; the camera itself is `secondCamera` (R66).
     @Published var camera2UID: String = SavedSettings.camera2UID.defaultValue {
         didSet {
             guard oldValue != camera2UID else { return }
             SavedSettings.camera2UID.save(camera2UID, to: defaults)
-            syncCamera2()
+            cameraSetupChanged()
         }
     }
-    /// R34.3: Camera 2's own capture, outside the Stage. Main thread only.
-    var camera2Capture: CutoutPublisher?
-    /// R36.2: where Camera 2's frames go (the program and the meeting camera); safe to call from the capture queue.
-    let camera2Relay = Camera2Relay()
+    /// R66: the one owner of the second camera: consumers (the meeting channel, the program, Home's preview) `want` and
+    /// `letGo`; it opens, routes and closes (CoordinatorController+Camera2.swift).
+    lazy var secondCamera: SecondCamera = {
+        let camera = SecondCamera(opener: DeviceSecondCameraOpener(), log: { [weak self] in self?.log($0) })
+        camera.setWantsPersonMask(CameraShapeRules.wantsPersonMask(recordingCameraShape))   // R60.3
+        camera.onChange = { [weak self] in self?.secondCameraOpenChanged() }
+        return camera
+    }()
     /// R49.1: how two cameras sit in the camera picture; nil means the picture is not Two (One camera, or Auto-switch).
     @Published var cameraArrangement: CameraArrangement? = nil {
         didSet {
             guard oldValue != cameraArrangement else { return }
             SavedSettings.cameraArrangement.save(cameraArrangement?.rawValue ?? "", to: defaults)
-            syncCamera2()
+            cameraSetupChanged()
         }
     }
     /// R59.1: the cameras whose picture follows you as you move (ids). Applied by `syncFollowMe` (CoordinatorController+FollowMe.swift).
@@ -1697,7 +1701,6 @@ final class CoordinatorController: ObservableObject {
             if oldValue != shotLibrary {
                 SavedSettings.shotDesigns.save(shotLibrary.saved, to: defaults)
                 SavedSettings.lookOrder.save(shotLibrary.order, to: defaults)
-                syncCamera2()
             }
         }
     }
@@ -2146,15 +2149,14 @@ final class CoordinatorController: ObservableObject {
     @Published var shareChannelState = ChannelRules.ShareChannelState.idle { didSet { syncOwnShareFeed() } }
     var cameraOnlyCompositor: ChannelCompositor?
     /// R57.3: Home's live preview's camera picture, while the preview is on screen. It draws two cameras exactly as
-    /// Zoom's picture does, so the second camera opens for it (`syncCamera2`) and closes when it goes.
-    weak var previewCameraCompositor: ChannelCompositor? {
-        didSet { if previewCameraCompositor !== oldValue { syncCamera2() } }
-    }
+    /// Zoom's picture does, so the second camera opens for it. Set only by `previewWantsSecondCamera` and
+    /// `previewReleasedSecondCamera` (R66.3); read for the picture's arrangement.
+    weak var previewCameraCompositor: ChannelCompositor?
     var sharePlateCompositor: ChannelCompositor?
     /// R13.4: the 0.3 s cross-fade between shots.
     @Published var directorFades = true
     /// The recording panel (P7) is open; its previews need the people feed (R12.5).
-    @Published var directorPanelOpen = false { didSet { if oldValue != directorPanelOpen { syncDirectorFeed(); syncCamera2() } } }
+    @Published var directorPanelOpen = false { didSet { if oldValue != directorPanelOpen { syncDirectorFeed() } } }
     var directorTimer: Timer?
     /// The director's listener on Zoom's people feed (shared with the debug probe).
     var directorFeedToken: Int?

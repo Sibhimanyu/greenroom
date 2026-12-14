@@ -40,7 +40,8 @@ extension CoordinatorController {
         // first is a hard cut onto the starting shot.
         applyProgramConfiguration(transition: .cut)
         syncProgramPreview()
-        syncCamera2()
+        cameraSetupChanged()   // the picture is current before the program draws it
+        secondCamera.want(.program, target: made)   // R66.3
         zoomChatClient.onActiveAudio = { [weak self] ids in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
@@ -55,7 +56,7 @@ extension CoordinatorController {
     /// With the stage: the people feed off, the program let go, every choice back to its default.
     func tearDownProgram() {
         stopDirectorFeed()
-        stopCamera2()
+        secondCamera.letGo(.program)   // R66.3
         reportWifiCameraInUse(false)
         zoomChatClient.onActiveAudio = nil
         zoomChatClient.roomEvents.onReaction = nil

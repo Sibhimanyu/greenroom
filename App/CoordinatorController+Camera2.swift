@@ -4,11 +4,11 @@
 //
 //  Camera 2 (docs/specs/studio-recording.md, R34): a second local Mac camera that shows in the recording's
 //  program only. It is never a Stage slot, never in the camera-switch list, never seen by `CameraDirector`, and
-//  never in what Zoom gets (`ChannelCompositor.cameraOnly`): the coordinator owns its own `CutoutPublisher`
-//  (background removal off, so no Vision runs) and hands each frame to `ProgramCompositor.offerCamera2`.
+//  never in what Zoom gets (`ChannelCompositor.cameraOnly`). R66: `SecondCamera` owns it (App/Stage/SecondCamera.swift); this
+//  file is the coordinator's glue: the slot rules, `cameraSetupChanged` and the preview's want/let go.
 //  R49.1: it is the second camera of the one camera picture (two cameras). It is open only while the picture is Two and
-//  Zoom's picture or the program draws it (`CameraPictureRules.needsSecondCamera`), and it closes with the program (the meeting or the Record take ending) or when
-//  Camera 2 becomes None. The rules are pure (`Camera2Rules`); this file only does the opening and closing.
+//  Zoom's picture, the program or Home's preview draws it, and it closes when none does or when Camera 2 becomes None.
+//  The rules are pure (`Camera2Rules`, `SecondCameraRules`).
 //
 
 import AVFoundation
@@ -65,7 +65,7 @@ extension CoordinatorController {
             // of its input), even mid-meeting. Other cameras keep their own rule (a change waits for the next Start).
             if Camera2Rules.isWifiPhone(uid) || phoneWasMain {
                 if stage != nil, sceneInUse || isRunning { applyCameraStateLive() }
-                syncCamera2()
+                cameraSetupChanged()
             }
         }
         let pick = CameraSourceRules.pick(uid, for: .camera1, camera1: uid, camera2: camera2UID,
@@ -80,7 +80,7 @@ extension CoordinatorController {
         let center = NotificationCenter.default
         for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.syncCamera2() }
+                MainActor.assumeIsolated { self?.cameraSetupChanged() }
             }
         }
     }
@@ -102,100 +102,48 @@ extension CoordinatorController {
         return resolved
     }
 
-    /// R34.6, R36: opens or closes Camera 2 to match what needs it: the live shot or a shown shot preview (the open
-    /// Studio panel) that draws the camera2 role, or the meeting camera while it is an arrangement with Camera 2.
-    /// Main thread; cheap to call again.
-    func syncCamera2() {
+    /// R66.3: a fact about the cameras changed (a setting, a camera plugged or unplugged, a phone coming or going): resolves
+    /// the camera picture and hands the plan and the source to `secondCamera`, which opens or closes itself. The wifi
+    /// server, Follow me and the picture are their own calls, not part of opening the camera. Main thread; cheap to call again.
+    func cameraSetupChanged() {
         syncWifiCamera()
         let uid = camera2UID.isEmpty ? nil : effectiveCamera2UID
         let resolved = updateCameraPicture(secondAvailable: uid != nil)
         syncFollowMe()
-        camera2Relay.set(program: program, meeting: cameraOnlyCompositor, preview: previewCameraCompositor)
-        // R42.2: where the phone's pictures go: the Stage while it is the main camera, else the second-camera relay.
+        // R42.2: where the phone's pictures go: the Stage while it is the main camera, else the second camera.
         PhoneCameraFeed.shared.setRoute(PhoneCameraRules.route(mainIsPhone: phoneIsMainCamera, secondIsPhone: Camera2Rules.isWifiPhone(uid)))
-        guard let uid else { reportWifiCameraInUse(false); stopCamera2(); return }
-        // R49.1: the second camera is open while the picture is Two and something draws it: Zoom's picture in a
-        // meeting, or the program (every scene's "My camera" box).
-        let needs = CameraPictureRules.needsSecondCamera(resolved.plan)
-        let meetingNeeds = needs && phase.isInMeeting && cameraOnlyCompositor != nil
-        let programNeeds = needs && program != nil
-        let previewNeeds = needs && previewCameraCompositor != nil
-        if Camera2Rules.isWifiPhone(uid) {
-            // R39: no capture device to open; the phone's pictures arrive through `camera2Relay`.
-            if camera2Capture != nil { stopCamera2() }
-            reportWifiCameraInUse(meetingNeeds || programNeeds || previewNeeds)
-            return
-        }
-        guard CameraPictureRules.secondCameraOpens(plan: resolved.plan, meeting: meetingNeeds, program: programNeeds, preview: previewNeeds) else {
-            stopCamera2(); return
-        }
-        if camera2Capture?.uid == uid { return }
-        stopCamera2()
-        switch AVCaptureDevice.authorizationStatus(for: .video) {
-        case .denied, .restricted:
-            log("Camera access is off for Greenroom, so the second camera can\u{2019}t open. System Settings \u{2192} Privacy & Security \u{2192} Camera.")
-            return
-        default: break
-        }
-        guard let capture = CutoutPublisher(uid: uid, slot: 0) else {
-            let name = LocalDeviceResolver.cameraName(uid: uid) ?? "The second camera"
-            log("Couldn\u{2019}t open \u{201C}\(name)\u{201D} as the second camera. It may be unplugged or in use by another app.")
-            return
-        }
-        let relay = camera2Relay
-        capture.onFrame = { frame in relay.send(frame.raw, mask: frame.personMask) }
-        capture.setWantsPersonMask(CameraShapeRules.wantsPersonMask(recordingCameraShape))   // R60.3
-        camera2Capture = capture
-        capture.start()
-        let who = CameraPictureRules.secondCameraDrawers(meeting: meetingNeeds, program: programNeeds, preview: previewNeeds)
-        log("The second camera opened for \(who.joined(separator: " and ")).")
+        secondCamera.update(plan: resolved.plan, source: SecondCameraRules.source(uid: uid))
+        reportWifiCameraInUse(secondCamera.isOpen)
+    }
+
+    /// R66.3: the second camera told us it opened or closed: the phone learns whether it is on air.
+    func secondCameraOpenChanged() { reportWifiCameraInUse(secondCamera.isOpen) }
+
+    /// R57.3, R66.3: Home's live preview shows its camera picture (`target`) and draws two cameras like Zoom's picture does.
+    func previewWantsSecondCamera(target: ChannelCompositor) {
+        previewCameraCompositor = target
+        target.setArrangement(cameraPicture.plan.arrangement)
+        secondCamera.want(.preview, target: target)
+    }
+
+    /// R66.3: the preview's camera picture is gone (hidden, or the stage went).
+    func previewReleasedSecondCamera() {
+        previewCameraCompositor = nil
+        secondCamera.letGo(.preview)
     }
 
     /// R60: the camera shape changed (or was loaded): the program draws with it, the Stage and the second camera find the
     /// person only while it is a Cutout.
     func applyRecordingCameraShape() {
         applyProgramConfiguration()   // R62.3
-        camera2Capture?.setWantsPersonMask(CameraShapeRules.wantsPersonMask(recordingCameraShape))
+        secondCamera.setWantsPersonMask(CameraShapeRules.wantsPersonMask(recordingCameraShape))
         requestShapeApply()
     }
 
-    /// Closes Camera 2 and lets its last picture go. The stop blocks on the capture session, so it runs off the main thread.
-    func stopCamera2() {
-        guard let capture = camera2Capture else { camera2Relay.clear(); return }
-        log("The second camera closed: nothing draws it now.")
-        camera2Capture = nil
-        capture.onFrame = nil
-        camera2Relay.clear()
-        DispatchQueue.global(qos: .userInitiated).async { capture.stop() }
-    }
-}
-
-/// R36.2: hands each Camera 2 frame to everything that draws it (the program, the meeting camera). The capture queue
-/// calls `send`; the coordinator sets the targets on the main thread. Targets are held weakly.
-final class Camera2Relay {
-    private let lock = NSLock()
-    private weak var program: ProgramCompositor?
-    private weak var meeting: ChannelCompositor?
-    /// R57.3: Home's live preview's own camera picture.
-    private weak var preview: ChannelCompositor?
-
-    func set(program: ProgramCompositor?, meeting: ChannelCompositor?, preview: ChannelCompositor?) {
-        lock.lock(); self.program = program; self.meeting = meeting; self.preview = preview; lock.unlock()
-    }
-
-    func send(_ buffer: CVPixelBuffer, mask: CVPixelBuffer? = nil) {
-        lock.lock(); let p = program, m = meeting, v = preview; lock.unlock()
-        p?.offerCamera2(buffer, mask: mask)
-        m?.offerCamera2(buffer)
-        v?.offerCamera2(buffer)
-    }
-
-    func clear() {
-        lock.lock(); let p = program, m = meeting, v = preview; lock.unlock()
-        p?.clearCamera2()
-        m?.clearCamera2()
-        v?.clearCamera2()
-    }
+    /// Temporary: `setShot` in +Director still calls this (another change is rewriting it). The shot never decided whether the
+    /// second camera is open (R66.4); delete this and that call together.
+    @available(*, deprecated, message: "R66.4: the shot does not decide the second camera; delete the call in setShot")
+    func syncCamera2() {}
 }
 
 // MARK: Settings > Studio's camera cards (R38.2)

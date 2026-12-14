@@ -24,16 +24,6 @@ final class PreviewModeRulesTests: XCTestCase {
         for t in b.tiles { XCTAssertTrue(CGRect(x: 0, y: 0, width: 1, height: 1).contains(t.rect)) }
     }
 
-    // R57.3: the second camera opens while the picture is Two and something draws it, Home's preview included.
-    func testTheSecondCameraOpensForTheVisiblePreview() {
-        let two = CameraPictureRules.Plan.two(.sideBySide)
-        XCTAssertTrue(CameraPictureRules.secondCameraOpens(plan: two, meeting: false, program: false, preview: true))
-        XCTAssertFalse(CameraPictureRules.secondCameraOpens(plan: two, meeting: false, program: false, preview: false), "preview hidden: closed, no CPU")
-        XCTAssertFalse(CameraPictureRules.secondCameraOpens(plan: .one, meeting: true, program: true, preview: true))
-        XCTAssertFalse(CameraPictureRules.secondCameraOpens(plan: .auto, meeting: true, program: true, preview: true), "auto-switch opens its own cameras")
-        XCTAssertEqual(CameraPictureRules.secondCameraDrawers(meeting: true, program: false, preview: true), ["the meeting", "Home\u{2019}s preview"])
-    }
-
     // R36.3: Home in Record mode previews the Recording only.
     func testRecordModePreviewsTheRecordingOnly() {
         XCTAssertEqual(PreviewModeRules.mode(recordMode: true, remembered: .meeting), .recording)

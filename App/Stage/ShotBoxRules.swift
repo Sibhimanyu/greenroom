@@ -41,7 +41,7 @@ enum ShotBoxRules {
     private static func builtInBoxes(_ shot: Shot, _ sources: DirectorSources) -> [Box] {
         let cells = DirectorRules.layout(for: shot, sources: sources)
         func box(_ role: ShotRole, _ cell: ProgramCell, corner: Bool = false) -> Box {
-            return Box(role: role.rawValue, sources: ["\(cell.source)"], rect: LayerRect(cell.rect), radius: corner ? 14 : 0,
+            return Box(role: role.rawValue, sources: ["\(cell.source)"], rect: LayerRect(cell.rect), radius: corner ? ShotStandard.radius : 0,
                        border: corner, fit: ShotFit.fit.rawValue, nameChip: false)
         }
         // Whatever fell back to Me (R60.8) is the Me picture, whichever shot it was.

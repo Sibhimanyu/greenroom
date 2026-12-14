@@ -172,7 +172,8 @@ enum DirectorRules {
     static let fadeSeconds: TimeInterval = 0.3
     static let defaultCorner: Corner = .bottomRight
     static let defaultWidthFraction = 0.25
-    static let margin: CGFloat = 48
+    /// R71: the corner camera keeps the standard margin (`ShotStandard.margin` of the width; the same pixels vertically).
+    static let margin: CGFloat = CGFloat(ShotStandard.margin) * programSize.width
     static let maxGridCells = 9
 
     private static var frame: CGRect { CGRect(origin: .zero, size: programSize) }

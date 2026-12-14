@@ -355,7 +355,9 @@ struct HomeView: View {
     /// Attach the plain camera and the screen only while the Meeting tab draws them, and only while the card is live. Tell the
     /// coordinator Home's preview is a viewer of the program (R62.2) while it is shown, and feeds from it on the Recording tab.
     private func syncModeFeeds() {
-        modeFeeds.onCameraSource = { [weak coordinator] c in coordinator?.previewCameraCompositor = c }
+        modeFeeds.onCameraSource = { [weak coordinator] c in
+            if let c { coordinator?.previewWantsSecondCamera(target: c) } else { coordinator?.previewReleasedSecondCamera() }
+        }
         let b = meetingBoard
         let meetingTab = shownMode == .meeting
         let seen = showLive && windowSeen

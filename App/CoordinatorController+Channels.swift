@@ -46,7 +46,8 @@ extension CoordinatorController {
                 made.onMeasure = { [weak self] line in DispatchQueue.main.async { MainActor.assumeIsolated { self?.log(line) } } }
                 cameraOnlyCompositor = made
                 // R36.2: the meeting camera arrangement (and Camera 2 for it) applies from the first picture.
-                DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.syncCamera2() } }
+                made.setArrangement(cameraPicture.plan.arrangement)
+                secondCamera.want(.meeting, target: made)   // R66.3
             }
             return cameraOnlyCompositor
         case .sharePlate:
@@ -98,7 +99,7 @@ extension CoordinatorController {
     func tearDownChannels() {
         zoomChatClient.stopShareChannel()
         cameraOnlyCompositor?.stop(); cameraOnlyCompositor = nil
-        camera2Relay.set(program: program, meeting: nil, preview: previewCameraCompositor)
+        secondCamera.letGo(.meeting)   // R66.3
         sharePlateCompositor?.stop(); sharePlateCompositor = nil
         shareChannelState = .idle
     }

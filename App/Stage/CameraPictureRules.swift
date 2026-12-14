@@ -129,17 +129,6 @@ enum CameraPictureRules {
     /// R49.1: the second camera has to be open while the picture is Two.
     static func needsSecondCamera(_ plan: Plan) -> Bool { plan.arrangement != nil }
 
-    /// R57.3: who draws the camera picture right now. The second camera opens while the picture is Two and at least one
-    /// of them is there: Zoom's picture (in a meeting), the program (every scene's "My camera" box), or Home's live
-    /// preview while it is on screen. It closes when none is (CPU).
-    static func secondCameraDrawers(meeting: Bool, program: Bool, preview: Bool) -> [String] {
-        (meeting ? ["the meeting"] : []) + (program ? ["the recording"] : []) + (preview ? ["Home\u{2019}s preview"] : [])
-    }
-
-    static func secondCameraOpens(plan: Plan, meeting: Bool, program: Bool, preview: Bool) -> Bool {
-        needsSecondCamera(plan) && !secondCameraDrawers(meeting: meeting, program: program, preview: preview).isEmpty
-    }
-
     /// R49.1: the second camera's picture counts as gone after this long without a frame (R34.4).
     static let staleAfter: TimeInterval = 1.5
 

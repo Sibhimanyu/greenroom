@@ -106,13 +106,13 @@ enum PreviewModeRules {
     }
 
     /// VoiceOver and the tooltip: one sentence for what the preview says.
-    static func summary(_ mode: PreviewMode, _ i: Inputs, startingShot: StartingShot = .myStage) -> String {
+    static func summary(_ mode: PreviewMode, _ i: Inputs, startingSceneName: String = "Me") -> String {
         switch mode {
         case .meeting:
             let video = i.camera == .live ? "your camera" : (i.camera == .videoOff ? "no video" : "no camera")
             return i.sharing ? "The meeting gets \(video) and, separately, your screen." : "The meeting gets \(video)."
         case .recording:
-            return "The recording starts on \(startingShot.title)."
+            return "The recording starts on \(startingSceneName)."
         }
     }
 }

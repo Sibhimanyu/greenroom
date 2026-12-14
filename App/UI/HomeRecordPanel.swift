@@ -4,7 +4,7 @@
 //  The Recording tile's pop-out in Meeting mode (R24.7; Record mode has the merged tile, R58), the LITE version of Settings > Studio: the starting shot (tiles), two
 //  switches (start with the meeting, chat and reactions on the recording), where recordings are saved, and a
 //  link to the rest. The same saved settings as Settings > Studio and the
-//  Studio panel (startingShot, autoRecordOnStart, overlaySettings). The clip buffer lives in
+//  Studio panel (startingSceneID, autoRecordOnStart, overlaySettings). The clip buffer lives in
 //  Settings > Devices > Recording. The tile is disabled while live, so this is only ever opened when it is not.
 //  Sections by RecordPanelRules; words by RecordLiteRules. Shell: HomeTilePanels.swift.
 //
@@ -19,13 +19,14 @@ struct HomeRecordPanel: View {
     var body: some View {
         let on = coordinator.autoRecordOnStart
         let sections = RecordPanelRules.sections(isLive: isLive)
-        let shots = StartingShot.allCases
-        let current = coordinator.startingShot
+        let choices = StartingScene.quickChoices
+        let current = coordinator.startingScene   // R72: the one saved scene; a custom one selects none of the four tiles
+        let currentName = StartingScene.name(current, library: coordinator.shotLibrary)
         HomeTilePanel(
             title: RecordLiteRules.tileLabel,
             summary: !coordinator.studioOn ? StudioSwitchRules.offCaption   // R41.2
-                : RecordLiteRules.summary(autoRecord: on, shot: coordinator.startingShot),
-            value: RecordLiteRules.headerValue(shot: current),
+                : RecordLiteRules.summary(autoRecord: on, scene: currentName),
+            value: RecordLiteRules.headerValue(scene: currentName),
             art: DockHintVisual.record(withMeeting: on),
             moreTitle: "More recording settings\u{2026}", onMore: more
         ) {
@@ -36,11 +37,11 @@ struct HomeRecordPanel: View {
             if sections.contains(.shot), coordinator.studioOn {
                 HomeTileSection(title: "Starting scene") {
                     HomeTileChoiceRow(
-                        choices: shots.map {
-                            HomeTileChoice(id: $0.rawValue, title: $0.title, symbol: $0.symbol, selected: $0 == current)
+                        choices: choices.map {
+                            HomeTileChoice(id: $0.shot.rawValue, title: $0.shot.title, symbol: $0.shot.symbol, selected: $0.id == current)
                         },
-                        tileWidth: HomeTileMetrics.tileWidth(count: shots.count), labelLines: 2, autofocus: true,
-                        pick: { coordinator.startingShot = shots[$0] })
+                        tileWidth: HomeTileMetrics.tileWidth(count: choices.count), labelLines: 2, autofocus: true,
+                        pick: { coordinator.startRecordingsHere(choices[$0].id) })
                 }
             }
             if sections.contains(.switches) {

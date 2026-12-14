@@ -74,7 +74,7 @@ enum RecordTileRules {
     }
 
     /// The row to check: the saved "starts here" scene, or Me when that one is not offered in Record mode (the
-    /// recording does start on Me then: `RecordModeRules`, `StartingLookRules.shot`).
+    /// recording does start on Me then: `RecordModeRules`, `StartingScene`).
     static func selectedID(startsHere: String, rows: [SceneRow]) -> String {
         rows.contains { $0.id == startsHere } ? startsHere : ShotBuiltIns.myStageID
     }

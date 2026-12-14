@@ -4210,28 +4210,42 @@ final class CoordinatorController: ObservableObject {
     /// now. The meeting itself is not touched - the picture keeps flowing to
     /// Zoom through the same sender.
     private func displaysChanged(_ change: DisplayMonitor.Change) {
-        let now = DisplayMonitor.describe(change.after)
-        log(DisplayChange.logLine(removed: change.removed.count, added: change.added.count,
-                                  setChanged: change.displaySetChanged, now: now))
+        let moment = DisplayChange.Moment(hasStage: stage != nil, sceneInUse: sceneInUse, isRunning: isRunning,
+                                          stageLive: stageLive, joined: zoomChatClient.isJoined,
+                                          arranges: sessionArranges)
+        for reaction in DisplayChange.reactions(removed: change.removed.count, added: change.added.count,
+                                                setChanged: change.displaySetChanged,
+                                                now: DisplayMonitor.describe(change.after), moment: moment) {
+            carryOut(reaction, change)
+        }
+    }
 
-        stage?.displaysDidChange(connected: DisplayMonitor.connectedForCapture(),
-                                 main: LocalDeviceResolver.mainDisplayUUID,
-                                 displaySetChanged: change.displaySetChanged)
-        refreshCaptureDisplay()
-        // R45.7: only after the displays settle, and only a window on no screen.
-        DisplayMonitor.shared.scheduleRescue { [weak self] line in self?.log(line) }
-        syncReadinessHUD()
-
-        // R45: a display plugged in or pulled out places everything again, as
-        // before. The same displays with a new resolution, arrangement or Dock
-        // move nothing (stranded windows were rescued above); Snap Back does.
-        switch DisplayChange.followUp(isRunning: isRunning, stageLive: stageLive, joined: zoomChatClient.isJoined,
-                                      arranges: sessionArranges, setChanged: change.displaySetChanged) {
-        case .deferToStart: displayChangedDuringStart = true
-        case .nothing: break
-        case .snapBack(let trigger): snapWindowsBack(userInitiated: false, trigger: trigger)
-        case .leaveWindows:
-            log("Your windows stay where they are. \(ShortcutStore.phrase(.snapBack)) or Snap Windows Back places the workspace again.")
+    /// One reaction of `DisplayChange.reactions`; the order is the rules'.
+    private func carryOut(_ reaction: DisplayChange.Reaction, _ change: DisplayMonitor.Change) {
+        switch reaction {
+        case .log(let line):
+            log(line)
+        case .tellStage:
+            stage?.displaysDidChange(connected: DisplayMonitor.connectedForCapture(),
+                                     main: LocalDeviceResolver.mainDisplayUUID,
+                                     displaySetChanged: change.displaySetChanged)
+        case .refreshCapture:
+            refreshCaptureDisplay()
+        case .scheduleRescue:
+            // R45.7: only after the displays settle, and only a window on no screen.
+            DisplayMonitor.shared.scheduleRescue { [weak self] line in self?.log(line) }
+        case .syncReadinessCard:
+            syncReadinessHUD()
+        case .followUp(let followUp):
+            // R45: a display plugged in or pulled out places everything again, as before. The same displays with a
+            // new resolution, arrangement or Dock move nothing (stranded windows were rescued above); Snap Back does.
+            switch followUp {
+            case .deferToStart: displayChangedDuringStart = true
+            case .nothing: break
+            case .snapBack(let trigger): snapWindowsBack(userInitiated: false, trigger: trigger)
+            case .leaveWindows:
+                log("Your windows stay where they are. \(ShortcutStore.phrase(.snapBack)) or Snap Windows Back places the workspace again.")
+            }
         }
     }
 

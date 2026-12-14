@@ -62,4 +62,70 @@ final class DisplayChangeRulesTests: XCTestCase {
         XCTAssertTrue(DisplayChange.hiddenAfterRetile(userInitiated: false, layoutStartsHidden: false, hasPlacedSurface: true, wasHidden: true))
         XCTAssertFalse(DisplayChange.hiddenAfterRetile(userInitiated: false, layoutStartsHidden: true, hasPlacedSurface: true, wasHidden: false))
     }
+
+    // MARK: R5. What a settled change sets going
+
+    private let idle = DisplayChange.Moment(hasStage: false, sceneInUse: false, isRunning: false, stageLive: false,
+                                            joined: false, arranges: false)
+    /// A live, joined, arranged meeting (a take being recorded is the same moment: R5).
+    private let live = DisplayChange.Moment(hasStage: true, sceneInUse: true, isRunning: false, stageLive: true,
+                                            joined: true, arranges: true)
+    private func reactions(_ moment: DisplayChange.Moment, removed: Int = 0, added: Int = 0, setChanged: Bool = true)
+        -> [DisplayChange.Reaction] {
+        DisplayChange.reactions(removed: removed, added: added, setChanged: setChanged, now: "A", moment: moment)
+    }
+
+    // Spec: display-changes R5
+    func testIdleWithNoPreviewOnlyLogsRescuesAndRedrawsTheCard() {
+        XCTAssertEqual(reactions(idle, removed: 1), [
+            .log("Displays changed (1 unplugged). Now: A."), .scheduleRescue, .syncReadinessCard, .followUp(.nothing),
+        ])
+    }
+    // Spec: display-changes R5
+    func testIdleWithAPreviewStageTellsItButDoesNotRefreshItsCapture() {
+        var preview = idle; preview.hasStage = true
+        XCTAssertEqual(reactions(preview, added: 1), [
+            .log("Displays changed (1 connected). Now: A."), .tellStage, .scheduleRescue, .syncReadinessCard,
+            .followUp(.nothing),
+        ])
+    }
+    // Spec: display-changes R5
+    func testALiveSessionTellsTheStageRefreshesTheCaptureAndRetilesOnAPlug() {
+        XCTAssertEqual(reactions(live, added: 1), [
+            .log("Displays changed (1 connected). Now: A."), .tellStage, .refreshCapture, .scheduleRescue,
+            .syncReadinessCard, .followUp(.snapBack(.displaysConnectedOrDisconnected)),
+        ])
+    }
+    // Spec: display-changes R5
+    func testALiveSessionLeavesWindowsAloneWhenTheDisplaysAreRearranged() {
+        XCTAssertEqual(reactions(live, setChanged: false), [
+            .log("Display settings changed (resolution or arrangement). Now: A."), .tellStage, .refreshCapture,
+            .scheduleRescue, .syncReadinessCard, .followUp(.leaveWindows),
+        ])
+    }
+    // Spec: display-changes R5
+    func testAStartInFlightDefersTheRetileButStillLooksAfterThePictureAndTheCard() {
+        var starting = live; starting.isRunning = true; starting.stageLive = false
+        let list = reactions(starting, removed: 1)
+        XCTAssertEqual(list.last, .followUp(.deferToStart))
+        XCTAssertTrue(list.contains(.refreshCapture))
+        XCTAssertTrue(list.contains(.scheduleRescue))
+        XCTAssertTrue(list.contains(.syncReadinessCard))
+    }
+    // Spec: display-changes R5
+    func testASessionThatArrangesNothingNeverRetiles() {
+        var free = live; free.arranges = false
+        XCTAssertEqual(reactions(free, removed: 1).last, .followUp(.nothing))
+    }
+    // Spec: display-changes R5
+    func testTheLogAndTheStageAreAlwaysFirstAndTheFollowUpAlwaysLast() {
+        for moment in [idle, live] {
+            for setChanged in [true, false] {
+                let list = reactions(moment, removed: setChanged ? 1 : 0, setChanged: setChanged)
+                guard case .log = list.first else { return XCTFail("log first") }
+                guard case .followUp = list.last else { return XCTFail("follow-up last") }
+                XCTAssertEqual(list.filter { $0 == .scheduleRescue }.count, 1)
+            }
+        }
+    }
 }

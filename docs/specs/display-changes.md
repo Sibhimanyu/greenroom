@@ -42,6 +42,11 @@ A re-tile re-resolves the layout. By the person (Snap Back): the Meeting hides i
 Acceptance: `DisplayChange.hiddenAfterRetile(userInitiated:layoutStartsHidden:hasPlacedSurface:wasHidden:)` follows those rows.
 Status: built.
 
+### R5. The reactions, in order
+A settled change sets going, in this order (`DisplayChange.reactions`, the coordinator's `carryOut` does each): the log line (R1); tell the stage (only when there is one: the preview's too), which decides whether its screen capture stays; refresh the capture's configuration (only when a picture is up and a stage exists); schedule the rescue of stranded windows (R45.7); redraw the island or card; then the follow-up (R2). Recording, paused or not, is a take inside a live session and changes none of this. The Projector, panels and the whiteboard window are placed by the layout engine and the snap-back, not here (non-goal).
+Acceptance: added, removed and rearranged displays each give the list for an idle app, an idle preview, a live arranged session, a start in flight, and a session arranging nothing.
+Status: built.
+
 ## Phases
 
 | Phase | Delivers | Status | Commit |

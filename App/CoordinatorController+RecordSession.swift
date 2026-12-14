@@ -12,23 +12,14 @@ import Foundation
 extension CoordinatorController: RecordSessionHost {
 
     func beginGetReady() {
-        // A Record session holds the active layout the way Start does (meeting-setup R6.1), so Home's
-        // layout tile and every `layoutChoiceLocked` read name it. It arranges nothing: Record places no
-        // windows, so `sessionArranges` is false and every placing gate stays shut.
-        sessionTemplate = layoutLibrary.active
-        sessionArranges = false
-        studioPreviewOn = true
-        lastStartWasRecordFlow = true
-        recordFlowHUD = true
-        statusLines = []
-        startReadiness = .init(steps: RecordStartFlow.stepLabels.map { .init(label: $0, state: .pending) })
+        enterRecordGetReady(stepLabels: RecordStartFlow.stepLabels)
         recordPrompt.flowBegan()
     }
 
     func letTheIslandOpen() async { await ReadinessHUDController.letItOpen() }
 
     func markRecordStep(_ step: RecordStep, _ progress: RecordProgress) {
-        startReadiness.steps[step.rawValue].state = progress == .active ? .active : .done
+        setReadinessStep(step.rawValue, progress == .active ? .active : .done)
     }
 
     func buildPicture() async throws { try await buildScene() }
@@ -54,15 +45,14 @@ extension CoordinatorController: RecordSessionHost {
         }
     }
 
-    func setTakeBusy(_ busy: Bool) { takeBusy = busy }
+    func setTakeBusy(_ busy: Bool) { setTakeBusyFlag(busy) }
 
     func prepareTakeFolder() -> URL {
         let startedAt = Date()
         let folder = SessionFolders.uniqueSessionFolder(
             named: SessionFolders.sessionFolderName(className: className, started: startedAt, fallback: "Recording"),
             in: SessionFolders.recordingsDirectory)
-        sessionFolder = folder
-        sessionStartedAt = startedAt
+        holdSessionFolder(folder, startedAt: startedAt)
         return folder
     }
 
@@ -77,11 +67,7 @@ extension CoordinatorController: RecordSessionHost {
         log("Recording into \u{201C}\(folder.lastPathComponent)\u{201D} in Documents/Greenroom.")
     }
 
-    func discardTakeFolder() {
-        discardEmptySessionFolder()
-        sessionFolder = nil
-        sessionStartedAt = nil
-    }
+    func discardTakeFolder() { releaseSessionFolder() }
 
     func micProbeOff() { recorder?.setMicProbe(false) }
 

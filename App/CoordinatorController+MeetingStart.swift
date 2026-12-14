@@ -67,15 +67,10 @@ extension CoordinatorController: MeetingStartHost {
     }
 
     func chooseLayout() {
-        statusLines = []
         // The layout this class runs: the card chosen in Settings right now, held for the whole class. None (nil)
-        // arranges nothing.
-        sessionTemplate = layoutLibrary.active
-        // R5.1: Start drops every for-this-meeting change; the saved camera state, camera piece and share are what
-        // the meeting starts with. Starting with a workspace never changes the share (layouts-builder R50).
-        applySetupEvent(.start)
-        // Leave my windows alone places the camera only: it arranges nothing, as None did.
-        sessionArranges = sessionTemplate?.movesWindows ?? false
+        // arranges nothing. The saved camera state, camera piece and share are what the meeting starts with;
+        // starting with a workspace never changes the share (layouts-builder R50).
+        holdMeetingLayout(layoutLibrary.active)
         if !sessionArranges { LayoutShareChoice.reset() }
         setSpeakerTileQuickHidden(sessionTemplate.map { layoutEngine.startsHidden($0) } ?? false)
         // The Meeting window opens at Start only where the layout places a Meeting piece; otherwise the Bar is the
@@ -92,12 +87,11 @@ extension CoordinatorController: MeetingStartHost {
 
     func nameSessionFolder() {
         let startedAt = Date()
-        sessionStartedAt = startedAt
         // Named now, created later - see sessionFolder. Unique, so two starts inside one minute cannot land in each
         // other's folder; the stamp only goes to the minute.
-        sessionFolder = SessionFolders.uniqueSessionFolder(
+        holdSessionFolder(SessionFolders.uniqueSessionFolder(
             named: SessionFolders.sessionFolderName(className: className, started: startedAt),
-            in: SessionFolders.recordingsDirectory)
+            in: SessionFolders.recordingsDirectory), startedAt: startedAt)
     }
 
     func showStartOnIsland() { beginStartOnIsland() }
@@ -236,11 +230,7 @@ extension CoordinatorController: MeetingStartHost {
         if restoringHome { mainWindowStartFailed() }
     }
 
-    func forgetSessionFolder() {
-        sessionStartedAt = nil
-        discardEmptySessionFolder()
-        sessionFolder = nil
-    }
+    func forgetSessionFolder() { releaseSessionFolder() }
 
     func releaseSurfaceOwner() { MeetingSurfaceOwner.reset() }
 
@@ -307,7 +297,7 @@ extension CoordinatorController: MeetingStartHost {
         // A failed start keeps its join for Try again; start() clears it for anything new.
         if !keepingJoin { forgetGuestJoin() }
         warmUpForStart()
-        sessionTemplate = nil
+        releaseSessionLayout()
         // A for-this-meeting change does not outlast it (`applySetupEvent(.meetingEnded)` in tearDownStage).
         LayoutShareChoice.reset()
         setSpeakerTileQuickHidden(false)

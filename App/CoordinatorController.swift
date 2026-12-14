@@ -164,7 +164,7 @@ final class CoordinatorController: ObservableObject {
         }
     }
 
-    @Published var statusLines: [String] = []
+    @Published private(set) var statusLines: [String] = []
 
     /// How far the start has got, in steps a teacher can name.
     ///
@@ -172,7 +172,7 @@ final class CoordinatorController: ObservableObject {
     /// prose in a log that is collapsed by default, in the main window, usually
     /// on a different display from the one being watched. This is the same
     /// information shaped so a panel can draw it.
-    @Published var startReadiness = ParticipantGridWindowController.Readiness() {
+    @Published private(set) var startReadiness = ParticipantGridWindowController.Readiness() {
         didSet { syncReadinessHUD() }
     }
 
@@ -229,7 +229,7 @@ final class CoordinatorController: ObservableObject {
     }
 
     /// The island carries a Record start (no meeting panel exists for it).
-    var recordFlowHUD = false
+    private(set) var recordFlowHUD = false
 
     private func resetStartReadiness() {
         recordFlowHUD = false
@@ -1239,7 +1239,7 @@ final class CoordinatorController: ObservableObject {
     /// The layout this class runs, captured at Start. nil when the class
     /// arranges nothing (None) and outside a class. Read by every gate, never the
     /// live choice, so the card picked in Settings mid-class changes nothing.
-    @Published var sessionTemplate: LayoutTemplate?
+    @Published private(set) var sessionTemplate: LayoutTemplate?
 
     /// The Start layout cannot be changed from Home or the menu bar while a class
     /// is live: the class keeps the layout it started with (see sessionTemplate).
@@ -2201,6 +2201,61 @@ final class CoordinatorController: ObservableObject {
     private var displayChangedDuringStart = false
 
     /// What `MeetingStart` asks of the Start's private state, as narrow steps (no raw setters).
+    // Session state the host adapters set, as intent-named steps (the state itself stays private to this file).
+
+    /// Record mode's Get ready: it holds the active layout the way Start does (meeting-setup R6.1), so Home's layout
+    /// tile and every `layoutChoiceLocked` read name it. It arranges nothing: Record places no windows, so
+    /// `sessionArranges` is false and every placing gate stays shut. The island carries the steps.
+    func enterRecordGetReady(stepLabels: [String]) {
+        sessionTemplate = layoutLibrary.active
+        sessionArranges = false
+        studioPreviewOn = true
+        lastStartWasRecordFlow = true
+        recordFlowHUD = true
+        statusLines = []
+        startReadiness = .init(steps: stepLabels.map { .init(label: $0, state: .pending) })
+    }
+    func setReadinessStep(_ index: Int, _ state: ParticipantGridWindowController.Readiness.State) {
+        guard startReadiness.steps.indices.contains(index) else { return }
+        startReadiness.steps[index].state = state
+    }
+    func setTakeBusyFlag(_ busy: Bool) { takeBusy = busy }
+    /// The session's folder, named now and created when the tape rolls.
+    func holdSessionFolder(_ folder: URL, startedAt: Date) {
+        sessionFolder = folder
+        sessionStartedAt = startedAt
+    }
+    /// The folder goes (an empty one is removed) and the session's clock stops.
+    func releaseSessionFolder() {
+        sessionStartedAt = nil
+        discardEmptySessionFolder()
+        sessionFolder = nil
+    }
+    /// A meeting start's layout: the card chosen in Settings right now, held for the whole meeting.
+    func holdMeetingLayout(_ template: LayoutTemplate?) {
+        statusLines = []
+        sessionTemplate = template
+        // R5.1: Start drops every for-this-meeting change.
+        applySetupEvent(.start)
+        // Leave my windows alone places the camera only: it arranges nothing, as None did.
+        sessionArranges = template?.movesWindows ?? false
+    }
+    func releaseSessionLayout() { sessionTemplate = nil }
+    /// What the exit question shows (`ExitAsker`'s state), or nothing.
+    func showExitAsk(_ state: ExitAskState?) {
+        guard let state else {
+            exitAskStartedAt = nil
+            if exitAsk != nil { exitAsk = nil }
+            return
+        }
+        exitAskTitle = state.words.title
+        exitAskDetail = state.words.detail
+        exitAskKeep = state.words.keep
+        exitAskConfirm = state.words.confirm
+        exitAskTimeout = state.timeout
+        exitAskStartedAt = state.startedAt
+        exitAsk = state.ask
+    }
     func rememberStartRoute(_ route: ZoomRoute) { startRoute = route }
     func forgetGuestJoin() { guestJoin = nil }
     func setMeetingWindowWanted(_ wanted: Bool) { meetingWindowWanted = wanted }
@@ -2311,7 +2366,7 @@ final class CoordinatorController: ObservableObject {
     /// lands in the same folder, but only created on disk when the tape
     /// actually rolls - a session nobody recorded should not leave an empty
     /// folder behind every morning.
-    var sessionFolder: URL?
+    private(set) var sessionFolder: URL?
 
     @Published private(set) var isRecording = false
     /// The recording file is paused: it is not growing, and everything after
@@ -2959,11 +3014,11 @@ final class CoordinatorController: ObservableObject {
     /// picture needs.
     @Published private(set) var startingRecordOnly = false
     /// A take is starting or finishing, so the bar's Stop waits.
-    @Published var takeBusy = false
+    @Published private(set) var takeBusy = false
     /// A Record start wants the live picture, whether or not Settings does.
     /// Held apart from `shapePreviewOn` so closing Settings -> Layouts does not
     /// blank the Record view, and the other way round.
-    var studioPreviewOn: Bool {
+    private var studioPreviewOn: Bool {
         get { preview.studioWants }
         set { preview.studioWants = newValue }
     }
@@ -3004,7 +3059,7 @@ final class CoordinatorController: ObservableObject {
 
     /// Which start the failure card's Try again repeats.
     private(set) lazy var recordSession = RecordSession(host: self)
-    var lastStartWasRecordFlow = false
+    private(set) var lastStartWasRecordFlow = false
 
     /// Start Recording, from Home, the shortcut or the menu bar: one flow, no
     /// screen of its own. The steps and their order are `RecordStartFlow`'s.
@@ -3094,17 +3149,17 @@ final class CoordinatorController: ObservableObject {
     /// has no buttons). The question sits in a callout right above the
     /// button, not in the island: "I should be asked in the same place I'm
     /// supposed to press" (owner, same day).
-    @Published var exitAsk: ExitAsk?
+    @Published private(set) var exitAsk: ExitAsk?
     /// What the armed button's callout says, right above it.
-    @Published var exitAskTitle = ""
-    @Published var exitAskDetail = ""
+    @Published private(set) var exitAskTitle = ""
+    @Published private(set) var exitAskDetail = ""
     /// The armed buttons' words: cancel and confirm.
-    @Published var exitAskKeep = ""
-    @Published var exitAskConfirm = ""
+    @Published private(set) var exitAskKeep = ""
+    @Published private(set) var exitAskConfirm = ""
     /// When the armed End started waiting (drives the button's countdown fill),
     /// and the same wait's length. Nil when nothing is armed.
-    @Published var exitAskStartedAt: Date?
-    var exitAskTimeout: TimeInterval = IslandRules.confirmTimeout
+    @Published private(set) var exitAskStartedAt: Date?
+    private(set) var exitAskTimeout: TimeInterval = IslandRules.confirmTimeout
     /// The question's life: armed by a press, answered by the second, withdrawn by Esc, a click elsewhere or the timeout
     /// (`ExitAsker`). The published fields above are what it last said; `exitAskChanged` keeps them.
     private(set) lazy var exitAsker = ExitAsker(host: self)
@@ -3612,12 +3667,12 @@ final class CoordinatorController: ObservableObject {
     /// When the current session began.
     /// Readable so the notes bar can time a note taken before the tape rolls.
     /// Published for the control bar's clock.
-    @Published var sessionStartedAt: Date?
+    @Published private(set) var sessionStartedAt: Date?
     /// Whether THIS session arranges windows, captured once at Start. Every gate
     /// reads this, never the live setting, so flipping the switch mid-class
     /// cannot start (or half-stop) a layout. True until a session says
     /// otherwise, so nothing outside a session behaves differently.
-    @Published var sessionArranges = true
+    @Published private(set) var sessionArranges = true
 
     /// Whether the layout tools (Snap Windows Back, the speaker tile toggle)
     /// mean anything right now. Off only inside a session that arranged nothing.

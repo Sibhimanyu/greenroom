@@ -1235,6 +1235,8 @@ final class CoordinatorController: ObservableObject {
     /// False while background removal finds nobody in the camera, so the
     /// Webcam page can say why its picture is empty.
     @Published private(set) var cameraSeesYou = true
+    /// Per camera slot: its green screen is found now (R67.4). Empty while the picture is not running.
+    @Published private(set) var greenScreenFound: [Bool] = []
 
     /// The camera list a scene build will use, for opening them ahead of it.
     ///
@@ -2153,6 +2155,10 @@ final class CoordinatorController: ObservableObject {
         made.status.$personInView.removeDuplicates()
             .sink { [weak self] in self?.cameraSeesYou = $0 }
             .store(in: &stageObservers)
+        made.status.$greenScreenFound.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.greenScreenFound = $0 }
+            .store(in: &stageObservers)
         made.status.$lastError.compactMap { $0 }.removeDuplicates()
             .sink { [weak self] in self?.reportStageError($0) }
             .store(in: &stageObservers)
@@ -2188,6 +2194,7 @@ final class CoordinatorController: ObservableObject {
         followingSlideShowApp = nil
         lastReportedStageError = nil
         cameraSeesYou = true
+        greenScreenFound = []
     }
 
     /// Plain words for whatever the compositor could not do. Shown once per

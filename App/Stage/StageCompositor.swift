@@ -32,6 +32,8 @@ final class StageStatus: ObservableObject {
     @Published fileprivate(set) var screenLive = false
     /// One entry per camera slot: a frame arrived in the last two seconds.
     @Published fileprivate(set) var camerasLive: [Bool] = []
+    /// One entry per camera slot: that camera's green screen is found now (R67.4). Plain values.
+    @Published fileprivate(set) var greenScreenFound: [Bool] = []
     /// False while background removal finds nobody in slot 0's camera.
     @Published fileprivate(set) var personInView = true
     /// What is being shared ("Keynote", "Chrome \u{2013} Lesson plan"), nil for a display.
@@ -362,7 +364,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         board.setSlots([]); board.clearScreen()
         renderQueue.async { [self] in timer?.cancel(); timer = nil }
         post {
-            $0.isRunning = false; $0.screenLive = false; $0.camerasLive = []
+            $0.isRunning = false; $0.screenLive = false; $0.camerasLive = []; $0.greenScreenFound = []
             $0.shareLabel = nil; $0.shareFallback = nil; $0.followingApp = nil
         }
     }
@@ -525,6 +527,10 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         for (uid, publisher) in existing where !uids.contains(uid) {
             if Camera2Rules.isWifiPhone(uid) { PhoneCameraFeed.shared.setStageReceiver(nil) }
             publisher.stop()
+            let gone = publisher.slot
+            post { status in
+                if gone < status.greenScreenFound.count { var list = status.greenScreenFound; list[gone] = false; status.greenScreenFound = list }
+            }
             lock.lock(); publishers[uid] = nil; lock.unlock()
         }
         var failure: String?
@@ -557,6 +563,14 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
             publisher.setBackground(background, image: picture)
             publisher.setWantsPersonMask(wantsPersonMask)
             publisher.onFrame = { [board] frame in board.setCamera(uid, frame) }
+            publisher.onGreenScreen = { [weak self] found in
+                self?.post { status in
+                    var list = status.greenScreenFound
+                    while list.count <= slot { list.append(false) }
+                    list[slot] = found
+                    status.greenScreenFound = list
+                }
+            }
             if slot == 0 {
                 publisher.onStandIn = { [weak self] note in self?.post { $0.cameraStandIn = note } }
                 publisher.onPersonInView = { [weak self] seen in self?.post { $0.personInView = seen } }

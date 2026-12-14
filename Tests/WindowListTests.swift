@@ -6,6 +6,14 @@ final class WindowListTests: XCTestCase {
     private func piece(_ kind: LayoutPiece.Kind, _ rect: UnitRect = .full) -> LayoutPiece { LayoutPiece(kind: kind, rect: rect) }
     private func view(_ v: MeetingView, hidden: Bool = false) -> LayoutPiece.Kind { .view(v, startsHidden: hidden) }
 
+    // MARK: Piece symbols
+
+    // Spec: layouts-builder R51
+    func testTheGreenroomBrowserAndOtherOwnPiecesAreDrawnWithSymbols() {
+        XCTAssertEqual(WindowListRules.browserSymbol, "globe")
+        XCTAssertFalse(WindowListRules.recordingPanelSymbol.isEmpty)
+    }
+
     // MARK: Participants
 
     func testPeopleIsCalledParticipantsAndTheSavedIdIsUnchanged() {

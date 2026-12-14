@@ -1005,6 +1005,8 @@ struct LayoutPageContent: View {
             return LayoutPieceLook(name: WindowListRules.recordingPanelTitle, icon: nil, symbol: WindowListRules.recordingPanelSymbol)
         case .roomScreen:
             return LayoutPieceLook(name: RoomScreenRules.title, icon: nil, symbol: RoomScreenRules.symbol)
+        case let .app(app) where AppCatalog.isBuiltInBrowser(app.bundleID):
+            return LayoutPieceLook(name: AppCatalog.builtInBrowser.name, icon: nil, symbol: WindowListRules.browserSymbol)
         case let .app(app):
             let installed = LayoutIcons.isInstalled(app.bundleID)
             let name = AppCatalog.displayName(forBundleID: app.bundleID)

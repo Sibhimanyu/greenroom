@@ -228,4 +228,19 @@ final class GreenScreenRulesTests: XCTestCase {
         XCTAssertEqual(eroded[11, 10], 0)
         XCTAssertEqual(eroded[13, 10], 255)
     }
+
+    // Spec: studio-recording R67.4
+    func testTheNoteIsSilentWithoutAScreenAndPlainForOneCamera() {
+        XCTAssertEqual(GreenScreenRules.noteLines(found: []), [])
+        XCTAssertEqual(GreenScreenRules.noteLines(found: [false]), [])
+        XCTAssertEqual(GreenScreenRules.noteLines(found: [true]), ["Green screen in use"])
+    }
+
+    // Spec: studio-recording R67.4
+    func testWithTwoCamerasTheNoteNamesTheOnesThatHaveAScreen() {
+        XCTAssertEqual(GreenScreenRules.noteLines(found: [true, false]), ["Camera 1: green screen in use"])
+        XCTAssertEqual(GreenScreenRules.noteLines(found: [false, true]), ["Camera 2: green screen in use"])
+        XCTAssertEqual(GreenScreenRules.noteLines(found: [true, true]),
+                       ["Camera 1: green screen in use", "Camera 2: green screen in use"])
+    }
 }

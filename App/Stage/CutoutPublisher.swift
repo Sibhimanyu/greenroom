@@ -65,6 +65,9 @@ final class CutoutPublisher: NSObject {
     /// tipped back under a monitor sees the ceiling, removes everything, and
     /// otherwise looks exactly like a broken camera.
     var onPersonInView: ((Bool) -> Void)?
+    /// Called on the main thread when this camera's green screen is found or lost (R67.4).
+    var onGreenScreen: ((Bool) -> Void)?
+    private var reportedGreenScreen = false   // frame thread only
     private var lastPersonSeen = Date()
     private var reportedInView = true
 
@@ -408,6 +411,7 @@ final class CutoutPublisher: NSObject {
             }
             // R67.1: about once a second, is there a green screen behind the person?
             greenScreen.observe(frame, personMask: keyingNow ? lastGuard : (refined ?? lastGuard), now: now)
+            reportGreenScreen(greenScreen.isKeying)
             if greenScreen.isKeying {
                 // R67.2: the key's mask, united with the guard; the person's spill pulled off.
                 if let keyed = greenScreen.keyed(frame: frame, personGuard: lastGuard) {
@@ -425,11 +429,18 @@ final class CutoutPublisher: NSObject {
             effectWasOn = false
             refiner.reset()
             greenScreen.reset()
+            reportGreenScreen(false)
             lastGuard = nil
         }
 
         notePerson(true)
         onFrame?(Frame(raw: picture, background: background, mask: usedMask, personMask: personMask, pts: pts))
+    }
+
+    private func reportGreenScreen(_ found: Bool) {
+        guard found != reportedGreenScreen else { return }
+        reportedGreenScreen = found
+        DispatchQueue.main.async { [weak self] in self?.onGreenScreen?(found) }
     }
 
     /// Whether the mask covers more than a sliver of the frame. Sampled on a

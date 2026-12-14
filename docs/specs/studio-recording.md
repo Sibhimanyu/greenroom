@@ -1780,6 +1780,17 @@ Before: eighteen calls to `syncCamera2`/`stopCamera2` in five files; the "should
 - R66.5. Tests (`SecondCameraRulesTests`, `SecondCameraTests`): open and close by consumers; overlapping consumers; plan to One while wanted closes and back to Two reopens; phone source vs device; source change while open restarts; frames reach only the wanting consumers' targets; a dead target is no consumer; the open failure line.
 - **Status (2026-12-14):** built on branch sibhimanyu/camera2-owner. Not tried in the running app. `setShot` still calls an empty deprecated `syncCamera2()` shim (the Recording panel's change owns that function); delete both together.
 
+### R67. Green screen or person finding, chosen by itself (owner, 2026-12-14)
+
+Owner: "Can we make it so that it automatically switches from using greenscreen and using auto bg remove when needed for cutout view?" No setting.
+
+- R67.1. Each camera (Camera 1, Camera 2) watches its own picture: a cheap check about once a second on a small copy measures how much of the background (outside the person, else the frame's border band) is screen green. A green screen is found after about 2 s of clearly green background and lost after about 2 s without it (hysteresis, so lighting flicker never toggles it).
+- R67.2. With a green screen, the person mask comes from the green-screen key (the tuned keyer in `StageRenderer`: similarity, smoothness, spill pulled to grey) instead of person finding, for everything that uses the mask: the recording's Cutout (R60.2) and Zoom's Blur / Image look (R49). Without one, person finding as today.
+- R67.3. Green clothing or a partial screen: the key never removes the person. Person finding keeps running at a low rate (about 5 a second) as a guard, and the key's mask is united with it; where the screen does not reach (frame edges outside the green), the person-finding mask decides.
+- R67.4. One line in the log each way ("Camera 1: green screen found; cutting out with it." / "...gone; finding the person instead."). No UI; Settings > Devices may show a quiet note "Green screen in use" under the camera's look.
+- R67.5. Cost: keying is cheaper than person finding; with a green screen, person finding drops to the guard rate. Measured on this Mac and logged like R60.6.
+- R67.6. A phone over wifi has no mask today (R60.3); the key works on its picture too, so a phone in front of a green screen gets Cutout.
+
 ## Phases
 
 | Phase | Delivers | Status |

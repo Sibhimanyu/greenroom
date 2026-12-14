@@ -42,6 +42,16 @@ final class PreviewCardWidthTests: XCTestCase {
     }
 }
 
+// Spec: owner 2026-12-14, Home's preview is bigger by default (not by much).
+final class HomeRowHeightTests: XCTestCase {
+    func testTheRowIsTallEnoughForThePictureAndItsEyebrow() {
+        XCTAssertEqual(PreviewFrameRules.homeRowHeight(column: 258, eyebrow: 76, picture: 288), 364)
+    }
+    func testATallerColumnIsNeverCut() {
+        XCTAssertEqual(PreviewFrameRules.homeRowHeight(column: 400, eyebrow: 76, picture: 288), 400)
+    }
+}
+
 final class PreviewHeldAspectTests: XCTestCase {
     func testNoPictureKeepsTheLastRealAspect() {
         XCTAssertEqual(PreviewFrameRules.heldAspect(current: 1.6, live: nil), 1.6)

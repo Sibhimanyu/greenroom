@@ -64,7 +64,14 @@ struct HomeView: View {
     /// The card is sized from its picture: the column's height less the
     /// eyebrow, times the picture's real aspect, so no width is left over.
     static func cardWidth(aspect: CGFloat) -> CGFloat {
-        PreviewFrameRules.cardWidth(columnHeight: columnHeight, eyebrow: eyebrowSpace, aspect: aspect)
+        PreviewFrameRules.cardWidth(columnHeight: rowHeight, eyebrow: eyebrowSpace, aspect: aspect)
+    }
+    /// The preview picture's height (owner, 2026-12-14: the column alone held it
+    /// to about 180pt; bigger by default, not by much).
+    static let previewPictureHeight: CGFloat = 288
+    /// The column and the card's row: tall enough for the picture; the column is centred in it.
+    static var rowHeight: CGFloat {
+        PreviewFrameRules.homeRowHeight(column: columnHeight, eyebrow: eyebrowSpace, picture: previewPictureHeight)
     }
     /// What the window gains when the card shows.
     static func previewExtraWidth(aspect: CGFloat) -> CGFloat { cardGutter + cardWidth(aspect: aspect) }
@@ -156,12 +163,12 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 0) {
             Spacer(minLength: 0)
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .top, spacing: Self.cardGutter) {
+                HStack(alignment: .center, spacing: Self.cardGutter) {
                     setupColumn
                         .frame(minWidth: Self.contentWidth, maxWidth: .infinity)
                     if previewMounted {
-                        // Level with the logo at the top and the Start button
-                        // at the bottom (the column's height is the card's).
+                        // The row is the card's height (`rowHeight`); the column
+                        // sits centred beside it.
                         // At most its natural width; in a tighter window it takes what is left beside
                         // the column and the picture scales down inside it (R25.7), never past the edge.
                         pictureCard
@@ -297,7 +304,7 @@ struct HomeView: View {
             .frame(width: fit.width, height: fit.height + Self.eyebrowSpace)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
-        .frame(height: Self.columnHeight)
+        .frame(height: Self.rowHeight)
     }
 
     static let eyebrowHeight: CGFloat = 22

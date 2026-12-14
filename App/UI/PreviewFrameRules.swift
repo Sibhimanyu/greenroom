@@ -44,6 +44,16 @@ enum PreviewFrameRules {
         return !(c.width > 1 && c.height > 1)
     }
 
+    /// Home's row: the setup column beside the picture card, tall enough for a
+    /// picture of `picture` points plus its eyebrow, so the preview is not held
+    /// to the column's short height (owner, 2026-12-14: bigger by default, not
+    /// by much). The column sits centred in it. The height is the same with the
+    /// card hidden, so opening or closing the preview still moves only the
+    /// right edge.
+    static func homeRowHeight(column: CGFloat, eyebrow: CGFloat, picture: CGFloat) -> CGFloat {
+        max(column, picture + eyebrow)
+    }
+
     /// Home's card width: the setup column's height less the eyebrow, times the
     /// picture's aspect, so the picture fills the card. The aspect is held to
     /// 1:1...21:9 so an odd share never makes a sliver or a window wider than a screen.

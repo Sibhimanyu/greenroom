@@ -577,8 +577,8 @@ struct ContentView: View {
     /// it fades, so it must not follow `onPage`.
     private var homeWindowHeight: CGFloat {
         // 20pt of padding top and bottom around the column, whose height is
-        // the sum of its fixed parts (HomeView.columnHeight).
-        var height: CGFloat = HomeView.verticalMargin * 2 + HomeView.columnHeight
+        // the row's height: the preview's, or the column's if taller (HomeView.rowHeight).
+        var height: CGFloat = HomeView.verticalMargin * 2 + HomeView.rowHeight
         if statusShown { height += HomeView.statusLogHeight + 12 }
         return height
     }

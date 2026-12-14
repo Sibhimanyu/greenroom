@@ -152,3 +152,5 @@ Chrome-family browsers, DEBUG-only UI tour/film hooks, YouTube upload, and a pla
 - `ChromeWindowManager` uses AppleScript against Chrome's dictionary (works for the Chromium family incl. Ulaa/Edge/Brave/Vivaldi); needs one-time per-app Automation consent; AppleScript runs with a 30 s timeout.
 - `MicLevelMonitor` taps the default input with AVAudioEngine (Zoom's own level API would fight the meeting for the mic); a zero sample rate means no device and must be guarded.
 - `Brand.green` is `Color("AccentColor")`; the app accent is #5FA83C (the lime #78C000 was rejected as too highlighty). `--accent-lime`-style fills fail contrast as text.
+
+- Microphone (R98.1): one choice, `CoordinatorController.micDeviceUID` (`didSet` tells the recorder, Zoom while starting or live via `MeetingMicRules`, and remakes the shared-sound route). The meeting toolbar's mic menu goes through `pickMeetingMicrophone`, never straight to Zoom. Pure rules: `App/Recording/MeetingMicRules.swift`.

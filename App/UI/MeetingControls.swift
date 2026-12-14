@@ -267,7 +267,8 @@ final class MeetingControlsModel: ObservableObject {
     }
 
     func selectMicrophone(id: String, name: String) {
-        act("Microphone: \(name)", code: "select_mic") { $0.selectMicrophone(id: id, name: name) }
+        // R98.1: through the one microphone choice, so the recording and the shared sound follow the pick.
+        act("Microphone: \(name)", code: "select_mic") { _ in coordinator.pickMeetingMicrophone(id: id, name: name) }
         refreshDevices()
     }
 

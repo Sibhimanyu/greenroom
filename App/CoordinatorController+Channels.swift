@@ -137,6 +137,14 @@ extension CoordinatorController {
         refreshSoundRoutes()
     }
 
+    /// R98.1: the microphone changed while the owner's shared sound rides in it: the route reads the old device, so it is
+    /// let go and made again on the new one (Zoom's own microphone is back in between, for a moment).
+    func remakeSharedSoundMicrophone() {
+        guard zoomChatClient.sharedSoundMicActive else { return }
+        zoomChatClient.releaseSharedSoundMicrophone()
+        syncSharedSound(shareDeliveryState)
+    }
+
     // MARK: The share channel
 
     /// Start or stop the Zoom share to match the plan (R29.2, R29.3, R19.7).

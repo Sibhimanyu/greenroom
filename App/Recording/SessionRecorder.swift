@@ -65,6 +65,9 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     /// `appendMeetingAudio`; docs/specs/meeting-audio.md). Read when a recording
     /// or the buffer starts.
     var recordsMeetingAudio = false
+    /// Also mix in the owner's own computer sound while they share (meeting-audio R11), fed through
+    /// `appendOwnSharedSound`; in a meeting recording and in Record mode. Read when a recording or the buffer starts.
+    var recordsShareSound = false
     /// Also save one AAC file per person beside the recording (docs/specs/recording-voices-and-chat.md).
     /// Needs `recordsMeetingAudio`; Zoom's one-way streams arrive through `appendVoice`, the
     /// owner's voice is the microphone. Read when a recording starts.
@@ -291,7 +294,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         let encoder = try StageEncoder(output: .file(url), size: source.outputSize,
                                        frameRate: source.frameRate, withAudio: withAudio)
         if microphoneUID != nil, !MicrophoneTap.isAuthorized {
-            log(recordsSystemAudio || recordsMeetingAudio
+            log(recordsSystemAudio || recordsMeetingAudio || recordsShareSound
                 ? "Recording without the microphone \u{2014} Greenroom does not have microphone permission. The other sound you asked for is still recorded."
                 : "Recording without sound \u{2014} Greenroom does not have microphone permission.")
         }
@@ -353,7 +356,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
 
     /// Sound is wanted when the microphone can be heard, or the Mac's sound or the meeting's audio is on.
     private var wantsAudio: Bool {
-        (microphoneUID != nil && MicrophoneTap.isAuthorized) || recordsSystemAudio || recordsMeetingAudio
+        (microphoneUID != nil && MicrophoneTap.isAuthorized) || recordsSystemAudio || recordsMeetingAudio || recordsShareSound
     }
 
     /// A pause still open when the recording ends must not carry on into the clip buffer.
@@ -549,7 +552,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         }
         let uid = MicRules.effectiveUID(chosen: microphoneUID, fellBack: micFellBack)
         let generation = micGeneration
-        let wantsMixer = needed && (recordsSystemAudio || recordsMeetingAudio)
+        let wantsMixer = needed && (recordsSystemAudio || recordsMeetingAudio || recordsShareSound)
         lock.unlock()
         queue.async { [self] in
             if wantsMixer, mixer == nil {
@@ -946,6 +949,42 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         queue.async { [weak self] in
             guard let self, let voices = self.voices, let moved = self.recordingClock.offset(at: time) else { return }
             voices.add(.user(userID), stereo: samples, at: time - moved)
+        }
+    }
+
+    /// Computer sound someone shares with their screen (meeting-audio R10): interleaved stereo
+    /// Float32 at 48 kHz, first frame stamped on the host clock. Any queue; hops to the writer
+    /// queue. Into the mix with `recordsMeetingAudio`, and into its own file with `recordsVoices`;
+    /// the coordinator only hands blocks over while the permission lets the feeds run.
+    /// Paused blocks are dropped (the mix by the recording clock downstream, the file here).
+    func appendSharedSound(userID: UInt32, _ samples: [Float], at time: Double) {
+        let mix = recordsMeetingAudio, track = recordsVoices
+        guard mix || track else { return }
+        lock.lock(); let active = recordingActive; let buffering = bufferActive; lock.unlock()
+        guard active || (mix && buffering) else { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            if mix { self.mixer?.add(samples, at: time, from: .share) }
+            if track, active, let voices = self.voices, let moved = self.recordingClock.offset(at: time) {
+                voices.add(.sharedSound(userID), stereo: samples, at: time - moved)
+            }
+        }
+    }
+
+    /// The owner's own computer sound while they share (meeting-audio R11): interleaved stereo Float32 at
+    /// 48 kHz stamped on the host clock. Any queue; hops to the writer queue. Into the mix with
+    /// `recordsShareSound` and into its own "You" file when separate voices run. No participant
+    /// permission applies: it is the owner's own sound. Paused time is dropped like all other sound.
+    func appendOwnSharedSound(_ samples: [Float], at time: Double) {
+        guard recordsShareSound else { return }
+        lock.lock(); let active = recordingActive; let buffering = bufferActive; lock.unlock()
+        guard active || buffering else { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            self.mixer?.add(samples, at: time, from: .share)
+            if active, let voices = self.voices, let moved = self.recordingClock.offset(at: time) {
+                voices.add(.ownSharedSound, stereo: samples, at: time - moved)
+            }
         }
     }
 

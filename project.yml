@@ -254,6 +254,8 @@ targets:
       - path: App/Zoom/RecordPermissionRules.swift
       - path: App/UI/ParticipantConsole/WaitingAdmitRules.swift
       - path: App/Recording/VoiceRules.swift
+      - path: App/Recording/SharedSoundRules.swift
+      - path: App/Recording/OwnSharedSoundRules.swift
       - path: App/Recording/PeopleRules.swift
       - path: App/Stage/DirectorRules.swift
       - path: App/Stage/MeSceneRules.swift

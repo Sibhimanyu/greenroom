@@ -2226,7 +2226,8 @@ final class CoordinatorController: ObservableObject {
                            // otherwise the one.
                            cameraUIDs: stageCameraUIDs
                                ?? sceneCameraUIDs(limit: phase.isCameraBusy ? 1 : nil),
-                           captureSystemAudio: recordsMacSound)
+                           captureSystemAudio: recordsMacSound,
+                           captureShareSound: OwnSharedSoundRules.wantsCapture(for: shareTarget.kind.soundKind))
     }
 
     private func ensureStage() -> StageCompositor? {
@@ -3520,6 +3521,8 @@ final class CoordinatorController: ObservableObject {
             meetingLive: phase.stageLive, recordOnly: recordOnlyActive,
             settingOn: includeMeetingAudio, recording: true)
         recorder.recordsMeetingAudio = wantsMeetingAudio
+        // The owner's own shared sound (meeting-audio R11): with the same setting, in a meeting and in Record mode.
+        recorder.recordsShareSound = OwnSharedSoundRules.wantsMix(includeMeetingAudio: includeMeetingAudio)
         // Separate voices and the chat (docs/specs/recording-voices-and-chat.md).
         recorder.recordsVoices = VoiceRules.wantsVoices(meetingAudioWanted: wantsMeetingAudio, saveEachVoice: saveEachVoice)
         recorder.voiceOwnerName = zoomChatClient.myName ?? ""
@@ -3565,6 +3568,8 @@ final class CoordinatorController: ObservableObject {
         feed.onVoiceSamples = recorder.recordsVoices
             ? { [weak recorder] id, samples, time in recorder?.appendVoice(userID: id, samples, at: time) }
             : nil
+        // Shared sound (meeting-audio R10): handed on only here, where permission has allowed the feeds.
+        feed.onShareSamples = { [weak recorder] id, samples, time in recorder?.appendSharedSound(userID: id, samples, at: time) }
         feed.onUnusable = { [weak self] refusal in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.reportMeetingAudioRefusal(refusal) } }
         }
@@ -3584,6 +3589,7 @@ final class CoordinatorController: ObservableObject {
     /// The feed off, whatever the reason; the take carries on.
     func haltMeetingAudio() {
         zoomChatClient.audioFeed.onVoiceSamples = nil
+        zoomChatClient.audioFeed.onShareSamples = nil
         zoomChatClient.audioFeed.stop()
     }
 
@@ -3610,6 +3616,7 @@ final class CoordinatorController: ObservableObject {
         guard !meetingAudioRefusalShown else { return }
         meetingAudioRefusalShown = true
         zoomChatClient.audioFeed.onVoiceSamples = nil
+        zoomChatClient.audioFeed.onShareSamples = nil
         zoomChatClient.audioFeed.stop()
         // Separate voices only run with the feed (R2.1): without it, none of them.
         recorder?.dropVoices()
@@ -5661,6 +5668,12 @@ final class CoordinatorController: ObservableObject {
         }
         recorder.recordsSystemAudio = recordsMacSound
         stage.onSystemAudio = { [weak recorder] buffer in recorder?.appendSystemAudio(buffer) }
+        // The owner's shared sound (meeting-audio R11): one capture, to Zoom's share and to the take.
+        stage.onShareSound = { [weak recorder, shareAudio = zoomChatClient.shareAudio] buffer in
+            guard let converted = AudioMixer.floats(from: buffer) else { return }
+            if OwnSharedSoundRules.sendsToZoom(channelRunning: shareAudio.isSending) { shareAudio.send(converted.samples) }
+            recorder?.appendOwnSharedSound(converted.samples, at: converted.time)
+        }
         self.recorder = recorder
         wireInputEvents(recorder, stage: stage)
 

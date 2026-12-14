@@ -26,6 +26,9 @@ struct StageConfiguration: Equatable {
     /// Also capture the sound of what is shared (the Mac's sound), for the
     /// recorder to mix in. Changing it restarts the screen capture.
     var captureSystemAudio = false
+    /// The sound of what is shared, for the share's own audio (meeting-audio R11): the app's, or the Mac's
+    /// without Greenroom and Zoom. Changing it restarts the screen capture, like `captureSystemAudio`.
+    var captureShareSound = false
 
     /// The share target has the last word on content, and there is always
     /// something to show .

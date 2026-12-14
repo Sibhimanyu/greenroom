@@ -214,6 +214,14 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         set { systemAudioHandler.withLock { $0 = newValue } }
     }
 
+    /// Where the owner's shared sound goes (meeting-audio R11): Zoom's share audio and the recorder.
+    /// Called on the capture queue.
+    private let shareSoundHandler = LockedBox<((CMSampleBuffer) -> Void)?>(nil)
+    var onShareSound: ((CMSampleBuffer) -> Void)? {
+        get { shareSoundHandler.withLock { $0 } }
+        set { shareSoundHandler.withLock { $0 = newValue } }
+    }
+
     // MARK: Drawing and the whiteboard (phase 5)
 
     /// The marks drawn on the screen, as a picture the shape of the screen
@@ -404,7 +412,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
 
         lock.lock()
         lastConfiguration = cfg
-        let key = "\(cfg.share.kind.rawValue)|\(cfg.share.appBundleID)|\(cfg.share.windowTitle)|\(cfg.displayUUID)|\(cfg.captureSystemAudio)"
+        let key = "\(cfg.share.kind.rawValue)|\(cfg.share.appBundleID)|\(cfg.share.windowTitle)|\(cfg.displayUUID)|\(cfg.captureSystemAudio)|\(cfg.captureShareSound)"
         let permissionArrived = waitingForPermission && Self.screenRecordingGranted
         let restartScreen = key != shareKey || permissionArrived
         // Cleared here, in the same locked step that bumps the round. It used
@@ -596,13 +604,16 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         default: target = .display
         }
         let source = StageScreenSource(target: target, displayUUID: displayUUID, maxSize: outputSize,
-                                       captureAudio: cfg.captureSystemAudio)
+                                       captureAudio: cfg.captureSystemAudio || cfg.captureShareSound)
+        let sharesSound = cfg.captureShareSound
         source.quietFailures = true   // `recovery` logs the first loss and the return, nothing between
         // Only the capture that is on air is heard: while a replacement starts
         // beside the old one, both would otherwise deliver the same sound.
         source.onAudio = { [weak self, weak source] buffer in
             guard let self, let source, self.board.activeScreenID == source.id else { return }
-            self.systemAudioHandler.withLock { $0 }?(buffer)
+            // R11.7: one place only, so the same sound is never mixed twice.
+            if sharesSound { self.shareSoundHandler.withLock { $0 }?(buffer) }
+            else { self.systemAudioHandler.withLock { $0 }?(buffer) }
         }
         source.onFrame = { [weak self, weak source] buffer in
             guard let self, let source else { return }

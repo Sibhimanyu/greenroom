@@ -30,6 +30,10 @@ final class TakeVoices {
         case owner
         /// Someone else, from Zoom's one-way stream for their user id.
         case user(UInt32)
+        /// Computer sound someone shares with their screen (meeting-audio R10): its own file, named after the sharer.
+        case sharedSound(UInt32)
+        /// The owner's own computer sound while they share (meeting-audio R11): a file called "You".
+        case ownSharedSound
     }
 
     /// Asks the app for a display name; the answer may come on any queue.
@@ -48,6 +52,10 @@ final class TakeVoices {
         /// Blocks that arrived while the name was being looked up.
         var waiting: [(samples: [Float], time: Double)] = []
         var named: Bool
+
+        var isShared: Bool {
+            switch speaker { case .sharedSound, .ownSharedSound: return true; default: return false }
+        }
 
         init(speaker: Speaker, name: String, userID: UInt32, named: Bool) {
             self.speaker = speaker; self.name = name; self.userID = userID; self.named = named
@@ -136,7 +144,11 @@ final class TakeVoices {
             let v = Voice(speaker: speaker, name: ownerName, userID: ownerUserID, named: true)
             register(v, isOwner: true)
             return v
-        case .user(let id):
+        case .ownSharedSound:
+            let v = Voice(speaker: speaker, name: OwnSharedSoundRules.ownerLabel, userID: ownerUserID, named: true)
+            register(v, isOwner: false)
+            return v
+        case .user(let id), .sharedSound(let id):
             let v = Voice(speaker: speaker, name: "", userID: id, named: false)
             voices.append(v); bySpeaker[speaker] = v
             lookup(id) { [weak self, weak v] name in
@@ -158,7 +170,7 @@ final class TakeVoices {
     private func register(_ v: Voice, isOwner: Bool, alreadyListed: Bool = false) {
         if !alreadyListed { voices.append(v); bySpeaker[v.speaker] = v }
         v.named = true
-        let file = namer.claim(displayName: v.name, isOwner: isOwner)
+        let file = namer.claim(displayName: v.isShared ? SharedSoundRules.fileLabel(sharer: v.name) : v.name, isOwner: isOwner)
         if !folderMade {
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             folderMade = true
@@ -293,7 +305,9 @@ final class TakeVoices {
                 try? FileManager.default.removeItem(at: url)
                 continue
             }
-            entries.append(VoiceEntry(name: v.name.isEmpty ? (v.speaker == .owner ? ownerName : "Guest") : v.name,
+            let shown = v.isShared ? SharedSoundRules.title(sharer: v.name)
+                : (v.name.isEmpty ? (v.speaker == .owner ? ownerName : "Guest") : v.name)
+            entries.append(VoiceEntry(name: shown,
                                       userID: v.userID, file: url.lastPathComponent,
                                       firstHeardMs: v.activity.firstHeardMs, secondsHeard: v.activity.secondsHeard))
         }

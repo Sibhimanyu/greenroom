@@ -64,6 +64,8 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     /// Our own screen share through the external share source (studio-recording R19), and the
     /// state `ZoomMeetingSDKClient+ShareChannel.swift` keeps for it.
     let shareSender = ZoomShareSender()
+    /// The owner's shared computer sound into the meeting (meeting-audio R11.3).
+    let shareAudio = ZoomShareAudioSource()
     var shareChannelActive = false
     /// The meeting is up (Zoom said InMeeting). The coordinator starts the share channel from here.
     var onJoined: (() -> Void)?

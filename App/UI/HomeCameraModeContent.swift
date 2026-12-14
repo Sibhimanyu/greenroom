@@ -21,6 +21,17 @@ struct RecordingExtras {
     var resetArrangement: (() -> Void)? = nil
 }
 
+/// R68: the camera look on Home: the same settings as Settings > Devices (`CameraLookModel`), as plain values and closures.
+struct HomeCameraLook {
+    var background: CameraBackground
+    var image: String
+    var mirror: Bool
+    var setBackground: (CameraBackground) -> Void
+    var setImage: (String) -> Void
+    var setMirror: (Bool) -> Void
+    var choose: () -> Void
+}
+
 struct HomeCameraModeContent: View {
     var headerValue: String
     var art: AnyView?
@@ -49,6 +60,8 @@ struct HomeCameraModeContent: View {
     /// R59.7: one "Follow me" switch for the cameras in use; nil hides it (camera off, no camera).
     var followMe: Bool? = nil
     var setFollowMe: (Bool) -> Void = { _ in }
+    /// R68: Background (Blur / Image) and Mirror. nil hides both (camera off, no camera).
+    var look: HomeCameraLook? = nil
     var setMode: (CameraMode) -> Void
     var pickRow: (String) -> Void
     var pickFirst: (String) -> Void
@@ -82,9 +95,17 @@ struct HomeCameraModeContent: View {
                 } else {
                     pickers
                 }
+                if let look, HomeCameraLookRules.showsSection(cameraOff: off) {
+                    HomeCameraBackgroundSection(look: look, recordMode: recordMode, mode: mode)
+                }
                 if let followMe, !off {
                     HomeTileToggleRow(title: "Follow me", isOn: Binding(get: { followMe }, set: setFollowMe),
                                       help: "Keeps you in frame as you move. Best with a wide camera.")
+                }
+                if let look, HomeCameraLookRules.showsSection(cameraOff: off) {
+                    HomeTileToggleRow(title: HomeCameraLookRules.mirrorTitle,
+                                      isOn: Binding(get: { look.mirror }, set: look.setMirror),
+                                      help: HomeCameraLookRules.mirrorHelp)
                 }
             }
             if let recording { recordingSections(recording) }
@@ -264,6 +285,62 @@ struct HomeCameraShapeSection: View {
                 pick: { set(all[$0]) })
             Text("Used where your camera sits over your screen. Zoom always gets the plain picture.")
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// R68: "Background": Blur and Image tiles (nothing selected is no background; the selected one tapped again turns it
+/// off), the picture thumbnails when Image is chosen, and one caption true by mode.
+struct HomeCameraBackgroundSection: View {
+    let look: HomeCameraLook
+    let recordMode: Bool
+    let mode: CameraMode
+
+    private typealias Rules = HomeCameraLookRules
+
+    var body: some View {
+        let tiles = Rules.Tile.allCases
+        let chosen = Rules.selected(look.background)
+        HomeTileSection(title: Rules.sectionTitle) {
+            HomeTileChoiceRow(
+                choices: tiles.map { HomeTileChoice(id: $0.id, title: $0.title, symbol: $0.symbol, selected: $0 == chosen,
+                                                    help: $0 == chosen ? Rules.clickAgainHelp : $0.help,
+                                                    hint: $0 == chosen ? Rules.clickAgainHelp : nil) },
+                tileWidth: HomeTileMetrics.tileWidth(count: tiles.count),
+                pick: { look.setBackground(Rules.tapped(tiles[$0], current: look.background)) })
+            Collapsible(hidden: !Rules.showsPictures(look.background)) {
+                pictures.padding(.vertical, 2)
+            }
+            Text(Rules.caption(recordMode: recordMode, mode: mode))
+                .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The five pictures, the user's own when there is one, then "+" (the existing chooser).
+    private var pictures: some View {
+        let size = CGSize(width: 38, height: 28)
+        let custom = CameraBackgroundLibrary.customFileURL
+        let slots = Rules.slots(customChosen: CameraBackgroundPreset.isCustomPicture(look.image), customFileExists: custom != nil)
+        return HStack(spacing: 6) {
+            ForEach(Array(slots.enumerated()), id: \.offset) { _, slot in
+                switch slot {
+                case .preset(let key):
+                    let preset = CameraBackgroundPreset(rawValue: key)
+                    BackgroundThumb(url: preset?.url, title: preset?.label ?? key,
+                                    selected: Rules.isSelected(slot, choice: look.image), size: size, radius: 8) { look.setImage(key) }
+                case .yours(let exists):
+                    BackgroundThumb(url: exists ? custom : nil, title: "Yours",
+                                    selected: Rules.isSelected(slot, choice: look.image), size: size, radius: 8) {}
+                }
+            }
+            Button(action: look.choose) {
+                Image(systemName: "plus").font(.system(size: 13, weight: .regular)).foregroundStyle(Color.secondary)
+                    .frame(width: size.width, height: size.height)
+            }
+            .greenroomTile(role: .choice(selected: false), radius: 8)
+            .help("Use a picture of your own")
+            .accessibilityLabel("Choose your own background picture")
+            Spacer(minLength: 0)
         }
     }
 }

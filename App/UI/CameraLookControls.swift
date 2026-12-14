@@ -84,10 +84,13 @@ private struct BackgroundImageRow: View {
 }
 
 /// One background picture as a small tile, on the shared choice tile (ring and checkmark) when picked.
-private struct BackgroundThumb: View {
+struct BackgroundThumb: View {
     let url: URL?
     let title: String
     let selected: Bool
+    /// R68.4: Home's row is narrower (the pop-out is 330 pt wide).
+    var size = CGSize(width: 64, height: 40)
+    var radius: CGFloat = 10
     let action: () -> Void
 
     var body: some View {
@@ -96,11 +99,13 @@ private struct BackgroundThumb: View {
                 if let url, let picture = Self.thumbnail(url) {
                     Image(nsImage: picture).resizable().scaledToFill()
                 } else {
+                    // R68.4: a picture whose file is gone shows as missing; the drawing falls back as CameraEffects does.
                     Color.secondary.opacity(0.2)
+                        .overlay { Image(systemName: "photo").font(.system(size: 12)).foregroundStyle(.tertiary) }
                 }
             }
-            .frame(width: 64, height: 40)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .frame(width: size.width, height: size.height)
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         }
         .greenroomTile(role: .choice(selected: selected))
         .help(title)

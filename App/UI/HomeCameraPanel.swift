@@ -5,7 +5,7 @@
 //  camera, Two cameras (the meeting sees both) or Auto-switch (two cameras, the meeting sees the one you face), then
 //  what that mode needs. The mode is read from settings that already exist (auto-switch on, the arrangement) and
 //  choosing one writes them back (CameraModeRules). The drawing is HomeCameraModeContent.swift; this file is the
-//  adapter to the coordinator. The camera picture's look (background, removal, mirror) is set in Settings > Devices > Camera (R49.3).
+//  adapter to the coordinator. The camera picture's look (Background Blur / Image, Mirror) is set here (R68) and in Settings > Devices > Camera (R49.3): one setting.
 //
 import AppKit
 import SwiftUI
@@ -92,6 +92,12 @@ struct HomeCameraPanel: View {
             setArrangement: { coordinator.cameraArrangement = $0 },
             followMe: followIDs.isEmpty ? nil : FollowMeRules.homeIsOn(inUse: followIDs, following: Set(coordinator.followMeCameras)),
             setFollowMe: { on in followIDs.forEach { coordinator.setFollowMe(on, camera: $0) } },
+            look: HomeCameraLook(background: coordinator.cameraBackground, image: coordinator.cameraBackgroundImage,
+                                 mirror: coordinator.cameraMirror,
+                                 setBackground: { coordinator.cameraBackground = $0 },
+                                 setImage: { coordinator.cameraBackgroundImage = $0 },
+                                 setMirror: { coordinator.cameraMirror = $0 },
+                                 choose: { coordinator.chooseCameraBackgroundImage() }),
             setMode: { apply(CameraModeRules.change(to: $0, state: state, usable: sources)) },
             // R45.8: off, the list is One camera's (a pick turns the camera on with that camera, in One camera).
             pickRow: { tap($0, slot: 0, mode: off ? .one : mode) },

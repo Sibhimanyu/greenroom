@@ -28,7 +28,7 @@ enum StartingScene {
         design(id, library: library)?.name ?? ShotBuiltIns.all.first { $0.id == fallbackID }?.name ?? "Me"
     }
 
-    // MARK: The legacy shots
+    // MARK: The built-in scenes
 
     /// The built-in scene a legacy starting shot stood for.
     static func builtInID(_ shot: StartingShot) -> String {
@@ -43,11 +43,9 @@ enum StartingScene {
     /// Home's quick choices: the four built-in scenes that mean something before anyone has joined, in order.
     static let quickChoices: [(id: String, shot: StartingShot)] = StartingShot.allCases.map { (builtInID($0), $0) }
 
-    /// The one place an unedited built-in goes on air as its legacy `Shot` (until the legacy shots are retired). Nil for
-    /// a custom scene, an edited built-in, or one with no legacy shot (Side by side): those go on air as their design.
-    static func legacyShot(_ id: String, library: ShotLibrary) -> Shot? {
-        guard !library.isEdited(id) else { return nil }
-        return StartingShot.allCases.first { builtInID($0) == id }?.shot
+    /// R73: the shot a recording starts on: the starting scene as the library has it (edited or not), straight to its design.
+    static func shot(_ id: String, library: ShotLibrary) -> Shot {
+        design(id, library: library).map { Shot($0) } ?? .myStage
     }
 
     // MARK: Old settings

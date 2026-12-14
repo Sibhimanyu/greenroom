@@ -54,37 +54,7 @@ final class ShotDrawing {
 
     /// The picture of `shot` from `inputs`, `scale` times the program's size (1 for the program, 1/6 for a
     /// 320x180 preview): cells, picture fits and name cards are all made at that size.
-    func picture(for shot: Shot, _ snap: Inputs, scale: CGFloat = 1) -> CIImage {
-        if case .design(let design) = shot { return designPicture(design, snap, scale: scale) }
-        let outputSize = CGSize(width: DirectorRules.programSize.width * scale, height: DirectorRules.programSize.height * scale)
-        let canvas = CGRect(origin: .zero, size: outputSize)
-        var out = PictureKit.backdrop(canvas)
-        let isShareShot: Bool = { if case .shareAndCamera = shot { return true } else { return false } }()
-        for (index, cell) in DirectorRules.layout(for: shot, sources: snap.sources).enumerated() {
-            // The layout is top-left origin, Core Image bottom-left.
-            let rect = CGRect(x: cell.rect.minX * scale, y: outputSize.height - cell.rect.maxY * scale,
-                              width: cell.rect.width * scale, height: cell.rect.height * scale)
-            // R13.2: no picture shows the name card, never black.
-            let drawn: CIImage
-            if let source = image(of: cell.source, snap) {
-                drawn = Self.placed(source, of: cell.source, in: rect)
-            } else {
-                drawn = card(name: name(of: cell.source, snap), size: rect.size)
-                    .transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
-            }
-            // R32.3: the corner camera is a rounded, thinly framed picture, so it reads apart from the share.
-            if isShareShot, index > 0 {
-                if case .ownerCamera = cell.source, let shaped = shapedCamera(snap, in: rect, scale: scale) {
-                    out = shaped.composited(over: out)   // R60.8: my camera in the corner takes the chosen shape
-                } else {
-                    out = PictureKit.framedStandard(drawn, in: rect, canvasHeight: outputSize.height).composited(over: out)
-                }
-            } else {
-                out = drawn.composited(over: out)
-            }
-        }
-        return out.cropped(to: canvas)
-    }
+    func picture(for shot: Shot, _ snap: Inputs, scale: CGFloat = 1) -> CIImage { designPicture(shot, snap, scale: scale) }
 
     private func image(of source: ProgramSource, _ snap: Inputs) -> CIImage? {
         switch source {
@@ -206,12 +176,6 @@ final class ShotDrawing {
         }
     }
 
-    /// R71: a screen fills only when its shape matches the box, else it sits whole over its own blur; a camera or a person
-    /// fills within `PictureFitRules.fillTolerance`, else the same fit over blur. Never plain bars.
-    private static func placed(_ image: CIImage, of source: ProgramSource, in rect: CGRect) -> CIImage {
-        source == .share || source == .ownerScreen ? PictureKit.placeScreen(image, in: rect) : PictureKit.placeCamera(image, in: rect)
-    }
-
     // MARK: Name cards (R13.2)
 
     /// R71: the flat Ink card with the name (`PictureKit.card`), cached per name and size.
@@ -231,10 +195,10 @@ final class ShotDrawing {
     /// A shot design: the canvas background, then each box that has something to show, back to front, each with its
     /// own fit, rounding, border and name chip. The program and every preview go through here, so what the editor
     /// shows is what records. Chat and Reactions boxes are drawn after, by `applyOverlays`.
-    private func designPicture(_ design: ShotDesign, _ snap: Inputs, scale: CGFloat) -> CIImage {
+    private func designPicture(_ shot: Shot, _ snap: Inputs, scale: CGFloat) -> CIImage {
         let outputSize = CGSize(width: DirectorRules.programSize.width * scale, height: DirectorRules.programSize.height * scale)
         let canvas = CGRect(origin: .zero, size: outputSize)
-        let resolved = ShotDesignRules.resolve(design, snap.sources)
+        let resolved = ShotDesignRules.resolve(shot, snap.sources)
         var out = PictureKit.backdrop(canvas)   // R71: Ink, whatever the design records
         for (index, box) in resolved.boxes.enumerated() where !box.role.isOverlay {
             // R60.4: my camera (a My camera box, or my camera as the sharer's in the corner) over a box behind it.

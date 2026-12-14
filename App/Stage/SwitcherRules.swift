@@ -91,10 +91,7 @@ enum SwitcherRules {
         return out
     }
 
-    private static func isShare(_ shot: Shot) -> Bool {
-        if case .shareAndCamera = shot { return true }
-        return false
-    }
+    private static func isShare(_ shot: Shot) -> Bool { shot.isShareScene }
 
     private static func clearNext(_ s: inout SwitcherState) {
         s.next = nil
@@ -180,7 +177,7 @@ enum SwitcherRules {
     static func resume(in state: SwitcherState, live: Shot, now: TimeInterval) -> (state: SwitcherState, cut: SwitcherCut?) {
         var out = state
         out.auto = .on
-        guard live != .activeSpeaker else { return (out, nil) }
+        guard !same(live, .activeSpeaker) else { return (out, nil) }
         out = commit(.activeSpeaker, .fade, in: out, live: live, now: now)
         return (out, SwitcherCut(shot: .activeSpeaker, transition: .fade))
     }

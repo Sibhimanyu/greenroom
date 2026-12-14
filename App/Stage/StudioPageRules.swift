@@ -292,19 +292,16 @@ enum StudioSwitchRules {
     /// R41.5: the live shot after the library was replaced (an undo, a reset, an edit): the scene that is on air follows its
     /// saved version; one that is gone cuts to My stage.
     static func shotAfterReplacing(live: Shot, in library: ShotLibrary) -> Shot {
-        // A plain built-in on air (Me, Active speaker, Share + camera, Everyone) whose scene was just edited: the edited copy
-        // goes on air, so a box moved on the preview moves on the recording too. A cut to particular people stays.
-        switch live {
-        case .myStage, .activeSpeaker, .shareAndCamera, .everyone:
-            let id = ShotLibrary.editorSelection(for: live)
-            if library.isEdited(id), let edited = library.design(id) { return .design(edited) }
-            return live
-        case .onePerson, .sideBySide: return live
-        case .design: break
+        let d = live.design
+        guard d.id != RecordArrangementRules.designID else { return live }   // R61: a Record take's arrangement is not in the library
+        // The scene on air, cast or not, takes its saved version; one that is gone cuts to My stage (R73: built-ins are scenes too).
+        guard let now = library.design(d.id) else { return .myStage }
+        var next = Shot(now, cast: live.cast)
+        // An unedited Share + camera keeps the corner a person chose from the panel's menu (R20.3).
+        if live.isShareScene, !library.isEdited(d.id), let place = live.cornerCamera {
+            next = next.movingCorner(to: place.corner, widthFraction: place.widthFraction)
         }
-        guard case .design(let d) = live, d.id != RecordArrangementRules.designID else { return live }   // R61: a Record take's arrangement is not in the library
-        if let now = library.design(d.id) { return .design(now) }
-        return .myStage
+        return next
     }
 
     /// R41.7: the starting scene after the scene `id` was deleted: the saved id falls back through `StartingScene.resolve`.

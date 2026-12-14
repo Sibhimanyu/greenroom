@@ -17,99 +17,149 @@ enum Corner: String, Codable, Equatable, CaseIterable {
     case topLeft, topRight, bottomLeft, bottomRight
 }
 
-/// One arrangement of sources (R13.1).
-enum Shot: Codable, Equatable {
-    case activeSpeaker
-    case onePerson(UInt32)
-    case shareAndCamera(personID: UInt32?, corner: Corner, widthFraction: Double)
-    case sideBySide(UInt32, UInt32)
-    case everyone
-    case myStage
-    /// A shot made of boxes that name roles, never people (R33). Carries the whole design, so the program draws
-    /// what was last saved and a new save is a cut.
-    case design(ShotDesign)
+/// R73: which person fills a role of a scene, by Zoom user id (`SpeakerDwell.owner` for the owner). A role named here shows that
+/// person whether or not their camera is on (a name card then), instead of whoever has the role right now. One person is the
+/// Active speaker scene cast with one person; Side by side is cast with two; Share + X is Share + camera cast with the sharer's
+/// box filled by X. Only the three people roles can be cast.
+struct ShotCast: Codable, Equatable {
+    var activeSpeaker: UInt32?
+    var secondSpeaker: UInt32?
+    var sharer: UInt32?
 
-    /// The panel's plain label.
-    var label: String {
-        switch self {
-        case .activeSpeaker: return "Active speaker"
-        case .onePerson: return "One person"
-        case .shareAndCamera: return "Share + camera"
-        case .sideBySide: return "Side by side"
-        case .everyone: return "Everyone"
-        case .myStage: return "Me"
-        case .design(let d): return d.name
-        }
+    init(activeSpeaker: UInt32? = nil, secondSpeaker: UInt32? = nil, sharer: UInt32? = nil) {
+        self.activeSpeaker = activeSpeaker
+        self.secondSpeaker = secondSpeaker
+        self.sharer = sharer
     }
 
-    /// The stable name written to the take's timeline (R15.1).
-    var timelineName: String {
-        switch self {
-        case .activeSpeaker: return "activeSpeaker"
-        case .onePerson: return "onePerson"
-        case .shareAndCamera: return "shareAndCamera"
-        case .sideBySide: return "sideBySide"
-        case .everyone: return "everyone"
-        case .myStage: return "myStage"
-        case .design: return "design"
-        }
-    }
+    var isEmpty: Bool { activeSpeaker == nil && secondSpeaker == nil && sharer == nil }
 
-    /// R33: a shot that moves with who speaks (Active speaker, or a design with a speaker box).
-    var followsSpeaker: Bool {
-        switch self {
-        case .activeSpeaker: return true
-        case .design(let d): return d.boxes.contains { $0.role == .activeSpeaker || $0.role == .secondSpeaker }
-        default: return false
-        }
-    }
-
-    /// The Zoom users the shot names, in order.
-    var people: [UInt32] {
-        switch self {
-        case .onePerson(let a): return [a]
-        case .shareAndCamera(let id, _, _): return id.map { [$0] } ?? []
-        case .sideBySide(let a, let b): return [a, b]
-        case .activeSpeaker, .everyone, .myStage, .design: return []
-        }
-    }
-
-    /// The number key, 1 to 6 (R14.3).
-    var key: Int {
-        switch self {
-        case .activeSpeaker: return 1
-        case .onePerson: return 2
-        case .shareAndCamera: return 3
-        case .sideBySide: return 4
-        case .everyone: return 5
-        case .myStage: return 6
-        case .design: return 0
-        }
-    }
-
-    /// The shot a number key picks, given what the panel has chosen. Nil for a
-    /// key outside 1 to 6, or a shot that needs a person nobody is chosen for.
-    static func forKey(_ key: Int, choices: ShotChoices) -> Shot? {
-        switch key {
-        case 1: return .activeSpeaker
-        case 2: return choices.person.map { .onePerson($0) }
-        case 3: return .shareAndCamera(personID: choices.person, corner: choices.corner, widthFraction: choices.widthFraction)
-        case 4:
-            guard let a = choices.person, let b = choices.second else { return nil }
-            return .sideBySide(a, b)
-        case 5: return .everyone
-        case 6: return .myStage
+    func person(for role: ShotRole) -> UInt32? {
+        switch role {
+        case .activeSpeaker: return activeSpeaker
+        case .secondSpeaker: return secondSpeaker
+        case .sharer: return sharer
         default: return nil
         }
     }
+
+    /// The people named, in role order.
+    var people: [UInt32] { [activeSpeaker, secondSpeaker, sharer].compactMap { $0 } }
 }
 
-/// What the panel has chosen for the shots that need a choice (R14.2).
+/// One arrangement of sources (R13.1, R73): a scene's design, optionally cast. There is no other representation of a scene: the
+/// built-in scenes are designs (`ShotBuiltIns`), and the per-person shots are a built-in design with a cast. The old
+/// named-case shots survive only as the constructors below.
+struct Shot: Equatable {
+    var design: ShotDesign
+    var cast = ShotCast()
+
+    init(_ design: ShotDesign, cast: ShotCast = ShotCast()) {
+        self.design = design
+        self.cast = cast
+    }
+
+    // MARK: Constructors (the built-in scenes and the per-person shots)
+
+    private static func builtIn(_ id: String) -> ShotDesign { ShotBuiltIns.design(id) ?? ShotDesign(id: id, name: id) }
+
+    static var activeSpeaker: Shot { Shot(builtIn(ShotBuiltIns.activeSpeakerID)) }
+    static var everyone: Shot { Shot(builtIn(ShotBuiltIns.everyoneID)) }
+    static var myStage: Shot { Shot(builtIn(ShotBuiltIns.myStageID)) }
+    static func design(_ design: ShotDesign) -> Shot { Shot(design) }
+
+    /// The Active speaker scene with its one box filled by `id`.
+    static func onePerson(_ id: UInt32) -> Shot { Shot(builtIn(ShotBuiltIns.activeSpeakerID), cast: ShotCast(activeSpeaker: id)) }
+
+    /// The Side by side scene with `a` on the left and `b` on the right.
+    static func sideBySide(_ a: UInt32, _ b: UInt32) -> Shot {
+        Shot(builtIn(ShotBuiltIns.sideBySideID), cast: ShotCast(activeSpeaker: a, secondSpeaker: b))
+    }
+
+    /// The Share + camera scene with the corner camera in `corner` at `widthFraction` of the width, filled by `personID`
+    /// (nil: whoever the scene's Sharer's camera role has).
+    static func shareAndCamera(personID: UInt32?, corner: Corner, widthFraction: Double) -> Shot {
+        Shot(builtIn(ShotBuiltIns.shareCameraID), cast: ShotCast(sharer: personID))
+            .movingCorner(to: corner, widthFraction: widthFraction)
+    }
+
+    // MARK: Reading
+
+    /// The panel's plain label.
+    var label: String {
+        if design.id == ShotBuiltIns.activeSpeakerID, cast.activeSpeaker != nil { return "One person" }
+        return design.name
+    }
+
+    /// R33: a shot that moves with who speaks (a design with a speaker box nobody was cast for).
+    var followsSpeaker: Bool {
+        design.boxes.contains { ($0.role == .activeSpeaker && cast.activeSpeaker == nil) || ($0.role == .secondSpeaker && cast.secondSpeaker == nil) }
+    }
+
+    /// The Zoom users the shot names, in order.
+    var people: [UInt32] { cast.people }
+
+    /// R30.8, R35.6: this is the Share + camera scene (built-in or an edited copy of it): the one that is cut away from when
+    /// the share ends, and that a share starting lines up.
+    var isShareScene: Bool { design.id == ShotBuiltIns.shareCameraID }
+
+    /// R20.3: where the corner camera of a Share + camera shot sits: read from the scene's Sharer's camera box.
+    var cornerCamera: (corner: Corner, widthFraction: Double)? {
+        guard isShareScene, let box = design.boxes.first(where: { $0.role == .sharer }) else { return nil }
+        let left = box.rect.x + box.rect.w / 2 < 0.5, top = box.rect.y + box.rect.h / 2 < 0.5
+        let corner: Corner = top ? (left ? .topLeft : .topRight) : (left ? .bottomLeft : .bottomRight)
+        return (corner, box.rect.w)
+    }
+
+    /// The same shot with the corner camera in `corner` at `widthFraction` (clamped to 0.1 to 0.5). Unchanged unless this is
+    /// the Share + camera scene.
+    func movingCorner(to corner: Corner, widthFraction: Double) -> Shot {
+        guard isShareScene, let at = design.boxes.firstIndex(where: { $0.role == .sharer }) else { return self }
+        var out = self
+        out.design.boxes[at].rect = ShotStandard.cornerRect(corner: corner, widthFraction: widthFraction)
+        return out
+    }
+}
+
+/// What the panel has chosen for the corner camera of a Share + camera shot (R14.2, R20.3).
 struct ShotChoices: Equatable {
-    var person: UInt32?
-    var second: UInt32?
     var corner: Corner = DirectorRules.defaultCorner
     var widthFraction: Double = DirectorRules.defaultWidthFraction
+}
+
+// MARK: Shots saved or sent before R73
+
+extension Shot: Codable {
+    private enum Keys: String, CodingKey { case design, cast, activeSpeaker, onePerson, shareAndCamera, sideBySide, everyone, myStage }
+    private struct Pair: Decodable { var _0: UInt32; var _1: UInt32? }
+    private struct Wrapped: Decodable { var _0: ShotDesign }
+    private struct Share: Decodable { var personID: UInt32?; var corner: Corner; var widthFraction: Double }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(design, forKey: .design)
+        if !cast.isEmpty { try c.encode(cast, forKey: .cast) }
+    }
+
+    /// The new form (`design`, `cast`), or the old synthesized enum form (`{"onePerson":{"_0":7}}` and the others), so a Shot
+    /// written by any earlier build still reads.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        if let design = try? c.decode(ShotDesign.self, forKey: .design) {
+            self.init(design, cast: try c.decodeIfPresent(ShotCast.self, forKey: .cast) ?? ShotCast())
+        } else if let old = try? c.decode(Wrapped.self, forKey: .design) {
+            self.init(old._0)
+        } else if c.contains(.activeSpeaker) { self = .activeSpeaker }
+        else if c.contains(.everyone) { self = .everyone }
+        else if c.contains(.myStage) { self = .myStage }
+        else if let one = try? c.decode(Pair.self, forKey: .onePerson) { self = .onePerson(one._0) }
+        else if let two = try? c.decode(Pair.self, forKey: .sideBySide), let b = two._1 { self = .sideBySide(two._0, b) }
+        else if let share = try? c.decode(Share.self, forKey: .shareAndCamera) {
+            self = .shareAndCamera(personID: share.personID, corner: share.corner, widthFraction: share.widthFraction)
+        } else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Unknown shot"))
+        }
+    }
 }
 
 enum ProgramSource: Equatable, Hashable {
@@ -200,42 +250,9 @@ enum DirectorRules {
         return CGRect(x: x, y: y, width: w, height: h)
     }
 
-    /// Ordered cells to draw, back to front.
+    /// Ordered cells to draw, back to front: the one resolver (`ShotDesignRules.resolve`) read as cells.
     static func layout(for shot: Shot, sources: DirectorSources) -> [ProgramCell] {
-        switch shot {
-        case .myStage:
-            return [ProgramCell(source: .stage, rect: frame)]
-        case .onePerson(let id):
-            return [ProgramCell(source: personSource(id), rect: frame)]
-        case .activeSpeaker:
-            return [ProgramCell(source: speakerSource(sources), rect: frame)]
-        case .sideBySide(let a, let b):
-            let w = programSize.width / 2
-            return [
-                ProgramCell(source: personSource(a), rect: CGRect(x: 0, y: 0, width: w, height: programSize.height)),
-                ProgramCell(source: personSource(b), rect: CGRect(x: w, y: 0, width: w, height: programSize.height)),
-            ]
-        case .shareAndCamera(let id, let corner, let fraction):
-            // R60.8: nobody sharing: the Me picture, never an empty scene.
-            let back: ProgramSource = sources.shareOn ? .share : .ownerScreen
-            let camera: ProgramSource? = id.map { personSource($0) } ?? (sources.ownerCameraOn ? .ownerCamera : nil)
-            switch ShareCameraScene.decide(sharing: sources.shareOn || sources.ownerScreenOn, camera: camera != nil) {
-            case .me: return [ProgramCell(source: .stage, rect: frame)]
-            case .screenOnly: return [ProgramCell(source: back, rect: frame)]
-            case .screenWithCorner:
-                return [ProgramCell(source: back, rect: frame),
-                        ProgramCell(source: camera!, rect: cornerCameraRect(corner: corner, widthFraction: fraction))]
-            }
-        case .everyone:
-            var list: [ProgramSource] = []
-            if sources.ownerCameraOn { list.append(.ownerCamera) }
-            list += sources.people.map { .person($0) }
-            list = Array(list.prefix(maxGridCells))
-            guard !list.isEmpty else { return [ProgramCell(source: .stage, rect: frame)] }
-            return gridCells(of: list, in: frame)
-        case .design(let design):
-            return ShotDesignRules.cells(of: ShotDesignRules.resolve(design, sources))
-        }
+        ShotDesignRules.cells(of: ShotDesignRules.resolve(shot, sources))
     }
 
     /// R13.1: `list` (at most nine pictures) as the 1, 2, 4, 6 or 9 cell grid inside `area`, each 16:9 and centred
@@ -259,22 +276,6 @@ enum DirectorRules {
     /// R20.2: a shot may name the owner (`SpeakerDwell.owner`); the owner's camera is not a Zoom feed.
     static func personSource(_ id: UInt32) -> ProgramSource {
         id == SpeakerDwell.owner ? .ownerCamera : .person(id)
-    }
-
-    /// R30 (lower list): a speaker with their camera off is skipped for someone whose camera is on, if anyone's is
-    /// (the most recent speaker with a camera first, else the owner's). Only when nobody has a camera on does the
-    /// speaker's own name card show.
-    private static func speakerSource(_ s: DirectorSources) -> ProgramSource {
-        if let id = s.speaker {
-            let hasPicture = id == SpeakerDwell.owner ? s.ownerCameraOn : s.people.contains(id)
-            if !hasPicture {
-                if let first = s.people.first { return .person(first) }
-                if s.ownerCameraOn { return .ownerCamera }
-            }
-            return id == SpeakerDwell.owner ? .ownerCamera : .person(id)
-        }
-        if let first = s.people.first { return .person(first) }
-        return s.ownerCameraOn ? .ownerCamera : .stage
     }
 
     /// R13.2: a source with no picture shows a name card; the Stage always has one.

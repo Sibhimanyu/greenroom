@@ -15,19 +15,14 @@ enum MeetingArrangeRules {
     /// The scene a drag edits, as the library has it, or nil when there is nothing to edit here.
     /// - Record mode has its own pieces (R61.5), so nil.
     /// - Scenes off: the Share + camera scene (R41.2, R60.8).
-    /// - A program is up: the scene on air (a legacy shot stands for its built-in scene).
+    /// - A program is up: the scene on air (a cast shot edits the scene it is cast from, R73).
     /// - No program: the starting scene (R38.3).
     static func editedScene(session: SessionMode, scenesOn: Bool, liveShot: Shot?, startingSceneID: String,
                             library: ShotLibrary) -> ShotDesign? {
         if session == .record { return nil }
         if !scenesOn { return library.design(ShotBuiltIns.shareCameraID) }
-        if let live = liveShot { return library.design(ShotLibrary.editorSelection(for: live)) ?? designOf(live) }
+        if let live = liveShot { return library.design(live.design.id) ?? live.design }
         return StartingScene.design(startingSceneID, library: library)
-    }
-
-    private static func designOf(_ shot: Shot) -> ShotDesign? {
-        if case .design(let d) = shot { return d }
-        return nil
     }
 
     /// The scene's picture boxes, back to front, named by their role. Chat and reactions are drawn by the program in their

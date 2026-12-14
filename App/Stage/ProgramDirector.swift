@@ -171,9 +171,9 @@ struct ProgramDirector {
 
         case .shareEnded(let others, let now):
             state.room.share = nil
-            guard state.mode == .meeting, state.programUp, case .shareAndCamera = state.shot else { return nil }
-            // R30.8: the program was on a share and there is none now: Active speaker (My stage when alone).
-            let next: Shot = others == 0 ? .myStage : .activeSpeaker
+            guard state.mode == .meeting, state.programUp, state.shot.isShareScene else { return nil }
+            // R30.8: the program was on a share and there is none now: Active speaker (My stage when alone), as the library has them.
+            let next = libraryShot(others == 0 ? ShotBuiltIns.myStageID : ShotBuiltIns.activeSpeakerID)
             let decision = put(next, reason: ShareEndRules.timelineReason)
             state.switcher = SwitcherRules.shareEnded(backTo: state.shot, in: state.switcher, now: now)   // R35.7: one line
             return decision
@@ -198,10 +198,7 @@ struct ProgramDirector {
     private func startShot() -> Shot {
         if state.mode == .record { return recordShot() }   // R61: a Record take is the arrangement of its pieces, not a scene
         guard state.scenesOn else { return scenesOffShot() }   // R41.2, R60.8
-        let id = StartingScene.resolve(state.startingSceneID, library: state.library)
-        if let legacy = StartingScene.legacyShot(id, library: state.library) { return legacy }
-        guard let design = state.library.design(id) else { return .myStage }
-        return .design(design)
+        return StartingScene.shot(state.startingSceneID, library: state.library)
     }
 
     /// R61.1: the design of the live combination.
@@ -212,14 +209,15 @@ struct ProgramDirector {
     /// R41.2, R60.8: Scenes off follows sharing by itself: Share + camera (that scene is Me when nobody shares).
     private func scenesOffShot() -> Shot {
         // R61.8: the library's copy, so editing that scene on the preview reaches the recording.
-        if let built = state.library.design(ShotBuiltIns.shareCameraID) ?? ShotBuiltIns.design(ShotBuiltIns.shareCameraID) { return .design(built) }
-        return .shareAndCamera(personID: nil, corner: DirectorRules.defaultCorner, widthFraction: DirectorRules.defaultWidthFraction)
+        libraryShot(ShotBuiltIns.shareCameraID)
     }
+
+    /// The built-in scene `id` as the library has it (an edited copy goes on air as edited), uncast.
+    private func libraryShot(_ id: String) -> Shot { (state.library.design(id) ?? ShotBuiltIns.design(id)).map { Shot($0) } ?? .myStage }
 
     /// Whether the scene on air is a library scene that is gone from `library`.
     private func liveDesignGone(in library: ShotLibrary) -> Bool {
-        guard case .design(let d) = state.shot else { return false }
-        return library.design(d.id) == nil
+        state.shot.design.id != RecordArrangementRules.designID && library.design(state.shot.design.id) == nil
     }
 
     /// Puts a shot on the recording. Record mode ignores scenes (R61): whatever is asked, the take is the arrangement.

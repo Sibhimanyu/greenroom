@@ -39,7 +39,7 @@ final class ShotTileRulesTests: XCTestCase {
 
     // Spec: studio-recording R20.2
     func testNoShareNoShareTiles() {
-        XCTAssertFalse(tiles().contains { if case .shareAndCamera = $0.shot { return true } else { return false } })
+        XCTAssertFalse(tiles().contains { $0.shot.isShareScene && !$0.shot.cast.isEmpty })
     }
 
     // Spec: studio-recording R20.2
@@ -136,7 +136,7 @@ final class ShotTileRulesTests: XCTestCase {
     // Spec: studio-recording R20.3
     func testTheCornerOfAShareTileIsTheLastCorner() {
         let t = tiles(sharer: .some(10), corner: .topRight)
-        guard case .shareAndCamera(_, let corner, _) = t.last!.shot else { return XCTFail() }
+        guard let corner = t.last!.shot.cornerCamera?.corner else { return XCTFail() }
         XCTAssertEqual(corner, .topRight)
         XCTAssertTrue(t.last!.hasCorner)
         XCTAssertFalse(t[1].hasCorner)
@@ -177,11 +177,11 @@ final class ShotTileRulesTests: XCTestCase {
     func testSideBySideOfTheOnlyTwoPeopleIsEveryoneSoItIsHidden() {
         // Ana and you are the whole meeting: Everyone is that grid.
         let both = tiles(others: [ana], recent: [10, SpeakerDwell.owner])
-        XCTAssertFalse(both.contains { if case .sideBySide = $0.shot { return true } else { return false } })
+        XCTAssertFalse(both.contains { $0.shot.design.id == ShotBuiltIns.sideBySideID })
         XCTAssertTrue(both.contains { $0.shot == .everyone })
         // With a third person the pair is a different picture.
         let three = tiles(others: [ana, ben], recent: [10, 11])
-        XCTAssertTrue(three.contains { if case .sideBySide = $0.shot { return true } else { return false } })
+        XCTAssertTrue(three.contains { $0.shot.design.id == ShotBuiltIns.sideBySideID })
     }
 
     // Spec: studio-recording R32.2
@@ -189,7 +189,7 @@ final class ShotTileRulesTests: XCTestCase {
         let off = PanelPerson(id: 10, name: "Ana", cameraOn: false)
         let off2 = PanelPerson(id: 11, name: "Ben", cameraOn: false)
         let t = tiles(others: [off, off2], sharer: .some(10))
-        let shares = t.filter { if case .shareAndCamera = $0.shot { return true } else { return false } }
+        let shares = t.filter { $0.shot.isShareScene && !$0.shot.cast.isEmpty }
         XCTAssertEqual(shares.map(\.label), ["Ana's screen", "Share + Me"], "one share-alone tile, then the one with a camera")
         XCTAssertEqual(t.first?.label, "Ana's screen", "R20.8: the sharer's tile still leads")
     }

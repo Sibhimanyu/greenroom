@@ -173,27 +173,11 @@ extension CoordinatorController {
 
     // MARK: Shot designs (R33)
 
-    /// Saves a design from the shot editor. A shot that is live on the recording changes only now (R33.5): the
-    /// program gets the saved design, never a half-edited one. (The library's `didSet` tells the director.)
-    func saveShotDesign(_ design: ShotDesign) {
-        var library = shotLibrary
-        library.save(design)
-        shotLibrary = library
-    }
-
-    /// Deleting the shot that is on air cuts to My stage and says so in the log (R33.4).
-    func deleteShotDesign(_ id: String) {
-        var library = shotLibrary
-        guard library.delete(id) else { return }
-        if case .design(let d) = shot, d.id == id { log("The look on the recording was deleted; the program went back to Me.") }
-        shotLibrary = library
-    }
-
     /// R41.5: the inline editor's every edit, and the strip's reorder, duplicate and delete, and Settings undo, all end here: the
     /// whole library is replaced, and the scene on air follows its saved version (or cuts to My stage if it is gone).
     func replaceShotLibrary(_ library: ShotLibrary) {
         guard library != shotLibrary else { return }
-        if case .design(let d) = shot, d.id != RecordArrangementRules.designID, library.design(d.id) == nil {
+        if shot.design.id != RecordArrangementRules.designID, library.design(shot.design.id) == nil {
             log("The scene on the recording was deleted; the program went back to Me.")
         }
         shotLibrary = library
@@ -203,12 +187,6 @@ extension CoordinatorController {
     func resetStudioScenes() {
         replaceShotLibrary(ShotLibrary())
         startingSceneID = StartingScene.fallbackID
-    }
-
-    func resetShotDesign(_ id: String) {
-        var library = shotLibrary
-        guard library.reset(id) else { return }
-        shotLibrary = library
     }
 
     func setDirectorFades(_ on: Bool) {
@@ -232,16 +210,18 @@ extension CoordinatorController {
     // MARK: The take's timeline (R15.1)
 
     func noteLayerShot(_ shot: Shot, speaker: UInt32?) {
+        // R73: a scene is its design id; the people it is cast with are `people`. (Takes from before R73 wrote the old shot
+        // names and a corner; nothing reads those back, the layout timeline carries what was drawn.)
         var fields: [String: LayerValue] = [
-            "shot": .string(shot.timelineName),
+            "shot": .string(shot.design.id),
             "label": .string(shot.label),
             "people": .array(shot.people.map { .number(Double($0)) }),
+            "design": .string(shot.design.id),
         ]
-        if case .shareAndCamera(_, let corner, let fraction) = shot {
-            fields["corner"] = .string(corner.rawValue)
-            fields["widthFraction"] = .number(fraction)
+        if let place = shot.cornerCamera {
+            fields["corner"] = .string(place.corner.rawValue)
+            fields["widthFraction"] = .number(place.widthFraction)
         }
-        if case .design(let d) = shot { fields["design"] = .string(d.id) }
         if shot.followsSpeaker, let speaker {
             fields["speaker"] = speaker == SpeakerDwell.owner ? .string("owner") : .number(Double(speaker))
         }

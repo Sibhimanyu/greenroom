@@ -37,16 +37,10 @@ struct ShotTile: Equatable, Identifiable {
     var cameraName: String? = nil
 
     /// The corner and size of a Share + camera tile.
-    var cornerCamera: (corner: Corner, widthFraction: Double)? {
-        if case .shareAndCamera(_, let corner, let fraction) = shot { return (corner, fraction) }
-        return nil
-    }
+    var cornerCamera: (corner: Corner, widthFraction: Double)? { shot.cornerCamera }
 
     /// Share + camera keeps a corner, changed from the tile's right-click menu (R20.3).
-    var hasCorner: Bool {
-        if case .shareAndCamera = shot { return true }
-        return false
-    }
+    var hasCorner: Bool { shot.isShareScene }
 }
 
 enum ShotTileRules {
@@ -73,6 +67,16 @@ enum ShotTileRules {
                       live: Shot, queued: Shot? = nil, corner: Corner, widthFraction: Double,
                       library: ShotLibrary = ShotLibrary(), chatOn: Bool = false, reactionsOn: Bool = false,
                       mode: SessionMode = .meeting) -> [ShotTile] {
+        // R73: every tile is the scene as the library has it (an edited copy replaces the built-in), cast for a person tile.
+        func scene(_ id: String) -> ShotDesign { library.design(id) ?? ShotBuiltIns.design(id) ?? ShotBuiltIns.all[2] }
+        func shot(_ id: String, _ cast: ShotCast = ShotCast()) -> Shot { Shot(scene(id), cast: cast) }
+        func onePerson(_ id: UInt32) -> Shot { shot(ShotBuiltIns.activeSpeakerID, ShotCast(activeSpeaker: id)) }
+        func shareWith(_ id: UInt32) -> Shot {
+            let s = shot(ShotBuiltIns.shareCameraID, ShotCast(sharer: id))
+            // A corner the person chose from the menu applies; the default leaves the scene's own box (edited or not) alone.
+            guard corner != DirectorRules.defaultCorner || widthFraction != DirectorRules.defaultWidthFraction else { return s }
+            return s.movingCorner(to: corner, widthFraction: widthFraction)
+        }
         let everybody = others + [owner]
         let people = everybody
         let sharing = share != nil
@@ -81,29 +85,25 @@ enum ShotTileRules {
         // is while a screen is shared (alone and not sharing, My stage is already your camera).
         var shots: [(id: String, shot: Shot, label: String)] = []
         if others.isEmpty {
-            shots.append(("myStage", .myStage, "Me"))
+            shots.append(("myStage", shot(ShotBuiltIns.myStageID), "Me"))
             if share != nil {
-                shots.append(("one-\(owner.id)", .onePerson(owner.id), owner.name))
-                shots.append(("share-\(owner.id)",
-                              .shareAndCamera(personID: owner.id, corner: corner, widthFraction: widthFraction),
-                              "Share + \(owner.name)"))
+                shots.append(("one-\(owner.id)", onePerson(owner.id), owner.name))
+                shots.append(("share-\(owner.id)", shareWith(owner.id), "Share + \(owner.name)"))
             }
         } else {
             shots = [
-                ("activeSpeaker", .activeSpeaker, "Active speaker"),
-                ("everyone", .everyone, "Everyone"),
-                ("myStage", .myStage, "Me"),
+                ("activeSpeaker", shot(ShotBuiltIns.activeSpeakerID), "Active speaker"),
+                ("everyone", shot(ShotBuiltIns.everyoneID), "Everyone"),
+                ("myStage", shot(ShotBuiltIns.myStageID), "Me"),
             ]
-            for p in everybody { shots.append(("one-\(p.id)", .onePerson(p.id), p.name)) }
+            for p in everybody { shots.append(("one-\(p.id)", onePerson(p.id), p.name)) }
             if let share {
                 var order = everybody
                 if let sharer = share.sharerID, let at = order.firstIndex(where: { $0.id == sharer }) {
                     order.insert(order.remove(at: at), at: 0)
                 }
                 for p in order {
-                    shots.append(("share-\(p.id)",
-                                  .shareAndCamera(personID: p.id, corner: corner, widthFraction: widthFraction),
-                                  "Share + \(p.name)"))
+                    shots.append(("share-\(p.id)", shareWith(p.id), "Share + \(p.name)"))
                 }
             }
             // R20.8: someone else's share tile leads the whole grid.
@@ -118,16 +118,14 @@ enum ShotTileRules {
                 if pair.count == 2 { break }
             }
             if pair.count == 2 {
-                shots.append(("side-\(pair[0].id)-\(pair[1].id)", .sideBySide(pair[0].id, pair[1].id),
+                shots.append(("side-\(pair[0].id)-\(pair[1].id)",
+                              shot(ShotBuiltIns.sideBySideID, ShotCast(activeSpeaker: pair[0].id, secondSpeaker: pair[1].id)),
                               "\(pair[0].name) + \(pair[1].name)"))
             }
         }
 
-        // R33.3: an edited Active speaker, Everyone or My stage replaces its tile (it keeps its key); the other edited
+        // R33.3: an edited Active speaker, Everyone or My stage is its tile (it keeps its key); the other edited
         // built-ins and the custom shots follow the pinned tiles, in their saved order.
-        for index in shots.indices {
-            if let edited = library.replacement(forPinned: shots[index].id) { shots[index].shot = .design(edited) }
-        }
         let pinnedCount = shots.prefix { pinnedKeys[$0.id] != nil }.count
         // R36.3: with no meeting only the designs whose roles exist without one (Me, My camera) are offered.
         let designs = library.panelDesigns
@@ -153,27 +151,32 @@ enum ShotTileRules {
         func signature(_ shot: Shot) -> String {
             func cameraOn(_ id: UInt32?) -> Bool { id.flatMap { id in people.first { $0.id == id }?.cameraOn } ?? false }
             func grid(_ ids: [UInt32]) -> String { "grid:" + ids.sorted().map(String.init).joined(separator: ",") }
-            switch shot {
-            case .activeSpeaker: return "active"
-            case .everyone: return grid(people.map(\.id))
-            case .myStage: return sharing ? "myStage" : "cam:\(owner.id)"
-            case .onePerson(let id): return "cam:\(id)"
-            case .sideBySide(let a, let b): return grid([a, b])
-            case .shareAndCamera(let id, _, _): return cameraOn(id) ? "share+cam:\(id!)" : "share"
-            case .design(let d):
-                let sig = ShotDesignRules.signature(d, roleSources)
-                return sig == "stage" ? (sharing ? "myStage" : "cam:\(owner.id)") : sig
+            let d = shot.design, c = shot.cast
+            // A cast shot is told apart by who it names, as it always was.
+            if let a = c.activeSpeaker, d.id == ShotBuiltIns.activeSpeakerID { return "cam:\(a)" }
+            if let a = c.activeSpeaker, let b = c.secondSpeaker, d.id == ShotBuiltIns.sideBySideID { return grid([a, b]) }
+            if d.id == ShotBuiltIns.shareCameraID, let id = c.sharer { return cameraOn(id) ? "share+cam:\(id)" : "share" }
+            // An unedited built-in is told apart by what it shows; an edited or custom scene by its resolved boxes.
+            if c.isEmpty, ShotBuiltIns.design(d.id) == d {
+                switch d.id {
+                case ShotBuiltIns.activeSpeakerID: return "active"
+                case ShotBuiltIns.everyoneID: return grid(people.map(\.id))
+                case ShotBuiltIns.myStageID: return sharing ? "myStage" : "cam:\(owner.id)"
+                default: break
+                }
             }
+            let sig = ShotDesignRules.signature(shot, roleSources)
+            return sig == "stage" ? (sharing ? "myStage" : "cam:\(owner.id)") : sig
         }
         func priority(_ shot: Shot) -> Int {
-            switch shot {
-            case .design: return 6
-            case .activeSpeaker: return 0
-            case .everyone: return 1
-            case .myStage: return 2
-            case .shareAndCamera: return 3
-            case .onePerson: return 4
-            case .sideBySide: return 5
+            let cast = !shot.cast.isEmpty
+            switch shot.design.id {
+            case ShotBuiltIns.activeSpeakerID: return cast ? 4 : 0
+            case ShotBuiltIns.everyoneID where !cast: return 1
+            case ShotBuiltIns.myStageID where !cast: return 2
+            case ShotBuiltIns.shareCameraID where cast: return 3
+            case ShotBuiltIns.sideBySideID where cast: return 5
+            default: return 6
             }
         }
         // A replaced pinned tile keeps the priority of the tile it replaces.
@@ -189,11 +192,11 @@ enum ShotTileRules {
         shots = shots.filter { kept.contains($0.id) }
         // A share-alone tile (that person's camera is off) is named by the share, not by the person.
         for index in shots.indices {
-            guard case .shareAndCamera(let id, _, _) = shots[index].shot, signature(shots[index].shot) == "share" else { continue }
+            guard shots[index].shot.isShareScene, let id = shots[index].shot.cast.sharer, signature(shots[index].shot) == "share" else { continue }
             let sharer = share?.sharerID
             if let sharer, sharer == owner.id { shots[index].label = "Your screen" }
             else if let sharer, let who = people.first(where: { $0.id == sharer }) { shots[index].label = "\(who.name)'s screen" }
-            else if sharer == nil, let id, id == owner.id { shots[index].label = "Your screen" }
+            else if sharer == nil, id == owner.id { shots[index].label = "Your screen" }
             else { shots[index].label = "Shared screen" }
         }
         let liveSignature = signature(live)
@@ -217,10 +220,9 @@ enum ShotTileRules {
             let own: String?
             if ShotBuiltIns.pinned.contains(sceneID) { own = sceneID }
             else if library.isEdited(sceneID) || !ShotBuiltIns.isBuiltIn(sceneID) { own = "design-\(sceneID)" }
-            else if sceneID == ShotBuiltIns.shareCameraID {
-                own = shots.first { if case .shareAndCamera = $0.shot { return true } else { return false } }?.id
-            } else if sceneID == ShotBuiltIns.sideBySideID {
-                own = shots.first { if case .sideBySide = $0.shot { return true } else { return false } }?.id
+            else if sceneID == ShotBuiltIns.shareCameraID || sceneID == ShotBuiltIns.sideBySideID {
+                // A built-in with a person tile: its first tile (the scene, cast).
+                own = shots.first { $0.shot.design.id == sceneID && !$0.shot.cast.isEmpty }?.id
             } else { own = nil }
             guard let own, let entry = shots.first(where: { $0.id == own }) else { continue }
             result.append((key, twin(entry.shot) ?? own))
@@ -241,7 +243,7 @@ enum ShotTileRules {
             else if next <= keyCount { key = next; next += 1 }
             else { key = nil }
             var camera: String?
-            if case .shareAndCamera(let id, _, _) = t.shot, let id, let who = people.first(where: { $0.id == id }), who.cameraOn {
+            if t.shot.isShareScene, let id = t.shot.cast.sharer, let who = people.first(where: { $0.id == id }), who.cameraOn {
                 camera = who.name
             }
             return ShotTile(id: t.id, shot: t.shot, label: t.label, key: key, extraKeys: Array(mine.dropFirst()), isLive: t.id == liveID,
@@ -253,27 +255,16 @@ enum ShotTileRules {
     /// scenes are reordered.
     static let pinnedKeys: [String: Int] = ["activeSpeaker": 1, "everyone": 2, "myStage": 3]
 
-    /// The same arrangement of sources; a Share + camera tile is live whatever its corner and size, and Side by
-    /// side is the same pair in either order (R30.5).
+    /// The same scene with the same people cast; a Share + camera tile is live whatever its corner and size (the corner is
+    /// the scene's box, not who is in it), and Side by side is the same pair in either order (R30.5). A design is the same shot
+    /// by its id: an edit does not make it another tile, and an edited built-in is the built-in it replaces.
     static func sameShot(_ a: Shot, _ b: Shot) -> Bool {
-        // R33: a design is the same shot by its id (an edit does not make it another tile); an edited built-in is
-        // the built-in it replaces.
-        func designID(_ s: Shot) -> String? {
-            switch s {
-            case .design(let d): return d.id
-            case .activeSpeaker: return ShotBuiltIns.activeSpeakerID
-            case .everyone: return ShotBuiltIns.everyoneID
-            case .myStage: return ShotBuiltIns.myStageID
-            default: return nil
-            }
-        }
-        if case .design = a, let x = designID(a), let y = designID(b) { return x == y }
-        if case .design = b, let x = designID(a), let y = designID(b) { return x == y }
-        if case .shareAndCamera(let p, _, _) = a, case .shareAndCamera(let q, _, _) = b { return p == q }
-        if case .sideBySide(let a1, let a2) = a, case .sideBySide(let b1, let b2) = b {
+        guard a.design.id == b.design.id else { return false }
+        if a.design.id == ShotBuiltIns.sideBySideID, let a1 = a.cast.activeSpeaker, let a2 = a.cast.secondSpeaker,
+           let b1 = b.cast.activeSpeaker, let b2 = b.cast.secondSpeaker {
             return (a1 == b1 && a2 == b2) || (a1 == b2 && a2 == b1)
         }
-        return a == b
+        return a.cast == b.cast
     }
 
     // MARK: The corner camera in a Share + X tile (R32.3)

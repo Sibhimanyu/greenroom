@@ -91,17 +91,17 @@ enum RecordingPanelRules {
     /// The corner of Share + camera as it is on air, so the tiles use the last one (R20.3).
     static func choices(_ base: ShotChoices, showing shot: Shot) -> ShotChoices {
         var out = base
-        if case .shareAndCamera(_, let corner, let fraction) = shot {
-            out.corner = corner
-            out.widthFraction = fraction
+        if let place = shot.cornerCamera {
+            out.corner = place.corner
+            out.widthFraction = place.widthFraction
         }
         return out
     }
 
     /// The live Share + camera with a new corner (R20.3); nil when the live shot is not one.
     static func cornered(live shot: Shot, corner: Corner) -> Shot? {
-        guard case .shareAndCamera(let id, _, let fraction) = shot else { return nil }
-        return .shareAndCamera(personID: id, corner: corner, widthFraction: fraction)
+        guard let place = shot.cornerCamera else { return nil }
+        return shot.movingCorner(to: corner, widthFraction: place.widthFraction)
     }
 
     static func cornerName(_ corner: Corner) -> String {

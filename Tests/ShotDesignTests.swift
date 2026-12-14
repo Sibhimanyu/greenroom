@@ -129,7 +129,6 @@ final class ShotDesignTests: XCTestCase {
         XCTAssertEqual(lib.all.count, 5, "replaced, not added")
         XCTAssertEqual(lib.design("myStage")?.boxes[0].rect.w, 0.5)
         XCTAssertTrue(lib.design("myStage")!.locked)
-        XCTAssertNotNil(lib.replacement(forPinned: "myStage"))
         XCTAssertTrue(lib.reset("myStage"))
         XCTAssertEqual(lib.design("myStage"), ShotBuiltIns.design("myStage"))
         XCTAssertFalse(lib.reset("myStage"), "nothing left to reset")
@@ -154,7 +153,6 @@ final class ShotDesignTests: XCTestCase {
         lib.save(ShotDesign(id: "custom-b", name: "B", boxes: design([.myCamera]).boxes))
         lib.save(ShotDesign(id: "custom-a", name: "A", boxes: design([.myCamera]).boxes))
         XCTAssertEqual(lib.panelDesigns.map(\.id), ["sideBySide", "custom-b", "custom-a"])
-        XCTAssertNil(lib.replacement(forPinned: "sideBySide"), "not one of the three pinned tiles")
     }
 
     // Spec: studio-recording R33.2
@@ -178,21 +176,10 @@ final class ShotDesignTests: XCTestCase {
         XCTAssertEqual(r.y, 0.5, accuracy: 1e-9)
     }
 
-    // Spec: studio-recording R33.4
-    func testDeletingTheLiveShotFallsBackToMyStage() {
-        let d = design([.myCamera])
-        XCTAssertEqual(ShotLibrary.shotAfterRemoving("custom-t", live: .design(d)), .myStage)
-        XCTAssertEqual(ShotLibrary.shotAfterRemoving("other", live: .design(d)), .design(d))
-        XCTAssertEqual(ShotLibrary.shotAfterRemoving("custom-t", live: .everyone), .everyone)
-    }
-
     // Spec: studio-recording R33.5
-    func testSavingAnEditOfTheLiveShotIsWhatTheProgramGets() {
-        var d = design([.myCamera])
+    func testTheLiveCardIsTheSceneOnAir() {
+        let d = design([.myCamera])
         let live = Shot.design(d)
-        d.boxes[0].radius = 0.5
-        XCTAssertEqual(ShotLibrary.liveShot(afterSaving: d, live: live), .design(d))
-        XCTAssertEqual(ShotLibrary.liveShot(afterSaving: d, live: .myStage), .myStage)
         XCTAssertTrue(ShotLibrary.isLive("custom-t", live: live))
         XCTAssertTrue(ShotLibrary.isLive("myStage", live: .myStage))
         XCTAssertFalse(ShotLibrary.isLive("everyone", live: .myStage))

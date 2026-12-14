@@ -47,7 +47,7 @@ final class StageRenderer {
     private let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
     private var masks: [String: CIImage] = [:]
     private lazy var audioOnlyCard: CIImage? = AudioOnlyCard.image(size: canvas)
-    private lazy var chromaKey: CIFilter? = Self.makeChromaKeyCube()
+    private lazy var chromaKey: CIFilter? = GreenScreenKey.makeCube()
 
     /// Where the shared screen was drawn in the last composed frame, in canvas
     /// pixels, top-left origin; nil when no screen was drawn. Written on the
@@ -334,40 +334,6 @@ final class StageRenderer {
         guard let filter = chromaKey else { return image }
         filter.setValue(image, forKey: kCIInputImageKey)
         return filter.outputImage ?? image
-    }
-
-    /// A chroma key (green, similarity 400, smoothness 80, spill 100)
-    /// as a colour cube: distance in CbCr from key green, smoothed, with the
-    /// spill pulled towards grey. The numbers were tuned against a real green screen.
-    private static func makeChromaKeyCube() -> CIFilter? {
-        let n = 64
-        let similarity: Float = 0.4, smoothness: Float = 0.08, spill: Float = 0.1
-        func cbcr(_ r: Float, _ g: Float, _ b: Float) -> (Float, Float) {
-            (-0.100644 * r - 0.338572 * g + 0.439216 * b + 0.501961,
-             0.439216 * r - 0.398942 * g - 0.040274 * b + 0.501961)
-        }
-        let key = cbcr(0, 1, 0)
-        var data = [Float](repeating: 0, count: n * n * n * 4)
-        var i = 0
-        for b in 0..<n { for g in 0..<n { for r in 0..<n {
-            let rf = Float(r) / Float(n - 1), gf = Float(g) / Float(n - 1), bf = Float(b) / Float(n - 1)
-            let c = cbcr(rf, gf, bf)
-            let dist = ((c.0 - key.0) * (c.0 - key.0) + (c.1 - key.1) * (c.1 - key.1)).squareRoot()
-            let base = dist - similarity
-            let alpha = powf(min(1, max(0, base / smoothness)), 1.5)
-            let spillAmount = powf(min(1, max(0, base / spill)), 1.5)
-            let grey = rf * 0.2126 + gf * 0.7152 + bf * 0.0722
-            let nr = grey + (rf - grey) * spillAmount
-            let ng = grey + (gf - grey) * spillAmount
-            let nb = grey + (bf - grey) * spillAmount
-            // CIColorCube wants premultiplied output.
-            data[i] = nr * alpha; data[i + 1] = ng * alpha; data[i + 2] = nb * alpha; data[i + 3] = alpha
-            i += 4
-        } } }
-        let filter = CIFilter(name: "CIColorCube")
-        filter?.setValue(n, forKey: "inputCubeDimension")
-        filter?.setValue(data.withUnsafeBufferPointer { Data(buffer: $0) }, forKey: "inputCubeData")
-        return filter
     }
 }
 

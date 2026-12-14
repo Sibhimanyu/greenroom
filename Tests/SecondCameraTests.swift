@@ -16,12 +16,23 @@ final class SecondCameraTests: XCTestCase {
     final class FakeOpener: SecondCameraOpener {
         var opened: [(uid: String, capture: FakeCapture)] = []
         var failure: String?
+        var phoneKey: SecondCameraPhoneKey?
+        func makePhoneKey() -> SecondCameraPhoneKey? { phoneKey }
         func open(uid: String, wantsPersonMask: Bool) -> SecondCameraOpening {
             if let failure { return .failed(failure) }
             let c = FakeCapture(); c.mask = wantsPersonMask
             opened.append((uid, c))
             return .opened(c)
         }
+    }
+
+    /// A phone key that says "green screen" by returning a mask, and counts its resets.
+    final class FakePhoneKey: SecondCameraPhoneKey {
+        var screen = true, resets = 0
+        var made: CVPixelBuffer
+        init(_ mask: CVPixelBuffer) { made = mask }
+        func key(_ buffer: CVPixelBuffer) -> (picture: CVPixelBuffer, mask: CVPixelBuffer?) { (buffer, screen ? made : nil) }
+        func reset() { resets += 1 }
     }
 
     final class Target: SecondCameraTarget {
@@ -231,5 +242,22 @@ final class SecondCameraTests: XCTestCase {
         camera.clearPictures()
         XCTAssertEqual([a.clears, b.clears], [1, 1])
         XCTAssertTrue(camera.isOpen)
+    }
+
+    // Spec: studio-recording R67.6: a phone over wifi gets a mask only when a Cutout is asked for AND a green screen is found.
+    func testPhoneGetsAMaskOnlyInFrontOfAGreenScreenWhenCutoutIsAsked() {
+        let key = FakePhoneKey(buffer()); opener.phoneKey = key
+        let t = Target()
+        camera.update(plan: two, source: .phone)
+        camera.want(.program, target: t)
+        camera.sendPhoneFrame(buffer())
+        XCTAssertEqual(t.masks, [false], "no Cutout asked: mask-less as today")
+        camera.setWantsPersonMask(true)
+        camera.sendPhoneFrame(buffer())
+        XCTAssertEqual(t.masks, [false, true], "Cutout and a green screen: a mask")
+        key.screen = false
+        camera.sendPhoneFrame(buffer())
+        XCTAssertEqual(t.masks, [false, true, false], "no green screen: mask-less")
+        XCTAssertGreaterThanOrEqual(key.resets, 1)
     }
 }

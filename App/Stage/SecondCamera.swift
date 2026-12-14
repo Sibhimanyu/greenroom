@@ -39,8 +39,21 @@ enum SecondCameraOpening {
     case failed(String)
 }
 
+/// R67.6: the key for a phone's pictures (a phone has no person finding): a picture and, in front of a green screen, a mask.
+/// Called on the decoder queue, one picture at a time.
+protocol SecondCameraPhoneKey: AnyObject {
+    func key(_ buffer: CVPixelBuffer) -> (picture: CVPixelBuffer, mask: CVPixelBuffer?)
+    /// Nobody asks for a mask any more: forget whether there was a screen.
+    func reset()
+}
+
 protocol SecondCameraOpener {
     func open(uid: String, wantsPersonMask: Bool) -> SecondCameraOpening
+    func makePhoneKey() -> SecondCameraPhoneKey?
+}
+
+extension SecondCameraOpener {
+    func makePhoneKey() -> SecondCameraPhoneKey? { nil }
 }
 
 final class SecondCamera {
@@ -60,12 +73,16 @@ final class SecondCamera {
     private var current: SecondCameraSource?
     private var capture: SecondCameraCapture?
     private var wantsPersonMask = false
+    /// R67.6: under `lock` (read on the decoder queue).
+    private var phoneWantsMask = false
+    private let phoneKey: SecondCameraPhoneKey?
 
     /// Told on the main thread when it opens or closes (the phone is told whether it is on air).
     var onChange: (() -> Void)?
 
     init(opener: SecondCameraOpener, log: @escaping (String) -> Void) {
         self.opener = opener
+        self.phoneKey = opener.makePhoneKey()
         self.log = log
     }
 
@@ -106,6 +123,7 @@ final class SecondCamera {
     /// R60.3: a Cutout shape asks the camera for the person mask.
     func setWantsPersonMask(_ on: Bool) {
         wantsPersonMask = on
+        lock.lock(); phoneWantsMask = on; lock.unlock()
         capture?.setWantsPersonMask(on)
     }
 
@@ -113,8 +131,16 @@ final class SecondCamera {
 
     /// The phone's decoded pictures (R39); any thread. Delivered only while the phone is the open source.
     func sendPhoneFrame(_ buffer: CVPixelBuffer) {
-        lock.lock(); let open = phoneOpen; lock.unlock()
-        if open { deliver(buffer, mask: nil) }
+        lock.lock(); let open = phoneOpen, wantsMask = phoneWantsMask; lock.unlock()
+        guard open else { return }
+        // R67.6: with a Cutout asked for, a phone in front of a green screen gets the key's mask; otherwise none, as before.
+        if wantsMask, let phoneKey {
+            let keyed = phoneKey.key(buffer)
+            deliver(keyed.picture, mask: keyed.mask)
+        } else {
+            phoneKey?.reset()
+            deliver(buffer, mask: nil)
+        }
     }
 
     /// Lets go of every target's picture (the phone's server stopped). Stays open.

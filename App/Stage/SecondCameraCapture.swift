@@ -30,8 +30,23 @@ private final class DeviceSecondCameraCapture: SecondCameraCapture {
     }
 }
 
+/// R67.6: a phone over wifi has no person finding, but the key works on its picture: in front of a green screen it gets a
+/// mask (and the spill pulled off the person); without one, none.
+private final class GreenScreenPhoneKey: SecondCameraPhoneKey {
+    private let tracker = GreenScreenTracker(label: "Camera 2", log: { StageScreenSource.log($0) })
+
+    func key(_ buffer: CVPixelBuffer) -> (picture: CVPixelBuffer, mask: CVPixelBuffer?) {
+        tracker.observe(buffer, personMask: nil)
+        guard tracker.isKeying, let keyed = tracker.keyed(frame: buffer, personGuard: nil) else { return (buffer, nil) }
+        return (keyed.picture, keyed.mask)
+    }
+    func reset() { tracker.reset() }
+}
+
 /// Opens a Mac camera for the second camera, saying why in one line when it cannot.
 struct DeviceSecondCameraOpener: SecondCameraOpener {
+    func makePhoneKey() -> SecondCameraPhoneKey? { GreenScreenPhoneKey() }
+
     func open(uid: String, wantsPersonMask: Bool) -> SecondCameraOpening {
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .denied, .restricted:
@@ -42,6 +57,7 @@ struct DeviceSecondCameraOpener: SecondCameraOpener {
             let name = LocalDeviceResolver.cameraName(uid: uid) ?? "The second camera"
             return .failed("Couldn\u{2019}t open \u{201C}\(name)\u{201D} as the second camera. It may be unplugged or in use by another app.")
         }
+        publisher.cameraNumber = 2
         publisher.setWantsPersonMask(wantsPersonMask)   // R60.3
         return .opened(DeviceSecondCameraCapture(publisher))
     }

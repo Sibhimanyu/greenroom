@@ -146,9 +146,9 @@ final class WifiCameraModel: ObservableObject {
         PhoneCameraFeed.shared.send(buffer)
     }
 
-    /// Where the pictures go: the same relay a Mac camera uses (the program and the meeting camera).
-    func setRelay(_ relay: Camera2Relay?) {
-        PhoneCameraFeed.shared.setSecondReceiver(relay.map { relay in { relay.send($0) } })
+    /// Where the pictures go: the same owner a Mac camera uses (it routes them to whoever draws the second camera).
+    func setRelay(_ camera: SecondCamera?) {
+        PhoneCameraFeed.shared.setSecondReceiver(camera.map { camera in { camera.sendPhoneFrame($0) } })
     }
 
     func start() {
@@ -163,7 +163,7 @@ final class WifiCameraModel: ObservableObject {
 
     /// R47.8: stopping waits a little (`WifiDeviceRules.stopGrace`) so a device that has just scanned, with the sheet
     /// already closed, is not cut off in the middle of its hello. `recheck` runs when the wait is over.
-    func stop(clearing relay: Camera2Relay?, after delay: Double = 0, recheck: @escaping () -> Void = {}) {
+    func stop(clearing camera: SecondCamera?, after delay: Double = 0, recheck: @escaping () -> Void = {}) {
         guard running else { return }
         if delay > 0 {
             guard stopWork == nil else { return }
@@ -183,7 +183,7 @@ final class WifiCameraModel: ObservableObject {
         var next = rebuilt(state)
         next.address = nil; next.problem = nil; next.liveHello = nil; next.sending = false
         commit(next)
-        relay?.clear()
+        camera?.clearPictures()
     }
 
     /// R57.1: the saved list as it is now (for the one-time cleanup).
@@ -230,12 +230,12 @@ extension CoordinatorController {
     /// again.
     func syncWifiCamera() {
         if wifiShouldListen {
-            wifiCamera.setRelay(camera2Relay)
+            wifiCamera.setRelay(secondCamera)
             wifiCamera.start()
         } else {
-            wifiCamera.stop(clearing: camera2Relay, after: WifiDeviceRules.stopGrace) { [weak self] in
+            wifiCamera.stop(clearing: secondCamera, after: WifiDeviceRules.stopGrace) { [weak self] in
                 guard let self, !self.wifiShouldListen else { return }
-                self.wifiCamera.stop(clearing: self.camera2Relay)
+                self.wifiCamera.stop(clearing: self.secondCamera)
             }
         }
     }
@@ -268,7 +268,7 @@ extension CoordinatorController {
         wifiCamera.remove(uid: uid)
         log("\(name) removed. It leaves the camera list and any slot it had.")
         if stage != nil { applyCameraStateLive() }
-        syncCamera2()
+        cameraSetupChanged()
     }
 
     /// R57.1: the same phone paired again (its page lost its id): the slots that pointed at the old entry follow it.
@@ -337,6 +337,6 @@ extension CoordinatorController {
             if phase.isInMeeting { ToastController.show(note, kind: .info, dismissAfter: 8) }
             applyCameraStateLive()   // the Stage opens or lets go of the phone's input
         }
-        syncCamera2()
+        cameraSetupChanged()
     }
 }

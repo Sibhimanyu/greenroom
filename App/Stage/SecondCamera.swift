@@ -1,0 +1,185 @@
+//
+//  SecondCamera.swift
+//  Greenroom
+//
+//  The ONE owner of the second camera (docs/specs/studio-recording.md, R66). Consumers say `want(_, target:)` when they
+//  start drawing it and `letGo(_)` when they stop; `update(plan:source:)` hands over the two facts that are not a consumer's.
+//  It is open while any consumer wants it and the plan needs a second camera (`SecondCameraRules.action`), sends each
+//  frame to the wanting consumers' targets only, and closes when none does. The capture is behind a seam
+//  (`SecondCameraOpener`): the app's adapter is in `SecondCameraCapture.swift`, the tests use a fake. CoreVideo and
+//  Foundation only; the tests compile it as it is.
+//
+//  Threads: `want`, `letGo`, `update`, `setWantsPersonMask` are called on the main thread. Frames come in on the capture
+//  or decoder queue; the targets and the open flag are behind a lock.
+//
+
+import CoreVideo
+import Foundation
+
+/// Something that draws the second camera: the program, a channel compositor. Held weakly.
+protocol SecondCameraTarget: AnyObject {
+    func offerSecondCamera(_ buffer: CVPixelBuffer, mask: CVPixelBuffer?)
+    /// The camera closed: let go of its last picture.
+    func clearSecondCamera()
+}
+
+/// An open Mac camera.
+protocol SecondCameraCapture: AnyObject {
+    /// On the capture queue, for every frame: the picture and the person mask (nil unless asked for).
+    var onFrame: ((CVPixelBuffer, CVPixelBuffer?) -> Void)? { get set }
+    func setWantsPersonMask(_ on: Bool)
+    func start()
+    /// May block on the capture session: the adapter takes it off the main thread.
+    func stop()
+}
+
+enum SecondCameraOpening {
+    case opened(SecondCameraCapture)
+    /// Why it could not open, as one line for the log.
+    case failed(String)
+}
+
+protocol SecondCameraOpener {
+    func open(uid: String, wantsPersonMask: Bool) -> SecondCameraOpening
+}
+
+final class SecondCamera {
+
+    private struct Slot { weak var target: SecondCameraTarget? }
+
+    private let opener: SecondCameraOpener
+    private let log: (String) -> Void
+    private let lock = NSLock()
+    /// Under `lock`: who draws it.
+    private var slots: [SecondCameraConsumer: Slot] = [:]
+    /// Under `lock`: the phone's pictures are delivered only while the phone source is open.
+    private var phoneOpen = false
+
+    private var plan = CameraPictureRules.Plan.one
+    private var source: SecondCameraSource?
+    private var current: SecondCameraSource?
+    private var capture: SecondCameraCapture?
+    private var wantsPersonMask = false
+
+    /// Told on the main thread when it opens or closes (the phone is told whether it is on air).
+    var onChange: (() -> Void)?
+
+    init(opener: SecondCameraOpener, log: @escaping (String) -> Void) {
+        self.opener = opener
+        self.log = log
+    }
+
+    /// Open (a capture running, or the phone's pictures being delivered).
+    var isOpen: Bool { current != nil }
+
+    // MARK: Consumers
+
+    /// `consumer` draws the second camera into `target` from now on. Asking again with another target replaces the old
+    /// one (its picture is let go).
+    func want(_ consumer: SecondCameraConsumer, target: SecondCameraTarget) {
+        lock.lock()
+        let old = slots[consumer]?.target
+        slots[consumer] = Slot(target: target)
+        lock.unlock()
+        if let old, old !== target { old.clearSecondCamera() }
+        reevaluate()
+    }
+
+    /// `consumer` no longer draws it; its last picture goes.
+    func letGo(_ consumer: SecondCameraConsumer) {
+        lock.lock()
+        let old = slots.removeValue(forKey: consumer)?.target
+        lock.unlock()
+        old?.clearSecondCamera()
+        reevaluate()
+    }
+
+    // MARK: Facts
+
+    /// The camera plan (Two needs it) and where it comes from (nil is None). Cheap to call again.
+    func update(plan: CameraPictureRules.Plan, source: SecondCameraSource?) {
+        self.plan = plan
+        self.source = source
+        reevaluate()
+    }
+
+    /// R60.3: a Cutout shape asks the camera for the person mask.
+    func setWantsPersonMask(_ on: Bool) {
+        wantsPersonMask = on
+        capture?.setWantsPersonMask(on)
+    }
+
+    // MARK: Pictures
+
+    /// The phone's decoded pictures (R39); any thread. Delivered only while the phone is the open source.
+    func sendPhoneFrame(_ buffer: CVPixelBuffer) {
+        lock.lock(); let open = phoneOpen; lock.unlock()
+        if open { deliver(buffer, mask: nil) }
+    }
+
+    /// Lets go of every target's picture (the phone's server stopped). Stays open.
+    func clearPictures() {
+        for target in targets() { target.clearSecondCamera() }
+    }
+
+    // MARK: Deciding
+
+    private func targets() -> [SecondCameraTarget] {
+        lock.lock(); defer { lock.unlock() }
+        return SecondCameraConsumer.allCases.compactMap { slots[$0]?.target }
+    }
+
+    private func deliver(_ buffer: CVPixelBuffer, mask: CVPixelBuffer?) {
+        for target in targets() { target.offerSecondCamera(buffer, mask: mask) }
+    }
+
+    /// The consumers whose target is still there (a target that is gone is no consumer).
+    private func wantingNow() -> Set<SecondCameraConsumer> {
+        lock.lock(); defer { lock.unlock() }
+        slots = slots.filter { $0.value.target != nil }
+        return Set(slots.keys)
+    }
+
+    private func reevaluate() {
+        let wanting = wantingNow()
+        let was = current
+        switch SecondCameraRules.action(open: current, plan: plan, source: source, wanting: wanting) {
+        case .nothing: break
+        case .close: closeNow()
+        case .open(let next): openNow(next, wanting: wanting)
+        case .restart(let next): closeNow(); openNow(next, wanting: wanting)
+        }
+        if (was == nil) != (current == nil) { onChange?() }
+    }
+
+    private func openNow(_ next: SecondCameraSource, wanting: Set<SecondCameraConsumer>) {
+        switch next {
+        case .phone:
+            lock.lock(); phoneOpen = true; lock.unlock()
+        case .device(let uid):
+            switch opener.open(uid: uid, wantsPersonMask: wantsPersonMask) {
+            case .failed(let line):
+                log(line)
+                return
+            case .opened(let made):
+                made.onFrame = { [weak self] buffer, mask in self?.deliver(buffer, mask: mask) }
+                capture = made
+                made.start()
+            }
+        }
+        current = next
+        log("The second camera opened for \(SecondCameraRules.drawers(wanting).joined(separator: " and ")).")
+    }
+
+    private func closeNow() {
+        log("The second camera closed: nothing draws it now.")
+        lock.lock(); phoneOpen = false; lock.unlock()
+        if let made = capture {
+            made.onFrame = nil
+            made.stop()
+        }
+        capture = nil
+        current = nil
+        clearPictures()
+    }
+}

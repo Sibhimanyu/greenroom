@@ -1963,3 +1963,11 @@ Owner (screenshot of Home's LIVE PREVIEW, Meeting tab): "this view is misleading
 - R79.3. **In my video (R69):** unchanged: the Meeting tab is replaced by the Recording tab's one picture with the label "Everyone and the recording see this", the only case where one composed picture is true.
 - R79.4. VoiceOver summary: "Everyone sees your screen as a share and, separately, your camera as your video."
 - Status: built; tests `PreviewModeRulesTests` (captions, strip, no overlap, own shape, camera off). Not seen live or rendered (no renders this round).
+### R78. A take's first frame has every piece the take will have (2026-12-14)
+
+Bug: a Record take with the screen and two cameras began on Ink with only the phone camera in its box (Recording 2026-12-14 14-53). The program draws the owner's screen and camera 1 from the Stage's layer feed; the feed (re)attaches when the recorder joins the program (and drops while no sink is attached, as when Home's preview closes at Start), so the first program frames can be drawn before any layer frame has arrived. Camera 2 comes by another road (`offerCamera2`), so it alone was in the picture.
+
+- R78.1. **Readiness.** `FirstFrameRules.swift` (`FirstFramePieces`, `FirstFrameGate`): the recorder writes no video frame until a layer frame holding every expected piece (screen while sharing and shown, camera 1 when in the picture, camera 2 when two are drawn) has come, and then only a program frame stamped after it. Audio, the voices, the layers and the pause clock all start from the first written frame, so they stay in step.
+- R78.2. **Bounded.** After 3 s the take starts anyway and the log names what was missing ("The recording started without its camera 2 picture...").
+- R78.3. **Where.** `SessionRecorder.stageDidRender` asks the gate; `stageDidCompose` feeds it (the recorder joins the layer feed whenever pieces are expected, even with layers off). `TakeSettings.firstFramePieces` is filled in `CoordinatorController.prepareTake` from the stage configuration, so Meeting takes get it too.
+- Status: built; `FirstFrameRulesTests`. Not tried live (screen + two cameras take; unplugged camera costs a 3 s wait and a log line).

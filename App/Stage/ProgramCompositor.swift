@@ -105,6 +105,8 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private var camera2Seen: TimeInterval = 0
     /// R49.1: how two cameras sit in the camera picture (nil: the picture is one camera). Under `lock`.
     private var arrangement: CameraArrangement?
+    /// R78: two cameras are to be drawn (the recorder's first frame waits for the second).
+    var drawsTwoCameras: Bool { lock.lock(); defer { lock.unlock() }; return arrangement != nil }
     /// R60: how my camera is drawn over something, and the second camera's person mask (for a Cutout of Two). Under `lock`.
     private var cameraShape: RecordingCameraShape = .rounded
     private var camera2Mask: CVPixelBuffer?

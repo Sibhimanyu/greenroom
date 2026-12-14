@@ -142,6 +142,12 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     /// The take's layers, on `queue`; `layersActive` and the hop counters are under `lock`.
     private var layers: TakeLayers?
     private var layersActive = false
+    /// R78: the take's first frame waits for the pieces it is going to have (under `lock`). `firstFramePieces` is what
+    /// the coordinator expects, read at start; `layerSinkAdded` says this recorder is on the layer feed (for the layers
+    /// or only to watch for the pieces).
+    var firstFramePieces = FirstFramePieces.none
+    private var firstFrameGate = FirstFrameGate(expected: .none, startedAt: 0)
+    private var layerSinkAdded = false
     private var pendingLayerHops = 0
     private var handOffDrops = 0
     private var chatEntries: [ChatLogEntry] = []
@@ -362,11 +368,16 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         layersActive = wantsLayers
         pendingLayerHops = 0
         handOffDrops = 0
+        // R78: nothing to watch for without a layer feed.
+        let watched = layerSource != nil ? firstFramePieces : .none
+        firstFrameGate = FirstFrameGate(expected: watched, startedAt: Self.hostSeconds())
+        let joinsLayerFeed = wantsLayers || !watched.isEmpty
+        layerSinkAdded = joinsLayerFeed
         lock.unlock()
         beginTakeSoundCheck()
         refreshMicAtTakeStart()
         syncPlumbing()
-        if wantsLayers { layerSource?.addLayerSink(self) }
+        if joinsLayerFeed { layerSource?.addLayerSink(self) }
         if let started = onRecordingStarted {
             if Thread.isMainThread { MainActor.assumeIsolated { started() } }
             else { DispatchQueue.main.async { MainActor.assumeIsolated { started() } } }
@@ -833,8 +844,20 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
             lock.unlock()
             return
         }
+        // R78: the take's first frame has to have every piece the take is going to have.
+        var lateness: [String]?
+        if recordingActive, !firstFrameGate.isOpen {
+            switch firstFrameGate.admit(frameTime: time.seconds, now: Self.hostSeconds()) {
+            case .hold: lock.unlock(); return
+            case .writeAnyway(let missing): lateness = missing
+            case .write: break
+            }
+        }
         pendingFrames += 1
         lock.unlock()
+        if let lateness, !lateness.isEmpty {
+            log("The recording started without its \(lateness.joined(separator: " and ")) picture: it had not arrived after \(Int(FirstFrameGate.patience)) s.")
+        }
         queue.async { [self] in
             handle(frame, at: time)
             lock.lock(); pendingFrames -= 1; lock.unlock()
@@ -847,6 +870,11 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     /// `stageDidRender`, so the MP4's first frame is known before the layers decide about the same tick.
     func stageDidCompose(_ frame: StageLayerFrame) {
         lock.lock()
+        if recordingActive, !firstFrameGate.isOpen {
+            firstFrameGate.noteLayers(have: FirstFramePieces(screen: frame.screen != nil, camera: frame.camera != nil,
+                                                             camera2: frame.camera2 != nil),
+                                      at: frame.time.seconds)
+        }
         guard recordingActive, layersActive else { lock.unlock(); return }
         if pendingLayerHops >= 3 { handOffDrops += 1; lock.unlock(); return }
         pendingLayerHops += 1
@@ -1118,10 +1146,11 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         layoutTimeline = nil; layoutURL = nil
         voices = nil; chatEntries = []; chatURL = nil
         reactionEntries = []; reactionsURL = nil
+        lock.lock(); let hadLayerSink = layerSinkAdded; layerSinkAdded = false; lock.unlock()
+        if hadLayerSink { layerSource?.removeLayerSink(self) }
         if layers != nil {
             layers = nil
             lock.lock(); layersActive = false; lock.unlock()
-            layerSource?.removeLayerSink(self)
             #if DEBUG
             LayerCostLog.stop()
             #endif

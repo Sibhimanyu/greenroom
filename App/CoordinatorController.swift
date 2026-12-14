@@ -1502,7 +1502,7 @@ final class CoordinatorController: ObservableObject {
     /// R66: the one owner of the second camera: consumers (the meeting channel, the program, Home's preview) `want` and
     /// `letGo`; it opens, routes and closes (CoordinatorController+Camera2.swift).
     lazy var secondCamera: SecondCamera = {
-        let camera = SecondCamera(opener: DeviceSecondCameraOpener(), log: { [weak self] in self?.log($0) })
+        let camera = SecondCamera(opener: DeviceSecondCameraOpener(), isBlack: FrameBlackness.isBlack, log: { [weak self] in self?.log($0) })
         camera.setWantsPersonMask(CameraShapeRules.wantsPersonMask(recordingCameraShape))   // R60.3
         camera.onChange = { [weak self] in self?.secondCameraOpenChanged() }
         return camera

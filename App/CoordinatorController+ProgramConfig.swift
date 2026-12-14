@@ -34,6 +34,7 @@ extension CoordinatorController {
             recording: phase.isRecording,
             onlyHomePreviewWatches: programViewers == [.homePreview],
             ownerName: programPeople.ownerName,
+            camera2Name: secondCameraName,
             names: programPeople.names,
             onCamera: programPeople.onCamera,
             sharer: programPeople.sharer))

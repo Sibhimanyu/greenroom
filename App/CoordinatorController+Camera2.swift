@@ -44,6 +44,11 @@ extension CoordinatorController {
 
     /// R34.1: the saved Camera 2 as it counts now; nil (None) when it is unset, unplugged, or has become the main
     /// camera or a switch camera.
+    /// R83.2: the second camera's own name (a phone's card name, else the Mac camera's), for its card.
+    var secondCameraName: String? {
+        guard let uid = effectiveCamera2UID else { return nil }
+        return wifiCamera.name(ofUID: uid) ?? LocalDeviceResolver.cameraName(uid: uid)
+    }
     var effectiveCamera2UID: String? { cameraSetup.effectiveSecond(cameraDevices()) }
 
     /// R74: the ONE way the camera setup changes. Home, Settings > Devices and > Studio, the Wi-Fi cameras and the settings

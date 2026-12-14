@@ -37,6 +37,8 @@ final class ShotDrawing {
         var now: TimeInterval = 0
         var names: [UInt32: String] = [:]
         var ownerName = "You"
+        /// R83.2: the second camera's own name, for its card when it sends no picture.
+        var camera2Name: String?
         /// R21: the chat and reactions to draw on top at this moment; nil when nothing shows.
         var overlay: OverlayFrame?
         /// R64.3: false when a take is composed from its layers (Edit mode): the live Follow me crop is not the take's.
@@ -170,7 +172,7 @@ final class ShotDrawing {
         case .person(let id): return snap.names[id] ?? "Participant"
         case .share: return "No share"
         case .ownerCamera, .camera1: return snap.ownerName
-        case .camera2: return "Camera 2"
+        case .camera2: return CameraPictureRules.secondCardName(snap.camera2Name)
         case .ownerScreen: return "No screen"
         case .stage: return ""
         }
@@ -179,10 +181,10 @@ final class ShotDrawing {
     // MARK: Name cards (R13.2)
 
     /// R71: the flat Ink card with the name (`PictureKit.card`), cached per name and size.
-    private func card(name: String, size: CGSize) -> CIImage {
-        let key = "\(name)|\(Int(size.width))x\(Int(size.height))"
+    private func card(name: String, size: CGSize, note: String? = nil) -> CIImage {
+        let key = "\(name)|\(note ?? "")|\(Int(size.width))x\(Int(size.height))"
         if let hit = cards[key] { return hit }
-        let image = PictureKit.card(name: name, size: size)
+        let image = PictureKit.card(name: name, size: size, note: note)
         if cards.count > 24 { cards.removeAll() }
         cards[key] = image
         return image
@@ -229,7 +231,9 @@ final class ShotDrawing {
                     drawn = isScreen ? PictureKit.placeScreen(source, in: rect)   // R61.9
                                      : PictureKit.placeCamera(source, in: rect, wantsFill: box.fit == .fill)
                 } else {
-                    drawn = card(name: name(of: cell.source, snap), size: rect.size)
+                    // R83.2: the second camera's card says why (its name, "Not sending a picture").
+                    drawn = card(name: name(of: cell.source, snap), size: rect.size,
+                                 note: cell.source == .camera2 ? CameraPictureRules.cardNote : nil)
                         .transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
                 }
                 let radius = CGFloat(box.radius) * min(rect.width, rect.height) / 2

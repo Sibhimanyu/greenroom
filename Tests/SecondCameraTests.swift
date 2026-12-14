@@ -260,4 +260,23 @@ final class SecondCameraTests: XCTestCase {
         XCTAssertEqual(t.masks, [false, true, false], "no green screen: mask-less")
         XCTAssertGreaterThanOrEqual(key.resets, 1)
     }
+
+    // R83.1: a camera that is open but sends only black frames has no picture: the targets let go, nothing is offered.
+    func testBlackFramesAreNotOfferedAndClearTheTarget() {
+        var black = true
+        let c = SecondCamera(opener: opener, isBlack: { _ in black }, log: { [unowned self] in lines.append($0) })
+        let t = kept()
+        c.update(plan: two, source: .device("cam-2"))
+        c.want(.program, target: t)
+        let capture = opener.opened[0].capture
+        capture.onFrame?(buffer(), nil)
+        capture.onFrame?(buffer(), nil)
+        XCTAssertEqual(t.frames, 0)
+        XCTAssertEqual(t.clears, 2)
+        XCTAssertEqual(lines.filter { $0.contains("sending only black") }.count, 1, "said once, not per frame")
+        black = false
+        capture.onFrame?(buffer(), nil)
+        XCTAssertEqual(t.frames, 1)
+        XCTAssertTrue(lines.contains { $0.contains("is sending a picture") })
+    }
 }

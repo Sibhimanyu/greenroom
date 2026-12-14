@@ -30,6 +30,8 @@ struct ProgramConfiguration: Equatable {
     /// The owner's name and the others': who is in the room with a camera on, their names, who shares (`SpeakerDwell.owner`
     /// for the owner's own share). From the roster; empty before a meeting.
     var ownerName = "You"
+    /// R83.2: the second camera's own name, for its card when it sends no picture.
+    var camera2Name: String?
     var names: [UInt32: String] = [:]
     var onCamera: [UInt32] = []
     var sharer: UInt32?
@@ -54,6 +56,7 @@ enum ProgramConfigurationRules {
         /// Home's preview is the only viewer (R62.2): the Projector and the panel never show sample chat.
         var onlyHomePreviewWatches = false
         var ownerName = "You"
+        var camera2Name: String?
         var names: [UInt32: String] = [:]
         var onCamera: [UInt32] = []
         var sharer: UInt32?
@@ -70,6 +73,7 @@ enum ProgramConfigurationRules {
             speakerFades: i.speakerFades,
             recordMode: i.mode == .record,
             ownerName: i.ownerName,
+            camera2Name: i.camera2Name,
             names: i.names,
             onCamera: i.onCamera,
             sharer: i.sharer)

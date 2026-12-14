@@ -56,7 +56,10 @@ struct TakeContents {
     var chat: [ChatLogEntry] = []
     var voices: [VoiceEntry] = []
     var reactions: [ReactionLogEntry] = []
-    var removals = TimelineEdits()
+    /// The take's one edit document (older files already read into it).
+    var edit = TakeEditDocument()
+    var removals: TimelineEdits { edit.removals }
+    /// Set only when the take can be composed from its layers.
     var arrangement = TakeArrangement()
     var layout: ProgramLayoutTimeline?
     var layersDocument: LayerDocument?

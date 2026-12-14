@@ -30,10 +30,10 @@ extension EditorViewModel {
 
     /// The camera as the viewer needs it at a recording time: the recorded layout with the arrangement and the edits laid over
     /// it, so it is what the picture shows. Nil with the take not drawn from its layers, no camera drawn, or no layout there.
-    func cameraInfo(atRecording t: Double) -> CameraViewerInfo? {
+    func cameraInfo(atRecording t: Double, piece: ComposePiece = .camera1) -> CameraViewerInfo? {
         guard layerAccess.lanesShown, let source = takeCompose.source,
               let frame = TakeEditRules.frame(at: t, timeline: source.timeline, arrangement: takeCompose.arrangement) else { return nil }
-        return CameraViewerInfo.make(layout: frame.layout)
+        return CameraViewerInfo.make(layout: frame.layout, piece: piece)
     }
 
     /// The camera at the playhead. Nil in a joined video (it has no layers).
@@ -60,8 +60,8 @@ extension EditorViewModel {
     }
 
     /// The camera's box just before a recording time (a Glide starts there).
-    private func cameraRect(justBefore t: Double) -> NormRect? {
-        cameraInfo(atRecording: max(0, t - 0.001))?.rect
+    private func cameraRect(justBefore t: Double, piece: ComposePiece = .camera1) -> NormRect? {
+        cameraInfo(atRecording: max(0, t - 0.001), piece: piece)?.rect
     }
 
     // MARK: the camera
@@ -78,20 +78,25 @@ extension EditorViewModel {
     }
 
     /// R71: the camera was dragged, resized, nudged or placed: it ends up at `rect` (fractions of the canvas) from the
-    /// playhead on. One undo step (`coalesce`: a burst of nudges is one).
-    func commitCameraMove(_ rect: NormRect, coalesce: Bool = false) {
-        guard layerAccess.isUsable, let info = cameraInfo, info.movable else { return }
+    /// playhead on, until its next move (edit-audit P5); with the picker on "For the whole take" it sits there all through.
+    /// One undo step (`coalesce`: a burst of nudges is one).
+    func commitCameraMove(_ rect: NormRect, piece: ComposePiece = .camera1, coalesce: Bool = false, requireMovable: Bool = true) {
+        guard layerAccess.isUsable, let info = cameraInfo(atRecording: composeRecordingTime, piece: piece),
+              info.movable || !requireMovable else { return }
         let t = LayerEditTimes.recording(playhead, videoStart: takeCompose.videoStart)
         if coalesce { pushUndoCoalesced() } else { pushUndo() }
         if !takeCompose.isOn { takeCompose.isOn = true }
-        let result = CameraChanges.placing(rect, at: t, glide: lastChangeGlide, from: cameraRect(justBefore: t) ?? info.rect,
-                                           in: takeCompose.edits, takeEnd: takeEndRecording)
+        let result = CameraChanges.moving(piece, to: TakeComposeRules.clampedNorm(rect), at: t, scope: takeCompose.moveScope,
+                                          glide: lastChangeGlide, from: cameraRect(justBefore: t, piece: piece) ?? info.rect,
+                                          in: takeCompose.edits, takeEnd: takeEndRecording)
         takeCompose.setEdits(result.set)
         selection = nil
         clearObjectSelections()
         selectedLayerEditID = result.id
-        cameraBoxSelected = true
-        viewerHasFocus = true
+        if piece == .camera1 {
+            cameraBoxSelected = true
+            viewerHasFocus = true
+        }
     }
 
     /// The inspector's Jump / Glide and a Glide's length. One undo step per burst.

@@ -19,8 +19,8 @@ final class TakeEditRulesTests: XCTestCase {
     }
     private func arrangement(_ edits: [LayerEdit], boxes: [ComposePiece: LayerRect] = [:]) -> TakeArrangement {
         var a = TakeArrangement()
-        a.edits = LayerEditSet(edits: edits)
-        for (piece, rect) in boxes { a.set(rect, for: piece) }
+        for (piece, rect) in boxes { a.set(rect, for: piece) }   // a whole-take move first: timed moves win over it
+        for edit in edits { a.edits.add(edit) }
         return a
     }
     private func rect(of piece: ComposePiece, in s: ProgramLayoutSnapshot) -> LayerRect? {
@@ -30,11 +30,15 @@ final class TakeEditRulesTests: XCTestCase {
 
     // MARK: No edits
 
-    func testNoEditsLeavesTheLayoutAsTheArrangementMakesIt() {
+    func testAWholeTakeMoveIsAKeyAtZeroThatMovesOnlyThatCamera() {
         let base = snap([screenBox, cam1, cam2])
         let a = arrangement([], boxes: [.camera1: LayerRect(x: 10, y: 20, width: 400, height: 225)])
-        XCTAssertEqual(TakeEditRules.resolve(base, arrangement: a, at: 3).layout, TakeComposeRules.apply(a, to: base))
-        XCTAssertTrue(TakeEditRules.resolve(base, arrangement: a, at: 3).screen.isEmpty)
+        let out = TakeEditRules.resolve(base, arrangement: a, at: 3)
+        XCTAssertEqual(rect(of: .camera1, in: out.layout), LayerRect(x: 10, y: 20, width: 400, height: 225))
+        XCTAssertEqual(rect(of: .camera2, in: out.layout), rect(of: .camera2, in: base))
+        XCTAssertEqual(out.layout.boxes.first?.rect, base.boxes.first?.rect)
+        XCTAssertTrue(out.screen.isEmpty)
+        XCTAssertEqual(TakeEditRules.resolve(base, arrangement: TakeArrangement(), at: 3).layout, base, "no edits: as recorded")
     }
 
     // MARK: Hide the camera for a stretch

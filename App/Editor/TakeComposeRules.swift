@@ -8,10 +8,10 @@
 //  camera look changed), says what the layout is at a time with it laid over, and what watching shows. Foundation and CoreGraphics
 //  only; the tests compile this file as it is. The drawing is `TakeComposer.swift`.
 //
-//  The model, simplest correct one: the arrangement is ONE override for the whole take (plus the timed edits in the same
-//  document, `TakeEditRules.resolve`). A camera's box in the arrangement
-//  replaces that camera's box in every layout snapshot of the take (the recorded layout still decides everything else, over
-//  time); the look replaces the recorded camera look for the whole take. Nothing from the recording is changed.
+//  The model: where a camera sits is ONE thing, keyframed moves in the arrangement's timed edits (a move applies from its time
+//  until the next move of that camera; a move of the whole take is one key at 0; `CameraChanges`), laid over the recorded layout
+//  by `TakeEditRules.resolve`. The look replaces the recorded camera look for the whole take. Nothing from the recording is
+//  changed.
 //
 
 import CoreGraphics
@@ -32,44 +32,67 @@ enum ComposePiece: String, Codable, CaseIterable, Equatable {
 struct TakeArrangement: Codable, Equatable {
     static let currentVersion = 1
     var version = TakeArrangement.currentVersion
-    /// Where a camera's box is, program space (1920 x 1080, top-left origin), keyed by `ComposePiece.rawValue`.
-    var boxes: [String: LayerRect] = [:]
     /// The camera look: "Normal", "Blur" or "Image" (`CameraBackground` raw words); nil: as recorded. Applies to Camera 1, the
     /// only camera that has a look (a camera without a recorded person mask cannot have one).
     var look: String?
     var lookImage: String?
-    /// The timed edits (recording time): the camera moved or hidden for a stretch, parts of the screen blurred or zoomed. The
-    /// same document as the whole-take boxes above; `TakeEditRules.resolve` lays both over the recorded layout.
+    /// The timed edits (recording time): the cameras moved (keyframes: ONE model for where a camera is, a whole-take move is a
+    /// key at 0), the camera hidden for a stretch, parts of the screen blurred or zoomed. `TakeEditRules.resolve` lays them
+    /// over the recorded layout.
     var edits = LayerEditSet()
 
     init() {}
 
-    var isEmpty: Bool { boxes.isEmpty && look == nil && edits.isEmpty }
+    var isEmpty: Bool { look == nil && edits.isEmpty }
 
     private enum Key: String, CodingKey { case version, boxes, look, lookImage, edits }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Key.self)
         version = try c.decode(Int.self, forKey: .version)
-        boxes = try c.decodeIfPresent([String: LayerRect].self, forKey: .boxes) ?? [:]
         look = try c.decodeIfPresent(String.self, forKey: .look)
         lookImage = try c.decodeIfPresent(String.self, forKey: .lookImage)
-        edits = try c.decodeIfPresent(LayerEditSet.self, forKey: .edits) ?? LayerEditSet()
+        var decoded = try c.decodeIfPresent(LayerEditSet.self, forKey: .edits) ?? LayerEditSet()
+        // An arrangement written before camera moves were keyframes kept whole-take boxes (program space). Each box becomes a
+        // key at 0 that lasts to the end, ahead of the timed edits, so it behaves as it did (later moves win over it).
+        if let boxes = try c.decodeIfPresent([String: LayerRect].self, forKey: .boxes), !boxes.isEmpty {
+            let old = ComposePiece.allCases.compactMap { piece in boxes[piece.rawValue].map { (piece, $0) } }
+            decoded.edits.insert(contentsOf: old.map { piece, box in
+                LayerEdit.placement(Self.norm(TakeComposeRules.clamped(box)), start: 0, end: LayerEdit.untilTheEnd, piece: piece)
+            }, at: 0)
+        }
+        edits = decoded
     }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Key.self)
         try c.encode(version, forKey: .version)
-        try c.encode(boxes, forKey: .boxes)
         try c.encodeIfPresent(look, forKey: .look)
         try c.encodeIfPresent(lookImage, forKey: .lookImage)
         if !edits.isEmpty { try c.encode(edits, forKey: .edits) }
     }
 
-    func rect(for piece: ComposePiece) -> LayerRect? { boxes[piece.rawValue] }
+    private static func norm(_ r: LayerRect) -> NormRect {
+        let size = TakeComposeRules.programSize
+        return NormRect(x: r.x / size.width, y: r.y / size.height, width: r.width / size.width, height: r.height / size.height)
+    }
 
+    /// Where the camera sits for the WHOLE take (a key at 0 that lasts to the end), program space; nil: no such move.
+    func rect(for piece: ComposePiece) -> LayerRect? {
+        guard let edit = edits.edits.last(where: { CameraChanges.isChange($0) && $0.target == piece && $0.start <= 0 }),
+              let r = edit.keyframes.sorted(by: { $0.t < $1.t }).last?.rect else { return nil }
+        return TakeComposeRules.programRect(x: r.x, y: r.y, w: r.width, h: r.height)
+    }
+
+    /// Puts a camera at `rect` for the whole take (every other move of that camera goes), or nil: the camera as recorded
+    /// again (all of its moves go).
     mutating func set(_ rect: LayerRect?, for piece: ComposePiece) {
-        if let rect { boxes[piece.rawValue] = rect } else { boxes[piece.rawValue] = nil }
+        if let rect {
+            edits = CameraChanges.placingWholeTake(Self.norm(TakeComposeRules.clamped(rect)), piece: piece, in: edits,
+                                                   takeEnd: LayerEdit.untilTheEnd).set
+        } else {
+            edits.edits.removeAll { CameraChanges.isChange($0) && $0.target == piece }
+        }
     }
 }
 
@@ -234,21 +257,9 @@ enum TakeComposeRules {
         return LayerRect(x: x, y: y, width: width, height: height)
     }
 
-    /// `snapshot` with each arranged camera's box where the arrangement puts it.
-    static func apply(_ arrangement: TakeArrangement, to snapshot: ProgramLayoutSnapshot) -> ProgramLayoutSnapshot {
-        guard !arrangement.boxes.isEmpty else { return snapshot }
-        var out = snapshot
-        out.boxes = snapshot.boxes.map { box in
-            guard let p = piece(of: box), let rect = arrangement.rect(for: p) else { return box }
-            var b = box
-            b.rect = clamped(rect)
-            return b
-        }
-        return out
-    }
-
+    /// The layout at a time with the arrangement laid over it (the moves, hides, ...): `TakeEditRules.resolve`.
     static func layout(at t: Double, timeline: ProgramLayoutTimeline, arrangement: TakeArrangement) -> ProgramLayoutSnapshot? {
-        timeline.layout(at: t).map { apply(arrangement, to: $0) }
+        TakeEditRules.frame(at: t, timeline: timeline, arrangement: arrangement)?.layout
     }
 
     // MARK: Dragging
@@ -266,6 +277,13 @@ enum TakeComposeRules {
             return ArrangeBox(piece: p, x: box.rect.x / programSize.width, y: box.rect.y / programSize.height,
                               w: box.rect.width / programSize.width, h: box.rect.height / programSize.height)
         }
+    }
+
+    /// `clamped` for a box given as fractions of the canvas.
+    static func clampedNorm(_ r: NormRect) -> NormRect {
+        let c = clamped(programRect(x: r.x, y: r.y, w: r.width, h: r.height))
+        return NormRect(x: c.x / programSize.width, y: c.y / programSize.height,
+                        width: c.width / programSize.width, height: c.height / programSize.height)
     }
 
     static func programRect(x: Double, y: Double, w: Double, h: Double) -> LayerRect {

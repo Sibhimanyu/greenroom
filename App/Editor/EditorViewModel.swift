@@ -148,6 +148,7 @@ final class EditorViewModel: ObservableObject {
     /// A voice setting changed: a new mode builds the one preview composition
     /// again; a new balance only replaces the audio mix on the playing item (R3.4, R3.5).
     private func voicesChanged() {
+        objectWillChange.send()   // the voice mix is in the take's edit document
         rebuildPreviewItemIfNeeded()
         applyVoiceMix()
     }
@@ -254,8 +255,15 @@ final class EditorViewModel: ObservableObject {
     var hasUnsavedEdits: Bool {
         !cuts.isEmpty || cropRect != nil || !mergeClips.isEmpty
             || trimStart > 0.05 || trimEnd < duration - 0.05
-            || overlayAudioURL != nil || hasAnyEnhancement || hasLayerEdits
+            || overlayAudioURL != nil || hasAnyEnhancement || hasLayerEdits || !takeCompose.arrangement.isEmpty
     }
+
+    // MARK: the take's edit document (EditorEditDocument.swift)
+    /// False while a take loads and after it closes: nothing is written then, so a half-loaded editor can never replace a take's edit.
+    var documentReady = false
+    /// What the disk holds for this take's Edit mode (the document without the Timeline removals).
+    var savedDocument = TakeEditDocument()
+    var autosave: AnyCancellable?
 
     /// Background audio mixed over the export (nil = none). Every one of these
     /// is in undo (docs/specs/editor-redesign.md R2): the willSet remembers
@@ -874,6 +882,16 @@ final class EditorViewModel: ObservableObject {
     private var timeObserver: Any?
     private var history = UndoHistory<Snapshot>()
 
+    /// Runs `body` with undo off: values set while a take's saved edit is put back are not edits.
+    func withoutUndo(_ body: () -> Void) {
+        let was = undoSuspended
+        undoSuspended = true
+        body()
+        undoSuspended = was
+    }
+
+    func clearUndoHistory() { history.clear() }
+
     var canUndo: Bool { history.canUndo }
     var canRedo: Bool { history.canRedo }
 
@@ -908,7 +926,11 @@ final class EditorViewModel: ObservableObject {
     // MARK: loading
 
     func load(url: URL) async {
-        let mediaURL = url
+        // The take being left keeps its edit; the new one is only written once its saved edit is back.
+        saveEditDocument()
+        documentReady = false
+        // A saved edit is a video made from its original, so what is opened is the original (no edit of an edit).
+        let mediaURL = EditOrigin.original(of: url, source: Self.savedFrom)
         do {
             let asset = AVURLAsset(url: mediaURL)
             let durationTime = try await asset.load(.duration)
@@ -957,10 +979,12 @@ final class EditorViewModel: ObservableObject {
 
             voices.onChange = { [weak self] in self?.voicesChanged() }
             voices.onSettingsChanging = { [weak self] old in self?.voicesWillChange(from: old) }
-            await voices.open(take: mediaURL)
+            let document = TakeFolder.readEdit(of: mediaURL)
+            await voices.open(take: mediaURL, saved: document.voices)
             takeCompose.onChange = { [weak self] in self?.layersChanged() }
             takeCompose.onArrangementChange = { [weak self] in self?.objectWillChange.send(); self?.applyCropPreview() }
             await takeCompose.open(take: mediaURL)
+            await restoreEditDocument(document)
 
             previewSignature = []
             previewBuildTask?.cancel()
@@ -1421,21 +1445,26 @@ final class EditorViewModel: ObservableObject {
         addMergeClips(urls: panel.urls)
     }
 
+    /// A clip to join, read from its file: nil when it cannot be read.
+    func makeMergeClip(url: URL, id: UUID = UUID()) async -> MergeClip? {
+        let asset = AVURLAsset(url: url)
+        guard let time = try? await asset.load(.duration),
+              let track = try? await asset.loadTracks(withMediaType: .video).first,
+              let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform)
+        else { return nil }
+        let oriented = natural.applying(transform)
+        var clip = MergeClip(id: id, url: url, duration: time.seconds, trimEnd: time.seconds)
+        clip.size = CGSize(width: abs(oriented.width), height: abs(oriented.height))
+        clip.events = RecordingEvents.load(for: url)
+        return clip
+    }
+
     /// Appends clips directly (used by the Library picker in the merge menu).
     func addMergeClips(urls: [URL]) {
         Task {
             var clips: [MergeClip] = []
             for url in urls {
-                let asset = AVURLAsset(url: url)
-                guard let time = try? await asset.load(.duration),
-                      let track = try? await asset.loadTracks(withMediaType: .video).first,
-                      let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform)
-                else { continue }
-                let oriented = natural.applying(transform)
-                var clip = MergeClip(id: UUID(), url: url, duration: time.seconds, trimEnd: time.seconds)
-                clip.size = CGSize(width: abs(oriented.width), height: abs(oriented.height))
-                clip.events = RecordingEvents.load(for: url)
-                clips.append(clip)
+                if let clip = await makeMergeClip(url: url) { clips.append(clip) }
             }
             guard !clips.isEmpty else { return }
             pushUndo()
@@ -1496,6 +1525,8 @@ final class EditorViewModel: ObservableObject {
 
     func exportPanelAndRun() {
         guard sourceURL != nil, let recipe = currentRecipe() else { return }
+        // Save writes the take's edit document first and renders from the original take: the edit stays re-openable.
+        saveEditDocument()
         let format = exportFormat
         let maxHeight = exportQuality.maxHeight
         // The "Save as" name comes from the export sheet; the file lands in a
@@ -1561,6 +1592,8 @@ final class EditorViewModel: ObservableObject {
     /// Closes the editing session entirely — back to the empty "Load a video"
     /// state. Callers confirm first when hasUnsavedEdits.
     func closeVideo() {
+        saveEditDocument()
+        documentReady = false
         player.pause()
         player.replaceCurrentItem(with: nil)
         sourceURL = nil
@@ -1598,5 +1631,6 @@ final class EditorViewModel: ObservableObject {
         errorMessage = nil
         exportMessage = nil
         lastExportURL = nil
+        savedDocument = TakeEditDocument()
     }
 }

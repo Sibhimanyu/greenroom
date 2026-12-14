@@ -19,9 +19,12 @@ enum TakeFiles {
         case chatText, chatJSON, chatLines
         case reactionsJSON, reactionsLines
         case layoutJSON, layoutLines
-        /// Edit mode's override (`TakeArrangement`).
+        /// The ONE edit document of the take (`TakeEditDocument`): everything a person decides.
+        case edit
+        /// OLDER edit files, read into the edit document when a take is read and removed when it is next saved
+        /// (`TakeFolder`): the arrangement (`TakeArrangement`) and the Timeline removals (`TimelineEdits`). The voice mix of the
+        /// same age is `editor-mix.json` in the voices folder (`VoiceMixStore`).
         case arrangement
-        /// Timeline removals (`TimelineEdits`).
         case removals
         case clips
         /// Clicks and keys (`RecordingEvents`).
@@ -36,6 +39,7 @@ enum TakeFiles {
             case .reactionsLines: return "reactions.jsonl"
             case .layoutJSON: return "layout.json"
             case .layoutLines: return "layout.jsonl"
+            case .edit: return "edit.json"
             case .arrangement: return "arrange.json"
             case .removals: return "timeline-edits.json"
             case .clips: return "clips.json"

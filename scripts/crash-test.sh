@@ -30,7 +30,7 @@ if ! swiftc -O -suppress-warnings -module-name CrashTest \
   App/UI/TakesAndClipsRules.swift App/Stage/StageRenderer.swift App/Stage/StageFrame.swift App/Stage/StageLayout.swift \
   App/Stage/WebcamShape.swift App/Stage/PresenceGeometry.swift App/Stage/AudioOnlyCard.swift \
   App/Stage/CameraBackgroundChoice.swift App/Stage/CameraEffects.swift App/Stage/MainPersonSelector.swift \
-  App/Editor/TakeComposeRules.swift App/Recording/TakeFolderRules.swift App/Editor/TakeComposeSource.swift \
+  App/Editor/TakeComposeRules.swift App/Recording/TakeFolderRules.swift App/Recording/TakeEditDocument.swift App/Editor/TakeComposeSource.swift \
   App/Recording/TakeLayerManifest.swift App/Stage/MeSceneRules.swift App/Stage/ShotDesign.swift App/Layout/UnitRect.swift \
   App/Stage/GreenScreenKey.swift App/Stage/CameraShapeRules.swift App/Stage/ShotStandard.swift \
   App/Stage/GreenScreenRules.swift \

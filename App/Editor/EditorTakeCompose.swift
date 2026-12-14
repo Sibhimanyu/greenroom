@@ -6,7 +6,7 @@
 //  with the program's own drawing, the "Edit from layers" switch for such a take (off every time a take opens, unless it already has
 //  an arrangement), and the take's arrangement: Camera 1 and Camera 2 moved or resized by dragging in the player, the camera look.
 //  The rules are `TakeComposeRules`; the drawing is `TakeComposer`. The arrangement is saved beside the take at once
-//  (`<take>.arrange.json`); the recording and its layers are never touched.
+//  (inside `<take>.edit.json`, the take's one edit document); the recording and its layers are never touched.
 //
 import AVFoundation
 import SwiftUI
@@ -22,7 +22,10 @@ final class EditorTakeCompose: ObservableObject {
     }
     /// What is saved: the whole-take boxes and look, with the timed edits. A drag in progress is `draft`, not yet here.
     @Published private(set) var arrangement = TakeArrangement()
-    @Published private(set) var draft: (piece: ComposePiece, rect: LayerRect)?
+    /// A drag in progress: the arrangement with the move the drag would make, not saved.
+    @Published private(set) var draft: TakeArrangement?
+    /// What the next camera move covers. A stretch from the playhead on is the default; "For the whole take" is a choice.
+    @Published var moveScope: CameraMoveScope = .fromHere
 
     private(set) var source: TakeComposeSource?
     /// Where the take's first picture sits on the MP4's clock (the editor's clock runs from the file's start).
@@ -62,11 +65,7 @@ final class EditorTakeCompose: ObservableObject {
     }
 
     /// The arrangement the player shows: the saved one with the drag in progress laid over it.
-    var shown: TakeArrangement {
-        var a = arrangement
-        if let draft { a.set(draft.rect, for: draft.piece) }
-        return a
-    }
+    var shown: TakeArrangement { draft ?? arrangement }
 
     /// The camera boxes at a time on the take's own clock (arranged, with the timed edits), as fractions of the picture.
     func arrangeItems(atRecording t: Double) -> [TakeComposeRules.ArrangeBox] {
@@ -105,19 +104,23 @@ final class EditorTakeCompose: ObservableObject {
 
     // MARK: Changing the arrangement
 
-    /// A drag in progress: shown by the player at once, not saved.
-    func drag(_ piece: ComposePiece, to rect: LayerRect) {
-        draft = (piece, TakeComposeRules.clamped(rect))
+    /// A drag in progress: shown by the player at once, not saved. It is the move the release would make, at `time` (recording
+    /// clock), with the current scope.
+    func drag(_ piece: ComposePiece, to rect: NormRect, at time: Double, takeEnd: Double) {
+        var next = arrangement
+        next.edits = CameraChanges.moving(piece, to: TakeComposeRules.clampedNorm(rect), at: time, scope: moveScope,
+                                          from: rect, in: arrangement.edits, takeEnd: takeEnd).set
+        draft = next
         onArrangementChange?()
     }
 
-    /// Replaces the saved arrangement (the end of a drag, the look, an edit, an undo) and saves it beside the take.
+    /// Replaces the arrangement (the end of a drag, the look, an edit, an undo). It is part of the take's edit document, which
+    /// the editor saves (`EditorViewModel.saveEditDocument`); nothing is written from here.
     func setArrangement(_ new: TakeArrangement) {
         let changed = new != arrangement || draft != nil
         draft = nil
         guard changed else { return }
         arrangement = new
-        if let take { TakeFolder.saveArrangement(new, for: take) }
         onArrangementChange?()
     }
 
@@ -131,6 +134,7 @@ final class EditorTakeCompose: ObservableObject {
         sceneIndex = nil
         arrangement = TakeArrangement()
         draft = nil
+        moveScope = .fromHere
         videoStart = 0
         take = nil
     }
@@ -152,16 +156,14 @@ extension EditorViewModel {
     /// The arranger moved a box (live): the player shows it, nothing is saved.
     func arrangeDrag(id: String, rect: UnitRect) {
         guard let piece = ComposePiece(rawValue: id) else { return }
-        takeCompose.drag(piece, to: TakeComposeRules.programRect(x: rect.x, y: rect.y, w: rect.w, h: rect.h))
+        takeCompose.drag(piece, to: NormRect(x: rect.x, y: rect.y, width: rect.w, height: rect.h),
+                         at: composeRecordingTime, takeEnd: takeEndRecording)
     }
 
-    /// The drag ended: one undo step, saved beside the take.
+    /// The drag ended: the camera is there from the playhead on (or for the whole take, by the picker), one undo step.
     func arrangeCommit(id: String, rect: UnitRect) {
         guard let piece = ComposePiece(rawValue: id) else { return }
-        var next = takeCompose.arrangement
-        next.set(TakeComposeRules.clamped(TakeComposeRules.programRect(x: rect.x, y: rect.y, w: rect.w, h: rect.h)), for: piece)
-        pushUndo()
-        takeCompose.setArrangement(next)
+        commitCameraMove(NormRect(x: rect.x, y: rect.y, width: rect.w, height: rect.h), piece: piece, requireMovable: false)
     }
 
     /// The camera look ("Normal", "Blur", "Image"); nil goes back to the recorded one.
@@ -215,18 +217,16 @@ struct EditorTakeComposeSection: View {
                     if plan.movable.isEmpty {
                         Text("This take has no camera to arrange.").font(.caption).foregroundStyle(.secondary)
                     } else {
-                        if plan.hasCamera1 && TakeEditRules.canHideCamera(plan) {
-                            Picker("Move the camera", selection: moveScopeBinding) {
-                                Text("For the whole take").tag(false)
-                                Text("From here on").tag(true)
-                            }
-                            .pickerStyle(.segmented)
-                            .controlSize(.small)
-                            .help("Whole take: the camera sits where you put it all through. From here on: it changes where it is at the playhead.")
+                        Picker("Move the camera", selection: $compose.moveScope) {
+                            Text("From here on").tag(CameraMoveScope.fromHere)
+                            Text("For the whole take").tag(CameraMoveScope.wholeTake)
                         }
-                        Text(vm.cameraBoxSelected
-                             ? "Drag the camera in the picture. It moves from the playhead on. A diamond on the Camera lane marks the change."
-                             : "Drag a camera in the picture to move it. Drag its corners or edges to resize it.")
+                        .pickerStyle(.segmented)
+                        .controlSize(.small)
+                        .help("From here on: the camera changes where it is at the playhead and stays there until the next move. For the whole take: it sits where you put it all through.")
+                        Text(compose.moveScope == .fromHere
+                             ? "Drag a camera in the picture to move it from the playhead on, until its next move. A diamond on the Camera lane marks the change. Drag its corners or edges to resize it."
+                             : "Drag a camera in the picture to put it there for the whole take. Drag its corners or edges to resize it.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if plan.hasCamera1 {
@@ -251,12 +251,6 @@ struct EditorTakeComposeSection: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    private var moveScopeBinding: Binding<Bool> {
-        Binding(get: { vm.cameraBoxSelected }, set: { on in
-            if on { vm.selectCameraBox() } else { vm.cameraBoxSelected = false }
-        })
     }
 
     private var lookBinding: Binding<String> {

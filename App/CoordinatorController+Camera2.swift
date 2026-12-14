@@ -5,7 +5,7 @@
 //  Camera 2 (docs/specs/studio-recording.md, R34): a second local Mac camera that shows in the recording's
 //  program only. It is never a Stage slot, never in the camera-switch list, never seen by `CameraDirector`, and
 //  never in what Zoom gets (`ChannelCompositor.cameraOnly`). R66: `SecondCamera` owns it (App/Stage/SecondCamera.swift); this
-//  file is the coordinator's glue: the slot rules, `cameraSetupChanged` and the preview's want/let go.
+//  file is the coordinator's glue: the slot rules (now `CameraSetup`, R74), `cameraSetupChanged` and the preview's want/let go.
 //  R49.1: it is the second camera of the one camera picture (two cameras). It is open only while the picture is Two and
 //  Zoom's picture, the program or Home's preview draws it, and it closes when none does or when Camera 2 becomes None.
 //  The rules are pure (`Camera2Rules`, `SecondCameraRules`).
@@ -16,16 +16,21 @@ import Foundation
 
 extension CoordinatorController {
 
-    /// The camera the Stage films as the main one: the first connected camera of the camera list, else the Mac's own.
-    func mainCameraUID(available: [String]) -> String? {
-        cameraDirectorSettings.cameraUIDs.first { available.contains($0) } ?? LocalDeviceResolver.physicalCameraUID()
+    /// R74: the cameras that are connected now, as the camera setup reads them. Made once per decision, from one look at the system.
+    func cameraDevices() -> CameraSetup.Devices { cameraDevices(from: LocalDeviceResolver.availableCameras()) }
+
+    func cameraDevices(from cameras: [LocalDeviceResolver.Camera]) -> CameraSetup.Devices {
+        CameraSetup.Devices(available: cameras.map(\.id), fallback: (cameras.first { $0.isBuiltIn } ?? cameras.first)?.id,
+                            liveWifi: wifiCamera.liveUID.map { [$0] } ?? [])
     }
+
+    /// R74.1: the camera the Stage films as the main one (the one answer; see `CameraSetup.main`).
+    var mainCameraUID: String? { cameraSetup.main(cameraDevices()) }
 
     /// R34.1: the cameras Settings > Studio lists for Camera 2. R42: a connected phone is among `availableCameras()`.
     var camera2Choices: [LocalDeviceResolver.Camera] {
         let cameras = LocalDeviceResolver.availableCameras()
-        let ids = Camera2Rules.choiceIDs(available: cameras.map(\.id), main: mainCameraUID(available: cameras.map(\.id)),
-                                         switchList: cameraDirectorSettings.cameraUIDs, switchEnabled: cameraDirectorSettings.enabled)
+        let ids = cameraSetup.secondChoices(cameraDevices(from: cameras))
         return cameras.filter { ids.contains($0.id) }
     }
 
@@ -39,39 +44,27 @@ extension CoordinatorController {
 
     /// R34.1: the saved Camera 2 as it counts now; nil (None) when it is unset, unplugged, or has become the main
     /// camera or a switch camera.
-    var effectiveCamera2UID: String? {
-        guard !camera2UID.isEmpty else { return nil }
-        let ids = LocalDeviceResolver.availableCameras().map(\.id)
-        return Camera2Rules.effectiveUID(saved: camera2UID, available: ids, main: mainCameraUID(available: ids),
-                                         switchList: cameraDirectorSettings.cameraUIDs, switchEnabled: cameraDirectorSettings.enabled,
-                                         wifiConnected: wifiCamera.isLive(uid: camera2UID))
-    }
+    var effectiveCamera2UID: String? { cameraSetup.effectiveSecond(cameraDevices()) }
 
-    /// R36.1: the slot rules for picking Camera 2 ("" is None): the same device never fills both slots.
-    func pickCamera2(_ uid: String) {
-        let ids = LocalDeviceResolver.availableCameras().map(\.id)
-        let pick = CameraSourceRules.pick(uid, for: .camera2, camera1: mainCameraUID(available: ids) ?? "", camera2: camera2UID,
-                                          nameOf: { LocalDeviceResolver.cameraName(uid: $0) })
-        cameraSlotNotice = pick.notice
-        camera2UID = pick.camera2
-    }
-
-    /// R36.1: Home's Camera 1 picks go through here after the choice is saved: if the camera just chosen is Camera 2, Camera 2
-    /// becomes None and one line says so.
-    func camera1Picked(_ uid: String) {
+    /// R74: the ONE way the camera setup changes. Home, Settings > Devices and > Studio, the Wi-Fi cameras and the settings
+    /// file all come through here; `CameraSetup.apply` keeps the slot rule (R36.1: one device never fills both slots)
+    /// and the setup's `didSet` saves it and tells the Stage. A pick says its line (`cameraSlotNotice`).
+    @discardableResult
+    func applyCameraSetup(_ change: CameraSetup.Change) -> String? {
         let phoneWasMain = PhoneCameraFeed.shared.route == .stage
-        defer {
-            // R42.2: choosing the phone as the main camera, or leaving it, takes effect at once (the Stage opens or lets go
-            // of its input), even mid-meeting. Other cameras keep their own rule (a change waits for the next Start).
-            if Camera2Rules.isWifiPhone(uid) || phoneWasMain {
-                if stage != nil, sceneInUse || isRunning { applyCameraStateLive() }
-                cameraSetupChanged()
-            }
+        let before = cameraSetup
+        var next = before
+        let notice = next.apply(change, devices: cameraDevices(), nameOf: { LocalDeviceResolver.cameraName(uid: $0) })
+        if change.isPick { cameraSlotNotice = notice }
+        cameraSetup = next
+        // R42.2: choosing the phone as the main camera, or leaving it, takes effect at once (the Stage opens or lets go
+        // of its input), even mid-meeting. Other cameras keep their own rule (a change waits for the next Start).
+        let newMain = next.director.cameraUIDs.first
+        if newMain != before.director.cameraUIDs.first, Camera2Rules.isWifiPhone(newMain) || phoneWasMain {
+            if stage != nil, sceneInUse || isRunning { applyCameraStateLive() }
+            cameraSetupChanged()
         }
-        let pick = CameraSourceRules.pick(uid, for: .camera1, camera1: uid, camera2: camera2UID,
-                                          nameOf: { LocalDeviceResolver.cameraName(uid: $0) })
-        cameraSlotNotice = pick.notice
-        if pick.camera2 != camera2UID { camera2UID = pick.camera2 }
+        return notice
     }
 
     /// R36: keeps the camera slots in step with what is plugged in: a camera that goes (Camera 2 mid-meeting, a
@@ -88,9 +81,8 @@ extension CoordinatorController {
     /// R49.1: what the camera picture counts as right now. Sets the arrangement on what Zoom gets and on the program
     /// (the "My camera" box), says once (log and toast in a meeting) when Two falls back to One, and returns the answer.
     @discardableResult
-    func updateCameraPicture(secondAvailable: Bool) -> CameraPictureRules.Resolved {
-        let mode = CameraModeRules.mode(autoSwitchOn: cameraDirectorSettings.enabled, arrangement: cameraArrangement)
-        let resolved = CameraPictureRules.resolve(mode: mode, arrangement: cameraArrangement, secondAvailable: secondAvailable)
+    func updateCameraPicture(devices: CameraSetup.Devices) -> CameraPictureRules.Resolved {
+        let resolved = cameraSetup.picture(devices)
         if let note = CameraPictureRules.notice(old: cameraPicture.fallback, new: resolved.fallback) {
             log(note)
             if phase.isInMeeting { ToastController.show(note, kind: .info, dismissAfter: 8) }
@@ -107,8 +99,9 @@ extension CoordinatorController {
     /// server, Follow me and the picture are their own calls, not part of opening the camera. Main thread; cheap to call again.
     func cameraSetupChanged() {
         syncWifiCamera()
-        let uid = camera2UID.isEmpty ? nil : effectiveCamera2UID
-        let resolved = updateCameraPicture(secondAvailable: uid != nil)
+        let devices = cameraDevices()
+        let uid = cameraSetup.effectiveSecond(devices)
+        let resolved = updateCameraPicture(devices: devices)
         syncFollowMe()
         // R42.2: where the phone's pictures go: the Stage while it is the main camera, else the second camera.
         PhoneCameraFeed.shared.setRoute(PhoneCameraRules.route(mainIsPhone: phoneIsMainCamera, secondIsPhone: Camera2Rules.isWifiPhone(uid)))
@@ -146,52 +139,36 @@ extension CoordinatorController {
 extension CoordinatorController {
 
     /// R38.2: the two cameras in use: the main camera (slot 1) and the second camera (slot 2, as it counts now).
-    var studioCameraSlots: CameraSlots {
-        let ids = LocalDeviceResolver.availableCameras().map(\.id)
-        return CameraSlots(main: mainCameraUID(available: ids), second: effectiveCamera2UID)
-    }
+    var studioCameraSlots: CameraSlots { cameraSetup.slots(cameraDevices()) }
 
-    /// R38.2: makes `next` the cameras in use. The main camera goes through the same pick as Home's list (the same device
-    /// never fills both slots); the second camera through `pickCamera2` ("" is none).
+    /// R38.2: makes `next` the cameras in use. The main camera and the second go through the setup's one slot rule (the
+    /// same device never fills both slots); "" is no second camera.
     func applyStudioCameraSlots(_ next: CameraSlots) {
         let now = studioCameraSlots
         if let main = next.main, main != now.main {
-            var settings = cameraDirectorSettings
-            settings.cameraUIDs = settings.enabled ? [main] + settings.cameraUIDs.filter { $0 != main } : [main]
-            cameraDirectorSettings = settings
-            camera1Picked(main)
+            applyCameraSetup(.pickMain(main))
             previewCamerasChanged()
         }
         let second = next.second ?? ""
-        if second != (now.second ?? "") || (second.isEmpty && !camera2UID.isEmpty) { pickCamera2(second) }
+        if second != (now.second ?? "") || (second.isEmpty && !camera2UID.isEmpty) { applyCameraSetup(.pickSecond(second)) }
     }
 }
 
 // MARK: The camera picture's mode, shared by Home's pop-out and Settings > Devices (R49.3)
 
 extension CoordinatorController {
-    /// The saved settings as the mode rules read them.
-    var cameraModeState: CameraModeRules.State {
-        CameraModeRules.State(main: sceneCameraUIDs(limit: 1).first, second: camera2UID, switchList: cameraDirectorSettings.cameraUIDs,
-                              arrangement: cameraArrangement)
-    }
+    /// R74.1: the saved settings as the mode rules read them: one answer for Home and Settings. With the camera Off no main
+    /// camera is selected (R45.8); the saved settings stay for when it is turned on again.
+    var cameraModeState: CameraModeRules.State { cameraSetup.modeState(cameraDevices(), cameraRuns: cameraRuns) }
 
     /// R45.5, R49.1: the mode as saved.
-    var cameraMode: CameraMode { CameraModeRules.mode(autoSwitchOn: cameraDirectorSettings.enabled, arrangement: cameraArrangement) }
+    var cameraMode: CameraMode { cameraSetup.mode }
 
-    /// R45.5: writes what a mode or a pick says, in one go: the switch list and auto-switch, the slots (R36.1: never the
-    /// same camera in both) and the arrangement (R49.1); changes apply live.
+    /// R45.5: writes what a mode or a pick says, in one go (the setup keeps the slot rule, R36.1); changes apply live.
     func applyCameraChange(_ change: CameraModeRules.Change) {
-        var next = cameraDirectorSettings
-        next.enabled = change.autoSwitchOn
-        next.cameraUIDs = change.cameraUIDs
-        cameraDirectorSettings = next
-        if let first = change.cameraUIDs.first { camera1Picked(first) }
-        if let second = change.camera2UID { pickCamera2(second) }
-        if cameraArrangement != change.arrangement { cameraArrangement = change.arrangement }
+        applyCameraSetup(.mode(change))
         // Choosing a camera is asking for it: if this meeting has the camera off, that goes back to what everyone sees.
         turnCameraOnFromHome()
         previewCamerasChanged()
     }
 }
-

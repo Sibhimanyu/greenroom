@@ -201,7 +201,7 @@ enum DebugTour {
                     // Camera popup grows while open. `restore` puts it back.
                     guard let c = CoordinatorController.shared else { throw TourError("no coordinator") }
                     if savedCameraSettings == nil { savedCameraSettings = c.cameraDirectorSettings }
-                    c.cameraDirectorSettings.enabled = info["on"] != "false"
+                    c.applyCameraSetup(.setAutoSwitch(info["on"] != "false"))
                 case "showHere":
                     guard let w = MainWindow.current else { throw TourError("no main window") }
                     if info["on"] != "false" && info["mode"] != "off" {

@@ -96,7 +96,7 @@ extension CoordinatorController {
         if let value = transfer.overlayFilterOn { overlaySettings.filterOn = value }
         if let value = transfer.overlayFilterWords { overlaySettings.ownerWords = ChatModerationRules.tidy(value) }
         if let value = transfer.shotDesigns { shotLibrary = ShotLibrary(saved: value) }
-        if let value = transfer.cameraDirector { cameraDirectorSettings = value }
+        if let value = transfer.cameraDirector { applyCameraSetup(.imported(value)) }
         if let value = transfer.screenroomAgent {
             Self.setJSONString(value, forKey: ScreenroomAgentSettings.key)
         }

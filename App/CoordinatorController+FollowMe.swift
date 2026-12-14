@@ -21,13 +21,12 @@ extension CoordinatorController {
 
     /// The cameras behind the picture's two slots now. In Auto-switch the first is the one the director has live.
     private var followSlots: (first: String, second: String) {
-        let ids = LocalDeviceResolver.availableCameras().map(\.id)
-        var first = mainCameraUID(available: ids) ?? ""
+        var first = mainCameraUID ?? ""
         let list = cameraDirectorSettings.cameraUIDs
         if cameraDirectorSettings.enabled, cameraDirector.isRunning, list.indices.contains(cameraDirector.liveSlot) {
             first = list[cameraDirector.liveSlot]
         }
-        return (first, camera2UID.isEmpty ? "" : (effectiveCamera2UID ?? ""))
+        return (first, effectiveCamera2UID ?? "")
     }
 
     /// R59.4: does this device have Center Stage? A phone over wifi and most webcams do not.

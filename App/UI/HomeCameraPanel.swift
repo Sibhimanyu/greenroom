@@ -30,7 +30,7 @@ struct HomeCameraPanel: View {
     }
 
     private var settings: CameraDirectorSettings { coordinator.cameraDirectorSettings }
-    private var single: String? { coordinator.sceneCameraUIDs(limit: 1).first }
+    private var single: String? { state.main }
     /// R59.7: the cameras Home's "Follow me" switch covers.
     private var followIDs: [String] {
         FollowMeRules.camerasInUse(mode: mode, main: single, second: coordinator.camera2UID, switchList: settings.cameraUIDs)
@@ -44,14 +44,12 @@ struct HomeCameraPanel: View {
         CameraInUseRules.resolve(saved: settings.cameraUIDs.first, sources: everySource, livePhoneIDs: livePhones)
     }
 
-    private var state: CameraModeRules.State {
-        CameraModeRules.State(main: single, second: coordinator.camera2UID, switchList: settings.cameraUIDs,
-                              arrangement: coordinator.cameraArrangement)
-    }
+    /// R74.1: the same answer Settings > Devices reads (`CameraSetup.modeState`).
+    private var state: CameraModeRules.State { coordinator.cameraModeState }
 
     /// R45.5: the mode as saved. R45.2: what is listed depends on it, because only the cameras it really uses count.
     private var mode: CameraMode {
-        CameraModeRules.mode(autoSwitchOn: settings.enabled, arrangement: state.arrangement)
+        coordinator.cameraMode
     }
 
     private var usable: [CameraSource] {
@@ -87,7 +85,7 @@ struct HomeCameraPanel: View {
             fallback: mode == .two ? CameraPictureRules.sentence(coordinator.cameraPicture.fallback) : nil,
             arrangement: coordinator.cameraArrangement, sessionMode: coordinator.sessionMode,
             shareDelivery: coordinator.shareDeliveryState,
-            setArrangement: { coordinator.cameraArrangement = $0 },
+            setArrangement: { coordinator.applyCameraSetup(.setArrangement($0)) },
             followMe: followIDs.isEmpty ? nil : FollowMeRules.homeIsOn(inUse: followIDs, following: Set(coordinator.followMeCameras)),
             setFollowMe: { on in followIDs.forEach { coordinator.setFollowMe(on, camera: $0) } },
             look: HomeCameraLook(background: coordinator.cameraBackground, image: coordinator.cameraBackgroundImage,

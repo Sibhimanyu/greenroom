@@ -80,7 +80,8 @@ protocol RecordSessionHost: AnyObject {
 
 @MainActor
 final class RecordSession {
-    private unowned let host: RecordSessionHost
+    /// Weak: a host that is gone makes every entry a quiet no-op.
+    private weak var host: RecordSessionHost?
     /// Get ready, while it is in flight.
     private(set) var startTask: Task<Void, Never>?
 
@@ -89,17 +90,19 @@ final class RecordSession {
     // MARK: Get ready
 
     func getReady() {
-        guard host.phase.canStart else { return }
+        guard let host, host.phase.canStart else { return }
         host.apply(.recordStartRequested)
         let startID = host.phase.startID
         host.beginGetReady()
-        startTask = Task { @MainActor [self] in
+        startTask = Task { @MainActor [weak self] in
+            guard let self else { return }
             await runFlow()
-            host.apply(.recordStartTaskFinished(startID: startID))
+            self.host?.apply(.recordStartTaskFinished(startID: startID))
         }
     }
 
     private func runFlow() async {
+        guard let host else { return }
         var flow = RecordStartFlow()
         var action = flow.handle(.begin)
         do {
@@ -174,6 +177,7 @@ final class RecordSession {
     /// Puts the half-started picture away exactly as Stop would, so the next try begins clean and no camera stays open
     /// behind an abandoned attempt.
     private func abandon() async {
+        guard let host else { return }
         host.flowAbandoned()
         host.micProbeOff()
         host.discardTakeFolder()
@@ -187,6 +191,7 @@ final class RecordSession {
     /// A take, into a session folder of its own. Each take is a session in Sessions (kind "recording"). Throws when the
     /// recorder cannot start; a take that fails before the tape rolls leaves an empty folder, which is then removed.
     private func beginTake() async throws {
+        guard let host else { throw CancellationError() }
         let p = host.phase
         guard SessionRunRules.mayBeginRecordTake(recordSessionUp: p.recordOnlyActive, rolling: p.isRecording,
                                                  saving: p.isSavingRecording, stopping: p.isStopping) else {
@@ -212,15 +217,16 @@ final class RecordSession {
     /// A Get Ready still in flight is cancelled and then WAITED for, unlike a meeting's. Its steps are not
     /// cancellation-aware, so without the wait a take could start after this had already decided there was none to stop.
     func stopSession() {
-        guard !host.phase.isStopping else { return }
+        guard let host, !host.phase.isStopping else { return }
         // Stopping some other way answers the Stop question too.
         host.disarmExit()
         host.cancelCountdown()
         host.apply(.stopRequested)
         let pending = startTask
         pending?.cancel()
-        Task { @MainActor [self] in
+        Task { @MainActor [weak self] in
             await pending?.value
+            guard let self, let host = self.host else { return }
             host.log("Stopping\u{2026}")
             let saved = await host.finishTake()
             // A start that failed has already torn down; this one has not.

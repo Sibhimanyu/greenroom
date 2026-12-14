@@ -39,7 +39,8 @@ protocol ExitAskHost: AnyObject {
 
 @MainActor
 final class ExitAsker {
-    private unowned let host: ExitAskHost
+    /// Weak: a host that is gone makes every call a quiet no-op (a test that drops its host no longer crashes).
+    private weak var host: ExitAskHost?
     private(set) var state: ExitAskState?
     /// End's own two-step (App/LiveExitRules.swift): idle, confirming, ending.
     private var confirm = EndConfirm()
@@ -60,31 +61,31 @@ final class ExitAsker {
     /// The one two-step for End and End recording. True when this press is the second: the caller ends. Otherwise it
     /// armed (and every surface shows it armed).
     func press(_ ask: ExitAsk, words: EndConfirm.Words) -> Bool {
-        if state?.ask == ask, confirm.press(now: host.exitAskNow()) == .end {
+        if state?.ask == ask, confirm.press(now: (host?.exitAskNow() ?? Date())) == .end {
             // One click on the confirm button ends it, whatever else is on screen.
             disarm()
             confirm.reset()
             return true
         }
         arm(ask, words: words)
-        _ = confirm.press(now: state?.startedAt ?? host.exitAskNow())
+        _ = confirm.press(now: state?.startedAt ?? (host?.exitAskNow() ?? Date()))
         return false
     }
 
     func arm(_ ask: ExitAsk, words: EndConfirm.Words) {
         disarm()
         let timeout = Self.timeout(for: ask)
-        let armed = ExitAskState(ask: ask, words: words, startedAt: host.exitAskNow(), timeout: timeout)
+        let armed = ExitAskState(ask: ask, words: words, startedAt: (host?.exitAskNow() ?? Date()), timeout: timeout)
         state = armed
-        cancelTimer = host.scheduleExitAsk(after: timeout) { [weak self] in self?.disarm() }
+        cancelTimer = host?.scheduleExitAsk(after: timeout) { [weak self] in self?.disarm() }
         // Esc keeps going; a click anywhere but Confirm puts End back (owner, 2026-11-17).
         serial += 1
         let mine = serial
-        stopWatching = host.watchForExitDismissal { [weak self] in
+        stopWatching = host?.watchForExitDismissal { [weak self] in
             guard let self, self.state != nil, self.serial == mine else { return }
             self.disarm()
         }
-        host.exitAskChanged(armed)
+        host?.exitAskChanged(armed)
     }
 
     /// Takes the question away: answered, timed out, Esc, or ended some other way.
@@ -96,6 +97,6 @@ final class ExitAsker {
         confirm.cancel()
         guard state != nil else { return }
         state = nil
-        host.exitAskChanged(nil)
+        host?.exitAskChanged(nil)
     }
 }

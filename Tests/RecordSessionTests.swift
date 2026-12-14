@@ -234,4 +234,14 @@ final class RecordSessionTests: XCTestCase {
         for _ in 0..<50 { await Task.yield() }
         XCTAssertEqual(h.calls.filter { $0 == "finishTake" }.count, 1)
     }
+
+    // Spec: session-phase follow-up (weak hosts)
+    func testAHostThatIsGoneMakesEveryEntryANoOp() async {
+        var host: FakeRecordHost? = FakeRecordHost()
+        let session = RecordSession(host: host!)
+        host = nil
+        session.getReady()
+        session.stopSession()
+        XCTAssertNil(session.startTask)
+    }
 }

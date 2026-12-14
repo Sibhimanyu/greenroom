@@ -90,4 +90,14 @@ final class SessionStageTests: XCTestCase {
         XCTAssertTrue(s.shouldReport("no screen"))
         withExtendedLifetime(host) {}
     }
+
+    // Spec: session-phase follow-up (weak hosts)
+    func testAHostThatIsGoneMakesEnsureNilAndStopANoOp() {
+        var host: FakeStageHost? = FakeStageHost()
+        let s = SessionStage(host: host!)
+        host = nil
+        XCTAssertNil(s.ensure())
+        s.stop()
+        XCTAssertNil(s.stage)
+    }
 }

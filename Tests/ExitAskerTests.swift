@@ -114,4 +114,15 @@ final class ExitAskerTests: XCTestCase {
         a.arm(.end, words: words)
         XCTAssertEqual(a.state?.startedAt, Date(timeIntervalSince1970: 5_000))
     }
+
+    // Spec: session-phase follow-up (weak hosts)
+    func testAHostThatIsGoneMakesEveryCallAQuietNoOp() {
+        var host: FakeExitHost? = FakeExitHost()
+        let a = ExitAsker(host: host!)
+        host = nil
+        XCTAssertFalse(a.press(.end, words: words))
+        XCTAssertTrue(a.isArmed(.end))
+        a.disarm()
+        XCTAssertFalse(a.isArmed(.end))
+    }
 }

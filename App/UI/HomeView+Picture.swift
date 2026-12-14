@@ -94,7 +94,7 @@ extension HomeView {
     var meetingArrangeScene: ShotDesign? {
         MeetingArrangeRules.editedScene(session: coordinator.sessionMode, scenesOn: coordinator.studioOn,
                                         liveShot: coordinator.program == nil ? nil : coordinator.shot,
-                                        startingLookID: coordinator.startingLookID, startingShot: coordinator.startingShot,
+                                        startingSceneID: coordinator.startingSceneID,
                                         library: coordinator.shotLibrary)
     }
 
@@ -332,7 +332,7 @@ extension HomeView {
         .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: liveFrameReady)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(showLive ? "Live preview. \(PreviewModeRules.summary(shownMode, modeInputs, startingShot: coordinator.startingShot))" : "Picture people will see: \(lookText)")
+        .accessibilityLabel(showLive ? "Live preview. \(PreviewModeRules.summary(shownMode, modeInputs, startingSceneName: StartingScene.name(coordinator.startingSceneID, library: coordinator.shotLibrary)))" : "Picture people will see: \(lookText)")
     }
 
     /// What the card says in words, for VoiceOver and the tooltip.

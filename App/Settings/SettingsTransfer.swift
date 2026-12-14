@@ -72,6 +72,8 @@ struct SettingsTransfer: Codable, Equatable {
     var overlayFilterWords: [String]?
     /// Added with studio-recording R24 (how a recording starts).
     var startingShot: String?
+    /// Added with studio-recording R72: the one starting-scene id. `startingShot` above is import-only now (older files).
+    var startingSceneID: String?
     /// Added with studio-recording R60 (your camera's shape in the recording): "rounded", "circle" or "cutout".
     var recordingCameraShape: String?
     /// Added with studio-recording R69 (how your screen reaches the meeting): "asShare" or "inMyVideo".

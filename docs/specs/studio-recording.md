@@ -1954,3 +1954,12 @@ Before: two saved values (`startingShot`, which travelled in the settings file, 
 - R76.1. `MeetingSurface.Facts` is the one snapshot (screen facts from `MeetingSurfaceOwner.screenFacts()`, session facts from the coordinator's `meetingFacts`). `movePlan`, `expandPlan`, `togglePlan` and `closePlan` return the plan (move, model event, whether the neighbour takes the room and the speaker tile counts as hidden); the coordinator performs it and decides nothing (person-vs-code guard, R11.2, R16, R18.9, R20 all live in the module).
 - R76.2. Deleted: `MeetingCollapse`, `MeetingCollapseContext` (`MeetingCollapseRules.swift` keeps views' chrome, pop-out fold and `ShowOnShare`). Behaviour unchanged; `MeetingFlowTests` carries the old cases over.
 - Status (2026-12-14): built; unit-tested only; not exercised live (collapse, expand, close by person, close by code, shared-nothing guard).
+### R79. The Meeting tab shows separate things, not one picture (owner, 2026-12-14)
+
+Owner (screenshot of Home's LIVE PREVIEW, Meeting tab): "this view is misleading: makes the user feel like they are going to be viewed like this". Screen small on the left and camera small on the right on one Ink canvas read as one composed video. Revises R57.3.
+
+- R79.1. **Sharing as a Zoom share:** the screen fills the main area in its own shape (`PreviewModeRules.Inputs.screenAspect`, from the share's picture), captioned "Your screen share" under it; your video is a small 16:9 tile in its own panel (a strip, like Zoom's speaker strip) at the right, captioned "Your video". Nothing overlaps; the share is outside the strip.
+- R79.2. **No share:** your video alone as a 16:9 participant tile (fit over blur per `PictureLook`), captioned "Your video".
+- R79.3. **In my video (R69):** unchanged: the Meeting tab is replaced by the Recording tab's one picture with the label "Everyone and the recording see this", the only case where one composed picture is true.
+- R79.4. VoiceOver summary: "Everyone sees your screen as a share and, separately, your camera as your video."
+- Status: built; tests `PreviewModeRulesTests` (captions, strip, no overlap, own shape, camera off). Not seen live or rendered (no renders this round).

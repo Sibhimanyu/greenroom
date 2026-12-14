@@ -3,8 +3,8 @@
 //  Greenroom
 //
 //  What Home's LIVE PREVIEW shows in each of its two modes (docs/specs/studio-recording.md, R25):
-//  Meeting is what everyone in the meeting gets under R29 (the plain camera as a video tile and, while
-//  sharing, the screen as a separate share beside it). Recording has no board: it shows the program's own
+//  Meeting is what everyone in the meeting gets under R29, drawn as separate things (R79): your video as a participant tile and, while
+//  sharing, your screen as a share in its own shape, never as one composed picture. Recording has no board: it shows the program's own
 //  picture (R62.1, `ProgramPreviewView`), the one drawing of the recording. Pure: the view and the render
 //  script only draw the board this returns. Foundation and CoreGraphics; the tests compile this file as it is.
 //
@@ -39,6 +39,9 @@ struct PreviewTile: Equatable {
     var face: Face
     var rect: CGRect
     var label: String?
+    /// R79: the words under the tile ("Your video", "Your screen share"), drawn in `captionRect`, never over the picture.
+    var caption: String? = nil
+    var captionRect: CGRect? = nil
 }
 
 struct PreviewBoard: Equatable {
@@ -46,6 +49,8 @@ struct PreviewBoard: Equatable {
     /// Which live pictures the board needs, so the others are never drawn (CPU).
     var needsCameraFeed: Bool
     var needsScreenFeed: Bool
+    /// R79: the strip the video tile sits in beside a share (like Zoom's speaker strip); nil when nothing is shared.
+    var strip: CGRect? = nil
 }
 
 enum PreviewModeRules {
@@ -57,7 +62,13 @@ enum PreviewModeRules {
         var screenReady: Bool
         /// R36.3: Home is in Record mode (the Meeting tab is not offered).
         var session: SessionMode = .meeting
+        /// R79: the shape (width / height) of the picture being shared, so the share is drawn in its own shape.
+        var screenAspect: CGFloat = 16.0 / 9.0
     }
+
+    /// R79: the words under the tiles.
+    static let videoCaption = "Your video"
+    static let shareCaption = "Your screen share"
 
     /// R36.3: Record mode previews the Recording only (there is no meeting to preview); Meeting mode keeps the choice.
     static func mode(session: SessionMode, remembered: PreviewMode) -> PreviewMode { session == .record ? .recording : remembered }
@@ -67,28 +78,37 @@ enum PreviewModeRules {
 
     // MARK: Meeting (R25.2)
 
-    /// A 16:9 board. Camera only: one tile filling it. Sharing: the screen large and the camera a small
-    /// separate tile beside it, as Zoom shows a share. No labels over the pictures (R25.5).
+    /// R79 (revises R57.3): the board shows what people RECEIVE as separate things, never one composed picture.
+    /// Not sharing: your video alone, a 16:9 participant tile, captioned. Sharing as a Zoom share: the screen in its own
+    /// shape in the main area, and your video as a small separate 16:9 tile in its own strip beside it (Zoom's speaker
+    /// strip), each captioned under itself. In my video (R69) never reaches this board (Home shows the one program picture).
+    /// Fractions of a 16:9 board, so a 16:9 tile has equal width and height fractions.
     static func meeting(_ i: Inputs) -> PreviewBoard {
-        let whole = CGRect(x: 0, y: 0, width: 1, height: 1)
-        // R57.3: with two cameras the one picture is already drawn as the meeting gets it (the feed is
-        // `CameraPictureDrawing`'s, both real cameras), so it is one tile, never two halves.
-        let cameraTiles = [PreviewTile(role: .camera, face: cameraFace(i.camera), rect: whole, label: nil)]
-        var tiles = cameraTiles
-        var screenFeed = false
-        if i.sharing {
-            // 16:9 tiles on a 16:9 board: a fraction of the width is the same fraction of the height.
-            let screen = PreviewTile(role: .screen, face: screenFace(i), rect: CGRect(x: 0.02, y: 0.15, width: 0.70, height: 0.70), label: nil)
-            let area = CGRect(x: 0.74, y: 0.15, width: 0.24, height: 0.24)
-            tiles = [screen] + cameraTiles.map { t in
-                var t = t
-                t.rect = CGRect(x: area.minX + t.rect.minX * area.width, y: area.minY + t.rect.minY * area.height,
-                                width: t.rect.width * area.width, height: t.rect.height * area.height)
-                return t
-            }
-            screenFeed = i.screenReady
+        let captionH = 0.06, gap = 0.01
+        let face = cameraFace(i.camera)
+        guard i.sharing else {
+            let tile = CGRect(x: 0.07, y: 0.03, width: 0.86, height: 0.86)
+            let t = PreviewTile(role: .camera, face: face, rect: tile, label: nil, caption: videoCaption,
+                                captionRect: CGRect(x: tile.minX, y: tile.maxY + gap, width: tile.width, height: captionH))
+            return PreviewBoard(tiles: [t], needsCameraFeed: i.camera == .live, needsScreenFeed: false)
         }
-        return PreviewBoard(tiles: tiles, needsCameraFeed: i.camera == .live, needsScreenFeed: screenFeed)
+        // The strip: the right-hand fifth, its own panel.
+        let strip = CGRect(x: 0.785, y: 0.03, width: 0.195, height: 0.94)
+        let pad = 0.01
+        let cam = CGRect(x: strip.minX + pad, y: strip.minY + pad, width: strip.width - 2 * pad, height: strip.width - 2 * pad)
+        let camera = PreviewTile(role: .camera, face: face, rect: cam, label: nil, caption: videoCaption,
+                                 captionRect: CGRect(x: cam.minX, y: cam.maxY + gap, width: cam.width, height: captionH))
+        // The share fits its own shape in the main area (left of the strip), with its caption under it.
+        let area = CGRect(x: 0.02, y: 0.03, width: 0.745, height: 0.94)
+        let aspect = min(max(i.screenAspect, 0.5), 3)
+        let maxW = area.width * 16, maxH = (area.height - captionH - gap) * 9
+        let (wu, hu) = aspect > maxW / maxH ? (maxW, maxW / aspect) : (maxH * aspect, maxH)
+        let size = CGSize(width: wu / 16, height: hu / 9)
+        let top = area.minY + (area.height - size.height - captionH - gap) / 2
+        let shareRect = CGRect(x: area.minX + (area.width - size.width) / 2, y: top, width: size.width, height: size.height)
+        let screen = PreviewTile(role: .screen, face: screenFace(i), rect: shareRect, label: nil, caption: shareCaption,
+                                 captionRect: CGRect(x: shareRect.minX, y: shareRect.maxY + gap, width: shareRect.width, height: captionH))
+        return PreviewBoard(tiles: [screen, camera], needsCameraFeed: i.camera == .live, needsScreenFeed: i.screenReady, strip: strip)
     }
 
     // MARK: Faces
@@ -109,8 +129,8 @@ enum PreviewModeRules {
     static func summary(_ mode: PreviewMode, _ i: Inputs, startingSceneName: String = "Me") -> String {
         switch mode {
         case .meeting:
-            let video = i.camera == .live ? "your camera" : (i.camera == .videoOff ? "no video" : "no camera")
-            return i.sharing ? "The meeting gets \(video) and, separately, your screen." : "The meeting gets \(video)."
+            let video = i.camera == .live ? "your camera as your video" : (i.camera == .videoOff ? "no video from you" : "no camera")
+            return i.sharing ? "Everyone sees your screen as a share and, separately, \(video)." : "Everyone sees \(video)."
         case .recording:
             return "The recording starts on \(startingSceneName)."
         }

@@ -71,8 +71,16 @@ struct PreviewBoardView: View {
             ZStack(alignment: .topLeading) {
                 Self.ink
                 ZStack(alignment: .topLeading) {
+                    // R79: the video's own strip, a quiet panel apart from the share's picture.
+                    if let strip = board.strip {
+                        RoundedRectangle(cornerRadius: PictureLook.cornerRadius(box: CGSize(width: strip.width * rect.width, height: strip.height * rect.height)), style: .continuous)
+                            .fill(.white.opacity(0.07))
+                            .frame(width: strip.width * rect.width, height: strip.height * rect.height)
+                            .offset(x: strip.minX * rect.width, y: strip.minY * rect.height)
+                    }
                     ForEach(Array(board.tiles.enumerated()), id: \.offset) { _, tile in
                         tileView(tile, board: rect.size)
+                        captionView(tile, board: rect.size)
                     }
                 }
                 .frame(width: rect.width, height: rect.height, alignment: .topLeading)
@@ -85,6 +93,19 @@ struct PreviewBoardView: View {
     static func boardRect(in size: CGSize) -> CGRect {
         let w = min(size.width, size.height * 16 / 9), h = w * 9 / 16
         return CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
+    }
+
+    /// R79: the words under a tile, outside its picture.
+    @ViewBuilder private func captionView(_ tile: PreviewTile, board: CGSize) -> some View {
+        if let text = tile.caption, let c = tile.captionRect {
+            let h = c.height * board.height
+            Text(text)
+                .font(.system(size: max(9, min(12, h * 0.62)), weight: .medium))
+                .foregroundStyle(.white.opacity(0.78))
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .frame(width: c.width * board.width, height: h)
+                .offset(x: c.minX * board.width, y: c.minY * board.height)
+        }
     }
 
     @ViewBuilder private func tileView(_ tile: PreviewTile, board: CGSize) -> some View {

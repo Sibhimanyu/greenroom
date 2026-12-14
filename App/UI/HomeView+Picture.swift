@@ -29,7 +29,6 @@ extension HomeView {
                 eyebrow.frame(height: Self.eyebrowHeight)
                 pictureFace(size: fit.size)
                 previewFooter
-                micBar
             }
             .frame(width: fit.width, height: fit.height + Self.eyebrowSpace)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
@@ -41,7 +40,7 @@ extension HomeView {
     static let eyebrowGap: CGFloat = 6
     static let footerHeight: CGFloat = 20
     /// Always reserved, so the picture does not change size when the row comes or goes.
-    static var eyebrowSpace: CGFloat { eyebrowHeight + eyebrowGap * 2 + footerHeight + MicBarView.height + eyebrowGap }
+    static var eyebrowSpace: CGFloat { eyebrowHeight + eyebrowGap * 2 + footerHeight }
 
     /// DESIGN.md eyebrow: mono, uppercase, .08em, 10pt, in the text green;
     /// the red dot says it is live. Only while there is a live picture (the
@@ -117,13 +116,17 @@ extension HomeView {
         coordinator.setHomePreview(visible: seen, showsRecording: !meetingTab)
     }
 
-    /// Under the picture, before Start only: is the microphone hearing me (R27).
+    /// Under the Start button, before Start only: is the microphone hearing me (R27).
+    /// It sits in the column (owner, 2026-12-14: not under the picture, where it
+    /// took height the row did not have); its space is always kept so the
+    /// column never shifts when it comes or goes.
     @ViewBuilder var micBar: some View {
         if MicBarRules.showsBar(homeShown: coordinator.mainPage.isHome, sessionRunning: coordinator.isRunning) {
             LiveMicBar(face: micBarFace, deviceName: micBarName, monitor: barListening ? meter : nil)
-                .padding(.top, Self.eyebrowGap)
+                .frame(height: MicBarView.height)
+                .padding(.top, Self.micGap)
         } else {
-            Color.clear.frame(height: MicBarView.height + Self.eyebrowGap)
+            Color.clear.frame(height: MicBarView.height + Self.micGap)
         }
     }
 

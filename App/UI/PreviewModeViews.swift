@@ -33,6 +33,8 @@ struct PreviewEyebrow: View {
                     .fixedSize()
             }
             .accessibilityElement(children: .combine)
+            // The switch sits at the frame's right edge (owner, 2026-12-14).
+            Spacer(minLength: 0)
             if modes.count > 1 {
                 GreenroomSegmented("Preview shows", selection: $mode, options: modes) {
                     Text($0.title).font(.system(size: 11))
@@ -42,7 +44,6 @@ struct PreviewEyebrow: View {
                 Text(modes.first?.title ?? "Recording").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                     .help("What the recording starts on.")
             }
-            Spacer(minLength: 0)
         }
     }
 }

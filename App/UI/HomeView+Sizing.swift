@@ -64,11 +64,14 @@ extension HomeView {
     static let fieldGap: CGFloat = 12
     static let summaryGap: CGFloat = 12
     static let readyGap: CGFloat = 16
+    /// Start button to the microphone bar under it.
+    static let micGap: CGFloat = 12
     /// Top margin under the toolbar and bottom margin under the last element.
     static let verticalMargin: CGFloat = 24
     static var columnHeight: CGFloat {
         brandHeight + fieldHeight + dockHeight + readyRowHeight + buttonHeight
             + brandGap + fieldGap + summaryGap + readyGap
+            + micGap + MicBarView.height
     }
     /// The button fills the column (false: sized to its label, at the left).
     static let primaryFullWidth = true

@@ -25,6 +25,7 @@ extension HomeView {
             .frame(height: Self.readyRowHeight)
             .padding(.top, Self.summaryGap)
             actionRow.padding(.top, Self.readyGap)
+            micBar
         }
     }
 

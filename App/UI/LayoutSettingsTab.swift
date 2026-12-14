@@ -617,7 +617,8 @@ struct LayoutPageContent: View {
     @ViewBuilder
     private func canvases(_ template: LayoutTemplate) -> some View {
         let slots = template.slots
-        let reserve = stripWidth(template) + 6
+        let reserve = LayoutEditorRules.stripReserve(arrangements: template.displayCount, movesWindows: template.movesWindows,
+                                                     stripWidth: stripWidth(template))
         let row = LayoutEditorRules.canvasRow(
             panelWidth: panelWidth > 0 ? panelWidth : 640, gap: Self.canvasGap,
             aspects: slots.map { space(for: $0, template).aspect }, inset: LayoutCanvas.bezelInset, reserve: reserve)

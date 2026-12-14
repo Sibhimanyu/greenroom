@@ -67,6 +67,11 @@ enum LayoutEditorRules {
     static func showsAddDisplay(arrangements: Int, movesWindows: Bool) -> Bool {
         !movesWindows || arrangements < LayoutTemplate.maxDisplays
     }
+    /// R52: the room kept at the row's end for the "Add a display" strip (its width plus a small gap); none when the
+    /// strip is not drawn, so the last canvas never takes the strip's room and grows taller than the others.
+    static func stripReserve(arrangements: Int, movesWindows: Bool, stripWidth: CGFloat) -> CGFloat {
+        showsAddDisplay(arrangements: arrangements, movesWindows: movesWindows) ? stripWidth + 6 : 0
+    }
     static let addDisplayTitle = "Add a display"
     static func addDisplayTooltip(canAdd: Bool, connected: Int) -> String {
         canAdd ? "Add another display to this workspace" : "A workspace has at most three displays."

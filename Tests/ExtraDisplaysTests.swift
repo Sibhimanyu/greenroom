@@ -229,6 +229,16 @@ final class ExtraDisplaysTests: XCTestCase {
         XCTAssertTrue(LayoutEditorRules.showsAddDisplay(arrangements: 1, movesWindows: false))
     }
 
+    // Spec: layouts-builder R52 (owner 2026-12-14: "why is one display bigger than the others?")
+    func testAtThreeDisplaysNoRoomIsKeptForTheHiddenStripSoEveryCanvasHasOneHeight() {
+        XCTAssertEqual(LayoutEditorRules.stripReserve(arrangements: 3, movesWindows: true, stripWidth: 120), 0)
+        XCTAssertEqual(LayoutEditorRules.stripReserve(arrangements: 2, movesWindows: true, stripWidth: 120), 126)
+        let aspects: [CGFloat] = [16.0 / 9, 16.0 / 9, 16.0 / 9]
+        let row = LayoutEditorRules.canvasRow(panelWidth: 1360, gap: 12, aspects: aspects, inset: 8,
+                                              reserve: LayoutEditorRules.stripReserve(arrangements: 3, movesWindows: true, stripWidth: 120))
+        XCTAssertEqual(row.widths[0], row.widths[2], accuracy: 0.5)
+    }
+
     func testCanvasRowSharesThePanelAtOneHeightAndKeepsTheStripOnTheLast() {
         let row = LayoutEditorRules.canvasRow(panelWidth: 900, gap: 12, aspects: [1.6, 1.78, 1.78], inset: 8, reserve: 146)
         XCTAssertFalse(row.scrolls)

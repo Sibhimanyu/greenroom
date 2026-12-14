@@ -18,11 +18,11 @@ final class EditorVoices: ObservableObject {
     @Published private(set) var entries: [VoiceEntry] = []
     /// R1.4: normalised peaks per file name, once computed.
     @Published private(set) var waveforms: [String: [Float]] = [:]
-    /// R1.2, R2, R5: what the person chose; saved on every change.
+    /// R1.2, R2, R5: what the person chose. It is part of the take's edit document (`TakeEditDocument.voices`), which the editor
+    /// saves; nothing is written from here.
     @Published var settings = VoiceMixSettings() {
         didSet {
             guard settings != oldValue else { return }
-            if let folder { VoiceMixStore.save(settings, in: folder) }
             onSettingsChanging?(oldValue)
             onChange?()
         }
@@ -62,7 +62,7 @@ final class EditorVoices: ObservableObject {
 
     /// Looks at the take's voices folder: the list, whether each file is there
     /// and can be read, the saved settings. Never throws; trouble is a line.
-    func open(take: URL) async {
+    func open(take: URL, saved: VoiceMixSettings? = nil) async {
         close()
         let dir = VoiceStore.folder(for: take)
         guard let data = try? Data(contentsOf: VoiceStore.listURL(in: dir)),
@@ -79,7 +79,7 @@ final class EditorVoices: ObservableObject {
         folder = dir
         entries = present
         lanesOpen = LaneViewState.load(in: dir).voicesOpen
-        var saved = VoiceMixStore.load(in: dir)
+        var saved = saved ?? VoiceMixSettings()
         saved.prune(to: present.map(\.file))
         // Set quietly: opening is not a change to save.
         let previous = onChange, previousChanging = onSettingsChanging

@@ -16,7 +16,7 @@ final class TakeFolderTests: XCTestCase {
         let names = TakeFiles.Sidecar.allCases.map { TakeFiles.url($0, for: take).lastPathComponent }
         XCTAssertEqual(Set(names), ["Morning.chat.txt", "Morning.chat.json", "Morning.chat.jsonl", "Morning.reactions.json",
                                     "Morning.reactions.jsonl", "Morning.layout.json", "Morning.layout.jsonl", "Morning.arrange.json",
-                                    "Morning.timeline-edits.json", "Morning.clips.json", "Morning.events.json"])
+                                    "Morning.timeline-edits.json", "Morning.edit.json", "Morning.clips.json", "Morning.events.json"])
         XCTAssertEqual(TakeFiles.layersFolder(for: take).lastPathComponent, "Morning layers")
         XCTAssertEqual(TakeFiles.voicesFolder(for: take).lastPathComponent, "Morning voices")
         XCTAssertTrue(TakeFiles.isLayersFolder(name: "Morning layers"))
@@ -107,7 +107,7 @@ final class TakeFolderTests: XCTestCase {
         XCTAssertTrue(c.capabilities.hasLayoutTimeline)
         XCTAssertEqual(c.removals, edits)
         let owned = Set(TakeFolder.existingOwnedFiles(of: t).map(\.lastPathComponent))
-        XCTAssertEqual(owned, ["T.layout.jsonl", "T.timeline-edits.json", "T.arrange.json"])
+        XCTAssertEqual(owned, ["T.layout.jsonl", "T.edit.json"], "the edit document is the take's only edit file; the older ones are gone")
     }
 
     // Spec: studio-recording R64

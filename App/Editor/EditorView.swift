@@ -52,24 +52,28 @@ struct EditorSupport: ViewModifier {
                     EditorPlaybackSheet(url: url, title: url.lastPathComponent)
                 }
             }
-            .confirmationDialog("Discard your edits?", isPresented: $chrome.showDiscardConfirm) {
+            .confirmationDialog("Leave with unsaved edits?", isPresented: $chrome.showDiscardConfirm) {
                 Button("Keep Editing", role: .cancel) {}
-                Button("Discard", role: .destructive) { vm.closeVideo() }
+                Button("Leave and Keep Edits") { vm.closeVideo() }
+                Button("Discard Edits", role: .destructive) { vm.discardEditsAndClose() }
                 Button("Save\u{2026}") { vm.showExportOptions = true }
             } message: {
-                Text("Your trims, removed stretches, effects and extra clips will be lost unless you save them first.")
+                Text("Your edits stay with this take and open again next time. Save makes a new video from them; Discard removes them.")
             }
             // P6 (R78): another take picked in the switcher while there are edits.
             .confirmationDialog("Edit another take?",
                                 isPresented: Binding(get: { vm.pendingTakeSwitch != nil },
                                                      set: { if !$0 { vm.pendingTakeSwitch = nil } })) {
                 Button("Keep Editing", role: .cancel) { vm.pendingTakeSwitch = nil }
-                Button("Discard and Switch", role: .destructive) {
+                Button("Keep Edits and Switch") {
                     if let url = vm.pendingTakeSwitch { vm.switchTake(to: url) }
+                }
+                Button("Discard Edits and Switch", role: .destructive) {
+                    if let url = vm.pendingTakeSwitch { vm.discardEdits(thenSwitchTo: url) }
                 }
                 Button("Save\u{2026}") { vm.pendingTakeSwitch = nil; vm.showExportOptions = true }
             } message: {
-                Text("Your edits to this take will be lost unless you save them first.")
+                Text("Your edits stay with this take and open again next time. Save makes a new video from them; Discard removes them.")
             }
             // Back (the page's button, \u{2318}[, or the Watch switch)
             // arrives here as a request. Esc is not Back (R45).

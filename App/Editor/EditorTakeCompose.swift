@@ -6,7 +6,7 @@
 //  with the program's own drawing, the "Edit from layers" switch for such a take (off every time a take opens, unless it already has
 //  an arrangement), and the take's arrangement: Camera 1 and Camera 2 moved or resized by dragging in the player, the camera look.
 //  The rules are `TakeComposeRules`; the drawing is `TakeComposer`. The arrangement is saved beside the take at once
-//  (`<take>.arrange.json`); the recording and its layers are never touched.
+//  (inside `<take>.edit.json`, the take's one edit document); the recording and its layers are never touched.
 //
 import AVFoundation
 import SwiftUI
@@ -114,13 +114,13 @@ final class EditorTakeCompose: ObservableObject {
         onArrangementChange?()
     }
 
-    /// Replaces the saved arrangement (the end of a drag, the look, an edit, an undo) and saves it beside the take.
+    /// Replaces the arrangement (the end of a drag, the look, an edit, an undo). It is part of the take's edit document, which
+    /// the editor saves (`EditorViewModel.saveEditDocument`); nothing is written from here.
     func setArrangement(_ new: TakeArrangement) {
         let changed = new != arrangement || draft != nil
         draft = nil
         guard changed else { return }
         arrangement = new
-        if let take { TakeFolder.saveArrangement(new, for: take) }
         onArrangementChange?()
     }
 

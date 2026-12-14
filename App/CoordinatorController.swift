@@ -3435,7 +3435,11 @@ final class CoordinatorController: ObservableObject {
         // The owner's own shared sound (meeting-audio R11): with the same setting, in a meeting and in Record mode.
         recorder.recordsShareSound = OwnSharedSoundRules.wantsMix(includeMeetingAudio: includeMeetingAudio)
         // Separate voices and the chat (docs/specs/recording-voices-and-chat.md).
-        recorder.recordsVoices = VoiceRules.wantsVoices(meetingAudioWanted: wantsMeetingAudio, saveEachVoice: saveEachVoice)
+        let tracks = OwnSharedSoundRules.takeTracks(
+            meetingAudioWanted: wantsMeetingAudio, recordOnly: recordOnlyActive,
+            includeMeetingAudio: includeMeetingAudio, saveEachVoice: saveEachVoice)
+        recorder.recordsVoices = tracks.others
+        recorder.recordsOwnShareTrack = tracks.ownShare && recordOnlyActive
         recorder.voiceOwnerName = zoomChatClient.myName ?? ""
         recorder.voiceOwnerUserID = zoomChatClient.myUserID ?? 0
         recorder.voiceNameLookup = { [weak self] id, done in

@@ -35,14 +35,36 @@ final class OwnShareFeed {
 
     /// The share channel is running: the tile exists.
     private(set) var isRunning = false
-    /// The one picture view; the window parents it in a tile or on the stage.
+    /// The one picture view; the Meeting window parents it in a tile or on the stage.
     let view = OwnShareView(frame: .zero)
+    /// Further views of the same frames (the Shared screen window's, R93): one view can have one parent only.
+    private let extraViews = NSHashTable<OwnShareView>.weakObjects()
+    private var lastPicture: NSImage?
+
+    /// R93: the owner's share is there to look at: the feed runs and the meeting really gets the share (R90.7).
+    /// The Meeting window's "Your screen" tile and the Shared screen window both ask this.
+    var isShowing: Bool {
+        ShownShareRules.ownShown(feedRunning: isRunning, sharesWithMeeting: CoordinatorController.shared?.sharesWithMeeting ?? true)
+    }
+
+    /// Another picture view fed by the same frames (no second renderer).
+    func makeView() -> OwnShareView {
+        let v = OwnShareView(frame: .zero)
+        if let lastPicture { v.show(lastPicture) }
+        extraViews.add(v)
+        return v
+    }
 
     private let sink = StagePreviewSink(framesPerSecond: OwnShareFeed.framesPerSecond, width: 640)
     private weak var source: StageFrameSource?
 
     private init() {
-        sink.onPicture = { [weak self] picture, _ in self?.view.show(picture) }
+        sink.onPicture = { [weak self] picture, _ in
+            guard let self else { return }
+            self.lastPicture = picture
+            self.view.show(picture)
+            for v in self.extraViews.allObjects { v.show(picture) }
+        }
     }
 
     func start(source: StageFrameSource) {
@@ -57,7 +79,9 @@ final class OwnShareFeed {
         isRunning = false
         source?.removeSink(sink)
         source = nil
+        lastPicture = nil
         view.layer?.contents = nil
         view.removeFromSuperview()
+        for v in extraViews.allObjects { v.layer?.contents = nil }
     }
 }

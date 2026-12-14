@@ -67,7 +67,7 @@ extension MeetingRootView {
     }
 
     /// R19.11: the share channel is running, so "Your screen" is a tile.
-    var ownShareRunning: Bool { OwnShareFeed.shared.isRunning }
+    var ownShareRunning: Bool { OwnShareFeed.shared.isShowing }
 
     /// "Your screen" was pinned or let go: who is on the stage, and where the one picture view lives, change now.
     func ownSharePinChanged() {

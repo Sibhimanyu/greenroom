@@ -41,7 +41,7 @@ struct CameraPictureContent<Auto: View>: View {
                     Label(m.title, systemImage: m.symbol)
                 }
             }
-            Text(CameraPictureRules.caption(mode: mode, arrangement: arrangement, recordMode: false))
+            Text(CameraPictureRules.caption(mode: mode, arrangement: arrangement, session: .meeting))
                 .font(.caption).foregroundStyle(.secondary)
             if let fallback, mode == .two {
                 Text(fallback).font(.caption).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)

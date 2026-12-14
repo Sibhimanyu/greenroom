@@ -34,8 +34,8 @@ enum CameraMode: String, CaseIterable, Equatable, Identifiable {
     }
 
     /// R45.1, R49.4: the one line under the choice (meeting wording; Record mode says "The recording shows ...").
-    func caption(arrangement: CameraArrangement? = nil, recordMode: Bool = false) -> String {
-        CameraPictureRules.caption(mode: self, arrangement: arrangement, recordMode: recordMode)
+    func caption(arrangement: CameraArrangement? = nil, session: SessionMode = .meeting) -> String {
+        CameraPictureRules.caption(mode: self, arrangement: arrangement, session: session)
     }
 }
 
@@ -237,9 +237,9 @@ enum CameraModeRules {
 
     /// R45.8: the line under the mode choice (or the only line while off). nil: nothing to say (One camera, no mode row).
     static func caption(mode: CameraMode, off: Bool, showsModeRow: Bool, arrangement: CameraArrangement? = nil,
-                        recordMode: Bool = false) -> String? {
+                        session: SessionMode = .meeting) -> String? {
         if off { return offCaption }
-        return showsModeRow || mode != .one ? mode.caption(arrangement: arrangement, recordMode: recordMode) : nil
+        return showsModeRow || mode != .one ? mode.caption(arrangement: arrangement, session: session) : nil
     }
 
     // MARK: Words

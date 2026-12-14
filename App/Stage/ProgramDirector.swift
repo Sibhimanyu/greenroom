@@ -15,12 +15,6 @@
 
 import Foundation
 
-/// R65.1: what the session is for, one value for the whole session and its takes.
-enum SessionMode: Equatable {
-    case meeting
-    case record
-}
-
 /// Who and what is in the room right now, as the tiles need it (from the roster tick).
 struct DirectorRoom: Equatable {
     var others: [PanelPerson] = []

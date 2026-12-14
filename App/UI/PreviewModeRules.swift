@@ -56,14 +56,14 @@ enum PreviewModeRules {
         /// The screen can be drawn: Screen Recording is allowed, or the share is the whiteboard.
         var screenReady: Bool
         /// R36.3: Home is in Record mode (the Meeting tab is not offered).
-        var recordMode = false
+        var session: SessionMode = .meeting
     }
 
     /// R36.3: Record mode previews the Recording only (there is no meeting to preview); Meeting mode keeps the choice.
-    static func mode(recordMode: Bool, remembered: PreviewMode) -> PreviewMode { recordMode ? .recording : remembered }
+    static func mode(session: SessionMode, remembered: PreviewMode) -> PreviewMode { session == .record ? .recording : remembered }
 
     /// R36.3: the modes the preview's switch offers.
-    static func modes(recordMode: Bool) -> [PreviewMode] { recordMode ? [.recording] : PreviewMode.allCases }
+    static func modes(session: SessionMode) -> [PreviewMode] { session == .record ? [.recording] : PreviewMode.allCases }
 
     // MARK: Meeting (R25.2)
 

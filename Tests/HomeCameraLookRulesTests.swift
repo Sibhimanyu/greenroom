@@ -33,14 +33,14 @@ final class HomeCameraLookRulesTests: XCTestCase {
 
     // Spec: studio-recording R68.3
     func testCaptionByMode() {
-        XCTAssertTrue(R.caption(recordMode: false, mode: .one).contains("Everyone in the meeting"))
-        XCTAssertTrue(R.caption(recordMode: false, mode: .one).contains("Cutout always uses your plain camera"))
-        let record = R.caption(recordMode: true, mode: .one)
+        XCTAssertTrue(R.caption(session: .meeting, mode: .one).contains("Everyone in the meeting"))
+        XCTAssertTrue(R.caption(session: .meeting, mode: .one).contains("Cutout always uses your plain camera"))
+        let record = R.caption(session: .record, mode: .one)
         XCTAssertEqual(record, "The recording shows this background.")
         XCTAssertFalse(record.lowercased().contains("meeting"))
-        XCTAssertFalse(R.caption(recordMode: true, mode: .two).lowercased().contains("meeting"))
-        XCTAssertTrue(R.caption(recordMode: true, mode: .two).hasSuffix("first camera."))
-        XCTAssertFalse(R.caption(recordMode: false, mode: .auto).contains("first camera"))
+        XCTAssertFalse(R.caption(session: .record, mode: .two).lowercased().contains("meeting"))
+        XCTAssertTrue(R.caption(session: .record, mode: .two).hasSuffix("first camera."))
+        XCTAssertFalse(R.caption(session: .meeting, mode: .auto).contains("first camera"))
     }
 
     // Spec: studio-recording R68.5

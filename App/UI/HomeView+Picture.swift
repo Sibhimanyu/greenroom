@@ -47,7 +47,7 @@ extension HomeView {
     /// space is kept either way, so the picture does not jump).
     @ViewBuilder var eyebrow: some View {
         if liveFrameReady {
-            PreviewEyebrow(mode: modeBinding, modes: PreviewModeRules.modes(recordMode: coordinator.sessionMode == .record),
+            PreviewEyebrow(mode: modeBinding, modes: PreviewModeRules.modes(session: coordinator.sessionMode),
                            label: ShareDeliveryRules.previewLabel(coordinator.shareDeliveryState))
             .transition(.opacity)
         } else {
@@ -70,14 +70,14 @@ extension HomeView {
         PreviewModeRules.Inputs(
             camera: previewCamera, sharing: !coordinator.shareTarget.sharesNothing,
             screenReady: coordinator.shareTarget.kind == .whiteboard || screenAllowed,
-            recordMode: coordinator.sessionMode == .record)
+            session: coordinator.sessionMode)
     }
 
     /// R36.3: Record mode previews the Recording only.
     var shownMode: PreviewMode {
         // R69.3: In my video, what the meeting gets is the program picture: the Recording tab's.
         if ShareDeliveryRules.previewLabel(coordinator.shareDeliveryState) != nil { return .recording }
-        return PreviewModeRules.mode(recordMode: coordinator.sessionMode == .record, remembered: previewMode)
+        return PreviewModeRules.mode(session: coordinator.sessionMode, remembered: previewMode)
     }
 
     /// R61.5: the Record pieces in the current combination, back to front, for the arranger on the preview.
@@ -92,7 +92,7 @@ extension HomeView {
 
     /// R61.8: Meeting mode's arranger boxes: the picture boxes of the scene on air (or the starting scene), back to front.
     var meetingArrangeScene: ShotDesign? {
-        MeetingArrangeRules.editedScene(recordMode: coordinator.sessionMode == .record, scenesOn: coordinator.studioOn,
+        MeetingArrangeRules.editedScene(session: coordinator.sessionMode, scenesOn: coordinator.studioOn,
                                         liveShot: coordinator.program == nil ? nil : coordinator.shot,
                                         startingLookID: coordinator.startingLookID, startingShot: coordinator.startingShot,
                                         library: coordinator.shotLibrary)

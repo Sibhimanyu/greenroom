@@ -60,7 +60,7 @@ stage_layouts() {
     App/UI/CardStrip.swift App/UI/SettingsKit.swift App/UI/PreviewFrameRules.swift
     App/UI/Segmented.swift App/UI/GreenroomPopover.swift App/UI/Tiles.swift App/UI/Fields.swift App/UI/TileAppearance.swift
     App/UI/Glass.swift App/UI/PopoverPlacement.swift App/UI/SegmentedMath.swift
-    App/UI/CameraLookControls.swift App/UI/SharePopout.swift App/Stage/ShareDeliveryRules.swift
+    App/UI/CameraLookControls.swift App/UI/SharePopout.swift App/Stage/ShareDeliveryRules.swift App/Stage/SessionMode.swift
     App/UI/MuteHintRules.swift App/UI/MenuPanelPlacement.swift App/UI/MeetingToolbarLayout.swift App/Layout/MeetingSetup.swift App/Layout/MeetingSetupStore.swift App/Layout/MeetingSetupLine.swift App/UI/HomeTilePanels.swift App/UI/HomeTilePanelRules.swift App/UI/HomeCalmRules.swift App/UI/DockHint.swift
     App/UI/MeetingBarContent.swift App/UI/MeetingBarModel.swift App/UI/MeetingMenuSpec.swift App/UI/StopVideoRules.swift
     App/ShareVisibilityRules.swift App/MeetingCollapseRules.swift App/ShortcutStore.swift App/ShortcutModel.swift App/LiveExitRules.swift
@@ -114,14 +114,17 @@ render() {
     echo "render: also compiling ${added[*]}" >&2
     set -- "$@" "${added[@]}"
   done
+  # RENDER_NO_RUN=1: compile only (a type-check of the real sources); nothing is run, no window is made.
+  [ -n "${RENDER_NO_RUN:-}" ] && { echo "render: $1 compiled (not run)"; return 0; }
   "$tool" "$OUT"
 }
 
 finish() {
+  [ -n "${RENDER_NO_RUN:-}" ] && return 0
   local n; n=$(find "$OUT" -maxdepth 1 -name '*.png' -newer "$STAGE/.start" | wc -l | tr -d ' ')
   echo "$NAME: $n PNGs written to $OUT"
   [ "$n" -gt 0 ] || { echo "render: no PNGs written" >&2; exit 1; }
 }
 
 # The Program director's pure decision files (SessionMode, ProgramDirector, RecordArrangementRules, ShareEndRules): Foundation only.
-PROGRAM_RULES_FILES="App/Stage/ProgramDirector.swift App/Stage/RecordArrangementRules.swift App/StateAuditRules.swift App/Stage/CameraPictureRules.swift"
+PROGRAM_RULES_FILES="App/Stage/SessionMode.swift App/Stage/ProgramDirector.swift App/Stage/RecordArrangementRules.swift App/StateAuditRules.swift App/Stage/CameraPictureRules.swift"

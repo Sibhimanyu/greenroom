@@ -79,7 +79,7 @@ enum PreviewModeRules {
     // MARK: Meeting (R25.2)
 
     /// R79 (revises R57.3): the board shows what people RECEIVE as separate things, never one composed picture.
-    /// Not sharing: your video alone, a 16:9 participant tile, captioned. Sharing as a Zoom share: the screen in its own
+    /// Not sharing: your video alone, filling the card edge to edge (R79.2). Sharing as a Zoom share: the screen in its own
     /// shape in the main area, and your video as a small separate 16:9 tile in its own strip beside it (Zoom's speaker
     /// strip), each captioned under itself. In my video (R69) never reaches this board (Home shows the one program picture).
     /// Fractions of a 16:9 board, so a 16:9 tile has equal width and height fractions.
@@ -87,9 +87,8 @@ enum PreviewModeRules {
         let captionH = 0.06, gap = 0.01
         let face = cameraFace(i.camera)
         guard i.sharing else {
-            let tile = CGRect(x: 0.07, y: 0.03, width: 0.86, height: 0.86)
-            let t = PreviewTile(role: .camera, face: face, rect: tile, label: nil, caption: videoCaption,
-                                captionRect: CGRect(x: tile.minX, y: tile.maxY + gap, width: tile.width, height: captionH))
+            // R79.2: nothing to tell apart, so your video is the whole card (flush: square, no border, no caption).
+            let t = PreviewTile(role: .camera, face: face, rect: CGRect(x: 0, y: 0, width: 1, height: 1), label: nil)
             return PreviewBoard(tiles: [t], needsCameraFeed: i.camera == .live, needsScreenFeed: false)
         }
         // The strip: the right-hand fifth, its own panel.

@@ -91,15 +91,15 @@ final class PreviewModeRulesTests: XCTestCase {
         XCTAssertEqual(PreviewModeRules.summary(.recording, inputs(), startingSceneName: "Everyone"), "The recording starts on Everyone.")
     }
 
-    // Spec: studio-recording R79: the Meeting tab shows separate things, not one composed picture.
-    func testNoShareIsYourVideoAloneCaptioned() {
+    // Spec: studio-recording R79.2 (owner, 2026-12-14: "why this padding"): nothing shared, your video is the whole
+    // card, edge to edge (flush: square, no border), with no caption and no margin.
+    func testNoShareIsYourVideoFillingTheCard() {
         let b = PreviewModeRules.meeting(inputs())
         XCTAssertEqual(b.tiles.count, 1)
-        XCTAssertEqual(b.tiles[0].caption, "Your video")
+        XCTAssertEqual(b.tiles[0].rect, CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertNil(b.tiles[0].caption)
+        XCTAssertNil(b.tiles[0].captionRect)
         XCTAssertNil(b.strip)
-        let c = b.tiles[0].captionRect!
-        XCTAssertFalse(c.intersects(b.tiles[0].rect))
-        XCTAssertTrue(CGRect(x: 0, y: 0, width: 1, height: 1).contains(c))
     }
 
     func testShareAndVideoAreSeparateAndCaptioned() {

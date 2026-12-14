@@ -191,7 +191,7 @@ struct ShotEditorView: View {
     private var canvasToolbar: some View {
         HStack(spacing: 6) {
             Menu {
-                ForEach(ShotRole.allCases, id: \.self) { role in
+                ForEach(ShotRole.editable, id: \.self) { role in
                     Button(role.title) { add(role) }
                 }
             } label: { Label("Add box", systemImage: "plus") }

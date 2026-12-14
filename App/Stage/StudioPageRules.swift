@@ -363,7 +363,7 @@ enum StudioSwitchRules {
     /// R41.5: the live shot after the library was replaced (an undo, a reset, an edit): the scene that is on air follows its
     /// saved version; one that is gone cuts to My stage.
     static func shotAfterReplacing(live: Shot, in library: ShotLibrary) -> Shot {
-        guard case .design(let d) = live else { return live }
+        guard case .design(let d) = live, d.id != RecordArrangementRules.designID else { return live }   // R61: a Record take's arrangement is not in the library
         if let now = library.design(d.id) { return .design(now) }
         return .myStage
     }

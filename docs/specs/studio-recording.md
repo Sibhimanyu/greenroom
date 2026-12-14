@@ -1724,6 +1724,8 @@ Owner (screenshot of Record mode's preview, two cameras as one small picture in 
 - R61.6. **Everywhere the Record-mode live preview is**: Home's preview, and while a take records, the same preview (edits change the take from that frame on). The preview shows the real pictures; a piece with no picture yet shows its name card in its box.
 - R61.7. Trivial states: camera off (no camera piece; the screen alone, or the calm card with nothing); Two chosen but the second camera unplugged (the Camera 2 piece drops out; its saved place is kept); share chosen but Screen Recording not allowed (the Screen piece shows its card); the share window closed (as R58.3); a piece dragged to the very edge (clamped).
 - R61.8. Meeting mode: dragging on the Recording preview edits the scene that is on air (or starts) the same way. Queued after R61.1-R61.7.
+- R61.9. A screen fills its box when its shape is close (within 1.2x: 16:10 and 3:2 screens fill, cropping a little top and bottom, centred); otherwise it is shown whole over a blurred copy of itself (R55). Never plain black bars anywhere in the recording.
+- Status (2026-12-14): R61.1-R61.4, R61.7, R61.9 built on branch record-pieces (rules, roles, drawing, coordinator, Recording tile); R61.5, R61.6, R61.8 are the UI and preview work.
 
 ## Phases
 

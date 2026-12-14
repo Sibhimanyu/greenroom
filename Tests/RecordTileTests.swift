@@ -107,4 +107,19 @@ final class RecordTileTests: XCTestCase {
         XCTAssertFalse(RecordTileRules.closesRecordPopout(recordMode: false))
         // the camera pop-out changes its content in place, so it stays open; the old Studio pop-out is the one that goes.
     }
+
+    // Spec: studio-recording R61.4
+    func testResetArrangementShowsOnlyWhenEdited() {
+        XCTAssertEqual(RecordTileRules.resetTitle, "Reset arrangement")
+        XCTAssertTrue(RecordTileRules.showsReset(edited: true))
+        XCTAssertFalse(RecordTileRules.showsReset(edited: false))
+    }
+
+    // Spec: studio-recording R61.2, R49.4
+    func testTwoCamerasCaptionInRecordModeHasNoMeetingWords() {
+        for line in [CameraPictureRules.twoBoxesCaption, RecordTileRules.resetTitle, RecordTileRules.resetHelp] {
+            XCTAssertFalse(line.localizedCaseInsensitiveContains("meeting"), line)
+        }
+        XCTAssertTrue(CameraPictureRules.twoBoxesCaption.contains("Drag them on the preview"))
+    }
 }

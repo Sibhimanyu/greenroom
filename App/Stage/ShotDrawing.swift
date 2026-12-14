@@ -41,6 +41,9 @@ final class ShotDrawing {
         var overlay: OverlayFrame?
     }
 
+    /// R61.5: which single camera a Record piece draws.
+    private enum OneCamera { case first, second }
+
     private let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
     private var cards: [String: CIImage] = [:]
     private var convertedCache: [UInt32: (time: CMTime, image: CIImage)] = [:]
@@ -64,7 +67,7 @@ final class ShotDrawing {
             // R13.2: no picture shows the name card, never black.
             let drawn: CIImage
             if let source = image(of: cell.source, snap) {
-                drawn = Self.fit(source, in: rect)
+                drawn = Self.screenOrFit(source, of: cell.source, in: rect)
             } else {
                 drawn = card(name: name(of: cell.source, snap), size: rect.size)
                     .transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
@@ -89,6 +92,8 @@ final class ShotDrawing {
         case .person(let id): return snap.people[id].flatMap(converted)
         case .share: return snap.share.flatMap(converted)
         case .ownerCamera: return snap.hidesOwnCamera ? nil : cameraPicture(snap)
+        case .camera1: return snap.hidesOwnCamera ? nil : firstCameraPicture(snap)
+        case .camera2: return snap.hidesOwnCamera ? nil : secondCameraPicture(snap)
         case .ownerScreen: return snap.layers?.screen
         }
     }
@@ -112,7 +117,7 @@ final class ShotDrawing {
     /// R60: my camera over something, drawn as a Circle or a Cutout in `rect` (Core Image space), or nil when the shape
     /// is Rounded (the caller draws the standard framed picture) or the picture is not ready for it (a Cutout with no
     /// person mask yet falls back to Rounded for that frame; the last good mask is held for 0.5 s).
-    private func shapedCamera(_ snap: Inputs, in rect: CGRect, scale: CGFloat) -> CIImage? {
+    private func shapedCamera(_ snap: Inputs, in rect: CGRect, scale: CGFloat, only: OneCamera? = nil) -> CIImage? {
         guard snap.cameraShape != .rounded, !snap.hidesOwnCamera else { return nil }
         let firstRaw = snap.layers?.camera.map { CIImage(cvPixelBuffer: $0) }
         let firstLook = snap.layers?.cameraLook ?? firstRaw
@@ -120,7 +125,14 @@ final class ShotDrawing {
         let m1 = firstMaskHold.resolve(snap.layers?.personMask, now: snap.now)
         let m2 = secondMaskHold.resolve(snap.camera2Mask, now: snap.now)
         var pieces: [CameraShapeDrawing.Piece] = []
-        switch CameraPictureRules.pane(arrangement: snap.arrangement, firstHasPicture: firstLook != nil, secondHasPicture: two != nil) {
+        // R61.5: a Record piece is one camera in its own box; the picture's arrangement does not apply.
+        let pane: CameraPictureRules.Pane
+        switch only {
+        case .first: pane = firstLook != nil ? .firstOnly : .noCamera
+        case .second: pane = two != nil ? .secondOnly : .noCamera
+        case nil: pane = CameraPictureRules.pane(arrangement: snap.arrangement, firstHasPicture: firstLook != nil, secondHasPicture: two != nil)
+        }
+        switch pane {
         case .noCamera: return nil
         case .firstOnly: pieces = [.init(look: firstLook!, raw: firstRaw ?? firstLook!, mask: m1)]
         case .both: pieces = [.init(look: firstLook!, raw: firstRaw ?? firstLook!, mask: m1), .init(look: two!, raw: two!, mask: m2)]
@@ -157,6 +169,17 @@ final class ShotDrawing {
         }
     }
 
+    /// R61.1: Camera 1 alone, with its look and its Follow me crop (R59.2), whatever the camera picture's arrangement is.
+    private func firstCameraPicture(_ snap: Inputs) -> CIImage? {
+        let first = snap.layers?.cameraLook ?? snap.layers?.camera.map { CIImage(cvPixelBuffer: $0) }
+        return first.map { FollowMeHub.shared.follow($0, buffer: snap.layers?.camera, slot: .first) }
+    }
+
+    /// R61.1: Camera 2 alone (its Follow me crop applied); nil without a fresh frame (the box then shows its card).
+    private func secondCameraPicture(_ snap: Inputs) -> CIImage? {
+        snap.camera2.map { FollowMeHub.shared.follow(CIImage(cvPixelBuffer: $0), buffer: $0, slot: .second) }
+    }
+
     /// A people frame as a drawable picture. Core Image cannot read planar I420, so it is converted
     /// once per arriving frame (cached by who and when), not once per program tick.
     private func converted(_ frame: PeopleFrame) -> CIImage? {
@@ -173,7 +196,8 @@ final class ShotDrawing {
         switch source {
         case .person(let id): return snap.names[id] ?? "Participant"
         case .share: return "No share"
-        case .ownerCamera: return snap.ownerName
+        case .ownerCamera, .camera1: return snap.ownerName
+        case .camera2: return "Camera 2"
         case .ownerScreen: return "No screen"
         case .stage: return ""
         }
@@ -209,6 +233,15 @@ final class ShotDrawing {
                               transform: nil)); cg.strokePath()
         }) else { return clipped }
         return border.composited(over: clipped)
+    }
+
+    /// R61.9: a screen fills close shapes and sits over its own blur otherwise; anything else keeps the plain fit.
+    private static func screenOrFit(_ image: CIImage, of source: ProgramSource, in rect: CGRect) -> CIImage {
+        guard source == .share || source == .ownerScreen else { return fit(image, in: rect) }
+        switch PictureFitRules.screenWay(source: image.extent.size, box: rect.size) {
+        case .fill: return fill(image, in: rect)
+        default: return fitOverBlur(image, in: rect)
+        }
     }
 
     /// Aspect-fill `image` over `rect`, centred, cropped to it.
@@ -305,7 +338,8 @@ final class ShotDrawing {
         var out = background(resolved.background, snap, canvas: canvas)
         for (index, box) in resolved.boxes.enumerated() where !box.role.isOverlay {
             // R60.4: my camera (a My camera box, or my camera as the sharer's in the corner) over a box behind it.
-            let behind = resolved.boxes[..<index].filter { !$0.role.isOverlay }.map { Self.unit($0.rect) }
+            // R61.5: a Record camera piece is shaped only over the screen (not over the other camera).
+            let behind = resolved.boxes[..<index].filter { box.role.isRecordPiece ? $0.role == .share : !$0.role.isOverlay }.map { Self.unit($0.rect) }
             let boxUnit = Self.unit(box.rect)
             let overSomething = CameraShapeRules.isOver(boxUnit, behind: behind)
             let cells: [(source: ProgramSource, rect: CGRect)] = box.role == .everyoneGrid
@@ -319,10 +353,17 @@ final class ShotDrawing {
                     out = shaped.composited(over: out)
                     continue
                 }
+                if overSomething, box.role.isRecordPiece, cell.source == .camera1 || cell.source == .camera2,
+                   let shaped = shapedCamera(snap, in: rect, scale: scale, only: cell.source == .camera1 ? .first : .second) {
+                    out = shaped.composited(over: out)
+                    continue
+                }
                 var drawn: CIImage
                 if let source = image(of: cell.source, snap) {
                     // R55: a picture of another shape (an upright phone in a wide box) is shown whole, never cut off.
-                    switch PictureFitRules.way(source: source.extent.size, box: rect.size, wantsFill: box.fit == .fill) {
+                    let isScreen = cell.source == .share || cell.source == .ownerScreen
+                    switch isScreen ? PictureFitRules.screenWay(source: source.extent.size, box: rect.size)   // R61.9
+                                    : PictureFitRules.way(source: source.extent.size, box: rect.size, wantsFill: box.fit == .fill) {
                     case .fill: drawn = Self.fill(source, in: rect)
                     case .fit: drawn = Self.fit(source, in: rect)
                     case .fitOverBlur: drawn = Self.fitOverBlur(source, in: rect)

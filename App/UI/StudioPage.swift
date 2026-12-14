@@ -282,7 +282,7 @@ struct SceneSchematic: View {
 
     private static func tone(_ role: ShotRole) -> Tone {
         switch role {
-        case .myCamera: return .mine
+        case .myCamera, .mainCamera, .secondCamera: return .mine
         case .activeSpeaker, .secondSpeaker, .sharer, .everyoneGrid: return .meeting
         case .myScreen, .share, .chat, .reactions: return .window
         }
@@ -290,7 +290,7 @@ struct SceneSchematic: View {
 
     static func symbol(_ role: ShotRole) -> String {
         switch role {
-        case .myCamera: return "video.fill"
+        case .myCamera, .mainCamera, .secondCamera: return "video.fill"
         case .activeSpeaker: return "person.wave.2.fill"
         case .secondSpeaker, .sharer: return "person.fill"
         case .everyoneGrid: return "square.grid.3x2.fill"
@@ -377,7 +377,7 @@ struct SampleRoleArt: View {
 
     var body: some View {
         switch role {
-        case .myCamera:
+        case .myCamera, .mainCamera, .secondCamera:
             // A camera role carries a small camera glyph, so it reads apart from a person on the people shots.
             person(variant: 0).overlay(alignment: .topLeading) { cameraGlyph }
         case .activeSpeaker, .secondSpeaker, .sharer:

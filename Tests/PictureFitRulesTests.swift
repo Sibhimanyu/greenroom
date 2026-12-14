@@ -24,4 +24,15 @@ final class PictureFitRulesTests: XCTestCase {
     func testEmptySizesNeverCrash() {
         XCTAssertEqual(PictureFitRules.way(source: .zero, box: CGSize(width: 10, height: 10), wantsFill: true), .fill)
     }
+
+    // Spec: studio-recording R61.9
+    func testScreensFillWhenCloseInShapeElseShowWholeOverBlur() {
+        let box = CGSize(width: 1920, height: 1080)
+        XCTAssertEqual(PictureFitRules.screenFillTolerance, 1.2)
+        XCTAssertEqual(PictureFitRules.screenWay(source: CGSize(width: 16, height: 9), box: box), .fill)
+        XCTAssertEqual(PictureFitRules.screenWay(source: CGSize(width: 16, height: 10), box: box), .fill)
+        XCTAssertEqual(PictureFitRules.screenWay(source: CGSize(width: 3, height: 2), box: box), .fill)
+        XCTAssertEqual(PictureFitRules.screenWay(source: CGSize(width: 4, height: 3), box: box), .fitOverBlur)
+        XCTAssertEqual(PictureFitRules.screenWay(source: CGSize(width: 21, height: 9), box: box), .fitOverBlur)
+    }
 }

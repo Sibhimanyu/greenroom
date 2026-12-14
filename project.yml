@@ -277,6 +277,7 @@ targets:
       - path: App/Stage/FollowMeRules.swift
       - path: App/Stage/ShotEditorRules.swift
       - path: App/Stage/ShotStandard.swift
+      - path: App/Stage/RecordArrangementRules.swift
       - path: App/Stage/PictureFitRules.swift
       - path: App/Stage/ChannelRules.swift
       - path: App/StateAuditRules.swift

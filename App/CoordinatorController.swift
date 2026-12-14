@@ -2503,7 +2503,7 @@ final class CoordinatorController: ObservableObject {
     /// Drawing needs a picture to draw on: a session or the Record view is up
     /// and something is shared (a screen, or the whiteboard).
     var canDraw: Bool {
-        stage != nil && phase.isCameraBusy && !shareTarget.sharesNothing
+        ShareStopRules.canDraw(pictureUp: stage != nil && phase.isCameraBusy, sharing: sharesWithMeeting)
     }
 
     private func wireDrawing() {

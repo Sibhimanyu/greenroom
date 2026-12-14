@@ -15,6 +15,9 @@ enum ShareStopRules {
     /// follow the target). Only a display shared through Zoom's own sharing with nothing chosen in Greenroom stops
     /// the SDK's way.
     static func stopsGreenroomShare(sharesNothing: Bool) -> Bool { !sharesNothing }
+
+    /// R90.7: Draw is for a picture that is up while the share is real (not chosen but ended by Zoom).
+    static func canDraw(pictureUp: Bool, sharing: Bool) -> Bool { pictureUp && sharing }
 }
 
 /// R30.8: the screen the program uses goes away, so the recording must not sit on a name card.

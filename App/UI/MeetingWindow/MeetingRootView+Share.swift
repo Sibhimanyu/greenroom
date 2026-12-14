@@ -166,7 +166,8 @@ extension MeetingRootView {
     }
 
     func stopOwnShare() {
-        Self.perform("Stopped sharing") { $0.stopShare() }
+        CoordinatorController.shared?.stopOwnShare()   // R90: the one stop, the same as the toolbar's
+        ParticipantGridWindowController.refreshNow()
     }
 
     /// The chip over the stage or gallery, and your own share's card.

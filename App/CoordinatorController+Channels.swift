@@ -155,6 +155,30 @@ extension CoordinatorController {
         if client.shareChannelActive { shareChannelState = .running }
     }
 
+    /// R90.7: the owner's share as everyone gets it: chosen, and not refused or ended by Zoom.
+    var sharesWithMeeting: Bool {
+        ChannelRules.sharesWithMeeting(targetSharesNothing: shareTarget.sharesNothing, shareChannel: shareChannelState)
+    }
+
+    /// R90.7: "Share again" after Zoom ended the share: the chosen target stands, the channel is asked again.
+    func shareAgainAfterZoomEnded() {
+        shareChannelState = .idle
+        applyMeetingFeed()
+    }
+
+    /// R90: the one entry for "stop my share" from any Greenroom control (toolbar, pill, Meeting window card, bar). While the
+    /// person shares through Greenroom it is share off, and the channel stop that follows is recorded as the owner's
+    /// (`OwnShareStopLedger`), so no warning; only a display shared through Zoom's own sharing stops the SDK's way,
+    /// through the same recording door.
+    func stopOwnShare() {
+        if ShareStopRules.stopsGreenroomShare(sharesNothing: shareTarget.sharesNothing) {
+            shareTarget = SharePopoutRules.settingShared(false, in: shareTarget)
+            log("Stopped sharing")
+        } else {
+            log(zoomChatClient.stopShare() ? "Stopped sharing" : "Zoom refused that \u{2014} nothing changed. (Stopped sharing)")
+        }
+    }
+
     /// R29.7: Zoom said no, or the share ended. Nothing is shared with the meeting (the camera carries on, the
     /// recording still has the screen) and one plain sentence says why.
     func shareChannelRefused(_ key: String) {

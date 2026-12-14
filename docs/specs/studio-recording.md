@@ -1948,3 +1948,13 @@ Before: two saved values (`startingShot`, which travelled in the settings file, 
 - R72.4. **Migration.** With no `startingSceneID` saved, `StartingScene.load` derives it from the old keys exactly as `startsHereID` did: the saved look while the library has it, else the legacy shot's built-in, else Me. Loading never writes; the key is saved the first time the owner changes it.
 - R72.5. Deleted: `StartingLookRules`, `LookGalleryRules.startsHereID`, `StudioSwitchRules.selectedID`. `StartingShot` stays for the four quick tiles, the legacy-shot mapping and the migration.
 - Status: built; tests `StartingSceneTests` (resolve/fallback, migration in every combination, old-file import, Home's custom pick named and honoured), `ProgramDirectorTests`, `MeetingArrangeRulesTests`, catalog golden updated. Not tried live: Home's pop-out with a custom scene, an old settings file imported through the real Import menu.
+
+### R79. The Meeting tab shows separate things, not one picture (owner, 2026-12-14)
+
+Owner (screenshot of Home's LIVE PREVIEW, Meeting tab): "this view is misleading: makes the user feel like they are going to be viewed like this". Screen small on the left and camera small on the right on one Ink canvas read as one composed video. Revises R57.3.
+
+- R79.1. **Sharing as a Zoom share:** the screen fills the main area in its own shape (`PreviewModeRules.Inputs.screenAspect`, from the share's picture), captioned "Your screen share" under it; your video is a small 16:9 tile in its own panel (a strip, like Zoom's speaker strip) at the right, captioned "Your video". Nothing overlaps; the share is outside the strip.
+- R79.2. **No share:** your video alone as a 16:9 participant tile (fit over blur per `PictureLook`), captioned "Your video".
+- R79.3. **In my video (R69):** unchanged: the Meeting tab is replaced by the Recording tab's one picture with the label "Everyone and the recording see this", the only case where one composed picture is true.
+- R79.4. VoiceOver summary: "Everyone sees your screen as a share and, separately, your camera as your video."
+- Status: built; tests `PreviewModeRulesTests` (captions, strip, no overlap, own shape, camera off). Not seen live or rendered (no renders this round).

@@ -70,7 +70,8 @@ extension HomeView {
         PreviewModeRules.Inputs(
             camera: previewCamera, sharing: !coordinator.shareTarget.sharesNothing,
             screenReady: coordinator.shareTarget.kind == .whiteboard || screenAllowed,
-            session: coordinator.sessionMode)
+            session: coordinator.sessionMode,
+            screenAspect: modeFeeds.screen.map { $0.size.height > 0 ? $0.size.width / $0.size.height : 16.0 / 9.0 } ?? 16.0 / 9.0)
     }
 
     /// R36.3: Record mode previews the Recording only.

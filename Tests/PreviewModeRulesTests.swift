@@ -12,7 +12,7 @@ final class PreviewModeRulesTests: XCTestCase {
         let b = PreviewModeRules.meeting(inputs())
         XCTAssertEqual(b.tiles.map(\.role), [.camera])
         XCTAssertEqual(b.tiles[0].face, .picture)
-        XCTAssertEqual(b.tiles[0].rect, CGRect(x: 0, y: 0, width: 1, height: 1))
+        XCTAssertEqual(b.tiles[0].rect.width, b.tiles[0].rect.height, accuracy: 1e-9) // a 16:9 tile on the 16:9 board
         XCTAssertTrue(b.needsCameraFeed)
     }
 
@@ -85,9 +85,53 @@ final class PreviewModeRulesTests: XCTestCase {
     }
 
     func testSummary() {
-        XCTAssertEqual(PreviewModeRules.summary(.meeting, inputs()), "The meeting gets your camera.")
+        XCTAssertEqual(PreviewModeRules.summary(.meeting, inputs()), "Everyone sees your camera as your video.")
         XCTAssertEqual(PreviewModeRules.summary(.meeting, inputs(camera: .videoOff, sharing: true)),
-                       "The meeting gets no video and, separately, your screen.")
+                       "Everyone sees your screen as a share and, separately, no video from you.")
         XCTAssertEqual(PreviewModeRules.summary(.recording, inputs(), startingSceneName: "Everyone"), "The recording starts on Everyone.")
+    }
+
+    // Spec: studio-recording R79: the Meeting tab shows separate things, not one composed picture.
+    func testNoShareIsYourVideoAloneCaptioned() {
+        let b = PreviewModeRules.meeting(inputs())
+        XCTAssertEqual(b.tiles.count, 1)
+        XCTAssertEqual(b.tiles[0].caption, "Your video")
+        XCTAssertNil(b.strip)
+        let c = b.tiles[0].captionRect!
+        XCTAssertFalse(c.intersects(b.tiles[0].rect))
+        XCTAssertTrue(CGRect(x: 0, y: 0, width: 1, height: 1).contains(c))
+    }
+
+    func testShareAndVideoAreSeparateAndCaptioned() {
+        let b = PreviewModeRules.meeting(inputs(sharing: true))
+        let screen = b.tiles[0], camera = b.tiles[1], strip = b.strip!
+        XCTAssertEqual(screen.caption, "Your screen share")
+        XCTAssertEqual(camera.caption, "Your video")
+        // The video tile and its caption sit inside the strip; the share and its caption sit wholly outside it.
+        XCTAssertTrue(strip.contains(camera.rect)); XCTAssertTrue(strip.contains(camera.captionRect!))
+        XCTAssertFalse(strip.intersects(screen.rect)); XCTAssertFalse(strip.intersects(screen.captionRect!))
+        // No tile or caption overlaps another, and all stay on the board.
+        let all = [screen.rect, screen.captionRect!, camera.rect, camera.captionRect!]
+        for (n, r) in all.enumerated() {
+            XCTAssertTrue(CGRect(x: 0, y: 0, width: 1, height: 1).contains(r))
+            for m in all.indices where m > n { XCTAssertFalse(r.intersects(all[m]), "\(n) overlaps \(m)") }
+        }
+        // The video tile is a 16:9 participant tile; the share is the bigger thing.
+        XCTAssertEqual(camera.rect.width, camera.rect.height, accuracy: 1e-9)
+        XCTAssertGreaterThan(screen.rect.width, camera.rect.width * 2)
+    }
+
+    func testShareIsDrawnInItsOwnShape() {
+        for aspect in [CGFloat(16.0 / 10.0), 4.0 / 3.0, 21.0 / 9.0, 0.75] {
+            let r = PreviewModeRules.meeting(.init(camera: .live, sharing: true, screenReady: true, screenAspect: aspect)).tiles[0].rect
+            XCTAssertEqual((r.width * 16) / (r.height * 9), aspect, accuracy: 1e-6)
+            XCTAssertTrue(r.maxX <= 0.785)
+        }
+    }
+
+    func testShareWithCameraOffStillCaptionsBoth() {
+        let b = PreviewModeRules.meeting(inputs(camera: .videoOff, sharing: true))
+        XCTAssertEqual(b.tiles.map(\.caption), ["Your screen share", "Your video"])
+        XCTAssertEqual(b.tiles[1].face, .card("Video off", nil))
     }
 }

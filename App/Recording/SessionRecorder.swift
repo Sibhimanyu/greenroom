@@ -949,6 +949,25 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         }
     }
 
+    /// Computer sound someone shares with their screen (meeting-audio R10): interleaved stereo
+    /// Float32 at 48 kHz, first frame stamped on the host clock. Any queue; hops to the writer
+    /// queue. Into the mix with `recordsMeetingAudio`, and into its own file with `recordsVoices`;
+    /// the coordinator only hands blocks over while the permission lets the feeds run.
+    /// Paused blocks are dropped (the mix by the recording clock downstream, the file here).
+    func appendSharedSound(userID: UInt32, _ samples: [Float], at time: Double) {
+        let mix = recordsMeetingAudio, track = recordsVoices
+        guard mix || track else { return }
+        lock.lock(); let active = recordingActive; let buffering = bufferActive; lock.unlock()
+        guard active || (mix && buffering) else { return }
+        queue.async { [weak self] in
+            guard let self else { return }
+            if mix { self.mixer?.add(samples, at: time, from: .share) }
+            if track, active, let voices = self.voices, let moved = self.recordingClock.offset(at: time) {
+                voices.add(.sharedSound(userID), stereo: samples, at: time - moved)
+            }
+        }
+    }
+
     /// The meeting's audio feed is not running: no separate voices for this take
     /// (docs/specs/recording-voices-and-chat.md R2.1). Whatever was started is deleted.
     func dropVoices() {

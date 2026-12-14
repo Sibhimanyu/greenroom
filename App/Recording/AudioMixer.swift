@@ -30,7 +30,7 @@ import CoreMedia
 import Foundation
 
 final class AudioMixer {
-    enum Source { case microphone, system, meeting }
+    enum Source { case microphone, system, meeting, share }
 
     /// One run of mixed audio: interleaved stereo Float32 at 48 kHz.
     struct Chunk: Equatable {
@@ -62,24 +62,26 @@ final class AudioMixer {
     private var mic = Lane()
     private var system = Lane()
     private var meeting = Lane()
+    /// Computer sound a participant shares with their screen (meeting-audio R10.4).
+    private var share = Lane()
 
     init() {}
 
     /// Drop everything; the next buffer starts a fresh grid.
     func reset() {
-        origin = nil; out = 0; mic = Lane(); system = Lane(); meeting = Lane()
+        origin = nil; out = 0; mic = Lane(); system = Lane(); meeting = Lane(); share = Lane()
     }
 
     private subscript(source: Source) -> Lane {
         get {
-            switch source { case .microphone: return mic; case .system: return system; case .meeting: return meeting }
+            switch source { case .microphone: return mic; case .system: return system; case .meeting: return meeting; case .share: return share }
         }
         set {
-            switch source { case .microphone: mic = newValue; case .system: system = newValue; case .meeting: meeting = newValue }
+            switch source { case .microphone: mic = newValue; case .system: system = newValue; case .meeting: meeting = newValue; case .share: share = newValue }
         }
     }
 
-    private var latestEnd: Int64 { max(mic.end, system.end, meeting.end) }
+    private var latestEnd: Int64 { max(mic.end, system.end, meeting.end, share.end) }
 
     /// Adds interleaved stereo samples whose first frame is stamped `time` (host seconds).
     func add(_ samples: [Float], at time: Double, from source: Source) {
@@ -124,6 +126,7 @@ final class AudioMixer {
             Self.mix(&mic, into: &mixed, at: out)
             Self.mix(&system, into: &mixed, at: out)
             Self.mix(&meeting, into: &mixed, at: out)
+            Self.mix(&share, into: &mixed, at: out)
             for i in mixed.indices { mixed[i] = min(max(mixed[i], -1), 1) }
             let chunk = Chunk(start: origin + Double(out) / Self.sampleRate, samples: mixed)
             out += hop

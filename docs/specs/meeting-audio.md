@@ -82,6 +82,20 @@ A recording made during a meeting has the Stage picture and the microphone. Othe
 - R9.1. `MeetingAudioProbe`, `OwnAudioProbe`, their hooks, `AudioLevelMath` and its test are removed.
 - R9.2. `isAudioRawDataStereo = true` and `audioRawdataSamplingRate = 48K` are set on both the join and the start params in every build (both exist on both param types in the SDK header).
 
+### R10. Shared sound (computer audio a participant shares with their screen)
+
+Why: Zoom's header says nothing about the mixed stream carrying share audio (`onMixedAudioRawDataReceived`: "the mixed audio raw data"; `onShareAudioRawDataReceived:userID:`: "the share audio raw data", a separate callback). Zoom's own raw-data docs list them as two streams. We believe the mixed stream does NOT include shared sound, so today it is dropped. Not confirmed by a live test (R10.9), so the feed logs one line the first time share audio arrives.
+
+- R10.1. `onShareAudioRawDataReceived(_:userID:)` is handled by `ZoomMeetingAudioFeed`. The old form without a user id (deprecated in the header) is ignored: without a sharer there is no name and no way to skip the owner.
+- R10.2. The owner's own share is skipped: a block whose user id is the local user's is dropped (`SharedSoundRules.accepts`). The owner's own computer sound is a separate, undecided question (shelved.md). With no local id known the block is accepted.
+- R10.3. A block is converted exactly like the mixed stream (`MeetingAudioPCM.floats`: 16-bit to stereo Float32 at 48 kHz, same rejections; a bad block is skipped, not reported as a refusal) and stamped on the host clock by a `MeetingAudioClock` of its own, one per sharer (`SharedSoundClocks`). The share clocks never touch the mixed stream's clock. Each feed start resets them.
+- R10.4. In the mix: the block goes to the take's `AudioMixer` on a fourth lane, `.share`, at full level, clipped with the rest, so the flat MP4 has it. It is wanted only when the meeting's audio is wanted (the same `includeMeetingAudio` rule, R2.1) AND the participant-recording permission lets the feeds run (studio-recording R16: `RecordPermission.feedsMayRun`). `SharedSoundRules.wantsMix` is that rule. The coordinator hands the feed its share closure only where it hands the meeting audio's (`launchMeetingAudio`) and takes it away where it halts the feed (`haltMeetingAudio`), so permission, refusal and revoke act on shared sound exactly as on the meeting's audio.
+- R10.5. As a layer (studio-recording R64): when separate voices are wanted (`recordsVoices`, recording-voices-and-chat R2.1), the block is also written to its own AAC file beside the take, in the take's voices folder, by `TakeVoices`, the same way a person's voice is: one file per sharer, mono 48 kHz, on the take's clock, paused time dropped, silence before and after, deleted when it was silent. `SharedSoundRules.wantsTrack` is the rule (voices wanted AND permission allows).
+- R10.6. Names. The file is `Shared sound - <name>.m4a` (`SharedSoundRules.fileLabel`; "Shared sound.m4a" when the name is unknown; a repeat gets " (2)" like voices). The `voices.json` entry's name, and so the session page's voice list (`SessionVoicesPanel`), reads `Shared sound: <name>` (`SharedSoundRules.title`). A crash-recovered file named `Shared sound - Priya` gets the same title (`CrashRecoveryRules.name(fromStem:)`). A sharer's shared sound is a different track from their voice: one person can have both.
+- R10.7. When it starts and ends: a sharer's track exists from the first block that arrives; its silence before that, between their shares and after the last one (a stopped share, or the sharer leaving, is just no more blocks) is filled by `VoiceTrack` and the pad timer, up to the take's end. Its start and heard time are in `voices.json` (`firstHeardMs`, `secondsHeard`).
+- R10.8. Trivial states. Share starts or stops mid-take: the lane and the track just get blocks or none; a stall longer than 100 ms restarts from the stamp (R5.2). Two people share one after another: two tracks, one mix lane (the blocks do not overlap; two shares at once would keep the first's and trim the second's overlap in the mix, but each keeps its own track). Pause: the recorder drops the paused blocks with `PauseClock`, for the mix and the track alike (R7). Share audio with nobody recording: the feed only runs during a take, and the recorder ignores blocks when no take is active. The sharer leaves: nothing special, no more blocks. The owner shares: skipped (R10.2). Meeting audio off, or no permission: no share sound, no track. Separate voices off: in the mix only.
+- R10.9. Status: built, not tried live. A live meeting must confirm: share audio does arrive on `onShareAudioRawDataReceived:userID:` (look for "Shared sound: first block from ..." in the log); it is in the flat MP4 and not doubled (if the mixed stream turns out to carry it too, drop the `.share` lane from the mix and keep the track); the track is named after the sharer and lines up under the video.
+
 ## Phases
 
 | Phase | Delivers | Status | Commit |
@@ -90,6 +104,7 @@ A recording made during a meeting has the Stage picture and the microphone. Othe
 | P2 | Pure rules, PCM conversion, clock, mixer third lane, with tests (R4, R5, R6, R8.3, R2.1) | built | pure commit |
 | P3 | Feed, recorder, coordinator, setting, toggles (R1, R2, R3, R7, R8) | built, needs a live meeting | feature commit |
 | P4 | Probes removed, codemaps (R9) | built | cleanup commit |
+| P5 | Shared sound (R10): pure rules + tests, feed, mixer lane, take track, session list | built, not tried live | feat(audio) commit |
 
 ## What only a live meeting can confirm
 

@@ -3556,6 +3556,8 @@ final class CoordinatorController: ObservableObject {
         feed.onVoiceSamples = recorder.recordsVoices
             ? { [weak recorder] id, samples, time in recorder?.appendVoice(userID: id, samples, at: time) }
             : nil
+        // Shared sound (meeting-audio R10): handed on only here, where permission has allowed the feeds.
+        feed.onShareSamples = { [weak recorder] id, samples, time in recorder?.appendSharedSound(userID: id, samples, at: time) }
         feed.onUnusable = { [weak self] refusal in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.reportMeetingAudioRefusal(refusal) } }
         }
@@ -3575,6 +3577,7 @@ final class CoordinatorController: ObservableObject {
     /// The feed off, whatever the reason; the take carries on.
     func haltMeetingAudio() {
         zoomChatClient.audioFeed.onVoiceSamples = nil
+        zoomChatClient.audioFeed.onShareSamples = nil
         zoomChatClient.audioFeed.stop()
     }
 
@@ -3601,6 +3604,7 @@ final class CoordinatorController: ObservableObject {
         guard !meetingAudioRefusalShown else { return }
         meetingAudioRefusalShown = true
         zoomChatClient.audioFeed.onVoiceSamples = nil
+        zoomChatClient.audioFeed.onShareSamples = nil
         zoomChatClient.audioFeed.stop()
         // Separate voices only run with the feed (R2.1): without it, none of them.
         recorder?.dropVoices()

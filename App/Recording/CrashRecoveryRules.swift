@@ -194,6 +194,7 @@ enum VoiceRecovery {
 
     /// "Priya (2)" is Priya; "Sam (you)" is Sam.
     static func name(fromStem stem: String) -> String {
+        if let shared = SharedSoundRules.title(fromStem: stem) { return shared }
         var s = stem
         if s.hasSuffix(" (you)") { s.removeLast(" (you)".count); return s }
         if s.hasSuffix(")"), let open = s.range(of: " (", options: .backwards),

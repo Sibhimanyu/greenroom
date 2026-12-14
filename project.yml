@@ -427,6 +427,7 @@ targets:
       - path: App/Zoom/MeetingEndWords.swift
       - path: App/RecordStartFlow.swift
       - path: App/SessionPhase.swift
+      - path: App/Recording/SessionRunRules.swift
       - path: App/Meeting/MeetingSurface.swift
       - path: App/UI/MeetingToolbarLayout.swift
       - path: App/UI/MeetingWindow/MeetingWindowLayout.swift

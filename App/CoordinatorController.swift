@@ -2660,10 +2660,12 @@ final class CoordinatorController: ObservableObject {
     /// teardown is the same, but the failure card (and the loop that draws it)
     /// is left on screen for the person to read, with Try again and Close.
     func stop(failure: String? = nil) {
-        guard !isStopping else { return }
-        if failure == nil, phase.isRecordMode {
+        switch SessionRunRules.stopRoute(alreadyStopping: isStopping, failed: failure != nil, recordMode: phase.isRecordMode) {
+        case .ignore: return
+        case .recordSession:
             stopRecordingSession()
             return
+        case .meeting: break
         }
         apply(.stopRequested)
         // A start that never went live: the bar goes (fading) and Home comes back
@@ -3363,24 +3365,31 @@ final class CoordinatorController: ObservableObject {
 
     /// `withCountdown: false` is for the meeting's own auto-record, which nobody pressed.
     func toggleRecording(withCountdown: Bool = true) {
-        // The shortcut that starts a recording also cancels its countdown.
-        if recordingCountdown != nil { cancelRecordingCountdown(); return }
-        // A press while the last file is still closing must never start a
-        // second recording (it once did, and wrote one outside any session).
-        guard !isSavingRecording, !isStopping else {
+        switch SessionRunRules.recordPress(countdownRunning: recordingCountdown != nil, saving: isSavingRecording,
+                                           stopping: isStopping, anythingOnScreen: phase.hasSessionOrTakeOnScreen,
+                                           recordMode: recordOnlyActive, rolling: isRecording) {
+        case .cancelCountdown:
+            // The shortcut that starts a recording also cancels its countdown.
+            cancelRecordingCountdown()
+            return
+        case .refuseStillSaving:
+            // A press while the last file is still closing must never start a
+            // second recording (it once did, and wrote one outside any session).
             log("Recording is still saving \u{2014} wait a moment.")
             return
-        }
-        // Nothing live and nothing starting: the shortcut records, through the
-        // same one flow as Home's Start Recording.
-        if !phase.hasSessionOrTakeOnScreen {
+        case .startRecordSession:
+            // Nothing live and nothing starting: the shortcut records, through the
+            // same one flow as Home's Start Recording.
             startRecordingFlow()
             return
-        }
-        // A Record-mode take: stopping it also puts the picture away.
-        if recordOnlyActive {
-            if isRecording { confirmStopTake() }
+        case .confirmStopTake:
+            // A Record-mode take: stopping it also puts the picture away.
+            confirmStopTake()
             return
+        case .nothing:
+            return
+        case .stopMeetingTake, .beginMeetingTake:
+            break
         }
         Task {
             do {

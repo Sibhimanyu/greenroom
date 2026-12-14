@@ -192,13 +192,6 @@ struct LookCard: Identifiable, Equatable {
 }
 
 enum LookGalleryRules {
-    /// R38.3: "Starts here" is on exactly one look: the saved starting look while it exists, else the legacy starting shot
-    /// (My stage by default). So deleting the look that starts the recording falls back, never to none.
-    static func startsHereID(savedID: String, startingShot: StartingShot, library: ShotLibrary) -> String {
-        if !savedID.isEmpty, library.design(savedID) != nil { return savedID }
-        return StartingLookRules.builtInID(startingShot)
-    }
-
     /// R38.3: the roles that need other people in a meeting.
     private static let peopleRoles: Set<ShotRole> = [.activeSpeaker, .secondSpeaker, .everyoneGrid]
 
@@ -248,42 +241,6 @@ enum LookGalleryRules {
 
     /// R41.3: under the strip.
     static let hint = "Click a scene to make it the one a recording starts on. The number keys switch scenes in the Recording panel."
-}
-
-// MARK: The starting look
-
-enum StartingLookRules {
-    /// The built-in design a legacy starting shot stands for.
-    static func builtInID(_ shot: StartingShot) -> String {
-        switch shot {
-        case .myStage: return ShotBuiltIns.myStageID
-        case .activeSpeaker: return ShotBuiltIns.activeSpeakerID
-        case .shareAndCamera: return ShotBuiltIns.shareCameraID
-        case .everyone: return ShotBuiltIns.everyoneID
-        }
-    }
-
-    /// The legacy starting shot an unedited built-in look maps to; nil for anything else (a custom look, an edited
-    /// built-in, or one that has no starting shot such as Side by side).
-    static func startingShot(forBuiltIn id: String, library: ShotLibrary) -> StartingShot? {
-        guard !library.isEdited(id) else { return nil }
-        return StartingShot.allCases.first { builtInID($0) == id }
-    }
-
-    /// What "Start recordings here" saves: the legacy starting shot for an unedited built-in that has one (and an empty
-    /// look id), else the look's id (the starting shot is left as it was).
-    struct Choice: Equatable {
-        var startingShot: StartingShot?
-        var lookID: String
-    }
-
-    static func choice(for id: String, library: ShotLibrary) -> Choice {
-        if let shot = startingShot(forBuiltIn: id, library: library) { return Choice(startingShot: shot, lookID: "") }
-        return Choice(startingShot: nil, lookID: id)
-    }
-
-    /// Words for a look that is not available as the starting look (Record mode, nobody else): none; it simply falls back.
-    static let caption = "The scene a recording starts on."
 }
 
 // MARK: R41: Settings > Studio works like Workspaces
@@ -350,12 +307,7 @@ enum StudioSwitchRules {
         return .myStage
     }
 
-    /// R41.7: which scene the strip shows as selected: the one a recording starts on.
-    static func selectedID(savedID: String, startingShot: StartingShot, library: ShotLibrary) -> String {
-        LookGalleryRules.startsHereID(savedID: savedID, startingShot: startingShot, library: library)
-    }
-
-    /// R41.7: the starting scene after the scene `id` was deleted: the saved id falls back through `StartingLookRules`.
+    /// R41.7: the starting scene after the scene `id` was deleted: the saved id falls back through `StartingScene.resolve`.
     /// A deep link (the panel's "Edit scenes") selects this card; an unknown id is My stage.
     static func requestedID(_ id: String, library: ShotLibrary) -> String { library.design(id) != nil ? id : ShotBuiltIns.myStageID }
 }

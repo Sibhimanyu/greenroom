@@ -82,6 +82,8 @@ extension CoordinatorController {
         loadSecretsIfNeeded() // so fields the file omits keep their current values
         // Every saved setting the coordinator holds: assigned through its property, so each real didSet runs.
         for bound in Self.boundSettings { bound.importFile(transfer, self) }
+        // R72: an older file carries only the legacy startingShot; it stands for that built-in scene.
+        if let id = StartingScene.imported(sceneID: transfer.startingSceneID, legacyShot: transfer.startingShot) { startingSceneID = id }
         if let value = transfer.sdkClientSecret { sdkClientSecret = value }
         if let value = transfer.s2sClientSecret { s2sClientSecret = value }
         // The OAuth client travels (a colleague shares the same Google Cloud

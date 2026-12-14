@@ -20,12 +20,12 @@ final class ProgramDirectorTests: XCTestCase {
 
     /// A director with a program up, in `mode`, with the given library.
     private func started(_ mode: SessionMode = .meeting, library: ShotLibrary = ShotLibrary(), scenes: Bool = true,
-                         lookID: String = "", startingShot: StartingShot = .myStage, meetingLive: Bool = false)
+                         scene: String = ShotBuiltIns.myStageID, meetingLive: Bool = false)
         -> (director: ProgramDirector, first: ProgramDirector.Decision?) {
         var d = ProgramDirector()
         _ = d.handle(.modeChanged(mode))
         _ = d.handle(.scenesSwitched(scenes))
-        _ = d.handle(.startingLookChanged(lookID: lookID, startingShot: startingShot))
+        _ = d.handle(.startingSceneChanged(scene))
         _ = d.handle(.libraryChanged(library))
         let first = d.handle(.programStarted)
         if meetingLive { _ = d.handle(.sessionChanged(meetingLive: true)) }
@@ -42,17 +42,17 @@ final class ProgramDirectorTests: XCTestCase {
     func testTheProgramStartsOnTheStartingLook() {
         let lib = ShotLibrary(saved: [custom("custom-a", [.myCamera, .activeSpeaker])])
         let a = lib.design("custom-a")!   // R48: normalized on the way in
-        XCTAssertEqual(started(library: lib, lookID: "custom-a").first?.shot, .design(a))
-        XCTAssertEqual(started(library: lib, startingShot: .everyone).first?.shot, .everyone)
-        XCTAssertEqual(started(library: lib, lookID: "custom-gone").first?.shot, .myStage, "a deleted starting look falls back")
+        XCTAssertEqual(started(library: lib, scene: "custom-a").first?.shot, .design(a))
+        XCTAssertEqual(started(library: lib, scene: ShotBuiltIns.everyoneID).first?.shot, .everyone)
+        XCTAssertEqual(started(library: lib, scene: "custom-gone").first?.shot, .myStage, "a deleted starting look falls back")
         XCTAssertEqual(started(library: lib).first?.transition, .cut, "the first is a hard cut (R62.3)")
     }
 
     // Spec: studio-recording R38.3, R65.3
     func testARecordTakeStartsOnTheArrangementWhateverTheLookIs() {
         let lib = ShotLibrary(saved: [custom("custom-p", [.activeSpeaker]), custom("custom-c", [.myCamera])])
-        for look in ["custom-p", "custom-c", ""] {
-            let s = started(.record, library: lib, lookID: look, startingShot: .activeSpeaker)
+        for look in ["custom-p", "custom-c", ShotBuiltIns.activeSpeakerID] {
+            let s = started(.record, library: lib, scene: look)
             XCTAssertEqual(s.first?.shot, recordShot(s.director), look)
         }
     }
@@ -61,9 +61,9 @@ final class ProgramDirectorTests: XCTestCase {
     func testTheStartingLookFollowsTheSettingBeforeAMeetingButNotDuringOne() {
         let lib = ShotLibrary(saved: [custom("custom-a", [.myCamera])])
         var before = started(library: lib).director
-        XCTAssertEqual(before.handle(.startingLookChanged(lookID: "custom-a", startingShot: .myStage))?.shot, .design(lib.design("custom-a")!))
+        XCTAssertEqual(before.handle(.startingSceneChanged("custom-a"))?.shot, .design(lib.design("custom-a")!))
         var live = started(library: lib, meetingLive: true).director
-        XCTAssertNil(live.handle(.startingLookChanged(lookID: "custom-a", startingShot: .myStage)), "it only changes the next meeting")
+        XCTAssertNil(live.handle(.startingSceneChanged("custom-a")), "it only changes the next meeting")
     }
 
     // MARK: Scenes (R41.2, R60.8)
@@ -93,7 +93,7 @@ final class ProgramDirectorTests: XCTestCase {
     // Spec: studio-recording R41.5
     func testTheSceneOnAirFollowsItsSavedVersionOrCutsToMyStage() {
         let a = custom("custom-a", [.myCamera])
-        var d = started(library: ShotLibrary(saved: [a]), lookID: "custom-a").director
+        var d = started(library: ShotLibrary(saved: [a]), scene: "custom-a").director
         var edited = a; edited.name = "Edited"
         let saved = ShotLibrary(saved: [edited])
         let decision = d.handle(.libraryChanged(saved))

@@ -80,12 +80,9 @@ final class StudioPageRulesTests: XCTestCase {
         ShotDesign(id: id, name: id, boxes: roles.map { ShotBox(role: $0, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 0.5)) })
     }
 
-    // Spec: studio-recording R38.3
+    // Spec: studio-recording R38.3, R72
     func testStartsHereIsExactlyOneAndFallsBackWhenItsLookIsDeleted() {
         let lib = ShotLibrary(saved: [custom("custom-a", [.myCamera])])
-        XCTAssertEqual(LookGalleryRules.startsHereID(savedID: "custom-a", startingShot: .myStage, library: lib), "custom-a")
-        XCTAssertEqual(LookGalleryRules.startsHereID(savedID: "custom-gone", startingShot: .myStage, library: lib), ShotBuiltIns.myStageID)
-        XCTAssertEqual(LookGalleryRules.startsHereID(savedID: "", startingShot: .activeSpeaker, library: lib), ShotBuiltIns.activeSpeakerID)
         let cards = LookGalleryRules.cards(library: lib, startsHere: "custom-a", othersInMeeting: nil)
         XCTAssertEqual(cards.filter { $0.badges.contains(.startsHere) }.map(\.id), ["custom-a"])
     }
@@ -122,17 +119,6 @@ final class StudioPageRulesTests: XCTestCase {
         XCTAssertFalse(items.map(\.action).contains(.delete), "a built-in is never deleted")
         XCTAssertTrue(LookGalleryRules.cards(library: lib, startsHere: "x", othersInMeeting: nil)
             .first { $0.id == edited.id }!.isEdited)
-    }
-
-    // MARK: The starting look
-
-    // Spec: studio-recording R38.3
-    func testStartHereOnAnUneditedBuiltInKeepsTheLegacyStartingShot() {
-        let lib = ShotLibrary()
-        XCTAssertEqual(StartingLookRules.choice(for: ShotBuiltIns.activeSpeakerID, library: lib), .init(startingShot: .activeSpeaker, lookID: ""))
-        XCTAssertEqual(StartingLookRules.choice(for: ShotBuiltIns.sideBySideID, library: lib), .init(startingShot: nil, lookID: ShotBuiltIns.sideBySideID))
-        XCTAssertEqual(StartingLookRules.choice(for: "custom-a", library: ShotLibrary(saved: [custom("custom-a", [.myCamera])])),
-                       .init(startingShot: nil, lookID: "custom-a"))
     }
 
     // MARK: Words

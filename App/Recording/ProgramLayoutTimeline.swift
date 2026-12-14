@@ -42,6 +42,13 @@ struct ProgramLayoutSnapshot: Codable, Equatable {
     var reactionsRegion: LayerRect?
     /// The shot's boxes, back to front (picture boxes and the two overlay boxes).
     var boxes: [Box] = []
+    /// R64.3 (additive, absent in earlier files: nil): the camera look the take had (`CameraBackground` raw: "Normal", "Blur",
+    /// "Image") with its picture's id, and the shot's backdrop (`ShotBackground` kind and colour raw words), so Edit mode draws
+    /// the same picture from the layers.
+    var look: String? = nil
+    var lookImage: String? = nil
+    var backgroundKind: String? = nil
+    var backgroundColour: String? = nil
 
     var regions: OverlayRegions {
         OverlayRegions(chat: chatRegion.map(Self.rect), reactions: reactionsRegion.map(Self.rect))

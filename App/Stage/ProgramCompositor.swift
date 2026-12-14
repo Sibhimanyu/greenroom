@@ -464,7 +464,9 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         }
         if snap.wantsLayout {
             let layout = ProgramLayoutSnapshot.make(shot: snap.shot, sources: snap.inputs.sources, settings: snap.settings,
-                                                    cameraShape: snap.inputs.cameraShape)
+                                                    cameraShape: snap.inputs.cameraShape,
+                                                    look: snap.inputs.layers?.scene.background,
+                                                    lookImage: snap.inputs.layers?.scene.backgroundImage)
             lock.lock()
             let changed = layout != lastLayout
             if changed { lastLayout = layout }

@@ -39,6 +39,8 @@ final class ShotDrawing {
         var ownerName = "You"
         /// R21: the chat and reactions to draw on top at this moment; nil when nothing shows.
         var overlay: OverlayFrame?
+        /// R64.3: false when a take is composed from its layers (Edit mode): the live Follow me crop is not the take's.
+        var followsCameras = true
     }
 
     /// R61.5: which single camera a Record piece draws.
@@ -154,10 +156,9 @@ final class ShotDrawing {
     /// chosen arrangement. A second camera with no fresh frame leaves the first alone.
     private func cameraPicture(_ snap: Inputs) -> CIImage? {
         // R59.2: each camera cut to its person when its Follow me is on (the same crop Zoom gets).
-        let hub = FollowMeHub.shared
         let first = (snap.layers?.cameraLook ?? snap.layers?.camera.map { CIImage(cvPixelBuffer: $0) })
-            .map { hub.follow($0, buffer: snap.layers?.camera, slot: .first) }
-        let two = snap.camera2.map { hub.follow(CIImage(cvPixelBuffer: $0), buffer: $0, slot: .second) }
+            .map { follow($0, snap, buffer: snap.layers?.camera, slot: .first) }
+        let two = snap.camera2.map { follow(CIImage(cvPixelBuffer: $0), snap, buffer: $0, slot: .second) }
         // R57.2: one pure decision (never black: no picture at all is nil here and the caller draws the card).
         switch CameraPictureRules.pane(arrangement: snap.arrangement, firstHasPicture: first != nil, secondHasPicture: two != nil) {
         case .noCamera: return nil
@@ -172,12 +173,17 @@ final class ShotDrawing {
     /// R61.1: Camera 1 alone, with its look and its Follow me crop (R59.2), whatever the camera picture's arrangement is.
     private func firstCameraPicture(_ snap: Inputs) -> CIImage? {
         let first = snap.layers?.cameraLook ?? snap.layers?.camera.map { CIImage(cvPixelBuffer: $0) }
-        return first.map { FollowMeHub.shared.follow($0, buffer: snap.layers?.camera, slot: .first) }
+        return first.map { follow($0, snap, buffer: snap.layers?.camera, slot: .first) }
+    }
+
+    /// R59.2 / R64.3: the camera's Follow me crop, unless the inputs are a take composed from its layers.
+    private func follow(_ image: CIImage, _ snap: Inputs, buffer: CVPixelBuffer?, slot: FollowMeHub.Slot) -> CIImage {
+        snap.followsCameras ? FollowMeHub.shared.follow(image, buffer: buffer, slot: slot) : image
     }
 
     /// R61.1: Camera 2 alone (its Follow me crop applied); nil without a fresh frame (the box then shows its card).
     private func secondCameraPicture(_ snap: Inputs) -> CIImage? {
-        snap.camera2.map { FollowMeHub.shared.follow(CIImage(cvPixelBuffer: $0), buffer: $0, slot: .second) }
+        snap.camera2.map { follow(CIImage(cvPixelBuffer: $0), snap, buffer: $0, slot: .second) }
     }
 
     /// A people frame as a drawable picture. Core Image cannot read planar I420, so it is converted

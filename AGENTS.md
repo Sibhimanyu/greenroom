@@ -40,6 +40,7 @@ Read `DESIGN.md` before any visual change.
 | Which window is shared, slide-show follow | stage | `App/Stage/ShareTarget.swift`, `ShareVisibleWindows.swift` |
 | Window placement, layouts, displays | layout | `App/Layout/LayoutEngine.swift`, `LayoutTemplate`, `LayoutResolver` |
 | How a take begins, pauses and ends (Record press, Stop route, End Session's file close, the recorder ending itself) | recording, app-core | `App/Recording/SessionRun.swift`, `SessionRunRules.swift`, `CoordinatorController+SessionRun.swift` |
+| How the stage/program lives and dies; the Record countdown; the End/Stop question; Record mode's Get ready and stop | recording, app-core | `App/Recording/SessionStage.swift`, `RecordCountdown.swift`, `ExitAsker.swift`, `RecordSession.swift`, `CoordinatorController+SessionRun.swift`, `CoordinatorController+RecordSession.swift` |
 | Recording, pause, clips, files on disk | recording | `App/Recording/SessionRecorder.swift`, `SessionFolders` |
 | A take that survives a crash (fragmented files, the take marker, the launch-time recovery, `scripts/crash-test.sh`) | recording | `App/Recording/CrashRecoveryRules.swift`, `CrashRecovery.swift`, `docs/specs/crash-safe-recording.md` |
 | Analysis, transcripts, the report, exports | screenroom | `App/Screenroom/ScreenroomReviewController.swift` |

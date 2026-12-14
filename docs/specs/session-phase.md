@@ -189,4 +189,15 @@ Run the Debug build from DerivedData and try:
 
 ## Follow-up: SessionRun (take lifecycle)
 
-The take's begin, pause, stop, End Session stop and recorder-ended-itself moved out of `CoordinatorController` into `App/Recording/SessionRun.swift` (behaviour, log lines and order unchanged), behind `TakeRecorder` and `SessionRunHost` seams, with pure decisions in `SessionRunRules`. Tests: `SessionRunTests`, `SessionRunRulesTests`. Untested live (no app launched): the real recorder through the adapter. Not moved: the Start sequence, the stage and program, the countdown, the Record-mode flow and the exit-ask; those still read and write coordinator state.
+The take's begin, pause, stop, End Session stop and recorder-ended-itself moved out of `CoordinatorController` into `App/Recording/SessionRun.swift` (behaviour, log lines and order unchanged), behind `TakeRecorder` and `SessionRunHost` seams, with pure decisions in `SessionRunRules`. Tests: `SessionRunTests`, `SessionRunRulesTests`. Untested live (no app launched): the real recorder through the adapter. Not moved then: the Start sequence, the stage and program, the countdown, the Record-mode flow and the exit-ask.
+
+## Follow-up 2: stage, countdown, exit ask, Record mode
+
+Four more pieces moved out of `CoordinatorController` into `App/Recording/`, each behind a host seam with fakes in tests (log lines and order unchanged):
+
+- `SessionStage` (tests `SessionStageTests`): `ensure()` builds stage, program, whiteboard page, then observers, in that order (studio-recording R70: the whiteboard page never lands before the program); idempotent; `stop()` releases sidecars, the stage's users, the stage, then resets state; `shouldReport` says a stage problem once per message. `syncShareSurface` is untouched (it still pushes the page and updates the stage from the coordinator).
+- `RecordCountdown` (tests `RecordCountdownTests`): count, stale-run token, the cancel line, the Off case.
+- `ExitAsker` (tests `ExitAskerTests`): the two-step End/Stop question with its timer and Esc/click dismissal; a late dismissal from an older arming never withdraws a newer one.
+- `RecordSession` (tests `RecordSessionTests`): Get ready over `RecordStartFlow`, the take's folder, the single unwind for a cancelled or failed start, `stopSession` that waits for a start still in flight (start to live to take to end; start refused; cancelled countdown; failed picture; recorder refusing; no sound; stop while starting).
+
+Still in the coordinator: the meeting Start sequence (`beginStart`, `stop(failure:)`) and `buildScene`. They read and write about forty coordinator fields (island steps, windows, Zoom client, layout engine, Cues, main window) in one task, so a seam there would be a wide pass-through rather than a deep module; the next step is to cut `beginStart` into named steps first (picture, meeting, windows, auto-record, settle) and move the pure decisions (`StartChoreography` already holds several). Display changes during a session (`displaysChanged`) were not touched. Untested live: no app launched; the adapters (`CoordinatorController+SessionRun.swift`, `+RecordSession.swift`) are thin forwards of the moved code.

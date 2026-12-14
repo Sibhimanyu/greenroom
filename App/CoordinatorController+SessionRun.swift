@@ -7,6 +7,7 @@
 //  Thin on purpose: each method is a call to what was already here.
 //
 
+import AppKit
 import Foundation
 
 extension CoordinatorController: SessionRunHost {
@@ -119,5 +120,132 @@ extension CoordinatorController {
         recorder.onRecordingEnded = { [weak self] url in
             self?.inputEvents.stopAndSave(nextTo: url)
         }
+    }
+}
+
+// MARK: The stage's lifetime (SessionStage)
+
+extension CoordinatorController: SessionStageHost {
+
+    func makeStage() -> StageCompositor? { StageCompositor() }
+
+    /// The camera seen, the green screen, the last error, the following app and the cameras' liveness, as the stage
+    /// publishes them. Replaces the previous binding.
+    func bindStageObservers(to made: StageCompositor) {
+        stageObservers.removeAll()
+        made.status.$personInView.removeDuplicates()
+            .sink { [weak self] in self?.cameraSeesYou = $0 }
+            .store(in: &stageObservers)
+        made.status.$greenScreenFound.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.greenScreenFound = $0 }
+            .store(in: &stageObservers)
+        made.status.$lastError.compactMap { $0 }.removeDuplicates()
+            .sink { [weak self] in self?.reportStageError($0) }
+            .store(in: &stageObservers)
+        made.status.$followingApp.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.followingSlideShowApp = $0 }
+            .store(in: &stageObservers)
+        made.status.$camerasLive.removeDuplicates()
+            .sink { [weak self] in self?.camerasLiveChanged($0) }
+            .store(in: &stageObservers)
+        made.status.$cameraStandIn.removeDuplicates().dropFirst()
+            .sink { [weak self] in
+                self?.log($0 ?? "The camera you chose is back.")
+            }
+            .store(in: &stageObservers)
+    }
+
+    func releaseStageSidecars() {
+        cancelScreenPermissionWatch()
+        endDrawingTools()
+        cameraDirector.stop()
+    }
+
+    func releaseStageUsers() {
+        preview.stageStopped()
+        tearDownProgram()
+    }
+
+    func stop(_ stage: StageCompositor) { stage.stop() }
+
+    func resetStageState() {
+        applySetupEvent(.meetingEnded)
+        stageObservers.removeAll()
+        followingSlideShowApp = nil
+        cameraSeesYou = true
+        greenScreenFound = []
+    }
+}
+
+// MARK: The countdown (RecordCountdown)
+
+extension CoordinatorController: RecordCountdownHost {
+    var countdownSeconds: Int { recordingCountdownSeconds }
+    func showCountdown(_ remaining: Int?) { recordingCountdown = remaining }
+    func announceGo() { NotchStatusController.shared.countdownGo() }
+    func waitOneSecond() async { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+}
+
+// MARK: Asking before End and Stop (ExitAsker)
+
+extension CoordinatorController: ExitAskHost {
+
+    func exitAskChanged(_ state: ExitAskState?) {
+        guard let state else {
+            exitAskStartedAt = nil
+            if exitAsk != nil { exitAsk = nil }
+            return
+        }
+        exitAskTitle = state.words.title
+        exitAskDetail = state.words.detail
+        exitAskKeep = state.words.keep
+        exitAskConfirm = state.words.confirm
+        exitAskTimeout = state.timeout
+        exitAskStartedAt = state.startedAt
+        exitAsk = state.ask
+    }
+
+    func exitAskNow() -> Date { Date() }
+
+    func scheduleExitAsk(after seconds: TimeInterval, _ action: @escaping @MainActor () -> Void) -> () -> Void {
+        let task = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            action()
+        }
+        return { task.cancel() }
+    }
+
+    /// Esc keeps going: heard while Greenroom is in front, and while another app is when Accessibility is granted (as the
+    /// countdown's Esc). A click anywhere but Confirm puts End back: in another app at once; in Greenroom checked just
+    /// after the click is handled, so pressing Confirm (which answers and disarms first) is never mistaken for a click
+    /// elsewhere. AppKit buttons swallow their mouse-up while tracking, hence the mouse-down check as well.
+    func watchForExitDismissal(_ dismiss: @escaping @MainActor () -> Void) -> () -> Void {
+        var monitors: [Any] = []
+        if let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            guard event.keyCode == 53, self?.exitAsk != nil else { return event }
+            dismiss()
+            return nil
+        }) { monitors.append(local) }
+        if AXIsProcessTrusted(),
+           let global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { event in
+               guard event.keyCode == 53 else { return }
+               MainActor.assumeIsolated { dismiss() }
+           }) { monitors.append(global) }
+        if let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .leftMouseUp], handler: { event in
+            if event.type == .leftMouseUp {
+                // A beat later: SwiftUI may run a button's action after the event.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { MainActor.assumeIsolated { dismiss() } }
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { MainActor.assumeIsolated { dismiss() } }
+            }
+            return event
+        }) { monitors.append(local) }
+        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { _ in
+            MainActor.assumeIsolated { dismiss() }
+        }) { monitors.append(global) }
+        return { for m in monitors { NSEvent.removeMonitor(m) } }
     }
 }

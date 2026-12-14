@@ -164,7 +164,7 @@ final class CoordinatorController: ObservableObject {
         }
     }
 
-    @Published private(set) var statusLines: [String] = []
+    @Published var statusLines: [String] = []
 
     /// How far the start has got, in steps a teacher can name.
     ///
@@ -172,7 +172,7 @@ final class CoordinatorController: ObservableObject {
     /// prose in a log that is collapsed by default, in the main window, usually
     /// on a different display from the one being watched. This is the same
     /// information shaped so a panel can draw it.
-    @Published private(set) var startReadiness = ParticipantGridWindowController.Readiness() {
+    @Published var startReadiness = ParticipantGridWindowController.Readiness() {
         didSet { syncReadinessHUD() }
     }
 
@@ -250,7 +250,7 @@ final class CoordinatorController: ObservableObject {
     }
 
     /// The island carries a Record start (no meeting panel exists for it).
-    private var recordFlowHUD = false
+    var recordFlowHUD = false
 
     private func resetStartReadiness() {
         recordFlowHUD = false
@@ -268,7 +268,7 @@ final class CoordinatorController: ObservableObject {
         })
     }
 
-    private func mark(_ step: StartStep, _ state: ParticipantGridWindowController.Readiness.State) {
+    func mark(_ step: StartStep, _ state: ParticipantGridWindowController.Readiness.State) {
         guard startReadiness.steps.indices.contains(step.rawValue) else { return }
         startReadiness.steps[step.rawValue].state = state
         if step == .meeting, state == .active, startBarText != nil {
@@ -278,7 +278,7 @@ final class CoordinatorController: ObservableObject {
 
     /// Ends the progress display. Clearing the steps makes `isLive` true, which
     /// is what returns the panel to its ordinary behaviour.
-    private func finishStartReadiness(liveConfirmed: Bool = false) {
+    func finishStartReadiness(liveConfirmed: Bool = false) {
         startBarText = nil
         // Still "in the bar" while the steps clear, so the island does not
         // flash its Live beat for a start it never showed. Live is claimed only
@@ -328,7 +328,7 @@ final class CoordinatorController: ObservableObject {
         stop()
     }
 
-    private func failStartReadiness(_ message: String, fix: StartFailureFix? = nil) {
+    func failStartReadiness(_ message: String, fix: StartFailureFix? = nil) {
         if let active = startReadiness.steps.firstIndex(where: { $0.state == .active }) {
             startReadiness.steps[active].state = .failed
         }
@@ -423,7 +423,7 @@ final class CoordinatorController: ObservableObject {
     /// class there is nobody to cut for - while opening one early is not free:
     /// an iPhone used as a camera wakes into Continuity Camera the moment
     /// anything opens it, which is how this was found.
-    private func bringInExtraCameras() {
+    func bringInExtraCameras() {
         let uids = sessionCameraUIDs(cameraDirectorSettings)
         guard uids.count > 1, let stage else { return }
         stageCameraUIDs = uids
@@ -1171,9 +1171,9 @@ final class CoordinatorController: ObservableObject {
 
     /// False while background removal finds nobody in the camera, so the
     /// Webcam page can say why its picture is empty.
-    @Published private(set) var cameraSeesYou = true
+    @Published var cameraSeesYou = true
     /// Per camera slot: its green screen is found now (R67.4). Empty while the picture is not running.
-    @Published private(set) var greenScreenFound: [Bool] = []
+    @Published var greenScreenFound: [Bool] = []
 
     /// The camera list a scene build will use, for opening them ahead of it.
     ///
@@ -1260,7 +1260,7 @@ final class CoordinatorController: ObservableObject {
     /// The layout this class runs, captured at Start. nil when the class
     /// arranges nothing (None) and outside a class. Read by every gate, never the
     /// live choice, so the card picked in Settings mid-class changes nothing.
-    @Published private(set) var sessionTemplate: LayoutTemplate?
+    @Published var sessionTemplate: LayoutTemplate?
 
     /// The Start layout cannot be changed from Home or the menu bar while a class
     /// is live: the class keeps the layout it started with (see sessionTemplate).
@@ -1590,7 +1590,7 @@ final class CoordinatorController: ObservableObject {
     }
     /// The app whose slide show the screen capture has moved to, while it has
     /// (phase 6); drives the quiet "Following Keynote's slide show" line.
-    @Published private(set) var followingSlideShowApp: String?
+    @Published var followingSlideShowApp: String?
     let defaults = UserDefaults.standard
 
     init() {
@@ -1838,13 +1838,13 @@ final class CoordinatorController: ObservableObject {
     /// Applies the state machine to the current session state. True when it
     /// brought the main window forward itself.
     @discardableResult
-    private func reconcileMainWindow() -> Bool {
+    func reconcileMainWindow() -> Bool {
         guard let live = mainWindowLiveSignal else { return false }
         return applyMainWindow(mainWindowVisibility.handle(.liveChanged(live)))
     }
 
     /// A start failed at some step: the main window must be visible.
-    private func mainWindowStartFailed() {
+    func mainWindowStartFailed() {
         applyMainWindow(mainWindowVisibility.handle(.startFailed))
     }
 
@@ -1964,7 +1964,9 @@ final class CoordinatorController: ObservableObject {
     /// The one compositor: the picture the meeting sees, the recorder films and
     /// Settings previews. Made when something needs it, dropped (and its
     /// cameras let go) when nothing does.
-    var stage: StageCompositor?
+    var stage: StageCompositor? { sessionStage.stage }
+    /// The stage's lifetime: made on first ask, stopped with its users let go in order (SessionStage.swift).
+    private(set) lazy var sessionStage = SessionStage<CoordinatorController>(host: self)
     // Studio recording: the program and what the director panel sets (CoordinatorController+Director.swift).
     /// The picture the recording takes, and only the recording (R29.4). Made with the stage.
     var program: ProgramCompositor?
@@ -2065,9 +2067,11 @@ final class CoordinatorController: ObservableObject {
     let inputEvents = InputEventTracker()
     /// The cameras the stage holds right now, while a session runs. Nil means
     /// "the first camera only", which is what Start and the idle preview open.
-    private var stageCameraUIDs: [String]?
-    private var stageObservers = Set<AnyCancellable>()
-    private var lastReportedStageError: String?
+    private var stageCameraUIDs: [String]? {
+        get { sessionStage.cameraUIDs }
+        set { sessionStage.cameraUIDs = newValue }
+    }
+    var stageObservers = Set<AnyCancellable>()
     private var permissionWatcher: Task<Void, Never>?
 
     /// The display the picture is taken from: the Screen choice. A workspace has no say in it (layouts-builder R50);
@@ -2097,63 +2101,15 @@ final class CoordinatorController: ObservableObject {
                            captureShareSound: OwnSharedSoundRules.wantsCapture(for: shareTarget.kind.soundKind))
     }
 
-    private func ensureStage() -> StageCompositor? {
-        if let stage { return stage }
-        guard let made = StageCompositor() else { return nil }
-        stage = made
-        makeProgram(for: made)
-        pushWhiteboardPage(to: made)
-        stageObservers.removeAll()
-        made.status.$personInView.removeDuplicates()
-            .sink { [weak self] in self?.cameraSeesYou = $0 }
-            .store(in: &stageObservers)
-        made.status.$greenScreenFound.removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] in self?.greenScreenFound = $0 }
-            .store(in: &stageObservers)
-        made.status.$lastError.compactMap { $0 }.removeDuplicates()
-            .sink { [weak self] in self?.reportStageError($0) }
-            .store(in: &stageObservers)
-        made.status.$followingApp.removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] in self?.followingSlideShowApp = $0 }
-            .store(in: &stageObservers)
-        made.status.$camerasLive.removeDuplicates()
-            .sink { [weak self] in self?.camerasLiveChanged($0) }
-            .store(in: &stageObservers)
-        made.status.$cameraStandIn.removeDuplicates().dropFirst()
-            .sink { [weak self] in
-                self?.log($0 ?? "The camera you chose is back.")
-            }
-            .store(in: &stageObservers)
-        return made
-    }
+    private func ensureStage() -> StageCompositor? { sessionStage.ensure() }
 
     /// Stops the picture and lets every camera and the screen capture go.
-    private func stopStage() {
-        permissionWatcher?.cancel()
-        permissionWatcher = nil
-        endDrawingTools()
-        cameraDirector.stop()
-        guard let stage else { return }
-        preview.stageStopped()
-        tearDownProgram()
-        stage.stop()
-        self.stage = nil
-        applySetupEvent(.meetingEnded)
-        stageObservers.removeAll()
-        stageCameraUIDs = nil
-        followingSlideShowApp = nil
-        lastReportedStageError = nil
-        cameraSeesYou = true
-        greenScreenFound = []
-    }
+    private func stopStage() { sessionStage.stop() }
 
     /// Plain words for whatever the compositor could not do. Shown once per
     /// distinct message, in the status log and, mid-class, as a notification.
-    private func reportStageError(_ message: String) {
-        guard message != lastReportedStageError else { return }
-        lastReportedStageError = message
+    func reportStageError(_ message: String) {
+        guard sessionStage.shouldReport(message) else { return }
         log(message)
         if phase.isMeetingFullyLive {
             Notifier.post(title: "Greenroom picture problem", body: message)
@@ -2193,7 +2149,7 @@ final class CoordinatorController: ObservableObject {
     }
 
     private var lastCameraLive: Bool?
-    private func camerasLiveChanged(_ live: [Bool]) {
+    func camerasLiveChanged(_ live: [Bool]) {
         updateFirstCameraSilence(live.first)
         guard phase.isSceneFullyLive, let first = live.first else { return }
         defer { lastCameraLive = first }
@@ -2205,6 +2161,11 @@ final class CoordinatorController: ObservableObject {
     /// The Screen Recording pane in System Settings is the only place a
     /// refusal changes. Until it does the picture is the camera alone; this
     /// asks the compositor to try the screen again once it is granted.
+    func cancelScreenPermissionWatch() {
+        permissionWatcher?.cancel()
+        permissionWatcher = nil
+    }
+
     private func watchForScreenPermission() {
         permissionWatcher?.cancel()
         permissionWatcher = Task { @MainActor [weak self] in
@@ -2775,7 +2736,7 @@ final class CoordinatorController: ObservableObject {
     /// lands in the same folder, but only created on disk when the tape
     /// actually rolls - a session nobody recorded should not leave an empty
     /// folder behind every morning.
-    private(set) var sessionFolder: URL?
+    var sessionFolder: URL?
 
     @Published private(set) var isRecording = false
     /// The recording file is paused: it is not growing, and everything after
@@ -2784,8 +2745,8 @@ final class CoordinatorController: ObservableObject {
     @Published private(set) var isRecordingPaused = false
     /// The number on screen while a recording a person started counts down to
     /// its start; nil when no countdown is running.
-    @Published private(set) var recordingCountdown: Int?
-    private var countdownToken: UUID?
+    @Published var recordingCountdown: Int?
+    private(set) lazy var recordCountdown = RecordCountdown(host: self)
     /// Draws the countdown, the control bar and the border (RecordingChrome.swift).
     private let recordingChrome = RecordingChrome()
     /// Drawing on the screen and the whiteboard (phase 5, drawing-port-log.md).
@@ -2869,36 +2830,13 @@ final class CoordinatorController: ObservableObject {
     /// every timer and note position uses; it is the same clock as the file.
     func recordingElapsed(at now: Date = Date()) -> TimeInterval? { sessionRun.elapsed(at: now) }
 
-    /// Counts down on screen, then returns true; false when it was cancelled
-    /// (Esc, Cancel, the start shortcut again, or the session ending). Returns
-    /// at once with true when the countdown is Off.
+    /// Counts down on screen (`RecordCountdown`): true when it reached zero or the countdown is Off.
     private func runRecordingCountdown(announceGo: Bool = true) async -> Bool {
-        let seconds = recordingCountdownSeconds
-        guard seconds > 0 else { return true }
-        let token = UUID()
-        countdownToken = token
-        for case .tick(let remaining) in IslandRules.countdownSequence(seconds: seconds) {
-            guard countdownToken == token else { return false }
-            recordingCountdown = remaining
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-        }
-        let finished = countdownToken == token
-        if finished {
-            countdownToken = nil
-            // "Recording" on the island for a beat, then it retracts.
-            if announceGo { NotchStatusController.shared.countdownGo() }
-        }
-        recordingCountdown = nil
-        return finished
+        await recordCountdown.run(announceGo: announceGo)
     }
 
     /// Stops a countdown before it reaches zero. Nothing is recorded.
-    func cancelRecordingCountdown() {
-        guard recordingCountdown != nil else { return }
-        countdownToken = nil
-        recordingCountdown = nil
-        log("Recording cancelled during the countdown.")
-    }
+    func cancelRecordingCountdown() { recordCountdown.cancel() }
 
     /// What the live capture shows, in global CoreGraphics points. For the border.
     func capturedScreenFrame(onThisDesktop: Bool = false) -> CGRect? { stage?.capturedScreenFrame(onThisDesktop: onThisDesktop) }
@@ -3006,7 +2944,7 @@ final class CoordinatorController: ObservableObject {
     }
 
     /// The session or the picture ended: nothing can be drawn on any more.
-    private func endDrawingTools() {
+    func endDrawingTools() {
         stopDrawing()
     }
 
@@ -3155,7 +3093,7 @@ final class CoordinatorController: ObservableObject {
         pushWhiteboardPage(to: stage)
     }
 
-    private func pushWhiteboardPage(to stage: StageCompositor) {
+    func pushWhiteboardPage(to stage: StageCompositor) {
         guard shareTarget.kind == .whiteboard else { return }
         stage.setWhiteboardPage(whiteboardModel.renderPage(width: Int(stage.outputSize.width)))
     }
@@ -3270,7 +3208,7 @@ final class CoordinatorController: ObservableObject {
     /// The folder is created at session start now, so that the recorder has somewhere to
     /// write. A session where nobody recorded and nobody clipped would otherwise
     /// leave a dated empty folder every single morning.
-    private func discardEmptySessionFolder() {
+    func discardEmptySessionFolder() {
         guard let folder = sessionFolder else { return }
         // Also counts a folder holding only leftovers as empty (a lone events
         // sidecar, an empty notes.jsonl); see SessionFolderRules for the rule.
@@ -3446,11 +3384,11 @@ final class CoordinatorController: ObservableObject {
     /// picture needs.
     @Published private(set) var startingRecordOnly = false
     /// A take is starting or finishing, so the bar's Stop waits.
-    @Published private(set) var takeBusy = false
+    @Published var takeBusy = false
     /// A Record start wants the live picture, whether or not Settings does.
     /// Held apart from `shapePreviewOn` so closing Settings -> Layouts does not
     /// blank the Record view, and the other way round.
-    private var studioPreviewOn: Bool {
+    var studioPreviewOn: Bool {
         get { preview.studioWants }
         set { preview.studioWants = newValue }
     }
@@ -3490,7 +3428,8 @@ final class CoordinatorController: ObservableObject {
     }
 
     /// Which start the failure card's Try again repeats.
-    private var lastStartWasRecordFlow = false
+    private(set) lazy var recordSession = RecordSession(host: self)
+    var lastStartWasRecordFlow = false
 
     /// Start Recording, from Home, the shortcut or the menu bar: one flow, no
     /// screen of its own. The steps and their order are `RecordStartFlow`'s.
@@ -3508,151 +3447,7 @@ final class CoordinatorController: ObservableObject {
     /// microphone - because the Webcam page is the one description of it. No
     /// meeting, no chat window, no tiling. No folder is made until the tape is
     /// about to roll.
-    func startRecordingFlow() {
-        guard phase.canStart else { return }
-        apply(.recordStartRequested)
-        let startID = phase.startID
-        // A Record session holds the active layout the way Start does (meeting-setup R6.1), so Home's
-        // layout tile and every `layoutChoiceLocked` read name it. It arranges nothing: Record places no
-        // windows, so `sessionArranges` is false and every placing gate stays shut.
-        sessionTemplate = layoutLibrary.active
-        sessionArranges = false
-        studioPreviewOn = true
-        lastStartWasRecordFlow = true
-        recordFlowHUD = true
-        statusLines = []
-        startReadiness = .init(steps: RecordStartFlow.stepLabels.map { .init(label: $0, state: .pending) })
-
-        recordPrompt.flowBegan()
-        startTask = Task {
-            var flow = RecordStartFlow()
-            var action = flow.handle(.begin)
-            do {
-                run: while true {
-                    switch action {
-                    case .buildPicture:
-                        // The island grows before the picture work takes the main thread.
-                        await ReadinessHUDController.letItOpen()
-                        try Task.checkCancellation()
-                        startReadiness.steps[0].state = .active
-                        try await buildScene()
-                        try Task.checkCancellation()
-                        apply(.recordPictureUp)
-                        // A second camera, if switching is on, and the director
-                        // to cut to it - the same as a meeting.
-                        bringInExtraCameras()
-                        startReadiness.steps[0].state = .done
-                        action = flow.handle(.pictureReady)
-                    case .countdown:
-                        // The one place the recorder flow asks for the microphone (before the take, so it has an audio track).
-                        await askForMicrophoneIfNeeded()
-                        try Task.checkCancellation()
-                        // The microphone opens now, so sound is checked during the countdown (never the meeting start).
-                        let probeStart = startSoundProbe()
-                        let finished = await runRecordingCountdown(announceGo: false)
-                        try Task.checkCancellation()
-                        if finished, let probeStart {
-                            switch await preCheckRecordSound(since: probeStart) {
-                            case .ok, .recordAnyway:
-                                break
-                            case .fix(let verdict):
-                                fixMicrophone(for: verdict)
-                                log("Recording not started: the microphone sends no sound.")
-                                action = flow.handle(.cancelled)
-                                continue run
-                            case .cancelled:
-                                throw CancellationError()
-                            }
-                        }
-                        if finished, recordingCountdownSeconds > 0 { NotchStatusController.shared.countdownGo() }
-                        action = flow.handle(finished ? .countdownFinished : .cancelled)
-                    case .beginTake:
-                        startReadiness.steps[1].state = .active
-                        try await beginTakeOrThrow()
-                        recorder?.setMicProbe(false)   // the take holds the microphone now
-                        startReadiness.steps[1].state = .done
-                        action = flow.handle(.takeStarted)
-                    case .finish:
-                        // Every step settled: the island's "Live" beat, then it folds.
-                        finishStartReadiness(liveConfirmed: isRecording)
-                        break run
-                    case .putAway:
-                        log("Recording cancelled.")
-                        await abandonRecordFlow()
-                        finishStartReadiness()
-                        break run
-                    case .showFailure, .idle:
-                        break run
-                    }
-                }
-            } catch {
-                if error is CancellationError {
-                    log("Recording start cancelled.")
-                    await abandonRecordFlow()
-                    finishStartReadiness()
-                } else {
-                    let message = error.localizedDescription
-                    log("Couldn\u{2019}t start recording: \(message)")
-                    await abandonRecordFlow()
-                    // The island keeps the failure, with Try again and Close.
-                    failStartReadiness(message)
-                    Notifier.post(title: "Greenroom couldn\u{2019}t start recording", body: message)
-                    mainWindowStartFailed()
-                }
-            }
-            apply(.recordStartTaskFinished(startID: startID))
-        }
-    }
-
-    /// Puts the half-started picture away exactly as Stop would, so the next try
-    /// begins clean and no camera stays open behind an abandoned attempt.
-    private func abandonRecordFlow() async {
-        recordPrompt.flowAbandoned()
-        recorder?.setMicProbe(false)
-        discardEmptySessionFolder()
-        sessionFolder = nil
-        sessionStartedAt = nil
-        await tearDownRecordingScene()
-        apply(.recordPictureDown)
-        revivePreviewIfStalled()
-    }
-
-    /// The tape: a take, into a session folder of its own.
-    ///
-    /// Each take is a session in Sessions (kind "recording"), named by the name
-    /// on Home at the moment it starts. No clip buffer: the whole take is on
-    /// disk, so the clip shortcuts mark the recording itself, as they do
-    /// whenever one is running. Throws when the recorder cannot start.
-    private func beginTakeOrThrow() async throws {
-        guard recordOnlyActive, !isRecording, !isSavingRecording, !isStopping else {
-            throw CancellationError()
-        }
-        takeBusy = true
-        defer { takeBusy = false }
-        let startedAt = Date()
-        let folder = SessionFolders.uniqueSessionFolder(
-            named: SessionFolders.sessionFolderName(className: className, started: startedAt,
-                                                    fallback: "Recording"),
-            in: SessionFolders.recordingsDirectory)
-        sessionFolder = folder
-        sessionStartedAt = startedAt
-        do {
-            try sessionRun.beginTake()
-            // Only once the tape is rolling: a take that fails before this
-            // leaves an empty folder, which is then removed.
-            var metadata = SessionMetadata()
-            metadata.kind = SessionMetadata.Kind.recording.rawValue
-            let typed = SessionFolders.sanitizedClassName(className)
-            metadata.title = typed.isEmpty ? nil : typed
-            metadata.save(in: folder)
-            log("Recording into \u{201C}\(folder.lastPathComponent)\u{201D} in Documents/Greenroom.")
-        } catch {
-            discardEmptySessionFolder()
-            sessionFolder = nil
-            sessionStartedAt = nil
-            throw error
-        }
-    }
+    func startRecordingFlow() { recordSession.getReady() }
 
     /// Stop, from the recording bar, the shortcut or the menu: the file is
     /// finished and saved, the picture is put away and Home comes back.
@@ -3669,19 +3464,8 @@ final class CoordinatorController: ObservableObject {
         if pressEnd(.stopTake, words: EndConfirm.words(.endRecording)) { stopTake() }
     }
 
-    /// The one two-step for End and End recording. True when this press is the second: the
-    /// caller ends. Otherwise it armed (and every surface shows it armed).
-    private func pressEnd(_ ask: ExitAsk, words: EndConfirm.Words) -> Bool {
-        if exitAsk == ask, endConfirm.press(now: Date()) == .end {
-            // One click on the confirm button ends it, whatever else is on screen.
-            disarmExit()
-            endConfirm.reset()
-            return true
-        }
-        armExit(ask, words: words)
-        _ = endConfirm.press(now: exitAskStartedAt ?? Date())
-        return false
-    }
+    /// The one two-step for End and End recording (`ExitAsker.press`).
+    private func pressEnd(_ ask: ExitAsk, words: EndConfirm.Words) -> Bool { exitAsker.press(ask, words: words) }
 
     /// The bar's REC pill during a class: one press arms it (it reads
     /// Confirm), the second stops and saves the recording. No menu in between
@@ -3690,12 +3474,12 @@ final class CoordinatorController: ObservableObject {
         // `isRunning` is only true while a start is under way; a live class is
         // `stageLive` (the guard read isRunning alone, and REC did nothing).
         guard phase.isInMeeting, !recordOnlyActive, isRecording, !isSavingRecording else { return }
-        if exitAsk == .stopRecording {
+        if exitAsker.isArmed(.stopRecording) {
             disarmExit()
             toggleRecording()
             return
         }
-        armExit(.stopRecording, words: .init(title: "Stop the recording?",
+        exitAsker.arm(.stopRecording, words: .init(title: "Stop the recording?",
                                              detail: "Press Confirm to save it. Esc keeps recording.",
                                              keep: "Keep recording", confirm: "Confirm"))
     }
@@ -3735,92 +3519,27 @@ final class CoordinatorController: ObservableObject {
     /// has no buttons). The question sits in a callout right above the
     /// button, not in the island: "I should be asked in the same place I'm
     /// supposed to press" (owner, same day).
-    enum ExitAsk: Equatable { case end, stopTake, stopRecording }
-    @Published private(set) var exitAsk: ExitAsk?
+    @Published var exitAsk: ExitAsk?
     /// What the armed button's callout says, right above it.
-    @Published private(set) var exitAskTitle = ""
-    @Published private(set) var exitAskDetail = ""
+    @Published var exitAskTitle = ""
+    @Published var exitAskDetail = ""
     /// The armed buttons' words: cancel and confirm.
-    @Published private(set) var exitAskKeep = ""
-    @Published private(set) var exitAskConfirm = ""
+    @Published var exitAskKeep = ""
+    @Published var exitAskConfirm = ""
     /// When the armed End started waiting (drives the button's countdown fill),
     /// and the same wait's length. Nil when nothing is armed.
-    @Published private(set) var exitAskStartedAt: Date?
-    private(set) var exitAskTimeout: TimeInterval = IslandRules.confirmTimeout
-    /// End's own two-step (App/LiveExitRules.swift): idle, confirming, ending.
-    private var endConfirm = EndConfirm()
-    private var exitAskTimer: Task<Void, Never>?
-    private var exitAskMonitors: [Any] = []
-    /// Which arming a click belongs to, so a late check never disarms a newer one.
-    private var exitArmSerial = 0
-
-    private func armExit(_ ask: ExitAsk, words: EndConfirm.Words) {
-        disarmExit()
-        exitAskTitle = words.title
-        exitAskDetail = words.detail
-        exitAskKeep = words.keep
-        exitAskConfirm = words.confirm
-        exitAskTimeout = ask == .stopRecording ? IslandRules.confirmTimeout : EndConfirm.timeout
-        exitAskStartedAt = Date()
-        exitAsk = ask
-        let wait = exitAskTimeout
-        exitAskTimer = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            self?.disarmExit()
-        }
-        // Esc keeps going: heard while Greenroom is in front, and while another
-        // app is when Accessibility is granted (as the countdown's Esc).
-        if let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
-            guard event.keyCode == 53, self?.exitAsk != nil else { return event }
-            self?.disarmExit()
-            return nil
-        }) { exitAskMonitors.append(local) }
-        if AXIsProcessTrusted(),
-           let global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
-               guard event.keyCode == 53 else { return }
-               MainActor.assumeIsolated { self?.disarmExit() }
-           }) { exitAskMonitors.append(global) }
-
-        // A click anywhere but Confirm puts End back (owner, 2026-11-17). In
-        // another app: at once. In Greenroom: checked just after the click is
-        // handled, so pressing Confirm (which answers and disarms first) is
-        // never mistaken for a click elsewhere. AppKit buttons swallow their
-        // mouse-up while tracking, hence the mouse-down check as well.
-        exitArmSerial += 1
-        let serial = exitArmSerial
-        let disarmIfStill: @MainActor () -> Void = { [weak self] in
-            guard let self, self.exitAsk != nil, self.exitArmSerial == serial else { return }
-            self.disarmExit()
-        }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .leftMouseUp], handler: { event in
-            if event.type == .leftMouseUp {
-                // A beat later: SwiftUI may run a button's action after the event.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { MainActor.assumeIsolated { disarmIfStill() } }
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { MainActor.assumeIsolated { disarmIfStill() } }
-            }
-            return event
-        }) { exitAskMonitors.append(local) }
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { _ in
-            MainActor.assumeIsolated { disarmIfStill() }
-        }) { exitAskMonitors.append(global) }
-    }
+    @Published var exitAskStartedAt: Date?
+    var exitAskTimeout: TimeInterval = IslandRules.confirmTimeout
+    /// The question's life: armed by a press, answered by the second, withdrawn by Esc, a click elsewhere or the timeout
+    /// (`ExitAsker`). The published fields above are what it last said; `exitAskChanged` keeps them.
+    private(set) lazy var exitAsker = ExitAsker(host: self)
 
     /// Takes the question away: answered, timed out, Esc, or ended some other way.
-    func disarmExit() {
-        exitAskTimer?.cancel()
-        exitAskTimer = nil
-        for m in exitAskMonitors { NSEvent.removeMonitor(m) }
-        exitAskMonitors = []
-        endConfirm.cancel()
-        exitAskStartedAt = nil
-        if exitAsk != nil { exitAsk = nil }
-    }
+    func disarmExit() { exitAsker.disarm() }
 
     /// Finishes the tape, adopts the clip marks and closes the take's
     /// session. Returns the saved file's path.
-    private func finishTake() async -> String? {
+    func finishTake() async -> String? {
         let saved = await sessionRun.stopTake(.recordTake)
         discardEmptySessionFolder()
         sessionFolder = nil
@@ -3835,31 +3554,7 @@ final class CoordinatorController: ObservableObject {
     /// A Get Ready still in flight is cancelled and then WAITED for, unlike a
     /// meeting's. Its steps are not cancellation-aware, so without the wait a
     /// take could start after this had already decided there was none to stop.
-    func stopRecordingSession() {
-        guard !isStopping else { return }
-        // Stopping some other way answers the Stop question too.
-        disarmExit()
-        cancelRecordingCountdown()
-        apply(.stopRequested)
-        let pending = startTask
-        pending?.cancel()
-        Task {
-            await pending?.value
-            log("Stopping\u{2026}")
-            let saved = await finishTake()
-            // A start that failed has already torn down; this one has not.
-            if recordOnlyActive { await tearDownRecordingScene() }
-            apply(.recordPictureDown)
-            // The teardown tried to bring the preview back while the take
-            // still counted as running, so it could not start the camera.
-            revivePreviewIfStalled()
-            apply(.recordStopFinished)
-            reconcileMainWindow()
-            // Last, as after a class: the upload question waits for
-            // everything else to have finished.
-            if let saved { recordingFinished(path: saved) }
-        }
-    }
+    func stopRecordingSession() { recordSession.stopSession() }
 
     /// The picture half of End Session, and only that: the meeting's video
     /// let go, the clip buffer dropped, the cameras and the screen capture
@@ -3876,7 +3571,7 @@ final class CoordinatorController: ObservableObject {
         stopStage()
     }
 
-    private func tearDownRecordingScene() async {
+    func tearDownRecordingScene() async {
         studioPreviewOn = false
         sessionTemplate = nil
         await tearDownStage()
@@ -4342,12 +4037,12 @@ final class CoordinatorController: ObservableObject {
     /// When the current session began.
     /// Readable so the notes bar can time a note taken before the tape rolls.
     /// Published for the control bar's clock.
-    @Published private(set) var sessionStartedAt: Date?
+    @Published var sessionStartedAt: Date?
     /// Whether THIS session arranges windows, captured once at Start. Every gate
     /// reads this, never the live setting, so flipping the switch mid-class
     /// cannot start (or half-stop) a layout. True until a session says
     /// otherwise, so nothing outside a session behaves differently.
-    @Published private(set) var sessionArranges = true
+    @Published var sessionArranges = true
 
     /// Whether the layout tools (Snap Windows Back, the speaker tile toggle)
     /// mean anything right now. Off only inside a session that arranged nothing.
@@ -5300,7 +4995,7 @@ final class CoordinatorController: ObservableObject {
     /// meeting and a Record-mode recording share, which is the point of there
     /// being one Webcam page. Says out loud anything that did not come out as
     /// set.
-    private func buildScene() async throws {
+    func buildScene() async throws {
         guard let stage = ensureStage() else {
             throw NSError(domain: "Greenroom", code: 10, userInfo: [
                 NSLocalizedDescriptionKey: "Greenroom couldn\u{2019}t set up its picture (the graphics system said no). Quit and open Greenroom again, then try Start."

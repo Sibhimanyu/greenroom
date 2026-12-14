@@ -79,7 +79,6 @@ func render<V: View>(_ view: V, size: NSSize, dark: Bool, _ name: String) {
     window.appearance = want
     window.contentView = hosting
     window.orderBack(nil)
-    window.makeKey()
     RunLoop.main.run(until: Date().addingTimeInterval(0.6))
     hosting.layoutSubtreeIfNeeded()
     guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { return }

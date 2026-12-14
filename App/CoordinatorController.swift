@@ -100,7 +100,7 @@ final class CoordinatorController: ObservableObject {
         cameraDirector.stop()
         zoomChatClient.useStageVideo(nil)
         recorder?.disarmClipBuffer()
-        recorder = nil
+        sessionRun.detach()
         soundRouter = nil
         stopStage()
         mark("stage", from: stageStart)
@@ -379,7 +379,7 @@ final class CoordinatorController: ObservableObject {
 
     /// Reports what happened. Each flag is assigned only when it changes, in
     /// the order the old hand-written assignments used.
-    private func apply(_ event: SessionPhase.Event) {
+    func apply(_ event: SessionPhase.Event) {
         let tookBefore = phase.isRecording
         phase.apply(event)
         // End Session's teardown sets "recording" off before "saving" on, and
@@ -2040,9 +2040,11 @@ final class CoordinatorController: ObservableObject {
 
 
     /// Films the stage. Made with a session; nil outside one.
-    private(set) var recorder: SessionRecorder?
+    var recorder: SessionRecorder? { sessionRun.recorder as? SessionRecorder }
+    /// The take half of the session: owns the recorder and every way a take begins, pauses and ends (SessionRun.swift).
+    private(set) lazy var sessionRun = SessionRun(host: self)
     /// What the recorder's microphone is doing (running on which device, no permission, none found, failed, off).
-    @Published private(set) var micState: MicState = .off
+    @Published var micState: MicState = .off
     /// The honest microphone status: permission, what the recorder's mic does, and whether sound arrives
     /// (SoundCheckRules). Set once a second by `soundTick` (CoordinatorController+SoundCheck.swift) and
     /// only when it changes. Home's and the menu bar's Mic pill read it.
@@ -2060,7 +2062,7 @@ final class CoordinatorController: ObservableObject {
     /// Ends a Record-mode pre-check prompt that is waiting for an answer (the start was cancelled meanwhile).
     var soundPromptCancel: (() -> Void)?
     /// Clicks and keys of the running recording; see `wireInputEvents`.
-    private let inputEvents = InputEventTracker()
+    let inputEvents = InputEventTracker()
     /// The cameras the stage holds right now, while a session runs. Nil means
     /// "the first camera only", which is what Start and the idle preview open.
     private var stageCameraUIDs: [String]?
@@ -2593,10 +2595,12 @@ final class CoordinatorController: ObservableObject {
     /// teardown is the same, but the failure card (and the loop that draws it)
     /// is left on screen for the person to read, with Try again and Close.
     func stop(failure: String? = nil) {
-        guard !isStopping else { return }
-        if failure == nil, phase.isRecordMode {
+        switch SessionRunRules.stopRoute(alreadyStopping: isStopping, failed: failure != nil, recordMode: phase.isRecordMode) {
+        case .ignore: return
+        case .recordSession:
             stopRecordingSession()
             return
+        case .meeting: break
         }
         apply(.stopRequested)
         // A start that never went live: the bar goes (fading) and Home comes back
@@ -2676,30 +2680,7 @@ final class CoordinatorController: ObservableObject {
             // recorder stops taking frames the moment stop() is called, so
             // the cameras can go away at once; waiting for the writer here
             // once held "Ending\u{2026}" up for a minute. Quit still waits for it.
-            if isRecording, let rec = recorder {
-                stopMeetingAudio()
-                stopLayerEvents()
-                apply(.takeFinishingAtMeetingEnd)
-                savingTask = Task { [weak self] in
-                    let url = await rec.stop()
-                    guard let self else { return url?.path }
-                    var saved: String?
-                    if let url {
-                        // End Session stops the tape too, so marks have to be
-                        // adopted here as well or a class ended the ordinary way
-                        // would strand them in pending-clips.json.
-                        let marks = self.adoptPendingClips(recordedAt: url.path)
-                        self.log("Recording saved: \(url.path)" + (marks > 0 ? " (\(marks) clip\(marks == 1 ? "" : "s") marked)" : ""))
-                        Notifier.post(title: "Recording saved",
-                                      body: savedBody("\(url.lastPathComponent) \u{2014} in Documents/Greenroom."))
-                        saved = url.path
-                    } else {
-                        self.log("Recording stopped, but no picture was written \u{2014} nothing was saved.")
-                    }
-                    self.apply(.takeSaved)
-                    return saved
-                }
-            }
+            if let task = sessionRun.finishAtMeetingEnd() { savingTask = task }
             await tearDownStage()
             log("Session ended \u{2014} the camera and screen capture are off.")
             apply(.meetingTornDown)
@@ -2835,9 +2816,9 @@ final class CoordinatorController: ObservableObject {
     private var savingTask: Task<String?, Never>?
     /// For the recording_end duration band, and read by the notes bar to time
     /// a note into the tape (SessionNotes). Never written anywhere.
-    private(set) var recordingStartedAt: Date?
+    var recordingStartedAt: Date? { sessionRun.takeStartedAt }
     /// The refusal sentence for the meeting's audio was shown for this recording.
-    private var meetingAudioRefusalShown = false
+    var meetingAudioRefusalShown = false
     /// Chat messages already seen, so a recording keeps only what arrives after it begins.
     var chatSeen = Set<String>()
     /// R63.6: the overlay messages already kept in the take's layout timeline (shown, taken off); a new meeting clears them.
@@ -2881,33 +2862,12 @@ final class CoordinatorController: ObservableObject {
     /// Pauses the recording file, or carries on. Only the file: the meeting is
     /// untouched. Bound to the Pause shortcut, the menu bar item, the meeting
     /// bar and the Record view's control bar.
-    func togglePauseRecording() {
-        guard isRecording, !isSavingRecording, let recorder else { return }
-        if isRecordingPaused {
-            guard recorder.resume() else { return }
-            refreshSoundRoutes()
-            noteLayerPause(false)
-            apply(.takeResumed)
-            log("Recording resumed.")
-        } else {
-            guard recorder.pause() else { return }
-            refreshSoundRoutes()
-            noteLayerPause(true)
-            apply(.takePaused)
-            log("Recording paused \u{2014} nothing is being saved until you resume.")
-        }
-    }
+    func togglePauseRecording() { sessionRun.togglePause() }
 
     /// Seconds of recording so far: wall time since Record, minus time paused.
     /// Frozen while paused. This (not `Date() - recordingStartedAt`) is what
     /// every timer and note position uses; it is the same clock as the file.
-    func recordingElapsed(at now: Date = Date()) -> TimeInterval? {
-        guard isRecording, let started = recordingStartedAt else { return nil }
-        // The file's own clock once its first frame is written (first frame to now, minus
-        // pauses): what the saved file will say. Until then, the time since Record.
-        if let ms = recorder?.elapsedMilliseconds { return TimeInterval(ms) / 1000 }
-        return max(0, now.timeIntervalSince(started) - (recorder?.pausedSeconds ?? 0))
-    }
+    func recordingElapsed(at now: Date = Date()) -> TimeInterval? { sessionRun.elapsed(at: now) }
 
     /// Counts down on screen, then returns true; false when it was cancelled
     /// (Esc, Cancel, the start shortcut again, or the session ending). Returns
@@ -3322,7 +3282,7 @@ final class CoordinatorController: ObservableObject {
     /// Marries this session's pending marks to the file the recorder just finished.
     /// Returns how many were adopted, for the log and the notification.
     @discardableResult
-    private func adoptPendingClips(recordedAt path: String) -> Int {
+    func adoptPendingClips(recordedAt path: String) -> Int {
         let recording = URL(fileURLWithPath: path)
         // The recording's own folder, not sessionFolder: if the recording
         // went somewhere else, the marks should follow the file
@@ -3345,52 +3305,42 @@ final class CoordinatorController: ObservableObject {
 
     /// `withCountdown: false` is for the meeting's own auto-record, which nobody pressed.
     func toggleRecording(withCountdown: Bool = true) {
-        // The shortcut that starts a recording also cancels its countdown.
-        if recordingCountdown != nil { cancelRecordingCountdown(); return }
-        // A press while the last file is still closing must never start a
-        // second recording (it once did, and wrote one outside any session).
-        guard !isSavingRecording, !isStopping else {
+        switch SessionRunRules.recordPress(countdownRunning: recordingCountdown != nil, saving: isSavingRecording,
+                                           stopping: isStopping, anythingOnScreen: phase.hasSessionOrTakeOnScreen,
+                                           recordMode: recordOnlyActive, rolling: isRecording) {
+        case .cancelCountdown:
+            // The shortcut that starts a recording also cancels its countdown.
+            cancelRecordingCountdown()
+            return
+        case .refuseStillSaving:
+            // A press while the last file is still closing must never start a
+            // second recording (it once did, and wrote one outside any session).
             log("Recording is still saving \u{2014} wait a moment.")
             return
-        }
-        // Nothing live and nothing starting: the shortcut records, through the
-        // same one flow as Home's Start Recording.
-        if !phase.hasSessionOrTakeOnScreen {
+        case .startRecordSession:
+            // Nothing live and nothing starting: the shortcut records, through the
+            // same one flow as Home's Start Recording.
             startRecordingFlow()
             return
-        }
-        // A Record-mode take: stopping it also puts the picture away.
-        if recordOnlyActive {
-            if isRecording { confirmStopTake() }
+        case .confirmStopTake:
+            // A Record-mode take: stopping it also puts the picture away.
+            confirmStopTake()
             return
+        case .nothing:
+            return
+        case .stopMeetingTake, .beginMeetingTake:
+            break
         }
         Task {
             do {
                 if isRecording {
-                    apply(.takeFinishing)
-                    stopMeetingAudio()
-                    stopLayerEvents()
-                    let url = await recorder?.stop()
-                    apply(.takeSaved)
-                    recordingStartedAt = nil
-                    if let url {
-                        let path = url.path
-                        let marks = adoptPendingClips(recordedAt: path)
-                        log("Recording saved: \(path)" + (marks > 0 ? " (\(marks) clip\(marks == 1 ? "" : "s") marked)" : ""))
-                        recordingFinished(path: path)
-                        Notifier.post(title: "Recording saved",
-                                      body: savedBody(marks > 0
-                                        ? "\(url.lastPathComponent) \u{2014} \(marks) clip\(marks == 1 ? "" : "s") marked."
-                                        : "\(url.lastPathComponent) \u{2014} in Documents/Greenroom."))
-                    } else {
-                        log("Recording stopped.")
-                    }
+                    await sessionRun.stopTake(.meetingButton)
                 } else {
                     // A person pressing Record gets the countdown; the
-                    // meeting's auto-record calls beginRecording directly.
+                    // meeting's auto-record calls beginTake directly.
                     if withCountdown { guard await runRecordingCountdown() else { return } }
                     guard !isRecording, !isSavingRecording, !isStopping else { return }
-                    try await beginRecording()
+                    try sessionRun.beginTake()
                 }
             } catch {
                 apply(.takeSaved)
@@ -3399,85 +3349,12 @@ final class CoordinatorController: ObservableObject {
         }
     }
 
-    /// Starts the tape. The Record button's half of toggleRecording, and the
-    /// whole of what a Record-mode session does once its scene is built.
-    private func beginRecording() async throws {
-        // Warn about space BEFORE the tape rolls, and warn rather
-        // than refuse: running out mid-class loses the tail of a
-        // recording, but blocking the button loses the whole
-        // thing, and only the teacher knows whether this class is
-        // worth the risk. Auto-record comes through here too, so
-        // this covers the case nobody pressed anything.
-        if let free = SessionFolders.recordingsFreeBytes {
-            let readable = ByteCountFormatter.string(fromByteCount: free, countStyle: .file)
-            switch SessionFolders.spaceLevel(freeBytes: free) {
-            case .critical:
-                log("Only \(readable) free \u{2014} that may not last a full class. Recordings live in Documents/Greenroom.")
-                Notifier.post(title: "Low disk space for recording",
-                              body: "Only \(readable) free, which may not fit a full meeting.")
-            case .low:
-                log("\(readable) free \u{2014} room for roughly two more classes.")
-            case .ok:
-                break
-            }
-        }
-        // Right before the tape rolls, not at session setup: this is
-        // the first moment we know a recording is actually going to
-        // happen. The recorder creates the folder if it is not there.
-        guard let recorder else {
-            throw NSError(domain: "Greenroom", code: 12, userInfo: [
-                NSLocalizedDescriptionKey: "The picture isn't running, so there is nothing to record."
-            ])
-        }
-        // A recording belongs in a session folder, always. With none (the
-        // session has ended) there is nothing to record into: refuse rather
-        // than drop a loose file in the root of Documents/Greenroom.
-        guard let folder = sessionFolder else {
-            log("Not recording: there is no session folder (the session has ended).")
-            throw RecorderError.noFolder
-        }
-        guard !isSavingRecording else { throw RecorderError.stillSaving }
-        recorder.microphoneUID = micDeviceUID
-        // One decision for what the take keeps (SoundRoutes.takePlan); the router routes from the same facts.
-        let plan = freezeTakeSounds()
-        recorder.recordsSystemAudio = recordsMacSound
-        let wantsMeetingAudio = plan.meetingAudio
-        recorder.recordsMeetingAudio = plan.meetingAudio
-        // The owner's own shared sound (meeting-audio R11): with the same setting, in a meeting and in Record mode.
-        recorder.recordsShareSound = plan.shareSoundMix
-        // Separate voices and the chat (docs/specs/recording-voices-and-chat.md).
-        recorder.recordsVoices = plan.voices
-        recorder.recordsOwnShareTrack = plan.ownShareTrackAlone
-        recorder.voiceOwnerName = zoomChatClient.myName ?? ""
-        recorder.voiceOwnerUserID = zoomChatClient.myUserID ?? 0
-        recorder.voiceNameLookup = { [weak self] id, done in
-            DispatchQueue.main.async { MainActor.assumeIsolated { done(self?.zoomChatClient.participantName(userID: id)) } }
-        }
-        recorder.recordsChat = saveChatWithRecording && phase.stageLive && !recordOnlyActive
-        recorder.recordsReactions = recorder.recordsChat   // R63.3: kept like the chat
-        // A screen file, a camera file and the layout (docs/specs/recording-layers.md). Meetings and Record-only both.
-        recorder.recordsLayers = saveLayersForEditing
-        meetingAudioRefusalShown = false
-        try recorder.start(in: folder)
-        refreshSoundRoutes()
-        startLayerEvents(recorder)
-        if wantsMeetingAudio { startMeetingAudio(for: recorder) }
-        apply(.takeBegan)
-        recordingStartedAt = Date()
-        log("Recording\u{2026} (screen + webcam composite)")
-        // Confirmation where it can be seen - mid-session the
-        // main window is buried behind the main app. The menu
-        // bar's GR also flips to a REC glyph via isRecording.
-        Notifier.post(title: "Recording started",
-                      body: "Greenroom is recording the composite. \(ShortcutStore.phrase(.toggleRecording)) stops it.")
-    }
-
     // MARK: The meeting's audio in a recording (docs/specs/meeting-audio.md)
 
     /// Starts Zoom's raw mixed audio and feeds it to the recorder. Main thread. If Zoom
     /// refuses at any step the recording carries on with the microphone only, and the
     /// person is told once, in one sentence, in the log and as a notification.
-    private func startMeetingAudio(for recorder: SessionRecorder) {
+    func startMeetingAudio(for recorder: SessionRecorder) {
         // Studio recording R16.1: as a participant, the audio waits for the host's yes.
         meetingAudioWaiting = true
         refreshRecordPermission()
@@ -3508,7 +3385,7 @@ final class CoordinatorController: ObservableObject {
     }
 
     /// Lets Zoom's audio go: unsubscribes and stops the raw recording. Safe when nothing runs.
-    private func stopMeetingAudio() {
+    func stopMeetingAudio() {
         haltMeetingAudio()
         meetingAudioWaiting = false
         // The need for Zoom's raw data may be over; the rules hear about it once the take has wound down.
@@ -3760,7 +3637,7 @@ final class CoordinatorController: ObservableObject {
         sessionFolder = folder
         sessionStartedAt = startedAt
         do {
-            try await beginRecording()
+            try sessionRun.beginTake()
             // Only once the tape is rolling: a take that fails before this
             // leaves an empty folder, which is then removed.
             var metadata = SessionMetadata()
@@ -3944,25 +3821,7 @@ final class CoordinatorController: ObservableObject {
     /// Finishes the tape, adopts the clip marks and closes the take's
     /// session. Returns the saved file's path.
     private func finishTake() async -> String? {
-        var saved: String?
-        if isRecording {
-            apply(.takeFinishing)
-            stopMeetingAudio()
-            stopLayerEvents()
-            let stopped = await recorder?.stop()
-            apply(.takeSaved)
-            if let url = stopped {
-                let path = url.path
-                let marks = adoptPendingClips(recordedAt: path)
-                log("Recording saved: \(path)" + (marks > 0 ? " (\(marks) clip\(marks == 1 ? "" : "s") marked)" : ""))
-                Notifier.post(title: "Recording saved",
-                              body: savedBody("\(url.lastPathComponent) \u{2014} in Documents/Greenroom."))
-                saved = path
-            } else {
-                log("Recording stopped, but no picture was written \u{2014} nothing was saved.")
-            }
-            recordingStartedAt = nil
-        }
+        let saved = await sessionRun.stopTake(.recordTake)
         discardEmptySessionFolder()
         sessionFolder = nil
         sessionStartedAt = nil
@@ -4009,7 +3868,7 @@ final class CoordinatorController: ObservableObject {
         cameraDirector.stop()
         zoomChatClient.useStageVideo(nil)
         recorder?.disarmClipBuffer()
-        recorder = nil
+        sessionRun.detach()
         soundRouter = nil
         micState = .off
         lastCameraLive = nil
@@ -5466,24 +5325,7 @@ final class CoordinatorController: ObservableObject {
             throw NSError(domain: "Greenroom", code: 11, userInfo: [NSLocalizedDescriptionKey: reason])
         }
 
-        let recorder = SessionRecorder(source: program ?? stage, microphoneUID: micDeviceUID, log: { [weak self] line in
-            Task { @MainActor in self?.log(line) }
-        })
-        recorder.onUnexpectedStop = { [weak self] message in
-            Task { @MainActor in self?.recorderStoppedItself(message) }
-        }
-        recorder.onMicState = { [weak self] state in
-            MainActor.assumeIsolated { self?.micState = state }
-        }
-        recorder.recordsSystemAudio = recordsMacSound
-        // R63.6: the take's picture has no chat or reactions; the program tells the recorder what it would have drawn and where.
-        program?.onLayout = { [weak recorder] layout in recorder?.noteProgramLayout(layout) }
-        // Every sound goes through one router (docs/specs/meeting-audio.md): the Mac's, the owner's shared sound (R11, R69.5), the meeting's.
-        self.recorder = recorder
-        let router = makeSoundRouter(for: recorder)
-        soundRouter = router
-        stage.onSound = { [weak router] source, buffer in router?.deliver(source, capture: buffer) }
-        wireInputEvents(recorder, stage: stage)
+        attachNewRecorder(to: stage)
 
         log("Starting the picture (screen + webcam)\u{2026}")
         let probe = StageFrameProbe()
@@ -5513,31 +5355,6 @@ final class CoordinatorController: ObservableObject {
         }
         reportStageStart(stage.status, configuration: configuration,
                          wantsScreen: screenExpected, wantsCamera: wantsCamera)
-    }
-
-    /// Clicks and keystrokes beside each recording (`<video>.events.json`), for
-    /// the editor's click ripples, key chips and auto-zoom. Meeting and
-    /// Record-mode recordings both come through `buildScene`, so one hook
-    /// covers both. Only while a screen is shared and Accessibility is on;
-    /// otherwise the tracker does nothing (no prompt from here).
-    /// `t` is the recorder's own clock (seconds since the file's first frame),
-    /// and positions come from where the stage drew the screen.
-    private func wireInputEvents(_ recorder: SessionRecorder, stage: StageCompositor) {
-        recorder.onRecordingStarted = { [weak self, weak recorder, weak stage] in
-            guard let self, let recorder, let stage, self.shareTarget.kind.capturesScreen else { return }
-            self.inputEvents.start(
-                // Seconds into the file on the paused-adjusted clock; nil
-                // while paused, so nothing done during a pause is logged.
-                elapsed: { [weak recorder] in
-                    guard let recorder, !recorder.isPaused else { return nil }
-                    return recorder.elapsedMilliseconds.map { Double($0) / 1000 }
-                },
-                locate: { [weak stage] point in stage?.videoPosition(ofGlobalPoint: point) },
-                videoURL: { [weak recorder] in recorder?.recordingURL })
-        }
-        recorder.onRecordingEnded = { [weak self] url in
-            self?.inputEvents.stopAndSave(nextTo: url)
-        }
     }
 
     private func reportStageStart(_ status: StageStatus, configuration: StageConfiguration,
@@ -5586,18 +5403,7 @@ final class CoordinatorController: ObservableObject {
     /// The recorder stopped on its own (disk nearly full, the writer failed).
     /// What was written is kept; this tidies up the same way a normal stop
     /// would, and says so.
-    private func recorderStoppedItself(_ message: String) {
-        guard isRecording else { return }
-        stopMeetingAudio()
-        apply(.recorderStoppedItself)
-        recordingStartedAt = nil
-        Notifier.post(title: "Recording stopped", body: message)
-        if let url = recorder?.recordingURL, FileManager.default.fileExists(atPath: url.path) {
-            let marks = adoptPendingClips(recordedAt: url.path)
-            log("Recording kept: \(url.path)" + (marks > 0 ? " (\(marks) clip\(marks == 1 ? "" : "s") marked)" : ""))
-            recordingFinished(path: url.path)
-        }
-    }
+    func recorderStoppedItself(_ message: String) { sessionRun.recorderEndedItself(message) }
 
     /// Names shortcuts another app has already claimed, so a dead key is
     /// explained rather than just dead.

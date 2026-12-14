@@ -186,3 +186,7 @@ Run the Debug build from DerivedData and try:
 - [ ] Cancel during a start, then start again. The second start goes live and stays live.
 - [ ] Record during a meeting, then End Session immediately. Saving clears and Home returns.
 - [ ] Pause and resume a take. The pause state shows and clears correctly, and the take saves.
+
+## Follow-up: SessionRun (take lifecycle)
+
+The take's begin, pause, stop, End Session stop and recorder-ended-itself moved out of `CoordinatorController` into `App/Recording/SessionRun.swift` (behaviour, log lines and order unchanged), behind `TakeRecorder` and `SessionRunHost` seams, with pure decisions in `SessionRunRules`. Tests: `SessionRunTests`, `SessionRunRulesTests`. Untested live (no app launched): the real recorder through the adapter. Not moved: the Start sequence, the stage and program, the countdown, the Record-mode flow and the exit-ask; those still read and write coordinator state.

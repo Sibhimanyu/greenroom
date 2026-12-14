@@ -2111,7 +2111,7 @@ final class CoordinatorController: ObservableObject {
     /// The take half of the session: owns the recorder and every way a take begins, pauses and ends (SessionRun.swift).
     private(set) lazy var sessionRun = SessionRun(host: self)
     /// What the recorder's microphone is doing (running on which device, no permission, none found, failed, off).
-    @Published private(set) var micState: MicState = .off
+    @Published var micState: MicState = .off
     /// The honest microphone status: permission, what the recorder's mic does, and whether sound arrives
     /// (SoundCheckRules). Set once a second by `soundTick` (CoordinatorController+SoundCheck.swift) and
     /// only when it changes. Home's and the menu bar's Mic pill read it.
@@ -2129,7 +2129,7 @@ final class CoordinatorController: ObservableObject {
     /// Ends a Record-mode pre-check prompt that is waiting for an answer (the start was cancelled meanwhile).
     var soundPromptCancel: (() -> Void)?
     /// Clicks and keys of the running recording; see `wireInputEvents`.
-    private let inputEvents = InputEventTracker()
+    let inputEvents = InputEventTracker()
     /// The cameras the stage holds right now, while a session runs. Nil means
     /// "the first camera only", which is what Start and the idle preview open.
     private var stageCameraUIDs: [String]?
@@ -5469,24 +5469,7 @@ final class CoordinatorController: ObservableObject {
             throw NSError(domain: "Greenroom", code: 11, userInfo: [NSLocalizedDescriptionKey: reason])
         }
 
-        let recorder = SessionRecorder(source: program ?? stage, microphoneUID: micDeviceUID, log: { [weak self] line in
-            Task { @MainActor in self?.log(line) }
-        })
-        recorder.onUnexpectedStop = { [weak self] message in
-            Task { @MainActor in self?.recorderStoppedItself(message) }
-        }
-        recorder.onMicState = { [weak self] state in
-            MainActor.assumeIsolated { self?.micState = state }
-        }
-        recorder.recordsSystemAudio = recordsMacSound
-        // R63.6: the take's picture has no chat or reactions; the program tells the recorder what it would have drawn and where.
-        program?.onLayout = { [weak recorder] layout in recorder?.noteProgramLayout(layout) }
-        // Every sound goes through one router (docs/specs/meeting-audio.md): the Mac's, the owner's shared sound (R11, R69.5), the meeting's.
-        sessionRun.attach(recorder)
-        let router = makeSoundRouter(for: recorder)
-        soundRouter = router
-        stage.onSound = { [weak router] source, buffer in router?.deliver(source, capture: buffer) }
-        wireInputEvents(recorder, stage: stage)
+        attachNewRecorder(to: stage)
 
         log("Starting the picture (screen + webcam)\u{2026}")
         let probe = StageFrameProbe()
@@ -5516,31 +5499,6 @@ final class CoordinatorController: ObservableObject {
         }
         reportStageStart(stage.status, configuration: configuration,
                          wantsScreen: screenExpected, wantsCamera: wantsCamera)
-    }
-
-    /// Clicks and keystrokes beside each recording (`<video>.events.json`), for
-    /// the editor's click ripples, key chips and auto-zoom. Meeting and
-    /// Record-mode recordings both come through `buildScene`, so one hook
-    /// covers both. Only while a screen is shared and Accessibility is on;
-    /// otherwise the tracker does nothing (no prompt from here).
-    /// `t` is the recorder's own clock (seconds since the file's first frame),
-    /// and positions come from where the stage drew the screen.
-    private func wireInputEvents(_ recorder: SessionRecorder, stage: StageCompositor) {
-        recorder.onRecordingStarted = { [weak self, weak recorder, weak stage] in
-            guard let self, let recorder, let stage, self.shareTarget.kind.capturesScreen else { return }
-            self.inputEvents.start(
-                // Seconds into the file on the paused-adjusted clock; nil
-                // while paused, so nothing done during a pause is logged.
-                elapsed: { [weak recorder] in
-                    guard let recorder, !recorder.isPaused else { return nil }
-                    return recorder.elapsedMilliseconds.map { Double($0) / 1000 }
-                },
-                locate: { [weak stage] point in stage?.videoPosition(ofGlobalPoint: point) },
-                videoURL: { [weak recorder] in recorder?.recordingURL })
-        }
-        recorder.onRecordingEnded = { [weak self] url in
-            self?.inputEvents.stopAndSave(nextTo: url)
-        }
     }
 
     private func reportStageStart(_ status: StageStatus, configuration: StageConfiguration,
@@ -5589,7 +5547,7 @@ final class CoordinatorController: ObservableObject {
     /// The recorder stopped on its own (disk nearly full, the writer failed).
     /// What was written is kept; this tidies up the same way a normal stop
     /// would, and says so.
-    private func recorderStoppedItself(_ message: String) { sessionRun.recorderEndedItself(message) }
+    func recorderStoppedItself(_ message: String) { sessionRun.recorderEndedItself(message) }
 
     /// Names shortcuts another app has already claimed, so a dead key is
     /// explained rather than just dead.

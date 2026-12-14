@@ -67,3 +67,54 @@ extension CoordinatorController: SessionRunHost {
         if wantsMeetingAudio, let recorder { startMeetingAudio(for: recorder) }
     }
 }
+
+extension CoordinatorController {
+
+    /// The recorder of a session, made with its picture: it films the program (else the stage), tells the coordinator
+    /// when it stops by itself or the microphone changes, and every sound reaches it through the one router.
+    func attachNewRecorder(to stage: StageCompositor) {
+        let recorder = SessionRecorder(source: program ?? stage, microphoneUID: micDeviceUID, log: { [weak self] line in
+            Task { @MainActor in self?.log(line) }
+        })
+        recorder.onUnexpectedStop = { [weak self] message in
+            Task { @MainActor in self?.recorderStoppedItself(message) }
+        }
+        recorder.onMicState = { [weak self] state in
+            MainActor.assumeIsolated { self?.micState = state }
+        }
+        recorder.recordsSystemAudio = recordsMacSound
+        // R63.6: the take's picture has no chat or reactions; the program tells the recorder what it would have drawn and where.
+        program?.onLayout = { [weak recorder] layout in recorder?.noteProgramLayout(layout) }
+        // Every sound goes through one router (docs/specs/meeting-audio.md): the Mac's, the owner's shared sound (R11, R69.5), the meeting's.
+        sessionRun.attach(recorder)
+        let router = makeSoundRouter(for: recorder)
+        soundRouter = router
+        stage.onSound = { [weak router] source, buffer in router?.deliver(source, capture: buffer) }
+        wireInputEvents(recorder, stage: stage)
+    }
+
+    /// Clicks and keystrokes beside each recording (`<video>.events.json`), for
+    /// the editor's click ripples, key chips and auto-zoom. Meeting and
+    /// Record-mode recordings both come through `buildScene`, so one hook
+    /// covers both. Only while a screen is shared and Accessibility is on;
+    /// otherwise the tracker does nothing (no prompt from here).
+    /// `t` is the recorder's own clock (seconds since the file's first frame),
+    /// and positions come from where the stage drew the screen.
+    func wireInputEvents(_ recorder: SessionRecorder, stage: StageCompositor) {
+        recorder.onRecordingStarted = { [weak self, weak recorder, weak stage] in
+            guard let self, let recorder, let stage, self.shareTarget.kind.capturesScreen else { return }
+            self.inputEvents.start(
+                // Seconds into the file on the paused-adjusted clock; nil
+                // while paused, so nothing done during a pause is logged.
+                elapsed: { [weak recorder] in
+                    guard let recorder, !recorder.isPaused else { return nil }
+                    return recorder.elapsedMilliseconds.map { Double($0) / 1000 }
+                },
+                locate: { [weak stage] point in stage?.videoPosition(ofGlobalPoint: point) },
+                videoURL: { [weak recorder] in recorder?.recordingURL })
+        }
+        recorder.onRecordingEnded = { [weak self] url in
+            self?.inputEvents.stopAndSave(nextTo: url)
+        }
+    }
+}

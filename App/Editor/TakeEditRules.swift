@@ -1,0 +1,161 @@
+//
+//  TakeEditRules.swift
+//  Greenroom
+//
+//  The one edit engine's pure rules (docs/specs/editor-layers.md, "One engine"; studio-recording R64.3). Edit mode composes a take
+//  from its layers with the program's own drawing (`TakeComposer`); a person's edits are laid over the recorded layout in
+//  two steps, both here:
+//    1. the arrangement: Camera 1 / Camera 2 moved for the WHOLE take, the camera look;
+//    2. the timed edits of the arrangement (`LayerEdit`, recording time): the camera moved for a stretch (keyframes), the
+//       camera hidden for a stretch, parts of the SCREEN layer blurred, the screen zoomed.
+//  The result for one moment is a `TakeEditFrame`: the layout to draw (camera boxes moved or gone) and what happens to the
+//  screen picture before it is placed (`ScreenEdits`), so a blur can never touch the camera. Whether each control may be used,
+//  and every line the editor says about it, comes from the take's `TakeCapabilities` (`TakeFolder.read`), here, once.
+//  Foundation and CoreGraphics only; the tests compile this file as it is.
+//
+//  A later timed arrangement (docs/specs/editor-layers.md "Next") replaces step 1's whole-take boxes with timed ones in the
+//  same document; `resolve` is the one place that reads them.
+//
+
+import CoreGraphics
+import Foundation
+
+// MARK: What a frame needs after the edits
+
+struct ScreenBlur: Equatable {
+    /// Fractions of the canvas as the viewer sees it, top-left origin.
+    var region: NormRect
+    var strength: Double
+    var style: BlurStyle
+}
+
+/// What happens to the screen picture before it is placed in its box.
+struct ScreenEdits: Equatable {
+    /// The part of the screen to show, fractions of the screen picture, top-left origin; nil: the whole screen.
+    var zoom: NormRect?
+    /// In the order of the list.
+    var blurs: [ScreenBlur] = []
+
+    var isEmpty: Bool { zoom == nil && blurs.isEmpty }
+}
+
+struct TakeEditFrame: Equatable {
+    /// The layout with the arrangement and the timed edits laid over it.
+    var layout: ProgramLayoutSnapshot
+    var screen: ScreenEdits
+}
+
+enum TakeEditRules {
+    // MARK: Boxes
+
+    /// A picture box that draws the screen layer.
+    static func isScreen(_ box: ProgramLayoutSnapshot.Box) -> Bool { box.sources.contains("ownerScreen") }
+
+    /// A picture box that draws a camera layer (the pieces, "My camera", and "Me" which is the camera filling the frame).
+    static func drawsCamera(_ box: ProgramLayoutSnapshot.Box) -> Bool {
+        if TakeComposeRules.piece(of: box) != nil { return true }
+        if box.role == "myScreen" { return true }
+        return box.sources.contains { $0 == "camera1" || $0 == "camera2" || $0 == "ownerCamera" }
+    }
+
+    static func screenBox(in layout: ProgramLayoutSnapshot) -> ProgramLayoutSnapshot.Box? { layout.boxes.first(where: isScreen) }
+
+    // MARK: The frame at a time
+
+    /// Nil before the take has any layout.
+    static func frame(at t: Double, timeline: ProgramLayoutTimeline, arrangement: TakeArrangement) -> TakeEditFrame? {
+        timeline.layout(at: t).map { resolve($0, arrangement: arrangement, at: t) }
+    }
+
+    /// The recorded layout of one moment, the arrangement over it, then the timed edits active at `t` (a later edit of a kind
+    /// wins over an earlier one). No edits at all: the layout as `TakeComposeRules.apply` leaves it.
+    static func resolve(_ base: ProgramLayoutSnapshot, arrangement: TakeArrangement, at t: Double) -> TakeEditFrame {
+        var layout = TakeComposeRules.apply(arrangement, to: base)
+        let active = arrangement.edits.active(at: t)
+        guard !active.isEmpty else { return TakeEditFrame(layout: layout, screen: ScreenEdits()) }
+
+        // A camera moved for a stretch: its box follows the keyframes.
+        for piece in ComposePiece.allCases {
+            guard let edit = active.last(where: { $0.kind == .cameraPlacement && $0.target == piece }),
+                  let rect = edit.rect(at: t) else { continue }
+            let box = TakeComposeRules.clamped(TakeComposeRules.programRect(x: rect.x, y: rect.y, w: rect.width, h: rect.height))
+            layout.boxes = layout.boxes.map { b in
+                guard TakeComposeRules.piece(of: b) == piece else { return b }
+                var moved = b
+                moved.rect = box
+                return moved
+            }
+        }
+        // The camera hidden: its boxes are not drawn, the rest of the picture is.
+        if active.contains(where: { $0.kind == .hideCamera }) {
+            layout.boxes = layout.boxes.filter { !drawsCamera($0) }
+        }
+
+        var screen = ScreenEdits()
+        screen.blurs = active.filter { $0.kind == .blurRegion }.compactMap { edit in
+            edit.region.map { ScreenBlur(region: $0, strength: min(1, max(0, edit.strength)), style: edit.style) }
+        }
+        if let edit = active.last(where: { $0.kind == .screenZoom }), let rect = edit.rect(at: t) {
+            screen.zoom = LayerEditMath.zoomRect(rect)
+        }
+        return TakeEditFrame(layout: layout, screen: screen)
+    }
+
+    // MARK: Where a blur lands on the screen picture
+
+    /// A blur region (fractions of the canvas) in the screen picture's own pixels (top-left origin): the part of the region
+    /// that lies on the screen as its box draws it (`PictureFitRules.screenWay`: filled, or whole over its own blur), taken
+    /// back through the box. Nil when the region misses the screen (over the bars, or outside the box).
+    static func screenSourceRect(region: NormRect, box: CGRect, canvas: CGSize, source: CGSize) -> CGRect? {
+        guard source.width >= 1, source.height >= 1, box.width > 0, box.height > 0 else { return nil }
+        let way = PictureFitRules.screenWay(source: source, box: box.size)
+        let fillScale = max(box.width / source.width, box.height / source.height)
+        let fitScale = min(box.width / source.width, box.height / source.height)
+        let scale = way == .fill ? fillScale : fitScale
+        let w = source.width * scale, h = source.height * scale
+        let drawn = CGRect(x: box.minX + (box.width - w) / 2, y: box.minY + (box.height - h) / 2, width: w, height: h)
+        let visible = drawn.intersection(box)
+        let inter = region.rect(in: canvas).intersection(visible)
+        guard !inter.isNull, inter.width >= 1, inter.height >= 1 else { return nil }
+        return CGRect(x: (inter.minX - drawn.minX) / scale, y: (inter.minY - drawn.minY) / scale,
+                      width: inter.width / scale, height: inter.height / scale)
+    }
+
+    // MARK: What the controls may do (one truth: the take's capabilities)
+
+    static let noLayersLine = LayerWords.noLayersLine
+    static let noCameraReason = "This take has no camera in the picture to hide."
+    static let noScreenForHideReason = "This take has no screen, so hiding the camera would leave nothing to show."
+    static let noScreenReason = "This take has no screen to blur."
+
+    /// The one line for a take that cannot be edited from its layers; nil when it can. Every message about it (under the
+    /// timeline, beside the switch, the refusal of H and Shift-B) is this line.
+    static func unavailableLine(_ capabilities: TakeCapabilities) -> String? {
+        switch capabilities.availability {
+        case .composable: return nil
+        case .flatOnly(let line): return line
+        case .notProgram: return capabilities.cannotEditLine ?? noLayersLine
+        }
+    }
+
+    /// "Edit from layers" is on whenever the take can be composed.
+    static func defaultsOn(_ capabilities: TakeCapabilities) -> Bool { capabilities.availability.plan != nil }
+
+    static func canHideCamera(_ plan: TakeComposePlan) -> Bool { !plan.movable.isEmpty && plan.needs.contains(.screen) }
+    static func canBlurScreen(_ plan: TakeComposePlan) -> Bool { plan.needs.contains(.screen) }
+
+    /// Why hiding the camera is off for this plan; nil when it works.
+    static func hideReason(_ plan: TakeComposePlan) -> String? {
+        if plan.movable.isEmpty { return noCameraReason }
+        return plan.needs.contains(.screen) ? nil : noScreenForHideReason
+    }
+
+    static func blurReason(_ plan: TakeComposePlan) -> String? { canBlurScreen(plan) ? nil : noScreenReason }
+}
+
+extension LayerAccess {
+    /// The editor's one view of what a take allows, from its capabilities: usable (with the switch) or one line why not.
+    init(_ capabilities: TakeCapabilities, on: Bool) {
+        if let line = TakeEditRules.unavailableLine(capabilities) { self = .unavailable(line) } else { self = .usable(on: on) }
+    }
+}

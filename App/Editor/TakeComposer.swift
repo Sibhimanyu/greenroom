@@ -4,7 +4,7 @@
 //
 //  One drawer (docs/specs/studio-recording.md R62, R64.3): draws a take's frame from its layers with the program's own drawing,
 //  `ShotDrawing` for the boxes and `OverlayDrawing` (through `OverlayBurnIn.Painter`) for the chat and reactions, following the
-//  take's layout timeline over time, with the per-take arrangement (`TakeComposeRules`) laid over it. The camera look (Blur or an
+//  take's layout timeline over time, with the per-take arrangement and its timed edits (`TakeEditRules`) laid over it. The camera look (Blur or an
 //  Image behind the person) is applied once here, on the camera layer, with its person mask. The pictures come from
 //  `LayerVideoCompositor` (`LayerInstruction.Kind.program`): this file turns the decoded layer frames into one picture.
 //
@@ -87,15 +87,22 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
     /// Not thread-safe: one queue draws (the compositor holds `LayerRecipe.renderLock`).
     func picture(at t: Double, _ f: Frame) -> CIImage {
         let size = TakeComposeRules.programSize
-        guard let layout = TakeComposeRules.layout(at: t, timeline: source.timeline, arrangement: arrangement) else {
+        // The recorded layout with the arrangement and the timed edits over it (the one engine: `TakeEditRules`).
+        guard let edited = TakeEditRules.frame(at: t, timeline: source.timeline, arrangement: arrangement) else {
             return CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: size))
         }
+        let layout = edited.layout
         // The screen at its place in its own file (it may have been resized during the take).
         var screen = f.screen
         if let whole = screen, let plate = scenes.scene(forFrameAt: t)?.plateRect,
            let crop = LayerPlateCrop.cropRect(plateRect: plate, plateSize: whole.extent.size) {
             let part = whole.cropped(to: crop)
             screen = part.transformed(by: CGAffineTransform(translationX: -part.extent.minX, y: -part.extent.minY))
+        }
+        // Zoom and blur on the screen layer only, before it is placed: the camera is drawn over it afterwards (R13, R14).
+        if let picture = screen, !edited.screen.isEmpty, let box = TakeEditRules.screenBox(in: layout)?.rect {
+            screen = ScreenEditsDrawing.apply(edited.screen, to: picture,
+                                              box: CGRect(x: box.x, y: box.y, width: box.width, height: box.height), canvas: size)
         }
         // The look, once, on the camera layer with its mask (R64.3).
         var look: CIImage?

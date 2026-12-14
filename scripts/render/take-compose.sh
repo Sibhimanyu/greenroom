@@ -13,7 +13,7 @@ struct PeopleFrame { var userID: UInt32; var isShare: Bool; var pixelBuffer: CVP
 SWIFT
 render take-compose-render take-compose-main.swift "$STAGE/Stubs.swift" \
   App/Editor/TakeComposer.swift App/Editor/TakeComposeSource.swift App/Editor/TakeComposeRules.swift App/Editor/EditComposition.swift App/Editor/EditSequence.swift \
-  App/Editor/LayerCompositor.swift App/Editor/LayerRecomposeRules.swift App/Editor/LayerEdits.swift App/Editor/LayerFrameRebuilder.swift App/Editor/LayerEditUIRules.swift \
+  App/Editor/TakeEditRules.swift App/Editor/ScreenEdits.swift App/Recording/TakeFolderRules.swift App/Stage/PictureFitRules.swift App/Editor/LayerCompositor.swift App/Editor/LayerRecomposeRules.swift App/Editor/LayerEdits.swift App/Editor/LayerEditUIRules.swift \
   App/Editor/ViewerDirectRules.swift App/Editor/TimelineLaneRules.swift App/Editor/VoiceTracksRules.swift \
   App/Recording/LayerRules.swift App/Recording/LayerTimeline.swift App/Recording/TakeLayerManifest.swift App/Recording/ProgramLayoutTimeline.swift \
   App/Recording/OverlayBurnIn.swift App/Recording/SessionTimelineRules.swift App/Recording/StageEncoderRules.swift App/Recording/VoiceRules.swift App/Recording/ChatLogRules.swift \

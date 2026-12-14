@@ -15,7 +15,7 @@ extension EditorViewModel {
     // MARK: where things are
 
     /// The take's end on the recording clock (a camera change lasts at most until then).
-    var takeEndRecording: Double { max(LayerEditTimes.minLength, duration - layers.videoStart) }
+    var takeEndRecording: Double { max(LayerEditTimes.minLength, duration - takeCompose.videoStart) }
 
     /// The crop as the viewer shows it (nil while the crop preview is off).
     var shownCrop: NormRect? {
@@ -28,37 +28,35 @@ extension EditorViewModel {
         ViewerSpace(container: container, shown: displayVideoSize, crop: shownCrop)
     }
 
-    /// The camera as the viewer needs it at a recording time: the recorded scene with the edits laid over it, so it is
-    /// what the picture shows. Nil with no layers in use, no camera drawn, or no scene there.
+    /// The camera as the viewer needs it at a recording time: the recorded layout with the arrangement and the edits laid over
+    /// it, so it is what the picture shows. Nil with the take not drawn from its layers, no camera drawn, or no layout there.
     func cameraInfo(atRecording t: Double) -> CameraViewerInfo? {
-        guard layerAccess.lanesShown, let source = layers.activeSource, let index = layers.sceneIndex,
-              let recorded = index.scene(forFrameAt: t) else { return nil }
-        let resolved = layers.activeOverrides.resolve(recorded, at: t).scene
-        let screen = recorded.screenSourceSize.map { CGSize(width: $0.width, height: $0.height) }
-        return CameraViewerInfo.make(scene: resolved, screenSize: screen, canvas: source.canvas)
+        guard layerAccess.lanesShown, let source = takeCompose.source,
+              let frame = TakeEditRules.frame(at: t, timeline: source.timeline, arrangement: takeCompose.arrangement) else { return nil }
+        return CameraViewerInfo.make(layout: frame.layout)
     }
 
     /// The camera at the playhead. Nil in a joined video (it has no layers).
     var cameraInfo: CameraViewerInfo? {
         guard playhead <= duration else { return nil }
-        return cameraInfo(atRecording: LayerEditTimes.recording(playhead, videoStart: layers.videoStart))
+        return cameraInfo(atRecording: LayerEditTimes.recording(playhead, videoStart: takeCompose.videoStart))
     }
 
-    var cameraChanges: [CameraChange] { layers.access.isUsable ? CameraChanges.changes(in: layers.edits) : [] }
+    var cameraChanges: [CameraChange] { takeCompose.access.isUsable ? CameraChanges.changes(in: takeCompose.edits) : [] }
 
     /// What the Camera lane draws as diamonds.
     var cameraMarks: [CameraMark] {
         guard layerAccess.lanesShown else { return [] }
         return cameraChanges.map { c in
-            CameraMark(id: c.id, time: LayerEditTimes.timeline(c.time, videoStart: layers.videoStart),
+            CameraMark(id: c.id, time: LayerEditTimes.timeline(c.time, videoStart: takeCompose.videoStart),
                        duration: c.glide ? c.duration : 0, glide: c.glide,
-                       value: CameraChanges.accessibilityValue(c, videoStart: layers.videoStart, clock: LaneWords.clock),
+                       value: CameraChanges.accessibilityValue(c, videoStart: takeCompose.videoStart, clock: LaneWords.clock),
                        selected: selectedLayerEditID == c.id)
         }
     }
 
     var selectedCameraChange: CameraChange? {
-        selectedLayerEditID.flatMap { layers.edits.edit(id: $0) }.flatMap(CameraChanges.change(from:))
+        selectedLayerEditID.flatMap { takeCompose.edits.edit(id: $0) }.flatMap(CameraChanges.change(from:))
     }
 
     /// The camera's box just before a recording time (a Glide starts there).
@@ -75,20 +73,20 @@ extension EditorViewModel {
         clearObjectSelections()
         cameraBoxSelected = true
         viewerHasFocus = true
-        let now = LayerEditTimes.recording(playhead, videoStart: layers.videoStart)
-        selectedLayerEditID = CameraChanges.inForce(at: now, in: layers.edits)?.id
+        let now = LayerEditTimes.recording(playhead, videoStart: takeCompose.videoStart)
+        selectedLayerEditID = CameraChanges.inForce(at: now, in: takeCompose.edits)?.id
     }
 
     /// R71: the camera was dragged, resized, nudged or placed: it ends up at `rect` (fractions of the canvas) from the
     /// playhead on. One undo step (`coalesce`: a burst of nudges is one).
     func commitCameraMove(_ rect: NormRect, coalesce: Bool = false) {
         guard layerAccess.isUsable, let info = cameraInfo, info.movable else { return }
-        let t = LayerEditTimes.recording(playhead, videoStart: layers.videoStart)
+        let t = LayerEditTimes.recording(playhead, videoStart: takeCompose.videoStart)
         if coalesce { pushUndoCoalesced() } else { pushUndo() }
-        if !layers.editFromLayers { layers.editFromLayers = true }
+        if !takeCompose.isOn { takeCompose.isOn = true }
         let result = CameraChanges.placing(rect, at: t, glide: lastChangeGlide, from: cameraRect(justBefore: t) ?? info.rect,
-                                           in: layers.edits, takeEnd: takeEndRecording)
-        layers.setEdits(result.set)
+                                           in: takeCompose.edits, takeEnd: takeEndRecording)
+        takeCompose.setEdits(result.set)
         selection = nil
         clearObjectSelections()
         selectedLayerEditID = result.id
@@ -98,39 +96,39 @@ extension EditorViewModel {
 
     /// The inspector's Jump / Glide and a Glide's length. One undo step per burst.
     func setCameraChangeStyle(id: UUID, glide: Bool, duration: Double) {
-        guard let change = layers.edits.edit(id: id).flatMap(CameraChanges.change(from:)) else { return }
+        guard let change = takeCompose.edits.edit(id: id).flatMap(CameraChanges.change(from:)) else { return }
         pushUndoCoalesced()
         lastChangeGlide = glide
         let from = change.from ?? cameraRect(justBefore: change.time) ?? change.rect
-        layers.setEdits(CameraChanges.styled(id: id, glide: glide, duration: duration, from: from, in: layers.edits,
+        takeCompose.setEdits(CameraChanges.styled(id: id, glide: glide, duration: duration, from: from, in: takeCompose.edits,
                                              takeEnd: takeEndRecording))
     }
 
     /// The Place tiles: the change's box moves to a spot of the layout.
     func placeCameraChange(id: UUID, spot: String) {
-        guard let change = layers.edits.edit(id: id).flatMap(CameraChanges.change(from:)),
+        guard let change = takeCompose.edits.edit(id: id).flatMap(CameraChanges.change(from:)),
               var info = cameraInfo(atRecording: change.time) else { return }
         info.rect = change.rect
         guard let rect = CameraPlace.rect(spot: spot, for: info) else { return }
         pushUndo()
-        layers.setEdits(CameraChanges.moved(id: id, to: rect, in: layers.edits, takeEnd: takeEndRecording))
+        takeCompose.setEdits(CameraChanges.moved(id: id, to: rect, in: takeCompose.edits, takeEnd: takeEndRecording))
     }
 
     /// The Size slider.
     func sizeCameraChange(id: UUID, widthFraction: Double) {
-        guard let change = layers.edits.edit(id: id).flatMap(CameraChanges.change(from:)),
+        guard let change = takeCompose.edits.edit(id: id).flatMap(CameraChanges.change(from:)),
               var info = cameraInfo(atRecording: change.time) else { return }
         info.rect = change.rect
         pushUndoCoalesced()
-        layers.setEdits(CameraChanges.moved(id: id, to: CameraPlace.resized(info, widthFraction: widthFraction),
-                                            in: layers.edits, takeEnd: takeEndRecording))
+        takeCompose.setEdits(CameraChanges.moved(id: id, to: CameraPlace.resized(info, widthFraction: widthFraction),
+                                            in: takeCompose.edits, takeEnd: takeEndRecording))
     }
 
     /// "Remove this change": the diamond goes, and the previous change (or the recorded box) runs on.
     func removeCameraChange(id: UUID) {
-        guard layers.edits.edit(id: id) != nil else { return }
+        guard takeCompose.edits.edit(id: id) != nil else { return }
         pushUndo()
-        layers.setEdits(CameraChanges.removing(id: id, from: layers.edits, takeEnd: takeEndRecording))
+        takeCompose.setEdits(CameraChanges.removing(id: id, from: takeCompose.edits, takeEnd: takeEndRecording))
         if selectedLayerEditID == id { selectedLayerEditID = nil }
         cameraBoxSelected = false
     }
@@ -145,12 +143,12 @@ extension EditorViewModel {
 
     /// R73: a drag of the box (or one of its handles) ended: the edit's region is `region` (fractions of the canvas).
     func commitBlurRegion(id: UUID, region: NormRect, coalesce: Bool = false) {
-        guard var edit = layers.edits.edit(id: id), edit.kind == .blurRegion else { return }
+        guard var edit = takeCompose.edits.edit(id: id), edit.kind == .blurRegion else { return }
         if coalesce { pushUndoCoalesced() } else { pushUndo() }
         edit.region = region
-        var set = layers.edits
+        var set = takeCompose.edits
         set.update(edit)
-        layers.setEdits(set)
+        takeCompose.setEdits(set)
     }
 
     // MARK: the keyboard
@@ -159,7 +157,7 @@ extension EditorViewModel {
 
     private var nudgeTarget: NudgeTarget? {
         if cameraBoxSelected, let info = cameraInfo, info.movable { return .camera }
-        if let id = selectedLayerEditID, layers.edits.edit(id: id)?.kind == .blurRegion { return .blur(id) }
+        if let id = selectedLayerEditID, takeCompose.edits.edit(id: id)?.kind == .blurRegion { return .blur(id) }
         return nil
     }
 
@@ -175,7 +173,7 @@ extension EditorViewModel {
             commitCameraMove(ViewerNudge.moved(info.rect, dx: dx, dy: dy, big: big, space: space, bounds: info.bounds,
                                                cutout: info.cutout), coalesce: true)
         case .blur(let id)?:
-            guard let region = layers.edits.edit(id: id)?.region else { return }
+            guard let region = takeCompose.edits.edit(id: id)?.region else { return }
             let whole = NormRect(x: 0, y: 0, width: 1, height: 1)
             commitBlurRegion(id: id, region: ViewerNudge.moved(region, dx: dx, dy: dy, big: big, space: space, bounds: whole),
                              coalesce: true)

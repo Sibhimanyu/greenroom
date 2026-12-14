@@ -24,7 +24,8 @@ enum TakeFolder {
         let manifest = TakeLayerManifest(document: document,
                                          fileExists: { fm.fileExists(atPath: folder.appendingPathComponent($0).path) })
         let layout = ProgramLayoutStore.load(for: take)
-        let capabilities = TakeCapabilities.decide(manifest: manifest, timeline: layout)
+        // A take from before the layout timeline (one camera, chat burned in) is read through the adapter into the same model.
+        let (capabilities, adapted) = LegacyLayerAdapter.capabilities(manifest: manifest, document: document, layout: layout)
         let removals = TimelineEditsStore.load(for: take)
         var contents = TakeContents(capabilities: capabilities)
         contents.chat = ChatLogStore.load(for: take)
@@ -33,8 +34,8 @@ enum TakeFolder {
         contents.removals = removals
         contents.layout = layout
         contents.layersDocument = document
-        if let plan = capabilities.availability.plan, let layout, let document {
-            contents.composeSource = TakeComposeSource(take: take, plan: plan, timeline: layout, document: document, removed: removals)
+        if let plan = capabilities.availability.plan, let timeline = layout ?? adapted, let document {
+            contents.composeSource = TakeComposeSource(take: take, plan: plan, timeline: timeline, document: document, removed: removals)
             contents.arrangement = TakeArrangementStore.load(for: take)
         }
         return contents

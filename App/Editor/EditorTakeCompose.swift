@@ -13,18 +13,22 @@ import SwiftUI
 
 @MainActor
 final class EditorTakeCompose: ObservableObject {
-    @Published private(set) var availability: TakeComposeAvailability = .notProgram
-    /// Off every time a take opens, unless an arrangement exists (then the take shows it).
+    /// What the take can do, from `TakeFolder.read`: the one truth every control and every message reads.
+    @Published private(set) var capabilities: TakeCapabilities?
+    /// "Edit from layers". On whenever the take can be composed, every time it opens; the switch only turns it off to look at
+    /// the recording's own picture.
     @Published var isOn = false {
         didSet { if isOn != oldValue { onChange?() } }
     }
-    /// What is saved. A drag in progress is `draft`, not yet here.
+    /// What is saved: the whole-take boxes and look, with the timed edits. A drag in progress is `draft`, not yet here.
     @Published private(set) var arrangement = TakeArrangement()
     @Published private(set) var draft: (piece: ComposePiece, rect: LayerRect)?
 
     private(set) var source: TakeComposeSource?
     /// Where the take's first picture sits on the MP4's clock (the editor's clock runs from the file's start).
     private(set) var videoStart = 0.0
+    /// The scenes the recording went through (the faint ticks on the Camera lane), from `layers.json`.
+    private(set) var sceneIndex: LayerSceneIndex?
     private var take: URL?
 
     /// The switch changed: the preview item is built again.
@@ -32,12 +36,30 @@ final class EditorTakeCompose: ObservableObject {
     /// The arrangement or a drag draft changed: the player's composition is made again.
     var onArrangementChange: (() -> Void)?
 
-    /// A take recorded with a layout timeline: composed here instead of by the older layers path.
-    var isProgramTake: Bool { availability != .notProgram }
+    var availability: TakeComposeAvailability { capabilities?.availability ?? .notProgram }
     var plan: TakeComposePlan? { availability.plan }
     /// The layers the editor draws from, or nil (the recording's own picture).
     var activeSource: TakeComposeSource? { isOn ? source : nil }
-    var unavailableLine: String? { availability.line }
+    /// What the editor's controls see: one line why not, or usable with the switch on or off.
+    var access: LayerAccess {
+        capabilities.map { LayerAccess($0, on: isOn) } ?? .unavailable(TakeEditRules.noLayersLine)
+    }
+    /// The screen and camera actions of a picked stretch show when the take can be edited, or has layers it cannot use (they
+    /// are off, with the one reason). A take with no layers at all shows none: the line under the timeline says so.
+    var showsLayerControls: Bool { access.isUsable || (capabilities.map { $0.layers != .none } ?? false) }
+    /// The one line for a take that cannot be edited from its layers.
+    var unavailableLine: String? { capabilities.flatMap(TakeEditRules.unavailableLine) }
+
+    /// The timed edits (recording time), saved inside the arrangement.
+    var edits: LayerEditSet { arrangement.edits }
+
+    /// Replaces the timed edits (an edit, an undo or redo passes the older value) and saves them beside the take.
+    func setEdits(_ new: LayerEditSet) {
+        guard new != arrangement.edits else { return }
+        var next = arrangement
+        next.edits = new
+        setArrangement(next)
+    }
 
     /// The arrangement the player shows: the saved one with the drag in progress laid over it.
     var shown: TakeArrangement {
@@ -46,35 +68,34 @@ final class EditorTakeCompose: ObservableObject {
         return a
     }
 
-    /// The camera boxes at a time on the take's own clock (arranged), as fractions of the picture.
+    /// The camera boxes at a time on the take's own clock (arranged, with the timed edits), as fractions of the picture.
     func arrangeItems(atRecording t: Double) -> [TakeComposeRules.ArrangeBox] {
         guard isOn, let source,
-              let layout = TakeComposeRules.layout(at: t, timeline: source.timeline, arrangement: shown) else { return [] }
-        return TakeComposeRules.arrangeItems(in: layout)
+              let frame = TakeEditRules.frame(at: t, timeline: source.timeline, arrangement: shown) else { return [] }
+        return TakeComposeRules.arrangeItems(in: frame.layout)
     }
 
     func open(take: URL) async {
         close()
         self.take = take
         let found = await Task.detached(priority: .userInitiated) { Self.inspect(take) }.value
-        availability = found.availability
+        capabilities = found.capabilities
         source = found.source
         arrangement = found.arrangement
-        if found.source != nil {
+        if let source = found.source {
+            sceneIndex = LayerSceneIndex(events: source.document.events)
             videoStart = await Self.firstPictureTime(of: take)
-            // A take that has an arrangement shows it; `load` builds the preview item right after.
-            if !found.arrangement.isEmpty {
-                let previous = onChange
-                onChange = nil
-                isOn = true
-                onChange = previous
-            }
+            // On whenever the take can be composed; `load` builds the preview item right after.
+            let previous = onChange
+            onChange = nil
+            isOn = TakeEditRules.defaultsOn(found.capabilities)
+            onChange = previous
         }
     }
 
-    nonisolated static func inspect(_ take: URL) -> (availability: TakeComposeAvailability, source: TakeComposeSource?, arrangement: TakeArrangement) {
+    nonisolated static func inspect(_ take: URL) -> (capabilities: TakeCapabilities, source: TakeComposeSource?, arrangement: TakeArrangement) {
         let contents = TakeFolder.read(take)
-        return (contents.capabilities.availability, contents.composeSource, contents.arrangement)
+        return (contents.capabilities, contents.composeSource, contents.arrangement)
     }
 
     private static func firstPictureTime(of take: URL) async -> Double {
@@ -90,7 +111,7 @@ final class EditorTakeCompose: ObservableObject {
         onArrangementChange?()
     }
 
-    /// Replaces the saved arrangement (the end of a drag, the look, an undo) and saves it beside the take.
+    /// Replaces the saved arrangement (the end of a drag, the look, an edit, an undo) and saves it beside the take.
     func setArrangement(_ new: TakeArrangement) {
         let changed = new != arrangement || draft != nil
         draft = nil
@@ -105,8 +126,9 @@ final class EditorTakeCompose: ObservableObject {
         onChange = nil
         isOn = false
         onChange = previous
-        availability = .notProgram
+        capabilities = nil
         source = nil
+        sceneIndex = nil
         arrangement = TakeArrangement()
         draft = nil
         videoStart = 0
@@ -171,7 +193,13 @@ struct EditorTakeComposeSection: View {
     var body: some View {
         switch compose.availability {
         case .notProgram:
-            EmptyView()
+            // No layers at all: the line under the timeline says so. A layer that could not be saved is said here too.
+            if let line = compose.capabilities?.cannotEditLine {
+                Label(line, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         case .flatOnly(let line):
             Label(line, systemImage: "exclamationmark.triangle")
                 .font(.caption)
@@ -187,7 +215,18 @@ struct EditorTakeComposeSection: View {
                     if plan.movable.isEmpty {
                         Text("This take has no camera to arrange.").font(.caption).foregroundStyle(.secondary)
                     } else {
-                        Text("Drag a camera in the picture to move it. Drag its corners or edges to resize it.")
+                        if plan.hasCamera1 && TakeEditRules.canHideCamera(plan) {
+                            Picker("Move the camera", selection: moveScopeBinding) {
+                                Text("For the whole take").tag(false)
+                                Text("From here on").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                            .controlSize(.small)
+                            .help("Whole take: the camera sits where you put it all through. From here on: it changes where it is at the playhead.")
+                        }
+                        Text(vm.cameraBoxSelected
+                             ? "Drag the camera in the picture. It moves from the playhead on. A diamond on the Camera lane marks the change."
+                             : "Drag a camera in the picture to move it. Drag its corners or edges to resize it.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     if plan.hasCamera1 {
@@ -214,6 +253,12 @@ struct EditorTakeComposeSection: View {
         }
     }
 
+    private var moveScopeBinding: Binding<Bool> {
+        Binding(get: { vm.cameraBoxSelected }, set: { on in
+            if on { vm.selectCameraBox() } else { vm.cameraBoxSelected = false }
+        })
+    }
+
     private var lookBinding: Binding<String> {
         Binding(get: { compose.arrangement.look ?? "" }, set: { vm.setComposeLook($0.isEmpty ? nil : $0) })
     }
@@ -227,7 +272,7 @@ struct TakeArrangeLayer: View {
 
     var body: some View {
         let space = vm.viewerSpace(container: containerSize)
-        let live = compose.isOn && vm.hasVideo && !vm.isCropping && vm.shownCrop == nil && vm.pendingAnnotationKind == nil && !space.isEmpty
+        let live = compose.isOn && vm.hasVideo && !vm.cameraBoxSelected && !vm.isCropping && vm.shownCrop == nil && vm.pendingAnnotationKind == nil && !space.isEmpty
         let items = live ? vm.arrangeBoxes : []
         ZStack(alignment: .topLeading) {
             if !items.isEmpty {

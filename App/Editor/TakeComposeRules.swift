@@ -8,7 +8,8 @@
 //  camera look changed), says what the layout is at a time with it laid over, and what watching shows. Foundation and CoreGraphics
 //  only; the tests compile this file as it is. The drawing is `TakeComposer.swift`.
 //
-//  The model, simplest correct one: the arrangement is ONE override for the whole take. A camera's box in the arrangement
+//  The model, simplest correct one: the arrangement is ONE override for the whole take (plus the timed edits in the same
+//  document, `TakeEditRules.resolve`). A camera's box in the arrangement
 //  replaces that camera's box in every layout snapshot of the take (the recorded layout still decides everything else, over
 //  time); the look replaces the recorded camera look for the whole take. Nothing from the recording is changed.
 //
@@ -37,8 +38,33 @@ struct TakeArrangement: Codable, Equatable {
     /// only camera that has a look (a camera without a recorded person mask cannot have one).
     var look: String?
     var lookImage: String?
+    /// The timed edits (recording time): the camera moved or hidden for a stretch, parts of the screen blurred or zoomed. The
+    /// same document as the whole-take boxes above; `TakeEditRules.resolve` lays both over the recorded layout.
+    var edits = LayerEditSet()
 
-    var isEmpty: Bool { boxes.isEmpty && look == nil }
+    init() {}
+
+    var isEmpty: Bool { boxes.isEmpty && look == nil && edits.isEmpty }
+
+    private enum Key: String, CodingKey { case version, boxes, look, lookImage, edits }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        version = try c.decode(Int.self, forKey: .version)
+        boxes = try c.decodeIfPresent([String: LayerRect].self, forKey: .boxes) ?? [:]
+        look = try c.decodeIfPresent(String.self, forKey: .look)
+        lookImage = try c.decodeIfPresent(String.self, forKey: .lookImage)
+        edits = try c.decodeIfPresent(LayerEditSet.self, forKey: .edits) ?? LayerEditSet()
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Key.self)
+        try c.encode(version, forKey: .version)
+        try c.encode(boxes, forKey: .boxes)
+        try c.encodeIfPresent(look, forKey: .look)
+        try c.encodeIfPresent(lookImage, forKey: .lookImage)
+        if !edits.isEmpty { try c.encode(edits, forKey: .edits) }
+    }
 
     func rect(for piece: ComposePiece) -> LayerRect? { boxes[piece.rawValue] }
 

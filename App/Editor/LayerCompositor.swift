@@ -2,14 +2,13 @@
 //  LayerCompositor.swift
 //  Greenroom
 //
-//  The custom video compositor behind "Edit from layers" (docs/specs/editor-layers.md R3, R6, R7).
-//  Per output frame it finds the time in the take, asks the layout timeline for the scene in force
-//  (through `LayerOverrides`, where stage 3's edits act: R10 to R17), rebuilds the composite with
-//  `LayerFrameRebuilder`, applies the editor's one crop and then the editor's own effects. A stretch of a
-//  joined clip is drawn from its picture, scaled to fit, as `EditComposition.videoComposition` does.
+//  The custom video compositor behind "Edit from layers" (docs/specs/editor-layers.md R3, R7; studio-recording R64.3). Per output
+//  frame it finds the time in the take, asks the one drawer (`TakeFrameDrawing`, `TakeComposer`: the layout timeline with the
+//  arrangement and the timed edits laid over it) for the picture, applies the editor's one crop and then the editor's own
+//  effects. A stretch of a joined clip is drawn from its picture, scaled to fit, as `EditComposition.videoComposition` does.
 //
-//  Preview and export both get their video composition from `EditComposition.layeredVideoComposition`,
-//  which makes the instructions below, so they cannot drift apart.
+//  Preview and export both get their video composition from `EditComposition.programVideoComposition`, which makes the
+//  instructions below, so they cannot drift apart.
 //
 
 import Accelerate
@@ -22,8 +21,6 @@ import Foundation
 
 /// Everything a frame needs that does not change from frame to frame. One per video composition.
 final class LayerRecipe: @unchecked Sendable {
-    let index: LayerSceneIndex
-    let overrides: LayerOverrides
     let map: LayerTimeMap
     let geometry: EditComposition.Geometry
     let infos: [EditComposition.SegmentInfo]
@@ -34,10 +31,9 @@ final class LayerRecipe: @unchecked Sendable {
     /// Frames rendered, for the tool's report (counts a frame once).
     private(set) var rebuilt = 0
 
-    init(index: LayerSceneIndex, overrides: LayerOverrides = .none, map: LayerTimeMap,
-         geometry: EditComposition.Geometry, infos: [EditComposition.SegmentInfo],
+    init(map: LayerTimeMap, geometry: EditComposition.Geometry, infos: [EditComposition.SegmentInfo],
          post: (@Sendable (CIImage, Double) -> CIImage)?) {
-        self.index = index; self.overrides = overrides; self.map = map; self.geometry = geometry
+        self.map = map; self.geometry = geometry
         self.infos = infos; self.post = post
         self.renderer = StageRenderer(canvas: geometry.canvas)
     }
@@ -48,8 +44,6 @@ final class LayerRecipe: @unchecked Sendable {
 /// A stretch of the composition and the tracks it needs: the take's layers, or one joined clip's picture.
 final class LayerInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     enum Kind {
-        /// The take: screen, camera and (fallback) mask track ids.
-        case layers(screen: CMPersistentTrackID, camera: CMPersistentTrackID, mask: CMPersistentTrackID?)
         /// A joined clip of the picture track.
         case clip(track: CMPersistentTrackID, segment: Int)
         /// R64.3: the take composed with the program's own drawing from screen, Camera 1 and Camera 2 (`TakeComposer`).
@@ -67,8 +61,6 @@ final class LayerInstruction: NSObject, AVVideoCompositionInstructionProtocol {
     init(timeRange: CMTimeRange, kind: Kind, recipe: LayerRecipe) {
         self.timeRange = timeRange; self.kind = kind; self.recipe = recipe
         switch kind {
-        case .layers(let screen, let camera, let mask):
-            requiredSourceTrackIDs = ([screen, camera] + (mask.map { [$0] } ?? [])).map { NSNumber(value: $0) }
         case .clip(let track, _):
             requiredSourceTrackIDs = [NSNumber(value: track)]
         case .program(let ids, _):
@@ -153,8 +145,6 @@ final class LayerVideoCompositor: NSObject, AVVideoCompositing {
             recipe.renderLock.lock()
             let picture: CIImage
             switch instruction.kind {
-            case .layers(let screen, let camera, let mask):
-                picture = Self.layered(request, recipe: recipe, at: t, screen: screen, camera: camera, mask: mask)
             case .clip(let track, let segment):
                 picture = Self.clip(request, recipe: recipe, track: track, segment: segment)
             case .program(let ids, let composer):
@@ -172,43 +162,6 @@ final class LayerVideoCompositor: NSObject, AVVideoCompositing {
     func cancelAllPendingVideoCompositionRequests() {}
 
     // MARK: Frames
-
-    /// A layer frame's values as they are. The layer writers stored the picture's own values and tagged the file
-    /// BT.709, so reading the tag back would convert them a second time: the plate's blue came back lighter.
-    private static func picture(_ buffer: CVPixelBuffer) -> CIImage {
-        CIImage(cvPixelBuffer: buffer, options: [.colorSpace: NSNull()])
-    }
-
-    /// The take: scene at the recording time, rebuilt, then the crop (R4, R5, R6, R7).
-    private static func layered(_ request: AVAsynchronousVideoCompositionRequest, recipe: LayerRecipe, at t: Double,
-                                screen: CMPersistentTrackID, camera: CMPersistentTrackID, mask: CMPersistentTrackID?) -> CIImage {
-        let geometry = recipe.geometry
-        let recording = recipe.map.recordingTime(atFinal: t) ?? 0
-        let plate = request.sourceFrame(byTrackID: screen).map { Self.picture($0) }
-        var colour: CIImage?
-        var alpha: CIImage?
-        if let frame = request.sourceFrame(byTrackID: camera) {
-            if let mask {
-                colour = Self.picture(frame)
-                if let grey = request.sourceFrame(byTrackID: mask), let plane = LayerAlphaSplit.plane(fromGrey: grey) {
-                    alpha = CIImage(cvPixelBuffer: plane)
-                }
-            } else if let parts = LayerAlphaSplit.split(frame) {
-                colour = Self.picture(parts.colour)
-                alpha = CIImage(cvPixelBuffer: parts.alpha)
-            }
-        }
-        let composite: CIImage
-        if let found = recipe.index.scene(forFrameAt: recording) {
-            let resolved = recipe.overrides.resolve(found, at: recording)
-            composite = LayerFrameRebuilder.rebuild(scene: resolved.scene, plate: plate, camera: colour, alpha: alpha,
-                                                    renderer: recipe.renderer, edits: resolved)
-        } else {
-            composite = CIImage(color: .black).cropped(to: CGRect(origin: .zero, size: geometry.canvas))
-        }
-        recipe.noteRebuilt()
-        return crop(composite, geometry: geometry)
-    }
 
     /// R64.3: the take drawn by the program's own drawing from its layers at the take's time, scaled to the canvas, then the crop.
     private static func program(_ request: AVAsynchronousVideoCompositionRequest, recipe: LayerRecipe,

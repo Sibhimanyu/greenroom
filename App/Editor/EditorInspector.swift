@@ -121,7 +121,7 @@ struct InspectorPage: View {
             return "\(vm.joinSource(for: marked.take).name) \u{00B7} \(InspectorRules.rangeLine(marked.placed.start, marked.placed.end))"
         case .layer:
             if let change = vm.selectedCameraChange {
-                return "At \(LaneWords.clock(LayerEditTimes.timeline(change.time, videoStart: vm.layers.videoStart))) \u{00B7} \(CameraChanges.style(change))"
+                return "At \(LaneWords.clock(LayerEditTimes.timeline(change.time, videoStart: vm.takeCompose.videoStart))) \u{00B7} \(CameraChanges.style(change))"
             }
             guard let b = vm.layerBlocks.first(where: { $0.id == vm.selectedLayerEditID }) else { return "" }
             return InspectorRules.rangeLine(b.start, b.end)
@@ -174,7 +174,7 @@ struct InspectorPage: View {
         case .voice: VoiceSections()
         case .clip: JoinedTakeSections()
         case .markedClip: MarkedClipSections()
-        case .layer: LayerEditSections(layers: vm.layers)
+        case .layer: LayerEditSections(compose: vm.takeCompose)
         }
     }
 }
@@ -353,7 +353,7 @@ private struct ThisVideoSections: View {
         return f
     }
 
-    private var showsPicture: Bool { vm.layers.availability != .none || InspectorRules.showsRecordedInput(hasEvents: vm.hasRecordedEvents) }
+    private var showsPicture: Bool { vm.takeCompose.showsLayerControls || InspectorRules.showsRecordedInput(hasEvents: vm.hasRecordedEvents) }
 
     var body: some View {
         let rows = InspectorRules.editRows(facts)
@@ -385,7 +385,6 @@ private struct ThisVideoSections: View {
         }
         if showsPicture {
             InspectorSection(title: "Picture") {
-                EditorLayersSection(layers: vm.layers)
                 EditorTakeComposeSection(compose: vm.takeCompose)
                 if InspectorRules.showsRecordedInput(hasEvents: vm.hasRecordedEvents) {
                     VStack(alignment: .leading, spacing: 6) {
@@ -451,7 +450,7 @@ private struct PickSections: View {
             if offset == 1 {
                 // P6 (R87): mark the stretch as a clip of its take, right after what acts on the whole video.
                 MarkAsClipSection()
-                LayerPickSections(layers: vm.layers)
+                LayerPickSections(compose: vm.takeCompose)
             }
             InspectorSection(title: section.title) {
                 ForEach(section.actions, id: \.self) { action in

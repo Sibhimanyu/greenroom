@@ -13,63 +13,37 @@ import SwiftUI
 
 struct LayerPickSections: View {
     @EnvironmentObject private var vm: EditorViewModel
-    @ObservedObject var layers: EditorLayers
+    @ObservedObject var compose: EditorTakeCompose
 
     var body: some View {
-        let access = layers.access
-        if access != .none {
+        // A take with no layers at all shows nothing (the line under the timeline says so); one that has layers it cannot use
+        // shows the actions off, with the one reason.
+        if compose.showsLayerControls {
             InspectorSection(title: LayerPickRules.screenTitle) {
                 actionRow(.blurScreen, icon: VisibilitySymbol.blur.name) { vm.beginScreenBlur() }
+                actionRow(.zoomScreen, icon: "plus.magnifyingglass") { vm.applyLayerAction(.zoomScreen) }
             }
             InspectorSection(title: LayerPickRules.cameraTitle) {
                 actionRow(.hideCamera, icon: VisibilitySymbol.everyoneSees(false).name) { vm.applyLayerAction(.hideCamera) }
-                VStack(alignment: .leading, spacing: 8) {
-                    rowTitle(.shape(.circle))
-                    LayerShapeTiles(selected: nil, state: { vm.layerActionState(.shape($0)) },
-                                    choose: { vm.applyLayerAction(.shape($0)) })
-                    reasonLine(shapeReason)
-                }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.quinary))
-                VStack(alignment: .leading, spacing: 8) {
-                    rowTitle(.background(.blur))
-                    LayerBackdropChoices(selected: nil, state: { vm.layerActionState(.background($0)) },
-                                         choose: { vm.applyLayerAction(.background($0), image: $1) })
-                    reasonLine(backgroundReason)
-                }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.quinary))
             }
         }
-    }
-
-    private var shapeReason: String? {
-        guard layers.access.isUsable else { return nil }   // one reason, under the screen row
-        let states = LayerPickRules.shapes.map { vm.layerActionState(.shape($0)) }
-        return states.compactMap(\.reason).first ?? states.compactMap(\.note).first
-    }
-
-    private var backgroundReason: String? {
-        guard layers.access.isUsable else { return nil }
-        let states = LayerPickRules.backdrops.map { vm.layerActionState(.background($0)) }
-        return states.compactMap(\.reason).first ?? states.compactMap(\.note).first
     }
 
     private func actionRow(_ action: LayerPickAction, icon: String, run: @escaping () -> Void) -> some View {
         let state = vm.layerActionState(action)
         return VStack(alignment: .leading, spacing: 4) {
             InspectorRow(icon: icon, title: LayerPickRules.name(action),
-                         detail: LayerPickRules.detail(action, access: layers.access),
+                         detail: LayerPickRules.detail(action, access: compose.access),
                          key: LayerPickRules.key(action), enabled: state.enabled, action: run)
             // Not usable: the one reason is shown once, under the first row.
-            if layers.access.isUsable || action == .blurScreen { reasonLine(state.reason ?? state.note) }
+            if compose.access.isUsable || action == .blurScreen { reasonLine(state.reason) }
         }
     }
 
     private func rowTitle(_ action: LayerPickAction) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(LayerPickRules.name(action)).font(.system(size: 13, weight: .medium))
-            Text(LayerPickRules.detail(action, access: layers.access)).font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(LayerPickRules.detail(action, access: compose.access)).font(.system(size: 11)).foregroundStyle(.secondary)
         }
     }
 
@@ -80,100 +54,18 @@ struct LayerPickSections: View {
     }
 }
 
-/// The shapes the engine can draw as tiles. `selected` marks the one an edit already has.
-struct LayerShapeTiles: View {
-    let selected: WebcamShape?
-    let state: (WebcamShape) -> LayerActionState
-    let choose: (WebcamShape) -> Void
-
-    var body: some View {
-        HStack(spacing: 5) {
-            ForEach(LayerPickRules.shapes) { shape in
-                let st = state(shape)
-                let on = selected == shape
-                Button { choose(shape) } label: {
-                    VStack(spacing: 4) {
-                        Image(systemName: shape.symbol).font(.system(size: 15))
-                        Text(shape.label).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.85)
-                    }
-                    .foregroundStyle(on ? Brand.text : Color.primary)
-                    .frame(maxWidth: .infinity, minHeight: 46)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
-                    .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(on ? Brand.green : Color.clear, lineWidth: 1.5))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!st.enabled)
-                .opacity(st.enabled ? 1 : 0.4)
-                .help(st.reason ?? st.note ?? shape.label)
-                .accessibilityLabel(shape.label)
-                .accessibilityValue(on ? "Selected" : (st.reason ?? ""))
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-    }
-}
-
-/// Original, Blur, or a picture behind the person.
-struct LayerBackdropChoices: View {
-    let selected: CameraBackground?
-    var selectedImage = ""
-    let state: (CameraBackground) -> LayerActionState
-    /// The mode, and the picture's name for `.image` ("" otherwise).
-    let choose: (CameraBackground, String) -> Void
-
-    var body: some View {
-        HStack(spacing: 5) {
-            ForEach(LayerPickRules.backdrops) { mode in
-                let st = state(mode)
-                let on = selected == mode
-                Group {
-                    if mode == .image {
-                        Menu {
-                            ForEach(CameraBackgroundPreset.allCases) { preset in
-                                Button(preset.label) { choose(.image, preset.rawValue) }
-                            }
-                        } label: { tile(mode, on: on) }
-                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-                    } else {
-                        Button { choose(mode, "") } label: { tile(mode, on: on) }.buttonStyle(.plain)
-                    }
-                }
-                .disabled(!st.enabled)
-                .opacity(st.enabled ? 1 : 0.4)
-                .help(st.reason ?? st.note ?? LayerPickRules.backdropName(mode))
-                .accessibilityLabel(LayerPickRules.backdropName(mode))
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-    }
-
-    private func tile(_ mode: CameraBackground, on: Bool) -> some View {
-        Text(LayerPickRules.backdropName(mode) + (mode == .image && on && !selectedImage.isEmpty ? ": \(selectedImage.capitalized)" : ""))
-            .font(.system(size: 11, weight: .medium))
-            .lineLimit(1)
-            .foregroundStyle(on ? Brand.text : Color.primary)
-            .frame(maxWidth: .infinity, minHeight: 30)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
-            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(on ? Brand.green : Color.clear, lineWidth: 1.5))
-            .contentShape(Rectangle())
-    }
-}
-
 // MARK: - A selected block
 
 struct LayerEditSections: View {
     @EnvironmentObject private var vm: EditorViewModel
-    @ObservedObject var layers: EditorLayers
+    @ObservedObject var compose: EditorTakeCompose
 
     var body: some View {
         if let change = vm.selectedCameraChange {
-            CameraChangeSections(change: change, layers: layers)
+            CameraChangeSections(change: change, compose: compose)
         } else if let edit = vm.selectedLayerEdit, let block = vm.layerBlocks.first(where: { $0.id == edit.id }) {
             settings(edit, block)
-            if let note = LayerBlocks.overlapLine(id: edit.id, in: layers.edits) { footnote(note) }
+            if let note = LayerBlocks.overlapLine(id: edit.id, in: compose.edits) { footnote(note) }
             if block.cutAway { footnote(LayerWords.cutAwayNote) }
             InspectorSection(title: "Times") {
                 InspectorTimes(start: block.start, end: block.end, duration: vm.duration, minLength: LayerEditTimes.minLength) { s, e in
@@ -203,36 +95,6 @@ struct LayerEditSections: View {
         switch edit.kind {
         case .hideCamera:
             InspectorSection(title: "Camera") { footnote(LayerWords.hiddenNote) }
-        case .cameraShape:
-            InspectorSection(title: "Shape") {
-                LayerShapeTiles(selected: edit.shape.flatMap(WebcamShape.init(rawValue:)),
-                                state: { shape in
-                                    // Whether this stretch can take the shape: the same rule as a new edit.
-                                    LayerPickRules.state(.shape(shape), access: layers.access,
-                                                         stretch: (edit.start, edit.end), index: layers.sceneIndex,
-                                                         duration: max(0, vm.duration - layers.videoStart))
-                                },
-                                choose: { shape in vm.editLayerEdit(id: edit.id) { $0.shape = shape.rawValue } })
-                if block.partial { footnote("Part of this stretch has no person cut-out and stays as recorded.") }
-            }
-        case .cameraBackground:
-            InspectorSection(title: "Behind you") {
-                LayerBackdropChoices(selected: edit.background.flatMap(CameraBackground.init(rawValue:)),
-                                     selectedImage: edit.backgroundImage,
-                                     state: { mode in
-                                         LayerPickRules.state(.background(mode), access: layers.access,
-                                                              stretch: (edit.start, edit.end), index: layers.sceneIndex,
-                                                              duration: max(0, vm.duration - layers.videoStart))
-                                     },
-                                     choose: { mode, image in
-                                         vm.editLayerEdit(id: edit.id) {
-                                             $0.background = mode.rawValue
-                                             $0.backgroundImage = mode == .image ? image : ""
-                                         }
-                                     })
-                if block.partial { footnote("Part of this stretch has no person cut-out and stays as recorded.") }
-                footnote("Cutout and Presenter take the background away themselves, so this does not change them.")
-            }
         case .blurRegion:
             InspectorSection(title: "Strength") {
                 GreenroomSegmented("Strength", selection: Binding(get: { LayerBlurLevel.nearest(to: edit.strength) },
@@ -247,10 +109,36 @@ struct LayerEditSections: View {
                     vm.redrawSelectedLayerBlur()
                 }
             }
-        case .cameraPlacement, .screenZoom:
-            InspectorSection(title: block.kind == .cameraPlacement ? "Camera moved" : "Screen zoom") {
-                footnote(LayerWords.unusedNote)
+        case .screenZoom:
+            InspectorSection(title: "Screen zoom") {
+                zoomSlider("Closer", value: zoomFactor(edit), in: 1...5, format: { String(format: "%.1fx", $0) }) { factor in
+                    vm.editLayerEdit(id: edit.id) { $0.setZoom(factor: factor) }
+                }
+                zoomSlider("Left to right", value: zoomCentre(edit).x, in: 0...1, format: { "\(Int(($0 * 100).rounded())) %" }) { x in
+                    vm.editLayerEdit(id: edit.id) { $0.setZoom(centreX: x) }
+                }
+                zoomSlider("Top to bottom", value: zoomCentre(edit).y, in: 0...1, format: { "\(Int(($0 * 100).rounded())) %" }) { y in
+                    vm.editLayerEdit(id: edit.id) { $0.setZoom(centreY: y) }
+                }
+                footnote(LayerWords.zoomNote)
             }
+        case .cameraPlacement:
+            EmptyView()
+        }
+    }
+
+    private func zoomFactor(_ edit: LayerEdit) -> Double { 1 / max(0.1, LayerEditMath.zoomRect(edit.rect(at: edit.start) ?? NormRect(x: 0, y: 0, width: 0.5, height: 0.5)).width) }
+    private func zoomCentre(_ edit: LayerEdit) -> (x: Double, y: Double) {
+        let r = edit.rect(at: edit.start) ?? NormRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)
+        return (r.midX, r.midY)
+    }
+
+    private func zoomSlider(_ title: String, value: Double, in range: ClosedRange<Double>, format: @escaping (Double) -> String,
+                            set: @escaping (Double) -> Void) -> some View {
+        HStack {
+            Text(title).font(.system(size: 12))
+            Slider(value: Binding(get: { value }, set: set), in: range).controlSize(.small).accessibilityLabel(title)
+            Text(format(value)).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
         }
     }
 }
@@ -262,14 +150,14 @@ struct LayerEditSections: View {
 struct CameraChangeSections: View {
     @EnvironmentObject private var vm: EditorViewModel
     let change: CameraChange
-    @ObservedObject var layers: EditorLayers
+    @ObservedObject var compose: EditorTakeCompose
 
     private enum Way: String, CaseIterable { case jump = "Jump", glide = "Glide" }
 
     var body: some View {
         let info = vm.cameraInfo(atRecording: change.time).map { i -> CameraViewerInfo in var o = i; o.rect = change.rect; return o }
         InspectorSection(title: "Camera") {
-            footnote(CameraChanges.spanLine(change, takeEnd: vm.takeEndRecording, videoStart: layers.videoStart, clock: LaneWords.clock))
+            footnote(CameraChanges.spanLine(change, takeEnd: vm.takeEndRecording, videoStart: compose.videoStart, clock: LaneWords.clock))
         }
         if let info {
             InspectorSection(title: "Place") {

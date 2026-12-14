@@ -34,11 +34,8 @@ struct ExportRecipe {
     var voiceVolumes: [Float] = []
     /// Visual effects, all times on the FINAL exported timeline.
     var effects: EditedEffects?
-    /// "Edit from layers" (Spec: editor-layers): the take's layers, when the editor draws from them.
-    var layers: LayerSource?
-    /// The per-layer edits over the recorded scenes (Spec: editor-layers R11); `.none` with no edits.
-    var layerOverrides = LayerOverrides.none
-    /// R64.3: the take composed from its layers with the program's own drawing, and the arrangement laid over its layout.
+    /// R64.3: the take composed from its layers with the program's own drawing ("Edit from layers"), and the arrangement
+    /// (whole-take boxes and look, with the timed edits) laid over its layout.
     var program: TakeComposeSource?
     var arrangement = TakeArrangement()
 
@@ -71,27 +68,12 @@ enum VideoExporter {
         let needsTransformComposition = recipe.needsTransformComposition
         // R63.6: the take's chat and reactions (each take's own, minus what was removed) are drawn in by `FinishedVideo`, the one
         // function the Edit preview uses too. A take from before R63.6 has none to draw. A composed take draws them in its composer.
-        let overlays = recipe.layers == nil && recipe.program == nil
+        let overlays = recipe.program == nil
             ? FinishedVideo.overlays(forEditOf: recipe.segmentURLs, pieces: recipe.pieces, speed: recipe.speedRanges) : nil
-
-        // Edit from layers: ONE pass. The custom compositor rebuilds the take, applies the crop and then the
-        // effects, so there is no second pass (Spec: editor-layers R3.5).
-        if built.layerTracks != nil {
-            guard let layered = EditComposition.layeredVideoComposition(
-                for: built, crop: recipe.cropRectNormalized,
-                post: effects.map { EffectsRenderer.postStep(effects: $0, size: videoComposition.renderSize) },
-                overrides: recipe.layerOverrides)
-            else { throw ExportError.nothingToExport }
-            try await FastExportEngine.render(asset: composition, videoComposition: layered, audioMix: audioMix,
-                                              audioPitch: audioPitch, to: outputURL, fileType: fileType, hevc: hevc,
-                                              maxHeight: maxHeight, onProgress: onProgress)
-            onProgress(1.0)
-            return
-        }
 
         // R64.3: the take drawn by the program's own drawing from its layers, the chat and reactions included; ONE pass.
         if built.programTracks != nil {
-            guard let drawn = EditComposition.programVideoComposition(
+            guard let drawn = FinishedVideo.composedEdit(
                 for: built, composer: TakeComposer(source: built.programTracks!.source, arrangement: recipe.arrangement),
                 crop: recipe.cropRectNormalized,
                 post: effects.map { EffectsRenderer.postStep(effects: $0, size: videoComposition.renderSize) })
@@ -220,7 +202,7 @@ enum VideoExporter {
         -> (EditComposition.Built, AVMutableVideoComposition) {
         let built = try await EditComposition.build(urls: recipe.segmentURLs, pieces: recipe.pieces,
                                                     speed: recipe.speedRanges, voices: recipe.voiceURLs,
-                                                    layers: recipe.layers, program: recipe.program)
+                                                    program: recipe.program)
         guard let videoComposition = EditComposition.videoComposition(for: built,
                                                                       crop: recipe.cropRectNormalized)
         else { throw ExportError.nothingToExport }

@@ -115,40 +115,6 @@ final class LayerRecomposeRulesTests: XCTestCase {
         XCTAssertNil(LayerSceneIndex(events: []).scene(at: 3))
     }
 
-    func testNoEditsChangeNothing() {
-        // Spec: editor-layers R5.2, R11.1
-        let s = scene()
-        XCTAssertEqual(LayerOverrides.none.apply(to: s, at: 12), s)
-    }
-
-    func testSceneMappingCarriesTheLook() {
-        // Spec: editor-layers R5.3
-        var layout = StageLayout()
-        layout.shape = .cutout
-        layout.rightInset = 0.2
-        layout.showsCamera = true
-        let recorded = scene(shape: layout) { $0.removal = .greenScreen; $0.background = .blur; $0.backgroundImage = "forest"
-            $0.contentIsWholeDisplay = false; $0.liveSlot = 1; $0.fade = (outgoing: 0, progress: 0.4) }
-        let stage = LayerSceneMapping.stageScene(from: recorded)
-        XCTAssertEqual(stage.layout, layout)
-        XCTAssertEqual(stage.removal, .greenScreen)
-        XCTAssertEqual(stage.background, .blur)
-        XCTAssertEqual(stage.backgroundImage, "forest")
-        XCTAssertFalse(stage.contentIsWholeDisplay)
-        XCTAssertEqual(stage.liveSlot, 0, "the layers hold the live camera only")
-        XCTAssertNil(stage.fade, "a crossfade rebuilds as a cut")
-    }
-
-    func testUnknownWordsFallBackToDefaults() {
-        // Spec: editor-layers R5.4
-        var recorded = scene()
-        recorded.shape = "hexagon"; recorded.removal = "laser"; recorded.background = "sparkle"
-        let stage = LayerSceneMapping.stageScene(from: recorded)
-        XCTAssertEqual(stage.layout.shape, .circle)
-        XCTAssertEqual(stage.removal, .automatic)
-        XCTAssertEqual(stage.background, .normal)
-    }
-
     // MARK: Pictures (R6)
 
     func testPlateCropIsInWholePixelsInCoreImageSpace() {
@@ -170,85 +136,5 @@ final class LayerRecomposeRulesTests: XCTestCase {
         let over = LayerPlateCrop.cropRect(plateRect: LayerRect(x: -3, y: -2, width: 1930, height: 1090),
                                            plateSize: CGSize(width: 1920, height: 1080))
         XCTAssertEqual(over, CGRect(x: 0, y: 0, width: 1920, height: 1080))
-    }
-
-    func testCameraFrameOfAnotherSizeIsCroppedBackCentred() {
-        // Spec: editor-layers R6.4
-        XCTAssertEqual(LayerCameraCrop.rect(file: CGSize(width: 1920, height: 1080), recorded: LayerSize(width: 1280, height: 720)),
-                       CGRect(x: 320, y: 180, width: 1280, height: 720))
-        XCTAssertNil(LayerCameraCrop.rect(file: CGSize(width: 1920, height: 1080), recorded: LayerSize(width: 1920, height: 1080)))
-        XCTAssertNil(LayerCameraCrop.rect(file: CGSize(width: 1920, height: 1080), recorded: nil))
-        XCTAssertNil(LayerCameraCrop.rect(file: CGSize(width: 1280, height: 720), recorded: LayerSize(width: 1920, height: 1080)),
-                     "a recorded size larger than the file is the whole frame")
-    }
-
-    func testAlphaWordsDecideTheCameraUse() {
-        // Spec: editor-layers R6.3
-        XCTAssertEqual(LayerCameraUse.decide(alpha: "cutout", showsCamera: true), .cutout)
-        XCTAssertEqual(LayerCameraUse.decide(alpha: "backgroundEffect", showsCamera: true), .backgroundEffect)
-        XCTAssertEqual(LayerCameraUse.decide(alpha: "none", showsCamera: true), .raw)
-        XCTAssertEqual(LayerCameraUse.decide(alpha: "cutout", showsCamera: false), .absent)
-        XCTAssertEqual(LayerCameraUse.decide(alpha: "something new", showsCamera: true), .raw)
-    }
-
-    func testPremultiplyRule() {
-        // Spec: editor-layers R6.3
-        XCTAssertEqual(LayerCameraUse.premultiplied(200, alpha: 255), 200)
-        XCTAssertEqual(LayerCameraUse.premultiplied(200, alpha: 0), 0)
-        XCTAssertEqual(LayerCameraUse.premultiplied(200, alpha: 128), 100)
-        XCTAssertEqual(LayerCameraUse.premultiplied(255, alpha: 1), 1)
-    }
-
-    // MARK: Finding the layers (R1)
-
-    private func document(version: Int = LayerRules.schemaVersion, screen: String = "ok", camera: String = "ok",
-                          mask: String? = nil, canvas: LayerSize = LayerSize(width: 1920, height: 1080)) -> LayerDocument {
-        var doc = LayerDocument(take: "T.mp4", canvas: canvas, frameRate: 30, firstFramePTS: 0)
-        doc.version = version
-        doc.tracks.screen = LayerTrackInfo(file: "screen.mp4", codec: "hevc", status: screen)
-        doc.tracks.camera = LayerTrackInfo(file: mask == nil ? "camera.mov" : "camera.mp4", codec: "hevcWithAlpha", status: camera, maskFile: mask)
-        return doc
-    }
-
-    private let folder = URL(fileURLWithPath: "/tmp/T layers", isDirectory: true)
-
-    private func decide(_ doc: LayerDocument?, folderExists: Bool = true, documentExists: Bool = true,
-                        files: Set<String> = ["screen.mp4", "camera.mov", "camera.mp4", "mask.mp4"],
-                        size: CGSize? = CGSize(width: 1920, height: 1080)) -> LayerAvailability {
-        LayerSourceRules.decide(folder: folder, folderExists: folderExists, documentExists: documentExists, document: doc,
-                                fileExists: { files.contains($0) }, recordingSize: size)
-    }
-
-    func testNoFolderMeansNoRow() {
-        // Spec: editor-layers R1.1
-        XCTAssertEqual(decide(nil, folderExists: false, documentExists: false), .none)
-    }
-
-    func testGoodLayersAreUsable() {
-        // Spec: editor-layers R1.2
-        let found = decide(document())
-        XCTAssertEqual(found.source?.screen, folder.appendingPathComponent("screen.mp4"))
-        XCTAssertEqual(found.source?.camera, folder.appendingPathComponent("camera.mov"))
-        XCTAssertNil(found.source?.mask)
-        let split = decide(document(mask: "mask.mp4"))
-        XCTAssertEqual(split.source?.mask, folder.appendingPathComponent("mask.mp4"))
-    }
-
-    func testEveryFailureIsOneLineAndNeverUsable() {
-        // Spec: editor-layers R1.3
-        XCTAssertEqual(decide(nil), .unavailable(LayerSourceRules.unreadableLine))
-        XCTAssertEqual(decide(nil, documentExists: false), .unavailable(LayerSourceRules.unreadableLine))
-        XCTAssertEqual(decide(document(version: 2)), .unavailable(LayerSourceRules.versionLine))
-        XCTAssertEqual(decide(document(screen: "failed")), .unavailable(LayerSourceRules.incompleteLine))
-        XCTAssertEqual(decide(document(camera: "off")), .unavailable(LayerSourceRules.incompleteLine))
-        XCTAssertEqual(decide(document(), files: ["screen.mp4"]), .unavailable(LayerSourceRules.missingLine))
-        XCTAssertEqual(decide(document(mask: "mask.mp4"), files: ["screen.mp4", "camera.mp4"]), .unavailable(LayerSourceRules.missingLine))
-        XCTAssertEqual(decide(document(), size: CGSize(width: 1280, height: 720)), .unavailable(LayerSourceRules.mismatchLine))
-        XCTAssertNotNil(decide(document(), size: nil).source, "a size not known yet is not a mismatch")
-        for line in [LayerSourceRules.unreadableLine, LayerSourceRules.versionLine, LayerSourceRules.missingLine,
-                     LayerSourceRules.incompleteLine, LayerSourceRules.mismatchLine] {
-            XCTAssertFalse(line.contains("\u{2014}"), "no em dashes")
-            XCTAssertFalse(line.lowercased().contains("class"))
-        }
     }
 }

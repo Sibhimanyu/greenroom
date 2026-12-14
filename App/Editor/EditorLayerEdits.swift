@@ -2,10 +2,10 @@
 //  EditorLayerEdits.swift
 //  Greenroom
 //
-//  The editor's layer edits (P4, docs/specs/editor-redesign.md R55 to R66): range edits on the take's screen and
-//  camera layers with no new gesture. A picked stretch gets Hide the camera, Change the shape, Camera background and
-//  Blur on the screen; each edit is a `LayerEdit` in `EditorLayers.edits` (saved as `layers-edit.json` by
-//  `LayerEditStore`), a block on the Screen or Camera lane, and its own inspector page. Every change goes through
+//  The editor's timed edits (P4, docs/specs/editor-redesign.md R55 to R66): range edits on the take's screen and
+//  camera layers with no new gesture. A picked stretch gets Hide the camera, Blur on the screen and Zoom into the screen;
+//  each edit is a `LayerEdit` in `EditorTakeCompose.edits` (inside the take's arrangement, saved beside the take), a block on
+//  the Screen or Camera lane, and its own inspector page. Every change goes through
 //  `pushUndo` first, so the P0 history keeps one step per change (the edit list is a value in `Snapshot`). The
 //  deciding is in LayerEditUIRules.swift.
 //
@@ -13,11 +13,11 @@ import Foundation
 import CoreGraphics
 
 extension EditorViewModel {
-    var layerAccess: LayerAccess { layers.access }
+    var layerAccess: LayerAccess { takeCompose.access }
 
     /// An enabled layer edit in a take whose layers are in use: Save has something to save.
     var hasLayerEdits: Bool {
-        layers.activeSource != nil && layers.edits.edits.contains { $0.enabled }
+        takeCompose.activeSource != nil && takeCompose.edits.edits.contains { $0.enabled }
     }
 
     // MARK: the picked stretch
@@ -33,36 +33,35 @@ extension EditorViewModel {
         } else {
             return nil
         }
-        return LayerEditTimes.recordingRange(start: range.0, end: range.1, takeDuration: duration, videoStart: layers.videoStart)
+        return LayerEditTimes.recordingRange(start: range.0, end: range.1, takeDuration: duration, videoStart: takeCompose.videoStart)
     }
 
     /// What an action offers on the picked stretch, and why not (R57).
     func layerActionState(_ action: LayerPickAction, defaultLength: Double? = nil) -> LayerActionState {
-        LayerPickRules.state(action, access: layerAccess, stretch: layerStretch(defaultLength: defaultLength),
-                             index: layers.sceneIndex, duration: max(0, duration - layers.videoStart))
+        LayerPickRules.state(action, access: layerAccess, plan: takeCompose.plan, stretch: layerStretch(defaultLength: defaultLength))
     }
 
     // MARK: making and changing edits (each one undo step)
 
     /// Adds an edit: remembers the state, turns "Edit from layers" on when it is off (the first layer edit needs it),
-    /// saves through `LayerEditStore` and selects the new block.
+    /// saves with the arrangement and selects the new block.
     func addLayerEdit(_ edit: LayerEdit) {
         guard layerAccess.isUsable else { return }
         pushUndo()
-        if !layers.editFromLayers { layers.editFromLayers = true }
-        var set = layers.edits
+        if !takeCompose.isOn { takeCompose.isOn = true }
+        var set = takeCompose.edits
         set.add(edit)
-        layers.setEdits(set)
+        takeCompose.setEdits(set)
         selection = nil
         clearObjectSelections()
         selectedLayerEditID = edit.id
     }
 
-    /// The picked stretch gets this edit (Hide, a shape or a background). The edit is selected afterwards, so its
+    /// The picked stretch gets this edit (Hide the camera, Zoom into the screen). The edit is selected afterwards, so its
     /// settings are next to it.
-    func applyLayerAction(_ action: LayerPickAction, image: String = "") {
+    func applyLayerAction(_ action: LayerPickAction) {
         guard layerActionState(action).enabled, let stretch = layerStretch(),
-              let edit = LayerPickRules.edit(for: action, start: stretch.start, end: stretch.end, image: image) else { return }
+              let edit = LayerPickRules.edit(for: action, start: stretch.start, end: stretch.end) else { return }
         addLayerEdit(edit)
     }
 
@@ -92,7 +91,7 @@ extension EditorViewModel {
 
     /// Draw the selected blur's box again: the next box replaces its region.
     func redrawSelectedLayerBlur() {
-        guard let id = selectedLayerEditID, layers.edits.edit(id: id)?.kind == .blurRegion else { return }
+        guard let id = selectedLayerEditID, takeCompose.edits.edit(id: id)?.kind == .blurRegion else { return }
         isCropping = false
         pendingAnnotationKind = .blur
         pendingLayerBlur = true
@@ -110,7 +109,7 @@ extension EditorViewModel {
         guard box.width > 0.01, box.height > 0.01 else { return }
         // The overlay reports fractions of the picture as shown; with the crop on that is part of the canvas.
         let region = ViewerSpace.region(fromShown: box, crop: shownCrop)
-        if let again, layers.edits.edit(id: again) != nil {
+        if let again, takeCompose.edits.edit(id: again) != nil {
             pushUndo()
             mutateLayerEdit(id: again) { $0.region = region }
             selectedLayerEditID = again
@@ -125,15 +124,15 @@ extension EditorViewModel {
         clearObjectSelections()
         selectedLayerEditID = id
         // A diamond on the Camera lane: the playhead goes to it and the camera shows its ring in the viewer.
-        if let change = layers.edits.edit(id: id).flatMap(CameraChanges.change(from:)) {
+        if let change = takeCompose.edits.edit(id: id).flatMap(CameraChanges.change(from:)) {
             cameraBoxSelected = true
-            seek(to: LayerEditTimes.timeline(change.time, videoStart: layers.videoStart))
+            seek(to: LayerEditTimes.timeline(change.time, videoStart: takeCompose.videoStart))
         }
     }
 
     /// An inspector control that changes a value many times (the strength, a tile): one undo step per burst.
     func editLayerEdit(id: UUID, _ change: (inout LayerEdit) -> Void) {
-        guard layers.edits.edit(id: id) != nil else { return }
+        guard takeCompose.edits.edit(id: id) != nil else { return }
         pushUndoCoalesced()
         mutateLayerEdit(id: id, change)
     }
@@ -141,7 +140,7 @@ extension EditorViewModel {
     /// Moves or resizes an edit on the editor's clock. The lane pushes undo once at the start of a drag; the
     /// inspector's time fields call `commitLayerEditRange`.
     func setLayerEditRange(id: UUID, start: Double, end: Double) {
-        let range = LayerEditTimes.clamped(start: start, end: end, takeDuration: duration, videoStart: layers.videoStart)
+        let range = LayerEditTimes.clamped(start: start, end: end, takeDuration: duration, videoStart: takeCompose.videoStart)
         mutateLayerEdit(id: id) { edit in
             // A placement or zoom keeps its stops where they are in time relative to the edit.
             let shift = range.start - edit.start
@@ -154,26 +153,26 @@ extension EditorViewModel {
     }
 
     func commitLayerEditRange(id: UUID, start: Double, end: Double) {
-        guard layers.edits.edit(id: id) != nil else { return }
+        guard takeCompose.edits.edit(id: id) != nil else { return }
         pushUndo()
         setLayerEditRange(id: id, start: start, end: end)
     }
 
     func removeLayerEdit(id: UUID) {
-        guard layers.edits.edit(id: id) != nil else { return }
+        guard takeCompose.edits.edit(id: id) != nil else { return }
         pushUndo()
-        var set = layers.edits
+        var set = takeCompose.edits
         set.remove(id: id)
-        layers.setEdits(set)
+        takeCompose.setEdits(set)
         if selectedLayerEditID == id { selectedLayerEditID = nil }
     }
 
     private func mutateLayerEdit(id: UUID, _ change: (inout LayerEdit) -> Void) {
-        guard var edit = layers.edits.edit(id: id) else { return }
+        guard var edit = takeCompose.edits.edit(id: id) else { return }
         change(&edit)
-        var set = layers.edits
+        var set = takeCompose.edits
         set.update(edit)
-        layers.setEdits(set)
+        takeCompose.setEdits(set)
     }
 
     // MARK: what the lanes draw
@@ -181,15 +180,14 @@ extension EditorViewModel {
     /// Every layer edit as a block on its lane, in the editor's clock.
     var layerBlocks: [LayerBlock] {
         guard layerAccess.lanesShown else { return [] }
-        return LayerBlocks.blocks(from: layers.edits, videoStart: layers.videoStart, index: layers.sceneIndex,
-                                  duration: max(0, duration - layers.videoStart),
+        return LayerBlocks.blocks(from: takeCompose.edits, videoStart: takeCompose.videoStart,
                                   cuts: cuts.map { (start: $0.start, end: $0.end) }, trimStart: trimStart, trimEnd: trimEnd)
     }
 
     var layerRecordedChanges: [Double] {
         layerAccess.lanesShown
-            ? LayerBlocks.recordedChanges(index: layers.sceneIndex, videoStart: layers.videoStart, takeDuration: duration) : []
+            ? LayerBlocks.recordedChanges(index: takeCompose.sceneIndex, videoStart: takeCompose.videoStart, takeDuration: duration) : []
     }
 
-    var selectedLayerEdit: LayerEdit? { selectedLayerEditID.flatMap { layers.edits.edit(id: $0) } }
+    var selectedLayerEdit: LayerEdit? { selectedLayerEditID.flatMap { takeCompose.edits.edit(id: $0) } }
 }

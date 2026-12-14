@@ -161,10 +161,9 @@ final class EditorViewModel: ObservableObject {
     }
 
     // MARK: edit from layers
-    /// The take's layers and the "Edit from layers" switch (Spec: editor-layers). The preview and the
-    /// export both read the layers they draw from here.
-    let layers = EditorLayers()
-    /// R64.3: a take with a layout timeline is composed from its layers with the program's own drawing (not `layers`).
+    /// The take's layers, the "Edit from layers" switch and the take's edits (Spec: editor-layers "One engine"): ONE engine
+    /// composes every take that has layers, new or old (an old one through `LegacyLayerAdapter`). The preview and the export
+    /// both read what they draw from here.
     let takeCompose = EditorTakeCompose()
 
     /// The switch changed: the one preview item is built again, with or without the layer tracks (R2.4).
@@ -474,7 +473,7 @@ final class EditorViewModel: ObservableObject {
         facts.voiceSelected = selectedVoiceFile != nil
         facts.clipSelected = selectedMergeID != nil && mergeClips.contains { $0.id == selectedMergeID }
         facts.markedClip = selectedMarkID != nil && selection != nil
-        facts.layerEdit = selectedLayerEditID.flatMap { layers.edits.edit(id: $0)?.kind }
+        facts.layerEdit = selectedLayerEditID.flatMap { takeCompose.edits.edit(id: $0)?.kind }
         return facts
     }
 
@@ -895,16 +894,14 @@ final class EditorViewModel: ObservableObject {
         var music: EditorMusic
         var voices: VoiceMixSettings
         var splits: [Double]
-        /// P4: the layer edits (a value type) are in the same step.
-        var layerEdits: LayerEditSet
-        /// R64.3: the camera arrangement of a take composed from its layers.
+        /// R64.3: the take's arrangement with its timed edits (P4: a value type, in the same undo step).
         var arrangement: TakeArrangement
     }
 
     private func snapshot() -> Snapshot {
         Snapshot(cuts: cuts, trimStart: trimStart, trimEnd: trimEnd, cropRect: cropRect,
                  mergeClips: mergeClips, annotations: annotations, speedSegments: speedSegments,
-                 music: music, voices: voices.settings, splits: splits, layerEdits: layers.edits,
+                 music: music, voices: voices.settings, splits: splits,
                  arrangement: takeCompose.arrangement)
     }
 
@@ -961,13 +958,9 @@ final class EditorViewModel: ObservableObject {
             voices.onChange = { [weak self] in self?.voicesChanged() }
             voices.onSettingsChanging = { [weak self] old in self?.voicesWillChange(from: old) }
             await voices.open(take: mediaURL)
-            layers.onChange = { [weak self] in self?.layersChanged() }
-            layers.onEditsChange = { [weak self] in self?.objectWillChange.send(); self?.applyCropPreview() }
             takeCompose.onChange = { [weak self] in self?.layersChanged() }
             takeCompose.onArrangementChange = { [weak self] in self?.objectWillChange.send(); self?.applyCropPreview() }
             await takeCompose.open(take: mediaURL)
-            // A take with a layout timeline is composed by the program's drawing; the older layers path is for earlier takes.
-            if takeCompose.isProgramTake { layers.close() } else { await layers.open(take: mediaURL, recordingSize: videoSize) }
 
             previewSignature = []
             previewBuildTask?.cancel()
@@ -996,7 +989,6 @@ final class EditorViewModel: ObservableObject {
     private func currentPreviewSignature() -> [String] {
         sequence.segments.map { "\($0.url.path)|\($0.fileDuration)" }
             + voices.activeURLs.map { "voice|\($0.path)" }
-            + (layers.activeSource.map { ["layers|\($0.folder.path)"] } ?? [])
             + (takeCompose.activeSource.map { ["program|\($0.folder.path)"] } ?? [])
     }
 
@@ -1021,10 +1013,10 @@ final class EditorViewModel: ObservableObject {
             let built = try await EditComposition.build(
                 urls: segments.map(\.url),
                 pieces: EditComposition.wholeFilePieces(fileDurations: segments.map(\.fileDuration)),
-                voices: voices.activeURLs, layers: layers.activeSource, program: takeCompose.activeSource)
+                voices: voices.activeURLs, program: takeCompose.activeSource)
             guard !Task.isCancelled, signature == currentPreviewSignature() else { return }
             previewBuilt = built
-            previewOverlays = built.layerTracks == nil && built.programTracks == nil
+            previewOverlays = built.programTracks == nil
                 ? FinishedVideo.overlays(forEditOf: segments.map(\.url),
                                          pieces: EditComposition.wholeFilePieces(fileDurations: segments.map(\.fileDuration)), speed: [])
                 : nil
@@ -1292,7 +1284,6 @@ final class EditorViewModel: ObservableObject {
         annotations = snapshot.annotations
         speedSegments = snapshot.speedSegments
         splits = snapshot.splits
-        layers.setEdits(snapshot.layerEdits)
         takeCompose.setArrangement(snapshot.arrangement)
         selection = nil
         if let selected = selectedCutID, !cuts.contains(where: { $0.id == selected }) {
@@ -1304,7 +1295,7 @@ final class EditorViewModel: ObservableObject {
         if let selected = selectedSpeedID, !speedSegments.contains(where: { $0.id == selected }) {
             selectedSpeedID = nil
         }
-        if let selected = selectedLayerEditID, layers.edits.edit(id: selected) == nil {
+        if let selected = selectedLayerEditID, takeCompose.edits.edit(id: selected) == nil {
             selectedLayerEditID = nil
         }
     }
@@ -1370,9 +1361,9 @@ final class EditorViewModel: ObservableObject {
         let geometry = EditComposition.geometry(canvas: videoSize, crop: crop)
         let validCrop = crop != nil && geometry.isValid
 
-        // Edit from layers: the one layered composition, the export's own function, with the effects as its
-        // last step (Spec: editor-layers R3.3, R6.6). Annotations stay with the overlay, as below.
-        if built.layerTracks != nil || built.programTracks != nil {
+        // Edit from layers: the one composed picture, the export's own function (`FinishedVideo.composedEdit`), with the effects
+        // as its last step (Spec: editor-layers R3.3, R6.6). Annotations stay with the overlay, as below.
+        if let tracks = built.programTracks {
             var post: (@Sendable (CIImage, Double) -> CIImage)?
             if hasRecordedEvents, !isCropping, geometry.isValid {
                 let map = timelineToFinalMap(identity: !previewEdits)
@@ -1381,13 +1372,8 @@ final class EditorViewModel: ObservableObject {
                     post = { image, t in map(t).map { step(image, $0) } ?? image }
                 }
             }
-            if built.programTracks != nil {
-                item.videoComposition = EditComposition.programVideoComposition(for: built, composer: TakeComposer(source: built.programTracks!.source, arrangement: takeCompose.shown),
-                                                                                crop: validCrop ? crop : nil, post: post)
-            } else {
-                item.videoComposition = EditComposition.layeredVideoComposition(for: built, crop: validCrop ? crop : nil, post: post,
-                                                                         overrides: layers.activeOverrides)
-            }
+            item.videoComposition = FinishedVideo.composedEdit(for: built, composer: TakeComposer(source: tracks.source, arrangement: takeCompose.shown),
+                                                               crop: validCrop ? crop : nil, post: post)
             return
         }
 
@@ -1504,8 +1490,6 @@ final class EditorViewModel: ObservableObject {
             voiceURLs: voices.activeURLs,
             voiceVolumes: voices.activeVolumes,
             effects: builtEffects(),
-            layers: layers.activeSource,
-            layerOverrides: layers.activeOverrides,
             program: takeCompose.activeSource,
             arrangement: takeCompose.arrangement)
     }
@@ -1581,7 +1565,6 @@ final class EditorViewModel: ObservableObject {
         player.replaceCurrentItem(with: nil)
         sourceURL = nil
         voices.close()
-        layers.close()
         takeCompose.close()
         previewBuildTask?.cancel()
         previewBuilt = nil

@@ -101,6 +101,7 @@ final class CoordinatorController: ObservableObject {
         zoomChatClient.useStageVideo(nil)
         recorder?.disarmClipBuffer()
         recorder = nil
+        soundRouter = nil
         stopStage()
         mark("stage", from: stageStart)
 
@@ -1050,6 +1051,7 @@ final class CoordinatorController: ObservableObject {
             refreshCaptureDisplay()
             applyShareNothingSurface(old: old, new: new)
             shareChangedForChannels(old: old, new: new)
+            refreshSoundRoutes()   // the share's kind decides whether its sound has a route
         }
         if effect.inUse.contains(.cameraState) {
             applyCameraStateLive()
@@ -2089,6 +2091,12 @@ final class CoordinatorController: ObservableObject {
     var recordPermissionPrompt: UUID?
     /// The take wants Zoom's meeting audio and is waiting for permission (or lost it mid-take).
     var meetingAudioWaiting = false
+    /// The one router of every sound (CoordinatorController+Sound.swift), built with the scene.
+    var soundRouter: SoundRouter?
+    var soundTake = SoundTakeSettings()
+    /// Zoom's raw audio is running into the router; the take's separate voices were given up.
+    var soundFeedFlowing = false
+    var soundVoicesDropped = false
     /// Home's camera and Just me controls: camera on again (not "No camera"), then re-preview.
     /// Before a meeting it is saved into the active layout; during one it is for this meeting (R3.1, R4.1).
     /// From Off it brings back the last "on" state, like the bar's camera button (R6.6).
@@ -2941,11 +2949,13 @@ final class CoordinatorController: ObservableObject {
         guard isRecording, !isSavingRecording, let recorder else { return }
         if isRecordingPaused {
             guard recorder.resume() else { return }
+            refreshSoundRoutes()
             noteLayerPause(false)
             apply(.takeResumed)
             log("Recording resumed.")
         } else {
             guard recorder.pause() else { return }
+            refreshSoundRoutes()
             noteLayerPause(true)
             apply(.takePaused)
             log("Recording paused \u{2014} nothing is being saved until you resume.")
@@ -3446,19 +3456,16 @@ final class CoordinatorController: ObservableObject {
         }
         guard !isSavingRecording else { throw RecorderError.stillSaving }
         recorder.microphoneUID = micDeviceUID
+        // One decision for what the take keeps (SoundRoutes.takePlan); the router routes from the same facts.
+        let plan = freezeTakeSounds()
         recorder.recordsSystemAudio = recordsMacSound
-        let wantsMeetingAudio = MeetingAudioRules.shouldStart(
-            meetingLive: phase.stageLive, recordOnly: recordOnlyActive,
-            settingOn: includeMeetingAudio, recording: true)
-        recorder.recordsMeetingAudio = wantsMeetingAudio
+        let wantsMeetingAudio = plan.meetingAudio
+        recorder.recordsMeetingAudio = plan.meetingAudio
         // The owner's own shared sound (meeting-audio R11): with the same setting, in a meeting and in Record mode.
-        recorder.recordsShareSound = OwnSharedSoundRules.wantsMix(includeMeetingAudio: includeMeetingAudio)
+        recorder.recordsShareSound = plan.shareSoundMix
         // Separate voices and the chat (docs/specs/recording-voices-and-chat.md).
-        let tracks = OwnSharedSoundRules.takeTracks(
-            meetingAudioWanted: wantsMeetingAudio, recordOnly: recordOnlyActive,
-            includeMeetingAudio: includeMeetingAudio, saveEachVoice: saveEachVoice)
-        recorder.recordsVoices = tracks.others
-        recorder.recordsOwnShareTrack = tracks.ownShare && recordOnlyActive
+        recorder.recordsVoices = plan.voices
+        recorder.recordsOwnShareTrack = plan.ownShareTrackAlone
         recorder.voiceOwnerName = zoomChatClient.myName ?? ""
         recorder.voiceOwnerUserID = zoomChatClient.myUserID ?? 0
         recorder.voiceNameLookup = { [weak self] id, done in
@@ -3470,6 +3477,7 @@ final class CoordinatorController: ObservableObject {
         recorder.recordsLayers = saveLayersForEditing
         meetingAudioRefusalShown = false
         try recorder.start(in: folder)
+        refreshSoundRoutes()
         startLayerEvents(recorder)
         if wantsMeetingAudio { startMeetingAudio(for: recorder) }
         apply(.takeBegan)
@@ -3498,17 +3506,22 @@ final class CoordinatorController: ObservableObject {
     func launchMeetingAudio(for recorder: SessionRecorder) {
         meetingAudioWaiting = false
         let feed = zoomChatClient.audioFeed
-        feed.onSamples = { [weak recorder] samples, time in recorder?.appendMeetingAudio(samples, at: time) }
+        // Everything the feed hears goes into the sound router, which knows where it belongs (SoundRoutes).
+        let router = soundRouter
+        feed.onSamples = { samples, time in router?.deliver(.meeting, SoundBlock(samples: samples, time: time)) }
         feed.onVoiceSamples = recorder.recordsVoices
-            ? { [weak recorder] id, samples, time in recorder?.appendVoice(userID: id, samples, at: time) }
+            ? { id, samples, time in router?.deliver(.voice, SoundBlock(samples: samples, time: time, speaker: id)) }
             : nil
         // Shared sound (meeting-audio R10): handed on only here, where permission has allowed the feeds.
-        feed.onShareSamples = { [weak recorder] id, samples, time in recorder?.appendSharedSound(userID: id, samples, at: time) }
+        feed.onShareSamples = { id, samples, time in router?.deliver(.othersShare, SoundBlock(samples: samples, time: time, speaker: id)) }
         feed.onUnusable = { [weak self] refusal in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.reportMeetingAudioRefusal(refusal) } }
         }
         if let refusal = feed.start(isHost: zoomChatClient.endsForAll) {
             reportMeetingAudioRefusal(refusal)
+        } else {
+            soundFeedFlowing = true
+            refreshSoundRoutes()
         }
     }
 
@@ -3525,6 +3538,8 @@ final class CoordinatorController: ObservableObject {
         zoomChatClient.audioFeed.onVoiceSamples = nil
         zoomChatClient.audioFeed.onShareSamples = nil
         zoomChatClient.audioFeed.stop()
+        soundFeedFlowing = false
+        refreshSoundRoutes()
     }
 
     /// Hands a new chat message to the recording, which stamps its position in the take.
@@ -3554,6 +3569,9 @@ final class CoordinatorController: ObservableObject {
         zoomChatClient.audioFeed.stop()
         // Separate voices only run with the feed (R2.1): without it, none of them.
         recorder?.dropVoices()
+        soundFeedFlowing = false
+        soundVoicesDropped = true
+        refreshSoundRoutes()
         log(refusal.sentence)
         Notifier.post(title: "Recording without the meeting\u{2019}s audio", body: refusal.sentence)
     }
@@ -4010,6 +4028,7 @@ final class CoordinatorController: ObservableObject {
         zoomChatClient.useStageVideo(nil)
         recorder?.disarmClipBuffer()
         recorder = nil
+        soundRouter = nil
         micState = .off
         lastCameraLive = nil
         applySetupEvent(.meetingEnded)
@@ -5603,15 +5622,11 @@ final class CoordinatorController: ObservableObject {
         recorder.recordsSystemAudio = recordsMacSound
         // R63.6: the take's picture has no chat or reactions; the program tells the recorder what it would have drawn and where.
         program?.onLayout = { [weak recorder] layout in recorder?.noteProgramLayout(layout) }
-        stage.onSystemAudio = { [weak recorder] buffer in recorder?.appendSystemAudio(buffer) }
-        // The owner's shared sound (meeting-audio R11): one capture, to Zoom's share and to the take.
-        // R69.5: to Zoom's share audio as a share, into the microphone sent to Zoom with In my video: once, never both.
-        stage.onShareSound = { [weak recorder, route = zoomChatClient.ownSound] buffer in
-            guard let converted = AudioMixer.floats(from: buffer) else { return }
-            route.offer(converted.samples)
-            recorder?.appendOwnSharedSound(converted.samples, at: converted.time)
-        }
+        // Every sound goes through one router (docs/specs/meeting-audio.md): the Mac's, the owner's shared sound (R11, R69.5), the meeting's.
         self.recorder = recorder
+        let router = makeSoundRouter(for: recorder)
+        soundRouter = router
+        stage.onSound = { [weak router] source, buffer in router?.deliver(source, capture: buffer) }
         wireInputEvents(recorder, stage: stage)
 
         log("Starting the picture (screen + webcam)\u{2026}")

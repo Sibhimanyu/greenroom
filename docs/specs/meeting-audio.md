@@ -122,6 +122,10 @@ Owner's choice A, automatic, no switch. Related: R10 (other people's shared soun
 | P6 | My shared sound (R11): capture, Zoom share audio source, mix lane, track | built, not tried live | feat(audio) commit |
 | P5 | Shared sound (R10): pure rules + tests, feed, mixer lane, take track, session list | built, not tried live | feat(audio) commit |
 
+## One router for every sound
+
+Every sound is routed by one module, `SoundRouter` (`App/Audio/SoundRouter.swift`). The decision is one pure table, `SoundRoutes.routes(facts)` (`App/Audio/SoundRoutes.swift`): sources (the Mac's sound, the owner's shared sound, the meeting's mix, a voice, others' shared sound) to sinks (Zoom's share audio, Zoom's microphone, the mix lanes, the take's own files), from the take's settings, the feed, the share's kind and delivery, and pause. It folds `SharedSoundRules`, `OwnSharedSoundRules` and `ShareDeliveryRules.soundDestination`; the capture and Zoom's feed deliver into it and never know a sink. Each sound reaches each sink on its route once; the owner's shared sound goes one way to Zoom; while paused the take's own files take nothing (the mix drops paused time downstream and Zoom hears on). The owner's microphone stays with the recorder (`MicrophoneTap`). Status: built, `SoundRoutesTests` (every combination) and `SoundRouterTests` (fake sinks); not tried live.
+
 ## What only a live meeting can confirm
 
 Other people's voices are audible in the file and not doubled; our own voice is heard once; the "this meeting is being recorded" prompt is in the file; a non-host sees the host sentence; a host with local recording off sees the Zoom sentence; pause leaves no gap; the recording stops cleanly at End.

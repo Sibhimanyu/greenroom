@@ -47,7 +47,10 @@ final class I420Converter {
         memset(yuv, 16, w * h)
         memset(yuv + w * h, 128, w * h / 2)
 
-        if fit.0 != sw || fit.1 != sh {
+        // R95: a canvas whenever the picture is not the whole output: scaled, or letterboxed at its own size (a 1662x1080
+        // screen in a 1920x1080 share). Without one the copy read each output row past the source row's end, so the
+        // next row's start (the screen's left edge) appeared again on the right.
+        if fit.0 != sw || fit.1 != sh || fit.0 != w || fit.1 != h {
             let c = UnsafeMutableRawPointer.allocate(byteCount: w * h * 4, alignment: 64)
             // Opaque black BGRA; the scaler only ever writes inside the fitted rectangle.
             var black: UInt32 = 0xFF00_0000

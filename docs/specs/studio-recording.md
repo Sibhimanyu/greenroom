@@ -2111,3 +2111,7 @@ Bug: stopping the share from the Meeting window's own-share card or Gallery chip
 ### R94. The Meeting window opens the same windows as the bar (owner, 2026-12-14)
 
 - R94.1. The Meeting window's View menu ends with a "Windows" submenu: the same list as the bar's menu (the meeting views, Recording, Projector, each ticked when open), built from the same `MeetingControlsModel.viewsMenu()`, without the Meeting window itself. `MeetingMenus.windowsSubmenu`. Tests: `WindowsSubmenuTests`. Untested on screen.
+
+### R95. A narrower screen is letterboxed into the share, never read past its rows (owner, 2026-12-14)
+
+- R95.1. The owner's share reached the meeting as their screen plus a strip of its own left edge on the right. Cause: `I420Converter` made a canvas only when the picture had to be scaled; a 1662x1080 screen in a 1920x1080 share fits at its own size (letterboxed, not scaled), so the copy read 1920 pixels from each 1662-pixel row, running into the next row (and past the buffer's end on the last). It now uses the canvas whenever the picture is not the whole output. Tests: `I420ConverterLetterboxTests` (the 1662x1080 case with padded rows; same size copies as is). Untested live.

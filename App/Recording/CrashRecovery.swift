@@ -89,14 +89,15 @@ enum CrashRecovery {
     private static func rebuildLayers(of take: URL, folder: URL, log: (String) -> Void) async {
         let lines = LayerStore.readLines(folder.appendingPathComponent(LayerStore.liveName))
         var files: [LayerFileFact] = []
-        for name in [LayerStore.screenName, LayerStore.cameraAlphaName, LayerStore.cameraName, LayerStore.maskName]
+        for name in [LayerStore.screenName, LayerStore.cameraAlphaName, LayerStore.cameraName, LayerStore.maskName,
+                     LayerStore.camera2AlphaName, LayerStore.camera2Name, LayerStore.mask2Name]
         where FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) {
             files.append(LayerFileFact(name: name, seconds: await readableSeconds(folder.appendingPathComponent(name))))
         }
         // A take from before the live file had a header: the screen file knows the canvas.
         var canvas: LayerSize?, rate: Int?
         if LayerRecovery.split(lines).canvas == nil {
-            let probe = files.first { $0.name != LayerStore.maskName && $0.seconds != nil }
+            let probe = files.first { $0.name != LayerStore.maskName && $0.name != LayerStore.mask2Name && $0.seconds != nil }
             if let probe, let track = try? await AVURLAsset(url: folder.appendingPathComponent(probe.name)).loadTracks(withMediaType: .video).first,
                let size = try? await track.load(.naturalSize), let fps = try? await track.load(.nominalFrameRate) {
                 canvas = LayerSize(size)

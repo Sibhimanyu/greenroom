@@ -44,6 +44,10 @@ enum LayerStore {
     static let cameraAlphaName = "camera.mov"
     static let cameraName = "camera.mp4"
     static let maskName = "mask.mp4"
+    /// Camera 2, raw (studio-recording R64.1): the same two formats as Camera 1.
+    static let camera2AlphaName = "camera2.mov"
+    static let camera2Name = "camera2.mp4"
+    static let mask2Name = "mask2.mp4"
     static let documentName = "layers.json"
     static let liveName = "layers.jsonl"
     private static let suffix = " layers"

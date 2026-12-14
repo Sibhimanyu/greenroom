@@ -159,6 +159,12 @@ enum LayerRecovery {
             doc.tracks.camera = info(plain, codec: LayerEncoderRules.cameraPlain.codec.rawValue, alpha: false,
                                      mask: LayerStore.maskName)
         }
+        if let alpha = fact(LayerStore.camera2AlphaName) {
+            doc.tracks.camera2 = info(alpha, codec: LayerEncoderRules.camera.codec.rawValue, alpha: true, mask: nil)
+        } else if let plain = fact(LayerStore.camera2Name) {
+            doc.tracks.camera2 = info(plain, codec: LayerEncoderRules.cameraPlain.codec.rawValue, alpha: false,
+                                      mask: LayerStore.mask2Name)
+        }
         return doc
     }
 }

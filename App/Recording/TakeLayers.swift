@@ -46,24 +46,16 @@ final class TakeLayers {
     struct Summary {
         var screen: LayerStats
         var camera: LayerStats
+        /// Nil when the take never had a second camera picture.
+        var camera2: LayerStats?
         var format: LayerCameraFormat?
         /// False when nothing was written and the folder was removed.
         var kept: Bool
+        /// Bytes of layer files at the end (R64.4's cost line).
+        var bytes: Int64 = 0
     }
 
     private struct ScreenKey: Equatable { var seq: UInt64; var marks: ObjectIdentifier? }
-    private struct CameraKey: Equatable { var pts: CMTime?; var alpha: LayerFrameGate.CameraAlpha }
-
-    /// The plate's fixed scene: the screen whole, no camera, no panel shape, margin 0 (R4.1).
-    private static let plateScene: StageScene = {
-        var s = StageScene()
-        s.layout.showsContent = true
-        s.layout.showsCamera = false
-        s.layout.mirrorsCamera = false
-        s.contentIsWholeDisplay = true
-        s.liveSlot = 0
-        return s
-    }()
 
     let folder: URL
     private let takeName: String
@@ -72,7 +64,8 @@ final class TakeLayers {
     private let freeBytes: () -> Int64?
     private let log: (String) -> Void
     private let screenQueue = DispatchQueue(label: "greenroom.layers.screen", qos: .userInitiated)
-    private let cameraQueue = DispatchQueue(label: "greenroom.layers.camera", qos: .userInitiated)
+    private let camera1: CameraLayerWriter
+    private let camera2: CameraLayerWriter
 
     // Under `lock`.
     private let lock = NSLock()
@@ -80,9 +73,7 @@ final class TakeLayers {
     private var timeline = LayerTimeline()
     private var stopped = false
     private var screenStats = LayerStats()
-    private var cameraStats = LayerStats()
     private var screenLastKey: ScreenKey?
-    private var cameraLastKey: CameraKey?
     private var lastDiskCheck = Date.distantPast
     private var lowDiskLogged = false
     private var observePending = 0
@@ -90,24 +81,13 @@ final class TakeLayers {
     fileprivate static let maxLatencies = 100_000
 
     // Screen queue only.
-    private var screenRenderer: StageRenderer?
     private var screenPool: StageBufferPool?
+    private var screenFileSize: CGSize?
+    private let screenSpace = CGColorSpace(name: CGColorSpace.sRGB)!
+    private lazy var screenContext: CIContext = CIContext(options: [.cacheIntermediates: false, .workingColorSpace: screenSpace,
+                                                                  .outputColorSpace: screenSpace])
     private var screenEncoder: StageEncoder?
     private var lastPlate: CVPixelBuffer?
-
-    // Camera queue only.
-    private var cameraEncoder: StageEncoder?
-    private var maskEncoder: StageEncoder?
-    private var cameraPool: StageBufferPool?
-    private var maskPool: StageBufferPool?
-    private var cameraSize: CGSize?
-    private var blank: CVPixelBuffer?
-    private var blankMask: CVPixelBuffer?
-    private var lastCamera: CVPixelBuffer?
-    private var lastMaskPicture: CVPixelBuffer?
-    private var scratch = LayerCameraPixels.Scratch()
-    private var format: LayerCameraFormat?
-    private var cameraFileName = LayerStore.cameraAlphaName
 
     init(folder: URL, takeName: String, canvas: CGSize, frameRate: Int,
          freeBytes: @escaping () -> Int64?, log: @escaping (String) -> Void) {
@@ -117,13 +97,19 @@ final class TakeLayers {
         self.frameRate = frameRate
         self.freeBytes = freeBytes
         self.log = log
+        camera1 = CameraLayerWriter(label: "camera", folder: folder, canvas: canvas, frameRate: frameRate, startsBlank: true,
+                                    alphaName: LayerStore.cameraAlphaName, plainName: LayerStore.cameraName,
+                                    maskName: LayerStore.maskName, log: log)
+        camera2 = CameraLayerWriter(label: "camera 2", folder: folder, canvas: canvas, frameRate: frameRate, startsBlank: false,
+                                    alphaName: LayerStore.camera2AlphaName, plainName: LayerStore.camera2Name,
+                                    maskName: LayerStore.mask2Name, log: log)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         // Crash safety (crash-safe-recording R3): the live file opens with what `layers.json` needs besides the events.
         LayerStore.appendLine(LayerStore.headerEvent(canvas: LayerSize(canvas), frameRate: frameRate),
                               to: folder.appendingPathComponent(LayerStore.liveName))
         // Chosen at the start of the take: the probe takes a third of a second, so it runs now, on the camera
-        // layer's queue, and the first camera picture finds the answer ready.
-        cameraQueue.async { [self] in format = LayerAlphaProbe.result().format }
+        // layer's queue, and the first camera picture finds the answer ready (the result is cached for both cameras).
+        camera1.warmUp()
     }
 
     // MARK: From the recorder
@@ -150,7 +136,8 @@ final class TakeLayers {
 
     /// The recorder had to drop a tick before it reached the layers (its own queue was behind).
     func noteHandOffDrop() {
-        lock.lock(); screenStats.dropped += 1; cameraStats.dropped += 1; lock.unlock()
+        lock.lock(); screenStats.dropped += 1; lock.unlock()
+        camera1.noteDrop(); camera2.noteDrop()
     }
 
     /// One composed tick. Any queue; cheap. `mapped` is the tick's time moved back by the pauses, nil inside a pause.
@@ -164,26 +151,24 @@ final class TakeLayers {
         lock.unlock()
         if checkDisk, LayerRules.isLowDisk(freeBytes: freeBytes()) { stopForLowDisk() }
 
-        let alpha = LayerFrameGate.cameraAlpha(showsCamera: f.scene.showsCamera, hasPixels: f.camera != nil,
-                                               alphaMode: f.scene.alpha, hasMask: f.mask != nil)
         let sKey = ScreenKey(seq: f.screenSeq, marks: f.marks.map(ObjectIdentifier.init))
-        let cKey = CameraKey(pts: f.cameraPTS, alpha: alpha)
+        // R64.1: Camera 1 raw with the person finding's mask (else the look's); Camera 2 the same from the program.
+        let mask1 = f.personMask ?? f.mask
+        camera1.offer(.init(camera: f.camera, stamp: f.cameraPTS, identity: nil, mask: mask1,
+                            showsCamera: f.scene.showsCamera, alphaMode: f.personMask != nil ? "cutout" : f.scene.alpha),
+                      mapped: mapped, first: first)
+        camera2.offer(.init(camera: f.camera2, stamp: nil, identity: f.camera2.map { ObjectIdentifier($0) }, mask: f.camera2Mask,
+                            showsCamera: f.camera2 != nil, alphaMode: f.camera2Mask != nil ? "cutout" : "none"),
+                      mapped: mapped, first: first)
 
         lock.lock()
-        let screenOn = screenStats.failure == nil, cameraOn = cameraStats.failure == nil
+        let screenOn = screenStats.failure == nil
         let sDecision: LayerFrameGate.Decision? = screenOn
             ? LayerFrameGate.decide(mapped: mapped?.seconds, first: first?.seconds, inFlight: screenStats.inFlight,
                                     unchanged: sKey == screenLastKey, haveLast: screenStats.haveLast) : nil
-        let cameraUnchanged = cKey == cameraLastKey && (alpha == .transparent || f.cameraPTS != nil)
-        let cDecision: LayerFrameGate.Decision? = cameraOn
-            ? LayerFrameGate.decide(mapped: mapped?.seconds, first: first?.seconds, inFlight: cameraStats.inFlight,
-                                    unchanged: cameraUnchanged, haveLast: cameraStats.haveLast) : nil
         if sDecision == .drop(.busy) { screenStats.dropped += 1 }
-        if cDecision == .drop(.busy) { cameraStats.dropped += 1 }
         let sWork = sDecision == .encode || sDecision == .reuse
-        let cWork = cDecision == .encode || cDecision == .reuse
         if sWork { screenStats.inFlight += 1 }
-        if cWork { cameraStats.inFlight += 1 }
         // The timeline watches every tick that is inside the take, even one the plate had no room for.
         var observeAt: Double?
         if let mapped, let first, mapped >= first, observePending < Self.maxObservePending {
@@ -201,14 +186,18 @@ final class TakeLayers {
                 if let frame, let mapped { runScreen(frame, mapped: mapped, key: sKey, reuse: sDecision == .reuse, enqueued: enqueued) }
             }
         }
-        if cWork, let mapped {
-            cameraQueue.async { [self] in runCamera(f, mapped: mapped, key: cKey, alpha: alpha, reuse: cDecision == .reuse, enqueued: enqueued) }
-        }
     }
 
     // MARK: The timeline (screen queue)
 
     private func observe(_ scene: LayerScene, at t: Double) {
+        // The screen file is at the screen's own shape, so where the screen sits in it is the file's fit, not the 16:9 plate.
+        var scene = scene
+        if let source = scene.screenSourceSize {
+            let size = screenFileSize ?? TakeLayerRules.screenFileSize(source: CGSize(width: source.width, height: source.height))
+            let r = TakeLayerRules.fit(source: CGSize(width: source.width, height: source.height), into: size)
+            scene.plateRect = LayerRect(r)
+        }
         lock.lock()
         observePending -= 1
         let event = timeline.observe(scene, at: t)
@@ -223,20 +212,23 @@ final class TakeLayers {
         lock.lock(); let failed = screenStats.failure != nil; let first = firstFrame; lock.unlock()
         guard !failed, let first else { return }
         if screenEncoder == nil {
-            let renderer = screenRenderer ?? StageRenderer(canvas: canvas)
-            guard let pool = screenPool ?? StageBufferPool(size: canvas, minimumBuffers: 4) else {
-                failScreen("the plate could not be set up"); return
+            // R64.1: the screen at its own shape, fixed at its first picture (a take with nothing shared yet waits).
+            guard let image = f.screen else { return }
+            let source = image.extent.size
+            let size = TakeLayerRules.screenFileSize(source: source)
+            guard let pool = StageBufferPool(size: size, minimumBuffers: 4) else {
+                failScreen("the screen file could not be set up"); return
             }
-            screenRenderer = renderer; screenPool = pool
+            screenPool = pool; screenFileSize = size
             do {
                 let encoder = try StageEncoder(output: .file(folder.appendingPathComponent(LayerStore.screenName)),
-                                               size: canvas, frameRate: frameRate, withAudio: false,
+                                               size: size, frameRate: frameRate, withAudio: false,
                                                layer: LayerEncoderRules.screen)
                 encoder.start(at: first)
                 screenEncoder = encoder
             } catch { failScreen(error.localizedDescription); return }
         }
-        guard let encoder = screenEncoder, let renderer = screenRenderer, let pool = screenPool else { return }
+        guard let encoder = screenEncoder, let pool = screenPool, let size = screenFileSize else { return }
 
         var buffer: CVPixelBuffer
         var repeating = false
@@ -244,8 +236,7 @@ final class TakeLayers {
             buffer = last; repeating = true
         } else {
             guard let made = pool.make() else { lock.lock(); screenStats.dropped += 1; lock.unlock(); return }
-            let image = renderer.compose(scene: Self.plateScene, screen: f.screen, marks: f.marks, cameras: [:])
-            renderer.render(image, to: made)
+            renderScreen(f, size: size, into: made)
             buffer = made
             lastPlate = made
             lock.lock(); screenLastKey = key; screenStats.haveLast = true; lock.unlock()
@@ -264,6 +255,27 @@ final class TakeLayers {
         if let why = encoder.failure { failScreen(why) }
     }
 
+    /// The screen (and its marks) at its own shape, in the whole file; a picture of another shape (a window that was
+    /// resized) is fitted and centred on the ink backdrop. No camera, no panel shape.
+    private func renderScreen(_ f: StageLayerFrame, size: CGSize, into buffer: CVPixelBuffer) {
+        let bounds = CGRect(origin: .zero, size: size)
+        var out = CIImage(color: CIColor(red: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue))
+            .cropped(to: bounds)
+        if let screen = f.screen {
+            func place(_ image: CIImage, in rect: CGRect) -> CIImage {
+                let e = image.extent
+                guard e.width > 0, e.height > 0 else { return image }
+                return image.transformed(by: CGAffineTransform(translationX: -e.minX, y: -e.minY))
+                    .transformed(by: CGAffineTransform(scaleX: rect.width / e.width, y: rect.height / e.height))
+                    .transformed(by: CGAffineTransform(translationX: rect.minX, y: rect.minY))
+            }
+            let rect = TakeLayerRules.fit(source: screen.extent.size, into: size)
+            out = place(screen, in: rect).composited(over: out)
+            if let marks = f.marks { out = place(marks, in: rect).composited(over: out) }
+        }
+        screenContext.render(out, to: buffer, bounds: bounds, colorSpace: screenSpace)
+    }
+
     private func failScreen(_ reason: String) {
         lock.lock()
         guard screenStats.failure == nil else { lock.unlock(); return }
@@ -274,20 +286,235 @@ final class TakeLayers {
         screenEncoder = nil
     }
 
-    // MARK: The camera layer (camera queue)
+    // MARK: Disk (R10.2)
 
-    private func runCamera(_ f: StageLayerFrame, mapped: CMTime, key: CameraKey, alpha: LayerFrameGate.CameraAlpha,
-                           reuse: Bool, enqueued: Double) {
-        defer { lock.lock(); cameraStats.inFlight -= 1; lock.unlock() }
-        lock.lock(); let failed = cameraStats.failure != nil; let first = firstFrame; lock.unlock()
-        guard !failed, let first else { return }
-        if cameraEncoder == nil {
-            // Size is fixed at the first camera picture; a take that starts with none uses the canvas size.
-            let size = f.camera.map { CGSize(width: CVPixelBufferGetWidth($0), height: CVPixelBufferGetHeight($0)) } ?? canvas
-            guard setUpCamera(size: size, first: first) else { return }
+    private func stopForLowDisk() {
+        lock.lock()
+        guard !lowDiskLogged else { lock.unlock(); return }
+        lowDiskLogged = true
+        if screenStats.failure == nil { screenStats.failure = "under 2 GB of disk is left" }
+        lock.unlock()
+        log(LayerRules.lowDiskSentence)
+        screenQueue.async { [self] in screenEncoder?.cancel(label: "screen layer", log: log); screenEncoder = nil }
+        camera1.stop(reason: "under 2 GB of disk is left"); camera2.stop(reason: "under 2 GB of disk is left")
+    }
+
+    // MARK: Numbers for the cost line and the harness
+
+    func stats() -> (screen: LayerStats, camera: LayerStats) {
+        lock.lock(); defer { lock.unlock() }
+        return (screenStats, camera1.stats)
+    }
+
+    func camera2Stats() -> LayerStats { camera2.stats }
+
+    /// Bytes on disk so far in the layers folder.
+    var bytesOnDisk: Int64 {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return files.reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
+    }
+
+    // MARK: The end
+
+    /// Finishes both files (with `StageEncoder.finishTimeout`, like the MP4), writes `layers.json`, and removes the
+    /// folder when nothing was written (R3.3, R10.4).
+    func finish() async -> Summary {
+        lock.lock(); stopped = true; lock.unlock()
+        await drain(screenQueue)
+        await camera1.drain(); await camera2.drain()
+        let screenEncoders = [screenEncoder].compactMap { $0 }
+        let encoders = screenEncoders + camera1.encoders + camera2.encoders
+        await withTaskGroup(of: Void.self) { group in
+            for e in encoders { group.addTask { _ = await e.finish() } }
         }
-        guard let encoder = cameraEncoder, let pool = cameraPool, let size = cameraSize else { return }
-        let split = format == .splitMovies
+        for e in screenEncoders { if let why = e.failure { failScreen(why) } }
+        camera1.noteFinished(); camera2.noteFinished()
+
+        lock.lock()
+        let screen = screenStats
+        let first = firstFrame
+        let events = timeline.events
+        lock.unlock()
+        let camera = camera1.stats
+        let two: LayerStats? = camera2.stats.frames > 0 || camera2.stats.failure != nil ? camera2.stats : nil
+
+        let wrote = screen.frames + camera.frames + (two?.frames ?? 0)
+        // A take whose layers all failed still says so in `layers.json` (R64.4); only an empty, unfailed one goes.
+        let anyFailure = screen.failure != nil || camera.failure != nil || two?.failure != nil
+        guard wrote > 0 || anyFailure else {
+            try? FileManager.default.removeItem(at: folder)
+            return Summary(screen: screen, camera: camera, camera2: two, format: camera1.chosenFormat, kept: false)
+        }
+        let size = LayerSize(canvas)
+        var doc = LayerDocument(take: takeName, canvas: size, frameRate: frameRate, firstFramePTS: first?.seconds ?? 0)
+        doc.tracks.screen = LayerTrackInfo(
+            file: LayerStore.screenName, codec: LayerEncoderRules.screen.codec.rawValue,
+            size: screenFileSize.map(LayerSize.init) ?? size,
+            frames: screen.frames, repeated: screen.repeated, dropped: screen.dropped,
+            status: screen.failure != nil ? "failed" : (screen.frames > 0 ? "ok" : "off"), reason: screen.failure,
+            startOffset: 0)
+        doc.tracks.camera = camera1.track(fallbackSize: size)
+        if two != nil { doc.tracks.camera2 = camera2.track(fallbackSize: size) }
+        doc.events = events
+        if !LayerStore.writeFinal(doc, in: folder) { log("The layers' layout file could not be saved; the picture files are kept.") }
+        if screen.frames == 0 { try? FileManager.default.removeItem(at: folder.appendingPathComponent(LayerStore.screenName)) }
+        camera1.removeFilesIfEmpty(); camera2.removeFilesIfEmpty()
+        return Summary(screen: screen, camera: camera, camera2: two, format: camera1.chosenFormat, kept: true, bytes: bytesOnDisk)
+    }
+
+    /// Stops everything and deletes the folder (a take that saved nothing).
+    func discard() {
+        lock.lock(); stopped = true; lock.unlock()
+        screenQueue.async { [self] in screenEncoder?.cancel(label: "screen layer", log: log); screenEncoder = nil }
+        camera1.stop(reason: "discarded"); camera2.stop(reason: "discarded")
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func drain(_ queue: DispatchQueue) async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in queue.async { c.resume() } }
+    }
+}
+
+
+// MARK: One camera's layer (R64.1)
+
+/// A camera layer: Camera 1 and Camera 2 are one of these each, with a queue of their own, so neither waits for the
+/// other, the screen layer, the render queue or the MP4. Raw pictures with the person mask in the alpha (or in a
+/// second plain movie when a hardware alpha session is not available, R5.2).
+final class CameraLayerWriter {
+
+    struct Input {
+        var camera: CVPixelBuffer?
+        /// The capture time (Camera 1) or the buffer's identity (Camera 2): the same one again is the same picture.
+        var stamp: CMTime?
+        var identity: ObjectIdentifier?
+        var mask: CVPixelBuffer?
+        var showsCamera: Bool
+        var alphaMode: String
+        var hasStamp: Bool { stamp != nil || identity != nil }
+    }
+    private struct Key: Equatable { var stamp: CMTime?; var identity: ObjectIdentifier?; var alpha: LayerFrameGate.CameraAlpha }
+
+    private let label: String
+    private let folder: URL
+    private let canvas: CGSize
+    private let frameRate: Int
+    private let startsBlank: Bool
+    private let alphaName: String, plainName: String, maskName: String
+    private let log: (String) -> Void
+    private let queue: DispatchQueue
+
+    // Under `lock`.
+    private let lock = NSLock()
+    private var _stats = TakeLayers.LayerStats()
+    private var lastKey: Key?
+    private var started = false
+    private var _size: CGSize?
+    private var _format: LayerCameraFormat?
+    private var fileName = ""
+
+    // Queue only.
+    private var encoder: StageEncoder?
+    private var maskEncoder: StageEncoder?
+    private var pool: StageBufferPool?
+    private var maskPool: StageBufferPool?
+    private var blank: CVPixelBuffer?
+    private var blankMask: CVPixelBuffer?
+    private var lastCamera: CVPixelBuffer?
+    private var lastMaskPicture: CVPixelBuffer?
+    private var scratch = LayerCameraPixels.Scratch()
+
+    init(label: String, folder: URL, canvas: CGSize, frameRate: Int, startsBlank: Bool,
+         alphaName: String, plainName: String, maskName: String, log: @escaping (String) -> Void) {
+        self.label = label; self.folder = folder; self.canvas = canvas; self.frameRate = frameRate
+        self.startsBlank = startsBlank; self.alphaName = alphaName; self.plainName = plainName; self.maskName = maskName
+        self.log = log
+        queue = DispatchQueue(label: "greenroom.layers.\(label.replacingOccurrences(of: " ", with: ""))", qos: .userInitiated)
+    }
+
+    var stats: TakeLayers.LayerStats { lock.lock(); defer { lock.unlock() }; return _stats }
+    var chosenFormat: LayerCameraFormat? { lock.lock(); defer { lock.unlock() }; return _format }
+    var encoders: [StageEncoder] { [encoder, maskEncoder].compactMap { $0 } }
+
+    /// The alpha probe takes a third of a second; the first picture should find its answer ready.
+    func warmUp() { queue.async { _ = LayerAlphaProbe.result() } }
+
+    func noteDrop() { lock.lock(); _stats.dropped += 1; lock.unlock() }
+
+    func drain() async {
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in queue.async { c.resume() } }
+    }
+
+    /// Stops this layer (disk, discard): the other layers and the MP4 carry on.
+    func stop(reason: String) {
+        lock.lock()
+        if _stats.failure == nil, reason != "discarded" { _stats.failure = reason }
+        lock.unlock()
+        queue.async { [self] in
+            encoder?.cancel(label: "\(label) layer", log: log); encoder = nil
+            maskEncoder?.cancel(label: "\(label) mask layer", log: log); maskEncoder = nil
+        }
+    }
+
+    /// After the files closed: a close that failed is a failed layer.
+    func noteFinished() {
+        for e in encoders { if let why = e.failure { fail(why) } }
+    }
+
+    /// The file's entry in `layers.json`.
+    func track(fallbackSize: LayerSize) -> LayerTrackInfo {
+        lock.lock(); defer { lock.unlock() }
+        let split = _format == .splitMovies
+        return LayerTrackInfo(
+            file: fileName.isEmpty ? alphaName : fileName,
+            codec: (split ? LayerEncoderRules.cameraPlain : LayerEncoderRules.camera).codec.rawValue,
+            alpha: !split, size: _size.map(LayerSize.init) ?? fallbackSize,
+            frames: _stats.frames, repeated: _stats.repeated, dropped: _stats.dropped,
+            status: _stats.failure != nil ? "failed" : (_stats.frames > 0 ? "ok" : "off"), reason: _stats.failure,
+            maskFile: split ? maskName : nil, startOffset: 0)
+    }
+
+    func removeFilesIfEmpty() {
+        guard stats.frames == 0 else { return }
+        for name in [alphaName, plainName, maskName] { try? FileManager.default.removeItem(at: folder.appendingPathComponent(name)) }
+    }
+
+    // MARK: From the tick (any queue; cheap)
+
+    func offer(_ input: Input, mapped: CMTime?, first: CMTime?) {
+        lock.lock()
+        if !startsBlank, !started, input.camera == nil { lock.unlock(); return }
+        guard _stats.failure == nil else { lock.unlock(); return }
+        let alpha = LayerFrameGate.cameraAlpha(showsCamera: input.showsCamera, hasPixels: input.camera != nil,
+                                               alphaMode: input.alphaMode, hasMask: input.mask != nil)
+        let key = Key(stamp: input.stamp, identity: input.identity, alpha: alpha)
+        let unchanged = key == lastKey && (alpha == .transparent || input.hasStamp)
+        let decision = LayerFrameGate.decide(mapped: mapped?.seconds, first: first?.seconds, inFlight: _stats.inFlight,
+                                             unchanged: unchanged, haveLast: _stats.haveLast)
+        if decision == .drop(.busy) { _stats.dropped += 1 }
+        guard decision == .encode || decision == .reuse, let mapped, let first else { lock.unlock(); return }
+        _stats.inFlight += 1
+        lock.unlock()
+        let enqueued = ProcessInfo.processInfo.systemUptime
+        queue.async { [self] in
+            run(input, mapped: mapped, first: first, key: key, alpha: alpha, reuse: decision == .reuse, enqueued: enqueued)
+        }
+    }
+
+    // MARK: On the queue
+
+    private func run(_ input: Input, mapped: CMTime, first: CMTime, key: Key, alpha: LayerFrameGate.CameraAlpha,
+                     reuse: Bool, enqueued: Double) {
+        defer { lock.lock(); _stats.inFlight -= 1; lock.unlock() }
+        lock.lock(); let failed = _stats.failure != nil; lock.unlock()
+        guard !failed else { return }
+        if encoder == nil {
+            // Size is fixed at the first camera picture; Camera 1 with none yet uses the canvas size.
+            let size = input.camera.map { CGSize(width: CVPixelBufferGetWidth($0), height: CVPixelBufferGetHeight($0)) } ?? canvas
+            guard setUp(size: size, first: first) else { return }
+        }
+        guard let encoder, let pool, let size = lockedSize() else { return }
+        let split = lockedFormat() == .splitMovies
 
         var picture: CVPixelBuffer?
         var maskPicture: CVPixelBuffer?
@@ -308,12 +535,12 @@ final class TakeLayers {
                     maskPicture = blankMask
                 }
             case .opaque, .mask:
-                guard let raw = f.camera, let made = pool.make() else { picture = nil; break }
-                LayerCameraPixels.fill(made, from: raw, mask: alpha == .mask ? f.mask : nil, scratch: &scratch)
+                guard let raw = input.camera, let made = pool.make() else { picture = nil; break }
+                LayerCameraPixels.fill(made, from: raw, mask: alpha == .mask ? input.mask : nil, scratch: &scratch)
                 picture = made
                 if split, let m = maskPool?.make() {
                     LayerCameraPixels.fillMaskPicture(m, sourceSize: (CVPixelBufferGetWidth(raw), CVPixelBufferGetHeight(raw)),
-                                                      mask: alpha == .mask ? f.mask : nil, opaque: alpha == .opaque,
+                                                      mask: alpha == .mask ? input.mask : nil, opaque: alpha == .opaque,
                                                       scratch: &scratch)
                     maskPicture = m
                 }
@@ -321,161 +548,64 @@ final class TakeLayers {
             if split, alpha != .transparent, maskPicture == nil { picture = nil }
             if let picture {
                 lastCamera = picture; lastMaskPicture = maskPicture
-                lock.lock(); cameraLastKey = key; cameraStats.haveLast = true; lock.unlock()
+                lock.lock(); lastKey = key; _stats.haveLast = true; lock.unlock()
             }
         }
-        guard let picture, encoder.isReady else { lock.lock(); cameraStats.dropped += 1; lock.unlock(); return }
+        guard let picture, encoder.isReady else { lock.lock(); _stats.dropped += 1; lock.unlock(); return }
         var wrote = encoder.appendVideo(picture, at: mapped)
         if split, let maskEncoder, let maskPicture {
             wrote = maskEncoder.isReady && maskEncoder.appendVideo(maskPicture, at: mapped) && wrote
         }
         guard wrote else {
-            lock.lock(); cameraStats.dropped += 1; lock.unlock()
-            if let why = encoder.failure ?? maskEncoder?.failure { failCamera(why) }
+            lock.lock(); _stats.dropped += 1; lock.unlock()
+            if let why = encoder.failure ?? maskEncoder?.failure { fail(why) }
             return
         }
         let took = ProcessInfo.processInfo.systemUptime - enqueued
         lock.lock()
-        cameraStats.frames += 1
-        if repeating { cameraStats.repeated += 1 }
-        cameraStats.add(latency: took)
+        _stats.frames += 1
+        if repeating { _stats.repeated += 1 }
+        _stats.add(latency: took)
         lock.unlock()
-        if let why = encoder.failure ?? maskEncoder?.failure { failCamera(why) }
+        if let why = encoder.failure ?? maskEncoder?.failure { fail(why) }
     }
 
-    private func setUpCamera(size: CGSize, first: CMTime) -> Bool {
-        // The probe was started at init on this queue, so its answer is already here.
-        let chosen = format ?? LayerAlphaProbe.result().format
-        format = chosen
-        guard let pool = StageBufferPool(size: size, minimumBuffers: 4) else { failCamera("the camera layer could not be set up"); return false }
+    private func lockedSize() -> CGSize? { lock.lock(); defer { lock.unlock() }; return _size }
+    private func lockedFormat() -> LayerCameraFormat? { lock.lock(); defer { lock.unlock() }; return _format }
+
+    private func setUp(size: CGSize, first: CMTime) -> Bool {
+        let chosen = LayerAlphaProbe.result().format
+        guard let made = StageBufferPool(size: size, minimumBuffers: 4) else { fail("the \(label) layer could not be set up"); return false }
         do {
             switch chosen {
             case .alphaMovie:
-                cameraFileName = LayerStore.cameraAlphaName
-                cameraEncoder = try StageEncoder(output: .file(folder.appendingPathComponent(LayerStore.cameraAlphaName)),
-                                                 size: size, frameRate: frameRate, withAudio: false,
-                                                 layer: LayerEncoderRules.camera)
+                fileName = alphaName
+                encoder = try StageEncoder(output: .file(folder.appendingPathComponent(alphaName)), size: size,
+                                           frameRate: frameRate, withAudio: false, layer: LayerEncoderRules.camera)
             case .splitMovies:
-                cameraFileName = LayerStore.cameraName
-                cameraEncoder = try StageEncoder(output: .file(folder.appendingPathComponent(LayerStore.cameraName)),
-                                                 size: size, frameRate: frameRate, withAudio: false,
-                                                 layer: LayerEncoderRules.cameraPlain)
-                maskEncoder = try StageEncoder(output: .file(folder.appendingPathComponent(LayerStore.maskName)),
-                                               size: size, frameRate: frameRate, withAudio: false,
-                                               layer: LayerEncoderRules.mask)
+                fileName = plainName
+                encoder = try StageEncoder(output: .file(folder.appendingPathComponent(plainName)), size: size,
+                                           frameRate: frameRate, withAudio: false, layer: LayerEncoderRules.cameraPlain)
+                maskEncoder = try StageEncoder(output: .file(folder.appendingPathComponent(maskName)), size: size,
+                                               frameRate: frameRate, withAudio: false, layer: LayerEncoderRules.mask)
                 maskPool = StageBufferPool(size: size, minimumBuffers: 4)
             }
-        } catch { failCamera(error.localizedDescription); return false }
-        cameraEncoder?.start(at: first)
+        } catch { fail(error.localizedDescription); return false }
+        encoder?.start(at: first)
         maskEncoder?.start(at: first)
-        cameraPool = pool
-        cameraSize = size
+        pool = made
+        lock.lock(); _size = size; _format = chosen; started = true; lock.unlock()
         return true
     }
 
-    private func failCamera(_ reason: String) {
+    private func fail(_ reason: String) {
         lock.lock()
-        guard cameraStats.failure == nil else { lock.unlock(); return }
-        cameraStats.failure = reason
+        guard _stats.failure == nil else { lock.unlock(); return }
+        _stats.failure = reason
         lock.unlock()
-        log(LayerRules.failureSentence(layer: "camera", reason: reason))
-        cameraEncoder?.cancel(label: "camera layer", log: log)
-        maskEncoder?.cancel(label: "camera mask layer", log: log)
-        cameraEncoder = nil; maskEncoder = nil
-    }
-
-    // MARK: Disk (R10.2)
-
-    private func stopForLowDisk() {
-        lock.lock()
-        guard !lowDiskLogged else { lock.unlock(); return }
-        lowDiskLogged = true
-        if screenStats.failure == nil { screenStats.failure = "under 2 GB of disk is left" }
-        if cameraStats.failure == nil { cameraStats.failure = "under 2 GB of disk is left" }
-        lock.unlock()
-        log(LayerRules.lowDiskSentence)
-        screenQueue.async { [self] in screenEncoder?.cancel(label: "screen layer", log: log); screenEncoder = nil }
-        cameraQueue.async { [self] in
-            cameraEncoder?.cancel(label: "camera layer", log: log); cameraEncoder = nil
-            maskEncoder?.cancel(label: "camera mask layer", log: log); maskEncoder = nil
-        }
-    }
-
-    // MARK: Numbers for the cost line and the harness
-
-    func stats() -> (screen: LayerStats, camera: LayerStats) {
-        lock.lock(); defer { lock.unlock() }
-        return (screenStats, cameraStats)
-    }
-
-    /// Bytes on disk so far in the layers folder.
-    var bytesOnDisk: Int64 {
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
-        return files.reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) }
-    }
-
-    // MARK: The end
-
-    /// Finishes both files (with `StageEncoder.finishTimeout`, like the MP4), writes `layers.json`, and removes the
-    /// folder when nothing was written (R3.3, R10.4).
-    func finish() async -> Summary {
-        lock.lock(); stopped = true; lock.unlock()
-        await drain(screenQueue)
-        await drain(cameraQueue)
-        let encoders = [screenEncoder, cameraEncoder, maskEncoder].compactMap { $0 }
-        await withTaskGroup(of: Void.self) { group in
-            for e in encoders { group.addTask { _ = await e.finish() } }
-        }
-        for e in encoders { if let why = e.failure { if e === screenEncoder { failScreen(why) } else { failCamera(why) } } }
-
-        lock.lock()
-        let screen = screenStats, camera = cameraStats
-        let first = firstFrame
-        let events = timeline.events
-        lock.unlock()
-
-        let wrote = screen.frames + camera.frames
-        guard wrote > 0 else {
-            try? FileManager.default.removeItem(at: folder)
-            return Summary(screen: screen, camera: camera, format: format, kept: false)
-        }
-        let size = LayerSize(canvas)
-        var doc = LayerDocument(take: takeName, canvas: size, frameRate: frameRate, firstFramePTS: first?.seconds ?? 0)
-        doc.tracks.screen = LayerTrackInfo(
-            file: LayerStore.screenName, codec: LayerEncoderRules.screen.codec.rawValue, size: size,
-            frames: screen.frames, repeated: screen.repeated, dropped: screen.dropped,
-            status: screen.failure != nil ? "failed" : (screen.frames > 0 ? "ok" : "off"), reason: screen.failure)
-        let split = format == .splitMovies
-        doc.tracks.camera = LayerTrackInfo(
-            file: cameraFileName,
-            codec: (split ? LayerEncoderRules.cameraPlain : LayerEncoderRules.camera).codec.rawValue,
-            alpha: !split, size: cameraSize.map(LayerSize.init) ?? size,
-            frames: camera.frames, repeated: camera.repeated, dropped: camera.dropped,
-            status: camera.failure != nil ? "failed" : (camera.frames > 0 ? "ok" : "off"), reason: camera.failure,
-            maskFile: split ? LayerStore.maskName : nil)
-        doc.events = events
-        if !LayerStore.writeFinal(doc, in: folder) { log("The layers' layout file could not be saved; the picture files are kept.") }
-        if screen.frames == 0 { try? FileManager.default.removeItem(at: folder.appendingPathComponent(LayerStore.screenName)) }
-        if camera.frames == 0 {
-            for name in [LayerStore.cameraAlphaName, LayerStore.cameraName, LayerStore.maskName] {
-                try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
-            }
-        }
-        return Summary(screen: screen, camera: camera, format: format, kept: true)
-    }
-
-    /// Stops everything and deletes the folder (a take that saved nothing).
-    func discard() {
-        lock.lock(); stopped = true; lock.unlock()
-        screenQueue.async { [self] in screenEncoder?.cancel(label: "screen layer", log: log); screenEncoder = nil }
-        cameraQueue.async { [self] in
-            cameraEncoder?.cancel(label: "camera layer", log: log); cameraEncoder = nil
-            maskEncoder?.cancel(label: "camera mask layer", log: log); maskEncoder = nil
-        }
-        try? FileManager.default.removeItem(at: folder)
-    }
-
-    private func drain(_ queue: DispatchQueue) async {
-        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in queue.async { c.resume() } }
+        log(LayerRules.failureSentence(layer: label, reason: reason))
+        encoder?.cancel(label: "\(label) layer", log: log)
+        maskEncoder?.cancel(label: "\(label) mask layer", log: log)
+        encoder = nil; maskEncoder = nil
     }
 }

@@ -1189,8 +1189,24 @@ final class CoordinatorController: ObservableObject {
             // The meeting can switch microphones mid-class, and the recorder's
             // own microphone follows it right away.
             recorder?.microphoneUID = micDeviceUID
-            if isRunning, zoomChatClient.didInit { applyMeetingMicrophone() }
+            // R98.1: told to Zoom while the Start runs and while the meeting is live (`isRunning` alone is only the Start).
+            if MeetingMicRules.appliesToMeeting(starting: isRunning, live: stageLive, clientReady: zoomChatClient.didInit) {
+                applyMeetingMicrophone()
+            }
         }
+    }
+
+    /// The meeting toolbar's microphone menu picked a device from Zoom's list (R98.1). The microphone is one choice, so a
+    /// device the Mac knows becomes `micDeviceUID` (the recorder and the shared-sound route follow, and Zoom is told by
+    /// the same path); one it does not know is only Zoom's, as before. Returns whether Zoom took it.
+    @discardableResult
+    func pickMeetingMicrophone(id: String, name: String) -> Bool {
+        let local = LocalDeviceResolver.availableMicrophones().map { (id: $0.id, name: $0.name) }
+        if let uid = MeetingMicRules.localUID(forPickedID: id, name: name, among: local) {
+            micDeviceUID = uid
+            return true
+        }
+        return zoomChatClient.selectMicrophone(id: id, name: name)
     }
 
     /// Points the built-in meeting client at the picked microphone. Only the
@@ -1199,6 +1215,7 @@ final class CoordinatorController: ObservableObject {
         let name = LocalDeviceResolver.availableMicrophones().first { $0.id == micDeviceUID }?.name
         if zoomChatClient.selectMicrophone(uid: micDeviceUID, name: name) {
             log("Microphone: \(name ?? "same as the system").")
+            remakeSharedSoundMicrophone()
         } else if !micDeviceUID.isEmpty {
             log("Couldn\u{2019}t switch the meeting to \u{201C}\(name ?? "that microphone")\u{201D} \u{2014} pick it from the meeting\u{2019}s audio menu.")
         }

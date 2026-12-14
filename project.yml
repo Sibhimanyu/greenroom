@@ -322,6 +322,7 @@ targets:
       - path: App/UI/PoppedPanels/SidePanelSurfaceRules.swift
       - path: App/Stage/I420Conversion.swift
       - path: App/Recording/MicRules.swift
+      - path: App/Recording/MeetingMicRules.swift
       - path: App/UI/MicBarRules.swift
       - path: App/Recording/SoundCheckRules.swift
       - path: App/UI/SetupStepRules.swift

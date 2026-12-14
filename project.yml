@@ -293,6 +293,8 @@ targets:
       - path: App/UI/MeetingArrangeRules.swift
       - path: App/Stage/ShotStandard.swift
       - path: App/Stage/RecordArrangementRules.swift
+      - path: App/Stage/RecordLayoutRules.swift
+      - path: App/Stage/RecordCameraRules.swift
       - path: App/Stage/PictureFitRules.swift
       - path: App/Stage/PictureLook.swift
       - path: App/Stage/PictureKit.swift

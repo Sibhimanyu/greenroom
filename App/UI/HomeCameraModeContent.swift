@@ -9,18 +9,6 @@
 //
 import SwiftUI
 
-/// R58.2, R61: what Record mode's merged Recording pop-out adds under the camera: the camera shape, a quiet "Reset
-/// arrangement" while the pieces are not where they start, and the folder. No scenes (R61.1). Plain values, so the render
-/// compiles it as it is.
-struct RecordingExtras {
-    var showFolder: () -> Void
-    /// R60.9: the shape of your camera where it sits over your screen.
-    var shape: RecordingCameraShape = .rounded
-    var setShape: (RecordingCameraShape) -> Void = { _ in }
-    /// R61.4: nil while the current combination is at its starting arrangement (no row); else puts it back.
-    var resetArrangement: (() -> Void)? = nil
-}
-
 /// R68: the camera look on Home: the same settings as Settings > Devices (`CameraLookModel`), as plain values and closures.
 struct HomeCameraLook {
     var background: CameraBackground
@@ -70,18 +58,15 @@ struct HomeCameraModeContent: View {
     var pickSecond: (String) -> Void
     var addPhone: () -> Void
     var more: () -> Void
-    /// R58: Record mode's merged tile. nil: the plain Camera pop-out (Meeting mode).
-    var recording: RecordingExtras? = nil
-
     /// Rows shown before the list scrolls on its own (R45.7), 34pt rows 2pt apart.
     static let visibleRows = 5
 
     var body: some View {
         HomeTilePanel(
-            title: recording == nil ? "Camera" : RecordTileRules.label,
-            summary: recording == nil ? CameraPictureRules.panelSummary(session: sessionMode) : RecordTileRules.summary,
+            title: "Camera",
+            summary: CameraPictureRules.panelSummary(session: sessionMode),
             value: headerValue, art: art,
-            moreTitle: recording == nil ? "More camera settings\u{2026}" : RecordTileRules.moreTitle, onMore: more
+            moreTitle: "More camera settings\u{2026}", onMore: more
         ) {
             if let noCameraNote {
                 Text(noCameraNote).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -113,29 +98,7 @@ struct HomeCameraModeContent: View {
                                       help: HomeCameraLookRules.mirrorHelp)
                 }
             }
-            if let recording { recordingSections(recording) }
         }
-    }
-
-    // MARK: Record mode's extras (R58.2)
-
-    @ViewBuilder private func recordingSections(_ extra: RecordingExtras) -> some View {
-        if let reset = extra.resetArrangement {
-            Button(action: reset) {
-                HStack(spacing: 10) {
-                    Image(systemName: "arrow.counterclockwise").font(.system(size: 13)).frame(width: 24)
-                    Text(RecordTileRules.resetTitle).font(.system(size: 12))
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(Brand.link)
-                .padding(.horizontal, 8).padding(.vertical, 6)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(RecordTileRules.resetHelp)
-        }
-        HomeCameraShapeSection(shape: extra.shape, set: extra.setShape)
-        HomeSavedInSection(show: extra.showFolder)
     }
 
     // MARK: Mode

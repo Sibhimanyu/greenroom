@@ -89,8 +89,8 @@ extension HomeView {
             micChip
             shareChip
             layoutChip
-            // R58.1: Record mode's camera tile is the one Recording tile; no second tile.
-            if mode != .record { recordControl }
+            // R77.1: the Recording tile in both modes (Record mode: the layout).
+            recordControl
             moreControl
         }
         .padding(6)

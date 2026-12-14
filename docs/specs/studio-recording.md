@@ -1725,6 +1725,16 @@ Owner (screenshot of Record mode's preview, two cameras as one small picture in 
 - R61.7. Trivial states: camera off (no camera piece; the screen alone, or the calm card with nothing); Two chosen but the second camera unplugged (the Camera 2 piece drops out; its saved place is kept); share chosen but Screen Recording not allowed (the Screen piece shows its card); the share window closed (as R58.3); a piece dragged to the very edge (clamped).
 - R61.8. Meeting mode: dragging on the Recording preview edits the scene that is on air (or starts) the same way. Queued after R61.1-R61.7.
 
+### R62. One picture of the recording: the preview IS the recording (owner, 2026-12-14)
+
+Owner (Home, Meeting mode, Share + camera, Cutout chosen; the preview still drew a rounded camera): "even though I change these they are not being changed. All of these are architectural issues and not patches." Cause: Home's Recording preview was a second drawing of the recording (`PreviewModeRules`/`HomePreviewScene`/`PreviewBoardView`) that re-implemented the scenes and never knew the camera shape, the chat or reactions style, two cameras, or the arrangement; and each setting reached the program by its own `program?.setX` call, only when a program existed. Every new setting had to be added twice and drifted.
+
+- R62.1. **One renderer.** The `ProgramCompositor` is the only thing that draws the recording. Home's Recording preview, the Recording panel's preview, the Projector and the recorder all show its frames. The recording-only preview drawing (`HomePreviewScene`, the Recording board in `PreviewModeRules`/`PreviewBoardView`) is deleted. The Meeting tab keeps showing what Zoom gets, from the real channel compositor (R57.3).
+- R62.2. **The program runs while something watches it**: a take, Home's Recording preview while visible, the Projector, the Recording panel. A viewer count (like the second camera's open reasons) starts and stops it; none = no program, no cost. The preview may ask for a smaller, slower feed (e.g. 640x360 at 15 fps) without changing the recording.
+- R62.3. **One configuration.** Everything the recording depends on (shot or Record arrangement, camera plan and second camera, camera shape, overlays and their style, speaker fades, names, record mode) is one value `ProgramConfiguration`, made by a pure function from the coordinator's state and applied in one place whenever any input changes (and when a program starts). No other code calls the program's setters. A new setting is added to that value once and the preview, the take and the Projector all follow.
+- R62.4. Before a meeting, chat and reactions in the preview are sample messages drawn by the program itself (preview only, never recorded; `OverlayDemoRules`).
+- R62.5. Tests: the configuration function (every setting reaches it; Record vs Meeting); the viewer count (start, stop, overlapping viewers). Render: Home's Recording preview with Cutout, Circle, two cameras.
+
 ## Phases
 
 | Phase | Delivers | Status |

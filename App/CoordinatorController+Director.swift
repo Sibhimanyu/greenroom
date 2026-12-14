@@ -171,46 +171,6 @@ extension CoordinatorController {
                             chatOn: overlaySettings.chatOn, reactionsOn: overlaySettings.reactionsOn)
     }
 
-    // MARK: Shot designs (R33)
-
-    /// Saves a design from the shot editor. A shot that is live on the recording changes only now (R33.5): the
-    /// program gets the saved design, never a half-edited one. (The library's `didSet` tells the director.)
-    func saveShotDesign(_ design: ShotDesign) {
-        var library = shotLibrary
-        library.save(design)
-        shotLibrary = library
-    }
-
-    /// Deleting the shot that is on air cuts to My stage and says so in the log (R33.4).
-    func deleteShotDesign(_ id: String) {
-        var library = shotLibrary
-        guard library.delete(id) else { return }
-        if case .design(let d) = shot, d.id == id { log("The look on the recording was deleted; the program went back to Me.") }
-        shotLibrary = library
-    }
-
-    /// R41.5: the inline editor's every edit, and the strip's reorder, duplicate and delete, and Settings undo, all end here: the
-    /// whole library is replaced, and the scene on air follows its saved version (or cuts to My stage if it is gone).
-    func replaceShotLibrary(_ library: ShotLibrary) {
-        guard library != shotLibrary else { return }
-        if case .design(let d) = shot, d.id != RecordArrangementRules.designID, library.design(d.id) == nil {
-            log("The scene on the recording was deleted; the program went back to Me.")
-        }
-        shotLibrary = library
-    }
-
-    /// R41.1: "Reset to defaults": the built-in scenes in the built-in order, the recording starts on My stage.
-    func resetStudioScenes() {
-        replaceShotLibrary(ShotLibrary())
-        startingSceneID = StartingScene.fallbackID
-    }
-
-    func resetShotDesign(_ id: String) {
-        var library = shotLibrary
-        guard library.reset(id) else { return }
-        shotLibrary = library
-    }
-
     func setDirectorFades(_ on: Bool) {
         directorFades = on
         applyProgramConfiguration()

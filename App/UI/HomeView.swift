@@ -31,6 +31,7 @@ import SwiftUI
 struct HomeView: View {
     @EnvironmentObject var coordinator: CoordinatorController
     @Environment(\.openSettings) var openSettings
+    @Environment(\.undoManager) var undoManager
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
     /// The status log's disclosure. Owned by ContentView, which sizes the

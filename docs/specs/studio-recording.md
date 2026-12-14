@@ -1971,3 +1971,10 @@ Bug: a Record take with the screen and two cameras began on Ink with only the ph
 - R78.2. **Bounded.** After 3 s the take starts anyway and the log names what was missing ("The recording started without its camera 2 picture...").
 - R78.3. **Where.** `SessionRecorder.stageDidRender` asks the gate; `stageDidCompose` feeds it (the recorder joins the layer feed whenever pieces are expected, even with layers off). `TakeSettings.firstFramePieces` is filled in `CoordinatorController.prepareTake` from the stage configuration, so Meeting takes get it too.
 - Status: built; `FirstFrameRulesTests`. Not tried live (screen + two cameras take; unplugged camera costs a 3 s wait and a log line).
+### R75. The scene library owns its saving, import and undo (architecture review #4, 2026-12-14)
+
+- R75.1. **Saving.** `SceneLibraryStore` (App/Stage/SceneLibraryRules.swift) loads and saves the library (scenes and order) through `SavedSettings`; `shotLibrary` is `private(set)` and its didSet saves, then tells the director (`libraryChanged`, R65.2).
+- R75.2. **Import keeps this Mac's order.** A settings file brings the scenes; `SceneLibraryImport.imported` keeps the order of this Mac (it is declared "stays here"; importing used to wipe it).
+- R75.3. **One undo for every surface.** `SceneLibraryHistory` lives on the coordinator; Settings' editor, Home's preview arranger and Reset all send edits through `replaceShotLibrary` / `editShotLibrary`, so Edit > Undo/Redo takes back an edit made on the other surface. Edits of one kind within one second (a drag) are one step.
+- R75.4. Deleted: the 0-caller `saveShotDesign`, `deleteShotDesign`, `resetShotDesign`. `overlaySettings` and `cameraDirectorSettings` are left as they were.
+- Status: built; tests `SceneLibraryRulesTests`. Not tried live: Edit > Undo in Settings after a drag in Home's preview, and the reverse; importing a settings file on a Mac with a custom scene order.

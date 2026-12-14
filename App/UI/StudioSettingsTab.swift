@@ -89,19 +89,10 @@ struct StudioSettingsTab: View {
 
     // MARK: Changes, with undo
 
-    /// One change to the library, undoable from Settings (Edit > Undo), like Workspaces.
+    /// One change to the library; the coordinator keeps the history, so Edit > Undo here also takes back what Home's
+    /// arranger did (R75.3).
     private func change(_ name: String, _ edit: (inout ShotLibrary) -> Void) {
-        var next = coordinator.shotLibrary
-        edit(&next)
-        apply(next, named: name)
-    }
-
-    private func apply(_ next: ShotLibrary, named name: String) {
-        let old = coordinator.shotLibrary
-        guard next != old else { return }
-        coordinator.replaceShotLibrary(next)
-        undoManager?.registerUndo(withTarget: coordinator) { _ in apply(old, named: name) }
-        undoManager?.setActionName(name)
+        coordinator.editShotLibrary(name, undoManager: undoManager, edit)
     }
 
     // MARK: Scene actions
@@ -144,10 +135,6 @@ struct StudioSettingsTab: View {
     }
 
     private func resetAll() {
-        let old = coordinator.shotLibrary
-        coordinator.resetStudioScenes()
-        guard coordinator.shotLibrary != old else { return }
-        undoManager?.registerUndo(withTarget: coordinator) { _ in apply(old, named: "Reset Scenes") }
-        undoManager?.setActionName("Reset Scenes")
+        coordinator.resetStudioScenes(undoManager: undoManager)
     }
 }

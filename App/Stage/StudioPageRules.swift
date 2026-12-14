@@ -335,6 +335,16 @@ enum StudioSwitchRules {
     /// R41.5: the live shot after the library was replaced (an undo, a reset, an edit): the scene that is on air follows its
     /// saved version; one that is gone cuts to My stage.
     static func shotAfterReplacing(live: Shot, in library: ShotLibrary) -> Shot {
+        // A plain built-in on air (Me, Active speaker, Share + camera, Everyone) whose scene was just edited: the edited copy
+        // goes on air, so a box moved on the preview moves on the recording too. A cut to particular people stays.
+        switch live {
+        case .myStage, .activeSpeaker, .shareAndCamera, .everyone:
+            let id = ShotLibrary.editorSelection(for: live)
+            if library.isEdited(id), let edited = library.design(id) { return .design(edited) }
+            return live
+        case .onePerson, .sideBySide: return live
+        case .design: break
+        }
         guard case .design(let d) = live, d.id != RecordArrangementRules.designID else { return live }   // R61: a Record take's arrangement is not in the library
         if let now = library.design(d.id) { return .design(now) }
         return .myStage

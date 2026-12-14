@@ -141,4 +141,22 @@ final class SwitchingLineTests: XCTestCase {
         XCTAssertEqual(CameraCardRules.switchingLine(names: ["A", "B"]), "Switches between A and B.")
         XCTAssertEqual(CameraCardRules.switchingLine(names: ["A", "B", "C"]), "Switches between A, B and C.")
     }
+
+    // Spec: R65.2 — editing a built-in scene on the preview while its plain built-in is on air puts the edited copy on air
+    // (owner, 2026-12-14: shrinking Me's box moved the outline, the picture stayed full frame).
+    func testEditingTheBuiltInOnAirPutsTheEditedCopyOnAir() {
+        var lib = ShotLibrary()
+        var me = try! XCTUnwrap(lib.design(ShotBuiltIns.myStageID))
+        me.boxes[0].rect = UnitRect(x: 0.3, y: 0.1, w: 0.6, h: 0.8)
+        lib.save(me)
+        XCTAssertEqual(StudioSwitchRules.shotAfterReplacing(live: .myStage, in: lib), .design(try! XCTUnwrap(lib.design(ShotBuiltIns.myStageID))))
+    }
+
+    // Spec: R65.2 — an unedited built-in stays the plain shot, and a cut to one person is never replaced by a scene.
+    func testAPlainBuiltInAndAOnePersonCutStayAsTheyAre() {
+        XCTAssertEqual(StudioSwitchRules.shotAfterReplacing(live: .myStage, in: ShotLibrary()), .myStage)
+        var lib = ShotLibrary()
+        lib.save(try! XCTUnwrap(lib.design(ShotBuiltIns.activeSpeakerID)))
+        XCTAssertEqual(StudioSwitchRules.shotAfterReplacing(live: .onePerson(7), in: lib), .onePerson(7))
+    }
 }

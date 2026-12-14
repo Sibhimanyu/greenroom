@@ -72,6 +72,7 @@ struct ShotEditorCanvas: View {
                 }
                 if let d = drag { guides(d, canvas: size) }
                 if let id = selection, let box = draft.boxes.first(where: { $0.id == id }) {
+                    selectionOutline(box, canvas: size)
                     ForEach(ShotHandle.allCases, id: \.self) { handle in
                         handleView(handle, box: box, canvas: size)
                     }
@@ -139,7 +140,9 @@ struct ShotEditorCanvas: View {
         .contentShape(Rectangle())
         .gesture(moveGesture(box, canvas: canvas))
         .position(x: f.midX, y: f.midY)
-        .zIndex(selected ? 2 : 1)
+        // Boxes keep their real stacking order when selected, so a big box behind never swallows clicks
+        // meant for a small box in front of it. The selection shows through `selectionOutline` instead.
+        .zIndex(1)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(box.role.title) box")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
@@ -151,7 +154,9 @@ struct ShotEditorCanvas: View {
         let small = min(size.width, size.height)
         return ZStack {
             Color(.sRGB, red: ShotColour.ink.rgb.red, green: ShotColour.ink.rgb.green, blue: ShotColour.ink.rgb.blue)
-            RoundedRectangle(cornerRadius: max(2, small * 0.06), style: .continuous).fill(.white.opacity(0.08)).padding(small * 0.05)
+            // Flat to the box's own edges: an inset card with its own corners would suggest padding and a radius
+            // the scene does not have.
+            Color.white.opacity(0.08)
             VStack(spacing: 4) {
                 if box.role == .chat {
                     VStack(alignment: .leading, spacing: 3) {
@@ -171,6 +176,19 @@ struct ShotEditorCanvas: View {
         .overlay {
             if box.border { RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(.white.opacity(0.85), lineWidth: 1.5) }
         }
+    }
+
+    /// The green outline of the selected box, drawn above every box (it may sit behind another) and never taking clicks.
+    private func selectionOutline(_ box: ShotBox, canvas: CGSize) -> some View {
+        let f = frame(of: liveRect(box), canvas: canvas)
+        let radius = CGFloat(box.radius) * min(f.width, f.height) / 2
+        return RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .strokeBorder(Brand.green, lineWidth: 2)
+            .frame(width: f.width, height: f.height)
+            .position(x: f.midX, y: f.midY)
+            .allowsHitTesting(false)
+            .zIndex(3)
+            .accessibilityHidden(true)
     }
 
     // MARK: Handles and guides

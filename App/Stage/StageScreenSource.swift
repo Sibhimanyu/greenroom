@@ -74,6 +74,11 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
     private var exceptionTask: Task<Void, Never>?   // under stateLock
     private var exceptionsApplied = ShareVisibleWindows.FilterState()    // under stateLock (written once in start)
     private let queue = DispatchQueue(label: "greenroom.stage.screen", qos: .userInteractive)
+    /// The sound is handed on from here, never on the capture's own callback: ScreenCaptureKit
+    /// calls us deep in its message receiver, which had already used most of the thread's
+    /// stack, and converting and mixing the shared sound on top of it ran off the end (a
+    /// crash mid-take, 2026-12-14). A hop gives the handlers a fresh stack, in order.
+    private let soundQueue = DispatchQueue(label: "greenroom.stage.screen.sound", qos: .userInteractive)
     private let maxSize: CGSize
     let captureAudio: Bool
 
@@ -443,7 +448,9 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
     func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer,
                 of type: SCStreamOutputType) {
         if type == .audio {
-            if sampleBuffer.isValid, CMSampleBufferGetNumSamples(sampleBuffer) > 0 { onAudio?(sampleBuffer) }
+            if sampleBuffer.isValid, CMSampleBufferGetNumSamples(sampleBuffer) > 0 {
+                soundQueue.async { [weak self] in self?.onAudio?(sampleBuffer) }
+            }
             return
         }
         guard type == .screen, sampleBuffer.isValid,

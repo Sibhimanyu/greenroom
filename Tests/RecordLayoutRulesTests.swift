@@ -171,6 +171,10 @@ final class RecordLayoutRulesTests: XCTestCase {
         XCTAssertEqual(RecordLayoutRules.sections(combo: one, cameraOff: false), [.layouts, .folder])
         XCTAssertEqual(RecordLayoutRules.sections(combo: screenOne, cameraOff: false), [.layouts, .shape, .folder])
         XCTAssertEqual(RecordLayoutRules.sections(combo: screenOne, cameraOff: true), [.folder], "no camera: nothing to arrange")
+        // Spec: R77.6: Side by side keeps the camera off the screen, so there is no shape to pick.
+        let side = RecordLayoutRules.presets(screenOne).first { $0.title == "Side by side" }!
+        let sideBySide = RecordLayoutRules.applying(side, to: RecordArrangement(), screenOne)
+        XCTAssertEqual(RecordLayoutRules.sections(combo: screenOne, cameraOff: false, arrangement: sideBySide), [.layouts, .folder])
     }
 
     // Spec: studio-recording R77.2

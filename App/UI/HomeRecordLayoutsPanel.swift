@@ -23,7 +23,7 @@ struct HomeRecordLayoutsPanel: View {
     var body: some View {
         let arrangement = coordinator.recordArrangement
         let noCamera = coordinator.cameraIsOff
-        let sections = RecordLayoutRules.sections(combo: combo, cameraOff: noCamera)
+        let sections = RecordLayoutRules.sections(combo: combo, cameraOff: noCamera, arrangement: arrangement)
         HomeTilePanel(
             title: RecordTileRules.label,
             summary: "How your camera and screen sit in the recording.",

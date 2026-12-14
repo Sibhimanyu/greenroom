@@ -149,10 +149,15 @@ enum RecordLayoutRules {
 
     /// The pop-out, top to bottom: the layouts (never with no camera in the recording), the camera's shape only where
     /// the camera can sit over the screen (a screen is shared), the folder.
-    static func sections(combo: RecordCombo, cameraOff: Bool) -> [Section] {
+    /// R77.6 (owner, 2026-12-14: "in this layout the cutout view is not applicable, then it should not let me do that"):
+    /// the shape shows only while a camera actually sits over the screen in the live arrangement (Corner camera yes,
+    /// Side by side no); a shape applies only there (R61.5).
+    static func sections(combo: RecordCombo, cameraOff: Bool, arrangement: RecordArrangement = RecordArrangement()) -> [Section] {
         var out: [Section] = []
         if !cameraOff { out.append(.layouts) }
-        if !cameraOff && combo.screen { out.append(.shape) }
+        let rects = arrangement.rects(for: combo)
+        let cameraOverScreen = combo.pieces.contains { RecordArrangementRules.isOverScreen($0, rects: rects) }
+        if !cameraOff && combo.screen && cameraOverScreen { out.append(.shape) }
         out.append(.folder)
         return out
     }

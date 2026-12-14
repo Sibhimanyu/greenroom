@@ -53,8 +53,10 @@ final class OneSceneTests: XCTestCase {
 
     func testSideBySideIsTwoFullHeightHalves() {
         let cells = DirectorRules.layout(for: .sideBySide(1, 2), sources: .init(people: [1, 2]))
-        XCTAssertEqual(cells, [ProgramCell(source: .person(1), rect: CGRect(x: 0, y: 0, width: 960, height: 1080)),
-                               ProgramCell(source: .person(2), rect: CGRect(x: 960, y: 0, width: 960, height: 1080))])
+        // R85 (intended change: was two full-height halves): two 16:9 cells centred.
+        XCTAssertEqual(cells.map(\.source), [.person(1), .person(2)])
+        for c in cells { XCTAssertEqual(c.rect.width / c.rect.height, 16.0 / 9.0, accuracy: 1e-6) }
+        XCTAssertEqual(cells[0].rect.midY, 540, accuracy: 1e-6)
         // Both are cast: nobody is "the speaker" here, and a person with no camera is still their half (a name card).
         XCTAssertEqual(DirectorRules.layout(for: .sideBySide(7, 8), sources: .init(people: [], speaker: 1)).map(\.source), [.person(7), .person(8)])
     }

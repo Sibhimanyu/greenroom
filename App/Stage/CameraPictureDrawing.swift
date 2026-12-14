@@ -23,10 +23,13 @@ enum CameraPictureDrawing {
             CGRect(x: u.x * size.width, y: size.height - (u.y + u.h) * size.height, width: u.w * size.width, height: u.h * size.height)
         }
         let rects = arrangement.rects
-        var out = PictureKit.placeCamera(first, in: rect(rects.first)).composited(over: ink)
+        let big = rect(rects.first)
+        var placed = PictureKit.placeCamera(first, in: big)
+        if arrangement.firstIsFramed { placed = PictureKit.framedStandard(placed, in: big, canvasHeight: size.height) }
+        var out = placed.composited(over: ink)
         let small = rect(rects.second)
         var drawn = PictureKit.placeCamera(second, in: small)
-        if arrangement.secondIsFramed { drawn = PictureKit.framedStandard(drawn, in: small, canvasHeight: size.height) }
+        if arrangement.secondIsFramed || arrangement.firstIsFramed { drawn = PictureKit.framedStandard(drawn, in: small, canvasHeight: size.height) }
         out = drawn.composited(over: out)
         return out.cropped(to: canvas)
     }

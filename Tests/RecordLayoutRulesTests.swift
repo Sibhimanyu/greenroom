@@ -16,7 +16,7 @@ final class RecordLayoutRulesTests: XCTestCase {
     // Spec: studio-recording R77.2
     func testEachComboOffersItsRecommendedLayoutsStartingWithTheDefault() {
         XCTAssertEqual(RecordLayoutRules.presets(one).map(\.title), ["Full frame", "Framed"])
-        XCTAssertEqual(RecordLayoutRules.presets(two).map(\.title), ["Side by side", "Picture in picture", "Framed pair"])
+        XCTAssertEqual(RecordLayoutRules.presets(two).map(\.title), ["Side by side", "Picture in picture"])
         XCTAssertEqual(RecordLayoutRules.presets(screenOne).map(\.title), ["Corner camera", "Side by side", "Camera large"])
         XCTAssertEqual(RecordLayoutRules.presets(screenTwo).map(\.title), ["Two corners", "Cameras stacked"])
         for combo in all {

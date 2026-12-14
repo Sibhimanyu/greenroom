@@ -185,7 +185,7 @@ struct HomeView: View {
         }
         .onChange(of: coordinator.isRunning) { _, _ in syncMicBar() }
         // R58.5: the Meeting-mode Recording pop-out has no tile in Record mode; close it rather than leave it floating.
-        .onChange(of: mode) { _, _ in if RecordTileRules.closesRecordPopout(recordMode: coordinator.sessionMode == .record) { recordOpen = false } }
+        .onChange(of: mode) { _, _ in if RecordTileRules.closesRecordPopout(session: coordinator.sessionMode) { recordOpen = false } }
         .onChange(of: coordinator.mainPage.isHome) { _, _ in syncMicBar() }
         .onChange(of: windowSeen) { _, _ in syncMicBar() }
         .onChange(of: coordinator.micDeviceUID) { _, _ in syncMicBar() }

@@ -67,7 +67,7 @@ struct HomePopSample: View {
     var notice: String? = nil
     var fallback: String? = nil
     var arrangement: CameraArrangement? = nil
-    var recordMode = false
+    var sessionMode: SessionMode = .meeting
     var awayNote: String? = nil
     /// R68: the camera look (sample values).
     var look: HomeCameraLook? = nil
@@ -88,7 +88,7 @@ struct HomePopSample: View {
             rows: PhoneCameraRules.mainRows(usable, main: off ? nil : state.main),
             offersAddPhone: !sources.contains { $0.kind == .phoneOverWiFi },
             first: pick(0), second: pick(1), notice: notice, awayNote: awayNote, fallback: fallback,
-            arrangement: arrangement, recordMode: recordMode, look: look,
+            arrangement: arrangement, sessionMode: sessionMode, look: look,
             setMode: { _ in }, pickRow: { _ in }, pickFirst: { _ in }, pickSecond: { _ in },
             addPhone: {}, more: {}, recording: recording)
     }
@@ -153,7 +153,7 @@ MainActor.assumeIsolated {
         pop(HomePopSample(sources: all, mode: .two, state: st(second: "usb", arrangement: .sideBySide), arrangement: .sideBySide), name: "camera-modes-two-\(tag)", h: 400)
         pop(HomePopSample(sources: all, mode: .two, state: st(second: "usb", arrangement: .corner), arrangement: .corner),
             name: "camera-picture-home-two-meeting-\(tag)", h: 460)
-        pop(HomePopSample(sources: all, mode: .two, state: st(second: "usb", arrangement: .corner), arrangement: .corner, recordMode: true),
+        pop(HomePopSample(sources: all, mode: .two, state: st(second: "usb", arrangement: .corner), arrangement: .corner, sessionMode: .record),
             name: "camera-picture-home-two-record-\(tag)", h: 460)
         // R49.5: the saved phone is away: not listed, the stand-in is ticked, one quiet line says so.
         let away = CameraInUseRules.resolve(saved: wifi.id, sources: [mac, usb, wifi.with(detail: WifiLink.notConnected.title)], livePhoneIDs: [])
@@ -176,20 +176,20 @@ MainActor.assumeIsolated {
         pop(HomePopSample(sources: all, mode: .one, state: st(), look: lk(.image)), name: "home-camera-look-image-meeting-\(tag)", h: 660)
         pop(HomePopSample(sources: all, mode: .one, state: st(), look: lk(.image, image: "custom-1700000000", mirror: true)), name: "home-camera-look-image-yours-meeting-\(tag)", h: 660)
         pop(HomePopSample(sources: all, mode: .one, state: st(), look: lk(.normal)), name: "home-camera-look-none-meeting-\(tag)", h: 600)
-        pop(HomePopSample(sources: all, mode: .one, state: st(), recordMode: true, look: lk(.blur)), name: "home-camera-look-blur-record-\(tag)", h: 600)
-        pop(HomePopSample(sources: all, mode: .one, state: st(), recordMode: true, look: lk(.image)), name: "home-camera-look-image-record-\(tag)", h: 660)
-        pop(HomePopSample(sources: all, mode: .one, state: st(), recordMode: true, look: lk(.normal)), name: "home-camera-look-none-record-\(tag)", h: 600)
+        pop(HomePopSample(sources: all, mode: .one, state: st(), sessionMode: .record, look: lk(.blur)), name: "home-camera-look-blur-record-\(tag)", h: 600)
+        pop(HomePopSample(sources: all, mode: .one, state: st(), sessionMode: .record, look: lk(.image)), name: "home-camera-look-image-record-\(tag)", h: 660)
+        pop(HomePopSample(sources: all, mode: .one, state: st(), sessionMode: .record, look: lk(.normal)), name: "home-camera-look-none-record-\(tag)", h: 600)
         pop(HomePopSample(sources: all, mode: .two, state: st(second: "usb", arrangement: .corner), arrangement: .corner, look: lk(.blur)),
             name: "home-camera-look-two-meeting-\(tag)", h: 660)
         pop(HomePopSample(sources: all, mode: .two, state: st(main: nil), off: true, look: lk(.blur)), name: "home-camera-look-camera-off-\(tag)", h: 400)
         // R58, R61: Record mode's one Recording tile (sample cameras only; no scenes in Record mode).
         let extra = RecordingExtras(showFolder: {})
-        pop(HomePopSample(sources: [mac, usb], mode: .one, state: st(list: ["mac"]), recordMode: true, look: lk(.normal), recording: extra),
+        pop(HomePopSample(sources: [mac, usb], mode: .one, state: st(list: ["mac"]), sessionMode: .record, look: lk(.normal), recording: extra),
             name: "record-mode-tile-one-\(tag)", h: 660)
-        pop(HomePopSample(sources: [mac, usb], mode: .two, state: st(second: "usb", arrangement: .corner), arrangement: .corner, recordMode: true,
+        pop(HomePopSample(sources: [mac, usb], mode: .two, state: st(second: "usb", arrangement: .corner), arrangement: .corner, sessionMode: .record,
                           look: lk(.blur), recording: extra), name: "record-mode-tile-two-\(tag)", h: 700)
-        pop(HomePopSample(sources: [], mode: .one, state: st(main: nil, list: []), recordMode: true, recording: extra), name: "record-mode-tile-no-camera-\(tag)", h: 460)
-        pop(HomePopSample(sources: [mac, usb], mode: .two, state: st(main: nil), off: true, recordMode: true, look: lk(.blur), recording: extra),
+        pop(HomePopSample(sources: [], mode: .one, state: st(main: nil, list: []), sessionMode: .record, recording: extra), name: "record-mode-tile-no-camera-\(tag)", h: 460)
+        pop(HomePopSample(sources: [mac, usb], mode: .two, state: st(main: nil), off: true, sessionMode: .record, look: lk(.blur), recording: extra),
             name: "record-mode-tile-camera-off-\(tag)", h: 420)
     }
 }

@@ -46,7 +46,7 @@ enum ShareDeliveryRules {
     struct State: Equatable {
         var delivery: ShareDelivery = .asShare
         /// Record mode has no meeting (R69.2): the choice does not apply.
-        var recordMode = false
+        var session: SessionMode = .meeting
         var sharesNothing = true
         var cameraOff = false
         /// The meeting is up (joined).
@@ -54,7 +54,7 @@ enum ShareDeliveryRules {
     }
 
     /// What the choice means right now: Record mode is always as-a-share (nothing goes to a meeting).
-    static func effective(_ s: State) -> ShareDelivery { s.recordMode ? .asShare : s.delivery }
+    static func effective(_ s: State) -> ShareDelivery { s.session == .record ? .asShare : s.delivery }
 
     // MARK: The video channel (R69.4, R69.6)
 
@@ -114,29 +114,29 @@ enum ShareDeliveryRules {
     static let cameraCaption = "The meeting sees your scene, with your screen in it."
 
     /// The row shows only while something is chosen to share and only in Meeting mode (Share off: hidden, the setting kept).
-    static func showsRow(sharesNothing: Bool, recordMode: Bool) -> Bool { !sharesNothing && !recordMode }
+    static func showsRow(sharesNothing: Bool, session: SessionMode) -> Bool { !sharesNothing && session == .meeting }
 
     /// The label replacing Home's Meeting / Recording switch: the meeting and the recording are the same picture.
     static func previewLabel(_ s: State) -> String? {
-        guard !s.recordMode, effective(s) == .inMyVideo, !(s.cameraOff && s.sharesNothing) else { return nil }
+        guard s.session == .meeting, effective(s) == .inMyVideo, !(s.cameraOff && s.sharesNothing) else { return nil }
         return previewLabel
     }
 
     /// Home's Share chip: "In my video" when it is what everyone gets; otherwise the usual value.
     static func shareChipValue(_ s: State, usual: String) -> String {
-        guard !s.sharesNothing, !s.recordMode, effective(s) == .inMyVideo else { return usual }
+        guard !s.sharesNothing, s.session == .meeting, effective(s) == .inMyVideo else { return usual }
         return chipValue
     }
 
     /// The Camera pop-out's caption: with In my video and a share, the meeting sees the scene with the screen in it.
     static func cameraCaption(_ s: State, usual: String) -> String {
-        guard !s.sharesNothing, !s.recordMode, effective(s) == .inMyVideo, !s.cameraOff else { return usual }
+        guard !s.sharesNothing, s.session == .meeting, effective(s) == .inMyVideo, !s.cameraOff else { return usual }
         return cameraCaption
     }
 
     /// The Recording panel's line: its cuts are live for everyone while a meeting carries the program.
     static func onAirLabel(_ s: State) -> String? {
-        guard s.inMeeting, !s.recordMode, effective(s) == .inMyVideo else { return nil }
+        guard s.inMeeting, s.session == .meeting, effective(s) == .inMyVideo else { return nil }
         return onAirLabel
     }
 

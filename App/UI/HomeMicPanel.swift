@@ -66,7 +66,7 @@ struct HomeMicPanel: View {
             }
 
             // R30.13: meeting-only rows are not there in a Record session; during a take they apply from the next one.
-            let recordingSection = MicPanelRules.recordingSection(isRecordMode: coordinator.phase.isRecordMode,
+            let recordingSection = MicPanelRules.recordingSection(session: coordinator.phase.sessionMode,
                                                                    takeRunning: coordinator.isRecording)
             if recordingSection.shows { HomeTileSection(title: "Recording") {
                 if let caption = recordingSection.caption {

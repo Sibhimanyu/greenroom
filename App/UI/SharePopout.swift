@@ -136,7 +136,7 @@ struct SharePopout: View {
                     }
                     // R69.2: under the screen choice; hidden (the setting kept) while nothing is shared and in Record mode.
                     if let delivery {
-                        HomeTileDependents(hidden: !ShareDeliveryRules.showsRow(sharesNothing: !sharing, recordMode: sessionMode == .record)) {
+                        HomeTileDependents(hidden: !ShareDeliveryRules.showsRow(sharesNothing: !sharing, session: sessionMode)) {
                             deliveryRow(delivery)
                         }
                     }

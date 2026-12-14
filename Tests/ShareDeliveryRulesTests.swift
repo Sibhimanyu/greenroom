@@ -6,7 +6,7 @@ final class ShareDeliveryRulesTests: XCTestCase {
 
     private func state(_ delivery: ShareDelivery, sharing: Bool = true, cameraOff: Bool = false, record: Bool = false,
                        inMeeting: Bool = true) -> Rules.State {
-        Rules.State(delivery: delivery, recordMode: record, sharesNothing: !sharing, cameraOff: cameraOff, inMeeting: inMeeting)
+        Rules.State(delivery: delivery, session: record ? .record : .meeting, sharesNothing: !sharing, cameraOff: cameraOff, inMeeting: inMeeting)
     }
 
     // Spec: studio-recording R69.1
@@ -108,9 +108,9 @@ final class ShareDeliveryRulesTests: XCTestCase {
 
     // Spec: studio-recording R69.2
     func testTheRowShowsOnlyWhileSharingInMeetingMode() {
-        XCTAssertTrue(Rules.showsRow(sharesNothing: false, recordMode: false))
-        XCTAssertFalse(Rules.showsRow(sharesNothing: true, recordMode: false))
-        XCTAssertFalse(Rules.showsRow(sharesNothing: false, recordMode: true))
+        XCTAssertTrue(Rules.showsRow(sharesNothing: false, session: .meeting))
+        XCTAssertFalse(Rules.showsRow(sharesNothing: true, session: .meeting))
+        XCTAssertFalse(Rules.showsRow(sharesNothing: false, session: .record))
     }
 
     // Spec: studio-recording R69.2

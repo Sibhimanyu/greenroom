@@ -262,6 +262,9 @@ struct SessionPhase: Equatable {
     /// Record start task is a running start task).
     var isRecordMode: Bool { recordOnlyActive || startingRecordOnly }
 
+    /// `isRecordMode` as the one session value the pure rules take (R65.1).
+    var sessionMode: SessionMode { isRecordMode ? .record : .meeting }
+
     /// A meeting's picture is up and its start task has finished.
     var isMeetingFullyLive: Bool { stageLive && !isRunning }
 

@@ -4,13 +4,13 @@ import XCTest
 final class MeetingArrangeRulesTests: XCTestCase {
     private let lib = ShotLibrary()
 
-    private func scene(recordMode: Bool = false, scenesOn: Bool = true, live: Shot? = nil, id: String = "",
+    private func scene(session: SessionMode = .meeting, scenesOn: Bool = true, live: Shot? = nil, id: String = "",
                        start: StartingShot = .myStage, library: ShotLibrary? = nil) -> ShotDesign? {
-        MeetingArrangeRules.editedScene(recordMode: recordMode, scenesOn: scenesOn, liveShot: live, startingLookID: id,
+        MeetingArrangeRules.editedScene(session: session, scenesOn: scenesOn, liveShot: live, startingLookID: id,
                                         startingShot: start, library: library ?? lib)
     }
 
-    func testRecordModeEditsNoScene() { XCTAssertNil(scene(recordMode: true)) }
+    func testRecordModeEditsNoScene() { XCTAssertNil(scene(session: .record)) }
 
     func testScenesOffEditsShareAndCamera() {
         XCTAssertEqual(scene(scenesOn: false, live: .everyone)?.id, ShotBuiltIns.shareCameraID)

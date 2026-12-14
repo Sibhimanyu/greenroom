@@ -15,7 +15,7 @@ final class SoundRouterTests: XCTestCase {
         var map: [SoundRoutes.Sink: SoundSinkAdapter] = [:]
         for s in SoundRoutes.Sink.allCases { map[s] = (s == .zoomShareAudio || s == .zoomMicrophone) ? zoom : take }
         var f = SoundRoutes.Facts()
-        f.share = ShareDeliveryRules.State(delivery: .asShare, recordMode: false, sharesNothing: false, cameraOff: false, inMeeting: true)
+        f.share = ShareDeliveryRules.State(delivery: .asShare, session: .meeting, sharesNothing: false, cameraOff: false, inMeeting: true)
         f.shareKind = .display; f.meetingLive = true; f.recording = true; f.includeMeetingAudio = true
         f.recordsMacSound = true; f.feedFlowing = true; f.shareChannelRunning = true; f.saveEachVoice = true
         let router = SoundRouter(adapters: map)

@@ -50,8 +50,8 @@ enum HomeCameraLookRules {
 
     /// R68.3: one short line, true by mode. The look is drawn on the first camera's picture (R49.1), so Two cameras
     /// says so; the recording's Cutout always uses the plain camera (R60.2). Record mode has no meeting words (R49.4).
-    static func caption(recordMode: Bool, mode: CameraMode) -> String {
-        var line = recordMode
+    static func caption(session: SessionMode, mode: CameraMode) -> String {
+        var line = session == .record
             ? "The recording shows this background."
             : "Everyone in the meeting sees this background. The recording\u{2019}s Cutout always uses your plain camera."
         if mode == .two { line += " It goes on your first camera." }

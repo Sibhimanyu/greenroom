@@ -83,7 +83,7 @@ enum RecordTileRules {
 
     /// A pop-out that was open when the mode changed. Meeting mode's separate Recording pop-out has no tile in
     /// Record mode, so it closes; the Camera pop-out is the same tile in both modes and re-draws in place.
-    static func closesRecordPopout(recordMode: Bool) -> Bool { recordMode }
+    static func closesRecordPopout(session: SessionMode) -> Bool { session == .record }
 
     // MARK: The Screen tile in Record mode (R58.3)
 

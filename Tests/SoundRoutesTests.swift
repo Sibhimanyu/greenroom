@@ -6,7 +6,7 @@ final class SoundRoutesTests: XCTestCase {
 
     private func facts(_ edit: (inout R.Facts) -> Void = { _ in }) -> R.Facts {
         var f = R.Facts()
-        f.share = ShareDeliveryRules.State(delivery: .asShare, recordMode: false, sharesNothing: false, cameraOff: false, inMeeting: true)
+        f.share = ShareDeliveryRules.State(delivery: .asShare, session: .meeting, sharesNothing: false, cameraOff: false, inMeeting: true)
         f.shareKind = .display
         f.meetingLive = true
         f.recording = true
@@ -45,7 +45,7 @@ final class SoundRoutesTests: XCTestCase {
 
     // Record mode: nothing goes to Zoom; the take has "Shared sound - You" only with the voices setting.
     func testRecordModeKeepsTheOwnShareForTheTakeOnly() {
-        let record: (inout R.Facts) -> Void = { $0.recordOnly = true; $0.meetingLive = false; $0.share.recordMode = true; $0.share.inMeeting = false; $0.shareChannelRunning = false }
+        let record: (inout R.Facts) -> Void = { $0.recordOnly = true; $0.meetingLive = false; $0.share.session = .record; $0.share.inMeeting = false; $0.shareChannelRunning = false }
         XCTAssertEqual(sinks(facts(record), .ownShare), [.mixShare])
         XCTAssertEqual(sinks(facts { record(&$0); $0.saveEachVoice = true }, .ownShare), [.mixShare, .trackOwnShare])
         XCTAssertEqual(sinks(facts { record(&$0); $0.includeMeetingAudio = false; $0.saveEachVoice = true }, .ownShare), [])
@@ -127,7 +127,7 @@ final class SoundRoutesTests: XCTestCase {
                         $0.includeMeetingAudio = b(4); $0.saveEachVoice = b(5); $0.feedFlowing = b(6); $0.voicesDropped = b(7)
                         $0.shareChannelRunning = b(8); $0.microphoneRouteReady = b(9)
                         $0.meetingLive = !b(2)
-                        $0.share = ShareDeliveryRules.State(delivery: delivery, recordMode: b(2), sharesNothing: kind == .nothing, cameraOff: false, inMeeting: !b(2) && b(10))
+                        $0.share = ShareDeliveryRules.State(delivery: delivery, session: b(2) ? .record : .meeting, sharesNothing: kind == .nothing, cameraOff: false, inMeeting: !b(2) && b(10))
                         $0.shareKind = kind
                     }
                     let table = R.routes(f)

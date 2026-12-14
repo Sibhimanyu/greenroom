@@ -22,7 +22,7 @@ extension CoordinatorController {
 
     /// R69: what decides the video channel's source, the Zoom share and where the shared sound goes.
     var shareDeliveryState: ShareDeliveryRules.State {
-        ShareDeliveryRules.State(delivery: shareDelivery, recordMode: sessionMode == .record,
+        ShareDeliveryRules.State(delivery: shareDelivery, session: sessionMode,
                                  sharesNothing: shareTarget.sharesNothing, cameraOff: cameraIsOff, inMeeting: phase.isInMeeting)
     }
 

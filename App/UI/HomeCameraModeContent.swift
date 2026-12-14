@@ -79,7 +79,7 @@ struct HomeCameraModeContent: View {
     var body: some View {
         HomeTilePanel(
             title: recording == nil ? "Camera" : RecordTileRules.label,
-            summary: recording == nil ? CameraPictureRules.panelSummary(recordMode: sessionMode == .record) : RecordTileRules.summary,
+            summary: recording == nil ? CameraPictureRules.panelSummary(session: sessionMode) : RecordTileRules.summary,
             value: headerValue, art: art,
             moreTitle: recording == nil ? "More camera settings\u{2026}" : RecordTileRules.moreTitle, onMore: more
         ) {
@@ -89,7 +89,7 @@ struct HomeCameraModeContent: View {
                 let showsModes = CameraModeRules.showsModeRow(available: modes, off: off)
                 if showsModes { modeChoice }
                 let usual = CameraModeRules.caption(mode: mode, off: off, showsModeRow: showsModes,
-                                                    arrangement: arrangement, recordMode: sessionMode == .record)
+                                                    arrangement: arrangement, session: sessionMode)
                 // R69.3: with In my video and a share, one line says the screen is in the picture (even with One camera).
                 let line = shareDelivery.map { ShareDeliveryRules.cameraCaption($0, usual: usual ?? "") }.flatMap { $0.isEmpty ? nil : $0 } ?? usual
                 if let line {
@@ -320,7 +320,7 @@ struct HomeCameraBackgroundSection: View {
             Collapsible(hidden: !Rules.showsPictures(look.background)) {
                 pictures.padding(.vertical, 2)
             }
-            Text(Rules.caption(recordMode: sessionMode == .record, mode: mode))
+            Text(Rules.caption(session: sessionMode, mode: mode))
                 .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
     }

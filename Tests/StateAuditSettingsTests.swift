@@ -8,11 +8,11 @@ final class StateAuditSettingsTests: XCTestCase {
     // Spec: studio-recording R30.13
     func testTheMicRecordingSectionIsMeetingOnlyAndNotesWhenItAppliesDuringATake() {
         typealias R = MicPanelRules
-        XCTAssertEqual(R.recordingSection(isRecordMode: true, takeRunning: false), .init(shows: false, caption: nil))
-        XCTAssertEqual(R.recordingSection(isRecordMode: true, takeRunning: true), .init(shows: false, caption: nil),
+        XCTAssertEqual(R.recordingSection(session: .record, takeRunning: false), .init(shows: false, caption: nil))
+        XCTAssertEqual(R.recordingSection(session: .record, takeRunning: true), .init(shows: false, caption: nil),
                        "a Record session has no meeting: no row applies")
-        XCTAssertEqual(R.recordingSection(isRecordMode: false, takeRunning: false), .init(shows: true, caption: nil))
-        XCTAssertEqual(R.recordingSection(isRecordMode: false, takeRunning: true),
+        XCTAssertEqual(R.recordingSection(session: .meeting, takeRunning: false), .init(shows: true, caption: nil))
+        XCTAssertEqual(R.recordingSection(session: .meeting, takeRunning: true),
                        .init(shows: true, caption: "Applies from the next recording"))
     }
 

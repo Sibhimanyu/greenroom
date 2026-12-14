@@ -10,7 +10,7 @@ write_brand
 render preview-arranger-render preview-arranger-main.swift "$STAGE/Brand.swift" \
   App/UI/PreviewArranger.swift App/UI/PreviewArrangerRules.swift App/UI/Glass.swift App/Layout/UnitRect.swift \
   App/Stage/ShotDesign.swift App/Stage/ShotStandard.swift App/Stage/ShotEditorRules.swift App/Stage/DirectorRules.swift \
-  App/Stage/MeSceneRules.swift App/Stage/CameraShapeRules.swift App/Stage/CameraModeRules.swift App/Stage/CameraDirectorSettings.swift \
+  App/Stage/MeSceneRules.swift App/Stage/CameraShapeRules.swift App/Stage/CameraModeRules.swift App/Stage/SessionMode.swift App/Stage/CameraDirectorSettings.swift \
   App/Stage/StudioPageRules.swift App/WifiCam/WifiCamWire.swift App/WifiCam/WifiDeviceRules.swift App/Stage/PhoneCameraRules.swift \
   App/Stage/WebcamShape.swift App/Stage/CameraEffects.swift App/Stage/CameraBackgroundChoice.swift App/Stage/MainPersonSelector.swift \
   App/UI/RecordingPanel/RecordingPanelRules.swift App/Stage/ShotTileRules.swift App/Stage/SwitcherRules.swift \

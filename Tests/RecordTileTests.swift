@@ -9,9 +9,9 @@ final class RecordTileTests: XCTestCase {
 
     // R58.1, R58.4: the dock.
     func testRecordModeDockHasOneTileForCameraAndRecording() {
-        let meeting = HomeDockRules.tiles(recordMode: false)
+        let meeting = HomeDockRules.tiles(session: .meeting)
         XCTAssertEqual(meeting, [.camera, .microphone, .share, .layout, .record, .more])
-        let record = HomeDockRules.tiles(recordMode: true)
+        let record = HomeDockRules.tiles(session: .record)
         XCTAssertEqual(record, [.camera, .microphone, .share, .layout, .more])
         XCTAssertEqual(record.last, .more)
         XCTAssertEqual(record.count, meeting.count - 1)
@@ -103,8 +103,8 @@ final class RecordTileTests: XCTestCase {
 
     // R58.5: switching Meeting and Record mode with a pop-out open.
     func testSwitchingModeClosesAPopoutThatNoLongerExists() {
-        XCTAssertTrue(RecordTileRules.closesRecordPopout(recordMode: true))
-        XCTAssertFalse(RecordTileRules.closesRecordPopout(recordMode: false))
+        XCTAssertTrue(RecordTileRules.closesRecordPopout(session: .record))
+        XCTAssertFalse(RecordTileRules.closesRecordPopout(session: .meeting))
         // the camera pop-out changes its content in place, so it stays open; the old Studio pop-out is the one that goes.
     }
 

@@ -17,7 +17,7 @@ enum HomeDockRules {
     /// R58.1: in Record mode the Camera and Recording tiles are one (the camera tile, named Recording), so the dock has
     /// five. The cells share the width equally (`DockFace` is `maxWidth: .infinity`), so five stay centred and even;
     /// More stays last.
-    static func tiles(recordMode: Bool) -> [Tile] { recordMode ? tiles.filter { $0 != .record } : tiles }
+    static func tiles(session: SessionMode) -> [Tile] { session == .record ? tiles.filter { $0 != .record } : tiles }
 }
 
 /// Arrow-key movement through a row of choices.
@@ -224,8 +224,8 @@ enum MicPanelRules {
 
     static let nextRecordingCaption = "Applies from the next recording"
 
-    static func recordingSection(isRecordMode: Bool, takeRunning: Bool) -> RecordingSection {
-        RecordingSection(shows: !isRecordMode, caption: !isRecordMode && takeRunning ? nextRecordingCaption : nil)
+    static func recordingSection(session: SessionMode, takeRunning: Bool) -> RecordingSection {
+        RecordingSection(shows: session == .meeting, caption: session == .meeting && takeRunning ? nextRecordingCaption : nil)
     }
 
     /// The Mac's sound comes from what is shared; with nothing shared there
@@ -242,9 +242,9 @@ enum RecordPanelRules {
 
     /// Recording choices change nothing mid-meeting (the tile is disabled then),
     /// so a panel that is somehow open while live shows nothing to change.
-    static func sections(isLive: Bool, recordMode: Bool = false) -> [Section] {
+    static func sections(isLive: Bool, session: SessionMode = .meeting) -> [Section] {
         // R36.3: in Record mode there is no meeting to start with and no chat to show: the shot and the folder.
-        isLive ? [] : (recordMode ? [.shot, .folder] : [.shot, .switches, .folder])
+        isLive ? [] : (session == .record ? [.shot, .folder] : [.shot, .switches, .folder])
     }
 }
 

@@ -39,13 +39,13 @@ final class CameraPictureRulesTests: XCTestCase {
     }
 
     func testWordsByMode() {
-        XCTAssertEqual(R.caption(mode: .one, arrangement: nil, recordMode: false), "The meeting sees this camera.")
-        XCTAssertEqual(R.caption(mode: .two, arrangement: .sideBySide, recordMode: false), "The meeting sees both, side by side.")
-        XCTAssertEqual(R.caption(mode: .two, arrangement: .corner, recordMode: false), "The meeting sees both, one in the corner.")
-        XCTAssertEqual(R.caption(mode: .auto, arrangement: nil, recordMode: false), "The meeting sees the camera you\u{2019}re facing.")
-        XCTAssertEqual(R.caption(mode: .one, arrangement: nil, recordMode: true), "The recording shows this camera.")
+        XCTAssertEqual(R.caption(mode: .one, arrangement: nil, session: .meeting), "The meeting sees this camera.")
+        XCTAssertEqual(R.caption(mode: .two, arrangement: .sideBySide, session: .meeting), "The meeting sees both, side by side.")
+        XCTAssertEqual(R.caption(mode: .two, arrangement: .corner, session: .meeting), "The meeting sees both, one in the corner.")
+        XCTAssertEqual(R.caption(mode: .auto, arrangement: nil, session: .meeting), "The meeting sees the camera you\u{2019}re facing.")
+        XCTAssertEqual(R.caption(mode: .one, arrangement: nil, session: .record), "The recording shows this camera.")
         // Spec: studio-recording R61.2
-        XCTAssertEqual(R.caption(mode: .two, arrangement: .corner, recordMode: true), "The recording shows two camera boxes. Drag them on the preview.")
+        XCTAssertEqual(R.caption(mode: .two, arrangement: .corner, session: .record), "The recording shows two camera boxes. Drag them on the preview.")
     }
 
     func testArrangementGeometry() {
@@ -69,8 +69,8 @@ final class CameraPictureRulesTests: XCTestCase {
 
     // Spec: studio-recording R49.4
     func testRecordModeSummaryNeverMentionsAMeeting() {
-        XCTAssertFalse(CameraPictureRules.panelSummary(recordMode: true).contains("meeting"))
-        XCTAssertTrue(CameraPictureRules.panelSummary(recordMode: false).contains("meeting"))
+        XCTAssertFalse(CameraPictureRules.panelSummary(session: .record).contains("meeting"))
+        XCTAssertTrue(CameraPictureRules.panelSummary(session: .meeting).contains("meeting"))
     }
 
     // MARK: What to draw (R57.2)

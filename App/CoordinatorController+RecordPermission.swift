@@ -93,6 +93,8 @@ extension CoordinatorController {
             if zoomChatClient.audioFeed.isRunning {
                 haltMeetingAudio()
                 recorder?.dropVoices()
+                soundVoicesDropped = true
+                refreshSoundRoutes()
                 meetingAudioWaiting = isRecording && recorder?.recordsMeetingAudio == true
             }
             syncDirectorFeed()

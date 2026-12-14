@@ -25,7 +25,7 @@
 //  the paused time (`PauseClock`), so the file is one continuous take. The
 //  clip buffer skips paused time too: the pause means "do not keep this", and
 //  the buffer is what a clip shortcut would otherwise hand back. System sound
-//  (`appendSystemAudio`) and the meeting's audio (`appendMeetingAudio`) are
+//  (`appendMix(.system)`) and the meeting's audio (`appendMix(.meeting)`) are
 //  mixed with the microphone into the one audio track by `AudioMixer`.
 //
 //  No app-only dependencies: this file and its siblings compile with
@@ -58,18 +58,18 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     private var _microphoneUID: String?
     /// Called on the main thread when `micState` changes. The coordinator publishes it.
     var onMicState: ((MicState) -> Void)?
-    /// Also record the Mac's own sound (the coordinator feeds it through
-    /// `appendSystemAudio`). Read when a recording or the buffer starts.
+    /// Also record the Mac's own sound (the sound router feeds it through
+    /// `appendMix(.system)`). Read when a recording or the buffer starts.
     var recordsSystemAudio = false
     /// Also record everyone else's voices (Zoom's raw mixed audio, fed through
-    /// `appendMeetingAudio`; docs/specs/meeting-audio.md). Read when a recording
+    /// `appendMix(.meeting)`; docs/specs/meeting-audio.md). Read when a recording
     /// or the buffer starts.
     var recordsMeetingAudio = false
     /// Also mix in the owner's own computer sound while they share (meeting-audio R11), fed through
-    /// `appendOwnSharedSound`; in a meeting recording and in Record mode. Read when a recording or the buffer starts.
+    /// `appendMix(.share)`; in a meeting recording and in Record mode. Read when a recording or the buffer starts.
     var recordsShareSound = false
     /// Also save one AAC file per person beside the recording (docs/specs/recording-voices-and-chat.md).
-    /// Needs `recordsMeetingAudio`; Zoom's one-way streams arrive through `appendVoice`, the
+    /// Needs `recordsMeetingAudio`; Zoom's one-way streams arrive through `appendTrack`, the
     /// owner's voice is the microphone. Read when a recording starts.
     var recordsVoices = false
     /// Record mode (no meeting): only the owner's own shared sound gets a file, "Shared sound - You"
@@ -136,7 +136,6 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     private let bufferClock = PauseClock()
     /// Present while system sound is on; owns the mix of it and the microphone.
     private var mixer: AudioMixer?
-    private var mixerLogged = false
     /// The take's separate voices, its chat and the timer that keeps voice files growing. On `queue`.
     private var voices: TakeVoices?
     private var voiceTimer: DispatchSourceTimer?
@@ -927,85 +926,34 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
 
     // MARK: Audio
 
-    /// The Mac's own sound, from the screen capture. Any queue; cheap when
-    /// nothing is recording. Needs `recordsSystemAudio`.
-    func appendSystemAudio(_ buffer: CMSampleBuffer) {
-        guard recordsSystemAudio else { return }
+    /// One block into the take's mix (and the clip buffer's): interleaved stereo Float32 at 48 kHz, its first frame on the
+    /// host clock. Any queue; hops to the writer queue. The sound router decides who gets what (`SoundRoutes`); the lane
+    /// must also have been asked for at start (`recordsSystemAudio`, `recordsMeetingAudio`, `recordsShareSound`), else the
+    /// block is dropped. Paused time is dropped by `PauseClock` downstream like every other audio, so the file has no gap.
+    /// `.share` is the owner's own shared sound and other people's, both into one lane.
+    func appendMix(_ lane: AudioMixer.Source, _ samples: [Float], at time: Double) {
+        switch lane {
+        case .system: guard recordsSystemAudio else { return }
+        case .meeting: guard recordsMeetingAudio else { return }
+        case .share: guard recordsMeetingAudio || recordsShareSound else { return }
+        case .microphone: return
+        }
         lock.lock(); let wanted = recordingActive || bufferActive; lock.unlock()
         guard wanted else { return }
         queue.async { [weak self] in
-            guard let self, let mixer = self.mixer else { return }
-            guard let converted = AudioMixer.floats(from: buffer) else {
-                if !self.mixerLogged {
-                    self.mixerLogged = true
-                    self.log("The Mac\u{2019}s sound arrived in a format Greenroom cannot mix (not 48 kHz float), so it is left out.")
-                }
-                return
-            }
-            mixer.add(converted.samples, at: converted.time, from: .system)
+            self?.mixer?.add(samples, at: time, from: lane)
         }
     }
 
-    /// Everyone else's voices from Zoom: interleaved stereo Float32 at 48 kHz, its
-    /// first frame stamped on the host clock. Any queue (the Zoom thread calls it);
-    /// copies nothing more and hops to the writer queue. Needs `recordsMeetingAudio`
-    /// and a running recording. While paused the samples are dropped by `PauseClock`
-    /// like every other audio, so the file has no gap.
-    func appendMeetingAudio(_ samples: [Float], at time: Double) {
-        guard recordsMeetingAudio else { return }
-        lock.lock(); let wanted = recordingActive || bufferActive; lock.unlock()
-        guard wanted else { return }
-        queue.async { [weak self] in
-            self?.mixer?.add(samples, at: time, from: .meeting)
-        }
-    }
-
-    /// One person's voice from Zoom's one-way stream (never the local user): interleaved stereo
-    /// Float32 at 48 kHz, first frame stamped on the host clock. Any queue; hops to the writer
-    /// queue. Needs `recordsVoices`. Paused audio is dropped, like every other audio.
-    func appendVoice(userID: UInt32, _ samples: [Float], at time: Double) {
-        guard recordsVoices else { return }
+    /// One block into a voice's own file (the meeting's people, someone's shared sound, "You" for the owner's shared
+    /// sound): the same format and clock. Any queue; hops to the writer queue. Dropped while paused, like every other audio,
+    /// and when this take has no voice files (`recordsVoices`, `recordsOwnShareTrack`, `dropVoices`).
+    func appendTrack(_ speaker: TakeVoices.Speaker, _ samples: [Float], at time: Double) {
         lock.lock(); let wanted = recordingActive; lock.unlock()
         guard wanted else { return }
         queue.async { [weak self] in
             guard let self, let voices = self.voices, let moved = self.recordingClock.offset(at: time) else { return }
-            voices.add(.user(userID), stereo: samples, at: time - moved)
-        }
-    }
-
-    /// Computer sound someone shares with their screen (meeting-audio R10): interleaved stereo
-    /// Float32 at 48 kHz, first frame stamped on the host clock. Any queue; hops to the writer
-    /// queue. Into the mix with `recordsMeetingAudio`, and into its own file with `recordsVoices`;
-    /// the coordinator only hands blocks over while the permission lets the feeds run.
-    /// Paused blocks are dropped (the mix by the recording clock downstream, the file here).
-    func appendSharedSound(userID: UInt32, _ samples: [Float], at time: Double) {
-        let mix = recordsMeetingAudio, track = recordsVoices
-        guard mix || track else { return }
-        lock.lock(); let active = recordingActive; let buffering = bufferActive; lock.unlock()
-        guard active || (mix && buffering) else { return }
-        queue.async { [weak self] in
-            guard let self else { return }
-            if mix { self.mixer?.add(samples, at: time, from: .share) }
-            if track, active, let voices = self.voices, let moved = self.recordingClock.offset(at: time) {
-                voices.add(.sharedSound(userID), stereo: samples, at: time - moved)
-            }
-        }
-    }
-
-    /// The owner's own computer sound while they share (meeting-audio R11): interleaved stereo Float32 at
-    /// 48 kHz stamped on the host clock. Any queue; hops to the writer queue. Into the mix with
-    /// `recordsShareSound` and into its own "You" file when separate voices run. No participant
-    /// permission applies: it is the owner's own sound. Paused time is dropped like all other sound.
-    func appendOwnSharedSound(_ samples: [Float], at time: Double) {
-        guard recordsShareSound else { return }
-        lock.lock(); let active = recordingActive; let buffering = bufferActive; lock.unlock()
-        guard active || buffering else { return }
-        queue.async { [weak self] in
-            guard let self else { return }
-            self.mixer?.add(samples, at: time, from: .share)
-            if active, let voices = self.voices, let moved = self.recordingClock.offset(at: time) {
-                voices.add(.ownSharedSound, stereo: samples, at: time - moved)
-            }
+            voices.add(speaker, stereo: samples, at: time - moved)
         }
     }
 

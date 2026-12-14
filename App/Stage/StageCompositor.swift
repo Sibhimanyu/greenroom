@@ -209,19 +209,12 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
     var cameraFreshness: (hasSlots: Bool, freshestAge: TimeInterval?) { board.cameraFreshness() }
     func removeSink(_ sink: StageFrameSink) { sinks.remove(sink) }
 
-    /// Where the Mac's sound goes (the recorder). Called on the capture queue.
-    private let systemAudioHandler = LockedBox<((CMSampleBuffer) -> Void)?>(nil)
-    var onSystemAudio: ((CMSampleBuffer) -> Void)? {
-        get { systemAudioHandler.withLock { $0 } }
-        set { systemAudioHandler.withLock { $0 = newValue } }
-    }
-
-    /// Where the owner's shared sound goes (meeting-audio R11): Zoom's share audio and the recorder.
-    /// Called on the capture queue.
-    private let shareSoundHandler = LockedBox<((CMSampleBuffer) -> Void)?>(nil)
-    var onShareSound: ((CMSampleBuffer) -> Void)? {
-        get { shareSoundHandler.withLock { $0 } }
-        set { shareSoundHandler.withLock { $0 = newValue } }
+    /// Where the capture's sound goes: one handler, the sound router (docs/specs/meeting-audio.md). Called on the capture queue.
+    /// `.macSound` when the capture hears the Mac, `.ownShare` when it is the owner's shared sound (R11.7: one place only).
+    private let soundHandler = LockedBox<((SoundRoutes.Source, CMSampleBuffer) -> Void)?>(nil)
+    var onSound: ((SoundRoutes.Source, CMSampleBuffer) -> Void)? {
+        get { soundHandler.withLock { $0 } }
+        set { soundHandler.withLock { $0 = newValue } }
     }
 
     // MARK: Drawing and the whiteboard (phase 5)
@@ -626,8 +619,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         source.onAudio = { [weak self, weak source] buffer in
             guard let self, let source, self.board.activeScreenID == source.id else { return }
             // R11.7: one place only, so the same sound is never mixed twice.
-            if sharesSound { self.shareSoundHandler.withLock { $0 }?(buffer) }
-            else { self.systemAudioHandler.withLock { $0 }?(buffer) }
+            self.soundHandler.withLock { $0 }?(sharesSound ? .ownShare : .macSound, buffer)
         }
         source.onFrame = { [weak self, weak source] buffer in
             guard let self, let source else { return }

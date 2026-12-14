@@ -7,8 +7,8 @@
 //  the microphone sent to Zoom, once: this object is Zoom's external microphone (`ZoomSDKVirtualAudioMicDelegate`), reads
 //  the real microphone itself (`MicrophoneTap`, 48 kHz stereo Float), adds the shared sound (`ShareDeliveryRules.mix`) and
 //  sends the sum. Installing an external microphone replaces Zoom's own, so it is installed only after the tap runs and is
-//  removed again if the tap is lost (the owner is never left silent). `ShareDeliveryRules.soundDestination` says which
-//  way is on; `destination` is read from the audio queue, so it sits behind a lock.
+//  removed again if the tap is lost (the owner is never left silent). `SoundRoutes` says which
+//  way is on; the sound router (`SoundRouter`) decides and delivers through `ZoomSoundSink`.
 //  Zoom types stay in App/Zoom.
 //
 import AVFoundation
@@ -18,7 +18,6 @@ import ZoomSDK
 final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
     private let shareAudio: ZoomShareAudioSource
     private let lock = NSLock()
-    private var destination = ShareDeliveryRules.SoundDestination.none
     private var ring = ShareSoundRing()
     private var sender: ZoomSDKAudioRawDataSender?
     private var sending = false
@@ -31,14 +30,15 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
 
     // MARK: The shared sound (from the capture's queue)
 
-    func setDestination(_ value: ShareDeliveryRules.SoundDestination) {
-        lock.lock(); destination = value; if value != .microphone { ring.clear() }; lock.unlock()
+    /// One block of the owner's shared sound for the microphone, interleaved stereo Float at 48 kHz. The sound router
+    /// sends it only while the microphone is where the sound goes (`SoundRoutes`).
+    func pushToMicrophone(_ samples: [Float]) {
+        lock.lock(); ring.push(samples); lock.unlock()
     }
 
-    /// One block of the owner's shared sound, interleaved stereo Float at 48 kHz.
-    func offer(_ samples: [Float]) {
-        lock.lock(); let dest = destination; if dest == .microphone { ring.push(samples) }; lock.unlock()
-        if dest == .shareChannel, OwnSharedSoundRules.sendsToZoom(channelRunning: shareAudio.isSending) { shareAudio.send(samples) }
+    /// The microphone is no longer where the sound goes: what waited in the ring is stale.
+    func clearMicrophoneRing() {
+        lock.lock(); ring.clear(); lock.unlock()
     }
 
     // MARK: The microphone (on the tap's queue)

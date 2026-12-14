@@ -87,6 +87,8 @@ The in-process "class picture" pipeline (it replaced OBS in 1.3.0). `StageCompos
 
 **No camera bubble (R54).** The floating bubble, its poll and its self-view handler are deleted. `PresenceGeometry` (`PresenceBox`, `cameraRect`) and `WebcamShape` remain only as the Editor's legacy maths for old recordings' camera layers.
 
+**Sound.** The compositor has one sound handler, `onSound(source, buffer)` (`.macSound` or `.ownShare`, per `captureShareSound`, R11.7), set to the `SoundRouter` (codemap/recording.md); `StageScreenSource.onAudio` still hops to its own queue.
+
 **Other readers of the compositor.** Recording border and input mapping: `capturedScreenFrame`, `capturedWindowID`, `capturedFrontTarget`, `followsWindow`, `videoPosition(ofGlobalPoint:)` (App/Recording/InputEventTracker, ScreenAnnotation, DebugTour). Recorder audio: `onSystemAudio`. Whiteboard: `setWhiteboardPage` (CoordinatorController `pushWhiteboardPage`) and `StageInputBoard.setWhiteboard(mode:)`. Marks: `setMarksOverlay(StageMarksOverlay?)`.
 
 ## To change X, go to Y

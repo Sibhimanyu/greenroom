@@ -261,6 +261,8 @@ targets:
       - path: App/Stage/MeSceneRules.swift
       - path: App/Stage/CameraShapeRules.swift
       - path: App/Stage/ShareDeliveryRules.swift
+      - path: App/Audio/SoundRoutes.swift
+      - path: App/Audio/SoundRouter.swift
       - path: App/Stage/GreenScreenRules.swift
       - path: App/Stage/GreenScreenKey.swift
       - path: App/Stage/ShotDesign.swift

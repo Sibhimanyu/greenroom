@@ -112,21 +112,21 @@ extension CoordinatorController {
         }
     }
 
-    /// R69.5: the owner's shared sound goes one way. In my video: into the microphone Zoom gets (its own microphone is replaced
-    /// only once ours is running); as a share: Zoom's share audio; the recording keeps its copy either way.
+    /// R69.5: the owner's shared sound goes one way, decided by `SoundRoutes` and applied by the sound router. In my video: into
+    /// the microphone Zoom gets (its own microphone is replaced only once ours is running); as a share: Zoom's share audio; the
+    /// recording keeps its copy either way. This part only brings the microphone route up or down to match.
     private func syncSharedSound(_ state: ShareDeliveryRules.State) {
         let running: Bool
         if case .running = shareChannelState { running = true } else { running = false }
-        var destination = ShareDeliveryRules.soundDestination(state, shareChannelRunning: running)
+        let wanted = ShareDeliveryRules.soundDestination(state, shareChannelRunning: running)
         let client = zoomChatClient
-        if destination == .microphone {
+        if wanted == .microphone {
             if !client.sharedSoundMicActive {
-                // Until the microphone route is up the sound stays out of the meeting (and the recording still has it).
-                destination = .none
+                // Until the microphone route is up the sound stays out of the meeting (the router holds it back; the recording still has it).
                 client.routeSharedSoundToMicrophone(micUID: micDeviceUID) { [weak self] ok in
                     MainActor.assumeIsolated {
                         guard let self else { return }
-                        if ok { self.zoomChatClient.ownSound.setDestination(.microphone) }
+                        if ok { self.refreshSoundRoutes() }
                         else { self.log("In my video: your shared sound could not be put into your microphone, so it stays out of the meeting.") }
                     }
                 }
@@ -134,7 +134,7 @@ extension CoordinatorController {
         } else if client.sharedSoundMicActive {
             client.releaseSharedSoundMicrophone()
         }
-        client.ownSound.setDestination(destination)
+        refreshSoundRoutes()
     }
 
     // MARK: The share channel
@@ -180,12 +180,12 @@ extension CoordinatorController {
     func tearDownChannels() {
         zoomChatClient.stopShareChannel()
         zoomChatClient.releaseSharedSoundMicrophone()
-        zoomChatClient.ownSound.setDestination(.none)
         meetingVideoSwitch?.stop(); meetingVideoSwitch = nil
         lastShareDeliveryState = nil; loggedInMyVideoSize = false
         cameraOnlyCompositor?.stop(); cameraOnlyCompositor = nil
         secondCamera.letGo(.meeting)   // R66.3
         sharePlateCompositor?.stop(); sharePlateCompositor = nil
         shareChannelState = .idle
+        refreshSoundRoutes()
     }
 }

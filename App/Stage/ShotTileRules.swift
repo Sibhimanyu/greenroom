@@ -73,7 +73,10 @@ enum ShotTileRules {
         func onePerson(_ id: UInt32) -> Shot { shot(ShotBuiltIns.activeSpeakerID, ShotCast(activeSpeaker: id)) }
         func shareWith(_ id: UInt32) -> Shot {
             let s = shot(ShotBuiltIns.shareCameraID, ShotCast(sharer: id))
-            // A corner the person chose from the menu applies; the default leaves the scene's own box (edited or not) alone.
+            // A corner the person chose from the menu applies to the built-in scene only; an edited copy owns its box (R84: the
+            // scene's saved rectangle is what the arranger shows and the program draws, as `shotAfterReplacing` already holds),
+            // and the default leaves the scene's own box alone.
+            guard !library.isEdited(ShotBuiltIns.shareCameraID) else { return s }
             guard corner != DirectorRules.defaultCorner || widthFraction != DirectorRules.defaultWidthFraction else { return s }
             return s.movingCorner(to: corner, widthFraction: widthFraction)
         }

@@ -107,6 +107,19 @@ enum CameraShapeRules {
         return CGRect(x: box.minX, y: canvas.minY, width: box.width, height: box.height)
     }
 
+    /// R84: the one geometry of a camera's shape, Core Image space. Where each picture of the camera is drawn inside its box:
+    /// Rounded is the box, Circle its circle squares, Cutout its halves after the snap to the bottom edge. `CameraShapeDrawing`
+    /// draws into exactly these, and the preview's arranger outlines exactly these (`ShotOutlineRules`), so the outline you drag
+    /// is where the picture is. A cutout's person is drawn inside its slot (`zoomedSlot` is cropped to it), never outside.
+    static func slots(_ shape: RecordingCameraShape, in box: CGRect, canvas: CGRect, count: Int) -> [CGRect] {
+        guard count > 0 else { return [] }
+        switch shape {
+        case .rounded: return [box]
+        case .circle: return circleRects(in: box, count: count)
+        case .cutout: return cutoutRects(in: cutoutBox(box, in: canvas), count: count)
+        }
+    }
+
     /// The slot enlarged by `cutoutZoom` about its bottom centre (Core Image: the bottom is `minY`).
     static func zoomedSlot(_ slot: CGRect) -> CGRect {
         let w = slot.width * cutoutZoom, h = slot.height * cutoutZoom

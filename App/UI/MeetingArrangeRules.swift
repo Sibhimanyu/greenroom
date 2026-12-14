@@ -12,16 +12,16 @@ import Foundation
 
 enum MeetingArrangeRules {
 
-    /// The scene a drag edits, as the library has it, or nil when there is nothing to edit here.
+    /// The scene a drag edits, exactly as the program draws it, or nil when there is nothing to edit here (R84: one truth).
     /// - Record mode has its own pieces (R61.5), so nil.
-    /// - Scenes off: the Share + camera scene (R41.2, R60.8).
-    /// - A program is up: the scene on air (a cast shot edits the scene it is cast from, R73).
-    /// - No program: the starting scene (R38.3).
+    /// - A program is up: the design of the shot on air, verbatim. It may differ from the library's copy (a corner picked from
+    ///   a menu, a cast), and it is the one the picture shows, so it is the one the outlines show and the edit changes.
+    /// - No program, scenes on: the starting scene (R38.3). Scenes off: the Share + camera scene (R41.2, R60.8).
     static func editedScene(session: SessionMode, scenesOn: Bool, liveShot: Shot?, startingSceneID: String,
                             library: ShotLibrary) -> ShotDesign? {
         if session == .record { return nil }
+        if let live = liveShot { return live.design }
         if !scenesOn { return library.design(ShotBuiltIns.shareCameraID) }
-        if let live = liveShot { return library.design(live.design.id) ?? live.design }
         return StartingScene.design(startingSceneID, library: library)
     }
 
@@ -38,12 +38,14 @@ enum MeetingArrangeRules {
         return next
     }
 
-    /// The library after an edit: the scene saved (a built-in is saved as its edited copy), unchanged when nothing moved.
-    static func library(_ library: ShotLibrary, afterMoving id: String, to rect: UnitRect, inSceneID sceneID: String) -> ShotLibrary {
-        guard let scene = library.design(sceneID), let edited = applying(rect, toBox: id, in: scene), edited != scene else { return library }
+    /// The library after an edit of `scene` (the design on air): the edited scene is saved under its id (a built-in is saved as
+    /// its edited copy), so whatever the shot on air carried that the library did not (a menu corner) now lives in the scene and
+    /// the override is gone (R84). Unchanged when the drag moved nothing, or the result is what the library already has.
+    static func library(_ library: ShotLibrary, afterMoving id: String, to rect: UnitRect, in scene: ShotDesign) -> ShotLibrary {
+        guard let edited = applying(rect, toBox: id, in: scene), edited != scene else { return library }
         var next = library
         next.save(edited)
-        return next
+        return next == library ? library : next
     }
 
     /// R61.10 (owner, 2026-12-14: a drag on the preview had quietly shrunk Me): under the Recording preview, a calm

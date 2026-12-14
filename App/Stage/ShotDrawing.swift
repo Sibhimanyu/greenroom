@@ -114,12 +114,6 @@ final class ShotDrawing {
         return CameraShapeDrawing.draw(shape, pieces: pieces, in: rect, canvas: canvas, scale: scale)
     }
 
-    /// A program-space rectangle as a fraction of the canvas.
-    private static func unit(_ r: CGRect) -> UnitRect {
-        let p = DirectorRules.programSize
-        return UnitRect(x: r.minX / p.width, y: r.minY / p.height, w: r.width / p.width, h: r.height / p.height)
-    }
-
     /// R49.1: "My camera": the one camera picture. One camera (or Auto-switch, which the Stage already cuts) is the
     /// camera with its look (Blur or an Image behind you, when the look has one); Two is a 16:9 picture of both in the
     /// chosen arrangement. A second camera with no fresh frame leaves the first alone.
@@ -205,9 +199,8 @@ final class ShotDrawing {
         for (index, box) in resolved.boxes.enumerated() where !box.role.isOverlay {
             // R60.4: my camera (a My camera box, or my camera as the sharer's in the corner) over a box behind it.
             // R61.5: a Record camera piece is shaped only over the screen (not over the other camera).
-            let behind = resolved.boxes[..<index].filter { box.role.isRecordPiece ? $0.role == .share : !$0.role.isOverlay }.map { Self.unit($0.rect) }
-            let boxUnit = Self.unit(box.rect)
-            let overSomething = CameraShapeRules.isOver(boxUnit, behind: behind)
+            // R84: the one question the arranger's outlines ask too (`ShotOutlineRules`).
+            let overSomething = ShotOutlineRules.isOver(boxAt: index, in: resolved)
             let cells: [(source: ProgramSource, rect: CGRect)] = box.role == .everyoneGrid
                 ? DirectorRules.gridCells(of: box.sources, in: box.rect).map { ($0.source, $0.rect) }
                 : box.sources.prefix(1).map { ($0, box.rect) }

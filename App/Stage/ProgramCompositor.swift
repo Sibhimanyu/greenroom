@@ -506,6 +506,25 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         return dwell.shown != before ? dwell.shown : nil
     }
 
+    /// R84: the shot on air with what the drawing resolves it against right now: the sources, the camera's shape and how many
+    /// pictures the camera draws. Read from the program itself, so the preview's arranger outlines come from the very values
+    /// the drawing uses (`ShotOutlineRules.outlines`). Any thread.
+    struct OnAir {
+        var shot: Shot
+        var sources: DirectorSources
+        var cameraShape: RecordingCameraShape
+        var cameraCount: Int
+    }
+
+    func onAirNow(now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> OnAir {
+        lock.lock(); defer { lock.unlock() }
+        let pane = CameraPictureRules.pane(arrangement: arrangement, firstHasPicture: layerFrame?.camera != nil,
+                                           secondHasPicture: freshCamera2(now: now) != nil)
+        var count = 1
+        if case .both = pane { count = 2 }
+        return OnAir(shot: shot, sources: currentSources(now: now), cameraShape: cameraShape, cameraCount: count)
+    }
+
     private func currentSources(now: TimeInterval) -> DirectorSources {
         let ids = DirectorRules.peopleOrder(onCamera: onCamera, recentSpeakers: recentSpeakers)
         let ownerCameraOn = layerFrame?.camera != nil

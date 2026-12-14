@@ -24,6 +24,13 @@ enum RecordPiece: String, Codable, CaseIterable {
     }
 
     var isCamera: Bool { self != .screen }
+
+    /// The id of the design box the program draws this piece in (`RecordArrangementRules.design`), and back (R84).
+    var boxID: String { "record-\(rawValue)" }
+    init?(boxID: String) {
+        guard let piece = Self.allCases.first(where: { $0.boxID == boxID }) else { return nil }
+        self = piece
+    }
 }
 
 /// R61.1, R61.4: which pieces the take has right now; each combo has its own saved arrangement.
@@ -157,9 +164,9 @@ enum RecordArrangementRules {
         let boxes = arrangement.drawOrder(combo).compactMap { piece -> ShotBox? in
             guard let rect = rects[piece] else { return nil }
             switch piece {
-            case .screen: return ShotBox(id: "record-screen", role: .share, rect: rect)
-            case .camera1: return ShotBox(id: "record-camera1", role: .mainCamera, rect: rect)
-            case .camera2: return ShotBox(id: "record-camera2", role: .secondCamera, rect: rect)
+            case .screen: return ShotBox(id: piece.boxID, role: .share, rect: rect)
+            case .camera1: return ShotBox(id: piece.boxID, role: .mainCamera, rect: rect)
+            case .camera2: return ShotBox(id: piece.boxID, role: .secondCamera, rect: rect)
             }
         }
         return ShotStandard.normalized(ShotDesign(id: designID, name: "Recording", boxes: boxes))

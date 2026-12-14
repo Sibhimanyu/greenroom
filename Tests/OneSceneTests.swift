@@ -180,7 +180,7 @@ final class OneSceneTests: XCTestCase {
         let scene = MeetingArrangeRules.editedScene(session: .meeting, scenesOn: true, liveShot: one, startingSceneID: ShotBuiltIns.myStageID, library: lib0)
         XCTAssertEqual(scene?.id, ShotBuiltIns.activeSpeakerID)
         let box = scene!.boxes[0].id
-        let lib1 = MeetingArrangeRules.library(lib0, afterMoving: box, to: UnitRect(x: 0.1, y: 0.1, w: 0.5, h: 0.5), inSceneID: ShotBuiltIns.activeSpeakerID)
+        let lib1 = MeetingArrangeRules.library(lib0, afterMoving: box, to: UnitRect(x: 0.1, y: 0.1, w: 0.5, h: 0.5), in: scene!)
         let after = StudioSwitchRules.shotAfterReplacing(live: one, in: lib1)
         XCTAssertEqual(after.cast, ShotCast(activeSpeaker: 3), "still that person")
         XCTAssertEqual(after.design.boxes[0].rect, UnitRect(x: 0.1, y: 0.1, w: 0.5, h: 0.5))

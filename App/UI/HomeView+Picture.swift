@@ -81,30 +81,41 @@ extension HomeView {
         return PreviewModeRules.mode(session: coordinator.sessionMode, remembered: previewMode)
     }
 
+    /// R84: what the program draws right now (its shot, sources, camera shape), nil while no program is up.
+    var onAir: ProgramCompositor.OnAir? { coordinator.program?.onAirNow() }
+
+    /// R84: the boxes the arranger outlines: the very rectangles the program draws, through the program's own resolver and
+    /// camera shape (`ShotOutlineRules`), whichever mode. Without a program there is nothing drawn, so the design's own boxes.
+    func arrangeOutlines(for design: ShotDesign?) -> [ShotOutlineRules.Outline] {
+        if let live = onAir {
+            return ShotOutlineRules.outlines(of: live.shot, sources: live.sources, cameraShape: live.cameraShape, cameraCount: live.cameraCount)
+        }
+        return design.map { ShotOutlineRules.outlines(of: $0) } ?? []
+    }
+
     /// R61.5: the Record pieces in the current combination, back to front, for the arranger on the preview.
     var recordArrangeItems: [ArrangeItem] {
-        let combo = coordinator.recordCombo
-        let rects = coordinator.recordArrangement.rects(for: combo)
-        let order = coordinator.recordArrangement.drawOrder(combo)
-        return order.compactMap { piece in
-            rects[piece].map { ArrangeItem(id: piece.rawValue, title: piece.title, rect: $0, isOnTop: piece == order.last,
-                        tile: PreviewBoxTargetRules.tile(piece: piece)) }
+        let design = RecordArrangementRules.design(combo: coordinator.recordCombo, arrangement: coordinator.recordArrangement)
+        let outlines = arrangeOutlines(for: design)
+        return outlines.compactMap { o in
+            guard let piece = RecordPiece(boxID: o.id) else { return nil }
+            return ArrangeItem(id: piece.rawValue, title: piece.title, rect: o.rect, isOnTop: o.id == outlines.last?.id,
+                               tile: PreviewBoxTargetRules.tile(piece: piece))
         }
     }
 
-    /// R61.8: Meeting mode's arranger boxes: the picture boxes of the scene on air (or the starting scene), back to front.
+    /// R61.8: Meeting mode's scene being arranged: the design on air, verbatim (or the starting scene before a program).
     var meetingArrangeScene: ShotDesign? {
         MeetingArrangeRules.editedScene(session: coordinator.sessionMode, scenesOn: coordinator.studioOn,
-                                        liveShot: coordinator.program == nil ? nil : coordinator.shot,
-                                        startingSceneID: coordinator.startingSceneID,
+                                        liveShot: onAir?.shot, startingSceneID: coordinator.startingSceneID,
                                         library: coordinator.shotLibrary)
     }
 
     var meetingArrangeItems: [ArrangeItem] {
         guard let scene = meetingArrangeScene else { return [] }
-        let boxes = MeetingArrangeRules.boxes(of: scene)
-        return boxes.map { ArrangeItem(id: $0.id, title: $0.role.title, rect: $0.rect, isOnTop: $0.id == boxes.last?.id,
-                                    tile: PreviewBoxTargetRules.tile(role: $0.role)) }
+        let outlines = arrangeOutlines(for: scene)
+        return outlines.map { ArrangeItem(id: $0.id, title: $0.role.title, rect: $0.rect, isOnTop: $0.id == outlines.last?.id,
+                                       tile: PreviewBoxTargetRules.tile(role: $0.role)) }
     }
 
     /// R82: open one dock tile's own pop-out (the same one its button opens, anchored under it), closing any other.
@@ -281,7 +292,7 @@ extension HomeView {
                             // change reaches the recording through the director, R65.2), the outline drawn live meanwhile.
                             PreviewArranger(items: meetingArrangeItems, onChange: { _, _ in },
                                             onCommit: { id, rect in
-                                                coordinator.replaceShotLibrary(MeetingArrangeRules.library(coordinator.shotLibrary, afterMoving: id, to: rect, inSceneID: scene.id),
+                                                coordinator.replaceShotLibrary(MeetingArrangeRules.library(coordinator.shotLibrary, afterMoving: id, to: rect, in: scene),
                                                                named: "Move in Meeting", undoManager: undoManager)
                                             },
                                             onOpen: { openTilePanel($0) })

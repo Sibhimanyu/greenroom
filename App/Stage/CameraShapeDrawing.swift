@@ -23,13 +23,12 @@ enum CameraShapeDrawing {
     static func draw(_ shape: RecordingCameraShape, pieces: [Piece], in box: CGRect, canvas: CGRect, scale: CGFloat) -> CIImage? {
         switch shape {
         case .rounded: return nil
-        case .circle: return circles(pieces, in: box, scale: scale)
-        case .cutout: return cutouts(pieces, in: CameraShapeRules.cutoutBox(box, in: canvas), scale: scale)
+        case .circle: return circles(pieces, slots: CameraShapeRules.slots(.circle, in: box, canvas: canvas, count: pieces.count), scale: scale)
+        case .cutout: return cutouts(pieces, slots: CameraShapeRules.slots(.cutout, in: box, canvas: canvas, count: pieces.count), scale: scale)
         }
     }
 
-    private static func circles(_ pieces: [Piece], in box: CGRect, scale: CGFloat) -> CIImage? {
-        let slots = CameraShapeRules.circleRects(in: box, count: pieces.count)
+    private static func circles(_ pieces: [Piece], slots: [CGRect], scale: CGFloat) -> CIImage? {
         var out: CIImage?
         for (piece, slot) in zip(pieces, slots) {
             // Centre crop to the square: the face is usually mid-frame; the picture is never stretched.
@@ -40,8 +39,7 @@ enum CameraShapeDrawing {
         return out
     }
 
-    private static func cutouts(_ pieces: [Piece], in box: CGRect, scale: CGFloat) -> CIImage? {
-        let slots = CameraShapeRules.cutoutRects(in: box, count: pieces.count)
+    private static func cutouts(_ pieces: [Piece], slots: [CGRect], scale: CGFloat) -> CIImage? {
         var out: CIImage?
         for (piece, slot) in zip(pieces, slots) {
             guard let mask = piece.mask else { return nil }

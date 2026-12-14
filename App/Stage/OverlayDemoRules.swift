@@ -5,8 +5,8 @@
 //  The sample chat and reactions Home's Recording preview plays outside a meeting (docs/specs/
 //  studio-recording.md, R25.6): a short looping script of neutral sample messages and reactions, as a
 //  pure function of the time since it started, so the REAL overlay drawing (`OverlayDrawing`, the code the
-//  recording uses) can draw it and the tests can pin it. In a meeting the preview draws the real recent
-//  chat and reactions instead (`OverlayPreviewSource`). Foundation only; the tests compile this file as it is.
+//  recording uses) can draw it and the tests can pin it. Since R62.4 the PROGRAM plays it (`ProgramConfiguration.demoOverlays`,
+//  before a meeting and only for Home's preview); in a meeting it draws the real chat and reactions. Foundation only; the tests compile this file as it is.
 //
 
 import Foundation
@@ -61,15 +61,4 @@ enum OverlayDemoRules {
         let s = max(seconds, 0)
         return s - (s / period).rounded(.down) * period
     }
-}
-
-/// Where Home's Recording preview takes its chat and reactions from (R25.6).
-enum OverlayPreviewSource: Equatable {
-    /// Outside a meeting: the looping sample, marked "Sample" in the header.
-    case sample
-    /// In a meeting: the real recent chat and reactions, after moderation, exactly as the recording draws them.
-    case live
-
-    static func forMeeting(_ inMeeting: Bool) -> OverlayPreviewSource { inMeeting ? .live : .sample }
-
 }

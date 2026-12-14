@@ -72,11 +72,4 @@ final class OverlayDemoRulesTests: XCTestCase {
             }
         }
     }
-
-    // Spec: studio-recording R25.6
-    func testTheSourceIsTheSampleOutsideAMeetingAndRealInOne() {
-        XCTAssertEqual(OverlayPreviewSource.forMeeting(false), .sample)
-        XCTAssertEqual(OverlayPreviewSource.forMeeting(true), .live)
-    }
-
 }

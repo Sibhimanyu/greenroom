@@ -12,10 +12,9 @@ import Foundation
 
 extension CoordinatorController {
 
-    /// Made with the program (`makeProgram`): the program starts with the saved choices, and Zoom's
-    /// reactions flow to it.
+    /// Made with the program (`makeProgram`): the program starts with the moderated chat, and Zoom's reactions flow to it.
+    /// The choices themselves are part of the program's one configuration (R62.3).
     func wireOverlays(to program: ProgramCompositor) {
-        program.setOverlays(RecordModeRules.overlays(overlaySettings, recordMode: phase.isRecordMode))   // R36.3
         program.setChat(chatModeration.overlayMessages())
         zoomChatClient.roomEvents.onReaction = { [weak self, weak program] userID, glyph in
             // Main actor: RoomEvents is.
@@ -114,7 +113,7 @@ extension CoordinatorController {
         SavedSettings.overlayApproveFirst.save(overlaySettings.approveFirst, to: defaults)
         SavedSettings.overlayFilterOn.save(overlaySettings.filterOn, to: defaults)
         SavedSettings.overlayFilterWords.save(overlaySettings.ownerWords, to: defaults)
-        program?.setOverlays(RecordModeRules.overlays(overlaySettings, recordMode: phase.isRecordMode))
+        applyProgramConfiguration()   // R62.3, R36.3
         // R21.6: only a change of what shows is a timeline event; the moderation switches are not.
         if old.timelineFields != overlaySettings.timelineFields {
             recorder?.noteLayerEvent("overlays", overlaySettings.timelineFields.mapValues { LayerValue.string($0) })

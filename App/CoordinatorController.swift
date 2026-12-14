@@ -397,6 +397,7 @@ final class CoordinatorController: ObservableObject {
         if isRecording != phase.isRecording { isRecording = phase.isRecording }
         // The preview drops to its meeting rate while the meeting encodes.
         preview.meetingLive = phase.isInMeeting
+        applyProgramConfiguration()   // R62.3: the phase is an input (record mode, the take, sample chat)
     }
 
     /// The cameras the scene should hold for these settings: the director's
@@ -1712,6 +1713,7 @@ final class CoordinatorController: ObservableObject {
             Self.shared = self
             installStopVideoHooks()
             observeDisplays()
+            startProgramConfigurationPipeline()
         }
         look = CameraLook.load(from: defaults)
         micDeviceUID = SavedSettings.micDeviceUID.load(from: defaults)
@@ -2109,6 +2111,13 @@ final class CoordinatorController: ObservableObject {
     // Studio recording: the program and what the director panel sets (CoordinatorController+Director.swift).
     /// The picture the recording takes, and only the recording (R29.4). Made with the stage.
     var program: ProgramCompositor?
+    /// R62.3: who is in the room (from the roster tick), part of the program's one configuration; the pipeline that applies it.
+    var programPeople = ProgramPeople()
+    var programConfigObservers = Set<AnyCancellable>()
+    /// R62.2: what shows the program now, and Home's Recording preview feed (R62.1).
+    var programViewers: Set<ProgramViewer> = []
+    let programPreview = ProgramPreviewController()
+    var programPreviewWanted = false
     /// The live shot. My stage = today's recording passed through (R12.2).
     @Published var shot: Shot = .myStage
     /// R35: what is lined up in Next, Back's history, Auto and the notices; one meeting's, cleared with the program.

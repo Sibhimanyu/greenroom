@@ -185,7 +185,8 @@ struct HomeView: View {
             if held != pictureAspect { pictureAspect = held }
             if aspectKnown { coordinator.lastPictureAspect = held }
         }
-        .onChange(of: board) { _, _ in syncModeFeeds() }
+        .onChange(of: meetingBoard) { _, _ in syncModeFeeds() }
+        .onChange(of: shownMode) { _, _ in syncModeFeeds() }
         .onChange(of: liveFrameReady) { _, _ in syncModeFeeds() }
         .onChange(of: windowSeen) { _, _ in syncModeFeeds() }
         .onAppear {
@@ -315,9 +316,6 @@ struct HomeView: View {
         }
     }
 
-    /// R25.6: in a meeting, the real recent chat and reactions the recording is drawing.
-    private func liveOverlayFrame() -> OverlayFrame? { coordinator.program?.overlayPreviewFrame() }
-
     private var modeBinding: Binding<PreviewMode> {
         Binding(get: { shownMode }, set: { previewMode = $0; PreviewModeMemory.mode = $0; syncModeFeeds() })
     }
@@ -333,21 +331,25 @@ struct HomeView: View {
         PreviewModeRules.Inputs(
             camera: previewCamera, sharing: !coordinator.shareTarget.sharesNothing,
             screenReady: coordinator.shareTarget.kind == .whiteboard || screenAllowed,
-            startingShot: coordinator.startingShot, overlays: coordinator.overlaySettings,
-            arrangement: coordinator.cameraPicture.plan.arrangement, recordMode: mode == .record)
+            recordMode: mode == .record)
     }
 
     /// R36.3: Record mode previews the Recording only.
     private var shownMode: PreviewMode { PreviewModeRules.mode(recordMode: mode == .record, remembered: previewMode) }
 
-    private var board: PreviewBoard { PreviewModeRules.board(shownMode, modeInputs) }
+    /// The Meeting tab's board: what Zoom gets (R57.3). The Recording tab has none: it shows the program's own picture (R62.1).
+    private var meetingBoard: PreviewBoard { PreviewModeRules.meeting(modeInputs) }
 
-    /// Attach the plain camera and the screen only while the board in view draws them, and only while the card is live.
+    /// Attach the plain camera and the screen only while the Meeting tab draws them, and only while the card is live. Tell the
+    /// coordinator Home's preview is a viewer of the program (R62.2) while it is shown, and feeds from it on the Recording tab.
     private func syncModeFeeds() {
         modeFeeds.onCameraSource = { [weak coordinator] c in coordinator?.previewCameraCompositor = c }
-        let b = board
-        let on = showLive && windowSeen && liveFrameReady && !b.isLiveStage
+        let b = meetingBoard
+        let meetingTab = shownMode == .meeting
+        let seen = showLive && windowSeen
+        let on = seen && liveFrameReady && meetingTab
         modeFeeds.sync(stage: on ? coordinator.stage : nil, needsCamera: b.needsCameraFeed, needsScreen: b.needsScreenFeed)
+        coordinator.setHomePreview(visible: seen, showsRecording: !meetingTab)
     }
 
     /// Under the picture, before Start only: is the microphone hearing me (R27).
@@ -381,27 +383,6 @@ struct HomeView: View {
             capturesScreen: coordinator.shareTarget.kind.capturesScreen,
             presenter: coordinator.stageLayout.cameraShape == .presenterLarge,
             content: coordinator.shapePreviewContent)
-    }
-
-    /// The shared screen, when the picture shows one (Whole screen or One app):
-    /// the layout's places only line up with a picture of the display.
-    private var sharedScreen: NSScreen? {
-        guard [.display, .app].contains(coordinator.shareTarget.kind)  else { return nil }
-        return DisplayResolver.screen(forUUID: coordinator.effectiveCaptureDisplayUUID)
-            ?? DisplayResolver.mainDisplayScreen()
-    }
-
-    /// The active layout's places on the shared screen, as fractions of it
-    /// (top-left origin), named as Show on screen names them.
-    private var layoutOutlines: [(id: Int, rect: CGRect, title: String)] {
-        guard let screen = sharedScreen, let template = coordinator.layoutLibrary.active else { return [] }
-        let s = screen.frame
-        let items = LayoutScreenPreview.items(for: template) {
-            LayoutPageContent.look($0, canMoveApps: AppWindowManager.hasAccessibilityPermission)
-        }
-        return items.enumerated().compactMap { index, item in
-            PreviewOutlineRules.fraction(of: item.frame, on: s).map { (index, $0, item.title) }
-        }
     }
 
     /// The row under the picture, from the layout in effect (the same resolver
@@ -475,55 +456,6 @@ struct HomeView: View {
         }
     }
 
-    /// Green outlines over the screen in the picture, where each window goes.
-    @ViewBuilder private var layoutOverlay: some View {
-        if liveFrameReady, let screen = sharedScreen {
-            let outlines = layoutOutlines
-            GeometryReader { geo in
-                // The picture (a 16:9 canvas) sits fitted in the card, and the
-                // screen sits fitted in the picture, with bars at its sides;
-                // Presenter puts the screen in a box at the right.
-                let crop = previewCrop
-                let cropped = crop.width < 0.999 || crop.height < 0.999
-                let frames = PreviewOutlineRules.frames(
-                    card: geo.size, canvasAspect: coordinator.shapePreviewAspect.map { $0.width / max($0.height, 1) },
-                    screen: screen.frame.size, presenter: coordinator.stageLayout.cameraShape == .presenterLarge)
-                // Cropped to the screen: the whole frame IS the screen.
-                let canvas = cropped ? PreviewFrameRules.canvasRect(frame: CGRect(origin: .zero, size: geo.size), crop: crop)
-                                     : frames.canvas
-                let shown = cropped ? CGRect(origin: .zero, size: geo.size) : frames.screen
-                ZStack {
-                ForEach(outlines, id: \.id) { outline in
-                    let box = PreviewOutlineRules.place(outline.rect, in: shown).insetBy(dx: 1.5, dy: 1.5)
-                    // Names at the top right: clear of LIVE PREVIEW and of you.
-                    ZStack(alignment: .topTrailing) {
-                        RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Brand.green.opacity(0.12))
-                        RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Brand.green, lineWidth: 1.5)
-                        if box.width > 50, box.height > 22 {
-                            Text(outline.title)
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .lineLimit(1)
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6).padding(.vertical, 3)
-                                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(.black.opacity(0.72)))
-                                .padding(4)
-                        }
-                    }
-                    .frame(width: max(box.width, 0), height: max(box.height, 0))
-                    .position(x: box.midX, y: box.midY)
-                }
-                }
-                // The outlines are on the screen, so they pass under you: the
-                // compositor's own camera alpha (your cutout, the bubble) is
-                // cut out of them, frame by frame.
-                .mask { CameraOpenMask(feed: coordinator.shapePreview, canvas: canvas) }
-            }
-            .allowsHitTesting(false)
-            .transition(.opacity)
-            .accessibilityHidden(true)
-        }
-    }
-
     private func pictureFace(size: CGSize) -> some View {
         ZStack {
             // Plain black fills the whole card in every state, so the picture
@@ -531,25 +463,21 @@ struct HomeView: View {
             // nothing else ever flashes between (owner, 2026-11-24).
             Color.black
             if liveFrameReady {
-                let board = board
-                if board.isLiveStage {
-                    // R25.3: My stage is the Stage picture, as before.
-                    CroppedLivePicture(feed: coordinator.shapePreview, crop: previewCrop)
-                    // R57.2: the first camera sends nothing (a phone that is open but silent): the calm card, never black.
-                    if coordinator.firstCameraSilent, previewCamera == .live {
-                        GeometryReader { geo in
-                            PreviewCardFace(title: NSFullUserName().split(separator: " ").first.map(String.init) ?? "You",
-                                            note: CameraPictureRules.previewCardNote(cameraName: coordinator.firstStageCameraName), size: geo.size)
+                if shownMode == .recording {
+                    // R62.1: the Recording tab shows ONLY the program's own picture; every setting (camera shape, chat style,
+                    // two cameras, the scene) is already in it. R62: the `overlay` slot is for whatever sits on the preview.
+                    ProgramPreviewView(feed: coordinator.programPreview.feed) {
+                        // R57.2: the first camera sends nothing (a phone that is open but silent): the calm card, never black.
+                        if coordinator.firstCameraSilent, previewCamera == .live {
+                            GeometryReader { geo in
+                                PreviewCardFace(title: NSFullUserName().split(separator: " ").first.map(String.init) ?? "You",
+                                                note: CameraPictureRules.previewCardNote(cameraName: coordinator.firstStageCameraName), size: geo.size)
+                            }
+                            .transition(.opacity)
                         }
-                        .transition(.opacity)
                     }
-                    if board.showsOutlines { layoutOverlay }
                 } else {
-                    PreviewBoardView(board: board, camera: modeFeeds.camera, screen: modeFeeds.screen,
-                                     overlaySource: OverlayPreviewSource.forMeeting(isLive), liveOverlay: liveOverlayFrame)
-                }
-                if board.isLiveStage, let marks = board.overlays {
-                    PreviewOverlayView(marks: marks, source: OverlayPreviewSource.forMeeting(isLive), live: liveOverlayFrame)
+                    PreviewBoardView(board: meetingBoard, camera: modeFeeds.camera, screen: modeFeeds.screen)
                 }
             } else if showLive, previewStalled {
                 HStack(spacing: 8) {
@@ -618,7 +546,7 @@ struct HomeView: View {
         .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: liveFrameReady)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(showLive ? "Live preview. \(PreviewModeRules.summary(shownMode, modeInputs))" : "Picture people will see: \(lookText)")
+        .accessibilityLabel(showLive ? "Live preview. \(PreviewModeRules.summary(shownMode, modeInputs, startingShot: coordinator.startingShot))" : "Picture people will see: \(lookText)")
     }
 
     /// What the card says in words, for VoiceOver and the tooltip.
@@ -707,6 +635,7 @@ struct HomeView: View {
         guard showLive else { return }
         showLive = false
         modeFeeds.stop()
+        coordinator.setHomePreview(visible: false, showsRecording: false)
         coordinator.stopShapePreview(for: .home(previewID))
     }
 
@@ -1748,24 +1677,6 @@ private struct DockFace: View {
         .padding(.bottom, 3)
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
-    }
-}
-
-/// White wherever the picture's cameras did not draw, fitted to the canvas:
-/// masks Home's layout outlines so they pass behind you. Its own view so it
-/// follows the preview feed frame by frame.
-private struct CameraOpenMask: View {
-    @ObservedObject var feed: ShapePreviewFeed
-    let canvas: CGRect
-
-    var body: some View {
-        if let open = feed.openMask {
-            Image(nsImage: open).resizable()
-                .frame(width: canvas.width, height: canvas.height)
-                .position(x: canvas.midX, y: canvas.midY)
-        } else {
-            Color.white
-        }
     }
 }
 

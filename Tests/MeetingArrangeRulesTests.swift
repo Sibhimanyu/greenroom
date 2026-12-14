@@ -1,0 +1,59 @@
+import XCTest
+
+// Spec: studio-recording R61.8
+final class MeetingArrangeRulesTests: XCTestCase {
+    private let lib = ShotLibrary()
+
+    private func scene(recordMode: Bool = false, scenesOn: Bool = true, live: Shot? = nil, id: String = "",
+                       start: StartingShot = .myStage, library: ShotLibrary? = nil) -> ShotDesign? {
+        MeetingArrangeRules.editedScene(recordMode: recordMode, scenesOn: scenesOn, liveShot: live, startingLookID: id,
+                                        startingShot: start, library: library ?? lib)
+    }
+
+    func testRecordModeEditsNoScene() { XCTAssertNil(scene(recordMode: true)) }
+
+    func testScenesOffEditsShareAndCamera() {
+        XCTAssertEqual(scene(scenesOn: false, live: .everyone)?.id, ShotBuiltIns.shareCameraID)
+    }
+
+    func testOnAirSceneWins() {
+        XCTAssertEqual(scene(live: .everyone, start: .myStage)?.id, ShotBuiltIns.everyoneID)
+        let custom = ShotDesign(id: "custom-a", name: "A", boxes: [ShotBox(role: .myCamera, rect: UnitRect(x: 0, y: 0, w: 1, h: 1))])
+        var l = lib; l.save(custom)
+        XCTAssertEqual(scene(live: .design(custom), library: l)?.id, "custom-a")
+    }
+
+    func testNoProgramUsesStartingScene() {
+        XCTAssertEqual(scene(live: nil, start: .everyone)?.id, ShotBuiltIns.everyoneID)
+        XCTAssertEqual(scene(live: nil)?.id, ShotBuiltIns.myStageID)
+    }
+
+    func testOverlayBoxesAreNotArranged() {
+        let d = ShotDesign(name: "X", boxes: [ShotBox(role: .share, rect: UnitRect(x: 0, y: 0, w: 1, h: 1)),
+                                              ShotBox(role: .chat, rect: UnitRect(x: 0, y: 0, w: 0.2, h: 0.2))])
+        XCTAssertEqual(MeetingArrangeRules.boxes(of: d).map(\.role), [.share])
+    }
+
+    func testEditSavesBuiltInAsCopyAndKeepsOthers() {
+        let r = UnitRect(x: 0.5, y: 0.5, w: 0.3, h: 0.3)
+        let out = MeetingArrangeRules.library(lib, afterMoving: "shareCamera-2", to: r, inSceneID: ShotBuiltIns.shareCameraID)
+        XCTAssertTrue(out.isEdited(ShotBuiltIns.shareCameraID))
+        XCTAssertEqual(out.design(ShotBuiltIns.shareCameraID)?.boxes[1].rect, r)
+        XCTAssertEqual(out.design(ShotBuiltIns.shareCameraID)?.boxes[0].rect, UnitRect(x: 0, y: 0, w: 1, h: 1))
+        XCTAssertFalse(out.isEdited(ShotBuiltIns.everyoneID))
+    }
+
+    func testEditIsClampedAndUnknownBoxIgnored() {
+        let out = MeetingArrangeRules.library(lib, afterMoving: "shareCamera-2", to: UnitRect(x: 0.9, y: 0.9, w: 0.5, h: 0.001),
+                                              inSceneID: ShotBuiltIns.shareCameraID)
+        let b = out.design(ShotBuiltIns.shareCameraID)!.boxes[1].rect
+        XCTAssertLessThanOrEqual(b.x + b.w, 1.0000001)
+        XCTAssertGreaterThanOrEqual(b.h, ShotBox.minimum)
+        XCTAssertEqual(MeetingArrangeRules.library(lib, afterMoving: "nope", to: b, inSceneID: ShotBuiltIns.shareCameraID), lib)
+    }
+
+    func testUnchangedRectChangesNothing() {
+        let same = UnitRect(x: 0, y: 0, w: 1, h: 1)
+        XCTAssertEqual(MeetingArrangeRules.library(lib, afterMoving: "myStage-1", to: same, inSceneID: ShotBuiltIns.myStageID), lib)
+    }
+}

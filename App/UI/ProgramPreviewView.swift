@@ -43,6 +43,7 @@ struct ProgramPicture<Overlay: View>: View {
         GeometryReader { geo in
             let rect = PreviewBoardView.boardRect(in: geo.size)
             ZStack(alignment: .topLeading) {
+                Group {
                 PreviewBoardView.ink
                 if let image {
                     Image(nsImage: image).resizable()
@@ -52,12 +53,14 @@ struct ProgramPicture<Overlay: View>: View {
                     // Not here yet: the plain plate, never a flash of black.
                     PreviewCardFace(title: nil, note: nil, size: geo.size)
                 }
+                }
+                // The picture is decoration; the overlay (the arranger's boxes and their actions) stays reachable (R61.5, R61.8).
+                .accessibilityHidden(true)
                 // Over the picture, in the picture's own box, so what sits on it lines up with what is recorded.
                 overlay
                     .frame(width: rect.width, height: rect.height)
                     .offset(x: rect.minX, y: rect.minY)
             }
         }
-        .accessibilityHidden(true)
     }
 }

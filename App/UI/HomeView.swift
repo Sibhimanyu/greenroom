@@ -349,6 +349,20 @@ struct HomeView: View {
         }
     }
 
+    /// R61.8: Meeting mode's arranger boxes: the picture boxes of the scene on air (or the starting scene), back to front.
+    private var meetingArrangeScene: ShotDesign? {
+        MeetingArrangeRules.editedScene(recordMode: recordMode, scenesOn: coordinator.studioOn,
+                                        liveShot: coordinator.program == nil ? nil : coordinator.shot,
+                                        startingLookID: coordinator.startingLookID, startingShot: coordinator.startingShot,
+                                        library: coordinator.shotLibrary)
+    }
+
+    private var meetingArrangeItems: [ArrangeItem] {
+        guard let scene = meetingArrangeScene else { return [] }
+        let boxes = MeetingArrangeRules.boxes(of: scene)
+        return boxes.map { ArrangeItem(id: $0.id, title: $0.role.title, rect: $0.rect, isOnTop: $0.id == boxes.last?.id) }
+    }
+
     /// The Meeting tab's board: what Zoom gets (R57.3). The Recording tab has none: it shows the program's own picture (R62.1).
     private var meetingBoard: PreviewBoard { PreviewModeRules.meeting(modeInputs) }
 
@@ -494,6 +508,13 @@ struct HomeView: View {
                             PreviewArranger(items: recordArrangeItems,
                                             onChange: { id, rect in RecordPiece(rawValue: id).map { coordinator.setRecordPiece($0, rect: rect) } },
                                             onCommit: { id, rect in RecordPiece(rawValue: id).map { coordinator.setRecordPiece($0, rect: rect) } })
+                        } else if let scene = meetingArrangeScene {
+                            // R61.8: Meeting mode edits the scene on air the same way; saved when the drag ends (the library's
+                            // change reaches the recording through the director, R65.2), the outline drawn live meanwhile.
+                            PreviewArranger(items: meetingArrangeItems, onChange: { _, _ in },
+                                            onCommit: { id, rect in
+                                                coordinator.replaceShotLibrary(MeetingArrangeRules.library(coordinator.shotLibrary, afterMoving: id, to: rect, inSceneID: scene.id))
+                                            })
                         }
                     }
                 } else {

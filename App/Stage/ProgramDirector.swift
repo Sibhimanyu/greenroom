@@ -219,7 +219,8 @@ struct ProgramDirector {
 
     /// R41.2, R60.8: Scenes off follows sharing by itself: Share + camera (that scene is Me when nobody shares).
     private func scenesOffShot() -> Shot {
-        if let built = ShotBuiltIns.design(ShotBuiltIns.shareCameraID) { return .design(built) }
+        // R61.8: the library's copy, so editing that scene on the preview reaches the recording.
+        if let built = state.library.design(ShotBuiltIns.shareCameraID) ?? ShotBuiltIns.design(ShotBuiltIns.shareCameraID) { return .design(built) }
         return .shareAndCamera(personID: nil, corner: DirectorRules.defaultCorner, widthFraction: DirectorRules.defaultWidthFraction)
     }
 

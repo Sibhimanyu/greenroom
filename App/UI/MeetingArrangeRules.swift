@@ -45,4 +45,12 @@ enum MeetingArrangeRules {
         next.save(edited)
         return next
     }
+
+    /// R61.10 (owner, 2026-12-14: a drag on the preview had quietly shrunk Me): under the Recording preview, a calm
+    /// "Reset <scene>" link while the scene being arranged is a built-in that was edited. Nil for an unedited built-in
+    /// and for the owner's own scenes (those are theirs to shape; Settings still resets them).
+    static func resetTitle(scene: ShotDesign?, library: ShotLibrary) -> String? {
+        guard let scene, library.isEdited(scene.id) else { return nil }
+        return "Reset \(scene.name)"
+    }
 }

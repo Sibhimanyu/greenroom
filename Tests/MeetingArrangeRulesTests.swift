@@ -56,4 +56,19 @@ final class MeetingArrangeRulesTests: XCTestCase {
         let same = UnitRect(x: 0, y: 0, w: 1, h: 1)
         XCTAssertEqual(MeetingArrangeRules.library(lib, afterMoving: "myStage-1", to: same, inSceneID: ShotBuiltIns.myStageID), lib)
     }
+
+    // Spec: studio-recording R61.10: a Reset link only for an edited built-in.
+    func testResetLinkOnlyForAnEditedBuiltIn() {
+        var lib = ShotLibrary()
+        let me = lib.design(ShotBuiltIns.myStageID)!
+        XCTAssertNil(MeetingArrangeRules.resetTitle(scene: me, library: lib))
+        var small = me
+        small.boxes[0].rect = UnitRect(x: 0.3, y: 0.2, w: 0.4, h: 0.6)
+        lib.save(small)
+        XCTAssertEqual(MeetingArrangeRules.resetTitle(scene: lib.design(ShotBuiltIns.myStageID), library: lib), "Reset \(me.name)")
+        XCTAssertNil(MeetingArrangeRules.resetTitle(scene: nil, library: lib))
+        let mine = ShotDesign(id: "custom-x", name: "Mine", boxes: [])
+        lib.save(mine)
+        XCTAssertNil(MeetingArrangeRules.resetTitle(scene: mine, library: lib))
+    }
 }

@@ -218,6 +218,7 @@ extension HomeView {
                     EmptyView()
                 }
                 Spacer(minLength: 0)
+                sceneResetLink
                 if footer.showsOutline {
                     Button {
                         LayoutPageContent.showOnScreen(template,
@@ -234,7 +235,19 @@ extension HomeView {
             }
             .frame(height: Self.footerHeight)
         } else {
-            Color.clear.frame(height: Self.footerHeight)
+            HStack { Spacer(minLength: 0); sceneResetLink }.frame(height: Self.footerHeight)
+        }
+    }
+
+    /// R61.10: "Reset Me" (or the scene's name) while the Recording preview arranges a built-in scene that was edited.
+    @ViewBuilder var sceneResetLink: some View {
+        if shownMode == .recording, let scene = meetingArrangeScene,
+           let title = MeetingArrangeRules.resetTitle(scene: scene, library: coordinator.shotLibrary) {
+            Button(title) {
+                coordinator.editShotLibrary(title) { _ = $0.reset(scene.id) }
+            }
+            .buttonStyle(.link).font(.system(size: 11))
+            .help("Put \(scene.name) back the way it came")
         }
     }
 

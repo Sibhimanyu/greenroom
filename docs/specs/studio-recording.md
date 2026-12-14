@@ -2044,3 +2044,5 @@ Before: built-in scenes went on air as named-case `Shot`s (`.myStage`, `.activeS
 - R83.2. The second camera's box then shows the Ink card named for the camera ("Sibhi's iPhone Camera", else "Camera 2") with the line "Not sending a picture" (`PictureKit.card(note:)`), in the Record preview and in the take. Meeting mode and Zoom's two-camera picture fall back to Camera 1 alone (R49.1), never black.
 - Status: built; tests `CameraPictureRulesTests`, `FrameBlacknessTests`, `SecondCameraTests`. Not tried live: a real iPhone Continuity Camera that is open but not sending.
 
+
+- R61.10. **Reset link** (owner, 2026-12-14): under the Recording preview, while the scene being arranged is a built-in that was edited (a drag on the preview can do that quietly), a calm "Reset <scene>" link puts it back (one undo step). Not shown for the owner's own scenes.

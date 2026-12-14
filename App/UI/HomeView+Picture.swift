@@ -87,7 +87,8 @@ extension HomeView {
         let rects = coordinator.recordArrangement.rects(for: combo)
         let order = coordinator.recordArrangement.drawOrder(combo)
         return order.compactMap { piece in
-            rects[piece].map { ArrangeItem(id: piece.rawValue, title: piece.title, rect: $0, isOnTop: piece == order.last) }
+            rects[piece].map { ArrangeItem(id: piece.rawValue, title: piece.title, rect: $0, isOnTop: piece == order.last,
+                        tile: PreviewBoxTargetRules.tile(piece: piece)) }
         }
     }
 
@@ -102,7 +103,14 @@ extension HomeView {
     var meetingArrangeItems: [ArrangeItem] {
         guard let scene = meetingArrangeScene else { return [] }
         let boxes = MeetingArrangeRules.boxes(of: scene)
-        return boxes.map { ArrangeItem(id: $0.id, title: $0.role.title, rect: $0.rect, isOnTop: $0.id == boxes.last?.id) }
+        return boxes.map { ArrangeItem(id: $0.id, title: $0.role.title, rect: $0.rect, isOnTop: $0.id == boxes.last?.id,
+                                    tile: PreviewBoxTargetRules.tile(role: $0.role)) }
+    }
+
+    /// R82: open one dock tile's own pop-out (the same one its button opens, anchored under it), closing any other.
+    func openTilePanel(_ tile: HomeDockRules.Tile) {
+        cameraOpen = tile == .camera; micOpen = tile == .microphone; shareOpen = tile == .share
+        layoutOpen = tile == .layout; recordOpen = tile == .record; moreOpen = tile == .more
     }
 
     /// The Meeting tab's board: what Zoom gets (R57.3). The Recording tab has none: it shows the program's own picture (R62.1).
@@ -253,7 +261,8 @@ extension HomeView {
                         if coordinator.sessionMode == .record {
                             PreviewArranger(items: recordArrangeItems,
                                             onChange: { id, rect in RecordPiece(rawValue: id).map { coordinator.setRecordPiece($0, rect: rect) } },
-                                            onCommit: { id, rect in RecordPiece(rawValue: id).map { coordinator.setRecordPiece($0, rect: rect) } })
+                                            onCommit: { id, rect in RecordPiece(rawValue: id).map { coordinator.setRecordPiece($0, rect: rect) } },
+                                            onOpen: { openTilePanel($0) })
                         } else if let scene = meetingArrangeScene {
                             // R61.8: Meeting mode edits the scene on air the same way; saved when the drag ends (the library's
                             // change reaches the recording through the director, R65.2), the outline drawn live meanwhile.
@@ -261,11 +270,13 @@ extension HomeView {
                                             onCommit: { id, rect in
                                                 coordinator.replaceShotLibrary(MeetingArrangeRules.library(coordinator.shotLibrary, afterMoving: id, to: rect, inSceneID: scene.id),
                                                                named: "Move in Meeting", undoManager: undoManager)
-                                            })
+                                            },
+                                            onOpen: { openTilePanel($0) })
                         }
                     }
                 } else {
-                    PreviewBoardView(board: meetingBoard, camera: modeFeeds.camera, screen: modeFeeds.screen)
+                    PreviewBoardView(board: meetingBoard, camera: modeFeeds.camera, screen: modeFeeds.screen,
+                                     onOpen: { openTilePanel($0) })
                 }
             } else if showLive, previewStalled {
                 HStack(spacing: 8) {

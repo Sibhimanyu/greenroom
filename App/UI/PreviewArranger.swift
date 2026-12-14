@@ -22,6 +22,8 @@ struct ArrangeItem: Identifiable, Equatable {
     var rect: UnitRect
     /// Kept for the caller's stacking (cameras over the screen); the arranger draws `items` in the order given.
     var isOnTop: Bool
+    /// R82: the dock tile whose pop-out changes this box (a double-click opens it); nil opens nothing.
+    var tile: HomeDockRules.Tile? = nil
 }
 
 struct PreviewArranger: View {
@@ -31,6 +33,8 @@ struct PreviewArranger: View {
     var onChange: (String, UnitRect) -> Void
     /// When the drag ends (save).
     var onCommit: (String, UnitRect) -> Void
+    /// R82: a double-click on a box, or its "Change" action, with the dock tile that box belongs to.
+    var onOpen: ((HomeDockRules.Tile) -> Void)?
 
     /// A state to draw without a pointer, for `scripts/render/preview-arranger.sh` (nil in the app).
     struct Staged {
@@ -43,8 +47,9 @@ struct PreviewArranger: View {
     }
 
     init(items: [ArrangeItem], staged: Staged? = nil,
-         onChange: @escaping (String, UnitRect) -> Void, onCommit: @escaping (String, UnitRect) -> Void) {
-        self.items = items; self.onChange = onChange; self.onCommit = onCommit
+         onChange: @escaping (String, UnitRect) -> Void, onCommit: @escaping (String, UnitRect) -> Void,
+         onOpen: ((HomeDockRules.Tile) -> Void)? = nil) {
+        self.items = items; self.onChange = onChange; self.onCommit = onCommit; self.onOpen = onOpen
         _hovered = State(initialValue: staged?.hovered)
         if let st = staged, let id = st.hovered, let r = st.rect, let item = items.first(where: { $0.id == id }) {
             _drag = State(initialValue: DragState(hit: st.handle.map { .resize(id, $0) } ?? .move(id), start: item.rect, rect: r,
@@ -74,6 +79,14 @@ struct PreviewArranger: View {
                     .contentShape(ArrangerHitShape(regions: PreviewArrangerRules.hitRegions(items: pairs(), size: size)))
                     .onContinuousHover { phase in hover(phase, size: size) }
                     .gesture(dragGesture(size: size))
+                    // R82: a double-click opens the box's own pop-out. Simultaneous with the drag, which never saves a click,
+                    // so a single click, a drag and a handle behave as before.
+                    .simultaneousGesture(SpatialTapGesture(count: 2).onEnded { value in
+                        guard let id = PreviewArrangerRules.hit(at: value.location, items: pairs(), size: size)?.id,
+                              let tile = items.first(where: { $0.id == id })?.tile else { return }
+                        onOpen?(tile)
+                    })
+                    .help(onOpen != nil && items.contains(where: { $0.tile != nil }) ? PreviewBoxTargetRules.help : "")
                 if let id = activeID, let item = items.first(where: { $0.id == id }) {
                     outline(item, size: size)
                     if let d = drag { guides(d, size: size) }
@@ -230,6 +243,11 @@ struct PreviewArranger: View {
                 .accessibilityAction(named: "Move right") { step(item, dx: 1, dy: 0) }
                 .accessibilityAction(named: "Move up") { step(item, dx: 0, dy: -1) }
                 .accessibilityAction(named: "Move down") { step(item, dx: 0, dy: 1) }
+                .accessibilityActions {
+                    if let tile = item.tile, let onOpen {
+                        Button(PreviewBoxTargetRules.actionName) { onOpen(tile) }
+                    }
+                }
         }
     }
 

@@ -630,97 +630,37 @@ final class CoordinatorController: ObservableObject {
     }
     static let zoomPrefersSignInKey = "zoomPrefersSignIn"
 
-    /// A secret counts once it is stored, even before the lazy load reads it,
-    /// so Home's readiness and Settings' line are right from launch.
-    private func secretPresent(_ value: String, key: String) -> Bool {
-        if secretsLoaded { return !value.isEmpty }
-        return !(SecretStore.get(key) ?? "").isEmpty
+    private var ownKeys: ZoomOwnKeys {
+        ZoomOwnKeys(sdkClientID: sdkClientID, sdkClientSecret: sdkClientSecret,
+                    s2sAccountID: s2sAccountID, s2sClientID: s2sClientID, s2sClientSecret: s2sClientSecret,
+                    secretsLoaded: secretsLoaded,
+                    storedSecretPresent: { !(SecretStore.get($0) ?? "").isEmpty })
     }
-    private var ownS2SComplete: Bool {
-        !s2sAccountID.isEmpty && !s2sClientID.isEmpty && secretPresent(s2sClientSecret, key: "zoomS2SClientSecret")
-    }
-    private var ownSDKKeysPresent: Bool {
-        !sdkClientID.isEmpty && secretPresent(sdkClientSecret, key: "zoomSDKClientSecret")
-    }
-    private var ownAppsComplete: Bool { ownSDKKeysPresent && ownS2SComplete }
+    private var ownS2SComplete: Bool { ownKeys.s2sComplete }
+    private var ownAppsComplete: Bool { ownKeys.complete }
 
-    var zoomRouteFacts: ZoomRouteFacts {
-        ZoomRouteFacts(signedIn: zoomUser.isSignedIn,
-                       accountName: zoomUser.profile?.name ?? "",
-                       accountEmail: zoomUser.profile?.email ?? "",
-                       endpointSet: !ZoomOAuth.sdkSignatureEndpoint.isEmpty,
-                       ownSDKComplete: ownSDKKeysPresent,
-                       ownS2SComplete: ownS2SComplete,
-                       sdkClientID: sdkClientID,
-                       prefersSignIn: zoomPrefersSignIn,
-                       signInComingSoon: ZoomSignInAvailability.isComingSoon)
-    }
-
+    /// Where the credentials come from and which route Start takes: App/Zoom/ZoomCredentials.swift.
+    /// The properties below forward to it; the typed keys and Settings' choice stay here.
+    lazy var zoomCredentials = ZoomCredentials(user: zoomUser, keys: { [unowned self] in ownKeys },
+                                               prefersSignIn: { [unowned self] in zoomPrefersSignIn })
+    var zoomRouteFacts: ZoomRouteFacts { zoomCredentials.routeFacts }
     /// The route Start will use right now.
-    var zoomRoute: ZoomRoute { ZoomRouteRules.route(zoomRouteFacts) }
+    var zoomRoute: ZoomRoute { zoomCredentials.route }
     /// What Settings -> Zoom shows for the chosen way (`ZoomRouteChoiceRules`).
-    var zoomRouteChoice: ZoomRouteChoice {
-        ZoomRouteChoiceRules.choice(ZoomRouteChoiceFacts(
-            route: zoomRouteFacts,
-            ownSDKStarted: !sdkClientID.isEmpty || secretPresent(sdkClientSecret, key: "zoomSDKClientSecret"),
-            ownS2SStarted: !s2sAccountID.isEmpty || !s2sClientID.isEmpty
-                || secretPresent(s2sClientSecret, key: "zoomS2SClientSecret"),
-            signingIn: zoomSigningIn))
-    }
-
-    /// REST follows the route. With no usable route the chosen way still
-    /// answers if its REST half works, so a half set-up account can be listed
-    /// and tested, but never the way that is not chosen.
-    var zoomRESTSource: ZoomCredentialRules.RESTSource {
-        let route = zoomRoute
-        if route.isUsable { return ZoomRouteRules.restSource(route) }
-        // While Sign in with Zoom is coming soon a saved sign-in choice never answers.
-        if zoomRouteFacts.choosesSignIn { return zoomUser.isSignedIn ? .signedIn : .none }
-        return ownS2SComplete ? .ownApps : .none
-    }
-
+    var zoomRouteChoice: ZoomRouteChoice { zoomCredentials.routeChoice }
+    var zoomRESTSource: ZoomCredentialRules.RESTSource { zoomCredentials.restSource }
     /// nil when neither a Zoom sign-in nor pasted S2S credentials exist.
-    var zoomAccess: ZoomRESTAccess? {
-        switch zoomRESTSource {
-        case .signedIn: return .signedIn(zoomUser)
-        case .ownApps: return .ownApps(accountID: s2sAccountID, clientID: s2sClientID, clientSecret: s2sClientSecret)
-        case .none: return nil
-        }
-    }
-
+    var zoomAccess: ZoomRESTAccess? { zoomCredentials.access }
     /// Can Greenroom create, list and host meetings right now?
-    var zoomHostingReady: Bool { zoomRESTSource != .none }
-
+    var zoomHostingReady: Bool { zoomCredentials.hostingReady }
     /// The SDK's JWT follows the same route as REST.
-    var zoomSDKAuthChoice: ZoomCredentialRules.SDKAuth { ZoomRouteRules.sdkAuth(zoomRoute) }
-
+    var zoomSDKAuthChoice: ZoomCredentialRules.SDKAuth { zoomCredentials.sdkAuthChoice }
     /// Can the Meeting SDK be authorised right now?
-    var zoomSDKReady: Bool { zoomSDKAuthChoice == .worker || zoomSDKAuthChoice == .ownKeys }
-
+    var zoomSDKReady: Bool { zoomCredentials.sdkReady }
     /// How the SDK gets its JWT, or the plain-words reason it can't.
-    func zoomSDKSigner() throws -> ZoomMeetingSDKClient.Signer {
-        switch zoomSDKAuthChoice {
-        case .ownKeys:
-            return .local(clientID: sdkClientID, clientSecret: sdkClientSecret)
-        case .worker:
-            let user = zoomUser
-            let identity = user.profile.map { $0.accountID + "/" + $0.id } ?? "signed-in"
-            return .fetched(identity: identity) {
-                try await user.sdkSignature(endpoint: ZoomOAuth.sdkSignatureEndpoint)
-            }
-        case .notFinished:
-            throw NSError(domain: "Greenroom", code: 25, userInfo: [NSLocalizedDescriptionKey: ZoomCredentialRules.notFinishedText])
-        case .missingKeys:
-            throw NSError(domain: "Greenroom", code: 21, userInfo: [
-                NSLocalizedDescriptionKey: zoomRouteMissingText
-            ])
-        }
-    }
-
+    func zoomSDKSigner() throws -> ZoomMeetingSDKClient.Signer { try zoomCredentials.sdkSigner() }
     /// Why Start can't run, in the route's words.
-    private var zoomRouteMissingText: String {
-        ZoomRouteWords.line(zoomRoute) + " Settings (\u{2318},) \u{2192} Zoom."
-    }
+    private var zoomRouteMissingText: String { zoomCredentials.missingText }
 
     /// Home's Zoom pill and the menu bar: where their Zoom problem opens
     /// (the setup guide for someone who used Sign in with Zoom while it is coming soon).
@@ -747,9 +687,9 @@ final class CoordinatorController: ObservableObject {
 
     /// Where the guide's flow stands, from the keys and the last check.
     var zoomGuideFacts: ZoomGuideFlowFacts {
-        ZoomGuideFlowRules.facts(sdkFields: [sdkClientID, secretPresent(sdkClientSecret, key: "zoomSDKClientSecret") ? "x" : ""],
+        ZoomGuideFlowRules.facts(sdkFields: [sdkClientID, ownKeys.sdkSecretPresent ? "x" : ""],
                                  s2sFields: [s2sAccountID, s2sClientID,
-                                             secretPresent(s2sClientSecret, key: "zoomS2SClientSecret") ? "x" : ""],
+                                             ownKeys.s2sSecretPresent ? "x" : ""],
                                  lines: zoomSetupChecker.lines, running: zoomSetupChecker.isRunning)
     }
     /// Settings' one button into the guide: "Set up…" or "Edit setup…", and where it lands.

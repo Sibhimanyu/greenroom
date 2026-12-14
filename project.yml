@@ -516,6 +516,7 @@ targets:
       - path: App/Zoom/ZoomRecordingSettingsRules.swift
       - path: App/Zoom/MeetingEditRules.swift
       - path: App/Zoom/MeetingsDirectory.swift
+      - path: App/Zoom/ZoomOwnKeys.swift
       - path: App/YouTube/YouTubeOAuth.swift
       - path: App/YouTube/YouTubeRouteRules.swift
       - path: App/YouTube/YouTubeAccountChoiceRules.swift

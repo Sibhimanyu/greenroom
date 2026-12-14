@@ -192,20 +192,7 @@ extension CoordinatorController: RecordCountdownHost {
 
 extension CoordinatorController: ExitAskHost {
 
-    func exitAskChanged(_ state: ExitAskState?) {
-        guard let state else {
-            exitAskStartedAt = nil
-            if exitAsk != nil { exitAsk = nil }
-            return
-        }
-        exitAskTitle = state.words.title
-        exitAskDetail = state.words.detail
-        exitAskKeep = state.words.keep
-        exitAskConfirm = state.words.confirm
-        exitAskTimeout = state.timeout
-        exitAskStartedAt = state.startedAt
-        exitAsk = state.ask
-    }
+    func exitAskChanged(_ state: ExitAskState?) { showExitAsk(state) }
 
     func exitAskNow() -> Date { Date() }
 

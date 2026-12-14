@@ -28,7 +28,8 @@ protocol RecordCountdownHost: AnyObject {
 
 @MainActor
 final class RecordCountdown {
-    private unowned let host: RecordCountdownHost
+    /// Weak: a host that is gone ends a countdown (cancelled) and every call is a quiet no-op.
+    private weak var host: RecordCountdownHost?
     private var token: UUID?
     /// The number on screen now; nil when none is.
     private(set) var shown: Int?
@@ -40,6 +41,7 @@ final class RecordCountdown {
     /// Counts down on screen, then returns true; false when it was cancelled (Esc, Cancel, the start shortcut again,
     /// or the session ending). Returns at once with true when the countdown is Off.
     func run(announceGo: Bool = true) async -> Bool {
+        guard let host else { return false }
         let seconds = host.countdownSeconds
         guard seconds > 0 else { return true }
         let mine = UUID()
@@ -48,6 +50,7 @@ final class RecordCountdown {
             guard token == mine else { return false }
             show(remaining)
             await host.waitOneSecond()
+            guard self.host != nil else { show(nil); return false }
         }
         let finished = token == mine
         if finished {
@@ -63,11 +66,11 @@ final class RecordCountdown {
         guard shown != nil else { return }
         token = nil
         show(nil)
-        host.log("Recording cancelled during the countdown.")
+        host?.log("Recording cancelled during the countdown.")
     }
 
     private func show(_ remaining: Int?) {
         shown = remaining
-        host.showCountdown(remaining)
+        host?.showCountdown(remaining)
     }
 }

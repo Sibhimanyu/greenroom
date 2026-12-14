@@ -92,4 +92,15 @@ final class RecordCountdownTests: XCTestCase {
         let secondFinished = await second?.value
         XCTAssertEqual(secondFinished, true)
     }
+
+    // Spec: session-phase follow-up (weak hosts)
+    func testAHostThatIsGoneEndsTheCountdownQuietly() async {
+        var host: FakeCountdownHost? = FakeCountdownHost()
+        let c = RecordCountdown(host: host!)
+        host = nil
+        let finished = await c.run()
+        XCTAssertFalse(finished)
+        c.cancel()
+        XCTAssertFalse(c.isRunning)
+    }
 }

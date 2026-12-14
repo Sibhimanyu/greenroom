@@ -164,7 +164,7 @@ final class CoordinatorController: ObservableObject {
         }
     }
 
-    @Published var statusLines: [String] = []
+    @Published private(set) var statusLines: [String] = []
 
     /// How far the start has got, in steps a teacher can name.
     ///
@@ -172,7 +172,7 @@ final class CoordinatorController: ObservableObject {
     /// prose in a log that is collapsed by default, in the main window, usually
     /// on a different display from the one being watched. This is the same
     /// information shaped so a panel can draw it.
-    @Published var startReadiness = ParticipantGridWindowController.Readiness() {
+    @Published private(set) var startReadiness = ParticipantGridWindowController.Readiness() {
         didSet { syncReadinessHUD() }
     }
 
@@ -228,29 +228,8 @@ final class CoordinatorController: ObservableObject {
         ReadinessHUDController.show(startReadiness, on: screen)
     }
 
-    /// The steps of a start, in the order they finish.
-    ///
-    /// Camera and meeting overlap in reality - the REST call and the SDK auth
-    /// run concurrently with the picture coming up - but they are reported in
-    /// sequence, because the meeting cannot COMPLETE before the picture is live and
-    /// that dependency is the one the teacher is actually waiting on.
-    enum StartStep: Int, CaseIterable {
-        case workspace, camera, creating, meeting, recording, tiling
-
-        var label: String {
-            switch self {
-            case .workspace: return "Workspace"
-            case .camera: return "Picture"
-            case .creating: return "Creating meeting"
-            case .meeting: return "Meeting"
-            case .recording: return "Recording"
-            case .tiling: return "Tiling windows"
-            }
-        }
-    }
-
     /// The island carries a Record start (no meeting panel exists for it).
-    var recordFlowHUD = false
+    private(set) var recordFlowHUD = false
 
     private func resetStartReadiness() {
         recordFlowHUD = false
@@ -370,7 +349,7 @@ final class CoordinatorController: ObservableObject {
         }
     }
     @Published private(set) var isStopping = false
-    private var startTask: Task<Void, Never>?
+    private(set) lazy var meetingStart = MeetingStart(host: self)
 
     /// The single source of truth for the eight session and take flags below
     /// (SessionPhase.swift). Events go in through `apply`; the flags are only
@@ -661,7 +640,7 @@ final class CoordinatorController: ObservableObject {
     /// How the SDK gets its JWT, or the plain-words reason it can't.
     func zoomSDKSigner() throws -> ZoomMeetingSDKClient.Signer { try zoomCredentials.sdkSigner() }
     /// Why Start can't run, in the route's words.
-    private var zoomRouteMissingText: String { zoomCredentials.missingText }
+    var zoomRouteMissingText: String { zoomCredentials.missingText }
 
     /// Home's Zoom pill and the menu bar: where their Zoom problem opens
     /// (the setup guide for someone who used Sign in with Zoom while it is coming soon).
@@ -760,7 +739,7 @@ final class CoordinatorController: ObservableObject {
         ZoomRefusalRules.decode(UserDefaults.standard.string(forKey: CoordinatorController.zoomRefusedAccountsKey))
     static let zoomRefusedAccountsKey = "zoomRefusedAccountIDs"
 
-    private func noteStartOutcome(route: ZoomRoute, crossAccountRefusal: Bool) {
+    func noteStartOutcome(route: ZoomRoute, crossAccountRefusal: Bool) {
         let next = ZoomRefusalRules.afterStart(zoomRefusedAccounts, accountID: zoomAccountID, route: route,
                                                crossAccountRefusal: crossAccountRefusal)
         guard next != zoomRefusedAccounts else { return }
@@ -1260,7 +1239,7 @@ final class CoordinatorController: ObservableObject {
     /// The layout this class runs, captured at Start. nil when the class
     /// arranges nothing (None) and outside a class. Read by every gate, never the
     /// live choice, so the card picked in Settings mid-class changes nothing.
-    @Published var sessionTemplate: LayoutTemplate?
+    @Published private(set) var sessionTemplate: LayoutTemplate?
 
     /// The Start layout cannot be changed from Home or the menu bar while a class
     /// is live: the class keeps the layout it started with (see sessionTemplate).
@@ -1275,7 +1254,7 @@ final class CoordinatorController: ObservableObject {
     /// The class is live and arranged, so another layout can be applied now.
     var liveSessionLayoutID: UUID? { phase.isInMeeting && sessionMode == .meeting ? sessionTemplate?.id : nil }
 
-    private lazy var layoutEngine = LayoutEngine(chat: zoomChatBridge, log: { [weak self] in self?.log($0) })
+    lazy var layoutEngine = LayoutEngine(chat: zoomChatBridge, log: { [weak self] in self?.log($0) })
 
     /// The running layout has an edit no Snap Back has placed yet. Only for the log.
     private var liveEditWaitingForSnap = false
@@ -2197,7 +2176,7 @@ final class CoordinatorController: ObservableObject {
     private(set) var guestJoin: GuestJoin?
     /// What this start does, whatever mode Home is in: a join by link is its own thing and never
     /// reads or changes the saved mode.
-    private var startMode: MeetingMode { guestJoin != nil ? .join : meetingMode }
+    var startMeetingMode: MeetingMode { guestJoin != nil ? .join : meetingMode }
 
     /// Join somebody else's meeting (R17.3): the Start sequence with a join in place of the host start.
     func joinMeeting(_ request: JoinRules.Request) {
@@ -2214,329 +2193,88 @@ final class CoordinatorController: ObservableObject {
         beginStart()
     }
 
-    /// The Start sequence for either: a host start (`start`) or a join by link (`joinMeeting`).
-    private func beginStart() {
-        // Full lifecycle guard, not just the transition: the UI disables
-        // the button mid-session, but the global hotkey has no disabled
-        // state - without the extra checks it could stack a second
-        // meeting onto a live session.
-        guard phase.canStart else { return }
-        if startMode == .record {
-            startRecordingFlow()
-            return
-        }
-        loadSecretsIfNeeded()
+    /// The Start sequence for either: a host start (`start`) or a join by link (`joinMeeting`). `MeetingStart` runs
+    /// it; `CoordinatorController+MeetingStart.swift` is the host it calls.
+    private func beginStart() { meetingStart.begin() }
 
-        // Greenroom's own Zoom client sends the picture, so it is needed for
-        // every meeting, created or joined.
-        if startMode != .record, !zoomSDKReady {
-            let why = zoomSDKAuthChoice == .notFinished
-                ? ZoomCredentialRules.notFinishedText
-                : zoomRouteMissingText
-            refuseStart("Can't start yet \u{2014} \(why)")
-            return
-        }
-        // The permission gap belongs to the sign-in; your own Zoom apps don't need it.
-        // Not for a join: that gap is about the REST scopes (hosting, lists); a join needs only the SDK.
-        if startMode != .record, guestJoin == nil, zoomRoute.usesGreenroomApp, zoomNeedsMorePermission {
-            refuseStart("\(zoomAttentionTitle). Settings (\u{2318},) \u{2192} Zoom \u{2192} Sign in again, then press Start.")
-            return
-        }
-        switch startMode {
-        case .record:
-            return
-        case .create:
-            guard zoomHostingReady else {
-                refuseStart("Can't create a meeting yet \u{2014} \(zoomRouteMissingText)")
-                return
-            }
-        case .join:
-            // A meeting joined by link carries its own number (studio-recording R17).
-            guard guestJoin != nil || !meetingNumberDigits.isEmpty else {
-                refuseStart("Choose a scheduled meeting first.")
-                return
-            }
-        }
+    /// A display event that settled while a Start was still running.
+    private var displayChangedDuringStart = false
 
-        apply(.meetingStartRequested)
-        // The route this start takes, named in the log and under any failure.
-        let route = zoomRoute
-        startRoute = route
-        log(ZoomRouteWords.logLine(route))
-        MeetingSurfaceOwner.coordinator = self
-        MeetingSurfaceOwner.send(.startBegan)
-        // This start's number: its task reports back with it, so a late end
-        // of an older, cancelled start cannot clear this one.
-        let startID = phase.startID
-        statusLines = []
-        // The layout this class runs: the card chosen in Settings right now, held for
-        // the whole class. None (nil) arranges nothing.
+    /// What `MeetingStart` asks of the Start's private state, as narrow steps (no raw setters).
+    // Session state the host adapters set, as intent-named steps (the state itself stays private to this file).
+
+    /// Record mode's Get ready: it holds the active layout the way Start does (meeting-setup R6.1), so Home's layout
+    /// tile and every `layoutChoiceLocked` read name it. It arranges nothing: Record places no windows, so
+    /// `sessionArranges` is false and every placing gate stays shut. The island carries the steps.
+    func enterRecordGetReady(stepLabels: [String]) {
         sessionTemplate = layoutLibrary.active
-        // R5.1: Start drops every for-this-meeting change; the saved camera state, camera piece and share
-        // are what the meeting starts with. Starting with a workspace never changes the share (layouts-builder R50).
+        sessionArranges = false
+        studioPreviewOn = true
+        lastStartWasRecordFlow = true
+        recordFlowHUD = true
+        statusLines = []
+        startReadiness = .init(steps: stepLabels.map { .init(label: $0, state: .pending) })
+    }
+    func setReadinessStep(_ index: Int, _ state: ParticipantGridWindowController.Readiness.State) {
+        guard startReadiness.steps.indices.contains(index) else { return }
+        startReadiness.steps[index].state = state
+    }
+    func setTakeBusyFlag(_ busy: Bool) { takeBusy = busy }
+    /// The session's folder, named now and created when the tape rolls.
+    func holdSessionFolder(_ folder: URL, startedAt: Date) {
+        sessionFolder = folder
+        sessionStartedAt = startedAt
+    }
+    /// The folder goes (an empty one is removed) and the session's clock stops.
+    func releaseSessionFolder() {
+        sessionStartedAt = nil
+        discardEmptySessionFolder()
+        sessionFolder = nil
+    }
+    /// A meeting start's layout: the card chosen in Settings right now, held for the whole meeting.
+    func holdMeetingLayout(_ template: LayoutTemplate?) {
+        statusLines = []
+        sessionTemplate = template
+        // R5.1: Start drops every for-this-meeting change.
         applySetupEvent(.start)
         // Leave my windows alone places the camera only: it arranges nothing, as None did.
-        sessionArranges = sessionTemplate?.movesWindows ?? false
-        if !sessionArranges { LayoutShareChoice.reset() }
-        speakerTileQuickHidden = sessionTemplate.map { layoutEngine.startsHidden($0) } ?? false
-        // The Meeting window opens at Start only where the layout places a Meeting
-        // piece; otherwise the Bar is the surface (MeetingSurface.wentLive).
-        meetingWindowWanted = MeetingSurface.windowWantedAtStart(layoutPlacesMeeting: layoutPlacesMeeting,
-                                                                 sharesNothing: shareTarget.sharesNothing)
-        MeetingViewWindows.reset()
-        MeetingViewWindows.layoutActive = sessionArranges
-        if let template = sessionTemplate, !layoutEngine.viewPieces(template).isEmpty {
-            let names = layoutEngine.viewPieces(template).compactMap { $0.piece.kind.view?.title }.joined(separator: ", ")
-            log("Workspace has view windows: \(names).")
-        }
-        let startedAt = Date()
-        sessionStartedAt = startedAt
-        // Named now, created later - see sessionFolder. Unique, so two
-        // starts inside one minute cannot land in each other's folder; the
-        // stamp only goes to the minute.
-        sessionFolder = SessionFolders.uniqueSessionFolder(
-            named: SessionFolders.sessionFolderName(className: className, started: startedAt),
-            in: SessionFolders.recordingsDirectory)
-
-        beginStartChoreography()
-        resetStartReadiness()
-        startPlacementFinished = false
-        // Before anything else, so the reference display has something on it
-        // from the first frame rather than after the meeting connects.
-        // (Only the reference-display panel opens this early: the meeting window
-        // needs a meeting, and a single-display class has the floating card.)
-        // No longer: the Meeting window waits for the meeting to be live (the island
-        // carries the start), so a failed start has no window to leave behind.
-        if StartChoreography.opensMeetingWindowWhileStarting(layoutFillsADisplay: sessionArranges && peopleViewWanted) {
-            startCustomUIGridFollow()
-        }
-
-        startTask = Task {
-            do {
-                // No island to wait for: the Control bar is already up (it is the
-                // surface while starting), so the work begins at once.
-                // Perceived speed: the main app doesn't depend on
-                // anything else - open it first so something visibly
-                // happens the instant Start is pressed.
-                let opensApps = sessionTemplate.map { template in
-                    layoutEngine.resolve(template).apps.contains { $0.piece.kind.app?.opensAtStart == true }
-                } ?? false
-                startOpenedApps = opensApps
-                mark(.workspace, opensApps ? .active : .skipped)
-                if opensApps, let template = sessionTemplate {
-                    layoutEngine.openApps(template, hidden: speakerTileQuickHidden)
-                    mark(.workspace, .done)
-                }
-
-                // Overlap everything that doesn't need the picture with the
-                // picture coming up: the REST meeting creation and the Zoom
-                // SDK auth are pure network/SDK time. The one true dependency
-                // in the whole start is "first frame ready before the
-                // meeting client starts", enforced by awaiting the
-                // pipeline before the meeting flows below.
-                mark(.camera, .active)
-                async let pipelineDone: Void = runPipeline()
-                async let preparedMeeting = prepareMeetingIfNeeded()
-                async let sdkPrefetched: Void = prefetchSDKAuth()
-
-                try await pipelineDone
-                mark(.camera, .done)
-                // Everything this session writes goes in the session's own
-                // folder - the recording, and the clip-buffer saves that
-                // become clips. Done here rather than only before the tape
-                // rolls, because a clip taken without recording is written
-                // too and would otherwise land in the recordings root.
-                pointOutputsAtSessionFolder()
-                // Armed as soon as the picture exists, so the shortcuts work
-                // from the first minute of the class rather than from whenever
-                // somebody remembers to press Record.
-                armClipBuffer()
-                await sdkPrefetched
-                // Checkpoints between the big phases let Stop abandon a
-                // start cleanly (its teardown otherwise races the
-                // meeting setup still running here). The steps themselves
-                // aren't cancellation-aware; between-steps is enough.
-                try Task.checkCancellation()
-
-                // Instant start: the REST create has been running beside the
-                // picture; wait for it under its own island step. A scheduled
-                // start marks Creating meeting and Meeting inside joinAllInOne.
-                // R8 (zoom-recording-settings): every kind of start (instant, scheduled, the
-                // personal room) gets Record to computer files on before the meeting begins.
-                // Not for a join: that setting is the owner's own account's, for meetings they host.
-                if guestJoin == nil { await ensureZoomLocalRecordingBeforeStart() }
-                try Task.checkCancellation()
-                if startMode == .create { mark(.creating, .active) }
-                switch startMode {
-                case .create:
-                    // The SDK IS the meeting client: one participant (you),
-                    // hosting directly, sending Greenroom's own picture, chat
-                    // sent as you.
-                    guard let meeting = try await preparedMeeting else {
-                        throw NSError(domain: "Greenroom", code: 30, userInfo: [
-                            NSLocalizedDescriptionKey: "Internal: the meeting wasn't prepared."
-                        ])
-                    }
-                    mark(.creating, .done)
-                    await ensureHostVideoBeforeStart(meetingNumber: meeting.number)
-                    try Task.checkCancellation()
-                    mark(.meeting, .active)
-                    try await hostAllInOne(meeting: meeting)
-                case .join:
-                    if let guest = guestJoin {
-                        try await joinByLink(guest)
-                    } else {
-                        try await joinAllInOne()
-                    }
-                case .record:
-                    break // routed to startRecordingFlow before any of this
-                }
-
-                try Task.checkCancellation()
-                // Done only on Zoom's word: InMeeting, and still in it. A meeting Zoom
-                // ended while the last steps ran is this start's failure, in words.
-                if case .failed(let reason) = StartChoreography.islandEnd(.live(inMeeting: zoomChatClient.isJoined)) {
-                    throw NSError(domain: "Greenroom", code: 31, userInfo: [NSLocalizedDescriptionKey: reason])
-                }
-                mark(.meeting, .done)
-                // A join says nothing about whether the owner's account can host (the Home warning).
-                if guestJoin == nil { noteStartOutcome(route: route, crossAccountRefusal: false) }
-                // The island has carried the start since the click; the floating bar
-                // first appears now, live. It is the surface unless the layout places a
-                // Meeting window piece (owner, 2026-11-26), whoever is already in the
-                // meeting; the Bar's Meeting button and \u{2303}\u{2325}\u{2318}H open the window on demand.
-                MeetingSurfaceOwner.send(MeetingSurface.wentLive(layoutPlacesMeeting: layoutPlacesMeeting,
-                                                                  sharesNothing: shareTarget.sharesNothing))
-                if !sessionArranges {
-                    ensureMeetingControls()
-                    // The follow loop still runs: it feeds the window once it is asked for.
-                    // Nothing shared: the window is the surface, so it stays wanted (R11.2).
-                    meetingWindowWanted = shareTarget.sharesNothing
-                    startCustomUIGridFollow()
-                }
-                // The bar is the surface of last resort, so a live meeting always has
-                // one built: Greenroom's own window in a layout can go to the
-                // bar too, and every way back must land somewhere.
-                startBarText = nil
-                // Every live meeting has its bar (R14): the controls exist even if
-                // nothing above made them.
-                ensureMeetingControls()
-                if let controls = meetingControls {
-                    MeetingControlBarController.install(coordinator: self, model: controls)
-                }
-                MeetingSurfaceOwner.syncWindowFacts()
-                bringSharedForwardOnABarStart()
-                bringInExtraCameras()
-
-                // Only now, with the meeting live: Cues never listens
-                // outside a class. Off by default; logs why when it cannot
-                // start rather than blocking anything here.
-                startCuesIfEnabled()
-
-                // The meeting flow above has returned, so the session is
-                // live - start the tape if the setting says so. Uses the
-                // same path as the Record button, so End Session's
-                // finish-the-file step still applies.
-                mark(.recording, autoRecordOnStart && !isRecording ? .active : .skipped)
-                if autoRecordOnStart && !isRecording {
-                    log("Starting the recording automatically (Settings \u{2192} Devices).")
-                    toggleRecording(withCountdown: false)
-                    // Done once a frame is in the file, not when Record was asked for.
-                    let asked = Date()
-                    proof: while true {
-                        switch StartChoreography.recordingStep(rolling: isRecording,
-                                                               firstFrameWritten: recorder?.elapsedMilliseconds != nil,
-                                                               waited: Date().timeIntervalSince(asked)) {
-                        case .done:
-                            mark(.recording, .done)
-                            break proof
-                        case .waiting:
-                            try await Task.sleep(nanoseconds: 100_000_000)
-                        case .failed(let words):
-                            // The meeting is live and stays live; the take is what failed.
-                            mark(.recording, .failed)
-                            log(words)
-                            ToastController.show(words, kind: .failure)
-                            break proof
-                        }
-                    }
-                }
-                // Done once this start's placement pass ran to its end (hostAllInOne / joinAllInOne).
-                if sessionArranges {
-                    switch StartChoreography.tilingStep(placementFinished: startPlacementFinished) {
-                    case .done: mark(.tiling, .done)
-                    case .failed(let words):
-                        mark(.tiling, .failed)
-                        log(words)
-                    case .waiting: break
-                    }
-                } else {
-                    mark(.tiling, .skipped)
-                }
-                // Clearing the steps is what makes Readiness.isLive true, which
-                // hands the panel back to its ordinary behaviour: the class side
-                // returns to "waiting for students" and the controls come up.
-                finishStartReadiness(liveConfirmed: zoomChatClient.isJoined)
-                // A display was plugged or pulled while this was starting:
-                // anything placed before that settled is placed against a screen
-                // arrangement that no longer exists. Everything placed after it
-                // read the live arrangement, so this is a no-op for those.
-                if displayChangedDuringStart {
-                    displayChangedDuringStart = false
-                    if DisplayChange.snapAfterStart(changedDuringStart: true, arranges: sessionArranges) {
-                        snapWindowsBack(userInitiated: false, trigger: .displaysConnectedOrDisconnected)
-                    }
-                }
-            } catch is CancellationError {
-                // Stop abandoned the start on purpose. It closes the panel
-                // itself, so there is nothing to report on a surface that is
-                // already going away.
-                log("Start cancelled.")
-                finishStartReadiness()
-            } catch {
-                guard !isStopping else {
-                    // End Session was pressed and the step surfaced it as some
-                    // other error (a cancelled request). Not a failure.
-                    log("Start cancelled.")
-                    finishStartReadiness()
-                    apply(.meetingStartTaskFinished(startID: startID))
-                    return
-                }
-                let crossAccount = (error as? ZoomMeetingSDKError)?.isCrossAccountRejection ?? false
-                let failure: (message: String, fix: StartFailureFix?)
-                if guestJoin != nil {
-                    // R17.5: one plain sentence, no route line, no hosting advice.
-                    failure = (JoinRules.refusal(error.localizedDescription, crossAccount: crossAccount), nil)
-                } else {
-                    noteStartOutcome(route: route, crossAccountRefusal: crossAccount)
-                    failure = ZoomRefusalRules.startFailure(error.localizedDescription, crossAccount: crossAccount, route: route)
-                }
-                let message = failure.message
-                log("Failed: \(message)")
-                // Left on screen rather than cleared. The panel is the surface
-                // the teacher has been watching for the last several seconds,
-                // so it is where the failure belongs, named against the step it
-                // happened on - with Try again and Close on it.
-                // The bar is not where the error lives (it goes away, Home comes
-                // back); the island is, as it always was.
-                failStartReadiness(message, fix: failure.fix)
-                Notifier.post(title: "Greenroom couldn\u{2019}t start", body: message)
-                // And the unwind: a failed start used to leave the cameras, the
-                // recorder and the half-started meeting running behind the card
-                // (the CPU in Vision and AAC after a hung Start). Same teardown as
-                // End Session, minus closing the failure card.
-                mainWindowStartFailed()
-                stop(failure: message)
-            }
-            apply(.meetingStartTaskFinished(startID: startID))
-        }
+        sessionArranges = template?.movesWindows ?? false
     }
-
-    /// A Start refused before any step ran (not signed in, a missing permission):
-    /// said on the island with Try again, not only in the collapsed log. The first
-    /// Start on a new Mac used to do nothing visible here.
-    private func refuseStart(_ reason: String) {
-        log(reason)
+    func releaseSessionLayout() { sessionTemplate = nil }
+    /// What the exit question shows (`ExitAsker`'s state), or nothing.
+    func showExitAsk(_ state: ExitAskState?) {
+        guard let state else {
+            exitAskStartedAt = nil
+            if exitAsk != nil { exitAsk = nil }
+            return
+        }
+        exitAskTitle = state.words.title
+        exitAskDetail = state.words.detail
+        exitAskKeep = state.words.keep
+        exitAskConfirm = state.words.confirm
+        exitAskTimeout = state.timeout
+        exitAskStartedAt = state.startedAt
+        exitAsk = state.ask
+    }
+    func rememberStartRoute(_ route: ZoomRoute) { startRoute = route }
+    func forgetGuestJoin() { guestJoin = nil }
+    func setMeetingWindowWanted(_ wanted: Bool) { meetingWindowWanted = wanted }
+    func setSpeakerTileQuickHidden(_ hidden: Bool) { speakerTileQuickHidden = hidden }
+    func dropMeetingControls() { meetingControls?.stop(); meetingControls = nil }
+    func stopFollowLoopTask() { customUIGridTask?.cancel(); customUIGridTask = nil }
+    /// The tape's file, finishing in the background after the meeting.
+    func holdSavingTask(_ task: Task<String?, Never>) { savingTask = task }
+    /// The saved take to present (and forget) once everything else is over.
+    func takeSavingTask() -> Task<String?, Never>? { defer { savingTask = nil }; return savingTask }
+    func takeDisplayChangeNote() -> Bool {
+        defer { displayChangedDuringStart = false }
+        return displayChangedDuringStart
+    }
+    var startPlacementWasFinished: Bool { startPlacementFinished }
+    func noteStartOpenedApps(_ opened: Bool) { startOpenedApps = opened }
+    func clearStartBarText() { startBarText = nil }
+    /// A Start refused before any step ran: the island says why, with Try again.
+    func showStartRefusal(_ reason: String) {
         recordFlowHUD = false
         lastStartWasRecordFlow = false
         startInBar = false
@@ -2544,130 +2282,22 @@ final class CoordinatorController: ObservableObject {
         reading.failure = reason
         startReadiness = reading
     }
-
-    /// A display event that settled while a Start was still running.
-    private var displayChangedDuringStart = false
-
-    /// Fully tears down: finishes the recording, lets go of the meeting's
-    /// video, and stops the cameras and the screen capture, so nothing carries
-    /// over into the next Start.
-    ///
-    /// `failure` is set only when a Start failed and is being unwound: the
-    /// teardown is the same, but the failure card (and the loop that draws it)
-    /// is left on screen for the person to read, with Try again and Close.
-    func stop(failure: String? = nil) {
-        switch SessionRunRules.stopRoute(alreadyStopping: isStopping, failed: failure != nil, recordMode: phase.isRecordMode) {
-        case .ignore: return
-        case .recordSession:
-            stopRecordingSession()
-            return
-        case .meeting: break
-        }
-        apply(.stopRequested)
-        // A start that never went live: the bar goes (fading) and Home comes back
-        // as it was. A failed start has already brought Home back itself.
-        let wasStarting = startBarText != nil
-        startBarText = nil
-        if wasStarting, failure == nil {
-            applyMainWindow(mainWindowVisibility.handle(.startFailed))
-        }
-        // Ending some other way (the menu, Zoom, a failure) answers the End question too.
-        disarmExit()
-        sessionStartedAt = nil
-        discardEmptySessionFolder()
-        sessionFolder = nil
-        // A start still in flight gets abandoned at its next checkpoint -
-        // without this, its meeting setup raced the teardown below.
-        startTask?.cancel()
-        cancelRecordingCountdown()
-        MeetingSurfaceOwner.reset()
-        // Whoever is waiting on the Zoom SDK is let go now, not when a
-        // watchdog fires: End during a stuck Start used to leave the Start
-        // button dead for the rest of the join timeout.
-        zoomChatClient.abandonPendingCallbacks()
-        // The microphone tap goes first: the class is over, so is listening.
-        stopCues()
-        cuesSurfaceReported = false
-        Task {
-            log("Stopping\u{2026}")
-            // Chat teardown first: close the window before leave() flips
-            // isJoined, so the meeting-ended observer sees it already
-            // closed and doesn't double-log.
-            MeetingControlBarController.close(fade: wasStarting)
-            meetingControls?.stop()
-            meetingControls = nil
-            PeoplePopOutController.close()
-            PoppedPanels.shared.closeForMeetingEnd()
-            if ChatWindowController.isOpen {
-                ChatWindowController.close()
-                log("Left the meeting chat.")
-            }
-            zoomChatBridge.reset()
-            // The apps are the teacher's, not the meeting's, so by default they
-            // stay open like Chrome would. An App piece can ask to close with the
-            // class (Close when class ends); its tabs survive for the next Start.
-            // Nothing arranged means nothing was opened, so nothing is closed.
-            if sessionArranges, let template = sessionTemplate {
-                await layoutEngine.closeApps(template)
-            }
-            // Custom UI: stop the SDK rendering into views that are about to
-            // go away, then drop our window. A failed start takes its window and
-            // loop down too (the island, not the window, carries the failure);
-            // only the island's failure stays.
-            let teardown = StartChoreography.teardown(failure.map { .failed($0) } ?? .cancelled)
-            if teardown.stopsFollowLoop {
-                customUIGridTask?.cancel()
-                customUIGridTask = nil
-            }
-            if !teardown.keepsIslandFailure {
-                finishStartReadiness()
-                ReadinessHUDController.close()
-            }
-            recorder?.disarmClipBuffer()
-            zoomChatClient.onParticipantCountChanged = nil
-            if teardown.closesMeetingWindow { ParticipantGridWindowController.close() }
-            RoomScreen.close()
-            MeetingViewWindows.reset()
-            meetingWindowWanted = true
-            zoomChatClient.releaseCustomUIVideo()
-            // A beat between cancelling the window-follow loops and the
-            // SDK tearing its meeting windows down: the crash logs' seven
-            // zVideoUIBridge dealloc SEGVs look like that teardown racing
-            // in-flight window manipulation.
-            try? await Task.sleep(nanoseconds: 300_000_000)
-            endMeetingForEveryone(askedSDKToEnd: zoomChatClient.leave())
-
-            // Stop the tape now, finish the file in the background. The
-            // recorder stops taking frames the moment stop() is called, so
-            // the cameras can go away at once; waiting for the writer here
-            // once held "Ending\u{2026}" up for a minute. Quit still waits for it.
-            if let task = sessionRun.finishAtMeetingEnd() { savingTask = task }
-            await tearDownStage()
-            log("Session ended \u{2014} the camera and screen capture are off.")
-            apply(.meetingTornDown)
-            // A failed start keeps its join for Try again; start() clears it for anything new.
-            if failure == nil { guestJoin = nil }
-            warmUpForStart()
-            sessionTemplate = nil
-            // A for-this-meeting change does not outlast it (`applySetupEvent(.meetingEnded)` in tearDownStage).
-            LayoutShareChoice.reset()
-            speakerTileQuickHidden = false
-            resumePreviewIfWanted()
-            // The session pushed Greenroom to the back (finalizeLayout) so
-            // the main app could take the stage - with the meeting over,
-            // bring it home to front for the next thing.
-            if !reconcileMainWindow() { showMainWindow() }
-            // Everything is over now - the meeting, the recording, the picture - so
-            // the upload question is the last thing, and nothing waits on it.
-            if let saving = savingTask {
-                savingTask = nil
-                Task { if let path = await saving.value { recordingFinished(path: path) } }
-            } else {
-                // A recording stopped earlier in the class: its card now.
-                presentFinishedSession()
-            }
+    /// The click: Home steps aside, the island takes the start's steps, a reference display's panel opens early.
+    func beginStartOnIsland() {
+        beginStartChoreography()
+        resetStartReadiness()
+        startPlacementFinished = false
+        // Before anything else, so the reference display has something on it from the first frame. (Only the
+        // reference-display panel opens this early: the Meeting window waits for the meeting to be live.)
+        if StartChoreography.opensMeetingWindowWhileStarting(layoutFillsADisplay: sessionArranges && peopleViewWanted) {
+            startCustomUIGridFollow()
         }
     }
+
+    /// Fully tears down: finishes the recording, lets go of the meeting's video, and stops the cameras and the screen
+    /// capture, so nothing carries over into the next Start. `failure` is set only when a Start failed and is being
+    /// unwound (the failure card stays for the person to read). `MeetingStart.stop`.
+    func stop(failure: String? = nil) { meetingStart.stop(failure: failure) }
 
     /// The meeting this session created, if it created one. Only a meeting
     /// Greenroom made is Greenroom's to end for everyone; one the teacher
@@ -2685,7 +2315,7 @@ final class CoordinatorController: ObservableObject {
     /// stale meetings - which does not depend on this connection still being
     /// host, or still being connected at all. Ending one that is already over
     /// is harmless; Zoom answers and nothing changes.
-    private func endMeetingForEveryone(askedSDKToEnd: Bool) {
+    func endMeetingForEveryone(askedSDKToEnd: Bool) {
         Self.sessionLog("End: asked the SDK to \(askedSDKToEnd ? "end the meeting for all" : "leave")")
         guard let number = meetingCreatedHere, let id = Int64(number) else { return }
         meetingCreatedHere = nil
@@ -2736,7 +2366,7 @@ final class CoordinatorController: ObservableObject {
     /// lands in the same folder, but only created on disk when the tape
     /// actually rolls - a session nobody recorded should not leave an empty
     /// folder behind every morning.
-    var sessionFolder: URL?
+    private(set) var sessionFolder: URL?
 
     @Published private(set) var isRecording = false
     /// The recording file is paused: it is not growing, and everything after
@@ -2799,7 +2429,7 @@ final class CoordinatorController: ObservableObject {
     /// clip buffer can write a clip before any recording exists. `stop()`
     /// removes the folder again if the session left nothing in it, so an
     /// unused session still costs nothing.
-    private func pointOutputsAtSessionFolder() {
+    func pointOutputsAtSessionFolder() {
         guard let folder = sessionFolder else { return }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         recorder?.clipBufferFolder = folder
@@ -2811,7 +2441,7 @@ final class CoordinatorController: ObservableObject {
 
     /// Arms the rolling buffer so the clip shortcuts work before anyone presses
     /// Record. Best-effort: a session that cannot buffer is still a session.
-    private func armClipBuffer() {
+    func armClipBuffer() {
         guard clipBufferEnabled, let recorder else { return }
         recorder.armClipBuffer(seconds: SessionFolders.clipBufferSeconds)
         let minutes = SessionFolders.clipBufferSeconds / 60
@@ -3384,11 +3014,11 @@ final class CoordinatorController: ObservableObject {
     /// picture needs.
     @Published private(set) var startingRecordOnly = false
     /// A take is starting or finishing, so the bar's Stop waits.
-    @Published var takeBusy = false
+    @Published private(set) var takeBusy = false
     /// A Record start wants the live picture, whether or not Settings does.
     /// Held apart from `shapePreviewOn` so closing Settings -> Layouts does not
     /// blank the Record view, and the other way round.
-    var studioPreviewOn: Bool {
+    private var studioPreviewOn: Bool {
         get { preview.studioWants }
         set { preview.studioWants = newValue }
     }
@@ -3429,7 +3059,7 @@ final class CoordinatorController: ObservableObject {
 
     /// Which start the failure card's Try again repeats.
     private(set) lazy var recordSession = RecordSession(host: self)
-    var lastStartWasRecordFlow = false
+    private(set) var lastStartWasRecordFlow = false
 
     /// Start Recording, from Home, the shortcut or the menu bar: one flow, no
     /// screen of its own. The steps and their order are `RecordStartFlow`'s.
@@ -3519,17 +3149,17 @@ final class CoordinatorController: ObservableObject {
     /// has no buttons). The question sits in a callout right above the
     /// button, not in the island: "I should be asked in the same place I'm
     /// supposed to press" (owner, same day).
-    @Published var exitAsk: ExitAsk?
+    @Published private(set) var exitAsk: ExitAsk?
     /// What the armed button's callout says, right above it.
-    @Published var exitAskTitle = ""
-    @Published var exitAskDetail = ""
+    @Published private(set) var exitAskTitle = ""
+    @Published private(set) var exitAskDetail = ""
     /// The armed buttons' words: cancel and confirm.
-    @Published var exitAskKeep = ""
-    @Published var exitAskConfirm = ""
+    @Published private(set) var exitAskKeep = ""
+    @Published private(set) var exitAskConfirm = ""
     /// When the armed End started waiting (drives the button's countdown fill),
     /// and the same wait's length. Nil when nothing is armed.
-    @Published var exitAskStartedAt: Date?
-    var exitAskTimeout: TimeInterval = IslandRules.confirmTimeout
+    @Published private(set) var exitAskStartedAt: Date?
+    private(set) var exitAskTimeout: TimeInterval = IslandRules.confirmTimeout
     /// The question's life: armed by a press, answered by the second, withdrawn by Esc, a click elsewhere or the timeout
     /// (`ExitAsker`). The published fields above are what it last said; `exitAskChanged` keeps them.
     private(set) lazy var exitAsker = ExitAsker(host: self)
@@ -3559,7 +3189,7 @@ final class CoordinatorController: ObservableObject {
     /// The picture half of End Session, and only that: the meeting's video
     /// let go, the clip buffer dropped, the cameras and the screen capture
     /// stopped. Also the Record-mode teardown.
-    private func tearDownStage() async {
+    func tearDownStage() async {
         cameraDirector.stop()
         zoomChatClient.useStageVideo(nil)
         recorder?.disarmClipBuffer()
@@ -3607,7 +3237,7 @@ final class CoordinatorController: ObservableObject {
     func startShapePreview(for viewer: PreviewViewer) { preview.start(for: viewer) }
     func stopShapePreview(for viewer: PreviewViewer) { preview.stop(for: viewer) }
     private func attachPreview() { preview.attach() }
-    private func resumePreviewIfWanted() { preview.sessionEnded() }
+    func resumePreviewIfWanted() { preview.sessionEnded() }
     func revivePreviewIfStalled(evenIfRunning: Bool = false) { preview.reviveIfStalled(evenIfRunning: evenIfRunning) }
     /// Shape-preview R10: restarts the preview when the chosen camera sends nothing. True when it did.
     @discardableResult func repairPreviewCameraIfStalled() -> Bool { preview.repairStalledCamera() }
@@ -3699,7 +3329,7 @@ final class CoordinatorController: ObservableObject {
     /// camera sending Greenroom's own picture, mic live, chat sent as
     /// them. Its meeting window is OURS, so it parks top-right natively
     /// with no Accessibility permission involved.
-    private func hostAllInOne(meeting: ZoomServerToServerClient.CreatedMeeting) async throws {
+    func hostAllInOne(meeting: ZoomServerToServerClient.CreatedMeeting) async throws {
         guard let zak = meeting.zak else {
             throw NSError(domain: "Greenroom", code: 20, userInfo: [
                 NSLocalizedDescriptionKey: "Zoom's create-meeting response had no host key (zak) - can't start the meeting."
@@ -3748,7 +3378,7 @@ final class CoordinatorController: ObservableObject {
     /// settings, no invite-link copy, no local-recording account setting, and no remembered
     /// "your account was refused" (that is about hosting). The owner's ZAK goes with the join
     /// when there is one (R17.5); without one it is tried as is and Zoom's answer is the message.
-    private func joinByLink(_ guest: GuestJoin) async throws {
+    func joinByLink(_ guest: GuestJoin) async throws {
         // Spec: studio-recording R17.3, R17.5
         let signer = try zoomSDKSigner()
         isConnectingChat = true
@@ -3791,7 +3421,7 @@ final class CoordinatorController: ObservableObject {
     /// Scheduled: starts one of the account's own scheduled meetings as host
     /// via the built-in client, camera/mic live, chat as yourself. Never joins
     /// as a guest (the name is kept from when this tab was "Join").
-    private func joinAllInOne() async throws {
+    func joinAllInOne() async throws {
         let signer = try zoomSDKSigner()
         isConnectingChat = true
         defer { isConnectingChat = false }
@@ -3915,7 +3545,7 @@ final class CoordinatorController: ObservableObject {
     /// instant the join callback fires, and a poll is idempotent - it converges
     /// whether or not any single event was missed. One second, because the
     /// roster carries live state - who is talking, whose hand is up.
-    private func startCustomUIGridFollow() {
+    func startCustomUIGridFollow() {
         // The panel's hooks go in every time: closing the meeting window clears
         // them (ParticipantGridWindowController.close), and the follow loop can
         // outlive it while a view window is open. A reopen with the loop still
@@ -4037,12 +3667,12 @@ final class CoordinatorController: ObservableObject {
     /// When the current session began.
     /// Readable so the notes bar can time a note taken before the tape rolls.
     /// Published for the control bar's clock.
-    @Published var sessionStartedAt: Date?
+    @Published private(set) var sessionStartedAt: Date?
     /// Whether THIS session arranges windows, captured once at Start. Every gate
     /// reads this, never the live setting, so flipping the switch mid-class
     /// cannot start (or half-stop) a layout. True until a session says
     /// otherwise, so nothing outside a session behaves differently.
-    @Published var sessionArranges = true
+    @Published private(set) var sessionArranges = true
 
     /// Whether the layout tools (Snap Windows Back, the speaker tile toggle)
     /// mean anything right now. Off only inside a session that arranged nothing.
@@ -4079,7 +3709,7 @@ final class CoordinatorController: ObservableObject {
         }
     }
 
-    private func ensureMeetingControls() {
+    func ensureMeetingControls() {
         if meetingControls == nil { meetingControls = MeetingControlsModel(coordinator: self) }
     }
 
@@ -4191,14 +3821,14 @@ final class CoordinatorController: ObservableObject {
 
     /// The active layout places a Meeting window piece (on a display that is
     /// connected). Leave my windows alone never does. Read at Start and at go-live.
-    private var layoutPlacesMeeting: Bool {
+    var layoutPlacesMeeting: Bool {
         guard sessionArranges, let template = sessionTemplate else { return false }
         return layoutEngine.placesMeeting(template)
     }
 
     /// A start on the Bar with nothing arranged: what is shared comes to the front
     /// (a layout hands focus over itself, in finalizeLayout).
-    private func bringSharedForwardOnABarStart() {
+    func bringSharedForwardOnABarStart() {
         guard !sessionArranges, MeetingSurfaceOwner.model.surface == .bar, zoomChatClient.didInit,
               MeetingControlBarController.isInstalled else { return }
         bringRecordedForward()
@@ -4292,7 +3922,7 @@ final class CoordinatorController: ObservableObject {
 
     /// Whether the follow loop should keep Greenroom's meeting window open. False
     /// when the layout shows the meeting only as views, or the window was closed.
-    private var meetingWindowWanted = true
+    private(set) var meetingWindowWanted = true
 
     /// The close button. A placed Meeting counts as hidden: the neighbour that
     /// joins it grows into the room (\u{2325}\u{2318}Z, or the pill, brings it back).
@@ -4402,7 +4032,7 @@ final class CoordinatorController: ObservableObject {
         if phase.isRecordMode {
             s.kind = .recordOnly
         } else {
-            s.kind = LiveExit.meetingKind(createdHere: startMode == .create, endsForAll: zoomChatClient.endsForAll,
+            s.kind = LiveExit.meetingKind(createdHere: startMeetingMode == .create, endsForAll: zoomChatClient.endsForAll,
                                           joinedByLink: guestJoin != nil)
         }
         s.isRecording = isRecording
@@ -4635,28 +4265,42 @@ final class CoordinatorController: ObservableObject {
     /// now. The meeting itself is not touched - the picture keeps flowing to
     /// Zoom through the same sender.
     private func displaysChanged(_ change: DisplayMonitor.Change) {
-        let now = DisplayMonitor.describe(change.after)
-        log(DisplayChange.logLine(removed: change.removed.count, added: change.added.count,
-                                  setChanged: change.displaySetChanged, now: now))
+        let moment = DisplayChange.Moment(hasStage: stage != nil, sceneInUse: sceneInUse, isRunning: isRunning,
+                                          stageLive: stageLive, joined: zoomChatClient.isJoined,
+                                          arranges: sessionArranges)
+        for reaction in DisplayChange.reactions(removed: change.removed.count, added: change.added.count,
+                                                setChanged: change.displaySetChanged,
+                                                now: DisplayMonitor.describe(change.after), moment: moment) {
+            carryOut(reaction, change)
+        }
+    }
 
-        stage?.displaysDidChange(connected: DisplayMonitor.connectedForCapture(),
-                                 main: LocalDeviceResolver.mainDisplayUUID,
-                                 displaySetChanged: change.displaySetChanged)
-        refreshCaptureDisplay()
-        // R45.7: only after the displays settle, and only a window on no screen.
-        DisplayMonitor.shared.scheduleRescue { [weak self] line in self?.log(line) }
-        syncReadinessHUD()
-
-        // R45: a display plugged in or pulled out places everything again, as
-        // before. The same displays with a new resolution, arrangement or Dock
-        // move nothing (stranded windows were rescued above); Snap Back does.
-        switch DisplayChange.followUp(isRunning: isRunning, stageLive: stageLive, joined: zoomChatClient.isJoined,
-                                      arranges: sessionArranges, setChanged: change.displaySetChanged) {
-        case .deferToStart: displayChangedDuringStart = true
-        case .nothing: break
-        case .snapBack(let trigger): snapWindowsBack(userInitiated: false, trigger: trigger)
-        case .leaveWindows:
-            log("Your windows stay where they are. \(ShortcutStore.phrase(.snapBack)) or Snap Windows Back places the workspace again.")
+    /// One reaction of `DisplayChange.reactions`; the order is the rules'.
+    private func carryOut(_ reaction: DisplayChange.Reaction, _ change: DisplayMonitor.Change) {
+        switch reaction {
+        case .log(let line):
+            log(line)
+        case .tellStage:
+            stage?.displaysDidChange(connected: DisplayMonitor.connectedForCapture(),
+                                     main: LocalDeviceResolver.mainDisplayUUID,
+                                     displaySetChanged: change.displaySetChanged)
+        case .refreshCapture:
+            refreshCaptureDisplay()
+        case .scheduleRescue:
+            // R45.7: only after the displays settle, and only a window on no screen.
+            DisplayMonitor.shared.scheduleRescue { [weak self] line in self?.log(line) }
+        case .syncReadinessCard:
+            syncReadinessHUD()
+        case .followUp(let followUp):
+            // R45: a display plugged in or pulled out places everything again, as before. The same displays with a
+            // new resolution, arrangement or Dock move nothing (stranded windows were rescued above); Snap Back does.
+            switch followUp {
+            case .deferToStart: displayChangedDuringStart = true
+            case .nothing: break
+            case .snapBack(let trigger): snapWindowsBack(userInitiated: false, trigger: trigger)
+            case .leaveWindows:
+                log("Your windows stay where they are. \(ShortcutStore.phrase(.snapBack)) or Snap Windows Back places the workspace again.")
+            }
         }
     }
 
@@ -4683,8 +4327,8 @@ final class CoordinatorController: ObservableObject {
     /// The create-mode meeting, made WHILE the picture comes up (see the async
     /// lets in start()). nil in join mode - the guard at the use site is
     /// unreachable by construction.
-    private func prepareMeetingIfNeeded() async throws -> ZoomServerToServerClient.CreatedMeeting? {
-        guard startMode == .create else { return nil }
+    func prepareMeetingIfNeeded() async throws -> ZoomServerToServerClient.CreatedMeeting? {
+        guard startMeetingMode == .create else { return nil }
         // Both are network calls to Zoom. The clean-up is a courtesy and is
         // dropped if slow; the creation is the step the whole start needs.
         // They run side by side: Zoom's one-live-meeting rule only bites when
@@ -4792,7 +4436,7 @@ final class CoordinatorController: ObservableObject {
     /// Errors are swallowed here on purpose: the meeting flows call
     /// ensureReady again (now a no-op on success), and THEIR failure
     /// path carries the real error to the log.
-    private func prefetchSDKAuth() async {
+    func prefetchSDKAuth() async {
         guard let signer = try? zoomSDKSigner() else { return }
         try? await zoomChatClient.ensureReady(signer: signer)
     }
@@ -4953,7 +4597,7 @@ final class CoordinatorController: ObservableObject {
         if let template = sessionTemplate { layoutEngine.activateLargestApp(template, after: .start) }
     }
 
-    private func runPipeline() async throws {
+    func runPipeline() async throws {
         try await buildScene()
         // Installed before the meeting opens: it applies at once if the SDK is
         // already signed in, and right after sign-in if it is not.

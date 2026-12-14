@@ -41,7 +41,8 @@ protocol SessionStageHost: AnyObject {
 @MainActor
 final class SessionStage<Host: SessionStageHost> {
 
-    private unowned let host: Host
+    /// Weak: a host that is gone makes `ensure` answer nil and `stop` forget the stage without telling anyone.
+    private weak var host: Host?
     private(set) var stage: Host.Stage?
     /// The cameras the stage holds right now, while a session runs. Nil means "the first camera only", which is what
     /// Start and the idle preview open.
@@ -53,7 +54,7 @@ final class SessionStage<Host: SessionStageHost> {
     /// The one stage, made on first ask. Nil only when the compositor could not be made.
     func ensure() -> Host.Stage? {
         if let stage { return stage }
-        guard let made = host.makeStage() else { return nil }
+        guard let host, let made = host.makeStage() else { return nil }
         stage = made
         host.makeProgram(for: made)
         host.pushWhiteboardPage(to: made)
@@ -63,14 +64,14 @@ final class SessionStage<Host: SessionStageHost> {
 
     /// Stops the picture and lets every camera and the screen capture go. Safe with no stage (the sidecars still go).
     func stop() {
-        host.releaseStageSidecars()
+        host?.releaseStageSidecars()
         guard let stage else { return }
-        host.releaseStageUsers()
-        host.stop(stage)
+        host?.releaseStageUsers()
+        host?.stop(stage)
         self.stage = nil
         cameraUIDs = nil
         lastReportedError = nil
-        host.resetStageState()
+        host?.resetStageState()
     }
 
     /// True the first time a message is seen (until the stage stops): plain words for what the compositor could not do

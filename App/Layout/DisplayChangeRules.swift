@@ -42,6 +42,49 @@ enum DisplayChange {
         return LayoutPlacementRules.isExplicit(trigger) ? .snapBack(trigger) : .leaveWindows
     }
 
+    // MARK: What a settled change sets going (R5)
+
+    /// One thing the coordinator does for a settled change, in the order it does them.
+    enum Reaction: Equatable {
+        /// Say what happened.
+        case log(String)
+        /// The compositor decides whether its screen capture stays (`DisplayPlan.decide`).
+        case tellStage
+        /// The compositor is handed its configuration again, so the capture follows the chosen display.
+        case refreshCapture
+        /// After the burst, bring in any window of ours on no listed screen (R45.7).
+        case scheduleRescue
+        /// The island or card is drawn on a display that may be gone.
+        case syncReadinessCard
+        /// What follows, once all that is looked after (R2).
+        case followUp(FollowUp)
+    }
+
+    /// What the session is doing when the displays settle. Recording, paused or not, is a take inside a live session
+    /// and changes nothing here: the picture keeps flowing and windows follow the same rules.
+    struct Moment: Equatable {
+        var hasStage: Bool
+        /// A meeting or a Record session has its picture up.
+        var sceneInUse: Bool
+        var isRunning: Bool
+        var stageLive: Bool
+        var joined: Bool
+        var arranges: Bool
+    }
+
+    /// Everything that follows a settled change, in order. The first four always run (a start or stop does not
+    /// postpone them); only the follow-up reads the session.
+    static func reactions(removed: Int, added: Int, setChanged: Bool, now: String, moment m: Moment) -> [Reaction] {
+        var out: [Reaction] = [.log(logLine(removed: removed, added: added, setChanged: setChanged, now: now))]
+        if m.hasStage { out.append(.tellStage) }
+        if m.sceneInUse, m.hasStage { out.append(.refreshCapture) }
+        out.append(.scheduleRescue)
+        out.append(.syncReadinessCard)
+        out.append(.followUp(followUp(isRunning: m.isRunning, stageLive: m.stageLive, joined: m.joined,
+                                      arranges: m.arranges, setChanged: setChanged)))
+        return out
+    }
+
     /// At the end of a start (R3). Whatever the change was, it re-tiles as for a plug or unplug.
     static func snapAfterStart(changedDuringStart: Bool, arranges: Bool) -> Bool {
         changedDuringStart && arranges

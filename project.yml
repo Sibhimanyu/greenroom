@@ -436,6 +436,7 @@ targets:
       - path: App/Zoom/ZoomMeetingLinkParser.swift
       - path: App/MainWindowVisibility.swift
       - path: App/StartChoreography.swift
+      - path: App/MeetingStartRules.swift
       - path: App/Zoom/MeetingEndWords.swift
       - path: App/RecordStartFlow.swift
       - path: App/SessionPhase.swift
@@ -445,6 +446,7 @@ targets:
       - path: App/Recording/RecordCountdown.swift
       - path: App/Recording/ExitAsker.swift
       - path: App/Recording/RecordSession.swift
+      - path: App/Recording/MeetingStart.swift
       - path: App/Recording/RecorderError.swift
       - path: App/Meeting/MeetingSurface.swift
       - path: App/UI/MeetingToolbarLayout.swift

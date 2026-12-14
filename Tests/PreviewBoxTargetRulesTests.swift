@@ -45,4 +45,13 @@ final class PreviewBoxTargetRulesTests: XCTestCase {
         let alone = PreviewModeRules.meeting(.init(camera: .videoOff, sharing: false, screenReady: true))
         XCTAssertEqual(alone.tiles.compactMap { R.tile(boardRole: $0.role) }, [.camera])
     }
+
+    // Spec: studio-recording R82.4: the box's picture decides: your camera in a "Sharer's camera" box opens Camera.
+    func testWhatTheBoxShowsDecidesFirst() {
+        XCTAssertEqual(PreviewBoxTargetRules.tile(role: .sharer, source: .ownerCamera), .camera)
+        XCTAssertEqual(PreviewBoxTargetRules.tile(role: .activeSpeaker, source: .camera1), .camera)
+        XCTAssertEqual(PreviewBoxTargetRules.tile(role: .share, source: .ownerScreen), .share)
+        XCTAssertNil(PreviewBoxTargetRules.tile(role: .sharer, source: .person(7)), "someone else's camera: no tile")
+        XCTAssertEqual(PreviewBoxTargetRules.tile(role: .share, source: nil), .share)
+    }
 }

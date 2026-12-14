@@ -115,7 +115,7 @@ extension HomeView {
         guard let scene = meetingArrangeScene else { return [] }
         let outlines = arrangeOutlines(for: scene)
         return outlines.map { ArrangeItem(id: $0.id, title: $0.role.title, rect: $0.rect, isOnTop: $0.id == outlines.last?.id,
-                                       tile: PreviewBoxTargetRules.tile(role: $0.role)) }
+                                       tile: PreviewBoxTargetRules.tile(role: $0.role, source: $0.source)) }
     }
 
     /// R82: open one dock tile's own pop-out (the same one its button opens, anchored under it), closing any other.

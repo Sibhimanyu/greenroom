@@ -21,6 +21,9 @@ enum ShotOutlineRules {
         var id: String
         var role: ShotRole
         var rect: UnitRect
+        /// What the program draws in it now (nil before a program is up): says whose picture it is, so a "Sharer's camera"
+        /// box that shows your own camera opens your Camera tile (R82.4).
+        var source: ProgramSource? = nil
     }
 
     // MARK: What the drawing and the outlines both ask
@@ -73,7 +76,7 @@ enum ShotOutlineRules {
                     rect = CGRect(x: all.minX, y: program.height - all.maxY, width: all.width, height: all.height)
                 }
             }
-            out.append(Outline(id: box.id, role: box.role, rect: unit(rect)))
+            out.append(Outline(id: box.id, role: box.role, rect: unit(rect), source: box.sources.first))
         }
         return out
     }

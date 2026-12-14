@@ -21,6 +21,16 @@ enum PreviewBoxTargetRules {
     /// A scene box (the arranged boxes in Meeting mode, R61.8). Your own cameras open Camera, your own screen (the share, or
     /// Me with its screen) opens Screen. Other people's pictures have no tile here, and chat and reactions are drawn by the
     /// program, not changed from a dock tile, so they open nothing.
+    /// R82.4 (owner, 2026-12-14: double-clicking "Sharer's camera" showing their own camera did nothing): what the box
+    /// SHOWS decides first — your camera opens Camera, your screen opens Screen, whatever the role is called; then the role.
+    static func tile(role: ShotRole, source: ProgramSource?) -> Tile? {
+        switch source {
+        case .ownerCamera, .camera1, .camera2: return .camera
+        case .ownerScreen: return .share
+        default: return tile(role: role)
+        }
+    }
+
     static func tile(role: ShotRole) -> Tile? {
         switch role {
         case .myCamera, .mainCamera, .secondCamera: return .camera

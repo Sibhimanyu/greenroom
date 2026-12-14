@@ -62,6 +62,8 @@ struct MeetingBarSnapshot: Equatable {
     var recordingSeconds: TimeInterval = 0
     var drawing = false
     var canDraw = true
+    /// R92: Draw is on the bar only when it can apply (or the tools are open, to close them).
+    var showsDraw: Bool { ShareStopRules.showsDraw(canDraw: canDraw, drawing: drawing) }
     var chatOpen = false
     /// The notes bar is open (the Notes icon is lit).
     var notesOpen = false
@@ -294,16 +296,18 @@ enum MeetingBarLayout {
     /// Notes, Views (only beside the Meeting button, which is what makes views
     /// exist), Collapse: three icons where the \u{22EF} menu was. The Views slot
     /// follows `videoButtons`, so the panel's width has one switch, not two.
-    static func cells(videoButtons: Bool) -> [CGFloat] {
+    /// `showsDraw` false (nothing shared, R92) takes Draw's cell out, so the capsule and the panel are one cell narrower.
+    static func cells(videoButtons: Bool, showsDraw: Bool = true) -> [CGFloat] {
         var out: [CGFloat] = [grip, icon]
         if videoButtons { out += [meeting, icon] }
-        out += [divider, icon, camera, divider, recCell, divider, present, draw, icon, divider,
-                icon, people, divider, end]
+        out += [divider, icon, camera, divider, recCell, divider, present]
+        if showsDraw { out.append(draw) }
+        out += [icon, divider, icon, people, divider, end]
         return out
     }
 
-    static func width(videoButtons: Bool) -> CGFloat {
-        let cells = cells(videoButtons: videoButtons)
+    static func width(videoButtons: Bool, showsDraw: Bool = true) -> CGFloat {
+        let cells = cells(videoButtons: videoButtons, showsDraw: showsDraw)
         return leadingPad + trailingPad + cells.reduce(0, +) + spacing * CGFloat(cells.count - 1)
     }
 
@@ -313,8 +317,13 @@ enum MeetingBarLayout {
     static let recordOnlyPill: CGFloat = 116
     static let notes: CGFloat = 74
     static let recordOnlyStop: CGFloat = 56
-    static var recordOnlyWidth: CGFloat {
-        let cells: [CGFloat] = [recordOnlyPill, pause, divider, present, draw, notes, divider, recordOnlyStop]
+    static var recordOnlyWidth: CGFloat { recordOnlyWidth(showsDraw: true) }
+
+    /// R92: one cell narrower without Draw. Armed (the stop question) keeps the full width, which the strip needs.
+    static func recordOnlyWidth(showsDraw: Bool, armed: Bool = false) -> CGFloat {
+        var cells: [CGFloat] = [recordOnlyPill, pause, divider, present]
+        if showsDraw || armed { cells.append(draw) }
+        cells += [notes, divider, recordOnlyStop]
         return 8 + 8 + cells.reduce(0, +) + spacing * CGFloat(cells.count - 1)
     }
 }

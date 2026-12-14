@@ -42,6 +42,52 @@ final class MeetingToolbarLayoutTests: XCTestCase {
         XCTAssertTrue(f.showsClock)
     }
 
+    // Spec: studio-recording R92.1
+    func testDrawIsAbsentNotGreyedWhenThereIsNothingShared() {
+        let without = L.specs(showsSecurity: true, showsDraw: false)
+        XCTAssertFalse(without.contains { $0.id == .draw })
+        XCTAssertEqual(without.map(\.id), [.mute, .video, .security, .people, .chat, .react, .share, .notes, .record, .shots])
+        let f = L.fit(specs: without, width: 1600)
+        XCTAssertFalse(f.visible.contains(.draw))
+        XCTAssertFalse(f.overflow.contains(.draw), "an absent Draw is not listed in More either")
+        XCTAssertEqual(L.specs(showsSecurity: true, showsDraw: true), L.specs(showsSecurity: true))
+    }
+
+    // Spec: studio-recording R92.1
+    func testNoDrawNeverOverflowsAndNeverListsDrawAtAnyWidth() {
+        for host in [true, false] {
+            let all = L.specs(showsSecurity: host, showsDraw: false)
+            for width in stride(from: CGFloat(760), through: 1600, by: 4) {
+                for end in [L.end, L.endArmed] {
+                    let f = L.fit(specs: all, width: width, endWidth: end)
+                    XCTAssertFalse((f.visible + f.overflow).contains(.draw))
+                    XCTAssertEqual(Set(f.visible + f.overflow), Set(all.map(\.id)))
+                    let kept = all.filter { f.visible.contains($0.id) }
+                    XCTAssertLessThanOrEqual(L.required(items: kept, showsClock: f.showsClock, endWidth: end), width)
+                }
+            }
+        }
+    }
+
+    // Spec: studio-recording R92.1
+    func testWithoutDrawTheRowIsOneCellNarrower() {
+        let with = L.required(items: L.specs(showsSecurity: true, showsDraw: true), showsClock: true)
+        let without = L.required(items: L.specs(showsSecurity: true, showsDraw: false), showsClock: true)
+        XCTAssertEqual(with - without, L.cell + L.gap)
+    }
+
+    // Spec: studio-recording R92.2
+    func testDrawShowsWhileDrawingSoItCanBeClosed() {
+        XCTAssertTrue(ShareStopRules.showsDraw(canDraw: true, drawing: false))
+        XCTAssertTrue(ShareStopRules.showsDraw(canDraw: false, drawing: true))
+        XCTAssertFalse(ShareStopRules.showsDraw(canDraw: false, drawing: false))
+        var snap = MeetingBarSnapshot()
+        snap.canDraw = false
+        XCTAssertFalse(snap.showsDraw)
+        snap.drawing = true
+        XCTAssertTrue(snap.showsDraw)
+    }
+
     func testSpacingIsOneGapInAGroupAndAWiderOneBetweenGroups() {
         XCTAssertGreaterThan(L.divider + 2 * L.gap, 4 * L.gap)
         // Adding a control to a group costs its width plus one gap, nothing more.

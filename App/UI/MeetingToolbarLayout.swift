@@ -68,7 +68,8 @@ enum MeetingToolbarLayout {
 
     /// The items in toolbar order. `security` appears for a host or co-host.
     /// While recording, Record is two cells wide: Stop (with the timer) and Pause.
-    static func specs(showsSecurity: Bool, recording: Bool = false) -> [ToolbarItemSpec] {
+    /// `showsDraw` false (nothing shared, R92) leaves Draw out of the list, so it is neither on the bar nor in More.
+    static func specs(showsSecurity: Bool, recording: Bool = false, showsDraw: Bool = true) -> [ToolbarItemSpec] {
         var out: [ToolbarItemSpec] = [
             .init(id: .mute, group: 0, width: cell + caret, keep: 11),
             .init(id: .video, group: 0, width: cameraCell + caret, keep: 10),
@@ -79,7 +80,9 @@ enum MeetingToolbarLayout {
             .init(id: .chat, group: 1, width: cell, keep: 7),
             .init(id: .react, group: 1, width: cell, keep: 3),
             .init(id: .share, group: 2, width: cell + caret, keep: 9),
-            .init(id: .draw, group: 2, width: cell, keep: 4),
+        ]
+        if showsDraw { out.append(.init(id: .draw, group: 2, width: cell, keep: 4)) }
+        out += [
             .init(id: .notes, group: 2, width: cell, keep: 1),
             .init(id: .record, group: 3, width: recording ? cell * 2 + gap : cell, keep: 2),
             // The recording panel's button: first to go into More, so it never costs another control its place.

@@ -12,6 +12,11 @@
 //  as branding, or Zoom's icon artwork. Every glyph is an SF Symbol that reads
 //  the same. Layout, colours, spacing and behaviour follow Zoom's dark window.
 //
+//  AMENDED (owner, 2026-12-14, DESIGN.md): the window is NOT an opaque #1A1A1A slab. Its background is the
+//  frost (WindowFrost) while only the teacher sees it, and #1A1A1A only as the solid sheet while the class
+//  does. Nothing inside it paints that grey: the side panels (Chat, Participants, Studio, Notes) draw on the
+//  window's backdrop (MeetingSidePanelSurface, SidePanelSurfaceRules) with `raised`/`hover` white-on-clear fills.
+//
 //  Zoom's meeting window is dark whatever the system appearance, so the window
 //  is forced to dark aqua and these are fixed values, not adaptive ones. The
 //  app accent (`Brand.green`) is untouched elsewhere; the greens below are for
@@ -35,11 +40,13 @@ enum MeetingTheme {
 
     // MARK: Surfaces
 
-    /// The window, the top bar and the toolbar.
+    /// The solid sheet behind the window while the class can see it (WindowFrost `solid:`), and a popover's
+    /// own fill. Never a panel's background: while only you see the window it is frosted and clear.
     static let windowNS = ns(0x1A1A1A)
     /// A video tile behind its picture, and an avatar-less tile.
     static let tileNS = ns(0x232323)
-    /// Raised surfaces: a hovered control, a search field, an input.
+    /// Raised surfaces: a hovered control, a search field, an input. White at low opacity, so it reads on
+    /// the frost and on the solid sheet alike.
     static let raisedNS = ns(0xFFFFFF, alpha: 0.10)
     static let hoverNS = ns(0xFFFFFF, alpha: 0.09)
     static let hairlineNS = ns(0xFFFFFF, alpha: 0.10)

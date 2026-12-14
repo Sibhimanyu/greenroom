@@ -2,7 +2,7 @@
 //  MeetingPeopleView.swift
 //  Greenroom
 //
-//  The Participants panel, in Zoom's dark style (MeetingTheme records why): a
+//  The Participants panel, on the shared side-panel surface (MeetingSidePanelSurface): a
 //  search field, the waiting room on top (Admit, Deny, Admit all), then raised
 //  hands in the order they went up, then everyone, each row an initials circle,
 //  a name with "(Host, me)" style tags and the microphone and camera on the
@@ -95,9 +95,9 @@ struct MeetingParticipantsPanel: View {
             }
             footer
         }
-        // Clear: the window's frost (or its solid sheet, while the class
-        // sees it) is the background, as in every other meeting surface.
-        .environment(\.colorScheme, .dark)
+        // The shared side-panel surface (MeetingSidePanelSurface): paints nothing; the window's
+        // frost (or its solid sheet, while the class sees it) is the background.
+        .meetingSidePanelSurface()
     }
 
     // MARK: Filtering

@@ -47,15 +47,14 @@ final class PoppedPanels: ObservableObject {
         made.isReleasedWhenClosed = false
         made.hidesOnDeactivate = false
         made.minSize = SidePanelRules.minSize(panel)
-        made.appearance = NSAppearance(named: .darkAqua)
         made.collectionBehavior = [.managed, .fullScreenAuxiliary]
         made.contentView = content(for: panel)
         made.setFrame(frame, display: false)
         let watcher = Watcher(panel: panel, owner: self)
         made.delegate = watcher
         addBackButton(to: made, watcher: watcher)
-        WindowFrost.install(in: made, solid: MeetingTheme.windowNS)
-        WindowShareController.attach(to: made, dark: true)
+        // Dark, the frost, the eye: the same for every host of a side panel (SidePanelSurfaceRules).
+        MeetingSidePanelWindow.install(in: made)
         windows[panel] = made
         watchers[panel] = watcher
         open.insert(panel)
@@ -99,7 +98,7 @@ final class PoppedPanels: ObservableObject {
             guard let bridge = ParticipantGridWindowController.chatBridge ?? CoordinatorController.shared?.zoomChatBridge else {
                 return NSView()
             }
-            return hosted(ChatWindowView(chat: bridge).environment(\.meetingZoomChat, true).tint(Brand.green))
+            return hosted(ChatWindowView(chat: bridge))
         case .people:
             let people = MeetingPeopleView(frame: .zero)
             people.autoresizingMask = [.width, .height]
@@ -109,14 +108,14 @@ final class PoppedPanels: ObservableObject {
             people.frame = container.bounds
             return container
         case .shots:
-            return hosted(PoppedStudioView().tint(Brand.green))
+            return hosted(PoppedStudioView())
         case .notes:
-            return hosted(SessionNotesPanelView(notes: SessionNotes.shared).tint(Brand.green))
+            return hosted(SessionNotesPanelView(notes: SessionNotes.shared))
         }
     }
 
     private func hosted<V: View>(_ view: V) -> NSView {
-        let host = FirstMouseHostingView(rootView: view)
+        let host = MeetingSidePanelWindow.hosting(view)
         host.sizingOptions = []
         return host
     }

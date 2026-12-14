@@ -29,7 +29,6 @@ enum PeoplePopOutController {
                                     backing: .buffered, defer: false)
             made.title = "Participants"
             made.contentView = container
-            made.appearance = NSAppearance(named: .darkAqua)
             made.minSize = NSSize(width: 260, height: 260)
             made.isReleasedWhenClosed = false
             made.hidesOnDeactivate = false
@@ -37,9 +36,8 @@ enum PeoplePopOutController {
             // there (comeToThisDesktop settles it).
             made.collectionBehavior = [.managed, .fullScreenAuxiliary]
             made.setFrame(frame(near: anchor, size: made.frame.size), display: false)
-            // Only you see this window: a dark frost behind, opaque rows on top.
-            WindowFrost.install(in: made, solid: MeetingTheme.windowNS)
-            WindowShareController.attach(to: made, dark: true)
+            // Dark, the frost, the eye: the same for every host of a side panel (SidePanelSurfaceRules).
+            MeetingSidePanelWindow.install(in: made)
             window = made
             view = people
         }

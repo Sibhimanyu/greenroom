@@ -19,22 +19,10 @@ import SwiftUI
 import AppKit
 import UniformTypeIdentifiers
 
-/// True where the chat sits inside the meeting window: Zoom's dark style
-/// (MeetingTheme records why) instead of the standalone window's.
-private struct MeetingZoomChatKey: EnvironmentKey { static let defaultValue = false }
-extension EnvironmentValues {
-    var meetingZoomChat: Bool {
-        get { self[MeetingZoomChatKey.self] }
-        set { self[MeetingZoomChatKey.self] = newValue }
-    }
-}
-
 struct ChatWindowView: View {
     @ObservedObject var chat: ZoomChatBridge
-    @Environment(\.meetingZoomChat) private var zoom
     @Environment(\.controlActiveState) private var activeState
 
-    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var typing: ChatComposerState
     @State private var dropTargeted = false
     /// Index of the first message that arrived while the window was not the
@@ -60,8 +48,8 @@ struct ChatWindowView: View {
         content
         // The meeting window's smallest height leaves its side panel about 376pt.
         .frame(minWidth: 300, minHeight: 300)
-        .background(zoom ? MeetingTheme.window : Color.clear)
-        .environment(\.colorScheme, zoom ? .dark : (colorScheme))
+        // The shared side-panel surface: dark, painted nothing, the window's backdrop behind it.
+        .meetingSidePanelSurface()
         .overlay {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: 10)
@@ -81,26 +69,14 @@ struct ChatWindowView: View {
         }
     }
 
-    /// The meeting form is the docked column it always was (2026-11-12). The
-    /// standalone chat floats a glass capsule composer over the transcript.
-    @ViewBuilder private var content: some View {
-        if zoom {
-            VStack(spacing: 0) {
-                transcript
-                if let error = chat.lastError { errorBar(error) }
-                if let replyingTo { replyBar(replyingTo) }
-                Rectangle().fill(MeetingTheme.hairline).frame(height: 1)
-                composer
-            }
-        } else {
+    /// The docked column, the same in every host (the side column, a popped-out window, the Bar's window).
+    private var content: some View {
+        VStack(spacing: 0) {
             transcript
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    VStack(spacing: 0) {
-                        if let error = chat.lastError { errorBar(error) }
-                        if let replyingTo { replyBar(replyingTo) }
-                        composer
-                    }
-                }
+            if let error = chat.lastError { errorBar(error) }
+            if let replyingTo { replyBar(replyingTo) }
+            Rectangle().fill(MeetingTheme.hairline).frame(height: 1)
+            composer
         }
     }
 
@@ -225,7 +201,7 @@ struct ChatWindowView: View {
                                  onPasteFiles: share)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 4)
-                    .background(zoom ? AnyShapeStyle(MeetingTheme.raised) : AnyShapeStyle(Color.primary.opacity(0.07)),
+                    .background(MeetingTheme.raised,
                                 in: RoundedRectangle(cornerRadius: 10))
 
                 Button(action: send) {
@@ -467,7 +443,7 @@ enum ChatWindowController {
         if let window {
             targetWindow = window
         } else {
-            let hosting = NSHostingController(rootView: ChatWindowView(chat: chat).tint(Brand.green))
+            let hosting = NSHostingController(rootView: ChatWindowView(chat: chat))
             // A non-activating panel from the start (the style cannot be added
             // later): the only kind of window of an inactive app that can be
             // over a full-screen app. It still takes keys when clicked.
@@ -483,9 +459,8 @@ enum ChatWindowController {
             // Lands on the desktop in view, then stays there: comeToThisDesktop
             // opens it with `.moveToActiveSpace` and settles it on `.managed`.
             newWindow.collectionBehavior = [.managed, .fullScreenAuxiliary]
-            // Only you see the chat: a frosted background, opaque messages.
-            WindowFrost.install(in: newWindow, solid: .windowBackgroundColor)
-            WindowShareController.attach(to: newWindow, dark: false).set(LayoutShareChoice.chat)
+            // The same window setup as every side panel host: dark, frosted while only you see it.
+            MeetingSidePanelWindow.install(in: newWindow).set(LayoutShareChoice.chat)
             window = newWindow
             targetWindow = newWindow
         }

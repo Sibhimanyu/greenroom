@@ -291,6 +291,7 @@ targets:
       - path: App/UI/RecordingPanel/SwitcherRules.swift
       - path: App/UI/RecordingPanel/PanelListRules.swift
       - path: App/UI/PoppedPanels/SidePanelRules.swift
+      - path: App/UI/PoppedPanels/SidePanelSurfaceRules.swift
       - path: App/Stage/I420Conversion.swift
       - path: App/Recording/MicRules.swift
       - path: App/UI/MicBarRules.swift

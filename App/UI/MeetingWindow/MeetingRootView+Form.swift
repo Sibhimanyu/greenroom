@@ -72,9 +72,6 @@ extension MeetingRootView {
         stageScrim.addSubview(stageName)
 
         sidePanelHost.isHidden = true
-        sidePanelBacking.wantsLayer = true
-        sidePanelBacking.layer?.backgroundColor = NSColor.clear.cgColor // the window's frost shows through
-        sidePanelHost.addSubview(sidePanelBacking)
         sidePanelTitle.font = .systemFont(ofSize: 14, weight: .semibold)
         sidePanelTitle.textColor = .white
         sidePanelDivider.wantsLayer = true

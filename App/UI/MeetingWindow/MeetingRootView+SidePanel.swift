@@ -62,10 +62,8 @@ extension MeetingRootView {
 
     func layoutSidePanel(_ panel: MeetingSidePanel) {
         let width = sidePanelHost.bounds.width
-        sidePanelBacking.frame = sidePanelHost.bounds
-        // On top of the panel's contents: the people list and the chat are
-        // opaque and covered it, so the line stopped under the queue (owner,
-        // 2026-11-16: "a proper line should be drawn in between").
+        // On top of the panel's contents, so the line is never under the queue
+        // (owner, 2026-11-16: "a proper line should be drawn in between").
         if sidePanelHost.subviews.last !== sidePanelDivider {
             sidePanelHost.addSubview(sidePanelDivider, positioned: .above, relativeTo: nil)
         }
@@ -86,7 +84,7 @@ extension MeetingRootView {
         switch panel {
         case .chat:
             if chatHost == nil, let bridge = ParticipantGridWindowController.chatBridge {
-                let host = FirstMouseHostingView(rootView: ChatWindowView(chat: bridge).environment(\.meetingZoomChat, true).tint(Brand.green))
+                let host = MeetingSidePanelWindow.hosting(ChatWindowView(chat: bridge))
                 sidePanelHost.addSubview(host)
                 chatHost = host
             }
@@ -100,8 +98,7 @@ extension MeetingRootView {
             // The recording panel's own view, in the window's column (studio-recording R14.6).
             if shotsHost == nil {
                 let panel = RecordingPanelController.shared
-                let host = FirstMouseHostingView(rootView: RecordingPanelView(model: panel.model, feed: panel.feed, previews: panel.previews, style: .side)
-                    .tint(Brand.green))
+                let host = MeetingSidePanelWindow.hosting(RecordingPanelView(model: panel.model, feed: panel.feed, previews: panel.previews, style: .side))
                 sidePanelHost.addSubview(host)
                 shotsHost = host
             }
@@ -114,7 +111,7 @@ extension MeetingRootView {
         case .notes:
             // Notes in the window's column (side-panels R1, R10): the same notes as the floating bar.
             if notesHost == nil {
-                let host = FirstMouseHostingView(rootView: SessionNotesPanelView(notes: SessionNotes.shared).tint(Brand.green))
+                let host = MeetingSidePanelWindow.hosting(SessionNotesPanelView(notes: SessionNotes.shared))
                 sidePanelHost.addSubview(host)
                 notesHost = host
             }

@@ -196,12 +196,10 @@ final class MeetingRootView: NSView {
         return label
     }()
 
-    let sidePanelHost = BarView()
+    /// A plain view, no material: the panel draws on the window's own backdrop (SidePanelSurfaceRules).
+    let sidePanelHost = NSView()
 
     let sidePanelDivider = NSView()
-
-    /// Solid #1A1A1A under the panel: the system material would show the window through it.
-    let sidePanelBacking = NSView()
 
     let sidePanelTitle = NSTextField(labelWithString: "")
 

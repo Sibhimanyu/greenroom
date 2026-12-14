@@ -553,23 +553,23 @@ final class MeetingControlsModel: ObservableObject {
     /// is open. Empty without Greenroom's own meeting UI.
     func viewsMenu() -> [MenuEntry] {
         guard coordinator.zoomChatClient.didInit else { return [] }
-        var out = MeetingMenus.views(MeetingViewWindows.menuState,
+        let recording = RecordingPanelController.shared
+        var state = MeetingViewWindows.menuState
+        state.recordingOpen = recording.isOpen || recording.sideOpen || recording.poppedOpen
+        state.projectorOpen = RoomScreen.isOpen
+        state.projectorPossible = DisplayResolver.firstSecondaryScreen() != nil && !DisplayResolver.hasMirroredDisplay()
+        var out = MeetingMenus.views(state,
                                   toggleMeetingWindow: { [weak self] in self?.coordinator.toggleMeetingWindow() },
-                                  toggleView: { MeetingViewWindows.toggle($0) })
-        // A layout's content views carry no controls, and the bar is the only
-        // surface when the Meeting window is away: what the window's toolbar
-        // had that the bar's cells do not (devices, hand and reactions,
-        // Security, display share, meeting info, the Zoom app) comes here.
+                                  toggleView: { MeetingViewWindows.toggle($0) },
+                                  toggleRecording: { [weak self] in RecordingPanelController.shared.toggle(); self?.refresh() },
+                                  toggleProjector: { RoomScreen.toggleOnSecondDisplay() })
+        // R88.3: with the Meeting window away the bar is the only surface; its menu is the windows, Meeting info and
+        // the Zoom app (the bar's cells already hold the microphone, camera and sharing).
         if coordinator.sessionArranges, !ParticipantGridWindowController.meetingWindowIsShowing {
-            let m = MeetingToolbarView.menus(for: self)
-            let controls = MeetingMenus.BarControls(
-                audio: m.audio(), video: m.video(), react: m.react(),
-                security: isHost ? m.security() : nil, sharing: m.sharing(),
-                pickers: MeetingViewWindows.pickerMenuEntries())
             var a = MeetingMenus.MoreMenuActions()
             a.copy = copy
             a.openInZoom = openInZoomApp
-            out = MeetingMenus.barViews(out, controls: controls, facts: meetingFacts, a)
+            out = MeetingMenus.barViews(out, pickers: MeetingViewWindows.pickerMenuEntries(), facts: meetingFacts, a)
         }
         return out
     }

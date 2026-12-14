@@ -5,8 +5,8 @@ final class ViewsMenuTests: XCTestCase {
 
     func testListsTheMeetingWindowThenEveryView() {
         let entries = MeetingMenus.views(.init(), toggleMeetingWindow: {}, toggleView: { _ in })
-        XCTAssertEqual(entries.flatTitles, ["Meeting window"] + MeetingView.allCases.map(\.title))
-        XCTAssertEqual(entries.flatTitles.count, 10)
+        XCTAssertEqual(entries.flatTitles, ["Meeting window"] + MeetingView.allCases.filter { $0 != .spotlight }.map(\.title))
+        XCTAssertEqual(entries.flatTitles.count, 9, "R88.1: Spotlight person is not offered")
     }
 
     func testCheckmarksFollowWhatIsOpen() {
@@ -21,7 +21,7 @@ final class ViewsMenuTests: XCTestCase {
     func testChoosingAnItemTogglesThatWindow() {
         var toggled: [MeetingView] = []
         var meetingToggled = 0
-        let entries = MeetingMenus.views(.init(openViews: [.gallery]),
+        let entries = MeetingMenus.views(.init(openViews: [.gallery, .spotlight]),
                                          toggleMeetingWindow: { meetingToggled += 1 },
                                          toggleView: { toggled.append($0) })
         entries.entry(titled: "Gallery")?.action?()
@@ -47,13 +47,11 @@ final class ViewsMenuTests: XCTestCase {
 
     // MARK: The bar's Views menu while the Meeting window is away
 
-    private func barViews(pickers: [MenuEntry] = [], host: Bool = true) -> [MenuEntry] {
-        let views = MeetingMenus.views(.init(), toggleMeetingWindow: {}, toggleView: { _ in })
-        let item = MenuEntry.item("x") {}
-        let controls = MeetingMenus.BarControls(audio: [item], video: [item], react: [item],
-                                                security: host ? [item] : nil, sharing: [item], pickers: pickers)
+    private func barViews(pickers: [MenuEntry] = []) -> [MenuEntry] {
+        let views = MeetingMenus.views(.init(), toggleMeetingWindow: {}, toggleView: { _ in },
+                                       toggleRecording: {}, toggleProjector: {})
         let facts = MeetingMenus.MeetingFacts(number: "82916390348", passcode: "", joinURL: "https://zoom.us/j/1")
-        return MeetingMenus.barViews(views, controls: controls, facts: facts, .init())
+        return MeetingMenus.barViews(views, pickers: pickers, facts: facts, .init())
     }
 
     /// Kinds top to bottom, "-" for a divider, for reading a failure.
@@ -70,24 +68,44 @@ final class ViewsMenuTests: XCTestCase {
         }
     }
 
-    // The owner's screenshot (1.10.0): two dividers between "Sharing" and "Meeting info",
-    // 21 rows. The controls closed their own section and More closed it again.
-    func testTheBarsViewsMenuHasNoEmptySection() {
+    // Spec: studio-recording R88.3 (the owner, 2026-12-14: "I should only get the windows")
+    func testTheBarsMenuIsTheWindowsThenMeetingInfoAndTheZoomApp() {
         let entries = barViews()
         assertNoEmptySection(entries)
-        XCTAssertEqual(entries.count, 20)
-        assertNoEmptySection(barViews(host: false))
+        XCTAssertEqual(entries.filter { $0.kind != .separator }.map(\.title),
+                       ["Meeting window"] + MeetingView.allCases.filter { $0 != .spotlight }.map(\.title)
+                       + ["Recording", "Projector", "Meeting info", "Open this meeting in the Zoom app\u{2026}"])
+        for gone in ["Microphone and speaker", "Camera", "Raise hand and react", "Security", "Sharing", "Spotlight person"] {
+            XCTAssertNil(entries.entry(titled: gone), gone)
+        }
     }
 
-    func testAContentViewsPickersAreTheirOwnSection() {
-        let picker = MenuEntry.submenu("Spotlight person", [.item("Ana") {}])
+    func testAContentViewsPickerSitsWithTheWindows() {
+        let picker = MenuEntry.submenu("Whose screen", [.item("Ana") {}])
         let entries = barViews(pickers: [picker])
         assertNoEmptySection(entries)
-        let at = entries.lastIndex { $0.title == "Spotlight person" }!   // the view row comes first
+        let at = entries.firstIndex { $0.title == "Whose screen" }!
         XCTAssertEqual(entries[at - 1].kind, .separator)
-        XCTAssertEqual(entries[at - 2].title, "Sharing")
-        XCTAssertEqual(entries[at + 1].kind, .separator)
+        XCTAssertEqual(entries[at - 2].title, "Projector")
         XCTAssertEqual(entries[at + 2].title, "Meeting info")
+    }
+
+    // Spec: studio-recording R88.2
+    func testGreenroomsOwnWindowsFollowWhatIsOpen() {
+        var ran: [String] = []
+        let closed = MeetingMenus.views(.init(), toggleMeetingWindow: {}, toggleView: { _ in },
+                                        toggleRecording: { ran.append("rec") }, toggleProjector: { ran.append("proj") })
+        XCTAssertEqual(closed.entry(titled: "Projector")?.enabled, false, "no second display")
+        XCTAssertEqual(closed.entry(titled: "Projector")?.note, MeetingMenus.projectorNeeds)
+        closed.entry(titled: "Recording")?.action?()
+        XCTAssertEqual(ran, ["rec"])
+        let open = MeetingMenus.views(.init(recordingOpen: true, projectorOpen: true), toggleMeetingWindow: {}, toggleView: { _ in },
+                                      toggleRecording: {}, toggleProjector: {})
+        XCTAssertEqual(open.entry(titled: "Recording")?.checked, true)
+        XCTAssertEqual(open.entry(titled: "Projector")?.checked, true)
+        XCTAssertEqual(open.entry(titled: "Projector")?.enabled, true, "open: it can always be closed")
+        let plain = MeetingMenus.views(.init(), toggleMeetingWindow: {}, toggleView: { _ in })
+        XCTAssertNil(plain.entry(titled: "Recording"), "a caller that cannot open them does not offer them")
     }
 }
 

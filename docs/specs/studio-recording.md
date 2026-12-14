@@ -2078,3 +2078,10 @@ Owner compared the Recording panel's "Everyone" (two people in 16:9 cells on pla
 - R87.2. Beside, the pictures take what the list leaves (the 560 cap is gone), still fitted to the height.
 - R87.3. The floating Recording panel sits on the same dark frost as Chat and Participants (`WindowFrost.material`, dark appearance, 14 pt corners, a hairline), not Liquid Glass: it is a panel of content, which DESIGN.md keeps off glass, and the two now look alike side by side.
 - R87.4. Tests: `PanelListRulesTests` (layout by size, uncapped pictures). Untested on screen.
+
+### R88. The bar's window menu is windows (owner, 2026-12-14)
+
+- R88.1. Spotlight person is not offered in the Views menus (retired in R51); a saved one that is open still shows so it can be closed.
+- R88.2. Greenroom's own windows join the list after the meeting views: Recording (checked when the floating panel, the side column or its own window shows; choosing it toggles it where the live surface puts it) and Projector (checked when open; opens filling the first display that is not the main one, closes when open; off with "Needs a second display" when there is none or the displays are mirrored). A layout that places a Projector takes it over on its next apply.
+- R88.3. With the Meeting window away, the bar's menu is the windows, then Meeting info and "Open this meeting in the Zoom app". Microphone and speaker, Camera, Raise hand and react, Security and Sharing are gone from it (the bar's cells hold the microphone, camera and sharing). An open title-less Shared screen window's own picker stays, with the windows.
+- R88.4. Tests: `ViewsMenuTests`. Untested on screen.

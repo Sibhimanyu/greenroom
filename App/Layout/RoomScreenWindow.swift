@@ -135,6 +135,16 @@ enum RoomScreen {
         syncSource()
     }
 
+    /// R88.2: the Views menu's Projector item. Open: closes it. Closed: opens it filling the first display that is not
+    /// the main one (nothing when there is none). A layout that places a Projector takes it over on its next apply.
+    static func toggleOnSecondDisplay() {
+        if isOpen { close(); return }
+        guard let screen = DisplayResolver.firstSecondaryScreen(),
+              let id = DisplayResolver.displayID(of: screen),
+              let uuid = DisplayResolver.uuidString(for: id) else { return }
+        place(frame: screen.frame, rect: .full, screenID: uuid, hidden: false)
+    }
+
     static func close() {
         stopSources()
         if let observer { NotificationCenter.default.removeObserver(observer) }

@@ -251,7 +251,7 @@ enum MeetingViewWindows {
     static func pickerMenuEntries() -> [MenuEntry] {
         guard chrome == .contentOnly else { return [] }
         var out: [MenuEntry] = []
-        for view in [MeetingView.spotlight, .sharedScreen] where isOpen(view) {
+        for view in [MeetingView.sharedScreen, .spotlight] where isOpen(view) {
             guard let offer = pickerOffers[view], !offer.items.isEmpty else { continue }
             out.append(.submenu(offer.title, offer.items.map { item in
                 .item(item.title, checked: item.selected, item.action)

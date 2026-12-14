@@ -19,50 +19,51 @@ extension MeetingMenus {
         var openViews: Set<MeetingView> = []
         /// Views need Greenroom's own meeting UI and the kill switch on.
         var viewsAvailable = true
+        /// R88.2: Greenroom's own windows. The Recording window (floating, side column or popped out) is open.
+        var recordingOpen = false
+        /// The Projector window is open.
+        var projectorOpen = false
+        /// A second display it could go on (extended, not mirrored).
+        var projectorPossible = false
     }
 
-    /// Meeting window first, a divider, then the views in their fixed order. With
-    /// views unavailable only the Meeting window is offered.
+    static let projectorNeeds = "Needs a second display"
+
+    /// Meeting window first, a divider, then the views in their fixed order, then Greenroom's own windows (Recording,
+    /// Projector) when the caller can open them. With views unavailable only the Meeting window (and Greenroom's own)
+    /// are offered. R88.1: Spotlight person is retired (R51) and shows only while a saved one is open, so it can close.
     static func views(_ state: ViewsMenuState,
                       toggleMeetingWindow: @escaping () -> Void,
-                      toggleView: @escaping (MeetingView) -> Void) -> [MenuEntry] {
+                      toggleView: @escaping (MeetingView) -> Void,
+                      toggleRecording: (() -> Void)? = nil,
+                      toggleProjector: (() -> Void)? = nil) -> [MenuEntry] {
         var out: [MenuEntry] = [
             .item("Meeting window", checked: state.meetingWindowOpen, toggleMeetingWindow),
         ]
-        guard state.viewsAvailable else { return out }
-        out.append(.separator)
-        out += MeetingView.allCases.map { view in
-            .item(view.title, checked: state.openViews.contains(view)) { toggleView(view) }
+        if state.viewsAvailable {
+            out.append(.separator)
+            out += MeetingView.allCases
+                .filter { $0 != .spotlight || state.openViews.contains(.spotlight) }
+                .map { view in .item(view.title, checked: state.openViews.contains(view)) { toggleView(view) } }
         }
+        var own: [MenuEntry] = []
+        if let toggleRecording {
+            own.append(.item("Recording", checked: state.recordingOpen, toggleRecording))
+        }
+        if let toggleProjector {
+            let can = state.projectorOpen || state.projectorPossible
+            own.append(.item(RoomScreenRules.title, checked: state.projectorOpen, enabled: can,
+                             note: can ? nil : projectorNeeds, toggleProjector))
+        }
+        if !own.isEmpty { out += [.separator] + own }
         return out
     }
 
-    /// The window toolbar's controls, as the bar's Views menu offers them while the
-    /// Meeting window is away (MeetingControlsModel.viewsMenu).
-    struct BarControls {
-        var audio: [MenuEntry] = []
-        var video: [MenuEntry] = []
-        var react: [MenuEntry] = []
-        /// Nil for a guest: Security is for a host or co-host.
-        var security: [MenuEntry]?
-        var sharing: [MenuEntry] = []
-        /// A content-only view's pickers (Spotlight person, Shared screen); often none.
-        var pickers: [MenuEntry] = []
-    }
-
-    /// The bar's Views menu while the Meeting window is away: the views, then what the
-    /// window's toolbar had that the bar's cells do not, then Meeting info and the Zoom app.
-    static func barViews(_ views: [MenuEntry], controls c: BarControls, facts: MeetingFacts,
-                         _ a: MoreMenuActions) -> [MenuEntry] {
-        var extras: [MenuEntry] = []
-        extras.append(.submenu("Microphone and speaker", c.audio))
-        extras.append(.submenu("Camera", c.video))
-        extras.append(.submenu("Raise hand and react", c.react))
-        if let security = c.security { extras.append(.submenu("Security", security)) }
-        extras.append(.submenu("Sharing", c.sharing))
-        if !c.pickers.isEmpty { extras += [.separator] + c.pickers }
-        // No closing divider here: More puts one after a non-empty overflow, and a
-        // second one drew an empty section above Meeting info (1.10.0).
-        return views + [.separator] + more(overflow: extras, facts: facts, views: [], a)
+    /// R88.3: the bar's Views menu while the Meeting window is away: the windows only, then Meeting info and the Zoom
+    /// app. The bar's own cells hold the microphone, camera and sharing, so their menus are not repeated here.
+    /// `pickers`: an open title-less view's own choice (whose screen a Shared screen window shows); usually none.
+    static func barViews(_ views: [MenuEntry], pickers: [MenuEntry] = [], facts: MeetingFacts, _ a: MoreMenuActions) -> [MenuEntry] {
+        let windows = pickers.isEmpty ? views : views + [.separator] + pickers
+        return windows + [.separator] + more(overflow: [], facts: facts, views: [], a)
     }
 }

@@ -13,6 +13,9 @@ enum WindowListRules {
     static let recordingPanelBlurb = "What is recorded, the scenes, Cut"
     /// The Home Recording tile's symbol (HomeTilePanelRules, tab "studio").
     static let recordingPanelSymbol = "film"
+    /// The Greenroom Browser piece's symbol: Greenroom's own window, drawn like the other Greenroom-owned
+    /// pieces (a symbol), not the app icon, which a Debug build or an unbundled run shows as a generic folder.
+    static let browserSymbol = "globe"
 
     /// The panel opens as a window of its own only when it is not already up in the Meeting window's
     /// side column or popped out: never a second copy (side-panels R5).

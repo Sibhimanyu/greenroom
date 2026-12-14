@@ -81,6 +81,7 @@ Where windows go. A **layout** (workspace) only tiles windows: it carries no cam
 - Change what happens when the Meeting hides -> `LayoutResolver.absorbingNeighbour`, `frames(of:meetingHidden:)`, `LayoutEngine.moveNeighbour`.
 
 - Change how another app's window is moved -> `AppWindowManager.setFrame/placeFrontWindow` (AX), `MainPaneManager.openWindow` (open path), `ChromeWindowManager` (AppleScript).
+- A canvas piece's name steps down with its room: full, no size, two lines, tiny (9pt, `LayoutPieceTile.Detail.tiny`), then icon only with the name in the tooltip. Greenroom-owned pieces draw SF symbols (`WindowListRules.recordingPanelSymbol`, `browserSymbol`; `LayoutPageContent.look`), never the app icon.
 - Change the app picker's sections/search -> `AppPickerRules`; its caching -> `AppPickerCatalog`, `AppIconCache`; the popover and button -> `App/UI/AppPickerPopover.swift` (`AppPickerButton`).
 - Change which apps the picker offers -> `AppCatalog.installedAndRunning`, `isBrowser`; URL field handling -> `AppCatalog.normalizedWebURL/sanitizedURLText`.
 - Change display-change settle time -> `DisplayMonitor.settleSeconds` (1.0) and `awaitQuiet`.

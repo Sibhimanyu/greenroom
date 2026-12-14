@@ -895,11 +895,14 @@ struct LayoutPieceTile: View {
     /// never cuts a word: the size line goes first, then the icon shrinks and the
     /// name takes two lines, then only the icon is left (the name moves to the
     /// tooltip and stays in the VoiceOver label).
-    enum Detail: Int { case full, noSize, twoLines, iconOnly }
+    enum Detail: Int { case full, noSize, twoLines, tiny, iconOnly }
 
     private static let inset: CGFloat = 4
     private static let nameFont = NSFont.systemFont(ofSize: 12, weight: .medium)
     private static let smallNameFont = NSFont.systemFont(ofSize: 11, weight: .medium)
+    /// The last step before the name goes to the tooltip: 9pt is still a legible label, and a narrow column
+    /// (the Recording panel on a third of a display) keeps its name instead of showing a bare icon.
+    private static let tinyNameFont = NSFont.systemFont(ofSize: 9, weight: .medium)
     private static let captionFont = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
 
     private var room: CGSize { CGSize(width: max(free.width - 2 * Self.inset, 0), height: max(free.height - 2 * Self.inset, 0)) }
@@ -917,6 +920,8 @@ struct LayoutPieceTile: View {
         }
         if let n = Self.lines(name, font: Self.smallNameFont, width: w), n <= 2,
            18 + 2 + CGFloat(n) * 14 <= h { return .twoLines }
+        if let n = Self.lines(name, font: Self.tinyNameFont, width: w), n <= 2,
+           14 + 2 + CGFloat(n) * 12 <= h { return .tiny }
         return .iconOnly
     }
 
@@ -969,6 +974,14 @@ struct LayoutPieceTile: View {
             VStack(spacing: 2) {
                 glyph(18)
                 nameText(11)
+                    .multilineTextAlignment(.center)
+                    .frame(width: room.width - 2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        case .tiny:
+            VStack(spacing: 2) {
+                glyph(14)
+                nameText(9)
                     .multilineTextAlignment(.center)
                     .frame(width: room.width - 2)
                     .fixedSize(horizontal: false, vertical: true)

@@ -201,6 +201,15 @@ enum CameraModeRules {
     /// checked one tapped again is deselected; nothing selected is Off. One camera: the main camera deselected is Off.
     /// Two cameras and Auto-switch: the tapped picker is emptied; with both empty it is Off; emptying the first
     /// leaves the second as the only (main) camera.
+    /// The selected mode tile tapped again turns the camera off (owner, 2026-12-14; unselect = off, as the checked
+    /// camera in the list, R45.8). Any other tile changes the mode.
+    static func tapMode(_ tapped: CameraMode, current: CameraMode, state: State, usable: [CameraSource]) -> Tap {
+        tapped == current ? .cameraOff : .change(change(to: tapped, state: state, usable: usable))
+    }
+
+    /// The selected mode tile's tooltip and VoiceOver hint.
+    static let modeOffHint = "Click again to turn your camera off"
+
     static func tap(_ uid: String, slot: Int, mode: CameraMode, state: State) -> Tap {
         let pair = pair(mode: mode, state: state)
         let current = slot == 0 ? pair.first : pair.second

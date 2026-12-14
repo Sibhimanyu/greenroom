@@ -181,4 +181,16 @@ final class CameraModeRulesTests: XCTestCase {
         XCTAssertTrue(CameraModeRules.showsModeRow(available: [.one, .two], off: false))
         XCTAssertEqual(CameraModeRules.clickAgainHelp, "Click again to turn the camera off")
     }
+
+    // Spec: owner 2026-12-14, the selected mode tile tapped again turns the camera off.
+    func testTheSelectedModeTappedAgainTurnsTheCameraOff() {
+        let state = CameraModeRules.State(main: nil, second: "", switchList: [], arrangement: nil)
+        XCTAssertEqual(CameraModeRules.tapMode(.one, current: .one, state: state, usable: []), .cameraOff)
+        XCTAssertEqual(CameraModeRules.tapMode(.two, current: .two, state: state, usable: []), .cameraOff)
+    }
+    func testAnotherModeTileChangesTheMode() {
+        let state = CameraModeRules.State(main: nil, second: "", switchList: [], arrangement: nil)
+        XCTAssertEqual(CameraModeRules.tapMode(.two, current: .one, state: state, usable: []),
+                       .change(CameraModeRules.change(to: .two, state: state, usable: [])))
+    }
 }

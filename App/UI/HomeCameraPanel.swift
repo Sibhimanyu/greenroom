@@ -95,7 +95,12 @@ struct HomeCameraPanel: View {
                                  setImage: { coordinator.cameraBackgroundImage = $0 },
                                  setMirror: { coordinator.cameraMirror = $0 },
                                  choose: { coordinator.chooseCameraBackgroundImage() }),
-            setMode: { apply(CameraModeRules.change(to: $0, state: state, usable: sources)) },
+            setMode: { tapped in
+                switch CameraModeRules.tapMode(tapped, current: mode, state: state, usable: sources) {
+                case .cameraOff: coordinator.setLiveCameraState(.off)
+                case .change(let change): apply(change)
+                }
+            },
             // R45.8: off, the list is One camera's (a pick turns the camera on with that camera, in One camera).
             pickRow: { tap($0, slot: 0, mode: off ? .one : mode) },
             pickFirst: { tap($0, slot: 0, mode: mode) },

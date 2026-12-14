@@ -137,7 +137,11 @@ struct HomeCameraModeContent: View {
 
     private var modeChoice: some View {
         HomeTileChoiceRow(
-            choices: modes.map { HomeTileChoice(id: $0.rawValue, title: $0.title, symbol: $0.symbol, selected: $0 == mode) },
+            choices: modes.map {
+                HomeTileChoice(id: $0.rawValue, title: $0.title, symbol: $0.symbol, selected: $0 == mode,
+                               help: $0 == mode ? CameraModeRules.modeOffHint : nil,
+                               hint: $0 == mode ? CameraModeRules.modeOffHint : nil)
+            },
             tileWidth: HomeTileMetrics.tileWidth(count: modes.count),
             pick: { setMode(modes[$0]) })
     }

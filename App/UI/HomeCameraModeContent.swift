@@ -56,6 +56,8 @@ struct HomeCameraModeContent: View {
     /// R49.3: how Two cameras sit in the picture; the mode's caption words depend on it and on Record mode (R49.4).
     var arrangement: CameraArrangement? = nil
     var sessionMode: SessionMode = .meeting
+    /// R69.3: how the screen reaches the meeting, for the caption (nil: the usual one).
+    var shareDelivery: ShareDeliveryRules.State? = nil
     var setArrangement: (CameraArrangement) -> Void = { _ in }
     /// R59.7: one "Follow me" switch for the cameras in use; nil hides it (camera off, no camera).
     var followMe: Bool? = nil
@@ -86,8 +88,11 @@ struct HomeCameraModeContent: View {
             } else {
                 let showsModes = CameraModeRules.showsModeRow(available: modes, off: off)
                 if showsModes { modeChoice }
-                if let line = CameraModeRules.caption(mode: mode, off: off, showsModeRow: showsModes,
-                                                  arrangement: arrangement, recordMode: sessionMode == .record) {
+                let usual = CameraModeRules.caption(mode: mode, off: off, showsModeRow: showsModes,
+                                                    arrangement: arrangement, recordMode: sessionMode == .record)
+                // R69.3: with In my video and a share, one line says the screen is in the picture (even with One camera).
+                let line = shareDelivery.map { ShareDeliveryRules.cameraCaption($0, usual: usual ?? "") }.flatMap { $0.isEmpty ? nil : $0 } ?? usual
+                if let line {
                     captionLines(line)
                 }
                 if off || mode == .one {

@@ -51,6 +51,9 @@ struct SharePopout: View {
     let pickWindow: (SharePopoutWindow) -> Void
     var pickDisplay: (String) -> Void = { _ in }
     let setFollows: (Bool) -> Void
+    /// R69.2: how everyone sees the screen (Home, Meeting mode only; nil: the row is not offered, as in Layouts).
+    var delivery: ShareDelivery?
+    var setDelivery: (ShareDelivery) -> Void = { _ in }
 
     @State private var browsing = false
 
@@ -131,6 +134,12 @@ struct SharePopout: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
+                    // R69.2: under the screen choice; hidden (the setting kept) while nothing is shared and in Record mode.
+                    if let delivery {
+                        HomeTileDependents(hidden: !ShareDeliveryRules.showsRow(sharesNothing: !sharing, recordMode: sessionMode == .record)) {
+                            deliveryRow(delivery)
+                        }
+                    }
                 case .gone:
                     note(sessionMode == .record ? RecordTileRules.screenGone(goneName) : "\(goneName) isn\u{2019}t open, so everyone would see your whole screen.",
                          action: ("Pick another window", { browsing = true }))
@@ -158,6 +167,20 @@ struct SharePopout: View {
                         help: sessionMode == .record ? RecordTileRules.screenFollowHelp : "When the window goes full screen for a slide show, everyone sees that, and back when it ends.")
                 }
             }
+        }
+    }
+
+    /// R69.2: "How everyone sees it": As a share / In my video, with the chosen one's line under the tiles.
+    private func deliveryRow(_ current: ShareDelivery) -> some View {
+        let all = ShareDelivery.allCases
+        return HomeTileSection(title: ShareDeliveryRules.rowTitle) {
+            HomeTileChoiceRow(
+                choices: all.map { HomeTileChoice(id: $0.rawValue, title: $0.title, symbol: $0.symbol, selected: $0 == current, help: $0.detail) },
+                tileWidth: HomeTileMetrics.tileWidth(count: all.count),
+                pick: { setDelivery(all[$0]) })
+            Text(current.detail)
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

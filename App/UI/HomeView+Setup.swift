@@ -123,7 +123,9 @@ extension HomeView {
 
     /// Short enough for the dock; the help says what the class would see.
     var shareValue: String {
-        shareGone ? "Not open" : ShareHintRules.tileLabel(kind: coordinator.shareTarget.kind, appName: shareAppName)
+        // R69.3: "In my video" when that is how everyone gets the screen.
+        shareGone ? "Not open" : ShareDeliveryRules.shareChipValue(coordinator.shareDeliveryState,
+            usual: ShareHintRules.tileLabel(kind: coordinator.shareTarget.kind, appName: shareAppName))
     }
 
     var shareAppName: String {

@@ -60,7 +60,7 @@ stage_layouts() {
     App/UI/CardStrip.swift App/UI/SettingsKit.swift App/UI/PreviewFrameRules.swift
     App/UI/Segmented.swift App/UI/GreenroomPopover.swift App/UI/Tiles.swift App/UI/Fields.swift App/UI/TileAppearance.swift
     App/UI/Glass.swift App/UI/PopoverPlacement.swift App/UI/SegmentedMath.swift
-    App/UI/CameraLookControls.swift App/UI/SharePopout.swift
+    App/UI/CameraLookControls.swift App/UI/SharePopout.swift App/Stage/ShareDeliveryRules.swift
     App/UI/MuteHintRules.swift App/UI/MenuPanelPlacement.swift App/UI/MeetingToolbarLayout.swift App/Layout/MeetingSetup.swift App/Layout/MeetingSetupStore.swift App/Layout/MeetingSetupLine.swift App/UI/HomeTilePanels.swift App/UI/HomeTilePanelRules.swift App/UI/HomeCalmRules.swift App/UI/DockHint.swift
     App/UI/MeetingBarContent.swift App/UI/MeetingBarModel.swift App/UI/MeetingMenuSpec.swift App/UI/StopVideoRules.swift
     App/ShareVisibilityRules.swift App/MeetingCollapseRules.swift App/ShortcutStore.swift App/ShortcutModel.swift App/LiveExitRules.swift

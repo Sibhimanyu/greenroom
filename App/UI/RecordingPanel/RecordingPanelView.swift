@@ -38,6 +38,8 @@ struct RecordingPanelState: Equatable {
     var saving = false
     /// R29.7: the sentence after Zoom refused the share (nothing is shared with the meeting), else nil.
     var shareRefusal: String?
+    /// R69.4: "On air to everyone" while a meeting carries the program as its video (In my video); its cuts are live for everyone.
+    var onAir: String?
     var fades = true
     /// R21: chat and reactions on the recording.
     var overlays = OverlaySettings()
@@ -361,6 +363,10 @@ struct RecordingPanelView: View {
             HStack(spacing: 8) {
                 monitorLabel(monitor == .startsOn ? "RECORDING STARTS ON" : "RECORDING NOW", color: .secondary)
                 timerChip
+                if let onAir = s.onAir {
+                    Text(onAir).font(.system(size: 10, weight: .semibold)).foregroundStyle(Brand.link).lineLimit(1)
+                        .help("Your screen is in your video, so every cut here is live for everyone in the meeting.")
+                }
                 Spacer(minLength: 0)
                 if inlineButtons { buttonCluster }
             }

@@ -47,7 +47,8 @@ extension HomeView {
     /// space is kept either way, so the picture does not jump).
     @ViewBuilder var eyebrow: some View {
         if liveFrameReady {
-            PreviewEyebrow(mode: modeBinding, modes: PreviewModeRules.modes(recordMode: coordinator.sessionMode == .record))
+            PreviewEyebrow(mode: modeBinding, modes: PreviewModeRules.modes(recordMode: coordinator.sessionMode == .record),
+                           label: ShareDeliveryRules.previewLabel(coordinator.shareDeliveryState))
             .transition(.opacity)
         } else {
             Color.clear
@@ -73,7 +74,11 @@ extension HomeView {
     }
 
     /// R36.3: Record mode previews the Recording only.
-    var shownMode: PreviewMode { PreviewModeRules.mode(recordMode: coordinator.sessionMode == .record, remembered: previewMode) }
+    var shownMode: PreviewMode {
+        // R69.3: In my video, what the meeting gets is the program picture: the Recording tab's.
+        if ShareDeliveryRules.previewLabel(coordinator.shareDeliveryState) != nil { return .recording }
+        return PreviewModeRules.mode(recordMode: coordinator.sessionMode == .record, remembered: previewMode)
+    }
 
     /// R61.5: the Record pieces in the current combination, back to front, for the arranger on the preview.
     var recordArrangeItems: [ArrangeItem] {

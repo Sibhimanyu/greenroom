@@ -33,7 +33,7 @@ enum ShareDelivery: String, CaseIterable, Identifiable, Codable {
 
     var symbol: String {
         switch self {
-        case .asShare: return "rectangle.on.rectangle"
+        case .asShare: return "arrow.up.forward.app"
         case .inMyVideo: return "person.crop.rectangle"
         }
     }

@@ -387,6 +387,7 @@ final class RecordingPanelController {
         next.saving = c.isSavingRecording
         next.elapsed = c.recordingElapsed()
         next.shareRefusal = c.channelPlan.refusalSentence
+        next.onAir = ShareDeliveryRules.onAirLabel(c.shareDeliveryState)
         next.fades = c.directorFades
         next.overlays = c.overlaySettings
         next.chat = c.chatStrip()

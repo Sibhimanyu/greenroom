@@ -48,13 +48,15 @@ struct DockRow: View {
 struct SharePanel: View {
     let sharing: Bool
     var camera: CameraTileRules.State = .on
+    /// R69.2: the "How everyone sees it" row (nil: not offered, as in Layouts).
+    var delivery: ShareDelivery?
     static let start: ShareTarget = { var t = ShareTarget(); t.kind = .display; return t }()
     var body: some View {
         let share = SharePopoutRules.settingShared(sharing, in: Self.start)
         SharePopout(context: .thisMeeting, share: share, value: ShareHintRules.tileLabel(kind: share.kind, appName: ""),
                     windows: [], cameraState: camera, moreTitle: "More screen settings\u{2026}", more: {},
                     setupLine: "For this meeting", pickTile: { _ in }, setShared: { _ in }, pickWindow: { _ in },
-                    setFollows: { _ in })
+                    setFollows: { _ in }, delivery: delivery)
     }
 }
 
@@ -219,6 +221,10 @@ for dark in [false, true] {
     shoot(WorkspacePanel(locked: true), "workspace-panel-meeting", dark: dark)
     shoot(SharePanel(sharing: true), "share-panel-on", dark: dark)
     shoot(SharePanel(sharing: false), "share-panel-off", dark: dark)
+    // Spec: studio-recording R69.2 (How everyone sees it: As a share / In my video; hidden while nothing is shared)
+    shoot(SharePanel(sharing: true, delivery: .asShare), "share-panel-delivery-as-share", dark: dark)
+    shoot(SharePanel(sharing: true, delivery: .inMyVideo), "share-panel-delivery-in-my-video", dark: dark)
+    shoot(SharePanel(sharing: false, delivery: .inMyVideo), "share-panel-delivery-share-off", dark: dark)
     // R29.4: the separate-channels toggle is gone from the share pop-out; the panel above is the whole of it.
     shoot(SharePanel(sharing: true, camera: .noDevice), "share-panel-no-camera", dark: dark)
     shoot(CameraPanel(), "camera-panel-on", dark: dark)

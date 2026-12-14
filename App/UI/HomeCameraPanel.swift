@@ -86,6 +86,7 @@ struct HomeCameraPanel: View {
             notice: coordinator.cameraSlotNotice, awayNote: mode == .one ? inUse.awayNote : nil,
             fallback: mode == .two ? CameraPictureRules.sentence(coordinator.cameraPicture.fallback) : nil,
             arrangement: coordinator.cameraArrangement, sessionMode: coordinator.sessionMode,
+            shareDelivery: coordinator.shareDeliveryState,
             setArrangement: { coordinator.cameraArrangement = $0 },
             followMe: followIDs.isEmpty ? nil : FollowMeRules.homeIsOn(inUse: followIDs, following: Set(coordinator.followMeCameras)),
             setFollowMe: { on in followIDs.forEach { coordinator.setFollowMe(on, camera: $0) } },

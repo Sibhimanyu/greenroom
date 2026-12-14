@@ -1960,3 +1960,13 @@ Before: two saved values (`startingShot`, which travelled in the settings file, 
 - R72.4. **Migration.** With no `startingSceneID` saved, `StartingScene.load` derives it from the old keys exactly as `startsHereID` did: the saved look while the library has it, else the legacy shot's built-in, else Me. Loading never writes; the key is saved the first time the owner changes it.
 - R72.5. Deleted: `StartingLookRules`, `LookGalleryRules.startsHereID`, `StudioSwitchRules.selectedID`. `StartingShot` stays for the four quick tiles, the legacy-shot mapping and the migration.
 - Status: built; tests `StartingSceneTests` (resolve/fallback, migration in every combination, old-file import, Home's custom pick named and honoured), `ProgramDirectorTests`, `MeetingArrangeRulesTests`, catalog golden updated. Not tried live: Home's pop-out with a custom scene, an old settings file imported through the real Import menu.
+
+### R78. Record mode's camera pop-out is a list of sources (owner, 2026-12-14)
+
+Owner: "for record mode ... just a list of camera sources which I can select and small btns near it to enable the settings per cam like blur effect and bg remove ... as I select to add sources it can add to the number of sources and with the recording tab I should be able to pick the layout". Record mode only; Meeting mode keeps `HomeCameraPanel`.
+
+- R78.1. `HomeRecordCameraPanel` (Record mode's Camera tile): one row per camera (built-in, iPhone, Wi-Fi phone, others), each on or off. No One/Two cameras tiles, no arrangement, no separate Background section. The selected rows are the cameras in the recording, main first.
+- R78.2. `RecordCameraRules.tap` returns the same `CameraModeRules.Change` Meeting mode writes (Two cameras, auto-switch off), so `applyCameraChange` is the one path. Off: a tap turns that camera on alone. Second tap on another row: two cameras (`RecordCombo` follows, so the Recording tile offers layouts for two). Tapping a selected row turns it off (the other becomes the only camera; the last one turns the camera off).
+- R78.3. Record mode holds two cameras: a third tap is not taken and one calm line says so.
+- R78.4. A selected row has a small Look button that opens the look controls (Background: Blur / Image, Mirror), collapsed until asked. The look is ONE saved setting for the camera picture (`cameraBackground`, `cameraMirror`), not per camera (only camera 2's person mask is separate), so the controls are the same from each row and a note says so with two cameras. Per-camera looks need a pipeline change and were not made.
+- Status (2026-12-14): built; tests `RecordCameraRulesTests`; not tried live.

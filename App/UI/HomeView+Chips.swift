@@ -99,7 +99,16 @@ extension HomeView {
         }
         .buttonStyle(DockButtonStyle())
         .greenroomPopover(isPresented: $cameraOpen) {
-            HomeCameraPanel(coordinator: coordinator, cameras: cameras, openRecordingPanel: {
+            // R78: Record mode's camera pop-out is just the list of sources; Meeting mode's is HomeCameraPanel.
+            if coordinator.sessionMode == .record {
+                HomeRecordCameraPanel(coordinator: coordinator, allCameras: cameras, addPhone: {
+                    cameraOpen = false
+                    DispatchQueue.main.async { phonePairing = true }
+                }) {
+                    cameraOpen = false
+                    openSettingsTab("devices")
+                }
+            } else { HomeCameraPanel(coordinator: coordinator, cameras: cameras, openRecordingPanel: {
                 cameraOpen = false
                 RecordingPanelController.shared.toggleFloating()
             }, addPhone: {
@@ -109,7 +118,7 @@ extension HomeView {
             }) {
                 cameraOpen = false
                 openSettingsTab("devices")
-            }
+            } }
         }
         .sheet(isPresented: $phonePairing) {
             PhonePairingSheet(model: coordinator.wifiCamera) { phonePairing = false }

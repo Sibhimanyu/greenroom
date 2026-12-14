@@ -54,6 +54,12 @@ struct ProgramDirector {
         /// Someone else's share, and the tile's shot that stands for it.
         var sharerID: UInt32?
         var sharerShot: Shot?
+        /// R80: my own screen is on (a share is chosen), told by the coordinator.
+        var ownerSharing = false
+        /// R80: the scene on air is the Share + camera the director put there because I share; `returnShot` is what it
+        /// replaced. A cut by hand clears it (the owner's choice wins until the share changes).
+        var followingOwnerShare = false
+        var returnShot: Shot?
     }
 
     private(set) var state = State()
@@ -90,6 +96,9 @@ struct ProgramDirector {
         case comboChanged(RecordCombo)
         case shareStarted(sharer: UInt32, name: String?, now: TimeInterval)
         case shareEnded(otherPeople: Int, now: TimeInterval)
+        /// R80: my own screen went on or off (the share chosen is something / nothing). Zoom reports neither before a
+        /// meeting nor with "In my video".
+        case ownerShareChanged(on: Bool)
         case cutRequested(CutRequest, now: TimeInterval)
         /// The clock: the room as it is now; the switcher's automatic parts (a new share lines up, a lost source
         /// clears Next, notices fade). Needs no panel.
@@ -117,11 +126,13 @@ struct ProgramDirector {
         switch event {
         case .programStarted:
             state.programUp = true
-            return put(startShot(), transition: .cut)   // R62.3: the first is a hard cut onto the starting shot
+            return put(followedStart(), transition: .cut)   // R62.3: the first is a hard cut onto the starting shot
 
         case .programStopped:
             state.programUp = false
             state.shot = .myStage
+            state.followingOwnerShare = false
+            state.returnShot = nil
             state.switcher = SwitcherRules.fresh
             state.room = DirectorRoom()
             return nil
@@ -169,9 +180,15 @@ struct ProgramDirector {
             observe(now: now, nameOverride: name)
             return nil
 
+        case .ownerShareChanged(let on):
+            guard on != state.ownerSharing else { return nil }
+            state.ownerSharing = on
+            return followOwnerShare()
+
         case .shareEnded(let others, let now):
             state.room.share = nil
             guard state.mode == .meeting, state.programUp, case .shareAndCamera = state.shot else { return nil }
+            guard !state.ownerSharing else { return nil }   // R80: my own screen is still on air
             // R30.8: the program was on a share and there is none now: Active speaker (My stage when alone).
             let next: Shot = others == 0 ? .myStage : .activeSpeaker
             let decision = put(next, reason: ShareEndRules.timelineReason)
@@ -179,7 +196,9 @@ struct ProgramDirector {
             return decision
 
         case .cutRequested(let request, let now):
-            return cut(request, now: now)
+            let decision = cut(request, now: now)
+            if decision != nil, !isRefine(request) { state.followingOwnerShare = false }   // R80: a cut by hand wins
+            return decision
 
         case .autoTick(let room, let now):
             state.room = room
@@ -202,6 +221,45 @@ struct ProgramDirector {
         if let legacy = StartingScene.legacyShot(id, library: state.library) { return legacy }
         guard let design = state.library.design(id) else { return .myStage }
         return .design(design)
+    }
+
+    /// R80: the starting shot, or Share + camera in its place while my own screen is on and the starting scene shows none.
+    /// Remembers what it replaced, for when the share stops.
+    private mutating func followedStart() -> Shot {
+        let start = startShot()
+        state.followingOwnerShare = false
+        state.returnShot = nil
+        guard followsOwnerShare else { return start }
+        let next = OwnerShareFollowRules.shot(start, ownerSharing: true, shareScene: scenesOffShot())
+        if next != start { state.followingOwnerShare = true; state.returnShot = start }
+        return next
+    }
+
+    /// R80: Meeting mode with Scenes on (Scenes off already follows sharing; Record mode has its own arrangement).
+    private var followsOwnerShare: Bool { state.ownerSharing && state.mode == .meeting && state.scenesOn }
+
+    /// R80: my screen went on or off while a program is up. On: a scene with no screen gives way to Share + camera. Off:
+    /// back to what it was, unless the owner cut by hand meanwhile.
+    private mutating func followOwnerShare() -> Decision? {
+        guard state.programUp, state.mode == .meeting, state.scenesOn else { return nil }
+        if state.ownerSharing {
+            let next = OwnerShareFollowRules.shot(state.shot, ownerSharing: true, shareScene: scenesOffShot())
+            guard next != state.shot else { return nil }
+            let before = state.shot
+            let decision = put(next, reason: "you share")
+            state.followingOwnerShare = true
+            state.returnShot = before
+            return decision
+        }
+        guard state.followingOwnerShare, let back = state.returnShot else { return nil }
+        state.followingOwnerShare = false
+        state.returnShot = nil
+        return put(back, reason: "you stopped sharing")
+    }
+
+    private func isRefine(_ request: CutRequest) -> Bool {
+        if case .refine = request { return true }
+        return false
     }
 
     /// R61.1: the design of the live combination.
@@ -236,7 +294,7 @@ struct ProgramDirector {
     /// Home's pick shows in the panel and the preview); during one it only changes the next.
     private mutating func restart() -> Decision? {
         guard state.programUp, !state.meetingLive else { return nil }
-        return put(startShot())
+        return put(followedStart())
     }
 
     /// Record mode keeps the shot equal to the arrangement (R61.1, R65.3): nothing in a meeting or without a program,

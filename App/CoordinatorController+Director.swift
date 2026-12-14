@@ -103,7 +103,15 @@ extension CoordinatorController {
         direct(.libraryChanged(shotLibrary))
         direct(.arrangementChanged(recordArrangement))
         direct(.comboChanged(recordCombo))
+        direct(.ownerShareChanged(on: !shareTarget.sharesNothing))
         direct(.sessionChanged(meetingLive: phase.isInMeeting))
+    }
+
+    /// R80: my own screen on or off, as the share chosen says. The director ignores a repeat. Sent when the share changes, when
+    /// a session phase changes and twice a second, so no path can miss it.
+    func syncOwnerShareToDirector() {
+        guard program != nil else { return }
+        direct(.ownerShareChanged(on: !shareTarget.sharesNothing))
     }
 
     func sendStartingScene() { direct(.startingSceneChanged(startingSceneID)) }
@@ -147,6 +155,7 @@ extension CoordinatorController {
     /// Twice a second while a program exists: the room as it is now, for the switcher's automatic parts.
     private func autoSwitchTick() {
         guard program != nil else { return }
+        syncOwnerShareToDirector()
         direct(.autoTick(directorRoom(), now: ProcessInfo.processInfo.systemUptime))
     }
 

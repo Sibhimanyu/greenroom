@@ -308,6 +308,7 @@ targets:
       - path: App/Stage/SwitcherRules.swift
       - path: App/Stage/SessionMode.swift
       - path: App/Stage/ProgramDirector.swift
+      - path: App/Stage/OwnerShareFollowRules.swift
       - path: App/UI/RecordingPanel/PanelListRules.swift
       - path: App/UI/PoppedPanels/SidePanelRules.swift
       - path: App/UI/PoppedPanels/SidePanelSurfaceRules.swift

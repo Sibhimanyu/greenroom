@@ -367,6 +367,7 @@ final class CoordinatorController: ObservableObject {
         syncSessionMode()
         if directorState.meetingLive != phase.isInMeeting { direct(.sessionChanged(meetingLive: phase.isInMeeting)) }
         if !tookBefore, phase.isRecording { direct(.takeStarted) }   // R65.3: a Record take begins on the arrangement
+        syncOwnerShareToDirector()   // R80
         syncWhiteboardWindow(.sessionCameLive)   // R70.3: the meeting came up (or ended) with the whiteboard shared
     }
 
@@ -2671,6 +2672,7 @@ final class CoordinatorController: ObservableObject {
             if stage.status.isRunning || phase.isCameraBusy { stage.update(makeStageConfiguration()) }
         }
         syncWhiteboardWindow(.chosen)
+        syncOwnerShareToDirector()   // R80: the scene on air follows my own screen
     }
 
     /// The whiteboard window is open exactly while the whiteboard is shared in a live meeting (or Record session).

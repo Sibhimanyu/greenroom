@@ -14,7 +14,7 @@ range() { # range <first line's text> <text of the line after the last>
 }
 { echo "import SwiftUI"
   range '/// Watches the microphone monitor on its own' '/// Wraps its children onto'
-  range '/// A dock button: no box at rest' '/// White wherever the picture'
+  range '/// A dock button: no box at rest' '/// R25.1: the preview'
 } | sed 's/^private struct/struct/' > "$STAGE/HomeDock.swift"
 printf 'import AppKit\nenum WindowBackdrop: Equatable { case frosted, solid; static func transitionDuration(reduceMotion: Bool) -> TimeInterval { 0 } }\nenum WindowShareController { static func attach(to: NSWindow, dark: Bool, accessory: Bool = true) {} }\n' > "$STAGE/Stub.swift"
 render home-render appearance-main.swift $PANEL_FILES "$STAGE/HomeDock.swift" App/UI/WindowFrost.swift "$STAGE/Stub.swift" App/UI/Fields.swift App/UI/SolidSheet.swift App/Audio/MicLevelMonitor.swift App/UI/MicBarRules.swift

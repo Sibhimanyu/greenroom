@@ -14,7 +14,7 @@ range() {
 }
 { echo "import SwiftUI"
   range '/// Watches the microphone monitor on its own' '/// Wraps its children onto'
-  range '/// A dock button: no box at rest' '/// White wherever the picture'
+  range '/// A dock button: no box at rest' '/// R25.1: the preview'
 } | sed 's/^private struct/struct/' > "$STAGE/HomeDock.swift"
 render tiles-render tiles-main.swift $LAYOUT_FILES "$STAGE/HomeDock.swift" App/Audio/MicLevelMonitor.swift App/UI/WorkspacePopout.swift App/UI/HomeMicBar.swift App/UI/MicBarRules.swift App/Stage/StudioStartRules.swift App/Stage/RecordTileRules.swift
 finish

@@ -159,8 +159,8 @@ off.studioOn = false
 off.tiles = []
 saveColumn(off, width: 400, height: 560, "panel-list-side-off")
 var recordTake = state(live: .myStage, recording: true, sharing: false)
-recordTake.recordMode = true
-recordTake.tiles = ShotTileRules.tiles(others: [], owner: owner, share: nil, recentSpeakers: [], live: .myStage, corner: .bottomRight, widthFraction: 0.25, recordMode: true)
+recordTake.mode = .record
+recordTake.tiles = ShotTileRules.tiles(others: [], owner: owner, share: nil, recentSpeakers: [], live: .myStage, corner: .bottomRight, widthFraction: 0.25, mode: .record)
 saveColumn(recordTake, width: 400, height: 700, "panel-list-side-record-take")
 
 // 1. Recording, Ben's camera on air, Ana's share lined up, chat live with two waiting.

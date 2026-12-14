@@ -3607,19 +3607,8 @@ final class CoordinatorController: ObservableObject {
         if pressEnd(.stopTake, words: EndConfirm.words(.endRecording)) { stopTake() }
     }
 
-    /// The one two-step for End and End recording. True when this press is the second: the
-    /// caller ends. Otherwise it armed (and every surface shows it armed).
-    private func pressEnd(_ ask: ExitAsk, words: EndConfirm.Words) -> Bool {
-        if exitAsk == ask, endConfirm.press(now: Date()) == .end {
-            // One click on the confirm button ends it, whatever else is on screen.
-            disarmExit()
-            endConfirm.reset()
-            return true
-        }
-        armExit(ask, words: words)
-        _ = endConfirm.press(now: exitAskStartedAt ?? Date())
-        return false
-    }
+    /// The one two-step for End and End recording (`ExitAsker.press`).
+    private func pressEnd(_ ask: ExitAsk, words: EndConfirm.Words) -> Bool { exitAsker.press(ask, words: words) }
 
     /// The bar's REC pill during a class: one press arms it (it reads
     /// Confirm), the second stops and saves the recording. No menu in between
@@ -3628,12 +3617,12 @@ final class CoordinatorController: ObservableObject {
         // `isRunning` is only true while a start is under way; a live class is
         // `stageLive` (the guard read isRunning alone, and REC did nothing).
         guard phase.isInMeeting, !recordOnlyActive, isRecording, !isSavingRecording else { return }
-        if exitAsk == .stopRecording {
+        if exitAsker.isArmed(.stopRecording) {
             disarmExit()
             toggleRecording()
             return
         }
-        armExit(.stopRecording, words: .init(title: "Stop the recording?",
+        exitAsker.arm(.stopRecording, words: .init(title: "Stop the recording?",
                                              detail: "Press Confirm to save it. Esc keeps recording.",
                                              keep: "Keep recording", confirm: "Confirm"))
     }
@@ -3673,88 +3662,23 @@ final class CoordinatorController: ObservableObject {
     /// has no buttons). The question sits in a callout right above the
     /// button, not in the island: "I should be asked in the same place I'm
     /// supposed to press" (owner, same day).
-    enum ExitAsk: Equatable { case end, stopTake, stopRecording }
-    @Published private(set) var exitAsk: ExitAsk?
+    @Published var exitAsk: ExitAsk?
     /// What the armed button's callout says, right above it.
-    @Published private(set) var exitAskTitle = ""
-    @Published private(set) var exitAskDetail = ""
+    @Published var exitAskTitle = ""
+    @Published var exitAskDetail = ""
     /// The armed buttons' words: cancel and confirm.
-    @Published private(set) var exitAskKeep = ""
-    @Published private(set) var exitAskConfirm = ""
+    @Published var exitAskKeep = ""
+    @Published var exitAskConfirm = ""
     /// When the armed End started waiting (drives the button's countdown fill),
     /// and the same wait's length. Nil when nothing is armed.
-    @Published private(set) var exitAskStartedAt: Date?
-    private(set) var exitAskTimeout: TimeInterval = IslandRules.confirmTimeout
-    /// End's own two-step (App/LiveExitRules.swift): idle, confirming, ending.
-    private var endConfirm = EndConfirm()
-    private var exitAskTimer: Task<Void, Never>?
-    private var exitAskMonitors: [Any] = []
-    /// Which arming a click belongs to, so a late check never disarms a newer one.
-    private var exitArmSerial = 0
-
-    private func armExit(_ ask: ExitAsk, words: EndConfirm.Words) {
-        disarmExit()
-        exitAskTitle = words.title
-        exitAskDetail = words.detail
-        exitAskKeep = words.keep
-        exitAskConfirm = words.confirm
-        exitAskTimeout = ask == .stopRecording ? IslandRules.confirmTimeout : EndConfirm.timeout
-        exitAskStartedAt = Date()
-        exitAsk = ask
-        let wait = exitAskTimeout
-        exitAskTimer = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            self?.disarmExit()
-        }
-        // Esc keeps going: heard while Greenroom is in front, and while another
-        // app is when Accessibility is granted (as the countdown's Esc).
-        if let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
-            guard event.keyCode == 53, self?.exitAsk != nil else { return event }
-            self?.disarmExit()
-            return nil
-        }) { exitAskMonitors.append(local) }
-        if AXIsProcessTrusted(),
-           let global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
-               guard event.keyCode == 53 else { return }
-               MainActor.assumeIsolated { self?.disarmExit() }
-           }) { exitAskMonitors.append(global) }
-
-        // A click anywhere but Confirm puts End back (owner, 2026-11-17). In
-        // another app: at once. In Greenroom: checked just after the click is
-        // handled, so pressing Confirm (which answers and disarms first) is
-        // never mistaken for a click elsewhere. AppKit buttons swallow their
-        // mouse-up while tracking, hence the mouse-down check as well.
-        exitArmSerial += 1
-        let serial = exitArmSerial
-        let disarmIfStill: @MainActor () -> Void = { [weak self] in
-            guard let self, self.exitAsk != nil, self.exitArmSerial == serial else { return }
-            self.disarmExit()
-        }
-        if let local = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .leftMouseUp], handler: { event in
-            if event.type == .leftMouseUp {
-                // A beat later: SwiftUI may run a button's action after the event.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { MainActor.assumeIsolated { disarmIfStill() } }
-            } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { MainActor.assumeIsolated { disarmIfStill() } }
-            }
-            return event
-        }) { exitAskMonitors.append(local) }
-        if let global = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { _ in
-            MainActor.assumeIsolated { disarmIfStill() }
-        }) { exitAskMonitors.append(global) }
-    }
+    @Published var exitAskStartedAt: Date?
+    var exitAskTimeout: TimeInterval = IslandRules.confirmTimeout
+    /// The question's life: armed by a press, answered by the second, withdrawn by Esc, a click elsewhere or the timeout
+    /// (`ExitAsker`). The published fields above are what it last said; `exitAskChanged` keeps them.
+    private(set) lazy var exitAsker = ExitAsker(host: self)
 
     /// Takes the question away: answered, timed out, Esc, or ended some other way.
-    func disarmExit() {
-        exitAskTimer?.cancel()
-        exitAskTimer = nil
-        for m in exitAskMonitors { NSEvent.removeMonitor(m) }
-        exitAskMonitors = []
-        endConfirm.cancel()
-        exitAskStartedAt = nil
-        if exitAsk != nil { exitAsk = nil }
-    }
+    func disarmExit() { exitAsker.disarm() }
 
     /// Finishes the tape, adopts the clip marks and closes the take's
     /// session. Returns the saved file's path.

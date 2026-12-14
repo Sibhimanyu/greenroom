@@ -88,6 +88,8 @@
 	<string>uuid-1</string>
 	<key>sessionNotesEnabled</key>
 	<true/>
+	<key>shareDelivery</key>
+	<string>inMyVideo</string>
 	<key>shotDesigns</key>
 	<data>
 	W3siaWQiOiJjdXN0b20tYSIsImJhY2tncm91bmQiOnsia2luZCI6ImNvbG91ciIsImNv

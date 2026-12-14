@@ -166,7 +166,7 @@ extension CoordinatorController {
             share = shareTarget.sharesNothing ? nil : .init(sharerID: SpeakerDwell.owner)
         } else if let theirs = zoomChatClient.shareViewer.current {
             share = .init(sharerID: theirs.userID)
-        } else if !shareTarget.sharesNothing && program != nil && zoomChatClient.shareViewer.selfSharing {
+        } else if !shareTarget.sharesNothing && program != nil && ownerShareIsOnAir {
             share = .init(sharerID: SpeakerDwell.owner)
         }
         return DirectorRoom(others: others, owner: PanelPerson(id: SpeakerDwell.owner, name: ownerName, cameraOn: !cameraIsOff),
@@ -226,8 +226,11 @@ extension CoordinatorController {
     /// (`ChannelRules.plan`). The recorder always takes the program (`DirectorRules.recorderSource`), set when it is made.
     func applyMeetingFeed() {
         guard let stage else { return }
-        // No camera-only picture (graphics refused) means no video, never the Stage in its place (R29.1).
-        zoomChatClient.useStageVideo(channelCompositor(.cameraOnly, for: stage))
+        // No camera-only picture (graphics refused) means no video, never the Stage in its place (R29.1). The sender holds one
+        // switch that carries the plain camera, or the program with In my video (R69.4); swapping never touches the sender.
+        let source = meetingVideoSource(for: stage)
+        if let source { syncMeetingVideo(source) }
+        zoomChatClient.useStageVideo(source)
         syncShareChannel(channelPlan)
     }
 
@@ -313,8 +316,13 @@ extension CoordinatorController {
             ownerName: roster.first(where: \.isMyself)?.name ?? "You",
             names: Dictionary(others.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
             onCamera: others.filter(\.videoOn).map(\.id),
-            sharer: theirShare ?? (!shareTarget.sharesNothing && zoomChatClient.shareViewer.selfSharing ? SpeakerDwell.owner : nil))
+            sharer: theirShare ?? (!shareTarget.sharesNothing && ownerShareIsOnAir ? SpeakerDwell.owner : nil))
         applyProgramConfiguration()
+    }
+
+    /// The owner's screen is on air in the meeting: Zoom reports our own share, or (R69) it is inside the video picture.
+    var ownerShareIsOnAir: Bool {
+        zoomChatClient.shareViewer.selfSharing || ShareDeliveryRules.wantsProgram(shareDeliveryState)
     }
 
     // MARK: Share Nothing (R11)

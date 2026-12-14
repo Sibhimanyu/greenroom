@@ -66,6 +66,9 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     let shareSender = ZoomShareSender()
     /// The owner's shared computer sound into the meeting (meeting-audio R11.3).
     let shareAudio = ZoomShareAudioSource()
+    /// R69.5: where that sound goes with "In my video" (no share): into the microphone sent to Zoom (ZoomOwnSoundRoute.swift).
+    lazy var ownSound = ZoomOwnSoundRoute(shareAudio: shareAudio)
+    var sharedSoundMicInstalled = false
     var shareChannelActive = false
     /// The meeting is up (Zoom said InMeeting). The coordinator starts the share channel from here.
     var onJoined: (() -> Void)?
@@ -1224,6 +1227,8 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     private var stageInstallTask: Task<Bool, Never>?
     /// Zoom's own words for the last install that failed, nil otherwise.
     private(set) var stageVideoFailure: String?
+    /// The size of the video going out now, nil when none is (R69.4).
+    var stageVideoSendSize: (width: Int, height: Int)? { stageVideoSender?.sendingSize }
     /// True when our own video source is installed in the SDK.
     var stageVideoActive: Bool { stageVideoInstalled }
     #if DEBUG

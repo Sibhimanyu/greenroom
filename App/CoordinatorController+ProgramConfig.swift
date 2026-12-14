@@ -58,7 +58,10 @@ extension CoordinatorController {
     func startProgramConfigurationPipeline() {
         objectWillChange
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.applyProgramConfiguration() }
+            .sink { [weak self] _ in
+                self?.applyProgramConfiguration()
+                self?.shareDeliveryMayHaveChanged()   // R69.4: a changed choice, share, camera or meeting reaches the video channel
+            }
             .store(in: &programConfigObservers)
     }
 
@@ -81,6 +84,7 @@ extension CoordinatorController {
         setProgramViewer(.take, present: phase.isSessionUp || phase.isRecording)
         setProgramViewer(.recordingPanel, present: directorPanelOpen)
         setProgramViewer(.projector, present: RoomScreen.isOpen)
+        setProgramViewer(.meetingVideo, present: meetingVideoSwitch != nil && ShareDeliveryRules.wantsProgram(shareDeliveryState))
     }
 
     /// Home's preview feed follows the program (it is made with the stage) and Home's preview being a viewer.

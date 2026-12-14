@@ -91,6 +91,8 @@ enum ProgramViewer: Hashable, CaseIterable {
     case homePreview
     case projector
     case recordingPanel
+    /// R69.4: the meeting's video carries the program (In my video).
+    case meetingVideo
 
     /// For the log: "The recording picture started for Home's preview."
     var phrase: String {
@@ -99,6 +101,7 @@ enum ProgramViewer: Hashable, CaseIterable {
         case .homePreview: return "Home\u{2019}s preview"
         case .projector: return "the Projector"
         case .recordingPanel: return "the Recording panel"
+        case .meetingVideo: return "the meeting\u{2019}s video"
         }
     }
 }

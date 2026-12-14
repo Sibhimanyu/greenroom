@@ -50,6 +50,7 @@ extension CoordinatorController {
         .bind(SavedSettings.saveEachVoice, \.saveEachVoice, \.$saveEachVoice),
         .bind(SavedSettings.startingShot, \.startingShot, \.$startingShot),
         .bind(SavedSettings.recordingCameraShape, \.recordingCameraShape, \.$recordingCameraShape),
+        .bind(SavedSettings.shareDelivery, \.shareDelivery, \.$shareDelivery),
         .bind(SavedSettings.startingLookID, \.startingLookID, \.$startingLookID),
         .bind(SavedSettings.studioOn, \.studioOn, \.$studioOn),
         .bind(SavedSettings.camera2UID, \.camera2UID, \.$camera2UID),

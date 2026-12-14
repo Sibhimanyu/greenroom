@@ -47,6 +47,7 @@
   "sdkClientID": "sdk-id",
   "sdkClientSecret": "s",
   "sessionNotesEnabled": true,
+  "shareDelivery": "inMyVideo",
   "startingShot": "everyone",
   "userDisplayName": "Ms Rao",
   "youtubeClientID": "yt-id",

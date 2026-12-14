@@ -298,6 +298,8 @@ enum SavedSettings {
     static let startingShot = SavedSetting<StartingShot>.choice(key: "startingShot", default: StartingShot.myStage, file: .travels("startingShot", raw: \.startingShot))
     /// R60.1: how your camera is drawn where it sits over something in the recording.
     static let recordingCameraShape = SavedSetting<RecordingCameraShape>.choice(key: "recordingCameraShape", default: RecordingCameraShape.rounded, file: .travels("recordingCameraShape", raw: \.recordingCameraShape))
+    /// R69.1: how the screen reaches the meeting: as a Zoom share (default) or inside the video channel's picture.
+    static let shareDelivery = SavedSetting<ShareDelivery>.choice(key: "shareDelivery", default: ShareDelivery.asShare, file: .travels("shareDelivery", raw: \.shareDelivery))
     /// R61.4: where Record mode's pieces (Camera 1, Camera 2, Screen) sit, remembered per combination.
     static let recordArrangement = SavedSetting<RecordArrangement>.json(key: "recordArrangement", default: RecordArrangement(),
                                                       other: RecordArrangement().setting(.camera1, UnitRect(x: 0.1, y: 0.1, w: 0.3, h: 0.3), RecordCombo(twoCameras: false, screen: true)), file: .excluded("Where Record mode's pieces sit on this Mac, per combination (studio-recording R61)."), catalogDefault: .derived("RecordArrangement()"))
@@ -341,7 +343,7 @@ enum SavedSettings {
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,
         saveEachVoice.info, saveChatWithRecording.info, saveLayersForEditing.info,
         overlayChatStyle.info, overlayReactions.info, overlayApproveFirst.info, overlayFilterOn.info,
-        overlayFilterWords.info, startingShot.info, recordingCameraShape.info, recordArrangement.info, shotDesigns.info, studioOn.info, lookOrder.info, clipBufferEnabled.info,
+        overlayFilterWords.info, startingShot.info, recordingCameraShape.info, shareDelivery.info, recordArrangement.info, shotDesigns.info, studioOn.info, lookOrder.info, clipBufferEnabled.info,
         sessionNotesEnabled.info,
         browserRestoresTabs.info, browserSearchSuggestions.info,
         cuesEnabled.info, cuesVideoSearch.info, cuesUseModel.info, cuesSaveTranscript.info,

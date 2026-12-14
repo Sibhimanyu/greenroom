@@ -1557,6 +1557,9 @@ final class CoordinatorController: ObservableObject {
             applyRecordingCameraShape()
         }
     }
+    /// R69.1: how the screen reaches the meeting: as a Zoom share (default) or inside the video channel's picture. The
+    /// meeting feed follows it (`applyMeetingFeed`) through the change pipeline, so it applies live, mid-meeting.
+    @Published var shareDelivery: ShareDelivery = SavedSettings.shareDelivery.load(from: .standard)
     /// R38.3: the look a recording starts on when it is not one of the starting shots; empty means `startingShot`.
     /// Read through `StartingLookRules` (a deleted look falls back). Same live-follow rule as `startingShot`.
     @Published var startingLookID: String = SavedSettings.startingLookID.load(from: .standard) {
@@ -2061,6 +2064,12 @@ final class CoordinatorController: ObservableObject {
     /// R29: how the share channel stands, and the two pictures Zoom gets (CoordinatorController+Channels.swift).
     @Published var shareChannelState = ChannelRules.ShareChannelState.idle { didSet { syncOwnShareFeed() } }
     var cameraOnlyCompositor: ChannelCompositor?
+    /// R69.4: what the video sender is attached to: the plain camera, or the program with "In my video".
+    var meetingVideoSwitch: MeetingVideoSwitch?
+    /// The delivery state `applyMeetingFeed` last saw (the pipeline reapplies only when it changes), and whether the
+    /// size line was logged for this In my video stretch (R69.4).
+    var lastShareDeliveryState: ShareDeliveryRules.State?
+    var loggedInMyVideoSize = false
     /// R57.3: Home's live preview's camera picture, while the preview is on screen. It draws two cameras exactly as
     /// Zoom's picture does, so the second camera opens for it. Set only by `previewWantsSecondCamera` and
     /// `previewReleasedSecondCamera` (R66.3); read for the picture's arrangement.
@@ -5596,9 +5605,10 @@ final class CoordinatorController: ObservableObject {
         program?.onLayout = { [weak recorder] layout in recorder?.noteProgramLayout(layout) }
         stage.onSystemAudio = { [weak recorder] buffer in recorder?.appendSystemAudio(buffer) }
         // The owner's shared sound (meeting-audio R11): one capture, to Zoom's share and to the take.
-        stage.onShareSound = { [weak recorder, shareAudio = zoomChatClient.shareAudio] buffer in
+        // R69.5: to Zoom's share audio as a share, into the microphone sent to Zoom with In my video: once, never both.
+        stage.onShareSound = { [weak recorder, route = zoomChatClient.ownSound] buffer in
             guard let converted = AudioMixer.floats(from: buffer) else { return }
-            if OwnSharedSoundRules.sendsToZoom(channelRunning: shareAudio.isSending) { shareAudio.send(converted.samples) }
+            route.offer(converted.samples)
             recorder?.appendOwnSharedSound(converted.samples, at: converted.time)
         }
         self.recorder = recorder

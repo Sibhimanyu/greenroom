@@ -16,7 +16,23 @@ extension CoordinatorController {
 
     /// What the meeting should get as a share right now (the camera has no plan: it is always plain, R29.1).
     var channelPlan: ChannelRules.Plan {
-        ChannelRules.plan(sharesNothing: shareTarget.sharesNothing, shareChannel: shareChannelState)
+        // R69.1: with In my video no Zoom share starts, so the plan sees "nothing to share".
+        ChannelRules.plan(sharesNothing: !ShareDeliveryRules.startsZoomShare(shareDeliveryState), shareChannel: shareChannelState)
+    }
+
+    /// R69: what decides the video channel's source, the Zoom share and where the shared sound goes.
+    var shareDeliveryState: ShareDeliveryRules.State {
+        ShareDeliveryRules.State(delivery: shareDelivery, recordMode: sessionMode == .record,
+                                 sharesNothing: shareTarget.sharesNothing, cameraOff: cameraIsOff, inMeeting: phase.isInMeeting)
+    }
+
+    /// The pipeline's hook (every coordinator change, one hop later): the meeting feed is redone only when a delivery input changed.
+    func shareDeliveryMayHaveChanged() {
+        let now = shareDeliveryState
+        guard now != lastShareDeliveryState else { return }
+        lastShareDeliveryState = now
+        guard meetingVideoSwitch != nil else { return }   // no meeting feed yet; `applyMeetingFeed` configures it when there is
+        applyMeetingFeed()
     }
 
     // MARK: Changes
@@ -54,6 +70,71 @@ extension CoordinatorController {
             if sharePlateCompositor == nil { sharePlateCompositor = ChannelCompositor(kind: .sharePlate, upstream: stage) }
             return sharePlateCompositor
         }
+    }
+
+    /// R69.4: the one source the video sender holds. It carries the plain camera, or the program's own frames with In my
+    /// video, and swaps between them without the sender noticing. Nil when the plain camera could not be made.
+    func meetingVideoSource(for stage: StageCompositor) -> MeetingVideoSwitch? {
+        guard let plain = channelCompositor(.cameraOnly, for: stage) else { return nil }
+        if meetingVideoSwitch == nil {
+            let made = MeetingVideoSwitch(plain: plain)
+            made.onProgramCarried = { [weak self] in
+                DispatchQueue.main.async { MainActor.assumeIsolated { self?.noteProgramCarried() } }
+            }
+            meetingVideoSwitch = made
+        }
+        return meetingVideoSwitch
+    }
+
+    /// Hands the switch the delivery state and the program, and moves the shared sound to where it goes (R69.4, R69.5).
+    func syncMeetingVideo(_ source: MeetingVideoSwitch) {
+        let state = shareDeliveryState
+        lastShareDeliveryState = state
+        source.configure(state: state, program: program)
+        if !state.inMeeting || ShareDeliveryRules.effective(state) != .inMyVideo { loggedInMyVideoSize = false }
+        syncSharedSound(state)
+    }
+
+    /// The first program frame went out as the meeting's video: say so once, with the size Zoom takes (R69.4).
+    private func noteProgramCarried() {
+        guard !loggedInMyVideoSize else { return }
+        loggedInMyVideoSize = true
+        logInMyVideoSize(attempt: 0)
+    }
+
+    private func logInMyVideoSize(attempt: Int) {
+        if let size = zoomChatClient.stageVideoSendSize {
+            log(ShareDeliveryRules.sizeLine(width: size.width, height: size.height))
+        } else if attempt < 5 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MainActor.assumeIsolated { self.logInMyVideoSize(attempt: attempt + 1) } }
+        } else {
+            log("In my video: Zoom has not asked for the video yet, so the size is not known.")
+        }
+    }
+
+    /// R69.5: the owner's shared sound goes one way. In my video: into the microphone Zoom gets (its own microphone is replaced
+    /// only once ours is running); as a share: Zoom's share audio; the recording keeps its copy either way.
+    private func syncSharedSound(_ state: ShareDeliveryRules.State) {
+        let running: Bool
+        if case .running = shareChannelState { running = true } else { running = false }
+        var destination = ShareDeliveryRules.soundDestination(state, shareChannelRunning: running)
+        let client = zoomChatClient
+        if destination == .microphone {
+            if !client.sharedSoundMicActive {
+                // Until the microphone route is up the sound stays out of the meeting (and the recording still has it).
+                destination = .none
+                client.routeSharedSoundToMicrophone(micUID: micDeviceUID) { [weak self] ok in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        if ok { self.zoomChatClient.ownSound.setDestination(.microphone) }
+                        else { self.log("In my video: your shared sound could not be put into your microphone, so it stays out of the meeting.") }
+                    }
+                }
+            }
+        } else if client.sharedSoundMicActive {
+            client.releaseSharedSoundMicrophone()
+        }
+        client.ownSound.setDestination(destination)
     }
 
     // MARK: The share channel
@@ -98,6 +179,10 @@ extension CoordinatorController {
     /// With the stage (and the meeting): the share stopped, both pictures let go.
     func tearDownChannels() {
         zoomChatClient.stopShareChannel()
+        zoomChatClient.releaseSharedSoundMicrophone()
+        zoomChatClient.ownSound.setDestination(.none)
+        meetingVideoSwitch?.stop(); meetingVideoSwitch = nil
+        lastShareDeliveryState = nil; loggedInMyVideoSize = false
         cameraOnlyCompositor?.stop(); cameraOnlyCompositor = nil
         secondCamera.letGo(.meeting)   // R66.3
         sharePlateCompositor?.stop(); sharePlateCompositor = nil

@@ -1,0 +1,63 @@
+//
+//  ZoomMeetingSDKClient+SharedSound.swift
+//  Greenroom
+//
+//  Puts Zoom's microphone under `ZoomOwnSoundRoute` while "In my video" has the owner's shared sound to send (R69.5), and
+//  gives it back afterwards. Replacing Zoom's microphone with ours is only done once our own read of the microphone runs.
+//
+import Foundation
+import ZoomSDK
+
+extension ZoomMeetingSDKClient {
+
+    /// True while Zoom's microphone is ours.
+    var sharedSoundMicActive: Bool { sharedSoundMicInstalled }
+
+    /// Start reading the microphone, then make it Zoom's. `completion(false)` leaves Zoom's own microphone untouched.
+    func routeSharedSoundToMicrophone(micUID: String, completion: @escaping (Bool) -> Void) {
+        guard !sharedSoundMicInstalled else { completion(true); return }
+        ownSound.onTapLost = { [weak self] why in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    ZoomShareSender.log("Shared sound in the microphone: lost the microphone (\(why)); Zoom's own microphone is back.")
+                    self?.releaseSharedSoundMicrophone()
+                }
+            }
+        }
+        ownSound.startTap(uid: micUID) { [weak self] ok in
+            MainActor.assumeIsolated {
+                guard let self, ok else { completion(false); return }
+                guard let controller = ZoomSDK.shared().getRawDataController() else {
+                    ZoomShareSender.log("Shared sound in the microphone: the SDK gave no raw data controller.")
+                    self.ownSound.stopTap(); completion(false); return
+                }
+                var helper: ZoomSDKRawDataAudioSourceController?
+                let got = controller.getRawDataAudioSourceHelper(&helper)
+                guard got == ZoomSDKError_Success, let helper else {
+                    ZoomShareSender.log("Shared sound in the microphone: getRawDataAudioSourceHelper returned \(Self.errorName(got)).")
+                    self.ownSound.stopTap(); completion(false); return
+                }
+                let set = helper.setExternalAudioSource(self.ownSound)
+                guard set == ZoomSDKError_Success else {
+                    ZoomShareSender.log("Shared sound in the microphone: setExternalAudioSource returned \(Self.errorName(set)); Zoom's own microphone stays.")
+                    self.ownSound.stopTap(); completion(false); return
+                }
+                self.sharedSoundMicInstalled = true
+                completion(true)
+            }
+        }
+    }
+
+    /// Give Zoom its own microphone back and stop reading ours.
+    func releaseSharedSoundMicrophone() {
+        ownSound.stopTap()
+        guard sharedSoundMicInstalled else { return }
+        sharedSoundMicInstalled = false
+        var helper: ZoomSDKRawDataAudioSourceController?
+        if let controller = ZoomSDK.shared().getRawDataController(),
+           controller.getRawDataAudioSourceHelper(&helper) == ZoomSDKError_Success, let helper {
+            let result = helper.setExternalAudioSource(nil)
+            ZoomShareSender.log("Shared sound in the microphone: gave Zoom its own microphone back (\(Self.errorName(result))).")
+        }
+    }
+}

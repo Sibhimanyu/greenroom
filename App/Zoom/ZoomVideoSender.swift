@@ -36,6 +36,9 @@ final class ZoomVideoSender: NSObject, StageFrameSink, ZoomSDKVirtualVideoSource
         ZoomMeetingSDKClient.logLicenceLine("Meeting video: \(message)")
     }
 
+    /// The size going out now, nil while the SDK is not asking for frames (R69.4's log line).
+    var sendingSize: (width: Int, height: Int)? { queue.sync { sending ? (chosen.width, chosen.height) : nil } }
+
     /// True while the SDK has asked for frames.
     var isSending: Bool { queue.sync { sending } }
 

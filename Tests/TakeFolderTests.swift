@@ -135,4 +135,86 @@ final class TakeFolderTests: XCTestCase {
         XCTAssertFalse(fm.fileExists(atPath: TakeFiles.url(.reactionsLines, for: t).path))
         XCTAssertEqual(TakeFolder.read(t).reactions.count, 1)
     }
+
+    // Spec: studio-recording R64.7
+    func testRemovingEditingFilesDeletesOnlyTheLayersAndTheArrangement() throws {
+        let t = try tempTake()
+        let fm = FileManager.default
+        let layers = LayerStore.folder(for: t)
+        try fm.createDirectory(at: layers, withIntermediateDirectories: true)
+        try Data(count: 200_000).write(to: layers.appendingPathComponent("screen.mp4"))
+        try Data(count: 100_000).write(to: layers.appendingPathComponent("camera.mov"))
+        try Data("{}".utf8).write(to: layers.appendingPathComponent(LayerStore.documentName))
+        ProgramLayoutStore.begin(for: t)
+        var edits = TimelineEdits(); edits.hide(entryID: "chat-a")
+        TakeFolder.saveRemovals(edits, for: t)
+        var a = TakeArrangement(); a.look = "Blur"
+        TakeFolder.saveArrangement(a, for: t)
+        try fm.createDirectory(at: VoiceStore.folder(for: t), withIntermediateDirectories: true)
+        XCTAssertTrue(TakeFolder.hasLayers(t))
+        XCTAssertGreaterThanOrEqual(TakeFolder.layersSize(of: t), 300_000)
+
+        let freed = TakeFolder.removeLayers(of: t)
+
+        XCTAssertGreaterThanOrEqual(freed, 300_000)
+        XCTAssertFalse(TakeFolder.hasLayers(t))
+        XCTAssertFalse(fm.fileExists(atPath: layers.path))
+        XCTAssertFalse(TakeFolder.hasArrangement(t), "camera moves mean nothing without layers")
+        XCTAssertTrue(fm.fileExists(atPath: t.path), "the video stays")
+        XCTAssertTrue(fm.fileExists(atPath: VoiceStore.folder(for: t).path))
+        XCTAssertEqual(TakeFolder.read(t).removals, edits, "removed comments stay")
+        XCTAssertNotNil(TakeFolder.read(t).layout)
+        let c = TakeFolder.read(t).capabilities
+        XCTAssertEqual(c.layers, .none)
+        XCTAssertFalse(c.canMoveCameras)
+        XCTAssertFalse(c.canChangeCamera1Look)
+        XCTAssertEqual(TakeFolder.layersSize(of: t), 0)
+    }
+
+    // Spec: studio-recording R64.7
+    func testRemovingEditingFilesOfATakeWithNoneChangesNothing() throws {
+        let t = try tempTake()
+        XCTAssertEqual(TakeFolder.layersSize(of: t), 0)
+        XCTAssertEqual(TakeFolder.removeLayers(of: t), 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: t.path))
+    }
+}
+
+// Spec: studio-recording R64.1, R64.6, R64.7
+final class TakeStoragePolicyTests: XCTestCase {
+    func testRecordTakesKeepLayersMeetingTakesDoNot() {
+        XCTAssertEqual(TakeLayerPolicy.layers(mode: .record, layerSource: true), .own)
+        XCTAssertEqual(TakeLayerPolicy.layers(mode: .meeting, layerSource: true), .none)
+        XCTAssertFalse(TakeLayerPolicy.wantsLayers(mode: .meeting, layerSource: true))
+    }
+
+    func testNoLayerSourceMeansNoLayersInAnyMode() {
+        XCTAssertEqual(TakeLayerPolicy.layers(mode: .record, layerSource: false), .none)
+        XCTAssertEqual(TakeLayerPolicy.layers(mode: .meeting, layerSource: false, othersSavedAsLayers: true), .none)
+    }
+
+    func testMeetingTakesKeepLayersOnceOthersAreSavedAsLayers() {
+        XCTAssertEqual(TakeLayerPolicy.layers(mode: .meeting, layerSource: true, othersSavedAsLayers: true), .own)
+    }
+
+    func testTheClipBufferSleepsWhileATakeRecordsAndNeverWhenDisarmed() {
+        XCTAssertTrue(ClipBufferRules.encodesFrames(armed: true, takeRecording: false))
+        XCTAssertFalse(ClipBufferRules.encodesFrames(armed: true, takeRecording: true), "a paused take is still a take")
+        XCTAssertFalse(ClipBufferRules.encodesFrames(armed: false, takeRecording: false))
+        XCTAssertTrue(ClipBufferRules.dropsBufferWhenTakeStarts(armed: true))
+        XCTAssertFalse(ClipBufferRules.dropsBufferWhenTakeStarts(armed: false))
+    }
+
+    func testEditingFilesLineAndWords() {
+        XCTAssertNil(EditingFilesRules.line(bytes: 0))
+        XCTAssertEqual(EditingFilesRules.line(bytes: 3_200_000_000), "Editing files: 3.2 GB")
+        XCTAssertTrue(EditingFilesRules.line(bytes: 450_000_000)?.hasSuffix("MB") ?? false)
+        XCTAssertEqual(EditingFilesRules.confirmTitle, "Remove the editing files?")
+        XCTAssertEqual(EditingFilesRules.message(hasArrangement: false),
+                       "The video stays. You won't be able to move cameras or change the background afterwards.")
+        XCTAssertTrue(EditingFilesRules.message(hasArrangement: true).hasSuffix("Camera moves you made are dropped too."))
+        XCTAssertTrue(EditingFilesRules.shows(bytes: 10, isRecordingNow: false))
+        XCTAssertFalse(EditingFilesRules.shows(bytes: 10, isRecordingNow: true))
+        XCTAssertFalse(EditingFilesRules.shows(bytes: 0, isRecordingNow: false))
+    }
 }

@@ -69,6 +69,30 @@ enum TakeFolder {
         TakeFiles.owned(by: take).filter { fm.fileExists(atPath: $0.path) }
     }
 
+    /// Bytes the take's editing files (its layers folder) use on disk; 0 when it has none.
+    static func layersSize(of take: URL, fileManager fm: FileManager = .default) -> Int64 {
+        let folder = LayerStore.folder(for: take)
+        guard let walker = fm.enumerator(at: folder, includingPropertiesForKeys: [.totalFileAllocatedSizeKey, .fileSizeKey, .isRegularFileKey]) else { return 0 }
+        var total: Int64 = 0
+        for case let url as URL in walker {
+            guard let v = try? url.resourceValues(forKeys: [.totalFileAllocatedSizeKey, .fileSizeKey, .isRegularFileKey]),
+                  v.isRegularFile == true else { continue }
+            total += Int64(v.totalFileAllocatedSize ?? v.fileSize ?? 0)
+        }
+        return total
+    }
+
+    /// "Remove the editing files" (R64.7): the layers go, and with them the camera moves made on them (`.arrange.json`, which
+    /// means nothing without layers). The MP4, voices, chat, reactions, layout timeline and removed comments stay. Returns the
+    /// bytes freed. A take with no layers is left as it is.
+    @discardableResult
+    static func removeLayers(of take: URL, fileManager fm: FileManager = .default) -> Int64 {
+        let freed = layersSize(of: take, fileManager: fm)
+        try? fm.removeItem(at: LayerStore.folder(for: take))
+        try? fm.removeItem(at: TakeFiles.url(.arrangement, for: take))
+        return freed
+    }
+
     /// A take that never got a picture: what it wrote while recording goes (its MP4 is the recorder's to remove).
     static func removeRecordingLeftovers(of take: URL, fileManager fm: FileManager = .default) {
         for u in TakeFiles.recordingLeftovers(of: take) { try? fm.removeItem(at: u) }

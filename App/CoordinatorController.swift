@@ -1171,9 +1171,9 @@ final class CoordinatorController: ObservableObject {
 
     /// False while background removal finds nobody in the camera, so the
     /// Webcam page can say why its picture is empty.
-    @Published private(set) var cameraSeesYou = true
+    @Published var cameraSeesYou = true
     /// Per camera slot: its green screen is found now (R67.4). Empty while the picture is not running.
-    @Published private(set) var greenScreenFound: [Bool] = []
+    @Published var greenScreenFound: [Bool] = []
 
     /// The camera list a scene build will use, for opening them ahead of it.
     ///
@@ -1590,7 +1590,7 @@ final class CoordinatorController: ObservableObject {
     }
     /// The app whose slide show the screen capture has moved to, while it has
     /// (phase 6); drives the quiet "Following Keynote's slide show" line.
-    @Published private(set) var followingSlideShowApp: String?
+    @Published var followingSlideShowApp: String?
     let defaults = UserDefaults.standard
 
     init() {
@@ -1964,7 +1964,9 @@ final class CoordinatorController: ObservableObject {
     /// The one compositor: the picture the meeting sees, the recorder films and
     /// Settings previews. Made when something needs it, dropped (and its
     /// cameras let go) when nothing does.
-    var stage: StageCompositor?
+    var stage: StageCompositor? { sessionStage.stage }
+    /// The stage's lifetime: made on first ask, stopped with its users let go in order (SessionStage.swift).
+    private(set) lazy var sessionStage = SessionStage<CoordinatorController>(host: self)
     // Studio recording: the program and what the director panel sets (CoordinatorController+Director.swift).
     /// The picture the recording takes, and only the recording (R29.4). Made with the stage.
     var program: ProgramCompositor?
@@ -2065,9 +2067,11 @@ final class CoordinatorController: ObservableObject {
     let inputEvents = InputEventTracker()
     /// The cameras the stage holds right now, while a session runs. Nil means
     /// "the first camera only", which is what Start and the idle preview open.
-    private var stageCameraUIDs: [String]?
-    private var stageObservers = Set<AnyCancellable>()
-    private var lastReportedStageError: String?
+    private var stageCameraUIDs: [String]? {
+        get { sessionStage.cameraUIDs }
+        set { sessionStage.cameraUIDs = newValue }
+    }
+    var stageObservers = Set<AnyCancellable>()
     private var permissionWatcher: Task<Void, Never>?
 
     /// The display the picture is taken from: the Screen choice. A workspace has no say in it (layouts-builder R50);
@@ -2097,63 +2101,15 @@ final class CoordinatorController: ObservableObject {
                            captureShareSound: OwnSharedSoundRules.wantsCapture(for: shareTarget.kind.soundKind))
     }
 
-    private func ensureStage() -> StageCompositor? {
-        if let stage { return stage }
-        guard let made = StageCompositor() else { return nil }
-        stage = made
-        makeProgram(for: made)
-        pushWhiteboardPage(to: made)
-        stageObservers.removeAll()
-        made.status.$personInView.removeDuplicates()
-            .sink { [weak self] in self?.cameraSeesYou = $0 }
-            .store(in: &stageObservers)
-        made.status.$greenScreenFound.removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] in self?.greenScreenFound = $0 }
-            .store(in: &stageObservers)
-        made.status.$lastError.compactMap { $0 }.removeDuplicates()
-            .sink { [weak self] in self?.reportStageError($0) }
-            .store(in: &stageObservers)
-        made.status.$followingApp.removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] in self?.followingSlideShowApp = $0 }
-            .store(in: &stageObservers)
-        made.status.$camerasLive.removeDuplicates()
-            .sink { [weak self] in self?.camerasLiveChanged($0) }
-            .store(in: &stageObservers)
-        made.status.$cameraStandIn.removeDuplicates().dropFirst()
-            .sink { [weak self] in
-                self?.log($0 ?? "The camera you chose is back.")
-            }
-            .store(in: &stageObservers)
-        return made
-    }
+    private func ensureStage() -> StageCompositor? { sessionStage.ensure() }
 
     /// Stops the picture and lets every camera and the screen capture go.
-    private func stopStage() {
-        permissionWatcher?.cancel()
-        permissionWatcher = nil
-        endDrawingTools()
-        cameraDirector.stop()
-        guard let stage else { return }
-        preview.stageStopped()
-        tearDownProgram()
-        stage.stop()
-        self.stage = nil
-        applySetupEvent(.meetingEnded)
-        stageObservers.removeAll()
-        stageCameraUIDs = nil
-        followingSlideShowApp = nil
-        lastReportedStageError = nil
-        cameraSeesYou = true
-        greenScreenFound = []
-    }
+    private func stopStage() { sessionStage.stop() }
 
     /// Plain words for whatever the compositor could not do. Shown once per
     /// distinct message, in the status log and, mid-class, as a notification.
-    private func reportStageError(_ message: String) {
-        guard message != lastReportedStageError else { return }
-        lastReportedStageError = message
+    func reportStageError(_ message: String) {
+        guard sessionStage.shouldReport(message) else { return }
         log(message)
         if phase.isMeetingFullyLive {
             Notifier.post(title: "Greenroom picture problem", body: message)
@@ -2193,7 +2149,7 @@ final class CoordinatorController: ObservableObject {
     }
 
     private var lastCameraLive: Bool?
-    private func camerasLiveChanged(_ live: [Bool]) {
+    func camerasLiveChanged(_ live: [Bool]) {
         updateFirstCameraSilence(live.first)
         guard phase.isSceneFullyLive, let first = live.first else { return }
         defer { lastCameraLive = first }
@@ -2205,6 +2161,11 @@ final class CoordinatorController: ObservableObject {
     /// The Screen Recording pane in System Settings is the only place a
     /// refusal changes. Until it does the picture is the camera alone; this
     /// asks the compositor to try the screen again once it is granted.
+    func cancelScreenPermissionWatch() {
+        permissionWatcher?.cancel()
+        permissionWatcher = nil
+    }
+
     private func watchForScreenPermission() {
         permissionWatcher?.cancel()
         permissionWatcher = Task { @MainActor [weak self] in
@@ -3006,7 +2967,7 @@ final class CoordinatorController: ObservableObject {
     }
 
     /// The session or the picture ended: nothing can be drawn on any more.
-    private func endDrawingTools() {
+    func endDrawingTools() {
         stopDrawing()
     }
 
@@ -3155,7 +3116,7 @@ final class CoordinatorController: ObservableObject {
         pushWhiteboardPage(to: stage)
     }
 
-    private func pushWhiteboardPage(to stage: StageCompositor) {
+    func pushWhiteboardPage(to stage: StageCompositor) {
         guard shareTarget.kind == .whiteboard else { return }
         stage.setWhiteboardPage(whiteboardModel.renderPage(width: Int(stage.outputSize.width)))
     }

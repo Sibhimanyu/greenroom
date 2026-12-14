@@ -118,3 +118,59 @@ extension CoordinatorController {
         }
     }
 }
+
+// MARK: The stage's lifetime (SessionStage)
+
+extension CoordinatorController: SessionStageHost {
+
+    func makeStage() -> StageCompositor? { StageCompositor() }
+
+    /// The camera seen, the green screen, the last error, the following app and the cameras' liveness, as the stage
+    /// publishes them. Replaces the previous binding.
+    func bindStageObservers(to made: StageCompositor) {
+        stageObservers.removeAll()
+        made.status.$personInView.removeDuplicates()
+            .sink { [weak self] in self?.cameraSeesYou = $0 }
+            .store(in: &stageObservers)
+        made.status.$greenScreenFound.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.greenScreenFound = $0 }
+            .store(in: &stageObservers)
+        made.status.$lastError.compactMap { $0 }.removeDuplicates()
+            .sink { [weak self] in self?.reportStageError($0) }
+            .store(in: &stageObservers)
+        made.status.$followingApp.removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in self?.followingSlideShowApp = $0 }
+            .store(in: &stageObservers)
+        made.status.$camerasLive.removeDuplicates()
+            .sink { [weak self] in self?.camerasLiveChanged($0) }
+            .store(in: &stageObservers)
+        made.status.$cameraStandIn.removeDuplicates().dropFirst()
+            .sink { [weak self] in
+                self?.log($0 ?? "The camera you chose is back.")
+            }
+            .store(in: &stageObservers)
+    }
+
+    func releaseStageSidecars() {
+        cancelScreenPermissionWatch()
+        endDrawingTools()
+        cameraDirector.stop()
+    }
+
+    func releaseStageUsers() {
+        preview.stageStopped()
+        tearDownProgram()
+    }
+
+    func stop(_ stage: StageCompositor) { stage.stop() }
+
+    func resetStageState() {
+        applySetupEvent(.meetingEnded)
+        stageObservers.removeAll()
+        followingSlideShowApp = nil
+        cameraSeesYou = true
+        greenScreenFound = []
+    }
+}

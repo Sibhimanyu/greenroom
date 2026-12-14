@@ -436,6 +436,7 @@ targets:
       - path: App/SessionPhase.swift
       - path: App/Recording/SessionRunRules.swift
       - path: App/Recording/SessionRun.swift
+      - path: App/Recording/SessionStage.swift
       - path: App/Recording/RecorderError.swift
       - path: App/Meeting/MeetingSurface.swift
       - path: App/UI/MeetingToolbarLayout.swift

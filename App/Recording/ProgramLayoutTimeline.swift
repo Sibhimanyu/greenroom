@@ -164,8 +164,8 @@ enum OverlayPlaybackRules {
 // MARK: Files
 
 enum ProgramLayoutStore {
-    static func jsonURL(for recording: URL) -> URL { recording.deletingPathExtension().appendingPathExtension("layout.json") }
-    static func linesURL(for recording: URL) -> URL { recording.deletingPathExtension().appendingPathExtension("layout.jsonl") }
+    static func jsonURL(for recording: URL) -> URL { TakeFiles.url(.layoutJSON, for: recording) }
+    static func linesURL(for recording: URL) -> URL { TakeFiles.url(.layoutLines, for: recording) }
 
     private static func encoder(pretty: Bool = false) -> JSONEncoder {
         let e = JSONEncoder()

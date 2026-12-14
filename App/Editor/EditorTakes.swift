@@ -81,8 +81,7 @@ enum EditorTakesLoader {
 
     /// Whether it saved layers and how many voices (what its stretch of the lanes shows).
     static func fillFacts(_ source: inout JoinSource) {
-        let layersDocument = LayerStore.folder(for: source.url).appendingPathComponent(LayerStore.documentName)
-        source.hasLayers = FileManager.default.fileExists(atPath: layersDocument.path)
+        source.hasLayers = TakeFolder.hasLayers(source.url)
         source.voiceCount = VoiceStore.load(for: source.url).count
     }
 

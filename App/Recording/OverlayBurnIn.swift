@@ -18,7 +18,7 @@ struct OverlayBurnIn: Equatable {
     let edits: TimelineEdits
 
     static func forTake(_ recording: URL) -> OverlayBurnIn? {
-        make(timeline: ProgramLayoutStore.load(for: recording), edits: TimelineEditsStore.load(for: recording))
+        make(timeline: TakeFolder.layout(of: recording), edits: TakeFolder.removals(of: recording))
     }
 
     /// Nil: the picture already has them (no marker), or there is nothing to draw.

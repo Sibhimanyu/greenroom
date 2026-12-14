@@ -79,9 +79,9 @@ enum ChatLogRules {
 
 /// The three files of a take's chat, beside its MP4.
 enum ChatLogStore {
-    static func textURL(for recording: URL) -> URL { recording.deletingPathExtension().appendingPathExtension("chat.txt") }
-    static func jsonURL(for recording: URL) -> URL { recording.deletingPathExtension().appendingPathExtension("chat.json") }
-    static func linesURL(for recording: URL) -> URL { recording.deletingPathExtension().appendingPathExtension("chat.jsonl") }
+    static func textURL(for recording: URL) -> URL { TakeFiles.url(.chatText, for: recording) }
+    static func jsonURL(for recording: URL) -> URL { TakeFiles.url(.chatJSON, for: recording) }
+    static func linesURL(for recording: URL) -> URL { TakeFiles.url(.chatLines, for: recording) }
 
     private static func encoder() -> JSONEncoder {
         let e = JSONEncoder()

@@ -21,7 +21,7 @@ struct TakeMarker: Codable, Equatable {
 }
 
 enum TakeMarkerStore {
-    static let fileName = "take-in-progress.json"
+    static let fileName = TakeFiles.markerName
 
     static func url(in folder: URL) -> URL { folder.appendingPathComponent(fileName) }
 
@@ -55,6 +55,11 @@ struct RecoveryFacts: Equatable {
     var layersFinal = false
     var voiceFiles = false
     var voicesList = false
+    /// The overlays' layout timeline and the reactions log: live `.jsonl` and the final `.json` (R5, R8).
+    var layoutLines = false
+    var layoutFinal = false
+    var reactionsLines = false
+    var reactionsFinal = false
 }
 
 enum CrashRecoveryRules {
@@ -75,6 +80,8 @@ enum CrashRecoveryRules {
             || (f.chatLines && !f.chatFinal)
             || (f.layersLive && !f.layersFinal)
             || (f.voiceFiles && !f.voicesList)
+            || (f.layoutLines && !f.layoutFinal)
+            || (f.reactionsLines && !f.reactionsFinal)
     }
 
     static func shouldFlushEvents(changed: Bool, secondsSinceLast: Double) -> Bool {
@@ -86,6 +93,36 @@ enum CrashRecoveryRules {
             return "\(recoveredNote): \(take) (the video could not be read; it is left as it is)."
         }
         return "\(recoveredNote): \(take) (about \(Int(seconds.rounded())) s kept)."
+    }
+}
+
+// MARK: The steps one take needs (R5 to R8)
+
+enum TakeRecoveryStep: Equatable {
+    /// Chat `.jsonl` to its final files.
+    case finishChat
+    /// The marks pressed while the take ran become the take's clips.
+    case adoptPendingClips
+    case rebuildLayers
+    case rebuildVoices
+    /// `.layout.jsonl` to `.layout.json` (the overlays' timeline).
+    case finishLayout
+    /// `.reactions.jsonl` to `.reactions.json`.
+    case finishReactions
+}
+
+enum TakeRecoveryPlan {
+    /// The steps a crashed take needs, from what sits beside it. Empty when nothing is to be done.
+    static func steps(_ f: RecoveryFacts) -> [TakeRecoveryStep] {
+        guard CrashRecoveryRules.needsRecovery(f) else { return [] }
+        var out: [TakeRecoveryStep] = []
+        if f.chatLines { out.append(.finishChat) }
+        if f.hasMarker { out.append(.adoptPendingClips) }
+        if f.layersLive, !f.layersFinal { out.append(.rebuildLayers) }
+        if f.voiceFiles, !f.voicesList { out.append(.rebuildVoices) }
+        if f.layoutLines, !f.layoutFinal { out.append(.finishLayout) }
+        if f.reactionsLines, !f.reactionsFinal { out.append(.finishReactions) }
+        return out
     }
 }
 

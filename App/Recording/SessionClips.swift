@@ -66,11 +66,11 @@ struct SessionClip: Codable, Identifiable, Hashable {
 /// `<recording>.clips.json` and the two are married for good.
 enum SessionClipStore {
 
-    static let pendingFileName = "pending-clips.json"
+    static let pendingFileName = TakeFiles.pendingClipsName
 
     /// `Morning Reading.mp4` -> `Morning Reading.clips.json`, beside it.
     static func sidecarURL(for recording: URL) -> URL {
-        recording.deletingPathExtension().appendingPathExtension("clips.json")
+        TakeFiles.url(.clips, for: recording)
     }
 
     static func pendingURL(in folder: URL) -> URL {

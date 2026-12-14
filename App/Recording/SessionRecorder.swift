@@ -440,13 +440,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         guard written > 0 else {
             try? FileManager.default.removeItem(at: url)
             await Self.closeTake(detached, seconds: 0, log: log)
-            try? FileManager.default.removeItem(at: VoiceStore.folder(for: url))
-            try? FileManager.default.removeItem(at: LayerStore.folder(for: url))
-            for u in [ChatLogStore.textURL(for: url), ChatLogStore.jsonURL(for: url), ChatLogStore.linesURL(for: url),
-                      ReactionLogStore.jsonURL(for: url), ReactionLogStore.linesURL(for: url),
-                      ProgramLayoutStore.jsonURL(for: url), ProgramLayoutStore.linesURL(for: url)] {
-                try? FileManager.default.removeItem(at: u)
-            }
+            TakeFolder.removeRecordingLeftovers(of: url)
             log("Recording stopped before any picture arrived; nothing was saved.")
             Self.takeClosed(url)
             await announceEnd(nil)

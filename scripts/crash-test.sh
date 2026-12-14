@@ -18,7 +18,7 @@ cd "$ROOT"
 rm -rf "$STAGE"; mkdir -p "$STAGE"
 cp scripts/crash-test/main.swift "$STAGE/main.swift"
 if ! swiftc -O -suppress-warnings -module-name CrashTest \
-  App/Recording/StageEncoder.swift App/Recording/StageEncoderRules.swift App/Recording/LayerRules.swift \
+  App/Recording/StageEncoder.swift App/Recording/StageEncoderRules.swift App/Recording/TakeFiles.swift App/Recording/LayerRules.swift \
   App/Recording/LayerTimeline.swift App/Recording/VoiceRules.swift App/Recording/TakeVoices.swift \
   App/Recording/ChatLogRules.swift App/Recording/CrashRecoveryRules.swift App/Recording/CrashRecovery.swift \
   App/Recording/SessionMetadata.swift App/Recording/SessionClips.swift App/Recording/SessionClipExporter.swift \

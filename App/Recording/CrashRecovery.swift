@@ -41,8 +41,8 @@ enum CrashRecovery {
             var facts = RecoveryFacts()
             facts.hasMarker = marker?.file == name
             facts.markerOwnerRuns = facts.hasMarker && owned
-            facts.chatLines = fm.fileExists(atPath: ChatLogStore.linesURL(for: take).path)
-            facts.chatFinal = fm.fileExists(atPath: ChatLogStore.jsonURL(for: take).path)
+            facts.chatLines = fm.fileExists(atPath: TakeFiles.url(.chatLines, for: take).path)
+            facts.chatFinal = fm.fileExists(atPath: TakeFiles.url(.chatJSON, for: take).path)
             let layersFolder = LayerStore.folder(for: take)
             facts.layersLive = fm.fileExists(atPath: layersFolder.appendingPathComponent(LayerStore.liveName).path)
             facts.layersFinal = fm.fileExists(atPath: layersFolder.appendingPathComponent(LayerStore.documentName).path)
@@ -50,16 +50,24 @@ enum CrashRecovery {
             let voiceNames = ((try? fm.contentsOfDirectory(atPath: voicesFolder.path)) ?? []).filter { $0.hasSuffix(".m4a") }.sorted()
             facts.voiceFiles = !voiceNames.isEmpty
             facts.voicesList = fm.fileExists(atPath: VoiceStore.listURL(in: voicesFolder).path)
-            guard CrashRecoveryRules.needsRecovery(facts) else { continue }
+            facts.layoutLines = fm.fileExists(atPath: TakeFiles.url(.layoutLines, for: take).path)
+            facts.layoutFinal = fm.fileExists(atPath: TakeFiles.url(.layoutJSON, for: take).path)
+            facts.reactionsLines = fm.fileExists(atPath: TakeFiles.url(.reactionsLines, for: take).path)
+            facts.reactionsFinal = fm.fileExists(atPath: TakeFiles.url(.reactionsJSON, for: take).path)
+            let steps = TakeRecoveryPlan.steps(facts)
+            guard !steps.isEmpty else { continue }
 
             let seconds = await readableSeconds(take)
-            // R8: the chat's final files, and the marks made while the take ran.
-            if facts.chatLines { ChatLogStore.finish([], for: take) }
-            if facts.hasMarker { SessionClipStore.adoptPending(in: folder, as: take) }
-            // R6: the layers' layout.
-            if facts.layersLive, !facts.layersFinal { await rebuildLayers(of: take, folder: layersFolder, log: log) }
-            // R7: the voices list.
-            if facts.voiceFiles, !facts.voicesList { await rebuildVoices(in: voicesFolder, names: voiceNames) }
+            for step in steps {
+                switch step {
+                case .finishChat: ChatLogStore.finish([], for: take)                       // R8
+                case .adoptPendingClips: SessionClipStore.adoptPending(in: folder, as: take) // R8
+                case .rebuildLayers: await rebuildLayers(of: take, folder: layersFolder, log: log) // R6
+                case .rebuildVoices: await rebuildVoices(in: voicesFolder, names: voiceNames)      // R7
+                case .finishLayout: ProgramLayoutStore.finish(nil, for: take)              // R8: the overlays' timeline
+                case .finishReactions: ReactionLogStore.finish([], for: take)              // R8: the reactions log
+                }
+            }
 
             // R9: marked in the session's metadata and in the log.
             var metadata = SessionMetadata.load(in: folder)

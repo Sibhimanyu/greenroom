@@ -164,6 +164,8 @@ struct RecordingsView: View {
     @State private var timelineEdits = TimelineEdits()
     /// R63.6: the take's layout and overlay timeline; nil for a take from before (its chat and reactions are in the picture).
     @State private var takeLayout: ProgramLayoutTimeline?
+    /// One read of the selected take's files (`TakeFolder`): what its layers can do and the calm line.
+    @State private var takeContents: TakeContents?
     /// R64.3: the player is composing the take from its layers (an edit exists), so the chat and reactions are drawn by it, not over it.
     @State private var watchComposed = false
     @State private var timelineFilter = SessionTimelineMemory.filter
@@ -948,10 +950,7 @@ struct RecordingsView: View {
     /// Takes with no layers, or only the one-camera ones, say nothing (R64.5).
     private func layersLine() -> String? {
         guard let selection else { return nil }
-        let folder = LayerStore.folder(for: selection.url)
-        let manifest = TakeLayerManifest(document: LayerStore.readFinal(in: folder),
-                                         fileExists: { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) })
-        return TakeLayerRules.cannotEditLine(manifest)
+        return takeContents?.capabilities.cannotEditLine
     }
 
     /// Edit mode's transcript: the same sentences, each one a way to cut.
@@ -1058,7 +1057,7 @@ struct RecordingsView: View {
     /// The take's scene cuts, shares and pauses, when it kept its layers.
     private func takeLayerEvents() -> [LayerEvent] {
         guard let selection else { return [] }
-        return LayerStore.readFinal(in: LayerStore.folder(for: selection.url))?.events ?? []
+        return takeContents?.layersDocument?.events ?? []
     }
 
     /// R63.4: marks a chat message or reaction hidden (or puts it back) and saves it beside the take.
@@ -1067,7 +1066,7 @@ struct RecordingsView: View {
         var edits = timelineEdits
         guard hidden ? edits.hide(entryID: entry.id) : edits.restore(entryID: entry.id) else { return }
         timelineEdits = edits
-        TimelineEditsStore.save(edits, for: selection.url)
+        TakeFolder.saveRemovals(edits, for: selection.url)
     }
 
     /// The class's links: what it was, where it goes, whether it went to the
@@ -1136,11 +1135,13 @@ struct RecordingsView: View {
 
     /// Reads the take's chat and voices lists (small files beside it).
     private func loadTakeExtras(_ recording: Recording?) {
-        takeChat = recording.map { ChatLogStore.load(for: $0.url) } ?? []
-        takeVoices = recording.map { VoiceStore.load(for: $0.url) } ?? []
-        takeReactions = recording.map { ReactionLogStore.load(for: $0.url) } ?? []
-        timelineEdits = recording.map { TimelineEditsStore.load(for: $0.url) } ?? TimelineEdits()
-        takeLayout = recording.flatMap { ProgramLayoutStore.load(for: $0.url) }
+        let contents = recording.map { TakeFolder.read($0.url) }
+        takeContents = contents
+        takeChat = contents?.chat ?? []
+        takeVoices = contents?.voices ?? []
+        takeReactions = contents?.reactions ?? []
+        timelineEdits = contents?.removals ?? TimelineEdits()
+        takeLayout = contents?.layout
     }
 
     /// R63.6: what the player draws over the picture, and what exports draw in; nil when the picture already has them.
@@ -1209,7 +1210,7 @@ struct RecordingsView: View {
         }
         playerWatchers = watchers
         // R64.3: an edit exists (a camera moved in Edit mode): watch the take composed from its layers.
-        if TakeArrangementStore.exists(for: recording.url) {
+        if TakeFolder.hasArrangement(recording.url) {
             let url = recording.url
             Task {
                 guard let composed = await TakeComposedPlayback.item(for: url), player === item else { return }
@@ -1392,16 +1393,9 @@ struct RecordingsView: View {
         SessionMetadata.forgetName(for: recording.url)   // R12: its name goes with it
         // Logged, so a missing recording can always be traced to a delete.
         coordinator.log("Moved to Trash: \(folder.lastPathComponent)/\(recording.url.lastPathComponent)")
-        let sidecar = SessionClipStore.sidecarURL(for: recording.url)
-        try? FileManager.default.trashItem(at: sidecar, resultingItemURL: nil)
-        // Its separate voices and chat (recording-voices-and-chat R9.4).
-        // And its layers (recording-layers R3.4).
-        for extra in [VoiceStore.folder(for: recording.url), LayerStore.folder(for: recording.url),
-                      ChatLogStore.textURL(for: recording.url),
-                      ChatLogStore.jsonURL(for: recording.url), ChatLogStore.linesURL(for: recording.url),
-                      ReactionLogStore.jsonURL(for: recording.url), ReactionLogStore.linesURL(for: recording.url),
-                      TimelineEditsStore.url(for: recording.url),
-                      ProgramLayoutStore.jsonURL(for: recording.url), ProgramLayoutStore.linesURL(for: recording.url)] {
+        // Everything the take owns: its clips list, voices, chat, reactions, layers, layout timeline, edits
+        // (recording-voices-and-chat R9.4, recording-layers R3.4; the list is `TakeFiles.owned`).
+        for extra in TakeFolder.existingOwnedFiles(of: recording.url) {
             try? FileManager.default.trashItem(at: extra, resultingItemURL: nil)
         }
         // Only clips cut FROM this recording. Now that clips share the

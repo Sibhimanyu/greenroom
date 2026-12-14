@@ -28,7 +28,7 @@ if ! swiftc -O -suppress-warnings -module-name MeasureLayers \
   App/Stage/WebcamShape.swift App/Stage/PresenceGeometry.swift App/Stage/AudioOnlyCard.swift \
   App/Stage/CameraBackgroundChoice.swift App/Stage/CameraEffects.swift App/Stage/MainPersonSelector.swift \
   App/Recording/StageEncoder.swift App/Recording/StageEncoderRules.swift App/Recording/PauseClock.swift \
-  App/Recording/LayerRules.swift App/Recording/LayerTimeline.swift App/Recording/LayerCameraPixels.swift \
+  App/Recording/TakeFiles.swift App/Recording/LayerRules.swift App/Recording/LayerTimeline.swift App/Recording/LayerCameraPixels.swift \
   App/Recording/LayerAlphaProbe.swift App/Recording/TakeLayers.swift \
   "$STAGE/main.swift" -o "$STAGE/measure-layers" >"$STAGE/compile.log" 2>&1; then
   grep -E "error" "$STAGE/compile.log" | sort -u | head -30

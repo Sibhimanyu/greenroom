@@ -174,8 +174,8 @@ struct ReactionLogEntry: Codable, Equatable, Identifiable {
 
 /// The take's reactions, beside its MP4, as the chat is: a crash-safe `.reactions.jsonl`, then a final `.reactions.json`.
 enum ReactionLogStore {
-    static func jsonURL(for recording: URL) -> URL { recording.deletingPathExtension().appendingPathExtension("reactions.json") }
-    static func linesURL(for recording: URL) -> URL { recording.deletingPathExtension().appendingPathExtension("reactions.jsonl") }
+    static func jsonURL(for recording: URL) -> URL { TakeFiles.url(.reactionsJSON, for: recording) }
+    static func linesURL(for recording: URL) -> URL { TakeFiles.url(.reactionsLines, for: recording) }
 
     private static func encoder() -> JSONEncoder {
         let e = JSONEncoder()
@@ -298,7 +298,7 @@ struct TimelineEdits: Codable, Equatable {
 
 enum TimelineEditsStore {
     static func url(for recording: URL) -> URL {
-        recording.deletingPathExtension().appendingPathExtension("timeline-edits.json")
+        TakeFiles.url(.removals, for: recording)
     }
 
     static func encode(_ edits: TimelineEdits) -> Data? {

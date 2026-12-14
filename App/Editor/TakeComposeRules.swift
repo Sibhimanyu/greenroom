@@ -49,7 +49,7 @@ struct TakeArrangement: Codable, Equatable {
 
 /// Saved beside the take: `<take>.arrange.json`. An empty arrangement is no file.
 enum TakeArrangementStore {
-    static func url(for take: URL) -> URL { take.deletingPathExtension().appendingPathExtension("arrange.json") }
+    static func url(for take: URL) -> URL { TakeFiles.url(.arrangement, for: take) }
     static func exists(for take: URL) -> Bool { FileManager.default.fileExists(atPath: url(for: take).path) }
 
     /// Nil for a file that is not an arrangement or comes from another version.

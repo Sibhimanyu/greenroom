@@ -315,6 +315,9 @@ targets:
       - path: App/Recording/SessionTimelineRules.swift
       - path: App/Recording/ProgramLayoutTimeline.swift
       - path: App/Recording/CrashRecoveryRules.swift
+      - path: App/Recording/TakeFiles.swift
+      - path: App/Recording/TakeFolderRules.swift
+      - path: App/Recording/TakeFolder.swift
       - path: App/Layout/UnitRect.swift
       - path: App/Layout/LayoutTemplate.swift
       - path: App/Layout/LayoutBuiltIns.swift

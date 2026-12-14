@@ -2,7 +2,7 @@
 
 Purpose. `App/` is one SwiftUI/AppKit target (`Greenroom`, macOS 14+). The top-level files hold the
 process lifecycle (`GreenroomApp`, `AppDelegate`), the one big orchestrator (`CoordinatorController`,
-5.0k lines, the only object the UI talks to), system-wide shortcuts (Carbon hotkeys), and a set of small
+4.8k lines, the only object the UI talks to), system-wide shortcuts (Carbon hotkeys), and a set of small
 **pure decision files** (`*Rules.swift`, `MeetingMorph`, `StartChoreography`, `RecordStartFlow`,
 `MainWindowVisibility`, `MeetingBarPlacement`) that are Foundation/CoreGraphics-only so the unit-test
 target compiles them directly. The sub-folders are leaf services: audio helpers, the built-in WebKit browser used as the "main pane", AppleScript control of

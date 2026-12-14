@@ -2887,6 +2887,9 @@ final class CoordinatorController: ObservableObject {
     private var meetingAudioRefusalShown = false
     /// Chat messages already seen, so a recording keeps only what arrives after it begins.
     var chatSeen = Set<String>()
+    /// R63.6: the overlay messages already kept in the take's layout timeline (shown, taken off); a new meeting clears them.
+    var loggedChatShown = Set<String>()
+    var loggedChatHidden = Set<String>()
 
     /// Records the composited picture (screen + webcam bubble/cutout) with
     /// SessionRecorder - the same picture the meeting gets, so what's
@@ -5589,6 +5592,8 @@ final class CoordinatorController: ObservableObject {
             MainActor.assumeIsolated { self?.micState = state }
         }
         recorder.recordsSystemAudio = recordsMacSound
+        // R63.6: the take's picture has no chat or reactions; the program tells the recorder what it would have drawn and where.
+        program?.onLayout = { [weak recorder] layout in recorder?.noteProgramLayout(layout) }
         stage.onSystemAudio = { [weak recorder] buffer in recorder?.appendSystemAudio(buffer) }
         // The owner's shared sound (meeting-audio R11): one capture, to Zoom's share and to the take.
         stage.onShareSound = { [weak recorder, shareAudio = zoomChatClient.shareAudio] buffer in

@@ -312,6 +312,7 @@ targets:
       - path: App/Recording/TakeLayerManifest.swift
       - path: App/Recording/ChatLogRules.swift
       - path: App/Recording/SessionTimelineRules.swift
+      - path: App/Recording/ProgramLayoutTimeline.swift
       - path: App/Recording/CrashRecoveryRules.swift
       - path: App/Layout/UnitRect.swift
       - path: App/Layout/LayoutTemplate.swift

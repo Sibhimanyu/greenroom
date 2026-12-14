@@ -1,0 +1,233 @@
+//
+//  ProgramLayoutTimeline.swift
+//  Greenroom
+//
+//  The take's layout and overlay timeline (docs/specs/studio-recording.md R63.6, R64.1, R64.2). The take's MP4 holds the program
+//  picture WITHOUT chat and reactions, so this file (beside the MP4, with the chat and reactions logs) says what is needed to draw
+//  them later: on every change of the program's configuration, where the Chat and Reactions boxes sat, whether each was on, and
+//  the shot's boxes and camera shape; and when the owner showed or hid each chat message. Times are seconds from the take's first
+//  frame, pauses removed (the chat log's clock).
+//
+//  Format (general and versioned; the media-layers work reads it too):
+//    `<take>.layout.jsonl`  written while recording, crash-safe: line 1 is the header `{"version":1,"overlaysBurnedIn":false}`,
+//                           every other line one `Entry`.
+//    `<take>.layout.json`   written at stop: `{"version":1,"overlaysBurnedIn":false,"entries":[...]}`.
+//  A take with no such file has its chat and reactions burned in (a take from before R63.6).
+//  Adding a field later keeps `version`; a reader ignores what it does not know. Changing what a field means bumps `version`.
+//
+//  Foundation only; the tests compile this file as it is.
+//
+
+import Foundation
+
+/// What the program was drawing at one moment, in plain words (every enum as its raw word).
+struct ProgramLayoutSnapshot: Codable, Equatable {
+    struct Box: Codable, Equatable {
+        var role: String
+        var sources: [String]
+        var rect: LayerRect
+        var radius: Double
+        var border: Bool
+        var fit: String
+        var nameChip: Bool
+    }
+    /// The shot's name, for people reading the file.
+    var shot: String
+    var cameraShape: String
+    /// The choices that decide what is drawn (the moderation switches are not here).
+    var chatOn: Bool
+    var reactionsOn: Bool
+    /// Where the Chat and Reactions boxes sat, program space (1920x1080, top-left origin); nil: the settings' corner of the picture.
+    var chatRegion: LayerRect?
+    var reactionsRegion: LayerRect?
+    /// The shot's boxes, back to front (picture boxes and the two overlay boxes).
+    var boxes: [Box] = []
+
+    var regions: OverlayRegions {
+        OverlayRegions(chat: chatRegion.map(Self.rect), reactions: reactionsRegion.map(Self.rect))
+    }
+    var settings: OverlaySettings {
+        var s = OverlaySettings()
+        s.chatOn = chatOn
+        s.reactionsChosen = reactionsOn
+        return s
+    }
+    private static func rect(_ r: LayerRect) -> CGRect { CGRect(x: r.x, y: r.y, width: r.width, height: r.height) }
+}
+
+struct ProgramLayoutEntry: Codable, Equatable {
+    var t: Double
+    /// A change of layout or overlay style: the whole snapshot from here on.
+    var layout: ProgramLayoutSnapshot?
+    /// The owner showed this chat message on the overlay (`ChatLogEntry.id`, with the sender and the words as the overlay
+    /// draws them, so playback needs no chat log) / took it off again.
+    var chatShown: String?
+    var chatHidden: String?
+    var sender: String?
+    var text: String?
+    /// A Zoom reaction that arrived while Reactions were on (`ReactionLogEntry.id`, who, which emoji).
+    var reaction: String?
+    var glyph: String?
+}
+
+struct ProgramLayoutTimeline: Codable, Equatable {
+    static let currentVersion = 1
+    var version = ProgramLayoutTimeline.currentVersion
+    /// False: the take's MP4 has no chat and no reactions in it.
+    var overlaysBurnedIn = false
+    var entries: [ProgramLayoutEntry] = []
+
+    /// The layout in force at `t` (the last change at or before it; before the first change, the first one).
+    func layout(at t: Double) -> ProgramLayoutSnapshot? {
+        let layouts = entries.filter { $0.layout != nil }
+        return (layouts.last { $0.t <= t } ?? layouts.first)?.layout
+    }
+
+    /// When each message went on the overlay and, if it did, came off; with who sent it and the words.
+    func chatWindows() -> [(id: String, sender: String, text: String, shown: Double, hidden: Double?)] {
+        var out: [(id: String, sender: String, text: String, shown: Double, hidden: Double?)] = []
+        for e in entries {
+            if let id = e.chatShown, !out.contains(where: { $0.id == id }) {
+                out.append((id, e.sender ?? "", e.text ?? "", e.t, nil))
+            }
+            if let id = e.chatHidden, let i = out.firstIndex(where: { $0.id == id }), out[i].hidden == nil { out[i].hidden = e.t }
+        }
+        return out
+    }
+
+    /// Adds a layout entry only when it differs from the one in force (a change of nothing is not an event).
+    mutating func noteLayout(_ snapshot: ProgramLayoutSnapshot, at t: Double) -> ProgramLayoutEntry? {
+        if let last = entries.last(where: { $0.layout != nil })?.layout, last == snapshot { return nil }
+        let e = ProgramLayoutEntry(t: t, layout: snapshot)
+        entries.append(e)
+        return e
+    }
+}
+
+// MARK: What shows at time t (R63.6)
+
+enum OverlayPlaybackRules {
+    /// The overlay as the program would have drawn it at `t`, from the take's own timeline, leaving out what was removed
+    /// (R63.4). Nil when nothing is on at `t`.
+    static func frame(at t: Double, timeline: ProgramLayoutTimeline, edits: TimelineEdits)
+        -> (frame: OverlayFrame, regions: OverlayRegions)? {
+        guard let layout = timeline.layout(at: t) else { return nil }
+        let settings = layout.settings
+        guard !settings.isOff else { return nil }
+        var messages: [OverlayMessage] = []
+        if settings.chatOn {
+            for w in timeline.chatWindows() where w.shown <= t && !edits.hidesChat(w.id) {
+                let hiddenAt = w.hidden.flatMap { $0 <= t ? $0 : nil }
+                messages.append(OverlayMessage(id: w.id, sender: w.sender, text: w.text, arrival: w.shown, hiddenAt: hiddenAt))
+            }
+            messages.sort { $0.arrival < $1.arrival }
+            messages = Array(messages.suffix(40))
+        }
+        var shown: [OverlayReaction] = []
+        if settings.reactionsOn {
+            shown = timeline.entries.compactMap { e in
+                guard let id = e.reaction, e.t <= t, !edits.hidesReaction(id) else { return nil }
+                return OverlayReaction(id: id, sender: e.sender ?? "", glyph: e.glyph ?? "", arrival: e.t)
+            }
+            shown = Array(shown.suffix(40))
+        }
+        let frame = OverlayFrame(settings: settings, messages: messages, reactions: shown, now: t)
+        guard OverlayRules.hasContent(frame) else { return nil }
+        return (frame, layout.regions)
+    }
+
+    /// R63.6: Timeline rows for chat and reactions of a take with the overlays burned in cannot be removed.
+    static func canRemove(burnedIn: Bool) -> Bool { !burnedIn }
+    static func rowNote(burnedIn: Bool) -> String? { burnedIn ? "Already in this video" : nil }
+    static let exportNote = "Chat and reactions are added when you export."
+
+    /// The overlay messages the moderation lets through now, against what was logged before: the ones newly shown and the ids
+    /// newly hidden. `shown` and `hidden` hold what was logged and grow.
+    static func chatEvents(messages: [OverlayMessage], shown: inout Set<String>, hidden: inout Set<String>)
+        -> (shown: [OverlayMessage], hidden: [String]) {
+        var s: [OverlayMessage] = [], h: [String] = []
+        for m in messages {
+            if shown.insert(m.id).inserted { s.append(m) }
+            if m.hiddenAt != nil, hidden.insert(m.id).inserted { h.append(m.id) }
+        }
+        return (s, h)
+    }
+}
+
+// MARK: Files
+
+enum ProgramLayoutStore {
+    static func jsonURL(for recording: URL) -> URL { recording.deletingPathExtension().appendingPathExtension("layout.json") }
+    static func linesURL(for recording: URL) -> URL { recording.deletingPathExtension().appendingPathExtension("layout.jsonl") }
+
+    private static func encoder(pretty: Bool = false) -> JSONEncoder {
+        let e = JSONEncoder()
+        e.outputFormatting = pretty ? [.prettyPrinted, .sortedKeys] : [.sortedKeys]
+        return e
+    }
+
+    struct Header: Codable, Equatable {
+        var version = ProgramLayoutTimeline.currentVersion
+        var overlaysBurnedIn = false
+    }
+
+    static func headerLine() -> Data? { try? encoder().encode(Header()) }
+    static func jsonLine(_ entry: ProgramLayoutEntry) -> Data? { try? encoder().encode(entry) }
+
+    /// The timeline from `.jsonl` content: the header, then entries; a line that does not decode is skipped. Nil without a header.
+    static func parseLines(_ data: Data) -> ProgramLayoutTimeline? {
+        var lines = data.split(separator: UInt8(ascii: "\n")).makeIterator()
+        guard let first = lines.next(), let header = try? JSONDecoder().decode(Header.self, from: Data(first)) else { return nil }
+        var t = ProgramLayoutTimeline()
+        t.version = header.version
+        t.overlaysBurnedIn = header.overlaysBurnedIn
+        while let line = lines.next() {
+            if let e = try? JSONDecoder().decode(ProgramLayoutEntry.self, from: Data(line)) { t.entries.append(e) }
+        }
+        return t
+    }
+
+    /// Appends a line (the header first when the file is new); creates the file when needed.
+    @discardableResult
+    static func append(_ line: Data, for recording: URL) -> Bool {
+        var data = line
+        data.append(UInt8(ascii: "\n"))
+        let url = linesURL(for: recording)
+        if let handle = try? FileHandle(forWritingTo: url) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            return (try? handle.write(contentsOf: data)) != nil
+        }
+        return (try? data.write(to: url, options: .atomic)) != nil
+    }
+
+    /// Writes the header line so the take is marked before the first entry (a take with no change still says "not burned in").
+    @discardableResult
+    static func begin(for recording: URL) -> Bool {
+        guard let header = headerLine() else { return false }
+        return append(header, for: recording)
+    }
+
+    /// `.json` from what was kept (or from the `.jsonl` when nothing is held), then the `.jsonl` goes.
+    static func finish(_ timeline: ProgramLayoutTimeline?, for recording: URL) {
+        let fm = FileManager.default
+        var final = timeline
+        if final == nil || final?.entries.isEmpty == true,
+           let data = try? Data(contentsOf: linesURL(for: recording)), let parsed = parseLines(data) { final = parsed }
+        defer { try? fm.removeItem(at: linesURL(for: recording)) }
+        guard let final, let data = try? encoder(pretty: true).encode(final) else { return }
+        try? data.write(to: jsonURL(for: recording), options: .atomic)
+    }
+
+    /// The take's timeline; falls back to the `.jsonl` of a take that never finished. Nil: no marker, so the take has its overlays
+    /// burned in (it is older than R63.6).
+    static func load(for recording: URL) -> ProgramLayoutTimeline? {
+        if let data = try? Data(contentsOf: jsonURL(for: recording)),
+           let t = try? JSONDecoder().decode(ProgramLayoutTimeline.self, from: data) { return t }
+        if let data = try? Data(contentsOf: linesURL(for: recording)) { return parseLines(data) }
+        return nil
+    }
+
+    /// R63.6: true unless the take carries the marker saying they are not.
+    static func overlaysBurnedIn(for recording: URL) -> Bool { load(for: recording)?.overlaysBurnedIn ?? true }
+}

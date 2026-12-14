@@ -34,6 +34,10 @@ protocol StageFrameSink: AnyObject {
     func stageDidRender(_ frame: CVPixelBuffer, at time: CMTime)
 }
 
+/// R63.6: a sink that wants the program picture WITHOUT chat and reactions (the recorder; they are drawn later from the take's
+/// layout timeline). Only `ProgramCompositor` tells it apart; any other source hands such a sink its one picture.
+protocol StageOverlayFreeSink: StageFrameSink {}
+
 protocol StageFrameSource: AnyObject {
     var outputSize: CGSize { get }
     var frameRate: Int { get }

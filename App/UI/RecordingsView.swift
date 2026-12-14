@@ -162,6 +162,8 @@ struct RecordingsView: View {
     /// The take's reactions and what was taken out of the video (studio-recording R63.3, R63.4).
     @State private var takeReactions: [ReactionLogEntry] = []
     @State private var timelineEdits = TimelineEdits()
+    /// R63.6: the take's layout and overlay timeline; nil for a take from before (its chat and reactions are in the picture).
+    @State private var takeLayout: ProgramLayoutTimeline?
     @State private var timelineFilter = SessionTimelineMemory.filter
     @State private var search = ""
     /// What the sidebar shows. Persisted, because a teacher who marks
@@ -835,7 +837,7 @@ struct RecordingsView: View {
     @ViewBuilder private func stage(for session: Session) -> some View {
         if selection != nil {
             if let player {
-                PlayerView(player: player)
+                PlayerView(player: player, overlay: overlayBurn)
             } else {
                 ProgressView().controlSize(.small)
             }
@@ -1046,7 +1048,9 @@ struct RecordingsView: View {
                 NSWorkspace.shared.activateFileViewerSelecting(
                     [SessionClipExporter.exportURL(for: clip, from: selection.url)])
             },
-            onExportAll: { if let selection { exportAll(for: selection) } })
+            onExportAll: { if let selection { exportAll(for: selection) } },
+            overlaysBurnedIn: takeLayout?.overlaysBurnedIn ?? true,
+            exportNote: overlayBurn == nil ? nil : OverlayPlaybackRules.exportNote)
     }
 
     /// The take's scene cuts, shares and pauses, when it kept its layers.
@@ -1134,7 +1138,11 @@ struct RecordingsView: View {
         takeVoices = recording.map { VoiceStore.load(for: $0.url) } ?? []
         takeReactions = recording.map { ReactionLogStore.load(for: $0.url) } ?? []
         timelineEdits = recording.map { TimelineEditsStore.load(for: $0.url) } ?? TimelineEdits()
+        takeLayout = recording.flatMap { ProgramLayoutStore.load(for: $0.url) }
     }
+
+    /// R63.6: what the player draws over the picture, and what exports draw in; nil when the picture already has them.
+    private var overlayBurn: OverlayBurnIn? { OverlayBurnIn.make(timeline: takeLayout, edits: timelineEdits) }
 
     /// Show in Finder for one voice file.
     private func showVoice(_ voice: VoiceEntry) {
@@ -1376,7 +1384,8 @@ struct RecordingsView: View {
                       ChatLogStore.textURL(for: recording.url),
                       ChatLogStore.jsonURL(for: recording.url), ChatLogStore.linesURL(for: recording.url),
                       ReactionLogStore.jsonURL(for: recording.url), ReactionLogStore.linesURL(for: recording.url),
-                      TimelineEditsStore.url(for: recording.url)] {
+                      TimelineEditsStore.url(for: recording.url),
+                      ProgramLayoutStore.jsonURL(for: recording.url), ProgramLayoutStore.linesURL(for: recording.url)] {
             try? FileManager.default.trashItem(at: extra, resultingItemURL: nil)
         }
         // Only clips cut FROM this recording. Now that clips share the
@@ -1688,6 +1697,8 @@ struct RecordingsView: View {
     /// class and sidesteps that machinery entirely.
     private struct PlayerView: NSViewRepresentable {
         let player: AVPlayer
+        /// R63.6: the take's chat and reactions, drawn over the picture at the playhead (nil: they are in the picture, or none).
+        var overlay: OverlayBurnIn?
 
         /// A plain clipping host with no intrinsic size. The AVPlayerView sits
         /// inside it, resized with it, so the movie's own pixel size can never
@@ -1695,6 +1706,13 @@ struct RecordingsView: View {
         /// and pushed the marks lane and status strip off the page.
         final class Host: NSView {
             let playerView = AVPlayerView()
+            /// R63.6: the overlay drawn by `OverlayDrawing`, the program's own code, at the playhead; clicks go through it.
+            private let overlayView = PassThroughView()
+            private var still: OverlayBurnIn.Still?
+            private var overlayValue: OverlayBurnIn?
+            private var observer: Any?
+            private weak var observed: AVPlayer?
+            final class PassThroughView: NSView { override func hitTest(_ point: NSPoint) -> NSView? { nil } }
             override var intrinsicContentSize: NSSize {
                 NSSize(width: NSView.noIntrinsicMetric, height: NSView.noIntrinsicMetric)
             }
@@ -1708,6 +1726,32 @@ struct RecordingsView: View {
                 playerView.autoresizingMask = [.width, .height]
                 playerView.frame = bounds
                 addSubview(playerView)
+                overlayView.wantsLayer = true
+                overlayView.layer?.contentsGravity = .resizeAspect
+                addSubview(overlayView)
+            }
+            deinit { if let observer, let observed { observed.removeTimeObserver(observer) } }
+
+            /// Follows the player (30 times a second while it moves) and the overlay to draw.
+            func follow(_ player: AVPlayer, overlay: OverlayBurnIn?) {
+                if observed !== player {
+                    if let observer, let observed { observed.removeTimeObserver(observer) }
+                    observed = player
+                    observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] _ in
+                        self?.refreshOverlay()
+                    }
+                }
+                if overlay != overlayValue {
+                    overlayValue = overlay
+                    still = overlay?.still()
+                    refreshOverlay()
+                }
+            }
+
+            private func refreshOverlay() {
+                guard let still, let player = observed else { overlayView.layer?.contents = nil; return }
+                overlayView.frame = playerView.videoBounds.isEmpty ? bounds : playerView.videoBounds
+                overlayView.layer?.contents = still.image(at: max(0, player.currentTime().seconds), width: 960)
             }
             @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
             override func layout() {
@@ -1719,11 +1763,13 @@ struct RecordingsView: View {
         func makeNSView(context: Context) -> Host {
             let host = Host(frame: .zero)
             host.playerView.player = player
+            host.follow(player, overlay: overlay)
             return host
         }
 
         func updateNSView(_ view: Host, context: Context) {
             if view.playerView.player !== player { view.playerView.player = player }
+            view.follow(player, overlay: overlay)
         }
 
         /// Take whatever the column offers, never the video's own size: the

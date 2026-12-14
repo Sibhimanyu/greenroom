@@ -36,7 +36,7 @@ import AVFoundation
 import CoreMedia
 import Foundation
 
-final class SessionRecorder: StageFrameSink, StageLayerSink {
+final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSink {
 
     // MARK: Configuration
 
@@ -149,6 +149,11 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     private var reactionEntries: [ReactionLogEntry] = []
     private var reactionsURL: URL?
     private var chatURL: URL?
+    /// R63.6: the take's layout and overlay timeline, on `queue`; `latestLayout` (the newest the program reported, even between
+    /// takes, so a take starts with the layout in force) is under `lock`.
+    private var layoutTimeline: ProgramLayoutTimeline?
+    private var layoutURL: URL?
+    private var latestLayout: ProgramLayoutSnapshot?
 
     private var recording: StageEncoder?
     private var recordingURL_: URL?
@@ -313,8 +318,17 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         let wantsReactions = recordsReactions
         let wantsLayers = LayerRules.wantsLayers(setting: recordsLayers, fullTake: true, hasLayerSource: layerSource != nil)
         let ownerName = voiceOwnerName, ownerID = voiceOwnerUserID, lookup = voiceNameLookup
+        let wantsLayout = overlaysSeparate
+        lock.lock(); let startLayout = latestLayout; lock.unlock()
         queue.async { [self] in
             recording = encoder
+            // R63.6: the marker first, so even a take with no change says its chat and reactions are not in the picture.
+            if wantsLayout {
+                layoutTimeline = ProgramLayoutTimeline()
+                layoutURL = url
+                ProgramLayoutStore.begin(for: url)
+                if let startLayout { appendLayout(layout: startLayout, at: 0) }
+            }
             recordingHadAudio = withAudio
             lastDiskCheck = .distantPast
             sizeMismatches = 0
@@ -429,7 +443,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
             try? FileManager.default.removeItem(at: VoiceStore.folder(for: url))
             try? FileManager.default.removeItem(at: LayerStore.folder(for: url))
             for u in [ChatLogStore.textURL(for: url), ChatLogStore.jsonURL(for: url), ChatLogStore.linesURL(for: url),
-                      ReactionLogStore.jsonURL(for: url), ReactionLogStore.linesURL(for: url)] {
+                      ReactionLogStore.jsonURL(for: url), ReactionLogStore.linesURL(for: url),
+                      ProgramLayoutStore.jsonURL(for: url), ProgramLayoutStore.linesURL(for: url)] {
                 try? FileManager.default.removeItem(at: u)
             }
             log("Recording stopped before any picture arrived; nothing was saved.")
@@ -1007,6 +1022,46 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         }
     }
 
+    // MARK: Layout and overlay timeline (R63.6, R64.1)
+
+    /// The program draws without chat and reactions for this recorder (it is its source); the take then says so.
+    var overlaysSeparate: Bool { source is ProgramCompositor }
+
+    /// The take's position now, as the chat log stamps it; nil when no take is rolling.
+    private func positionNow() -> Double? {
+        lock.lock(); defer { lock.unlock() }
+        guard recordingActive else { return nil }
+        return firstFrameTime != nil ? fileSeconds(first: firstFrameTime!) : 0
+    }
+
+    /// On `queue`.
+    private func appendLayout(layout: ProgramLayoutSnapshot, at t: Double) {
+        guard let url = layoutURL, var timeline = layoutTimeline else { return }
+        if let entry = timeline.noteLayout(layout, at: t), let line = ProgramLayoutStore.jsonLine(entry) {
+            ProgramLayoutStore.append(line, for: url)
+        }
+        layoutTimeline = timeline
+    }
+
+    /// The program's layout or overlay style changed. Any queue.
+    func noteProgramLayout(_ layout: ProgramLayoutSnapshot) {
+        lock.lock(); latestLayout = layout; lock.unlock()
+        guard let t = positionNow() else { return }
+        queue.async { [weak self] in self?.appendLayout(layout: layout, at: t) }
+    }
+
+    /// A chat message went on the overlay (or came off), or a reaction arrived while Reactions were on. Any queue.
+    func noteOverlayEvent(_ entry: ProgramLayoutEntry) {
+        guard let t = positionNow() else { return }
+        var e = entry
+        e.t = t
+        queue.async { [weak self] in
+            guard let self, let url = self.layoutURL, let line = ProgramLayoutStore.jsonLine(e) else { return }
+            self.layoutTimeline?.entries.append(e)
+            ProgramLayoutStore.append(line, for: url)
+        }
+    }
+
     /// One chat message, in or out. `positionMs` is set here: the take's position now (the
     /// moment a pause began, during one; 0 before the first frame). Needs `recordsChat`.
     func appendChat(_ message: ChatLogEntry) {
@@ -1090,13 +1145,17 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         var reactions: [ReactionLogEntry] = []
         var reactionsURL: URL?
         var layers: TakeLayers?
+        var layout: ProgramLayoutTimeline?
+        var layoutURL: URL?
     }
 
     /// On `queue`. Takes the voices and chat; stops the timer. The chat is written here (small).
     private func detachTake() -> DetachedTake {
         voiceTimer?.cancel(); voiceTimer = nil
         let taken = DetachedTake(voices: voices, chat: chatEntries, chatURL: chatURL,
-                                 reactions: reactionEntries, reactionsURL: reactionsURL, layers: layers)
+                                 reactions: reactionEntries, reactionsURL: reactionsURL, layers: layers,
+                                 layout: layoutTimeline, layoutURL: layoutURL)
+        layoutTimeline = nil; layoutURL = nil
         voices = nil; chatEntries = []; chatURL = nil
         reactionEntries = []; reactionsURL = nil
         if layers != nil {
@@ -1109,6 +1168,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         }
         if let url = taken.chatURL { ChatLogStore.finish(taken.chat, for: url) }
         if let url = taken.reactionsURL { ReactionLogStore.finish(taken.reactions, for: url) }
+        if let url = taken.layoutURL { ProgramLayoutStore.finish(taken.layout, for: url) }
         return taken
     }
 

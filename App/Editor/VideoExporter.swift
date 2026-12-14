@@ -1,5 +1,6 @@
 // Ported from Recorditor (ZRecorditor @7210322, native/MacRecorder/Editor/VideoExporter.swift).
 import AVFoundation
+import CoreImage
 import Foundation
 
 struct ExportRecipe {
@@ -77,13 +78,17 @@ enum VideoExporter {
         let audioPitch: AVAudioTimePitchAlgorithm =
             recipe.speedRanges.isEmpty ? .timeDomain : .spectral
         let needsTransformComposition = recipe.needsTransformComposition
+        // R63.6: the take's chat and reactions are drawn in (minus what was removed) where the picture is the take's own. Not with a
+        // crop or a joined clip: the overlay's place on the picture would not hold there.
+        let overlayStep: (@Sendable (CIImage, Double) -> CIImage)? = needsTransformComposition ? nil
+            : recipe.segmentURLs.first.flatMap(OverlayBurnIn.forTake)?.exportStep(pieces: recipe.pieces, speed: recipe.speedRanges)
 
         // Edit from layers: ONE pass. The custom compositor rebuilds the take, applies the crop and then the
         // effects, so there is no second pass (Spec: editor-layers R3.5).
         if built.layerTracks != nil {
             guard let layered = EditComposition.layeredVideoComposition(
                 for: built, crop: recipe.cropRectNormalized,
-                post: effects.map { EffectsRenderer.postStep(effects: $0, size: videoComposition.renderSize) },
+                post: Self.joined(overlayStep, effects.map { EffectsRenderer.postStep(effects: $0, size: videoComposition.renderSize) }),
                 overrides: recipe.layerOverrides)
             else { throw ExportError.nothingToExport }
             try await FastExportEngine.render(asset: composition, videoComposition: layered, audioMix: audioMix,
@@ -99,11 +104,11 @@ enum VideoExporter {
             let renderComposition: AVVideoComposition?
             if needsTransformComposition {
                 renderComposition = videoComposition
+            } else if effects != nil || overlayStep != nil {
+                renderComposition = EffectsRenderer.handlerComposition(for: composition, effects: effects,
+                                                                       size: videoComposition.renderSize, overlay: overlayStep)
             } else {
-                renderComposition = effects.map {
-                    EffectsRenderer.handlerComposition(for: composition, effects: $0,
-                                                       size: videoComposition.renderSize)
-                }
+                renderComposition = nil
             }
             try await FastExportEngine.render(asset: composition,
                                               videoComposition: renderComposition,
@@ -192,6 +197,14 @@ enum VideoExporter {
 
     /// The whole edit as one composition (kept pieces of every segment, speed
     /// baked in) and the layer-instruction composition that places each clip.
+    /// Two per-frame steps as one (the first runs first); nil when there is neither.
+    private static func joined(_ first: (@Sendable (CIImage, Double) -> CIImage)?,
+                               _ second: (@Sendable (CIImage, Double) -> CIImage)?) -> (@Sendable (CIImage, Double) -> CIImage)? {
+        guard let first else { return second }
+        guard let second else { return first }
+        return { image, t in second(first(image, t), t) }
+    }
+
     private static func buildComposition(recipe: ExportRecipe) async throws
         -> (EditComposition.Built, AVMutableVideoComposition) {
         let built = try await EditComposition.build(urls: recipe.segmentURLs, pieces: recipe.pieces,

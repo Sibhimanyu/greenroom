@@ -57,8 +57,20 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     /// (`SpeakerDwell.owner` for the owner). Any thread; must return quickly.
     var onCut: ((Shot, UInt32?) -> Void)?
 
+    /// R63.6: the layout and overlay style as the program draws them changed (and once at the first frame). Render queue; must
+    /// return quickly. Nil: nobody wants it, so nothing is worked out.
+    var onLayout: ((ProgramLayoutSnapshot) -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return layoutObserver }
+        set { lock.lock(); layoutObserver = newValue; lastLayout = nil; lock.unlock() }   // a new observer is told the layout in force
+    }
+    private var layoutObserver: ((ProgramLayoutSnapshot) -> Void)?
+    /// Under `lock`.
+    private var lastLayout: ProgramLayoutSnapshot?
+
     private weak var upstream: Upstream?
     private let sinks = StageSinkList()
+    /// R63.6: sinks that get the picture without chat and reactions (the recorder).
+    private let cleanSinks = StageSinkList()
     /// R62.1: Home's preview (a small, slow feed). Counted for attachment, but a program that only they watch draws slowly.
     private let previewSinks = StageSinkList()
     private let layerSinks = StageLayerSinkList()
@@ -131,8 +143,11 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
 
     // MARK: StageFrameSource
 
-    func addSink(_ sink: StageFrameSink) { sinks.add(sink); syncAttachment() }
-    func removeSink(_ sink: StageFrameSink) { sinks.remove(sink); syncAttachment() }
+    func addSink(_ sink: StageFrameSink) {
+        if sink is StageOverlayFreeSink { cleanSinks.add(sink) } else { sinks.add(sink) }
+        syncAttachment()
+    }
+    func removeSink(_ sink: StageFrameSink) { sinks.remove(sink); cleanSinks.remove(sink); syncAttachment() }
 
     /// R62.1: a sink that only previews the picture (Home). Hands it the same frames; the Stage is wanted while it is there.
     func addPreviewSink(_ sink: StageFrameSink) { previewSinks.add(sink); syncAttachment() }
@@ -314,7 +329,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
 
     private func syncAttachment() {
         lock.lock()
-        let wantsStage = !sinks.isEmpty || !previewSinks.isEmpty
+        let wantsStage = !sinks.isEmpty || !cleanSinks.isEmpty || !previewSinks.isEmpty
         // The Stage's layer feed is wanted whenever a drawn shot (or a fade out of one) may use the owner's
         // camera and screen, and whenever a layer sink of ours (the recorder) needs it relayed; My stage
         // with no such sink never asks the Stage for it.
@@ -348,7 +363,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     func stageDidRender(_ frame: CVPixelBuffer, at time: CMTime) {
         lock.lock()
         // Only previews watch: draw at their rate, not the Stage's (R62.2, the preview costs little).
-        if sinks.isEmpty {
+        if sinks.isEmpty, cleanSinks.isEmpty {
             let now = ProcessInfo.processInfo.systemUptime
             if now - lastPreviewDraw < 1 / Self.previewOnlyFramesPerSecond { lock.unlock(); return }
             lastPreviewDraw = now
@@ -403,6 +418,8 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         var inputs: ShotDrawing.Inputs
         var now: TimeInterval
         var fadesOn: Bool
+        var settings: OverlaySettings
+        var wantsLayout: Bool
     }
 
     private func snapshot() -> (Snapshot?, speakerCut: UInt32?) {
@@ -425,7 +442,8 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let inputs = ShotDrawing.Inputs(sources: currentSources(now: now), people: fresh,
                                         share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, cameraShape: cameraShape, camera2Mask: camera2Mask, now: now, names: names, ownerName: ownerName,
                                         overlay: overlayFrame(now: now))
-        let snap = Snapshot(stageTime: stage.time, shot: shot, fade: fade, inputs: inputs, now: now, fadesOn: fadesOn)
+        let snap = Snapshot(stageTime: stage.time, shot: shot, fade: fade, inputs: inputs, now: now, fadesOn: fadesOn,
+                            settings: overlaySettings, wantsLayout: layoutObserver != nil)
         return (snap, cut != nil && shot.followsSpeaker ? cut : nil)
     }
 
@@ -444,10 +462,32 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
                 image = faded.composited(over: old)
             }
         }
-        image = drawing.applyOverlays(to: image, snap.inputs.overlay, shot: snap.shot, sources: snap.inputs.sources)
-        context.render(image, to: buffer, bounds: CGRect(origin: .zero, size: outputSize), colorSpace: sRGB)
-        sinks.deliver(buffer, at: snap.stageTime)
-        previewSinks.deliver(buffer, at: snap.stageTime)
+        if snap.wantsLayout {
+            let layout = ProgramLayoutSnapshot.make(shot: snap.shot, sources: snap.inputs.sources, settings: snap.settings,
+                                                    cameraShape: snap.inputs.cameraShape)
+            lock.lock()
+            let changed = layout != lastLayout
+            if changed { lastLayout = layout }
+            let observer = layoutObserver
+            lock.unlock()
+            if changed { observer?(layout) }
+        }
+        // R63.6: the recorder gets the picture without chat and reactions. With nothing to draw the one render serves everyone;
+        // otherwise a second render adds the overlays for the viewers (the meeting's sender, the previews).
+        let overlaid = snap.inputs.overlay.map { _ in true } ?? false
+        let wantsViewers = !sinks.isEmpty || !previewSinks.isEmpty
+        let cleanRect = CGRect(origin: .zero, size: outputSize)
+        context.render(image, to: buffer, bounds: cleanRect, colorSpace: sRGB)
+        cleanSinks.deliver(buffer, at: snap.stageTime)
+        if overlaid, wantsViewers, let second = pool.make() {
+            let drawn = drawing.applyOverlays(to: image, snap.inputs.overlay, shot: snap.shot, sources: snap.inputs.sources)
+            context.render(drawn, to: second, bounds: cleanRect, colorSpace: sRGB)
+            sinks.deliver(second, at: snap.stageTime)
+            previewSinks.deliver(second, at: snap.stageTime)
+        } else {
+            sinks.deliver(buffer, at: snap.stageTime)
+            previewSinks.deliver(buffer, at: snap.stageTime)
+        }
     }
 
     // MARK: Sources (under `lock`)

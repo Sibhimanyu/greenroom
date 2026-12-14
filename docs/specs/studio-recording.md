@@ -1807,6 +1807,18 @@ Owner: "I should be able to set blur bg or image bg and so on. That is what the 
 - R68.6. **Mirror my camera** is a switch row next to Follow me (the same setting and words as Settings > Devices).
 - Status (2026-12-14): built; tests `HomeCameraLookRulesTests`; renders `scripts/render/devices-cameras.sh` (`home-camera-look-*`). Not tried in the running app.
 
+### R69. Your screen inside your video, as an option (owner, 2026-12-14, choice A)
+
+Owner: "What if the person wants to send both screen and video through the video channel? Sending individual streams should be the default, but how can we present that as an option?" Decided (A): a choice in the Share pop-out. Amends R49 (what Zoom gets) only while the choice is In my video.
+
+- R69.1. **The choice.** One saved setting `shareDelivery`: `asShare` (default, today: plain camera to the video channel, the screen as a Zoom share) or `inMyVideo` (the program picture, the same one the recording draws with the screen, cameras, shape, Cutout and arrangement, goes out as the video channel; no Zoom share is started). Pure rules in `App/Stage/ShareDeliveryRules.swift`.
+- R69.2. **Where it is set.** The Share pop-out, under the screen choice, a row "How everyone sees it" with two tiles: **As a share** ("Sharp, full size. Zoom shows it as a share.") and **In my video** ("Your screen and you in one picture, as you lay it out. Softer text."). The row shows only while something is chosen to share (Share off: hidden, the setting kept). Meeting mode only; Record mode has no meeting and hides the row.
+- R69.3. **Home with In my video.** The preview's Meeting / Recording switch is replaced by one label "Everyone and the recording see this" (they are the same picture). Dragging boxes on the preview (R61.8) moves them for everyone live. The Share chip's value line says "In my video". The Camera pop-out's caption becomes "The meeting sees your scene, with your screen in it."
+- R69.4. **In the meeting.** The video channel's source is the program output (R62's one renderer: the meeting channel compositor takes program frames instead of the plain camera, at the channel's size: 1080p when the SDK and account allow it, else 720p; logged once). Starting the share when In my video sends nothing to Zoom's share; switching the choice mid-meeting stops/starts the Zoom share and swaps the channel source without dropping the video. The Recording panel says "On air to everyone" and its cuts are live for everyone.
+- R69.5. **Sound.** There is no share audio channel: the owner's shared sound (meeting-audio R11) is mixed into the microphone sent to Zoom (once; never also to Zoom's share), and the recording keeps it as today (its own track, R11.10).
+- R69.6. **Trivial states.** Nothing shared: the program shows the camera scene, same channel. Camera off with In my video: the screen stays on air (the camera piece drops out); "Stop video" in the meeting stops the whole picture. Camera off and nothing shared: video off as today. The program not yet running when the meeting starts: the plain camera until the first program frame, then the program (no black frame). The share target closed: as R58.3 in the picture. Someone else starts sharing: Zoom's rules as today (our video keeps going).
+- R69.7. Tests: the rules (what the channel sends, whether a Zoom share starts, where shared sound goes, captions and labels by state); renders: the Share pop-out with the row, Home with the merged preview label.
+
 ## Phases
 
 | Phase | Delivers | Status |

@@ -2107,3 +2107,7 @@ Bug: stopping the share from the Meeting window's own-share card or Gallery chip
 - R90.6. Tests: `OwnShareStopLedgerTests`. Untested live: the real Zoom callbacks (the other-sharer check reads the viewer, which may update just after Zoom's stop).
 - R90.7. One truth for "am I sharing with the meeting": `ChannelRules.sharesWithMeeting` (a share is chosen and Zoom has not refused or ended it), read by `CoordinatorController.sharesWithMeeting`. When Zoom ends the share by itself (the warning stays), the Share menu ticks nothing and offers "Share again" instead of "Stop sharing" (which asks Zoom again), and Draw is greyed (`ShareStopRules.canDraw`); Zoom's own green band and the Meeting window's share tile already follow Zoom's state. The chosen target is kept, so the recording still has the screen.
 - R90.8. Log evidence (2026-12-14, 16:23:12 and 16:29:19 UTC): both "Zoom ended your screen share" lines came one tenth of a second after "Stopped sharing" with no "stopShare returned" line before them, so Greenroom's own direct SDK stop (the Meeting window's card and chip) was the cause, not Zoom (R90.1).
+
+### R94. The Meeting window opens the same windows as the bar (owner, 2026-12-14)
+
+- R94.1. The Meeting window's View menu ends with a "Windows" submenu: the same list as the bar's menu (the meeting views, Recording, Projector, each ticked when open), built from the same `MeetingControlsModel.viewsMenu()`, without the Meeting window itself. `MeetingMenus.windowsSubmenu`. Tests: `WindowsSubmenuTests`. Untested on screen.

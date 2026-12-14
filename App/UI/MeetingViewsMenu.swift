@@ -59,6 +59,13 @@ extension MeetingMenus {
         return out
     }
 
+    /// R94: the Meeting window's View menu offers the same windows as the bar, as one "Windows" submenu: the views and
+    /// Greenroom's own windows, without the Meeting window itself (you are in it). Nil when there is nothing to offer.
+    static func windowsSubmenu(_ views: [MenuEntry]) -> MenuEntry? {
+        let rest = views.filter { $0.title != "Meeting window" }.tidiedSeparators
+        return rest.isEmpty ? nil : .submenu("Windows", rest)
+    }
+
     /// R88.3: the bar's Views menu while the Meeting window is away: the windows only, then Meeting info and the Zoom
     /// app. The bar's own cells hold the microphone, camera and sharing, so their menus are not repeated here.
     /// `pickers`: an open title-less view's own choice (whose screen a Shared screen window shows); usually none.

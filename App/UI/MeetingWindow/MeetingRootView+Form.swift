@@ -179,6 +179,11 @@ extension MeetingRootView {
             entries.append(.separator)
         }
         entries.append(.item(isFilling ? "Exit Fullscreen" : "Fullscreen") { [weak self] in self?.toggleFill() })
+        // R94: the same windows the bar's menu opens (views, Recording, Projector).
+        if let windows = controls.flatMap({ MeetingMenus.windowsSubmenu($0.viewsMenu()) }) {
+            entries.append(.separator)
+            entries.append(windows)
+        }
         return entries
     }
 

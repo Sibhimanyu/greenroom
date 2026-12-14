@@ -109,6 +109,25 @@ final class ViewsMenuTests: XCTestCase {
     }
 }
 
+/// R94: the Meeting window's View menu carries the same windows.
+final class WindowsSubmenuTests: XCTestCase {
+    func testTheMeetingWindowsViewMenuOffersTheSameWindowsButItself() {
+        let views = MeetingMenus.views(.init(), toggleMeetingWindow: {}, toggleView: { _ in },
+                                       toggleRecording: {}, toggleProjector: {})
+        let windows = MeetingMenus.windowsSubmenu(views)
+        XCTAssertEqual(windows?.title, "Windows")
+        XCTAssertEqual(windows?.kind, .submenu)
+        XCTAssertEqual(windows?.children.filter { $0.kind != .separator }.map(\.title),
+                       MeetingView.allCases.filter { $0 != .spotlight }.map(\.title) + ["Recording", "Projector"])
+        XCTAssertNotEqual(windows?.children.first?.kind, .separator)
+    }
+
+    func testNothingToOfferIsNoSubmenu() {
+        let only = MeetingMenus.views(.init(viewsAvailable: false), toggleMeetingWindow: {}, toggleView: { _ in })
+        XCTAssertNil(MeetingMenus.windowsSubmenu(only))
+    }
+}
+
 /// The menu builder's divider rule (`[MenuEntry].tidiedSeparators`), for every menu it draws.
 final class MenuSeparatorRuleTests: XCTestCase {
     private let a = MenuEntry.item("A") {}

@@ -36,6 +36,7 @@ extension CoordinatorController {
         }
         s.windowBundleID = target.appBundleID
         s.windowTitle = target.windowTitle
+        s.zoomEndedIt = !target.sharesNothing && !sharesWithMeeting
         return s
     }
 
@@ -49,6 +50,7 @@ extension CoordinatorController {
         }
         a.setShared = { [weak self] on in
             guard let self else { return }
+            if on, !self.sharesWithMeeting { self.shareAgainAfterZoomEnded(); return }
             self.shareTarget = SharePopoutRules.settingShared(on, in: self.shareTarget)
         }
         a.pickDisplay = { [weak self] id in

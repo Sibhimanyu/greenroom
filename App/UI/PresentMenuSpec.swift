@@ -42,6 +42,8 @@ enum PresentMenu {
         var windows: [WindowChoice] = []
         var windowBundleID = ""
         var windowTitle = ""
+        /// R90.7: a share is chosen but Zoom ended it, so nothing is shared: no tick, and "Share again" instead of Stop.
+        var zoomEndedIt = false
     }
 
     struct Actions {
@@ -59,7 +61,7 @@ enum PresentMenu {
         var out: [MenuEntry] = [.header("What everyone sees")]
 
         // Whole screen: a submenu of displays only when there is a choice to make.
-        let onScreen = s.kind == .display
+        let onScreen = s.kind == .display && !s.zoomEndedIt
         if s.displays.count > 1 {
             var kids: [MenuEntry] = [
                 .item("Automatic (main display)", checked: onScreen && s.displayID.isEmpty) { a.pickDisplay("") },
@@ -76,14 +78,14 @@ enum PresentMenu {
         let windows: [MenuEntry] = s.windows.isEmpty
             ? [.item("No window to share", enabled: false) {}]
             : s.windows.map { w in
-                .item(w.label, checked: s.kind == .window && s.windowBundleID == w.bundleID
+                .item(w.label, checked: !s.zoomEndedIt && s.kind == .window && s.windowBundleID == w.bundleID
                         && s.windowTitle == w.title) { a.pickWindow(w) }
             }
-        out.append(.submenu("One window", checked: s.kind == .window, windows))
+        out.append(.submenu("One window", checked: s.kind == .window && !s.zoomEndedIt, windows))
 
-        out.append(.item("Whiteboard", checked: s.kind == .whiteboard) { a.pickKind(.whiteboard) })
+        out.append(.item("Whiteboard", checked: s.kind == .whiteboard && !s.zoomEndedIt) { a.pickKind(.whiteboard) })
         // Share off is just me (R18.4): one row for the off state, no "Just my camera" choice.
-        if s.kind == .nothing {
+        if s.kind == .nothing || s.zoomEndedIt {
             out.append(.item(shareAgainTitle) { a.setShared(true) })
         } else {
             // R30.10: always allowed. With the camera off the recording shows a card and Zoom shows your name.

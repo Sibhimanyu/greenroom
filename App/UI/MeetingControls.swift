@@ -288,13 +288,9 @@ final class MeetingControlsModel: ObservableObject {
     /// follow), not a quiet stop of the Zoom share that leaves the target on. Only a display shared through Zoom's
     /// own sharing stops the SDK's way.
     func stopShare() {
-        if ShareStopRules.stopsGreenroomShare(sharesNothing: coordinator.shareTarget.sharesNothing) {
-            coordinator.shareTarget = SharePopoutRules.settingShared(false, in: coordinator.shareTarget)
-            coordinator.log("Stopped sharing")
-            refresh()
-        } else {
-            act("Stopped sharing", code: "share_stop") { $0.stopShare() }
-        }
+        coordinator.stopOwnShare()
+        refresh()
+        ParticipantGridWindowController.refreshNow()
     }
 
     func setShareRule(_ rule: ShareRule) {

@@ -70,6 +70,8 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     lazy var ownSound = ZoomOwnSoundRoute(shareAudio: shareAudio)
     var sharedSoundMicInstalled = false
     var shareChannelActive = false
+    /// R90: every ask to Zoom to stop the owner's share is written here (`askZoomToStopOwnShare`), so "stopped" is read against who asked.
+    var ownShareStops = OwnShareStopLedger()
     /// The meeting is up (Zoom said InMeeting). The coordinator starts the share channel from here.
     var onJoined: (() -> Void)?
     /// Render elements for the view windows, keyed by window and slot.

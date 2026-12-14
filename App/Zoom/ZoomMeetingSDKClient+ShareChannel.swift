@@ -44,7 +44,7 @@ extension ZoomMeetingSDKClient {
             ZoomShareSender.log("refused (\(key)): \(detail)")
             clearShareChannel()
             // A share Zoom may have half-started must not be left standing.
-            if stopZoom { _ = ZoomSDK.shared().getMeetingService()?.getASController().stopShare() }
+            if stopZoom { _ = askZoomToStopOwnShare() }
             onRefused(key)
         }
         guard isJoined, let service = ZoomSDK.shared().getMeetingService() else {
@@ -63,6 +63,7 @@ extension ZoomMeetingSDKClient {
             return refuse(got == ZoomSDKError_NoLicense ? "no-licence" : "other", "getRawDataShareSourceHelper returned \(Self.errorName(got))")
         }
         shareChannelActive = true
+        ownShareStops.shareStarted()
         shareSender.reset()
         shareSender.attach(source)
         shareSender.onRefused = { [weak self] key in
@@ -70,9 +71,16 @@ extension ZoomMeetingSDKClient {
             refuse(key, "the sender gave up", stopZoom: true)
         }
         shareSender.onStopped = { [weak self] in
-            // Zoom ended our share by itself (the host, or someone grabbed it).
+            // R90: Zoom says "stopped" whoever caused it; the ledger knows if Greenroom asked.
             guard let self, self.shareChannelActive else { return }
-            refuse("ended", "Zoom stopped asking for frames")
+            let ending = self.ownShareStops.ended(now: ProcessInfo.processInfo.systemUptime,
+                                                  someoneElseSharing: self.shareViewer.current != nil)
+            if let key = ending.refusalKey {
+                refuse(key, "Zoom stopped asking for frames (\(ending))")
+            } else {
+                ZoomShareSender.log("Zoom stopped the share we asked it to stop.")
+                self.clearShareChannel()
+            }
         }
         shareViewer.onFailedToStart = { [weak self] in
             guard let self, self.shareChannelActive else { return }
@@ -97,12 +105,20 @@ extension ZoomMeetingSDKClient {
     func stopShareChannel() {
         guard shareChannelActive else { return }
         clearShareChannel()
-        let result = ZoomSDK.shared().getMeetingService()?.getASController().stopShare()
+        let result = askZoomToStopOwnShare()
         ZoomShareSender.log("stopShare returned \(result.map { Self.errorName($0) } ?? "no controller").")
     }
 
+    /// R90: the one place that asks Zoom to stop the owner's share. The request is recorded first, so the
+    /// "stopped" that follows is expected and says nothing. Nothing else calls `stopShare()`.
+    @discardableResult
+    func askZoomToStopOwnShare() -> ZoomSDKError? {
+        ownShareStops.stopRequested(now: ProcessInfo.processInfo.systemUptime)
+        return ZoomSDK.shared().getMeetingService()?.getASController().stopShare()
+    }
+
     /// Forget the channel without touching Zoom (a refusal: there is nothing of ours to stop, or it ended already).
-    private func clearShareChannel() {
+    func clearShareChannel() {
         shareChannelActive = false
         shareSender.onRefused = nil
         shareSender.onStopped = nil

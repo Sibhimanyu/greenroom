@@ -303,6 +303,7 @@ targets:
       - path: App/Stage/PictureLook.swift
       - path: App/Stage/PictureKit.swift
       - path: App/Stage/ChannelRules.swift
+      - path: App/Stage/OwnShareStopLedger.swift
       - path: App/StateAuditRules.swift
       - path: App/Stage/OverlayRules.swift
       - path: App/Stage/OverlayDemoRules.swift

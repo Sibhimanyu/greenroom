@@ -261,7 +261,7 @@ extension ZoomMeetingSDKClient {
     }
 
     func stopShare() -> Bool {
-        shareController?.stopShare() == ZoomSDKError_Success
+        askZoomToStopOwnShare() == ZoomSDKError_Success
     }
 
     // MARK: - Reactions

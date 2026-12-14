@@ -106,21 +106,7 @@ struct HomeCameraPanel: View {
             pickRow: { tap($0, slot: 0, mode: off ? .one : mode) },
             pickFirst: { tap($0, slot: 0, mode: mode) },
             pickSecond: { tap($0, slot: 1, mode: mode) },
-            addPhone: addPhone, more: more,
-            recording: coordinator.sessionMode == .record ? recordingExtras : nil)
-    }
-
-    /// R58.2, R61: the camera shape, Reset arrangement (only when the pieces are not at their start), then the folder.
-    private var recordingExtras: RecordingExtras {
-        RecordingExtras(
-            showFolder: {
-                let url = SessionFolders.recordingsDirectory
-                try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-                NSWorkspace.shared.open(url)
-            },
-            shape: coordinator.recordingCameraShape, setShape: { coordinator.recordingCameraShape = $0 },
-            resetArrangement: RecordTileRules.showsReset(edited: coordinator.recordArrangementIsEdited)
-                ? { coordinator.resetRecordArrangement() } : nil)
+            addPhone: addPhone, more: more)
     }
 
     /// R45.8: the checked camera tapped again is deselected; with nothing left selected the camera goes off.

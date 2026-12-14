@@ -32,4 +32,9 @@ extension CoordinatorController {
 
     /// R61.4: Reset arrangement has something to undo in the current combination.
     var recordArrangementIsEdited: Bool { recordArrangement.differsFromDefaults(recordCombo) }
+
+    /// R77.3: the Recording tile chose a recommended layout for the current combination (saved with `recordArrangement`).
+    func chooseRecordLayout(_ preset: RecordLayoutRules.Preset) {
+        recordArrangement = RecordLayoutRules.applying(preset, to: recordArrangement, recordCombo)
+    }
 }

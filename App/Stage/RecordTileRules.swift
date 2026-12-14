@@ -19,7 +19,7 @@ enum RecordTileRules {
     static let label = "Recording"
     static let moreTitle = "More recording settings\u{2026}"
     static let summary = "What the recording shows: your camera, and your screen when you share."
-    static let tileHelp = "Recording: your camera and how the recording starts."
+    static let tileHelp = "Recording: how your camera and screen are laid out. Camera and Screen choose what is in it."
     static let sceneSectionTitle = "Starting scene"
     static let openPanelTitle = "Open the Recording panel"
     static let openPanelHelp = "Switch scenes while it records."
@@ -81,9 +81,10 @@ enum RecordTileRules {
 
     // MARK: The dock and the mode switch (R58.4, R58.5)
 
-    /// A pop-out that was open when the mode changed. Meeting mode's separate Recording pop-out has no tile in
-    /// Record mode, so it closes; the Camera pop-out is the same tile in both modes and re-draws in place.
-    static func closesRecordPopout(session: SessionMode) -> Bool { session == .record }
+    /// A pop-out that was open when the mode changed. R77: the Recording pop-out is a different panel in each mode
+    /// (Meeting: the starting scene and switches; Record: the layouts), so it closes; the Camera pop-out is the same
+    /// in both modes and re-draws in place.
+    static func closesRecordPopout(session: SessionMode) -> Bool { true }
 
     // MARK: The Screen tile in Record mode (R58.3)
 

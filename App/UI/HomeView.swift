@@ -211,8 +211,8 @@ struct HomeView: View {
         // DebugTour `popup name=`: opens one dock popup, as its button does.
         .onReceive(NotificationCenter.default.publisher(for: .debugTourPopup)) { note in
             let name = note.userInfo?["name"] as? String ?? ""
-            cameraOpen = name == "camera" || (name == "record" && coordinator.sessionMode == .record); shareOpen = name == "share"
-            layoutOpen = name == "layout"; recordOpen = name == "record" && mode != .record; micOpen = name == "mic"
+            cameraOpen = name == "camera"; shareOpen = name == "share"
+            layoutOpen = name == "layout"; recordOpen = name == "record"; micOpen = name == "mic"
             moreOpen = name == "more"
         }
         #endif

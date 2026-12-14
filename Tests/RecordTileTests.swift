@@ -7,14 +7,13 @@ final class RecordTileTests: XCTestCase {
                    boxes: roles.enumerated().map { ShotBox(id: "b\($0.offset)", role: $0.element, rect: UnitRect(x: 0, y: 0, w: 1, h: 1)) })
     }
 
-    // R58.1, R58.4: the dock.
-    func testRecordModeDockHasOneTileForCameraAndRecording() {
+    // R77.1 (replaces R58.1's merged tile): both modes have the same six tiles; More is last.
+    func testBothModesHaveTheRecordingTile() {
         let meeting = HomeDockRules.tiles(session: .meeting)
         XCTAssertEqual(meeting, [.camera, .microphone, .share, .layout, .record, .more])
         let record = HomeDockRules.tiles(session: .record)
-        XCTAssertEqual(record, [.camera, .microphone, .share, .layout, .more])
+        XCTAssertEqual(record, meeting, "Record mode has the Recording tile too (R77.1)")
         XCTAssertEqual(record.last, .more)
-        XCTAssertEqual(record.count, meeting.count - 1)
     }
 
     func testTheTileIsCalledRecordingAndTheValueIsTheCamera() {
@@ -101,11 +100,11 @@ final class RecordTileTests: XCTestCase {
         XCTAssertTrue(RecordTileRules.screenGone("Keynote").hasPrefix("Keynote"))
     }
 
-    // R58.5: switching Meeting and Record mode with a pop-out open.
-    func testSwitchingModeClosesAPopoutThatNoLongerExists() {
+    // R58.5, R77: switching Meeting and Record mode with a pop-out open: the Recording pop-out is a different panel in
+    // each mode, so it closes both ways. (The camera pop-out is the same in both and re-draws in place.)
+    func testSwitchingModeClosesTheRecordingPopout() {
         XCTAssertTrue(RecordTileRules.closesRecordPopout(session: .record))
-        XCTAssertFalse(RecordTileRules.closesRecordPopout(session: .meeting))
-        // the camera pop-out changes its content in place, so it stays open; the old Studio pop-out is the one that goes.
+        XCTAssertTrue(RecordTileRules.closesRecordPopout(session: .meeting))
     }
 
     // Spec: studio-recording R61.4

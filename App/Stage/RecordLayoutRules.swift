@@ -1,0 +1,172 @@
+//
+//  RecordLayoutRules.swift
+//  Greenroom
+//
+//  Spec: studio-recording R77. Record mode's Recording tile decides the LAYOUT; the camera and screen pop-outs only decide
+//  which sources are in the recording. Depending on how many sources there are (the live `RecordCombo`: one camera, two
+//  cameras, screen + one, screen + two) this offers a few recommended layouts, all inside `ShotStandard` margins and gaps.
+//  A preset is a set of boxes for the combo's pieces; choosing one replaces the combo's saved places, and dragging on the
+//  preview afterwards makes it "Custom" (no preset matches). Nothing new is saved: the matching preset is read back from
+//  the saved places (`RecordArrangement`), the first preset of each combo is `RecordArrangementRules.defaults`.
+//  Foundation only (with RecordArrangementRules, UnitRect, ShotStandard, ShotDesign); the tests compile this file as it is.
+//
+import Foundation
+
+enum RecordLayoutRules {
+
+    /// One recommended layout of a combo's pieces.
+    struct Preset: Equatable, Identifiable {
+        var id: String
+        /// The card's name.
+        var title: String
+        /// The dock tile's value: short enough for one line of a six-tile dock.
+        var short: String
+        var rects: [RecordPiece: UnitRect]
+        /// The camera drawn above the other with two cameras; nil when the boxes do not overlap, so the order is moot.
+        var cameraOnTop: RecordPiece? = nil
+    }
+
+    static let customTitle = "Custom"
+
+    // MARK: The presets
+
+    private static var m: Double { ShotStandard.margin }
+    private static var mY: Double { ShotStandard.marginY }
+    private static var gap: Double { ShotStandard.gap }
+    private static var gapY: Double { ShotStandard.gapY }
+    private static let whole = UnitRect(x: 0, y: 0, w: 1, h: 1)
+
+    /// A 16:9 box (equal fractions of the 16:9 canvas) of width `w`, centred vertically.
+    private static func centred(x: Double, w: Double) -> UnitRect { UnitRect(x: x, y: (1 - w) / 2, w: w, h: w) }
+
+    /// R77.2: the recommended layouts for the combo; the first is the starting arrangement (R61.3).
+    static func presets(_ combo: RecordCombo) -> [Preset] {
+        let start = RecordArrangementRules.defaults(combo)
+        let inner = 1 - 2 * m   // the width between the margins
+        switch (combo.screen, combo.twoCameras) {
+        case (false, false):
+            return [
+                Preset(id: "full", title: "Full frame", short: "Full frame", rects: start),
+                Preset(id: "framed", title: "Framed", short: "Framed",
+                       rects: [.camera1: UnitRect(x: m, y: mY, w: inner, h: 1 - 2 * mY)]),
+            ]
+        case (false, true):
+            let w = (inner - gap) / 2
+            return [
+                Preset(id: "sideBySide", title: "Side by side", short: "Side by side", rects: start, cameraOnTop: nil),
+                Preset(id: "inset", title: "Picture in picture", short: "Inset",
+                       rects: [.camera1: whole, .camera2: ShotStandard.cornerCamera], cameraOnTop: .camera2),
+                Preset(id: "framedPair", title: "Framed pair", short: "Framed pair",
+                       rects: [.camera1: centred(x: m, w: w), .camera2: centred(x: m + w + gap, w: w)]),
+            ]
+        case (true, false):
+            let usable = inner - gap
+            let big = usable * 2 / 3, small = usable / 3
+            return [
+                Preset(id: "corner", title: "Corner camera", short: "Corner camera", rects: start),
+                Preset(id: "split", title: "Side by side", short: "Side by side",
+                       rects: [.screen: centred(x: m, w: big), .camera1: centred(x: m + big + gap, w: small)]),
+                Preset(id: "cameraLarge", title: "Camera large", short: "Camera large",
+                       rects: [.camera1: centred(x: m, w: big), .screen: centred(x: m + big + gap, w: small)]),
+            ]
+        case (true, true):
+            // The two cameras are stacked, as tall together as the screen: 3 widths + a gap + a gap fill the margins.
+            let cam = (inner - gap - gapY) / 3
+            let screen = 2 * cam + gapY
+            let top = (1 - screen) / 2
+            let x = m + screen + gap
+            return [
+                Preset(id: "corners", title: "Two corners", short: "Two corners", rects: start, cameraOnTop: .camera2),
+                Preset(id: "stacked", title: "Cameras stacked", short: "Stacked",
+                       rects: [.screen: UnitRect(x: m, y: top, w: screen, h: screen),
+                               .camera1: UnitRect(x: x, y: top, w: cam, h: cam),
+                               .camera2: UnitRect(x: x, y: top + cam + gapY, w: cam, h: cam)]),
+            ]
+        }
+    }
+
+    static func defaultPreset(_ combo: RecordCombo) -> Preset { presets(combo)[0] }
+
+    // MARK: Choosing
+
+    /// R77.3: the arrangement with the preset's places for the combo (the other combos untouched). The starting preset
+    /// clears the saved places instead of storing copies of them.
+    static func applying(_ preset: Preset, to arrangement: RecordArrangement, _ combo: RecordCombo) -> RecordArrangement {
+        if preset.id == defaultPreset(combo).id { return arrangement.resetting(combo) }
+        var a = arrangement.resetting(combo)
+        for piece in combo.pieces {
+            if let rect = preset.rects[piece] { a.saved[combo.key, default: [:]][piece.rawValue] = rect }
+        }
+        if let top = preset.cameraOnTop { a.onTop[combo.key] = top.rawValue }
+        return a
+    }
+
+    /// R77.4: the preset the combo's places match, nil when they match none (Custom).
+    static func current(_ arrangement: RecordArrangement, _ combo: RecordCombo) -> Preset? {
+        let now = arrangement.rects(for: combo)
+        return presets(combo).first { preset in
+            combo.pieces.allSatisfy { piece in
+                guard let a = now[piece], let b = preset.rects[piece] else { return false }
+                return a.isClose(to: b, tolerance: 1e-6)
+            } && (preset.cameraOnTop == nil || arrangement.drawOrder(combo).last == preset.cameraOnTop)
+        }
+    }
+
+    // MARK: Words
+
+    /// The sources the layouts are for ("Screen and camera").
+    static func sourcesTitle(_ combo: RecordCombo) -> String {
+        switch (combo.screen, combo.twoCameras) {
+        case (false, false): return "One camera"
+        case (false, true): return "Two cameras"
+        case (true, false): return "Screen and camera"
+        case (true, true): return "Screen and two cameras"
+        }
+    }
+
+    /// With no camera in the recording there is nothing to arrange: say what the recording is, never an empty list.
+    static func emptyNote(cameraOff: Bool, sharing: Bool) -> String? {
+        guard cameraOff else { return nil }
+        return sharing ? "Only your screen is in the recording. Turn a camera on to choose a layout."
+                       : "Turn a camera on or share your screen to choose a layout."
+    }
+
+    /// The Recording tile's value line: the layout's short name, "Custom" once dragged, or what the recording is
+    /// when there is nothing to arrange.
+    static func tileValue(_ arrangement: RecordArrangement, _ combo: RecordCombo, cameraOff: Bool) -> String {
+        if cameraOff { return combo.screen ? "Screen only" : "Nothing yet" }
+        return current(arrangement, combo)?.short ?? customTitle
+    }
+
+    /// The card's name for the current layout (the selected card), "Custom" when none matches.
+    static func currentTitle(_ arrangement: RecordArrangement, _ combo: RecordCombo) -> String {
+        current(arrangement, combo)?.title ?? customTitle
+    }
+
+    // MARK: Sections of the Recording pop-out
+
+    enum Section: Equatable { case layouts, shape, folder }
+
+    /// The pop-out, top to bottom: the layouts (never with no camera in the recording), the camera's shape only where
+    /// the camera can sit over the screen (a screen is shared), the folder.
+    static func sections(combo: RecordCombo, cameraOff: Bool) -> [Section] {
+        var out: [Section] = []
+        if !cameraOff { out.append(.layouts) }
+        if !cameraOff && combo.screen { out.append(.shape) }
+        out.append(.folder)
+        return out
+    }
+
+    // MARK: Drawing
+
+    /// The shot a card draws: the combo with the preset applied, the program's own design (flush boxes square, boxes
+    /// inside the canvas rounded and framed).
+    static func design(_ preset: Preset, _ combo: RecordCombo) -> ShotDesign {
+        RecordArrangementRules.design(combo: combo, arrangement: applying(preset, to: RecordArrangement(), combo))
+    }
+
+    /// The Custom card: the combo as it is now.
+    static func customDesign(_ arrangement: RecordArrangement, _ combo: RecordCombo) -> ShotDesign {
+        RecordArrangementRules.design(combo: combo, arrangement: arrangement)
+    }
+}

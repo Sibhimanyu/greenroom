@@ -123,9 +123,9 @@ extension HomeView {
         .help(coordinator.videoStopped ? "\(StopVideoRules.stoppedWords). \(StopVideoRules.stopNote)"
               : cameras.isEmpty && !coordinator.cameraIsOff ? SetupSummary.cameraMissingHelp
               : coordinator.cameraIsOff ? "Camera: \(coordinator.cameraState.name). \(coordinator.cameraState.detail)"
-              : coordinator.sessionMode == .record ? "\(RecordTileRules.tileHelp) Camera: \(name)."
+              : coordinator.sessionMode == .record ? "Camera: \(name). Which camera the recording shows."
               : "Camera: \(name). Which camera you appear on.")
-        .accessibilityLabel(coordinator.sessionMode == .record ? RecordTileRules.label : "Camera")
+        .accessibilityLabel("Camera")
         .accessibilityValue(CameraTileRules.chipValue(state: coordinator.cameraState, cameraInPicture: !coordinator.cameraIsOff,
                                                       deviceName: name, videoStopped: coordinator.videoStopped))
     }
@@ -205,8 +205,10 @@ extension HomeView {
     /// Studio (R24.7, named Studio in both modes by R38.9): the lite studio pop-out. Lit green while recording starts with the meeting, so a
     /// recording that starts by itself is never a surprise.
     var recordControl: some View {
+        // R77.1: Record mode's Recording tile is the layout of the recording (the sources are the Camera and Screen tiles).
+        if mode == .record { return AnyView(recordLayoutsControl) }
         let on = coordinator.autoRecordOnStart
-        return Button { recordOpen.toggle() } label: {
+        return AnyView(Button { recordOpen.toggle() } label: {
             dockLabel(symbol: "rectangle.3.group", value: StudioSwitchRules.dockValue(on: coordinator.studioOn), lit: on && coordinator.studioOn)
         }
         .buttonStyle(DockButtonStyle())
@@ -220,7 +222,27 @@ extension HomeView {
         // The panel explains itself, so no hover card.
         .help(RecordLiteRules.tileHelp(autoRecord: on))
         .accessibilityLabel(RecordLiteRules.tileLabel)
-        .accessibilityValue(on ? "Starts with the meeting" : "Starts when I press Record")
+        .accessibilityValue(on ? "Starts with the meeting" : "Starts when I press Record"))
+    }
+
+    /// R77.1: the Recording tile in Record mode: its value is the layout ("Corner camera", "Custom"). Open during a take
+    /// too: a layout change reaches the take from that frame on (R61.6).
+    var recordLayoutsControl: some View {
+        let value = RecordLayoutRules.tileValue(coordinator.recordArrangement, coordinator.recordCombo,
+                                                cameraOff: coordinator.cameraIsOff)
+        return Button { recordOpen.toggle() } label: {
+            dockLabel(symbol: "rectangle.inset.filled.and.person.filled", value: value)
+        }
+        .buttonStyle(DockButtonStyle())
+        .greenroomPopover(isPresented: $recordOpen) {
+            HomeRecordLayoutsPanel(coordinator: coordinator) {
+                recordOpen = false
+                openSettingsTab("studio")
+            }
+        }
+        .help(RecordTileRules.tileHelp)
+        .accessibilityLabel(RecordTileRules.label)
+        .accessibilityValue(value)
     }
 
     /// More: every other setting, in Settings (owner, 2026-11-16).

@@ -162,8 +162,8 @@ struct RecordLitePanel: View {
     var chat = false
     var sharing = false
     var body: some View {
-        HomeTilePanel(title: "Record", summary: RecordLiteRules.summary(autoRecord: autoRecord, shot: shot),
-                      value: RecordLiteRules.headerValue(shot: shot), art: DockHintVisual.record(withMeeting: autoRecord),
+        HomeTilePanel(title: "Record", summary: RecordLiteRules.summary(autoRecord: autoRecord, scene: shot.title),
+                      value: RecordLiteRules.headerValue(scene: shot.title), art: DockHintVisual.record(withMeeting: autoRecord),
                       moreTitle: "More recording settings\u{2026}", onMore: {}) {
             HomeTileSection(title: "Starting shot") {
                 HomeTileChoiceRow(

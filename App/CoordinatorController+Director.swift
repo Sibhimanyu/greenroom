@@ -77,11 +77,7 @@ extension CoordinatorController {
     }
 
     /// R38.3: "Start recordings here" on a look card.
-    func startRecordingsHere(_ id: String) {
-        let choice = StartingLookRules.choice(for: id, library: shotLibrary)
-        if let shot = choice.startingShot { startingShot = shot }
-        startingLookID = choice.lookID
-    }
+    func startRecordingsHere(_ id: String) { startingSceneID = id }
 
     // MARK: Choices (any time, mid-meeting and mid-take, R12.4)
 
@@ -103,14 +99,14 @@ extension CoordinatorController {
     private func seedDirector() {
         direct(.modeChanged(sessionMode))
         direct(.scenesSwitched(studioOn))
-        direct(.startingLookChanged(lookID: startingLookID, startingShot: startingShot))
+        direct(.startingSceneChanged(startingSceneID))
         direct(.libraryChanged(shotLibrary))
         direct(.arrangementChanged(recordArrangement))
         direct(.comboChanged(recordCombo))
         direct(.sessionChanged(meetingLive: phase.isInMeeting))
     }
 
-    func sendStartingLook() { direct(.startingLookChanged(lookID: startingLookID, startingShot: startingShot)) }
+    func sendStartingScene() { direct(.startingSceneChanged(startingSceneID)) }
 
     func sendRecordCombo() { direct(.comboChanged(recordCombo)) }
 

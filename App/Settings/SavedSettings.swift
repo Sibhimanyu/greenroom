@@ -60,6 +60,11 @@ extension FileRole where Value: RawRepresentable, Value.RawValue == String {
         FileRole(kind: .travels(field: field), note: note,
                  wire: Wire(put: { v, t in t[keyPath: path] = v.rawValue }, get: { t in t[keyPath: path].flatMap(Value.init(rawValue:)) }))
     }
+    /// An enum an older file carries as its raw string; read on import, never written.
+    static func importOnly(_ field: String, raw path: WritableKeyPath<SettingsTransfer, String?>) -> FileRole {
+        FileRole(kind: .importOnly(field: field),
+                 wire: Wire(put: { v, t in t[keyPath: path] = v.rawValue }, get: { t in t[keyPath: path].flatMap(Value.init(rawValue:)) }))
+    }
 }
 
 /// Who holds the setting while the app runs.
@@ -253,8 +258,11 @@ enum SavedSettings {
     /// R34.1: the second camera (recording only); empty is None.
     static let camera2UID = SavedSetting<String>.string(key: "camera2UID", default: "", file: .excluded("A camera on this Mac; its id means nothing on another Mac."))
     /// R36.2: the meeting camera: empty is Camera 1 alone; otherwise the id of a camera-only shot design.
-    /// R38.3: the look a recording starts on when it is not one of the starting shots ("" = the starting shot).
-    static let startingLookID = SavedSetting<String>.string(key: "startingLookID", default: "", file: .excluded("It names a look that may not exist on another Mac; the looks travel, the choice stays here."))
+    /// R72: the scene a recording starts on, the one saved value (an id; one the library lacks falls back to Me). Absent on
+    /// a Mac that has not saved it: `StartingScene.load` derives it from the two old keys below.
+    static let startingSceneID = SavedSetting<String>.string(key: "startingSceneID", default: ShotBuiltIns.myStageID, file: .travels("startingSceneID", \.startingSceneID, note: "An id this Mac's scenes lack falls back to Me."))
+    /// R38.3, replaced by `startingSceneID` (R72): only read to migrate the look a recording started on ("" = the starting shot).
+    static let startingLookID = SavedSetting<String>.string(key: "startingLookID", default: "", file: .excluded("Only read to migrate the old starting look; startingSceneID replaced it."))
     /// R49.1: only read to migrate (the meeting camera was a scene id); replaced by `cameraArrangement`.
     static let meetingCameraDesignID = SavedSetting<String>.string(key: "meetingCameraDesignID", default: "", file: .excluded("Only read to migrate the old meeting camera; the arrangement replaced it."))
     /// R49.1: how two cameras sit in the camera picture ("sideBySide", "corner"); empty is not Two.
@@ -294,8 +302,8 @@ enum SavedSettings {
     static let overlayFilterOn = SavedSetting<Bool>.bool(key: "overlayFilterOn", default: true, file: .travelsByHand("overlayFilterOn"))
     /// The owner's own words for that filter (R22.4).
     static let overlayFilterWords = SavedSetting<[String]>.json(key: "overlayFilterWords", default: [String](), other: ["spoiler"], file: .travelsByHand("overlayFilterWords"), catalogDefault: .derived("[]"))
-    /// The shot a recording starts on (docs/specs/studio-recording.md R24.1). My stage until chosen.
-    static let startingShot = SavedSetting<StartingShot>.choice(key: "startingShot", default: StartingShot.myStage, file: .travels("startingShot", raw: \.startingShot))
+    /// R24.1, replaced by `startingSceneID` (R72): an older file or Mac carries it; read to migrate, never written.
+    static let startingShot = SavedSetting<StartingShot>.choice(key: "startingShot", default: StartingShot.myStage, file: .importOnly("startingShot", raw: \.startingShot))
     /// R60.1: how your camera is drawn where it sits over something in the recording.
     static let recordingCameraShape = SavedSetting<RecordingCameraShape>.choice(key: "recordingCameraShape", default: RecordingCameraShape.rounded, file: .travels("recordingCameraShape", raw: \.recordingCameraShape))
     /// R69.1: how the screen reaches the meeting: as a Zoom share (default) or inside the video channel's picture.
@@ -337,7 +345,7 @@ enum SavedSettings {
     /// Every setting above, for the tests: no shared key, every key round-trips, nothing missing.
     static let all: [SavedSettingInfo] = [
         meetingMode.info, meetingPresets.info, sdkClientID.info, s2sAccountID.info, s2sClientID.info,
-        userDisplayName.info, className.info, micDeviceUID.info, screenCaptureDisplayUUID.info, camera2UID.info, meetingCameraDesignID.info, cameraArrangement.info, followMeCameras.info, startingLookID.info,
+        userDisplayName.info, className.info, micDeviceUID.info, screenCaptureDisplayUUID.info, camera2UID.info, meetingCameraDesignID.info, cameraArrangement.info, followMeCameras.info, startingLookID.info, startingSceneID.info,
         copyInviteOnStart.info, meetingViewsEnabled.info,
         cameraShownOnMyScreen.info, hideSelfView.info, speakerTileShortcutEnabled.info,
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,

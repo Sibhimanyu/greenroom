@@ -4,10 +4,10 @@ import XCTest
 final class MeetingArrangeRulesTests: XCTestCase {
     private let lib = ShotLibrary()
 
-    private func scene(session: SessionMode = .meeting, scenesOn: Bool = true, live: Shot? = nil, id: String = "",
-                       start: StartingShot = .myStage, library: ShotLibrary? = nil) -> ShotDesign? {
-        MeetingArrangeRules.editedScene(session: session, scenesOn: scenesOn, liveShot: live, startingLookID: id,
-                                        startingShot: start, library: library ?? lib)
+    private func scene(session: SessionMode = .meeting, scenesOn: Bool = true, live: Shot? = nil,
+                       start: String = ShotBuiltIns.myStageID, library: ShotLibrary? = nil) -> ShotDesign? {
+        MeetingArrangeRules.editedScene(session: session, scenesOn: scenesOn, liveShot: live, startingSceneID: start,
+                                        library: library ?? lib)
     }
 
     func testRecordModeEditsNoScene() { XCTAssertNil(scene(session: .record)) }
@@ -17,14 +17,14 @@ final class MeetingArrangeRulesTests: XCTestCase {
     }
 
     func testOnAirSceneWins() {
-        XCTAssertEqual(scene(live: .everyone, start: .myStage)?.id, ShotBuiltIns.everyoneID)
+        XCTAssertEqual(scene(live: .everyone, start: ShotBuiltIns.myStageID)?.id, ShotBuiltIns.everyoneID)
         let custom = ShotDesign(id: "custom-a", name: "A", boxes: [ShotBox(role: .myCamera, rect: UnitRect(x: 0, y: 0, w: 1, h: 1))])
         var l = lib; l.save(custom)
         XCTAssertEqual(scene(live: .design(custom), library: l)?.id, "custom-a")
     }
 
     func testNoProgramUsesStartingScene() {
-        XCTAssertEqual(scene(live: nil, start: .everyone)?.id, ShotBuiltIns.everyoneID)
+        XCTAssertEqual(scene(live: nil, start: ShotBuiltIns.everyoneID)?.id, ShotBuiltIns.everyoneID)
         XCTAssertEqual(scene(live: nil)?.id, ShotBuiltIns.myStageID)
     }
 

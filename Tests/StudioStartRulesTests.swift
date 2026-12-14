@@ -68,13 +68,13 @@ final class StudioStartRulesTests: XCTestCase {
 
     // R24.7: the pop-out's one line and the tile.
     func testSummaryAndTile() {
-        XCTAssertEqual(RecordLiteRules.summary(autoRecord: true, shot: .myStage),
+        XCTAssertEqual(RecordLiteRules.summary(autoRecord: true, scene: "Me"),
                        "Recording starts with the meeting, on Me.")
-        XCTAssertEqual(RecordLiteRules.summary(autoRecord: false, shot: .shareAndCamera),
+        XCTAssertEqual(RecordLiteRules.summary(autoRecord: false, scene: "Share + camera"),
                        "Recording starts when you press Record, on Share + camera.")
         XCTAssertEqual(RecordLiteRules.tileLabel, "Recording")
         XCTAssertEqual(RecordLiteRules.tileLabel, RecordTileRules.label, "one name in both modes (R38.9)")
-        XCTAssertEqual(RecordLiteRules.headerValue(shot: .everyone), "Everyone")
+        XCTAssertEqual(RecordLiteRules.headerValue(scene: "Everyone"), "Everyone")
         XCTAssertEqual(RecordLiteRules.tileHelp(autoRecord: true), "Recording starts by itself with the meeting.")
         XCTAssertEqual(RecordLiteRules.tileHelp(autoRecord: false), "Recording starts when you press Record.")
         // The label has to fit a dock tile (about 56 pt at 10.5 pt): short.

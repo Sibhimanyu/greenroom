@@ -34,8 +34,7 @@ extension CoordinatorController {
     /// R41.1: "Reset to defaults": the built-in scenes in the built-in order, the recording starts on My stage.
     func resetStudioScenes(undoManager: UndoManager? = nil) {
         replaceShotLibrary(ShotLibrary(), named: "Reset Scenes", undoManager: undoManager)
-        startingLookID = ""
-        startingShot = .myStage
+        startingSceneID = StartingScene.fallbackID
     }
 
     /// R75.2: a settings file brings the scenes; this Mac keeps their order.

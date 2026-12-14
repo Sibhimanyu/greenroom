@@ -13,7 +13,7 @@ import Foundation
 enum TakeComposedPlayback {
     /// A player item that composes `take` from its layers, or nil when no edit exists or the layers cannot be used.
     static func item(for take: URL) async -> AVPlayerItem? {
-        guard TakeArrangementStore.exists(for: take) else { return nil }
+        guard TakeFolder.hasArrangement(take) else { return nil }
         let found = await Task.detached(priority: .userInitiated) { EditorTakeCompose.inspect(take) }.value
         guard TakeComposeRules.watchSource(availability: found.availability, arrangement: found.arrangement) == .composed,
               let source = found.source,

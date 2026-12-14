@@ -24,7 +24,7 @@ struct RecordingEvents: Codable, Equatable {
     var isEmpty: Bool { clicks.isEmpty && keys.isEmpty }
 
     static func sidecarURL(for videoURL: URL) -> URL {
-        videoURL.deletingPathExtension().appendingPathExtension("events.json")
+        TakeFiles.url(.events, for: videoURL)
     }
 
     static func load(for videoURL: URL) -> RecordingEvents? {

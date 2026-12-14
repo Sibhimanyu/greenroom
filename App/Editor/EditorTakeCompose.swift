@@ -73,16 +73,8 @@ final class EditorTakeCompose: ObservableObject {
     }
 
     nonisolated static func inspect(_ take: URL) -> (availability: TakeComposeAvailability, source: TakeComposeSource?, arrangement: TakeArrangement) {
-        let folder = LayerStore.folder(for: take)
-        let document = LayerStore.readFinal(in: folder)
-        let manifest = TakeLayerManifest(document: document,
-                                         fileExists: { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) })
-        let timeline = ProgramLayoutStore.load(for: take)
-        let availability = TakeComposeRules.decide(manifest: manifest, timeline: timeline)
-        guard let plan = availability.plan, let timeline, let document else { return (availability, nil, TakeArrangement()) }
-        let source = TakeComposeSource(take: take, plan: plan, timeline: timeline, document: document,
-                                       removed: TimelineEditsStore.load(for: take))
-        return (availability, source, TakeArrangementStore.load(for: take))
+        let contents = TakeFolder.read(take)
+        return (contents.capabilities.availability, contents.composeSource, contents.arrangement)
     }
 
     private static func firstPictureTime(of take: URL) async -> Double {
@@ -104,7 +96,7 @@ final class EditorTakeCompose: ObservableObject {
         draft = nil
         guard changed else { return }
         arrangement = new
-        if let take { TakeArrangementStore.save(new, for: take) }
+        if let take { TakeFolder.saveArrangement(new, for: take) }
         onArrangementChange?()
     }
 

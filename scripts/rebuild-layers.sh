@@ -21,7 +21,7 @@ cp scripts/rebuild-layers/main.swift "$STAGE/main.swift"
 if ! swiftc -O -suppress-warnings -module-name RebuildLayers \
   App/Editor/EditComposition.swift App/Editor/EditSequence.swift App/Editor/VoiceTracksRules.swift \
   App/Editor/LayerRecomposeRules.swift App/Editor/LayerEdits.swift App/Editor/LayerFrameRebuilder.swift App/Editor/LayerCompositor.swift \
-  App/Recording/VoiceRules.swift App/Recording/LayerRules.swift App/Recording/LayerTimeline.swift \
+  App/Recording/VoiceRules.swift App/Recording/TakeFiles.swift App/Recording/LayerRules.swift App/Recording/LayerTimeline.swift \
   App/Recording/StageEncoderRules.swift \
   App/Stage/StageRenderer.swift App/Stage/StageFrame.swift App/Stage/StageLayout.swift App/Stage/WebcamShape.swift \
   App/Stage/PresenceGeometry.swift App/Stage/AudioOnlyCard.swift App/Stage/CameraBackgroundChoice.swift \

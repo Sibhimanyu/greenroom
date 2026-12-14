@@ -1,0 +1,81 @@
+//
+//  TakeFiles.swift
+//  Greenroom
+//
+//  The one place that knows the NAMES of a take's files (part of `TakeFolder`, the owner of a take's files). A take is its MP4
+//  plus sidecars beside it, two companion folders and two files in the session folder; every store (`ChatLogStore`,
+//  `ReactionLogStore`, `ProgramLayoutStore`, `TakeArrangementStore`, `TimelineEditsStore`, `SessionClipStore`, `RecordingEvents`,
+//  `LayerStore`, `VoiceStore`) asks this file for its path. Names inside the layers folder stay with `LayerStore`, inside the
+//  voices folder with `VoiceStore`. Foundation only and no other dependency, so the stand-alone tool builds can compile it.
+//
+//  Spec: studio-recording R64
+//
+
+import Foundation
+
+enum TakeFiles {
+    /// A file that sits BESIDE the take's MP4 with the take's own name and a different extension.
+    enum Sidecar: CaseIterable {
+        case chatText, chatJSON, chatLines
+        case reactionsJSON, reactionsLines
+        case layoutJSON, layoutLines
+        /// Edit mode's override (`TakeArrangement`).
+        case arrangement
+        /// Timeline removals (`TimelineEdits`).
+        case removals
+        case clips
+        /// Clicks and keys (`RecordingEvents`).
+        case events
+
+        var fileExtension: String {
+            switch self {
+            case .chatText: return "chat.txt"
+            case .chatJSON: return "chat.json"
+            case .chatLines: return "chat.jsonl"
+            case .reactionsJSON: return "reactions.json"
+            case .reactionsLines: return "reactions.jsonl"
+            case .layoutJSON: return "layout.json"
+            case .layoutLines: return "layout.jsonl"
+            case .arrangement: return "arrange.json"
+            case .removals: return "timeline-edits.json"
+            case .clips: return "clips.json"
+            case .events: return "events.json"
+            }
+        }
+    }
+
+    /// Folders beside the take: the layers (`Take layers/`) and the voices (`Take voices/`).
+    static let layersFolderSuffix = " layers"
+    static let voicesFolderSuffix = " voices"
+
+    /// Files that live in the SESSION folder, not beside one take.
+    static let markerName = "take-in-progress.json"
+    static let pendingClipsName = "pending-clips.json"
+
+    static func url(_ sidecar: Sidecar, for take: URL) -> URL {
+        take.deletingPathExtension().appendingPathExtension(sidecar.fileExtension)
+    }
+
+    static func layersFolder(for take: URL) -> URL { companionFolder(take, suffix: layersFolderSuffix) }
+    static func voicesFolder(for take: URL) -> URL { companionFolder(take, suffix: voicesFolderSuffix) }
+    static func isLayersFolder(name: String) -> Bool { name.hasSuffix(layersFolderSuffix) }
+
+    private static func companionFolder(_ take: URL, suffix: String) -> URL {
+        let base = take.deletingPathExtension().lastPathComponent
+        return take.deletingLastPathComponent().appendingPathComponent("\(base)\(suffix)", isDirectory: true)
+    }
+
+    /// What a take that never got a picture leaves behind while recording (the MP4 is removed by the recorder itself).
+    static let writtenWhileRecording: [Sidecar] = [.chatText, .chatJSON, .chatLines, .reactionsJSON, .reactionsLines,
+                                                   .layoutJSON, .layoutLines]
+
+    static func recordingLeftovers(of take: URL) -> [URL] {
+        [voicesFolder(for: take), layersFolder(for: take)] + writtenWhileRecording.map { url($0, for: take) }
+    }
+
+    /// Everything that belongs to the take apart from its MP4: the two folders, then every sidecar.
+    static func owned(by take: URL) -> [URL] {
+        [voicesFolder(for: take), layersFolder(for: take)] + Sidecar.allCases.map { url($0, for: take) }
+    }
+}
+

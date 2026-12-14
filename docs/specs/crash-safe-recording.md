@@ -79,7 +79,7 @@ The take's MP4 and the layer files are already fragmented. The separate voice fi
 
 ### R8. Recovery finishes the chat and the clips
 
-- `chat.jsonl` becomes `.json` and `.txt` the way a stop does (`ChatLogStore.finish`). `pending-clips.json` is adopted for the take.
+- `chat.jsonl` becomes `.json` and `.txt` the way a stop does (`ChatLogStore.finish`). `pending-clips.json` is adopted for the take. The take's `.layout.jsonl` becomes `.layout.json` and its `.reactions.jsonl` becomes `.reactions.json` (`TakeRecoveryPlan`: `.finishLayout`, `.finishReactions`), so a crashed take keeps its chat/reactions timeline for Edit mode.
 - Status: built.
 
 ### R9. A recovered take is marked

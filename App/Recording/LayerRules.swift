@@ -50,15 +50,13 @@ enum LayerStore {
     static let mask2Name = "mask2.mp4"
     static let documentName = "layers.json"
     static let liveName = "layers.jsonl"
-    private static let suffix = " layers"
 
     /// `Take.mp4` -> `Take layers/`, beside it.
     static func folder(for recording: URL) -> URL {
-        let base = recording.deletingPathExtension().lastPathComponent
-        return recording.deletingLastPathComponent().appendingPathComponent("\(base)\(suffix)", isDirectory: true)
+        TakeFiles.layersFolder(for: recording)
     }
 
-    static func isLayersFolder(name: String) -> Bool { name.hasSuffix(suffix) }
+    static func isLayersFolder(name: String) -> Bool { TakeFiles.isLayersFolder(name: name) }
 
     // MARK: The timeline on disk (R8.5, R9)
 

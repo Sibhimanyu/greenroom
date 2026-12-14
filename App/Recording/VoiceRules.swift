@@ -154,8 +154,7 @@ enum VoiceStore {
 
     /// `Take.mp4` -> `Take voices/`, beside it.
     static func folder(for recording: URL) -> URL {
-        let base = recording.deletingPathExtension().lastPathComponent
-        return recording.deletingLastPathComponent().appendingPathComponent("\(base) voices", isDirectory: true)
+        TakeFiles.voicesFolder(for: recording)
     }
 
     static func listURL(in folder: URL) -> URL { folder.appendingPathComponent(listName) }

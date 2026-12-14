@@ -488,8 +488,14 @@ enum ShotDesignRules {
             let next = s.recent.first { $0 != active && hasPicture($0, s) }
             return next.map { [DirectorRules.personSource($0)] } ?? []
         case .sharer:
-            guard let who = s.sharer, hasPicture(who, s) else { return [] }
-            return [DirectorRules.personSource(who)]
+            // Someone else sharing: their camera. The owner sharing: the owner's camera, exactly as the built-in
+            // Share + camera draws it (DirectorRules.cells, .shareAndCamera), so an edited copy of that scene (dragged on
+            // Home's preview, R61.8) never loses the owner's camera. Nobody sharing: empty (the scene falls back to Me).
+            if let who = s.sharer, who != SpeakerDwell.owner {
+                return hasPicture(who, s) ? [DirectorRules.personSource(who)] : []
+            }
+            let ownerShares = s.sharer == SpeakerDwell.owner || s.ownerScreenOn
+            return ownerShares && s.ownerCameraOn ? [.ownerCamera] : []
         case .share:
             if s.shareOn { return [.share] }
             return s.ownerScreenOn ? [.ownerScreen] : []

@@ -355,4 +355,22 @@ final class ShotDesignTests: XCTestCase {
         var edited = ShotBuiltIns.design(ShotBuiltIns.myStageID)!; edited.name = "My stage"
         XCTAssertEqual(ShotLibrary(saved: [edited]).design(ShotBuiltIns.myStageID)?.name, "Me", "an unedited built-in shows the new name")
     }
+
+    // Spec: studio-recording R61.8 (owner, 2026-12-14: "I moved the sharer's camera and now I don't see my camera").
+    func testTheSharersCameraIsTheOwnersWhenTheOwnerShares() {
+        let mine = DirectorSources(ownerCameraOn: true, ownerScreenOn: true)
+        XCTAssertEqual(ShotDesignRules.sources(for: .sharer, mine), [.ownerCamera])
+        let nobody = DirectorSources(ownerCameraOn: true)
+        XCTAssertEqual(ShotDesignRules.sources(for: .sharer, nobody), [], "nobody shares: the scene falls back to Me")
+        let cameraOff = DirectorSources(ownerCameraOn: false, ownerScreenOn: true)
+        XCTAssertEqual(ShotDesignRules.sources(for: .sharer, cameraOff), [])
+    }
+    func testSomeoneElseSharingShowsTheirCameraNeverTheOwners() {
+        var s = DirectorSources(people: [7], ownerCameraOn: true, shareOn: true)
+        s.sharer = 7
+        XCTAssertEqual(ShotDesignRules.sources(for: .sharer, s), [DirectorRules.personSource(7)])
+        var off = DirectorSources(people: [], ownerCameraOn: true, shareOn: true)
+        off.sharer = 7
+        XCTAssertEqual(ShotDesignRules.sources(for: .sharer, off), [])
+    }
 }

@@ -61,14 +61,16 @@ final class StageInputBoard {
         var slotUIDs: [String]
         var cameras: [String: CutoutPublisher.Frame]
         var cameraAge: [String: TimeInterval]
-        var whiteboardMode = false
+        /// What the screen is, from `ShareSurfaceRules` (R70): the page, a capture, or nothing.
+        var plan = ShareSurfaceRules.Plan(content: .capture)
+        var whiteboardMode: Bool { plan.drawsPage }
     }
 
     private let lock = NSLock()
     private var screen: Screen?
     /// The whiteboard page (phase 5). While `whiteboardMode` is on it IS the
     /// screen: the snapshot hands it out in place of a captured one.
-    private var whiteboardMode = false
+    private var plan = ShareSurfaceRules.Plan(content: .capture)
     private var whiteboardPage: CIImage?
     private var whiteboardSeq: UInt64 = 0
     private var nextSeq: UInt64 = 0
@@ -81,14 +83,20 @@ final class StageInputBoard {
     func snapshot() -> Snapshot {
         lock.lock(); defer { lock.unlock() }
         let now = ProcessInfo.processInfo.systemUptime
-        let shown = whiteboardMode ? whiteboardPage.map { Screen(image: $0, wholeDisplay: true, seq: whiteboardSeq) } : screen
+        // R70.2: the share plan alone says which picture is "the screen"; one never stands in for the other.
+        let shown: Screen?
+        switch ShareSurfaceRules.picked(plan, hasCapture: screen != nil, hasPage: whiteboardPage != nil) {
+        case .capture: shown = screen
+        case .page: shown = whiteboardPage.map { Screen(image: $0, wholeDisplay: true, seq: whiteboardSeq) }
+        case .nothing: shown = nil
+        }
         // R42.2: a phone that stopped sending counts as no picture (the meeting must not freeze on its last frame).
         var shownCameras = cameras
         for (uid, at) in cameraTime where Camera2Rules.isWifiPhone(uid) && !PhoneCameraRules.isFresh(age: now - at) {
             shownCameras[uid] = nil
         }
         return Snapshot(screen: shown, slotUIDs: slotUIDs, cameras: shownCameras,
-                        cameraAge: cameraTime.mapValues { now - $0 }, whiteboardMode: whiteboardMode)
+                        cameraAge: cameraTime.mapValues { now - $0 }, plan: plan)
     }
 
     /// R10 (shape-preview): whether cameras are chosen, and seconds since the freshest one sent a frame
@@ -118,7 +126,7 @@ final class StageInputBoard {
         return cameras[slotUIDs[slot]]?.raw
     }
 
-    func setWhiteboard(mode: Bool) { lock.lock(); whiteboardMode = mode; lock.unlock() }
+    func setSurface(_ plan: ShareSurfaceRules.Plan) { lock.lock(); self.plan = plan; lock.unlock() }
     func setWhiteboardPage(_ page: CIImage?) { lock.lock(); whiteboardPage = page; nextSeq += 1; whiteboardSeq = nextSeq; lock.unlock() }
 
     func expectScreen(_ id: UUID) { lock.lock(); pendingScreen = id; lock.unlock() }
@@ -395,7 +403,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         // Cameras wanted: none when "No camera" was chosen.
         let uids = layout.opensCamera ? cfg.cameraUIDs : []
         board.setSlots(uids)
-        board.setWhiteboard(mode: cfg.share.kind == .whiteboard)
+        board.setSurface(ShareSurfaceRules.plan(kind: cfg.share.kind))
 
         renderQueue.async { [self] in
             scene.layout = layout
@@ -579,7 +587,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
     private func syncScreen(_ cfg: StageConfiguration, generation: Int, retries: Int = 0) async {
         func current() -> Bool { isCurrent(generation) }
 
-        guard cfg.share.kind.capturesScreen else {
+        guard ShareSurfaceRules.plan(kind: cfg.share.kind).capturesScreen else {
             // Nothing shared, or the whiteboard (a page, not a capture): let
             // the screen go entirely, not hidden. (An earlier design
             // kept the source for the sake of a teardown crash;
@@ -779,7 +787,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
             }
         }
         // Marks belong to the real screen; the whiteboard page has its own ink.
-        let marks = snap.whiteboardMode ? nil : marksOverlay.withLock { $0 }
+        let marks = snap.plan.marksApply ? marksOverlay.withLock { $0 } : nil
         let image = renderer.compose(scene: scene,
                                      screen: snap.screen?.image,
                                      marks: marks,

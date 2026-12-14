@@ -92,7 +92,7 @@ render() {
   local uniq=() seen=" " f
   for f in "$@"; do case "$seen" in *" $f "*) ;; *) uniq+=("$f"); seen="$seen$f ";; esac; done
   set -- "${uniq[@]}"
-  if ! swiftc -Onone -suppress-warnings -module-name Render "$@" "$STAGE/main.swift" -o "$tool" >"$log" 2>&1; then
+  if ! swiftc ${RENDER_OPT:--Onone} -suppress-warnings -module-name Render "$@" "$STAGE/main.swift" -o "$tool" >"$log" 2>&1; then
     grep -E "error" "$log" | sort -u | head -30
     echo "render: compiling $main failed (full log: $log)" >&2
     exit 1

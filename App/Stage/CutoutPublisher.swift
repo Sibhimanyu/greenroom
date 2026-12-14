@@ -85,6 +85,13 @@ final class CutoutPublisher: NSObject {
     }
     private var _wantsPersonMask = false
     private var costMeter = SegmentationCostMeter()   // capture queue only
+    /// R67: this camera's own green screen finder and key. Capture queue only.
+    private lazy var greenScreen = GreenScreenTracker(label: "Camera \(cameraNumber)", log: { StageScreenSource.log($0) })
+    /// The last person-finding mask (the guard while a green screen is keyed). Capture queue only.
+    private var lastGuard: CVPixelBuffer?
+    /// "Camera N" in the log; the second camera says 2 (it is opened as slot 0 of its own).
+    var cameraNumber: Int { get { lock.withLock { _cameraNumber ?? slot + 1 } } set { lock.withLock { _cameraNumber = newValue } } }
+    private var _cameraNumber: Int?
     private var costWasLogged = false                // capture queue only
 
     /// Called (any queue) when another camera starts or stops standing in
@@ -356,7 +363,6 @@ final class CutoutPublisher: NSObject {
         #endif
         let width = CVPixelBufferGetWidth(frame), height = CVPixelBufferGetHeight(frame)
         let bounds = CGRect(x: 0, y: 0, width: width, height: height)
-        let image = CIImage(cvPixelBuffer: frame)
         lock.withLock { lastFrameAt = CFAbsoluteTimeGetCurrent() }
 
         let effect = lock.withLock { _background }
@@ -364,42 +370,66 @@ final class CutoutPublisher: NSObject {
         let wantsEffect = effect.mode != .normal
         let wantsMask = lock.withLock { _wantsPersonMask }
         let segmenting = wantsEffect || wantsMask
+        let now = CFAbsoluteTimeGetCurrent()
+        // R67.3: with a green screen in use, person finding is only a guard, about 5 a second.
+        let keyingNow = segmenting && greenScreen.isKeying
+        let findsPerson = segmenting && (!keyingNow || greenScreen.personFindingDue(now: now))
         var found: CVPixelBuffer?
-        if segmenting {
+        if findsPerson {
             let began = CFAbsoluteTimeGetCurrent()
             found = (try? sequence.perform([segmentation], on: frame)) != nil
                 ? segmentation.results?.first?.pixelBuffer : nil
             // R60.6: the segmentation this camera runs only for the cutout, and what it costs.
-            if CameraShapeRules.startsSegmentationForCutoutOnly(shape: .cutout, backgroundOn: wantsEffect) {
+            if !keyingNow, CameraShapeRules.startsSegmentationForCutoutOnly(shape: .cutout, backgroundOn: wantsEffect) {
                 if !costWasLogged {
                     costWasLogged = true
-                    StageScreenSource.log("Camera \(slot + 1): finding the person for the Cutout shape (no Blur or Image behind you uses it).")
+                    StageScreenSource.log("Camera \(cameraNumber): finding the person for the Cutout shape (no Blur or Image behind you uses it).")
                 }
                 if let average = costMeter.add(CFAbsoluteTimeGetCurrent() - began) {
-                    StageScreenSource.log("Camera \(slot + 1): the Cutout shape\u{2019}s person finding costs \(String(format: "%.1f", average)) ms a frame (average of \(SegmentationCostMeter.window)).")
+                    StageScreenSource.log("Camera \(cameraNumber): the Cutout shape\u{2019}s person finding costs \(String(format: "%.1f", average)) ms a frame (average of \(SegmentationCostMeter.window)).")
                 }
-            } else { costMeter.reset(); costWasLogged = false }
-        } else { costMeter.reset(); costWasLogged = false }
+            } else if !segmenting { costMeter.reset(); costWasLogged = false }
+        } else if !segmenting { costMeter.reset(); costWasLogged = false }
 
         var background: CIImage?
         var usedMask: CVPixelBuffer?
         var personMask: CVPixelBuffer?
+        var picture = frame
         if segmenting {
             effectWasOn = true
-            let refined = refiner.refine(found)
+            var refined: CVPixelBuffer?
+            if findsPerson {
+                if keyingNow {
+                    lastGuard = greenScreen.cleanedGuard(found)
+                } else {
+                    refined = refiner.refine(found)
+                    lastGuard = found
+                }
+            }
+            // R67.1: about once a second, is there a green screen behind the person?
+            greenScreen.observe(frame, personMask: keyingNow ? lastGuard : (refined ?? lastGuard), now: now)
+            if greenScreen.isKeying {
+                // R67.2: the key's mask, united with the guard; the person's spill pulled off.
+                if let keyed = greenScreen.keyed(frame: frame, personGuard: lastGuard) {
+                    refined = keyed.mask
+                    picture = keyed.picture
+                } else { refined = refined ?? lastGuard }
+            } else if refined == nil, !findsPerson { refined = lastGuard }   // the screen just went; the last person mask carries this frame
             personMask = refined
             if wantsEffect {
                 usedMask = refined
-                background = CameraEffects.apply(image, maskBuffer: refined,
+                background = CameraEffects.apply(CIImage(cvPixelBuffer: picture), maskBuffer: refined,
                                                  mode: effect.mode, background: effect.image)
             }
         } else if effectWasOn {
             effectWasOn = false
             refiner.reset()
+            greenScreen.reset()
+            lastGuard = nil
         }
 
         notePerson(true)
-        onFrame?(Frame(raw: frame, background: background, mask: usedMask, personMask: personMask, pts: pts))
+        onFrame?(Frame(raw: picture, background: background, mask: usedMask, personMask: personMask, pts: pts))
     }
 
     /// Whether the mask covers more than a sliver of the frame. Sampled on a

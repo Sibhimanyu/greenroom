@@ -3,18 +3,14 @@
 //  Greenroom
 //
 //  The one edit engine's pure rules (docs/specs/editor-layers.md, "One engine"; studio-recording R64.3). Edit mode composes a take
-//  from its layers with the program's own drawing (`TakeComposer`); a person's edits are laid over the recorded layout in
-//  two steps, both here:
-//    1. the arrangement: Camera 1 / Camera 2 moved for the WHOLE take, the camera look;
-//    2. the timed edits of the arrangement (`LayerEdit`, recording time): the camera moved for a stretch (keyframes), the
-//       camera hidden for a stretch, parts of the SCREEN layer blurred, the screen zoomed.
+//  from its layers with the program's own drawing (`TakeComposer`); a person's edits are laid over the recorded layout by
+//  `resolve`: the timed edits of the arrangement (`LayerEdit`, recording time): the camera moved (keyframes: from its time until
+//  the next move of that camera; a whole-take move is one key at 0), the camera hidden for a stretch, parts of the SCREEN
+//  layer blurred, the screen zoomed.
 //  The result for one moment is a `TakeEditFrame`: the layout to draw (camera boxes moved or gone) and what happens to the
 //  screen picture before it is placed (`ScreenEdits`), so a blur can never touch the camera. Whether each control may be used,
 //  and every line the editor says about it, comes from the take's `TakeCapabilities` (`TakeFolder.read`), here, once.
 //  Foundation and CoreGraphics only; the tests compile this file as it is.
-//
-//  A later timed arrangement (docs/specs/editor-layers.md "Next") replaces step 1's whole-take boxes with timed ones in the
-//  same document; `resolve` is the one place that reads them.
 //
 
 import CoreGraphics
@@ -67,10 +63,10 @@ enum TakeEditRules {
         timeline.layout(at: t).map { resolve($0, arrangement: arrangement, at: t) }
     }
 
-    /// The recorded layout of one moment, the arrangement over it, then the timed edits active at `t` (a later edit of a kind
-    /// wins over an earlier one). No edits at all: the layout as `TakeComposeRules.apply` leaves it.
+    /// The recorded layout of one moment with the timed edits active at `t` laid over it (a later edit of a kind wins over an
+    /// earlier one). No edits at all: the layout as recorded.
     static func resolve(_ base: ProgramLayoutSnapshot, arrangement: TakeArrangement, at t: Double) -> TakeEditFrame {
-        var layout = TakeComposeRules.apply(arrangement, to: base)
+        var layout = base
         let active = arrangement.edits.active(at: t)
         guard !active.isEmpty else { return TakeEditFrame(layout: layout, screen: ScreenEdits()) }
 

@@ -147,7 +147,7 @@ final class TakeComposeRulesTests: XCTestCase {
         XCTAssertFalse(a.isEmpty)
         let back = try JSONDecoder().decode(TakeArrangement.self, from: JSONEncoder().encode(a))
         XCTAssertEqual(back, a)
-        XCTAssertEqual(back.rect(for: .camera2)?.x, 100)
+        XCTAssertEqual(try XCTUnwrap(back.rect(for: .camera2)?.x), 100, accuracy: 1e-6)
         XCTAssertNil(back.rect(for: .camera1))
         a.set(nil, for: .camera2); a.look = nil
         XCTAssertTrue(a.isEmpty)
@@ -198,7 +198,9 @@ final class TakeComposeRulesTests: XCTestCase {
         a.set(LayerRect(x: 40, y: 50, width: 500, height: 281), for: .camera1)
         for t in [0.0, 12] {
             let l = TakeComposeRules.layout(at: t, timeline: tl, arrangement: a)
-            XCTAssertEqual(l?.boxes.first(where: { $0.role == "mainCamera" })?.rect, LayerRect(x: 40, y: 50, width: 500, height: 281))
+            let r = l?.boxes.first(where: { $0.role == "mainCamera" })?.rect
+            XCTAssertEqual(r?.x ?? 0, 40, accuracy: 1e-6); XCTAssertEqual(r?.y ?? 0, 50, accuracy: 1e-6)
+            XCTAssertEqual(r?.width ?? 0, 500, accuracy: 1e-6); XCTAssertEqual(r?.height ?? 0, 281, accuracy: 1e-6)
             XCTAssertEqual(l?.boxes.first(where: { $0.role == "share" })?.rect, LayerRect(x: 0, y: 0, width: 1920, height: 1080))
         }
         // No arrangement: the recorded boxes, each at its own time.
@@ -211,7 +213,7 @@ final class TakeComposeRulesTests: XCTestCase {
         var a = TakeArrangement()
         a.set(LayerRect(x: 1, y: 2, width: 300, height: 200), for: .camera2)
         let s = snap([screenBox, cam1Corner])
-        XCTAssertEqual(TakeComposeRules.apply(a, to: s), s)
+        XCTAssertEqual(TakeEditRules.resolve(s, arrangement: a, at: 1).layout, s)
     }
 
     func testTheArrangeItemsAreTheMovableBoxesAsFractionsOfTheCanvas() {

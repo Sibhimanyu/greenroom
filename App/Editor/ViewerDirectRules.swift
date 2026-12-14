@@ -318,6 +318,8 @@ enum CameraWords {
 /// `from` (a Glide). It lasts until the next change, or the end of the take. Recording time, like every layer edit.
 struct CameraChange: Equatable, Identifiable {
     var id: UUID
+    /// The camera it moves (each camera has its own changes; a change of one never ends another's).
+    var piece: ComposePiece = .camera1
     var time: Double
     /// Where the next change starts (or the take ends).
     var end: Double
@@ -331,6 +333,11 @@ struct CameraChange: Equatable, Identifiable {
 /// A change is a `cameraPlacement` `LayerEdit` (engine R10.4): a Jump holds one keyframe, a Glide two (the box it was
 /// in, then the new one `duration` later). The edits are kept in time order and each one ends where the next begins, so
 /// that the engine's "the last edit of a kind wins" rule gives "until the next change".
+/// What a camera move covers (edit-audit P5): a stretch from the playhead on until the next move, or the whole take.
+enum CameraMoveScope: String, CaseIterable, Equatable {
+    case fromHere, wholeTake
+}
+
 enum CameraChanges {
     static let defaultGlide = 0.4
     static let glideRange = 0.1...5.0
@@ -344,7 +351,7 @@ enum CameraChanges {
         let stops = edit.keyframes.sorted { $0.t < $1.t }
         guard let last = stops.last else { return nil }
         let glide = stops.count >= 2
-        return CameraChange(id: edit.id, time: edit.start, end: edit.end, glide: glide,
+        return CameraChange(id: edit.id, piece: edit.target, time: edit.start, end: edit.end, glide: glide,
                             duration: glide ? max(0, last.t - stops[0].t) : defaultGlide,
                             rect: last.rect, from: glide ? stops[0].rect : nil)
     }
@@ -362,18 +369,21 @@ enum CameraChanges {
         } else {
             stops = [RectKeyframe(t: c.time, rect: c.rect)]
         }
-        return .placement(stops, start: c.time, end: max(c.end, c.time + LayerEditTimes.minLength), ease: .easeInOut, id: c.id)
+        return .placement(stops, start: c.time, end: max(c.end, c.time + LayerEditTimes.minLength), ease: .easeInOut,
+                          piece: c.piece, id: c.id)
     }
 
     /// Every change ends where the next begins; the last one at the end of the take. Other edits are untouched, and
     /// every edit keeps its place in the list.
     static func normalized(_ set: LayerEditSet, takeEnd: Double) -> LayerEditSet {
-        let ordered = set.edits.filter(isChange).sorted { $0.start < $1.start }
         var out = set
-        for (i, e) in ordered.enumerated() {
-            let end = i + 1 < ordered.count ? ordered[i + 1].start : takeEnd
-            guard let at = out.edits.firstIndex(where: { $0.id == e.id }) else { continue }
-            out.edits[at].end = max(end, e.start + LayerEditTimes.minLength)
+        for piece in ComposePiece.allCases {
+            let ordered = set.edits.filter { isChange($0) && $0.target == piece }.sorted { $0.start < $1.start }
+            for (i, e) in ordered.enumerated() {
+                let end = i + 1 < ordered.count ? ordered[i + 1].start : takeEnd
+                guard let at = out.edits.firstIndex(where: { $0.id == e.id }) else { continue }
+                out.edits[at].end = max(end, e.start + LayerEditTimes.minLength)
+            }
         }
         return out
     }
@@ -383,18 +393,46 @@ enum CameraChanges {
     /// its `from` stay), so a nudge or a second drag in the same place does not stack diamonds. Returns the set and
     /// the id of the change.
     static func placing(_ rect: NormRect, at time: Double, glide: Bool, duration: Double = defaultGlide, from: NormRect,
-                        in set: LayerEditSet, takeEnd: Double, id: UUID = UUID()) -> (set: LayerEditSet, id: UUID) {
+                        in set: LayerEditSet, takeEnd: Double, piece: ComposePiece = .camera1,
+                        id: UUID = UUID()) -> (set: LayerEditSet, id: UUID) {
         var out = set
-        let near = changes(in: set).first { abs($0.time - time) < mergeWindow }
+        let near = changes(in: set).first { $0.piece == piece && abs($0.time - time) < mergeWindow }
         if var existing = near {
             existing.rect = rect
             out.update(edit(from: existing))
             return (normalized(out, takeEnd: takeEnd), existing.id)
         }
-        let change = CameraChange(id: id, time: time, end: takeEnd, glide: glide, duration: duration, rect: rect,
+        let change = CameraChange(id: id, piece: piece, time: time, end: takeEnd, glide: glide, duration: duration, rect: rect,
                                   from: glide ? from : nil)
         out.add(edit(from: change))
         return (normalized(out, takeEnd: takeEnd), id)
+    }
+
+    /// The one entry for a camera move, by scope: from `time` on (until the next move of that camera), or the whole take.
+    static func moving(_ piece: ComposePiece, to rect: NormRect, at time: Double, scope: CameraMoveScope, glide: Bool = false,
+                       from: NormRect, in set: LayerEditSet, takeEnd: Double) -> (set: LayerEditSet, id: UUID) {
+        switch scope {
+        case .fromHere: return placing(rect, at: time, glide: glide, from: from, in: set, takeEnd: takeEnd, piece: piece)
+        case .wholeTake: return placingWholeTake(rect, piece: piece, in: set, takeEnd: takeEnd)
+        }
+    }
+
+    /// "For the whole take": the camera sits at `rect` from the first frame to the last. Every other move of that camera is
+    /// replaced by this one key at 0 (the single model: a whole-take move is a key at 0); other cameras and other edits stay.
+    /// A move that already starts at 0 keeps its id, so the lane's diamond is the same one.
+    static func placingWholeTake(_ rect: NormRect, piece: ComposePiece = .camera1, in set: LayerEditSet, takeEnd: Double,
+                                 id: UUID = UUID()) -> (set: LayerEditSet, id: UUID) {
+        let keep = set.edits.first { isChange($0) && $0.target == piece && $0.start <= 0 }?.id ?? id
+        var out = set
+        out.edits.removeAll { isChange($0) && $0.target == piece }
+        out.add(edit(from: CameraChange(id: keep, piece: piece, time: 0, end: takeEnd, glide: false, duration: defaultGlide,
+                                        rect: rect, from: nil)))
+        return (normalized(out, takeEnd: takeEnd), keep)
+    }
+
+    /// The camera's rect as the moves put it at `time` (the recorded one when it has none). Used to show a drag in progress.
+    static func rect(of piece: ComposePiece, at time: Double, in set: LayerEditSet) -> NormRect? {
+        set.edits.last { isChange($0) && $0.target == piece && $0.isActive(at: time) }?.rect(at: time)
     }
 
     /// R70: Jump or Glide, and a Glide's length. A Jump made a Glide starts from `from` (the box before the change).
@@ -425,8 +463,8 @@ enum CameraChanges {
     }
 
     /// The change in force at `time`: the last one that has begun.
-    static func inForce(at time: Double, in set: LayerEditSet) -> CameraChange? {
-        changes(in: set).last { $0.time <= time + 1e-9 }
+    static func inForce(at time: Double, in set: LayerEditSet, piece: ComposePiece = .camera1) -> CameraChange? {
+        changes(in: set).last { $0.piece == piece && $0.time <= time + 1e-9 }
     }
 
     // MARK: Words
@@ -439,7 +477,7 @@ enum CameraChanges {
 
     /// "From 14:20 until the next change" and so on; `clock` turns seconds into the timeline's clock text.
     static func spanLine(_ c: CameraChange, takeEnd: Double, videoStart: Double, clock: (Double) -> String) -> String {
-        let last = abs(c.end - takeEnd) < 1e-6
+        let last = c.end >= takeEnd - 1e-6
         return "From \(clock(c.time + videoStart)) until \(last ? "the end of the video" : "the next change")"
     }
 

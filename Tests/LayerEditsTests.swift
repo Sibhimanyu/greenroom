@@ -177,7 +177,7 @@ final class LayerEditsTests: XCTestCase {
         let data = Data(#"{"version":1,"boxes":{"camera1":{"x":10,"y":20,"width":300,"height":200}},"look":"Blur"}"#.utf8)
         let a = try XCTUnwrap(TakeArrangementStore.decode(data))
         XCTAssertEqual(a.look, "Blur")
-        XCTAssertTrue(a.edits.isEmpty)
+        XCTAssertEqual(a.edits.edits.count, 1, "the old whole-take box is now a key at 0")
         XCTAssertNotNil(a.rect(for: .camera1))
     }
 

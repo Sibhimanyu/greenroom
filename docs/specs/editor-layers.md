@@ -223,3 +223,9 @@ The unit test (`LayerFrameRebuilderTests`, no codec) holds each of bubble, round
 ## What only a real take can confirm
 
 A real take with layers: the colours (the camera's own tags, R9), a real Vision mask for Blur and Cutout edges, a real window share and marks, a long take's speed on the owner's Mac, a custom background picture, a camera of another size mid-take, a Director crossfade (rebuilt as a cut), and the switch in the app (the preview with the rebuilt picture, an export with a crop and effects). The switch and its row were rendered off screen only; the app was not launched.
+
+### E3b. A camera move is a stretch (2026-12-14, branch edit-document; edit-audit P5, step 3)
+
+- E3b.1. Where a camera sits is ONE model: keyframed moves (`cameraPlacement` edits, `CameraChanges`). A move applies from its time until the next move of the SAME camera; a whole-take move is one key at 0 lasting to the end. `TakeArrangement.boxes` is gone: an arrangement read from a file that has `boxes` turns each box into a key at 0 ahead of the timed edits (and is written without them afterwards).
+- E3b.2. Dragging a camera in the viewer (the arranger, or the selected camera's ring) changes it from the playhead on (`CameraMoveScope.fromHere`, the default). "For the whole take" is the picker's other choice (`CameraChanges.placingWholeTake`: the camera's other moves go, one key at 0 stays, other cameras and other edits are untouched). A drag at 0:10 never changes 0:03 (`Tests/CameraMoveScopeTests.swift`).
+- E3b.3. Each camera has its own moves: Camera 2's move is not ended by Camera 1's next move.

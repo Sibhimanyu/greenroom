@@ -100,6 +100,10 @@ struct LayerEdit: Codable, Equatable, Identifiable {
         self.id = id; self.kind = kind; self.start = start; self.end = end; self.enabled = enabled
     }
 
+    /// The end of an edit that lasts to the last frame of a take whose length is not known (an arrangement read from disk
+    /// before the editor has the video). `CameraChanges.normalized` replaces it by the take's real end on the next change.
+    static let untilTheEnd = 1_000_000.0
+
     /// The camera a placement moves.
     var target: ComposePiece { piece.flatMap(ComposePiece.init(rawValue:)) ?? .camera1 }
 

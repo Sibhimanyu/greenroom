@@ -79,10 +79,11 @@ enum StudioSettingsRules {
 enum RecordLiteRules {
     static let tileLabel = "Recording"
 
-    static func headerValue(shot: StartingShot) -> String { shot.title }
+    /// R72: both take the NAME of the starting scene (`StartingScene.name`), so a custom scene is named as it is.
+    static func headerValue(scene: String) -> String { scene }
 
-    static func summary(autoRecord: Bool, shot: StartingShot) -> String {
-        (autoRecord ? "Recording starts with the meeting" : "Recording starts when you press Record") + ", on \(shot.title)."
+    static func summary(autoRecord: Bool, scene: String) -> String {
+        (autoRecord ? "Recording starts with the meeting" : "Recording starts when you press Record") + ", on \(scene)."
     }
 
     static func tileHelp(autoRecord: Bool) -> String {

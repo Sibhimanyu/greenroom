@@ -17,13 +17,12 @@ enum MeetingArrangeRules {
     /// - Scenes off: the Share + camera scene (R41.2, R60.8).
     /// - A program is up: the scene on air (a legacy shot stands for its built-in scene).
     /// - No program: the starting scene (R38.3).
-    static func editedScene(session: SessionMode, scenesOn: Bool, liveShot: Shot?, startingLookID: String,
-                            startingShot: StartingShot, library: ShotLibrary) -> ShotDesign? {
+    static func editedScene(session: SessionMode, scenesOn: Bool, liveShot: Shot?, startingSceneID: String,
+                            library: ShotLibrary) -> ShotDesign? {
         if session == .record { return nil }
         if !scenesOn { return library.design(ShotBuiltIns.shareCameraID) }
         if let live = liveShot { return library.design(ShotLibrary.editorSelection(for: live)) ?? designOf(live) }
-        let id = LookGalleryRules.startsHereID(savedID: startingLookID, startingShot: startingShot, library: library)
-        return library.design(id)
+        return StartingScene.design(startingSceneID, library: library)
     }
 
     private static func designOf(_ shot: Shot) -> ShotDesign? {

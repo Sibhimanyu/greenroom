@@ -88,6 +88,6 @@ final class PreviewModeRulesTests: XCTestCase {
         XCTAssertEqual(PreviewModeRules.summary(.meeting, inputs()), "The meeting gets your camera.")
         XCTAssertEqual(PreviewModeRules.summary(.meeting, inputs(camera: .videoOff, sharing: true)),
                        "The meeting gets no video and, separately, your screen.")
-        XCTAssertEqual(PreviewModeRules.summary(.recording, inputs(), startingShot: .everyone), "The recording starts on Everyone.")
+        XCTAssertEqual(PreviewModeRules.summary(.recording, inputs(), startingSceneName: "Everyone"), "The recording starts on Everyone.")
     }
 }

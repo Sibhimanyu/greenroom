@@ -105,11 +105,11 @@ final class StudioScenesTests: XCTestCase {
     // MARK: Trivial states (R41.7)
 
     // Spec: studio-recording R41.7
-    func testDeletingTheSelectedSceneFallsBackToTheStartingShot() {
+    func testDeletingTheSelectedSceneFallsBackToMe() {
         var lib = ShotLibrary(saved: [custom("custom-a")])
-        XCTAssertEqual(StudioSwitchRules.selectedID(savedID: "custom-a", startingShot: .everyone, library: lib), "custom-a")
+        XCTAssertEqual(StartingScene.resolve("custom-a", library: lib), "custom-a")
         lib.delete("custom-a")
-        XCTAssertEqual(StudioSwitchRules.selectedID(savedID: "custom-a", startingShot: .everyone, library: lib), ShotBuiltIns.everyoneID)
+        XCTAssertEqual(StartingScene.resolve("custom-a", library: lib), ShotBuiltIns.myStageID)
         XCTAssertEqual(StudioSwitchRules.requestedID("gone", library: lib), ShotBuiltIns.myStageID)
     }
 

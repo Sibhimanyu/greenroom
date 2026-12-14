@@ -39,8 +39,7 @@ struct ProgramDirector {
         /// A meeting is live (its start task or its picture): the starting scene no longer follows the settings.
         var meetingLive = false
         var scenesOn = true
-        var startingShot: StartingShot = .myStage
-        var startingLookID = ""
+        var startingSceneID = StartingScene.fallbackID
         var library = ShotLibrary()
         var arrangement = RecordArrangement()
         var combo = RecordCombo(twoCameras: false, screen: false)
@@ -84,7 +83,7 @@ struct ProgramDirector {
         case sessionChanged(meetingLive: Bool)
         case modeChanged(SessionMode)
         case scenesSwitched(Bool)
-        case startingLookChanged(lookID: String, startingShot: StartingShot)
+        case startingSceneChanged(String)
         /// The library was replaced (a save, a delete, a reset, an undo, an import): the scene on air follows.
         case libraryChanged(ShotLibrary)
         case arrangementChanged(RecordArrangement)
@@ -144,10 +143,9 @@ struct ProgramDirector {
             if !on { return put(scenesOffShot(), reason: "scenes off") }   // off cuts at once; on leaves the picture alone
             return restart()
 
-        case .startingLookChanged(let id, let shot):
-            guard id != state.startingLookID || shot != state.startingShot else { return nil }
-            state.startingLookID = id
-            state.startingShot = shot
+        case .startingSceneChanged(let id):
+            guard id != state.startingSceneID else { return nil }
+            state.startingSceneID = id
             return restart()
 
         case .libraryChanged(let library):
@@ -200,9 +198,9 @@ struct ProgramDirector {
     private func startShot() -> Shot {
         if state.mode == .record { return recordShot() }   // R61: a Record take is the arrangement of its pieces, not a scene
         guard state.scenesOn else { return scenesOffShot() }   // R41.2, R60.8
-        let id = LookGalleryRules.startsHereID(savedID: state.startingLookID, startingShot: state.startingShot, library: state.library)
-        if let legacy = StartingLookRules.startingShot(forBuiltIn: id, library: state.library) { return legacy.shot }
-        guard let design = state.library.design(id) else { return state.startingShot.shot }
+        let id = StartingScene.resolve(state.startingSceneID, library: state.library)
+        if let legacy = StartingScene.legacyShot(id, library: state.library) { return legacy }
+        guard let design = state.library.design(id) else { return .myStage }
         return .design(design)
     }
 

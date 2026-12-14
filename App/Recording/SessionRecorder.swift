@@ -72,6 +72,9 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     /// Needs `recordsMeetingAudio`; Zoom's one-way streams arrive through `appendVoice`, the
     /// owner's voice is the microphone. Read when a recording starts.
     var recordsVoices = false
+    /// Record mode (no meeting): only the owner's own shared sound gets a file, "Shared sound - You"
+    /// (meeting-audio R11.10). In a meeting it rides with `recordsVoices`.
+    var recordsOwnShareTrack = false
     /// The owner's name for "<name> (you).m4a", and their Zoom user id for `voices.json`.
     var voiceOwnerName = ""
     var voiceOwnerUserID: UInt32 = 0
@@ -305,7 +308,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
         // Async, never sync: this is called from the main thread, and the
         // queue may be busy. Frames only start once `recordingActive` is set
         // below, and their handlers queue behind this block.
-        let wantsVoices = recordsVoices && recordsMeetingAudio
+        let wantsVoices = (recordsVoices && recordsMeetingAudio) || recordsOwnShareTrack
         let wantsChat = recordsChat
         let wantsReactions = recordsReactions
         let wantsLayers = LayerRules.wantsLayers(setting: recordsLayers, fullTake: true, hasLayerSource: layerSource != nil)
@@ -992,6 +995,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
     /// (docs/specs/recording-voices-and-chat.md R2.1). Whatever was started is deleted.
     func dropVoices() {
         recordsVoices = false
+        recordsOwnShareTrack = false
         queue.async { [weak self] in
             guard let self else { return }
             self.voiceTimer?.cancel(); self.voiceTimer = nil
@@ -1042,7 +1046,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink {
             if let converted = AudioMixer.floats(from: buffer) {
                 mixer?.add(converted.samples, at: converted.time, from: .microphone)
                 // The owner's own file: the microphone, moved by the pauses like the MP4's audio.
-                if let voices, let moved = recordingClock.offset(at: converted.time) {
+                if recordsVoices, let voices, let moved = recordingClock.offset(at: converted.time) {
                     voices.add(.owner, stereo: converted.samples, at: converted.time - moved)
                 }
             }

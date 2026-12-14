@@ -67,4 +67,26 @@ enum OwnSharedSoundRules {
 
     /// R11.4: into the take's mix with the meeting's audio setting, no participant permission needed.
     static func wantsMix(includeMeetingAudio: Bool) -> Bool { includeMeetingAudio }
+
+    /// Which separate tracks a take writes (R11.5, R11.10). Pure: mode, the two settings, nothing else.
+    /// `others` = the meeting's per-person voices, the owner's microphone and other people's shared sound;
+    /// `ownShare` = "Shared sound - You". In a meeting the own-share track rides with the voices; in Record
+    /// mode (no meeting, no other people) it is the only track, and the owner's microphone is not one.
+    struct TakeTracks: Equatable {
+        var others: Bool
+        var ownShare: Bool
+    }
+
+    static func takeTracks(meetingAudioWanted: Bool, recordOnly: Bool,
+                           includeMeetingAudio: Bool, saveEachVoice: Bool) -> TakeTracks {
+        if recordOnly {
+            return TakeTracks(others: false, ownShare: includeMeetingAudio && saveEachVoice)
+        }
+        let voices = VoiceRules.wantsVoices(meetingAudioWanted: meetingAudioWanted, saveEachVoice: saveEachVoice)
+        return TakeTracks(others: voices, ownShare: voices)
+    }
+
+    /// R11.10: the owner's microphone file exists only with the meeting's voices, never in Record mode.
+    static func writesOwnerMicrophoneTrack(others: Bool) -> Bool { others }
 }
+

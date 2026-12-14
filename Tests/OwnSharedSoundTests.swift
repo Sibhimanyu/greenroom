@@ -75,4 +75,26 @@ final class OwnSharedSoundRulesTests: XCTestCase {
         XCTAssertTrue(OwnSharedSoundRules.sendsToZoom(channelRunning: true))
         XCTAssertFalse(OwnSharedSoundRules.sendsToZoom(channelRunning: false))
     }
+
+    // Spec: meeting-audio R11.10 (which tracks a take writes: mode x settings)
+    func testTracksInAMeeting() {
+        let on = OwnSharedSoundRules.takeTracks(meetingAudioWanted: true, recordOnly: false, includeMeetingAudio: true, saveEachVoice: true)
+        XCTAssertEqual(on, .init(others: true, ownShare: true))
+        let voicesOff = OwnSharedSoundRules.takeTracks(meetingAudioWanted: true, recordOnly: false, includeMeetingAudio: true, saveEachVoice: false)
+        XCTAssertEqual(voicesOff, .init(others: false, ownShare: false))
+        let audioOff = OwnSharedSoundRules.takeTracks(meetingAudioWanted: false, recordOnly: false, includeMeetingAudio: false, saveEachVoice: true)
+        XCTAssertEqual(audioOff, .init(others: false, ownShare: false))
+    }
+
+    // Spec: meeting-audio R11.10
+    func testTracksInRecordMode() {
+        let on = OwnSharedSoundRules.takeTracks(meetingAudioWanted: false, recordOnly: true, includeMeetingAudio: true, saveEachVoice: true)
+        XCTAssertEqual(on, .init(others: false, ownShare: true))
+        XCTAssertFalse(OwnSharedSoundRules.writesOwnerMicrophoneTrack(others: on.others))
+        XCTAssertEqual(OwnSharedSoundRules.takeTracks(meetingAudioWanted: false, recordOnly: true, includeMeetingAudio: false, saveEachVoice: true),
+                       .init(others: false, ownShare: false))
+        XCTAssertEqual(OwnSharedSoundRules.takeTracks(meetingAudioWanted: false, recordOnly: true, includeMeetingAudio: true, saveEachVoice: false),
+                       .init(others: false, ownShare: false))
+    }
 }
+

@@ -99,7 +99,7 @@ Acceptance: neither case leaves zero surfaces while live; checked by the model's
 Status: built (not verified live).
 
 ### R15. The size on screen
-`MeetingCollapse.sizeOnScreen` answers "which size is the meeting at now", from what is on screen, first match wins:
+`MeetingSurface.Facts.size` answers (R76 moved the flow from `MeetingCollapse` into `MeetingSurface`: the `MeetingCollapse.*` names below are now `MeetingSurface.movePlan / expandPlan / togglePlan / closePlan / Facts.shrunkForReopen`) "which size is the meeting at now", from what is on screen, first match wins:
 1. A morph is heading somewhere: heading for the window (1) is the Window, heading for anything else is the Bar.
 2. No Meeting window is open: the Bar (also when not live).
 3. Live: the model's reopen target. A Window target is the Window, any other is the Bar, so a window that is only covered is still the Window.

@@ -1948,3 +1948,9 @@ Before: two saved values (`startingShot`, which travelled in the settings file, 
 - R72.4. **Migration.** With no `startingSceneID` saved, `StartingScene.load` derives it from the old keys exactly as `startsHereID` did: the saved look while the library has it, else the legacy shot's built-in, else Me. Loading never writes; the key is saved the first time the owner changes it.
 - R72.5. Deleted: `StartingLookRules`, `LookGalleryRules.startsHereID`, `StudioSwitchRules.selectedID`. `StartingShot` stays for the four quick tiles, the legacy-shot mapping and the migration.
 - Status: built; tests `StartingSceneTests` (resolve/fallback, migration in every combination, old-file import, Home's custom pick named and honoured), `ProgramDirectorTests`, `MeetingArrangeRulesTests`, catalog golden updated. Not tried live: Home's pop-out with a custom scene, an old settings file imported through the real Import menu.
+
+## R76. One module decides the meeting window <-> Bar flow
+
+- R76.1. `MeetingSurface.Facts` is the one snapshot (screen facts from `MeetingSurfaceOwner.screenFacts()`, session facts from the coordinator's `meetingFacts`). `movePlan`, `expandPlan`, `togglePlan` and `closePlan` return the plan (move, model event, whether the neighbour takes the room and the speaker tile counts as hidden); the coordinator performs it and decides nothing (person-vs-code guard, R11.2, R16, R18.9, R20 all live in the module).
+- R76.2. Deleted: `MeetingCollapse`, `MeetingCollapseContext` (`MeetingCollapseRules.swift` keeps views' chrome, pop-out fold and `ShowOnShare`). Behaviour unchanged; `MeetingFlowTests` carries the old cases over.
+- Status (2026-12-14): built; unit-tested only; not exercised live (collapse, expand, close by person, close by code, shared-nothing guard).

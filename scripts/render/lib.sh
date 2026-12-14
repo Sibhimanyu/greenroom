@@ -66,7 +66,7 @@ stage_layouts() {
     App/ShareVisibilityRules.swift App/MeetingCollapseRules.swift App/ShortcutStore.swift App/ShortcutModel.swift App/LiveExitRules.swift
     App/Stage/CameraState.swift App/Stage/WebcamShape.swift App/Stage/ShareTargetModel.swift App/Stage/PresenceGeometry.swift
     App/Stage/CameraEffects.swift App/Stage/CameraBackgroundChoice.swift App/Stage/StageLayout.swift App/Stage/MainPersonSelector.swift App/Stage/StageFrame.swift
-    App/Zoom/MeetingShareRules.swift"
+    App/Zoom/MeetingShareRules.swift App/Stage/RecordTileRules.swift"
 }
 
 # What HomeTilePanelRules (MicPanelRules, SetupSummary, ...) needs; for renders that compile MeetingMenuSpec without the panels.
@@ -92,11 +92,28 @@ render() {
   local uniq=() seen=" " f
   for f in "$@"; do case "$seen" in *" $f "*) ;; *) uniq+=("$f"); seen="$seen$f ";; esac; done
   set -- "${uniq[@]}"
-  if ! swiftc ${RENDER_OPT:--Onone} -suppress-warnings -module-name Render "$@" "$STAGE/main.swift" -o "$tool" >"$log" 2>&1; then
-    grep -E "error" "$log" | sort -u | head -30
-    echo "render: compiling $main failed (full log: $log)" >&2
-    exit 1
-  fi
+  # Pure rules files (Foundation / CoreGraphics only) that a source names but the script did not list are
+  # pulled in by symbol and the compile retried, so a rule file split off later does not break every render.
+  # Anything heavier (SwiftUI, AppKit, coordinators) still needs a listing or a stub in the script.
+  local tries=0
+  while ! swiftc ${RENDER_OPT:--Onone} -suppress-warnings -module-name Render "$@" "$STAGE/main.swift" -o "$tool" >"$log" 2>&1; do
+    local added=() sym def
+    for sym in $(grep -oE "cannot find (type )?'[A-Za-z0-9_]+'" "$log" | sed "s/.*'\(.*\)'/\1/" | sort -u); do
+      def=$(grep -rlE "^(public |final |private |fileprivate )*(enum|struct|class|protocol|actor|typealias) $sym\b" App 2>/dev/null | head -1 || true)
+      [ -n "$def" ] || continue
+      case " $* " in *" $def "*) continue;; esac
+      case " ${added[*]-} " in *" $def "*) continue;; esac
+      if [ -z "$(grep -E '^import ' "$def" | grep -vE '^import (Foundation|CoreGraphics|Combine)$')" ]; then added+=("$def"); fi
+    done
+    tries=$((tries+1))
+    if [ ${#added[@]} -eq 0 ] || [ $tries -gt 12 ]; then
+      grep -E "error" "$log" | sort -u | head -30
+      echo "render: compiling $main failed (full log: $log)" >&2
+      exit 1
+    fi
+    echo "render: also compiling ${added[*]}" >&2
+    set -- "$@" "${added[@]}"
+  done
   "$tool" "$OUT"
 }
 
@@ -105,3 +122,6 @@ finish() {
   echo "$NAME: $n PNGs written to $OUT"
   [ "$n" -gt 0 ] || { echo "render: no PNGs written" >&2; exit 1; }
 }
+
+# The Program director's pure decision files (SessionMode, ProgramDirector, RecordArrangementRules, ShareEndRules): Foundation only.
+PROGRAM_RULES_FILES="App/Stage/ProgramDirector.swift App/Stage/RecordArrangementRules.swift App/StateAuditRules.swift App/Stage/CameraPictureRules.swift"

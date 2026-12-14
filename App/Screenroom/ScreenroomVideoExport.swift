@@ -151,7 +151,12 @@ enum ScreenroomVideoExport {
                                 presentedAt: Date,
                                 to output: URL,
                                 onProgress: (@MainActor (Double) -> Void)? = nil) async throws -> URL {
-        let asset = AVURLAsset(url: recording)
+        // R63.6: the take's picture has no chat or reactions in it; `FinishedVideo` hands back the file itself when nothing needs
+        // drawing, else a copy with them drawn in (taken away again when the notes are on). If drawing fails the notes still go on
+        // the recording as it is.
+        let finished = (try? await FinishedVideo.of(recording).finishedFile()) ?? FinishedVideo.Finished(url: recording, isCopy: false)
+        defer { finished.discard() }
+        let asset = AVURLAsset(url: finished.url)
         guard let sourceVideo = try? await asset.loadTracks(withMediaType: .video).first else {
             throw Failure.noVideoTrack
         }

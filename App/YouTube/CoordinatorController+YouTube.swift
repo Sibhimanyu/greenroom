@@ -189,9 +189,19 @@ extension CoordinatorController {
         ToastController.show("Uploading to YouTube in the background", detail: "\(details.title) \u{2014} progress in the menu bar, a notification when it is done.", kind: .working, dismissAfter: 4)
 
         var lastLoggedQuarter = 0
+        // R63.6: what is sent is the take's finished picture. Chat and reactions are not in the recording's own file, so when
+        // any show in it `FinishedVideo` draws them into a copy (sent, then deleted); an older take is sent as it is.
+        var picture = FinishedVideo.Finished(url: file, isCopy: false)
         do {
+            do {
+                if FinishedVideo.of(file).overlays != nil { log("Adding chat and reactions to the video before it is uploaded\u{2026}") }
+                picture = try await FinishedVideo.of(file).finishedFile()
+            } catch {
+                log("Couldn't add chat and reactions to the upload (\(error.localizedDescription)) \u{2014} uploading the recording as recorded.")
+            }
+            defer { picture.discard() }
             let result = try await YouTubeUploader.upload(
-                file: file,
+                file: picture.url,
                 details: details,
                 token: youtubeTokenProvider(),
                 progress: { fraction in

@@ -321,6 +321,11 @@ targets:
       - path: App/Recording/TakeFiles.swift
       - path: App/Recording/TakeFolderRules.swift
       - path: App/Recording/TakeFolder.swift
+      - path: App/Recording/FinishedVideoRules.swift
+      - path: App/Recording/FinishedVideo.swift
+      - path: App/Recording/OverlayBurnIn.swift
+      - path: App/Stage/OverlayDrawing.swift
+      - path: App/Editor/FastExportEngine.swift
       - path: App/Layout/UnitRect.swift
       - path: App/Layout/LayoutTemplate.swift
       - path: App/Layout/LayoutBuiltIns.swift

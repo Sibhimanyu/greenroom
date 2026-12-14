@@ -130,6 +130,24 @@ enum MeetingSurfaceOwner {
         }
     }
 
+    // MARK: Facts for the flow
+
+    /// What is on screen, read once: the only place the flow's static flags (the Bar's morph and install,
+    /// the window's open / hidden / placed forms, the model) are read. The coordinator adds the session's
+    /// own facts; `MeetingSurface.movePlan` and friends decide from the snapshot (R76).
+    static func screenFacts() -> MeetingSurface.Facts {
+        var facts = MeetingSurface.Facts()
+        facts.morphHeading = MeetingControlBarController.morphTarget
+        facts.barInstalled = MeetingControlBarController.isInstalled
+        facts.windowOpen = ParticipantGridWindowController.meetingWindowIsOpen
+        facts.windowHidden = ParticipantGridWindowController.meetingWindowIsHidden
+        facts.placedFull = ParticipantGridWindowController.isPlacedFull
+        facts.meetingIsSlot = ParticipantGridWindowController.isSlot
+        facts.live = model.isLive
+        facts.reopenIsWindow = model.reopenTarget == .window
+        return facts
+    }
+
     // MARK: Ending
 
     /// The meeting is over (or never started): no surface, no timers.

@@ -3758,36 +3758,29 @@ final class CoordinatorController: ObservableObject {
 
     // MARK: The two sizes
 
+    /// The screen's facts plus the session's own, as one snapshot for `MeetingSurface`'s flow (R76).
+    private var meetingFacts: MeetingSurface.Facts {
+        var facts = MeetingSurfaceOwner.screenFacts()
+        facts.arranged = sessionArranges
+        facts.sharesNothing = shareTarget.sharesNothing
+        facts.inMeeting = phase.isInMeeting
+        facts.viewWindowsOpen = MeetingViewWindows.anyOpen
+        if let template = sessionTemplate { facts.placesMeeting = layoutEngine.placedMeeting(template) != nil }
+        return facts
+    }
+
     /// The size the meeting is at now, read from what is on screen. A morph
     /// heading for the window counts as the window; one heading for the bar,
     /// as the bar.
-    var meetingSize: MeetingSize {
-        // R15. A live meeting reads the model, where a window that is only covered is
-        // still the window (it is the person's size that counts, not what is in front).
-        MeetingCollapse.sizeOnScreen(
-            morphHeading: MeetingControlBarController.morphTarget,
-            windowOpen: ParticipantGridWindowController.meetingWindowIsOpen,
-            live: MeetingSurfaceOwner.isLive,
-            reopenIsWindow: MeetingSurfaceOwner.model.reopenTarget == .window,
-            windowHidden: ParticipantGridWindowController.meetingWindowIsHidden)
-    }
-
-    /// What the layout already shows, which changes where a collapse goes.
-    private var collapseContext: MeetingCollapseContext {
-        MeetingCollapseContext(placedFull: ParticipantGridWindowController.isPlacedFull,
-                               meetingIsSlot: ParticipantGridWindowController.isSlot)
-    }
+    var meetingSize: MeetingSize { meetingFacts.size }
 
     /// One step down: the yellow light, Command-M, the top bar's Smaller button.
     /// Window to bar. The bar is the bottom.
     func collapseMeeting() {
         guard zoomChatClient.didInit else { return }
-        let size = meetingSize
-        guard size != .bar else { return }
         // R30.2: Smaller, More > Shrink, Command-M and the collapse shortcut are the person's own ask: they go to
         // the Bar whatever the share is, and the tip is done only when the Bar really came up.
-        let moved = move(from: size, to: MeetingCollapse.next(from: size, step: .down), step: .down,
-                         context: collapseContext, byPerson: true)
+        let moved = move(to: .bar, byPerson: true)
         if MeetingShrinkTip.markedDoneAfter(moved: moved) { MeetingShrinkTip.markDone() }
     }
 
@@ -3796,9 +3789,7 @@ final class CoordinatorController: ObservableObject {
     /// the bar.
     func shrinkMeetingToBar() {
         guard zoomChatClient.didInit else { return }
-        let size = meetingSize
-        guard size != .bar else { return }
-        let moved = move(from: size, to: .bar, step: .down, context: collapseContext, byPerson: true)
+        let moved = move(to: .bar, byPerson: true)
         if MeetingShrinkTip.markedDoneAfter(moved: moved) { MeetingShrinkTip.markDone() }
     }
 
@@ -3806,7 +3797,7 @@ final class CoordinatorController: ObservableObject {
     /// during a morph turns it round.
     func expandMeetingFromBar() {
         guard zoomChatClient.didInit else { return }
-        switch MeetingCollapse.expandPlan(morphing: MeetingControlBarController.morphTarget != nil, size: meetingSize) {
+        switch MeetingSurface.expandPlan(facts: meetingFacts) {
         case .turnRound:
             MeetingSurfaceOwner.send(.expand)
             if meetingWindowOpen { giveRoomBackToMeeting(); MeetingControlBarController.morph(toward: 1) }
@@ -3815,7 +3806,7 @@ final class CoordinatorController: ObservableObject {
             // The bar shows while the window is merely covered: bring the window up.
             openMeetingWindow()
         case .step:
-            move(from: .bar, to: MeetingCollapse.next(from: .bar, step: .up), step: .up, context: collapseContext)
+            move(to: .window)
         }
     }
 
@@ -3837,44 +3828,38 @@ final class CoordinatorController: ObservableObject {
     /// Goes to a size from wherever the meeting is.
     func moveMeeting(to size: MeetingSize) {
         guard zoomChatClient.didInit else { return }
-        let from = meetingSize
-        guard from != size else { return }
-        move(from: from, to: size, step: MeetingCollapse.step(toward: size), context: collapseContext)
+        move(to: size)
     }
 
     /// The shortcut and the one click: one step the other way from where it is.
     /// Window goes down; the bar comes up. A click during a morph turns it round.
     func toggleMeetingShrunk() {
         guard zoomChatClient.didInit else { return }
-        switch MeetingCollapse.togglePlan(morphHeading: MeetingControlBarController.morphTarget, size: meetingSize) {
+        switch MeetingSurface.togglePlan(facts: meetingFacts) {
         case .expandFromBar: expandMeetingFromBar()
         case .shrinkToBar: shrinkMeetingToBar()
         case .collapse: collapseMeeting()
         }
     }
 
-    /// Does the move and keeps the rest in step: the neighbour's room and the
-    /// bar's visibility.
+    /// Performs `MeetingSurface.movePlan`: tells the model, then keeps the rest in step (the neighbour's room
+    /// and the bar's visibility). Decides nothing itself.
     /// Returns whether the meeting really moved (the Bar came up or the window came back).
     @discardableResult
-    private func move(from: MeetingSize, to wanted: MeetingSize, step: MeetingCollapse.Step,
-                      context: MeetingCollapseContext, byPerson: Bool = false) -> Bool {
-        // R11.2: sharing Nothing never goes down to the Bar by code; the person's own ask goes (R18.9, R30.2).
-        if wanted == .bar, !byPerson, !MeetingSurface.mayCollapse(sharesNothing: shareTarget.sharesNothing) { return false }
-        // R16. Where the bar cannot be built, the meeting stays as it is.
-        switch MeetingCollapse.plan(from: from, wanted: wanted, barInstalled: MeetingControlBarController.isInstalled) {
+    private func move(to wanted: MeetingSize, byPerson: Bool = false) -> Bool {
+        let plan = MeetingSurface.movePlan(to: wanted, byPerson: byPerson, facts: meetingFacts)
+        guard let event = plan.event else { return false }
+        MeetingSurfaceOwner.send(event)
+        switch plan.move {
         case .collapse:
-            MeetingSurfaceOwner.send(byPerson ? .collapseByPerson : .collapse)
-            giveRoomToNeighbourIfPlaced(going: .bar, context: context)
+            if plan.neighbourTakesRoom { giveRoomToNeighbour() }
             MeetingControlBarController.morph(toward: 0)
-            return true
         case .expand:
-            MeetingSurfaceOwner.send(.expand)
             showWindowFromBar()
-            return true
         case .stay:
             return false
         }
+        return true
     }
 
     /// The window comes back from the bar: by the morph when it is open, else opened.
@@ -3887,11 +3872,9 @@ final class CoordinatorController: ObservableObject {
         }
     }
 
-    /// A full-size placed Meeting leaves its slot: the neighbour takes the room,
-    /// the same as hiding the speaker tile.
-    private func giveRoomToNeighbourIfPlaced(going size: MeetingSize, context: MeetingCollapseContext) {
-        guard MeetingCollapse.neighbourMoves(going: size, context: context, arranged: sessionArranges),
-              let template = sessionTemplate else { return }
+    /// The Meeting leaves its slot (or is closed): the neighbour takes the room, the same as hiding the speaker tile.
+    private func giveRoomToNeighbour() {
+        guard let template = sessionTemplate else { return }
         speakerTileQuickHidden = true
         layoutEngine.moveNeighbour(template, meetingHidden: true)
     }
@@ -3917,7 +3900,7 @@ final class CoordinatorController: ObservableObject {
             zoomChatClient.onParticipantCountChanged = nil
         }
         ParticipantGridWindowController.close()
-        MeetingSurfaceOwner.send(byPerson ? .windowClosedByPerson : .windowClosedByCode)
+        MeetingSurfaceOwner.send(MeetingSurface.closePlan(byPerson: byPerson, facts: MeetingSurface.Facts()).event)
     }
 
     /// Whether the follow loop should keep Greenroom's meeting window open. False
@@ -3928,13 +3911,7 @@ final class CoordinatorController: ObservableObject {
     /// joins it grows into the room (\u{2325}\u{2318}Z, or the pill, brings it back).
     private func meetingWindowClosedByUser() {
         closeMeetingWindow(byPerson: true)   // R18.9: the Bar comes up, whatever the share
-        if let template = sessionTemplate,
-           MeetingCollapse.closeHandsRoomToNeighbour(arranged: sessionArranges, inMeeting: phase.isInMeeting,
-                                                     placesMeeting: layoutEngine.placedMeeting(template) != nil,
-                                                     viewWindowsOpen: MeetingViewWindows.anyOpen) {
-            speakerTileQuickHidden = true
-            layoutEngine.moveNeighbour(template, meetingHidden: true)
-        }
+        if MeetingSurface.closePlan(byPerson: true, facts: meetingFacts).neighbourTakesRoom { giveRoomToNeighbour() }
     }
 
     /// The pill's Meeting window button, and People when no window is up. With
@@ -4093,10 +4070,7 @@ final class CoordinatorController: ObservableObject {
         var s = LiveExit.ReopenState()
         s.isLive = hasLiveSession
         s.hasMeetingSurfaces = zoomChatClient.didInit && !recordOnlyActive
-        s.meetingShrunk = MeetingCollapse.shrunkForReopen(
-            live: MeetingSurfaceOwner.isLive,
-            reopenIsBar: MeetingSurfaceOwner.model.reopenTarget == .bar,
-            windowHidden: ParticipantGridWindowController.meetingWindowIsHidden)
+        s.meetingShrunk = MeetingSurfaceOwner.screenFacts().shrunkForReopen
         return s
     }
 

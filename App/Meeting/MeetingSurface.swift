@@ -315,3 +315,120 @@ struct MeetingSurface: Hashable {
         isCovered = false
     }
 }
+
+// MARK: - The flow: window <-> Bar (studio-recording R76)
+
+/// How much of the meeting is on screen.
+enum MeetingSize: String, Equatable {
+    case window, bar
+}
+
+/// The one flow between the Meeting window and the Bar. The coordinator reads the world into one `Facts`
+/// snapshot, asks for a plan, and performs it: it decides nothing itself (not the person-vs-code guard,
+/// not whether the neighbour window takes the room, not whether the speaker tile hides).
+/// Spec: docs/specs/meeting-surface.md R15 to R21; docs/specs/studio-recording.md R76.
+extension MeetingSurface {
+
+    /// Everything the flow needs to know, read once by the caller (the owner reads the screen, the
+    /// coordinator the session). No static flag is read below this line.
+    struct Facts: Equatable {
+        // On screen (`MeetingSurfaceOwner.screenFacts()`)
+        /// A morph's heading (0 the Bar, 1 the window), nil when none runs.
+        var morphHeading: CGFloat?
+        var windowOpen = false
+        var live = false
+        /// The model's reopen target is the window (a window only covered still counts).
+        var reopenIsWindow = false
+        var windowHidden = false
+        var barInstalled = false
+        /// The layout places the Meeting piece at full size (not a whole display, not compact).
+        var placedFull = false
+        /// The layout places the Meeting piece compact: it is already small.
+        var meetingIsSlot = false
+        // The session (the coordinator)
+        var arranged = false
+        var sharesNothing = false
+        var inMeeting = false
+        var placesMeeting = false
+        var viewWindowsOpen = false
+
+        var morphing: Bool { morphHeading != nil }
+
+        /// Which size the meeting is at now. First match wins: a morph's heading; no open window (the
+        /// Bar); live, the model's reopen target (a window only covered is still the Window); else
+        /// hidden or not.
+        var size: MeetingSize {
+            if let heading = morphHeading { return heading == 1 ? .window : .bar }
+            guard windowOpen else { return .bar }
+            if live { return reopenIsWindow ? .window : .bar }
+            return windowHidden ? .bar : .window
+        }
+
+        /// Whether a Dock click, Show Greenroom or the menu bar's live header finds the meeting shrunk.
+        /// Ignores morphs and whether a window is open.
+        var shrunkForReopen: Bool { live ? !reopenIsWindow : windowHidden }
+    }
+
+    /// What a move does; the coordinator carries it out.
+    enum Move: Equatable { case stay, collapse, expand }
+
+    /// The answer to "go to this size": what to do, which event to tell the model, and whether a placed
+    /// full-size Meeting leaves its slot, so the neighbour takes the room and the speaker tile counts as
+    /// hidden (the same as hiding the speaker tile). The coordinator still needs a template to act on it.
+    struct MovePlan: Equatable {
+        var move: Move
+        var event: Event?
+        var neighbourTakesRoom = false
+        static let stay = MovePlan(move: .stay, event: nil)
+    }
+
+    /// Goes to `wanted` from where the meeting is. `byPerson`: Smaller, More > Shrink, Command-M, the collapse
+    /// shortcut and the close sheet's answer are the person's own ask. R11.2: sharing Nothing never goes
+    /// down to the Bar by code; the person's own ask goes (R18.9, R30.2). R16: where the Bar cannot be
+    /// built, the meeting stays as it is.
+    static func movePlan(to wanted: MeetingSize, byPerson: Bool = false, facts: Facts) -> MovePlan {
+        if wanted == .bar, !byPerson, !mayCollapse(sharesNothing: facts.sharesNothing) { return .stay }
+        let from = facts.size
+        let target = (wanted == .bar && !facts.barInstalled) ? from : wanted
+        switch (from, target) {
+        case (.window, .bar):
+            let neighbour = facts.placedFull && !facts.meetingIsSlot && facts.arranged
+            return MovePlan(move: .collapse, event: byPerson ? .collapseByPerson : .collapse, neighbourTakesRoom: neighbour)
+        case (.bar, .window):
+            return MovePlan(move: .expand, event: .expand)
+        default:
+            return .stay
+        }
+    }
+
+    enum ExpandPlan: Equatable { case turnRound, openWindow, step }
+
+    /// The Bar's Meeting button. A morph under way is turned round; a Bar that shows only because the
+    /// window is covered brings the window up; else one step up.
+    static func expandPlan(facts: Facts) -> ExpandPlan {
+        if facts.morphing { return .turnRound }
+        return facts.size == .bar ? .step : .openWindow
+    }
+
+    enum ToggleAction: Equatable { case expandFromBar, shrinkToBar, collapse }
+
+    /// The shortcut and the one click. During a morph, the other way round (any heading but 0
+    /// shrinks); else the window goes down and the Bar comes up.
+    static func togglePlan(facts: Facts) -> ToggleAction {
+        if let heading = facts.morphHeading { return heading == 0 ? .expandFromBar : .shrinkToBar }
+        return facts.size == .window ? .collapse : .expandFromBar
+    }
+
+    /// The close button. The window goes by code or by person (R18.9: the person's close lands on the
+    /// Bar whatever the share). A person's close of a placed Meeting counts it as hidden, so the
+    /// neighbour grows into the room, unless a view window still shows the meeting.
+    struct ClosePlan: Equatable {
+        var event: Event
+        var neighbourTakesRoom: Bool
+    }
+
+    static func closePlan(byPerson: Bool, facts: Facts) -> ClosePlan {
+        let room = byPerson && facts.arranged && facts.inMeeting && facts.placesMeeting && !facts.viewWindowsOpen
+        return ClosePlan(event: byPerson ? .windowClosedByPerson : .windowClosedByCode, neighbourTakesRoom: room)
+    }
+}

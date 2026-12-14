@@ -19,13 +19,6 @@ enum ShareStopRules {
 
 /// R30.8: the screen the program uses goes away, so the recording must not sit on a name card.
 enum ShareEndRules {
-    /// The shot to cut to, or nil to stay. Only a Share + camera shot draws the share. Active speaker, or My stage
-    /// when nobody else is in the meeting (nothing to switch between).
-    static func cutAfterShareEnded(live: Shot, shareStillExists: Bool, otherPeople: Int) -> Shot? {
-        guard case .shareAndCamera = live, !shareStillExists else { return nil }
-        return otherPeople == 0 ? .myStage : .activeSpeaker
-    }
-
     /// The timeline note on the cut's `shot` event (R15.1).
     static let timelineReason = "shareEnded"
 

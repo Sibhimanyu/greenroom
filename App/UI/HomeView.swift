@@ -146,6 +146,8 @@ struct HomeView: View {
     private var startDisabled: Bool { coordinator.startActionDisabled }
     private var isLive: Bool { coordinator.phase.isInMeeting }
     private var mode: MeetingMode { coordinator.meetingMode }
+    /// R65.1: the one session mode (follows the switch above while nothing runs).
+    private var recordMode: Bool { coordinator.sessionMode == .record }
 
     var body: some View {
         // One column, top to bottom. Extra window height is shared out above
@@ -239,7 +241,7 @@ struct HomeView: View {
         }
         .onChange(of: coordinator.isRunning) { _, _ in syncMicBar() }
         // R58.5: the Meeting-mode Recording pop-out has no tile in Record mode; close it rather than leave it floating.
-        .onChange(of: mode) { _, _ in if RecordTileRules.closesRecordPopout(recordMode: mode == .record) { recordOpen = false } }
+        .onChange(of: mode) { _, _ in if RecordTileRules.closesRecordPopout(recordMode: recordMode) { recordOpen = false } }
         .onChange(of: coordinator.mainPage.isHome) { _, _ in syncMicBar() }
         .onChange(of: windowSeen) { _, _ in syncMicBar() }
         .onChange(of: coordinator.micDeviceUID) { _, _ in syncMicBar() }
@@ -265,7 +267,7 @@ struct HomeView: View {
         // DebugTour `popup name=`: opens one dock popup, as its button does.
         .onReceive(NotificationCenter.default.publisher(for: .debugTourPopup)) { note in
             let name = note.userInfo?["name"] as? String ?? ""
-            cameraOpen = name == "camera" || (name == "record" && mode == .record); shareOpen = name == "share"
+            cameraOpen = name == "camera" || (name == "record" && recordMode); shareOpen = name == "share"
             layoutOpen = name == "layout"; recordOpen = name == "record" && mode != .record; micOpen = name == "mic"
             moreOpen = name == "more"
         }
@@ -309,7 +311,7 @@ struct HomeView: View {
     /// space is kept either way, so the picture does not jump).
     @ViewBuilder private var eyebrow: some View {
         if liveFrameReady {
-            PreviewEyebrow(mode: modeBinding, modes: PreviewModeRules.modes(recordMode: mode == .record))
+            PreviewEyebrow(mode: modeBinding, modes: PreviewModeRules.modes(recordMode: recordMode))
             .transition(.opacity)
         } else {
             Color.clear
@@ -331,11 +333,11 @@ struct HomeView: View {
         PreviewModeRules.Inputs(
             camera: previewCamera, sharing: !coordinator.shareTarget.sharesNothing,
             screenReady: coordinator.shareTarget.kind == .whiteboard || screenAllowed,
-            recordMode: mode == .record)
+            recordMode: recordMode)
     }
 
     /// R36.3: Record mode previews the Recording only.
-    private var shownMode: PreviewMode { PreviewModeRules.mode(recordMode: mode == .record, remembered: previewMode) }
+    private var shownMode: PreviewMode { PreviewModeRules.mode(recordMode: recordMode, remembered: previewMode) }
 
     /// R61.5: the Record pieces in the current combination, back to front, for the arranger on the preview.
     private var recordArrangeItems: [ArrangeItem] {
@@ -486,7 +488,7 @@ struct HomeView: View {
                             .transition(.opacity)
                         }
                         // R61.5: in Record mode the pieces are arranged right here, on the recording's own picture.
-                        if mode == .record {
+                        if recordMode {
                             PreviewArranger(items: recordArrangeItems,
                                             onChange: { id, rect in RecordPiece(rawValue: id).map { coordinator.setRecordPiece($0, rect: rect) } },
                                             onCommit: { id, rect in RecordPiece(rawValue: id).map { coordinator.setRecordPiece($0, rect: rect) } })
@@ -785,7 +787,7 @@ struct HomeView: View {
         // still named by date and time (the help says so).
         if coordinator.className.isEmpty { return "Meeting name (optional)" }
         return SessionFolders.sessionFolderName(className: coordinator.className, started: Date(),
-                                                fallback: mode == .record ? "Recording" : "Green")
+                                                fallback: recordMode ? "Recording" : "Green")
     }
 
     /// Return in a field starts, as the button does.
@@ -846,16 +848,16 @@ struct HomeView: View {
         .greenroomPopover(isPresented: $shareOpen) {
             HomeScreenPanel(coordinator: coordinator, displays: displays, windows: windows,
                             gone: shareGone, permissionMissing: problem("screen"), value: shareValue,
-                            cameraCount: cameras.count, recordMode: mode == .record,
+                            cameraCount: cameras.count, recordMode: recordMode,
                             more: { shareOpen = false; openSettingsTab(SettingsTabs.shareID) },
                             close: { shareOpen = false })
         }
         // The panel explains itself, so no hover card.
         .help(shareGone ? SetupSummary.shareGoneHelp
               : problem("screen") ? "Screen: Greenroom needs Screen Recording permission to share. The line under the dock opens it."
-              : mode == .record ? RecordTileRules.screenDockHelp
+              : recordMode ? RecordTileRules.screenDockHelp
               : "Screen: what everyone sees behind you.")
-        .accessibilityLabel(mode == .record ? "Screen" : "Behind you")
+        .accessibilityLabel(recordMode ? "Screen" : "Behind you")
         .accessibilityValue(LookSummary.shareText(coordinator.shareTarget))
     }
 
@@ -882,7 +884,7 @@ struct HomeView: View {
         }
         .buttonStyle(DockButtonStyle())
         .greenroomPopover(isPresented: $cameraOpen) {
-            HomeCameraPanel(coordinator: coordinator, cameras: cameras, recordMode: mode == .record, openRecordingPanel: {
+            HomeCameraPanel(coordinator: coordinator, cameras: cameras, recordMode: recordMode, openRecordingPanel: {
                 cameraOpen = false
                 RecordingPanelController.shared.toggleFloating()
             }, addPhone: {
@@ -906,9 +908,9 @@ struct HomeView: View {
         .help(coordinator.videoStopped ? "\(StopVideoRules.stoppedWords). \(StopVideoRules.stopNote)"
               : cameras.isEmpty && !coordinator.cameraIsOff ? SetupSummary.cameraMissingHelp
               : coordinator.cameraIsOff ? "Camera: \(coordinator.cameraState.name). \(coordinator.cameraState.detail)"
-              : mode == .record ? "\(RecordTileRules.tileHelp) Camera: \(name)."
+              : recordMode ? "\(RecordTileRules.tileHelp) Camera: \(name)."
               : "Camera: \(name). Which camera you appear on.")
-        .accessibilityLabel(mode == .record ? RecordTileRules.label : "Camera")
+        .accessibilityLabel(recordMode ? RecordTileRules.label : "Camera")
         .accessibilityValue(CameraTileRules.chipValue(state: coordinator.cameraState, cameraInPicture: !coordinator.cameraIsOff,
                                                       deviceName: name, videoStopped: coordinator.videoStopped))
     }
@@ -1202,7 +1204,7 @@ struct HomeView: View {
     @ViewBuilder private var actionRow: some View {
         if isLive {
             liveRow
-        } else if mode == .record {
+        } else if recordMode {
             primaryButton
         } else {
             // Spec: studio-recording R17.1: a quiet secondary action beside Start.

@@ -10,17 +10,7 @@ final class RecordModeRulesTests: XCTestCase {
 
     private func tiles(sharing: Bool, library: ShotLibrary = ShotLibrary(), live: Shot = .myStage) -> [ShotTile] {
         ShotTileRules.tiles(others: [], owner: me, share: sharing ? .init(sharerID: me.id) : nil, recentSpeakers: [], live: live,
-                            corner: .bottomRight, widthFraction: 0.25, library: library, recordMode: true)
-    }
-
-    // Spec: studio-recording R36.3
-    func testOnlyShotsAboutNoOneElseStartARecordTake() {
-        XCTAssertEqual(RecordModeRules.startingShot(.myStage, recordMode: true), .myStage)
-        XCTAssertEqual(RecordModeRules.startingShot(.shareAndCamera, recordMode: true), .shareAndCamera)
-        XCTAssertEqual(RecordModeRules.startingShot(.activeSpeaker, recordMode: true), .myStage)
-        XCTAssertEqual(RecordModeRules.startingShot(.everyone, recordMode: true), .myStage)
-        XCTAssertEqual(RecordModeRules.startingShot(.everyone, recordMode: false), .everyone, "meetings are untouched")
-        XCTAssertEqual(RecordModeRules.startingShots, [.myStage, .shareAndCamera])
+                            corner: .bottomRight, widthFraction: 0.25, library: library, mode: .record)
     }
 
     // Spec: studio-recording R36.3
@@ -28,18 +18,18 @@ final class RecordModeRulesTests: XCTestCase {
         var saved = OverlaySettings()
         saved.chatOn = true
         saved.reactionsChosen = true
-        XCTAssertTrue(RecordModeRules.overlays(saved, recordMode: true).isOff)
-        XCTAssertEqual(RecordModeRules.overlays(saved, recordMode: false), saved)
-        XCTAssertEqual(RecordModeRules.overlays(saved, recordMode: true).approveFirst, saved.approveFirst, "the saved choices are kept for meetings")
+        XCTAssertTrue(RecordModeRules.overlays(saved, mode: .record).isOff)
+        XCTAssertEqual(RecordModeRules.overlays(saved, mode: .meeting), saved)
+        XCTAssertEqual(RecordModeRules.overlays(saved, mode: .record).approveFirst, saved.approveFirst, "the saved choices are kept for meetings")
     }
 
     // Spec: studio-recording R36.3
     func testThePanelLeavesOutMeetingThingsInARecordTake() {
-        XCTAssertFalse(RecordModeRules.showsOnTheRecording(recordMode: true))
-        XCTAssertFalse(RecordModeRules.showsAuto(recordMode: true))
-        XCTAssertFalse(RecordModeRules.showsGear(recordMode: true))
-        XCTAssertTrue(RecordModeRules.showsOnTheRecording(recordMode: false))
-        XCTAssertTrue(RecordModeRules.showsAuto(recordMode: false))
+        XCTAssertFalse(RecordModeRules.showsOnTheRecording(mode: .record))
+        XCTAssertFalse(RecordModeRules.showsAuto(mode: .record))
+        XCTAssertFalse(RecordModeRules.showsGear(mode: .record))
+        XCTAssertTrue(RecordModeRules.showsOnTheRecording(mode: .meeting))
+        XCTAssertTrue(RecordModeRules.showsAuto(mode: .meeting))
     }
 
     // Spec: studio-recording R36.3

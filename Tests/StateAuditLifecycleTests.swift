@@ -32,18 +32,6 @@ final class StateAuditLifecycleTests: XCTestCase {
     // MARK: R30.8 the share ends under a recording
 
     // Spec: studio-recording R30.8
-    func testASharedShotCutsAwayWhenTheShareEnds() {
-        let live = Shot.shareAndCamera(personID: nil, corner: .bottomRight, widthFraction: 0.25)
-        XCTAssertEqual(ShareEndRules.cutAfterShareEnded(live: live, shareStillExists: false, otherPeople: 2), .activeSpeaker)
-        XCTAssertEqual(ShareEndRules.cutAfterShareEnded(live: live, shareStillExists: false, otherPeople: 0), .myStage,
-                       "alone there is nobody to be the active speaker")
-        XCTAssertNil(ShareEndRules.cutAfterShareEnded(live: live, shareStillExists: true, otherPeople: 2))
-        for other in [Shot.activeSpeaker, .everyone, .myStage, .onePerson(4), .sideBySide(4, 5)] {
-            XCTAssertNil(ShareEndRules.cutAfterShareEnded(live: other, shareStillExists: false, otherPeople: 2), "\(other)")
-        }
-    }
-
-    // Spec: studio-recording R30.8
     func testTheWatchSeesAShareEndNotTheLackOfOne() {
         var w = ShareEndRules.Watch()
         XCTAssertFalse(w.update(shareExists: false), "never shared: nothing ended")

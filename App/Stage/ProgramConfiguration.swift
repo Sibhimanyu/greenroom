@@ -46,7 +46,7 @@ enum ProgramConfigurationRules {
         var overlaySettings = OverlaySettings()
         var arrangement: CameraArrangement?
         var speakerFades = true
-        var recordMode = false
+        var mode: SessionMode = .meeting
         /// A meeting is up (starting or live).
         var inMeeting = false
         /// A take is rolling or paused.
@@ -63,12 +63,12 @@ enum ProgramConfigurationRules {
         ProgramConfiguration(
             shot: i.shot,
             cameraShape: i.cameraShape,
-            overlays: RecordModeRules.overlays(i.overlaySettings, recordMode: i.recordMode),
-            demoOverlays: demoOverlays(inMeeting: i.inMeeting, recording: i.recording, recordMode: i.recordMode,
+            overlays: RecordModeRules.overlays(i.overlaySettings, mode: i.mode),
+            demoOverlays: demoOverlays(inMeeting: i.inMeeting, recording: i.recording, mode: i.mode,
                                        onlyHomePreviewWatches: i.onlyHomePreviewWatches),
             arrangement: i.arrangement,
             speakerFades: i.speakerFades,
-            recordMode: i.recordMode,
+            recordMode: i.mode == .record,
             ownerName: i.ownerName,
             names: i.names,
             onCamera: i.onCamera,
@@ -76,8 +76,8 @@ enum ProgramConfigurationRules {
     }
 
     /// R62.4: sample chat only where there is no meeting, no take and no Record mode, and only Home's preview watches.
-    static func demoOverlays(inMeeting: Bool, recording: Bool, recordMode: Bool, onlyHomePreviewWatches: Bool) -> Bool {
-        onlyHomePreviewWatches && !inMeeting && !recording && !recordMode
+    static func demoOverlays(inMeeting: Bool, recording: Bool, mode: SessionMode, onlyHomePreviewWatches: Bool) -> Bool {
+        onlyHomePreviewWatches && !inMeeting && !recording && mode == .meeting
     }
 }
 

@@ -135,27 +135,6 @@ final class StudioPageRulesTests: XCTestCase {
                        .init(startingShot: nil, lookID: "custom-a"))
     }
 
-    // Spec: studio-recording R38.3
-    func testTheProgramStartsOnTheStartingLook() {
-        let lib = ShotLibrary(saved: [custom("custom-a", [.myCamera, .activeSpeaker])])
-        let a = lib.design("custom-a")!   // R48: normalized on the way in
-        XCTAssertEqual(StartingLookRules.shot(savedID: "custom-a", startingShot: .myStage, library: lib, recordMode: false), .design(a))
-        XCTAssertEqual(StartingLookRules.shot(savedID: "", startingShot: .everyone, library: lib, recordMode: false), .everyone)
-        XCTAssertEqual(StartingLookRules.shot(savedID: "custom-gone", startingShot: .myStage, library: lib, recordMode: false), .myStage,
-                       "a deleted starting look falls back")
-    }
-
-    // Spec: studio-recording R38.3
-    func testRecordModeStartsOnMyStageWhenTheLookNeedsPeople() {
-        let people = custom("custom-p", [.activeSpeaker])
-        let lib = ShotLibrary(saved: [people, custom("custom-c", [.myCamera])])
-        XCTAssertEqual(StartingLookRules.shot(savedID: "custom-p", startingShot: .myStage, library: lib, recordMode: true), .myStage)
-        XCTAssertEqual(StartingLookRules.shot(savedID: "", startingShot: .activeSpeaker, library: lib, recordMode: true), .myStage)
-        if case .design(let d) = StartingLookRules.shot(savedID: "custom-c", startingShot: .myStage, library: lib, recordMode: true) {
-            XCTAssertEqual(d.id, "custom-c")
-        } else { XCTFail("a camera look can start a Record take") }
-    }
-
     // MARK: Words
 
     // Spec: studio-recording R44.6

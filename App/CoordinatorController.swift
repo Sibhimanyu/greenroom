@@ -379,10 +379,14 @@ final class CoordinatorController: ObservableObject {
     /// Reports what happened. Each flag is assigned only when it changes, in
     /// the order the old hand-written assignments used.
     private func apply(_ event: SessionPhase.Event) {
+        let tookBefore = phase.isRecording
         phase.apply(event)
         // End Session's teardown sets "recording" off before "saving" on, and
         // every other take ending the other way round.
         syncFlags(recordingFirst: event == .takeFinishingAtMeetingEnd)
+        syncSessionMode()
+        if directorState.meetingLive != phase.isInMeeting { direct(.sessionChanged(meetingLive: phase.isInMeeting)) }
+        if !tookBefore, phase.isRecording { direct(.takeStarted) }   // R65.3: a Record take begins on the arrangement
     }
 
     private func syncFlags(recordingFirst: Bool) {
@@ -496,7 +500,10 @@ final class CoordinatorController: ObservableObject {
     /// that acts on the number — guards, comparisons, joins — uses this.
     var meetingNumberDigits: String { ZoomMeetingLinkParser.digits(meetingNumber) }
     @Published var meetingMode: MeetingMode {
-        didSet { SavedSettings.meetingMode.save(meetingMode, to: defaults) }
+        didSet {
+            SavedSettings.meetingMode.save(meetingMode, to: defaults)
+            syncSessionMode()   // R65.1: Home's switch is the session mode while nothing runs
+        }
     }
 
     /// Saved Join Existing shortcuts (name + number + passcode) - one
@@ -954,7 +961,7 @@ final class CoordinatorController: ObservableObject {
     /// by `changeSetup`, `savedEditSetup` and `applySetupEvent`.
     @Published private(set) var meetingSetup = MeetingSetup(
         saved: .init(cameraState: .everyoneAndMe, share: ShareTarget())) {
-        didSet { if oldValue.share != meetingSetup.share { applyRecordShot() } }   // R61.1: Share on/off adds or drops the Screen piece
+        didSet { if oldValue.share != meetingSetup.share { sendRecordCombo() } }   // R61.1: Share on/off adds or drops the Screen piece
     }
 
     /// A meeting or a Record session is up (starting, live or between takes): a change from Home, the
@@ -1344,7 +1351,7 @@ final class CoordinatorController: ObservableObject {
     }
 
     /// The class is live and arranged, so another layout can be applied now.
-    var liveSessionLayoutID: UUID? { phase.isInMeeting && !phase.isRecordMode ? sessionTemplate?.id : nil }
+    var liveSessionLayoutID: UUID? { phase.isInMeeting && sessionMode == .meeting ? sessionTemplate?.id : nil }
 
     private lazy var layoutEngine = LayoutEngine(chat: zoomChatBridge, log: { [weak self] in self?.log($0) })
 
@@ -1610,7 +1617,7 @@ final class CoordinatorController: ObservableObject {
         didSet {
             guard oldValue != startingShot else { return }
             SavedSettings.startingShot.save(startingShot, to: defaults)
-            if !phase.isInMeeting, program != nil { setShot(startingShotNow()) }
+            sendStartingLook()
         }
     }
     /// R60.1: how your camera is drawn where it sits over something in the recording (Rounded, Circle, Cutout). Zoom's
@@ -1628,18 +1635,17 @@ final class CoordinatorController: ObservableObject {
         didSet {
             guard oldValue != startingLookID else { return }
             SavedSettings.startingLookID.save(startingLookID, to: defaults)
-            if !phase.isInMeeting, program != nil { setShot(startingShotNow()) }
+            sendStartingLook()
         }
     }
     /// R41.2: Settings > Studio's switch. Off: no studio; the recording is My stage for the whole take and the Studio panel
-    /// has nothing to switch. Read by `setShot` (every cut passes through it) and `startingShotNow`.
+    /// has nothing to switch. Read by the director (R65).
     @Published var studioOn: Bool = SavedSettings.studioOn.defaultValue {
         didSet {
             guard oldValue != studioOn else { return }
             SavedSettings.studioOn.save(studioOn, to: defaults)
             // Off cuts to My stage at once; On leaves the picture alone (nothing jumps), the panel gets its tiles back.
-            if !studioOn, program != nil { setShot(StudioSwitchRules.scenesOffShot(recordMode: phase.isRecordMode), reason: "scenes off") }
-            else if !phase.isInMeeting, program != nil { setShot(startingShotNow()) }
+            direct(.scenesSwitched(studioOn))
         }
     }
     /// R34.1: the second camera (a Mac camera other than the main and switch cameras), recording only; empty is None.
@@ -1677,14 +1683,14 @@ final class CoordinatorController: ObservableObject {
     /// R49.1: what the camera picture counts as right now (what Zoom gets, what "My camera" draws), and the one line
     /// when Two fell back to One.
     @Published var cameraPicture = CameraPictureRules.Resolved(plan: .one, fallback: nil) {
-        didSet { if oldValue.plan != cameraPicture.plan { applyRecordShot() } }   // R61.1: Two cameras / the second camera going away
+        didSet { if oldValue.plan != cameraPicture.plan { sendRecordCombo() } }   // R61.1: Two cameras / the second camera going away
     }
     /// R61.4: where each Record-mode piece sits, per combination (saved; CoordinatorController+RecordArrangement.swift).
     @Published var recordArrangement = RecordArrangement() {
         didSet {
             guard oldValue != recordArrangement else { return }
             SavedSettings.recordArrangement.save(recordArrangement, to: defaults)
-            applyRecordShot()
+            direct(.arrangementChanged(recordArrangement))
         }
     }
     /// R36.1: the line after a pick changed the other slot ("... Camera 2 is now None"); shown by the pop-out, cleared on the next pick.
@@ -1697,6 +1703,7 @@ final class CoordinatorController: ObservableObject {
             if oldValue != shotLibrary {
                 SavedSettings.shotDesigns.save(shotLibrary.saved, to: defaults)
                 SavedSettings.lookOrder.save(shotLibrary.order, to: defaults)
+                direct(.libraryChanged(shotLibrary))   // R65.2: the scene on air follows its saved version
                 syncCamera2()
             }
         }
@@ -2131,10 +2138,20 @@ final class CoordinatorController: ObservableObject {
     var programViewers: Set<ProgramViewer> = []
     let programPreview = ProgramPreviewController()
     var programPreviewWanted = false
+    /// R65.2: the one module that decides the shot. Only `direct(_:)` (CoordinatorController+Director.swift) writes it.
+    var director = ProgramDirector()
+    /// R65.5: what the director decided and what the panel shows (tiles, Next, Back, notices), published when it changes.
+    @Published var directorState = ProgramDirector.State()
     /// The live shot. My stage = today's recording passed through (R12.2).
-    @Published var shot: Shot = .myStage
+    var shot: Shot { directorState.shot }
     /// R35: what is lined up in Next, Back's history, Auto and the notices; one meeting's, cleared with the program.
-    @Published var switcher = SwitcherState()
+    var switcher: SwitcherState { directorState.switcher }
+    /// R65.1: meeting or Record: one value for the session and its takes (CoordinatorController+Director.swift).
+    @Published var sessionMode = SessionMode.meeting {
+        didSet { if oldValue != sessionMode { direct(.modeChanged(sessionMode)) } }
+    }
+    /// R65.5: ticks the director while a program exists, so automatic switching needs no open panel.
+    var autoSwitchTimer: Timer?
     /// R30.8: the cut that follows a share ending says why in the take's timeline (cleared by any other cut).
     var pendingShotReason: (shot: Shot, reason: String)?
     /// R30.8, R30.14: from some share to none, and whether someone else was sharing a second ago.

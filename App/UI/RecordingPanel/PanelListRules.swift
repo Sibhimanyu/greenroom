@@ -43,14 +43,14 @@ enum PanelListRules {
     /// someone else, Share + camera a shared screen, Side by side two speakers. A Record take (no meeting) leaves
     /// out the rows that are about a meeting instead of dimming them. A scene that is hidden because another tile
     /// looks the same (R32.2) is not "unavailable" and gets no row of its own: its twin's row takes its key.
-    static func rows(tiles: [ShotTile], library: ShotLibrary, recordMode: Bool) -> [PanelListRow] {
+    static func rows(tiles: [ShotTile], library: ShotLibrary, mode: SessionMode) -> [PanelListRow] {
         var rows: [PanelListRow] = tiles.map { tile in
             PanelListRow(id: tile.id, name: tile.label, key: tile.key,
                          state: tile.isLive ? .onAir : tile.isQueued ? .next : .idle, tileID: tile.id)
         }
         let used = Set(tiles.flatMap { [$0.key].compactMap { $0 } + $0.extraKeys })
         for design in library.all {
-            guard let reason = unavailableReason(design, tiles: tiles, recordMode: recordMode) else { continue }
+            guard let reason = unavailableReason(design, tiles: tiles, mode: mode) else { continue }
             let key = SceneKeyRules.key(of: design.id, in: library)
             // A key already held by a tile (its kept twin) means the scene is not missing, only hidden.
             if let key, used.contains(key) { continue }
@@ -62,16 +62,16 @@ enum PanelListRules {
         }.map(\.element)
     }
 
-    private static func unavailableReason(_ design: ShotDesign, tiles: [ShotTile], recordMode: Bool) -> String? {
+    private static func unavailableReason(_ design: ShotDesign, tiles: [ShotTile], mode: SessionMode) -> String? {
         let id = design.id
         if tiles.contains(where: { $0.id == id || $0.id == "design-\(id)" }) { return nil }
         switch id {
         case ShotBuiltIns.activeSpeakerID, ShotBuiltIns.everyoneID:
-            return recordMode ? nil : "Needs someone else"
+            return mode == .record ? nil : "Needs someone else"
         case ShotBuiltIns.shareCameraID:
             return tiles.contains { if case .shareAndCamera = $0.shot { return true } else { return false } } ? nil : "Needs a shared screen"
         case ShotBuiltIns.sideBySideID:
-            if recordMode { return nil }
+            if mode == .record { return nil }
             return tiles.contains { if case .sideBySide = $0.shot { return true } else { return false } } ? nil : "Needs two speakers"
         default:
             // A saved scene is always offered in a meeting; a Record take offers only the ones about Me and the cameras,

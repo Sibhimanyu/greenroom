@@ -29,7 +29,7 @@ extension CoordinatorController {
             overlaySettings: overlaySettings,
             arrangement: cameraPicture.plan.arrangement,
             speakerFades: directorFades,
-            recordMode: phase.isRecordMode,
+            mode: sessionMode,
             inMeeting: phase.isInMeeting,
             recording: phase.isRecording,
             onlyHomePreviewWatches: programViewers == [.homePreview],

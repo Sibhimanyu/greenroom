@@ -12,13 +12,6 @@
 import CoreGraphics
 import Foundation
 
-struct PanelPerson: Equatable, Identifiable {
-    let id: UInt32
-    let name: String
-    /// Their camera is on (a tile for someone with it off shows their name card, R13.2).
-    var cameraOn = true
-}
-
 enum RecordingPanelRules {
 
     /// R21: under the overlay choices.

@@ -36,11 +36,11 @@ me or Off. Spec: `docs/specs/recording-layers.md`.
 
 ## Looks (the recording studio)
 
-**Look** (UI word; code and older specs say *shot*, `Shot`, `ShotDesign`, studio-recording R38.1): one arrangement of pictures that the recording draws. Everywhere the owner reads, it is a *look*: Settings > Studio > Looks, the Studio panel's tiles, "Edit looks...", the editor. The look a recording begins on is **Starts here**; the camera-only look the meeting gets is **Meeting sees this**. _Avoid_: "shot" in UI text.
+**Scene** (UI word; code and older specs say *shot*, `Shot`, `ShotDesign`; studio-recording R38.1, R41): one arrangement of pictures that the recording draws, in a meeting. The owner reads *scene*: Settings > Recording > Scenes, the Recording panel's tiles, "Edit scenes...". The scene a recording begins on is **Starts here**. Scenes are for the recording only; the meeting gets the plain camera (R29, R49). In Record mode there are no scenes: the take is the arrangement of its pieces (below). _Avoid_: "shot" and "look" in UI text, and "Studio" for the recording's settings (the page and the panel are "Recording").
 
 **Main camera** and **second camera** (UI words for the camera slots; code `camera1`, `camera2`): the main camera is the one the meeting sees by default. UI text names a camera by its device ("MacBook camera"), or says main / second; it never says "Camera 1" or "Camera 2".
 
-**Shot**: one arrangement of pictures that the recording (the program) draws, chosen in the Studio panel or with a number key. The recording, not the meeting: Zoom gets the plain camera and a separate share (studio-recording R29). Not a workspace (where windows go on the owner's screens) and not a layout.
+**Shot**: the code word for what is on the recording right now: a scene, or in Record mode the arrangement design (`Shot`). Decided in one place, the **Program director** (`ProgramDirector`, studio-recording R65); chosen in the Recording panel or with a number key. The recording, not the meeting: Zoom gets the plain camera and a separate share (R29). Not a workspace (where windows go on the owner's screens) and not a layout.
 
 **Role**: what a box in a shot shows, by what it does in the meeting, never by who: *Main camera*, *Active speaker*, *Second speaker* (the last other person who spoke), *Sharer's camera*, *Shared screen* (yours or theirs), *My stage*, *Everyone* (a grid), *Chat*, *Reactions*. Whoever fills a role changes during the meeting; a role nobody fills is empty and its box is not drawn. _Avoid_: calling a role a person, a source or a slot in UI text.
 
@@ -48,7 +48,11 @@ me or Off. Spec: `docs/specs/recording-layers.md`.
 
 **Meeting camera**: what everyone in the meeting sees as the owner's video (`meetingCameraDesignID`, studio-recording R36.2): **the main camera alone** (the default) or a camera-only arrangement, a shot design whose boxes are only Camera 1 and Camera 2. Never the screen: that is always the separate Zoom share. Falls back to the main camera alone, with one line, when the second camera is off or gone. UI: "The meeting sees" (R38.7).
 
-**Record-mode Studio**: the Studio panel and the starting shot in a take with no meeting (studio-recording R36.3). Only shots whose roles exist with no meeting (My stage, Camera 1, Camera 2); no chat, reactions or Auto.
+**Record mode** (`SessionMode.record`, studio-recording R36.3, R61, R65.1): a session with no meeting. One value, `sessionMode`, owned by the coordinator: it follows Home's mode switch while nothing runs and is held through the session and its takes. The recording is the **arrangement**: up to three pieces (Camera 1, Camera 2, Screen), each with a saved place per combination, drawn as one design (`RecordArrangementRules`). Scenes, the Scenes switch, number-key cuts, Auto, chat and reactions do not apply. _Avoid_: a second "is it Record" flag; read `sessionMode`.
+
+**Program director** (`ProgramDirector`, studio-recording R65): the one pure module that decides which shot is on the recording. The coordinator sends it events (program started, mode, scenes, starting scene, library, arrangement, combination, share started or ended, a cut asked for, a tick of the clock, a take started) and applies the one Decision it returns. It also holds the switcher (Next, Back, Auto, notices), so automatic switching works with the panel closed.
+
+**Camera picture** (studio-recording R49): what the owner's camera draws as one picture, One camera, Two cameras or Auto-switch; the same picture is what Zoom gets and what "My camera" draws in a scene or a piece.
 
 **Camera slot**: where a camera source is used: **Camera 1** (the main camera) or **Camera 2** (`CameraSlot`). Any source can fill either slot; one source never fills both. The slots are used by the meeting camera and by shots (the roles Camera 1 and Camera 2). _Avoid_: "Camera 1" and "Camera 2" in UI text (R38.1); say main camera, second camera or the device's name.
 

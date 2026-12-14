@@ -1,0 +1,347 @@
+//
+//  ProgramDirector.swift
+//  Greenroom
+//
+//  The one module that decides which shot (look) is on the recording (docs/specs/studio-recording.md, R65). The
+//  coordinator sends it events (a program started, the mode or a setting changed, a share started or ended, a cut
+//  asked for by the panel or a key, a tick of the clock, a take started) and applies the one `Decision` that comes
+//  back. Everything that used to be spread over `setShot`, the starting look rules, the scenes switch, Record mode's
+//  arrangement, the share-ended cut and the switcher's automatic parts is behind `handle(_:)`.
+//
+//  Pure: Foundation only (with ShotDesign, ShotTileRules, SwitcherRules, RecordArrangementRules, StudioPageRules). The
+//  tests compile this file as it is; the interface is the test surface.
+//  Spec: studio-recording R65
+//
+
+import Foundation
+
+/// R65.1: what the session is for, one value for the whole session and its takes.
+enum SessionMode: Equatable {
+    case meeting
+    case record
+}
+
+/// Who and what is in the room right now, as the tiles need it (from the roster tick).
+struct DirectorRoom: Equatable {
+    var others: [PanelPerson] = []
+    var owner = PanelPerson(id: SpeakerDwell.owner, name: "You")
+    /// Someone else's share, or the owner's own screen (`SpeakerDwell.owner`).
+    var share: ShotTileRules.Share?
+    var recentSpeakers: [UInt32] = []
+    var corner: Corner = DirectorRules.defaultCorner
+    var widthFraction: Double = DirectorRules.defaultWidthFraction
+    var chatOn = false
+    var reactionsOn = false
+}
+
+struct ProgramDirector {
+
+    // MARK: State
+
+    struct State: Equatable {
+        var mode: SessionMode = .meeting
+        /// A program exists to decide for.
+        var programUp = false
+        /// A meeting is live (its start task or its picture): the starting scene no longer follows the settings.
+        var meetingLive = false
+        var scenesOn = true
+        var startingShot: StartingShot = .myStage
+        var startingLookID = ""
+        var library = ShotLibrary()
+        var arrangement = RecordArrangement()
+        var combo = RecordCombo(twoCameras: false, screen: false)
+        var room = DirectorRoom()
+        var switcher = SwitcherState()
+        /// The shot on the recording.
+        var shot: Shot = .myStage
+        /// What the panel offers (empty while Scenes are off: nothing to switch).
+        var tiles: [ShotTile] = []
+        /// Whether Back has somewhere to go.
+        var canGoBack = false
+        /// Someone else's share, and the tile's shot that stands for it.
+        var sharerID: UInt32?
+        var sharerShot: Shot?
+    }
+
+    private(set) var state = State()
+
+    init(state: State = State()) { self.state = state }
+
+    // MARK: Events and the decision
+
+    /// What the panel or a key asks for. Tiles are named by their id.
+    enum CutRequest: Equatable {
+        case lineUp(tileID: String)
+        case hotCut(tileID: String)
+        /// Return (cut) or F (fade): Next goes on air.
+        case take(SwitcherTransition)
+        case back
+        case toggleAuto
+        case resumeAuto
+        /// S: line up the sharer's shot, again to cut.
+        case sharerKey
+        /// The same scene on air, changed (a corner): no history, no switcher change.
+        case refine(Shot)
+    }
+
+    enum Event: Equatable {
+        case programStarted
+        case programStopped
+        case sessionChanged(meetingLive: Bool)
+        case modeChanged(SessionMode)
+        case scenesSwitched(Bool)
+        case startingLookChanged(lookID: String, startingShot: StartingShot)
+        /// The library was replaced (a save, a delete, a reset, an undo, an import): the scene on air follows.
+        case libraryChanged(ShotLibrary)
+        case arrangementChanged(RecordArrangement)
+        case comboChanged(RecordCombo)
+        case shareStarted(sharer: UInt32, name: String?, now: TimeInterval)
+        case shareEnded(otherPeople: Int, now: TimeInterval)
+        case cutRequested(CutRequest, now: TimeInterval)
+        /// The clock: the room as it is now; the switcher's automatic parts (a new share lines up, a lost source
+        /// clears Next, notices fade). Needs no panel.
+        case autoTick(DirectorRoom, now: TimeInterval)
+        case takeStarted
+    }
+
+    /// The shot to put on the recording, how, and why (the take's timeline says so, R30.8).
+    struct Decision: Equatable {
+        var shot: Shot
+        /// The switcher's choice (R35.4); nil keeps the 0.3 s fade the Fades switch turns off.
+        var transition: SwitcherTransition?
+        var reason: String?
+    }
+
+    // MARK: Handling
+
+    mutating func handle(_ event: Event) -> Decision? {
+        let decision = decide(event)
+        retile()
+        return decision
+    }
+
+    private mutating func decide(_ event: Event) -> Decision? {
+        switch event {
+        case .programStarted:
+            state.programUp = true
+            return put(startShot(), transition: .cut)   // R62.3: the first is a hard cut onto the starting shot
+
+        case .programStopped:
+            state.programUp = false
+            state.shot = .myStage
+            state.switcher = SwitcherRules.fresh
+            state.room = DirectorRoom()
+            return nil
+
+        case .sessionChanged(let live):
+            state.meetingLive = live
+            return nil
+
+        case .modeChanged(let mode):
+            guard mode != state.mode else { return nil }
+            state.mode = mode
+            return restart()
+
+        case .scenesSwitched(let on):
+            guard on != state.scenesOn else { return nil }
+            state.scenesOn = on
+            guard state.programUp else { return nil }
+            if state.mode == .record { return settleRecord() }
+            if !on { return put(scenesOffShot(), reason: "scenes off") }   // off cuts at once; on leaves the picture alone
+            return restart()
+
+        case .startingLookChanged(let id, let shot):
+            guard id != state.startingLookID || shot != state.startingShot else { return nil }
+            state.startingLookID = id
+            state.startingShot = shot
+            return restart()
+
+        case .libraryChanged(let library):
+            state.library = library
+            guard state.programUp, state.mode == .meeting else { return nil }
+            let next = StudioSwitchRules.shotAfterReplacing(live: state.shot, in: library)
+            guard next != state.shot else { return nil }
+            return put(next, reason: liveDesignGone(in: library) ? "deleted" : "edited")
+
+        case .arrangementChanged(let arrangement):
+            state.arrangement = arrangement
+            return settleRecord()
+
+        case .comboChanged(let combo):
+            state.combo = combo
+            return settleRecord()
+
+        case .shareStarted(let sharer, let name, let now):
+            state.room.share = ShotTileRules.Share(sharerID: sharer)
+            retile()
+            observe(now: now, nameOverride: name)
+            return nil
+
+        case .shareEnded(let others, let now):
+            state.room.share = nil
+            guard state.mode == .meeting, state.programUp, case .shareAndCamera = state.shot else { return nil }
+            // R30.8: the program was on a share and there is none now: Active speaker (My stage when alone).
+            let next: Shot = others == 0 ? .myStage : .activeSpeaker
+            let decision = put(next, reason: ShareEndRules.timelineReason)
+            state.switcher = SwitcherRules.shareEnded(backTo: state.shot, in: state.switcher, now: now)   // R35.7: one line
+            return decision
+
+        case .cutRequested(let request, let now):
+            return cut(request, now: now)
+
+        case .autoTick(let room, let now):
+            state.room = room
+            retile()
+            observe(now: now, nameOverride: nil)
+            return nil
+
+        case .takeStarted:
+            return settleRecord()
+        }
+    }
+
+    // MARK: The shot
+
+    /// R38.3, R61, R41.2: the first shot of a meeting or take.
+    private func startShot() -> Shot {
+        if state.mode == .record { return recordShot() }   // R61: a Record take is the arrangement of its pieces, not a scene
+        guard state.scenesOn else { return scenesOffShot() }   // R41.2, R60.8
+        let id = LookGalleryRules.startsHereID(savedID: state.startingLookID, startingShot: state.startingShot, library: state.library)
+        if let legacy = StartingLookRules.startingShot(forBuiltIn: id, library: state.library) { return legacy.shot }
+        guard let design = state.library.design(id) else { return state.startingShot.shot }
+        return .design(design)
+    }
+
+    /// R61.1: the design of the live combination.
+    private func recordShot() -> Shot {
+        .design(RecordArrangementRules.design(combo: state.combo, arrangement: state.arrangement))
+    }
+
+    /// R41.2, R60.8: Scenes off follows sharing by itself: Share + camera (that scene is Me when nobody shares).
+    private func scenesOffShot() -> Shot {
+        if let built = ShotBuiltIns.design(ShotBuiltIns.shareCameraID) { return .design(built) }
+        return .shareAndCamera(personID: nil, corner: DirectorRules.defaultCorner, widthFraction: DirectorRules.defaultWidthFraction)
+    }
+
+    /// Whether the scene on air is a library scene that is gone from `library`.
+    private func liveDesignGone(in library: ShotLibrary) -> Bool {
+        guard case .design(let d) = state.shot else { return false }
+        return library.design(d.id) == nil
+    }
+
+    /// Puts a shot on the recording. Record mode ignores scenes (R61): whatever is asked, the take is the arrangement.
+    private mutating func put(_ requested: Shot, reason: String? = nil, transition: SwitcherTransition? = nil) -> Decision {
+        let next: Shot
+        if state.mode == .record { next = recordShot() }
+        else { next = state.scenesOn ? requested : scenesOffShot() }
+        state.shot = next
+        state.switcher = SwitcherRules.programChanged(to: next, in: state.switcher)
+        return Decision(shot: next, transition: transition, reason: reason)
+    }
+
+    /// A setting that the starting shot follows changed: before a meeting is live the program follows it at once (so
+    /// Home's pick shows in the panel and the preview); during one it only changes the next.
+    private mutating func restart() -> Decision? {
+        guard state.programUp, !state.meetingLive else { return nil }
+        return put(startShot())
+    }
+
+    /// Record mode keeps the shot equal to the arrangement (R61.1, R65.3): nothing in a meeting or without a program,
+    /// and nothing when it already is.
+    private mutating func settleRecord() -> Decision? {
+        guard state.mode == .record, state.programUp else { return nil }
+        let next = recordShot()
+        return next == state.shot ? nil : put(next)
+    }
+
+    // MARK: The switcher
+
+    private mutating func cut(_ request: CutRequest, now: TimeInterval) -> Decision? {
+        let live = state.shot
+        func take(_ r: (state: SwitcherState, cut: SwitcherCut?)) -> Decision? {
+            state.switcher = r.state
+            guard let cut = r.cut else { return nil }
+            return put(cut.shot, transition: cut.transition)
+        }
+        // R65.3: Record mode ignores scene cuts; only lining up (Next shows what is offered) still works.
+        let recording = state.mode == .record
+        let tiles = allTiles(queued: state.switcher.next)
+        switch request {
+        case .lineUp(let id):
+            guard let tile = tiles.first(where: { $0.id == id }) else { return nil }
+            let room = state.room
+            var names: [UInt32: String] = [:]
+            for pid in tile.shot.people { names[pid] = room.others.first { $0.id == pid }?.name ?? room.owner.name }
+            let cameras = Set(room.others.filter(\.cameraOn).map(\.id))
+            // The twin that stands for a hidden shot is clicked as the shot itself.
+            let shot = tile.isQueued ? (state.switcher.next ?? tile.shot) : tile.shot
+            state.switcher = SwitcherRules.lineUp(shot, in: state.switcher, live: live, names: names, camerasOn: cameras)
+            return nil
+        case .hotCut(let id):
+            guard !recording, let tile = tiles.first(where: { $0.id == id }) else { return nil }
+            return take(SwitcherRules.hotCut(to: tile.shot, in: state.switcher, live: live, now: now))
+        case .take(let transition):
+            guard !recording else { return nil }
+            return take(SwitcherRules.take(transition, queued: tiles.first(where: \.isQueued)?.shot, in: state.switcher,
+                                           live: live, now: now))
+        case .back:
+            guard !recording else { return nil }
+            return take(SwitcherRules.goBack(in: state.switcher, live: live,
+                                             available: { shot in tiles.first { ShotTileRules.sameShot($0.shot, shot) }?.shot },
+                                             now: now))
+        case .toggleAuto:
+            guard !recording else { return nil }
+            return take(SwitcherRules.toggleAuto(in: state.switcher, live: live, now: now))
+        case .resumeAuto:
+            guard !recording else { return nil }
+            return take(SwitcherRules.resume(in: state.switcher, live: live, now: now))
+        case .sharerKey:
+            guard !recording else { return nil }
+            let who = state.sharerID.flatMap { id in state.room.others.first { $0.id == id } }
+            return take(SwitcherRules.sharerKey(sharerShot: state.sharerShot, in: state.switcher, live: live, now: now,
+                                                names: who.map { [$0.id: $0.name] } ?? [:]))
+        case .refine(let shot):
+            guard !recording, shot != live else { return nil }
+            return put(shot)
+        }
+    }
+
+    /// R35.6, R35.9, R35.7: the automatic parts, in the order the panel used to run them.
+    private mutating func observe(now: TimeInterval, nameOverride: String?) {
+        let room = state.room
+        var sw = state.switcher
+        var list = allTiles(queued: sw.next)
+        let sharer = room.share?.sharerID.flatMap { $0 == SpeakerDwell.owner ? nil : $0 }
+        let sharerTile = sharer.flatMap { id in list.first { $0.id == "share-\(id)" } }
+        let sharerName = nameOverride ?? sharer.flatMap { id in room.others.first { $0.id == id }?.name }
+        sw = SwitcherRules.observeShare(sharer: sharer, name: sharerName, shot: sharerTile?.shot, in: sw, live: state.shot, now: now)
+        if sw.next != nil {
+            list = allTiles(queued: sw.next)
+            let queued = list.first(where: \.isQueued)
+            sw = SwitcherRules.reconcile(sw, queuedIsOffered: queued != nil, queuedIsLive: queued?.isLive == true,
+                                         others: room.others, shareExists: room.share != nil, now: now)
+        }
+        state.switcher = SwitcherRules.expire(sw, now: now)
+    }
+
+    // MARK: The tiles
+
+    private func allTiles(queued: Shot?) -> [ShotTile] {
+        let room = state.room
+        return ShotTileRules.tiles(others: room.others, owner: room.owner, share: room.share, recentSpeakers: room.recentSpeakers,
+                                   live: state.shot, queued: queued, corner: room.corner, widthFraction: room.widthFraction,
+                                   library: state.library, chatOn: room.chatOn, reactionsOn: room.reactionsOn, mode: state.mode)
+    }
+
+    /// Brings the published picture of the panel up to date: the tiles, Back, the sharer.
+    private mutating func retile() {
+        let list = allTiles(queued: state.switcher.next)
+        state.tiles = state.scenesOn ? list : []   // R41.2: with Scenes off there is nothing to switch (and no keys)
+        state.canGoBack = state.switcher.back.contains { shot in
+            list.contains { ShotTileRules.sameShot($0.shot, shot) } && !ShotTileRules.sameShot(shot, state.shot)
+        }
+        let sharer = state.room.share?.sharerID.flatMap { $0 == SpeakerDwell.owner ? nil : $0 }
+        state.sharerID = sharer
+        state.sharerShot = sharer.flatMap { id in list.first { $0.id == "share-\(id)" }?.shot }
+    }
+}

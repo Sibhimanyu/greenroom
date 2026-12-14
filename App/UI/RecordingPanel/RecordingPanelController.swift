@@ -179,7 +179,7 @@ final class RecordingPanelController {
             guard model.state.canGoBack else { return false }
             goBack()
         case .toggleAuto:
-            guard RecordModeRules.showsAuto(recordMode: model.state.recordMode) else { return false }
+            guard RecordModeRules.showsAuto(mode: model.state.mode) else { return false }
             toggleAuto()
         case .queueSharer:
             guard model.state.sharerShot != nil else { return false }
@@ -191,63 +191,22 @@ final class RecordingPanelController {
 
     // MARK: The switcher (R35.2)
 
-    private var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
     private var queuedTile: ShotTile? { model.state.tiles.first(where: \.isQueued) }
 
-    /// Puts a result on the coordinator: the new switcher state, and the cut when there is one.
-    private func put(_ result: (state: SwitcherState, cut: SwitcherCut?)) {
-        guard let c = coordinator else { return }
-        c.switcher = result.state
-        if let cut = result.cut { c.setShot(cut.shot, transition: cut.transition) }
+    /// R65.2: the panel decides nothing; every key and click is a request to the director (through the coordinator), and the
+    /// panel then renders what the coordinator published.
+    private func send(_ request: ProgramDirector.CutRequest) {
+        coordinator?.sendCut(request)
         refresh()
     }
 
-    /// A click or a number key: the tile goes to Next, or comes out of it.
-    private func lineUp(_ tile: ShotTile) {
-        guard let c = coordinator else { return }
-        let people = model.state.people
-        var names: [UInt32: String] = [:]
-        for id in tile.shot.people { names[id] = people.first { $0.id == id }?.name ?? model.state.ownerName }
-        let cameras = Set(people.filter(\.cameraOn).map(\.id))
-        // The twin that stands for a hidden shot is clicked as the shot itself.
-        let shot = tile.isQueued ? (c.switcher.next ?? tile.shot) : tile.shot
-        c.switcher = SwitcherRules.lineUp(shot, in: c.switcher, live: c.shot, names: names, camerasOn: cameras)
-        refresh()
-    }
-
-    private func hotCut(_ tile: ShotTile) {
-        guard let c = coordinator else { return }
-        put(SwitcherRules.hotCut(to: tile.shot, in: c.switcher, live: c.shot, now: uptime))
-    }
-
-    private func take(_ transition: SwitcherTransition) {
-        guard let c = coordinator else { return }
-        put(SwitcherRules.take(transition, queued: queuedTile?.shot, in: c.switcher, live: c.shot, now: uptime))
-    }
-
-    private func goBack() {
-        guard let c = coordinator else { return }
-        let tiles = model.state.tiles
-        put(SwitcherRules.goBack(in: c.switcher, live: c.shot,
-                                 available: { shot in tiles.first { ShotTileRules.sameShot($0.shot, shot) }?.shot }, now: uptime))
-    }
-
-    private func toggleAuto() {
-        guard let c = coordinator else { return }
-        put(SwitcherRules.toggleAuto(in: c.switcher, live: c.shot, now: uptime))
-    }
-
-    private func resumeAuto() {
-        guard let c = coordinator else { return }
-        put(SwitcherRules.resume(in: c.switcher, live: c.shot, now: uptime))
-    }
-
-    private func sharerKey() {
-        guard let c = coordinator else { return }
-        let who = model.state.sharerID.flatMap { id in model.state.people.first { $0.id == id } }
-        put(SwitcherRules.sharerKey(sharerShot: model.state.sharerShot, in: c.switcher, live: c.shot, now: uptime,
-                                    names: who.map { [$0.id: $0.name] } ?? [:]))
-    }
+    private func lineUp(_ tile: ShotTile) { send(.lineUp(tileID: tile.id)) }
+    private func hotCut(_ tile: ShotTile) { send(.hotCut(tileID: tile.id)) }
+    private func take(_ transition: SwitcherTransition) { send(.take(transition)) }
+    private func goBack() { send(.back) }
+    private func toggleAuto() { send(.toggleAuto) }
+    private func resumeAuto() { send(.resumeAuto) }
+    private func sharerKey() { send(.sharerKey) }
 
     private func apply(_ opening: RecordingPanelRules.Opening, takeKey: Bool) {
         if opening.closeFloating { close() }
@@ -404,56 +363,25 @@ final class RecordingPanelController {
 
     // MARK: State in, choices out
 
+    /// Renders the coordinator's published snapshot (`directorState`: the shot, the tiles, Next, Back, the sharer) plus the
+    /// panel's own reads (the recording's clock, the chat strip, the permission line).
     private func refresh() {
         guard let c = coordinator else { return }
-        let roster = c.zoomChatClient.meetingRoster()
-        let others = roster.filter { !$0.isMyself }.map { PanelPerson(id: $0.id, name: $0.name, cameraOn: $0.videoOn) }
-        let owner = roster.first(where: \.isMyself)?.name ?? "You"
-        let now = uptime
+        let d = c.directorState
         var next = RecordingPanelState()
-        next.shot = c.shot
-        next.choices = RecordingPanelRules.choices(c.shotChoices, showing: c.shot)
-        next.people = others
-        next.ownerName = owner
-        next.speakerName = RecordingPanelRules.speakerCaption(speaker: c.program?.shownSpeaker, ownerName: owner, people: others)
-        // R20.2: the tiles, with the lined-up shot marked (R35.2).
-        let share = currentShare(c)
-        func tiles(queued: Shot?) -> [ShotTile] {
-            ShotTileRules.tiles(others: others, owner: PanelPerson(id: SpeakerDwell.owner, name: owner, cameraOn: !c.cameraIsOff),
-                                share: share, recentSpeakers: c.program?.recentSpeakerIDs ?? [],
-                                live: c.shot, queued: queued, corner: next.choices.corner, widthFraction: next.choices.widthFraction,
-                                library: c.shotLibrary, chatOn: c.overlaySettings.chatOn,
-                                reactionsOn: c.overlaySettings.reactionsOn,
-                                recordMode: c.phase.isRecordMode)
-        }
-        var switcher = c.switcher
-        var list = tiles(queued: switcher.next)
-        // R35.6: someone else's share is lined up when it starts (never cut).
-        let sharer = share?.sharerID.flatMap { $0 == SpeakerDwell.owner ? nil : $0 }
-        let sharerTile = sharer.flatMap { id in list.first { $0.id == "share-\(id)" } }
-        let sharerName = sharer.flatMap { id in others.first { $0.id == id }?.name }
-        switcher = SwitcherRules.observeShare(sharer: sharer, name: sharerName, shot: sharerTile?.shot, in: switcher,
-                                              live: c.shot, now: now)
-        // R35.9: the lined-up shot against the grid as it is now.
-        if switcher.next != nil {
-            list = tiles(queued: switcher.next)
-            let queued = list.first(where: \.isQueued)
-            switcher = SwitcherRules.reconcile(switcher, queuedIsOffered: queued != nil, queuedIsLive: queued?.isLive == true,
-                                               others: others, shareExists: share != nil, now: now)
-            if switcher.next == nil { list = tiles(queued: nil) }
-        } else {
-            list = tiles(queued: nil)
-        }
-        switcher = SwitcherRules.expire(switcher, now: now)
-        if switcher != c.switcher { c.switcher = switcher }
+        next.shot = d.shot
+        next.choices = RecordingPanelRules.choices(c.shotChoices, showing: d.shot)
+        next.people = d.room.others
+        next.ownerName = d.room.owner.name
+        next.speakerName = RecordingPanelRules.speakerCaption(speaker: c.program?.shownSpeaker, ownerName: d.room.owner.name, people: d.room.others)
         next.studioOn = c.studioOn
         next.library = c.shotLibrary
-        next.tiles = c.studioOn ? list : []   // R41.2: with the studio off there is nothing to switch (and no keys)
-        next.auto = switcher.auto
-        next.notice = switcher.notice
-        next.canGoBack = switcher.back.contains { shot in list.contains { ShotTileRules.sameShot($0.shot, shot) } && !ShotTileRules.sameShot(shot, c.shot) }
-        next.sharerID = sharer
-        next.sharerShot = sharerTile?.shot
+        next.tiles = d.tiles
+        next.auto = d.switcher.auto
+        next.notice = d.switcher.notice
+        next.canGoBack = d.canGoBack
+        next.sharerID = d.sharerID
+        next.sharerShot = d.sharerShot
         next.recording = c.isRecording
         next.paused = c.isRecordingPaused
         next.saving = c.isSavingRecording
@@ -463,7 +391,7 @@ final class RecordingPanelController {
         next.overlays = c.overlaySettings
         next.chat = c.chatStrip()
         next.hasProgram = c.program != nil
-        next.recordMode = c.phase.isRecordMode
+        next.mode = c.sessionMode
         next.permissionSentence = c.recordPermission.sentence
         next.offersAskAgain = c.recordPermission.offersAskAgain
         next.canAskAgain = c.recordPermission.canAskAgain(now: Date())
@@ -473,17 +401,6 @@ final class RecordingPanelController {
             if idsChanged { previews.prune(keeping: Set(next.tiles.map(\.id))) }
             pushRequests()
         }
-    }
-
-    /// Someone else's share (Zoom's), or the owner's own screen share while the meeting runs.
-    private func currentShare(_ c: CoordinatorController) -> ShotTileRules.Share? {
-        // R36.3: with no meeting, your own screen is the share while you share it (Screen + Camera 1).
-        if c.phase.isRecordMode { return c.shareTarget.sharesNothing ? nil : .init(sharerID: SpeakerDwell.owner) }
-        if let theirs = c.zoomChatClient.shareViewer.current { return .init(sharerID: theirs.userID) }
-        if !c.shareTarget.sharesNothing && c.program != nil && c.zoomChatClient.shareViewer.selfSharing {
-            return .init(sharerID: SpeakerDwell.owner)
-        }
-        return nil
     }
 
     /// R53.4: the only per-scene picture is Next's, so the renderer draws the lined-up scene alone (none: nothing).
@@ -521,10 +438,7 @@ final class RecordingPanelController {
         }
         a.setCorner = { [weak self] corner in
             guard let self, let c = self.coordinator else { return }
-            var choices = RecordingPanelRules.choices(c.shotChoices, showing: c.shot)
-            choices.corner = corner
-            c.shotChoices = choices
-            if let live = RecordingPanelRules.cornered(live: c.shot, corner: corner) { c.setShot(live) }
+            c.setShotCorner(corner)
             self.refresh()
         }
         a.askAgain = { [weak self] in self?.coordinator?.askRecordPermissionAgain(); self?.refresh() }

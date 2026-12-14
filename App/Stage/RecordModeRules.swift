@@ -14,19 +14,9 @@ import Foundation
 
 enum RecordModeRules {
 
-    /// R36.3: the starting shots that mean something with nobody else in the take: My stage, and Share + camera.
-    /// Active speaker and Everyone are about other people.
-    static let startingShots: [StartingShot] = [.myStage, .shareAndCamera]
-
-    /// R36.3: the saved starting shot as it applies to a Record take. A shot about other people is My stage.
-    static func startingShot(_ saved: StartingShot, recordMode: Bool) -> StartingShot {
-        guard recordMode else { return saved }
-        return startingShots.contains(saved) ? saved : .myStage
-    }
-
     /// R36.3: overlays are for a meeting's chat and reactions; a Record take has neither, so none is drawn.
-    static func overlays(_ saved: OverlaySettings, recordMode: Bool) -> OverlaySettings {
-        guard recordMode else { return saved }
+    static func overlays(_ saved: OverlaySettings, mode: SessionMode) -> OverlaySettings {
+        guard mode == .record else { return saved }
         var off = saved
         off.chatOn = false
         off.reactionsChosen = false
@@ -35,7 +25,7 @@ enum RecordModeRules {
 
     /// R36.3: whether a design is offered as a shot: with no meeting only designs whose pictures are all roles that exist
     /// with no meeting (My stage, Camera 1, Camera 2).
-    static func offers(_ design: ShotDesign, recordMode: Bool) -> Bool { !recordMode || design.isForRecordMode }
+    static func offers(_ design: ShotDesign, mode: SessionMode) -> Bool { mode == .meeting || design.isForRecordMode }
 
     /// R36.3: the panel's labels for the owner's own tiles in a Record take: the camera is Camera 1.
     static let cameraLabel = "Main camera"
@@ -44,9 +34,9 @@ enum RecordModeRules {
     // MARK: What the panel shows
 
     /// The chat and reactions section ("On the recording") and its toolbar count: a meeting thing.
-    static func showsOnTheRecording(recordMode: Bool) -> Bool { !recordMode }
+    static func showsOnTheRecording(mode: SessionMode) -> Bool { mode == .meeting }
     /// Auto follows the active speaker: nobody else speaks in a Record take.
-    static func showsAuto(recordMode: Bool) -> Bool { !recordMode }
+    static func showsAuto(mode: SessionMode) -> Bool { mode == .meeting }
     /// The gear holds chat moderation and the speaker fades: both are meeting things.
-    static func showsGear(recordMode: Bool) -> Bool { !recordMode }
+    static func showsGear(mode: SessionMode) -> Bool { mode == .meeting }
 }

@@ -169,14 +169,4 @@ final class CameraShapeRulesTests: XCTestCase {
         let mine = ShotDesignRules.resolve(design, DirectorSources(people: [], ownerCameraOn: true, ownerScreenOn: true, sharer: SpeakerDwell.owner))
         XCTAssertEqual(mine.boxes.map(\.sources), [[.ownerScreen], [.ownerCamera]])
     }
-
-    // Spec: studio-recording R60.8, R41.2
-    func testScenesOffFollowsSharing() {
-        let meeting = StudioSwitchRules.effective(.everyone, studioOn: false)
-        guard case .design(let d) = meeting else { return XCTFail("a meeting follows sharing with the built-in scene") }
-        XCTAssertEqual(d.id, ShotBuiltIns.shareCameraID)
-        XCTAssertEqual(StudioSwitchRules.effective(.everyone, studioOn: false, recordMode: true),
-                       .shareAndCamera(personID: nil, corner: DirectorRules.defaultCorner, widthFraction: DirectorRules.defaultWidthFraction))
-        XCTAssertEqual(StudioSwitchRules.effective(.everyone, studioOn: true), .everyone)
-    }
 }

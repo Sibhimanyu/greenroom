@@ -48,7 +48,7 @@ struct RecordingPanelState: Equatable {
     /// R41.2: Settings > Studio's switch. Off: no tiles, one line saying the recording is My stage.
     var studioOn = true
     /// R36.3: a take with no meeting: no Auto, no chat section, no gear.
-    var recordMode = false
+    var mode: SessionMode = .meeting
     /// R16.2, R16.4, R16.5: why the other people are not in the picture; nil when nothing is wrong.
     var permissionSentence: String?
     /// R16.4: show Ask again (refused, and a minute since the last ask).
@@ -153,7 +153,7 @@ struct RecordingPanelView: View {
     private var monitor: SwitcherRules.MonitorLabel { SwitcherRules.monitorLabel(recording: s.recording, paused: s.paused, saving: s.saving) }
     private var queued: ShotTile? { s.tiles.first(where: \.isQueued) }
     private var live: ShotTile? { s.tiles.first(where: \.isLive) }
-    private var rows: [PanelListRow] { L.rows(tiles: s.tiles, library: s.library, recordMode: s.recordMode) }
+    private var rows: [PanelListRow] { L.rows(tiles: s.tiles, library: s.library, mode: s.mode) }
     private var spring: Animation? { reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.78) }
 
     var body: some View {
@@ -254,7 +254,7 @@ struct RecordingPanelView: View {
     private var buttonCluster: some View {
         HStack(spacing: 8) {
             roundButton("questionmark", help: "Keyboard shortcuts (?)", label: "Keyboard shortcuts") { model.actions.toggleKeyMap() }
-            if RecordModeRules.showsGear(recordMode: s.recordMode) { gearButton }
+            if RecordModeRules.showsGear(mode: s.mode) { gearButton }
             if !side { roundButton("xmark", help: "Close Recording (Esc)", label: "Close Recording") { model.actions.close() } }
         }
     }
@@ -451,7 +451,7 @@ struct RecordingPanelView: View {
                 cutButton
                 HStack(spacing: 6) {
                     fadeButton
-                    if RecordModeRules.showsAuto(recordMode: s.recordMode) { autoButton }
+                    if RecordModeRules.showsAuto(mode: s.mode) { autoButton }
                     backButton
                 }
                 .frame(height: 30)
@@ -459,7 +459,7 @@ struct RecordingPanelView: View {
                 HStack(spacing: 8) {
                     cutButton
                     fadeButton.frame(width: 70)
-                    if RecordModeRules.showsAuto(recordMode: s.recordMode) { autoButton.frame(width: 70) }
+                    if RecordModeRules.showsAuto(mode: s.mode) { autoButton.frame(width: 70) }
                     backButton
                 }
                 .frame(height: 34)
@@ -717,7 +717,7 @@ struct RecordingPanelView: View {
     private var overlaysOff: Bool { !s.overlays.chatOn && !s.overlays.reactionsOn }
 
     /// R36.3: the chat and reactions section is a meeting thing.
-    private var showsOnRecording: Bool { RecordModeRules.showsOnTheRecording(recordMode: s.recordMode) }
+    private var showsOnRecording: Bool { RecordModeRules.showsOnTheRecording(mode: s.mode) }
 
     private var onRecordingSection: some View {
         VStack(alignment: .leading, spacing: 8) {

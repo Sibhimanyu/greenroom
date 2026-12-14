@@ -13,6 +13,13 @@
 import CoreGraphics
 import Foundation
 
+struct PanelPerson: Equatable, Identifiable {
+    let id: UInt32
+    let name: String
+    /// Their camera is on (a tile for someone with it off shows their name card, R13.2).
+    var cameraOn = true
+}
+
 /// One tile: one concrete shot, ready to cut to.
 struct ShotTile: Equatable, Identifiable {
     let id: String
@@ -65,7 +72,7 @@ enum ShotTileRules {
     static func tiles(others: [PanelPerson], owner: PanelPerson, share: Share?, recentSpeakers: [UInt32],
                       live: Shot, queued: Shot? = nil, corner: Corner, widthFraction: Double,
                       library: ShotLibrary = ShotLibrary(), chatOn: Bool = false, reactionsOn: Bool = false,
-                      recordMode: Bool = false) -> [ShotTile] {
+                      mode: SessionMode = .meeting) -> [ShotTile] {
         let everybody = others + [owner]
         let people = everybody
         let sharing = share != nil
@@ -124,11 +131,11 @@ enum ShotTileRules {
         let pinnedCount = shots.prefix { pinnedKeys[$0.id] != nil }.count
         // R36.3: with no meeting only the designs whose roles exist without one (Me, My camera) are offered.
         let designs = library.panelDesigns
-            .filter { RecordModeRules.offers($0, recordMode: recordMode) }
+            .filter { RecordModeRules.offers($0, mode: mode) }
         shots.insert(contentsOf: designs.map { (id: "design-\($0.id)", shot: Shot.design($0), label: $0.name) }, at: pinnedCount)
 
         // R36.3: in a Record take the owner's own tiles are named for the slot, not by name.
-        if recordMode {
+        if mode == .record {
             for index in shots.indices {
                 if shots[index].id == "one-\(owner.id)" { shots[index].label = RecordModeRules.cameraLabel }
                 if shots[index].id == "share-\(owner.id)" { shots[index].label = RecordModeRules.cameraAndScreenLabel }

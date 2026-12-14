@@ -11,13 +11,13 @@ final class PanelListRulesTests: XCTestCase {
                        recent: [UInt32] = [], library: ShotLibrary = ShotLibrary(), recordMode: Bool = false) -> [ShotTile] {
         let share: ShotTileRules.Share? = sharer.map { ShotTileRules.Share(sharerID: $0) }
         return ShotTileRules.tiles(others: others, owner: me, share: share, recentSpeakers: recent, live: live, queued: queued,
-                                   corner: .bottomRight, widthFraction: 0.25, library: library, recordMode: recordMode)
+                                   corner: .bottomRight, widthFraction: 0.25, library: library, mode: recordMode ? .record : .meeting)
     }
 
     private func rows(others: [PanelPerson]? = nil, sharer: UInt32?? = .none, live: Shot = .myStage, queued: Shot? = nil,
                       recent: [UInt32] = [], library: ShotLibrary = ShotLibrary(), recordMode: Bool = false) -> [PanelListRow] {
         R.rows(tiles: tiles(others: others ?? [ana, ben], sharer: sharer, live: live, queued: queued, recent: recent, library: library, recordMode: recordMode),
-               library: library, recordMode: recordMode)
+               library: library, mode: recordMode ? .record : .meeting)
     }
 
     // Spec: studio-recording R53.2

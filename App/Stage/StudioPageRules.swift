@@ -282,19 +282,6 @@ enum StartingLookRules {
         return Choice(startingShot: nil, lookID: id)
     }
 
-    /// The program's first shot for a meeting or a Record take. A custom or edited look is drawn as its design; an
-    /// unedited built-in that has a starting shot takes its existing path. In Record mode a look that needs people
-    /// (or anything that does not exist with no meeting) becomes My stage, as the starting shots did (R36.3).
-    static func shot(savedID: String, startingShot: StartingShot, library: ShotLibrary, recordMode: Bool) -> Shot {
-        let id = LookGalleryRules.startsHereID(savedID: savedID, startingShot: startingShot, library: library)
-        if let legacy = Self.startingShot(forBuiltIn: id, library: library) {
-            return RecordModeRules.startingShot(legacy, recordMode: recordMode).shot
-        }
-        guard let design = library.design(id) else { return RecordModeRules.startingShot(startingShot, recordMode: recordMode).shot }
-        if recordMode, !design.isForRecordMode { return .myStage }
-        return .design(design)
-    }
-
     /// Words for a look that is not available as the starting look (Record mode, nobody else): none; it simply falls back.
     static let caption = "The scene a recording starts on."
 }
@@ -344,21 +331,6 @@ enum StudioSwitchRules {
 
     /// Home's Studio tile value.
     static func dockValue(on: Bool) -> String { on ? "Recording" : "Recording off" }
-
-    /// R41.2, R60.8: the program's shot after the switch is on or off. Off follows sharing by itself: Share + camera while
-    /// someone shares (that scene is Me when nobody does), so the recording is never an empty scene. In a meeting that is
-    /// the built-in scene (whoever shares, with their camera); in Record mode nobody else is there, so it is the shot that
-    /// shows my screen with my camera.
-    static func scenesOffShot(recordMode: Bool) -> Shot {
-        if recordMode || ShotBuiltIns.design(ShotBuiltIns.shareCameraID) == nil {
-            return .shareAndCamera(personID: nil, corner: DirectorRules.defaultCorner, widthFraction: DirectorRules.defaultWidthFraction)
-        }
-        return .design(ShotBuiltIns.design(ShotBuiltIns.shareCameraID)!)
-    }
-
-    static func effective(_ shot: Shot, studioOn: Bool, recordMode: Bool = false) -> Shot {
-        studioOn ? shot : scenesOffShot(recordMode: recordMode)
-    }
 
     /// R41.5: the live shot after the library was replaced (an undo, a reset, an edit): the scene that is on air follows its
     /// saved version; one that is gone cuts to My stage.

@@ -70,7 +70,7 @@ extension CoordinatorController {
         if band != micLevelBand { micLevelBand = band }
 
         let now = Date()
-        let live = isRecording || (phase.stageLive && !phase.isRecordMode)
+        let live = isRecording || (phase.stageLive && sessionMode == .meeting)
         if live { if soundLiveSince == nil { soundLiveSince = now } } else { if soundLiveSince != nil { recordPrompt.liveEnded() }; soundLiveSince = nil }
         let active = SoundCheckRules.warningActive(
             takeRunning: isRecording, meetingLive: live,

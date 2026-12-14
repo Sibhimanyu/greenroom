@@ -60,7 +60,7 @@ final class ProgramConfigurationTests: XCTestCase {
         XCTAssertTrue(meeting.overlays.chatOn)
         XCTAssertTrue(meeting.overlays.reactionsOn)
         XCTAssertFalse(meeting.recordMode)
-        let record = ProgramConfigurationRules.make(inputs { $0.overlaySettings = saved; $0.recordMode = true })
+        let record = ProgramConfigurationRules.make(inputs { $0.overlaySettings = saved; $0.mode = .record })
         XCTAssertTrue(record.overlays.isOff)
         XCTAssertTrue(record.recordMode)
     }
@@ -74,7 +74,7 @@ final class ProgramConfigurationTests: XCTestCase {
         XCTAssertFalse(demo { $0.inMeeting = true }, "a meeting draws the real chat")
         XCTAssertFalse(demo { $0.recording = true }, "never into a recording")
         XCTAssertFalse(demo { $0.recording = true; $0.inMeeting = true })
-        XCTAssertFalse(demo { $0.recordMode = true }, "Record mode has no chat")
+        XCTAssertFalse(demo { $0.mode = .record }, "Record mode has no chat")
         XCTAssertFalse(ProgramConfigurationRules.make(inputs()).demoOverlays, "the Projector or the panel watching: no sample chat")
     }
 

@@ -97,20 +97,9 @@ final class StudioScenesTests: XCTestCase {
     // MARK: The switch (R41.2)
 
     // Spec: studio-recording R41.2
-    func testOffIsAlwaysMyStage() {
-        XCTAssertEqual(StudioSwitchRules.effective(.everyone, studioOn: false), StudioSwitchRules.scenesOffShot(recordMode: false))   // R60.8
-        XCTAssertEqual(StudioSwitchRules.effective(.everyone, studioOn: true), .everyone)
+    func testTheSwitchsWords() {
         XCTAssertEqual(StudioSwitchRules.dockValue(on: false), "Recording off")
         XCTAssertEqual(StudioSwitchRules.dockValue(on: true), "Recording")
-    }
-
-    // Spec: studio-recording R41.5
-    func testTheSceneOnAirFollowsItsSavedVersionOrCutsToMyStage() {
-        let a = custom("custom-a")
-        var edited = a; edited.name = "Edited"
-        XCTAssertEqual(StudioSwitchRules.shotAfterReplacing(live: .design(a), in: ShotLibrary(saved: [edited])), .design(edited))
-        XCTAssertEqual(StudioSwitchRules.shotAfterReplacing(live: .design(a), in: ShotLibrary()), .myStage)
-        XCTAssertEqual(StudioSwitchRules.shotAfterReplacing(live: .everyone, in: ShotLibrary()), .everyone)
     }
 
     // MARK: Trivial states (R41.7)

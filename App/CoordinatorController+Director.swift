@@ -5,8 +5,9 @@
 //  The coordinator's half of the recording director (docs/specs/studio-recording.md,
 //  P6): it owns the `ProgramCompositor`, feeds the recorder from it, runs Zoom's people
 //  feed only while it is needed, and keeps the Meeting window up while the share is
-//  Nothing. The panel itself is P7; it reads the published state (`shot`, `shotChoices`,
-//  `directorPanelOpen`) and calls `setShot`.
+//  Nothing. The panel itself is P7; it reads the published `directorState` and sends cuts through `sendCut`.
+//  R65: the shot is decided by one pure `ProgramDirector`; `direct(_:)` is the one place that sends it an event and
+//  applies its Decision.
 //
 //  The program only ever feeds the recorder (R29.4). Zoom gets the plain camera and a
 //  separate share (CoordinatorController+Channels.swift, R29), never the Stage or the
@@ -33,12 +34,11 @@ extension CoordinatorController {
         wireChannelEvents()
         wireOverlays(to: made)
         stage.onSharedWindowClosed = { [weak self] in self?.sharedWindowClosed() }
-        // R24.1: a meeting starts on the saved starting shot (My stage until chosen).
-        // R24.1, R36.3: a meeting starts on the saved starting shot; a Record take on the one that fits with nobody else there.
-        shot = startingShotNow()
-        // R62.3: every setting (shot, camera shape, overlays, fades, arrangement, names) goes in as one configuration; the
-        // first is a hard cut onto the starting shot.
-        applyProgramConfiguration(transition: .cut)
+        // R65.2: every setting goes in, then the program starts: the director decides the first shot (R24.1, R36.3, R38.3)
+        // and the first configuration is a hard cut onto it (R62.3).
+        seedDirector()
+        direct(.programStarted)
+        startAutoSwitchTimer()
         syncProgramPreview()
         syncCamera2()
         zoomChatClient.onActiveAudio = { [weak self] ids in
@@ -64,21 +64,15 @@ extension CoordinatorController {
         program = nil
         syncProgramPreview()
         programPeople = ProgramPeople()
-        shot = .myStage
-        switcher = SwitcherRules.fresh
+        autoSwitchTimer?.invalidate()
+        autoSwitchTimer = nil
+        direct(.programStopped)
         pendingShotReason = nil
         shareEndWatch = ShareEndRules.Watch()
         lastRemoteShare = false
         shotChoices = ShotChoices()
         directorPanelOpen = false
         tearDownChannels()
-    }
-
-    /// R38.3: the first shot of a meeting or take: the "Starts here" look (a deleted one falls back to the starting shot).
-    func startingShotNow() -> Shot {
-        if phase.isRecordMode { return recordShotNow() }   // R61: a Record take is the arrangement of its pieces, not a scene
-        guard studioOn else { return StudioSwitchRules.scenesOffShot(recordMode: phase.isRecordMode) }   // R41.2, R60.8
-        return StartingLookRules.shot(savedID: startingLookID, startingShot: startingShot, library: shotLibrary, recordMode: phase.isRecordMode)
     }
 
     /// R38.3: "Start recordings here" on a look card.
@@ -90,56 +84,122 @@ extension CoordinatorController {
 
     // MARK: Choices (any time, mid-meeting and mid-take, R12.4)
 
-    /// `transition` is the switcher's choice (R35.4: Cut is instant, Fade is 0.5 s); nil is every other change (the
-    /// share ended, a saved design, the starting shot), which keeps the 0.3 s fade the Fades switch turns off.
-    func setShot(_ requested: Shot, reason: String? = nil, transition: SwitcherTransition? = nil) {
-        // R61: Record mode ignores scenes and the Scenes switch: the take is always the arrangement.
-        let next = phase.isRecordMode ? recordShotNow() : StudioSwitchRules.effective(requested, studioOn: studioOn, recordMode: false)   // R41.2, R60.8: with the studio off, Share + camera (Me when nobody shares)
-        pendingShotReason = reason.map { (next, $0) }
-        shot = next
-        switcher = SwitcherRules.programChanged(to: next, in: switcher)
-        applyProgramConfiguration(transition: transition)   // R62.3
+    /// R65.2: the one way anything reaches the recording's shot. The event goes to the director; the Decision it returns (if any) is
+    /// applied here and nowhere else: through the one configuration (R62.3). `transition` is the switcher's choice (R35.4: Cut is
+    /// instant, Fade is 0.5 s); nil is every other change, which keeps the 0.3 s fade the Fades switch turns off.
+    @discardableResult
+    func direct(_ event: ProgramDirector.Event) -> ProgramDirector.Decision? {
+        let decision = director.handle(event)
+        if directorState != director.state { directorState = director.state }
+        guard let decision else { return nil }
+        pendingShotReason = decision.reason.map { (decision.shot, $0) }
+        applyProgramConfiguration(transition: decision.transition)
         syncDirectorFeed()
-        syncCamera2()
+        return decision
+    }
+
+    /// The settings the director follows, as they are now. Sent when a program is made: the director keeps no copy of its own.
+    private func seedDirector() {
+        direct(.modeChanged(sessionMode))
+        direct(.scenesSwitched(studioOn))
+        direct(.startingLookChanged(lookID: startingLookID, startingShot: startingShot))
+        direct(.libraryChanged(shotLibrary))
+        direct(.arrangementChanged(recordArrangement))
+        direct(.comboChanged(recordCombo))
+        direct(.sessionChanged(meetingLive: phase.isInMeeting))
+    }
+
+    func sendStartingLook() { direct(.startingLookChanged(lookID: startingLookID, startingShot: startingShot)) }
+
+    func sendRecordCombo() { direct(.comboChanged(recordCombo)) }
+
+    /// R65.1: the session mode follows Home's switch while nothing runs and is held through the session and its takes.
+    func syncSessionMode() {
+        if phase.isStopping { return }
+        let next: SessionMode
+        if phase.isRecordMode { next = .record }
+        else if phase.isSessionUp { next = .meeting }
+        else { next = meetingMode == .record ? .record : .meeting }
+        if sessionMode != next { sessionMode = next }
+    }
+
+    /// The panel's and the keys' cuts.
+    func sendCut(_ request: ProgramDirector.CutRequest) {
+        direct(.cutRequested(request, now: ProcessInfo.processInfo.systemUptime))
+    }
+
+    /// The Share + camera corner chosen in the panel (R20.3): remembered, and applied to the scene on air.
+    func setShotCorner(_ corner: Corner) {
+        var choices = RecordingPanelRules.choices(shotChoices, showing: shot)
+        choices.corner = corner
+        shotChoices = choices
+        if let live = RecordingPanelRules.cornered(live: shot, corner: corner) { sendCut(.refine(live)) }
+    }
+
+    // MARK: Automatic switching (R65.5)
+
+    private func startAutoSwitchTimer() {
+        guard autoSwitchTimer == nil else { return }
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.autoSwitchTick() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        autoSwitchTimer = timer
+    }
+
+    /// Twice a second while a program exists: the room as it is now, for the switcher's automatic parts.
+    private func autoSwitchTick() {
+        guard program != nil else { return }
+        direct(.autoTick(directorRoom(), now: ProcessInfo.processInfo.systemUptime))
+    }
+
+    /// Who is here, who shares, and the choices the tiles need. Someone else's share, or the owner's own screen while it runs.
+    private func directorRoom() -> DirectorRoom {
+        let roster = zoomChatClient.meetingRoster()
+        let others = roster.filter { !$0.isMyself }.map { PanelPerson(id: $0.id, name: $0.name, cameraOn: $0.videoOn) }
+        let ownerName = roster.first(where: \.isMyself)?.name ?? "You"
+        let choices = RecordingPanelRules.choices(shotChoices, showing: shot)
+        var share: ShotTileRules.Share?
+        if sessionMode == .record {
+            // R36.3: with no meeting, your own screen is the share while you share it (Screen + Camera 1).
+            share = shareTarget.sharesNothing ? nil : .init(sharerID: SpeakerDwell.owner)
+        } else if let theirs = zoomChatClient.shareViewer.current {
+            share = .init(sharerID: theirs.userID)
+        } else if !shareTarget.sharesNothing && program != nil && zoomChatClient.shareViewer.selfSharing {
+            share = .init(sharerID: SpeakerDwell.owner)
+        }
+        return DirectorRoom(others: others, owner: PanelPerson(id: SpeakerDwell.owner, name: ownerName, cameraOn: !cameraIsOff),
+                            share: share, recentSpeakers: program?.recentSpeakerIDs ?? [],
+                            corner: choices.corner, widthFraction: choices.widthFraction,
+                            chatOn: overlaySettings.chatOn, reactionsOn: overlaySettings.reactionsOn)
     }
 
     // MARK: Shot designs (R33)
 
     /// Saves a design from the shot editor. A shot that is live on the recording changes only now (R33.5): the
-    /// program gets the saved design, never a half-edited one.
+    /// program gets the saved design, never a half-edited one. (The library's `didSet` tells the director.)
     func saveShotDesign(_ design: ShotDesign) {
         var library = shotLibrary
         library.save(design)
         shotLibrary = library
-        let saved = library.design(design.id) ?? design
-        let live = ShotLibrary.liveShot(afterSaving: saved, live: shot)
-        if live != shot { setShot(live, reason: "edited") }
     }
 
     /// Deleting the shot that is on air cuts to My stage and says so in the log (R33.4).
     func deleteShotDesign(_ id: String) {
         var library = shotLibrary
         guard library.delete(id) else { return }
+        if case .design(let d) = shot, d.id == id { log("The look on the recording was deleted; the program went back to Me.") }
         shotLibrary = library
-        let next = ShotLibrary.shotAfterRemoving(id, live: shot)
-        if next != shot {
-            log("The look on the recording was deleted; the program went back to Me.")
-            setShot(next, reason: "deleted")
-        }
     }
 
     /// R41.5: the inline editor's every edit, and the strip's reorder, duplicate and delete, and Settings undo, all end here: the
     /// whole library is replaced, and the scene on air follows its saved version (or cuts to My stage if it is gone).
     func replaceShotLibrary(_ library: ShotLibrary) {
         guard library != shotLibrary else { return }
-        shotLibrary = library
-        let next = StudioSwitchRules.shotAfterReplacing(live: shot, in: library)
-        if next != shot {
-            if case .design = shot, library.design({ if case .design(let d) = shot { return d.id } else { return "" } }()) == nil {
-                log("The scene on the recording was deleted; the program went back to Me.")
-            }
-            setShot(next, reason: "edited")
+        if case .design(let d) = shot, d.id != RecordArrangementRules.designID, library.design(d.id) == nil {
+            log("The scene on the recording was deleted; the program went back to Me.")
         }
+        shotLibrary = library
     }
 
     /// R41.1: "Reset to defaults": the built-in scenes in the built-in order, the recording starts on My stage.
@@ -153,10 +213,6 @@ extension CoordinatorController {
         var library = shotLibrary
         guard library.reset(id) else { return }
         shotLibrary = library
-        if let back = library.design(id) {
-            let live = ShotLibrary.liveShot(afterSaving: back, live: shot)
-            if live != shot { setShot(live, reason: "reset") }
-        }
     }
 
     func setDirectorFades(_ on: Bool) {

@@ -29,15 +29,12 @@ extension CoordinatorController {
         lastRemoteShare = remote
     }
 
-    /// R30.8: the program was on a share and there is none now: Active speaker (My stage when alone), noted in the
-    /// timeline with the reason, so the recording never sits on a name card.
+    /// R30.8: the program was on a share and there is none now: the director cuts to Active speaker (My stage when alone), noted
+    /// in the timeline with the reason, so the recording never sits on a name card; the panel says so in one line (R35.7).
     private func cutAfterShareEnded() {
         let others = zoomChatClient.meetingRoster().filter { !$0.isMyself }.count
-        guard let next = ShareEndRules.cutAfterShareEnded(live: shot, shareStillExists: false, otherPeople: others) else { return }
-        log(ShareEndRules.logLine(to: next))
-        setShot(next, reason: ShareEndRules.timelineReason)
-        // R35.7: the panel says so in one line.
-        switcher = SwitcherRules.shareEnded(backTo: next, in: switcher, now: ProcessInfo.processInfo.systemUptime)
+        guard let decision = direct(.shareEnded(otherPeople: others, now: ProcessInfo.processInfo.systemUptime)) else { return }
+        log(ShareEndRules.logLine(to: decision.shot))
     }
 
     /// The shared window closed (or its app quit): the Zoom share stops and share is off (Just me). Share again

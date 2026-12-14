@@ -1760,6 +1760,15 @@ Owner: "We should store them as separate layers. Even the screen and video can b
 - R64.4. Size: about 3 GB an hour for the layers plus about 1.5 GB for the flat copy (to measure). A take whose layers fail (disk, encoder) still has its flat copy; the session page says what cannot be edited.
 - R64.5. Old takes (no layers, or one-camera layers) keep working with what they have.
 
+### R65. One Program director and one session mode (owner, 2026-12-14)
+
+- R65.1. **One session mode.** `SessionMode` (`meeting` or `record`) is one value owned by the coordinator. It follows Home's mode switch while nothing runs (including while Home's preview has already made the program) and is held through the session and the take. Every decision about the recording reads it; nothing else decides "is this Record mode".
+- R65.2. **One director.** `ProgramDirector` (pure, `App/Stage/ProgramDirector.swift`) decides which shot is on the recording. The coordinator sends it events (program started, mode changed, scenes switched, starting scene or library changed, arrangement or combination changed, a share started or ended, a cut asked for by the panel or a key, a periodic tick, a take started) and applies the one Decision it gets back (shot, fade, reason) through `applyProgramConfiguration()`. No other code sets the shot or writes the switcher state.
+- R65.3. **Record mode ignores scenes.** In Record mode every event that would cut to a scene, and the Scenes switch, resolves to the arrangement of the live pieces (R61). A Record take started from a program made earlier by Home's preview begins on the arrangement, and moving a piece on Home's preview with no take redraws the preview at once (R61.5).
+- R65.4. **Scenes off follows sharing** (R41.2, R60.8): the shot is Share + camera, which is Me when nobody shares.
+- R65.5. **Automatic switching does not need the panel.** The coordinator ticks the director while a program exists: someone starting to share lines their shot up in Next, a lined-up shot that lost its source clears with a reason, notices fade, and a share ending cuts back (R30.8), whether or not the Recording panel is open. The panel renders a snapshot the coordinator publishes and sends its cuts as events.
+- R65.6. Tests go through the director's interface (`ProgramDirectorTests`).
+
 ## Phases
 
 | Phase | Delivers | Status |

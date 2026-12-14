@@ -69,10 +69,10 @@ enum PanelListRules {
         case ShotBuiltIns.activeSpeakerID, ShotBuiltIns.everyoneID:
             return mode == .record ? nil : "Needs someone else"
         case ShotBuiltIns.shareCameraID:
-            return tiles.contains { if case .shareAndCamera = $0.shot { return true } else { return false } } ? nil : "Needs a shared screen"
+            return tiles.contains { $0.shot.isShareScene && !$0.shot.cast.isEmpty } ? nil : "Needs a shared screen"
         case ShotBuiltIns.sideBySideID:
             if mode == .record { return nil }
-            return tiles.contains { if case .sideBySide = $0.shot { return true } else { return false } } ? nil : "Needs two speakers"
+            return tiles.contains { $0.shot.design.id == ShotBuiltIns.sideBySideID && !$0.shot.cast.isEmpty } ? nil : "Needs two speakers"
         default:
             // A saved scene is always offered in a meeting; a Record take offers only the ones about Me and the cameras,
             // and leaves the rest out.

@@ -70,7 +70,7 @@ enum StudioSettingsRules {
         let shots: [Shot] = [.activeSpeaker, .onePerson(0), .shareAndCamera(personID: nil, corner: DirectorRules.defaultCorner,
                                                                            widthFraction: DirectorRules.defaultWidthFraction),
                              .sideBySide(0, 0), .everyone, .myStage]
-        let keys = shots.sorted { $0.key < $1.key }.map { "\($0.key) \($0.label)" }.joined(separator: ", ")
+        let keys = shots.enumerated().map { "\($0.offset + 1) \($0.element.label)" }.joined(separator: ", ")
         return "In the Recording panel, scenes have keys \(keys). S cuts to the person sharing. Scenes you make take the next keys."
     }
 }

@@ -201,16 +201,18 @@ extension CoordinatorController {
     // MARK: The take's timeline (R15.1)
 
     func noteLayerShot(_ shot: Shot, speaker: UInt32?) {
+        // R73: a scene is its design id; the people it is cast with are `people`. (Takes from before R73 wrote the old shot
+        // names and a corner; nothing reads those back, the layout timeline carries what was drawn.)
         var fields: [String: LayerValue] = [
-            "shot": .string(shot.timelineName),
+            "shot": .string(shot.design.id),
             "label": .string(shot.label),
             "people": .array(shot.people.map { .number(Double($0)) }),
+            "design": .string(shot.design.id),
         ]
-        if case .shareAndCamera(_, let corner, let fraction) = shot {
-            fields["corner"] = .string(corner.rawValue)
-            fields["widthFraction"] = .number(fraction)
+        if let place = shot.cornerCamera {
+            fields["corner"] = .string(place.corner.rawValue)
+            fields["widthFraction"] = .number(place.widthFraction)
         }
-        if case .design(let d) = shot { fields["design"] = .string(d.id) }
         if shot.followsSpeaker, let speaker {
             fields["speaker"] = speaker == SpeakerDwell.owner ? .string("owner") : .number(Double(speaker))
         }

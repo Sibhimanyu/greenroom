@@ -30,15 +30,18 @@ final class StartingSceneTests: XCTestCase {
         XCTAssertEqual(StartingScene.name(ShotBuiltIns.shareCameraID, library: lib), "Share + camera")
     }
 
-    func testAnUneditedBuiltInGoesOnAirAsItsLegacyShotAndNothingElseDoes() {
+    // Spec: studio-recording R73: the starting scene goes on air as its own design, edited or not; there is no legacy mapping.
+    func testTheStartingSceneGoesOnAirAsItsDesign() {
         var lib = ShotLibrary(saved: [custom("custom-a", "Talk")])
-        XCTAssertEqual(StartingScene.legacyShot(ShotBuiltIns.activeSpeakerID, library: lib), .activeSpeaker)
-        XCTAssertNil(StartingScene.legacyShot(ShotBuiltIns.sideBySideID, library: lib), "no legacy shot")
-        XCTAssertNil(StartingScene.legacyShot("custom-a", library: lib))
+        for id in [ShotBuiltIns.activeSpeakerID, ShotBuiltIns.sideBySideID, ShotBuiltIns.shareCameraID, "custom-a"] {
+            XCTAssertEqual(StartingScene.shot(id, library: lib).design, lib.design(id), id)
+            XCTAssertTrue(StartingScene.shot(id, library: lib).cast.isEmpty, id)
+        }
+        XCTAssertEqual(StartingScene.shot("gone", library: lib), .myStage, "an unknown id falls back to Me")
         var edited = ShotBuiltIns.all.first { $0.id == ShotBuiltIns.everyoneID }!
         edited.name = "Everyone, mine"
         lib.save(edited)
-        XCTAssertNil(StartingScene.legacyShot(ShotBuiltIns.everyoneID, library: lib), "an edited built-in goes on air as its design")
+        XCTAssertEqual(StartingScene.shot(ShotBuiltIns.everyoneID, library: lib).design.name, "Everyone, mine")
     }
 
     // MARK: migration from the two old keys

@@ -15,7 +15,7 @@ extension CoordinatorController {
     func replaceShotLibrary(_ library: ShotLibrary, named name: String = "Edit Scene", undoManager: UndoManager? = nil) {
         let old = shotLibrary
         guard library != old else { return }
-        if case .design(let d) = shot, d.id != RecordArrangementRules.designID, library.design(d.id) == nil {
+        if shot.design.id != RecordArrangementRules.designID, library.design(shot.design.id) == nil {
             log("The scene on the recording was deleted; the program went back to Me.")
         }
         commitShotLibrary(library)
@@ -55,7 +55,7 @@ extension CoordinatorController {
     }
 
     private func applyHistory(_ library: ShotLibrary, named name: String, redo: Bool, undoManager: UndoManager?) {
-        if case .design(let d) = shot, d.id != RecordArrangementRules.designID, library.design(d.id) == nil {
+        if shot.design.id != RecordArrangementRules.designID, library.design(shot.design.id) == nil {
             log("The scene on the recording was deleted; the program went back to Me.")
         }
         commitShotLibrary(library)

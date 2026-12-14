@@ -71,13 +71,13 @@ final class ProgramDirectorTests: XCTestCase {
     // Spec: studio-recording R60.8, R41.2
     func testScenesOffFollowsSharing() {
         var d = started(meetingLive: true).director
-        guard case .design(let off)? = d.handle(.scenesSwitched(false))?.shot else { return XCTFail("off cuts to the built-in Share + camera") }
-        XCTAssertEqual(off.id, ShotBuiltIns.shareCameraID, "Share + camera is Me when nobody shares")
+        guard let off = d.handle(.scenesSwitched(false))?.shot else { return XCTFail("off cuts to the built-in Share + camera") }
+        XCTAssertEqual(off.design.id, ShotBuiltIns.shareCameraID, "Share + camera is Me when nobody shares")
         XCTAssertEqual(d.state.tiles, [], "nothing to switch with Scenes off")
-        guard case .design(let again)? = started(scenes: false).first?.shot else { return XCTFail("a program starts on it too") }
-        XCTAssertEqual(again.id, ShotBuiltIns.shareCameraID)
+        guard let again = started(scenes: false).first?.shot else { return XCTFail("a program starts on it too") }
+        XCTAssertEqual(again.design.id, ShotBuiltIns.shareCameraID)
         // Whatever is asked for stays on it.
-        XCTAssertEqual(d.handle(.cutRequested(.refine(.everyone), now: 1))?.shot, .design(off))
+        XCTAssertEqual(d.handle(.cutRequested(.refine(.everyone), now: 1))?.shot, off)
     }
 
     // Spec: studio-recording R41.2
@@ -156,7 +156,7 @@ final class ProgramDirectorTests: XCTestCase {
         XCTAssertNotNil(withScreen)
         XCTAssertNotEqual(withScreen?.shot, one)
         XCTAssertNil(d.handle(.comboChanged(RecordCombo(twoCameras: false, screen: true))), "nothing changed")
-        guard case .design(let design) = d.state.shot else { return XCTFail() }
+        let design = d.state.shot.design
         XCTAssertEqual(design.boxes.count, 2, "the Screen piece and Camera 1")
     }
 
@@ -206,7 +206,7 @@ final class ProgramDirectorTests: XCTestCase {
         var d = started(.record).director
         let moved = RecordArrangement().setting(.camera1, UnitRect(x: 0.1, y: 0.2, w: 0.3, h: 0.3), d.state.combo)
         let decision = d.handle(.arrangementChanged(moved))
-        guard case .design(let design)? = decision?.shot else { return XCTFail("the preview shows the new arrangement") }
+        guard let design = decision?.shot.design else { return XCTFail("the preview shows the new arrangement") }
         XCTAssertEqual(design.boxes.first?.rect, UnitRect(x: 0.1, y: 0.2, w: 0.3, h: 0.3))
         XCTAssertEqual(d.state.shot, decision?.shot)
         // In a meeting the arrangement is not a scene: nothing changes.
@@ -302,8 +302,8 @@ final class ProgramDirectorTests: XCTestCase {
         var d = started(meetingLive: true).director
         _ = d.handle(.autoTick(room(others: [ana, ben], share: 10), now: 1))
         _ = d.handle(.cutRequested(.take(.cut), now: 2))   // Next holds the sharer: Return cuts to it
-        guard case .shareAndCamera(let who, _, _) = d.state.shot else { return XCTFail("on the share") }
-        XCTAssertEqual(who, 10)
+        XCTAssertTrue(d.state.shot.isShareScene, "on the share")
+        XCTAssertEqual(d.state.shot.cast.sharer, 10)
     }
 
     // Spec: studio-recording R20.3

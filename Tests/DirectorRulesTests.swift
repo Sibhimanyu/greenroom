@@ -16,29 +16,92 @@ final class DirectorRulesTests: XCTestCase {
         XCTAssertEqual(Shot.sideBySide(1, 2).label, "Side by side")
         XCTAssertEqual(Shot.everyone.label, "Everyone")
         XCTAssertEqual(Shot.myStage.label, "Me")
-        XCTAssertEqual(Shot.activeSpeaker.key, 1)
-        XCTAssertEqual(Shot.myStage.key, 6)
     }
 
-    func testForKeyUsesCurrentChoices() {
-        // Spec: studio-recording R14.3
-        let c = ShotChoices(person: 7, second: 9, corner: .topLeft, widthFraction: 0.3)
-        XCTAssertEqual(Shot.forKey(1, choices: c), .activeSpeaker)
-        XCTAssertEqual(Shot.forKey(2, choices: c), .onePerson(7))
-        XCTAssertEqual(Shot.forKey(3, choices: c), .shareAndCamera(personID: 7, corner: .topLeft, widthFraction: 0.3))
-        XCTAssertEqual(Shot.forKey(4, choices: c), .sideBySide(7, 9))
-        XCTAssertEqual(Shot.forKey(5, choices: c), .everyone)
-        XCTAssertEqual(Shot.forKey(6, choices: c), .myStage)
-        XCTAssertNil(Shot.forKey(0, choices: c))
-        XCTAssertNil(Shot.forKey(7, choices: c))
+    // Spec: studio-recording R73: there is one representation of a scene, a design, optionally cast.
+    func testEveryShotIsABuiltInDesignPlusACast() {
+        XCTAssertEqual(Shot.activeSpeaker.design, ShotBuiltIns.design(ShotBuiltIns.activeSpeakerID))
+        XCTAssertTrue(Shot.activeSpeaker.cast.isEmpty)
+        XCTAssertEqual(Shot.onePerson(7).design.id, ShotBuiltIns.activeSpeakerID)
+        XCTAssertEqual(Shot.onePerson(7).cast, ShotCast(activeSpeaker: 7))
+        XCTAssertEqual(Shot.sideBySide(1, 2).design.id, ShotBuiltIns.sideBySideID)
+        XCTAssertEqual(Shot.sideBySide(1, 2).cast, ShotCast(activeSpeaker: 1, secondSpeaker: 2))
+        let share = Shot.shareAndCamera(personID: 4, corner: .bottomRight, widthFraction: 0.25)
+        XCTAssertEqual(share.design.id, ShotBuiltIns.shareCameraID)
+        XCTAssertEqual(share.cast, ShotCast(sharer: 4))
+        XCTAssertTrue(share.isShareScene)
+        XCTAssertFalse(Shot.everyone.isShareScene)
     }
 
-    func testForKeyNeedingAPersonFallsBackToNilWithoutOne() {
-        // Spec: studio-recording R14.3
-        let c = ShotChoices(person: nil, second: nil, corner: .bottomRight, widthFraction: 0.25)
-        XCTAssertNil(Shot.forKey(2, choices: c))
-        XCTAssertNil(Shot.forKey(4, choices: c))
-        XCTAssertEqual(Shot.forKey(3, choices: c), .shareAndCamera(personID: nil, corner: .bottomRight, widthFraction: 0.25))
+    func testTheCornerCameraIsTheScenesSharerBox() {
+        for corner in Corner.allCases {
+            for f in [0.1, 0.25, 0.4] {
+                let place = Shot.shareAndCamera(personID: nil, corner: corner, widthFraction: f).cornerCamera
+                XCTAssertEqual(place?.corner, corner)
+                XCTAssertEqual(place?.widthFraction ?? 0, f, accuracy: 1e-9)
+            }
+        }
+        // The default corner is the one standard corner camera.
+        let box = Shot.shareAndCamera(personID: nil, corner: .bottomRight, widthFraction: 0.25).design.boxes.first { $0.role == .sharer }
+        XCTAssertEqual(box?.rect, ShotStandard.cornerCamera)
+        XCTAssertNil(Shot.myStage.cornerCamera)
+        XCTAssertEqual(Shot.myStage.movingCorner(to: .topLeft, widthFraction: 0.3), .myStage, "only Share + camera has a corner")
+    }
+
+    // The label of a shot cast with one person stays "One person".
+    func testCastShotsKeepTheirPanelNames() {
+        XCTAssertEqual(Shot.onePerson(1).label, "One person")
+        XCTAssertEqual(Shot.sideBySide(1, 2).label, "Side by side")
+    }
+
+    func testWhoFollowsTheSpeakerAndWhoIsNamed() {
+        XCTAssertTrue(Shot.activeSpeaker.followsSpeaker)
+        XCTAssertFalse(Shot.onePerson(3).followsSpeaker, "its one box is cast")
+        XCTAssertFalse(Shot.sideBySide(1, 2).followsSpeaker)
+        XCTAssertTrue(ShotCast(activeSpeaker: 1).people == [1])
+        XCTAssertEqual(Shot.sideBySide(3, 4).people, [3, 4])
+        XCTAssertEqual(Shot.shareAndCamera(personID: nil, corner: .topLeft, widthFraction: 0.25).people, [])
+    }
+
+    // MARK: Cast shots draw the pictures the old shots drew (R73)
+
+    func testACastRoleShowsThatPersonWhetherOrNotTheirCameraIsOn() {
+        // One person: the person full frame even with no camera (a name card), never the speaker, never Me.
+        XCTAssertEqual(DirectorRules.layout(for: .onePerson(3), sources: .init(people: [], speaker: 9)),
+                       [ProgramCell(source: .person(3), rect: full)])
+        XCTAssertEqual(DirectorRules.layout(for: .onePerson(SpeakerDwell.owner), sources: .init()),
+                       [ProgramCell(source: .ownerCamera, rect: full)])
+        // Share + camera cast with a person whose camera is off: the corner still shows them (their name card).
+        let s = DirectorSources(people: [], ownerCameraOn: false, shareOn: true)
+        XCTAssertEqual(DirectorRules.layout(for: .shareAndCamera(personID: 5, corner: .bottomRight, widthFraction: 0.25), sources: s).map(\.source),
+                       [.share, .person(5)])
+        // ... but nobody sharing is Me, never a corner camera over nothing.
+        XCTAssertEqual(DirectorRules.layout(for: .shareAndCamera(personID: 5, corner: .bottomRight, widthFraction: 0.25),
+                                            sources: .init(people: [5])), [ProgramCell(source: .stage, rect: full)])
+    }
+
+    // MARK: Old Shot values still decode (saved or sent by any earlier build)
+
+    func testOldEnumEncodedShotsStillDecode() throws {
+        func decode(_ json: String) throws -> Shot { try JSONDecoder().decode(Shot.self, from: Data(json.utf8)) }
+        XCTAssertEqual(try decode(#"{"activeSpeaker":{}}"#), .activeSpeaker)
+        XCTAssertEqual(try decode(#"{"everyone":{}}"#), .everyone)
+        XCTAssertEqual(try decode(#"{"myStage":{}}"#), .myStage)
+        XCTAssertEqual(try decode(#"{"onePerson":{"_0":7}}"#), .onePerson(7))
+        XCTAssertEqual(try decode(#"{"sideBySide":{"_0":3,"_1":4}}"#), .sideBySide(3, 4))
+        XCTAssertEqual(try decode(#"{"shareAndCamera":{"personID":9,"corner":"topLeft","widthFraction":0.3}}"#),
+                       .shareAndCamera(personID: 9, corner: .topLeft, widthFraction: 0.3))
+        XCTAssertEqual(try decode(#"{"shareAndCamera":{"corner":"bottomRight","widthFraction":0.25}}"#),
+                       .shareAndCamera(personID: nil, corner: .bottomRight, widthFraction: 0.25))
+        let design = ShotDesign(id: "custom-x", name: "X", boxes: [ShotBox(id: "b", role: .share, rect: UnitRect(x: 0, y: 0, w: 1, h: 1))])
+        let old = try JSONEncoder().encode(OldDesignShot(design: .init(_0: design)))
+        XCTAssertEqual(try JSONDecoder().decode(Shot.self, from: old), .design(design))
+        XCTAssertThrowsError(try decode(#"{"nonsense":{}}"#))
+    }
+
+    private struct OldDesignShot: Encodable {
+        struct Wrapped: Encodable { var _0: ShotDesign }
+        var design: Wrapped
     }
 
     func testShotIsCodable() throws {
@@ -92,6 +155,14 @@ final class DirectorRulesTests: XCTestCase {
         XCTAssertEqual(cells[1].rect, CGRect(x: 960, y: 0, width: 960, height: 1080))
     }
 
+    private func near(_ a: CGRect, _ b: CGRect, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertEqual(a.minX, b.minX, accuracy: 1e-6, file: file, line: line)
+        XCTAssertEqual(a.minY, b.minY, accuracy: 1e-6, file: file, line: line)
+        XCTAssertEqual(a.width, b.width, accuracy: 1e-6, file: file, line: line)
+        XCTAssertEqual(a.height, b.height, accuracy: 1e-6, file: file, line: line)
+    }
+
+    // Spec: studio-recording R73: the built-in design reproduces the old corner camera exactly (place, size, 16:9).
     func testShareAndCameraCornerWithMargin() {
         // Spec: studio-recording R13.1
         let s = DirectorSources(people: [5], shareOn: true)
@@ -101,13 +172,13 @@ final class DirectorRulesTests: XCTestCase {
         let br = DirectorRules.layout(for: .shareAndCamera(personID: 5, corner: .bottomRight, widthFraction: 0.25), sources: s)
         XCTAssertEqual(br[0], ProgramCell(source: .share, rect: full))
         XCTAssertEqual(br[1].source, .person(5))
-        XCTAssertEqual(br[1].rect, CGRect(x: 1920 - m - w, y: 1080 - m - h, width: w, height: h))
+        near(br[1].rect, CGRect(x: 1920 - m - w, y: 1080 - m - h, width: w, height: h))
         let tl = DirectorRules.layout(for: .shareAndCamera(personID: 5, corner: .topLeft, widthFraction: 0.25), sources: s)
-        XCTAssertEqual(tl[1].rect, CGRect(x: m, y: m, width: w, height: h))
+        near(tl[1].rect, CGRect(x: m, y: m, width: w, height: h))
         let tr = DirectorRules.layout(for: .shareAndCamera(personID: 5, corner: .topRight, widthFraction: 0.25), sources: s)
-        XCTAssertEqual(tr[1].rect.origin, CGPoint(x: 1920 - m - w, y: m))
+        near(tr[1].rect, CGRect(x: 1920 - m - w, y: m, width: w, height: h))
         let bl = DirectorRules.layout(for: .shareAndCamera(personID: 5, corner: .bottomLeft, widthFraction: 0.25), sources: s)
-        XCTAssertEqual(bl[1].rect.origin, CGPoint(x: m, y: 1080 - m - h))
+        near(bl[1].rect, CGRect(x: m, y: 1080 - m - h, width: w, height: h))
     }
 
     func testShareAndCameraWithOwnersScreenAndNoPersonUsesOwnerCamera() {
@@ -297,14 +368,12 @@ final class DirectorRulesTests: XCTestCase {
         XCTAssertEqual(DirectorRules.peopleOrder(onCamera: [1, 2], recentSpeakers: [2, 2, 1]), [2, 1])
     }
 
-    func testShotTimelineNamesAndPeople() {
-        // Spec: studio-recording R15.1
-        XCTAssertEqual(Shot.myStage.timelineName, "myStage")
-        XCTAssertEqual(Shot.sideBySide(3, 4).timelineName, "sideBySide")
-        XCTAssertEqual(Shot.sideBySide(3, 4).people, [3, 4])
-        XCTAssertEqual(Shot.shareAndCamera(personID: nil, corner: .topLeft, widthFraction: 0.25).people, [])
+    func testEverySceneShotHasItsOwnDesignID() {
+        // Spec: studio-recording R15.1, R73: the take's timeline names a shot by its design id.
+        XCTAssertEqual(Shot.myStage.design.id, "myStage")
+        XCTAssertEqual(Shot.sideBySide(3, 4).design.id, "sideBySide")
         XCTAssertEqual(Shot.onePerson(7).people, [7])
-        XCTAssertEqual(Set(Shot.allShotsForTest.map(\.timelineName)).count, 6)
+        XCTAssertEqual(Set(Shot.allShotsForTest.map(\.design.id)).count, 5, "One person is the Active speaker scene, cast")
     }
 
     // MARK: P6 review fixes

@@ -374,9 +374,6 @@ struct ShotLibrary: Equatable {
 
     // MARK: Which designs the Studio panel offers (R33.3)
 
-    /// The edited copy of a pinned built-in (Active speaker, Everyone, My stage), if any: it replaces that tile.
-    func replacement(forPinned id: String) -> ShotDesign? { isEdited(id) && ShotBuiltIns.pinned.contains(id) ? design(id) : nil }
-
     /// The designs that get a tile of their own after the three pinned ones, in order: the edited copies of the
     /// other built-ins, then the custom shots. A design that cannot resolve to anything new is dropped by the tile
     /// rules (R32.2 applies to them too).
@@ -386,41 +383,12 @@ struct ShotLibrary: Equatable {
         }
     }
 
-    /// R33.4: deleting the shot that is on air cuts the program to My stage (the caller logs it).
-    static func shotAfterRemoving(_ id: String, live: Shot) -> Shot {
-        if case .design(let d) = live, d.id == id { return .myStage }
-        return live
-    }
+    /// R33.6: the scene the Studio panel's "Edit shots..." link selects in the editor: the scene on air (every shot is a design,
+    /// R73).
+    static func editorSelection(for live: Shot) -> String { live.design.id }
 
-    /// Editing a shot that is live applies on Save: the program shot with this design's id becomes the saved one.
-    static func liveShot(afterSaving design: ShotDesign, live: Shot) -> Shot {
-        if case .design(let d) = live, d.id == design.id { return .design(design) }
-        return live
-    }
-
-    /// R33.6: the shot the Studio panel's "Edit shots..." link selects in the editor: the live design, or the built-in
-    /// that is nearest the live shot.
-    static func editorSelection(for live: Shot) -> String {
-        switch live {
-        case .design(let d): return d.id
-        case .activeSpeaker, .onePerson: return ShotBuiltIns.activeSpeakerID
-        case .everyone: return ShotBuiltIns.everyoneID
-        case .myStage: return ShotBuiltIns.myStageID
-        case .shareAndCamera: return ShotBuiltIns.shareCameraID
-        case .sideBySide: return ShotBuiltIns.sideBySideID
-        }
-    }
-
-    /// R33.5: the card shows "Live on the recording" when the program is on this design (or the built-in it replaces).
-    static func isLive(_ id: String, live: Shot) -> Bool {
-        switch live {
-        case .design(let d): return d.id == id
-        case .activeSpeaker: return id == ShotBuiltIns.activeSpeakerID
-        case .everyone: return id == ShotBuiltIns.everyoneID
-        case .myStage: return id == ShotBuiltIns.myStageID
-        default: return false
-        }
-    }
+    /// R33.5: the card shows "Live on the recording" when the program is on this scene, cast or not.
+    static func isLive(_ id: String, live: Shot) -> Bool { live.design.id == id }
 }
 
 // MARK: Resolving a design for the moment
@@ -450,12 +418,17 @@ enum ShotDesignRules {
 
     /// R33.2: an empty role box is hidden; if every picture box is empty the shot is My stage (the overlay boxes
     /// still draw on top). Deterministic: the same design and sources give the same boxes.
-    static func resolve(_ design: ShotDesign, _ s: DirectorSources) -> ResolvedShot {
+    static func resolve(_ design: ShotDesign, _ s: DirectorSources) -> ResolvedShot { resolve(Shot(design), s) }
+
+    /// R73: the one resolver. A shot (a design and its cast) and what is in the meeting now give the boxes to draw, to record,
+    /// to tell apart, and to read overlays from.
+    static func resolve(_ shot: Shot, _ s: DirectorSources) -> ResolvedShot {
+        let design = shot.design
         let program = DirectorRules.programSize
         var out: [ResolvedBox] = []
         for raw in design.boxes {
             let box = raw.clamped
-            let sources = self.sources(for: box.role, s)
+            let sources = self.sources(for: box.role, s, cast: shot.cast)
             guard !sources.isEmpty else { continue }
             let rect = CGRect(x: box.rect.x * program.width, y: box.rect.y * program.height,
                               width: box.rect.w * program.width, height: box.rect.h * program.height)
@@ -472,8 +445,13 @@ enum ShotDesignRules {
         return ResolvedShot(background: design.background, boxes: out, fellBackToStage: fellBack)
     }
 
-    /// The pictures a role has right now; empty when the role is empty.
-    static func sources(for role: ShotRole, _ s: DirectorSources) -> [ProgramSource] {
+    /// The pictures a role has right now; empty when the role is empty. A role named in `cast` shows that person (a name card
+    /// when their camera is off), except that the sharer's camera, cast or not, shows only while a screen is shared.
+    static func sources(for role: ShotRole, _ s: DirectorSources, cast: ShotCast = ShotCast()) -> [ProgramSource] {
+        if let who = cast.person(for: role) {
+            if role == .sharer, !(s.shareOn || s.ownerScreenOn) { return [] }
+            return [DirectorRules.personSource(who)]
+        }
         switch role {
         case .myCamera:
             return s.ownerCameraOn ? [.ownerCamera] : []
@@ -482,14 +460,15 @@ enum ShotDesignRules {
         case .secondCamera:
             return [.camera2]   // R61.6: the box exists only while the take has Camera 2; no picture yet shows its card
         case .activeSpeaker:
-            return activeSource(s).map { [$0] } ?? []
+            // R30 (lower list): nobody has a camera on, so the speaker's own name card shows (never an empty box while someone speaks).
+            return (activeSource(s) ?? s.speaker.map(DirectorRules.personSource)).map { [$0] } ?? []
         case .secondSpeaker:
             let active = activeSource(s).flatMap(id(of:))
             let next = s.recent.first { $0 != active && hasPicture($0, s) }
             return next.map { [DirectorRules.personSource($0)] } ?? []
         case .sharer:
             // Someone else sharing: their camera. The owner sharing: the owner's camera, exactly as the built-in
-            // Share + camera draws it (DirectorRules.cells, .shareAndCamera), so an edited copy of that scene (dragged on
+            // Share + camera always drew it, so an edited copy of that scene (dragged on
             // Home's preview, R61.8) never loses the owner's camera. Nobody sharing: empty (the scene falls back to Me).
             if let who = s.sharer, who != SpeakerDwell.owner {
                 return hasPicture(who, s) ? [DirectorRules.personSource(who)] : []
@@ -544,11 +523,10 @@ enum ShotDesignRules {
         }
     }
 
-    /// R33: where the shot's Chat and Reactions boxes are (program space); nil for a side with no box showing, and for
-    /// every shot that is not a design, so the overlay sits in its corner of the picture as before.
+    /// R33: where the shot's Chat and Reactions boxes are (program space); nil for a side with no box showing, so the overlay
+    /// sits in its corner of the picture as before.
     static func overlayRegions(_ shot: Shot, _ s: DirectorSources) -> (chat: CGRect?, reactions: CGRect?) {
-        guard case .design(let d) = shot else { return (nil, nil) }
-        let r = resolve(d, s)
+        let r = resolve(shot, s)
         return (r.boxes.last { $0.role == .chat }?.rect, r.boxes.last { $0.role == .reactions }?.rect)
     }
 
@@ -571,5 +549,9 @@ enum ShotDesignRules {
 
     static func signature(_ design: ShotDesign, _ sources: DirectorSources) -> String {
         signature(resolve(design, sources))
+    }
+
+    static func signature(_ shot: Shot, _ sources: DirectorSources) -> String {
+        signature(resolve(shot, sources))
     }
 }

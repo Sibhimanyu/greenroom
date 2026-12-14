@@ -63,10 +63,7 @@ struct ShotEditorView: View {
         self.onSave = onSave; self.onDelete = onDelete; self.onReset = onReset
         self.onDraftChanged = onDraftChanged; self.onRequestHandled = onRequestHandled
         // The shot on air if it is one of the list, else the first.
-        let start = initialSelection ?? selectRequest ?? {
-            if case .design(let d) = live { return d.id }
-            return ShotBuiltIns.activeSpeakerID
-        }()
+        let start = initialSelection ?? selectRequest ?? live.design.id
         let design = library.design(start) ?? library.all[0]
         self.startsNew = startsNew
         _session = State(initialValue: startsNew

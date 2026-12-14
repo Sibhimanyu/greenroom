@@ -2,12 +2,12 @@
 //  LayerEditUIRules.swift
 //  Greenroom
 //
-//  The editor's controls for the stage 3 layer edits, as pure rules (Foundation + CoreGraphics only,
+//  The editor's controls for the timed edits, as pure rules (Foundation + CoreGraphics only,
 //  Tests/LayerEditUIRulesTests.swift, docs/specs/editor-redesign.md R55 to R66 and editor-layers.md R18):
-//  the editor's clock against the recording's, whether the layers can be edited and what an action
+//  the editor's clock against the recording's, whether the take can be edited from its layers and what an action
 //  offers for a picked stretch (and why not), the blocks on the Screen and Camera lanes, the words, the
-//  overlap line and the blur strengths. The engine is LayerEdits.swift; the UI is TimelineLanesView,
-//  EditorInspector and EditorLayerEdits.
+//  overlap line and the blur strengths. What a take allows is decided once, from its capabilities, in
+//  TakeEditRules.swift; the engine is LayerEdits.swift; the UI is TimelineLanesView, EditorInspector and EditorLayerEdits.
 //
 import CoreGraphics
 import Foundation
@@ -42,27 +42,17 @@ enum LayerEditTimes {
     }
 }
 
-// MARK: - Can the layers be edited (R56)
+// MARK: - Can the take be edited from its layers (R56)
 
-/// What the editor knows about the take's layers, as one value.
+/// What the editor knows about the take's layers, as one value (made from its capabilities: `LayerAccess.init(_:on:)`).
 enum LayerAccess: Equatable {
-    /// The take saved no layers.
-    case none
-    /// Saved but not usable: the one line `LayerSourceRules` gives.
-    case unusable(String)
-    /// Usable. `on` is "Edit from layers".
+    /// The take cannot be edited from its layers; the one line says why (`TakeEditRules.unavailableLine`).
+    case unavailable(String)
+    /// It can. `on` is "Edit from layers".
     case usable(on: Bool)
 
-    init(_ availability: LayerAvailability, on: Bool) {
-        switch availability {
-        case .none: self = .none
-        case .unavailable(let line): self = .unusable(line)
-        case .usable: self = .usable(on: on)
-        }
-    }
-
     var isUsable: Bool { if case .usable = self { return true }; return false }
-    /// The Screen and Camera lanes show only while the layers are usable and the picture is drawn from them.
+    /// The Screen and Camera lanes show only while the take can be edited and the picture is drawn from its layers.
     var lanesShown: Bool { self == .usable(on: true) }
 }
 
@@ -70,17 +60,14 @@ enum LayerAccess: Equatable {
 
 enum LayerPickAction: Hashable {
     case hideCamera
-    case shape(WebcamShape)
-    case background(CameraBackground)
     case blurScreen
+    case zoomScreen
 }
 
 struct LayerActionState: Equatable {
     var enabled: Bool
     /// Why it is off (shown under a disabled row).
     var reason: String?
-    /// A caution on an enabled row: part of the stretch cannot take it.
-    var note: String?
 
     static let on = LayerActionState(enabled: true)
     static func off(_ reason: String) -> LayerActionState { LayerActionState(enabled: false, reason: reason) }
@@ -102,10 +89,6 @@ enum LayerBlurLevel: String, CaseIterable, Equatable {
 }
 
 enum LayerPickRules {
-    /// The shapes the engine can draw, in the order the tiles show them (m3: Circle, Rounded, Square, Cutout; then Presenter).
-    static let shapes: [WebcamShape] = [.circle, .roundedRectangle, .square, .cutout, .presenterLarge]
-    static let backdrops: [CameraBackground] = [.normal, .blur, .image]
-
     /// R58: the strength a new blur starts with.
     static let defaultBlur = LayerBlurLevel.strong
     /// A new screen blur's length when nothing is picked (the playhead on).
@@ -119,9 +102,8 @@ enum LayerPickRules {
     static func name(_ action: LayerPickAction) -> String {
         switch action {
         case .hideCamera: "Hide the camera"
-        case .shape: "Change the shape"
-        case .background: "Camera background"
         case .blurScreen: "Blur part of the screen"
+        case .zoomScreen: "Zoom into the screen"
         }
     }
 
@@ -129,9 +111,8 @@ enum LayerPickRules {
         let turnsOn = access == .usable(on: false) ? ". Turns on Edit from layers" : ""
         switch action {
         case .hideCamera: return "The screen fills the picture" + turnsOn
-        case .shape: return "Circle, rounded, square, cutout or Presenter" + turnsOn
-        case .background: return "Original, blurred or a picture behind you" + turnsOn
         case .blurScreen: return "Then drag a box. The camera stays sharp" + turnsOn
+        case .zoomScreen: return "Closer on part of the screen. The camera is not zoomed" + turnsOn
         }
     }
 
@@ -139,30 +120,22 @@ enum LayerPickRules {
         switch action {
         case .hideCamera: "H"
         case .blurScreen: "\u{21E7}B"
-        default: ""
+        case .zoomScreen: ""
         }
-    }
-
-    static func shapeName(_ shape: WebcamShape) -> String { shape.label }
-
-    static func backdropName(_ mode: CameraBackground) -> String {
-        switch mode { case .normal: "Original"; case .blur: "Blur"; case .image: "Picture" }
     }
 
     // MARK: What an action offers
 
-    static let noLayersReason = "This take has no screen and camera layers."
     static let joinedReason = "This stretch is in a joined video, which has no layers."
-    static let noCutoutReason = "This take had no person cut-out here."
 
     /// The edit an action makes for a stretch of the take (recording time). The blur needs its box, so it is made by
     /// `blurEdit`.
-    static func edit(for action: LayerPickAction, start: Double, end: Double, image: String = "") -> LayerEdit? {
+    static func edit(for action: LayerPickAction, start: Double, end: Double) -> LayerEdit? {
         switch action {
         case .hideCamera: .hideCamera(start: start, end: end)
-        case .shape(let shape): .shape(shape, start: start, end: end)
-        case .background(let mode): .background(mode, image: mode == .image ? image : "", start: start, end: end)
         case .blurScreen: nil
+        case .zoomScreen: .zoom([RectKeyframe(t: start, rect: LayerEditMath.zoomRect(NormRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5)))],
+                                start: start, end: end)
         }
     }
 
@@ -170,26 +143,23 @@ enum LayerPickRules {
         .blur(region, strength: level.strength, start: start, end: end)
     }
 
-    /// R57, R58: can this action be taken on the stretch (recording time, nil when it is not in the take)? An action
-    /// the take cannot do is off with the reason; one that works only in part says so (the engine leaves the recorded
-    /// look where the take had no mask, `LayerEditSupport.unavailableSpans`).
-    static func state(_ action: LayerPickAction, access: LayerAccess, stretch: (start: Double, end: Double)?,
-                      index: LayerSceneIndex?, duration: Double) -> LayerActionState {
+    /// R57, R58: can this action be taken on the stretch (recording time, nil when it is not in the take)? An action the
+    /// take cannot do is off with the reason (the take's own plan decides: `TakeEditRules`).
+    static func state(_ action: LayerPickAction, access: LayerAccess, plan: TakeComposePlan?,
+                      stretch: (start: Double, end: Double)?) -> LayerActionState {
         switch access {
-        case .none: return .off(noLayersReason)
-        case .unusable(let line): return .off(line)
+        case .unavailable(let line): return .off(line)
         case .usable: break
         }
-        guard let stretch else { return .off(joinedReason) }
-        guard let probe = edit(for: action, start: stretch.start, end: stretch.end, image: "x") else { return .on }
-        guard let index else { return .on }
-        let length = stretch.end - stretch.start
-        let missing = LayerEditSupport.unavailableSpans(of: probe, index: index, duration: duration)
-            .reduce(0) { $0 + ($1.end - $1.start) }
-        if missing <= 0.01 { return .on }
-        if missing >= length - 0.01 { return .off(noCutoutReason) }
-        return LayerActionState(enabled: true, reason: nil,
-                                note: "\(spoken(missing)) of this stretch has no person cut-out and stays as recorded.")
+        guard let plan else { return .off(TakeEditRules.noLayersLine) }
+        let reason: String?
+        switch action {
+        case .hideCamera: reason = TakeEditRules.hideReason(plan)
+        case .blurScreen, .zoomScreen: reason = TakeEditRules.blurReason(plan)
+        }
+        if let reason { return .off(reason) }
+        guard stretch != nil else { return .off(joinedReason) }
+        return .on
     }
 
     /// "4 seconds", "1 minute 5 seconds" for the notes.
@@ -205,7 +175,8 @@ enum LayerPickRules {
 
     enum BlurTarget: Equatable { case screen, picture }
 
-    /// Shift-B blurs the screen when the take's layers can be edited, else part of the finished picture as before.
+    /// Shift-B and the Blur tool blur the SCREEN layer whenever the take can be edited from its layers (the camera stays
+    /// sharp), and only a take that cannot (a flat recording: its picture is all there is) blurs part of the finished picture.
     static func blurTarget(access: LayerAccess) -> BlurTarget { access.isUsable ? .screen : .picture }
 }
 
@@ -222,8 +193,6 @@ struct LayerBlock: Equatable, Identifiable {
     var end: Double
     var label: String
     var enabled: Bool
-    /// Part of the range cannot do what it says (no person cut-out there).
-    var partial: Bool
     /// The whole range is cut out of the video, so it shows nothing.
     var cutAway: Bool
 }
@@ -232,7 +201,7 @@ enum LayerBlocks {
     static func lane(for kind: LayerEditKind) -> LayerLane {
         switch kind {
         case .blurRegion, .screenZoom: .screen
-        case .hideCamera, .cameraShape, .cameraBackground, .cameraPlacement: .camera
+        case .hideCamera, .cameraPlacement: .camera
         }
     }
 
@@ -240,15 +209,6 @@ enum LayerBlocks {
     static func label(for edit: LayerEdit) -> String {
         switch edit.kind {
         case .hideCamera: return "Hidden"
-        case .cameraShape:
-            return edit.shape.flatMap(WebcamShape.init(rawValue:))?.label ?? "Shape"
-        case .cameraBackground:
-            switch edit.background.flatMap(CameraBackground.init(rawValue:)) {
-            case .normal?: return "Original background"
-            case .blur?: return "Blurred background"
-            case .image?: return "Picture background"
-            case nil: return "Background"
-            }
         case .cameraPlacement: return "Moved"
         case .blurRegion: return "Blur"
         case .screenZoom: return "Zoom"
@@ -259,8 +219,6 @@ enum LayerBlocks {
     static func title(_ kind: LayerEditKind) -> String {
         switch kind {
         case .hideCamera: "Camera hidden"
-        case .cameraShape: "Camera shape"
-        case .cameraBackground: "Camera background"
         case .cameraPlacement: "Camera moved"
         case .blurRegion: "Blur on the screen"
         case .screenZoom: "Screen zoom"
@@ -273,16 +231,15 @@ enum LayerBlocks {
         LaneRows.pack(blocks.map { (id: $0.id, start: $0.start, end: $0.end) })
     }
 
-    /// R60: every edit as a block, in the editor's clock. `index` and `duration` find where a range has no cut-out.
-    static func blocks(from set: LayerEditSet, videoStart: Double, index: LayerSceneIndex?, duration: Double,
+    /// R60: every edit as a block, in the editor's clock.
+    static func blocks(from set: LayerEditSet, videoStart: Double,
                        cuts: [(start: Double, end: Double)], trimStart: Double, trimEnd: Double) -> [LayerBlock] {
         // A camera move is a diamond on the Camera lane (`CameraChanges`), not a block.
         set.edits.filter { !CameraChanges.isChange($0) }.map { edit in
             let start = LayerEditTimes.timeline(edit.start, videoStart: videoStart)
             let end = LayerEditTimes.timeline(edit.end, videoStart: videoStart)
-            let partial = index.map { !LayerEditSupport.unavailableSpans(of: edit, index: $0, duration: duration).isEmpty } ?? false
             return LayerBlock(id: edit.id, lane: lane(for: edit.kind), kind: edit.kind, start: start, end: end,
-                              label: label(for: edit), enabled: edit.enabled, partial: partial,
+                              label: label(for: edit), enabled: edit.enabled,
                               cutAway: isCutAway(start: start, end: end, cuts: cuts, trimStart: trimStart, trimEnd: trimEnd))
         }
     }
@@ -322,7 +279,6 @@ enum LayerBlocks {
         var text = LaneWords.range(block.start, block.end)
         if !block.enabled { text += ", off" }
         if block.cutAway { text += ", removed from the video" }
-        if block.partial { text += ", partly not possible" }
         return text
     }
 
@@ -360,14 +316,14 @@ enum LayerBlocks {
 
 enum LayerWords {
     /// R64: no Screen or Camera lanes; one quiet line under the timeline.
-    static let noLayersLine = "No screen and camera layers with this take, so the picture is edited as recorded."
-    static let offLine = "This take has screen and camera layers. Pick a stretch to hide the camera or blur the screen."
+    static let noLayersLine = "This take saved no screen and camera layers, so the picture is edited as recorded."
+    static let offLine = "Edit from layers is off, so the picture is the recording's own. Turn it on to hide the camera or blur the screen."
 
-    /// The line under the timeline for each access, nil when the lanes show.
+    /// The line under the timeline for each access, nil when the lanes show. The same line as every other message about
+    /// the take (`TakeEditRules.unavailableLine`).
     static func timelineLine(_ access: LayerAccess) -> String? {
         switch access {
-        case .none: noLayersLine
-        case .unusable(let line): line
+        case .unavailable(let line): line
         case .usable(on: false): offLine
         case .usable(on: true): nil
         }
@@ -375,7 +331,7 @@ enum LayerWords {
 
     static let hiddenNote = "The camera is not drawn here, so the screen fills the picture."
     static let cutAwayNote = "This stretch is removed from the video, so it shows nothing. It stays here in case you put it back."
+    static let zoomNote = "Zooms the shared screen only. The camera stays as it is."
     static let blurNote = "Covers the shared screen only. The camera stays sharp on top."
     static let blurBoxNote = "Or drag the box and its handles on the picture. This draws a new box."
-    static let unusedNote = "Made by an earlier version of Greenroom or a file. It still shows in the video; its settings are not editable here."
 }

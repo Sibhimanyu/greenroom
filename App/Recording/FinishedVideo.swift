@@ -13,7 +13,8 @@
 //      so what is seen is what is saved, with crops, cuts, speed changes and joined takes (each take draws its own chat).
 //
 //  A take from before R63.6 has them burned in: it passes through unchanged. The decisions are `FinishedVideoRules`.
-//  Edit mode's composed path (a take drawn from its layers) draws them in `TakeComposer` through the same `OverlayBurnIn`.
+//  Edit mode's composed path (a take drawn from its layers) draws them in `TakeComposer` through the same `OverlayBurnIn`;
+//  `composedEdit` is its door, so compose plugs into this module and is not a second way out.
 //
 //  Spec: studio-recording R63.6
 //
@@ -223,6 +224,14 @@ struct FinishedVideo {
         }
         composition.renderSize = geometry.renderSize
         return composition
+    }
+
+    /// The edit's picture for a take composed from its layers ("Edit from layers", `TakeComposer`: the arrangement and the timed
+    /// edits over the take's layout, the chat and reactions drawn in): the one composition the preview, the save and the Watch
+    /// page call, so what is seen is what is saved. The flat path above is `editComposition`; there is no third way to a picture.
+    static func composedEdit(for built: EditComposition.Built, composer: TakeFrameDrawing, crop: CGRect?,
+                             post: (@Sendable (CIImage, Double) -> CIImage)?) -> AVMutableVideoComposition? {
+        EditComposition.programVideoComposition(for: built, composer: composer, crop: crop, post: post)
     }
 
     // MARK: Clip buffer

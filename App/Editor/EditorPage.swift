@@ -370,7 +370,7 @@ struct EditorLanesPanel: View {
 
     private var lanes: some View {
         VStack(alignment: .leading, spacing: 0) {
-            EditorTimelineView(voices: vm.voices, layers: vm.layers)
+            EditorTimelineView(voices: vm.voices, compose: vm.takeCompose)
             laneNote
         }
         .fixedSize(horizontal: false, vertical: true)

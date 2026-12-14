@@ -90,8 +90,8 @@ struct ViewerSpace: Equatable {
 
 // MARK: - The camera, as the viewer needs it (R68)
 
-/// The camera at the playhead: where it is, where it may go, how it keeps its shape. Made from the RESOLVED scene (the
-/// recorded look with the edits laid over it), so it is what the picture shows.
+/// The camera at the playhead: where it is, where it may go, how it keeps its shape. Made from the RESOLVED layout (the
+/// recorded one with the arrangement and the edits laid over it), so it is what the picture shows.
 struct CameraViewerInfo: Equatable {
     /// Fractions of the canvas, top-left origin.
     var rect: NormRect
@@ -110,16 +110,25 @@ struct CameraViewerInfo: Equatable {
     var marginY: Double
     var canvas: CGSize
 
-    /// Nil when no camera is drawn.
-    static func make(scene: LayerScene, screenSize: CGSize?, canvas: CGSize) -> CameraViewerInfo? {
-        guard let rect = LayerEditSupport.cameraRect(scene: scene, screenSize: screenSize, canvas: canvas) else { return nil }
-        let shape = WebcamShape(rawValue: scene.shape) ?? .circle
-        let stage = WebcamShape(rawValue: scene.cameraShape) ?? .circle
-        let content = screenSize.flatMap { LayerEditSupport.contentRect(scene: scene, screenSize: $0, canvas: canvas) }
-        let bounds = scene.showsContent && content != nil ? NormRect(content!, in: canvas) : NormRect(x: 0, y: 0, width: 1, height: 1)
-        return CameraViewerInfo(rect: rect, bounds: bounds, aspect: LayerEditSupport.cameraAspect(of: scene),
-                                shape: stage, cutout: stage == .cutout, movable: scene.showsContent && shape != .presenterLarge,
-                                marginX: scene.presenceBox.rightInset, marginY: scene.presenceBox.bottomInset, canvas: canvas)
+    /// The camera piece at a moment, from the layout the picture is drawn with (the arrangement and the timed edits over the
+    /// recorded layout). Nil when that camera is not drawn. The bounds are the screen's box, or the whole picture without one.
+    static func make(layout: ProgramLayoutSnapshot, piece: ComposePiece = .camera1) -> CameraViewerInfo? {
+        let size = TakeComposeRules.programSize
+        guard let box = layout.boxes.first(where: { TakeComposeRules.piece(of: $0) == piece }) else { return nil }
+        func norm(_ r: LayerRect) -> NormRect {
+            NormRect(x: r.x / size.width, y: r.y / size.height, width: r.width / size.width, height: r.height / size.height)
+        }
+        let rect = norm(box.rect)
+        let screen = TakeEditRules.screenBox(in: layout).map { norm($0.rect) }
+        let bounds = screen ?? NormRect(x: 0, y: 0, width: 1, height: 1)
+        let cutout = layout.cameraShape == "cutout"
+        let shape: WebcamShape = layout.cameraShape == "circle" ? .circle : (cutout ? .cutout : .roundedRectangle)
+        // The spots sit as far in from the screen's edge as the camera's box is now (the layout's own margin), or a 2 % margin.
+        let marginX = screen.map { max(0, ($0.x + $0.width) - (rect.x + rect.width)) } ?? 0.02
+        let marginY = screen.map { max(0, ($0.y + $0.height) - (rect.y + rect.height)) } ?? 0.02
+        return CameraViewerInfo(rect: rect, bounds: bounds, aspect: max(0.1, box.rect.width / max(box.rect.height, 1)),
+                                shape: shape, cutout: cutout, movable: screen != nil,
+                                marginX: min(marginX, 0.1), marginY: min(marginY, 0.1), canvas: size)
     }
 }
 

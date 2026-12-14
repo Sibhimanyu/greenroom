@@ -1,5 +1,7 @@
 # Editor layers: the editor re-composites a take from its layers
 
+> **Superseded in part (2026-12-14, "One engine" below).** R1 to R2 and R5.2 to R6 describe the FIRST editor (the stage's scenes rebuilt with `StageRenderer`, `LayerFrameRebuilder`, a switch that was off by default). That engine is deleted. What stays true: R3 (one builder for preview and export, now `EditComposition.build(program:)`), R4 (time mapping), R5.1 and R5.5 (the scene index, used for where the screen sits in its file and for the faint ticks), R6.2 (the plate crop), R7, R10 to R16 for the edit kinds that were carried over. Read "One engine" first.
+
 Stage 2 of the plan in [recording-layers.md](recording-layers.md) (stage 1 saved the layers). Owner approved 2026-11-29. This stage only proves the rebuild: with "Edit from layers" on, the editor draws the take's picture from its layers and it looks the same as the recorded MP4. Stage 3 (per-layer edits, engine only) is at the end. Builds on [editor-voice-tracks.md](editor-voice-tracks.md): the same "one function builds the preview and the export" rule.
 
 ## Terms
@@ -143,14 +145,50 @@ Owner approved 2026-11-29. Engine only: the edit model, its file, and the compos
 
 ### R18. The editor's controls (P4 of the editor redesign)
 
-The controls for R10 to R17 are built: range edits (hide the camera, shape, camera background, blur on the screen) from a
-picked stretch, blocks on Screen and Camera lanes, an inspector page per block, undo, saving through `LayerEditStore`. See
-`docs/specs/editor-redesign.md` R55 to R66. A take with saved edits opens with Edit from layers on (R2.1's off default
-applies to a take with none). The engine is unchanged.
+The controls for R10 to R17 are built: range edits (hide the camera, blur on the screen, zoom into the screen; shape and background were dropped by "One engine") from a
+picked stretch, blocks on Screen and Camera lanes, an inspector page per block, undo, saving inside the arrangement. See
+`docs/specs/editor-redesign.md` R55 to R66. Edit from layers is on whenever the take can be composed (E2.3). The engine is unchanged.
 
 ### Not built (stage 3 later)
 
 A fade between recorded looks, moving a blur region with keyframes (blur regions hold still), moving the camera and a blur box by dragging in the viewer (P5), screen zoom as a crop of anything but the plate.
+
+## One engine (2026-12-14, branch one-editor)
+
+Problem (edit-audit P3): two layer editors. The older one could hide the camera for a stretch, blur only the screen, zoom the screen and move the camera over time; it was shut for every take recorded with a layout timeline (all new takes). The newer one (`TakeComposer`, studio-recording R64.3) composes from the program's own drawing but only had a whole-take camera move and the camera look. The page said "no layers" under the timeline while the inspector offered Edit from layers, H refused, and Shift-B blurred the finished picture including the face.
+
+Decision: the layout-timeline path is the one engine. The older editor's features moved onto it, the older engine was deleted, and old takes are read into the same model.
+
+### E1. One model
+
+- E1.1. An edit is two things in ONE document, `TakeArrangement` (`<take>.arrange.json`, version 1, `edits` is additive and absent in earlier files): the whole-take camera boxes and look (as R64.3), and `edits: LayerEditSet`, the timed edits on the recording clock (R10 to R16): move a camera (keyframes, Camera 1 unless the edit names Camera 2), hide the camera, blur a region of the SCREEN, zoom the SCREEN.
+- E1.2. `TakeEditRules.resolve(layout, arrangement, at: t)` is the only place the two are read: the recorded layout, then the whole-take boxes, then the timed edits active at `t` (later in the list wins within a kind; hiding beats moving). The result is the layout to draw and the `ScreenEdits` (zoom, blurs) for the screen picture.
+- E1.3. Hiding the camera removes every box that draws a camera (the pieces, My camera, Me); the screen box stays, so the screen fills what it fills. It is offered only for a take that has a screen and a camera (`TakeEditRules.canHideCamera`).
+- E1.4. A blur or a zoom acts on the screen layer's picture BEFORE it is placed in its box (`ScreenEditsDrawing`), so the camera, drawn after it, is never blurred. A blur region (fractions of the canvas as the viewer sees it) is mapped through the screen box and the way the screen is fitted (`PictureFitRules.screenWay`) to the screen's own pixels; a region over the bars of a screen shown whole blurs nothing.
+- E1.5. Per-stretch camera shape and per-stretch camera background of the first engine are not carried over: the look is the arrangement's, for the whole take (R64.3). A saved edit of those kinds decodes to nothing. `layers-edit.json` is gone: no take had one (no take recorded before today has layers), so there is nothing to migrate.
+- E1.6. Undo covers the arrangement with its edits as one value (`Snapshot.arrangement`). An edit is saved beside the take at once; the layers are never written.
+
+### E2. One truth about what a take can do
+
+- E2.1. What a take can do is `TakeFolder.read(take).capabilities` (`TakeCapabilities`). The editor holds it once (`EditorTakeCompose.capabilities`) and every control and every line is a function of it in `TakeEditRules`: `unavailableLine` (the one line why not), `defaultsOn`, `canHideCamera`, `canBlurScreen`, `LayerAccess.init(_:on:)`.
+- E2.2. A take that cannot be edited from its layers says ONE line (a take with no layers: "This take saved no screen and camera layers, so the picture is edited as recorded."; other people or Zoom's share in the picture, a layer that failed, and so on: the reason `TakeComposeRules.decide` gives). That line is the line under the timeline, the refusal of H and Shift-B, the reason under each action row and the line beside the switch. Never two different ones. The screen and camera rows show only when the take can be edited, or has layers it cannot use (then they are off with that line).
+- E2.3. "Edit from layers" is ON every time a take that can be composed is opened (it was off by default). The switch only turns it off to look at the recording's own picture; with it off the actions say "Turns on Edit from layers" and turn it on.
+- E2.4. Shift-B and the Blur tool blur the SCREEN whenever the take can be edited from its layers. Only a take that cannot (a flat recording) blurs part of the finished picture, and that is the only picture it has.
+
+### E3. Old takes
+
+- E3.1. A take with `layers.json` and no layout timeline (one camera, chat burned into the flat copy) is read through `LegacyLayerAdapter` in `TakeFolder.read`: each scene becomes a layout snapshot (the screen box and the Camera 1 box from the scene's own `contentRect` and `cameraRect`, the camera shape, the look), and the take is composed and edited like any other. Its capabilities still say `overlaysBurnedIn` and no layout timeline (its flat copy has the chat in it; nothing is drawn over the composed picture).
+- E3.2. What the adapter cannot keep: crossfades between looks (they were cuts in the first engine too), Presenter's inset panel (a screen box and a camera box). A take with no layers at all is as before: the flat copy and the one line.
+
+### E4. One way to a picture
+
+- E4.1. The preview, the save and the Watch page get their composed picture from `FinishedVideo.composedEdit`; the flat takes from `FinishedVideo.editComposition`. `LayerInstruction.Kind` is `.program` and `.clip`; the `.layers` kind, `LayerFrameRebuilder`, `LayerSource`, `LayerAvailability`, the scene overrides, `EditorLayers` and the old switch card are deleted.
+
+### E5. Next (not built here)
+
+Timed camera arrangements in the same document (a box with a time, replacing the whole-take boxes), and one `T.edit.json` for every edit (cuts, crop, speed, text, music). `TakeEditRules.resolve` is where timed boxes would be read; `TakeArrangement` is the document they would join. The camera bubble with Jump and Glide ("From here on" in the Picture section) already makes timed moves as `cameraPlacement` edits.
+
+Status (2026-12-14): built; headless tests only (`TakeEditRulesTests`, `LegacyLayerAdapterTests` with small synthetic takes in a temp folder, `LayerEditsTests`, `LayerEditUIRulesTests`, `ViewerDirectRulesTests`). Untested live: the whole Edit page on a real layered take (including HEVC-alpha decode while a blur runs), the camera bubble over the arranger ("From here on"), an old take's adapted picture against its flat copy (colours, camera place), pixel-level look of a blur over a screen shown whole over its blur, a take with Camera 2 and a timed move of it (the model and rules do it; there is no control that creates it yet). Preview speed: nothing is added to a frame that has no edit; a frame inside a blur does one extra Gaussian pass over the region; not measured (the composer is not compiled in tests and the render scripts were not run, by instruction).
 
 ## Phases
 

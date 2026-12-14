@@ -15,13 +15,13 @@ enum TakeComposedPlayback {
     static func item(for take: URL) async -> AVPlayerItem? {
         guard TakeFolder.hasArrangement(take) else { return nil }
         let found = await Task.detached(priority: .userInitiated) { EditorTakeCompose.inspect(take) }.value
-        guard TakeComposeRules.watchSource(availability: found.availability, arrangement: found.arrangement) == .composed,
+        guard TakeComposeRules.watchSource(availability: found.capabilities.availability, arrangement: found.arrangement) == .composed,
               let source = found.source,
               let seconds = try? await AVURLAsset(url: take).load(.duration).seconds, seconds > 0,
               let built = try? await EditComposition.build(urls: [take], pieces: EditComposition.wholeFilePieces(fileDurations: [seconds]),
                                                            program: source),
-              let video = EditComposition.programVideoComposition(
-                for: built, composer: TakeComposer(source: source, arrangement: found.arrangement), crop: nil)
+              let video = FinishedVideo.composedEdit(
+                for: built, composer: TakeComposer(source: source, arrangement: found.arrangement), crop: nil, post: nil)
         else { return nil }
         let item = AVPlayerItem(asset: built.composition)
         item.videoComposition = video

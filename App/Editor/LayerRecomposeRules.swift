@@ -2,80 +2,14 @@
 //  LayerRecomposeRules.swift
 //  Greenroom
 //
-//  The pure parts of "Edit from layers" (docs/specs/editor-layers.md): whether a take's layers can be
-//  used, how a composition time becomes a time in the take, the scene in force at a time, how a recorded
-//  scene becomes the stage's scene, where the plate is cropped, and what the camera layer's alpha means.
-//  Foundation and CoreGraphics only; the tests compile this file as it is.
+//  The pure parts of "Edit from layers" that the one engine still reads (docs/specs/editor-layers.md): how a composition
+//  time becomes a time in the take, the scene in force at a time (where the screen sits in its file), and where the plate is
+//  cropped. Whether a take can be edited is `TakeFolder.read`'s capabilities. Foundation and CoreGraphics only; the tests
+//  compile this file as it is.
 //
 
 import CoreGraphics
 import Foundation
-
-// MARK: Finding the layers (R1)
-
-/// A take's layers, checked and ready to read.
-struct LayerSource: Equatable {
-    var folder: URL
-    var screen: URL
-    var camera: URL
-    /// The fallback's second file (`mask.mp4`); nil when `camera` is the alpha movie.
-    var mask: URL?
-    var canvas: CGSize
-    var document: LayerDocument
-}
-
-enum LayerAvailability: Equatable {
-    /// No layers folder: no Layers row.
-    case none
-    case usable(LayerSource)
-    /// One plain line; the recording's own picture is used.
-    case unavailable(String)
-
-    var source: LayerSource? { if case .usable(let s) = self { return s }; return nil }
-    var isUsable: Bool { source != nil }
-}
-
-enum LayerSourceRules {
-    static let unreadableLine = "This take's layers could not be read, so the recording is used."
-    static let versionLine = "This take's layers were saved by another version of Greenroom, so the recording is used."
-    static let missingLine = "Some of this take's layer files are missing, so the recording is used."
-    static let incompleteLine = "This take's layers are incomplete, so the recording is used."
-    static let mismatchLine = "These layers are not for this recording, so the recording is used."
-
-    /// R1.2, R1.3. `fileExists` is asked with a name inside the folder. `recordingSize` is the MP4's picture
-    /// size (nil when not known yet: not checked).
-    static func decide(folder: URL, folderExists: Bool, documentExists: Bool, document: LayerDocument?,
-                       fileExists: (String) -> Bool, recordingSize: CGSize?) -> LayerAvailability {
-        guard folderExists else { return .none }
-        guard documentExists, let document else { return .unavailable(unreadableLine) }
-        guard document.version == LayerRules.schemaVersion else { return .unavailable(versionLine) }
-        guard let screen = document.tracks.screen, let camera = document.tracks.camera,
-              screen.status == "ok", camera.status == "ok" else { return .unavailable(incompleteLine) }
-        let mask = camera.maskFile
-        guard fileExists(screen.file), fileExists(camera.file), mask.map(fileExists) ?? true else {
-            return .unavailable(missingLine)
-        }
-        let canvas = CGSize(width: document.canvas.width, height: document.canvas.height)
-        if let recordingSize, recordingSize != canvas { return .unavailable(mismatchLine) }
-        return .usable(LayerSource(folder: folder,
-                                   screen: folder.appendingPathComponent(screen.file),
-                                   camera: folder.appendingPathComponent(camera.file),
-                                   mask: mask.map { folder.appendingPathComponent($0) },
-                                   canvas: canvas, document: document))
-    }
-
-    /// The disk version: reads `layers.json` and looks for the files.
-    static func inspect(take: URL, recordingSize: CGSize?) -> LayerAvailability {
-        let folder = LayerStore.folder(for: take)
-        var isDirectory: ObjCBool = false
-        let exists = FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory) && isDirectory.boolValue
-        let documentExists = FileManager.default.fileExists(atPath: folder.appendingPathComponent(LayerStore.documentName).path)
-        return decide(folder: folder, folderExists: exists, documentExists: documentExists,
-                      document: exists ? LayerStore.readFinal(in: folder) : nil,
-                      fileExists: { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) },
-                      recordingSize: recordingSize)
-    }
-}
 
 // MARK: Time mapping (R4)
 
@@ -188,33 +122,7 @@ struct LayerSceneIndex {
     }
 }
 
-// MARK: The recorded scene as the stage's scene (R5.3, R5.4)
-
-enum LayerSceneMapping {
-    static func stageScene(from scene: LayerScene) -> StageScene {
-        var layout = StageLayout()
-        layout.shape = WebcamShape(rawValue: scene.shape) ?? .circle
-        layout.widthFraction = scene.presenceBox.widthFraction
-        layout.rightInset = scene.presenceBox.rightInset
-        layout.bottomInset = scene.presenceBox.bottomInset
-        layout.cutoutHeightFraction = scene.presenceBox.cutoutHeightFraction
-        layout.cutoutRightInset = scene.presenceBox.cutoutRightInset
-        layout.showsContent = scene.showsContent
-        layout.showsCamera = scene.showsCamera
-        layout.mirrorsCamera = scene.mirrorsCamera
-        var out = StageScene()
-        out.layout = layout
-        out.contentIsWholeDisplay = scene.contentIsWholeDisplay
-        out.removal = BackgroundRemoval(rawValue: scene.removal) ?? .automatic
-        out.liveSlot = 0                                  // the layers hold the live camera only
-        out.background = CameraBackground(rawValue: scene.background) ?? .normal
-        out.backgroundImage = scene.backgroundImage
-        out.fade = nil                                    // a crossfade rebuilds as a cut
-        return out
-    }
-}
-
-// MARK: Plate and camera pictures (R6.2, R6.4)
+// MARK: The plate (R6.2)
 
 enum LayerPlateCrop {
     /// Where the screen is on the plate, as a Core Image rect (bottom-left origin) in whole pixels, clamped to
@@ -225,44 +133,5 @@ enum LayerPlateCrop {
         let minY = max(0, plateRect.y.rounded()), maxY = min(Double(plateSize.height), (plateRect.y + plateRect.height).rounded())
         guard maxX - minX >= 1, maxY - minY >= 1 else { return nil }
         return CGRect(x: minX, y: Double(plateSize.height) - maxY, width: maxX - minX, height: maxY - minY)
-    }
-}
-
-enum LayerCameraCrop {
-    /// The part of a camera file's frame that is the camera's own picture: centred, at the recorded size
-    /// (stage 1 wrote a frame of another size centred and never scaled). Nil: the whole frame.
-    static func rect(file: CGSize, recorded: LayerSize?) -> CGRect? {
-        guard let recorded, recorded.width >= 1, recorded.height >= 1 else { return nil }
-        let w = min(Double(file.width), recorded.width.rounded()), h = min(Double(file.height), recorded.height.rounded())
-        guard w < Double(file.width) || h < Double(file.height) else { return nil }
-        return CGRect(x: ((Double(file.width) - w) / 2).rounded(.down), y: ((Double(file.height) - h) / 2).rounded(.down),
-                      width: w, height: h)
-    }
-}
-
-// MARK: What the camera layer's alpha means (R6.3)
-
-enum LayerCameraUse: Equatable {
-    /// Not in the picture.
-    case absent
-    /// The raw picture only.
-    case raw
-    /// Colour times alpha, over clear.
-    case cutout
-    /// Blur or an Image behind the person; alpha is the mask.
-    case backgroundEffect
-
-    static func decide(alpha: String, showsCamera: Bool) -> LayerCameraUse {
-        guard showsCamera else { return .absent }
-        switch alpha {
-        case "cutout": return .cutout
-        case "backgroundEffect": return .backgroundEffect
-        default: return .raw
-        }
-    }
-
-    /// One colour channel premultiplied by alpha, as `CIBlendWithMask` over clear does for 8-bit values.
-    static func premultiplied(_ channel: UInt8, alpha: UInt8) -> UInt8 {
-        UInt8((Int(channel) * Int(alpha) + 127) / 255)
     }
 }

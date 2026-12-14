@@ -563,8 +563,6 @@ struct LaneTimeline: View {
     private func layerIcon(_ block: LayerBlock) -> String {
         switch block.kind {
         case .hideCamera: VisibilitySymbol.everyoneSees(false).name
-        case .cameraShape: "person.crop.circle"
-        case .cameraBackground: "photo"
         case .cameraPlacement: "arrow.up.left.and.arrow.down.right"
         case .blurRegion: VisibilitySymbol.blur.name
         case .screenZoom: "plus.magnifyingglass"
@@ -617,7 +615,7 @@ struct LaneTimeline: View {
                                                : row * (LanePlan.layerRowHeight + LanePlan.gap)
                 bar(start: block.start, end: block.end, axis: axis, height: LanePlan.layerRowHeight,
                     fill: lane == .screen ? Brand.green.opacity(0.55) : Color.primary.opacity(0.22),
-                    foreground: .primary, icon: block.partial ? "exclamationmark.triangle" : layerIcon(block),
+                    foreground: .primary, icon: layerIcon(block),
                     label: block.label, selected: data.selectedLayerEdit == block.id,
                     onSelect: { actions.selectLayerEdit(block.id) },
                     onChange: { actions.setLayerEdit(block.id, $0, $1) })

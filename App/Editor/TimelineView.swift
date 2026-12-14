@@ -10,7 +10,7 @@ import SwiftUI
 struct EditorTimelineView: View {
     @EnvironmentObject private var vm: EditorViewModel
     @ObservedObject var voices: EditorVoices
-    @ObservedObject var layers: EditorLayers
+    @ObservedObject var compose: EditorTakeCompose
     @StateObject private var thumbs = TimelineThumbnails()
     @StateObject private var clipThumbs = MergeClipThumbnails()
 

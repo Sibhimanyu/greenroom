@@ -48,7 +48,7 @@ Read `DESIGN.md` before any visual change.
 | Takes and clips in the editor (take switcher, Add a take, join chips, the Clips row, Mark as a clip, the edited save's link back to its take) | editor, ui | `App/Editor/TakeJoinRules.swift`, `App/Editor/EditorTakes.swift`, `App/Editor/EditorTakesViews.swift`, `App/UI/TakesAndClipsRules.swift` |
 | Editor page layout (viewer, inspector, timeline sizes), what the inspector shows for a selection | editor | `App/Editor/EditorPageRules.swift`, `App/Editor/InspectorRules.swift`, `App/Editor/EditorPage.swift` |
 | Editor keys (B split, J/K/L, X, up/down, shift-B, H, command-S, ?), the shortcut sheet, the Save sheet's "For" choice and the size/bitrate of a save | editor | `App/Editor/EditorKeyRules.swift`, `EditorShortcutSheet.swift`, `SaveSheetRules.swift`, `ExportScaler.swift`, `EditorView.swift` (`EditorKeyMonitor`, `ExportOptionsSheet`) |
-| Editor re-compositing a take from its layers ("Edit from layers"), stage 3 layer edits | editor | `App/Editor/LayerRecomposeRules.swift`, `LayerCompositor.swift`, `LayerFrameRebuilder.swift`, `EditorLayers.swift` |
+| Editor re-compositing a take from its layers ("Edit from layers": one engine for new and old takes), the timed edits (hide camera, screen blur, zoom, camera moves), what a take allows | editor | `App/Editor/TakeEditRules.swift`, `TakeComposer.swift`, `EditorTakeCompose.swift`, `LayerEdits.swift`, `LegacyLayerAdapter.swift` |
 | Cues / prompter cards | cues | `App/Cues/CuesController.swift`, `CoordinatorController+Cues.swift` |
 | Home, Record view, Sessions pages | ui | `App/UI/ContentView.swift`, `HomeView`, `RecordingsView` |
 | Settings tabs and rows | ui | `App/UI/SettingsView.swift`, `SettingsKit.swift` |

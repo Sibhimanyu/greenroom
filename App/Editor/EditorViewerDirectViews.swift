@@ -36,14 +36,14 @@ struct ViewerDirectLayer: View {
         let live = vm.hasVideo && !vm.isCropping && vm.pendingAnnotationKind == nil && vm.layerAccess.lanesShown && !space.isEmpty
         ZStack(alignment: .topLeading) {
             if live {
-                if let info = vm.cameraInfo, info.movable {
+                if vm.cameraBoxSelected, let info = vm.cameraInfo, info.movable {
                     ViewerCameraBox(space: space, info: info,
                                     selected: vm.cameraBoxSelected)
                 }
                 if let edit = vm.selectedLayerEdit, edit.kind == .blurRegion, let region = edit.region {
                     ViewerBlurBox(space: space, id: edit.id, region: region,
-                                  insideRange: edit.start <= LayerEditTimes.recording(vm.playhead, videoStart: vm.layers.videoStart)
-                                      && LayerEditTimes.recording(vm.playhead, videoStart: vm.layers.videoStart) < edit.end)
+                                  insideRange: edit.start <= LayerEditTimes.recording(vm.playhead, videoStart: vm.takeCompose.videoStart)
+                                      && LayerEditTimes.recording(vm.playhead, videoStart: vm.takeCompose.videoStart) < edit.end)
                 }
             }
         }

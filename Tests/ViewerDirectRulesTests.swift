@@ -100,30 +100,32 @@ final class ViewerDirectRulesTests: XCTestCase {
 
     // MARK: The camera (R68)
 
-    private func scene(shape: WebcamShape = .circle, shows: Bool = true) -> LayerScene {
-        var layout = StageLayout()
-        layout.shape = shape
-        var s = StageScene()
-        s.layout = layout
-        return LayerScene(scene: s, contentRect: CGRect(origin: .zero, size: canvas),
-                          cameraRect: CGRect(x: 1400, y: 560, width: 460, height: 460),
-                          screenSize: CGSize(width: 1920, height: 1080), cameraSize: CGSize(width: 1280, height: 720),
-                          whiteboardMode: false, marksPresent: false, canvas: canvas)
+    /// The recorded layout of a moment: the screen filling the picture and the camera in the corner (program space).
+    private func layout(shape: String = "circle", camera: Bool = true, screen: Bool = true) -> ProgramLayoutSnapshot {
+        var boxes: [ProgramLayoutSnapshot.Box] = []
+        if screen {
+            boxes.append(.init(role: "share", sources: ["ownerScreen"], rect: LayerRect(x: 0, y: 0, width: 1920, height: 1080),
+                               radius: 0, border: false, fit: "fit", nameChip: false))
+        }
+        if camera {
+            boxes.append(.init(role: "mainCamera", sources: ["camera1"], rect: LayerRect(x: 1400, y: 560, width: 460, height: 460),
+                               radius: 0, border: false, fit: "fill", nameChip: false))
+        }
+        return ProgramLayoutSnapshot(shot: "Record", cameraShape: shape, chatOn: false, reactionsOn: false, boxes: boxes)
     }
 
     // Spec: editor-redesign R68
-    func testTheViewerKnowsTheCameraFromTheResolvedScene() {
-        let info = CameraViewerInfo.make(scene: scene(), screenSize: CGSize(width: 1920, height: 1080), canvas: canvas)
+    func testTheViewerKnowsTheCameraFromTheResolvedLayout() {
+        let info = CameraViewerInfo.make(layout: layout())
         XCTAssertNotNil(info)
         XCTAssertTrue(info!.movable)
         XCTAssertEqual(info!.aspect, 1, accuracy: 1e-9)
         XCTAssertFalse(info!.cutout)
         XCTAssertEqual(info!.bounds, whole)
-        var hidden = scene()
-        hidden.showsCamera = false
-        XCTAssertNil(CameraViewerInfo.make(scene: hidden, screenSize: CGSize(width: 1920, height: 1080), canvas: canvas))
-        let presenter = CameraViewerInfo.make(scene: scene(shape: .presenterLarge), screenSize: CGSize(width: 1920, height: 1080), canvas: canvas)
-        XCTAssertEqual(presenter?.movable, false, "Presenter has a fixed picture")
+        XCTAssertEqual(info!.rect.x, 1400.0 / 1920, accuracy: 1e-9)
+        XCTAssertNil(CameraViewerInfo.make(layout: layout(camera: false)), "a hidden camera has no box")
+        XCTAssertTrue(CameraViewerInfo.make(layout: layout(shape: "cutout"))!.cutout)
+        XCTAssertEqual(CameraViewerInfo.make(layout: layout(screen: false))?.movable, false, "nothing to stay inside: not moved by hand")
     }
 
     private let bounds = CGRect(x: 0, y: 0, width: 800, height: 450)
@@ -273,7 +275,7 @@ final class ViewerDirectRulesTests: XCTestCase {
         XCTAssertEqual(CameraWords.dragLabel(position: "Top right", widthFraction: 0.24, canvas: canvas), "Top right \u{00B7} 461 px")
         XCTAssertEqual(CameraWords.blurValue(NormRect(x: 0.1, y: 0.2, width: 0.5, height: 0.25)),
                        "50 percent wide, 25 percent high, 10 percent from the left, 20 percent from the top")
-        let info = CameraViewerInfo.make(scene: scene(), screenSize: CGSize(width: 1920, height: 1080), canvas: canvas)!
+        let info = CameraViewerInfo.make(layout: layout())!
         XCTAssertTrue(CameraWords.cameraValue(info).hasSuffix("pixels wide"))
     }
 
@@ -312,13 +314,11 @@ final class ViewerDirectRulesTests: XCTestCase {
         XCTAssertEqual(changes.map(\.time), [10, 30, 60])
         XCTAssertEqual(changes.map(\.end), [30, 60, takeEnd])
         // The engine then shows the box of the change in force at each time.
-        let o = set.overrides(canvas: canvas)
         let at = { (t: Double) in set.active(at: t).first { $0.kind == .cameraPlacement }?.rect(at: t) }
         XCTAssertNil(at(5), "before the first diamond the camera is where it was recorded")
         XCTAssertEqual(at(12), c)
         XCTAssertEqual(at(45), b)
         XCTAssertEqual(at(99), a)
-        _ = o
         XCTAssertEqual(set.active(at: 45).filter { $0.kind == .cameraPlacement }.count, 1, "never two at once")
     }
 
@@ -394,10 +394,10 @@ final class ViewerDirectRulesTests: XCTestCase {
     // Spec: editor-redesign R70
     func testTheFileRoundTripsAChange() throws {
         let r = CameraChanges.placing(b, at: 10, glide: true, duration: 0.7, from: a, in: LayerEditSet(), takeEnd: takeEnd)
-        let data = try XCTUnwrap(LayerEditStore.encode(r.set))
-        let back = LayerEditStore.decode(data)
-        XCTAssertNil(back.note)
-        XCTAssertEqual(CameraChanges.changes(in: back.set), CameraChanges.changes(in: r.set))
+        var arrangement = TakeArrangement()
+        arrangement.edits = r.set
+        let back = try XCTUnwrap(TakeArrangementStore.decode(try JSONEncoder().encode(arrangement)))
+        XCTAssertEqual(CameraChanges.changes(in: back.edits), CameraChanges.changes(in: r.set))
     }
 
     // Spec: editor-redesign R72
@@ -423,7 +423,7 @@ final class ViewerDirectRulesTests: XCTestCase {
         let r = CameraChanges.placing(b, at: 14, glide: false, from: a, in: LayerEditSet(), takeEnd: takeEnd)
         var set = r.set
         set.add(.hideCamera(start: 1, end: 3))
-        let blocks = LayerBlocks.blocks(from: set, videoStart: 0, index: nil, duration: 100, cuts: [], trimStart: 0, trimEnd: 100)
+        let blocks = LayerBlocks.blocks(from: set, videoStart: 0, cuts: [], trimStart: 0, trimEnd: 100)
         XCTAssertEqual(blocks.map(\.label), ["Hidden"])
     }
 
@@ -431,7 +431,7 @@ final class ViewerDirectRulesTests: XCTestCase {
 
     // Spec: editor-redesign R72
     func testPlaceTilesPutTheCameraOnTheLayoutsSpots() throws {
-        let info = try XCTUnwrap(CameraViewerInfo.make(scene: scene(), screenSize: CGSize(width: 1920, height: 1080), canvas: canvas))
+        let info = try XCTUnwrap(CameraViewerInfo.make(layout: layout()))
         let tl = try XCTUnwrap(CameraPlace.rect(spot: "Top left", for: info))
         let br = try XCTUnwrap(CameraPlace.rect(spot: "Bottom right", for: info))
         XCTAssertEqual(tl.width, info.rect.width, accuracy: 1e-9, "the size stays")
@@ -443,7 +443,7 @@ final class ViewerDirectRulesTests: XCTestCase {
 
     // Spec: editor-redesign R72
     func testTheSizeSliderResizesAboutTheCentreInsideTheScreen() throws {
-        let info = try XCTUnwrap(CameraViewerInfo.make(scene: scene(), screenSize: CGSize(width: 1920, height: 1080), canvas: canvas))
+        let info = try XCTUnwrap(CameraViewerInfo.make(layout: layout()))
         let bigger = CameraPlace.resized(info, widthFraction: 0.3)
         XCTAssertEqual(bigger.width, 0.3, accuracy: 1e-9)
         XCTAssertEqual(bigger.width * 1920, bigger.height * 1080, accuracy: 1e-6, "a circle stays square in pixels")

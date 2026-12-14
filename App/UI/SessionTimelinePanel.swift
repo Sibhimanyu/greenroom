@@ -59,7 +59,6 @@ struct SessionTimelinePanel: View {
         SessionTimelineRules.currentIndex(shown, at: playhead).map { shown[$0].id }
     }
     private var clockWidth: CGFloat { (entries.last?.time ?? 0) >= 3600 ? 56 : 40 }
-    private var hasClips: Bool { entries.contains { $0.kind == .clip } }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -84,7 +83,7 @@ struct SessionTimelinePanel: View {
                 }
             }
             if let undo { undoRow(undo) }
-            if hasClips { exportRow }
+            if SessionTimelineRules.showsExportAll(filter: shownFilter, entries: entries) { exportRow }
             Divider().padding(.top, 4)
             SessionNoteComposer(enabled: canAddNotes,
                                 placeholder: canAddNotes ? "Add a note here" : disabledReason,
@@ -96,29 +95,31 @@ struct SessionTimelinePanel: View {
     // MARK: Pieces
 
     private var chipRow: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(chips, id: \.self) { chip in
-                    let on = chip == shownFilter
-                    Button {
-                        filter.wrappedValue = chip
-                        SessionTimelineMemory.filter = chip
-                    } label: {
-                        Text(chip.rawValue)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(on ? Color.white : Color.primary)
-                            .padding(.horizontal, 10).padding(.vertical, 5)
-                            .background(Capsule().fill(on ? AnyShapeStyle(Brand.labelFill)
-                                                          : AnyShapeStyle(Color.primary.opacity(0.10))))
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(chip.rawValue)
-                    .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+        // Wraps onto a second line at the side card's width; never scrolls sideways (R63.2).
+        ChipWrap(spacing: 6, lineSpacing: 6) {
+            ForEach(chips, id: \.self) { chip in
+                let on = chip == shownFilter
+                Button {
+                    let next = SessionTimelineRules.tapped(chip, current: shownFilter)
+                    filter.wrappedValue = next
+                    SessionTimelineMemory.filter = next
+                } label: {
+                    Text(chip.rawValue)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(on ? Color.white : Color.primary)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Capsule().fill(on ? AnyShapeStyle(Brand.labelFill)
+                                                      : AnyShapeStyle(Color.primary.opacity(0.10))))
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel(chip.rawValue)
+                .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
+                .help(on ? "Tap again to show everything" : "Show only \(chip.rawValue.lowercased())")
             }
-            .padding(.bottom, 8)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 8)
     }
 
     private var empty: some View {
@@ -235,8 +236,9 @@ struct SessionTimelinePanel: View {
             } else {
                 (Text(entry.title).font(.callout.weight(.semibold))
                     + Text(entry.detail.isEmpty ? "" : "  " + entry.detail).font(.callout).foregroundColor(.secondary))
-                    .lineLimit(1)
+                    .lineLimit(entry.kind == .chat || isNote ? 3 : 1)
                     .truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
             trailing(entry)
@@ -305,6 +307,37 @@ struct SessionTimelinePanel: View {
         case .clip: return "Play from the start of this clip"
         case .note: return "Play from this note. Double-click to edit."
         default: return "Go to \(SessionDetailRules.clock(entry.time))"
+        }
+    }
+}
+
+/// Chips left to right, onto the next line when the width runs out.
+private struct ChipWrap: Layout {
+    var spacing: CGFloat
+    var lineSpacing: CGFloat
+
+    private func place(_ subviews: Subviews, in width: CGFloat) -> (frames: [CGRect], size: CGSize) {
+        var frames: [CGRect] = []
+        var x: CGFloat = 0, y: CGFloat = 0, lineHeight: CGFloat = 0, widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width { x = 0; y += lineHeight + lineSpacing; lineHeight = 0 }
+            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+            x += size.width + spacing
+            lineHeight = max(lineHeight, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return (frames, CGSize(width: widest, height: y + lineHeight))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        place(subviews, in: proposal.width ?? .infinity).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let laid = place(subviews, in: bounds.width)
+        for (view, frame) in zip(subviews, laid.frames) {
+            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: .unspecified)
         }
     }
 }

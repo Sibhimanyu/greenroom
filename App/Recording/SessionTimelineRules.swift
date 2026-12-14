@@ -129,16 +129,27 @@ enum SessionTimelineRules {
         }
     }
 
-    /// All, then each chip with something behind it. None when the take has
+    /// Each chip with something behind it (R63.2). There is no All chip: tapping the
+    /// chosen chip again unselects it, which shows everything. None when the take has
     /// nothing, or only one sort of thing (a chip to pick it would do nothing).
     static func chips(for entries: [TimelineEntry]) -> [Filter] {
         let some = Filter.allCases.filter { f in f != .all && entries.contains { f.matches($0.kind) } }
-        return some.count < 2 ? [] : [.all] + some
+        return some.count < 2 ? [] : some
     }
 
     /// The chosen chip if it is still shown, else All.
     static func resolved(_ chosen: Filter, in chips: [Filter]) -> Filter {
         chips.contains(chosen) ? chosen : .all
+    }
+
+    /// A tap on a chip: it becomes the filter, or, if it already is, the filter goes back to All.
+    static func tapped(_ chip: Filter, current: Filter) -> Filter {
+        chip == current ? .all : chip
+    }
+
+    /// "Export all clips" belongs to a list that shows clips, when the take has clips.
+    static func showsExportAll(filter: Filter, entries: [TimelineEntry]) -> Bool {
+        (filter == .all || filter == .clips) && entries.contains { $0.kind == .clip }
     }
 
     static func filtered(_ entries: [TimelineEntry], by filter: Filter) -> [TimelineEntry] {

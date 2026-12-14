@@ -88,7 +88,7 @@ final class SessionTimelineRulesTests: XCTestCase {
     func testChipsShowOnlyWhatHasEntries() {
         let list = R.merge(notes: [TimelineNoteInput(id: "n", atMs: 1, text: "x")], chat: [chat("a", ms: 2)],
                            layerEvents: [event(3, "pausedHere", ["paused": .bool(true)])])
-        XCTAssertEqual(R.chips(for: list), [.all, .notes, .chat, .moments])
+        XCTAssertEqual(R.chips(for: list), [.notes, .chat, .moments])
     }
 
     // Spec: studio-recording R63.2
@@ -105,6 +105,24 @@ final class SessionTimelineRulesTests: XCTestCase {
         XCTAssertEqual(R.filtered(list, by: .all).count, 3)
         XCTAssertEqual(R.resolved(.moments, in: R.chips(for: list)), .all)
         XCTAssertEqual(R.resolved(.chat, in: R.chips(for: list)), .chat)
+    }
+
+    // Spec: studio-recording R63.2
+    func testTappingTheChosenChipAgainShowsEverything() {
+        XCTAssertEqual(R.tapped(.chat, current: .all), .chat)
+        XCTAssertEqual(R.tapped(.notes, current: .chat), .notes)
+        XCTAssertEqual(R.tapped(.chat, current: .chat), .all)
+    }
+
+    // Spec: studio-recording R63.2
+    func testExportAllClipsOnlyWhereClipsAreListed() {
+        let withClips = R.merge(clips: [TimelineClipInput(id: "c", at: 1, label: "Clip")],
+                                notes: [TimelineNoteInput(id: "n", atMs: 1000, text: "x")], chat: [chat("a", ms: 2000)])
+        XCTAssertTrue(R.showsExportAll(filter: .all, entries: withClips))
+        XCTAssertTrue(R.showsExportAll(filter: .clips, entries: withClips))
+        for f in [R.Filter.chat, .notes, .reactions, .moments] { XCTAssertFalse(R.showsExportAll(filter: f, entries: withClips)) }
+        let none = R.merge(notes: [TimelineNoteInput(id: "n", atMs: 1000, text: "x")], chat: [chat("a", ms: 2000)])
+        XCTAssertFalse(R.showsExportAll(filter: .all, entries: none))
     }
 
     // MARK: R63.3 reactions log

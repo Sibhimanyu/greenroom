@@ -90,8 +90,9 @@ struct BarPresentButton: View {
 
     var body: some View {
         let help = overlay.map { "\(Self.help). \($0.text)" } ?? Self.help
+        // R91: no chat-bubble badge on the Share glyph: next to the Chat button it read as a chat icon on the share
+        // symbol. That chat is on the recording is said in the help and in the menu's Recording line.
         BarIconButton(symbol: VisibilitySymbol.share.name, width: width,
-                      symbolBadge: overlay == nil ? nil : "bubble.left.fill",
                       help: help, spoken: "Share. What everyone sees and your look",
                       value: overlay?.text, action: {})
             .overlay { MenuPopUpOverlay(label: "Share. What everyone sees and your look", entries: entries) }

@@ -2085,3 +2085,7 @@ Owner compared the Recording panel's "Everyone" (two people in 16:9 cells on pla
 - R88.2. Greenroom's own windows join the list after the meeting views: Recording (checked when the floating panel, the side column or its own window shows; choosing it toggles it where the live surface puts it) and Projector (checked when open; opens filling the first display that is not the main one, closes when open; off with "Needs a second display" when there is none or the displays are mirrored). A layout that places a Projector takes it over on its next apply.
 - R88.3. With the Meeting window away, the bar's menu is the windows, then Meeting info and "Open this meeting in the Zoom app". Microphone and speaker, Camera, Raise hand and react, Security and Sharing are gone from it (the bar's cells hold the microphone, camera and sharing). An open title-less Shared screen window's own picker stays, with the windows.
 - R88.4. Tests: `ViewsMenuTests`. Untested on screen.
+
+### R91. The Share cell wears no chat badge (owner, 2026-12-14)
+
+- R91.1. The bar's Share glyph no longer carries a chat-bubble badge when chat or reactions are on the recording (R30.6): beside the Chat button it read as a chat icon stuck on the share symbol. The cell's help and the Share menu's "Recording: Chat and reactions on the recording" line still say it. Untested on screen.

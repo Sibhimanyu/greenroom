@@ -201,7 +201,7 @@ enum DebugTour {
                     // Camera popup grows while open. `restore` puts it back.
                     guard let c = CoordinatorController.shared else { throw TourError("no coordinator") }
                     if savedCameraSettings == nil { savedCameraSettings = c.cameraDirectorSettings }
-                    c.cameraDirectorSettings.enabled = info["on"] != "false"
+                    c.applyCameraSetup(.setAutoSwitch(info["on"] != "false"))
                 case "showHere":
                     guard let w = MainWindow.current else { throw TourError("no main window") }
                     if info["on"] != "false" && info["mode"] != "off" {
@@ -507,7 +507,7 @@ enum DebugTour {
         if let k = savedShareKind { c.shareTarget.kind = k; savedShareKind = nil }
         NotificationCenter.default.post(name: .debugTourPopup, object: nil, userInfo: ["name": "none"])
         if let b = savedBehavior { MainWindow.current?.collectionBehavior = b; savedBehavior = nil }
-        if let cs = savedCameraSettings { c.cameraDirectorSettings = cs; savedCameraSettings = nil }
+        if let cs = savedCameraSettings { c.applyCameraSetup(.setAutoSwitch(cs.enabled)); c.cameraDirectorSettings = cs; savedCameraSettings = nil }
         try? await Task.sleep(nanoseconds: 300_000_000)
     }
     private static var savedBehavior: NSWindow.CollectionBehavior?

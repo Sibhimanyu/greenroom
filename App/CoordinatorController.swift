@@ -333,21 +333,36 @@ final class CoordinatorController: ObservableObject {
     /// running at the same time as a session - see aimCamera.
     let cameraProbe = CameraProbe()
 
-    @Published var cameraDirectorSettings: CameraDirectorSettings = CameraDirectorSettings.load() {
+    /// R74: the ONE saved value of which cameras are in use (the switch list and auto-switch with the director's tuning,
+    /// the second camera, the arrangement of two cameras). Written only by `applyCameraSetup`
+    /// (CoordinatorController+Camera2.swift); persisted here under the three keys it always had.
+    @Published var cameraSetup: CameraSetup = CameraSetup.load(
+        from: .standard, oldMeetingCameraID: SavedSettings.meetingCameraDesignID.load(from: .standard)) {
         didSet {
-            guard cameraDirectorSettings != oldValue else { return }
-            cameraDirectorSettings.save(defaults)
+            guard cameraSetup != oldValue else { return }
+            cameraSetup.save(to: defaults, since: oldValue)
             cameraSetupChanged()   // R34.1: a camera that joined the switch list can no longer be Camera 2
+            guard cameraSetup.director != oldValue.director else { return }
             // Applied live: a teacher who turns it on mid-class should not
             // have to end the session to get it.
             if sceneInUse, stage != nil {
-                applyCameraDirectorLive(from: oldValue)
+                applyCameraDirectorLive(from: oldValue.director)
             } else if !isRunning {
                 // The idle preview follows the same settings.
-                syncIdleDirector(restart: sessionCameraUIDs(oldValue) != sessionCameraUIDs(cameraDirectorSettings))
+                syncIdleDirector(restart: sessionCameraUIDs(oldValue.director) != sessionCameraUIDs(cameraSetup.director))
             }
         }
     }
+    /// The director's settings. Reads are the setup's; a write changes the tuning only (dwell, aim, transition): the
+    /// camera list and auto-switch change through `applyCameraSetup`, so the slot rule always holds.
+    var cameraDirectorSettings: CameraDirectorSettings {
+        get { cameraSetup.director }
+        set { applyCameraSetup(.tune(newValue)) }
+    }
+    /// The saved second camera ("" is None). What counts now is `effectiveCamera2UID`.
+    var camera2UID: String { cameraSetup.second }
+    /// R49.1: how two cameras sit in the picture; nil means the picture is not Two.
+    var cameraArrangement: CameraArrangement? { cameraSetup.arrangement }
     @Published private(set) var isStopping = false
     private(set) lazy var meetingStart = MeetingStart(host: self)
 
@@ -1163,12 +1178,7 @@ final class CoordinatorController: ObservableObject {
     /// likes best, as before there was a choice.
     func sceneCameraUIDs(limit: Int? = nil) -> [String] {
         // Off means none opened. Only me opens it: the bubble mirrors it.
-        if !cameraRuns { return [] }
-        let listed = sessionCameraUIDs(cameraDirectorSettings)
-        let available = Set(LocalDeviceResolver.availableCameras().map(\.id))
-        let picked = cameraDirectorSettings.cameraUIDs.first { available.contains($0) }
-        let uids = !listed.isEmpty ? listed
-            : picked.map { [$0] } ?? LocalDeviceResolver.physicalCameraUID().map { [$0] } ?? []
+        let uids = cameraSetup.stageCameras(cameraDevices(), cameraRuns: cameraRuns)
         return limit.map { Array(uids.prefix($0)) } ?? uids
     }
 
@@ -1489,14 +1499,6 @@ final class CoordinatorController: ObservableObject {
             direct(.scenesSwitched(studioOn))
         }
     }
-    /// R34.1: the second camera (a Mac camera other than the main and switch cameras), recording only; empty is None.
-    /// Read through `effectiveCamera2UID`; the camera itself is `secondCamera` (R66).
-    @Published var camera2UID: String = SavedSettings.camera2UID.load(from: .standard) {
-        didSet {
-            guard oldValue != camera2UID else { return }
-            cameraSetupChanged()
-        }
-    }
     /// R66: the one owner of the second camera: consumers (the meeting channel, the program, Home's preview) `want` and
     /// `letGo`; it opens, routes and closes (CoordinatorController+Camera2.swift).
     lazy var secondCamera: SecondCamera = {
@@ -1505,14 +1507,6 @@ final class CoordinatorController: ObservableObject {
         camera.onChange = { [weak self] in self?.secondCameraOpenChanged() }
         return camera
     }()
-    /// R49.1: how two cameras sit in the camera picture; nil means the picture is not Two (One camera, or Auto-switch).
-    @Published var cameraArrangement: CameraArrangement? = nil {
-        didSet {
-            guard oldValue != cameraArrangement else { return }
-            SavedSettings.cameraArrangement.save(cameraArrangement?.rawValue ?? "", to: defaults)
-            cameraSetupChanged()
-        }
-    }
     /// R59.1: the cameras whose picture follows you as you move (ids). Applied by `syncFollowMe` (CoordinatorController+FollowMe.swift).
     @Published var followMeCameras: Set<String> = [] {
         didSet {
@@ -1606,12 +1600,14 @@ final class CoordinatorController: ObservableObject {
         MeetingSetupStore.dropOldBubbleKeys(from: defaults)   // R54: the camera bubble's saved shape and spot are gone
         let initialSetup = MeetingSetup(saved: launchSetup)
         meetingSetup = initialSetup
-        // R49.1: the old meeting camera (a scene id) becomes the arrangement; the old key is cleared once migrated.
-        let migrated = CameraPictureRules.migratedArrangement(saved: SavedSettings.cameraArrangement.load(from: defaults),
-                                                              oldMeetingCameraID: SavedSettings.meetingCameraDesignID.load(from: defaults))
-        cameraArrangement = CameraPictureRules.arrangement(saved: migrated)
         followMeCameras = FollowMeRules.decode(SavedSettings.followMeCameras.load(from: defaults))
-        if SavedSettings.meetingCameraDesignID.load(from: defaults) != "" { SavedSettings.meetingCameraDesignID.save("", to: defaults) }
+        // R49.1: the old meeting camera (a scene id) becomes the arrangement when the setup loads; save that, then clear the old key.
+        let launchCameraSetup = CameraSetup.load(from: defaults, oldMeetingCameraID: SavedSettings.meetingCameraDesignID.load(from: defaults))
+        cameraSetup = launchCameraSetup
+        if SavedSettings.meetingCameraDesignID.load(from: defaults) != "" {
+            launchCameraSetup.save(to: defaults)
+            SavedSettings.meetingCameraDesignID.save("", to: defaults)
+        }
         shotLibrary = SceneLibraryStore.load(from: defaults)
         let savedChatOn = OverlaySettings.migratedChatOn(savedStyle: SavedSettings.overlayChatStyle.load(from: defaults))
         overlaySettings = OverlaySettings(chatOn: savedChatOn,

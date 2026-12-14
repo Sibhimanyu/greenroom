@@ -28,25 +28,4 @@ enum Camera2Rules {
         guard let uid, uid.hasPrefix(wifiPhoneUID + ".") else { return nil }
         return String(uid.dropFirst(wifiPhoneUID.count + 1))
     }
-
-    /// R34.1: one capture session per device, so Camera 2 can be neither the main camera nor any camera in the
-    /// camera-switch list (the list counts only while switching is on). Order of `available` is kept.
-    static func choiceIDs(available: [String], main: String?, switchList: [String], switchEnabled: Bool) -> [String] {
-        var taken = Set(switchEnabled ? switchList : [])
-        if let main { taken.insert(main) }
-        var seen = Set<String>()
-        return available.filter { !taken.contains($0) && seen.insert($0).inserted }
-    }
-
-    /// R34.1: the saved choice as it counts right now. Nothing saved, a camera that is not plugged in, or one that
-    /// has since become the main camera or a switch camera, is None.
-    static func effectiveUID(saved: String, available: [String], main: String?, switchList: [String],
-                             switchEnabled: Bool, wifiConnected: Bool = true) -> String? {
-        guard !saved.isEmpty else { return nil }
-        // R39.1: a phone counts only while it is connected; the choice is kept, so it counts again when it comes back.
-        // R42.4: and never while it is the main camera (one phone cannot fill both slots).
-        if isWifiPhone(saved) { return wifiConnected && main != saved ? saved : nil }
-        let ok = choiceIDs(available: available, main: main, switchList: switchList, switchEnabled: switchEnabled)
-        return ok.contains(saved) ? saved : nil
-    }
 }

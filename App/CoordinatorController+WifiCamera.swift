@@ -255,16 +255,14 @@ extension CoordinatorController {
     /// R42.2: the connected device is the main camera right now.
     var phoneIsMainCamera: Bool {
         guard let live = wifiCamera.liveUID else { return false }
-        return mainCameraUID(available: LocalDeviceResolver.availableCameras().map(\.id)) == live
+        return mainCameraUID == live
     }
 
     /// R47.4: "Remove this phone": it is forgotten, leaves any slot (the main camera falls back per R42.4, the second
     /// camera becomes none), and its page is told and stops.
     func removeWifiDevice(uid: String) {
         let name = wifiCamera.name(ofUID: uid) ?? "The phone"
-        var settings = cameraDirectorSettings
-        if settings.cameraUIDs.contains(uid) { settings.cameraUIDs.removeAll { $0 == uid }; cameraDirectorSettings = settings }
-        if camera2UID == uid { camera2UID = "" }
+        applyCameraSetup(.wifiRemoved(uid))
         wifiCamera.remove(uid: uid)
         log("\(name) removed. It leaves the camera list and any slot it had.")
         if stage != nil { applyCameraStateLive() }
@@ -277,9 +275,7 @@ extension CoordinatorController {
     }
 
     private func remapSlots(from old: String, to new: String) {
-        var settings = cameraDirectorSettings
-        if settings.cameraUIDs.contains(old) { settings.cameraUIDs = settings.cameraUIDs.map { $0 == old ? new : $0 }; cameraDirectorSettings = settings }
-        if camera2UID == old { camera2UID = new }
+        applyCameraSetup(.wifiRenamed(from: old, to: new))
     }
 
     /// R57.1: once, at launch: one phone paired twice (same label) is merged into the entry a slot uses.
@@ -305,12 +301,9 @@ extension CoordinatorController {
         let rows = wifiCamera.state.devices
         guard !rows.isEmpty else { return }
         let devices = rows.map { WifiPairedDevice(id: $0.id, device: "", kind: $0.kind) }
-        if camera2UID == Camera2Rules.wifiPhoneUID { camera2UID = WifiDeviceRules.migratedUID(camera2UID, rows: rows, devices: devices) }
-        if cameraDirectorSettings.cameraUIDs.contains(Camera2Rules.wifiPhoneUID) {
-            var settings = cameraDirectorSettings
-            settings.cameraUIDs = settings.cameraUIDs.map { WifiDeviceRules.migratedUID($0, rows: rows, devices: devices) }
-            cameraDirectorSettings = settings
-        }
+        let legacy = Camera2Rules.wifiPhoneUID
+        let moved = WifiDeviceRules.migratedUID(legacy, rows: rows, devices: devices)
+        if moved != legacy { applyCameraSetup(.wifiRenamed(from: legacy, to: moved)) }
     }
 
     /// R42.4, R47: the live device changed, or one was added or removed. As the main camera it falls back to the next camera
@@ -330,7 +323,7 @@ extension CoordinatorController {
                                                  wasConnected: was != nil && was == savedMain, isConnected: now != nil && now == savedMain)
         if change != .none {
             let note = change == .lost
-                ? PhoneCameraRules.lostMainLine(phoneName: name, fallbackName: mainCameraUID(available: LocalDeviceResolver.availableCameras().map(\.id)).flatMap { LocalDeviceResolver.cameraName(uid: $0) })
+                ? PhoneCameraRules.lostMainLine(phoneName: name, fallbackName: mainCameraUID.flatMap { LocalDeviceResolver.cameraName(uid: $0) })
                 : PhoneCameraRules.backMainLine(phoneName: name)
             cameraSlotNotice = note
             log(note)

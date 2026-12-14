@@ -37,13 +37,6 @@ final class PhoneCameraRulesTests: XCTestCase {
         XCTAssertFalse(PhoneCameraRules.inUse(mainInUse: false, secondNeeded: false, connected: true))
     }
 
-    // Spec: studio-recording R42.2 (a phone as the main camera is resolved like any other: gone means the next one)
-    func testSavedPhoneMainFallsBackWhileAwayAndReturns() {
-        XCTAssertEqual(CameraSourceRules.effectiveCamera1(chosen: [wifi, "usb"], available: ["mac", "usb"], fallback: "mac"), "usb")
-        XCTAssertEqual(CameraSourceRules.effectiveCamera1(chosen: [wifi], available: ["mac"], fallback: "mac"), "mac")
-        XCTAssertEqual(CameraSourceRules.effectiveCamera1(chosen: [wifi], available: ["mac", wifi], fallback: "mac"), wifi)
-    }
-
     // Spec: studio-recording R42.4
     func testMainChangeSaysOnlyForTheSavedMain() {
         XCTAssertEqual(PhoneCameraRules.mainChange(phoneIsSavedMain: true, wasConnected: true, isConnected: false), .lost)
@@ -59,12 +52,6 @@ final class PhoneCameraRulesTests: XCTestCase {
         XCTAssertTrue(PhoneCameraRules.lostMainLine(phoneName: "iPhone", fallbackName: nil).contains("no other camera"))
         XCTAssertTrue(PhoneCameraRules.backMainLine(phoneName: "iPhone").contains("main camera again"))
         XCTAssertTrue(PhoneCameraRules.oneAtATimeLine.contains("One phone sends at a time"))
-    }
-
-    // Spec: studio-recording R42.4 (the phone is never both main and second)
-    func testPhoneNeverCountsAsSecondWhileMain() {
-        XCTAssertNil(Camera2Rules.effectiveUID(saved: wifi, available: ["mac"], main: wifi, switchList: [], switchEnabled: false, wifiConnected: true))
-        XCTAssertEqual(Camera2Rules.effectiveUID(saved: wifi, available: ["mac"], main: "mac", switchList: [], switchEnabled: false, wifiConnected: true), wifi)
     }
 
     // Spec: studio-recording R42.2 (the server listens for a phone in either slot)

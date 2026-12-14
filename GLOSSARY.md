@@ -239,6 +239,8 @@ neighbours. Spec: `docs/specs/zoom-setup-flow.md`. Decision: `docs/adr/0003-one-
 
 **What's shared**: what a layout gives everyone: the screen, an app, a window, the whiteboard, or nothing (just the camera). Saved per layout; a change on Home during a meeting is for this meeting.
 
+**Camera setup**: which cameras are in use: the camera-switch list and auto-switch, the second camera and how two cameras sit in the picture, as one saved value. It answers main, second and the picture now from the connected cameras, and every change (Home, Settings, a Wi-Fi phone, the settings file) goes through it, so one device never fills both slots. `CameraSetup`, studio-recording R74.
+
 **Meeting setup**: the active layout's camera state, camera piece and what's shared, each with its saved value and any for-this-meeting change. What every screen reads and every change goes through.
 
 **Saved**: a setting's value as kept across launches: in the active layout (camera state, camera piece, what's shared) or for the whole app. Before a meeting, every place that changes it, Home included, changes the saved value, and Home names the layout it changes. _Avoid_: default, global (when it lives in a layout).

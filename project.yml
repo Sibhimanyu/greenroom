@@ -272,6 +272,7 @@ targets:
       - path: App/Stage/Camera2Rules.swift
       - path: App/Stage/PhoneCameraRules.swift
       - path: App/Stage/CameraModeRules.swift
+      - path: App/Stage/CameraSetup.swift
       - path: App/Stage/CameraSourceRules.swift
       - path: App/Stage/CameraPictureRules.swift
       - path: App/Stage/SecondCameraRules.swift

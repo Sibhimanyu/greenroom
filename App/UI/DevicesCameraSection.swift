@@ -299,7 +299,7 @@ struct DevicesCameraSection: View {
             setMode: { coordinator.applyCameraChange(CameraModeRules.change(to: $0, state: state, usable: usable)); refresh() },
             pickFirst: { pictureTap($0, slot: 0, mode: mode) },
             pickSecond: { pictureTap($0, slot: 1, mode: mode) },
-            setArrangement: { coordinator.cameraArrangement = $0 },
+            setArrangement: { coordinator.applyCameraSetup(.setArrangement($0)) },
             followFirst: coordinator.isFollowingMe(camera: pair.first), followSecond: coordinator.isFollowingMe(camera: pair.second),
             setFollowFirst: { coordinator.setFollowMe($0, camera: pair.first) },
             setFollowSecond: { coordinator.setFollowMe($0, camera: pair.second) },
@@ -339,9 +339,7 @@ struct DevicesCameraSection: View {
 
     /// Ticking a camera appends it, so the order follows the order they were chosen in.
     private func toggleCut(_ uid: String) {
-        var uids = coordinator.cameraDirectorSettings.cameraUIDs
-        if uids.contains(uid) { uids.removeAll { $0 == uid } } else { uids.append(uid) }
-        coordinator.cameraDirectorSettings.cameraUIDs = uids
+        coordinator.applyCameraSetup(.toggleSwitchCamera(uid))
     }
 
     /// The live reading. During a meeting it is the director's, because the director owns the cameras then.

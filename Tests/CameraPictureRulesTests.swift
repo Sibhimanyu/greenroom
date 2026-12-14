@@ -44,7 +44,8 @@ final class CameraPictureRulesTests: XCTestCase {
         XCTAssertEqual(R.caption(mode: .two, arrangement: .corner, recordMode: false), "The meeting sees both, one in the corner.")
         XCTAssertEqual(R.caption(mode: .auto, arrangement: nil, recordMode: false), "The meeting sees the camera you\u{2019}re facing.")
         XCTAssertEqual(R.caption(mode: .one, arrangement: nil, recordMode: true), "The recording shows this camera.")
-        XCTAssertEqual(R.caption(mode: .two, arrangement: .corner, recordMode: true), "The recording shows both, one in the corner.")
+        // Spec: studio-recording R61.2
+        XCTAssertEqual(R.caption(mode: .two, arrangement: .corner, recordMode: true), "The recording shows two camera boxes. Drag them on the preview.")
     }
 
     func testArrangementGeometry() {

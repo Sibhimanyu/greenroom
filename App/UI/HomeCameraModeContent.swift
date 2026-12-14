@@ -9,17 +9,16 @@
 //
 import SwiftUI
 
-/// R58.2: what Record mode's merged Recording pop-out adds under the camera: the scene choice (only when there is a real
-/// one), the Recording panel link while a take runs, and the folder. Plain values, so the render compiles it as it is.
+/// R58.2, R61: what Record mode's merged Recording pop-out adds under the camera: the camera shape, a quiet "Reset
+/// arrangement" while the pieces are not where they start, and the folder. No scenes (R61.1). Plain values, so the render
+/// compiles it as it is.
 struct RecordingExtras {
-    var scenes: RecordTileRules.SceneSection
-    var selectedSceneID: String
-    var pickScene: (String) -> Void
-    var openPanel: () -> Void
     var showFolder: () -> Void
     /// R60.9: the shape of your camera where it sits over your screen.
     var shape: RecordingCameraShape = .rounded
     var setShape: (RecordingCameraShape) -> Void = { _ in }
+    /// R61.4: nil while the current combination is at its starting arrangement (no row); else puts it back.
+    var resetArrangement: (() -> Void)? = nil
 }
 
 struct HomeCameraModeContent: View {
@@ -95,15 +94,11 @@ struct HomeCameraModeContent: View {
     // MARK: Record mode's extras (R58.2)
 
     @ViewBuilder private func recordingSections(_ extra: RecordingExtras) -> some View {
-        switch extra.scenes {
-        case .studioOff:
-            Text(RecordTileRules.studioOffLine).font(.system(size: 11)).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        case .takeRunning:
-            Button(action: extra.openPanel) {
+        if let reset = extra.resetArrangement {
+            Button(action: reset) {
                 HStack(spacing: 10) {
-                    Image(systemName: "rectangle.3.group").font(.system(size: 13)).frame(width: 24)
-                    Text(RecordTileRules.openPanelTitle).font(.system(size: 12))
+                    Image(systemName: "arrow.counterclockwise").font(.system(size: 13)).frame(width: 24)
+                    Text(RecordTileRules.resetTitle).font(.system(size: 12))
                     Spacer(minLength: 0)
                 }
                 .foregroundStyle(Brand.link)
@@ -111,14 +106,7 @@ struct HomeCameraModeContent: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(RecordTileRules.openPanelHelp)
-        case .choices(let rows):
-            HomeTileSection(title: RecordTileRules.sceneSectionTitle) {
-                HomeTileList(rows: rows, selected: { $0.id == extra.selectedSceneID }, pick: { if rows.indices.contains($0) { extra.pickScene(rows[$0].id) } }) { row, keyed in
-                    HomeTileListRow(symbol: row.symbol, title: row.title, detail: nil, selected: row.id == extra.selectedSceneID,
-                                    keyFocused: keyed, note: row.note) { extra.pickScene(row.id) }
-                }
-            }
+            .help(RecordTileRules.resetHelp)
         }
         HomeCameraShapeSection(shape: extra.shape, set: extra.setShape)
         HomeSavedInSection(show: extra.showFolder)
@@ -191,7 +179,7 @@ struct HomeCameraModeContent: View {
         VStack(alignment: .leading, spacing: 6) {
             CameraPickerRow(label: CameraModeRules.pickerLabels.first, picker: first, pick: pickFirst)
             CameraPickerRow(label: CameraModeRules.pickerLabels.second, picker: second, pick: pickSecond)
-            if mode == .two {
+            if mode == .two, !recordMode {
                 // R49.3: how the two sit in the one picture: two small tiles.
                 HomeTileChoiceRow(
                     choices: CameraArrangement.allCases.map {

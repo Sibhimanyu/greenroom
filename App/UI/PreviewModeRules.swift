@@ -151,7 +151,7 @@ enum PreviewModeRules {
             case .stage:
                 stage = true
                 return PreviewTile(role: .stage, face: .picture, rect: rect, label: nil)
-            case .ownerCamera:
+            case .ownerCamera, .camera1, .camera2:
                 cam = true
                 return PreviewTile(role: .camera, face: .picture, rect: rect, label: nil)
             case .ownerScreen:

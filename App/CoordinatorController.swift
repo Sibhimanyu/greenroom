@@ -952,7 +952,9 @@ final class CoordinatorController: ObservableObject {
     /// to. No workspace carries any of them (layouts-builder R50). Published so views refresh; written only
     /// by `changeSetup`, `savedEditSetup` and `applySetupEvent`.
     @Published private(set) var meetingSetup = MeetingSetup(
-        saved: .init(cameraState: .everyoneAndMe, share: ShareTarget()))
+        saved: .init(cameraState: .everyoneAndMe, share: ShareTarget())) {
+        didSet { if oldValue.share != meetingSetup.share { applyRecordShot() } }   // R61.1: Share on/off adds or drops the Screen piece
+    }
 
     /// A meeting or a Record session is up (starting, live or between takes): a change from Home, the
     /// bar, the toolbar or the present menu is then for this meeting (R4.1). `SessionPhase.isSessionUp`
@@ -1673,7 +1675,17 @@ final class CoordinatorController: ObservableObject {
     var followMeOwnsCenterStage = false
     /// R49.1: what the camera picture counts as right now (what Zoom gets, what "My camera" draws), and the one line
     /// when Two fell back to One.
-    @Published var cameraPicture = CameraPictureRules.Resolved(plan: .one, fallback: nil)
+    @Published var cameraPicture = CameraPictureRules.Resolved(plan: .one, fallback: nil) {
+        didSet { if oldValue.plan != cameraPicture.plan { applyRecordShot() } }   // R61.1: Two cameras / the second camera going away
+    }
+    /// R61.4: where each Record-mode piece sits, per combination (saved; CoordinatorController+RecordArrangement.swift).
+    @Published var recordArrangement = RecordArrangement() {
+        didSet {
+            guard oldValue != recordArrangement else { return }
+            SavedSettings.recordArrangement.save(recordArrangement, to: defaults)
+            applyRecordShot()
+        }
+    }
     /// R36.1: the line after a pick changed the other slot ("... Camera 2 is now None"); shown by the pop-out, cleared on the next pick.
     @Published var cameraSlotNotice: String?
     /// R39: Camera 2 as a phone over wifi (CoordinatorController+WifiCamera.swift).
@@ -1745,6 +1757,7 @@ final class CoordinatorController: ObservableObject {
         saveEachVoice = SavedSettings.saveEachVoice.load(from: defaults)
         startingShot = SavedSettings.startingShot.load(from: defaults)
         recordingCameraShape = SavedSettings.recordingCameraShape.load(from: defaults)
+        recordArrangement = SavedSettings.recordArrangement.load(from: defaults)
         startingLookID = SavedSettings.startingLookID.load(from: defaults)
         camera2UID = SavedSettings.camera2UID.load(from: defaults)
         // R49.1: the old meeting camera (a scene id) becomes the arrangement; the old key is cleared once migrated.

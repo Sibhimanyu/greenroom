@@ -26,7 +26,14 @@ enum RecordTileRules {
     /// R41.2: Scenes switched off; the same words as the Recording panel's note, without its Settings pointer.
     static let studioOffLine = "Scenes are off. The recording follows sharing by itself."
 
-    // MARK: The scene choice (R58.2)
+    // MARK: Reset arrangement (R61.4)
+
+    static let resetTitle = "Reset arrangement"
+    static let resetHelp = "Puts the camera and screen boxes back where they start."
+    /// A quiet row, only when the current combination is not at its starting arrangement.
+    static func showsReset(edited: Bool) -> Bool { edited }
+
+    // MARK: The scene choice (R58.2; Meeting mode's words, Record mode has no scenes since R61)
 
     struct SceneRow: Equatable, Identifiable {
         var id: String

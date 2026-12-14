@@ -16,9 +16,10 @@ enum PictureFitRules {
     /// phone does not).
     static let fillTolerance: CGFloat = 1.4
 
-    /// R61.9: a screen fills its box when its shape is this close (16:10 and 3:2 screens fill a 16:9 box, cropping a little top
-    /// and bottom, centred); a stranger shape is shown whole over a blurred copy of itself. Never plain bars.
-    static let screenFillTolerance: CGFloat = 1.2
+    /// R61.9 (revised, owner 2026-12-14: "the screen in the recording is getting cut off"): a screen is never cropped. It
+    /// fills its box only when the shapes match (within 2%, rounding); otherwise, 16:10 and 3:2 included, it is shown whole
+    /// over a blurred copy of itself, so the menu bar and the Dock stay in. Never plain bars.
+    static let screenFillTolerance: CGFloat = 1.02
 
     static func screenWay(source: CGSize, box: CGSize) -> Way {
         guard source.width > 0, source.height > 0, box.width > 0, box.height > 0 else { return .fill }

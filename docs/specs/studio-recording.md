@@ -1746,7 +1746,7 @@ Owner: "When I am watching the video, at the side I have the Notes tab; instead 
 - R63.3. Reactions are logged per take (like the chat log, crash-safe JSONL then a final file) so they can be listed; takes from before have none.
 - R63.4. **Removing a comment or reaction from the video**: a row's menu "Remove from the video" marks it hidden (saved beside the take, undoable, the row stays dimmed with "Removed"). What that changes depends on R63.6.
 - R63.5. Clips play from their row (the existing clip actions move here); notes keep add / edit / delete.
-- R63.6. (Owner decision pending) whether chat and reactions are drawn into the video file during the take, or kept separate and drawn on playback and export so a removal really takes them out.
+- R63.6. (Owner, choice A.) **Chat and reactions are never drawn into the take's video file.** The recorder gets the program picture without overlays; the live preview and the Projector still show them. The take saves what is needed to draw them later: the chat log, the reactions log (R63.3) and, over time, where the overlays sat and their style (the shot's overlay regions and the overlay settings, logged on every change). The session page's player draws them on top while watching (the same `OverlayDrawing` the program uses, R62's one-renderer rule), and every export (clips, Edit mode, share) burns them in, leaving out what was removed (R63.4). The raw file in Finder has none; the session page says so once ("Chat and reactions are added when you export."). Takes from before keep theirs burned in and the Timeline says "Already in this video" on their chat rows (Remove is off).
 
 ## Phases
 

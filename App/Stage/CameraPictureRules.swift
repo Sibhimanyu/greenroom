@@ -170,6 +170,30 @@ enum CameraPictureRules {
         cameraName.map { "No picture from \($0) yet." } ?? "No picture from the camera yet."
     }
 
+    // MARK: A usable picture (R83)
+
+    /// R83.1: the biggest channel value that still counts as black (a Continuity Camera that is open but not sending gives
+    /// pure black frames, which are fresh by the clock yet show nothing).
+    static let blackLevel: UInt8 = 8
+
+    /// R83.1: every sample (a sparse grid of the frame's brightest channel) is at or under `blackLevel`. A dark room has noise
+    /// above it, so it is a picture; nothing to read counts as black.
+    static func looksBlack(samples: [UInt8]) -> Bool { samples.allSatisfy { $0 <= blackLevel } }
+
+    /// R83.1: a camera has a picture to draw only with a frame that is fresh (`staleAfter`) and not all black. Otherwise its box
+    /// shows the calm card, never black (R13.2, R57.2).
+    static func hasUsablePicture(age: TimeInterval?, looksBlack: Bool) -> Bool {
+        guard let age, !looksBlack else { return false }
+        return age <= staleAfter
+    }
+
+    /// R83.2: the second camera's card: the camera's own name (a phone's), else "Camera 2", and the one note under it.
+    static func secondCardName(_ cameraName: String?) -> String {
+        let trimmed = cameraName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? "Camera 2" : trimmed
+    }
+    static let cardNote = "Not sending a picture"
+
     /// The size of the picture Zoom gets when it is two cameras (R36.2 kept: 1280 x 720, Zoom sends 720p or less).
     static let meetingSize = CGSize(width: 1280, height: 720)
 }

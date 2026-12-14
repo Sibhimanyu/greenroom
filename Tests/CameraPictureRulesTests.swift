@@ -1,4 +1,5 @@
 import XCTest
+import CoreVideo
 
 // Spec: studio-recording R49.1, R49.4
 final class CameraPictureRulesTests: XCTestCase {
@@ -105,5 +106,73 @@ final class CameraPictureRulesTests: XCTestCase {
         XCTAssertFalse(R.previewShowsCard(firstCameraPicture: true, silentFor: 60))
         XCTAssertFalse(R.previewShowsCard(firstCameraPicture: nil, silentFor: 60), "no camera chosen is not a silent camera")
         XCTAssertEqual(R.previewCardNote(cameraName: "Sibhi\u{2019}s iPhone (Wi-Fi)"), "No picture from Sibhi\u{2019}s iPhone (Wi-Fi) yet.")
+    }
+
+    // MARK: A usable second-camera picture (R83)
+
+    // Spec: studio-recording R83.1
+    func testNoFrameIsNoPicture() {
+        XCTAssertFalse(R.hasUsablePicture(age: nil, looksBlack: false))
+    }
+
+    // Spec: studio-recording R83.1
+    func testStaleFrameIsNoPicture() {
+        XCTAssertFalse(R.hasUsablePicture(age: R.staleAfter + 0.1, looksBlack: false))
+    }
+
+    // Spec: studio-recording R83.1
+    func testFreshFrameIsAPicture() {
+        XCTAssertTrue(R.hasUsablePicture(age: 0.03, looksBlack: false))
+        XCTAssertTrue(R.hasUsablePicture(age: R.staleAfter, looksBlack: false))
+    }
+
+    // Spec: studio-recording R83.1
+    func testFreshButAllBlackFrameIsNoPicture() {
+        XCTAssertFalse(R.hasUsablePicture(age: 0.03, looksBlack: true))
+    }
+
+    // Spec: studio-recording R83.1
+    func testBlacknessFromSamples() {
+        XCTAssertTrue(R.looksBlack(samples: [UInt8](repeating: 0, count: 144)))
+        XCTAssertTrue(R.looksBlack(samples: [UInt8](repeating: R.blackLevel, count: 144)))
+        var dim = [UInt8](repeating: 2, count: 144)
+        dim[70] = R.blackLevel + 1
+        XCTAssertFalse(R.looksBlack(samples: dim), "one lit sample is a picture (a dark room is not black)")
+        XCTAssertFalse(R.looksBlack(samples: [UInt8](repeating: 90, count: 144)))
+        XCTAssertTrue(R.looksBlack(samples: []), "nothing to read is nothing to show")
+    }
+
+    // Spec: studio-recording R83.2
+    func testSecondCameraCardWords() {
+        XCTAssertEqual(R.secondCardName("Sibhi\u{2019}s iPhone Camera"), "Sibhi\u{2019}s iPhone Camera")
+        XCTAssertEqual(R.secondCardName(nil), "Camera 2")
+        XCTAssertEqual(R.secondCardName("  "), "Camera 2")
+        XCTAssertEqual(R.cardNote, "Not sending a picture")
+    }
+}
+
+// Spec: studio-recording R83.1
+final class FrameBlacknessTests: XCTestCase {
+    private func frame(fill: (inout [UInt8]) -> Void) -> CVPixelBuffer {
+        var b: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 64, 36, kCVPixelFormatType_32BGRA, nil, &b)
+        let buffer = b!
+        CVPixelBufferLockBaseAddress(buffer, [])
+        let rows = CVPixelBufferGetHeight(buffer), stride = CVPixelBufferGetBytesPerRow(buffer)
+        var bytes = [UInt8](repeating: 0, count: rows * stride)
+        fill(&bytes)
+        memcpy(CVPixelBufferGetBaseAddress(buffer)!, bytes, bytes.count)
+        CVPixelBufferUnlockBaseAddress(buffer, [])
+        return buffer
+    }
+
+    func testAllZeroFrameIsBlack() { XCTAssertTrue(FrameBlackness.isBlack(frame { _ in })) }
+
+    func testLitFrameIsNot() { XCTAssertFalse(FrameBlackness.isBlack(frame { $0 = [UInt8](repeating: 120, count: $0.count) })) }
+
+    func testNonBGRAFrameCountsAsAPicture() {
+        var b: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 16, 16, kCVPixelFormatType_OneComponent8, nil, &b)
+        XCTAssertFalse(FrameBlackness.isBlack(b!))
     }
 }

@@ -113,8 +113,8 @@ enum PictureKit {
     // MARK: Card
 
     /// The card for a box with no picture: flat Ink to the box's own edges, the name white, semibold, centred
-    /// (`PictureLook.cardFontSize`). Origin zero, `size` big; callers translate it.
-    static func card(name: String, size: CGSize) -> CIImage {
+    /// (`PictureLook.cardFontSize`), and an optional `note` line under it (R83.2). Origin zero, `size` big; callers translate it.
+    static func card(name: String, size: CGSize, note: String? = nil) -> CIImage {
         let width = max(Int(size.width), 1), height = max(Int(size.height), 1)
         let flat = backdrop(CGRect(origin: .zero, size: size))
         guard let cg = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: sRGB,
@@ -132,7 +132,20 @@ enum PictureKit {
             .paragraphStyle: paragraph,
         ])
         let inset = min(size.width, size.height) * 0.08
-        text.draw(in: NSRect(x: inset, y: (size.height - fontSize * 1.4) / 2, width: size.width - inset * 2, height: fontSize * 1.4))
+        // R83.2: an optional second line (a smaller, softer note) under the name; the pair stays centred.
+        let noteSize = fontSize * 0.62
+        let gap = note == nil ? 0 : fontSize * 0.3
+        let block = fontSize * 1.4 + (note == nil ? 0 : gap + noteSize * 1.4)
+        let top = (size.height + block) / 2
+        text.draw(in: NSRect(x: inset, y: top - fontSize * 1.4, width: size.width - inset * 2, height: fontSize * 1.4))
+        if let note {
+            let line = NSAttributedString(string: note, attributes: [
+                .font: NSFont.systemFont(ofSize: noteSize, weight: .regular),
+                .foregroundColor: NSColor.white.withAlphaComponent(0.6),
+                .paragraphStyle: paragraph,
+            ])
+            line.draw(in: NSRect(x: inset, y: top - fontSize * 1.4 - gap - noteSize * 1.4, width: size.width - inset * 2, height: noteSize * 1.4))
+        }
         guard let made = cg.makeImage() else { return flat }
         // Text over the flat Ink (the bitmap itself is transparent where nothing is drawn).
         return CIImage(cgImage: made).composited(over: flat)

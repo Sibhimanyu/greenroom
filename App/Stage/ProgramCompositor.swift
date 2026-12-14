@@ -113,6 +113,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private var onCamera: [UInt32] = []
     private var names: [UInt32: String] = [:]
     private var ownerName = "You"
+    private var camera2Name: String?
     /// R33: whose share it is (`SpeakerDwell.owner` for the owner's own), for the sharer's-camera role.
     private var sharer: UInt32?
     private var backlog = RenderBacklog()
@@ -187,6 +188,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         onCamera = config.onCamera
         names = config.names
         ownerName = config.ownerName
+        camera2Name = config.camera2Name
         sharer = config.sharer
         lock.unlock()
         cut(to: config.shot, fadeSeconds: shotFade)
@@ -217,7 +219,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
         let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
         return ShotDrawing.Inputs(sources: currentSources(now: now), people: fresh,
-                                  share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, cameraShape: cameraShape, camera2Mask: camera2Mask, now: now, names: names, ownerName: ownerName,
+                                  share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, cameraShape: cameraShape, camera2Mask: camera2Mask, now: now, names: names, ownerName: ownerName, camera2Name: camera2Name,
                                   overlay: overlayFrame(now: now))
     }
 
@@ -293,7 +295,8 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
 
     /// Under `lock`.
     private func freshCamera2(now: TimeInterval) -> CVPixelBuffer? {
-        now - camera2Seen < Self.staleAfter ? camera2 : nil
+        // R83.1: the one rule for a usable picture (black frames never get here: `SecondCamera` drops them).
+        CameraPictureRules.hasUsablePicture(age: camera2 == nil ? nil : now - camera2Seen, looksBlack: false) ? camera2 : nil
     }
 
     /// The people feed stopped: nothing it gave is held any longer.
@@ -442,7 +445,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
         let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
         let inputs = ShotDrawing.Inputs(sources: currentSources(now: now), people: fresh,
-                                        share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, cameraShape: cameraShape, camera2Mask: camera2Mask, now: now, names: names, ownerName: ownerName,
+                                        share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, cameraShape: cameraShape, camera2Mask: camera2Mask, now: now, names: names, ownerName: ownerName, camera2Name: camera2Name,
                                         overlay: overlayFrame(now: now))
         let snap = Snapshot(stageTime: stage.time, shot: shot, fade: fade, inputs: inputs, now: now, fadesOn: fadesOn,
                             settings: overlaySettings, wantsLayout: layoutObserver != nil)

@@ -76,12 +76,18 @@ final class SecondCamera {
     /// R67.6: under `lock` (read on the decoder queue).
     private var phoneWantsMask = false
     private let phoneKey: SecondCameraPhoneKey?
+    /// R83.1: says a frame is all black (a camera that is open but not sending). Such a frame is not a picture: the target
+    /// lets go of what it had and its box shows the card.
+    private let isBlack: (CVPixelBuffer) -> Bool
+    /// Under `lock`: the last frame was black (the log says so on a change only).
+    private var sendingBlack = false
 
     /// Told on the main thread when it opens or closes (the phone is told whether it is on air).
     var onChange: (() -> Void)?
 
-    init(opener: SecondCameraOpener, log: @escaping (String) -> Void) {
+    init(opener: SecondCameraOpener, isBlack: @escaping (CVPixelBuffer) -> Bool = { _ in false }, log: @escaping (String) -> Void) {
         self.opener = opener
+        self.isBlack = isBlack
         self.phoneKey = opener.makePhoneKey()
         self.log = log
     }
@@ -156,6 +162,19 @@ final class SecondCamera {
     }
 
     private func deliver(_ buffer: CVPixelBuffer, mask: CVPixelBuffer?) {
+        let black = isBlack(buffer)
+        lock.lock()
+        let changed = black != sendingBlack
+        sendingBlack = black
+        lock.unlock()
+        if changed {
+            log(black ? "The second camera is sending only black, so its box shows the camera card until a picture arrives."
+                      : "The second camera is sending a picture.")
+        }
+        if black {   // R83.1: never black on air; the boxes show the card
+            for target in targets() { target.clearSecondCamera() }
+            return
+        }
         for target in targets() { target.offerSecondCamera(buffer, mask: mask) }
     }
 
@@ -206,6 +225,7 @@ final class SecondCamera {
         }
         capture = nil
         current = nil
+        lock.lock(); sendingBlack = false; lock.unlock()
         clearPictures()
     }
 }

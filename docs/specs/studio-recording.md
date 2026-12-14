@@ -2037,3 +2037,10 @@ Before: built-in scenes went on air as named-case `Shot`s (`.myStage`, `.activeS
 - R82.2. A single click and a drag are unchanged (the double-click is a simultaneous gesture; a click never saves a move). Boxes carry the help "Double-click to change" and an accessibility action "Change…" that does the same.
 - R82.3. Not done: the pop-out does not scroll to or highlight the camera row of the box that was clicked (the list is short and its selected rows already show which cameras are on).
 - Status: built; tests `PreviewBoxTargetRulesTests` (mapping). Not tried live: the double-click itself on the Recording tab arranger (Record and Meeting) and the Meeting board, and the accessibility action.
+
+### R83. A second camera that sends no picture shows its card, never black (owner, 2026-12-14)
+
+- R83.1. A camera has a usable picture only with a frame that is fresh (`CameraPictureRules.staleAfter`) and not all black (`CameraPictureRules.hasUsablePicture`, `looksBlack`; `FrameBlackness` samples a BGRA frame's grid). Root cause of the black box: a Continuity Camera that is open but not sending hands over pure black frames, which are fresh by the clock, so the old staleness rule kept drawing them. `SecondCamera.deliver` now drops such frames and clears every target.
+- R83.2. The second camera's box then shows the Ink card named for the camera ("Sibhi's iPhone Camera", else "Camera 2") with the line "Not sending a picture" (`PictureKit.card(note:)`), in the Record preview and in the take. Meeting mode and Zoom's two-camera picture fall back to Camera 1 alone (R49.1), never black.
+- Status: built; tests `CameraPictureRulesTests`, `FrameBlacknessTests`, `SecondCameraTests`. Not tried live: a real iPhone Continuity Camera that is open but not sending.
+

@@ -40,8 +40,21 @@ struct MeetingViewSnapshot: Equatable {
     var spotlightPicked = false
     var spotlightName = ""
     /// Shared screen: whose screen, and every screen to choose from.
+    /// Someone else's share, from Zoom.
     var share: ShareChoice?
     var shareChoices: [ShareChoice] = []
+    /// R93: your own share is there to look at (`OwnShareFeed.isShowing`), and the person chose it in the picker.
+    var ownShareShown = false
+    var preferOwnShare = false
+
+    /// Zoom's share is the one drawn (its element is only kept for that).
+    var showsZoomShare: Bool { if case .other = shown { return true } else { return false } }
+
+    /// R93: the one answer to "which share is there": theirs, else yours, else none.
+    var shown: ShownShare {
+        ShownShareRules.decide(other: share.map { ShownShareRules.Other(sourceID: $0.sourceID, name: $0.name) },
+                               ownShown: ownShareShown, preferOwn: preferOwnShare)
+    }
     var hands = HandsUpContent()
     var peopleHands: [MeetingParticipantRow] = []
     var peopleEveryone: [MeetingParticipantRow] = []
@@ -91,6 +104,8 @@ final class MeetingViewContentView: NSView {
     private let message = NSTextField(wrappingLabelWithString: "")
     private let shareTile = MeetingVideoTile(frame: .zero)
     private var shareVideo: NSView?
+    /// R93: your own share, drawn from the same frames as the Meeting window's "Your screen" tile.
+    private lazy var ownShareView = OwnShareFeed.shared.makeView()
     private let failure = NSView()
     private let failureText = NSTextField(wrappingLabelWithString: "Video didn\u{2019}t start in this window")
     private lazy var failureButton = ClosureButton { [weak self] in self?.onUseMeetingWindow?() }
@@ -377,7 +392,7 @@ final class MeetingViewContentView: NSView {
             if !s.spotlightPicked { return "Choose a person in the title bar" }
             return s.spotlight == nil ? "\(s.spotlightName.isEmpty ? "They" : s.spotlightName) left" : nil
         case .selfView: return s.me == nil ? "Not in the meeting yet" : nil
-        case .sharedScreen: return s.share == nil ? "No one is sharing" : nil
+        case .sharedScreen: return ShownShareRules.emptyMessage(s.shown)
         case .people, .handsUp: return nil
         }
     }
@@ -426,18 +441,29 @@ final class MeetingViewContentView: NSView {
 
     private func renderShare(_ s: MeetingViewSnapshot, shareView: ((NSRect) -> NSView?)?) {
         guard view == .sharedScreen else { return }
-        guard let share = s.share else {
+        let name: String
+        let sourceID: UInt32
+        switch s.shown {
+        case .none:
             shareVideo?.removeFromSuperview()
             shareVideo = nil
             shareTile.isHidden = true
             return
+        case .own:
+            name = OwnShareTileRules.label
+            sourceID = ShownShareRules.ownSourceID
+        case .other(let other):
+            name = "\(other.name)\u{2019}s screen"
+            sourceID = other.sourceID
         }
         shareTile.isHidden = false
         if shareTile.frame != area { shareTile.frame = area }
-        shareTile.apply(MeetingViewPerson(id: share.sourceID, name: "\(share.name)\u{2019}s screen"),
-                        model: MeetingTileModel(name: "\(share.name)\u{2019}s screen"))
+        shareTile.apply(MeetingViewPerson(id: sourceID, name: name), model: MeetingTileModel(name: name))
         shareTile.layoutSubtreeIfNeeded()
-        if let provider = shareView, let v = provider(shareTile.videoBounds) {
+        if s.shown == .own {
+            shareTile.attach(video: ownShareView)
+            shareVideo = ownShareView
+        } else if let provider = shareView, let v = provider(shareTile.videoBounds) {
             shareTile.attach(video: v)
             shareVideo = v
         }

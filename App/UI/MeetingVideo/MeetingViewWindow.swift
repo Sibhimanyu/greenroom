@@ -238,6 +238,8 @@ enum MeetingViewWindows {
     /// The pick of Spotlight student: for the whole session.
     private(set) static var spotlightUserID: UInt32?
     private static var spotlightName = ""
+    /// R93: "Your screen" was chosen in the Shared screen picker (counts only while it is shown).
+    private static var preferOwnShare = false
     /// A layout is running: its view windows show their video and nothing else
     /// (MeetingSurfaceChrome). Set by the coordinator at the start of a session.
     static var layoutActive = false
@@ -622,7 +624,7 @@ enum MeetingViewWindows {
             if view.drawsVideo && view != .sharedScreen {
                 client.releaseViewVideo(of: view, keeping: Set(myPlans.map { ViewVideoKey(view: view, slot: $0.slot) }))
             }
-            if view == .sharedScreen, snapshot.share == nil { client.shareViewer.releaseElement() }
+            if view == .sharedScreen, !snapshot.showsZoomShare { client.shareViewer.releaseElement() }
             updatePicker(controller, snapshot: snapshot)
             checkForBlackWindow(controller, plans: myPlans, client: client)
         }
@@ -681,16 +683,19 @@ enum MeetingViewWindows {
             controller.setPicker(signature: "\(spotlightUserID ?? 0)|" + s.others.map { "\($0.id):\($0.name)" }.joined(separator: ","),
                                  items: items, placeholder: s.others.isEmpty ? "No one else is here" : "Choose a person")
         case .sharedScreen:
-            controller.showPicker(s.shareChoices.count > 1 && chrome.showsControls)
-            let items = s.shareChoices.map { choice in
-                (title: "\(choice.name)\u{2019}s screen", selected: choice.sourceID == s.share?.sourceID,
+            let choices = ShownShareRules.choices(others: s.shareChoices.map { .init(sourceID: $0.sourceID, name: $0.name) },
+                                                  ownShown: s.ownShareShown, shown: s.shown)
+            controller.showPicker(choices.count > 1 && chrome.showsControls)
+            let items = choices.map { choice in
+                (title: choice.title, selected: choice.selected,
                  action: { () -> Void in
-                    client?.shareViewer.pick(choice.sourceID)
+                    preferOwnShare = ShownShareRules.isOwn(choice.sourceID)
+                    if !preferOwnShare { client?.shareViewer.pick(choice.sourceID) }
                     tick()
                  })
             }
-            pickerOffers[.sharedScreen] = ("Whose screen to watch", s.shareChoices.count > 1 ? items : [])
-            controller.setPicker(signature: s.shareChoices.map { "\($0.sourceID):\($0.name)" }.joined(separator: ",") + "|\(s.share?.sourceID ?? 0)",
+            pickerOffers[.sharedScreen] = ("Whose screen to watch", choices.count > 1 ? items : [])
+            controller.setPicker(signature: choices.map { "\($0.sourceID):\($0.title):\($0.selected)" }.joined(separator: ","),
                                  items: items, placeholder: "No one is sharing")
         default: break
         }
@@ -743,6 +748,8 @@ enum MeetingViewWindows {
             let viewer = client.shareViewer
             if let now = viewer.current { s.share = ShareChoice(sourceID: now.sourceID, name: now.name) }
             s.shareChoices = viewer.choices.map { ShareChoice(sourceID: $0.sourceID, name: $0.name) }
+            s.ownShareShown = OwnShareFeed.shared.isShowing
+            s.preferOwnShare = preferOwnShare
         }
         if isOpen(.handsUp) || isOpen(.people) {
             handStamps.update(raised: Set(roster.filter(\.isRaisingHand).map(\.id)), now: now)

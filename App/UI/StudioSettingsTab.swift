@@ -38,7 +38,7 @@ struct StudioSettingsTab: View {
 
     private var library: ShotLibrary { coordinator.shotLibrary }
     private var startsHere: String {
-        StudioSwitchRules.selectedID(savedID: coordinator.startingLookID, startingShot: coordinator.startingShot, library: library)
+        coordinator.startingScene
     }
 
     /// Nil outside a meeting (nothing to say); inside, how many others are there.

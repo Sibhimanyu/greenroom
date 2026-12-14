@@ -1467,14 +1467,17 @@ final class CoordinatorController: ObservableObject {
     @Published var overlaySettings = OverlaySettings() {
         didSet { if oldValue != overlaySettings { overlaySettingsChanged(from: oldValue) } }
     }
-    /// R24.1: the shot a recording starts on. Applied when the program is made; while no meeting runs, the live
-    /// program follows it at once (so Home's pick shows in the Studio panel); during one it only changes the next.
-    @Published var startingShot: StartingShot = SavedSettings.startingShot.load(from: .standard) {
+    /// R72: the scene a recording starts on, ONE saved id (it travels in the settings file; an id the library lacks reads as
+    /// Me through `startingScene`). Applied when the program is made; while no meeting runs, the live program follows it at
+    /// once (so Home's pick shows in the Studio panel); during one it only changes the next.
+    @Published var startingSceneID: String = StartingScene.load(from: .standard) {
         didSet {
-            guard oldValue != startingShot else { return }
-            sendStartingLook()
+            guard oldValue != startingSceneID else { return }
+            sendStartingScene()
         }
     }
+    /// The id every surface shows and goes on air with: `startingSceneID`, or Me when that scene is gone.
+    var startingScene: String { StartingScene.resolve(startingSceneID, library: shotLibrary) }
     /// R60.1: how your camera is drawn where it sits over something in the recording (Rounded, Circle, Cutout). Zoom's
     /// picture is never shaped. Applies live: the program draws with it, and a Cutout asks the cameras for the person mask.
     @Published var recordingCameraShape: RecordingCameraShape = SavedSettings.recordingCameraShape.load(from: .standard) {
@@ -1486,14 +1489,6 @@ final class CoordinatorController: ObservableObject {
     /// R69.1: how the screen reaches the meeting: as a Zoom share (default) or inside the video channel's picture. The
     /// meeting feed follows it (`applyMeetingFeed`) through the change pipeline, so it applies live, mid-meeting.
     @Published var shareDelivery: ShareDelivery = SavedSettings.shareDelivery.load(from: .standard)
-    /// R38.3: the look a recording starts on when it is not one of the starting shots; empty means `startingShot`.
-    /// Read through `StartingLookRules` (a deleted look falls back). Same live-follow rule as `startingShot`.
-    @Published var startingLookID: String = SavedSettings.startingLookID.load(from: .standard) {
-        didSet {
-            guard oldValue != startingLookID else { return }
-            sendStartingLook()
-        }
-    }
     /// R41.2: Settings > Studio's switch. Off: no studio; the recording is My stage for the whole take and the Studio panel
     /// has nothing to switch. Read by the director (R65).
     @Published var studioOn: Bool = SavedSettings.studioOn.load(from: .standard) {

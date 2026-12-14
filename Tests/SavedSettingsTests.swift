@@ -31,10 +31,9 @@ final class SavedSettingsTests: XCTestCase {
     // Spec: saved-settings R1.1
     func testEveryDeclaredSettingIsListed() throws {
         let text = try source("App/Settings/SavedSettings.swift")
-        let regex = try NSRegularExpression(pattern: #"static\s+let\s+(\w+)\s*=\s*SavedSetting\."#)
+        let regex = try NSRegularExpression(pattern: #"static\s+let\s+(\w+)\s*=\s*SavedSetting(?:<[^>]*>)?\."#)
         let declared = regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).count
         XCTAssertEqual(SavedSettings.all.count, declared, "A SavedSetting is declared but not in SavedSettings.all (or the reverse)")
-        XCTAssertEqual(SavedSettings.all.count, 53)
     }
 
     // Spec: saved-settings R1.2

@@ -53,6 +53,21 @@ final class SettingsFixtureTests: XCTestCase {
         for (k, v) in plist { XCTAssertTrue((d.object(forKey: k) as AnyObject).isEqual(v), "\(k) changed by loading") }
     }
 
+    // R7.1: saving what was loaded writes the same stored value (same type) back.
+    func testSavingWhatWasLoadedChangesNothing() throws {
+        let (d, plist) = try fixtureDefaults()
+        for info in SavedSettings.all where plist[info.key] != nil { info.resave(d) }
+        for (k, v) in plist {
+            let now = try XCTUnwrap(d.object(forKey: k))
+            if let was = v as? Data, let nowData = now as? Data {   // JSON: the same document, whatever the key order
+                let a = try JSONSerialization.jsonObject(with: was), b = try JSONSerialization.jsonObject(with: nowData)
+                XCTAssertTrue((a as AnyObject).isEqual(b), "\(k) is stored as a different document after a save")
+            } else {
+                XCTAssertTrue((now as AnyObject).isEqual(v), "\(k) is stored differently after a save")
+            }
+        }
+    }
+
     // R7.2: what the export writes decodes and encodes to the same file.
     func testTheCurrentSettingsFileKeepsItsShape() throws {
         let data = try Data(contentsOf: dir.appendingPathComponent("settings-file-current.json"))

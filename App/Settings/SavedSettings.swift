@@ -17,6 +17,59 @@
 //
 import Foundation
 
+
+// MARK: How a setting meets the settings file
+
+/// Where a setting's value lives in the file: a field of `SettingsTransfer` and how a value goes in and comes out.
+struct Wire<Value> {
+    let put: (Value, inout SettingsTransfer) -> Void
+    let get: (SettingsTransfer) -> Value?
+}
+
+/// What the settings file does with a setting (docs/specs/saved-settings.md D9): it TRAVELS (export writes it,
+/// import reads it), is IMPORT-ONLY (an older file may carry it), or is EXCLUDED with a written reason. A travelling
+/// or import-only setting names its `SettingsTransfer` field and the path to it, so the declaration is also the
+/// export and the import. `travelsByHand` is for the few settings whose import has real logic of its own.
+struct FileRole<Value> {
+    enum Kind {
+        case travels(field: String)
+        case importOnly(field: String)
+        case excluded(reason: String)
+    }
+    let kind: Kind
+    var note = ""
+    var wire: Wire<Value>?
+
+    /// Same type in the file as in the store (Bool, Int, String, arrays of Codable).
+    static func travels(_ field: String, _ path: WritableKeyPath<SettingsTransfer, Value?>, note: String = "") -> FileRole {
+        FileRole(kind: .travels(field: field), note: note,
+                 wire: Wire(put: { v, t in t[keyPath: path] = v }, get: { t in t[keyPath: path] }))
+    }
+    static func travelsByHand(_ field: String, note: String = "") -> FileRole {
+        FileRole(kind: .travels(field: field), note: note, wire: nil)
+    }
+    static func importOnly(_ field: String, _ path: WritableKeyPath<SettingsTransfer, Value?>) -> FileRole {
+        FileRole(kind: .importOnly(field: field), wire: Wire(put: { v, t in t[keyPath: path] = v }, get: { t in t[keyPath: path] }))
+    }
+    static func excluded(_ reason: String) -> FileRole { FileRole(kind: .excluded(reason: reason), wire: nil) }
+}
+
+extension FileRole where Value: RawRepresentable, Value.RawValue == String {
+    /// An enum kept as its raw string in the file. A string that is not a case imports as nothing.
+    static func travels(_ field: String, raw path: WritableKeyPath<SettingsTransfer, String?>, note: String = "") -> FileRole {
+        FileRole(kind: .travels(field: field), note: note,
+                 wire: Wire(put: { v, t in t[keyPath: path] = v.rawValue }, get: { t in t[keyPath: path].flatMap(Value.init(rawValue:)) }))
+    }
+}
+
+/// Who holds the setting while the app runs.
+enum SettingHome {
+    /// A `@Published` property on the coordinator, tied to the declaration by `bind` (BoundSetting.swift).
+    case coordinator
+    /// Nobody: views read UserDefaults themselves. `SettingsDefaultsBridge` does its export and import.
+    case defaults
+}
+
 struct SavedSetting<Value> {
     /// The UserDefaults key. Never changes: it is what an installed Mac already holds.
     let key: String
@@ -26,6 +79,11 @@ struct SavedSetting<Value> {
     let other: Value
     /// The default as `SettingsCatalog` states it, where it is a plain bool, int or string.
     let plainDefault: SettingDefault?
+    /// What the settings file does with it.
+    let file: FileRole<Value>
+    let home: SettingHome
+    /// The catalog's way of saying the default where it is not a plain one ("worked out at load").
+    let catalogDefault: SettingDefault?
     fileprivate let read: (UserDefaults) -> Value?
     fileprivate let write: (Value, UserDefaults) -> Void
 
@@ -43,8 +101,10 @@ struct SavedSetting<Value> {
 extension SavedSetting where Value == Bool {
     /// A default of `false` reads like `bool(forKey:)` did; a default of `true` like
     /// `(object(forKey:) as? Bool) ?? true` did. Either way, a missing key is the default.
-    static func bool(key: String, default fallback: Bool) -> SavedSetting<Bool> {
+    static func bool(key: String, default fallback: Bool, file: FileRole<Bool>, home: SettingHome = .coordinator,
+                     catalogDefault: SettingDefault? = nil) -> SavedSetting<Bool> {
         SavedSetting(key: key, defaultValue: fallback, other: !fallback, plainDefault: .bool(fallback),
+                     file: file, home: home, catalogDefault: catalogDefault,
                      read: { d in
                          if fallback { return d.object(forKey: key) as? Bool }
                          return d.object(forKey: key) == nil ? nil : d.bool(forKey: key)
@@ -54,16 +114,19 @@ extension SavedSetting where Value == Bool {
 }
 
 extension SavedSetting where Value == Int {
-    static func int(key: String, default fallback: Int) -> SavedSetting<Int> {
+    static func int(key: String, default fallback: Int, file: FileRole<Int>, catalogDefault: SettingDefault? = nil) -> SavedSetting<Int> {
         SavedSetting(key: key, defaultValue: fallback, other: fallback + 1, plainDefault: .int(fallback),
+                     file: file, home: .coordinator, catalogDefault: catalogDefault,
                      read: { d in d.object(forKey: key) as? Int },
                      write: { v, d in d.set(v, forKey: key) })
     }
 }
 
 extension SavedSetting where Value == String {
-    static func string(key: String, default fallback: String) -> SavedSetting<String> {
+    static func string(key: String, default fallback: String, file: FileRole<String>,
+                       catalogDefault: SettingDefault? = nil) -> SavedSetting<String> {
         SavedSetting(key: key, defaultValue: fallback, other: fallback + "x", plainDefault: .string(fallback),
+                     file: file, home: .coordinator, catalogDefault: catalogDefault,
                      read: { d in d.string(forKey: key) },
                      write: { v, d in d.set(v, forKey: key) })
     }
@@ -71,9 +134,10 @@ extension SavedSetting where Value == String {
 
 extension SavedSetting where Value: RawRepresentable & CaseIterable, Value.RawValue == String {
     /// Stored as the case's raw string; a string that is not a case reads as the default.
-    static func choice(key: String, default fallback: Value) -> SavedSetting<Value> {
+    static func choice(key: String, default fallback: Value, file: FileRole<Value>) -> SavedSetting<Value> {
         let other = Value.allCases.first { $0.rawValue != fallback.rawValue } ?? fallback
         return SavedSetting(key: key, defaultValue: fallback, other: other, plainDefault: .string(fallback.rawValue),
+                            file: file, home: .coordinator, catalogDefault: nil,
                             read: { d in d.string(forKey: key).flatMap(Value.init(rawValue:)) },
                             write: { v, d in d.set(v.rawValue, forKey: key) })
     }
@@ -82,8 +146,10 @@ extension SavedSetting where Value: RawRepresentable & CaseIterable, Value.RawVa
 extension SavedSetting where Value: Codable {
     /// Stored as JSON `Data`. Data that does not decode reads as the default; a value that
     /// does not encode writes nothing.
-    static func json(key: String, default fallback: Value, other: Value) -> SavedSetting<Value> {
+    static func json(key: String, default fallback: Value, other: Value, file: FileRole<Value>,
+                     catalogDefault: SettingDefault? = nil) -> SavedSetting<Value> {
         SavedSetting(key: key, defaultValue: fallback, other: other, plainDefault: nil,
+                     file: file, home: .coordinator, catalogDefault: catalogDefault,
                      read: { d in d.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) } },
                      write: { v, d in if let data = try? JSONEncoder().encode(v) { d.set(data, forKey: key) } })
     }
@@ -91,15 +157,17 @@ extension SavedSetting where Value: Codable {
 
 extension SavedSetting {
     /// A Bool that may never have been answered. Saving nil removes the key.
-    static func optionalBool(key: String) -> SavedSetting<Bool?> where Value == Bool? {
+    static func optionalBool(key: String, file: FileRole<Bool?>, catalogDefault: SettingDefault? = nil) -> SavedSetting<Bool?> where Value == Bool? {
         SavedSetting(key: key, defaultValue: nil, other: true, plainDefault: nil,
+                     file: file, home: .coordinator, catalogDefault: catalogDefault,
                      read: { d in d.object(forKey: key) == nil ? nil : .some(d.object(forKey: key) as? Bool) },
                      write: { v, d in if let v { d.set(v, forKey: key) } else { d.removeObject(forKey: key) } })
     }
 
     /// JSON that may be absent. Saving nil, or a value that does not encode, removes the key.
-    static func optionalJSON<T: Codable>(key: String, other: T) -> SavedSetting<T?> where Value == T? {
+    static func optionalJSON<T: Codable>(key: String, other: T, file: FileRole<T?>, catalogDefault: SettingDefault? = nil) -> SavedSetting<T?> where Value == T? {
         SavedSetting(key: key, defaultValue: nil, other: other, plainDefault: nil,
+                     file: file, home: .coordinator, catalogDefault: catalogDefault,
                      read: { d in d.data(forKey: key) == nil ? nil : .some(d.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }) },
                      write: { v, d in
                          if let data = v.flatMap({ try? JSONEncoder().encode($0) }) { d.set(data, forKey: key) }
@@ -108,28 +176,61 @@ extension SavedSetting {
     }
 }
 
-// MARK: Listing them for the tests
+// MARK: Listing them
 
-/// A setting without its type, so one test can walk every declaration.
+/// A setting without its type, so the catalog, the bridge and the tests can walk every declaration.
 struct SavedSettingInfo {
     let key: String
     let plainDefault: SettingDefault?
+    let home: SettingHome
+    /// What the catalog says about it, built from the declaration (D10).
+    let catalogEntry: SettingsEntry
+    /// The file field it names, if it travels or is import-only.
+    let field: String?
+    /// Has a wire: export and import need no hand-written code.
+    let hasWire: Bool
     /// Saves a value that is not the default and loads it back equal.
     let roundTrips: (UserDefaults) -> Bool
+    /// Loads what is stored and saves it back (the stored value must come out as it went in).
+    let resave: (UserDefaults) -> Void
     /// An empty store loads the default.
     let defaultsWhenEmpty: (UserDefaults) -> Bool
+    /// Exports what the store holds (the default where nothing is saved) into the file. Nil without a wire.
+    let exportStored: ((UserDefaults, inout SettingsTransfer) -> Void)?
+    /// Saves what the file carries into the store, if it carries it. Nil without a wire.
+    let importStored: ((SettingsTransfer, UserDefaults) -> Void)?
+    /// Exports a value that is not the default into a blank file. Nil without a wire.
+    let exportOther: ((inout SettingsTransfer) -> Void)?
+    /// A file carrying that value imports to it. Nil without a wire.
+    let importsOther: ((SettingsTransfer) -> Bool)?
 }
 
 extension SavedSetting where Value: Equatable {
     var info: SavedSettingInfo {
         let setting = self
+        let disposition: SettingsEntry.Disposition
+        let field: String?
+        switch file.kind {
+        case .travels(let f): disposition = .travels(transferKey: f); field = f
+        case .importOnly(let f): disposition = .importOnly(transferKey: f); field = f
+        case .excluded(let r): disposition = .excluded(reason: r); field = nil
+        }
+        let wire = file.wire
         return SavedSettingInfo(
-            key: key, plainDefault: plainDefault,
+            key: key, plainDefault: plainDefault, home: home,
+            catalogEntry: SettingsEntry(key: key, defaultValue: catalogDefault ?? plainDefault ?? .unset,
+                                        disposition: disposition, note: file.note),
+            field: field, hasWire: wire != nil,
             roundTrips: { d in
                 setting.save(setting.other, to: d)
                 return setting.load(from: d) == setting.other
             },
-            defaultsWhenEmpty: { d in setting.load(from: d) == setting.defaultValue })
+            resave: { d in setting.save(setting.load(from: d), to: d) },
+            defaultsWhenEmpty: { d in setting.load(from: d) == setting.defaultValue },
+            exportStored: wire.map { w in { d, t in w.put(setting.load(from: d), &t) } },
+            importStored: wire.map { w in { t, d in if let v = w.get(t) { setting.save(v, to: d) } } },
+            exportOther: wire.map { w in { t in w.put(setting.other, &t) } },
+            importsOther: wire.map { w in { t in w.get(t) == setting.other } })
     }
 }
 
@@ -138,98 +239,98 @@ extension SavedSetting where Value: Equatable {
 enum SavedSettings {
 
     // Meeting and Zoom
-    static let meetingMode = SavedSetting.choice(key: "meetingMode", default: MeetingMode.create)
-    static let meetingPresets = SavedSetting.json(
+    static let meetingMode = SavedSetting<MeetingMode>.choice(key: "meetingMode", default: MeetingMode.create, file: .travels("meetingMode", raw: \.meetingMode))
+    static let meetingPresets = SavedSetting<[MeetingPreset]>.json(
         key: "meetingPresets", default: [MeetingPreset](),
-        other: [MeetingPreset(id: UUID(), name: "A", number: "1", password: "")])
-    static let sdkClientID = SavedSetting.string(key: "zoomSDKClientID", default: "")
-    static let s2sAccountID = SavedSetting.string(key: "zoomS2SAccountID", default: "")
-    static let s2sClientID = SavedSetting.string(key: "zoomS2SClientID", default: "")
-    static let userDisplayName = SavedSetting.string(key: "userDisplayName", default: NSFullUserName())
-    static let className = SavedSetting.string(key: "className", default: "")
-    static let micDeviceUID = SavedSetting.string(key: "micDeviceUID", default: "")
-    static let screenCaptureDisplayUUID = SavedSetting.string(key: "screenCaptureDisplayUUID", default: "")
+        other: [MeetingPreset(id: UUID(), name: "A", number: "1", password: "")], file: .travels("meetingPresets", \.meetingPresets))
+    static let sdkClientID = SavedSetting<String>.string(key: "zoomSDKClientID", default: "", file: .travels("sdkClientID", \.sdkClientID))
+    static let s2sAccountID = SavedSetting<String>.string(key: "zoomS2SAccountID", default: "", file: .travels("s2sAccountID", \.s2sAccountID))
+    static let s2sClientID = SavedSetting<String>.string(key: "zoomS2SClientID", default: "", file: .travels("s2sClientID", \.s2sClientID))
+    static let userDisplayName = SavedSetting<String>.string(key: "userDisplayName", default: NSFullUserName(), file: .travels("userDisplayName", \.userDisplayName), catalogDefault: .derived("NSFullUserName()"))
+    static let className = SavedSetting<String>.string(key: "className", default: "", file: .travels("className", \.className))
+    static let micDeviceUID = SavedSetting<String>.string(key: "micDeviceUID", default: "", file: .travels("micDeviceUID", \.micDeviceUID, note: "Applied only if that microphone is connected to the importing Mac."))
+    static let screenCaptureDisplayUUID = SavedSetting<String>.string(key: "screenCaptureDisplayUUID", default: "", file: .travels("screenCaptureDisplayUUID", \.screenCaptureDisplayUUID))
     /// R34.1: the second camera (recording only); empty is None.
-    static let camera2UID = SavedSetting.string(key: "camera2UID", default: "")
+    static let camera2UID = SavedSetting<String>.string(key: "camera2UID", default: "", file: .excluded("A camera on this Mac; its id means nothing on another Mac."))
     /// R36.2: the meeting camera: empty is Camera 1 alone; otherwise the id of a camera-only shot design.
     /// R38.3: the look a recording starts on when it is not one of the starting shots ("" = the starting shot).
-    static let startingLookID = SavedSetting.string(key: "startingLookID", default: "")
+    static let startingLookID = SavedSetting<String>.string(key: "startingLookID", default: "", file: .excluded("It names a look that may not exist on another Mac; the looks travel, the choice stays here."))
     /// R49.1: only read to migrate (the meeting camera was a scene id); replaced by `cameraArrangement`.
-    static let meetingCameraDesignID = SavedSetting.string(key: "meetingCameraDesignID", default: "")
+    static let meetingCameraDesignID = SavedSetting<String>.string(key: "meetingCameraDesignID", default: "", file: .excluded("Only read to migrate the old meeting camera; the arrangement replaced it."))
     /// R49.1: how two cameras sit in the camera picture ("sideBySide", "corner"); empty is not Two.
-    static let cameraArrangement = SavedSetting.string(key: "cameraArrangement", default: "")
+    static let cameraArrangement = SavedSetting<String>.string(key: "cameraArrangement", default: "", file: .excluded("Two cameras need a second camera on this Mac; the choice stays here."))
     /// R59.1: the cameras (ids, one per line) whose picture follows you as you move.
-    static let followMeCameras = SavedSetting.string(key: "followMeCameras", default: "")
-    static let copyInviteOnStart = SavedSetting.bool(key: "copyInviteOnStart", default: true)
-    static let meetingViewsEnabled = SavedSetting.bool(key: "meetingViews.enabled", default: true)
+    static let followMeCameras = SavedSetting<String>.string(key: "followMeCameras", default: "", file: .excluded("Camera ids on this Mac; an id means nothing on another Mac."))
+    static let copyInviteOnStart = SavedSetting<Bool>.bool(key: "copyInviteOnStart", default: true, file: .travels("copyInviteOnStart", \.copyInviteOnStart), home: .defaults)
+    static let meetingViewsEnabled = SavedSetting<Bool>.bool(key: "meetingViews.enabled", default: true, file: .travels("meetingViewsEnabled", \.meetingViewsEnabled), home: .defaults)
 
     // Meeting window and camera (the old keys; each layout carries its own camera state now)
-    static let cameraShownOnMyScreen = SavedSetting.bool(key: "cameraShownOnMyScreen", default: true)
-    static let hideSelfView = SavedSetting.bool(key: "hideSelfView", default: false)
-    static let speakerTileShortcutEnabled = SavedSetting.bool(key: "speakerTileShortcutEnabled", default: true)
+    static let cameraShownOnMyScreen = SavedSetting<Bool>.bool(key: "cameraShownOnMyScreen", default: true, file: .importOnly("cameraShownOnMyScreen", \.cameraShownOnMyScreen))
+    static let hideSelfView = SavedSetting<Bool>.bool(key: "hideSelfView", default: false, file: .travels("hideSelfView", \.hideSelfView))
+    static let speakerTileShortcutEnabled = SavedSetting<Bool>.bool(key: "speakerTileShortcutEnabled", default: true, file: .importOnly("speakerTileShortcutEnabled", \.speakerTileShortcutEnabled))
 
     // Recording
-    static let autoRecordOnStart = SavedSetting.bool(key: "autoRecordOnStart", default: false)
-    static let recordingCountdownSeconds = SavedSetting.int(key: "recordingCountdownSeconds", default: 3)
-    static let recordSystemAudio = SavedSetting.bool(key: "recordSystemAudio", default: false)
-    static let includeMeetingAudio = SavedSetting.bool(key: "includeMeetingAudio", default: true)
+    static let autoRecordOnStart = SavedSetting<Bool>.bool(key: "autoRecordOnStart", default: false, file: .travels("autoRecordOnStart", \.autoRecordOnStart))
+    static let recordingCountdownSeconds = SavedSetting<Int>.int(key: "recordingCountdownSeconds", default: 3, file: .travels("recordingCountdownSeconds", \.recordingCountdownSeconds))
+    static let recordSystemAudio = SavedSetting<Bool>.bool(key: "recordSystemAudio", default: false, file: .travels("recordSystemAudio", \.recordSystemAudio))
+    static let includeMeetingAudio = SavedSetting<Bool>.bool(key: "includeMeetingAudio", default: true, file: .travels("includeMeetingAudio", \.includeMeetingAudio))
     /// One audio file per person beside the recording; needs `includeMeetingAudio`
     /// (docs/specs/recording-voices-and-chat.md R1.1).
-    static let saveEachVoice = SavedSetting.bool(key: "saveEachVoice", default: true)
+    static let saveEachVoice = SavedSetting<Bool>.bool(key: "saveEachVoice", default: true, file: .travels("saveEachVoice", \.saveEachVoice))
     /// The meeting's chat beside the recording (R1.2).
-    static let saveChatWithRecording = SavedSetting.bool(key: "saveChatWithRecording", default: true)
+    static let saveChatWithRecording = SavedSetting<Bool>.bool(key: "saveChatWithRecording", default: true, file: .excluded("No setting any more: fixed on (studio-recording R37). The old value is ignored on this Mac and in imported files."))
     /// A screen file, a camera file and the layout beside the recording, for editing later
     /// (docs/specs/recording-layers.md R1.1). Off by default; read when a recording starts.
-    static let saveLayersForEditing = SavedSetting.bool(key: "saveLayersForEditing", default: false)
+    static let saveLayersForEditing = SavedSetting<Bool>.bool(key: "saveLayersForEditing", default: false, file: .excluded("No setting any more: fixed off (studio-recording R37). The old value is ignored on this Mac and in imported files."))
     /// Chat on the recording (docs/specs/studio-recording.md R21.1, R44.6): "off" or on. Older builds wrote "window" or
     /// "liveComments"; both mean on (`OverlaySettings.migratedChatOn`). There is no corner setting any more (R44.6).
-    static let overlayChatStyle = SavedSetting.string(key: "overlayChatStyle", default: "off")
+    static let overlayChatStyle = SavedSetting<String>.string(key: "overlayChatStyle", default: "off", file: .travelsByHand("overlayChatStyle"))
     /// Reactions on the recording (R21.3, R44.6). Absent until chosen; an old absent value followed the chat
     /// (`OverlaySettings.migratedReactions`).
-    static let overlayReactions = SavedSetting.optionalBool(key: "overlayReactions")
+    static let overlayReactions = SavedSetting<Bool?>.optionalBool(key: "overlayReactions", file: .travelsByHand("overlayReactions"))
     /// Each chat message waits for the owner's Show before it reaches the overlay (R22.1). On by default.
-    static let overlayApproveFirst = SavedSetting.bool(key: "overlayApproveFirst", default: true)
+    static let overlayApproveFirst = SavedSetting<Bool>.bool(key: "overlayApproveFirst", default: true, file: .travelsByHand("overlayApproveFirst"))
     /// Messages with an offensive word are held back from the overlay (R22.4). On by default.
-    static let overlayFilterOn = SavedSetting.bool(key: "overlayFilterOn", default: true)
+    static let overlayFilterOn = SavedSetting<Bool>.bool(key: "overlayFilterOn", default: true, file: .travelsByHand("overlayFilterOn"))
     /// The owner's own words for that filter (R22.4).
-    static let overlayFilterWords = SavedSetting.json(key: "overlayFilterWords", default: [String](), other: ["spoiler"])
+    static let overlayFilterWords = SavedSetting<[String]>.json(key: "overlayFilterWords", default: [String](), other: ["spoiler"], file: .travelsByHand("overlayFilterWords"), catalogDefault: .derived("[]"))
     /// The shot a recording starts on (docs/specs/studio-recording.md R24.1). My stage until chosen.
-    static let startingShot = SavedSetting.choice(key: "startingShot", default: StartingShot.myStage)
+    static let startingShot = SavedSetting<StartingShot>.choice(key: "startingShot", default: StartingShot.myStage, file: .travels("startingShot", raw: \.startingShot))
     /// R60.1: how your camera is drawn where it sits over something in the recording.
-    static let recordingCameraShape = SavedSetting.choice(key: "recordingCameraShape", default: RecordingCameraShape.rounded)
+    static let recordingCameraShape = SavedSetting<RecordingCameraShape>.choice(key: "recordingCameraShape", default: RecordingCameraShape.rounded, file: .travels("recordingCameraShape", raw: \.recordingCameraShape))
     /// R61.4: where Record mode's pieces (Camera 1, Camera 2, Screen) sit, remembered per combination.
-    static let recordArrangement = SavedSetting.json(key: "recordArrangement", default: RecordArrangement(),
-                                                      other: RecordArrangement().setting(.camera1, UnitRect(x: 0.1, y: 0.1, w: 0.3, h: 0.3), RecordCombo(twoCameras: false, screen: true)))
+    static let recordArrangement = SavedSetting<RecordArrangement>.json(key: "recordArrangement", default: RecordArrangement(),
+                                                      other: RecordArrangement().setting(.camera1, UnitRect(x: 0.1, y: 0.1, w: 0.3, h: 0.3), RecordCombo(twoCameras: false, screen: true)), file: .excluded("Where Record mode's pieces sit on this Mac, per combination (studio-recording R61)."), catalogDefault: .derived("RecordArrangement()"))
     /// The shots made or edited in the shot editor (R33): custom shots, and an edited copy of each built-in that was
     /// changed. Built-ins that were not touched are not stored.
-    static let shotDesigns = SavedSetting.json(key: "shotDesigns", default: [ShotDesign](), other: [ShotDesign(id: "custom-a", name: "A")])
+    static let shotDesigns = SavedSetting<[ShotDesign]>.json(key: "shotDesigns", default: [ShotDesign](), other: [ShotDesign(id: "custom-a", name: "A")], file: .travelsByHand("shotDesigns"))
     /// R41.2: Settings > Studio's switch. On (default): the studio mixes the recording from the scenes. Off: the recording is My stage.
-    static let studioOn = SavedSetting.bool(key: "studio.enabled", default: true)
+    static let studioOn = SavedSetting<Bool>.bool(key: "studio.enabled", default: true, file: .excluded("Whether this Mac mixes recordings from scenes; a choice about this Mac's setup (studio-recording R41)."))
     /// R41.3: the order of the scenes in the strip (ids); empty is the default order.
-    static let lookOrder = SavedSetting.json(key: "lookOrder", default: [String](), other: ["custom-a"])
-    static let clipBufferEnabled = SavedSetting.bool(key: "clipBufferEnabled", default: true)
-    static let sessionNotesEnabled = SavedSetting.bool(key: "sessionNotesEnabled", default: false)
+    static let lookOrder = SavedSetting<[String]>.json(key: "lookOrder", default: [String](), other: ["custom-a"], file: .excluded("The order of the scenes on this Mac; the scenes travel, their order stays here (studio-recording R41)."), catalogDefault: .derived("[]"))
+    static let clipBufferEnabled = SavedSetting<Bool>.bool(key: "clipBufferEnabled", default: true, file: .excluded("No setting any more: fixed on (studio-recording R37). The old value is ignored on this Mac and in imported files."))
+    static let sessionNotesEnabled = SavedSetting<Bool>.bool(key: "sessionNotesEnabled", default: false, file: .travels("sessionNotesEnabled", \.sessionNotesEnabled), home: .defaults)
 
     // Browser
-    static let browserRestoresTabs = SavedSetting.bool(key: "browserRestoresTabs", default: true)
-    static let browserSearchSuggestions = SavedSetting.bool(key: "browserSearchSuggestions", default: true)
+    static let browserRestoresTabs = SavedSetting<Bool>.bool(key: "browserRestoresTabs", default: true, file: .travels("browserRestoresTabs", \.browserRestoresTabs))
+    static let browserSearchSuggestions = SavedSetting<Bool>.bool(key: "browserSearchSuggestions", default: true, file: .travels("browserSearchSuggestions", \.browserSearchSuggestions))
 
     // Cues (the keys keep the feature's old name, "prompter")
-    static let cuesEnabled = SavedSetting.bool(key: "prompterEnabled", default: false)
-    static let cuesVideoSearch = SavedSetting.bool(key: "prompterVideoSearch", default: true)
-    static let cuesUseModel = SavedSetting.bool(key: "prompterUseModel", default: false)
-    static let cuesSaveTranscript = SavedSetting.bool(key: "prompterSaveTranscript", default: true)
-    static let cuesUseWhisper = SavedSetting.bool(key: "cuesUseWhisper", default: false)
-    static let cuesLocaleIdentifier = SavedSetting.string(key: "prompterLocaleIdentifier", default: "")
+    static let cuesEnabled = SavedSetting<Bool>.bool(key: "prompterEnabled", default: false, file: .travels("prompterEnabled", \.prompterEnabled))
+    static let cuesVideoSearch = SavedSetting<Bool>.bool(key: "prompterVideoSearch", default: true, file: .travels("prompterVideoSearch", \.prompterVideoSearch))
+    static let cuesUseModel = SavedSetting<Bool>.bool(key: "prompterUseModel", default: false, file: .travels("prompterUseModel", \.prompterUseModel))
+    static let cuesSaveTranscript = SavedSetting<Bool>.bool(key: "prompterSaveTranscript", default: true, file: .travels("prompterSaveTranscript", \.prompterSaveTranscript))
+    static let cuesUseWhisper = SavedSetting<Bool>.bool(key: "cuesUseWhisper", default: false, file: .travels("cuesUseWhisper", \.cuesUseWhisper))
+    static let cuesLocaleIdentifier = SavedSetting<String>.string(key: "prompterLocaleIdentifier", default: "", file: .travels("prompterLocaleIdentifier", \.prompterLocaleIdentifier))
 
     // YouTube
-    static let youtubeUploadMode = SavedSetting.choice(key: "youtubeUploadMode", default: YouTubeUploadMode.off)
-    static let youtubePrivacy = SavedSetting.string(key: "youtubePrivacy", default: "unlisted")
-    static let youtubeClientID = SavedSetting.string(key: "youtubeClientID", default: "")
+    static let youtubeUploadMode = SavedSetting<YouTubeUploadMode>.choice(key: "youtubeUploadMode", default: YouTubeUploadMode.off, file: .travels("youtubeUploadMode", raw: \.youtubeUploadMode))
+    static let youtubePrivacy = SavedSetting<String>.string(key: "youtubePrivacy", default: "unlisted", file: .travels("youtubePrivacy", \.youtubePrivacy))
+    static let youtubeClientID = SavedSetting<String>.string(key: "youtubeClientID", default: "", file: .travels("youtubeClientID", \.youtubeClientID))
     /// Absent until chosen; `YouTubeRouteRules.initialPrefersOwnApp` decides what absent means.
-    static let youtubeUsesOwnApp = SavedSetting.optionalBool(key: "youtubeUsesOwnApp")
-    static let youtubeMadeForKids = SavedSetting.optionalBool(key: "youtubeMadeForKids")
-    static let youtubeChannel = SavedSetting.optionalJSON(key: "youtubeChannel", other: YouTubeChannel(name: "A", avatarURL: nil))
+    static let youtubeUsesOwnApp = SavedSetting<Bool?>.optionalBool(key: "youtubeUsesOwnApp", file: .excluded("Picks between Greenroom's Google app and the pasted one for this Mac's sign-in; the sign-in does not travel, so neither does the choice."), catalogDefault: .derived("your own Google app when one was pasted before, else Greenroom's"))
+    static let youtubeMadeForKids = SavedSetting<Bool?>.optionalBool(key: "youtubeMadeForKids", file: .excluded("An answer the person gives about their own videos, on their own Mac."))
+    static let youtubeChannel = SavedSetting<YouTubeChannel?>.optionalJSON(key: "youtubeChannel", other: YouTubeChannel(name: "A", avatarURL: nil), file: .excluded("The signed-in account's channel name and picture; each Mac signs in itself."))
 
     /// Every setting above, for the tests: no shared key, every key round-trips, nothing missing.
     static let all: [SavedSettingInfo] = [

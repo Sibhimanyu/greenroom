@@ -3506,6 +3506,7 @@ final class CoordinatorController: ObservableObject {
             DispatchQueue.main.async { MainActor.assumeIsolated { done(self?.zoomChatClient.participantName(userID: id)) } }
         }
         recorder.recordsChat = saveChatWithRecording && phase.stageLive && !recordOnlyActive
+        recorder.recordsReactions = recorder.recordsChat   // R63.3: kept like the chat
         // A screen file, a camera file and the layout (docs/specs/recording-layers.md). Meetings and Record-only both.
         recorder.recordsLayers = saveLayersForEditing
         meetingAudioRefusalShown = false

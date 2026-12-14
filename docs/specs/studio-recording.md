@@ -1744,6 +1744,7 @@ Owner: "When I am watching the video, at the side I have the Notes tab; instead 
 - R63.3. Reactions are logged per take (like the chat log, crash-safe JSONL then a final file) so they can be listed; takes from before have none.
 - R63.4. **Removing a comment or reaction from the video**: a row's menu "Remove from the video" marks it hidden (saved beside the take, undoable, the row stays dimmed with "Removed"). What that changes depends on R63.6.
 - R63.5. Clips play from their row (the existing clip actions move here); notes keep add / edit / delete.
+- Status (2026-12-14): R63.1 to R63.5 built, tests pass (`SessionTimelineRulesTests`); render `scripts/render/session-timeline.sh`. Not tried in the running app. R63.3 reactions are logged only for takes that save chat; a crashed take's `.reactions.jsonl` is listed but not finalised by the launch recovery. R63.4 saves the marks only: the MP4 and the overlay drawing are unchanged until R63.6. The chip row hides when the take has fewer than two sorts of thing.
 - R63.6. (Owner decision pending) whether chat and reactions are drawn into the video file during the take, or kept separate and drawn on playback and export so a removal really takes them out.
 
 ## Phases

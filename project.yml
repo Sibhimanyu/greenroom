@@ -297,6 +297,7 @@ targets:
       - path: App/Recording/LayerRules.swift
       - path: App/Recording/LayerTimeline.swift
       - path: App/Recording/ChatLogRules.swift
+      - path: App/Recording/SessionTimelineRules.swift
       - path: App/Recording/CrashRecoveryRules.swift
       - path: App/Layout/UnitRect.swift
       - path: App/Layout/LayoutTemplate.swift

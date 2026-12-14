@@ -62,10 +62,10 @@ func save(_ view: some View, _ dark: Bool, _ name: String) {
     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(outDir)/\(name).png"))
 }
 
-let tabs = SessionDetailRules.sideTabs(takeCount: 1, clipCount: 0, showsLinks: false, hasChat: true, hasVoices: true).map(\.rawValue)
+let tabs = SessionDetailRules.sideTabs(takeCount: 1, clipCount: 0, showsLinks: false, hasVoices: true).map(\.rawValue)
 for dark in [false, true] {
     let suffix = dark ? "dark" : "light"
-    save(Card(tabs: tabs, selected: "Chat") {
+    save(Card(tabs: tabs, selected: "Timeline") {
         SessionChatPanel(entries: chat, playhead: 805, isPlaying: false)
     }, dark, "chat-\(suffix)")
     save(Card(tabs: tabs, selected: "Voices") {

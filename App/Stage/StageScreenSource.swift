@@ -294,7 +294,11 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
         let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
         do {
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-            if captureAudio { try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue) }
+            if captureAudio {
+                // meeting-audio R11.6: no sound is not a reason to lose the picture.
+                do { try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: queue) }
+                catch { Self.log("The shared screen\u{2019}s sound could not be captured (\(error.localizedDescription)); sharing without sound.") }
+            }
             try await stream.startCapture()
         } catch {
             throw failure(for: error, doing: "Starting the capture")
@@ -497,8 +501,12 @@ extension StageScreenSource {
                                           state: ShareVisibleWindows.FilterState) -> (SCContentFilter, own: [SCRunningApplication]) {
         let own = content.applications.filter { $0.bundleIdentifier == Bundle.main.bundleIdentifier }
         let hidden = content.applications.filter { state.hiddenAppIDs.contains($0.bundleIdentifier) }
+        // Zoom's own processes are left out too, so the meeting's sound is never in the shared sound (meeting-audio R11.2).
+        let zoom = content.applications.filter {
+            OwnSharedSoundRules.isExcluded(bundleID: $0.bundleIdentifier, own: Bundle.main.bundleIdentifier ?? "") && !own.contains($0)
+        }
         let excepted = content.windows.filter { state.windowNumbers.contains(Int($0.windowID)) }
-        return (SCContentFilter(display: display, excludingApplications: own + hidden, exceptingWindows: excepted), own)
+        return (SCContentFilter(display: display, excludingApplications: own + hidden + zoom, exceptingWindows: excepted), own)
     }
 
     private func updateExceptions(_ wanted: ShareVisibleWindows.FilterState, displayID: CGDirectDisplayID) async -> Bool {

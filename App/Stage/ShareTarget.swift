@@ -168,3 +168,16 @@ extension ShareTarget {
         !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty
     }
 }
+
+extension ShareTarget.Kind {
+    /// The kind as the shared-sound rules see it (meeting-audio R11).
+    var soundKind: OwnSharedSoundRules.ShareKind {
+        switch self {
+        case .display: return .display
+        case .app: return .app
+        case .window: return .window
+        case .whiteboard: return .whiteboard
+        case .nothing: return .nothing
+        }
+    }
+}

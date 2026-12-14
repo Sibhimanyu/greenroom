@@ -78,7 +78,14 @@ extension ZoomMeetingSDKClient {
             guard let self, self.shareChannelActive else { return }
             refuse("other", "Zoom reported the share failed to start")
         }
-        let set = helper.setExternalShareSource(shareSender, shareAudioSource: nil)
+        // The share's sound goes with it (meeting-audio R11.3). If Zoom will not take a share with an audio
+        // source, the share is asked for again without one: silent, but there.
+        shareAudio.reset()
+        var set = helper.setExternalShareSource(shareSender, shareAudioSource: shareAudio)
+        if set != ZoomSDKError_Success {
+            ZoomShareSender.log("Shared sound: setExternalShareSource with sound returned \(Self.errorName(set)) (\(set.rawValue)); trying the share without sound.")
+            set = helper.setExternalShareSource(shareSender, shareAudioSource: nil)
+        }
         guard set == ZoomSDKError_Success else {
             return refuse(set == ZoomSDKError_NoLicense ? "no-licence" : "other", "setExternalShareSource returned \(Self.errorName(set)) (\(set.rawValue))")
         }
@@ -102,5 +109,6 @@ extension ZoomMeetingSDKClient {
         shareViewer.onFailedToStart = nil
         shareSender.attach(nil)
         shareSender.reset()
+        shareAudio.reset()
     }
 }

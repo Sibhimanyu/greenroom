@@ -96,6 +96,20 @@ Why: Zoom's header says nothing about the mixed stream carrying share audio (`on
 - R10.8. Trivial states. Share starts or stops mid-take: the lane and the track just get blocks or none; a stall longer than 100 ms restarts from the stamp (R5.2). Two people share one after another: two tracks, one mix lane (the blocks do not overlap; two shares at once would keep the first's and trim the second's overlap in the mix, but each keeps its own track). Pause: the recorder drops the paused blocks with `PauseClock`, for the mix and the track alike (R7). Share audio with nobody recording: the feed only runs during a take, and the recorder ignores blocks when no take is active. The sharer leaves: nothing special, no more blocks. The owner shares: skipped (R10.2). Meeting audio off, or no permission: no share sound, no track. Separate voices off: in the mix only.
 - R10.9. Status: built, not tried live. A live meeting must confirm: share audio does arrive on `onShareAudioRawDataReceived:userID:` (look for "Shared sound: first block from ..." in the log); it is in the flat MP4 and not doubled (if the mixed stream turns out to carry it too, drop the `.share` lane from the mix and keep the track); the track is named after the sharer and lines up under the video.
 
+### R11. My shared sound (the owner's own computer sound while they share)
+
+Owner's choice A, automatic, no switch. Related: R10 (other people's shared sound), shelved.md (the Mac's whole sound for the microphone-only recording stays parked; this is not that).
+
+- R11.1. What is captured follows what is shared (`OwnSharedSoundRules.capture`): sharing an app or a window gives that app's sound only; sharing a whole screen gives the Mac's sound without Greenroom and without Zoom's own processes (no echo); the whiteboard and "no share" give nothing.
+- R11.2. One capture serves everything. It is the screen share's own ScreenCaptureKit stream with audio on (`SCStreamConfiguration.capturesAudio`, `excludesCurrentProcessAudio`; the whole-screen filter excludes Greenroom's apps and every app whose bundle id starts `us.zoom.`, `OwnSharedSoundRules.isExcluded`). It starts and stops with the share and restarts when the share's target changes (the existing share key); the sound of a replaced capture is never heard twice (only the capture on air is heard). Screen Recording permission covers it; no new permission.
+- R11.3. To Zoom: while the share channel runs, the sound goes into the meeting through the external share audio source (`setExternalShareSource(shareSender, shareAudioSource:)`, `ZoomShareAudioSource`): 16-bit interleaved stereo at 48 kHz (`OwnSharedSoundRules.int16Bytes`, clipped at full scale, even byte count). If Zoom rejects the share with an audio source, the share is started again without one and the share is silent.
+- R11.4. To the recording's mix: the Mac's sound arrives on the mixer's `.share` lane (R10.4), full level, clipped with the rest. Gate: "Include the meeting's audio" is on (`OwnSharedSoundRules.wantsMix`); no participant-recording permission gate (it is the owner's own sound); also in Record mode, where there is no meeting and only the recording gets it.
+- R11.5. As a layer: with separate voices wanted (R10.5) it is also its own file, `Shared sound - You.m4a`, listed `Shared sound: You`, exactly like R10.6. Record mode has no separate voices today, so no file there.
+- R11.6. If audio capture cannot be added to the share's stream, one line is logged and the share carries on, silent.
+- R11.7. Never doubled: the parked "Mac's sound" lane (`.system`) is not fed while the share's sound is (R11.2's capture goes to one place). The owner's own share is not read back from Zoom (R10.2).
+- R11.8. Trivial states. Switching the share target mid-meeting: the capture restarts (R11.2), the share channel keeps running, the sound follows with a short gap. Record mode: only the recording gets it. Share paused (the recording's Pause): the take drops it (PauseClock) like every other sound; Zoom keeps getting it because the share is still live. The shared app quits or its window closes: the share goes off (existing), so the capture and the sound stop. Whiteboard or share off: nothing is captured. Meeting audio setting off: nothing in the take; Zoom still gets it. No meeting yet: the capture runs while sharing, nothing is sent to Zoom.
+- R11.9. Status: built, not tried live. A live meeting must confirm: the app-only and whole-screen sound reach the meeting; no echo (Greenroom and Zoom excluded); the take has it once; the "You" track lines up.
+
 ## Phases
 
 | Phase | Delivers | Status | Commit |
@@ -104,6 +118,7 @@ Why: Zoom's header says nothing about the mixed stream carrying share audio (`on
 | P2 | Pure rules, PCM conversion, clock, mixer third lane, with tests (R4, R5, R6, R8.3, R2.1) | built | pure commit |
 | P3 | Feed, recorder, coordinator, setting, toggles (R1, R2, R3, R7, R8) | built, needs a live meeting | feature commit |
 | P4 | Probes removed, codemaps (R9) | built | cleanup commit |
+| P6 | My shared sound (R11): capture, Zoom share audio source, mix lane, track | built, not tried live | feat(audio) commit |
 | P5 | Shared sound (R10): pure rules + tests, feed, mixer lane, take track, session list | built, not tried live | feat(audio) commit |
 
 ## What only a live meeting can confirm

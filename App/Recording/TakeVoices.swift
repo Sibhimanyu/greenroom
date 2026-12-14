@@ -32,6 +32,8 @@ final class TakeVoices {
         case user(UInt32)
         /// Computer sound someone shares with their screen (meeting-audio R10): its own file, named after the sharer.
         case sharedSound(UInt32)
+        /// The owner's own computer sound while they share (meeting-audio R11): a file called "You".
+        case ownSharedSound
     }
 
     /// Asks the app for a display name; the answer may come on any queue.
@@ -51,7 +53,9 @@ final class TakeVoices {
         var waiting: [(samples: [Float], time: Double)] = []
         var named: Bool
 
-        var isShared: Bool { if case .sharedSound = speaker { return true } else { return false } }
+        var isShared: Bool {
+            switch speaker { case .sharedSound, .ownSharedSound: return true; default: return false }
+        }
 
         init(speaker: Speaker, name: String, userID: UInt32, named: Bool) {
             self.speaker = speaker; self.name = name; self.userID = userID; self.named = named
@@ -139,6 +143,10 @@ final class TakeVoices {
         case .owner:
             let v = Voice(speaker: speaker, name: ownerName, userID: ownerUserID, named: true)
             register(v, isOwner: true)
+            return v
+        case .ownSharedSound:
+            let v = Voice(speaker: speaker, name: OwnSharedSoundRules.ownerLabel, userID: ownerUserID, named: true)
+            register(v, isOwner: false)
             return v
         case .user(let id), .sharedSound(let id):
             let v = Voice(speaker: speaker, name: "", userID: id, named: false)

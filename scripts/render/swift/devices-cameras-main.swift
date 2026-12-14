@@ -88,7 +88,7 @@ struct HomePopSample: View {
             rows: PhoneCameraRules.mainRows(usable, main: off ? nil : state.main),
             offersAddPhone: !sources.contains { $0.kind == .phoneOverWiFi },
             first: pick(0), second: pick(1), notice: notice, awayNote: awayNote, fallback: fallback,
-            arrangement: arrangement, recordMode: recordMode, look: look,
+            arrangement: arrangement, sessionMode: recordMode ? .record : .meeting, look: look,
             setMode: { _ in }, pickRow: { _ in }, pickFirst: { _ in }, pickSecond: { _ in },
             addPhone: {}, more: {}, recording: recording)
     }

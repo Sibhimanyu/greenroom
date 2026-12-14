@@ -103,7 +103,7 @@ render() {
       [ -n "$def" ] || continue
       case " $* " in *" $def "*) continue;; esac
       case " ${added[*]-} " in *" $def "*) continue;; esac
-      if [ -z "$(grep -E '^import ' "$def" | grep -vE '^import (Foundation|CoreGraphics|Combine)$')" ]; then added+=("$def"); fi
+      if [ -z "$(grep -E '^import ' "$def" | grep -vE '^import (Foundation|CoreGraphics|Combine|Security)$')" ]; then added+=("$def"); fi
     done
     tries=$((tries+1))
     if [ ${#added[@]} -eq 0 ] || [ $tries -gt 12 ]; then

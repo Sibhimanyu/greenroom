@@ -2065,3 +2065,9 @@ Owner compared the Recording panel's "Everyone" (two people in 16:9 cells on pla
 - R85.4. Tests: `SixteenByNineBoxesTests` (in `ShotStandardTests.swift`), plus the pinned rects in `RecordArrangementRulesTests`, `CameraPictureRulesTests` and `RecordLayoutRulesTests` updated (intended change).
 - Status: built 2026-12-14, check.sh result in the commit; untested live (the Home preview, the Zoom picture and a take with two cameras).
 - R82.4. What a box shows decides first (owner, 2026-12-14): a box drawing your own camera (whatever its role, e.g. "Sharer's camera" while you share) opens Camera; your own screen opens Screen; someone else's picture opens nothing.
+
+### R86. The screen's sound has room to work (owner, 2026-12-14)
+
+- R86.1. Two crashes on 2026-12-14 (09:18 and 21:13, the second two minutes into a live meeting) were the same: the shared dispatch worker carrying the screen capture's sound ran out of its 512 KB stack on a short, ordinary path (sound router lookup; buffer conversion). The exact consumer was not found from the reports.
+- R86.2. `SoundLane` (App/Stage/SoundLane.swift, Foundation only) carries that work instead: one thread per capture with an 8 MB stack, items in order, one at a time; `stop()` ends it (called from `StageScreenSource.stop(because:)` and `deinit`).
+- R86.3. Tests: `SoundLaneTests` (order, off the caller's thread, stack size given, nothing after stop). Untested live.

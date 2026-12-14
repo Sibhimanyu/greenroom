@@ -78,7 +78,8 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
     /// calls us deep in its message receiver, which had already used most of the thread's
     /// stack, and converting and mixing the shared sound on top of it ran off the end (a
     /// crash mid-take, 2026-12-14). A hop gives the handlers a fresh stack, in order.
-    private let soundQueue = DispatchQueue(label: "greenroom.stage.screen.sound", qos: .userInteractive)
+    // R86: its own thread with an 8 MB stack; a shared dispatch worker ran out of stack here twice.
+    private let soundLane = SoundLane(name: "greenroom.stage.screen.sound")
     private let maxSize: CGSize
     let captureAudio: Bool
 
@@ -438,6 +439,7 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
         onFrame = nil
         onFrameTime = nil
         onAudio = nil
+        soundLane.stop()
         onStop = nil
         Self.log("Capture stopped: \(targetText), \(reason).")
         Task { try? await existing?.stopCapture() }
@@ -449,7 +451,7 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
                 of type: SCStreamOutputType) {
         if type == .audio {
             if sampleBuffer.isValid, CMSampleBufferGetNumSamples(sampleBuffer) > 0 {
-                soundQueue.async { [weak self] in self?.onAudio?(sampleBuffer) }
+                soundLane.async { [weak self] in self?.onAudio?(sampleBuffer) }
             }
             return
         }
@@ -475,7 +477,10 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
         onStop?(error)
     }
 
-    deinit { Self.log("Capture released: \(targetText).") }
+    deinit {
+        soundLane.stop()
+        Self.log("Capture released: \(targetText).")
+    }
 }
 
 // MARK: Show on my share

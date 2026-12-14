@@ -99,7 +99,7 @@ extension HomeView {
         }
         .buttonStyle(DockButtonStyle())
         .greenroomPopover(isPresented: $cameraOpen) {
-            // R78: Record mode's camera pop-out is just the list of sources; Meeting mode's is HomeCameraPanel.
+            // R81: Record mode's camera pop-out is just the list of sources; Meeting mode's is HomeCameraPanel.
             if coordinator.sessionMode == .record {
                 HomeRecordCameraPanel(coordinator: coordinator, allCameras: cameras, addPhone: {
                     cameraOpen = false

@@ -37,7 +37,7 @@ struct DevicesSample: View {
         }
         CameraPictureContent(modes: CameraModeRules.available(usable: usable, saved: mode), mode: mode, arrangement: arrangement,
                              first: pick(0), second: pick(1), fallback: nil, followFirst: follow,
-                             look: CameraLookModel(background: .constant(.blur), backgroundImage: .constant("studio"), removal: .constant(.automatic),
+                             look: CameraLookModel(background: .constant(.blur), backgroundImage: .constant("studio"),
                                                    mirror: .constant(false), chooseImage: {})) {
             FacingSwitchContent(dwell: .constant(2), transition: .constant(.cut),
                                 reading: CameraReading(degrees: 12, threshold: 25, status: "Facing this camera", source: "MacBook Pro Camera"),
@@ -69,6 +69,8 @@ struct HomePopSample: View {
     var arrangement: CameraArrangement? = nil
     var recordMode = false
     var awayNote: String? = nil
+    /// R68: the camera look (sample values).
+    var look: HomeCameraLook? = nil
     /// R58: Record mode's merged Recording tile (nil: the plain Camera pop-out).
     var recording: RecordingExtras? = nil
     var body: some View {
@@ -86,7 +88,7 @@ struct HomePopSample: View {
             rows: PhoneCameraRules.mainRows(usable, main: off ? nil : state.main),
             offersAddPhone: !sources.contains { $0.kind == .phoneOverWiFi },
             first: pick(0), second: pick(1), notice: notice, awayNote: awayNote, fallback: fallback,
-            arrangement: arrangement, recordMode: recordMode,
+            arrangement: arrangement, recordMode: recordMode, look: look,
             setMode: { _ in }, pickRow: { _ in }, pickFirst: { _ in }, pickSecond: { _ in },
             addPhone: {}, more: {}, recording: recording)
     }
@@ -165,33 +167,29 @@ MainActor.assumeIsolated {
         pop(HomePopSample(sources: [mac], mode: .one, state: st(list: ["mac"])), name: "camera-modes-onecam-\(tag)", h: 240)
         pop(HomePopSample(sources: [mac, wifi], mode: .one, state: st(list: ["mac"])), name: "camera-modes-phone-\(tag)", h: 300)
         pop(HomePopSample(sources: [], mode: .one, state: st(main: nil, list: [])), name: "camera-modes-none-\(tag)", h: 200)
-        // R58: Record mode's one Recording tile (sample cameras and scene names only).
-        func extras(_ scenes: RecordTileRules.SceneSection, selected: String = ShotBuiltIns.myStageID) -> RecordingExtras {
-            RecordingExtras(scenes: scenes, selectedSceneID: selected, pickScene: { _ in }, openPanel: {}, showFolder: {})
+        // R68: the camera look on Home's Camera pop-out: Blur, Image (pictures, "Yours"), nothing selected,
+        // Meeting and Record mode, Two cameras, camera off.
+        func lk(_ bg: CameraBackground, image: String = "ocean", mirror: Bool = false) -> HomeCameraLook {
+            HomeCameraLook(background: bg, image: image, mirror: mirror, setBackground: { _ in }, setImage: { _ in }, setMirror: { _ in }, choose: {})
         }
-        var withScenes = ShotLibrary()
-        withScenes.saved = [ShotDesign(id: "custom-talk", name: "Talk", boxes: [ShotBox(id: "a", role: .myScreen, rect: UnitRect(x: 0, y: 0, w: 1, h: 1)),
-                                                                              ShotBox(id: "b", role: .myCamera, rect: ShotStandard.cornerCamera)]),
-                            ShotDesign(id: "custom-cam", name: "Camera only", boxes: [ShotBox(id: "c", role: .myCamera, rect: UnitRect(x: 0, y: 0, w: 1, h: 1))])]
-        let builtInsOnly = RecordTileRules.sceneSection(library: ShotLibrary(), studioOn: true, takeUp: false)
-        let withCustom = RecordTileRules.sceneSection(library: withScenes, studioOn: true, takeUp: false)
-        pop(HomePopSample(sources: [mac, usb], mode: .one, state: st(list: ["mac"]), recordMode: true, recording: extras(builtInsOnly)),
-            name: "record-mode-tile-one-\(tag)", h: 440)
+        pop(HomePopSample(sources: all, mode: .one, state: st(), look: lk(.blur)), name: "home-camera-look-blur-meeting-\(tag)", h: 600)
+        pop(HomePopSample(sources: all, mode: .one, state: st(), look: lk(.image)), name: "home-camera-look-image-meeting-\(tag)", h: 660)
+        pop(HomePopSample(sources: all, mode: .one, state: st(), look: lk(.image, image: "custom-1700000000", mirror: true)), name: "home-camera-look-image-yours-meeting-\(tag)", h: 660)
+        pop(HomePopSample(sources: all, mode: .one, state: st(), look: lk(.normal)), name: "home-camera-look-none-meeting-\(tag)", h: 600)
+        pop(HomePopSample(sources: all, mode: .one, state: st(), recordMode: true, look: lk(.blur)), name: "home-camera-look-blur-record-\(tag)", h: 600)
+        pop(HomePopSample(sources: all, mode: .one, state: st(), recordMode: true, look: lk(.image)), name: "home-camera-look-image-record-\(tag)", h: 660)
+        pop(HomePopSample(sources: all, mode: .one, state: st(), recordMode: true, look: lk(.normal)), name: "home-camera-look-none-record-\(tag)", h: 600)
+        pop(HomePopSample(sources: all, mode: .two, state: st(second: "usb", arrangement: .corner), arrangement: .corner, look: lk(.blur)),
+            name: "home-camera-look-two-meeting-\(tag)", h: 660)
+        pop(HomePopSample(sources: all, mode: .two, state: st(main: nil), off: true, look: lk(.blur)), name: "home-camera-look-camera-off-\(tag)", h: 400)
+        // R58, R61: Record mode's one Recording tile (sample cameras only; no scenes in Record mode).
+        let extra = RecordingExtras(showFolder: {})
+        pop(HomePopSample(sources: [mac, usb], mode: .one, state: st(list: ["mac"]), recordMode: true, look: lk(.normal), recording: extra),
+            name: "record-mode-tile-one-\(tag)", h: 660)
         pop(HomePopSample(sources: [mac, usb], mode: .two, state: st(second: "usb", arrangement: .corner), arrangement: .corner, recordMode: true,
-                          recording: extras(builtInsOnly)), name: "record-mode-tile-two-\(tag)", h: 420)
-        pop(HomePopSample(sources: [mac, usb], mode: .one, state: st(list: ["mac"]), recordMode: true, recording: extras(withCustom, selected: "custom-talk")),
-            name: "record-mode-tile-scenes-\(tag)", h: 560)
-        pop(HomePopSample(sources: [mac, usb], mode: .one, state: st(list: ["mac"]), recordMode: true,
-                          recording: extras(RecordTileRules.sceneSection(library: withScenes, studioOn: false, takeUp: false))),
-            name: "record-mode-tile-scenes-off-\(tag)", h: 460)
-        pop(HomePopSample(sources: [mac, usb], mode: .one, state: st(list: ["mac"]), recordMode: true,
-                          recording: extras(RecordTileRules.sceneSection(library: withScenes, studioOn: true, takeUp: true))),
-            name: "record-mode-tile-take-running-\(tag)", h: 460)
-        pop(HomePopSample(sources: [], mode: .one, state: st(main: nil, list: []), recordMode: true, recording: extras(withCustom)),
-            name: "record-mode-tile-no-camera-\(tag)", h: 460)
-        pop(HomePopSample(sources: [mac, usb], mode: .two, state: st(main: nil), off: true, recordMode: true, recording: extras(builtInsOnly)),
+                          look: lk(.blur), recording: extra), name: "record-mode-tile-two-\(tag)", h: 700)
+        pop(HomePopSample(sources: [], mode: .one, state: st(main: nil, list: []), recordMode: true, recording: extra), name: "record-mode-tile-no-camera-\(tag)", h: 460)
+        pop(HomePopSample(sources: [mac, usb], mode: .two, state: st(main: nil), off: true, recordMode: true, look: lk(.blur), recording: extra),
             name: "record-mode-tile-camera-off-\(tag)", h: 420)
-        pop(HomePopSample(sources: [mac, usb], mode: .one, state: st(main: "mac", list: ["mac"]), recordMode: true, awayNote: away.awayNote,
-                          recording: extras(builtInsOnly)), name: "record-mode-tile-phone-away-\(tag)", h: 440)
     }
 }

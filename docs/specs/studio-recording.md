@@ -1791,6 +1791,18 @@ Owner: "Can we make it so that it automatically switches from using greenscreen 
 - R67.5. Cost: keying is cheaper than person finding; with a green screen, person finding drops to the guard rate. Measured on this Mac and logged like R60.6.
 - R67.6. A phone over wifi has no mask today (R60.3); the key works on its picture too, so a phone in front of a green screen gets Cutout.
 
+### R68. The camera's background on Home (owner, 2026-12-14)
+
+Owner: "I should be able to set blur bg or image bg and so on. That is what the camera settings is after all." Home's Camera pop-out (and Record mode's merged Recording tile) had no way to set the look. **Amends R49.3** (the look was Settings > Devices only). No new setting: the same `look` (`cameraBackground`, `cameraBackgroundImage`, `cameraMirror`) as Settings > Devices; both read and write it, so they stay in sync. Pure: `HomeCameraLookRules`; drawing `HomeCameraBackgroundSection` (`HomeCameraModeContent.swift`).
+
+- R68.1. **Background**, under the camera list / pickers and above Follow me: two tiles, **Blur** and **Image**, in the Home tile style. Nothing selected is no background (R46): the selected tile tapped again turns it off; there is no "None" tile. Tooltip and VoiceOver hint on the selected tile: "Click again for no background".
+- R68.2. Choosing Image reveals (`Collapsible`, animated; folds away when not Image) a row of the library pictures (the five bundled ones, then "Yours" when the user has one) with the chosen one ticked, and a "+" that opens the existing chooser (`chooseCameraBackgroundImage`, which also selects Image).
+- R68.3. **One caption, true by mode.** Meeting: "Everyone in the meeting sees this background. The recording's Cutout always uses your plain camera." Record mode: "The recording shows this background." (no meeting words, R49.4). Two cameras adds " It goes on your first camera." because the look is drawn on the first camera's picture only (R49.1); Auto-switch and a phone as the main camera use the same path as a plain camera, so they say nothing extra.
+- R68.4. A saved custom picture whose file is gone: its "Yours" thumb shows as missing (grey with a picture symbol), still ticked; the drawing falls back as `CameraEffects` does.
+- R68.5. **Trivial states.** Camera off: Background and Mirror are hidden, like Follow me. No camera device: only the "No camera found" note. Nothing selected: no tiles ticked, no pictures. Settings > Devices keeps its segmented control (None / Blur / Image); making it tiles too was left alone (it is the Settings page's own style).
+- R68.6. **Mirror my camera** is a switch row next to Follow me (the same setting and words as Settings > Devices).
+- Status (2026-12-14): built; tests `HomeCameraLookRulesTests`; renders `scripts/render/devices-cameras.sh` (`home-camera-look-*`). Not tried in the running app.
+
 ## Phases
 
 | Phase | Delivers | Status |

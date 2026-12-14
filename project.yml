@@ -428,6 +428,8 @@ targets:
       - path: App/RecordStartFlow.swift
       - path: App/SessionPhase.swift
       - path: App/Recording/SessionRunRules.swift
+      - path: App/Recording/SessionRun.swift
+      - path: App/Recording/RecorderError.swift
       - path: App/Meeting/MeetingSurface.swift
       - path: App/UI/MeetingToolbarLayout.swift
       - path: App/UI/MeetingWindow/MeetingWindowLayout.swift

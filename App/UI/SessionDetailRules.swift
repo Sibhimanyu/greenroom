@@ -24,13 +24,13 @@ struct SessionMoment: Identifiable, Equatable {
 
 /// The side panel's tabs; the raw value is the label.
 enum SessionSideTab: String, CaseIterable {
-    case notes = "Notes"
+    /// Everything that happened in the take, one list with a filter (docs/specs/studio-recording.md R63):
+    /// clips, notes, chat, reactions, scene cuts, shares and pauses. Replaces Notes and Chat.
+    case timeline = "Timeline"
     case transcript = "Transcript"
     /// Every video of the session in one list: takes in time order, each
     /// take's clips under it (docs/specs/editor-redesign.md R7).
     case takesAndClips = "Takes and clips"
-    /// What was typed in the meeting's chat during this take (docs/specs/recording-voices-and-chat.md R9).
-    case chat = "Chat"
     /// This take's separate voice files.
     case voices = "Voices"
     /// What Cues offered in the class and the teacher opened or sent.
@@ -140,10 +140,9 @@ enum SessionDetailRules {
     /// always sits beside a take or on its own, and the list is how to go
     /// back to the take). Links is the Cues rule above.
     static func sideTabs(takeCount: Int, clipCount: Int, showsLinks: Bool,
-                         hasChat: Bool = false, hasVoices: Bool = false) -> [SessionSideTab] {
-        var tabs: [SessionSideTab] = [.notes, .transcript]
+                         hasVoices: Bool = false) -> [SessionSideTab] {
+        var tabs: [SessionSideTab] = [.timeline, .transcript]
         if clipCount > 0 || takeCount > 1 { tabs.append(.takesAndClips) }
-        if hasChat { tabs.append(.chat) }
         if hasVoices { tabs.append(.voices) }
         if showsLinks { tabs.append(.links) }
         return tabs
@@ -151,7 +150,7 @@ enum SessionDetailRules {
 
     /// The tab to draw: the chosen one if it is still shown, else the first.
     static func resolved(_ raw: String, in shown: [SessionSideTab]) -> SessionSideTab {
-        SessionSideTab(rawValue: raw).flatMap { shown.contains($0) ? $0 : nil } ?? shown.first ?? .notes
+        SessionSideTab(rawValue: raw).flatMap { shown.contains($0) ? $0 : nil } ?? shown.first ?? .timeline
     }
 
     /// The space bar plays and pauses the picture only when nothing is being

@@ -1,0 +1,311 @@
+//
+//  SessionTimelineRules.swift
+//  Greenroom
+//
+//  A session's Timeline (docs/specs/studio-recording.md R63): everything that
+//  happened in one take as a single time-ordered list, the filter chips over it,
+//  the per-take reactions log (R63.3) and the "Remove from the video" marks
+//  (R63.4). Foundation only; the tests compile this file as it is.
+//
+
+import Foundation
+
+// MARK: The list
+
+enum TimelineKind: String, Codable, CaseIterable {
+    case clip, note, chat, reaction, scene, share, pause
+
+    /// Order of kinds at the same instant, so the list never flickers.
+    var rank: Int { Self.allCases.firstIndex(of: self) ?? 0 }
+    /// R63.4: only what is drawn from the audience can be taken out of the video.
+    var canRemoveFromVideo: Bool { self == .chat || self == .reaction }
+}
+
+struct TimelineEntry: Identifiable, Equatable {
+    var id: String
+    /// Seconds from the take's first frame, pauses removed.
+    var time: Double
+    var kind: TimelineKind
+    /// Who or what: the sender, "Clip", "Note", "Paused".
+    var title: String
+    /// One line: the words, the glyph, the layout's name.
+    var detail: String
+    /// R63.4: marked "Remove from the video".
+    var isRemoved = false
+}
+
+/// What the view hands over for the take's clips and notes (it owns those types' ids).
+struct TimelineClipInput: Equatable { var id: String; var at: Double; var label: String }
+struct TimelineNoteInput: Equatable { var id: String; var atMs: Int; var text: String }
+
+enum SessionTimelineRules {
+    static func merge(clips: [TimelineClipInput] = [], notes: [TimelineNoteInput] = [],
+                      chat: [ChatLogEntry] = [], reactions: [ReactionLogEntry] = [],
+                      layerEvents: [LayerEvent] = [], edits: TimelineEdits = TimelineEdits()) -> [TimelineEntry] {
+        var all: [TimelineEntry] = []
+        all += clips.map {
+            TimelineEntry(id: $0.id, time: $0.at, kind: .clip, title: "Clip", detail: $0.label)
+        }
+        all += notes.map {
+            TimelineEntry(id: $0.id, time: Double($0.atMs) / 1000, kind: .note, title: "Note", detail: $0.text)
+        }
+        all += chat.map { c in
+            let words = c.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let detail = [words, c.files.isEmpty ? "" : "\u{1F4CE} " + c.files.joined(separator: ", ")]
+                .filter { !$0.isEmpty }.joined(separator: " ")
+            return TimelineEntry(id: "chat-\(c.id)", time: Double(c.positionMs) / 1000, kind: .chat,
+                                 title: ChatLogRules.who(c), detail: detail,
+                                 isRemoved: edits.hidesChat(c.id))
+        }
+        all += reactions.map {
+            TimelineEntry(id: "reaction-\($0.id)", time: Double($0.positionMs) / 1000, kind: .reaction,
+                          title: $0.sender, detail: $0.glyph, isRemoved: edits.hidesReaction($0.id))
+        }
+        all += moments(from: layerEvents)
+        return all.enumerated().sorted { a, b in
+            if a.element.time != b.element.time { return a.element.time < b.element.time }
+            if a.element.kind != b.element.kind { return a.element.kind.rank < b.element.kind.rank }
+            return a.offset < b.offset
+        }.map(\.element)
+    }
+
+    /// Scene cuts, share starts and stops and pauses from the take's layer timeline.
+    /// What is true at the start (time 0) is the starting state, not something that happened.
+    static func moments(from events: [LayerEvent]) -> [TimelineEntry] {
+        var out: [TimelineEntry] = []
+        var lastShare: String?
+        for (index, event) in events.enumerated() {
+            let id = "moment-\(index)"
+            func text(_ key: String) -> String? {
+                if case .string(let s)? = event.fields[key], !s.isEmpty { return s }
+                return nil
+            }
+            switch event.type {
+            case "pausedHere":
+                guard case .bool(let paused)? = event.fields["paused"] else { continue }
+                out.append(TimelineEntry(id: id, time: event.t, kind: .pause,
+                                         title: paused ? "Paused" : "Resumed", detail: ""))
+            case "share":
+                let kind = text("kind") ?? ""
+                let label = kind == "nothing" ? "Stopped sharing"
+                    : "Sharing " + (text("label") ?? text("text") ?? "your screen")
+                let changed = label != lastShare
+                lastShare = label
+                guard event.t > 0, changed else { continue }
+                out.append(TimelineEntry(id: id, time: event.t, kind: .share, title: label, detail: ""))
+            case "shot":
+                guard event.t > 0, let label = text("label") else { continue }
+                out.append(TimelineEntry(id: id, time: event.t, kind: .scene, title: "Scene", detail: label))
+            case "layoutSwitched":
+                guard event.t > 0, let name = text("name") else { continue }
+                out.append(TimelineEntry(id: id, time: event.t, kind: .scene, title: "Layout", detail: name))
+            default: break
+            }
+        }
+        return out
+    }
+
+    // MARK: The current row
+
+    /// The row at the playhead: the last one at or just before it, as the chat panel marks its message.
+    static func currentIndex(_ entries: [TimelineEntry], at time: Double) -> Int? {
+        entries.lastIndex { $0.time <= time + 0.05 }
+    }
+
+    // MARK: Filter chips (R63.2)
+
+    enum Filter: String, CaseIterable, Equatable {
+        case all = "All", clips = "Clips", notes = "Notes", chat = "Chat", reactions = "Reactions", moments = "Moments"
+
+        func matches(_ kind: TimelineKind) -> Bool {
+            switch self {
+            case .all: return true
+            case .clips: return kind == .clip
+            case .notes: return kind == .note
+            case .chat: return kind == .chat
+            case .reactions: return kind == .reaction
+            case .moments: return kind == .scene || kind == .share || kind == .pause
+            }
+        }
+    }
+
+    /// All, then each chip with something behind it. None when the take has
+    /// nothing, or only one sort of thing (a chip to pick it would do nothing).
+    static func chips(for entries: [TimelineEntry]) -> [Filter] {
+        let some = Filter.allCases.filter { f in f != .all && entries.contains { f.matches($0.kind) } }
+        return some.count < 2 ? [] : [.all] + some
+    }
+
+    /// The chosen chip if it is still shown, else All.
+    static func resolved(_ chosen: Filter, in chips: [Filter]) -> Filter {
+        chips.contains(chosen) ? chosen : .all
+    }
+
+    static func filtered(_ entries: [TimelineEntry], by filter: Filter) -> [TimelineEntry] {
+        filter == .all ? entries : entries.filter { filter.matches($0.kind) }
+    }
+
+    static let emptyLine = "Nothing happened in this take yet that the Timeline can list."
+}
+
+// MARK: Reactions log (R63.3)
+
+/// One Zoom reaction as a take keeps it.
+struct ReactionLogEntry: Codable, Equatable, Identifiable {
+    var id: String
+    var sender: String
+    var glyph: String
+    /// Wall time.
+    var time: Date
+    /// Milliseconds from the take's first frame, minus pauses.
+    var positionMs: Int
+}
+
+/// The take's reactions, beside its MP4, as the chat is: a crash-safe `.reactions.jsonl`, then a final `.reactions.json`.
+enum ReactionLogStore {
+    static func jsonURL(for recording: URL) -> URL { recording.deletingPathExtension().appendingPathExtension("reactions.json") }
+    static func linesURL(for recording: URL) -> URL { recording.deletingPathExtension().appendingPathExtension("reactions.jsonl") }
+
+    private static func encoder() -> JSONEncoder {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        e.outputFormatting = [.sortedKeys]
+        return e
+    }
+
+    private static func decoder() -> JSONDecoder {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return d
+    }
+
+    static func jsonLine(_ entry: ReactionLogEntry) -> Data? { try? encoder().encode(entry) }
+
+    /// A line that does not decode is skipped.
+    static func parseLines(_ data: Data) -> [ReactionLogEntry] {
+        let d = decoder()
+        return data.split(separator: UInt8(ascii: "\n")).compactMap { try? d.decode(ReactionLogEntry.self, from: Data($0)) }
+    }
+
+    static func encodeList(_ entries: [ReactionLogEntry]) -> Data? {
+        let e = encoder()
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try? e.encode(entries)
+    }
+
+    static func decodeList(_ data: Data) -> [ReactionLogEntry]? { try? decoder().decode([ReactionLogEntry].self, from: data) }
+
+    @discardableResult
+    static func append(_ entry: ReactionLogEntry, for recording: URL) -> Bool {
+        guard var line = jsonLine(entry) else { return false }
+        line.append(UInt8(ascii: "\n"))
+        let url = linesURL(for: recording)
+        if let handle = try? FileHandle(forWritingTo: url) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            return (try? handle.write(contentsOf: line)) != nil
+        }
+        return (try? line.write(to: url, options: .atomic)) != nil
+    }
+
+    /// Writes `.reactions.json` and removes the `.jsonl`. Nothing is written with no reactions.
+    static func finish(_ entries: [ReactionLogEntry], for recording: URL) {
+        let fm = FileManager.default
+        var all = entries
+        if all.isEmpty, let data = try? Data(contentsOf: linesURL(for: recording)) { all = parseLines(data) }
+        defer { try? fm.removeItem(at: linesURL(for: recording)) }
+        guard !all.isEmpty, let data = encodeList(all) else { return }
+        try? data.write(to: jsonURL(for: recording), options: .atomic)
+    }
+
+    /// In position order; falls back to the `.jsonl` of a take that never finished. Takes from before: none.
+    static func load(for recording: URL) -> [ReactionLogEntry] {
+        let list: [ReactionLogEntry]
+        if let data = try? Data(contentsOf: jsonURL(for: recording)), let decoded = decodeList(data) {
+            list = decoded
+        } else if let data = try? Data(contentsOf: linesURL(for: recording)) {
+            list = parseLines(data)
+        } else {
+            list = []
+        }
+        return list.enumerated().sorted {
+            $0.element.positionMs != $1.element.positionMs
+                ? $0.element.positionMs < $1.element.positionMs : $0.offset < $1.offset
+        }.map(\.element)
+    }
+}
+
+// MARK: Removing from the video (R63.4)
+
+/// Which chat messages and reactions the owner took out of the video. Only the marks are kept here:
+/// a later export or playback renderer reads `hiddenChatIDs` and `hiddenReactionIDs` (R63.6).
+struct TimelineEdits: Codable, Equatable {
+    var hiddenChatIDs: Set<String> = []
+    var hiddenReactionIDs: Set<String> = []
+
+    var isEmpty: Bool { hiddenChatIDs.isEmpty && hiddenReactionIDs.isEmpty }
+    func hidesChat(_ id: String) -> Bool { hiddenChatIDs.contains(id) }
+    func hidesReaction(_ id: String) -> Bool { hiddenReactionIDs.contains(id) }
+
+    /// The ids in a row's own id space ("chat-<id>", "reaction-<id>"); false for any other row.
+    @discardableResult
+    mutating func hide(entryID: String) -> Bool { set(entryID, hidden: true) }
+    @discardableResult
+    mutating func restore(entryID: String) -> Bool { set(entryID, hidden: false) }
+
+    private mutating func set(_ entryID: String, hidden: Bool) -> Bool {
+        if entryID.hasPrefix("chat-") {
+            let id = String(entryID.dropFirst("chat-".count))
+            if hidden { hiddenChatIDs.insert(id) } else { hiddenChatIDs.remove(id) }
+            return true
+        }
+        if entryID.hasPrefix("reaction-") {
+            let id = String(entryID.dropFirst("reaction-".count))
+            if hidden { hiddenReactionIDs.insert(id) } else { hiddenReactionIDs.remove(id) }
+            return true
+        }
+        return false
+    }
+
+    private enum CodingKeys: String, CodingKey { case version, hiddenChatIDs, hiddenReactionIDs }
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        hiddenChatIDs = Set(try c.decodeIfPresent([String].self, forKey: .hiddenChatIDs) ?? [])
+        hiddenReactionIDs = Set(try c.decodeIfPresent([String].self, forKey: .hiddenReactionIDs) ?? [])
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(1, forKey: .version)
+        try c.encode(hiddenChatIDs.sorted(), forKey: .hiddenChatIDs)
+        try c.encode(hiddenReactionIDs.sorted(), forKey: .hiddenReactionIDs)
+    }
+}
+
+enum TimelineEditsStore {
+    static func url(for recording: URL) -> URL {
+        recording.deletingPathExtension().appendingPathExtension("timeline-edits.json")
+    }
+
+    static func encode(_ edits: TimelineEdits) -> Data? {
+        let e = JSONEncoder()
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try? e.encode(edits)
+    }
+
+    static func decode(_ data: Data) -> TimelineEdits? { try? JSONDecoder().decode(TimelineEdits.self, from: data) }
+
+    static func load(for recording: URL) -> TimelineEdits {
+        (try? Data(contentsOf: url(for: recording))).flatMap(decode) ?? TimelineEdits()
+    }
+
+    /// No marks, no file.
+    static func save(_ edits: TimelineEdits, for recording: URL) {
+        let file = url(for: recording)
+        if edits.isEmpty { try? FileManager.default.removeItem(at: file); return }
+        if let data = encode(edits) { try? data.write(to: file, options: .atomic) }
+    }
+}

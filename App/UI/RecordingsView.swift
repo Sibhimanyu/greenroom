@@ -159,13 +159,17 @@ struct RecordingsView: View {
     /// The playing take's kept chat and separate voices (recording-voices-and-chat R9); empty for most takes.
     @State private var takeChat: [ChatLogEntry] = []
     @State private var takeVoices: [VoiceEntry] = []
+    /// The take's reactions and what was taken out of the video (studio-recording R63.3, R63.4).
+    @State private var takeReactions: [ReactionLogEntry] = []
+    @State private var timelineEdits = TimelineEdits()
+    @State private var timelineFilter = SessionTimelineMemory.filter
     @State private var search = ""
     /// What the sidebar shows. Persisted, because a teacher who marks
     /// presentations all term should not pick Reviews every morning.
     @AppStorage("sessionsShow") private var show: SessionsShow = .everything
     @AppStorage("sessionsSort") private var sort: SessionsSort = .newest
     @State private var status: SessionsStatus?
-    @State private var tab = Tab.moments.rawValue
+    @State private var tab = Tab.timeline.rawValue
     /// The folder whose analysis this window started, so the report opens
     /// when it finishes - and only then, not for a run begun elsewhere.
     @State private var analysingFolder: URL?
@@ -212,15 +216,13 @@ struct RecordingsView: View {
     @EnvironmentObject private var sidebar: SessionsSidebarModel
     @Environment(\.openSettings) private var openSettings
 
-    /// The work in the rail's last card. Clips and notes are one list now.
+    /// The work in the rail's last card. Everything that happened in the take is one list: the Timeline (R63).
     enum Tab: String, CaseIterable {
-        case moments = "Notes"
+        case timeline = "Timeline"
         case transcript = "Transcript"
         /// Every video of the session in one list, each take's clips under it
         /// (docs/specs/editor-redesign.md R7). A click plays it.
         case takesAndClips = "Takes and clips"
-        /// What was typed in the meeting's chat during this take.
-        case chat = "Chat"
         /// This take's separate voice files.
         case voices = "Voices"
         /// What Cues offered in the class and the teacher opened or sent.
@@ -228,10 +230,10 @@ struct RecordingsView: View {
 
         var isAvailable: Bool {
             switch self {
-            case .moments: return true
+            case .timeline: return true
             // Analyse writes analysis-transcript.txt, so this tab can be filled
             // even when Cues is held back.
-            case .transcript, .takesAndClips, .chat, .voices: return true
+            case .transcript, .takesAndClips, .voices: return true
             case .links: return CuesAvailability.isReleased
             }
         }
@@ -878,7 +880,7 @@ struct RecordingsView: View {
         }
     }
 
-    /// The side card's content: Notes, Transcript, Links.
+    /// The side card's content: Timeline, Transcript, Takes and clips, Voices, Links.
     @ViewBuilder private func work(for session: Session) -> some View {
         switch currentTab(for: session) {
         case .transcript where Tab.transcript.isAvailable:
@@ -921,14 +923,12 @@ struct RecordingsView: View {
                     onExportClips: { url in
                         if let take = session.recordings.first(where: { $0.url == url }) { exportAll(for: take) }
                     }))
-        case .chat where !takeChat.isEmpty:
-            SessionChatPanel(entries: takeChat, playhead: playhead, isPlaying: isPlaying, onSeek: scrub)
         case .voices where !takeVoices.isEmpty:
             SessionVoicesPanel(entries: takeVoices, onShow: showVoice)
         case .links where showsLinks(session):
             linksDetail(for: session)
         default:
-            momentsDetail(for: session)
+            timelineDetail(for: session)
         }
     }
 
@@ -972,51 +972,78 @@ struct RecordingsView: View {
         }
     }
 
-    /// Clips and notes as one time-ordered list. Notes are Screenroom's, and
-    /// belong to the take that was analysed; the clips are this take's own.
-    private func momentsDetail(for session: Session) -> some View {
+    /// The Timeline tab (R63): clips, notes, chat, reactions and the take's scene, share and pause moments as one
+    /// time-ordered list. Notes are Screenroom's, and belong to the take that was analysed; the rest are this take's own.
+    private func timelineDetail(for session: Session) -> some View {
         let clips = selection?.clips ?? []
         let notesApply = session.folder != nil && review.selected?.folder == session.folder
             && !review.selectionMismatch
         let notes = notesApply ? review.notes : []
-        let moments = moments(for: session)
-        return SessionMomentsList(
-            moments: moments,
+        let entries = SessionTimelineRules.merge(
+            clips: clips.map {
+                TimelineClipInput(id: "c-\($0.id.uuidString)", at: $0.startSeconds, label: $0.durationLabel)
+            },
+            notes: notes.map { TimelineNoteInput(id: "n-\($0.id.uuidString)", atMs: $0.atMs, text: $0.text) },
+            chat: takeChat, reactions: takeReactions, layerEvents: takeLayerEvents(), edits: timelineEdits)
+        let exported = Set(clips.filter { clip in selection.map { SessionClipExporter.isExported(clip, from: $0.url) } ?? false }
+            .map { "c-\($0.id.uuidString)" })
+        return SessionTimelinePanel(
+            entries: entries,
+            filter: Binding(get: { timelineFilter }, set: { timelineFilter = $0 }),
             exporting: exporting,
             canAddNotes: notesApply,
             disabledReason: session.folder == nil ? "No session folder"
                 : review.selectionMismatch ? "Notes belong to another take" : "Add a note here",
             playhead: playhead,
+            isPlaying: isPlaying,
+            exportedClipIDs: exported,
             notePosition: { Int(playhead * 1000) },
-            onSeek: { moment in seek(to: moment.at) },
+            onSeek: { scrub(to: $0) },
             onAddNote: { text, ms in review.addNote(text, at: ms) },
-            onEditNote: { moment, text in
-                guard let id = SessionNoteEditRules.noteID(fromMomentID: moment.id) else { return }
+            onEditNote: { entry, text in
+                guard let id = SessionNoteEditRules.noteID(fromMomentID: entry.id) else { return }
                 review.updateNote(id, text: text)
             },
-            onRetimeNote: { moment, ms in
-                guard let id = SessionNoteEditRules.noteID(fromMomentID: moment.id) else { return }
+            onRetimeNote: { entry, ms in
+                guard let id = SessionNoteEditRules.noteID(fromMomentID: entry.id) else { return }
                 review.updateNote(id, atMs: ms)
             },
-            onRemove: { moment in
-                if moment.kind == .clip {
-                    guard let selection, let clip = clips.first(where: { "c-\($0.id.uuidString)" == moment.id }) else { return }
+            onDelete: { entry in
+                if entry.kind == .clip {
+                    guard let selection, let clip = clips.first(where: { "c-\($0.id.uuidString)" == entry.id }) else { return }
                     removeClip(clip, from: selection)
-                } else if let note = notes.first(where: { "n-\($0.id.uuidString)" == moment.id }) {
+                } else if let note = notes.first(where: { "n-\($0.id.uuidString)" == entry.id }) {
                     deletedNote = note
                     review.deleteNote(note)
                 }
             },
-            onUndoRemove: {
+            onUndoDelete: {
                 if let note = deletedNote { review.restoreNote(note) }
                 deletedNote = nil
             },
-            onReveal: { moment in
-                guard let selection, let clip = clips.first(where: { "c-\($0.id.uuidString)" == moment.id }) else { return }
+            onRemoveFromVideo: { setHidden($0, true) },
+            onPutBack: { setHidden($0, false) },
+            onReveal: { entry in
+                guard let selection, let clip = clips.first(where: { "c-\($0.id.uuidString)" == entry.id }) else { return }
                 NSWorkspace.shared.activateFileViewerSelecting(
                     [SessionClipExporter.exportURL(for: clip, from: selection.url)])
             },
             onExportAll: { if let selection { exportAll(for: selection) } })
+    }
+
+    /// The take's scene cuts, shares and pauses, when it kept its layers.
+    private func takeLayerEvents() -> [LayerEvent] {
+        guard let selection else { return [] }
+        return LayerStore.readFinal(in: LayerStore.folder(for: selection.url))?.events ?? []
+    }
+
+    /// R63.4: marks a chat message or reaction hidden (or puts it back) and saves it beside the take.
+    private func setHidden(_ entry: TimelineEntry, _ hidden: Bool) {
+        guard let selection else { return }
+        var edits = timelineEdits
+        guard hidden ? edits.hide(entryID: entry.id) : edits.restore(entryID: entry.id) else { return }
+        timelineEdits = edits
+        TimelineEditsStore.save(edits, for: selection.url)
     }
 
     /// The class's links: what it was, where it goes, whether it went to the
@@ -1072,7 +1099,7 @@ struct RecordingsView: View {
     private func sideTabs(for session: Session) -> [SessionSideTab] {
         SessionDetailRules.sideTabs(takeCount: session.recordings.count, clipCount: session.clipFiles.count,
                                     showsLinks: showsLinks(session),
-                                    hasChat: !takeChat.isEmpty, hasVoices: !takeVoices.isEmpty)
+                                    hasVoices: !takeVoices.isEmpty)
     }
 
     private func tabs(for session: Session) -> [String] { sideTabs(for: session).map(\.rawValue) }
@@ -1080,13 +1107,15 @@ struct RecordingsView: View {
     /// The tab on screen: the chosen one, or the first when it has gone (the
     /// last clip was removed while Clips was open).
     private func currentTab(for session: Session) -> Tab {
-        Tab(rawValue: SessionDetailRules.resolved(tab, in: sideTabs(for: session)).rawValue) ?? .moments
+        Tab(rawValue: SessionDetailRules.resolved(tab, in: sideTabs(for: session)).rawValue) ?? .timeline
     }
 
     /// Reads the take's chat and voices lists (small files beside it).
     private func loadTakeExtras(_ recording: Recording?) {
         takeChat = recording.map { ChatLogStore.load(for: $0.url) } ?? []
         takeVoices = recording.map { VoiceStore.load(for: $0.url) } ?? []
+        takeReactions = recording.map { ReactionLogStore.load(for: $0.url) } ?? []
+        timelineEdits = recording.map { TimelineEditsStore.load(for: $0.url) } ?? TimelineEdits()
     }
 
     /// Show in Finder for one voice file.
@@ -1098,7 +1127,7 @@ struct RecordingsView: View {
 
     private func didSelect() {
         let session = selectedSession
-        if tab == Tab.links.rawValue, let session, !showsLinks(session) { tab = Tab.moments.rawValue }
+        if tab == Tab.links.rawValue, let session, !showsLinks(session) { tab = Tab.timeline.rawValue }
         if selection == nil || !(session?.takes.contains(where: { $0.url == selection?.url }) ?? false) {
             selection = session?.primaryTake
         }
@@ -1327,7 +1356,9 @@ struct RecordingsView: View {
         // And its layers (recording-layers R3.4).
         for extra in [VoiceStore.folder(for: recording.url), LayerStore.folder(for: recording.url),
                       ChatLogStore.textURL(for: recording.url),
-                      ChatLogStore.jsonURL(for: recording.url), ChatLogStore.linesURL(for: recording.url)] {
+                      ChatLogStore.jsonURL(for: recording.url), ChatLogStore.linesURL(for: recording.url),
+                      ReactionLogStore.jsonURL(for: recording.url), ReactionLogStore.linesURL(for: recording.url),
+                      TimelineEditsStore.url(for: recording.url)] {
             try? FileManager.default.trashItem(at: extra, resultingItemURL: nil)
         }
         // Only clips cut FROM this recording. Now that clips share the

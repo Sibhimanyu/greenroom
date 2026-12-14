@@ -303,6 +303,11 @@ targets:
       - path: App/Stage/PictureLook.swift
       - path: App/Stage/PictureKit.swift
       - path: App/Stage/ChannelRules.swift
+      - path: App/Stage/ChannelCompositor.swift
+      - path: App/Stage/StageFrames.swift
+      - path: App/Stage/FollowMeHub.swift
+      - path: App/Stage/CameraFollower.swift
+      - path: App/Stage/CameraPictureDrawing.swift
       - path: App/Stage/OwnShareStopLedger.swift
       - path: App/StateAuditRules.swift
       - path: App/Stage/OverlayRules.swift

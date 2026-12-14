@@ -114,7 +114,7 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
     // MARK: StageLayerSink (the Stage's render queue: keep and return)
 
     func stageDidCompose(_ frame: StageLayerFrame) {
-        lock.lock(); latest = frame; lock.unlock()
+        lock.lock(); if attached { latest = frame }; lock.unlock()   // a frame already in flight when the feed was let go is not kept
     }
 
     // MARK: Attachment
@@ -136,7 +136,9 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
 
     private func detach() {
         upstream?.removeLayerSink(self)
-        lock.lock(); attached = false; lock.unlock()
+        // R96: the newest frame is let go with the feed. Kept, it was drawn again the moment the plate was picked up for the
+        // next share: the old window's picture, at the old window's size (which the share sender takes as the share's size).
+        lock.lock(); attached = false; latest = nil; lock.unlock()
         queue.async { [self] in
             timer?.cancel(); timer = nil
             lastKey = nil; plateKey = nil; pool = nil

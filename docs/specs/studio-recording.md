@@ -1948,3 +1948,12 @@ Before: two saved values (`startingShot`, which travelled in the settings file, 
 - R72.4. **Migration.** With no `startingSceneID` saved, `StartingScene.load` derives it from the old keys exactly as `startsHereID` did: the saved look while the library has it, else the legacy shot's built-in, else Me. Loading never writes; the key is saved the first time the owner changes it.
 - R72.5. Deleted: `StartingLookRules`, `LookGalleryRules.startsHereID`, `StudioSwitchRules.selectedID`. `StartingShot` stays for the four quick tiles, the legacy-shot mapping and the migration.
 - Status: built; tests `StartingSceneTests` (resolve/fallback, migration in every combination, old-file import, Home's custom pick named and honoured), `ProgramDirectorTests`, `MeetingArrangeRulesTests`, catalog golden updated. Not tried live: Home's pop-out with a custom scene, an old settings file imported through the real Import menu.
+
+### R78. A take's first frame has every piece the take will have (2026-12-14)
+
+Bug: a Record take with the screen and two cameras began on Ink with only the phone camera in its box (Recording 2026-12-14 14-53). The program draws the owner's screen and camera 1 from the Stage's layer feed; the feed (re)attaches when the recorder joins the program (and drops while no sink is attached, as when Home's preview closes at Start), so the first program frames can be drawn before any layer frame has arrived. Camera 2 comes by another road (`offerCamera2`), so it alone was in the picture.
+
+- R78.1. **Readiness.** `FirstFrameRules.swift` (`FirstFramePieces`, `FirstFrameGate`): the recorder writes no video frame until a layer frame holding every expected piece (screen while sharing and shown, camera 1 when in the picture, camera 2 when two are drawn) has come, and then only a program frame stamped after it. Audio, the voices, the layers and the pause clock all start from the first written frame, so they stay in step.
+- R78.2. **Bounded.** After 3 s the take starts anyway and the log names what was missing ("The recording started without its camera 2 picture...").
+- R78.3. **Where.** `SessionRecorder.stageDidRender` asks the gate; `stageDidCompose` feeds it (the recorder joins the layer feed whenever pieces are expected, even with layers off). `TakeSettings.firstFramePieces` is filled in `CoordinatorController.prepareTake` from the stage configuration, so Meeting takes get it too.
+- Status: built; `FirstFrameRulesTests`. Not tried live (screen + two cameras take; unplugged camera costs a 3 s wait and a log line).

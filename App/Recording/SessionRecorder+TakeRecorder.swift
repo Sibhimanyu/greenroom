@@ -16,5 +16,6 @@ extension SessionRecorder: TakeRecorder {
         recordsChat = settings.recordsChat
         recordsReactions = settings.recordsReactions
         recordsLayers = settings.recordsLayers
+        firstFramePieces = settings.firstFramePieces
     }
 }

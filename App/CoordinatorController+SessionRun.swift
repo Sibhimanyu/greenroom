@@ -61,6 +61,14 @@ extension CoordinatorController: SessionRunHost {
         // compose from layers, so it keeps the flat copy and the small data files.
         settings.recordsLayers = saveLayersForEditing
             && TakeLayerPolicy.wantsLayers(mode: phase.sessionMode, layerSource: true)
+        // R78: the first frame waits for what the picture is going to show: the screen while sharing one, the first
+        // camera when it is in the picture, the second when two are drawn.
+        let picture = makeStageConfiguration()
+        let layout = picture.normalizedLayout
+        settings.firstFramePieces.screen = layout.showsContent && picture.share.kind.capturesScreen
+            && StageCompositor.screenRecordingGranted
+        settings.firstFramePieces.camera = layout.showsCamera && !picture.cameraUIDs.isEmpty
+        settings.firstFramePieces.camera2 = settings.firstFramePieces.camera && program?.drawsTwoCameras == true
         meetingAudioRefusalShown = false
         return settings
     }

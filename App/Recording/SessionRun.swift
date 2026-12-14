@@ -30,6 +30,8 @@ struct TakeSettings {
     var recordsChat = false
     var recordsReactions = false
     var recordsLayers = false
+    /// R78: the pieces the take's first frame waits for.
+    var firstFramePieces = FirstFramePieces.none
 }
 
 /// The film-maker, as `SessionRun` sees it. `SessionRecorder` is the one real adapter.

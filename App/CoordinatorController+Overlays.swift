@@ -39,7 +39,12 @@ extension CoordinatorController {
     /// chat overlay, nothing waits for anyone. The program keeps the list whatever the style, so switching the chat
     /// on mid-take shows the last minute.
     func noteOverlayChat(_ message: ChatMessage) {
-        guard let text = OverlayRules.admit(content: message.content, isPrivate: message.privateTo != nil) else { return }
+        guard let text = OverlayRules.admit(content: message.content, isPrivate: message.privateTo != nil) else {
+            let why = ChatIntakeRules.rejection(content: message.content, isPrivate: message.privateTo != nil) ?? "not admitted"
+            log("Chat not on the overlay (\(why)): id \(message.id), sender \(message.senderUserID), \(message.content.count) characters.")
+            return
+        }
+        log("Chat on the overlay: id \(message.id), sender \(message.senderUserID), \(text.count) characters.")
         overlayChat.append(OverlayMessage(id: message.id, sender: message.senderName, text: text,
                                           arrival: ProcessInfo.processInfo.systemUptime))
         overlayChat = Array(overlayChat.suffix(OverlayRules.feedHistory))
@@ -50,7 +55,7 @@ extension CoordinatorController {
     /// reactions all go, so nothing of the old meeting can be drawn on the next recording.
     func resetOverlaysForMeeting() {
         overlayChat = []
-        chatSeen = []
+        chatForwarded = 0
         loggedChatShown = []
         program?.clearOverlays()
     }

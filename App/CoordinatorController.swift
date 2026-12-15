@@ -1840,6 +1840,7 @@ final class CoordinatorController: ObservableObject {
             .store(in: &cancellables)
 
         // The meeting's chat, kept with a recording (docs/specs/recording-voices-and-chat.md R8).
+        zoomChatBridge.log = { [weak self] in self?.log($0) }
         zoomChatBridge.$messages
             .sink { [weak self] messages in self?.forwardChat(messages) }
             .store(in: &cancellables)
@@ -2625,8 +2626,9 @@ final class CoordinatorController: ObservableObject {
     var recordingStartedAt: Date? { sessionRun.takeStartedAt }
     /// The refusal sentence for the meeting's audio was shown for this recording.
     var meetingAudioRefusalShown = false
-    /// Chat messages already seen, so a recording keeps only what arrives after it begins.
-    var chatSeen = Set<String>()
+    /// How many of the chat list's messages were already handed on (the list only grows within a meeting; the de-dup
+    /// is the bridge's, `ChatIntakeRules.isRepeat`).
+    var chatForwarded = 0
     /// R63.6: the overlay messages already kept in the take's layout timeline; a new meeting clears them.
     var loggedChatShown = Set<String>()
 
@@ -3192,7 +3194,9 @@ final class CoordinatorController: ObservableObject {
 
     /// Hands a new chat message to the recording, which stamps its position in the take.
     private func forwardChat(_ messages: [ChatMessage]) {
-        for message in messages where chatSeen.insert(message.id).inserted {
+        let fresh = ChatIntakeRules.newRange(total: messages.count, forwarded: chatForwarded)
+        chatForwarded = messages.count
+        for message in messages[fresh] {
             noteOverlayChat(message)
             guard let recorder, recorder.isRecording, recorder.recordsChat else { continue }
             recorder.appendChat(ChatLogEntry(

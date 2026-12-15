@@ -64,7 +64,12 @@ extension CoordinatorController {
     /// Wired once by `makeProgram`: the meeting coming up starts the share channel, if it is wanted.
     func wireChannelEvents() {
         zoomChatClient.onJoined = { [weak self] in
-            MainActor.assumeIsolated { self?.applyMeetingFeed() }
+            MainActor.assumeIsolated {
+                // Every InMeeting status, a reconnect included: Zoom may hand out a new chat controller and the
+                // bridge holds it weakly, so listen again (the same controller twice is a no-op).
+                if let self, let controller = self.zoomChatClient.chatController() { self.zoomChatBridge.attach(to: controller) }
+                self?.applyMeetingFeed()
+            }
         }
     }
 

@@ -75,7 +75,7 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
     var shareChannelActive = false
     /// R90: every ask to Zoom to stop the owner's share is written here (`askZoomToStopOwnShare`), so "stopped" is read against who asked.
     var ownShareStops = OwnShareStopLedger()
-    /// The meeting is up (Zoom said InMeeting). The coordinator starts the share channel from here.
+    /// The meeting is up (Zoom said InMeeting, every time, a reconnect included). The coordinator re-attaches the chat listener and starts the share channel from here.
     var onJoined: (() -> Void)?
     /// Render elements for the view windows, keyed by window and slot.
     let viewVideo = ViewVideoStore()

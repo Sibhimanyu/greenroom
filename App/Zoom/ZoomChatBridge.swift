@@ -135,6 +135,8 @@ final class ZoomChatBridge: NSObject, ObservableObject {
     var saveDirectory: URL?
 
     private weak var controller: ZoomSDKMeetingChatController?
+    /// Where the lines about chats arriving go (the coordinator's log). Never carries message text.
+    var log: ((String) -> Void)?
     /// Receivers held until the teacher accepts. The SDK gives one object per
     /// offered file and it is the only handle to that transfer.
     private var pendingReceivers: [String: ZoomSDKFileReceiver] = [:]
@@ -154,9 +156,13 @@ final class ZoomChatBridge: NSObject, ObservableObject {
     /// so a card never claims to have posted when nothing was connected.
     var isAttached: Bool { controller != nil }
 
+    /// Listens to this meeting's chat. Called after start/join and again on every InMeeting status (Zoom may hand out
+    /// a new controller after a reconnect, and the delegate is held weakly). The same controller twice is a no-op.
     func attach(to controller: ZoomSDKMeetingChatController) {
+        let same = self.controller === controller && controller.delegate === self
         self.controller = controller
         controller.delegate = self
+        log?("Chat listener \(same ? "already on" : "attached to") controller \(UInt(bitPattern: ObjectIdentifier(controller).hashValue)).")
     }
 
     /// Called when a meeting ends - the next meeting starts with a clean
@@ -304,12 +310,17 @@ final class ZoomChatBridge: NSObject, ObservableObject {
 extension ZoomChatBridge: ZoomSDKMeetingChatControllerDelegate {
 
     func onChatMessageNotification(_ chatInfo: ZoomSDKChatInfo) {
-        let id = chatInfo.getMessageID()
-        guard !messages.contains(where: { $0.id == id }) else { return } // belt and braces vs. repeat delivery
+        let rawID = chatInfo.getMessageID()
         let fromMe = isSelf(userID: chatInfo.getSenderUserID())
         let type = chatInfo.getChatMessageType()
         let isPrivate = type == ZoomSDKChatMessageType_To_Individual
             || type == ZoomSDKChatMessageType_To_Individual_Panelist
+        // The one de-dup in the app: a real id seen before is a repeat delivery; an empty id never is.
+        let repeated = ChatIntakeRules.isRepeat(id: rawID, known: messages.lazy.map(\.id))
+        log?(ChatIntakeRules.receiptLine(id: rawID, isPrivate: isPrivate, fromMe: fromMe, repeated: repeated,
+                                         length: chatInfo.getMsgContent().count))
+        guard !repeated else { return }
+        let id = ChatIntakeRules.effectiveID(rawID)
 
         let threadID = chatInfo.getThreadID()
         let parent = threadID.isEmpty ? nil : messages.first { $0.id == threadID }
@@ -359,7 +370,7 @@ extension ZoomChatBridge: ZoomSDKMeetingChatControllerDelegate {
 
     func onFileSendStart(_ sender: ZoomSDKFileSender) {
         let info = sender.transferInfo
-        guard !messages.contains(where: { $0.id == info.messageId }) else { return }
+        guard !ChatIntakeRules.isRepeat(id: info.messageId, known: messages.lazy.map(\.id)) else { return }
         messages.append(ChatMessage(
             id: info.messageId,
             senderName: "You",
@@ -386,7 +397,7 @@ extension ZoomChatBridge: ZoomSDKMeetingChatControllerDelegate {
     func onFileReceived(_ receiver: ZoomSDKFileReceiver) {
         let info = receiver.transferInfo
         pendingReceivers[info.messageId] = receiver
-        guard !messages.contains(where: { $0.id == info.messageId }) else { return }
+        guard !ChatIntakeRules.isRepeat(id: info.messageId, known: messages.lazy.map(\.id)) else { return }
         let attachment = ChatAttachment(name: info.fileName,
                                         sizeBytes: Int(info.fileSizeBytes),
                                         state: .offered)

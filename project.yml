@@ -294,6 +294,7 @@ targets:
       - path: App/WifiCam/WifiFeedRules.swift
       - path: App/WifiCam/WifiCamDecoder.swift
       - path: App/WifiCam/WifiDeviceRules.swift
+      - path: App/UI/ScanToJoinRules.swift
       - path: App/WifiCam/WifiCamHTTP.swift
       - path: App/WifiCam/WebSocketFraming.swift
       - path: App/WifiCam/PresenterRules.swift

@@ -184,21 +184,6 @@ struct DevicesBadge: View {
     }
 }
 
-/// R39.3, R42.1: the pairing sheet: the QR code and what the phone is doing. One phone at a time (R42.4).
-struct PhonePairingSheet: View {
-    @ObservedObject var model: WifiCameraModel
-    let done: () -> Void
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(CameraCardRules.addPhoneTitle).font(.system(size: 17, weight: .semibold))
-            WifiCameraPanel(model: model)
-            Text(PhoneCameraRules.oneAtATimeLine).font(.caption).foregroundStyle(.secondary)
-            HStack { Spacer(); Button("Done", action: done).keyboardShortcut(.defaultAction) }
-        }
-        .padding(20).frame(width: 480)
-    }
-}
-
 // MARK: - The coordinator adapter
 
 /// Re-draws its content whenever the director or the probe publishes.
@@ -222,7 +207,6 @@ struct DevicesCameraSection: View {
     @State private var sources: [CameraSource] = []
     @State private var slots = CameraSlots(main: nil, second: nil)
     @State private var pairing = false
-    @State private var idsAtOpen: Set<String> = []
 
     private var aiming: String? { coordinator.cameraProbe.phase == .measuring ? coordinator.cameraProbe.cameraUID : nil }
     private var aimed: String? { coordinator.cameraProbe.phase == .finished ? coordinator.cameraProbe.cameraUID : nil }
@@ -255,18 +239,12 @@ struct DevicesCameraSection: View {
         // already put the new devices in `PhoneCameraFeed` (which `refresh` reads) before it publishes.
         .onReceive(coordinator.wifiCamera.$state.map(\.devices).removeDuplicates()) { rows in
             refresh()
-            // R39.3, R47.1: the sheet closes by itself when a device is added while it is open.
-            if pairing, WifiDeviceRules.addedWhileOpen(idsAtOpen: idsAtOpen, idsNow: rows.map(\.id)) { pairing = false }
         }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasConnectedNotification)) { _ in refresh() }
         .onReceive(NotificationCenter.default.publisher(for: AVCaptureDevice.wasDisconnectedNotification)) { _ in refresh() }
         .onChange(of: coordinator.cameraDirectorSettings.enabled) { _, on in if !on { coordinator.stopAiming() } }
         .onDisappear { coordinator.stopAiming() }
-        .sheet(isPresented: $pairing) {
-            PhonePairingSheet(model: coordinator.wifiCamera) { pairing = false }
-                .onAppear { idsAtOpen = Set(coordinator.wifiCamera.state.devices.map(\.id)); coordinator.wifiCamera.pairing = true; coordinator.syncWifiCamera() }
-                .onDisappear { coordinator.wifiCamera.pairing = false; coordinator.syncWifiCamera() }
-        }
+        .phonePairingSheet(isPresented: $pairing, coordinator: coordinator)
     }
 
     // MARK: The camera picture (R49.3)

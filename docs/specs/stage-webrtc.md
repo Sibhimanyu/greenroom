@@ -57,3 +57,40 @@ fallback until this is proven live, then goes.
 
 ## Not in this round
 TURN/relay for different networks; presenter sound; removing the local page (after a live test).
+
+## Built: Catalyst side (2026-12-15, branch sibhimanyu/stage-rtc-web)
+
+Deployed to the Development environment: AppSail `greenroom` (`/api/stage`, `/m/`) and Slate `greenroom` (`https://greenroom.onslate.in/` chooser,
+`/present/` presenter page). Endpoint table and limits: `server/questions/README.md`. Page: `server/short-link/README.md`.
+Verified: unit tests, curl smoke tests, and a headless-Chrome run on the live deployment with a second Chrome page playing the Mac (join, offer/answer,
+ICE, all three data channels, 50 KB upload in 16 KB chunks, slide pictures, overlay card, arrow keys, automatic rejoin after the Mac's peer closed, Stop presenting).
+Not verified: a real Mac, `getDisplayMedia` video (needs a visible tab share), HTML decks in a browser, Safari/Firefox, the mirror on Safari.
+
+### What the Mac side must know (payloads the contract left open)
+- **Signals the page sends** (all `to: "host"`): `offer` data `{type:"offer", sdp}`; `ice` data is an `RTCIceCandidateInit` (`{candidate, sdpMid, sdpMLineIndex, usernameFragment}`),
+  no end-of-candidates marker; `bye` `{}`. Expects: `answer` data `{type:"answer", sdp}`; `ice` with the same candidate shape; `bye` (no reason = the Mac ended it).
+- **Server signals**: `joined` `{}` to the host on every join; `bye` `{reason: "replaced"|"rotated"}` to a presenter whose token or code was replaced. Stream events carry `id: <seq>`.
+- **Order of data channels**: the page creates `control`, `upload`, `slides` before the offer. The offer also has one send-only video m-line with no track (H.264 preferred); the
+  track is attached with `replaceTrack` only at "Start presenting", so the Mac sees a video track in every session but frames only in stream mode.
+- **Messages the page sends on `control`**: `{"type":"hello","mode":"pdf"}` before an upload and again after every reconnect in pdf mode; `{"type":"hello","mode":"stream"}` at "Start presenting"
+  (and again after a reconnect while presenting); `{"type":"goto","slide":n}`. **Mac to page**: `deck {count}`, `loaded {count}` (the answer to an upload), `overlay`, `error {message}`.
+  The page treats `loaded` and `deck` alike (shows slide 0 first time, keeps the current slide otherwise).
+- **After a reconnect** (pdf mode) the page sends `hello` + `goto <current>`, waits 4 s for a `deck`, then asks for a slide at a width one pixel below the usual; if the Mac cannot draw it the page
+  re-sends the PDF it still holds. A Mac that keeps the deck across reconnects therefore sees no second upload.
+- **Stop presenting** sends `bye` to the host and rejoins (fresh token, `joined`, new offer), so both sides start clean. Closing the tab sends `bye` too.
+- Slide pictures: the page keeps one `slide` request in flight; the Mac answers `{"type":"png","n","size"}` then binary chunks summing to `size`; `{"type":"error","message"}` fails that request.
+- Quality caps (stream mode): `contentHint = "detail"`, `maxBitrate 6 Mbps`, `maxFramerate 30`, `scaleResolutionDownBy = max(1, w/1920, h/1080)` re-applied every 2 s.
+
+### Deviations from the contract (and why)
+- **Presenter codes live in memory**, not in the Data Store (no new table): a restart of the AppSail app drops them. The Mac must call `POST /api/stage/session` again when a stream/signal answers 404.
+- **Browsers send the presenter token as `?t=`** on `signal`, `signals` and `link` too (header `X-Presenter-Token` still works): AppSail's gateway answers `OPTIONS` itself without CORS headers, so any custom header
+  from the Slate page fails the preflight. The page's POSTs are `text/plain` for the same reason.
+- **Mirror entry is `/m/__enter`**, not `/m/enter` (a mirrored site may have an `/enter` page). `POST /api/stage/link` answers with `src` as a path (`/m/__enter?k=..&to=..`) on the AppSail origin; the page prefixes the AppSail address.
+- **The mirror key is random per mirrored origin** (one per presenter session, replaced by the next mirror, dropped on a new join, rotation or expiry), not derived from the token.
+- **AppSail adds `X-Frame-Options: DENY` to every answer**; mirror answers carry `Content-Security-Policy: frame-ancestors https://greenroom.onslate.in`, which browsers prefer. Checked in Chrome. The mirror cookie is third-party (Slate page framing an AppSail origin), so
+  browsers that block third-party cookies (Safari) cannot use the mirror.
+- **Link probe port-range**: any port is allowed on public hosts (as on the Mac); IPv6-mapped, 6to4 and NAT64 addresses are checked for the IPv4 inside.
+- **Signals the host may send** `to` only `presenter`, the presenter only `host`; all five `type`s are accepted from either side. Limits added beyond the contract: `session` calls 20/min per IP, link checks 20/min, polls count as signals, SSE caps (see README).
+- A single `.html` deck plays in a frame without `allow-same-origin` (opaque origin); a `.zip` deck needs it (service worker) and shares the page's origin.
+- The old Mac page is untouched and still the fallback.
+

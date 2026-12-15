@@ -20,8 +20,14 @@ const FILES = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/page.js': ['page.js', 'text/javascript; charset=utf-8'],
   '/page.css': ['page.css', 'text/css; charset=utf-8'],
+  '/qrparse.js': ['qrparse.js', 'text/javascript; charset=utf-8'],
+  '/vendor/jsqr.js': ['vendor/jsqr.js', 'text/javascript; charset=utf-8'],
+  '/logo.svg': ['logo.svg', 'image/svg+xml'],
+  '/logo-dark.svg': ['logo-dark.svg', 'image/svg+xml'],
+  '/mark.svg': ['mark.svg', 'image/svg+xml'],
+  '/mark-dark.svg': ['mark-dark.svg', 'image/svg+xml'],
 };
-const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; media-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');

@@ -3,7 +3,7 @@
 // with textContent, never as HTML.
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var ALPHABET = /[^23456789ABCDEFGHJKMNPQRSTUVWXYZ]/g;
+  var G = window.GRCode, body = document.body, root = document.documentElement;
   var store = {
     get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
     set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} },
@@ -21,11 +21,11 @@
   }
   var DEVICE = deviceId();
 
-  function api(method, path, body) {
+  function api(method, path, data) {
     return fetch('/api' + path, {
       method: method, cache: 'no-store',
-      headers: body ? { 'Content-Type': 'application/json' } : {},
-      body: body ? JSON.stringify(body) : undefined,
+      headers: data ? { 'Content-Type': 'application/json' } : {},
+      body: data ? JSON.stringify(data) : undefined,
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, body: j }; });
     });
@@ -33,50 +33,122 @@
 
   function codeFromUrl() {
     var m = location.pathname.match(/^\/([A-Za-z0-9]{6})\/?$/);
-    var raw = (m && m[1]) || location.hash.replace(/^#/, '') || new URLSearchParams(location.search).get('c') || '';
-    return raw.toUpperCase().replace(ALPHABET, '').slice(0, 6);
+    return G.clean((m && m[1]) || location.hash.replace(/^#/, '') || new URLSearchParams(location.search).get('c') || '');
   }
 
-  /* ---------- enter the code ---------- */
-  function showEnter(message) {
-    $('room').hidden = true; $('enter').hidden = false;
-    $('enter-msg').textContent = message || '';
-    $('code').focus();
+  /* ---------- keyboard: keep the composer above it ---------- */
+  function track() {
+    var v = window.visualViewport;
+    var kb = v ? Math.max(0, window.innerHeight - v.height - v.offsetTop) : 0;
+    root.style.setProperty('--kb', Math.round(kb) + 'px');
+    body.classList.toggle('kb', kb > 80);
   }
-  $('code').addEventListener('input', function () {
-    this.value = this.value.toUpperCase().replace(ALPHABET, '').slice(0, 6);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', track);
+    window.visualViewport.addEventListener('scroll', track);
+  }
+  if (window.ResizeObserver) {
+    new ResizeObserver(function () {
+      root.style.setProperty('--composer-h', $('ask-form').offsetHeight + 'px');
+    }).observe($('ask-form'));
+  }
+
+  /* ---------- the code boxes ---------- */
+  var boxes = [], msgTimer = null;
+  var boxWrap = $('boxes');
+  for (var i = 0; i < 6; i++) {
+    var b = document.createElement('input');
+    b.type = 'text'; b.maxLength = 6; b.inputMode = 'text'; b.autocomplete = 'off'; b.spellcheck = false;
+    b.setAttribute('autocapitalize', 'characters'); b.setAttribute('autocorrect', 'off');
+    b.setAttribute('aria-label', 'Character ' + (i + 1) + ' of 6');
+    b.dataset.i = String(i);
+    boxWrap.appendChild(b); boxes.push(b);
+  }
+  function getCode() { return boxes.map(function (x) { return x.value; }).join(''); }
+  function fill(str, from) {
+    var s = G.clean(str);
+    for (var k = 0; k < s.length && from + k < 6; k++) boxes[from + k].value = s[k];
+    boxes.forEach(function (x) { x.classList.toggle('has', !!x.value); });
+    boxWrap.classList.remove('bad');
+    var next = Math.min(from + s.length, 5);
+    boxes[next].focus();
+    if (getCode().length === 6) setTimeout(function () { submitCode(); }, 0);
+  }
+  function setBox(i, ch) { boxes[i].value = ch; boxes[i].classList.toggle('has', !!ch); }
+  boxes.forEach(function (el, i) {
+    el.addEventListener('input', function () {
+      var v = G.clean(el.value);
+      el.value = '';
+      boxWrap.classList.remove('bad'); $('enter-msg').textContent = '';
+      if (!v) { setBox(i, ''); return; }
+      if (v.length === 1) setBox(i, '');
+      fill(v, i);
+    });
+    el.addEventListener('keydown', function (e) {
+      if (e.key === 'Backspace' && !el.value && i > 0) { e.preventDefault(); setBox(i - 1, ''); boxes[i - 1].focus(); }
+      else if (e.key === 'ArrowLeft' && i > 0) { e.preventDefault(); boxes[i - 1].focus(); }
+      else if (e.key === 'ArrowRight' && i < 5) { e.preventDefault(); boxes[i + 1].focus(); }
+    });
+    el.addEventListener('focus', function () { el.select(); });
+    el.addEventListener('paste', function (e) {
+      var t = (e.clipboardData || window.clipboardData).getData('text');
+      e.preventDefault();
+      var c = G.parseQr(t, location.host);
+      if (c) { boxes.forEach(function (x, k) { setBox(k, ''); }); fill(c, 0); } else fill(t, i);
+    });
   });
-  $('enter-form').addEventListener('submit', function (e) {
-    e.preventDefault();
-    var c = $('code').value;
-    if (c.length !== 6) return showEnter('The code has six letters and numbers.');
+  function setCode(c) { boxes.forEach(function (x, k) { setBox(k, c[k] || ''); }); }
+
+  function say(text, bad) {
+    $('enter-msg').textContent = text || '';
+    $('enter-msg').classList.toggle('err', !!bad);
+    boxWrap.classList.toggle('bad', !!bad);
+  }
+
+  function showEnter(message, bad) {
+    $('room').hidden = true; $('ask-form').hidden = true; $('enter').hidden = false;
+    body.classList.remove('in-room', 'closed');
+    say(message, bad);
+    document.title = 'Ask a question';
+    if (!getCode()) boxes[0].focus();
+  }
+  function submitCode() {
+    var c = getCode();
+    if (c.length !== 6) { say('The code has six letters and numbers.', true); return; }
     join(c);
-  });
+  }
+  $('enter-form').addEventListener('submit', function (e) { e.preventDefault(); submitCode(); });
 
   /* ---------- the room ---------- */
   var code = null, timer = null, live = null, sseOpen = false, voted = {}, busy = false;
+  var last = [], order = 'top', ul = $('list'), items = {};
 
   function join(c) {
-    $('enter-msg').textContent = 'Looking for it...';
+    setCode(c);
+    say('Looking for it...');
     api('GET', '/questions/session/' + c).then(function (r) {
-      if (r.status !== 200) return showEnter("We can't find that code. Check it and try again.");
+      if (r.status !== 200) return showEnter("We can't find that code. Check it and try again.", true);
       code = c;
       history.replaceState(null, '', '/' + c);
       try { voted = JSON.parse(store.get('gr.voted.' + c) || '{}'); } catch (e) { voted = {}; }
-      $('enter').hidden = true; $('room').hidden = false;
-      $('title').textContent = r.body.title || 'Ask a question';
-      document.title = r.body.title || 'Ask a question';
+      $('enter').hidden = true; $('room').hidden = false; $('ask-form').hidden = false;
+      body.classList.add('in-room');
+      var t = r.body.title || 'Ask a question';
+      $('title').textContent = t; document.title = t;
       $('name').value = store.get('gr.name') || '';
       setClosed(!r.body.open);
       refresh(); schedule(); openStream();
-    }).catch(function () { showEnter('No connection. Try again.'); });
+    }).catch(function () { showEnter('No connection. Try again.', true); });
   }
 
   function setClosed(closed) {
     $('closed').hidden = !closed;
     $('send').disabled = closed; $('text').disabled = closed;
-    document.body.classList.toggle('closed', closed);
+    body.classList.toggle('closed', closed);
   }
+  function setOffline(off) { $('offline').hidden = !off; }
+  window.addEventListener('offline', function () { setOffline(true); });
+  window.addEventListener('online', function () { refresh(); });
 
   function schedule() {
     clearTimeout(timer);
@@ -98,68 +170,231 @@
     api('GET', '/questions/session/' + code + '/public').then(function (r) {
       busy = false;
       if (r.status === 404) return showEnter('That session has ended.');
-      if (r.status !== 200) return;
+      if (r.status !== 200) return setOffline(true);
+      setOffline(false);
       setClosed(!r.body.open);
-      render(r.body.questions || []);
-    }).catch(function () { busy = false; });
+      last = r.body.questions || [];
+      render();
+    }).catch(function () { busy = false; setOffline(true); });
   }
 
-  function render(qs) {
-    var ul = $('list');
-    ul.textContent = '';
+  function sorted() {
+    var qs = last.slice();
+    if (order === 'new') qs.sort(function (a, b) { return a.created < b.created ? 1 : a.created > b.created ? -1 : 0; });
+    // What the speaker has on screen stays on top in either order.
+    return qs.filter(function (q) { return q.status === 'shown'; }).concat(qs.filter(function (q) { return q.status !== 'shown'; }));
+  }
+
+  function build(q) {
+    var li = document.createElement('li');
+    var bodyEl = document.createElement('div'); bodyEl.className = 'body';
+    var p = document.createElement('p'); p.className = 'q';
+    var who = document.createElement('p'); who.className = 'who';
+    var tag = document.createElement('span'); tag.className = 'tag';
+    bodyEl.appendChild(p); bodyEl.appendChild(who); bodyEl.appendChild(tag);
+    var btn = document.createElement('button'); btn.type = 'button'; btn.className = 'vote';
+    var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
+    var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', 'M6 15l6-6 6 6');
+    svg.appendChild(path);
+    var n = document.createElement('span'); n.className = 'n';
+    btn.appendChild(svg); btn.appendChild(n);
+    btn.addEventListener('click', function () { vote(q.id); });
+    li.appendChild(bodyEl); li.appendChild(btn);
+    return { li: li, p: p, who: who, tag: tag, btn: btn, n: n };
+  }
+  function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
+
+  function render() {
+    var qs = sorted(), closed = body.classList.contains('closed');
     $('empty').hidden = qs.length > 0;
-    qs.forEach(function (q) {
-      var li = document.createElement('li');
-      if (q.status === 'answered' || q.status === 'shown') li.className = q.status;
-      var body = document.createElement('div'); body.className = 'body';
-      var p = document.createElement('p'); p.className = 'q'; p.textContent = q.text;
-      body.appendChild(p);
-      if (q.name) { var w = document.createElement('p'); w.className = 'who'; w.textContent = q.name; body.appendChild(w); }
-      if (q.status === 'shown' || q.status === 'answered') {
-        var t = document.createElement('span'); t.className = 'tag';
-        t.textContent = q.status === 'shown' ? 'On screen now' : 'Answered';
-        body.appendChild(t);
+    // Keep what the reader is looking at where it is while the list changes under them.
+    var anchor = null, before = 0;
+    if (window.scrollY > 40) {
+      var lis = ul.children, top = $('ask-form').hidden ? 0 : 60;
+      for (var i = 0; i < lis.length; i++) {
+        var r = lis[i].getBoundingClientRect();
+        if (r.bottom > top + 8) { anchor = lis[i]; before = r.top; break; }
       }
-      var b = document.createElement('button');
+    }
+    var seen = {};
+    var ref = ul.firstChild;
+    qs.forEach(function (q) {
+      seen[q.id] = 1;
+      var it = items[q.id] || (items[q.id] = build(q));
+      setText(it.p, q.text);
+      setText(it.who, q.name || ''); it.who.hidden = !q.name;
+      var st = q.status === 'shown' ? 'On screen now' : q.status === 'answered' ? 'Answered' : '';
+      setText(it.tag, st); it.tag.hidden = !st;
+      it.li.className = q.status === 'answered' || q.status === 'shown' ? q.status : '';
       var mine = !!voted[q.id];
-      b.className = 'vote' + (mine ? ' on' : ''); b.type = 'button';
-      b.disabled = mine || document.body.classList.contains('closed');
-      b.setAttribute('aria-label', (mine ? 'You voted. ' : 'Vote for this question. ') + q.votes + ' votes');
-      var up = document.createElement('span'); up.textContent = '▲';
-      var n = document.createElement('span'); n.className = 'n'; n.textContent = String(q.votes);
-      b.appendChild(up); b.appendChild(n);
-      b.addEventListener('click', function () { vote(q.id); });
-      li.appendChild(body); li.appendChild(b); ul.appendChild(li);
+      setText(it.n, String(q.votes));
+      it.btn.setAttribute('aria-pressed', mine ? 'true' : 'false');
+      it.btn.disabled = mine || closed;
+      it.btn.setAttribute('aria-label', (mine ? 'You voted for this question. ' : 'Vote for this question. ') + q.votes + (q.votes === 1 ? ' vote' : ' votes'));
+      if (it.li === ref) ref = ref.nextSibling; else ul.insertBefore(it.li, ref);
     });
+    Object.keys(items).forEach(function (id) {
+      if (!seen[id]) { items[id].li.remove(); delete items[id]; }
+    });
+    if (anchor && anchor.isConnected) {
+      var d = anchor.getBoundingClientRect().top - before;
+      if (Math.abs(d) > 1) window.scrollBy(0, d);
+    }
   }
 
+  function setOrder(o) {
+    order = o;
+    $('o-top').setAttribute('aria-pressed', String(o === 'top'));
+    $('o-new').setAttribute('aria-pressed', String(o === 'new'));
+    render();
+  }
+  $('o-top').addEventListener('click', function () { setOrder('top'); });
+  $('o-new').addEventListener('click', function () { setOrder('new'); });
+
+  function saveVotes() { store.set('gr.voted.' + code, JSON.stringify(voted)); }
   function vote(id) {
-    voted[id] = 1; store.set('gr.voted.' + code, JSON.stringify(voted));
+    if (voted[id]) return;
+    voted[id] = 1; saveVotes();
+    last.forEach(function (q) { if (q.id === id) q.votes += 1; });
+    render();
     api('POST', '/questions/question/' + id + '/vote', { deviceId: DEVICE }).then(function (r) {
-      if (r.status === 429) { delete voted[id]; store.set('gr.voted.' + code, JSON.stringify(voted)); }
+      if (r.status === 429) { delete voted[id]; saveVotes(); }
       refresh();
-    });
+    }).catch(function () { delete voted[id]; saveVotes(); refresh(); });
   }
 
-  $('text').addEventListener('input', function () { $('left').textContent = String(280 - this.value.length); });
+  /* ---------- ask ---------- */
+  var text = $('text'), sendTimer = null;
+  function grow() {
+    text.style.height = 'auto';
+    text.style.height = Math.min(text.scrollHeight + 2, window.innerHeight * 0.4) + 'px';
+  }
+  text.addEventListener('input', function () {
+    var left = 280 - text.value.length;
+    $('left').textContent = String(left);
+    $('left').parentNode.classList.toggle('low', left <= 20);
+    $('ask-msg').textContent = ''; $('ask-msg').classList.remove('err');
+    grow();
+  });
+  function askMsg(t, bad) { $('ask-msg').textContent = t; $('ask-msg').classList.toggle('err', !!bad); }
   $('ask-form').addEventListener('submit', function (e) {
     e.preventDefault();
-    var text = $('text').value.trim(), name = $('name').value.trim();
-    if (!text) { $('ask-msg').textContent = 'Write a question first.'; return; }
+    var q = text.value.trim(), name = $('name').value.trim();
+    if (!q) { askMsg('Write a question first.', true); text.focus(); return; }
     store.set('gr.name', name);
-    $('send').disabled = true;
-    api('POST', '/questions/session/' + code + '/question', { text: text, name: name, deviceId: DEVICE }).then(function (r) {
-      $('send').disabled = document.body.classList.contains('closed');
+    var send = $('send'); send.disabled = true; send.textContent = 'Sending';
+    api('POST', '/questions/session/' + code + '/question', { text: q, name: name, deviceId: DEVICE }).then(function (r) {
+      var closed = body.classList.contains('closed');
       if (r.status === 201) {
-        $('text').value = ''; $('left').textContent = '280';
-        $('ask-msg').textContent = 'Sent. Thank you.';
+        text.value = ''; $('left').textContent = '280'; $('left').parentNode.classList.remove('low'); grow();
+        askMsg('Thank you. The speaker can see it.');
+        send.textContent = 'Sent';
+        clearTimeout(sendTimer);
+        sendTimer = setTimeout(function () { send.textContent = 'Send'; askMsg(''); }, 2500);
+        send.disabled = closed;
         refresh();
       } else {
-        $('ask-msg').textContent = (r.body && r.body.error) || 'That did not send. Try again.';
+        send.textContent = 'Send'; send.disabled = closed;
+        askMsg((r.body && r.body.error) || 'That did not send. Try again.', true);
       }
-    }).catch(function () { $('send').disabled = false; $('ask-msg').textContent = 'No connection. Try again.'; });
+    }).catch(function () { send.textContent = 'Send'; send.disabled = false; askMsg('No connection. Try again.', true); });
   });
 
+  /* ---------- scan a QR code ---------- */
+  var sheet = $('sheet'), cam = $('cam'), stream = null, scanning = false, detector = null, canvas = null, opener = null, errTimer = null;
+  var hasCam = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia) && window.isSecureContext !== false;
+  $('scan-wrap').hidden = !hasCam;
+
+  function scanSay(t, bad) { var m = $('scan-msg'); m.textContent = t; m.classList.toggle('err', !!bad); }
+  var IDLE = 'Point the camera at the QR code on the screen.';
+
+  function loadJsQR() {
+    if (window.jsQR) return Promise.resolve();
+    return new Promise(function (res, rej) {
+      var s = document.createElement('script'); s.src = '/vendor/jsqr.js';
+      s.onload = res; s.onerror = rej; document.head.appendChild(s);
+    });
+  }
+
+  function openScanner() {
+    opener = document.activeElement;
+    scanSay('Starting the camera...');
+    sheet.hidden = false; $('scan-cancel').focus();
+    var want = { video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 } }, audio: false };
+    navigator.mediaDevices.getUserMedia(want).catch(function (e) {
+      if (e && e.name === 'OverconstrainedError') return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+      throw e;
+    }).then(function (s) {
+      if (sheet.hidden) { s.getTracks().forEach(function (t) { t.stop(); }); return; }
+      stream = s; cam.srcObject = s;
+      return cam.play().then(function () { return startDecoding(); });
+    }).catch(function (e) {
+      var n = e && e.name;
+      if (sheet.hidden) return;
+      if (n === 'NotAllowedError' || n === 'SecurityError') scanSay('The camera is blocked. Allow it in your browser settings, or type the code.', true);
+      else if (n === 'NotFoundError' || n === 'DevicesNotFoundError') scanSay('No camera found. Type the code instead.', true);
+      else scanSay('The camera would not start. Type the code instead.', true);
+    });
+  }
+
+  function startDecoding() {
+    var ready;
+    if ('BarcodeDetector' in window) {
+      try { detector = new window.BarcodeDetector({ formats: ['qr_code'] }); } catch (e) { detector = null; }
+    }
+    ready = detector ? Promise.resolve() : loadJsQR();
+    return ready.then(function () { scanSay(IDLE); scanning = true; tick(); }).catch(function () {
+      scanSay('The scanner could not load. Type the code instead.', true);
+    });
+  }
+
+  function decode() {
+    if (detector) {
+      return detector.detect(cam).then(function (r) { return r && r[0] ? r[0].rawValue : null; }).catch(function () { return null; });
+    }
+    var w = cam.videoWidth, h = cam.videoHeight;
+    if (!w || !h) return Promise.resolve(null);
+    var k = Math.min(1, 640 / Math.max(w, h));
+    canvas = canvas || document.createElement('canvas');
+    canvas.width = Math.round(w * k); canvas.height = Math.round(h * k);
+    var ctx = canvas.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(cam, 0, 0, canvas.width, canvas.height);
+    var img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    var hit = window.jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
+    return Promise.resolve(hit ? hit.data : null);
+  }
+
+  function tick() {
+    if (!scanning) return;
+    decode().then(function (raw) {
+      if (!scanning) return;
+      if (raw) {
+        var c = G.parseQr(raw, location.host);
+        if (c) { closeScanner(); join(c); return; }
+        scanSay("That isn't a Greenroom code.", true);
+        clearTimeout(errTimer); errTimer = setTimeout(function () { if (scanning) scanSay(IDLE); }, 2500);
+      }
+      setTimeout(tick, 120);
+    });
+  }
+
+  function closeScanner() {
+    scanning = false; detector = null;
+    clearTimeout(errTimer);
+    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); stream = null; }
+    cam.srcObject = null;
+    sheet.hidden = true;
+    if (opener && opener.focus) opener.focus();
+  }
+  $('scan').addEventListener('click', openScanner);
+  $('scan-cancel').addEventListener('click', closeScanner);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !sheet.hidden) closeScanner(); });
+  document.addEventListener('visibilitychange', function () { if (document.hidden && !sheet.hidden) closeScanner(); });
+  window.addEventListener('pagehide', function () { if (!sheet.hidden) closeScanner(); });
+
+  track();
   var start = codeFromUrl();
   if (start.length === 6) join(start); else showEnter();
 })();

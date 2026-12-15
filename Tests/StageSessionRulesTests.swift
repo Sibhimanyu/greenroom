@@ -56,4 +56,8 @@ final class StageSessionRulesTests: XCTestCase {
         XCTAssertFalse(R.mainWindowLive(recording: false, isStage: false, consoleClosed: false))
         XCTAssertTrue(R.mainWindowLive(recording: true, isStage: false, consoleClosed: false))
     }
+
+    func testStageServicesOutliveAQuickLookAtAnotherTab() {
+        XCTAssertEqual(StageSessionRules.keepAliveAfterLeaving, 120)
+    }
 }

@@ -249,7 +249,7 @@ extension CoordinatorController {
     private var wifiShouldListen: Bool {
         WifiCamRules.shouldListen(saved: camera2UID, mainChoices: cameraDirectorSettings.cameraUIDs, pairing: wifiCamera.pairing,
                                   phoneConnected: wifiCamera.isPhoneConnected, paired: wifiCamera.pairedCount,
-                                  stageMode: meetingMode == .stage)
+                                  stageMode: meetingMode == .stage || stageServicesUp)   // S2.4: the presenter page outlives a quick tab switch
     }
 
     /// R39.7, R42.2: tells the phone whether it is on air: the Stage films it as the main camera, or the recording or the

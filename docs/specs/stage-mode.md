@@ -22,6 +22,10 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     value Waiting / Slide 3/12 / Live / Left) and **Questions** (its pop-out is the questions
     list, the session code and the join card switch; value "2 new", "5 asked" or "None yet").
     The Screen pop-out never offers Presentation.
+  - S2.4 (owner, 2026-12-15) Switching away from Stage puts the screen choice back for that tab at once, but the
+    presenter's connection, the room, the questions and the local presenter page stay up for 2 minutes; coming back
+    within that reuses them (no new room, no new link, the presenter stays connected). After 2 minutes away, or on quit,
+    they are shut down as S8 says. (Rapid tab clicks re-made the room each time: lost knocks and a layout-loop crash.)
   - S2.3 (owner, 2026-12-15) One code per Mac for the presenter and the audience; presenters knock and the Mac
     allows them: docs/specs/stage-webrtc.md S12.
   - S2.2 (owner, 2026-12-15) Stage has **no workspaces**: no Workspace button in the dock, and

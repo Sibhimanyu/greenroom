@@ -73,4 +73,8 @@ enum StageSessionRules {
     static func mainWindowLive(recording: Bool, isStage: Bool, consoleClosed: Bool) -> Bool {
         recording || (isStage && !consoleClosed)
     }
+
+    /// S2.4 (owner, 2026-12-15): how long the presenter, the room and the questions stay up after switching away from
+    /// Stage, so a look at another tab does not throw the presenter out.
+    static let keepAliveAfterLeaving: TimeInterval = 120
 }

@@ -550,6 +550,10 @@ final class CoordinatorController: ObservableObject {
     /// Stage has no screen choices: the presenter is the one source of the screen slot (stage-mode S2.1).
     private func enterStage() {
         if let next = SharePopoutRules.applying(.presentation, to: shareTarget), next != shareTarget { shareTarget = next }
+        // S2.4: back within the keep-alive, the presenter, the room and the questions are still up: nothing is re-made.
+        stageTeardown?.cancel(); stageTeardown = nil
+        guard !stageServicesUp else { return }
+        stageServicesUp = true
         wifiCamera.newPresenterLink()
         QuestionsService.shared.start()   // S9/S14.7: the room is made sure of, not opened; Start Session opens it
         PresenterRTC.shared.start()       // S11: the presenter code and the WebRTC link follow that session
@@ -585,12 +589,33 @@ final class CoordinatorController: ObservableObject {
         if target.kindBeforeOff == .presentation { target.kindBeforeOff = nil }
         target.kindBeforePresentation = nil
         if target != shareTarget { shareTarget = target }
+        // S2.4 (owner, 2026-12-15): a look at another tab must not throw the presenter out or re-make the room. The
+        // services stay up for `StageSessionRules.keepAliveAfterLeaving`; coming back cancels this. Quitting closes
+        // the questions room on its own (`closeForQuit`).
+        stageTeardown?.cancel()
+        stageTeardown = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(StageSessionRules.keepAliveAfterLeaving * 1e9))
+            guard let self, !Task.isCancelled, self.meetingMode != .stage else { return }
+            self.stageTeardown = nil
+            self.stopStageServices()
+        }
+    }
+
+    /// The Stage services were started on entering Stage (S2.4): whether they are up now.
+    private(set) var stageServicesUp = false
+    private var stageTeardown: Task<Void, Never>?
+
+    /// S8: throws away everything the presenter brought and closes the questions room.
+    private func stopStageServices() {
+        guard stageServicesUp else { return }
+        stageServicesUp = false
         wifiCamera.endPresenterSession()
         PresenterRTC.shared.stop()
         PresentationFeed.shared.clearDeck()
         PresentationFeed.shared.reset()
         PresentationFeed.shared.hideOverlay()
         QuestionsService.shared.stop()   // S9: closes the session and takes the cards down
+        syncWifiCamera()
     }
 
     /// Saved Join Existing shortcuts (name + number + passcode) - one

@@ -109,7 +109,8 @@ enum StageConsoleRules {
         case .waiting: return Presenter(text: "Waiting for the presenter", tone: .quiet)
         case .slides: return Presenter(text: "Presenter connected", tone: .live)
         case .streaming: return Presenter(text: "Presenter streaming", tone: .live)
-        case .presenterLeft: return Presenter(text: "Presenter left", tone: .quiet)
+        case .stopped: return Presenter(text: "Presenter stopped", tone: .quiet)
+        case .disconnected: return Presenter(text: "Presenter disconnected", tone: .quiet)
         }
     }
 

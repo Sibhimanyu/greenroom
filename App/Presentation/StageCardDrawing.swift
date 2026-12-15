@@ -170,4 +170,40 @@ enum StageCardDrawing {
             attributes: attrs(.monospacedSystemFont(ofSize: codeSize, weight: .bold), textColor,
                               style(codeSize, align: .center, wrap: .byClipping), kern: codeSize * 0.08))
     }
+
+    // MARK: The status card (S13.5)
+
+    /// DESIGN.md: the meeting window's sheet `#1A1A1A` (MeetingTheme.window), white text, secondary text the cards' muted tone.
+    private static let statusFill = NSColor(srgbRed: 0x1A / 255, green: 0x1A / 255, blue: 0x1A / 255, alpha: 1)
+
+    /// The full-slot picture shown in place of the last frame after Stop or a lost presenter: the screen slot's size,
+    /// dark neutral, the title and the small line centred. nil only if a bitmap cannot be made.
+    static func statusCard(_ kind: PresentationRules.StatusCard, size: CGSize = PresentationRules.statusCardSize) -> CIImage? {
+        let full = CGRect(origin: .zero, size: size)
+        guard let image = region(full, in: size, draw: { drawStatusCard(kind, size: size) }) else { return nil }
+        return image.cropped(to: full)
+    }
+
+    private static func drawStatusCard(_ kind: PresentationRules.StatusCard, size: CGSize) {
+        let R = PresentationRules.self
+        statusFill.setFill()
+        NSBezierPath(rect: CGRect(origin: .zero, size: size)).fill()
+        let W = size.width
+        let titleSize = R.statusCardTitleFont * W, lineSize = R.statusCardLineFont * W, gap = R.statusCardGap * W
+        let titleH = titleSize * R.statusCardLineHeight, lineH = lineSize * R.statusCardLineHeight
+        func para(_ s: CGFloat) -> NSParagraphStyle {
+            let p = NSMutableParagraphStyle()
+            p.alignment = .center; p.lineBreakMode = .byTruncatingTail
+            p.minimumLineHeight = s * R.statusCardLineHeight; p.maximumLineHeight = s * R.statusCardLineHeight
+            return p
+        }
+        let block = titleH + gap + lineH
+        let top = size.height / 2 + block / 2
+        (kind.title as NSString).draw(
+            with: CGRect(x: W * 0.05, y: top - titleH, width: W * 0.9, height: titleH), options: options,
+            attributes: attrs(.systemFont(ofSize: titleSize, weight: .semibold), textColor, para(titleSize)))
+        (R.statusCardLine as NSString).draw(
+            with: CGRect(x: W * 0.05, y: top - titleH - gap - lineH, width: W * 0.9, height: lineH), options: options,
+            attributes: attrs(.systemFont(ofSize: lineSize, weight: .regular), mutedColor, para(lineSize)))
+    }
 }

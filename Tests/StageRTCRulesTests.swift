@@ -161,6 +161,8 @@ final class StageRTCRulesTests: XCTestCase {
         XCTAssertEqual(StageControlMessage.parse(#"{"type":"hello","mode":"other"}"#), .unknown)
         XCTAssertEqual(StageControlMessage.parse(#"{"type":"goto","slide":3}"#), .goTo(3))
         XCTAssertEqual(StageControlMessage.parse(#"{"type":"goto","slide":-1}"#), .unknown)
+        XCTAssertEqual(StageControlMessage.parse(#"{"type":"stop"}"#), .stop)
+        XCTAssertEqual(StageControlMessage.parse(#"{"type":"banana"}"#), .unknown)
         XCTAssertEqual(StageControlMessage.parse("nonsense"), .unknown)
         XCTAssertEqual(StageControlWords.loaded(count: 12), #"{"count":12,"type":"loaded"}"#)
         XCTAssertEqual(StageControlWords.error("x"), #"{"message":"x","type":"error"}"#)

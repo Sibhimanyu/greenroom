@@ -118,7 +118,8 @@ final class StageConsoleRulesTests: XCTestCase {
         XCTAssertEqual(R.presenter(.waiting), .init(text: "Waiting for the presenter", tone: .quiet))
         XCTAssertEqual(R.presenter(.slides(current: 3, count: 12)).tone, .live)
         XCTAssertEqual(R.presenter(.streaming).tone, .live)
-        XCTAssertEqual(R.presenter(.presenterLeft), .init(text: "Presenter left", tone: .quiet))
+        XCTAssertEqual(R.presenter(.stopped), .init(text: "Presenter stopped", tone: .quiet))
+        XCTAssertEqual(R.presenter(.disconnected), .init(text: "Presenter disconnected", tone: .quiet))
     }
 
     func testPresentationTileForADeck() {
@@ -133,7 +134,7 @@ final class StageConsoleRulesTests: XCTestCase {
     }
 
     func testPresentationTileHasNoStepsOffADeck() {
-        for phase in [PresentationRules.Phase.waiting, .streaming, .presenterLeft] {
+        for phase in [PresentationRules.Phase.waiting, .streaming, .stopped, .disconnected] {
             let t = R.presentationTile(phase, isSource: false)
             XCTAssertFalse(t.stepping)
             XCTAssertFalse(t.canNext)
@@ -177,7 +178,7 @@ final class StageConsoleRulesTests: XCTestCase {
     func testWordsNeverSayClass() {
         let words = [R.consoleTitle, R.onTheScreenTitle, R.nothingShownText, R.joinCardTitle, R.joinCardHelp, R.clearHelp,
                      R.presenter(.waiting).text, R.presenter(.slides(current: 1, count: 2)).text,
-                     R.presenter(.streaming).text, R.presenter(.presenterLeft).text]
+                     R.presenter(.streaming).text, R.presenter(.stopped).text, R.presenter(.disconnected).text]
         for w in words { XCTAssertFalse(w.lowercased().contains("class"), w) }
     }
 

@@ -20,7 +20,7 @@ struct StagePresenterChip: View {
         // S12.4: while somebody knocks the button says so, lit amber.
         let value = StageKnockRules.chipValue(base: PresentationRules.presenterChipValue(feed.status.phase), knocks: rtc.knocks)
         Button { isOpen.toggle() } label: {
-            DockFace(symbol: "play.rectangle.on.rectangle", value: value, lit: feed.status != .waiting && feed.status != .presenterLeft,
+            DockFace(symbol: "play.rectangle.on.rectangle", value: value, lit: feed.status != .waiting && feed.status != .stopped && feed.status != .disconnected,
                      warn: !rtc.knocks.isEmpty)
         }
         .buttonStyle(DockButtonStyle())

@@ -42,7 +42,7 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
 - **S4** The presenter is a separate connection from the phone camera: a phone camera and a
   presenter can be live at the same time.
 - **S5** Status on the Mac: the Presentation source row reads Waiting for the presenter /
-  Slides 3 of 12 / Streaming a link / Presenter left (last slide kept on screen, never black).
+  Slides 3 of 12 / Streaming a link / Stopped / Disconnected (the screen slot then shows a card, never a frozen last frame and never black: S13.5).
 - **S6** Same network only; nothing leaves the local network. The page carries the same
   one-time token idea as the phone pairing so a stranger on the Wi-Fi cannot take the screen.
 
@@ -134,4 +134,18 @@ a timer on the presenter's side; more than one presenter at a time.
 - S13.5 The Mac never keeps a frozen last frame on the screen slot after Stop, a lost presenter or a `bye`: it draws a
   plain card ("The presentation has stopped" or "The presenter disconnected", small line "It comes back when they
   start again"), DESIGN.md colours, so the recording and the projector show that instead. The console and the
-  Presenter button say Stopped / Disconnected. A new `hello` or slide brings the picture back.
+  Presenter button say Stopped / Disconnected. A new slide or video frame brings the picture back (a `hello` alone does not, so no stale frame returns).
+
+### Built: Mac side (S13)
+
+- Feed states `PresentationFeed.Status.stopped` and `.disconnected` replace `presenterLeft`. `presenterStopped()` (a
+  `{"type":"stop"}` on `control`, `StageControlMessage.stop`, handled in `PresenterPeer.controlText`) and
+  `presenterDisconnected()` (bye, link lost, a new presenter joining) swap the screen slot for a drawn card;
+  `latestPicture()` hands it out with a new seq so the recording picks it up. With no picture yet the feed stays Waiting.
+- A `goto`/slide or a video frame clears the card (`setSlideImage`, `offerFrame`). A `hello` alone does not (Neel's review:
+  the owner does not want a stale frame back); the page sends `goto` after `hello` for a PDF.
+- The card: 1920x1080 (`PresentationRules.statusCardSize`), `#1A1A1A` (the meeting window sheet), white title "The
+  presentation has stopped" / "The presenter disconnected", muted small line "It comes back when they start again.",
+  system font like the other cards. Words and fractions are in `PresentationRules`; drawn by `StageCardDrawing.statusCard`.
+- Words: status line "Presenter stopped the presentation" / "Presenter disconnected"; Presenter button Stopped /
+  Disconnected; console "Presenter stopped" / "Presenter disconnected". Unknown control types are still ignored.

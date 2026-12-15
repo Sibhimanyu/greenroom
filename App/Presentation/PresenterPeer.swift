@@ -178,7 +178,8 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     private func controlText(_ text: String) {
         switch StageControlMessage.parse(text) {
         case .goTo(let n): work.async { PresentationFeed.shared.goTo(slide: n) }
-        case .hello(let said): mode = said; log("presenter says hello (\(said))")
+        case .hello(let said): mode = said; log("presenter says hello (\(said))"); work.async { PresentationFeed.shared.presenterHello() }
+        case .stop: log("presenter pressed Stop"); work.async { PresentationFeed.shared.presenterStopped() }
         case .unknown: break
         }
     }

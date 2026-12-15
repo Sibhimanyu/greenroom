@@ -64,7 +64,10 @@ enum PresentationRules {
         /// 1-based position, as the person reads it.
         case slides(current: Int, count: Int)
         case streaming
-        case presenterLeft
+        /// The presenter pressed Stop (S13.4): the screen slot shows a card, not the last frame.
+        case stopped
+        /// The presenter said bye or the link was lost (S13.5): same, with other words.
+        case disconnected
     }
 
     static func statusText(_ phase: Phase) -> String {
@@ -72,7 +75,8 @@ enum PresentationRules {
         case .waiting: return "Waiting for the presenter"
         case .slides(let current, let count): return "Slide \(current) of \(count)"
         case .streaming: return "Streaming from the presenter\u{2019}s browser"
-        case .presenterLeft: return "Presenter left \u{2014} last slide stays on screen"
+        case .stopped: return "Presenter stopped the presentation"
+        case .disconnected: return "Presenter disconnected"
         }
     }
 
@@ -92,9 +96,37 @@ enum PresentationRules {
         case .waiting: return "Waiting"
         case .slides(let current, let count): return "Slide \(current)/\(count)"
         case .streaming: return "Live"
-        case .presenterLeft: return "Left"
+        case .stopped: return "Stopped"
+        case .disconnected: return "Disconnected"
         }
     }
+
+    // MARK: The card on the screen slot after Stop or a lost presenter (S13.5)
+
+    /// Which card the screen slot shows in place of the last picture.
+    enum StatusCard: Equatable {
+        case stopped
+        case disconnected
+
+        var title: String {
+            switch self {
+            case .stopped: return "The presentation has stopped"
+            case .disconnected: return "The presenter disconnected"
+            }
+        }
+    }
+
+    /// The small line under the title, the same for both cards.
+    static let statusCardLine = "It comes back when they start again."
+
+    /// The card is drawn at the screen slot's size, 16:9, like a slide.
+    static var statusCardSize: CGSize { drawSize(page: .zero, width: screenSlotWidth) }
+
+    /// Measures as fractions of the card's width, so the look is the same at any size.
+    static let statusCardTitleFont: CGFloat = 0.034
+    static let statusCardLineFont: CGFloat = 0.0185
+    static let statusCardGap: CGFloat = 0.014
+    static let statusCardLineHeight: CGFloat = 1.25
 }
 
 

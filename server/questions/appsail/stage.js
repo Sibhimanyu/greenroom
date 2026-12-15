@@ -20,6 +20,7 @@ const R = require('./rules');
 const S = require('./stage-rules');
 const M = require('./mirror-rules');
 const { hashKey, sameHash } = require('./core');
+const { findTeamSession } = require('./team');
 
 const out = (status, body) => ({ status, body });
 const err = (status, error) => out(status, { error });
@@ -66,6 +67,7 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
     rememberSeq(state.sessionCode, state.box.seq);
     dropPresenter(state, now, { tellPresenter: tell, reason });
     endStreams(state, 'host');
+    for (const c of state.codes) sessions.delete(c);
     sessions.delete(state.sessionCode);
   }
   function sweep(now) {
@@ -90,6 +92,14 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
   function closeRoom(code, now = Date.now(), reason = 'closed') {
     const st = sessions.get(R.normalizeCode(code));
     if (st) destroy(st, now, true, reason === 'rotated' ? 'rotated' : 'closed');
+  }
+
+  // "New code": the same room under a new way in. The old code still reaches whoever is already let in (by their token) but
+  // no longer takes a new knock.
+  function rotate(oldCode, newCode) {
+    const st = sessions.get(R.normalizeCode(oldCode));
+    if (!st || !newCode) return;
+    st.codes.add(newCode); st.presenterCode = newCode; sessions.set(newCode, st);
   }
 
   function push(state, item, now) {
@@ -133,7 +143,7 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
       if (limits && !limits.allow('stage', ip, now)) return err(429, 'Slow down a little, then try again.');
       const code = R.normalizeCode(body && body.code);
       // Presenters use the TEAM code only: the audience code finds no room here.
-      const session = code && await store.getSessionByTeamCode(code);
+      const session = code && await findTeamSession(store, code);
       if (!session || R.isExpired(session, now)) return err(404, 'not found');
       const key = headers['x-host-key'];
       if (typeof key !== 'string' || !key || !sameHash(hashKey(key), session.host_key_hash)) return err(403, 'forbidden');
@@ -142,7 +152,7 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
       else if (sessions.size >= S.MAX_SESSIONS) return err(503, 'try again');
       const state = {
         sessionCode: code, presenterCode: code, expiresAt: Number(session.expires_at), hostHash: session.host_key_hash,
-        tokenHash: null, box: { ...S.newMailbox(), seq: lastSeqByCode.get(code) || 0 }, streams: new Set(), mirror: null, knocks: new Map(),
+        codes: new Set([code]), tokenHash: null, box: { ...S.newMailbox(), seq: lastSeqByCode.get(code) || 0 }, streams: new Set(), mirror: null, knocks: new Map(),
       };
       sessions.set(code, state);
       return out(200, { presenterCode: code });
@@ -153,9 +163,11 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
       if (guessed(limits, ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
       const st = live(body && body.presenterCode, now);
       if (!st) { missed(limits, ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage, Presentation).'); }
-      // A reload with the allowed token resumes without knocking (S12.14).
+      // A reload with the allowed token resumes without knocking (S12.14), even under a code that has since been replaced.
       const had = body && body.presenterToken;
-      if (typeof had === 'string' && had && presenterOk(st, had)) {
+      const resumes = typeof had === 'string' && had && presenterOk(st, had);
+      if (!resumes && st.presenterCode !== R.normalizeCode(body && body.presenterCode)) { missed(limits, ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage, Presentation).'); }
+      if (resumes) {
         clearMailbox(st);
         push(st, { to: 'host', type: 'joined', data: {} }, now);
         return out(200, { presenterToken: had });
@@ -282,7 +294,7 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
 
   const timer = setIv(() => sweep(Date.now()), 15000);
   if (timer.unref) timer.unref();
-  return { handle, subscribe, mirrorFor, sweep, closeRoom, stats: () => ({ sessions: sessions.size, streams: streamTotal }) };
+  return { handle, subscribe, mirrorFor, sweep, closeRoom, rotate, stats: () => ({ sessions: sessions.size, streams: streamTotal }) };
 }
 
 module.exports = { makeStage };

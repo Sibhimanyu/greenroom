@@ -251,7 +251,7 @@ enum StageKnockRules {
     static func chipValue(base: String, knocks: [Knock]) -> String { knocks.isEmpty ? base : chipValue }
     static let codeLine = "Presenters and the audience use this code at \(QuestionsRules.shortAddress)."
     static let renewTitle = "Make a new code?"
-    static let renewMessage = "The old code stops working for the presenter and the audience."
+    static let renewMessage = "The old code stops working for anyone new. Presenters and co-hosts already let in stay."
     static let renewConfirm = "New code"
     static let renewCancel = "Cancel"
     static let renewButton = "New code\u{2026}"

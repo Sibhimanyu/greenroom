@@ -29,6 +29,7 @@
 const crypto = require('node:crypto');
 const R = require('./rules');
 const C = require('./cohost-rules');
+const { findTeamSession } = require('./team');
 const S = require('./stage-rules');
 const { hashKey, sameHash } = require('./core');
 
@@ -100,6 +101,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   function destroy(room, now, reason) {
     endCohostStreams(room, null, reason);
     for (const e of [...room.hostStreams]) { e.drop(); try { e.res.end(); } catch (_) { /* gone */ } }
+    for (const c of room.codes) rooms.delete(c);
     rooms.delete(room.code);
   }
   function sweepRoom(room, now) {
@@ -121,6 +123,14 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   function closeRoom(code, now = Date.now(), reason = 'closed') {
     const r = rooms.get(R.normalizeCode(code));
     if (r) destroy(r, now, reason === 'rotated' ? 'rotated' : 'closed');
+  }
+
+  // "New code": the same room under a new way in. The old code still reaches whoever is already let in (by their token) but
+  // no longer takes a new knock.
+  function rotate(oldCode, newCode) {
+    const r = rooms.get(R.normalizeCode(oldCode));
+    if (!r || !newCode) return;
+    r.codes.add(newCode); r.code = newCode; rooms.set(newCode, r);
   }
 
   function live(code, now) {
@@ -159,6 +169,8 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       const room = live(body && body.code, now);
       if (!room) { if (limits) limits.miss(ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage).'); }
       const had = cohostByToken(room, body.cohostToken);
+      // A replaced code (New code) still lets back in whoever was already let in, but takes no new knock.
+      if (!(had && had.state === 'allowed') && room.code !== R.normalizeCode(body.code)) { if (limits) limits.miss(ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage).'); }
       if (had && had.state === 'allowed') {
         hostPush(room, 'joined', { id: had.id, name: had.name, kind: had.kind, label: had.label }, now);
         return out(200, { code: room.code, id: had.id, cohostToken: body.cohostToken });
@@ -179,14 +191,14 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     if (a && b === 'open' && parts.length === 2 && method === 'POST') {
       if (limits && !limits.allow('stage', ip, now)) return err(429, 'Slow down a little, then try again.');
       const code = R.normalizeCode(a);
-      const session = code && await store.getSessionByTeamCode(code);   // the TEAM code only; the audience code opens nothing here
+      const session = code && await findTeamSession(store, code);   // the TEAM code only; the audience code opens nothing here
       if (!session || R.isExpired(session, now)) return err(404, 'not found');
       const key = headers['x-host-key'];
       if (typeof key !== 'string' || !key || !sameHash(hashKey(key), session.host_key_hash)) return err(403, 'forbidden');
       if (!rooms.has(code)) {
         if (rooms.size >= C.MAX_ROOMS) return err(503, 'try again');
         rooms.set(code, {
-          code, hostHash: session.host_key_hash, expiresAt: Number(session.expires_at), box: { ...S.newMailbox() },
+          code, codes: new Set([code]), hostHash: session.host_key_hash, expiresAt: Number(session.expires_at), box: { ...S.newMailbox() },
           hostStreams: new Set(), streams: new Set(), cohosts: new Map(), state: null, stateAt: 0, preview: null, previewAt: 0,
           thumbs: new Map(), uploads: new Map(), owners: new Map(), acks: [], ackSeq: 0, levelsAt: 0, lastWatching: 0,
         });
@@ -422,7 +434,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
 
   const timer = setIv(() => sweep(Date.now()), 15000);
   if (timer.unref) timer.unref();
-  return { handle, subscribe, sweep, closeRoom, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
+  return { handle, subscribe, sweep, closeRoom, rotate, stats: () => ({ rooms: rooms.size, streams: streamTotal }) };
 }
 
 module.exports = { makeCohost, limitsFor };

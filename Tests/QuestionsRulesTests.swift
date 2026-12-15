@@ -241,4 +241,35 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(QuestionsRules.settingsBody(everyoneSees: true)["everyoneSees"] as? Bool, true)
         XCTAssertEqual(QuestionsRules.repliedLine("Hi"), "Replied: Hi")
     }
+
+    // MARK: question row: one main button, the rest in a menu
+
+    func testRowShowsOneMainActionAndMovesTheRestIntoTheMenu() {
+        XCTAssertEqual(QuestionsRules.rowActions(for: .new).primary, .show)
+        XCTAssertEqual(QuestionsRules.rowActions(for: .new).menu, [.answered, .remove])
+        XCTAssertEqual(QuestionsRules.rowActions(for: .shown).primary, .hide)
+        XCTAssertEqual(QuestionsRules.rowActions(for: .shown).menu, [.answered, .remove])
+        XCTAssertEqual(QuestionsRules.rowActions(for: .answered).primary, .show)
+        XCTAssertEqual(QuestionsRules.rowActions(for: .answered).menu, [.remove])
+        XCTAssertNil(QuestionsRules.rowActions(for: .hidden).primary)
+        XCTAssertEqual(QuestionsRules.rowActions(for: .hidden).menu, [])
+        for s in [QuestionStatus.new, .shown, .answered, .hidden] {
+            let r = QuestionsRules.rowActions(for: s)
+            XCTAssertEqual((r.primary.map { [$0] } ?? []) + r.menu, QuestionsRules.actions(for: s), "nothing lost")
+        }
+    }
+
+    func testNewCodeIsTheTeamCodeOfTheSameSession() {
+        XCTAssertEqual(QuestionsRules.teamCodeURL("483920")?.path, "/api/questions/session/483920/team-code")
+        XCTAssertEqual(QuestionsRules.decodeTeamCode(Data(#"{"teamCode":"481903"}"#.utf8)), "481903")
+        XCTAssertNil(QuestionsRules.decodeTeamCode(Data(#"{"teamCode":"x"}"#.utf8)))
+        XCTAssertTrue(StageKnockRules.renewMessage.contains("stay"), "people already let in stay")
+    }
+
+    func testNewTeamCodeKeepsWhoIsAlreadyIn() {
+        XCTAssertEqual(QuestionsRules.teamCodeChange(heldKey: "k", heldCode: "111111", nowKey: "k", nowCode: "222222"), .followInPlace)
+        XCTAssertEqual(QuestionsRules.teamCodeChange(heldKey: "k", heldCode: "111111", nowKey: "k", nowCode: "111111"), .none)
+        XCTAssertEqual(QuestionsRules.teamCodeChange(heldKey: "k", heldCode: "111111", nowKey: "other", nowCode: "222222"), .restart, "a different session")
+        XCTAssertEqual(QuestionsRules.teamCodeChange(heldKey: nil, heldCode: nil, nowKey: "k", nowCode: "222222"), .restart)
+    }
 }

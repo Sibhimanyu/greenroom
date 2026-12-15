@@ -161,14 +161,32 @@ test('at most 3 admitted co-hosts; remove frees a place and says bye removed', a
   assert.strictEqual((await c.call('POST', `/${c.code}/remove`, { headers: c.host, body: { id: 'nope' } })).status, 404);
 });
 
-test('the host rotating the session code: every co-host hears bye rotated, tokens die, the old code opens nothing', async () => {
+test('S9.14 New code: who is already in stays, the old code takes no new knock, the new one does', async () => {
+  const c = await setup();
+  const a = await joined(c, 'A');
+  const res = fakeRes();
+  c.cohost.subscribe(res, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip: '1.1.1.1' });
+  c.cohost.rotate(c.code, '555555');
+  assert.ok(!res.ended, 'nobody is signed out');
+  assert.doesNotMatch(res.text(), /bye/);
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: a.q })).status, 200, 'the admitted co-host still works under the old code');
+  assert.strictEqual((await c.call('GET', `/555555/poll`, { query: a.q })).status, 200, 'and under the new one');
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: c.code, cohostToken: a.token } })).status, 200, 'a reload resumes');
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: c.code, name: 'New' } })).status, 404, 'the old code opens nothing new');
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: '555555', name: 'New' } })).status, 200);
+  c.cohost.closeRoom('555555', 9000, 'closed');
+  assert.match(res.text(), /bye/);
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: a.q })).status, 404, 'ending the session ends every code');
+});
+
+test('the room closing (End session): every co-host hears bye, tokens die, the code opens nothing', async () => {
   const c = await setup();
   const a = await joined(c, 'A');
   const pending = await c.call('POST', '/join', { body: { code: c.code, name: 'W' } });
   const res = fakeRes();
   c.cohost.subscribe(res, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip: '1.1.1.1' });
-  c.cohost.closeRoom(c.code, 9000, 'rotated');
-  assert.match(res.text(), /event: bye\ndata: {"reason":"rotated"}/);
+  c.cohost.closeRoom(c.code, 9000, 'closed');
+  assert.match(res.text(), /event: bye\ndata: {"reason":"closed"}/);
   assert.ok(res.ended);
   assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: a.q })).status, 404);
   assert.strictEqual((await c.call('GET', `/${c.code}/knock`, { query: { t: pending.body.cohostToken } })).status, 404);

@@ -28,4 +28,17 @@ final class SessionCodeLedgerTests: XCTestCase {
         XCTAssertEqual(l, SessionCodeLedger())
         XCTAssertTrue(l.need())
     }
+
+    func testHomeThenStartKeepsThePairAndLeavingWithoutStartingDropsIt() {
+        var l = SessionCodeLedger()
+        XCTAssertTrue(l.need()); l.made()          // Home's presenter panel pairs the presenter
+        XCTAssertFalse(l.need(), "Start Session: the same pair, the presenter stays")
+        XCTAssertEqual(l.serial, 1)
+        l.drop()                                   // left Stage mode (or quit) without starting
+        XCTAssertTrue(l.need(), "the next visit gets a fresh pair"); l.made()
+        XCTAssertEqual(l.serial, 2)
+        l.drop()                                   // End session
+        l.drop()                                   // a second drop (quit after End) changes nothing
+        XCTAssertFalse(l.held)
+    }
 }

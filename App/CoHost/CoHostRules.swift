@@ -753,7 +753,7 @@ enum CoHostRules {
     static let removeTitle = "Remove"
     static let unreachable = "Can\u{2019}t reach the co-host service. Trying again."
     static let didNotGoThrough = "That didn\u{2019}t go through. Check the connection."
-    static let newCodeNote = "New code signs every co-host out."
+    static let newCodeNote = "New code keeps co-hosts who are in."
 
     static func knockLine(_ label: String) -> String { "\(label) wants to co-host" }
     static func removeHelp(_ name: String) -> String { "Signs \(name) out. They can ask to join again with the code." }

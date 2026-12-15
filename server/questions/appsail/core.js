@@ -18,6 +18,7 @@
 //   GET  /session/:code/questions?since=<iso>                    -> {questions}
 //   POST /question/:id/status              {status}
 //   POST /question/:id/reply               {text}                (private reply to the asker; empty takes it back)
+//   POST /session/:code/team-code                               -> {teamCode, previous}  (New code: same session)
 //   POST /session/:code/settings           {everyoneSees: bool}
 //   POST /session/:code/open                                     -> {open, openedAt}  (a new empty visit; S12.7)
 //   POST /session/:code/close              {end?: true, reason?} (end: both codes die)
@@ -26,6 +27,7 @@
 const crypto = require('node:crypto');
 const R = require('./rules');
 const { SESSION_QUESTION_CAP } = require('./limits');
+const { findTeamSession } = require('./team');
 
 const hashKey = (k) => crypto.createHash('sha256').update(String(k)).digest('hex');
 
@@ -73,16 +75,18 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
   if (a === 'session' && parts.length === 1 && method === 'POST') {
     // Two different codes (S9.14): the audience's, for questions only, and the team's, for presenters and co-hosts only. Neither
     // is ever the other's, and neither is any live session's code of either kind, so a code opens exactly one thing.
-    const taken = async (x) => !!(await store.getSession(x)) || !!(await store.getSessionByTeamCode(x));
+    const taken = async (x) => !!(await store.getSession(x)) || !!(await findTeamSession(store, x));
     let code = null, teamCode = null;
     for (let i = 0; i < 8 && !code; i++) { const t = R.makeCode(randomBytes); if (!(await taken(t))) code = t; }
     for (let i = 0; i < 8 && !teamCode; i++) { const t = R.makeCode(randomBytes); if (t !== code && !(await taken(t))) teamCode = t; }
     if (!code || !teamCode) return err(503, 'try again');
     const hostKey = randomBytes(32).toString('hex');
-    await store.createSession({
-      code, team_code: teamCode, host_key_hash: hashKey(hostKey), title: R.cleanTitle(body && body.title),
+    const stored = await store.createSession({
+      code, team_code: teamCode, everyone_sees: false, host_key_hash: hashKey(hostKey), title: R.cleanTitle(body && body.title),
       is_open: true, expires_at: now + R.SESSION_TTL_MS, opened_ms: now,
     });
+    // The store could not keep the new columns yet (they are added by hand): the one code does both jobs, as before.
+    if (stored === false) teamCode = code;
     return out(201, { code, hostKey, teamCode });
   }
 
@@ -92,7 +96,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     const typed = R.normalizeCode(b);
     const asked = typed && await liveSession(store, typed, now);
     if (asked) return out(200, { kind: 'audience' });
-    const team = typed && await store.getSessionByTeamCode(typed);
+    const team = typed && await findTeamSession(store, typed);
     if (team && !R.isExpired(team, now)) return out(200, { kind: 'team' });
     if (limits) limits.miss(ip, now);
     return err(404, 'not found');
@@ -136,14 +140,29 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     }
     if (c === 'questions' && method === 'GET') {
       if (!hostOk(session, headers)) return err(403, 'forbidden');
+      // The Mac reads this while it is alive: that keeps the session from expiring (an abandoned one ends by itself).
+      if (store.extendSession && Number(session.expires_at) - now < R.SESSION_TTL_MS - R.TOUCH_EVERY_MS) await store.extendSession(session.code, now + R.SESSION_TTL_MS);
       const since = R.parseSince(query.since);
       const qs = (await listWithFeatured(store, session, since)).filter((q) => R.inVisit(q, session));
       return out(200, { open: !!session.is_open, everyoneSees: !!session.everyone_sees, teamCode: session.team_code || null, questions: qs.sort((x, y) => x.created - y.created).map(hostShape) });
     }
+    if (c === 'team-code' && method === 'POST') {
+      // "New code": a new way in for presenters and co-hosts, on the SAME session. Who is already in stays (app.js re-keys the rooms).
+      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      const previous = session.team_code || session.code;
+      let fresh = null;
+      for (let i = 0; i < 8 && !fresh; i++) {
+        const t = R.makeCode(randomBytes);
+        if (t !== session.code && t !== previous && !(await store.getSession(t)) && !(await findTeamSession(store, t))) fresh = t;
+      }
+      if (!fresh) return err(503, 'try again');
+      try { await store.setTeamCode(session.code, fresh); } catch (_) { return err(503, 'not available yet'); }
+      return out(200, { teamCode: fresh, previous });
+    }
     if (c === 'settings' && method === 'POST') {
       if (!hostOk(session, headers)) return err(403, 'forbidden');
       if (!body || typeof body.everyoneSees !== 'boolean') return err(400, 'bad request');
-      await store.setEveryoneSees(session.code, body.everyoneSees);
+      try { await store.setEveryoneSees(session.code, body.everyoneSees); } catch (_) { return err(503, 'not available yet'); }
       notify(session.code);
       return out(200, { everyoneSees: body.everyoneSees });
     }
@@ -159,7 +178,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       // {end: true}: the Stage session is over, so both codes stop working at once (the next session makes fresh ones).
       if (body && body.end === true) await store.endSession(session.code, now);
       notify(session.code);
-      return out(200, { open: false, teamCode: session.team_code || null });
+      return out(200, { open: false, teamCode: session.team_code || session.code });
     }
     return err(404, 'not found');
   }
@@ -182,7 +201,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       if (!hostOk(session, headers)) return err(403, 'forbidden');
       const v = R.cleanReply(body);
       if (!v.ok) return err(400, v.error);
-      await store.setReply(q.id, v.text);
+      try { await store.setReply(q.id, v.text); } catch (_) { return err(503, 'not available yet'); }
       notify(session.code);
       return out(200, { id: q.id, reply: v.text });
     }

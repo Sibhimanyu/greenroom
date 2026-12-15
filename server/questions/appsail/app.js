@@ -104,6 +104,11 @@ async function api(req, res, url) {
       const team = result.body && result.body.teamCode;
       if (team) { stage.closeRoom(team, Date.now(), why); cohost.closeRoom(team, Date.now(), why); }
     }
+    // New code: the rooms keep everyone who is in and learn the new way in (core.js answers {teamCode, previous}).
+    if (req.method === 'POST' && result.status === 200 && /^\/api\/questions\/session\/[^/]+\/team-code\/?$/.test(url.pathname) && result.body && result.body.previous) {
+      stage.rotate(result.body.previous, result.body.teamCode);
+      cohost.rotate(result.body.previous, result.body.teamCode);
+    }
     json(res, result.status, result.body);
   } catch (e) {
     console.error('api error', e && e.message ? e.message : String(e));

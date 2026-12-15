@@ -39,6 +39,7 @@ final class PresenterRTC: ObservableObject {
     private var sendChain: Task<Void, Never>?
     private var lastSeq = 0
     private var audienceCode: String?
+    private var runKey: String?
     /// When the presenter's `joined` arrived (uptime seconds): the Mac's join-to-first-picture line counts from it.
     private var joinedAt = ProcessInfo.processInfo.systemUptime
 
@@ -133,7 +134,14 @@ final class PresenterRTC: ObservableObject {
     private func questionsChanged() {
         guard running else { return }
         if let c = QuestionsService.shared.credentials {
-            if c.teamCode != audienceCode || loop == nil { beginRun(audience: c.teamCode, key: c.hostKey) }
+            switch QuestionsRules.teamCodeChange(heldKey: loop == nil ? nil : runKey, heldCode: audienceCode, nowKey: c.hostKey, nowCode: c.teamCode) {
+            case .none: break
+            case .followInPlace:
+                // New code, same session: whoever is let in stays connected; only the way in changed.
+                audienceCode = c.teamCode
+                if presenterCode != nil { presenterCode = c.teamCode }
+            case .restart: beginRun(audience: c.teamCode, key: c.hostKey)
+            }
         } else {
             endRun()
         }
@@ -143,7 +151,7 @@ final class PresenterRTC: ObservableObject {
         generation += 1
         loop?.cancel(); loop = nil
         dropPeer()
-        audienceCode = nil; presenterCode = nil; problem = nil; lastSeq = 0; knocks = []
+        audienceCode = nil; runKey = nil; presenterCode = nil; problem = nil; lastSeq = 0; knocks = []
         move(.codeLost)
     }
 
@@ -152,7 +160,7 @@ final class PresenterRTC: ObservableObject {
         let mine = generation
         loop?.cancel()
         dropPeer()
-        audienceCode = audience; presenterCode = nil; problem = nil; lastSeq = 0; knocks = []
+        audienceCode = audience; runKey = key; presenterCode = nil; problem = nil; lastSeq = 0; knocks = []
         move(.codeLost)
         loop = Task { [weak self] in await self?.run(generation: mine, audience: audience, key: key) }
     }

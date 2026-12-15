@@ -295,6 +295,28 @@ enum QuestionsRules {
         }
     }
 
+    /// A row shows ONE main button (Show or Hide) and a "\u{2026}" menu with the rest, so the asker and the votes fit.
+    static func rowActions(for status: QuestionStatus) -> (primary: QuestionAction?, menu: [QuestionAction]) {
+        let all = actions(for: status)
+        guard let first = all.first else { return (nil, []) }
+        return (first, Array(all.dropFirst()))
+    }
+
+    enum TeamCodeChange: Equatable { case none, followInPlace, restart }
+    /// What the presenter link and the co-host room do when the team code they hold is no longer the session's: the SAME session
+    /// (same host key) only has a new way in, so they carry on and learn the new code; another session starts over.
+    static func teamCodeChange(heldKey: String?, heldCode: String?, nowKey: String, nowCode: String) -> TeamCodeChange {
+        guard let heldKey, let heldCode else { return .restart }
+        if heldKey != nowKey { return .restart }
+        return heldCode == nowCode ? .none : .followInPlace
+    }
+
+    static func teamCodeURL(_ code: String, base: URL = apiBase) -> URL? { sessionURL(code, "team-code", base: base) }
+    static func decodeTeamCode(_ data: Data) -> String? {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let c = o["teamCode"] as? String, isValidCode(c) else { return nil }
+        return c
+    }
+
     /// What a button changes. Exactly one question is shown: showing one puts the one on screen back to new; Hide puts
     /// it back to new too; Answered and Remove (= hidden) take it off screen by moving it on.
     static func changes(_ action: QuestionAction, id: String, in all: [AudienceQuestion]) -> [QuestionStatusChange] {

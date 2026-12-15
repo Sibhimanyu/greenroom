@@ -26,6 +26,7 @@ serves the JSON API (and redirects the old audience links), and keeps everything
 | any | `GET /code/:code` | `{kind: 'audience'\|'team'}` or 404: what a typed code is for (home page). Misses count against the IP like every code lookup |
 | audience | `POST /question/:id/unvote {deviceId}` | takes the device's vote back: `{votes, voted:false}` |
 | audience | `GET /session/:code/public?deviceId=` | private by default (S9.11): only this device's questions (with `mine` and its private `reply`) unless the session's `everyoneSees` is on; vote is 403 while off |
+| host | `POST /session/:code/team-code` | New code: `{teamCode, previous}`; the stage and co-host rooms keep who is in (old code = alias for tokens only) |
 | host | `POST /session/:code/settings {everyoneSees}` | the one value for "Everyone sees all questions" (also in `GET .../questions`) |
 | host | `POST /question/:id/reply {text}` | private reply to the asker (500 chars; empty takes it back) |
 | host | `GET /session/:code/questions?since=<iso>` | this visit's questions incl. hidden (`since` filters on creation time) |

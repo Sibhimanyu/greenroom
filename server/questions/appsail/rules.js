@@ -5,7 +5,10 @@
 // Every code a person types is digits only (owner decision 2026-12-15): 6 digits, kept as a STRING (leading zeros count).
 const CODE_LENGTH = 6;
 // The room is the Mac's own and stays across Stage visits (S12.6): 90 days, extended on every open.
-const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+// A session lasts 12 hours past the last time the Mac was heard from (S9.15): End session, leaving Stage and quitting end it at
+// once; a crash or a closed lid is covered by this. The Mac's list reads push it forward (core.js `touch`).
+const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const TOUCH_EVERY_MS = 30 * 60 * 1000;
 const MAX_QUESTION = 280;
 const MAX_NAME = 40;
 const MAX_REPLY = 500;
@@ -117,7 +120,7 @@ function publicView(questions, deviceId, everyoneSees) {
 
 module.exports = {
   MAX_REPLY, cleanReply, publicView,
-  CODE_LENGTH, SESSION_TTL_MS, MAX_QUESTION, MAX_NAME, STATUSES, LIMITS,
+  CODE_LENGTH, SESSION_TTL_MS, TOUCH_EVERY_MS, MAX_QUESTION, MAX_NAME, STATUSES, LIMITS,
   makeCode, normalizeCode, isValidCode, validateQuestion, isValidDeviceId, cleanTitle,
   isValidRowId, parseSince, isExpired, openedAt, inVisit, cleanText, rateAllowed, isValidStatus, nextStatusAllowed, publicOrder,
 };

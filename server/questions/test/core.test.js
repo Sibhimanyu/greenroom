@@ -48,7 +48,7 @@ test('create session stores only the key hash', async () => {
   assert.equal(code.length, 6);
   assert.equal(hostKey.length, 64);
   assert.ok(!JSON.stringify(store.sessions).includes(hostKey));
-  assert.equal(store.sessions[code].expires_at, 1000 + 90 * 24 * 3600 * 1000);
+  assert.equal(store.sessions[code].expires_at, 1000 + 12 * 3600 * 1000);
   assert.equal(store.sessions[code].opened_ms, 1000);
 });
 
@@ -108,7 +108,7 @@ test('rate limits: 6th question in a minute and 61st vote are refused', async ()
 
 test('expired and unknown sessions are 404; bad input is 400', async () => {
   const { call, code } = await setup();
-  assert.equal((await call('GET', `/api/questions/session/${code}`, { now: 1000 + 90 * 24 * 3600 * 1000 })).status, 404);
+  assert.equal((await call('GET', `/api/questions/session/${code}`, { now: 1000 + 12 * 3600 * 1000 })).status, 404);
   assert.equal((await call('GET', '/api/questions/session/999999')).status, 404);
   assert.equal((await call('GET', "/api/questions/session/K7P2Q'")).status, 404);
   assert.equal((await call('POST', `/api/questions/session/${code}/question`, { body: { text: '', deviceId: DEV } })).status, 400);
@@ -230,7 +230,7 @@ test('S12.7 open: needs the host key, 404 for unknown, extends expiry, returns o
   const r = await call('POST', `/api/questions/session/${code}/open`, { headers: H(hostKey), now: 5000 });
   assert.deepEqual(r.body, { open: true, openedAt: 5000 });
   assert.equal(store.sessions[code].opened_ms, 5000);
-  assert.equal(store.sessions[code].expires_at, 5000 + 90 * 24 * 3600 * 1000);
+  assert.equal(store.sessions[code].expires_at, 5000 + 12 * 3600 * 1000);
   assert.equal((await call('GET', `/api/questions/session/${code}`)).body.open, true);
 });
 

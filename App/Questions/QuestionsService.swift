@@ -142,13 +142,22 @@ final class QuestionsService: ObservableObject {
         if running { begin(forceNew: false, replacing: nil) }
     }
 
-    /// "New code": a new room is made and stored, the old one is closed, the new one is opened. (The presenter run
-    /// follows the code, so its stage session and its knocks start over too.)
+    /// "New code" (S9.14): the TEAM code is replaced, in the same session. The old code stops working for new joins; the
+    /// presenter and the co-hosts already let in stay (the service keys their rooms by the session, not by the code).
+    /// The audience code, the list and everything else are untouched.
     func newCode() {
-        guard running else { return }
-        let old = credentials.map { ($0.code, $0.hostKey) }
-        reset()
-        begin(forceNew: true, replacing: old)
+        guard running, !preparing, let code, let key = hostKey, let url = QuestionsRules.teamCodeURL(code, base: base) else { return }
+        let mine = generation
+        Task { [weak self] in
+            guard let self else { return }
+            guard let (data, status) = try? await self.send(url, method: "POST", key: key, json: [:]),
+                  (200..<300).contains(status), let fresh = QuestionsRules.decodeTeamCode(data) else {
+                if mine == self.generation { self.problem = QuestionsRules.addFailed }
+                return
+            }
+            guard mine == self.generation else { return }
+            self.teamCode = fresh
+        }
     }
 
     /// "Start fresh": the same code, an empty list (a second `open` begins a new visit).

@@ -18,7 +18,8 @@ function storeFor(req) {
   const session = (r) => r && ({
     code: r.code, team_code: r.team_code || '', host_key_hash: r.host_key_hash, title: r.title || '',
     is_open: r.is_open === true || r.is_open === 'true', expires_at: num(r.expires_at), opened_ms: num(r.opened_ms), id: r.ROWID,
-    everyone_sees: r.everyone_sees === true || r.everyone_sees === 'true',
+    // Never set (a session from before the setting, or the column not added yet): today's behaviour, everyone sees.
+    everyone_sees: r.everyone_sees == null || r.everyone_sees === '' ? true : (r.everyone_sees === true || r.everyone_sees === 'true'),
   });
   const question = (r) => ({
     id: String(r.ROWID), session_code: r.session_code, text: r.qbody || '', name: r.qname || '',
@@ -30,6 +31,7 @@ function storeFor(req) {
       const rows = await run(`SELECT * FROM QSession WHERE code = '${code}'`);
       return rows.length ? session(rows[0].QSession) : null;
     },
+    // Throws while the team_code column does not exist (team.js then falls back to the legacy one-code lookup).
     async getSessionByTeamCode(code) {
       const rows = await run(`SELECT * FROM QSession WHERE team_code = '${code}'`);
       return rows.length ? session(rows[0].QSession) : null;
@@ -38,8 +40,21 @@ function storeFor(req) {
       const s = await this.getSession(code);
       if (s) await ds.table('QSession').updateRow({ ROWID: s.id, expires_at: now });
     },
+    // False when the new columns are not there yet: the session is made without them (the one code does both jobs).
     async createSession(s) {
-      await ds.table('QSession').insertRow(s);
+      try { await ds.table('QSession').insertRow(s); return true; } catch (e) {
+        const { team_code, everyone_sees, ...legacy } = s;
+        await ds.table('QSession').insertRow(legacy);
+        return false;
+      }
+    },
+    async setTeamCode(code, teamCode) {
+      const s = await this.getSession(code);
+      if (s) await ds.table('QSession').updateRow({ ROWID: s.id, team_code: teamCode });
+    },
+    async extendSession(code, expiresAt) {
+      const s = await this.getSession(code);
+      if (s) await ds.table('QSession').updateRow({ ROWID: s.id, expires_at: expiresAt });
     },
     async openSession(code, openedMs, expiresAt) {
       const s = await this.getSession(code);

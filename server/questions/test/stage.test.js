@@ -34,6 +34,7 @@ async function setup(opts = {}) {
   return { store, stage, call, code, audienceCode, hostKey, host, presenterCode: reg.body.presenterCode, reg };
 }
 const DAY = 24 * 3600 * 1000;
+const HOUR = 3600 * 1000;
 // A presenter who knocked and was allowed.
 async function joined(ctx, o = {}) {
   const j = await ctx.call('POST', '/join', { body: { presenterCode: ctx.presenterCode, name: o.name }, headers: o.headers, now: o.now });
@@ -55,7 +56,7 @@ test('session: needs the questions host key; the presenter code IS the questions
   assert.strictEqual((await c.call('POST', '/session', { body: { code: c.code } })).status, 403);
   assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: { code: '999999' } })).status, 404);
   assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: {} })).status, 404);
-  assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: { code: c.code }, now: 1000 + 91 * DAY })).status, 404);
+  assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: { code: c.code }, now: 1000 + 13 * HOUR })).status, 404);
 });
 
 test('join: one code; a wrong code is 404; the pending token is 32 random bytes; every knock gets its own', async () => {
@@ -69,10 +70,10 @@ test('join: one code; a wrong code is 404; the pending token is 32 random bytes;
   assert.notStrictEqual(a, token);
 });
 
-test('a code expires with the questions session (90 days)', async () => {
+test('a code expires with the questions session (12 hours)', async () => {
   const c = await setup();
-  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode }, now: 1000 + 89 * DAY })).status, 200);
-  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode }, now: 1000 + 91 * DAY })).status, 404);
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode }, now: 1000 + 11 * HOUR })).status, 200);
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode }, now: 1000 + 13 * HOUR })).status, 404);
 });
 
 test('allowing a second presenter sends bye `replaced` to the first presenter and kills its token', async () => {
@@ -272,7 +273,7 @@ test('mirror key stops working when the questions session expires', async () => 
   const m = await c.call('POST', '/link', { headers: p.pres, body: { url: 'b.com' } });
   const key = new URL(m.body.src, 'http://x').searchParams.get('k');
   assert.ok(c.stage.mirrorFor(key, 5000));
-  assert.strictEqual(c.stage.mirrorFor(key, 1000 + 91 * DAY), null);
+  assert.strictEqual(c.stage.mirrorFor(key, 1000 + 13 * HOUR), null);
 });
 
 test('link: junk url is invalid, not an error', async () => {
@@ -492,4 +493,20 @@ test('S9.14 the audience code makes no stage room and a presenter cannot knock w
   assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.audienceCode, name: 'P' } })).status, 404);
   assert.notStrictEqual(c.presenterCode, c.audienceCode);
   assert.strictEqual(c.presenterCode, c.code);
+});
+
+test('S9.14 New code: an allowed presenter stays connected, the old code takes no new knock, the new one does', async () => {
+  const c = await setup();
+  const p = await joined(c);
+  const res = fakeRes();
+  c.stage.subscribe(res, (await c.call('GET', `/${c.presenterCode}/stream`, { headers: p.pres, query: { role: 'presenter' } })).stream);
+  c.stage.rotate(c.code, '555555');
+  assert.ok(!res.ended && !/bye/.test(res.text()), 'the presenter is not signed out');
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.code, presenterToken: p.token } })).status, 200, 'a reload resumes under the old code');
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.code, name: 'Other' } })).status, 404);
+  const k = await c.call('POST', '/join', { body: { presenterCode: '555555', name: 'Other' } });
+  assert.strictEqual(k.status, 200);
+  assert.strictEqual((await c.call('POST', `/555555/admit`, { headers: c.host, body: { id: k.body.knockId, allow: true } })).status, 200, 'the host reaches the room by the new code');
+  c.stage.closeRoom('555555', 9000);
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.code, presenterToken: p.token } })).status, 404, 'End session ends every code');
 });

@@ -439,3 +439,15 @@ test('S12.10 two rooms never share knocks or presenters', async () => {
   assert.strictEqual((await c.call('GET', `/${other.body.presenterCode}/knock`, { query: { t: k.token } })).status, 403);
   assert.strictEqual((await c.call('POST', `/${other.body.presenterCode}/admit`, { headers: c.host, body: { id: k.id, allow: true } })).status, 403);
 });
+
+test('S12: a stage room made again under the same code carries its signal numbers on, so a host polling after N sees the new knock', async () => {
+  const c = await setup();
+  await knocked(c);                                     // seq 1: knock to the host
+  const before = await hostSignals(c, 0);
+  const last = before.at(-1).seq;
+  assert.ok(last >= 1);
+  await c.call('POST', '/session', { headers: c.host, body: { code: c.code } });   // the room is made again
+  await knocked(c);
+  const after = await hostSignals(c, last);
+  assert.ok(after.some((s) => s.type === 'knock' && s.seq > last), JSON.stringify(after));
+});

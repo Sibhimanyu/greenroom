@@ -27,6 +27,13 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
   const sessions = new Map();     // the one code (questions code = presenter code) -> state
   const byToken = new Map();      // sha256(presenterToken) -> state
   const byMirror = new Map();     // mirror key -> state
+  // S12: one code per Mac, so a stage room can be made again under the same code. Its signal numbers carry on from
+  // the last room's, so a host that remembers "after = 57" never misses the new room's first signals.
+  const lastSeqByCode = new Map();
+  function rememberSeq(code, seq) {
+    lastSeqByCode.delete(code); lastSeqByCode.set(code, seq);
+    while (lastSeqByCode.size > S.MAX_SESSIONS * 2) lastSeqByCode.delete(lastSeqByCode.keys().next().value);
+  }
   let streamTotal = 0;
   const perIp = new Map();
 
@@ -55,6 +62,7 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
     state.mirror = null;
   }
   function destroy(state, now, tell = true, reason = 'rotated') {
+    rememberSeq(state.sessionCode, state.box.seq);
     dropPresenter(state, now, { tellPresenter: tell, reason });
     endStreams(state, 'host');
     sessions.delete(state.sessionCode);
@@ -129,7 +137,7 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
       else if (sessions.size >= S.MAX_SESSIONS) return err(503, 'try again');
       const state = {
         sessionCode: code, presenterCode: code, expiresAt: Number(session.expires_at), hostHash: session.host_key_hash,
-        tokenHash: null, box: S.newMailbox(), streams: new Set(), mirror: null, knocks: new Map(),
+        tokenHash: null, box: { ...S.newMailbox(), seq: lastSeqByCode.get(code) || 0 }, streams: new Set(), mirror: null, knocks: new Map(),
       };
       sessions.set(code, state);
       return out(200, { presenterCode: code });

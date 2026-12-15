@@ -196,3 +196,7 @@ in: the presenter **knocks** and the Mac answers **Allow** or **Decline**.
 - `scripts/rtc-harness` auto-allows each knock (`HARNESS_KNOCK=decline` refuses); not run, the server is not deployed.
 - Contract questions: (1) does `GET /session/:code/questions` on a closed room answer 404? The Mac only reads after a successful open, and treats a later 403/404 as "room lost" and makes a new room, so a 404 on a merely closed room would cost the code. (2) Does a 404 from `admit` mean the knock is gone (the Mac removes it from the list)? (3) A host that re-creates the stage session (`POST /api/stage/session`) must see pending knocks dropped; the Mac clears its own list at once either way.
 - Answers (Neel, after the merge): (1) no, a closed room still answers 200 on the host list (only an expired or unknown code is 404), so the Mac keeps its code; (2) yes, a 404 from `admit` means the knock is gone; (3) yes, re-creating the stage session drops pending knocks on the server too.
+- Known gap (harness, 2026-12-15): if ANOTHER client re-creates the stage room under the same code while the Mac stays
+  running (two Greenroom copies on one Mac sharing the Keychain room), the knock and allow go through but the WebRTC
+  link does not come back ("Couldn't connect to the presenter's browser"). The server now carries signal numbers on
+  across a re-made room (`lastSeqByCode`). A relaunch, New code, or a server restart all recover. 25/26 harness checks.

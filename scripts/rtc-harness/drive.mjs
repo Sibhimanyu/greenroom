@@ -192,19 +192,21 @@ try {
   check('stream: video frames arrive at the Mac (picture sequence keeps moving)', moved > 20, `${moved} picture updates, last ${pics.at(-1)?.line}`);
   check('stream: frame size is the shared tab (1280x720)', pics.some((e) => /size=1280x720/.test(e.line)), pics.at(-1)?.line);
 
-  // ---- the service forgets the code (rotated by another client): the Mac asks for a new one
+  // ---- the service forgets the stage room (re-created by another client): S12 keeps ONE code per Mac, so the Mac
+  // re-creates the stage room under the same code and the presenter can come back with it.
   m = mark();
   tell('rotate');
-  const newCode = await waitMac(/^code (?!none)[A-Z0-9]{4,12}$/, 60000, m);
-  check('service dropped the code: Mac asked POST /api/stage/session again and the panel got a new code', newCode && newCode.line.split(' ')[1] !== code, `${code} -> ${newCode?.line}`);
-  check('page was told bye (code replaced) and went back to the code screen', await until(`!document.getElementById('codeScreen').hidden`, 20000));
-  if (newCode) {
-    // the code the Mac holds NOW (the last one announced)
-    await sleep(1500);
-    const latest = events.filter((e) => /^code (?!none)/.test(e.line)).at(-1).line.split(' ')[1];
-    m = mark();
-    await typeCodeAndJoin(latest);
-    check('new code works: connects again', await waitMac(/^link connected/, 30000, m), latest);
+  check('page was told bye (room replaced) and went back to the code screen', await until(`!document.getElementById('codeScreen').hidden`, 20000));
+  await sleep(5000);
+  const latest = events.filter((e) => /^code (?!none)/.test(e.line)).at(-1)?.line.split(' ')[1];
+  check('the code stays the same after the room is re-created (S12.1)', latest === code, `${code} -> ${latest}`);
+  m = mark();
+  await typeCodeAndJoin(code);
+  const again = await waitMac(/^link connected/, 45000, m);
+  check('same code works again: knock, allow, connect', again, code);
+  if (!again) {
+    console.log('  mac after rotate:', events.slice(m).map((e) => e.line).slice(-25).join(' // '));
+    console.log('  page:', await js(`document.getElementById('codeMsg')?.textContent + ' | ' + (document.body.className)`));
   }
 } catch (e) {
   console.log('DRIVER ERROR', e.stack || e); exitCode = 1;

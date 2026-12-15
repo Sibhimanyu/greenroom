@@ -92,20 +92,20 @@ final class MenuBarModelTests: XCTestCase {
     }
 
     func testRecordingShowsHeaderPauseAndStop() {
-        let items = build(live { $0.isRecording = true; $0.recordingElapsed = 65 })
+        let items = build(live { $0.recording = .recording; $0.recordingElapsed = 65 })
         XCTAssertEqual(items[1].title, "\u{25CF} Recording 1:05")
         XCTAssertEqual(items.first { $0.action == .togglePause }?.title, "Pause Recording")
         XCTAssertEqual(items.first { $0.action == .toggleRecording }?.title, "Stop Recording")
     }
 
     func testPausedShowsResumeAndPausedHeader() {
-        let items = build(live { $0.isRecording = true; $0.isPaused = true; $0.recordingElapsed = 65 })
+        let items = build(live { $0.recording = .paused; $0.recordingElapsed = 65 })
         XCTAssertEqual(items[1].title, "\u{25CF} Recording 1:05 \u{00B7} Paused")
         XCTAssertEqual(items.first { $0.action == .togglePause }?.title, "Resume Recording")
     }
 
     func testSavingHidesRecordingControls() {
-        let a = actions(build(live { $0.isSavingRecording = true }))
+        let a = actions(build(live { $0.recording = .saving }))
         XCTAssertFalse(a.contains(.toggleRecording))
         XCTAssertFalse(a.contains(.togglePause))
     }
@@ -194,8 +194,8 @@ final class MenuBarModelTests: XCTestCase {
     func testStatusItemsAreNeverActions_andNoStrayDividers() {
         let cases: [[MenuBarItem]] = [
             build(), build(problems: [MenuBarProblem(fix: .screenPrivacy, text: "Screen: permission needed")]),
-            build(live()), build(live { $0.isRecording = true; $0.canDraw = true; $0.layoutLocked = false }),
-            build(live { $0.isSavingRecording = true; $0.layoutToolsAvailable = false }),
+            build(live()), build(live { $0.recording = .recording; $0.canDraw = true; $0.layoutLocked = false }),
+            build(live { $0.recording = .saving; $0.layoutToolsAvailable = false }),
             build(live { $0.isStopping = true }),
         ]
         for items in cases {
@@ -210,7 +210,7 @@ final class MenuBarModelTests: XCTestCase {
 
     func testEveryExistingActionReachableWhereItApplies() {
         let idle = actions(build())
-        let liveRec = actions(build(live { $0.isRecording = true; $0.canDraw = true }))
+        let liveRec = actions(build(live { $0.recording = .recording; $0.canDraw = true }))
         for a: MenuBarAction in [.showGreenroom, .checkForUpdates, .howItWorks, .quit] { XCTAssertTrue(idle.contains(a)) }
         for a: MenuBarAction in [.endSession, .toggleRecording, .togglePause, .toggleNotes, .snapBack,
                                  .toggleSpeakerTile, .toggleDrawing, .showGreenroom, .quit] {

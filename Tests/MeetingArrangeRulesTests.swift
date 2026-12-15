@@ -6,8 +6,11 @@ final class MeetingArrangeRulesTests: XCTestCase {
 
     private func scene(session: SessionMode = .meeting, scenesOn: Bool = true, live: Shot? = nil,
                        start: String = ShotBuiltIns.myStageID, library: ShotLibrary? = nil) -> ShotDesign? {
-        MeetingArrangeRules.editedScene(session: session, scenesOn: scenesOn, liveShot: live, startingSceneID: start,
-                                        library: library ?? lib)
+        let l = library ?? lib
+        // R115.2: the scene it starts on is the one answer (`RecordingStartRules`), which already knows Scenes off.
+        let startsOn = RecordingStartRules.start(session: session, scenesOn: scenesOn, startingSceneID: start,
+                                                 followsMyShare: false, library: l).id
+        return MeetingArrangeRules.editedScene(session: session, liveShot: live, startsOnID: startsOn, library: l)
     }
 
     func testRecordModeEditsNoScene() { XCTAssertNil(scene(session: .record)) }

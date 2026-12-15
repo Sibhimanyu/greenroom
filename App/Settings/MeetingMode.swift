@@ -65,6 +65,11 @@ enum HomeTab: String, CaseIterable, Identifiable {
         }
     }
 
+    /// R115.5: a session fixes what it is for, so the switch holds still while one is up (a meeting, a Record take or a
+    /// stage, starting or live): the current tab stays, the others cannot be picked.
+    static func isPickable(_ tab: HomeTab, current: HomeTab, sessionUp: Bool) -> Bool { !sessionUp || tab == current }
+    static let lockedHelp = "End the session to switch."
+
     /// The mode a click on this tab gives: Meeting returns to the kind of
     /// meeting last picked (a new one when none was).
     func mode(lastMeeting: MeetingMode) -> MeetingMode {

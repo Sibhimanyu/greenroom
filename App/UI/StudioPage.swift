@@ -253,11 +253,11 @@ struct SceneSchematic: View {
     let design: ShotDesign
     @Environment(\.recordingCameraShape) private var cameraShape
 
-    /// R60.5, R60.7: my camera box over a box behind it shows the chosen shape; any other box is the plain piece.
+    /// R60.5, R60.7, R115.6: a box that shows my camera over a box behind it shows the chosen shape, exactly where the
+    /// recording draws it (`ShotOutlineRules`); any other box is the plain piece.
     private func shape(of box: ShotBox) -> RecordingCameraShape {
-        guard box.role == .myCamera, let at = design.boxes.firstIndex(where: { $0.id == box.id }) else { return .rounded }
-        let behind = design.boxes[..<at].filter { !$0.role.isOverlay }.map { $0.clamped.rect }
-        return CameraShapeRules.isOver(box.clamped.rect, behind: behind) ? cameraShape : .rounded
+        guard let at = design.boxes.firstIndex(where: { $0.id == box.id }) else { return .rounded }
+        return ShotOutlineRules.cardShape(boxAt: at, in: design, chosen: cameraShape)
     }
 
     var body: some View {
@@ -318,8 +318,16 @@ struct SceneSchematic: View {
     @ViewBuilder private func piece(_ role: ShotRole, size: CGSize, shape: RecordingCameraShape = .rounded, look: PictureLookRules.BoxLook) -> some View {
         let side = min(size.width, size.height)
         let tone = Self.tone(role)
+        // R115.6: the Sharer's camera can be yours (when you share), so its card wears the chosen shape too, in the
+        // meeting's dark rather than your green (whose camera it is is not known here).
+        let sharerWears = role == .sharer && shape != .rounded
         ZStack {
             switch tone {
+            case .meeting where sharerWears && shape == .circle:
+                Circle().fill(Color.white.opacity(0.16)).frame(width: side, height: side)
+            case .meeting where sharerWears && shape == .cutout:
+                Image(systemName: "person.fill").resizable().scaledToFit().frame(width: side * 0.8, height: side * 0.8)
+                    .foregroundStyle(Color.white.opacity(0.85)).shadow(color: .black.opacity(0.35), radius: 1.5, y: 1)
             case .mine where shape == .circle:
                 Circle().fill(Brand.green.opacity(0.55)).frame(width: side, height: side)
                 Circle().strokeBorder(Brand.green, lineWidth: 0.75).frame(width: side, height: side)
@@ -334,7 +342,7 @@ struct SceneSchematic: View {
             case .window:
                 plate(Color(nsColor: .controlBackgroundColor), look)
             }
-            if side > 12, !(tone == .mine && shape == .cutout) {
+            if side > 12, !((tone == .mine || sharerWears) && shape == .cutout) {
                 Image(systemName: Self.symbol(role))
                     .resizable().scaledToFit()
                     .frame(width: min(side * 0.42, 22), height: min(side * 0.42, 22))

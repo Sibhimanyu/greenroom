@@ -286,9 +286,6 @@ enum StudioSwitchRules {
         return lost + " The order goes back to the default, and recordings start on Me."
     }
 
-    /// Home's Studio tile value.
-    static func dockValue(on: Bool) -> String { on ? "Recording" : "Recording off" }
-
     /// R41.5: the live shot after the library was replaced (an undo, a reset, an edit): the scene that is on air follows its
     /// saved version; one that is gone cuts to My stage.
     static func shotAfterReplacing(live: Shot, in library: ShotLibrary) -> Shot {

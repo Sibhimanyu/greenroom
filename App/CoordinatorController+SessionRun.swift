@@ -60,7 +60,7 @@ extension CoordinatorController: SessionRunHost {
         // (studio-recording R64.1): Record takes. A meeting take with another person or Zoom's share in the picture cannot
         // compose from layers, so it keeps the flat copy and the small data files.
         settings.recordsLayers = saveLayersForEditing
-            && TakeLayerPolicy.wantsLayers(mode: phase.sessionMode, layerSource: true)
+            && TakeLayerPolicy.wantsLayers(mode: sessionMode, layerSource: true)
         // R78: the first frame waits for what the picture is going to show: the screen while sharing one, the first
         // camera when it is in the picture, the second when two are drawn.
         let picture = makeStageConfiguration()

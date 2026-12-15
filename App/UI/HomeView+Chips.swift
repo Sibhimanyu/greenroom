@@ -216,9 +216,10 @@ extension HomeView {
     var recordControl: some View {
         // R77.1: Record mode's Recording tile is the layout of the recording (the sources are the Camera and Screen tiles).
         if mode.isRecordStyle { return AnyView(recordLayoutsControl) }
-        let on = coordinator.autoRecordOnStart
+        // R115.1: the one answer to "does it start by itself", whatever the Scenes switch says.
+        let on = coordinator.recordingStartsWithMeeting
         return AnyView(Button { recordOpen.toggle() } label: {
-            dockLabel(symbol: "rectangle.3.group", value: StudioSwitchRules.dockValue(on: coordinator.studioOn), lit: on && coordinator.studioOn)
+            dockLabel(symbol: "rectangle.3.group", value: RecordLiteRules.dockValue(startsWithMeeting: on), lit: on)
         }
         .buttonStyle(DockButtonStyle())
         .disabled(isLive)
@@ -231,7 +232,7 @@ extension HomeView {
         // The panel explains itself, so no hover card.
         .help(RecordLiteRules.tileHelp(autoRecord: on))
         .accessibilityLabel(RecordLiteRules.tileLabel)
-        .accessibilityValue(on ? "Starts with the meeting" : "Starts when I press Record"))
+        .accessibilityValue(RecordLiteRules.tileSpoken(startsWithMeeting: on)))
     }
 
     /// R77.1: the Recording tile in Record mode: its value is the layout ("Corner camera", "Custom"). Open during a take

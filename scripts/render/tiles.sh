@@ -7,5 +7,5 @@
 NAME=tiles; source "$(dirname "$0")/lib.sh"
 stage_layouts
 # The dock buttons and mic meters are their own file now (App/UI/HomeDock.swift).
-render tiles-render tiles-main.swift $LAYOUT_FILES App/UI/HomeDock.swift App/Audio/MicLevelMonitor.swift App/UI/WorkspacePopout.swift App/UI/HomeMicBar.swift App/UI/MicBarRules.swift App/Stage/StudioStartRules.swift App/Stage/RecordTileRules.swift
+render tiles-render tiles-main.swift $LAYOUT_FILES App/UI/HomeDock.swift App/Audio/MicLevelMonitor.swift App/UI/WorkspacePopout.swift App/UI/HomeMicBar.swift App/UI/MicBarRules.swift App/Stage/StudioStartRules.swift App/Stage/StudioPageRules.swift App/Stage/RecordTileRules.swift
 finish

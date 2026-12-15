@@ -148,9 +148,7 @@ final class MenuBarStatusItem: NSObject {
         s.isStopping = coordinator.isStopping
         s.className = coordinator.className
         s.sessionElapsed = coordinator.sessionStartedAt.map { max(0, Date().timeIntervalSince($0)) }
-        s.isRecording = coordinator.isRecording
-        s.isPaused = coordinator.isRecordingPaused
-        s.isSavingRecording = coordinator.isSavingRecording
+        s.recording = coordinator.recordingPhase
         s.recordingElapsed = coordinator.recordingElapsed()
         s.notesShown = SidePanelRules.notesOpen(barWanted: notes.effectiveEnabled, inPanel: notes.inPanel)
         s.layoutToolsAvailable = coordinator.layoutToolsAvailable

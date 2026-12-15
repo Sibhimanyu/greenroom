@@ -82,8 +82,19 @@ enum RecordLiteRules {
     /// R72: both take the NAME of the starting scene (`StartingScene.name`), so a custom scene is named as it is.
     static func headerValue(scene: String) -> String { scene }
 
-    static func summary(autoRecord: Bool, scene: String) -> String {
-        (autoRecord ? "Recording starts with the meeting" : "Recording starts when you press Record") + ", on \(scene)."
+    /// R115: with Scenes off there is no scene to name; the recording follows sharing (`StudioSwitchRules.offCaption`).
+    static func summary(autoRecord: Bool, scene: String, scenesOn: Bool = true) -> String {
+        let start = autoRecord ? "Recording starts with the meeting" : "Recording starts when you press Record"
+        return scenesOn ? start + ", on \(scene)." : start + ". " + StudioSwitchRules.offCaption
+    }
+
+    /// R115.1: the tile's value: whether the recording starts by itself. It says nothing about Scenes (they are their own
+    /// switch), so a recording that starts by itself never reads "Recording off".
+    static func dockValue(startsWithMeeting: Bool) -> String { startsWithMeeting ? "Auto-start" : "Manual" }
+
+    /// VoiceOver for the same.
+    static func tileSpoken(startsWithMeeting: Bool) -> String {
+        startsWithMeeting ? "Starts with the meeting" : "Starts when I press Record"
     }
 
     static func tileHelp(autoRecord: Bool) -> String {

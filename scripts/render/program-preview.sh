@@ -17,6 +17,6 @@ render program-preview-render program-preview-main.swift "$STAGE/Stubs.swift" "$
   App/Stage/ShotDrawing.swift App/Stage/OverlayDrawing.swift App/Stage/OverlayRules.swift App/Stage/OverlayDemoRules.swift App/Stage/RecordModeRules.swift App/Stage/DirectorRules.swift App/Stage/ShotDesign.swift \
   App/Stage/ShotStandard.swift App/Layout/UnitRect.swift App/Stage/I420Conversion.swift App/Stage/MeSceneRules.swift \
   App/Stage/CameraShapeRules.swift App/Stage/CameraShapeDrawing.swift App/Stage/CameraEffects.swift App/Stage/MainPersonSelector.swift App/Stage/CameraBackgroundChoice.swift \
-  App/Stage/PictureFitRules.swift App/Stage/StudioStartRules.swift App/Stage/PresenceGeometry.swift App/Stage/WebcamShape.swift \
+  App/Stage/PictureFitRules.swift App/Stage/StudioStartRules.swift App/Stage/StudioPageRules.swift App/Stage/PresenceGeometry.swift App/Stage/WebcamShape.swift \
   App/Stage/FollowMeHub.swift App/Stage/CameraFollower.swift App/Stage/FollowMeRules.swift App/Stage/FollowFramingRules.swift App/Stage/CameraPictureDrawing.swift App/Stage/CameraPictureRules.swift App/Stage/CameraModeRules.swift App/Stage/CameraDirectorSettings.swift App/Stage/CameraSourceRules.swift App/Stage/Camera2Rules.swift App/Stage/PhoneCameraRules.swift App/WifiCam/WifiCamWire.swift App/WifiCam/WifiDeviceRules.swift
 finish

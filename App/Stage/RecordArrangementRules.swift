@@ -163,13 +163,6 @@ enum RecordArrangementRules {
         return [.camera1: UnitRect(x: 0, y: 0, w: 0.5, h: 1), .camera2: UnitRect(x: 0.5, y: 0, w: 0.5, h: 1)]
     }
 
-    /// R61.5, R60.4: the camera sits over the screen (so the camera shape applies): it does not fill the frame and overlaps
-    /// the screen's box.
-    static func isOverScreen(_ piece: RecordPiece, rects: [RecordPiece: UnitRect]) -> Bool {
-        guard piece.isCamera, let screen = rects[.screen], let rect = rects[piece] else { return false }
-        return CameraShapeRules.isOver(rect, behind: [screen])
-    }
-
     /// R61.1: the shot the program draws for the combo: one box per piece, screen at the back, the touched camera on top,
     /// in the standard look (flush boxes square, boxes inside the canvas rounded and framed).
     static func design(combo: RecordCombo, arrangement: RecordArrangement) -> ShotDesign {

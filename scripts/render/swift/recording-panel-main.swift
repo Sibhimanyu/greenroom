@@ -55,7 +55,7 @@ func state(live: Shot, queued: Shot? = nil, recording: Bool, sharing: Bool = tru
     st.people = people
     st.ownerName = "Sam (you)"
     st.speakerName = "Ben Okafor"
-    st.recording = recording
+    st.recordingPhase = recording ? .recording : .idle
     st.elapsed = recording ? 724 : nil
     let share = sharing ? ShotTileRules.Share(sharerID: 13) : nil
     st.tiles = ShotTileRules.tiles(others: people, owner: owner, share: share, recentSpeakers: [12, 11],
@@ -169,7 +169,7 @@ saveColumn(queuedShare, width: 400, height: 900, "side-recording-queued")
 saveColumn(state(live: .myStage, recording: false, sharing: false), width: 400, height: 760, "side-not-recording")
 // 3. Paused: amber label, frozen clock.
 var paused = state(live: .onePerson(11), queued: .everyone, recording: true)
-paused.paused = true
+paused.recordingPhase = .paused
 saveColumn(paused, width: 400, height: 760, "side-paused")
 // 4. Narrow (a popped-out window at 360): the monitors stack, Recording on top; Auto paused after a manual cut.
 var narrow = state(live: .everyone, queued: .onePerson(12), recording: true)

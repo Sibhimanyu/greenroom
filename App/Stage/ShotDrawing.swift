@@ -200,20 +200,17 @@ final class ShotDrawing {
             // R60.4: my camera (a My camera box, or my camera as the sharer's in the corner) over a box behind it.
             // R61.5: a Record camera piece is shaped only over the screen (not over the other camera).
             // R84: the one question the arranger's outlines ask too (`ShotOutlineRules`).
-            let overSomething = ShotOutlineRules.isOver(boxAt: index, in: resolved)
+            // R115.6: whether it wears the chosen shape is that rule's too, not a copy of it here.
+            let wearsShape = ShotOutlineRules.wearsShape(boxAt: index, in: resolved, shape: snap.cameraShape)
             let cells: [(source: ProgramSource, rect: CGRect)] = box.role == .everyoneGrid
                 ? DirectorRules.gridCells(of: box.sources, in: box.rect).map { ($0.source, $0.rect) }
                 : box.sources.prefix(1).map { ($0, box.rect) }
             for cell in cells {
                 let rect = CGRect(x: cell.rect.minX * scale, y: outputSize.height - cell.rect.maxY * scale,
                                   width: cell.rect.width * scale, height: cell.rect.height * scale)
-                if overSomething, box.role == .myCamera || box.role == .sharer, case .ownerCamera = cell.source,
-                   let shaped = shapedCamera(snap, in: rect, scale: scale) {
-                    out = shaped.composited(over: out)
-                    continue
-                }
-                if overSomething, box.role.isRecordPiece, cell.source == .camera1 || cell.source == .camera2,
-                   let shaped = shapedCamera(snap, in: rect, scale: scale, only: cell.source == .camera1 ? .first : .second) {
+                if wearsShape,
+                   let shaped = shapedCamera(snap, in: rect, scale: scale,
+                                             only: box.role.isRecordPiece ? (cell.source == .camera1 ? .first : .second) : nil) {
                     out = shaped.composited(over: out)
                     continue
                 }

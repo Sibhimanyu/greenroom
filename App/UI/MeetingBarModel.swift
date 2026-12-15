@@ -22,26 +22,6 @@ import Foundation
 
 // MARK: - What the bar is told
 
-/// Where the recording is. One value, so a cell never has to combine four flags.
-enum MeetingBarRecordPhase: Equatable {
-    case idle
-    /// The 3-2-1 before a recording: the pill offers to cancel it.
-    case countdown
-    /// The file is closing: nothing applies.
-    case saving
-    case recording
-    case paused
-
-    var isRecording: Bool { self == .recording || self == .paused }
-
-    init(recording: Bool, paused: Bool, saving: Bool, countdown: Bool) {
-        if saving { self = .saving }
-        else if recording { self = paused ? .paused : .recording }
-        else if countdown { self = .countdown }
-        else { self = .idle }
-    }
-}
-
 /// Everything the bar's cells show, as plain values.
 struct MeetingBarSnapshot: Equatable {
     var inMeeting = true
@@ -59,7 +39,7 @@ struct MeetingBarSnapshot: Equatable {
     var videoButtons = true
     var unread = 0
     var participants = 1
-    var phase: MeetingBarRecordPhase = .idle
+    var phase: RecordingPhase = .idle
     var classSeconds: TimeInterval = 0
     var recordingSeconds: TimeInterval = 0
     var drawing = false
@@ -127,7 +107,7 @@ enum MeetingBarModel {
     /// matches the file (owner, 2026-11-29; it was the meeting's time, which ran ahead of
     /// the file by however late Record was pressed). The meeting time is in the hover help
     /// ("Recording 1:29 \u{00B7} meeting 1:38"), so two clocks are never on screen unexplained.
-    static func recordPill(_ phase: MeetingBarRecordPhase, classSeconds: TimeInterval,
+    static func recordPill(_ phase: RecordingPhase, classSeconds: TimeInterval,
                            recordingSeconds: TimeInterval) -> RecordPill {
         let cls = clock(classSeconds), rec = clock(recordingSeconds)
         switch phase {
@@ -172,35 +152,37 @@ enum MeetingBarModel {
 
     /// The REC pill's menu, per state. An item that does not apply is absent,
     /// not greyed, as in the menu bar's menu.
-    static func recordMenu(_ phase: MeetingBarRecordPhase, _ bindings: ShortcutBindings,
+    static func recordMenu(_ phase: RecordingPhase, _ bindings: ShortcutBindings,
                            _ a: RecordActions) -> [MenuEntry] {
         func key(_ action: ShortcutAction) -> KeyCombo? { bindings.combo(for: .action(action)) }
-        switch phase {
-        case .idle:
-            return [.item("Start Recording", shortcut: key(.toggleRecording), a.start)]
-        case .countdown:
-            return [.item("Cancel Countdown", shortcut: key(.toggleRecording), a.cancelCountdown)]
-        case .saving:
-            return [.item("Saving\u{2026}", enabled: false, {})]
-        case .recording, .paused:
-            return [
-                .item(phase == .paused ? "Resume Recording" : "Pause Recording",
-                      shortcut: key(.togglePause), a.togglePause),
-                .separator,
-                .item("Stop Recording", shortcut: key(.toggleRecording), a.stop),
-            ]
+        // R115.3: the rows and their words are the phase's (`RecordingPhase.menuChoices`); this only binds the keys and actions.
+        var out: [MenuEntry] = []
+        for row in phase.menuChoices {
+            switch row {
+            case .start: out.append(.item(row.title, shortcut: key(.toggleRecording), a.start))
+            case .cancelCountdown: out.append(.item(row.title, shortcut: key(.toggleRecording), a.cancelCountdown))
+            case .saving: out.append(.item(row.title, enabled: false, {}))
+            case .pause, .resume: out.append(.item(row.title, shortcut: key(.togglePause), a.togglePause))
+            case .stop:
+                out.append(.separator)
+                out.append(.item(row.title, shortcut: key(.toggleRecording), a.stop))
+            }
         }
+        return out
     }
 
     /// R97.4: the puck's recording rows. Nothing recording: none (a greyed Stop Recording is an item that cannot
-    /// apply). The puck cannot show the stop question, so these act at once, as the bar's menu does.
-    static func puckRecordingRows(recording: Bool, paused: Bool, saving: Bool,
-                                  togglePause: @escaping () -> Void, stop: @escaping () -> Void) -> [MenuEntry] {
-        guard recording else { return [] }
-        return [
-            .item(paused ? "Resume recording" : "Pause recording", enabled: !saving, togglePause),
-            .item("Stop Recording", enabled: !saving, stop),
-        ]
+    /// apply). The puck cannot show the stop question, so these act at once, as the bar's menu does. The rows are the
+    /// phase's, minus Start (R115.3).
+    static func puckRecordingRows(_ phase: RecordingPhase, togglePause: @escaping () -> Void,
+                                  stop: @escaping () -> Void) -> [MenuEntry] {
+        phase.menuChoices.filter { $0 != .start }.map { row in
+            switch row {
+            case .pause, .resume: return .item(row.title, togglePause)
+            case .stop, .cancelCountdown: return .item(row.title, stop)
+            case .saving, .start: return .item(row.title, enabled: false, {})
+            }
+        }
     }
 
     /// One icon cell: its glyph, hover help (with the key the person bound) and

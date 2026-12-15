@@ -40,7 +40,7 @@ final class MeetingBarModelTests: XCTestCase {
         XCTAssertFalse(p.dotIsLive)
         XCTAssertFalse(p.hasMenu)
         XCTAssertFalse(p.label.contains("Not recording"))
-        for phase in [MeetingBarRecordPhase.recording, .paused, .countdown, .saving] {
+        for phase in [RecordingPhase.recording, .paused, .countdown, .saving] {
             XCTAssertFalse(M.recordPill(phase, classSeconds: 1, recordingSeconds: 1).isButton)
         }
     }
@@ -58,8 +58,8 @@ final class MeetingBarModelTests: XCTestCase {
     }
 
     func testPhaseFromFlags() {
-        func p(_ r: Bool, _ pa: Bool, _ s: Bool, _ c: Bool) -> MeetingBarRecordPhase {
-            MeetingBarRecordPhase(recording: r, paused: pa, saving: s, countdown: c)
+        func p(_ r: Bool, _ pa: Bool, _ s: Bool, _ c: Bool) -> RecordingPhase {
+            RecordingPhase(recording: r, paused: pa, saving: s, countdown: c)
         }
         XCTAssertEqual(p(false, false, false, false), .idle)
         XCTAssertEqual(p(true, false, false, false), .recording)
@@ -284,21 +284,19 @@ final class MeetingBarModelTests: XCTestCase {
 
     // Spec: studio-recording R97.4
     func testPuckOffersNoRecordingRowsWhenNothingIsRecording() {
-        let rows = MeetingBarModel.puckRecordingRows(recording: false, paused: false, saving: false,
-                                                     togglePause: {}, stop: {})
+        let rows = MeetingBarModel.puckRecordingRows(.idle, togglePause: {}, stop: {})
         XCTAssertTrue(rows.isEmpty, "Stop Recording greyed out with nothing recording is an item that cannot apply")
     }
 
-    // Spec: studio-recording R97.4
+    // Spec: studio-recording R97.4, R115.3
     func testPuckOffersPauseAndStopWhileRecording() {
-        let rolling = MeetingBarModel.puckRecordingRows(recording: true, paused: false, saving: false,
-                                                        togglePause: {}, stop: {})
-        XCTAssertEqual(rolling.map(\.title), ["Pause recording", "Stop Recording"])
-        let paused = MeetingBarModel.puckRecordingRows(recording: true, paused: true, saving: false,
-                                                       togglePause: {}, stop: {})
-        XCTAssertEqual(paused.map(\.title), ["Resume recording", "Stop Recording"])
-        let saving = MeetingBarModel.puckRecordingRows(recording: true, paused: false, saving: true,
-                                                       togglePause: {}, stop: {})
+        let rolling = MeetingBarModel.puckRecordingRows(.recording, togglePause: {}, stop: {})
+        XCTAssertEqual(rolling.map(\.title), ["Pause Recording", "Stop Recording"])
+        let paused = MeetingBarModel.puckRecordingRows(.paused, togglePause: {}, stop: {})
+        XCTAssertEqual(paused.map(\.title), ["Resume Recording", "Stop Recording"])
+        let saving = MeetingBarModel.puckRecordingRows(.saving, togglePause: {}, stop: {})
         XCTAssertTrue(saving.allSatisfy { !$0.enabled })
+        // R115.3: the countdown can be cancelled from the puck, as from the bar's menu.
+        XCTAssertEqual(MeetingBarModel.puckRecordingRows(.countdown, togglePause: {}, stop: {}).map(\.title), ["Cancel Countdown"])
     }
 }

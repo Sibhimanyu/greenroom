@@ -61,6 +61,9 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
   - S9.4 Questions arrive in a Questions panel in Greenroom (newest and most-voted). Nothing
     reaches the presenter's screen until the host picks "Show"; then it appears as the
     overlay card (S7.2). Hide, Answered and Remove are one click each.
+  - S9.6 (owner, 2026-12-15) The recording shows exactly what the room sees: a shown question
+    or join card is in the recorded picture too. For streamed decks it is already in the
+    stream; for slides the Mac draws, the Mac draws the same card on the slide.
   - S9.5 Code server/questions/; host actions need the session's host key; rate limits per
     device; sessions expire after 24 hours.
 

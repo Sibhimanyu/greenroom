@@ -76,10 +76,26 @@ input[type=url]:focus-visible, .drop:focus-visible, button:focus-visible { outli
 /* Over a framed page the mouse never reaches this document, so a small strip at the top right wakes the controls. */
 .hot { position: fixed; top: 0; right: 0; width: 420px; height: 64px; z-index: 4; }
 
-/* The top layer: the Mac can put a card over the slides (audience questions later). Above slides and frame, below the controls. */
-.overlay { position: fixed; inset: 0; z-index: 3; display: flex; align-items: flex-end; justify-content: center; pointer-events: none;
-  padding: 0 5vw 6vh; }
-.overlay .card { pointer-events: auto; max-width: min(1100px, 90vw); background: rgba(11,15,12,.9); border: 1px solid rgba(255,255,255,.18); border-radius: 20px;
-  padding: 2.2vh 2.4vw; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+/* The top layer: cards the Mac puts over the slides (a generic card, an audience question, the join card). Above slides and
+   frame, below the controls. The question and join cards use the same proportions as the Mac's own drawing of them
+   (StageCardLayout in QuestionsRules.swift, drawn by StageCardDrawing.swift for the recording): sizes are in vw/vh. */
+.overlay { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
+.overlay .card, .qcard, .jcard { position: fixed; background: rgba(11,15,12,.9); border: 1px solid rgba(255,255,255,.18);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); opacity: 0; transition: opacity .25s ease; }
+.overlay .show { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .overlay .card, .qcard, .jcard { transition: none; } }
+.overlay .card { left: 50%; bottom: 6vh; transform: translateX(-50%); max-width: min(1100px, 90vw); border-radius: 20px; padding: 2.2vh 2.4vw; }
 .overlay h2 { font-size: clamp(18px, 2.6vw, 40px); margin: 0 0 .4em; }
-.overlay p { font-size: clamp(16px, 2.2vw, 34px); line-height: 1.35; margin: 0; white-space: pre-wrap; }
+.overlay .card p { font-size: clamp(16px, 2.2vw, 34px); line-height: 1.35; margin: 0; white-space: pre-wrap; }
+
+.qcard { left: 50%; bottom: 5vh; width: 60vw; margin-left: -30vw; padding: 1.6vw 2vw; border-radius: 1.2vw; }
+.qcard p { margin: 0; font-size: 2.2vw; font-weight: 600; line-height: 1.3; white-space: pre-wrap; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
+.qname { margin-top: .6vw; font-size: 1.4vw; font-weight: 500; line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qname:empty { display: none; }
+
+.jcard { right: 2.5vw; bottom: 4vh; width: 17vw; padding: 1.1vw; border-radius: 1.2vw; text-align: center; }
+.jlabel { font-size: 1.1vw; font-weight: 600; line-height: 1.3; margin-bottom: .6vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jcard img { display: block; width: 100%; aspect-ratio: 1; border-radius: 4%; image-rendering: pixelated; background: #fff; margin-bottom: .6vw; }
+.jaddr { font-size: 1.15vw; line-height: 1.3; height: 1.495vw; overflow: hidden; white-space: nowrap; color: var(--muted); margin-bottom: .6vw; }
+.jcode { font-size: 3vw; line-height: 1.3; font-weight: 700; letter-spacing: .08em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }

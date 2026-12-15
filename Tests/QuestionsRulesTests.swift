@@ -1,0 +1,109 @@
+import XCTest
+
+// Spec: docs/specs/stage-mode.md S9 (audience questions): ordering, what each button does, URLs, the join link,
+// reading the service's JSON, retry delays, the card proportions.
+final class QuestionsRulesTests: XCTestCase {
+    private func q(_ id: String, votes: Int = 0, status: QuestionStatus = .new, created: String = "2026-12-15T10:00:00.000Z") -> AudienceQuestion {
+        AudienceQuestion(id: id, text: "t\(id)", name: "", votes: votes, status: status, created: created)
+    }
+
+    func testTopOrdersByVotesThenNewestAndAnsweredLastHiddenGone() {
+        let list = [q("1", votes: 1, created: "2026-12-15T10:01:00.000Z"), q("2", votes: 5, created: "2026-12-15T10:00:00.000Z"),
+                    q("3", votes: 5, created: "2026-12-15T10:02:00.000Z"), q("4", votes: 9, status: .answered),
+                    q("5", votes: 7, status: .hidden)]
+        XCTAssertEqual(QuestionsRules.ordered(list, by: .top).map(\.id), ["3", "2", "1", "4"])
+    }
+
+    func testNewOrdersNewestFirst() {
+        let list = [q("1", votes: 9, created: "2026-12-15T10:01:00.000Z"), q("2", created: "2026-12-15T10:05:00.000Z"), q("3", status: .answered, created: "2026-12-15T10:09:00.000Z")]
+        XCTAssertEqual(QuestionsRules.ordered(list, by: .new).map(\.id), ["2", "1", "3"])
+    }
+
+    func testShowingReplacesTheShownOne() {
+        let list = [q("1", status: .shown), q("2")]
+        XCTAssertEqual(QuestionsRules.changes(.show, id: "2", in: list),
+                       [QuestionStatusChange(id: "1", status: .new), QuestionStatusChange(id: "2", status: .shown)])
+        XCTAssertEqual(QuestionsRules.changes(.show, id: "1", in: list), [], "already the one on screen")
+        let after = QuestionsRules.applying(QuestionsRules.changes(.show, id: "2", in: list), to: list)
+        XCTAssertEqual(after.filter { $0.status == .shown }.map(\.id), ["2"])
+    }
+
+    func testHideAnsweredRemoveClear() {
+        let list = [q("1", status: .shown), q("2")]
+        XCTAssertEqual(QuestionsRules.changes(.hide, id: "1", in: list), [QuestionStatusChange(id: "1", status: .new)])
+        XCTAssertEqual(QuestionsRules.changes(.hide, id: "2", in: list), [])
+        XCTAssertEqual(QuestionsRules.changes(.answered, id: "1", in: list), [QuestionStatusChange(id: "1", status: .answered)])
+        XCTAssertEqual(QuestionsRules.changes(.remove, id: "2", in: list), [QuestionStatusChange(id: "2", status: .hidden)])
+        XCTAssertEqual(QuestionsRules.changes(.remove, id: "nope", in: list), [])
+        XCTAssertEqual(QuestionsRules.clearChanges(in: list), [QuestionStatusChange(id: "1", status: .new)])
+    }
+
+    func testShownPicksTheNewestWhenTwoHostsRaced() {
+        let list = [q("1", status: .shown, created: "2026-12-15T10:00:00.000Z"), q("2", status: .shown, created: "2026-12-15T10:03:00.000Z")]
+        XCTAssertEqual(QuestionsRules.shown(in: list)?.id, "2")
+        XCTAssertNil(QuestionsRules.shown(in: [q("1")]))
+    }
+
+    func testButtonsPerStatus() {
+        XCTAssertEqual(QuestionsRules.actions(for: .new), [.show, .answered, .remove])
+        XCTAssertEqual(QuestionsRules.actions(for: .shown), [.hide, .answered, .remove])
+        XCTAssertEqual(QuestionsRules.actions(for: .hidden), [])
+    }
+
+    func testURLs() {
+        XCTAssertEqual(QuestionsRules.sessionURL("K7P2QM", "questions")?.absoluteString,
+                       "https://greenroom-50047860247.development.catalystappsail.in/api/questions/session/K7P2QM/questions")
+        XCTAssertEqual(QuestionsRules.statusURL("42")?.path, "/api/questions/question/42/status")
+        XCTAssertTrue(QuestionsRules.url(path: ["a/b"])?.absoluteString.hasSuffix("/api/questions/a%2Fb") == true)
+        XCTAssertTrue(QuestionsRules.isValidCode("K7P2QM"))
+        XCTAssertFalse(QuestionsRules.isValidCode("K7P2Q0"))
+    }
+
+    func testJoinLinkIsDirectAndTheShortAddressIsShown() {
+        XCTAssertEqual(QuestionsRules.joinLink(code: "K7P2QM"), "https://greenroom-50047860247.development.catalystappsail.in/K7P2QM")
+        XCTAssertEqual(QuestionsRules.joinAddress(code: "K7P2QM"), "greenroom.onslate.in")
+        XCTAssertEqual(QuestionsRules.shortAddress, "greenroom.onslate.in")
+    }
+
+    func testDecoding() {
+        let json = #"{"open":true,"questions":[{"id":"7","text":"Why?","name":"Ana","votes":3,"status":"shown","created":"2026-12-15T10:00:00.000Z"},{"id":8,"text":"Hi","name":"","votes":0,"status":"weird","created":"x"},{"text":"no id"}]}"#
+        let l = QuestionsRules.decodeListing(Data(json.utf8))
+        XCTAssertEqual(l?.questions.map(\.id), ["7", "8"])
+        XCTAssertEqual(l?.questions.first?.status, .shown)
+        XCTAssertEqual(l?.questions.last?.status, .new)
+        XCTAssertNil(QuestionsRules.decodeListing(Data("{}".utf8)))
+        XCTAssertEqual(QuestionsRules.decodeSession(Data(#"{"code":"AB","hostKey":"k"}"#.utf8))?.hostKey, "k")
+        XCTAssertNil(QuestionsRules.decodeSession(Data(#"{"code":"AB"}"#.utf8)))
+    }
+
+    func testEventLinesAndRetry() {
+        XCTAssertEqual(QuestionsRules.eventName(ofLine: "event: change"), "change")
+        XCTAssertNil(QuestionsRules.eventName(ofLine: "data: {}"))
+        XCTAssertEqual(QuestionsRules.retryDelay(failures: 0), 4)
+        XCTAssertEqual(QuestionsRules.retryDelay(failures: 1), 8)
+        XCTAssertEqual(QuestionsRules.retryDelay(failures: 2), 16)
+        XCTAssertEqual(QuestionsRules.retryDelay(failures: 9), 30)
+        XCTAssertTrue(QuestionsRules.isFatal(status: 404))
+        XCTAssertFalse(QuestionsRules.isFatal(status: 500))
+        XCTAssertEqual(QuestionsRules.sessionTitle("  "), "Stage")
+        XCTAssertEqual(QuestionsRules.sessionTitle(" Talk "), "Talk")
+    }
+
+    func testCardLayoutFitsBesideEachOther() {
+        let size = CGSize(width: 1920, height: 1080)
+        let join = StageCardLayout.joinRect(in: size)
+        let question = StageCardLayout.questionRect(in: size, contentHeight: 100)
+        XCTAssertLessThan(question.maxX, join.minX, "both cards can be up without touching")
+        XCTAssertLessThanOrEqual(join.maxX, size.width)
+        XCTAssertTrue(CGRect(origin: .zero, size: size).contains(join))
+        XCTAssertEqual(question.midX, size.width / 2, accuracy: 0.01)
+    }
+
+    func testCardMessages() {
+        let m = PresenterRules.cardMessage(kind: "question", card: ["text": "Why?", "name": "Ana"])
+        XCTAssertTrue(m.contains(#""kind":"question""#) && m.contains(#""text":"Why?""#))
+        XCTAssertTrue(PresenterRules.cardMessage(kind: "join", card: nil).contains(#""card":null"#))
+        let j = PresenterRules.joinCard(.init(address: "a", code: "C", qrPNG: Data([1, 2])))
+        XCTAssertEqual(j["qr"], "data:image/png;base64,AQI=")
+    }
+}

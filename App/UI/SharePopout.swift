@@ -166,6 +166,7 @@ struct SharePopout: View {
                     HomeTileSection(title: context == .atStart ? "App" : "Windows") { windowList }
                 case .presentation:
                     HomeTileSection(title: PresentationRules.tileTitle) { PresentationPanel() }
+                    HomeTileSection(title: "Questions") { QuestionsPanel() }
                 case .follow:
                     HomeTileToggleRow(
                         title: "Follow slide shows",

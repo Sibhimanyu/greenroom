@@ -48,8 +48,7 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     folder; the Mac unpacks it, serves it on its own port (S8.3), and the page plays it
     live and streams it exactly like a link.
   - S7.2 The page always has a top layer above the slides that the Mac can fill or clear
-    (a card with a title and body). It is the hook for audience questions later; nothing
-    in the Mac's interface uses it yet.
+    (a card with a title and body, or a question or join card, S9).
 
 - **S9** Audience questions (owner, 2026-12-15).
   - S9.1 Hosted on the Catalyst project "greenroom" as an AppSail app (audience page at its root,
@@ -64,6 +63,7 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
   - S9.6 (owner, 2026-12-15) The recording shows exactly what the room sees: a shown question
     or join card is in the recorded picture too. For streamed decks it is already in the
     stream; for slides the Mac draws, the Mac draws the same card on the slide.
+  - S9.7 Built (Mac side, 2026-12-15): `App/Questions/` (rules, service, panel). A session is created when Stage is entered and closed when it is left ("New session" makes another). The list is live over SSE with 4 s polling as the fallback. The join card shows the short address `greenroom.onslate.in` and the code in big letters; its QR carries the direct link to the questions app. Question and join cards travel to the presenter page as overlay messages with a `kind`, and for Mac-drawn slides are drawn on the screen-slot picture by `StageCardDrawing` with the same proportions as `present.css`.
   - S9.5 Code server/questions/; host actions need the session's host key; rate limits per
     device; sessions expire after 24 hours.
 - **S8** Safety (review round, 2026-12-15).

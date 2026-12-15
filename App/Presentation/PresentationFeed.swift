@@ -31,6 +31,10 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     private let lock = NSLock()
     private var image: CIImage?
     private var seq: UInt64 = 0
+    /// S9: what the room sees over the slides. Drawn onto the picture only when the slides are drawn by the Mac (`slideDrawn`);
+    /// a streamed page already carries its own cards.
+    private var cards = StageCards()
+    private var slideDrawn = false
 
     /// Changes whenever a new picture arrives, so a layer recorder can tell a repeated tick from a new picture.
     var pictureSeq: UInt64 { lock.lock(); defer { lock.unlock() }; return seq }
@@ -38,13 +42,24 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// The picture for the screen slot, or nil before anything arrived.
     /// After the presenter leaves, the last picture stays (S5: never black).
     func latestImage() -> CIImage? {
+        lock.lock(); let base = image, shown = cards, drawn = slideDrawn; lock.unlock()
+        guard drawn, !shown.isEmpty, let base else { return base }
+        return StageCardDrawing.compose(base, cards: shown)
+    }
+
+    /// Stores the cards; the picture is new when they change (so a recorder redraws). Returns the old ones.
+    func swapCards(_ new: StageCards) -> StageCards {
         lock.lock(); defer { lock.unlock() }
-        return image
+        let old = cards
+        guard old != new else { return old }
+        cards = new
+        if slideDrawn { seq &+= 1 }
+        return old
     }
 
     /// A decoded frame from the link stream (S3.2). Any thread.
     func offerFrame(_ frame: CIImage) {
-        lock.lock(); image = frame; seq &+= 1; lock.unlock()
+        lock.lock(); image = frame; slideDrawn = false; seq &+= 1; lock.unlock()
         publish(.streaming)
     }
 
@@ -55,7 +70,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// Back to the empty state (new session, or Stage mode left).
     func reset() {
-        lock.lock(); image = nil; seq &+= 1; lock.unlock()
+        lock.lock(); image = nil; slideDrawn = false; seq &+= 1; lock.unlock()
         publish(.waiting)
     }
 
@@ -63,7 +78,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// Set by the PDF extension; the page count of the loaded deck.
     func setSlideImage(_ slide: CIImage, current: Int, count: Int) {
-        lock.lock(); image = slide; seq &+= 1; lock.unlock()
+        lock.lock(); image = slide; slideDrawn = true; seq &+= 1; lock.unlock()
         publish(.slides(current: current, count: count))
     }
 

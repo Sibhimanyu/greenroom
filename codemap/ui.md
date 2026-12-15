@@ -204,5 +204,5 @@ Record is `MeetingMode.record` (enum in CoordinatorController.swift; Create / My
 
 ### Stage mode UI
 
-- `App/Presentation/PresentationPanel.swift`: the Presentation section of the Screen pop-out (QR of `PresentationFeed.presenterPageURL` via `QRCodeImage`, the link, `CopyButton`, the status line; "Starting…" until the address exists). Shown by `SharePopout` as `SharePopoutRules.Section.presentation` when the share is `.presentation`; `HomeScreenPanel` passes `offersPresentation: meetingMode == .stage`.
+- `App/Presentation/PresentationPanel.swift`: the Presentation section of the Screen pop-out (QR of `PresentationFeed.presenterPageURL` via `QRCodeImage`, the link, `CopyButton`, the status line; "Starting…" until the address exists). Shown by `SharePopout` as `SharePopoutRules.Section.presentation` when the share is `.presentation`; `HomeScreenPanel` passes `offersPresentation: meetingMode == .stage`. `App/Questions/QuestionsPanel.swift` (S9.4) is the Questions section right under it: session code, Copy link, New session, "Show join card" switch, Top/New list, per-row Show/Hide/Answered/Remove, Clear; reads `QuestionsService.shared`.
 - `ContentView.modeSwitcher` lists `MeetingMode.allCases` (four segments, `shortLabel`); `MenuBarModel` has a `.stage` action ("Stage…") that opens Home in Stage mode.

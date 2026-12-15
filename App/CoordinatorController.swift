@@ -508,6 +508,7 @@ final class CoordinatorController: ObservableObject {
     /// Entering Stage mode: the presenter link is a new one (stage-mode S8), so an old tab or a photographed QR is of no use.
     private func enterStage() {
         wifiCamera.newPresenterLink()
+        QuestionsService.shared.start()   // S9: a question session for this Stage visit
     }
 
     /// Presentation is a Stage-only source (docs/specs/stage-mode.md S2): leaving Stage puts the share back on what it was
@@ -527,6 +528,7 @@ final class CoordinatorController: ObservableObject {
         PresentationFeed.shared.clearDeck()
         PresentationFeed.shared.reset()
         PresentationFeed.shared.hideOverlay()
+        QuestionsService.shared.stop()   // S9: closes the session and takes the cards down
     }
 
     /// Saved Join Existing shortcuts (name + number + passcode) - one

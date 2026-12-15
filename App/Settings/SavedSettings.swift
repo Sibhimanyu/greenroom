@@ -156,8 +156,15 @@ extension SavedSetting where Value: Codable {
         SavedSetting(key: key, defaultValue: fallback, other: other, plainDefault: nil,
                      file: file, home: .coordinator, catalogDefault: catalogDefault,
                      read: { d in d.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) } },
-                     write: { v, d in if let data = try? JSONEncoder().encode(v) { d.set(data, forKey: key) } })
+                     write: { v, d in if let data = try? SavedSettingsJSON.encoder.encode(v) { d.set(data, forKey: key) } })
     }
+}
+
+/// Stored JSON is written with sorted keys: the same value is always the same bytes. Without it the key order of a
+/// struct changes from one encode to the next, so a value that did not change read back as "different" (the flaky
+/// `SavedSettingsDeclarationTests` round trip of `meetingPresets`).
+enum SavedSettingsJSON {
+    static var encoder: JSONEncoder { let e = JSONEncoder(); e.outputFormatting = .sortedKeys; return e }
 }
 
 extension SavedSetting {
@@ -175,7 +182,7 @@ extension SavedSetting {
                      file: file, home: .coordinator, catalogDefault: catalogDefault,
                      read: { d in d.data(forKey: key) == nil ? nil : .some(d.data(forKey: key).flatMap { try? JSONDecoder().decode(T.self, from: $0) }) },
                      write: { v, d in
-                         if let data = v.flatMap({ try? JSONEncoder().encode($0) }) { d.set(data, forKey: key) }
+                         if let data = v.flatMap({ try? SavedSettingsJSON.encoder.encode($0) }) { d.set(data, forKey: key) }
                          else { d.removeObject(forKey: key) }
                      })
     }

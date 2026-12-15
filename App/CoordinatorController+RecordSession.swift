@@ -25,6 +25,8 @@ extension CoordinatorController: RecordSessionHost {
         QuestionsService.shared.openSession()
     }
 
+    func startSettled() { recordingChrome.refreshSurface(coordinator: self) }
+
     /// End session: the questions room closes (the audience page goes back to waiting), then the presenter's run starts
     /// over, because closing the room also ended the presenter's stage room on the server.
     func sessionEnded() {

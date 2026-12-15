@@ -81,6 +81,10 @@ final class RecordingChrome {
                                          isStage: lastIsStage, dismissed: consoleDismissed) {
         case .console:
             bar.hide()
+            // The console opens when the session has settled (the picture built, the island folded), not at the
+            // moment the picture comes up: the island and Home's own hand-off are still moving then, and a window
+            // appearing in the middle of them read as a jump. `refreshSurface` calls this again at that point.
+            if coordinator.phase.isRunning { return }
             console.show(coordinator: coordinator)
         case .pill:
             console.hide()
@@ -90,6 +94,9 @@ final class RecordingChrome {
             bar.hide()
         }
     }
+
+    /// The session's start has finished: the console may open now (`showSurface` waits for it).
+    func refreshSurface(coordinator: CoordinatorController) { showSurface(coordinator: coordinator) }
 
     /// The pill's Console button: the window comes back.
     func reopenConsole(coordinator: CoordinatorController) {

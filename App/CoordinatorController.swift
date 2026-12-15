@@ -2541,7 +2541,7 @@ final class CoordinatorController: ObservableObject {
     @Published var recordingCountdown: Int?
     private(set) lazy var recordCountdown = RecordCountdown(host: self)
     /// Draws the countdown, the control bar and the border (RecordingChrome.swift).
-    private let recordingChrome = RecordingChrome()
+    let recordingChrome = RecordingChrome()
     /// The small pill's Console button (Stage only): the console window comes back (stage-mode S10.7).
     func reopenStageConsole() { recordingChrome.reopenConsole(coordinator: self) }
     /// Drawing on the screen and the whiteboard (phase 5, drawing-port-log.md).
@@ -3045,7 +3045,7 @@ final class CoordinatorController: ObservableObject {
     func toggleRecording(withCountdown: Bool = true) {
         switch SessionRunRules.recordPress(countdownRunning: recordingCountdown != nil, saving: isSavingRecording,
                                            stopping: isStopping, anythingOnScreen: phase.hasSessionOrTakeOnScreen,
-                                           recordMode: recordOnlyActive, rolling: isRecording) {
+                                           recordMode: phase.isRecordMode, rolling: isRecording) {
         case .cancelCountdown:
             // The shortcut that starts a recording also cancels its countdown.
             cancelRecordingCountdown()

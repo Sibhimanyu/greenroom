@@ -23,6 +23,13 @@ final class SessionRunRulesTests: XCTestCase {
         XCTAssertEqual(press(onScreen: false), .startRecordSession)
     }
 
+    /// A Stage (or Record) start that is still building its picture is a Record-style session already, though the
+    /// picture is not up yet: a press then must not read as a meeting's Record (which counts down and rolls a take).
+    func testAPressWhileARecordStyleStartBuildsItsPictureDoesNothing() {
+        XCTAssertEqual(press(onScreen: true, recordMode: true, rolling: false), .nothing)
+        XCTAssertEqual(press(onScreen: true, recordMode: false, rolling: false), .beginMeetingTake)
+    }
+
     func testRecordModeStopsOnlyARollingTake() {
         XCTAssertEqual(press(recordMode: true, rolling: true), .confirmStopTake)
         XCTAssertEqual(press(recordMode: true, rolling: false), .nothing)

@@ -57,6 +57,7 @@ final class StageConsoleController {
         created.titlebarAppearsTransparent = true
         created.titleVisibility = .hidden
         created.level = .normal
+        created.animationBehavior = .none   // opens in place: Home's hand-off is the only motion
         created.collectionBehavior = [.managed, .fullScreenAuxiliary]
         created.minSize = StageConsoleRules.minSize
         created.sharingType = .none

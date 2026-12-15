@@ -81,6 +81,12 @@
     try { const r = document.documentElement.requestFullscreen ? document.documentElement.requestFullscreen() : document.documentElement.webkitRequestFullscreen(); if (r && r.catch) r.catch(() => {}); return r; } catch (_) { return null; }
   }
   function inFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+  // The Full screen button shows whenever slides are on the stage and the page is not full screen (a link only once it
+  // is presenting: before that the start box asks). Leaving full screen never pauses anything (owner, 2026-12-15).
+  function syncFs() {
+    const onStage = scr === "deck" || scr === "web";
+    el.fs.hidden = !canFullscreen || inFullscreen() || !onStage || (mode === "link" && !presenting);
+  }
   function leaveFullscreen() { try { if (inFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) {} }
   function renderSteps(which) {
     const key = which === "start" ? "choose" : which;
@@ -114,9 +120,7 @@
   ["mousemove", "pointerdown", "keydown", "touchstart"].forEach((n) => document.addEventListener(n, wake, { passive: true }));
   el.hot.addEventListener("mousemove", wake);
   document.addEventListener("fullscreenchange", () => {
-    el.fs.hidden = !canFullscreen || inFullscreen() || mode !== "pdf"; wake();
-    // Some browsers leave full screen when sharing starts (or the presenter pressed Esc): ask again with a click.
-    if (mode === "link" && stream && presenting && !inFullscreen()) showStart();
+    syncFs(); wake();
     setTimeout(focusFrame, 100);
   });
 
@@ -519,7 +523,7 @@
     busy(el.pick, false); el.progress.hidden = true;
     screen("deck");
     setPill(controlOpen ? "live" : "connecting", controlOpen ? "Connected" : "Reconnecting…");
-    el.fs.hidden = !canFullscreen || inFullscreen();
+    syncFs();
     el.wait.hidden = false; el.wait.textContent = "Getting your slides ready…"; el.count.textContent = "";
     wake();
     gotDeck(count);
@@ -531,7 +535,7 @@
     showError(""); mode = "pdf"; saved = null;
     screen("deck");
     setPill("live", "Connected");
-    el.fs.hidden = !canFullscreen || inFullscreen();
+    syncFs();
     el.wait.hidden = !!el.slide.getAttribute("src"); el.wait.textContent = "Getting your slides ready…";
     sendControl({ type: "hello", mode: "pdf" }); told = true;
     sendControl({ type: "goto", slide: cur });
@@ -655,6 +659,13 @@
     });
   })();
   el.fs.addEventListener("click", () => enterFullscreen());
+  // F toggles full screen while slides are on the stage (keys typed into a field, or inside the deck's frame, are left alone).
+  document.addEventListener("keydown", (e) => {
+    if ((e.key !== "f" && e.key !== "F") || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (scr !== "deck" && scr !== "web") return;
+    const t = e.target; if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+    if (inFullscreen()) leaveFullscreen(); else enterFullscreen();
+  });
   el.pick.addEventListener("click", () => el.file.click());
   el.file.addEventListener("change", () => { chooseFile(el.file.files[0]); el.file.value = ""; });
   ["dragenter", "dragover"].forEach((n) => el.drop.addEventListener(n, (e) => { e.preventDefault(); el.drop.classList.add("over"); }));
@@ -762,7 +773,7 @@
     catch (err) { media = Promise.reject(err); }
     const my = ++shareGen;
     mode = "link"; presenting = false; lastOpt = opt; saved = null;
-    screen("web"); el.fs.hidden = true; el.count.textContent = "";
+    screen("web"); syncFs(); el.count.textContent = "";
     loadFrame(opt);
     el.webNote.hidden = false; el.webNote.textContent = (opt && opt.hint) || "If this site refuses to show here, stop and upload a PDF of your slides instead.";
     setTimeout(() => { if (mode === "link") el.webNote.hidden = true; }, 12000);
@@ -827,7 +838,7 @@
   function startPresenting() {
     enterFullscreen();
     el.startGate.hidden = true; el.controls.hidden = false;
-    presenting = true; el.helper.hidden = true;
+    presenting = true; el.helper.hidden = true; syncFs();
     applyStream();
     focusFrame(); setTimeout(focusFrame, 150);
   }

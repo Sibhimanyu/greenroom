@@ -102,7 +102,7 @@ test('rate limits: 6th question in a minute and 61st vote are refused', async ()
 test('expired and unknown sessions are 404; bad input is 400', async () => {
   const { call, code } = await setup();
   assert.equal((await call('GET', `/api/questions/session/${code}`, { now: 1000 + 90 * 24 * 3600 * 1000 })).status, 404);
-  assert.equal((await call('GET', '/api/questions/session/ZZZZZZ')).status, 404);
+  assert.equal((await call('GET', '/api/questions/session/999999')).status, 404);
   assert.equal((await call('GET', "/api/questions/session/K7P2Q'")).status, 404);
   assert.equal((await call('POST', `/api/questions/session/${code}/question`, { body: { text: '', deviceId: DEV } })).status, 400);
   assert.equal((await call('POST', '/api/questions/question/1%20OR%201/vote', { body: { deviceId: DEV } })).status, 404);
@@ -120,8 +120,8 @@ test('bus coalesces notifies and cleans up on close', () => {
   const writes = [];
   const handlers = {};
   const res = { write: (s) => writes.push(s), on: (e, f) => { handlers[e] = f; } };
-  assert.ok(bus.subscribe('ABC234', res));
-  bus.notify('ABC234'); bus.notify('ABC234');
+  assert.ok(bus.subscribe('482015', res));
+  bus.notify('482015'); bus.notify('482015');
   assert.equal(timers.length, 1);
   timers[0]();
   assert.equal(writes.length, 1);
@@ -185,25 +185,25 @@ test('host list keeps shown and upvoted questions beyond the newest 300', async 
 test('bus: 4 audience streams per IP; host is never counted and always admitted', () => {
   const bus = makeBus({ setTimer: () => {}, heartbeatMs: 1e9 });
   const rs = [];
-  for (let i = 0; i < MAX_PER_IP; i++) { rs.push(fakeRes()); assert.ok(bus.subscribe('ABC234', rs[i], { ip: '1.1.1.1' })); }
-  assert.ok(!bus.subscribe('ABC234', fakeRes(), { ip: '1.1.1.1' }));
-  assert.ok(bus.subscribe('ABC234', fakeRes(), { ip: '2.2.2.2' }));
-  for (let i = 0; i < 6; i++) assert.ok(bus.subscribe('ABC234', fakeRes(), { ip: '1.1.1.1', host: true }));
+  for (let i = 0; i < MAX_PER_IP; i++) { rs.push(fakeRes()); assert.ok(bus.subscribe('482015', rs[i], { ip: '1.1.1.1' })); }
+  assert.ok(!bus.subscribe('482015', fakeRes(), { ip: '1.1.1.1' }));
+  assert.ok(bus.subscribe('482015', fakeRes(), { ip: '2.2.2.2' }));
+  for (let i = 0; i < 6; i++) assert.ok(bus.subscribe('482015', fakeRes(), { ip: '1.1.1.1', host: true }));
   assert.equal(bus.count(), 5);
   rs[0].end();
-  assert.ok(bus.subscribe('ABC234', fakeRes(), { ip: '1.1.1.1' }));
+  assert.ok(bus.subscribe('482015', fakeRes(), { ip: '1.1.1.1' }));
 });
 
 test('bus: at the global cap the host evicts the session\'s oldest audience stream', () => {
   const bus = makeBus({ setTimer: () => {}, heartbeatMs: 1e9 });
   const first = fakeRes();
-  let ok = bus.subscribe('ABC234', first, { ip: '0.0.0.0' });
+  let ok = bus.subscribe('482015', first, { ip: '0.0.0.0' });
   assert.ok(ok);
   let n = 1;
   for (let ip = 1; n < 2000; ip++) for (let k = 0; k < 4 && n < 2000; k++, n++) assert.ok(bus.subscribe('S' + Math.floor(n / 300), fakeRes(), { ip: 'ip' + ip }));
-  assert.ok(!bus.subscribe('ABC234', fakeRes(), { ip: '5.5.5.5' }));
+  assert.ok(!bus.subscribe('482015', fakeRes(), { ip: '5.5.5.5' }));
   const host = fakeRes();
-  assert.ok(bus.subscribe('ABC234', host, { ip: '5.5.5.5', host: true }));
+  assert.ok(bus.subscribe('482015', host, { ip: '5.5.5.5', host: true }));
   assert.ok(first.ended);
   assert.equal(bus.count(), 1999);
   assert.ok(!host.ended);
@@ -217,7 +217,7 @@ test('S12.7 open: needs the host key, 404 for unknown, extends expiry, returns o
   const { call, code, hostKey, store } = await setup();
   assert.equal((await call('POST', `/api/questions/session/${code}/open`)).status, 403);
   assert.equal((await call('POST', `/api/questions/session/${code}/open`, { headers: H('nope') })).status, 403);
-  assert.equal((await call('POST', '/api/questions/session/ZZZZZZ/open', { headers: H(hostKey) })).status, 404);
+  assert.equal((await call('POST', '/api/questions/session/999999/open', { headers: H(hostKey) })).status, 404);
   await call('POST', `/api/questions/session/${code}/close`, { headers: H(hostKey) });
   assert.equal((await call('GET', `/api/questions/session/${code}`)).body.open, false);
   const r = await call('POST', `/api/questions/session/${code}/open`, { headers: H(hostKey), now: 5000 });
@@ -277,4 +277,32 @@ test('S12.8 rows without opened_ms behave as opened at 0', async () => {
   const q = await ask(call, code, 'hello', 1500);
   assert.equal((await call('GET', `/api/questions/session/${code}/public`, { now: 1600 })).body.questions.length, 1);
   assert.equal((await call('POST', `/api/questions/question/${q.body.id}/vote`, { now: 1700, body: { deviceId: 'device-bbbb2222' } })).status, 200);
+});
+
+test('a new session code is six digits and never one already in use', async () => {
+  const { handle: h } = require('../appsail/core');
+  const store = (() => { const sessions = {}; return { sessions, async getSession(c) { return sessions[c] || null; }, async createSession(x) { sessions[x.code] = x; } }; })();
+  let calls = 0;
+  const rb = (n) => { calls++; return Buffer.from(calls <= 1 ? [1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0] : calls <= 2 ? [1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0] : [7, 7, 7, 7, 7, 7, 0, 0, 0, 0, 0, 0]).subarray(0, n); };
+  const first = await h({ method: 'POST', path: '/api/questions/session', body: {}, store, now: 1000, randomBytes: rb });
+  assert.equal(first.body.code, '123456');
+  calls = 0;
+  const second = await h({ method: 'POST', path: '/api/questions/session', body: {}, store, now: 1000, randomBytes: rb });
+  assert.match(second.body.code, /^[0-9]{6}$/);
+  assert.notEqual(second.body.code, '123456');
+});
+
+test('an old letters code is just not found (a Mac that stored one makes a new room)', async () => {
+  const { call } = await setup();
+  const r = await call('GET', '/api/questions/session/K7P2QM');
+  assert.equal(r.status, 404);
+});
+
+test('code guessing: 15 misses a minute from one IP, then even a live code is refused', async () => {
+  const { makeLimits } = require('../appsail/limits');
+  const lim = makeLimits();
+  const { call, code: sess } = await setup();
+  for (let i = 0; i < 15; i++) assert.equal((await call('GET', '/api/questions/session/1000' + (10 + i), { ip: '7.7.7.7', limits: lim })).status, 404);
+  assert.equal((await call('GET', '/api/questions/session/' + sess, { ip: '7.7.7.7', limits: lim })).status, 429);
+  assert.equal((await call('GET', '/api/questions/session/' + sess, { ip: '6.6.6.6', limits: lim })).status, 200);
 });

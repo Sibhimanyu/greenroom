@@ -13,8 +13,10 @@
   <section id="joinScreen" class="screen" aria-labelledby="joinTitle" hidden>
     <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
     <h1 id="joinTitle" tabindex="-1">Co-host this session</h1>
-    <p class="lede">Run the recording from this <span id="deviceWord">device</span>. The host lets you in.</p>
+    <p class="lede">Enter the session code and your name. The host lets you in, then you can run the recording from this <span id="deviceWord">device</span>.</p>
     <form id="joinForm" class="form" autocomplete="off" novalidate>
+      <label class="namefield" for="ccode"><span>Code from Greenroom</span>
+        <input id="ccode" class="codein" type="text" inputmode="numeric" pattern="[0-9 ]*" autocomplete="one-time-code" maxlength="7" autocorrect="off" spellcheck="false" placeholder="483 920" aria-describedby="joinMsg"></label>
       <label class="namefield" for="cname"><span>Your name</span>
         <input id="cname" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows it is you" enterkeyhint="go"></label>
       <button id="joinBtn" class="btn primary wide" type="submit"><span class="spin" aria-hidden="true"></span><span class="t">Ask to join</span></button>

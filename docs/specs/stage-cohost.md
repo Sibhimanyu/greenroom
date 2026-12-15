@@ -16,11 +16,13 @@ console."
 
 ## C2 Joining and safety
 
-- C2.1 The console has "Invite a co-host": a private link and QR, separate from the public audience/presenter
-  code. Knowing the audience code can never make someone a co-host.
-- C2.2 Opening the link asks for a name, then knocks. The host allows or declines on the Mac (like the
+- C2.1 (owner, 2026-12-15, replaces the private invite link) A co-host joins with the same session code as the audience and
+  the presenter: six digits, shown "483 920", typed with or without spaces. The page greenroom.onslate.in/cohost/ asks for the code and a
+  name. Knowing the code is not enough to get in: every co-host knocks and the host must Allow (so there is no private token, no
+  `#fragment`, no QR for it). The code is also what the host shares for co-hosting.
+- C2.2 The page asks for the code and a name, then knocks. The host allows or declines on the Mac (like the
   presenter knock). Allowed co-hosts rejoin after a reload without knocking again.
-- C2.3 The console shows who is co-hosting ("Ravi · phone") with Remove. "New link" makes old links dead.
+- C2.3 The console shows who is co-hosting ("Ravi · phone") with Remove. "New code" (rotating the session code) ends every co-host: they hear `bye` `rotated`, their tokens die, and the old code opens nothing.
 - C2.4 Every co-host action is written to the session log with the co-host's name.
 - C2.5 Stop recording and End session ask "Are you sure?" on the co-host's screen too.
 - C2.6 Two people pressing at once: the Mac applies requests in arrival order; everyone sees the result.
@@ -60,8 +62,8 @@ console."
 
 Built (steps 3 to 4): `server/short-link/site/cohost/` (`index.html` stable bootstrap, `shell.html`, `cohost.css`, `rules.js`, `cohost.js`; pure
 parts tested in `server/questions/test/cohost-page.test.js`). Not deployed.
-- Flow: invite from the `#fragment` (then removed from the address bar; kept in `sessionStorage` with the co-host token for reloads),
-  name asked, device auto-detected (only changes the words; the server labels the kind from the user agent), knock screen (Cancel only
+- Flow: the first screen asks the session code (one numeric field: `inputmode="numeric"`, `pattern="[0-9 ]*"`, `autocomplete="one-time-code"`, shown grouped "483 920") and a name; the co-host token and code are kept in `sessionStorage` for reloads (no `#fragment`),
+  device auto-detected (also sent as `device`), device auto-detected (only changes the words; the server labels the kind from the user agent), knock screen (Cancel only
   stops waiting: there is no cancel call in C7, the knock lapses after 2 minutes), declined / expired screens with Try again, then the
   console. `bye` (rotated, removed, closed), 404 and 403 stop all retries and say why. Stream reopens with backoff 1 s to 15 s; while
   it is down the page polls every 1 s.
@@ -84,7 +86,7 @@ parts tested in `server/questions/test/cohost-page.test.js`). Not deployed.
 ## C7 Wire protocol (built in `server/questions/appsail/cohost.js`, tested in `test/cohost.test.js`)
 
 Base: `<api>/api/cohost` on the same AppSail app (`<api>` = `https://greenroom-...catalystappsail.in`). `<code>` is the questions
-code. In memory only: after a server restart the Mac calls `invite` again with its saved token and co-hosts rejoin with theirs
+code (six digits). In memory only: after a server restart the Mac calls `open` again and co-hosts rejoin with their saved tokens
 (a page that gets 404 shows "The session ended").
 
 ### C7.1 Auth and transport
@@ -96,13 +98,13 @@ code. In memory only: after a server restart the Mac calls `invite` again with i
   POSTs (JPEG, upload chunks) are raw bytes in a `Blob` sent as `text/plain`: the server reads them whatever the type.
 - Errors: `{error: "<words a person can read>"}` with 400 bad input, 403 auth, 404 unknown, 409 conflict, 413 too big, 415 wrong type,
   429 slow down.
-- Invite link: `https://greenroom.onslate.in/cohost/#<inviteToken>`. The token is in the fragment so it never reaches a server log.
+- Page: `https://greenroom.onslate.in/cohost/`, no token in the address: the person types the session code. Wrong guesses are limited per IP (15 misses a minute, 100 an hour; then 429 before any lookup), because six digits are only a million codes.
 
 ### C7.2 Host calls
 
 | Call | Body | Answer |
 |---|---|---|
-| `POST /<code>/invite` | `{rotate?: bool, inviteToken?: string}` | `{inviteToken, rotated}`. No room yet: creates it with a new token (or the supplied one: 32 to 128 chars of `A-Za-z0-9_-`, which lets the Mac restore its saved invite after a restart). Room exists and no `rotate`: 200 only when `inviteToken` matches, else 409. `rotate: true`: new token, **every** co-host token and knock dies, streams get `bye` `rotated`. Only the SHA-256 of the token is stored; it is 32 random bytes (hex, 256 bits) and unrelated to the public code. |
+| `POST /<code>/open` | `{}` | `{ok}`. Makes the co-host room for the session code (idempotent: again changes nothing; call it after a server restart too). There are no invite tokens and no invite/rotate calls. When the host rotates the code (New code) the Mac closes the old session with `POST /api/questions/session/<old>/close` body `{"reason":"rotated"}`: every co-host stream gets `bye` `rotated`, every token and knock dies (without the reason it is `bye` `closed`). |
 | `GET /<code>/cohosts` | | `{cohosts:[{id,name,kind,label,joinedAt,connected}], knocks:[{id,label,name,kind,at}], watching}` (`kind`: `phone`\|`desktop`, `label` "Ravi · phone") |
 | `POST /<code>/admit` | `{id, allow}` | `{ok}`. Allow: the knock's token becomes a co-host token. At most **3** admitted: the 4th is 409 "Three co-hosts are already in. Remove one first." and stays pending. Unknown, answered or expired id: 404. |
 | `POST /<code>/remove` | `{id}` | `{ok}`; that co-host's streams get `bye` `removed`, its token dies, its unfinished uploads are dropped |
@@ -127,7 +129,7 @@ first, `: keep-alive` every 20 s, 2 streams per room (a newer one drops the olde
 
 | Call | Body | Answer |
 |---|---|---|
-| `POST /join` | `{inviteToken, name?, cohostToken?}` | New: `{code, id, knockId, cohostToken}` (the token is **pending**; `name` required, cleaned to 40 chars). With an allowed `cohostToken`: `{code, id, cohostToken}` and no knock (reload, from `sessionStorage`). Bad or rotated invite: 404. 6th pending knock: 429. 10 joins/min/IP. |
+| `POST /join` | `{code, name, device?, cohostToken?}` | `code` is the session code (digits; spaces and dashes forgiven). New: `{code, id, knockId, cohostToken}` (the token is **pending**; `name` required, cleaned to 40 chars; `device` `phone`\|`desktop`, else from the User-Agent). With an allowed `cohostToken`: `{code, id, cohostToken}` and no knock (reload, from `sessionStorage`). Unknown, expired, rotated or letters code: 404. 6th pending knock: 429. 10 joins/min/IP, and a code-miss limit (15 a minute, 100 an hour per IP, 429). |
 | `GET /<code>/knock?t=` | | `{state: pending\|allowed\|declined\|expired, id}`; poll every 2 s |
 | `GET /<code>/stream?t=&after=<ackSeq>` | | SSE (below) |
 | `GET /<code>/poll?t=&rev=<lastRev>&ack=<lastAckSeq>` | | `{rev, state?, previewN, acks:[{seq,id,ok,error?}], lastAck, cohosts}`; `state` only when newer than `rev`. Every 1 s when the stream is down. 120/min per token. |
@@ -233,8 +235,8 @@ since 1970 on the Mac's clock. The Mac sends only fields that changed what the p
 
 ## Build order
 
-1. Server: co-host role, private invite token, knock/allow, state relay (SSE), action inbox, still upload.
+1. Server: co-host role, join with the session code, knock/allow, state relay (SSE), action inbox, still upload.
 2. Mac: one console state snapshot (Codable) used by both the console and co-hosts; co-host service; action
-   inbox → `StageConsoleActions`; invite and co-host list in the console.
+   inbox → `StageConsoleActions`; the session code shown for co-hosting and the co-host list in the console.
 3. Desktop page. 4. Phone page. 5. Slide upload, notes, sound levels.
 Each step checked with `scripts/check.sh` and the server's `npm test`; publishing the website asks first.

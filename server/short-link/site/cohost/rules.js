@@ -15,12 +15,10 @@
     return "desktop";
   };
 
-  // ---------- the invite link and the name
-  Rules.INVITE_RE = /^[A-Za-z0-9_-]{32,128}$/;
-  Rules.inviteFromHash = (hash) => {
-    const h = String(hash || "").replace(/^#/, "").trim();
-    return Rules.INVITE_RE.test(h) ? h : null;
-  };
+  // ---------- the session code (the same six digits the audience and presenters use; owner, 2026-12-15) and the name
+  Rules.cleanCode = (s) => String(s == null ? "" : s).replace(/[^0-9]/g, "").slice(0, 6);
+  Rules.isCode = (s) => /^[0-9]{6}$/.test(String(s || ""));
+  Rules.groupCode = (s) => { const c = Rules.cleanCode(s); return c.length > 3 ? c.slice(0, 3) + " " + c.slice(3) : c; };
   Rules.cleanName = (s) => String(s || "").replace(/[\u0000-\u001F\u007F]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40);
 
   // ---------- reconnect backoff: 1 s, 2 s, 4 s ... 15 s, with a little spread so three pages do not retry together
@@ -31,7 +29,7 @@
 
   // ---------- why a stream ended (bye) and what an HTTP failure means
   Rules.byeMessage = (reason) => {
-    if (reason === "rotated") return { title: "This invite link was replaced", text: "The host made a new link, so this one stopped working. Ask them for the new one.", retry: false };
+    if (reason === "rotated") return { title: "The host made a new code", text: "The old code stopped working. Ask the host for the new one and join again.", retry: false };
     if (reason === "removed") return { title: "You were removed", text: "The host took you off the co-host list.", retry: false };
     if (reason === "closed") return { title: "The session ended", text: "The host closed this session. Nothing more to do here.", retry: false };
     return { title: "Disconnected", text: "The host ended your connection.", retry: false };

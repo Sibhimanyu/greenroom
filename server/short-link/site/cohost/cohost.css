@@ -58,6 +58,8 @@ h1:focus { outline: none; }
 .boxes.bad input { border-color: var(--danger); }
 @media (max-width: 359px) { .boxes { gap: 6px; } .boxes input { width: 42px; height: 54px; font-size: 24px; } }
 .namefield { display: grid; gap: 6px; width: 100%; max-width: 360px; text-align: left; font-size: 14px; font-weight: 600; color: var(--ink); }
+.codein { font: 700 28px/1 var(--mono); letter-spacing: .12em; text-align: center; }
+.namefield input.codein { min-height: 60px; font-size: 28px; font-weight: 700; }
 .namefield em { font-style: normal; font-weight: 400; color: var(--faint); margin-left: 4px; }
 input.text, .namefield input { width: 100%; min-height: 48px; padding: 10px 12px; border-radius: 10px; color: var(--ink); background: var(--bg); border: 1.5px solid var(--line-strong); font: inherit; font-size: 16px; font-weight: 400; }
 input.text:focus, .namefield input:focus { outline: none; border-color: var(--green-text); background: #fff; }

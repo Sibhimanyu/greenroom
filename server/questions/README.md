@@ -18,7 +18,7 @@ serves the JSON API (and redirects the old audience links), and keeps everything
 
 | Who | Call | Answer |
 |---|---|---|
-| anyone | `POST /session {title?}` | `{code, hostKey}` (code: 6 chars of `23456789ABCDEFGHJKMNPQRSTUVWXYZ`; the host key is 32 random bytes, only its SHA-256 is stored; 90 day expiry, extended by every `open`). The code and key are the Mac's room: kept by the Mac and reused every Stage visit (S12.6) |
+| anyone | `POST /session {title?}` | `{code, hostKey}` (code: 6 digits `0-9` as a string, owner 2026-12-15, no letters; unique among existing sessions (8 tries, else 503); typed with or without spaces/dashes, shown "483 920"; the host key is 32 random bytes, only its SHA-256 is stored; 90 day expiry, extended by every `open`). The code and key are the Mac's room: kept by the Mac and reused every Stage visit (S12.6) |
 | audience | `GET /session/:code` | `{title, open}`; 404 if unknown or expired |
 | audience | `POST /session/:code/question {text, name?, deviceId}` | `201 {id}`; text 1-280, name 0-40 |
 | audience | `GET /session/:code/public` | `{open, questions}`: this visit's questions not hidden, with votes (answered last, then votes, then newest). While the room is closed the list is empty and the page waits (checks every 15 s) |
@@ -75,13 +75,13 @@ token as `?t=` and POST `text/plain` (no preflight); the Mac uses headers.
 
 | Who | Call | Answer |
 |---|---|---|
-| host | `POST /<code>/invite {rotate?, inviteToken?}` | `{inviteToken, rotated}`: creates the room and the private invite (32 random bytes, only the hash is kept); `rotate: true` kills every co-host token (`bye rotated`); a saved `inviteToken` restores it after a server restart |
+| host | `POST /<code>/open` | `{ok}`: makes the co-host room for the session code (idempotent; again after a restart). No invite tokens: co-hosts join with the session code. Closing the session with `{"reason":"rotated"}` (New code) sends every co-host `bye rotated` |
 | host | `GET /<code>/cohosts`, `POST /<code>/admit {id, allow}`, `POST /<code>/remove {id}` | list, knock answer (at most 3 admitted), removal |
 | host | `POST /<code>/state {rev, state}` | full snapshot, `rev` must rise (409 `stale` otherwise), at most 64 KB |
 | host | `POST /<code>/levels {levels}`, `POST /<code>/preview` (raw JPEG <= 150 KB), `POST /<code>/thumb/<key>` (raw JPEG <= 20 KB) | levels at most 4/s and only while someone watches; latest preview only |
 | host | `GET /<code>/host/stream?after=` (SSE `host` events: knock, knock-gone, joined, watching, action), `GET /<code>/host/actions?after=` | actions in arrival order |
 | host | `POST /<code>/ack {id, ok, error?}`, `GET /<code>/upload/<id>`, `POST /<code>/upload/<id>/delete` | ack goes to the sender; fetch then delete the uploaded file |
-| browser | `POST /join {inviteToken, name?, cohostToken?}` | `{code, id, knockId?, cohostToken}`; pending until allowed; an allowed token rejoins without knocking |
+| browser | `POST /join {code, name, device?, cohostToken?}` | `{code, id, knockId?, cohostToken}`; `code` is the session code (digits); pending until allowed; an allowed token rejoins without knocking |
 | browser | `GET /<code>/knock`, `GET /<code>/stream` (SSE: state, preview, cohosts, levels, ack, bye), `GET /<code>/poll?rev=&ack=` | the polling fallback |
 | browser | `GET /<code>/preview`, `GET /<code>/thumb/<key>` | JPEGs |
 | browser | `POST /<code>/action {id, rev, type, ...args}` | `{ok, seq}`; 120/min per token |

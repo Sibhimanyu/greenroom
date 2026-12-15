@@ -5,38 +5,42 @@ const { parseQr, clean } = require('../../short-link/site/ask/qrparse.js');
 
 const H = 'greenroom-50047860247.development.catalystappsail.in';
 
-test('bare codes, any case, with spaces', () => {
-  assert.equal(parseQr('K7P2QM'), 'K7P2QM');
-  assert.equal(parseQr('  k7p2qm\n'), 'K7P2QM');
+test('bare codes, with spaces or dashes', () => {
+  assert.equal(parseQr('483920'), '483920');
+  assert.equal(parseQr('  483920\n'), '483920');
+  assert.equal(parseQr('483 920'), '483920');
+  assert.equal(parseQr('483-920'), '483920');
+  assert.equal(parseQr('K7P2QM'), null);
 });
 test('this app URL: path, hash, query', () => {
-  assert.equal(parseQr(`https://${H}/K7P2QM`, H), 'K7P2QM');
-  assert.equal(parseQr(`https://${H}/k7p2qm/`, H), 'K7P2QM');
-  assert.equal(parseQr(`https://${H}/#K7P2QM`, H), 'K7P2QM');
-  assert.equal(parseQr(`https://${H}/?c=K7P2QM`, H), 'K7P2QM');
+  assert.equal(parseQr(`https://${H}/483920`, H), '483920');
+  assert.equal(parseQr(`https://${H}/483920/`, H), '483920');
+  assert.equal(parseQr(`https://${H}/#483920`, H), '483920');
+  assert.equal(parseQr(`https://${H}/?c=483920`, H), '483920');
 });
 test('the page on onslate: /ask/ with hash or query, and a list of hosts', () => {
   const O = 'greenroom.onslate.in';
-  assert.equal(parseQr(`https://${O}/ask/#K7P2QM`, [O, H]), 'K7P2QM');
-  assert.equal(parseQr(`https://${O}/ask/?c=k7p2qm`, [O, H]), 'K7P2QM');
-  assert.equal(parseQr(`https://${O}/ask/#K7P2QM`, O), 'K7P2QM');
-  assert.equal(parseQr(`https://${H}/K7P2QM`, [O, H]), 'K7P2QM');
+  assert.equal(parseQr(`https://${O}/ask/#483920`, [O, H]), '483920');
+  assert.equal(parseQr(`https://${O}/ask/?c=483920`, [O, H]), '483920');
+  assert.equal(parseQr(`https://${O}/ask/#483920`, O), '483920');
+  assert.equal(parseQr(`https://${H}/483920`, [O, H]), '483920');
   assert.equal(parseQr(`https://${O}/ask/`, [O, H]), null);
-  assert.equal(parseQr(`https://evil.example/ask/#K7P2QM`, [O, H]), null);
-  assert.equal(parseQr(`https://${O}.evil.example/ask/#K7P2QM`, [O, H]), null);
+  assert.equal(parseQr(`https://evil.example/ask/#483920`, [O, H]), null);
+  assert.equal(parseQr(`https://${O}.evil.example/ask/#483920`, [O, H]), null);
 });
 test('another host is refused when a host is given', () => {
-  assert.equal(parseQr('https://evil.example/K7P2QM', H), null);
-  assert.equal(parseQr('https://evil.example/K7P2QM'), 'K7P2QM');
+  assert.equal(parseQr('https://evil.example/483920', H), null);
+  assert.equal(parseQr('https://evil.example/483920'), '483920');
 });
 test('anything else is refused', () => {
-  for (const s of ['', null, undefined, 'hello', 'K7P2Q', 'K7P2QMX', 'K7P20M', 'ILOVE1', 'javascript:alert(1)',
+  for (const s of ['', null, undefined, 'hello', 'K7P2Q', '483920X', 'K7P20M', 'ILOVE1', 'javascript:alert(1)',
     `https://${H}/health`, `https://${H}/`, `https://${H}/?c=nope`, 'WIFI:S:x;T:WPA;P:y;;', 'x'.repeat(5000)]) {
     assert.equal(parseQr(s, H), null, String(s).slice(0, 30));
   }
 });
-test('clean keeps the alphabet, uppercases, caps at six', () => {
-  assert.equal(clean('k7-p2 qm9'), 'K7P2QM');
-  assert.equal(clean('0O1Il'), '');
+test('clean keeps digits only, caps at six; group shows 483 920', () => {
+  assert.equal(clean('48-39 2091'), '483920');
+  assert.equal(clean('k7p2qm'), '72');
+  assert.equal(require('../../short-link/site/ask/qrparse.js').group('483920'), '483 920');
   assert.equal(clean(null), '');
 });

@@ -52,14 +52,14 @@ test('session: needs the questions host key; the presenter code IS the questions
   assert.strictEqual(c.reg.body.presenterCode, c.code);
   assert.strictEqual((await c.call('POST', '/session', { headers: { 'x-host-key': 'wrong' }, body: { code: c.code } })).status, 403);
   assert.strictEqual((await c.call('POST', '/session', { body: { code: c.code } })).status, 403);
-  assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: { code: 'ZZZZZZ' } })).status, 404);
+  assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: { code: '999999' } })).status, 404);
   assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: {} })).status, 404);
   assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: { code: c.code }, now: 1000 + 91 * DAY })).status, 404);
 });
 
 test('join: one code; a wrong code is 404; the pending token is 32 random bytes; every knock gets its own', async () => {
   const c = await setup();
-  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: 'ABC234' } })).status, 404);
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: '482015' } })).status, 404);
   assert.strictEqual((await c.call('POST', '/join', { body: {} })).status, 404);
   const { token, id } = await knocked(c);
   assert.match(token, /^[0-9a-f]{64}$/);
@@ -267,7 +267,7 @@ test('link: junk url is invalid, not an error', async () => {
 test('unknown routes and codes are 404', async () => {
   const c = await setup();
   assert.strictEqual((await c.call('GET', '/nothing')).status, 404);
-  assert.strictEqual((await c.call('POST', '/ZZZZZZ/signal', { headers: c.host, body: { to: 'presenter', type: 'bye' } })).status, 404);
+  assert.strictEqual((await c.call('POST', '/999999/signal', { headers: c.host, body: { to: 'presenter', type: 'bye' } })).status, 404);
   assert.strictEqual((await c.call('GET', `/${c.presenterCode}/frob`, { headers: c.host })).status, 404);
 });
 
@@ -321,7 +321,7 @@ test('S12.12 knock: states, unknown token, rate limited as signal', async () => 
   assert.deepStrictEqual((await poll(k.token)).body, { state: 'pending' });
   assert.strictEqual((await poll('nope')).status, 403);
   assert.strictEqual((await poll(undefined)).status, 403);
-  assert.strictEqual((await c.call('GET', '/ZZZZZZ/knock', { query: { t: k.token } })).status, 404);
+  assert.strictEqual((await c.call('GET', '/999999/knock', { query: { t: k.token } })).status, 404);
   const limits = makeLimits(); let last = 0;
   for (let i = 0; i < 601; i++) last = (await poll(k.token, { limits, now: 9000 })).status;
   assert.strictEqual(last, 429);

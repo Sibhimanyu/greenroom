@@ -118,10 +118,14 @@
     return Math.min(count - 1, Math.max(0, index + step));
   };
 
-  // The presenter code as typed: forgive case, spaces and dashes. "" when it cannot be a code (same alphabet as the server).
+  // The session code as typed: digits only (owner, 2026-12-15); spaces and dashes are forgiven. At most 6, always a string.
   Rules.cleanCode = function (input) {
-    const c = String(input || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/[01OIL]/g, "");
-    return c.slice(0, 6);
+    return String(input == null ? "" : input).replace(/[^0-9]/g, "").slice(0, 6);
+  };
+  // As shown to people: "483 920".
+  Rules.groupCode = function (input) {
+    const c = Rules.cleanCode(input);
+    return c.length > 3 ? c.slice(0, 3) + " " + c.slice(3) : c;
   };
   // The optional "Your name" the host sees when you knock: control characters out, spaces collapsed, at most 40 characters.
   Rules.NAME_MAX = 40;
@@ -135,7 +139,7 @@
     if (state === "expired") return { title: "No answer from the host. Try again.", again: true };
     return { title: "Waiting for the host to let you in\u2026", again: false };
   };
-  Rules.isCode = function (c) { return /^[23456789A-HJKMNP-Z]{6}$/.test(String(c || "")); };
+  Rules.isCode = function (c) { return /^[0-9]{6}$/.test(String(c || "")); };
 
   // Reconnect delay for attempt n (0-based): 0.5 s doubling to 5 s.
   Rules.backoff = function (n) { return Math.min(5000, 500 * Math.pow(2, Math.max(0, n))); };

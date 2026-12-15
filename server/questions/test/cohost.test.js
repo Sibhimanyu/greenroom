@@ -35,40 +35,64 @@ async function setup() {
     store, now: o.now || (clock += 1000), ip: o.ip || '1.1.1.1', limits: o.limits || null,
   });
   const host = { 'x-host-key': hostKey };
-  const inv = await call('POST', `/${code}/invite`, { headers: host, body: {} });
-  return { store, cohost, call, code, hostKey, host, invite: inv.body.inviteToken, inv };
+  const inv = await call('POST', `/${code}/open`, { headers: host, body: {} });
+  return { store, cohost, call, code, hostKey, host, inv };
 }
 // A co-host who knocked and was allowed.
 async function joined(ctx, name = 'Ravi', o = {}) {
-  const j = await ctx.call('POST', '/join', { body: { inviteToken: ctx.invite, name }, headers: o.headers });
+  const j = await ctx.call('POST', '/join', { body: { code: ctx.code, name }, headers: o.headers });
   const admit = await ctx.call('POST', `/${ctx.code}/admit`, { headers: ctx.host, body: { id: j.body.knockId, allow: true } });
   return { token: j.body.cohostToken, q: { t: j.body.cohostToken }, id: j.body.knockId, j, admit };
 }
 const hostEvents = async (ctx, after = 0) => (await ctx.call('GET', `/${ctx.code}/host/actions`, { headers: ctx.host, query: { after: String(after) } })).body.events;
 const act = (ctx, co, id, type, extra = {}) => ctx.call('POST', `/${ctx.code}/action`, { query: co.q, body: { id, rev: 1, type, ...extra } });
 
-test('invite: private token is 128+ bits, only its hash is kept, needs the host key', async () => {
+test('open: the code is six digits, the room needs the host key, and again changes nothing', async () => {
   const c = await setup();
+  assert.match(c.code, /^[0-9]{6}$/);
   assert.strictEqual(c.inv.status, 200);
-  assert.match(c.inv.body.inviteToken, /^[0-9a-f]{64}$/);
-  assert.notStrictEqual(c.inv.body.inviteToken, c.code);
-  assert.strictEqual((await c.call('POST', `/${c.code}/invite`, { body: {} })).status, 403);
-  assert.strictEqual((await c.call('POST', `/${c.code}/invite`, { headers: { 'x-host-key': 'wrong' }, body: {} })).status, 403);
-  assert.strictEqual((await c.call('POST', '/ZZZZZZ/invite', { headers: c.host, body: {} })).status, 404);
-  // calling again without the token or rotate does not make a second invite
-  assert.strictEqual((await c.call('POST', `/${c.code}/invite`, { headers: c.host, body: {} })).status, 409);
-  // the Mac can restore its saved token (after a server restart) and ask again with it
-  const again = await c.call('POST', `/${c.code}/invite`, { headers: c.host, body: { inviteToken: c.invite } });
-  assert.deepStrictEqual(again.body, { inviteToken: c.invite, rotated: false });
-  assert.strictEqual((await c.call('POST', `/${c.code}/invite`, { headers: c.host, body: { inviteToken: 'short' } })).status, 400);
-  // the hash is what lookups use: the audience code never opens a room
-  assert.strictEqual((await c.call('POST', '/join', { body: { inviteToken: c.code, name: 'X' } })).status, 404);
-  assert.strictEqual(hashKey(c.invite).length, 64);
+  assert.strictEqual((await c.call('POST', `/${c.code}/open`, { body: {} })).status, 403);
+  assert.strictEqual((await c.call('POST', `/${c.code}/open`, { headers: { 'x-host-key': 'wrong' }, body: {} })).status, 403);
+  assert.strictEqual((await c.call('POST', '/999999/open', { headers: c.host, body: {} })).status, 404);
+  assert.strictEqual((await c.call('POST', '/ABC234/open', { headers: c.host, body: {} })).status, 404);
+  const a = await joined(c, 'A');
+  assert.strictEqual((await c.call('POST', `/${c.code}/open`, { headers: c.host, body: {} })).status, 200);
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: a.q })).status, 200);
+  // there is no invite route any more
+  assert.strictEqual((await c.call('POST', `/${c.code}/invite`, { headers: c.host, body: {} })).status !== 200, true);
+});
+
+test('join takes the session code, typed with or without spaces; a wrong or letters code is 404', async () => {
+  const c = await setup();
+  const spaced = c.code.slice(0, 3) + ' ' + c.code.slice(3);
+  const j = await c.call('POST', '/join', { body: { code: spaced, name: 'Ann' } });
+  assert.strictEqual(j.status, 200);
+  assert.strictEqual(j.body.code, c.code);
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: c.code.slice(0, 3) + '-' + c.code.slice(3), name: 'Ann' } })).status, 200);
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: '000000', name: 'X' } })).status, 404);
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: 'K7P2QM', name: 'X' } })).status, 404);
+  assert.strictEqual((await c.call('POST', '/join', { body: { name: 'X' } })).status, 404);
+  const p = await c.call('POST', '/join', { body: { code: c.code, name: 'Pho', device: 'phone' } });
+  assert.strictEqual((await hostEvents(c)).filter((e) => e.type === 'knock').pop().data.kind, 'phone');
+  assert.strictEqual(p.status, 200);
+});
+
+test('guessing codes: an IP with 15 misses a minute is refused before any lookup', async () => {
+  const c = await setup();
+  const { makeLimits } = require('../appsail/limits');
+  const limits = makeLimits();
+  for (let i = 0; i < 5; i++) assert.strictEqual((await c.call('POST', '/join', { body: { code: '1234' + (10 + i), name: 'x' }, limits, now: 50000 + i, ip: '9.9.9.9' })).status, 404);
+  for (let i = 0; i < 10; i++) limits.miss('9.9.9.9', 50100 + i);
+  // now even the right code is refused for this IP, and not for another
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: c.code, name: 'x' }, limits, now: 51000, ip: '9.9.9.9' })).status, 429);
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: c.code, name: 'x' }, limits, now: 51000, ip: '8.8.8.8' })).status, 200);
+  // a minute later the IP is forgiven
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: c.code, name: 'x' }, limits, now: 130000, ip: '9.9.9.9' })).status, 200);
 });
 
 test('knock then admit gives a token that works; the host hears the knock', async () => {
   const c = await setup();
-  const j = await c.call('POST', '/join', { body: { inviteToken: c.invite, name: '  Ravi\n ' }, headers: { 'user-agent': 'Mozilla/5.0 (iPhone; Mobile)' } });
+  const j = await c.call('POST', '/join', { body: { code: c.code, name: '  Ravi\n ' }, headers: { 'user-agent': 'Mozilla/5.0 (iPhone; Mobile)' } });
   assert.strictEqual(j.status, 200);
   assert.match(j.body.cohostToken, /^[0-9a-f]{64}$/);
   const ev = await hostEvents(c);
@@ -82,18 +106,18 @@ test('knock then admit gives a token that works; the host hears the knock', asyn
   assert.strictEqual((await c.call('GET', `/${c.code}/knock`, { query: { t: j.body.cohostToken } })).body.state, 'allowed');
   assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: { t: j.body.cohostToken } })).status, 200);
   // a reload with the allowed token resumes without knocking
-  const r = await c.call('POST', '/join', { body: { inviteToken: c.invite, cohostToken: j.body.cohostToken } });
+  const r = await c.call('POST', '/join', { body: { code: c.code, cohostToken: j.body.cohostToken } });
   assert.strictEqual(r.body.cohostToken, j.body.cohostToken);
   assert.strictEqual(r.body.knockId, undefined);
   // a name is required to knock
-  assert.strictEqual((await c.call('POST', '/join', { body: { inviteToken: c.invite } })).status, 400);
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: c.code } })).status, 400);
   // admit needs the host key
   assert.strictEqual((await c.call('POST', `/${c.code}/admit`, { body: { id: j.body.knockId, allow: true } })).status, 403);
 });
 
 test('decline: the token stays closed', async () => {
   const c = await setup();
-  const j = await c.call('POST', '/join', { body: { inviteToken: c.invite, name: 'Sam' } });
+  const j = await c.call('POST', '/join', { body: { code: c.code, name: 'Sam' } });
   await c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id: j.body.knockId, allow: false } });
   const t = j.body.cohostToken;
   assert.strictEqual((await c.call('GET', `/${c.code}/knock`, { query: { t } })).body.state, 'declined');
@@ -103,21 +127,21 @@ test('decline: the token stays closed', async () => {
 
 test('knocks expire after 2 minutes and the host hears knock-gone; 5 pending at most', async () => {
   const c = await setup();
-  const j = await c.call('POST', '/join', { body: { inviteToken: c.invite, name: 'Late' }, now: 10000 });
+  const j = await c.call('POST', '/join', { body: { code: c.code, name: 'Late' }, now: 10000 });
   assert.strictEqual((await c.call('GET', `/${c.code}/knock`, { query: { t: j.body.cohostToken }, now: 10000 + 119000 })).body.state, 'pending');
   assert.strictEqual((await c.call('GET', `/${c.code}/knock`, { query: { t: j.body.cohostToken }, now: 10000 + 121000 })).body.state, 'expired');
   assert.strictEqual((await c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id: j.body.knockId, allow: true }, now: 10000 + 122000 })).status, 404);
   const types = (await hostEvents(c)).map((e) => e.type);
   assert.deepStrictEqual(types, ['knock', 'knock-gone']);
   const c2 = await setup();
-  for (let i = 0; i < 5; i++) assert.strictEqual((await c2.call('POST', '/join', { body: { inviteToken: c2.invite, name: 'P' + i }, now: 5000 })).status, 200);
-  assert.strictEqual((await c2.call('POST', '/join', { body: { inviteToken: c2.invite, name: 'P6' }, now: 5000 })).status, 429);
+  for (let i = 0; i < 5; i++) assert.strictEqual((await c2.call('POST', '/join', { body: { code: c2.code, name: 'P' + i }, now: 5000 })).status, 200);
+  assert.strictEqual((await c2.call('POST', '/join', { body: { code: c2.code, name: 'P6' }, now: 5000 })).status, 429);
 });
 
 test('at most 3 admitted co-hosts; remove frees a place and says bye removed', async () => {
   const c = await setup();
   const a = await joined(c, 'A'); await joined(c, 'B'); await joined(c, 'C');
-  const d = await c.call('POST', '/join', { body: { inviteToken: c.invite, name: 'D' } });
+  const d = await c.call('POST', '/join', { body: { code: c.code, name: 'D' } });
   const no = await c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id: d.body.knockId, allow: true } });
   assert.strictEqual(no.status, 409);
   const list = (await c.call('GET', `/${c.code}/cohosts`, { headers: c.host })).body;
@@ -136,22 +160,18 @@ test('at most 3 admitted co-hosts; remove frees a place and says bye removed', a
   assert.strictEqual((await c.call('POST', `/${c.code}/remove`, { headers: c.host, body: { id: 'nope' } })).status, 404);
 });
 
-test('rotate kills every co-host token and the old link; streams hear bye rotated', async () => {
+test('the host rotating the session code: every co-host hears bye rotated, tokens die, the old code opens nothing', async () => {
   const c = await setup();
   const a = await joined(c, 'A');
-  const pending = await c.call('POST', '/join', { body: { inviteToken: c.invite, name: 'W' } });
+  const pending = await c.call('POST', '/join', { body: { code: c.code, name: 'W' } });
   const res = fakeRes();
   c.cohost.subscribe(res, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip: '1.1.1.1' });
-  const rot = await c.call('POST', `/${c.code}/invite`, { headers: c.host, body: { rotate: true } });
-  assert.strictEqual(rot.status, 200);
-  assert.strictEqual(rot.body.rotated, true);
-  assert.notStrictEqual(rot.body.inviteToken, c.invite);
+  c.cohost.closeRoom(c.code, 9000, 'rotated');
   assert.match(res.text(), /event: bye\ndata: {"reason":"rotated"}/);
-  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: a.q })).status, 403);
-  assert.strictEqual((await c.call('GET', `/${c.code}/knock`, { query: { t: pending.body.cohostToken } })).status, 403);
-  assert.strictEqual((await c.call('POST', '/join', { body: { inviteToken: c.invite, cohostToken: a.token } })).status, 404);
-  const fresh = await c.call('POST', '/join', { body: { inviteToken: rot.body.inviteToken, name: 'N' } });
-  assert.strictEqual(fresh.status, 200);
+  assert.ok(res.ended);
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: a.q })).status, 404);
+  assert.strictEqual((await c.call('GET', `/${c.code}/knock`, { query: { t: pending.body.cohostToken } })).status, 404);
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: c.code, cohostToken: a.token } })).status, 404);
 });
 
 test('auth failures: no or wrong host key, no or wrong co-host token', async () => {
@@ -167,7 +187,7 @@ test('auth failures: no or wrong host key, no or wrong co-host token', async () 
     assert.strictEqual((await c.call(m, `/${c.code}/${p}`, { query: { t: 'f'.repeat(64) }, body: {} })).status, 403, p);
     assert.strictEqual((await c.call(m, `/${c.code}/${p}`, { headers: c.host, body: {} })).status, 403, p + ' with the host key');
   }
-  assert.strictEqual((await c.call('POST', '/ZZZZZZ/action', { query: a.q, body: {} })).status, 404);
+  assert.strictEqual((await c.call('POST', '/999999/action', { query: a.q, body: {} })).status, 404);
   // the header works too
   assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { headers: { 'x-cohost-token': a.token } })).status, 200);
 });
@@ -393,7 +413,7 @@ test('rooms end with the questions room; expiry follows the questions session', 
   c.cohost.closeRoom(c.code);
   assert.match(res.text(), /"reason":"closed"/);
   assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: a.q })).status, 404);
-  assert.strictEqual((await c.call('POST', '/join', { body: { inviteToken: c.invite, name: 'x' } })).status, 404);
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: c.code, name: 'x' } })).status, 404);
 });
 
 test('stream caps: 2 per co-host (newest wins), 8 per IP', async () => {

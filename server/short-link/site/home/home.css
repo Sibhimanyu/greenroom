@@ -1,0 +1,28 @@
+/* Greenroom chooser (greenroom.onslate.in/): same look as the presenter page (DESIGN.md): off-white page, white cards,
+   one centered 420px column, lime only as a fill, green text via --green-text. Light only. */
+:root {
+  --bg: #FAFAF7; --soft: #FFFFFF; --ink: #101828; --body: #475467; --faint: #667085; --line: #EAECF0; --line-strong: #D0D5DD;
+  --green: #78C000; --green-text: #2F6118;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); color: var(--ink); font: 16px/1.6 var(--sans); overflow-x: hidden; }
+:focus-visible { outline: 3px solid var(--green-text); outline-offset: 2px; }
+.bar { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); display: flex; align-items: center; min-height: 52px;
+  padding: calc(10px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left)); }
+.brand, .logo { display: block; }
+.logo { height: 28px; width: auto; }
+main { max-width: 420px; margin: 0 auto; padding: 24px calc(20px + env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) calc(20px + env(safe-area-inset-left)); }
+.screen { text-align: center; padding-top: 16px; }
+@media (min-width: 720px) { main { padding-top: 56px; } .screen { padding-top: 32px; } }
+.mark { display: block; height: 56px; width: auto; margin: 0 auto 20px; }
+h1 { text-wrap: balance; font-size: clamp(28px, 7vw, 36px); line-height: 1.1; letter-spacing: -.025em; font-weight: 800; margin: 0 0 8px; }
+.lede { color: var(--body); font-size: 17px; margin: 0 0 24px; }
+.picks { display: grid; gap: 12px; text-align: left; }
+.pick { display: grid; gap: 2px; padding: 16px 18px; color: var(--ink); text-decoration: none; background: var(--soft); border: 1.5px solid var(--line); border-radius: 14px; min-height: 72px; touch-action: manipulation; }
+.pick:hover { border-color: var(--line-strong); }
+.pick:active { transform: translateY(1px); }
+.pt { font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
+.pl { color: var(--body); font-size: 15px; line-height: 1.45; }
+@media (prefers-reduced-motion: no-preference) { .pick { transition: border-color .15s; } }

@@ -74,8 +74,8 @@
   var boxWrap = $('boxes');
   for (var i = 0; i < 6; i++) {
     var b = document.createElement('input');
-    b.type = 'text'; b.maxLength = 6; b.inputMode = 'text'; b.autocomplete = 'off'; b.spellcheck = false;
-    b.setAttribute('autocapitalize', 'characters'); b.setAttribute('autocorrect', 'off');
+    b.type = 'text'; b.maxLength = 6; b.inputMode = 'numeric'; b.autocomplete = i === 0 ? 'one-time-code' : 'off'; b.spellcheck = false;
+    b.setAttribute('pattern', '[0-9 ]*'); b.setAttribute('autocorrect', 'off');
     b.setAttribute('aria-label', 'Character ' + (i + 1) + ' of 6');
     b.dataset.i = String(i);
     boxWrap.appendChild(b); boxes.push(b);
@@ -130,7 +130,7 @@
   }
   function submitCode() {
     var c = getCode();
-    if (c.length !== 6) { say('The code has six letters and numbers.', true); return; }
+    if (c.length !== 6) { say('The code has six digits.', true); return; }
     join(c);
   }
   $('enter-form').addEventListener('submit', function (e) { e.preventDefault(); submitCode(); });

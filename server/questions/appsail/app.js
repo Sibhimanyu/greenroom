@@ -3,7 +3,7 @@
 //   /, /<CODE>   302 to the audience page on Slate: https://greenroom.onslate.in/ask/ (and /ask/#<CODE>)
 //   /api/questions/...  the JSON API (core.js), /api/questions/session/:code/stream is SSE
 //   /api/stage/...      the presenter path: knock, admit, WebRTC signals (stage.js), link check (the presenter code is the questions code)
-//   /api/cohost/...     the co-host path: invite, knock, state relay, actions, preview, uploads (cohost.js)
+//   /api/cohost/...     the co-host path: join with the session code, knock, state relay, actions, preview, uploads (cohost.js)
 //   /m/...              mirrored sites for frame-refusing links (mirror.js), reached through /m/__enter
 //   /health      health check
 // Data lives in the Data Store; nothing here is the truth.
@@ -98,8 +98,11 @@ async function api(req, res, url) {
     }
     // Leaving Stage ends the visit: nobody stays allowed and no knock waits (S12.5).
     if (req.method === 'POST' && result.status === 200 && /^\/api\/questions\/session\/[^/]+\/close\/?$/.test(url.pathname)) {
-      stage.closeRoom(decodeURIComponent(url.pathname.split('/')[4] || ''));
-      cohost.closeRoom(decodeURIComponent(url.pathname.split('/')[4] || ''));
+      // {"reason":"rotated"} (the host made a New code) tells every co-host `bye rotated`; otherwise `bye closed`.
+      const closing = decodeURIComponent(url.pathname.split('/')[4] || '');
+      const why = body && body.reason === 'rotated' ? 'rotated' : 'closed';
+      stage.closeRoom(closing, Date.now(), why);
+      cohost.closeRoom(closing, Date.now(), why);
     }
     json(res, result.status, result.body);
   } catch (e) {

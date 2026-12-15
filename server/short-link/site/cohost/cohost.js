@@ -14,7 +14,7 @@
   const SAVED = "gr.cohost";
 
   // ---------- state
-  let invite = null, code = null, token = null, myId = null;
+  let code = null, token = null, myId = null;
   let state = null, rev = 0, offset = 0, cohosts = [];
   let levels = { microphone: 0, macSound: 0 }, levelsAt = 0;
   let previewN = 0, previewAt = 0, previewBusy = false, previewAgain = false;
@@ -58,21 +58,19 @@
     } catch (_) { return { ok: false, status: 0, body: null }; }
   }
 
-  // ---------- joining: the invite is in the #fragment, the name is asked, the host allows
+  // ---------- joining: the session code and a name, then the host allows (no private link, no #fragment)
   function saved() { try { return JSON.parse(store.get(SAVED) || "null"); } catch (_) { return null; } }
-  function persist() { store.set(SAVED, JSON.stringify({ invite, code, token, id: myId })); }
-  function forget() { code = token = myId = null; store.set(SAVED, JSON.stringify({ invite })); }
+  function persist() { store.set(SAVED, JSON.stringify({ code, token, id: myId })); }
+  function forget() { code = token = myId = null; store.del(SAVED); }
 
   function boot() {
     const kind = R.deviceKind(navigator.userAgent, window.innerWidth, navigator.maxTouchPoints);
     $("deviceWord").textContent = kind === "phone" ? "phone" : "computer";
-    const fromHash = R.inviteFromHash(location.hash);
-    let s = saved();
-    if (fromHash) { history.replaceState(null, "", location.pathname + location.search); if (!s || s.invite !== fromHash) s = null; invite = fromHash; }
-    else if (s) invite = s.invite;
-    if (!invite) { endScreen("Open your invite link", "This page needs the private link the host sends you. Ask them to copy it from Greenroom’s Invite a co-host.", false); return; }
+    const s = saved();
     try { $("cname").value = localStorage.getItem("gr.cohost.name") || ""; } catch (_) {}
-    if (s && s.token && s.code) { code = s.code; token = s.token; myId = s.id; screen("connectScreen"); watchKnock(true); }
+    const cc = $("ccode");
+    cc.addEventListener("input", () => { const g = R.groupCode(cc.value); if (cc.value !== g) cc.value = g; });
+    if (s && s.token && R.isCode(s.code)) { code = s.code; token = s.token; myId = s.id; screen("connectScreen"); watchKnock(true); }
     else { forget(); showJoin(); }
   }
   function showJoin(msg) { dead = false; $("joinMsg").textContent = msg || ""; $("joinMsg").className = "msg" + (msg ? " err" : ""); busy($("joinBtn"), false); screen("joinScreen"); }
@@ -80,12 +78,15 @@
 
   async function join(ev) {
     ev.preventDefault();
+    const kind = R.deviceKind(navigator.userAgent, window.innerWidth, navigator.maxTouchPoints);
+    const typed = R.cleanCode($("ccode").value);
+    if (!R.isCode(typed)) { $("joinMsg").textContent = "The code has six digits. It is on the host’s screen in Greenroom."; $("joinMsg").className = "msg err"; $("ccode").focus(); return; }
     const name = R.cleanName($("cname").value);
     if (!name) { $("joinMsg").textContent = "Type your name so the host knows it is you."; $("joinMsg").className = "msg err"; $("cname").focus(); return; }
     try { localStorage.setItem("gr.cohost.name", name); } catch (_) {}
     busy($("joinBtn"), true); $("joinMsg").textContent = "";
-    const r = await call("POST", "/join", { inviteToken: invite, name }, { noToken: true });
-    if (r.status === 404) return endScreen("This link doesn’t work", "The host may have made a new invite link. Ask them for the new one.", false);
+    const r = await call("POST", "/join", { code: typed, name, device: kind }, { noToken: true });
+    if (r.status === 404) return showJoin("That code is not valid. Check it on the host’s screen in Greenroom.");
     if (!r.ok || !r.body || !r.body.cohostToken) return showJoin(r.status === 429 ? "Too many tries. Wait a minute, then try again." : (r.body && r.body.error) || "Couldn’t reach Greenroom. Check your connection and try again.");
     code = r.body.code; token = r.body.cohostToken; myId = r.body.id; persist();
     $("knockName").textContent = name; screen("knockScreen");
@@ -97,11 +98,11 @@
     for (;;) {
       const r = await call("GET", "/" + code + "/knock");
       if (gen !== knockGen) return;
-      if (r.status === 404) return endScreen("The session ended", "The host closed this session, or the link no longer works.", false);
-      if (r.status === 403) { forget(); return resume ? showJoin() : endScreen("You are no longer on the list", "Ask the host for a new invite link.", false); }
+      if (r.status === 404) return endScreen("The session ended", "The host closed this session, or the code no longer works.", false);
+      if (r.status === 403) { forget(); return resume ? showJoin() : endScreen("You are no longer on the list", "Ask the host for the code.", false); }
       const st = r.ok && r.body && r.body.state;
       if (st === "allowed") {
-        if (resume) call("POST", "/join", { inviteToken: invite, cohostToken: token }, { noToken: true });   // tells the Mac we are back; failure is harmless
+        if (resume) call("POST", "/join", { code, cohostToken: token }, { noToken: true });   // tells the Mac we are back; failure is harmless
         return enter();
       }
       if (st === "declined") { forget(); return endScreen("The host said no", "You were not let in. If that was a mistake, ask them and try again.", true); }
@@ -141,7 +142,7 @@
     if (gen !== streamGen || dead) return;
     const k = r.status === 0 ? "retry" : R.failKind(r.status);
     if (k === "ended") return endScreen("The session ended", "The host closed this session.", false);
-    if (k === "gone") { forget(); return endScreen("You are no longer a co-host", "The host removed you or made a new invite link. Ask them for the new one.", false); }
+    if (k === "gone") { forget(); return endScreen("You are no longer a co-host", "The host removed you or made a new code. Ask them for the code.", false); }
     if (!r.ok || !r.body) { if (r.status !== 429) setConn("problem"); return; }
     setConn("live", "Connected (slow link)");
     const j = r.body;
@@ -192,7 +193,7 @@
       await sleep(700);                    // same id again: the server queues it once
     }
     if (!pending.has(id)) return true;
-    if (!r.ok) { if (r.status === 404) return endScreen("The session ended", "The host closed this session.", false); if (r.status === 403) { forget(); return endScreen("You are no longer a co-host", "Ask the host for a new invite link.", false); } fail(id, R.failText(r.status, r.body && r.body.error)); return false; }
+    if (!r.ok) { if (r.status === 404) return endScreen("The session ended", "The host closed this session.", false); if (r.status === 403) { forget(); return endScreen("You are no longer a co-host", "Ask the host for the code.", false); } fail(id, R.failText(r.status, r.body && r.body.error)); return false; }
     const p = pending.get(id); if (p) p.timer = setTimeout(() => fail(id, "The Mac did not answer. Is Greenroom still open on it?"), R.ACK_TIMEOUT_MS);
     return true;
   }

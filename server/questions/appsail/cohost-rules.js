@@ -7,7 +7,6 @@ const MAX_PENDING_KNOCKS = 5;
 const KNOCK_TTL_MS = 2 * 60 * 1000;
 const KNOCK_KEEP_MS = 10 * 60 * 1000;
 const MAX_NAME = 40;
-const INVITE_RE = /^[A-Za-z0-9_-]{32,128}$/;   // >= 128 bits when hex or base64url of 16+ bytes
 const ID_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 const MAX_STATE_JSON = 64 * 1024;      // a full snapshot
@@ -80,8 +79,6 @@ function validateAction(body) {
   if (clean === null) return { ok: false, error: 'bad arguments' };
   return { ok: true, action: { id, rev, type: body.type, ...clean } };
 }
-
-function validateInvite(token) { return typeof token === 'string' && INVITE_RE.test(token); }
 
 function cleanName(name) {
   if (typeof name !== 'string') return '';
@@ -158,6 +155,6 @@ module.exports = {
   MAX_COHOSTS, MAX_PENDING_KNOCKS, KNOCK_TTL_MS, KNOCK_KEEP_MS, MAX_NAME, MAX_STATE_JSON, MAX_PREVIEW_BYTES, MAX_THUMB_BYTES, MAX_THUMBS,
   CHUNK_BYTES, MAX_UPLOAD_BYTES, MAX_UPLOAD_TOTAL, UPLOAD_OPEN_TTL_MS, UPLOAD_READY_TTL_MS, MAX_NOTE, RATE, MAX_STREAMS_PER_COHOST,
   MAX_HOST_STREAMS, MAX_STREAMS_TOTAL, MAX_STREAMS_PER_IP, MAX_ROOMS, ACK_KEEP, ACTION_STALE_MS, ACTION_TYPES, SERVER_ACTIONS,
-  THUMB_KEY_RE, ID_RE, validateAction, validateInvite, cleanName, deviceKind, label, validateState, validateLevels, isJpeg,
+  THUMB_KEY_RE, ID_RE, validateAction, cleanName, deviceKind, label, validateState, validateLevels, isJpeg,
   validateUploadStart, chunkLength, sniff, sameFamily, rateOk, frame, parseAfter,
 };

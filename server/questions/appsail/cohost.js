@@ -1,10 +1,10 @@
 'use strict';
 // Stage co-host path (docs/specs/stage-cohost.md C7): a browser runs the console through this server; the Mac stays
-// the one source of truth. Everything here is in memory (a restart means the Mac calls /invite again with its saved
-// token and co-hosts rejoin with theirs). Mirrors stage.js: same host key, same knock idea, SSE plus polling.
+// the one source of truth. Everything here is in memory (a restart means the Mac calls /open again and co-hosts
+// rejoin with their saved tokens). Mirrors stage.js: same host key, same knock idea, SSE plus polling.
 //
 //  host (X-Host-Key of the questions session)
-//   POST /api/cohost/<code>/invite        {rotate?, inviteToken?}  -> {inviteToken, rotated}
+//   POST /api/cohost/<code>/open          {}                       -> {ok}   (makes the room; again = no change)
 //   GET  /api/cohost/<code>/cohosts                                -> {cohosts, knocks}
 //   POST /api/cohost/<code>/admit         {id, allow}              -> {ok}
 //   POST /api/cohost/<code>/remove        {id}                     -> {ok}
@@ -16,7 +16,7 @@
 //   POST /api/cohost/<code>/ack           {id, ok, error?}        -> {ok}
 //   GET  /api/cohost/<code>/upload/<id>   the uploaded file (raw)  |   POST .../upload/<id>/delete
 //  co-host (browser: ?t=<cohostToken>, or header X-Cohost-Token)
-//   POST /api/cohost/join                 {inviteToken, name?, cohostToken?} -> {code, id, knockId?, cohostToken}
+//   POST /api/cohost/join                 {code, name, device?, cohostToken?} -> {code, id, knockId?, cohostToken}   (the code is the session code, digits; no invite link)
 //   GET  /api/cohost/<code>/knock         -> {state}
 //   GET  /api/cohost/<code>/stream        SSE: state, preview, cohosts, levels, ack, bye   |   GET .../poll?rev=&ack=
 //   GET  /api/cohost/<code>/preview       latest JPEG        |   GET .../thumb/<key>
@@ -48,11 +48,10 @@ function limitsFor(method, path) {
 
 function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = setInterval, sseHeartbeatMs = 20000 } = {}) {
   const rooms = new Map();      // questions code -> room
-  const byInvite = new Map();   // sha256(inviteToken) -> room
   let streamTotal = 0;
   const perIp = new Map();
 
-  // room: { code, hostHash, expiresAt, inviteHash, box (host mailbox), hostStreams:Set, streams:Set (co-host),
+  // room: { code, hostHash, expiresAt, box (host mailbox), hostStreams:Set, streams:Set (co-host),
   //         cohosts: Map<id, cohost>, state:{rev, state}|null, stateAt, preview:{n, buf, at}|null, thumbs: Map<key,{rev,buf}>,
   //         uploads: Map<id, upload>, owners: Map<actionId, cohostId>, acks: [{seq,to,id,ok,error}], ackSeq, levelsAt, lastWatching }
   // cohost: { id, name, kind, label, tokenHash, state: pending|allowed|declined|expired, at, joinedAt, rate:{...} }
@@ -101,7 +100,6 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   function destroy(room, now, reason) {
     endCohostStreams(room, null, reason);
     for (const e of [...room.hostStreams]) { e.drop(); try { e.res.end(); } catch (_) { /* gone */ } }
-    byInvite.delete(room.inviteHash);
     rooms.delete(room.code);
   }
   function sweepRoom(room, now) {
@@ -119,9 +117,10 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
   function sweep(now) {
     for (const r of [...rooms.values()]) { if (r.expiresAt <= now) destroy(r, now, 'closed'); else sweepRoom(r, now); }
   }
-  function closeRoom(code, now = Date.now()) {
+  // reason 'rotated' when the host made a new code, else 'closed' (Stage left). Every co-host hears `bye` with it.
+  function closeRoom(code, now = Date.now(), reason = 'closed') {
     const r = rooms.get(R.normalizeCode(code));
-    if (r) destroy(r, now, 'closed');
+    if (r) destroy(r, now, reason === 'rotated' ? 'rotated' : 'closed');
   }
 
   function live(code, now) {
@@ -153,13 +152,12 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     if (rooms.size > C.MAX_ROOMS / 2) sweep(now);
     const [a, b, c, d] = parts;
 
-    // ---- the browser joins with the private invite token
+    // ---- the browser joins with the session code (the same digits the audience and presenters use)
     if (a === 'join' && parts.length === 1 && method === 'POST') {
       if (limits && !limits.allow('join', ip, now)) return err(429, 'Slow down a little, then try again.');
-      const invite = body && body.inviteToken;
-      const room = C.validateInvite(invite) ? byInvite.get(hashKey(invite)) : null;
-      if (!room || room.expiresAt <= now) return err(404, 'This invite link is not valid. Ask the host for a new one.');
-      sweepRoom(room, now);
+      if (limits && limits.blocked(ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
+      const room = live(body && body.code, now);
+      if (!room) { if (limits) limits.miss(ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage).'); }
       const had = cohostByToken(room, body.cohostToken);
       if (had && had.state === 'allowed') {
         hostPush(room, 'joined', { id: had.id, name: had.name, kind: had.kind, label: had.label }, now);
@@ -170,52 +168,36 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       if ([...room.cohosts.values()].filter((k) => k.state === 'pending').length >= C.MAX_PENDING_KNOCKS) return err(429, 'The host already has people waiting. Try again in a minute.');
       const token = hex(32);
       const id = hex(8);
-      const kind = C.deviceKind(headers['user-agent']);
+      const kind = body.device === 'phone' || body.device === 'desktop' ? body.device : C.deviceKind(headers['user-agent']);
       const k = { id, name, kind, label: C.label(name, kind), tokenHash: hashKey(token), state: 'pending', at: now, joinedAt: null, rate: newCohostRate() };
       room.cohosts.set(id, k);
       hostPush(room, 'knock', { id, label: k.label, name, kind }, now);
       return out(200, { code: room.code, id, knockId: id, cohostToken: token });
     }
 
-    // ---- the Mac opens or rotates the invite
-    if (a && b === 'invite' && parts.length === 2 && method === 'POST') {
+    // ---- the Mac opens the co-host room for its session code (idempotent)
+    if (a && b === 'open' && parts.length === 2 && method === 'POST') {
       if (limits && !limits.allow('stage', ip, now)) return err(429, 'Slow down a little, then try again.');
       const code = R.normalizeCode(a);
       const session = code && await store.getSession(code);
       if (!session || R.isExpired(session, now)) return err(404, 'not found');
       const key = headers['x-host-key'];
       if (typeof key !== 'string' || !key || !sameHash(hashKey(key), session.host_key_hash)) return err(403, 'forbidden');
-      const supplied = body && body.inviteToken;
-      if (supplied !== undefined && !C.validateInvite(supplied)) return err(400, 'bad invite token');
-      const rotate = !!(body && body.rotate === true);
-      let room = rooms.get(code);
-      if (room && !rotate) {
-        if (supplied && sameHash(hashKey(supplied), room.inviteHash)) return out(200, { inviteToken: supplied, rotated: false });
-        return err(409, 'An invite already exists. Send its inviteToken, or rotate: true.');
-      }
-      const token = supplied || hex(32);
-      if (!room) {
+      if (!rooms.has(code)) {
         if (rooms.size >= C.MAX_ROOMS) return err(503, 'try again');
-        room = {
-          code, hostHash: session.host_key_hash, expiresAt: Number(session.expires_at), inviteHash: null, box: { ...S.newMailbox() },
+        rooms.set(code, {
+          code, hostHash: session.host_key_hash, expiresAt: Number(session.expires_at), box: { ...S.newMailbox() },
           hostStreams: new Set(), streams: new Set(), cohosts: new Map(), state: null, stateAt: 0, preview: null, previewAt: 0,
           thumbs: new Map(), uploads: new Map(), owners: new Map(), acks: [], ackSeq: 0, levelsAt: 0, lastWatching: 0,
-        };
-        rooms.set(code, room);
-      } else {
-        // Rotate: every co-host token dies, every knock is cleared, the old link opens nothing.
-        endCohostStreams(room, null, 'rotated');
-        room.cohosts.clear(); dropUploads(room, null); byInvite.delete(room.inviteHash);
-        room.lastWatching = 0;
+        });
       }
-      room.inviteHash = hashKey(token);
-      byInvite.set(room.inviteHash, room);
-      return out(200, { inviteToken: token, rotated: rotate });
+      return out(200, { ok: true });
     }
 
     if (a && b) {
+      if (limits && limits.blocked(ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
       const room = live(a, now);
-      if (!room) return err(404, 'not found');
+      if (!room) { if (limits) limits.miss(ip, now); return err(404, 'not found'); }
       const rest = parts.slice(2);
 
       // ================= host calls

@@ -2,7 +2,7 @@
 // Pure decisions for audience questions: no I/O, no clock, no randomness
 // unless passed in. Everything here has node:test tests.
 
-const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // no 0 O 1 I L
+// Every code a person types is digits only (owner decision 2026-12-15): 6 digits, kept as a STRING (leading zeros count).
 const CODE_LENGTH = 6;
 // The room is the Mac's own and stays across Stage visits (S12.6): 90 days, extended on every open.
 const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
@@ -12,26 +12,26 @@ const MAX_TITLE = 120;
 const STATUSES = ['new', 'shown', 'answered', 'hidden'];
 const LIMITS = { questionsPerMinute: 5, votesPerMinute: 60, windowMs: 60 * 1000 };
 
-// randomBytes(n) -> iterable of n bytes. Rejection sampling keeps it unbiased.
+// randomBytes(n) -> iterable of n bytes. Rejection sampling keeps it unbiased (a byte under 250 -> byte % 10).
 function makeCode(randomBytes) {
-  const limit = 256 - (256 % CODE_ALPHABET.length);
   let out = '';
   while (out.length < CODE_LENGTH) {
     for (const b of randomBytes(CODE_LENGTH * 2)) {
-      if (b < limit && out.length < CODE_LENGTH) out += CODE_ALPHABET[b % CODE_ALPHABET.length];
+      if (b < 250 && out.length < CODE_LENGTH) out += String(b % 10);
     }
   }
   return out;
 }
 
 function isValidCode(c) {
-  return typeof c === 'string' && c.length === CODE_LENGTH && [...c].every((ch) => CODE_ALPHABET.includes(ch));
+  return typeof c === 'string' && new RegExp('^[0-9]{' + CODE_LENGTH + '}$').test(c);
 }
 
-// Typed codes: forgive case and spaces. Returns null when it cannot be a code.
+// Typed codes: forgive spaces, dashes and dots ("483 920", "483-920"). Returns null when it cannot be a code, which
+// includes every old letters-and-digits code (S9.x: those rooms are gone; the Mac makes a new one).
 function normalizeCode(input) {
   if (typeof input !== 'string') return null;
-  const c = input.trim().toUpperCase().replace(/[\s-]/g, '');
+  const c = input.trim().replace(/[\s.\-\u00A0]/g, '');
   return isValidCode(c) ? c : null;
 }
 
@@ -100,7 +100,7 @@ function publicOrder(a, b) {
 }
 
 module.exports = {
-  CODE_ALPHABET, CODE_LENGTH, SESSION_TTL_MS, MAX_QUESTION, MAX_NAME, STATUSES, LIMITS,
+  CODE_LENGTH, SESSION_TTL_MS, MAX_QUESTION, MAX_NAME, STATUSES, LIMITS,
   makeCode, normalizeCode, isValidCode, validateQuestion, isValidDeviceId, cleanTitle,
   isValidRowId, parseSince, isExpired, openedAt, inVisit, cleanText, rateAllowed, isValidStatus, nextStatusAllowed, publicOrder,
 };

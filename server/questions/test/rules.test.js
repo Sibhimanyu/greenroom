@@ -4,24 +4,27 @@ const assert = require('node:assert');
 const crypto = require('node:crypto');
 const R = require('../appsail/rules');
 
-test('codes: six chars from the unambiguous alphabet', () => {
-  for (let i = 0; i < 200; i++) {
+test('codes: six digits, nothing else (owner 2026-12-15)', () => {
+  for (let i = 0; i < 500; i++) {
     const c = R.makeCode(crypto.randomBytes);
-    assert.equal(c.length, 6);
+    assert.match(c, /^[0-9]{6}$/);
     assert.ok(R.isValidCode(c));
-    assert.ok(!/[01OIL]/.test(c));
   }
 });
-test('codes: bytes above the unbiased limit are skipped', () => {
-  const seq = [255, 254, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
-  assert.equal(R.makeCode(() => seq), R.CODE_ALPHABET.slice(0, 1) + R.CODE_ALPHABET.slice(1, 6));
+test('codes: bytes of 250 and up are skipped; leading zeros are kept (strings)', () => {
+  const seq = [255, 254, 250, 0, 10, 20, 3, 4, 5, 6, 7, 8];
+  assert.equal(R.makeCode(() => seq), '000345');
 });
-test('normalizeCode forgives case and spaces, rejects look-alikes', () => {
-  assert.equal(R.normalizeCode(' k7p-2qm '), 'K7P2QM');
-  assert.equal(R.normalizeCode('K7P2Q0'), null);
-  assert.equal(R.normalizeCode('K7P2'), null);
-  assert.equal(R.normalizeCode(42), null);
-  assert.equal(R.normalizeCode("K7P2Q'"), null);
+test('normalizeCode forgives spaces, dashes and dots; rejects letters and the wrong length', () => {
+  assert.equal(R.normalizeCode(' 483 920 '), '483920');
+  assert.equal(R.normalizeCode('483-920'), '483920');
+  assert.equal(R.normalizeCode('000123'), '000123');
+  assert.equal(R.normalizeCode('K7P2QM'), null);
+  assert.equal(R.normalizeCode('48392'), null);
+  assert.equal(R.normalizeCode('4839201'), null);
+  assert.equal(R.normalizeCode('12345a'), null);
+  assert.equal(R.normalizeCode(483920), null);
+  assert.equal(R.normalizeCode("48392'"), null);
 });
 test('validateQuestion trims, collapses, limits', () => {
   const ok = R.validateQuestion({ text: '  hello \n\n world ', name: ' Sam ', deviceId: 'abcdefgh12' });

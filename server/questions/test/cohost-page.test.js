@@ -19,16 +19,19 @@ test('device kind is auto-detected', () => {
   assert.strictEqual(R.deviceKind('Mozilla/5.0 (Macintosh)', 1180, 5), 'desktop');
 });
 
-test('invite token comes from the fragment and must look right', () => {
-  const t = 'a'.repeat(64);
-  assert.strictEqual(R.inviteFromHash('#' + t), t);
-  assert.strictEqual(R.inviteFromHash(t), t);
-  assert.strictEqual(R.inviteFromHash('#short'), null);
-  assert.strictEqual(R.inviteFromHash('#' + 'a'.repeat(129)), null);
-  assert.strictEqual(R.inviteFromHash('#' + 'a b'.repeat(20)), null);
-  assert.strictEqual(R.inviteFromHash(''), null);
+test('the co-host code is six digits: typed with spaces or dashes, shown grouped, no letters', () => {
+  assert.strictEqual(R.cleanCode(' 483 920 '), '483920');
+  assert.strictEqual(R.cleanCode('483-920'), '483920');
+  assert.strictEqual(R.cleanCode('K7P2QM'), '72');
+  assert.strictEqual(R.cleanCode('4839201234'), '483920');
+  assert.strictEqual(R.groupCode('483920'), '483 920');
+  assert.strictEqual(R.groupCode('4839'), '483 9');
+  assert.strictEqual(R.groupCode('48'), '48');
+  assert.strictEqual(R.groupCode('000123'), '000 123');
+  assert.ok(R.isCode('000123')); assert.ok(!R.isCode('12345')); assert.ok(!R.isCode('K7P2QM'));
   assert.ok(A, 'server rules load');
-  assert.ok(new RegExp(R.INVITE_RE).test(t) && /^[A-Za-z0-9_-]{32,128}$/.test(t));
+  assert.strictEqual(require('../appsail/rules').normalizeCode(R.groupCode('483920')), '483920');
+  assert.strictEqual(R.inviteFromHash, undefined);
 });
 
 test('names are cleaned to 40 characters', () => {
@@ -48,7 +51,7 @@ test('bye reasons say why and never retry', () => {
     const m = R.byeMessage(r);
     assert.ok(m.title && m.text); assert.strictEqual(m.retry, false);
   }
-  assert.match(R.byeMessage('rotated').text, /new link/);
+  assert.match(R.byeMessage('rotated').title, /new code/);
   assert.match(R.byeMessage('removed').title, /removed/);
   assert.strictEqual(R.failKind(404), 'ended');
   assert.strictEqual(R.failKind(403), 'gone');

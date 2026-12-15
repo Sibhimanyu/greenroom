@@ -8,11 +8,11 @@ const { readBody } = require('../appsail/body.js');
 test('old audience paths go to the page on onslate', () => {
   assert.equal(PAGE, 'https://greenroom.onslate.in/ask/');
   assert.equal(pageRedirect('/'), 'https://greenroom.onslate.in/ask/');
-  assert.equal(pageRedirect('/K7P2QM'), 'https://greenroom.onslate.in/ask/#K7P2QM');
-  assert.equal(pageRedirect('/k7p2qm/'), 'https://greenroom.onslate.in/ask/#K7P2QM');
+  assert.equal(pageRedirect('/483920'), 'https://greenroom.onslate.in/ask/#483920');
+  assert.equal(pageRedirect('/483920/'), 'https://greenroom.onslate.in/ask/#483920');
 });
 test('anything else is not redirected', () => {
-  for (const p of ['/health', '/api', '/m/x', '/K7P2Q', '/K7P2QMX', '/page.js', '/logo.svg', '/a/K7P2QM', '/K7P2QM/x']) {
+  for (const p of ['/health', '/api', '/m/x', '/48392', '/4839201', '/K7P2QM', '/page.js', '/logo.svg', '/a/483920', '/483920/x']) {
     assert.equal(pageRedirect(p), null, p);
   }
 });

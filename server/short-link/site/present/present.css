@@ -54,12 +54,13 @@ h1:focus { outline: none; }
 /* ---- join: six code boxes (the audience page's), the name, the button */
 .form { display: grid; gap: 16px; justify-items: center; }
 .boxes { display: flex; gap: 8px; justify-content: center; max-width: 100%; }
-.boxes input { width: 48px; height: 60px; min-width: 0; padding: 0; text-align: center; text-transform: uppercase;
+.boxes input { width: 48px; height: 60px; min-width: 0; padding: 0; text-align: center;
   font: 700 28px/1 var(--mono); color: var(--ink); background: var(--bg); border: 1.5px solid var(--line-strong); border-radius: 10px; caret-color: var(--green-text); }
 .boxes input:focus { outline: none; border-color: var(--green-text); box-shadow: 0 0 0 3px color-mix(in srgb, var(--green-text) 28%, transparent); }
+.boxes input:nth-child(3) { margin-right: 10px; } /* 483 920 */
 .boxes input.has { border-color: var(--ink); }
 .boxes.bad input { border-color: var(--danger); }
-@media (max-width: 359px) { .boxes { gap: 6px; } .boxes input { width: 42px; height: 54px; font-size: 24px; } }
+@media (max-width: 359px) { .boxes { gap: 6px; } .boxes input:nth-child(3) { margin-right: 6px; } .boxes input { width: 42px; height: 54px; font-size: 24px; } }
 .namefield { display: grid; gap: 6px; width: 100%; max-width: 360px; text-align: left; font-size: 14px; font-weight: 600; color: var(--ink); }
 .namefield em { font-style: normal; font-weight: 400; color: var(--faint); margin-left: 4px; }
 input.text, .namefield input { width: 100%; min-height: 48px; padding: 10px 12px; border-radius: 10px; color: var(--ink); background: var(--bg); border: 1.5px solid var(--line-strong); font: inherit; font-size: 16px; font-weight: 400; }

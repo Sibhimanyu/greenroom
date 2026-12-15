@@ -79,8 +79,9 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
   }
 
   if (a === 'session' && b) {
+    if (limits && limits.blocked(ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
     const session = await liveSession(store, b, now);
-    if (!session) return err(404, 'not found');
+    if (!session) { if (limits) limits.miss(ip, now); return err(404, 'not found'); }
 
     if (parts.length === 2 && method === 'GET') {
       return out(200, { title: session.title || '', open: !!session.is_open });

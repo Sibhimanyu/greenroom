@@ -127,13 +127,13 @@
     setTimeout(focusFrame, 100);
   });
 
-  // ---------- the code: six boxes (the audience page's behaviour: typing advances, paste fills all, letters go upper case).
+  // ---------- the code: six boxes (the audience page's behaviour: typing advances, paste fills all, digits only).
   // The hidden #pcode holds the joined value.
   const boxes = [];
   for (let i = 0; i < 6; i++) {
     const b = document.createElement("input");
-    b.type = "text"; b.maxLength = 6; b.inputMode = "text"; b.autocomplete = "off"; b.spellcheck = false;
-    b.setAttribute("autocapitalize", "characters"); b.setAttribute("autocorrect", "off");
+    b.type = "text"; b.maxLength = 6; b.inputMode = "numeric"; b.autocomplete = i === 0 ? "one-time-code" : "off"; b.spellcheck = false;
+    b.setAttribute("pattern", "[0-9 ]*"); b.setAttribute("autocorrect", "off");
     b.setAttribute("aria-label", "Character " + (i + 1) + " of 6");
     el.boxes.appendChild(b); boxes.push(b);
   }
@@ -166,20 +166,20 @@
   });
   // Setting #pcode from outside (a script, autofill) fills the boxes.
   el.pcode.addEventListener("input", () => { const c = Rules.cleanCode(el.pcode.value); setCodeValue(c); codeMsg(""); });
-  setCodeValue(store.get("gr.pcode") || "");
+  { const saved = store.get("gr.pcode") || ""; setCodeValue(Rules.isCode(saved) ? saved : ""); }
   function codeMsg(text, bad) { el.codeMsg.textContent = text; el.codeMsg.className = "msg" + (bad ? " err" : ""); el.boxes.classList.toggle("bad", !!bad); }
   el.pname.value = store.get("gr.pname") || "";
   el.codeForm.addEventListener("submit", (e) => {
     e.preventDefault();
     const c = Rules.cleanCode(getCode());
-    if (!Rules.isCode(c)) { codeMsg("The code has six characters.", true); boxes[Math.min(c.length, 5)].focus(); return; }
+    if (!Rules.isCode(c)) { codeMsg("The code has six digits.", true); boxes[Math.min(c.length, 5)].focus(); return; }
     store.set("gr.pname", Rules.cleanName(el.pname.value));
     begin(c);
   });
   // Ask to join with this code: the host sees a knock and answers Allow or Decline (docs/specs/stage-webrtc.md, S12).
   function begin(c) {
     code = c; ended = false; retryN = 0; busy(el.codeBtn, true, "Contacting Greenroom…"); codeMsg("");
-    el.knockCode.textContent = c; el.knockName.textContent = Rules.cleanName(el.pname.value) || "Your browser";
+    el.knockCode.textContent = Rules.groupCode(c); el.knockName.textContent = Rules.cleanName(el.pname.value) || "Your browser";
     firstJoin = (ok, message) => {
       firstJoin = null; busy(el.codeBtn, false);
       if (!ok) { ended = true; screen("code"); codeMsg(message, true); return; }
@@ -443,7 +443,7 @@
       setShown(el.ovQuestion, !!card);
     } else if (kind === "join") {
       if (card) {
-        el.jAddr.textContent = String(card.address || ""); el.jCode.textContent = String(card.code || "");
+        el.jAddr.textContent = String(card.address || ""); el.jCode.textContent = Rules.groupCode(card.code || "");
         const qr = String(card.qr || "");
         if (qr.indexOf("data:image/png;base64,") === 0) el.jQr.src = qr; else el.jQr.removeAttribute("src");
       }

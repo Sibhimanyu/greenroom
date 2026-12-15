@@ -25,8 +25,8 @@ fallback until this is proven live, then goes.
 
 ### Codes and sessions (AppSail, `/api/stage`)
 - `POST /api/stage/session` with `X-Host-Key` of a questions session and body
-  `{"code": "<audience code>"}` → `{"presenterCode": "ABC234"}`. Calling it again rotates the
-  presenter code (old one dies, a live presenter is told `bye`). Same alphabet as audience codes.
+  `{"code": "<audience code>"}` → `{"presenterCode": "483920"}`. Calling it again rotates the
+  presenter code (old one dies, a live presenter is told `bye`). Same code as the audience and co-hosts: six digits, no letters (owner, 2026-12-15).
   Expires with the questions session.
 - `POST /api/stage/join` `{"presenterCode"}` → `{"presenterToken"}` (random, 32 bytes).
   One presenter at a time: a new join ends the old one (`bye` to the old presenter, `joined`
@@ -69,7 +69,7 @@ TURN/relay for different networks; presenter sound; removing the local page (aft
 - Deviations and choices the contract left open:
   - The polling answer's shape was not in the contract; `StageSignalRules.decodePoll` accepts an array or an object holding
     `signals`/`events`/`items`/`messages`, each item a signal or `{seq, signal}`. A signal without `to` is taken as for the host.
-  - A presenter code is only believed when it is 4 to 12 letters or digits.
+  - A presenter code is only believed when it is exactly 6 digits (owner, 2026-12-15; it used to be 4 to 12 letters or digits). The page accepts it typed with or without spaces or dashes and shows it "483 920".
   - The Mac does not send `bye` or anything unasked to the presenter; on ICE failure it closes its side and waits for the page
     to join again. `joined` always starts a fresh connection; an `offer` on a live connection is a renegotiation (the page
     adds its video track when the presenter switches to a link).

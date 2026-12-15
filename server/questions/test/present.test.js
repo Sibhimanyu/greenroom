@@ -47,9 +47,11 @@ test('rules: help cards, browsers, codes, bye, chunks, scale', () => {
   assert.strictEqual(Rules.blockCard('nope', 'chrome'), null);
   assert.strictEqual(Rules.browserOf('Mozilla/5.0 Chrome/120 Safari/537 Edg/120'), 'edge');
   assert.strictEqual(Rules.browserOf('Mozilla/5.0 Version/17 Safari/605'), 'safari');
-  assert.strictEqual(Rules.cleanCode(' pat-pa9 '), 'PATPA9');
-  assert.strictEqual(Rules.cleanCode('abcdefghij'), 'ABCDEF');
-  assert.ok(Rules.isCode('PATPA9')); assert.ok(!Rules.isCode('PATPA0')); assert.ok(!Rules.isCode('PAT'));
+  assert.strictEqual(Rules.cleanCode(' 483 920 '), '483920');
+  assert.strictEqual(Rules.cleanCode('483-9201'), '483920');
+  assert.strictEqual(Rules.cleanCode('patpa9'), '9');
+  assert.strictEqual(Rules.groupCode('483920'), '483 920');
+  assert.ok(Rules.isCode('000123')); assert.ok(!Rules.isCode('PATPA9')); assert.ok(!Rules.isCode('12345'));
   assert.deepStrictEqual([0, 1, 2, 3, 4, 9].map(Rules.backoff), [500, 1000, 2000, 4000, 5000, 5000]);
   assert.ok(Rules.isLost('failed') && Rules.isLost('disconnected') && !Rules.isLost('connecting') && !Rules.isLost('connected'));
   assert.match(Rules.byeAction({ reason: 'replaced' }).message, /Another presenter/);

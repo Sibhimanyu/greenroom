@@ -86,9 +86,9 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
     state.box.items = state.box.items.filter((i) => i.type === 'knock' && state.knocks.get(i.data.id) && state.knocks.get(i.data.id).state === 'pending');
   }
   // The Mac left Stage: the room closes, so nobody stays allowed and no knock waits (S12.5).
-  function closeRoom(code, now = Date.now()) {
+  function closeRoom(code, now = Date.now(), reason = 'closed') {
     const st = sessions.get(R.normalizeCode(code));
-    if (st) destroy(st, now, true, 'closed');
+    if (st) destroy(st, now, true, reason === 'rotated' ? 'rotated' : 'closed');
   }
 
   function push(state, item, now) {
@@ -105,6 +105,9 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
     sweepKnocks(st, now);
     return st;
   }
+  // A code lookup that guards against guessing (6 digits): an IP with too many misses is refused before the lookup.
+  function guessed(limits, ip, now) { return !!(limits && limits.blocked(ip, now)); }
+  function missed(limits, ip, now) { if (limits) limits.miss(ip, now); }
   function presenterOk(state, token) {
     return typeof token === 'string' && token.length > 0 && !!state.tokenHash && sameHash(hashKey(token), state.tokenHash);
   }
@@ -145,8 +148,9 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
 
     if (a === 'join' && parts.length === 1 && method === 'POST') {
       if (limits && !limits.allow('join', ip, now)) return err(429, 'Slow down a little, then try again.');
+      if (guessed(limits, ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
       const st = live(body && body.presenterCode, now);
-      if (!st) return err(404, 'That code is not valid. Check it in Greenroom (Stage, Presentation).');
+      if (!st) { missed(limits, ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage, Presentation).'); }
       // A reload with the allowed token resumes without knocking (S12.14).
       const had = body && body.presenterToken;
       if (typeof had === 'string' && had && presenterOk(st, had)) {
@@ -180,8 +184,9 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
     }
 
     if (a && b && parts.length === 2) {
+      if (guessed(limits, ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
       const st = live(a, now);
-      if (!st) return err(404, 'not found');
+      if (!st) { missed(limits, ip, now); return err(404, 'not found'); }
 
       if (b === 'knock' && method === 'GET') {
         if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');

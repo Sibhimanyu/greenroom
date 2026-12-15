@@ -8,6 +8,10 @@ const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
 const IP_LIMITS = { questionsPerMinute: 10, votesPerMinute: 120, newDevicesPerHour: 50, joinsPerMinute: 10, signalsPerMinute: 600, stagePerMinute: 20, linksPerMinute: 20 };
 const PER_MINUTE = { question: 'questionsPerMinute', vote: 'votesPerMinute', join: 'joinsPerMinute', signal: 'signalsPerMinute', stage: 'stagePerMinute', link: 'linksPerMinute' };
+// Codes are 6 digits (10^6), so a guess at a code must be expensive: every lookup of a code that is not a live
+// room counts as a miss against the caller's IP, and past the limit the IP is refused BEFORE any lookup (so even a
+// right guess gets nothing). 15 misses a minute and 100 an hour: one IP needs months to cover the space.
+const MISS_LIMITS = { perMinute: 15, perHour: 100 };
 const SESSION_QUESTION_CAP = 1000;
 const MAX_IPS = 20000; // memory guard
 
@@ -46,7 +50,18 @@ function makeLimits() {
     devices.set(ip, seen); prune(devices, now);
     return true;
   }
-  return { allow, allowDevice };
+  // Code-guess guard: blocked() is checked before a code lookup, miss() is called when the lookup found nothing.
+  const misses = new Map(); // ip -> [ms]
+  function blocked(ip, now) {
+    const arr = (misses.get(ip) || []).filter((t) => now - t < HOUR);
+    misses.set(ip, arr);
+    return arr.length >= MISS_LIMITS.perHour || arr.filter((t) => now - t < MIN).length >= MISS_LIMITS.perMinute;
+  }
+  function miss(ip, now) {
+    const arr = (misses.get(ip) || []).filter((t) => now - t < HOUR);
+    arr.push(now); misses.set(ip, arr); prune(misses, now);
+  }
+  return { allow, allowDevice, blocked, miss };
 }
 
 // AppSail's proxy APPENDS the address it saw to any X-Forwarded-For the client sent (checked live: a client-made
@@ -57,4 +72,4 @@ function clientIp(req) {
   return hops[hops.length - 1] || (req.socket && req.socket.remoteAddress) || 'unknown';
 }
 
-module.exports = { makeLimits, clientIp, IP_LIMITS, SESSION_QUESTION_CAP };
+module.exports = { makeLimits, clientIp, IP_LIMITS, MISS_LIMITS, SESSION_QUESTION_CAP };

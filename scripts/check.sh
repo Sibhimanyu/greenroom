@@ -12,6 +12,7 @@ mkdir -p .build
 fail() { echo "CHECK FAILED: $1"; exit 1; }
 
 python3 scripts/check-test-target.py || fail "a test names a type whose source file is not in GreenroomTests.sources"
+python3 scripts/check-coordinator-callbacks.py || fail "a closure handed to the coordinator touches it without a main-thread hop (R109: hop, or record why it is main-only)"
 python3 scripts/check-locked-reads.py || fail "a locked value is read or replaced through withLock (R103: use load()/store())"
 
 if command -v node >/dev/null 2>&1; then

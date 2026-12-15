@@ -2229,3 +2229,11 @@ The second camera said "is sending a picture" from its frame queue (`SecondCamer
 
 - R108.1. `CoordinatorController.log` is `nonisolated`: on the main thread it writes at once; from any other thread it hands the line to the main queue (in order). Eleven helpers get a `log:` hook (second camera, layout engine, camera director, Cues, window keeper, display rescue...); all are covered at this one entry point.
 - Status (2026-12-15): built, unit tests pass; the second camera path is untested live.
+
+### R109. Callbacks into the coordinator run on main (owner, 2026-12-15)
+
+Sibling hunt after R108. The compiler does not see actor violations in Swift 5 mode, so every closure `CoordinatorController` hands to another object was traced to the thread its callee fires it on (about 100 hookups across the coordinator files).
+- R109.1. Result of the audit: `log` was the only hookup that reached published state from a worker. The rest already hop (`onCut`, `onSharedWindowClosed`, `onActiveAudio`, `onMeasure`, `onProgramCarried`, `onUnusable`, `onPrivilege`, the phone server's address, hello, merge and book, the stage status's `post`, the shared-sound tap, `FollowMeHub.onLog`, `onMicState`, the recorder's start and end), are called by `@MainActor` helpers (the Zoom client and its delegates, Cues, `DisplayMonitor`, `WindowStackKeeper`, the grid and whiteboard windows, `MeetingsDirectory`, `ZoomCredentials`), or run on a main-queue timer or notification. No further code change was needed.
+- R109.2. `SecondCamera.onChange` is main-only by construction: `reevaluate` runs only from `want`, `letGo` and `update`, all called from the coordinator on main; frames reach `deliver` on the capture or decoder queue and only log (R108) and offer to lock-guarded targets. `sendPhoneFrame` (decoder queue, via `PhoneCameraFeed`) touches the lock, the key and the targets only.
+- R109.3. Guard: `scripts/check-coordinator-callbacks.py`, run by `check.sh`. A closure assigned to a callback or passed as a labelled argument in a coordinator file, that touches `self`, must hop to main, only call `log`, or be listed in `MAIN_ONLY` with the reason its callee fires it on main. `MainActor.assumeIsolated` alone does not count (it traps off main). A new hookup fails the check until its author has read the callee.
+- Status: unit tests pass; untested live.

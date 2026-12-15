@@ -13,8 +13,8 @@
 //   - A timer on its own queue, started by the SDK's `onStartSend`, converts the newest frame to
 //     I420 and sends it, at most 15 fps (R19.8), never queued. A frame that has not changed is
 //     not converted again; the last one is repeated once a second so the share never looks dead.
-//   - The size is the first frame's (the screen's own, up to 1920x1080, `ChannelRules.shareFrameSize`).
-//     A later frame of another shape is letterboxed into it by `I420Converter`, never stretched.
+//   - The size is always 1920x1080 (`ChannelRules.shareSendSize`, R100.1), from the first frame. A picture
+//     of any other shape is letterboxed into it by `I420Converter`, never stretched.
 //
 //  Nothing here talks to the coordinator. A refusal comes out as a plain key through
 //  `onRefused(String)` (see `ZoomMeetingSDKClient.shareRefusalKey`), on the main queue.
@@ -150,12 +150,15 @@ final class ZoomShareSender: NSObject, StageFrameSink, ZoomSDKShareSourceDelegat
 
         if fresh {
             let sw = CVPixelBufferGetWidth(frame), sh = CVPixelBufferGetHeight(frame)
-            if target == nil { target = (sw & ~1, sh & ~1); Self.log("sharing at \(sw & ~1)x\(sh & ~1).") }
+            if target == nil {
+                target = (Int(ChannelRules.shareSendSize.width), Int(ChannelRules.shareSendSize.height))
+                Self.log("sharing at \(target!.w)x\(target!.h).")
+            }
             guard let target else { return }
             if converter == nil || converter!.sourceWidth != sw || converter!.sourceHeight != sh {
                 let c = I420Converter(sourceWidth: sw, sourceHeight: sh, width: target.w, height: target.h)
                 converter = c
-                if c.isLetterboxed { Self.log("the screen changed shape to \(sw)x\(sh); letterboxed into \(c.width)x\(c.height).") }
+                if c.isLetterboxed { Self.log("the picture is now \(sw)x\(sh); letterboxed into \(c.width)x\(c.height).") }
             }
             CVPixelBufferLockBaseAddress(frame, .readOnly)
             if let base = CVPixelBufferGetBaseAddress(frame), let c = converter {

@@ -241,8 +241,11 @@ enum MeetingMenus {
         var out: [MenuEntry] = present
         if !present.isEmpty { out.append(.separator) }
         if s.sharing {
-            out.append(.header("Your display share"))
-            out.append(.item("Stop Share", a.stop))
+            // R100.2: one Stop. When the Present entries above already have "Stop sharing" (same effect), this adds none.
+            if !present.contains(where: { $0.title == PresentMenu.stopSharingTitle }) {
+                out.append(.header("Your display share"))
+                out.append(.item("Stop Share", a.stop))
+            }
         } else {
             out.append(.header("Also share a display on its own"))
             for display in s.displays {

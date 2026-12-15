@@ -234,7 +234,7 @@ private struct RecordingControlBarView: View {
             } }
             // The notes bar: the same action and window as the menu bar's Show Notes.
             BarLabelledButton(
-                symbol: "note.text", title: "Notes", width: L.notes, on: notes.effectiveEnabled,
+                symbol: "note.text", title: "Notes", width: L.notes, on: SidePanelRules.notesOpen(barWanted: notes.effectiveEnabled, inPanel: notes.inPanel),
                 help: MeetingBarModel.help(notes.effectiveEnabled ? "Close the notes bar" : "Open the notes bar",
                                            .toggleNotes, bindings),
                 spoken: notes.effectiveEnabled ? "Close the notes bar" : "Open the notes bar") {

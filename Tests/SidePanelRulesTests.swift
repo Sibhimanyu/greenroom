@@ -142,4 +142,12 @@ final class SidePanelRulesTests: XCTestCase {
         XCTAssertFalse(R.notesBarShows(wanted: true, inPanel: true))
         XCTAssertFalse(R.notesBarShows(wanted: false, inPanel: false))
     }
+
+    // Spec: studio-recording R100.3
+    func testNotesAreOpenInTheFloatingBarOrInAPanel() {
+        XCTAssertFalse(SidePanelRules.notesOpen(barWanted: false, inPanel: false))
+        XCTAssertTrue(SidePanelRules.notesOpen(barWanted: true, inPanel: false))
+        XCTAssertTrue(SidePanelRules.notesOpen(barWanted: false, inPanel: true))
+        XCTAssertTrue(SidePanelRules.notesOpen(barWanted: true, inPanel: true))
+    }
 }

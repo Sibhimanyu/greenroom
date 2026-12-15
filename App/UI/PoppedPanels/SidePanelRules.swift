@@ -100,6 +100,10 @@ enum SidePanelRules {
     // MARK: Notes (R10)
 
     /// The floating notes bar and the Notes panel are the same notes; only one is shown.
+    /// R100.3: notes are open when the floating bar is wanted or they are a panel. The Meeting toolbar's Notes cell,
+    /// the notes bar's cell and the menu bar all read this one rule.
+    static func notesOpen(barWanted: Bool, inPanel: Bool) -> Bool { barWanted || inPanel }
+
     static func notesBarShows(wanted: Bool, inPanel: Bool) -> Bool { wanted && !inPanel }
 
     // MARK: Words (R3)

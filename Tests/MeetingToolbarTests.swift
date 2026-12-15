@@ -543,6 +543,18 @@ final class MeetingMenuSpecTests: XCTestCase {
         XCTAssertNil(menu.entry(titled: "Display 1"))
     }
 
+    // Spec: studio-recording R100.2
+    func testWhileSharingTheShareMenuHasOneStopAndItIsStopSharing() {
+        var s = PresentMenu.State()
+        s.kind = .display
+        let present = PresentMenu.entries(s, PresentMenu.Actions())
+        let menu = MeetingMenus.share(.init(sharing: true, displays: [(1, "Display 1")]), .init(), present: present)
+        let titles = menu.flatMap(\.flatTitles)
+        XCTAssertEqual(titles.filter { $0 == "Stop sharing" || $0 == "Stop Share" }, ["Stop sharing"])
+        // Without the Present entries (the Meeting menu's Sharing submenu) the display share still has its Stop.
+        XCTAssertNotNil(MeetingMenus.share(.init(sharing: true), .init()).entry(titled: "Stop Share"))
+    }
+
     func testShareItemsAreOffWithAReasonWhenSharingIsNotAllowed() {
         let menu = share(.init(displays: [(1, "Display 1")], cannotShare: "The host has locked sharing"))
         XCTAssertEqual(menu.entry(titled: "Display 1")?.enabled, false)

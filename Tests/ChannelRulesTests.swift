@@ -64,4 +64,9 @@ final class ChannelRulesTests: XCTestCase {
         XCTAssertEqual(ChannelRules.shareFrameSize(screen: .zero), CGSize(width: 1920, height: 1080))
         XCTAssertEqual(ChannelRules.shareFrameRate, 15)
     }
+
+    // Spec: studio-recording R100.1
+    func testTheShareSentToZoomIsAlways1920By1080() {
+        XCTAssertEqual(ChannelRules.shareSendSize, CGSize(width: 1920, height: 1080))
+    }
 }

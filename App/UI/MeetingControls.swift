@@ -657,7 +657,7 @@ struct MeetingToolbarView: View {
         s.recordCaption = coordinator.isRecording
             ? MeetingControlsModel.clock(seconds: { _ = model.now; return coordinator.recordingElapsed() ?? 0 }())
             : "Record"
-        s.notesOn = model.sidePanel == .notes || model.poppedOut.contains(.notes)
+        s.notesOn = SidePanelRules.notesOpen(barWanted: SessionNotes.shared.effectiveEnabled, inPanel: SessionNotes.shared.inPanel)
         s.drawing = coordinator.isDrawing
         s.canDraw = coordinator.canDraw
         s.shotsOpen = model.sidePanel == .shots || model.poppedOut.contains(.shots)
@@ -1070,7 +1070,7 @@ private struct MeetingControlBarView: View {
         s.drawing = coordinator.isDrawing
         s.canDraw = coordinator.canDraw
         s.chatOpen = model.chatOpen
-        s.notesOpen = notes.effectiveEnabled || notes.inPanel
+        s.notesOpen = SidePanelRules.notesOpen(barWanted: notes.effectiveEnabled, inPanel: notes.inPanel)
         s.hasViews = MeetingViewPieces.enabled
         s.endName = coordinator.liveExitState.kind == .host ? LiveExitChoice.endMeetingForAll.title
                                                             : LiveExitChoice.leaveMeeting.title

@@ -81,7 +81,11 @@ enum ChannelRules {
         return "\(why) Nothing is shared with the meeting. Your recording still has your screen."
     }
 
-    /// R19.8: the share's own size, never larger than 1920x1080, same shape, even numbers. A screen that
+    /// R100.1: the share sent to Zoom is always this size, from the first frame. Every picture (a small window,
+    /// the whole screen, the whiteboard) is letterboxed into it by `I420Converter`, never squeezed.
+    static let shareSendSize = CGSize(width: 1920, height: 1080)
+
+    /// R19.8: the share plate's own size (not what is sent: see `shareSendSize`), never larger than 1920x1080, same shape, even numbers. A screen that
     /// is smaller is not enlarged.
     static func shareFrameSize(screen: CGSize, limit: CGSize = CGSize(width: 1920, height: 1080)) -> CGSize {
         guard screen.width >= 2, screen.height >= 2 else { return limit }

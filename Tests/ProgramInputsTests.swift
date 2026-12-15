@@ -151,4 +151,22 @@ final class ProgramInputsTests: XCTestCase {
         _ = d.handle(.tick(now: 1))
         XCTAssertNotNil(d.state.switcher.next, "the tick lines the new share up from that Room")
     }
+
+    // Spec: studio-recording R30.8, R80: someone else's share ending under Share + camera cuts away.
+    func testAnotherPersonsShareEndingUnderShareCameraCuts() {
+        var d = started { $0.meetingLive = true }
+        d.tick(roomSharing(), now: 1)
+        _ = d.handle(.cutRequested(.refine(shareScene), now: 1))
+        var empty = Room(); empty.others = [ana, ben]
+        XCTAssertEqual(d.tick(empty, now: 2)?.reason, ShareEndRules.timelineReason)
+    }
+
+    // Spec: studio-recording R80: my own share ending under a followed share scene goes back to the scene before, not R30.8's cut.
+    func testMyShareEndingUnderAFollowedSceneReturnsToTheSceneBefore() {
+        var d = started { $0.meetingLive = true; $0.startingSceneID = ShotBuiltIns.activeSpeakerID }
+        XCTAssertEqual(d.ownerShare(true)?.shot.design.id, ShotBuiltIns.shareCameraID)
+        let back = d.ownerShare(false)
+        XCTAssertEqual(back?.shot, .activeSpeaker)
+        XCTAssertEqual(back?.reason, "you stopped sharing")
+    }
 }

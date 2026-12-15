@@ -57,12 +57,11 @@ final class OwnerShareFollowTests: XCTestCase {
     func testASceneThatShowsTheScreenStays() {
         var s = started(scene: ShotBuiltIns.shareCameraID)
         XCTAssertNil(s.director.ownerShare(true))
-        XCTAssertEqual(s.director.ownerShare(false)?.reason, ShareEndRules.timelineReason,
-                       "nothing to give back; the share ending under a share scene is R30.8's cut, not R80's return")
+        XCTAssertNil(s.director.ownerShare(false), "nothing to give back")
         let lib = ShotLibrary(saved: [custom("custom-s", [.myCamera, .share])])
         var t = started(library: lib, scene: "custom-s", sharing: true)
         XCTAssertEqual(t.first?.shot, .design(lib.design("custom-s")!))
-        XCTAssertNil(t.director.ownerShare(false), "a scene of the owner's that shows the screen is not a share scene: nothing cuts")
+        XCTAssertNil(t.director.ownerShare(false))
     }
 
     // Spec: studio-recording R80.2
@@ -104,7 +103,7 @@ final class OwnerShareFollowTests: XCTestCase {
         XCTAssertEqual(r.director.state.shot, before)
         var off = started(scenes: false)
         XCTAssertNil(off.director.ownerShare(true), "Scenes off already follows sharing")
-        XCTAssertEqual(off.director.ownerShare(false)?.shot.design.id, ShotBuiltIns.shareCameraID, "it stays on Share + camera")
+        XCTAssertNil(off.director.ownerShare(false))
     }
 
     // Spec: studio-recording R80.2

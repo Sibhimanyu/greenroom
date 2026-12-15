@@ -130,7 +130,8 @@ struct ProgramDirector {
             note(followOwnerShare())
         }
         if new.screenInMyVideo, !old.screenInMyVideo { note(screenInMyVideoCameOn()) }
-        if old.room.share != nil, new.room.share == nil { note(cutAfterShareEnded(otherPeople: new.room.others.count, now: now)) }
+        // someone else's share only; mine is R80's return
+        if old.room.hasRemoteShare, new.room.share == nil { note(cutAfterShareEnded(otherPeople: new.room.others.count, now: now)) }
         retile()
         return decision
     }

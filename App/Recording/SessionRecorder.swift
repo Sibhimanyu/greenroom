@@ -182,6 +182,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     private var flowLastLoud: Double?
     private var flowLevelAt = 0.0
     private var flowLevelDB: Double?
+    private var macSoundLevel: (dB: Double, at: Double)?
     /// The take's own sample bookkeeping (gaps in the microphone), reset at each take start.
     private var takeOn = false
     /// Nil until the take's first sample: the mic's opening time is not a dropout.
@@ -980,8 +981,28 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         }
         lock.lock(); let wanted = recordingActive || bufferActive; lock.unlock()
         guard wanted else { return }
+        if lane == .system { noteMacSoundLevel(samples) }
         queue.async { [weak self] in
             self?.mixer?.add(samples, at: time, from: lane)
+        }
+    }
+
+    /// The Mac's sound as the Stage console's meter reads it (S10.4): the loudest sample of the latest block, in dBFS, and
+    /// when it arrived. Never touches the mix.
+    private func noteMacSoundLevel(_ samples: [Float]) {
+        var peak: Float = 0
+        for v in samples { peak = max(peak, abs(v)) }
+        let dB = SoundCheckRules.decibels(peak: peak)
+        let now = Self.hostSeconds()
+        flowLock.withLock { macSoundLevel = (dB, now) }
+    }
+
+    /// The Mac's sound level in dBFS right now; nil when no block came in the last half second (nothing is playing).
+    func macSoundLevelDB() -> Double? {
+        let now = Self.hostSeconds()
+        return flowLock.withLock {
+            guard let last = macSoundLevel, now - last.at < 0.5 else { return nil }
+            return last.dB
         }
     }
 

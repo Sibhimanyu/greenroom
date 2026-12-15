@@ -172,4 +172,27 @@ enum RecordLayoutRules {
     static func customDesign(_ arrangement: RecordArrangement, _ combo: RecordCombo) -> ShotDesign {
         RecordArrangementRules.design(combo: combo, arrangement: arrangement)
     }
+
+    // MARK: The cards (Home's Layout section and the Stage console's presets row show the same ones)
+
+    struct Card: Identifiable {
+        var id: String
+        var title: String
+        var design: ShotDesign
+        var selected: Bool
+        /// Nil for the Custom card: it is the state itself, picking it changes nothing.
+        var preset: Preset?
+    }
+
+    /// One card per recommended layout, the current one marked; a Custom card is added (selected) when none matches.
+    static func cards(_ arrangement: RecordArrangement, _ combo: RecordCombo) -> [Card] {
+        let now = current(arrangement, combo)
+        var out = presets(combo).map {
+            Card(id: $0.id, title: $0.title, design: design($0, combo), selected: $0.id == now?.id, preset: $0)
+        }
+        if now == nil {
+            out.append(Card(id: "custom", title: customTitle, design: customDesign(arrangement, combo), selected: true, preset: nil))
+        }
+        return out
+    }
 }

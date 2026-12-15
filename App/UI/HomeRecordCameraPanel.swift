@@ -20,9 +20,7 @@ struct HomeRecordCameraPanel: View {
     @State private var looking: String?
     @State private var capNote: String?
 
-    private var everySource: [CameraSource] { allCameras.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) } }
-    private var livePhones: Set<String> { coordinator.wifiCamera.liveUID.map { [$0] } ?? [] }
-    private var sources: [CameraSource] { CameraInUseRules.listable(everySource, livePhoneIDs: livePhones) }
+    private var sources: [CameraSource] { coordinator.recordCameraSources(from: allCameras) }
     private var state: CameraModeRules.State { coordinator.cameraModeState }
 
     private var lookModel: HomeCameraLook {
@@ -111,11 +109,9 @@ struct HomeRecordCameraPanel: View {
 
     private func tap(_ uid: String) {
         capNote = nil
-        switch RecordCameraRules.tap(uid, state: state, off: coordinator.cameraIsOff) {
-        case .cameraOff:
-            looking = nil
-            coordinator.setLiveCameraState(.off)
-        case .change(let change): coordinator.applyCameraChange(change)
+        switch coordinator.tapRecordCamera(uid) {
+        case .cameraOff: looking = nil
+        case .change: break
         case .full(let note): withAnimation { capNote = note }
         }
     }

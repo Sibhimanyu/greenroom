@@ -74,8 +74,11 @@ final class SourceScanTests: XCTestCase {
 
     func testSharingTypeIsAssignedInOneFile() throws {
         let rule = try NSRegularExpression(pattern: #"\.sharingType\s*=(?!=)"#)
-        // R54: nothing assigns it any more (the camera bubble was the one window that did).
-        try check(under: "App", rule: rule, allowed: [], what: "sharingType assigned") { $0.codeLines }
+        // R54: nothing assigns it any more (the camera bubble was the one window that did). The Stage console is the
+        // second (stage-mode S10.7, owner 2026-12-15): it carries the presenter's questions and controls, never content.
+        let allowed = [Allowance("App/UI/StageConsole/StageConsoleWindow.swift", "created.sharingType = .none",
+                                 "The Stage console is never in any recording, Greenroom's own or another app's.")]
+        try check(under: "App", rule: rule, allowed: allowed, what: "sharingType assigned") { $0.codeLines }
     }
 
     // MARK: Rule 4: exact rect equality in App/Layout

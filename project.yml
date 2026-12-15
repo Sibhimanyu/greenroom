@@ -461,6 +461,7 @@ targets:
       - path: App/StartChoreography.swift
       - path: App/MeetingStartRules.swift
       - path: App/Presentation/PresentationRules.swift
+      - path: App/UI/StageConsole/StageConsoleRules.swift
       - path: App/Questions/QuestionsRules.swift
       - path: App/Zoom/MeetingEndWords.swift
       - path: App/RecordStartFlow.swift

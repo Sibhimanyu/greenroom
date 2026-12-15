@@ -14,7 +14,7 @@ enum StageSessionRules {
     // MARK: Home (S14.1)
 
     static let startTitle = "Start Session"
-    static let startHelp = "Brings up the picture and opens the Stage console. Nothing is recorded until you press Record there."
+    static let startHelp = "Brings up the picture and opens the Stage console, full screen. Nothing is recorded until you press Record there."
 
     // MARK: Home's live row, and what is left of Home while the console is closed (S14.5)
 
@@ -68,11 +68,16 @@ enum StageSessionRules {
 
     // MARK: The main window (S14.3, S14.5)
 
-    /// Whether the session counts as "live" for the main window stepping aside: a take rolls, or a Stage session is up
-    /// with its console open. A Stage session whose console was closed with no take brings Home back (with its live row).
-    static func mainWindowLive(recording: Bool, isStage: Bool, consoleClosed: Bool) -> Bool {
-        recording || (isStage && !consoleClosed)
+    /// The main window never steps aside for a Stage session: once the session has settled (the picture is up and the
+    /// start has ended) it becomes the console page and fills the screen. A start that is still building, or one that
+    /// failed, leaves Home where it was.
+    static func opensConsolePage(isStage: Bool, sessionUp: Bool, startInFlight: Bool) -> Bool {
+        isStage && sessionUp && !startInFlight
     }
+
+    /// The window opens in the console page when it is brought forward for a take that rolls with Home up in front
+    /// (Open console on Home's live row, the pill's Console button): always, while the session is up.
+    static func consoleReachable(isStage: Bool, sessionUp: Bool) -> Bool { isStage && sessionUp }
 
     /// S2.4 (owner, 2026-12-15): how long the presenter, the room and the questions stay up after switching away from
     /// Stage, so a look at another tab does not throw the presenter out.

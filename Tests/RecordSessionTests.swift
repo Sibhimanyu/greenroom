@@ -12,6 +12,8 @@ private final class FakeRecordHost: RecordSessionHost {
     var calls: [String] = []
     var lines: [String] = []
     var countdownSeconds = 3
+    var settledCount = 0
+    func startSettled() { settledCount += 1 }
     var probe: Date?
     var countdownFinishes = true
     var gate = RecordSoundGate.proceed
@@ -267,6 +269,11 @@ final class RecordSessionTests: XCTestCase {
                                  "mark:picture:done", "finishReadiness:false"])
         XCTAssertEqual(h.stageCalls, ["sessionIsUp"])
         XCTAssertTrue(h.phase.recordOnlyActive)
+        XCTAssertFalse(h.phase.isRunning)
+        // Start Session never counts down (S14.2): no microphone ask, no probe, no countdown, no tape.
+        XCTAssertFalse(h.calls.contains { $0.hasPrefix("countdown") || $0 == "go" || $0 == "roll" })
+        // The console waits for the settled start, which is announced once the start task has ended.
+        XCTAssertEqual(h.settledCount, 1)
         XCTAssertFalse(h.phase.isRunning)
         XCTAssertFalse(h.phase.isRecording)
     }

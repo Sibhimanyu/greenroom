@@ -72,6 +72,16 @@ final class SessionNotes: ObservableObject {
         update()
     }
 
+    /// The Stage console page shows the notes box (always visible there), so the floating bar stays away and the
+    /// session's notes file is open for as long as the page is.
+    @Published private(set) var inConsole = false
+
+    func setInConsole(_ on: Bool) {
+        guard on != inConsole else { return }
+        inConsole = on
+        update()
+    }
+
     /// A session is under way: a Zoom class, a live stage, a recording, or a
     /// Record-mode session (live from "Ready to record", before Record).
     static func sessionIsLive(_ c: CoordinatorController) -> Bool {
@@ -145,7 +155,7 @@ final class SessionNotes: ObservableObject {
         } else {
             wasLive = true
         }
-        guard effectiveEnabled || inPanel, let live else { close(); return }
+        guard effectiveEnabled || inPanel || inConsole, let live else { close(); return }
         if live != folder {
             // A new session. Pick up anything already written, so turning
             // the switch off and on mid-class does not lose the count.
@@ -155,7 +165,7 @@ final class SessionNotes: ObservableObject {
             clearDraft()
         }
         startTicker()
-        if SidePanelRules.notesBarShows(wanted: effectiveEnabled, inPanel: inPanel) { show() } else { panel?.orderOut(nil) }
+        if !inConsole, SidePanelRules.notesBarShows(wanted: effectiveEnabled, inPanel: inPanel) { show() } else { panel?.orderOut(nil) }
     }
 
     // MARK: Timing
@@ -186,6 +196,18 @@ final class SessionNotes: ObservableObject {
             clearStamp()
         }
     }
+
+    /// "Mark this moment" (the Stage console): a note with no words but the time, so the moment can be found again in
+    /// the report. The draft being typed is left alone.
+    func markMoment() {
+        guard let folder else { return }
+        let at = position
+        var note = ScreenroomNote(atMs: at.ms, text: Self.markedText, markedAt: Date())
+        note.timedFrom = at.timedFrom
+        if ScreenroomNotesFile.append(note, in: folder) { notes.append(note) }
+    }
+
+    static let markedText = "Marked moment"
 
     /// Commits the note being typed. Bound to Return.
     func commit() {

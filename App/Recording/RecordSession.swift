@@ -86,6 +86,8 @@ protocol RecordSessionHost: AnyObject {
     func sessionIsUp()
     /// The session is over (End session): Stage closes its audience questions here.
     func sessionEnded()
+    /// The start task has finished and the phase says so: a surface that waited for it (Stage's console) may open.
+    func startSettled()
 }
 
 extension RecordSessionHost {
@@ -93,6 +95,7 @@ extension RecordSessionHost {
     var startsWithTake: Bool { true }
     func sessionIsUp() {}
     func sessionEnded() {}
+    func startSettled() {}
 }
 
 @MainActor
@@ -119,6 +122,7 @@ final class RecordSession {
             guard let self else { return }
             await runFlow()
             self.host?.apply(.recordStartTaskFinished(startID: startID))
+            self.host?.startSettled()
         }
     }
 

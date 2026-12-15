@@ -2,13 +2,20 @@
 //  StageConsoleView.swift
 //  Greenroom
 //
-//  The Stage console (docs/specs/stage-mode.md S10): the one large window that runs a Stage take. It is drawn from
-//  plain values (`StageConsoleModel`) and hands every press to `StageConsoleActions`, so the live window
-//  (`StageConsoleLive`) and the off-screen render (scripts/render/stage-console.sh) draw the same view. It owns no
-//  decisions: which surface shows and what a tile says are in `StageConsoleRules`; the picture is the real program
-//  (`ProgramPreviewView`), the layout cards are Home's (`RecordLayoutRules.cards`), questions are the panel's rows
-//  (`QuestionRow`), the meters are the meeting's (`LevelMeterView`), and the stop question is the bar's
-//  (`EndConfirmStrip`). Content sits on the window's own backdrop; nothing here is glass.
+//  The Stage console (docs/specs/stage-mode.md S10) as a PAGE of the main window, in Greenroom's own look. It is three
+//  pieces drawn from plain values (`StageConsoleModel`) and handing every press to `StageConsoleActions`, so the live page
+//  (`StageConsoleLive`) and the off-screen render (scripts/render/stage-console.sh) draw the same views:
+//
+//   - `StageConsoleSidebar`   the window's system sidebar column: Presenter, Cameras, Sound, On the screen
+//   - `StageConsoleContent`   the page: the program at the recording's exact 16:9 with the layout cards under it, and a
+//                             right column with the Questions and the Notes
+//   - `StageConsoleBar`       the window toolbar's controls: REC and time, Pause, Stop recording, Notes, End session (or
+//                             Record while nothing records), with the two-step question in their place while one is asked
+//
+//  It owns no decisions: which surface shows, the sizes and what a row says are in `StageConsoleRules`; the picture is the
+//  real program (`ProgramPreviewView`), the layout cards are Home's (`RecordLayoutRules.cards`), questions are the
+//  panel's rows (`QuestionRow`), the meters are the meeting's (`LevelMeterView`). Content sits on the window's own
+//  backdrop in plain cards; nothing here is glass (the toolbar and sidebar are the system's).
 //
 import AppKit
 import SwiftUI
@@ -17,7 +24,8 @@ import SwiftUI
 
 struct StageConsoleActions {
     var togglePause: () -> Void = {}
-    var toggleNotes: () -> Void = {}
+    /// The Notes button: puts the cursor in the notes box.
+    var focusNotes: () -> Void = {}
     /// The End session button and, once armed, its Confirm (the coordinator's two-step).
     var end: () -> Void = {}
     /// The Record button (S14.4): the countdown, then a take, inside the session.
@@ -27,7 +35,9 @@ struct StageConsoleActions {
     var keepRecording: () -> Void = {}
     var pickLayout: (RecordLayoutRules.Preset) -> Void = { _ in }
     var toggleCamera: (String) -> Void = { _ in }
+    var addCamera: () -> Void = {}
     var usePresentation: () -> Void = {}
+    var stopPresenting: () -> Void = {}
     var goToSlide: (Int) -> Void = { _ in }
     var setJoinCard: (Bool) -> Void = { _ in }
     var clearQuestion: () -> Void = {}
@@ -37,6 +47,10 @@ struct StageConsoleActions {
     var declineKnock: (String) -> Void = { _ in }
     var copyQuestionsLink: () -> Void = {}
     var pickMic: (String) -> Void = { _ in }
+    var setMacSound: (Bool) -> Void = { _ in }
+    /// Saves the note being typed, at the moment its first key was pressed.
+    var commitNote: () -> Void = {}
+    var markMoment: () -> Void = {}
 }
 
 struct StageConsoleModel {
@@ -49,7 +63,8 @@ struct StageConsoleModel {
         var timeout: TimeInterval
     }
 
-    // The top bar
+    // The toolbar
+    var sessionName = ""
     /// A take rolls (S14.4); false is the session up with nothing recording.
     var recording = true
     /// The countdown before a take is running, or the file of the last take is closing.
@@ -61,9 +76,7 @@ struct StageConsoleModel {
     var elapsed: (Date) -> TimeInterval? = { _ in nil }
     var takeBusy = false
     var endAsk: EndAsk?
-    var notesOn = false
     var pauseHelp = "Pause recording"
-    var notesHelp = "Open the notes bar"
     var endHelp = StageSessionRules.endSessionHelp
     /// The session has started: the audience can ask (S14.7); before that the Questions card waits.
     var sessionStarted = true
@@ -77,7 +90,6 @@ struct StageConsoleModel {
     var cameraShape: RecordingCameraShape = .rounded
 
     // On the screen
-    var screenPicture: NSImage?
     var showJoinCard = false
     var shownQuestion: AudienceQuestion?
 
@@ -85,6 +97,11 @@ struct StageConsoleModel {
     var questions: [AudienceQuestion] = []
     var questionsProblem: String?
     var hasQuestionsLink = false
+
+    // Notes
+    /// Where a note typed now lands ("12:48").
+    var noteStamp = "0:00"
+    var notesSaved = 0
 
     // Sources
     var presentation = StageConsoleRules.presentationTile(.waiting, isSource: true)
@@ -102,376 +119,284 @@ struct StageConsoleModel {
     var actions = StageConsoleActions()
 }
 
-// MARK: - The console
+// MARK: - Shared chrome
 
-struct StageConsoleView: View {
+/// One plain card on the window's backdrop: system control background, 14pt panel radius, a hairline (DESIGN.md).
+private struct ConsoleCard<Content: View>: View {
+    var radius: CGFloat = 14
+    var padding: CGFloat = 12
+    @ViewBuilder var content: Content
+    var body: some View {
+        content
+            .padding(padding)
+            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+    }
+}
+
+/// The mono eyebrow over a section ("PRESENTER"), with an optional trailing control.
+private struct ConsoleEyebrow<Trailing: View>: View {
+    let title: String
+    @ViewBuilder var trailing: Trailing
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(title.uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(0.8)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 6)
+            trailing
+        }
+    }
+}
+
+/// Green words that act (DESIGN.md: green text is `Brand.link`, never the lime).
+private struct ConsoleLinkButton: View {
+    let title: String
+    var help: String?
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Brand.link)
+        }
+        .buttonStyle(.plain)
+        .help(help ?? title)
+    }
+}
+
+/// A source's glyph in its small rounded square.
+private struct ConsoleGlyph: View {
+    let symbol: String
+    var body: some View {
+        Image(systemName: symbol).font(.system(size: 13)).foregroundStyle(.secondary)
+            .frame(width: 30, height: 30)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.06)))
+    }
+}
+
+private struct ConsoleSwitch: View {
+    let title: String
+    let isOn: Bool
+    let set: (Bool) -> Void
+    var body: some View {
+        Toggle(title, isOn: Binding(get: { isOn }, set: set))
+            .labelsHidden().toggleStyle(.switch).controlSize(.small).tint(Brand.green)
+    }
+}
+
+// MARK: - The toolbar's controls
+
+struct StageConsoleBar: View {
     let model: StageConsoleModel
-    let program: ProgramPreviewFeed
-
-    @State private var order: QuestionOrder = .top
-
-    private static let gap: CGFloat = 16
-    /// The three window buttons sit at the left of the top bar (the window has full-size content).
-    private static let lights: CGFloat = 78
 
     var body: some View {
-        GeometryReader { geo in
-            let density = StageConsoleRules.density(width: geo.size.width)
-            let side = StageConsoleRules.sideColumnWidth(for: geo.size.width)
-            VStack(spacing: Self.gap) {
-                topBar
-                HStack(alignment: .top, spacing: Self.gap) {
-                    programColumn(density)
-                    VStack(spacing: Self.gap) {
-                        onTheScreenCard(density)
-                        questionsCard
-                    }
-                    .frame(width: side)
-                }
-                .frame(maxHeight: .infinity)
-                HStack(alignment: .top, spacing: Self.gap) {
-                    sourcesCard(density)
-                    soundCard.frame(width: side)
-                }
-                .frame(height: StageConsoleRules.stripHeight(for: geo.size.height))
-            }
-            .padding(.horizontal, Self.gap)
-            .padding(.bottom, Self.gap)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(StageConsoleRules.consoleTitle)
-    }
-
-    // MARK: Top bar
-
-    private var topBar: some View {
         let bar = StageSessionRules.topBar(recording: model.recording, countingDown: model.countingDown,
                                            takeBusy: model.takeBusy, saving: model.saving)
-        return HStack(spacing: 10) {
+        HStack(spacing: 8) {
             if let ask = model.endAsk {
-                EndConfirmStrip(title: ask.title, keep: ask.keep, confirm: ask.confirm, detail: ask.detail,
-                                startedAt: ask.startedAt, timeout: ask.timeout,
-                                onKeep: model.actions.keepRecording,
-                                onConfirm: ask.kind == .stopRecording ? model.actions.stopRecording : model.actions.end)
+                Text(ask.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                    .help(ask.detail)
+                Button(ask.keep) { model.actions.keepRecording() }
+                Button(ask.confirm) { ask.kind == .stopRecording ? model.actions.stopRecording() : model.actions.end() }
+                    .buttonStyle(.borderedProminent).tint(.red)
             } else {
                 if bar.showsTake {
-                    recPill
-                    BarIconButton(symbol: model.paused ? "play.fill" : "pause.fill", width: 28, help: model.pauseHelp,
-                                  spoken: model.paused ? "Resume recording" : "Pause recording") { model.actions.togglePause() }
-                    BarLabelledButton(symbol: "stop.circle", title: StageSessionRules.stopRecordingTitle, width: 128, filled: true,
-                                      help: StageSessionRules.stopRecordingHelp, spoken: "Stop recording") { model.actions.stopRecording() }
-                        .disabled(model.takeBusy)
-                } else {
-                    notRecordingPill
-                    BarRedButton(title: StageSessionRules.recordTitle, width: 70, help: model.recordHelp,
-                                 spoken: "Record") { model.actions.record() }
-                        .disabled(bar.recordDisabled)
-                        .opacity(bar.recordDisabled ? 0.5 : 1)
-                }
-                BarLabelledButton(symbol: "note.text", title: "Notes", width: 74, on: model.notesOn, help: model.notesHelp,
-                                  spoken: model.notesOn ? "Close the notes bar" : "Open the notes bar") { model.actions.toggleNotes() }
-                presenterChip
-                if let knock = model.knock { knockRow(knock) }
-                Spacer(minLength: 8)
-                if let code = model.code {
-                    HStack(spacing: 6) {
-                        Text("Code").font(.system(size: 11)).foregroundStyle(.secondary)
-                        Text(code).font(.system(size: 14, weight: .bold, design: .monospaced)).tracking(1.5)
+                    recClock
+                    Button { model.actions.togglePause() } label: {
+                        Label(model.paused ? "Resume" : "Pause", systemImage: model.paused ? "play.fill" : "pause.fill")
                     }
-                    .help("The code presenters and the audience type at \(QuestionsRules.shortAddress)")
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Code \(code)")
-                }
-                BarRedButton(title: StageSessionRules.endSessionTitle, width: 92, help: model.endHelp,
-                             spoken: "End the session") { model.actions.end() }
+                    .help(model.pauseHelp)
+                    Button { model.actions.stopRecording() } label: {
+                        Label(StageSessionRules.stopRecordingTitle, systemImage: "stop.fill")
+                    }
                     .disabled(model.takeBusy)
+                    .help(StageSessionRules.stopRecordingHelp)
+                } else {
+                    Button { model.actions.record() } label: {
+                        Label(StageSessionRules.recordTitle, systemImage: "circle.fill")
+                    }
+                    .buttonStyle(.borderedProminent).tint(.red)
+                    .disabled(bar.recordDisabled)
+                    .help(model.recordHelp)
+                }
+                Button("Notes") { model.actions.focusNotes() }
+                    .help("Puts the cursor in the notes box.")
+                Button(StageSessionRules.endSessionTitle) { model.actions.end() }
+                    .foregroundStyle(.red)
+                    .disabled(model.takeBusy)
+                    .help(model.endHelp)
             }
         }
-        .padding(.leading, Self.lights)
-        .frame(height: 52)
+        .buttonStyle(.bordered)
+        .controlSize(.regular)
         .animation(.easeOut(duration: 0.15), value: model.endAsk != nil)
     }
 
-    /// S14.4: the time's place while nothing records.
-    private var notRecordingPill: some View {
-        HStack(spacing: 6) {
-            BarRecDot(live: false)
-            Text(StageSessionRules.notRecording).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-        }
-        .frame(width: 122, alignment: .leading)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(StageSessionRules.notRecording)
-    }
-
-    private var recPill: some View {
+    /// The red dot and the time into the take; "Paused" reads in words and goes grey.
+    private var recClock: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let clock = MeetingBarModel.clock(model.elapsed(context.date) ?? 0)
             HStack(spacing: 6) {
-                BarRecDot(live: !model.paused)
-                Text(StageConsoleRules.recordingWord(paused: model.paused)).font(.system(size: 12, weight: .semibold))
-                Text(clock).font(.system(size: 13, weight: .medium, design: .monospaced))
+                Circle().fill(model.paused ? Color.secondary : Color.red).frame(width: 9, height: 9)
+                Text(clock).font(.system(size: 14, weight: .semibold, design: .monospaced))
                     .foregroundStyle(model.paused ? Color.secondary : Color.primary)
             }
-            .frame(width: 122, alignment: .leading)
+            .padding(.trailing, 4)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(model.paused ? "Recording paused at \(clock)" : "Recording \(clock)")
         }
     }
+}
 
-    /// One knock at a time, oldest first: who, then Decline and Allow (the prominent one).
+// MARK: - The sidebar
+
+struct StageConsoleSidebar: View {
+    let model: StageConsoleModel
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                presenterSection
+                camerasSection
+                soundSection
+                onTheScreenSection
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 52)    // clear of the traffic lights
+            .padding(.bottom, 16)
+        }
+        .scrollContentBackground(.hidden)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(StageConsoleRules.consoleTitle)
+    }
+
+    // MARK: Presenter
+
+    private var presenterSection: some View {
+        let p = StageConsoleRules.presenter(model.phase)
+        let tile = model.presentation
+        return VStack(alignment: .leading, spacing: 8) {
+            ConsoleEyebrow(title: StageConsoleRules.presenterTitle) {
+                if let code = model.code {
+                    Text("Code \(code)").font(.system(size: 11, weight: .bold, design: .monospaced)).tracking(1)
+                        .foregroundStyle(Brand.link)
+                        .help("The code presenters and the audience type at \(QuestionsRules.shortAddress)")
+                }
+            }
+            ConsoleCard(radius: 10, padding: 10) {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 10) {
+                        ConsoleGlyph(symbol: "display")
+                        VStack(alignment: .leading, spacing: 1) {
+                            HStack(spacing: 6) {
+                                Circle().fill(p.tone == .live ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.secondary))
+                                    .frame(width: 7, height: 7)
+                                Text(p.text).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                            }
+                            Text(tile.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                        Spacer(minLength: 4)
+                        if case .slides = model.phase {
+                            Button("Stop") { model.actions.stopPresenting() }
+                                .controlSize(.small).help(StageConsoleRules.stopPresenterHelp)
+                        }
+                    }
+                    if tile.stepping { slideStepper(tile) }
+                    if !tile.isSource {
+                        Button("Put the slides in the recording") { model.actions.usePresentation() }
+                            .controlSize(.small)
+                    }
+                    if let knock = model.knock { knockRow(knock) }
+                }
+            }
+        }
+    }
+
+    private func slideStepper(_ tile: StageConsoleRules.PresentationTile) -> some View {
+        HStack(spacing: 6) {
+            Button { if let to = StageConsoleRules.slideTarget(model.phase, delta: -1) { model.actions.goToSlide(to) } } label: {
+                Label("Previous", systemImage: "chevron.left").labelStyle(.iconOnly).frame(maxWidth: .infinity)
+            }
+            .disabled(!tile.canPrevious).help("Previous slide").accessibilityLabel("Previous slide")
+            Button { if let to = StageConsoleRules.slideTarget(model.phase, delta: 1) { model.actions.goToSlide(to) } } label: {
+                Label("Next", systemImage: "chevron.right").labelStyle(.iconOnly).frame(maxWidth: .infinity)
+            }
+            .disabled(!tile.canNext).help("Next slide").accessibilityLabel("Next slide")
+        }
+        .controlSize(.small)
+    }
+
+    /// One knock at a time, oldest first: who, then Allow (the prominent one) and Decline.
     private func knockRow(_ knock: Knock) -> some View {
         HStack(spacing: 8) {
             Text(StageKnockRules.wantsToPresent(knock.label))
-                .font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.tail)
+                .font(.system(size: 12, weight: .medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Button(StageKnockRules.allow) { model.actions.allowKnock(knock.id) }
+                .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
             Button(StageKnockRules.decline) { model.actions.declineKnock(knock.id) }
-            Button(StageKnockRules.allow) { model.actions.allowKnock(knock.id) }.buttonStyle(.borderedProminent)
         }
         .controlSize(.small)
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.net.opacity(0.12)))
         .accessibilityElement(children: .contain)
     }
 
-    private var presenterChip: some View {
-        let p = StageConsoleRules.presenter(model.phase)
-        return HStack(spacing: 6) {
-            Circle().fill(p.tone == .live ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.secondary)).frame(width: 7, height: 7)
-            Text(p.text).font(.system(size: 12, weight: .medium)).lineLimit(1)
-        }
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(Capsule().fill(Color.primary.opacity(0.07)))
-        .help(PresentationRules.statusText(model.phase))
-        .accessibilityElement(children: .combine)
-    }
+    // MARK: Cameras
 
-    // MARK: Program and layouts
-
-    private func programColumn(_ density: StageConsoleRules.Density) -> some View {
-        VStack(spacing: 12) {
-            ProgramPreviewView(feed: program)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
-                .accessibilityLabel("The recording picture")
-            layoutsRow(density)
-        }
-    }
-
-    private func layoutsRow(_ density: StageConsoleRules.Density) -> some View {
-        let width: CGFloat = density == .roomy ? 112 : 88
-        return Group {
-            if model.layoutCards.isEmpty {
-                Text("Layouts appear once a camera or the slides are in the recording.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(model.layoutCards) { card in
-                            Button { if let preset = card.preset { model.actions.pickLayout(preset) } } label: {
-                                VStack(spacing: 4) {
-                                    SceneSchematic(design: card.design)
-                                        .environment(\.recordingCameraShape, model.cameraShape)
-                                    Text(card.title)
-                                        .font(.system(size: 11, weight: card.selected ? .semibold : .regular))
-                                        .foregroundStyle(card.selected ? .primary : .secondary)
-                                        .lineLimit(1).minimumScaleFactor(0.8)
-                                }
-                                .padding(6)
-                                .frame(width: width)
-                            }
-                            .greenroomTile(role: .choice(selected: card.selected), radius: 10)
-                            .help(card.title)
-                            .accessibilityLabel(card.title)
-                            .accessibilityAddTraits(card.selected ? .isSelected : [])
-                        }
+    private var camerasSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ConsoleEyebrow(title: StageConsoleRules.camerasTitle) {
+                ConsoleLinkButton(title: StageConsoleRules.addCameraTitle,
+                                  help: "Pair a phone as another camera.") { model.actions.addCamera() }
+            }
+            ConsoleCard(radius: 10, padding: 10) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if model.cameras.isEmpty {
+                        Text("No camera found.").font(.system(size: 12)).foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 1)
-                }
-            }
-        }
-    }
-
-    // MARK: On the screen
-
-    private func onTheScreenCard(_ density: StageConsoleRules.Density) -> some View {
-        card(StageConsoleRules.onTheScreenTitle) {
-            HStack(alignment: .top, spacing: 10) {
-                screenThumbnail.frame(width: density == .roomy ? 150 : 120)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(model.presentation.detail).font(.system(size: 12, weight: .medium))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if model.shownQuestion != nil {
-                        Text("Question showing").font(.system(size: 11)).foregroundStyle(.secondary)
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            HomeTileToggleRow(title: StageConsoleRules.joinCardTitle,
-                              isOn: Binding(get: { model.showJoinCard }, set: { model.actions.setJoinCard($0) }),
-                              help: StageConsoleRules.joinCardHelp)
-            if let q = model.shownQuestion {
-                HStack(alignment: .top, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(q.text).font(.system(size: 12)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                        if !q.name.isEmpty { Text(q.name).font(.system(size: 11)).foregroundStyle(.secondary) }
-                    }
-                    Spacer(minLength: 4)
-                    Button("Clear") { model.actions.clearQuestion() }.controlSize(.small).help(StageConsoleRules.clearHelp)
-                }
-                .padding(8)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.green.opacity(0.18)))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(Brand.green, lineWidth: 1))
-            } else {
-                Text(StageConsoleRules.nothingShownText).font(.system(size: 11)).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private var screenThumbnail: some View {
-        ZStack {
-            Color.black.opacity(0.85)
-            if let image = model.screenPicture {
-                Image(nsImage: image).resizable().scaledToFit()
-            } else {
-                Image(systemName: "play.rectangle").font(.system(size: 18)).foregroundStyle(.secondary)
-            }
-        }
-        .aspectRatio(16.0 / 9.0, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
-        .accessibilityLabel("What the presenter\u{2019}s screen shows now")
-    }
-
-    // MARK: Questions
-
-    private var questionsCard: some View {
-        let rows = QuestionsRules.ordered(model.questions, by: order)
-        return card("Questions", trailing: {
-            // DESIGN.md: anything sent to a hosted service reads amber.
-            Image(systemName: "arrow.up.right.circle.fill").foregroundStyle(Brand.net).imageScale(.small)
-                .help("Questions and the session code go through a hosted service, so phones on any network can reach them.")
-                .accessibilityLabel("Goes through a hosted service")
-        }) {
-            HStack(spacing: 8) {
-                if QuestionsRules.showsList(sessionStarted: model.sessionStarted) {
-                    GreenroomSegmented("Order", selection: $order, options: QuestionOrder.allCases) { Text($0.rawValue) }
-                }
-                Spacer(minLength: 0)
-                if model.hasQuestionsLink {
-                    CopyButton("Copy link", iconOnly: true) { model.actions.copyQuestionsLink() }
-                }
-                if QuestionsRules.showsStartFresh(sessionStarted: model.sessionStarted) {
-                    Button(QuestionsRules.startFreshTitle) { model.actions.startFresh() }.controlSize(.small)
-                        .help(QuestionsRules.startFreshHelp)
-                }
-            }
-            if let problem = model.questionsProblem {
-                Text(problem).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
-            }
-            if !QuestionsRules.showsList(sessionStarted: model.sessionStarted) {
-                // S14.7: the code is on screen; the list exists once the session starts.
-                Text(QuestionsRules.waitingText).font(.system(size: 12)).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-            } else if rows.isEmpty {
-                Text(QuestionsRules.emptyListText).font(.system(size: 12)).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-            } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 6) {
-                        ForEach(rows) { q in QuestionRow(question: q) { model.actions.perform($0, q.id) } }
-                    }
-                }
-            }
-        }
-        .frame(maxHeight: .infinity)
-    }
-
-    // MARK: Sources
-
-    private func sourcesCard(_ density: StageConsoleRules.Density) -> some View {
-        let width: CGFloat = density == .roomy ? 168 : 148
-        let tile = model.presentation
-        return card("Sources") {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 10) {
-                    presentationTile(tile, width: width)
                     ForEach(model.cameras) { camera in
-                        sourceTile(symbol: camera.symbol, title: camera.name, detail: camera.on ? "On" : "Off",
-                                   on: camera.on, width: width) { model.actions.toggleCamera(camera.id) }
-                            .help(camera.on ? "Take \(camera.name) out of the recording" : "Put \(camera.name) in the recording")
+                        HStack(spacing: 10) {
+                            ConsoleGlyph(symbol: camera.symbol)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(camera.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                Text(StageConsoleRules.cameraDetail(on: camera.on)).font(.system(size: 11)).foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 4)
+                            ConsoleSwitch(title: camera.name, isOn: camera.on) { _ in model.actions.toggleCamera(camera.id) }
+                        }
+                        .help(camera.on ? "Take \(camera.name) out of the recording" : "Put \(camera.name) in the recording")
                     }
                     if let note = model.cameraNote {
-                        Text(note).font(.system(size: 11)).foregroundStyle(Brand.netText).frame(width: 150, alignment: .leading)
+                        Text(note).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .padding(1)
             }
         }
-    }
-
-    private func presentationTile(_ tile: StageConsoleRules.PresentationTile, width: CGFloat) -> some View {
-        VStack(spacing: 4) {
-            Button { model.actions.usePresentation() } label: {
-                tileFace(symbol: "play.rectangle.on.rectangle", title: "Presentation", detail: tile.detail, width: width)
-            }
-            .greenroomTile(role: .choice(selected: tile.isSource), radius: 10)
-            .help(tile.isSource ? "The slides are in the recording" : "Put the slides in the recording")
-            .accessibilityAddTraits(tile.isSource ? .isSelected : [])
-            if tile.stepping {
-                HStack(spacing: 6) {
-                    Button { if let to = StageConsoleRules.slideTarget(model.phase, delta: -1) { model.actions.goToSlide(to) } } label: {
-                        Label("Previous", systemImage: "chevron.left").labelStyle(.iconOnly).frame(maxWidth: .infinity)
-                    }
-                    .disabled(!tile.canPrevious).help("Previous slide").accessibilityLabel("Previous slide")
-                    Button { if let to = StageConsoleRules.slideTarget(model.phase, delta: 1) { model.actions.goToSlide(to) } } label: {
-                        Label("Next", systemImage: "chevron.right").labelStyle(.iconOnly).frame(maxWidth: .infinity)
-                    }
-                    .disabled(!tile.canNext).help("Next slide").accessibilityLabel("Next slide")
-                }
-                .controlSize(.small)
-                .frame(width: width)
-            }
-        }
-    }
-
-    private func sourceTile(symbol: String, title: String, detail: String, on: Bool, width: CGFloat,
-                            action: @escaping () -> Void) -> some View {
-        Button(action: action) { tileFace(symbol: symbol, title: title, detail: detail, width: width) }
-            .greenroomTile(role: .choice(selected: on), radius: 10)
-            .accessibilityAddTraits(on ? .isSelected : [])
-            .accessibilityValue(detail)
-    }
-
-    private func tileFace(symbol: String, title: String, detail: String, width: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Image(systemName: symbol).font(.system(size: 16)).foregroundStyle(.secondary).frame(height: 20)
-            Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-            Text(detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-        }
-        .frame(width: width - 20, alignment: .leading)
-        .padding(10)
-        .frame(width: width, alignment: .leading)
     }
 
     // MARK: Sound
 
-    private var soundCard: some View {
-        card("Sound") {
-            ForEach(model.sounds) { row in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Image(systemName: row.kind == .microphone ? "mic.fill" : "speaker.wave.2.fill")
-                            .font(.system(size: 11)).foregroundStyle(.secondary).frame(width: 16)
-                        if row.kind == .microphone {
-                            micMenu
-                        } else {
-                            Text(row.title).font(.system(size: 12, weight: .medium))
+    private var soundSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ConsoleEyebrow(title: StageConsoleRules.soundTitle) { micMenu }
+            ConsoleCard(radius: 10, padding: 10) {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(model.sounds) { row in
+                        HStack(spacing: 10) {
+                            ConsoleGlyph(symbol: row.kind == .microphone ? "mic.fill" : "speaker.wave.2.fill")
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(row.kind == .microphone ? model.micName : row.title)
+                                    .font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                ConsoleMeter(level: model.levels[row.id] ?? 0)
+                                    .frame(height: 8)
+                                    .accessibilityLabel("\(row.title) level")
+                                    .accessibilityValue("\(Int(((model.levels[row.id] ?? 0) * 100).rounded())) percent")
+                            }
+                            if row.kind == .macSound {
+                                ConsoleSwitch(title: row.title, isOn: true) { model.actions.setMacSound($0) }
+                                    .help("Stops recording the Mac\u{2019}s sound from the next recording.")
+                            }
                         }
-                        Spacer(minLength: 0)
                     }
-                    ConsoleMeter(level: model.levels[row.id] ?? 0)
-                        .frame(height: 10)
-                        .accessibilityLabel("\(row.title) level")
-                        .accessibilityValue("\(Int(((model.levels[row.id] ?? 0) * 100).rounded())) percent")
                 }
             }
         }
@@ -488,35 +413,219 @@ struct StageConsoleView: View {
                 }
             }
         } label: {
-            Text(model.micName).font(.system(size: 12, weight: .medium)).lineLimit(1)
+            Text(StageConsoleRules.changeMicTitle).font(.system(size: 12, weight: .semibold)).foregroundStyle(Brand.link)
         }
         .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
         .fixedSize()
         .help("Choose the microphone")
         .accessibilityLabel("Microphone: \(model.micName)")
     }
 
-    // MARK: Card chrome
+    // MARK: On the screen
 
-    private func card<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
-        card(title, trailing: { EmptyView() }, content: content)
+    private var onTheScreenSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ConsoleEyebrow(title: StageConsoleRules.onTheScreenTitle) { EmptyView() }
+            ConsoleCard(radius: 10, padding: 10) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 8) {
+                        Text(StageConsoleRules.joinCardTitle).font(.system(size: 13))
+                        Spacer(minLength: 4)
+                        ConsoleSwitch(title: StageConsoleRules.joinCardTitle, isOn: model.showJoinCard) { model.actions.setJoinCard($0) }
+                    }
+                    .help(StageConsoleRules.joinCardHelp)
+                    Divider()
+                    if let q = model.shownQuestion {
+                        HStack(alignment: .top, spacing: 8) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Question showing").font(.system(size: 13))
+                                Text(q.text).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 4)
+                            Button("Clear") { model.actions.clearQuestion() }.controlSize(.small).help(StageConsoleRules.clearHelp)
+                        }
+                    } else {
+                        Text(StageConsoleRules.nothingShownText).font(.system(size: 11)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - The page
+
+struct StageConsoleContent: View {
+    let model: StageConsoleModel
+    let program: ProgramPreviewFeed
+    @Binding var draft: String
+    /// Bumped by the toolbar's Notes button: the cursor goes into the notes box.
+    var notesFocusRequest = 0
+
+    @State private var order: QuestionOrder = .top
+    @FocusState private var notesFocused: Bool
+
+    private static let gap: CGFloat = 16
+    private static let cardsHeight: CGFloat = 78
+
+    var body: some View {
+        GeometryReader { geo in
+            let right = StageConsoleRules.rightColumnWidth(for: geo.size.width)
+            HStack(alignment: .top, spacing: Self.gap) {
+                centre
+                VStack(spacing: Self.gap) {
+                    questionsCard.frame(maxHeight: .infinity)
+                    notesCard.frame(height: max(220, geo.size.height * 0.44))
+                }
+                .frame(width: right)
+            }
+            .padding(Self.gap)
+        }
+        .onChange(of: notesFocusRequest) { _, _ in notesFocused = true }
     }
 
-    private func card<Trailing: View, Content: View>(_ title: String, @ViewBuilder trailing: () -> Trailing,
-                                                     @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Text(title.uppercased()).font(.system(size: 10, weight: .semibold, design: .monospaced)).tracking(0.8)
-                    .foregroundStyle(.secondary)
-                trailing()
-                Spacer(minLength: 0)
+    // MARK: Program and layouts
+
+    private var centre: some View {
+        GeometryReader { geo in
+            let room = CGSize(width: geo.size.width, height: max(0, geo.size.height - Self.cardsHeight - 12))
+            let frame = StageConsoleRules.programFrame(in: room)
+            VStack(spacing: 12) {
+                ProgramPreviewView(feed: program)
+                    .frame(width: frame.width, height: frame.height)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.12), lineWidth: 1))
+                    .accessibilityLabel("The recording picture")
+                layoutsRow(width: frame.width)
             }
-            content()
+            .frame(maxWidth: .infinity, alignment: .top)
         }
-        .padding(12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Color.primary.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+    }
+
+    private func layoutsRow(width: CGFloat) -> some View {
+        Group {
+            if model.layoutCards.isEmpty {
+                Text("Layouts appear once a camera or the slides are in the recording.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).frame(width: width, alignment: .leading)
+            } else {
+                let count = CGFloat(model.layoutCards.count)
+                let each = min(160, max(88, (width - (count - 1) * 10) / count))
+                HStack(spacing: 10) {
+                    ForEach(model.layoutCards) { card in
+                        Button { if let preset = card.preset { model.actions.pickLayout(preset) } } label: {
+                            VStack(spacing: 4) {
+                                SceneSchematic(design: card.design)
+                                    .environment(\.recordingCameraShape, model.cameraShape)
+                                Text(card.title)
+                                    .font(.system(size: 11, weight: card.selected ? .semibold : .regular))
+                                    .foregroundStyle(card.selected ? .primary : .secondary)
+                                    .lineLimit(1).minimumScaleFactor(0.8)
+                            }
+                            .padding(6)
+                            .frame(width: each)
+                        }
+                        .greenroomTile(role: .choice(selected: card.selected), radius: 10)
+                        .help(card.title)
+                        .accessibilityLabel(card.title)
+                        .accessibilityAddTraits(card.selected ? .isSelected : [])
+                    }
+                }
+                .frame(width: width, alignment: .leading)
+            }
+        }
+    }
+
+    // MARK: Questions
+
+    private var questionsCard: some View {
+        let rows = QuestionsRules.ordered(model.questions, by: order)
+        let shown = QuestionsRules.showsList(sessionStarted: model.sessionStarted)
+        return ConsoleCard {
+            VStack(alignment: .leading, spacing: 8) {
+                ConsoleEyebrow(title: shown ? "Questions \u{00B7} \(rows.count)" : "Questions") {
+                    HStack(spacing: 6) {
+                        // DESIGN.md: anything sent to a hosted service reads amber.
+                        Image(systemName: "arrow.up.right.circle.fill").foregroundStyle(Brand.net).imageScale(.small)
+                            .help("Questions and the session code go through a hosted service, so phones on any network can reach them.")
+                            .accessibilityLabel("Goes through a hosted service")
+                        if shown {
+                            GreenroomSegmented("Order", selection: $order, options: QuestionOrder.allCases) { Text($0.rawValue) }
+                        }
+                    }
+                }
+                if model.hasQuestionsLink || QuestionsRules.showsStartFresh(sessionStarted: model.sessionStarted) {
+                    HStack(spacing: 8) {
+                        if model.hasQuestionsLink { CopyButton("Copy link") { model.actions.copyQuestionsLink() } }
+                        Spacer(minLength: 0)
+                        if QuestionsRules.showsStartFresh(sessionStarted: model.sessionStarted) {
+                            Button(QuestionsRules.startFreshTitle) { model.actions.startFresh() }.controlSize(.small)
+                                .help(QuestionsRules.startFreshHelp)
+                        }
+                    }
+                }
+                if let problem = model.questionsProblem {
+                    Text(problem).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+                }
+                if !shown {
+                    // S14.7: the code is on screen; the list exists once the session starts.
+                    Text(QuestionsRules.waitingText).font(.system(size: 12)).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                } else if rows.isEmpty {
+                    Text(QuestionsRules.emptyListText).font(.system(size: 12)).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                } else {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 6) {
+                            ForEach(rows) { q in QuestionRow(question: q) { model.actions.perform($0, q.id) } }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    // MARK: Notes
+
+    private var notesCard: some View {
+        ConsoleCard {
+            VStack(alignment: .leading, spacing: 8) {
+                ConsoleEyebrow(title: "Notes") {
+                    ConsoleLinkButton(title: StageConsoleRules.markMomentTitle,
+                                      help: "Marks this moment in the recording so it can be found again.") { model.actions.markMoment() }
+                }
+                ZStack(alignment: .topLeading) {
+                    TextEditor(text: $draft)
+                        .font(.system(size: 13))
+                        .scrollContentBackground(.hidden)
+                        .focused($notesFocused)
+                        .padding(4)
+                    if draft.isEmpty {
+                        Text(StageConsoleRules.notesPrompt(clock: model.noteStamp, recording: model.recording))
+                            .font(.system(size: 13)).foregroundStyle(.tertiary)
+                            .padding(.horizontal, 9).padding(.vertical, 12)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .textBackgroundColor)))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(notesFocused ? Brand.green : Color.primary.opacity(0.12), lineWidth: notesFocused ? 2 : 1))
+                HStack {
+                    Text(model.notesSaved == 0 ? "Nothing saved yet" : "\(model.notesSaved) saved")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    Button("Save note") { model.actions.commitNote() }
+                        .controlSize(.small)
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .help("Saves the note at the moment you began typing (\u{2318}Return).")
+                }
+            }
+        }
     }
 }
 

@@ -99,6 +99,13 @@ struct ContentView: View {
 
     private var onPage: Bool { !coordinator.mainPage.isHome }
 
+    /// The page layer's page is the Stage console (not Sessions). Kept after Back, so the console stays drawn while it
+    /// fades out; follows `mainPage` whenever a page (not Home) is up.
+    @State private var lastPageIsConsole = false
+    private var onConsole: Bool { coordinator.mainPage == .stageConsole }
+    /// The sidebar and toolbar for the console are up: follows `chromeOnPage` like the Sessions chrome.
+    private var consoleChrome: Bool { chromeOnPage && lastPageIsConsole }
+
     /// The editor's Back goes through its own "Discard your edits?" question
     /// (a request the editor answers), and Esc is the editor's own key.
     private var isEditorPage: Bool {
@@ -111,7 +118,7 @@ struct ContentView: View {
         switch coordinator.mainPage {
         case .report, .editor: return "Session"
         case .detail, .home: return "Sessions"
-        case .sessions: return "Home"
+        case .sessions, .stageConsole: return "Home"
         }
     }
 
@@ -130,6 +137,7 @@ struct ContentView: View {
     private var pageSubtitle: String {
         switch coordinator.mainPage {
         case .home: return ""
+        case .stageConsole: return coordinator.stageConsoleFeed.subtitle
         case .sessions: return "Sessions"
         case .detail: return ""   // the watch page names itself in its header
         case .report: return "Report"
@@ -143,22 +151,23 @@ struct ContentView: View {
     private var columnVisibility: Binding<NavigationSplitViewVisibility> {
         Binding(
             get: { SidebarRules.visibility(onSessionsPage: chromeOnPage, hidden: sidebarHidden,
-                                           onSingleSession: onSingleSession) },
+                                           onSingleSession: onSingleSession, onConsole: consoleChrome) },
             set: { sidebarHidden = SidebarRules.hidden(afterVisibility: $0, onSessionsPage: chromeOnPage,
                                                        was: sidebarHidden,
-                                                       onSingleSession: onSingleSession) })
+                                                       onSingleSession: onSingleSession, onConsole: consoleChrome) })
     }
 
     /// A session's page or its report: no sidebar (the watch page).
     private var onSingleSession: Bool {
         switch coordinator.mainPage {
         case .detail, .report, .editor: return true
-        case .home, .sessions: return false
+        case .home, .sessions, .stageConsole: return false
         }
     }
 
     private var sidebarShown: Bool {
-        SidebarRules.shown(onSessionsPage: chromeOnPage, hidden: sidebarHidden, onSingleSession: onSingleSession)
+        SidebarRules.shown(onSessionsPage: chromeOnPage, hidden: sidebarHidden, onSingleSession: onSingleSession,
+                           onConsole: consoleChrome)
     }
 
     var body: some View {
@@ -170,10 +179,17 @@ struct ContentView: View {
         // keep the toolbar over the detail column. (An earlier attempt let a
         // nested split view ignore the top safe area; it did not work.)
         NavigationSplitView(columnVisibility: columnVisibility) {
-            SessionsSidebar(model: sidebarModel)
+            Group {
+                if consoleChrome {
+                    // The Stage console's own sidebar (S10): the system column, with the session's controls.
+                    StageConsoleSidebarLive(feed: coordinator.stageConsoleFeed)
+                } else {
+                    SessionsSidebar(model: sidebarModel)
+                }
+            }
                 // Home and Record have no sidebar to toggle. Documented home of
-                // the removal: the sidebar column's content.
-                .toolbar(removing: chromeOnPage && !onSingleSession ? nil : .sidebarToggle)
+                // the removal: the sidebar column's content. The console's sidebar is not a choice either.
+                .toolbar(removing: chromeOnPage && !onSingleSession && !consoleChrome ? nil : .sidebarToggle)
         } detail: {
             detailColumn
         }
@@ -196,7 +212,7 @@ struct ContentView: View {
         .background {
             Button("") { sidebarHidden.toggle() }
                 .keyboardShortcut("s", modifiers: [.command, .control])
-                .disabled(!chromeOnPage || onSingleSession)
+                .disabled(!chromeOnPage || onSingleSession || consoleChrome)
                 .frame(width: 0, height: 0)
                 .opacity(0)
                 .accessibilityHidden(true)
@@ -266,6 +282,9 @@ struct ContentView: View {
             holdMinimum(height: floorHeight)
             holdMinimum(width: floorWidth)
         }
+        .onChange(of: coordinator.mainPage, initial: true) { _, page in
+            if page != .home { lastPageIsConsole = (page == .stageConsole) }
+        }
         .onChange(of: coordinator.mainPage.isHome) { _, isHome in
             // Not mid-change: the window is then part-way, not Home's width.
             let settled = homePin == nil && pagePin == nil
@@ -278,7 +297,7 @@ struct ContentView: View {
         }
         // Esc goes back too. Left to a text field that is being edited.
         .onExitCommand {
-            guard onPage, !isEditorPage, !(Self.window?.firstResponder is NSText) else { return }
+            guard onPage, !isEditorPage, !onConsole, !(Self.window?.firstResponder is NSText) else { return }
             coordinator.goBack()
         }
         // The toast, the upload question and the start's progress card, while
@@ -320,7 +339,11 @@ struct ContentView: View {
         .pageToolbar(back: chromeOnPage ? PageBack(label: backLabel, action: { if isEditorPage { editor.backRequests += 1 } else { coordinator.goBack() } }) : nil,
                      subtitle: chromeOnPage ? pageSubtitle : homeSubtitle)
         .toolbar {
-            if !chromeOnPage {
+            if consoleChrome {
+                // The session's controls in the window toolbar (not a custom bar): REC and time, Pause, Stop recording,
+                // Notes and End session, or Record while nothing records.
+                consoleBarItem
+            } else if !chromeOnPage {
                 // The switcher is the toolbar's centre and the only main choice;
                 // the leading side is empty. Sessions, Help and Settings are the
                 // places and utilities, trailing.
@@ -362,11 +385,22 @@ struct ContentView: View {
     private func noteDetailWidth(_ width: CGFloat) {
         guard sidebarShown, homePin == nil, pagePin == nil, let window = Self.window else { return }
         let measured = window.contentLayoutRect.width - width
-        if SidebarRules.widthRange.contains(measured), abs(measured - sidebarWidth) > 0.5 {
+        let range = consoleChrome ? StageConsoleRules.sidebarWidth : SidebarRules.widthRange
+        if range.contains(measured), abs(measured - sidebarWidth) > 0.5 {
             // Measured during layout: never animated, or SwiftUI animates the window's minimum (R120).
             var still = Transaction()
             still.disablesAnimations = true
             withTransaction(still) { sidebarWidth = measured }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var consoleBarItem: some ToolbarContent {
+        if #available(macOS 26, *) {
+            ToolbarItem(placement: .primaryAction) { StageConsoleBarLive(feed: coordinator.stageConsoleFeed) }
+                .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .primaryAction) { StageConsoleBarLive(feed: coordinator.stageConsoleFeed) }
         }
     }
 
@@ -416,7 +450,7 @@ struct ContentView: View {
                 // Sessions, a session, its report: pages of this window, not
                 // windows of their own. Full-bleed - they draw their own
                 // margins - and sized by the window, never the other way.
-                RecordingsView()
+                pageContent
                     .frame(width: pagePin?.width, height: pagePin?.height)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .opacity(pageOpacity)
@@ -424,6 +458,15 @@ struct ContentView: View {
                     .allowsHitTesting(onPage)
                     .accessibilityHidden(!onPage)
             }
+        }
+    }
+
+    /// Sessions and its pages, or the Stage console.
+    @ViewBuilder private var pageContent: some View {
+        if lastPageIsConsole {
+            StageConsolePage(feed: coordinator.stageConsoleFeed)
+        } else {
+            RecordingsView()
         }
     }
 
@@ -603,6 +646,8 @@ struct ContentView: View {
     /// The smallest a page is allowed to be dragged to.
     private static let pageMinWidth: CGFloat = 900
     private static let pageMinHeight: CGFloat = 600
+    /// The console's floor: the sidebar, a program column and the right column all fit.
+    private static let consoleMinWidth: CGFloat = 1_100
 
     private static var window: NSWindow? {
         MainWindow.current
@@ -635,7 +680,7 @@ struct ContentView: View {
         window.standardWindowButton(.zoomButton)?.isEnabled = !fixed
     }
     private var floorWidth: CGFloat {
-        onPage ? Self.pageMinWidth
+        onPage ? (onConsole ? Self.consoleMinWidth : Self.pageMinWidth)
             : previewShown ? expandedWidth : Self.collapsedWindowWidth
     }
 

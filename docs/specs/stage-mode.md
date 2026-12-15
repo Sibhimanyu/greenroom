@@ -96,23 +96,44 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
   - S8.10 One upload at a time (409 when busy) and none when the disk has under 2 GB free.
   - S8.11 `.presentation` is kept in memory only. The saved share target holds what was shared before, so an older build sharing the same settings keeps the saved window or app.
 
-- **S10** The Stage console (owner, 2026-12-15). During a Stage take Greenroom does not shrink
-  to the small recording pill. It opens one large console window on the Mac (the presenter's
-  screen is elsewhere) to run the whole session:
-  - S10.1 Top bar: REC and time, Pause, End (the same two-step stop question), Notes, the
-    presenter's connection, and the questions code.
-  - S10.2 Program: the live picture being recorded (the real program, not a copy) with the
+- **S10** The Stage console (owner, 2026-12-15; rebuilt as a page 2026-12-15, layout A of `canvases/stage-console-layouts.canvas`).
+  During a Stage session the main window itself becomes the console: a PAGE like Sessions, in Greenroom's own look
+  (DESIGN.md tokens, light and dark with the rest of the app, no custom dark panel, no glass on content). When Start Session
+  has settled it fills the screen the way the Sessions page does (the window's page frame, `WindowFrameRules.filledPageFrame`),
+  and End session returns Home at the window's old size. Four parts:
+  - S10.1 Window toolbar (the system's, not a custom bar): the session name with "Stage session - questions open / not open
+    yet" as the subtitle; on the right REC dot and time, Pause/Resume, Stop recording (two-step), Notes (puts the cursor in the
+    notes box), End session (two-step, red). While nothing records: a red **Record** button instead of time, Pause and Stop. A
+    Back button returns to Home.
+  - S10.2 Centre: the program, the live picture being recorded (the real program, not a copy), at the recording's exact 16:9
+    (`StageConsoleRules.programFrame`; it scales with the window, never stretches, spare room is plain background), with the
     Record layout presets under it, one click each.
-  - S10.3 Sources: Presentation (live thumbnail, "Slide 3 of 12", previous/next for PDF decks),
-    each camera (thumbnail, on/off). No Mac screen (S2.1).
-  - S10.4 Sound: a live level meter for every sound the take records (microphone, Mac or
-    shared sound where present) and the microphone choice.
-  - S10.5 On the screen: what the presenter's screen shows now; the join card on/off; the
-    question showing now with Clear.
-  - S10.6 Questions: the live list (New/Top) with Show, Answered, Hide.
-  - S10.7 The console never appears in the recording, closes when the take ends, and Record
-    mode keeps its pill. Closing the console window brings back the pill; a button reopens it.
-  - S10.8 Built (2026-12-15), `App/UI/StageConsole/`: `StageConsoleRules` (which surface; window frame; tile words), `StageConsoleView` (drawn from plain values, so `scripts/render/stage-console.sh` draws the real view with sample data), `StageConsoleLive` (reads the coordinator, `PresentationFeed`, `QuestionsService`), `StageConsoleWindow` (dark non-activating panel, 1280x800 default, 1000x640 minimum, on the main display, frame remembered, `sharingType = .none`). `RecordingChrome` shows the console for a Stage take (when the countdown has ended and the recording is running) and the pill for Record; the pill gets a Console button in Stage only. The program picture is its own feed (`coordinator.consolePreview`, 1280 px, 20 fps, program viewer `.console`). Reused: `RecordLayoutRules.cards` (Home's layout cards), `coordinator.tapRecordCamera` (Home's camera list), `QuestionRow`, `LevelMeterView`, `EndConfirmStrip`, `SharePopoutRules.applying` (Presentation). Meters: the microphone from `SessionRecorder.micFlow()`, the Mac's sound (only when the take records it) from `macSoundLevelDB()`. Not built: a live thumbnail per camera (cameras are tiles with On/Off), and a meter for the meeting's other voices (Stage has none).
+  - S10.3 Left, the window's system sidebar (~300 pt, `NavigationSplitView` sidebar column, always shown on this page):
+    **Presenter** (connected state, "Slide 4 of 12", Stop for a deck, previous/next for a PDF deck, a knock as a row with
+    Allow (prominent) and Decline, the code in the header); **Cameras** (each camera with an On/Off switch; "+ Add camera" opens
+    the same phone-pairing sheet as Home's camera pop-out); **Sound** (the microphone with its live meter and "Change mic";
+    the Mac's sound, with a switch, where the take records it); **On the screen** (the join card switch; the question showing
+    with Clear). No Mac screen (S2.1).
+  - S10.4 Right column (~340 pt): **Questions** (Top/New, rows with votes and Show / Answered / Hide; "Questions open when the
+    session starts." before the session, S14.7) above **Notes**: a real multi-line box, always visible, that saves into the
+    session's notes (`SessionNotes`, `notes.jsonl`) at the moment the first key was pressed (Save note, Command-Return), and
+    "Mark this moment" which saves a time-only note.
+  - S10.5 Surfaces: a Stage session shows nothing floating while the console page is up. With a take rolling and another
+    page up (Back to Home), the pill stands in with a Console button; with no take, Home shows its live row (End session,
+    Open console). Open console and the pill's Console button switch the main window to the page. Record mode keeps its pill.
+  - S10.6 The page is never in the recording: Stage records the presenter's slides and the cameras (the Presentation feed is the
+    screen slot), not the Mac's screen, and Greenroom's own capture leaves the whole app out by filter besides.
+  - S10.7 Built (2026-12-15), `App/UI/StageConsole/`: `StageConsoleRules` (which surface, the page's sizes and 16:9 frame, the
+    subtitle and the words), `StageConsoleView` (`StageConsoleSidebar`, `StageConsoleContent`, `StageConsoleBar`, drawn from
+    plain values, so `scripts/render/stage-console.sh` draws the real views with sample data), `StageConsoleLive`
+    (`StageConsoleFeed` reads the coordinator, `PresentationFeed`, `QuestionsService`, `SessionNotes`; the sidebar, toolbar and page
+    views). `MainPage.stageConsole` in `ContentView`: the sidebar column, toolbar items and page layer swap in with the same
+    page-change motion as Sessions. `CoordinatorController.openStageConsole()` runs when the start has settled
+    (`RecordSessionHost.startSettled`); `sessionEnded()` sends the window Home. The old dark panel (`StageConsoleWindow`) and its
+    remembered frame are gone. The program picture is its own feed (`coordinator.consolePreview`, 1280 px, 20 fps, program viewer
+    `.console`, requested while the page shows). Reused: `RecordLayoutRules.cards`, `coordinator.tapRecordCamera`,
+    `PhonePairingSheet`, `QuestionRow`, `LevelMeterView`, `SharePopoutRules.applying`. Not built: a live thumbnail per camera, and
+    a meter for the meeting's other voices (Stage has none).
 
 ## Not in this round
 Slide audio/video sound from the link stream; Keynote/PPTX conversion; presenter notes or
@@ -177,15 +198,16 @@ Link or tab: Start asks the browser to share again. **Private decks (S13.3):** t
 "In the stage the button should not be Start Recording, it should be Start Session, and then I should be able to start
 the recording from inside the console."
 
-- S14.1 Home's button in Stage reads **Start Session** (help: "Brings up the picture and opens the Stage console. Nothing
-  is recorded until you press Record there."). The menu bar item and the start shortcut say and do the same in Stage.
+- S14.1 Home's button in Stage reads **Start Session** (help: "Brings up the picture and opens the Stage console, full screen.
+  Nothing is recorded until you press Record there."). The menu bar item and the start shortcut say and do the same in Stage.
   Record mode is unchanged (Start Recording, countdown, take).
 - S14.2 Start Session builds the picture exactly as Record does (`RecordStartFlow` buildPicture), then stops: no
   countdown, no take. The phase is a live record session with no take (`SessionPhase`: session `.live(.record)`, take
   `.none`; this state already exists between a take saving and the session ending). The island shows one step
   ("Picture") and folds.
-- S14.3 The Stage console opens as soon as the session is up (not only while recording) and is the session's one
-  surface; the main window steps aside as it does for a take. Presenter, questions, sources, sound and the picture all
+- S14.3 The Stage console page opens once the session has settled (the picture is up and the start has ended, not at the moment
+  the picture appears, so the island and the window never move together) and is the session's one surface; the main window
+  does not step aside, it becomes the page and fills the screen. Presenter, questions, sources, sound and the picture all
   work before any recording.
 - S14.4 The console's top bar has the take controls:
   - not recording: a red **Record** button (the countdown from Settings runs on the island as today, the microphone
@@ -195,8 +217,8 @@ the recording from inside the console."
     the session stays up, so Record again makes a second take.
   - always: **End session** (two-step; with a take rolling it says "End the session? The recording is saved."), which
     saves any take, puts the picture away and brings Home back.
-- S14.5 Closing the console window while the session is up and nothing records brings the main window back with the
-  live row (session running, **Open console**, **End session**); while a take rolls it brings the pill back as today.
+- S14.5 Going Back from the console page while the session is up with nothing recording shows Home with its live row (session
+  running, **Open console**, **End session**); while a take rolls the pill stands in as today.
 - S14.6 Saved takes ask the usual after-recording question per take (as Record does today).
 - S14.7 (owner, 2026-12-15) "People should not be able to post questions until the session starts. Until then they should see a
   waiting to start session interface." Entering Stage only makes sure the Mac's room exists and its key works, without
@@ -221,10 +243,13 @@ the recording from inside the console."
   `confirmStopStageRecording()` ("Stop recording?" Keep recording / Stop and save, ask `.stopStageTake`), `confirmStopTake()` is
   End session in Stage ("End the session?" plus "The recording is saved." while a take rolls, ask `.stopTake`).
   The record shortcut in a Stage session between takes starts a take; with one rolling it asks "Stop recording?".
-- **Console (S14.3 to S14.5).** `StageConsoleRules.surface` shows the console whenever a Stage session is up. Top bar: not recording is a
-  red Record button and "Not recording"; recording is REC and time, Pause/Resume, Stop recording; always End session. Closing the
-  console with no take: no pill, `stageConsoleClosed` lets the main window come back with `stageLiveRow` (End session, Open console);
-  with a take: the pill as before. The main window steps aside while the console is open (`StageSessionRules.mainWindowLive`).
+- **Console (S14.3 to S14.5).** `StageConsoleRules.surface` (pill only while a take rolls and another page than the console is up).
+  `RecordSession` calls `startSettled()` once the start task has ended; the coordinator then runs `openStageConsole()`
+  (`StageSessionRules.opensConsolePage`). The main window never hides for Stage (`mainWindowLiveSignal` is nil). Not recording is a
+  red Record button; recording is REC and time, Pause/Resume, Stop recording; always End session. Back leaves the page with
+  `stageLiveRow` on Home (End session, Open console).
+  Fixed with it: a Record press while a Record-style start was still building its picture read as a meeting's Record press and
+  ran the 3-2-1 and a take (`SessionRunRules.recordPress` now takes `phase.isRecordMode`).
 - **Questions (S14.7).** `QuestionsService`: `start()` checks the room only; `openSession()` / `closeSession()`; published
   `sessionStarted`. Words and checks in `QuestionsRules` (`waitingText`, `showsList`, `showsStartFresh`, `checkOutcome`).
 - **S15 One address for people.** The audience page moved from the AppSail app to Slate: `https://greenroom.onslate.in/ask/`

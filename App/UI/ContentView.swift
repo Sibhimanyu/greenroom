@@ -263,8 +263,8 @@ struct ContentView: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { note in
             guard (note.object as? NSWindow) === Self.window else { return }
-            heldMinHeight = floorHeight
-            heldMinWidth = floorWidth
+            holdMinimum(height: floorHeight)
+            holdMinimum(width: floorWidth)
         }
         .onChange(of: coordinator.mainPage.isHome) { _, isHome in
             // Not mid-change: the window is then part-way, not Home's width.
@@ -363,7 +363,10 @@ struct ContentView: View {
         guard sidebarShown, homePin == nil, pagePin == nil, let window = Self.window else { return }
         let measured = window.contentLayoutRect.width - width
         if SidebarRules.widthRange.contains(measured), abs(measured - sidebarWidth) > 0.5 {
-            sidebarWidth = measured
+            // Measured during layout: never animated, or SwiftUI animates the window's minimum (R120).
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) { sidebarWidth = measured }
         }
     }
 
@@ -807,15 +810,15 @@ struct ContentView: View {
         let size = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: width, height: content.height)).size
         let frame = WindowFrameRules.aspectFrame(from: window.frame, size: CGSize(width: size.width, height: window.frame.height),
                                                  in: visible)
-        guard abs(frame.width - window.frame.width) >= 1 else { heldMinWidth = floorWidth; return }
+        guard abs(frame.width - window.frame.width) >= 1 else { holdMinimum(width: floorWidth); return }
         if previewExpandedFrame != nil { previewExpandedFrame = nil }
         resizeGeneration += 1
         let generation = resizeGeneration
         let settledWidth = floorWidth
-        if settledWidth < heldMinWidth { heldMinWidth = settledWidth }
+        if settledWidth < heldMinWidth { holdMinimum(width: settledWidth) }
         guard !reduceMotion else {
             window.setFrame(frame, display: true)
-            heldMinWidth = settledWidth
+            holdMinimum(width: settledWidth)
             return
         }
         NSAnimationContext.runAnimationGroup { context in
@@ -824,7 +827,7 @@ struct ContentView: View {
             window.animator().setFrame(frame, display: true)
         } completionHandler: {
             guard generation == resizeGeneration else { return }
-            heldMinWidth = settledWidth
+            holdMinimum(width: settledWidth)
         }
     }
 
@@ -850,7 +853,20 @@ struct ContentView: View {
         guard WindowFrameRules.homeNeedsFix(window.frame, requiredWidth: required, visibleFrames: screens) else { return }
         window.setFrame(WindowFrameRules.fixedHomeFrame(window.frame, requiredWidth: required, visibleFrames: screens),
                         display: true)
-        heldMinWidth = floorWidth
+        holdMinimum(width: floorWidth)
+    }
+
+    /// R120: the one way the window's held minimum changes, and never animated. The minimum is a SwiftUI frame on
+    /// the content, so a change made inside an animated transaction (a switcher's tap, a spring) made SwiftUI animate
+    /// the window's size itself, against `resizeWindow`'s own animation, until AppKit stopped the app for laying the
+    /// window out too many times (crash 2026-12-15). Greenroom moves the window; SwiftUI only reads the floor.
+    private func holdMinimum(width: CGFloat? = nil, height: CGFloat? = nil) {
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            if let width, width != heldMinWidth { heldMinWidth = width }
+            if let height, height != heldMinHeight { heldMinHeight = height }
+        }
     }
 
     private func resizeWindow(animated: Bool, returningHome: Bool = false, previewChange: Bool = false,
@@ -862,8 +878,8 @@ struct ContentView: View {
         // only the drag floors follow the page.
         if WindowFrameRules.keepsUserSize(fullScreen: window.styleMask.contains(.fullScreen), zoomed: window.isZoomed,
                                           onPage: onPage, returningHome: returningHome) {
-            heldMinHeight = floorHeight
-            heldMinWidth = floorWidth
+            holdMinimum(height: floorHeight)
+            holdMinimum(width: floorWidth)
             return
         }
         let frame = settledFrame(for: window, animated: animated, returningHome: returningHome,
@@ -875,8 +891,8 @@ struct ContentView: View {
             if onPage { pageSettledFrame = window.frame }
             if previewChange && previewShown { previewExpandedFrame = window.frame }
             if previewChange && !previewShown { previewHiddenFrame = window.frame }
-            heldMinHeight = floorHeight
-            heldMinWidth = floorWidth
+            holdMinimum(height: floorHeight)
+            holdMinimum(width: floorWidth)
             return
         }
         // The window's minimum never outruns the window: lowered before a
@@ -885,8 +901,8 @@ struct ContentView: View {
         // and gets centred (see body).
         let settled = floorHeight
         let settledWidth = floorWidth
-        if settled < heldMinHeight { heldMinHeight = settled }
-        if settledWidth < heldMinWidth { heldMinWidth = settledWidth }
+        if settled < heldMinHeight { holdMinimum(height: settled) }
+        if settledWidth < heldMinWidth { holdMinimum(width: settledWidth) }
         // The animator proxy, not setFrame(_:display:animate:). That one runs
         // its own blocking loop, so the click that asked for the resize sat
         // unanswered until the window finished moving.
@@ -905,8 +921,8 @@ struct ContentView: View {
             if onPage { pageSettledFrame = window.frame }
             if previewChange && previewShown { previewExpandedFrame = window.frame }
             if previewChange && !previewShown { previewHiddenFrame = window.frame }
-            heldMinHeight = settled
-            heldMinWidth = settledWidth
+            holdMinimum(height: settled)
+            holdMinimum(width: settledWidth)
         }
     }
 }

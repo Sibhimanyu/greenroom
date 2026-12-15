@@ -41,6 +41,8 @@
   const canFullscreen = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
   // The share words follow the browser (Rules.sharePick).
   (function () {
+    // Safari's own picker has no Share button in its top bar: you click the screen you want.
+    const sh = document.getElementById("safariScreenHint"); if (sh) sh.hidden = BROWSER !== "safari";
     const hint = document.getElementById("pickHint"); if (hint) hint.textContent = Rules.sharePick(BROWSER);
     ["linkBtn", "readyBtn"].forEach((id) => { const b = document.getElementById(id); const t = b && (b.querySelector(".t") || b); if (t) t.textContent = Rules.shareButton(BROWSER); });
   })();
@@ -529,7 +531,7 @@
   // bye cannot be told apart from leaving. A PDF stays loaded on the Mac and here, so Start resumes at the same slide.
   // `failed`: a message instead of a stop (the share was refused): nothing was being shown, so there is no "stopped" banner.
   function stopPresenting(message, failed) {
-    if (mode === null && !told && !message) return;
+    if (mode === null && !told && !message && !failed) return;
     if (told) sendControl({ type: "stop" });
     const had = told || mode !== null;
     if (mode) saved = Rules.savedAfterStop(mode, lastFile, deckCount, cur, lastOpt);
@@ -850,8 +852,9 @@
   el.form.addEventListener("submit", (e) => {
     e.preventDefault(); showError("");
     if (mode) return;                                       // one share at a time: a second press does nothing
-    const r = Rules.normalizeLink(el.link.value);
-    if (!r) { showError("That does not look like a link. Paste the address of your slides, starting with https://."); return; }
+    const checked = Rules.checkLink(el.link.value);
+    if (!checked.ok) { showError(checked.message); return; }
+    const r = checked.link;
     if (!canCapture) { showError("Links need a laptop browser. Upload a PDF instead."); return; }
     if (!controlOpen) { showError("Still connecting to the Mac. Wait a moment, then try again."); return; }
     beginShare({ url: r.url, original: r.original, hint: r.hint, ask: r.probe || r.look ? r.original : null, site: r.site });
@@ -859,8 +862,9 @@
   // "Deck needs a sign-in": skip the frame, go straight to presenting it from its own tab.
   el.privateBtn.addEventListener("click", () => {
     showError("");
-    const r = Rules.normalizeLink(el.link.value);
-    if (!r) { showError("Paste the link to your deck first, then choose this."); el.link.focus(); return; }
+    const checked = Rules.checkLink(el.link.value);
+    if (!checked.ok) { showError(checked.message); el.link.focus(); return; }
+    const r = checked.link;
     showTabScreen({ url: r.url, original: r.original, site: r.site });
   });
 
@@ -894,8 +898,7 @@
     }).catch((err) => { if (my === shareGen) stopPresenting(shareFailure(err, "Try again. " + Rules.sharePick(BROWSER)), true); });
   }
   function shareFailure(err, again) {
-    if (err && err.name === "NotAllowedError") return "Sharing was not allowed, so nothing was sent. " + again;
-    return "Could not share the tab" + (err && err.message ? ": " + err.message : ".") + " " + again;
+    return Rules.shareFailureText(err, again);   // "" when the person only cancelled the picker: no error
   }
   function loadFrame(opt) {
     el.frame.setAttribute("sandbox", Rules.frameSandbox(opt.site));
@@ -1195,7 +1198,7 @@
       liveWords(false, track);
       screen("live");
       applyStream();
-    }).catch((err) => { busy(el.tabShare, false); if (my === shareGen) tabProblem(shareFailure(err, "Press Share that tab and choose the deck’s tab in the list.")); });
+    }).catch((err) => { busy(el.tabShare, false); if (my === shareGen) { const m = shareFailure(err, "Press Share that tab and choose the deck’s tab in the list."); if (m) tabProblem(m); } });
   }
   // The presenting screen's words for a tab or the whole screen.
   function liveWords(screenShare, track) {
@@ -1229,8 +1232,9 @@
       applyStream();
     }).catch((err) => { busy(btn, false); if (my === shareGen) showError(shareFailure(err, room ? "Press Present on the room screen and pick your laptop screen in the list." : "Press Share your screen and pick the screen in the list.")); });
   }
+  el.drop.hidden = !Rules.OPTIONS.upload;   // "Upload slides" is kept behind Rules.OPTIONS, not shown for now
   el.screenBtn.addEventListener("click", () => shareScreen(false));
-  el.screenBtn.hidden = !canCapture;   // phones and tablets cannot share a screen from the browser
+  el.screenBtn.hidden = !canCapture || !Rules.OPTIONS.screen;   // phones and tablets cannot share a screen from the browser
   el.roomBtn.addEventListener("click", () => shareScreen(true));
   el.roomBtn.hidden = !Rules.roomAvailable(canCapture);
 

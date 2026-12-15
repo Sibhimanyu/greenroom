@@ -6,6 +6,30 @@ const zlib = require('node:zlib');
 const Rules = require('../../short-link/site/present/rules.js');
 const U = require('../../short-link/site/present/unzip.js');
 
+test('rules: a cancelled or stopped share is no error; only a real permission refusal says how to fix it', () => {
+  const e = (name, message) => ({ name, message });
+  assert.strictEqual(Rules.shareFailureText(e('NotAllowedError', 'Permission denied'), 'x'), '');
+  assert.strictEqual(Rules.shareFailureText(e('NotAllowedError', 'The request is not allowed by the user agent'), 'x'), '');
+  assert.strictEqual(Rules.shareFailureText(e('AbortError', ''), 'x'), '');
+  assert.strictEqual(Rules.shareFailureText(e('NotAllowedError', 'Permission denied by system'), 'x'), Rules.SCREEN_RECORDING_HELP);
+  assert.strictEqual(Rules.shareFailureText(e('SecurityError', ''), 'x'), Rules.SCREEN_RECORDING_HELP);
+  assert.match(Rules.SCREEN_RECORDING_HELP, /Screen Recording, then try again\.$/);
+  assert.match(Rules.shareFailureText(e('NotFoundError', 'no source'), 'Try again.'), /^Could not share the tab: no source Try again\./);
+});
+
+test('rules: only Zoho Show and Google Slides links are accepted', () => {
+  for (const ok of ['https://docs.google.com/presentation/d/AbC123/edit', 'docs.google.com/presentation/d/AbC123/edit#slide=id.p2',
+    'https://show.zoho.in/show/publish/abc', 'https://show.zoho.com/show/open/abc', 'https://show.zoho.eu/show/embed/abc']) {
+    assert.strictEqual(Rules.checkLink(ok).ok, true, ok);
+  }
+  for (const bad of ['', 'not a link', 'https://canva.com/design/1', 'https://docs.google.com/document/d/abc/edit', 'https://x.sharepoint.com/p', 'mailto:a@b.c']) {
+    const r = Rules.checkLink(bad);
+    assert.strictEqual(r.ok, false, bad);
+    assert.strictEqual(r.message, 'Paste a Zoho Show or Google Slides link.');
+  }
+  assert.deepStrictEqual(Rules.OPTIONS, { upload: false, screen: false });
+});
+
 test('rules: links, like the Mac page', () => {
   const g = Rules.normalizeLink('https://docs.google.com/presentation/d/AbC123/edit#slide=id.p2');
   assert.strictEqual(g.url, 'https://docs.google.com/presentation/d/AbC123/embed?start=false&loop=false&delayms=60000&slide=id.p2');

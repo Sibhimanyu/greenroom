@@ -38,6 +38,18 @@
     return { url: original, original, site: "other", hint: REFUSAL, probe: true, look: false };
   };
 
+  // For now presenters get two ways (owner, 2026-12-15): a link from Zoho Show or Google Slides, and the room screen. The other
+  // two ("Upload slides", "Share your screen") are kept, behind these switches.
+  Rules.OPTIONS = { upload: false, screen: false };
+  Rules.LINK_ONLY_MESSAGE = "Paste a Zoho Show or Google Slides link.";
+  // One decision for a pasted link: { ok: true, link } (the `normalizeLink` result) or { ok: false, message }.
+  Rules.checkLink = function (text) {
+    const link = Rules.normalizeLink(text);
+    if (!link) return { ok: false, message: Rules.LINK_ONLY_MESSAGE };
+    if (["googleSlides", "zohoShow", "zohoEmbed"].indexOf(link.site) < 0) return { ok: false, message: Rules.LINK_ONLY_MESSAGE };
+    return { ok: true, link };
+  };
+
   // Which players get the two extra sandbox words (the sign-in cookie via the Storage Access prompt, and pop-ups such as
   // Google's sign-in window that are not sandboxed).
   const BASE_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-popups allow-presentation";
@@ -58,6 +70,18 @@
     if (/Chrome\//.test(ua) || /CriOS\//.test(ua)) return "chrome";
     if (/Safari\//.test(ua)) return "safari";
     return "other";
+  };
+
+  // What to tell the presenter when getDisplayMedia fails ("" = say nothing). Cancelling the picker and a refusal look the same to
+  // the page (NotAllowedError), so only what is clearly the system's refusal shows an error: macOS Screen Recording off
+  // (Chrome says "by system") or a SecurityError. Everything cancel-like (AbortError, a plain NotAllowedError) stays quiet.
+  Rules.SCREEN_RECORDING_HELP = "Your browser isn\u2019t allowed to record the screen. Allow it in System Settings \u203A Privacy & Security \u203A Screen Recording, then try again.";
+  Rules.shareFailureText = function (err, again) {
+    const name = err && err.name, msg = String((err && err.message) || "");
+    if (name === "AbortError") return "";
+    if (name === "SecurityError" || (name === "NotAllowedError" && /system/i.test(msg))) return Rules.SCREEN_RECORDING_HELP;
+    if (name === "NotAllowedError") return "";
+    return "Could not share the tab" + (msg ? ": " + msg : ".") + " " + again;
   };
 
   // What the page shows when the server's look (no cookies) says a player wants a sign-in ("blocked" + reason).

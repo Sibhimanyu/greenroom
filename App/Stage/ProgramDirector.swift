@@ -2,11 +2,10 @@
 //  ProgramDirector.swift
 //  Greenroom
 //
-//  The one module that decides which shot (look) is on the recording (docs/specs/studio-recording.md, R65). The
-//  coordinator sends it events (a program started, the mode or a setting changed, a share started or ended, a cut
-//  asked for by the panel or a key, a tick of the clock, a take started) and applies the one `Decision` that comes
-//  back. Everything that used to be spread over `setShot`, the starting look rules, the scenes switch, Record mode's
-//  arrangement, the share-ended cut and the switcher's automatic parts is behind `handle(_:)`.
+//  The one module that decides which shot (look) is on the recording (docs/specs/studio-recording.md, R65, R123). The
+//  coordinator gives it one snapshot of `ProgramInputs` (`update(_:now:)`, which compares old and new itself: a mode or
+//  setting changed, my screen went on or off, a share ended) and tells it only of a program started or stopped, a starting
+//  scene picked, a cut asked for, a take started and a tick (`handle(_:)`). It applies the one `Decision` that comes back.
 //
 //  Pure: Foundation only (with ShotDesign, ShotTileRules, SwitcherRules, RecordArrangementRules, StudioPageRules). The
 //  tests compile this file as it is; the interface is the test surface.
@@ -20,19 +19,23 @@ struct ProgramDirector {
     // MARK: State
 
     struct State: Equatable {
-        var mode: SessionMode = .meeting
+        /// The last snapshot of the inputs (R123): what the next one is compared with.
+        var inputs = ProgramInputs()
         /// A program exists to decide for.
         var programUp = false
-        /// A meeting is live (its start task or its picture): the starting scene no longer follows the settings.
-        var meetingLive = false
-        var scenesOn = true
-        var startingSceneID = StartingScene.fallbackID
-        var library = ShotLibrary()
-        var arrangement = RecordArrangement()
-        var combo = RecordCombo(twoCameras: false, screen: false)
+        var mode: SessionMode { inputs.mode }
+        var meetingLive: Bool { inputs.meetingLive }
+        var scenesOn: Bool { inputs.scenesOn }
+        var startingSceneID: String { inputs.startingSceneID }
+        var library: ShotLibrary { inputs.library }
+        var arrangement: RecordArrangement { inputs.arrangement }
+        var combo: RecordCombo { inputs.combo }
         /// Stage S15: the host's own slide on air: alone, or with the camera in the corner (never the last picked layout).
-        var ownSlide: OwnSlideRules.Look = .off
-        var room = Room()
+        var ownSlide: OwnSlideRules.Look { inputs.ownSlide }
+        var room: Room { inputs.room }
+        /// R120: the meeting's video is this scene (In my video) and a screen is chosen. The screen is then only seen by the
+        /// meeting through the scene, so a starting scene picked by hand never keeps it out (R110's pick gives way).
+        var screenInMyVideo: Bool { inputs.screenInMyVideo }
         var switcher = SwitcherState()
         /// The shot on the recording.
         var shot: Shot = .myStage
@@ -52,9 +55,6 @@ struct ProgramDirector {
         /// R110: the owner picked the starting scene by hand while sharing: it is what the recording starts on, not Share +
         /// camera in its place. Kept across programs (it is about the setting); the next share change clears it (R80.3).
         var startPickedWhileSharing = false
-        /// R120: the meeting's video is this scene (In my video) and a screen is chosen. The screen is then only seen by the
-        /// meeting through the scene, so a starting scene picked by hand never keeps it out (R110's pick gives way).
-        var screenInMyVideo = false
     }
 
     private(set) var state = State()
@@ -78,34 +78,18 @@ struct ProgramDirector {
         case refine(Shot)
     }
 
+    /// What is told to the director besides the snapshot (R123): nothing about settings, shares or the room.
     enum Event: Equatable {
         case programStarted
         case programStopped
-        case sessionChanged(meetingLive: Bool)
-        case modeChanged(SessionMode)
-        case scenesSwitched(Bool)
-        case startingSceneChanged(String)
         /// R110: the owner picked a starting scene on a tile (even the one already saved): their choice wins over R80's
         /// "my screen is on, so Share + camera".
         case startingScenePicked(String)
-        /// The library was replaced (a save, a delete, a reset, an undo, an import): the scene on air follows.
-        case libraryChanged(ShotLibrary)
-        case arrangementChanged(RecordArrangement)
-        case comboChanged(RecordCombo)
-        /// Stage S15: an own slide of the host's went on air (alone or with the camera) or off air.
-        case ownSlideLookChanged(OwnSlideRules.Look)
-        case shareStarted(sharer: UInt32, name: String?, now: TimeInterval)
-        case shareEnded(otherPeople: Int, now: TimeInterval)
-        /// R80: my own screen went on or off (the share chosen is something / nothing). Zoom reports neither before a
-        /// meeting nor with "In my video".
-        case ownerShareChanged(on: Bool)
-        /// R120: In my video with a screen chosen (the meeting sees the screen only inside the scene), or not.
-        case screenInMyVideoChanged(Bool)
         case cutRequested(CutRequest, now: TimeInterval)
-        /// The clock: the room as it is now; the switcher's automatic parts (a new share lines up, a lost source
-        /// clears Next, notices fade). Needs no panel.
-        case autoTick(Room, now: TimeInterval)
         case takeStarted
+        /// The clock: the switcher's automatic parts on the room of the last snapshot (a new share lines up, a lost source
+        /// clears Next, notices fade). Needs no panel.
+        case tick(now: TimeInterval)
     }
 
     /// The shot to put on the recording, how, and why (the take's timeline says so, R30.8).
@@ -124,6 +108,33 @@ struct ProgramDirector {
         return decision
     }
 
+    /// R123: the inputs as they are now. The director compares them with the last snapshot and acts on what changed, keeping
+    /// each edge's own meaning: a mode, starting scene or Scenes change restarts (before a meeting is live), a library change
+    /// re-casts the shot on air, my screen going on or off follows (R80), "In my video" coming on puts the screen in, a share
+    /// that went from someone to nobody cuts (R30.8). At most one Decision (the last) comes back.
+    mutating func update(_ new: ProgramInputs, now: TimeInterval) -> Decision? {
+        let old = state.inputs
+        state.inputs = new
+        var decision: Decision?
+        func note(_ d: Decision?) { if let d { decision = d } }
+
+        if new.mode != old.mode { note(restart()) }
+        if new.scenesOn != old.scenesOn { note(scenesSwitched()) }
+        if new.startingSceneID != old.startingSceneID { note(restart()) }
+        if new.library != old.library { note(libraryReplaced()) }
+        if new.arrangement != old.arrangement || new.combo != old.combo || new.ownSlide != old.ownSlide { note(settleRecord()) }
+        let ownerSharing = new.room.ownScreenChosen
+        if ownerSharing != state.ownerSharing {
+            state.ownerSharing = ownerSharing
+            state.startPickedWhileSharing = false   // R110: a pick by hand holds until the share changes (R80.3)
+            note(followOwnerShare())
+        }
+        if new.screenInMyVideo, !old.screenInMyVideo { note(screenInMyVideoCameOn()) }
+        if old.room.share != nil, new.room.share == nil { note(cutAfterShareEnded(otherPeople: new.room.others.count, now: now)) }
+        retile()
+        return decision
+    }
+
     private mutating func decide(_ event: Event) -> Decision? {
         switch event {
         case .programStarted:
@@ -136,100 +147,21 @@ struct ProgramDirector {
             state.followingOwnerShare = false
             state.returnShot = nil
             state.switcher = SwitcherRules.fresh
-            state.room = Room()
+            state.inputs.room = Room()
+            state.inputs.room.ownScreenChosen = state.ownerSharing   // my screen is a setting, not the program's: it stays
             return nil
-
-        case .sessionChanged(let live):
-            state.meetingLive = live
-            return nil
-
-        case .modeChanged(let mode):
-            guard mode != state.mode else { return nil }
-            state.mode = mode
-            return restart()
-
-        case .scenesSwitched(let on):
-            guard on != state.scenesOn else { return nil }
-            state.scenesOn = on
-            guard state.programUp else { return nil }
-            if state.mode == .record { return settleRecord() }
-            if !on { return put(scenesOffShot(), reason: "scenes off") }   // off cuts at once; on leaves the picture alone
-            return restart()
-
-        case .startingSceneChanged(let id):
-            guard id != state.startingSceneID else { return nil }
-            state.startingSceneID = id
-            return restart()
 
         case .startingScenePicked(let id):
-            state.startingSceneID = id
+            state.inputs.startingSceneID = id
             state.startPickedWhileSharing = state.ownerSharing
             return restart()
-
-        case .libraryChanged(let library):
-            state.library = library
-            guard state.programUp, state.mode == .meeting else { return nil }
-            let next = StudioSwitchRules.shotAfterReplacing(live: state.shot, in: library)
-            guard next != state.shot else { return nil }
-            return put(next, reason: liveDesignGone(in: library) ? "deleted" : "edited")
-
-        case .arrangementChanged(let arrangement):
-            state.arrangement = arrangement
-            return settleRecord()
-
-        case .comboChanged(let combo):
-            state.combo = combo
-            return settleRecord()
-
-        case .ownSlideLookChanged(let look):
-            guard state.ownSlide != look else { return nil }
-            state.ownSlide = look
-            return settleRecord()
-
-        case .shareStarted(let sharer, let name, let now):
-            state.room.share = ShotTileRules.Share(sharerID: sharer)
-            retile()
-            observe(now: now, nameOverride: name)
-            return nil
-
-        case .ownerShareChanged(let on):
-            guard on != state.ownerSharing else { return nil }
-            state.ownerSharing = on
-            state.startPickedWhileSharing = false   // R110: a pick by hand holds until the share changes (R80.3)
-            return followOwnerShare()
-
-        case .screenInMyVideoChanged(let on):
-            guard on != state.screenInMyVideo else { return nil }
-            state.screenInMyVideo = on
-            // R120: In my video came on while a pick held a scene with no screen on air: the screen goes in now (as R80's
-            // follow, so stopping the share goes back to the scene that was there).
-            guard on, state.programUp, state.startPickedWhileSharing, followsOwnerShare else { return nil }
-            state.startPickedWhileSharing = false
-            let next = OwnerShareFollowRules.shot(state.shot, ownerSharing: true, shareScene: scenesOffShot())
-            guard next != state.shot else { return nil }
-            let before = state.shot
-            let decision = put(next, reason: "your screen is in your video")
-            state.followingOwnerShare = true
-            state.returnShot = before
-            return decision
-
-        case .shareEnded(let others, let now):
-            state.room.share = nil
-            guard state.mode == .meeting, state.programUp, state.shot.isShareScene else { return nil }
-            guard !state.ownerSharing else { return nil }   // R80: my own screen is still on air
-            // R30.8: the program was on a share and there is none now: Active speaker (My stage when alone), as the library has them.
-            let next = libraryShot(others == 0 ? ShotBuiltIns.myStageID : ShotBuiltIns.activeSpeakerID)
-            let decision = put(next, reason: ShareEndRules.timelineReason)
-            state.switcher = SwitcherRules.shareEnded(backTo: state.shot, in: state.switcher, now: now)   // R35.7: one line
-            return decision
 
         case .cutRequested(let request, let now):
             let decision = cut(request, now: now)
             if decision != nil, !isRefine(request) { state.followingOwnerShare = false }   // R80: a cut by hand wins
             return decision
 
-        case .autoTick(let room, let now):
-            state.room = room
+        case .tick(let now):
             retile()
             observe(now: now, nameOverride: nil)
             return nil
@@ -237,6 +169,47 @@ struct ProgramDirector {
         case .takeStarted:
             return settleRecord()
         }
+    }
+
+    /// The Scenes switch changed: off cuts to the scenes-off shot at once; on leaves the picture alone.
+    private mutating func scenesSwitched() -> Decision? {
+        guard state.programUp else { return nil }
+        if state.mode == .record { return settleRecord() }
+        if !state.scenesOn { return put(scenesOffShot(), reason: "scenes off") }
+        return restart()
+    }
+
+    /// The library was replaced (a save, a delete, a reset, an undo, an import): the scene on air follows.
+    private mutating func libraryReplaced() -> Decision? {
+        guard state.programUp, state.mode == .meeting else { return nil }
+        let library = state.library
+        let next = StudioSwitchRules.shotAfterReplacing(live: state.shot, in: library)
+        guard next != state.shot else { return nil }
+        return put(next, reason: liveDesignGone(in: library) ? "deleted" : "edited")
+    }
+
+    /// R120: In my video came on while a pick held a scene with no screen on air: the screen goes in now (as R80's
+    /// follow, so stopping the share goes back to the scene that was there).
+    private mutating func screenInMyVideoCameOn() -> Decision? {
+        guard state.programUp, state.startPickedWhileSharing, followsOwnerShare else { return nil }
+        state.startPickedWhileSharing = false
+        let next = OwnerShareFollowRules.shot(state.shot, ownerSharing: true, shareScene: scenesOffShot())
+        guard next != state.shot else { return nil }
+        let before = state.shot
+        let decision = put(next, reason: "your screen is in your video")
+        state.followingOwnerShare = true
+        state.returnShot = before
+        return decision
+    }
+
+    /// R30.8: the program was on a share and there is none now: Active speaker (My stage when alone), as the library has them.
+    private mutating func cutAfterShareEnded(otherPeople others: Int, now: TimeInterval) -> Decision? {
+        guard state.mode == .meeting, state.programUp, state.shot.isShareScene else { return nil }
+        guard !state.ownerSharing else { return nil }   // R80: my own screen is still on air
+        let next = libraryShot(others == 0 ? ShotBuiltIns.myStageID : ShotBuiltIns.activeSpeakerID)
+        let decision = put(next, reason: ShareEndRules.timelineReason)
+        state.switcher = SwitcherRules.shareEnded(backTo: state.shot, in: state.switcher, now: now)   // R35.7: one line
+        return decision
     }
 
     // MARK: The shot

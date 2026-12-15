@@ -30,18 +30,6 @@ enum ShareEndRules {
     static func logLine(to shot: Shot) -> String {
         "The share ended, so the recording cut to \(shot.label)."
     }
-
-    /// Whether a share exists: someone else's, or the owner's own (the target is not Nothing).
-    static func shareExists(remote: Bool, ownSharesNothing: Bool) -> Bool { remote || !ownSharesNothing }
-
-    /// "Share ended" is a change from some share to none, never the state of having none.
-    struct Watch: Equatable {
-        private(set) var hadShare = false
-        mutating func update(shareExists: Bool) -> Bool {
-            defer { hadShare = shareExists }
-            return hadShare && !shareExists
-        }
-    }
 }
 
 /// R30 (new): a shared window closes, or its app quits.

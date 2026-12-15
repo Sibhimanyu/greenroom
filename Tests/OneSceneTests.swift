@@ -146,11 +146,11 @@ final class OneSceneTests: XCTestCase {
         // It used to cut away only for the unedited legacy shot.
         let lib = edited(ShotBuiltIns.shareCameraID) { $0.boxes[1].rect = UnitRect(x: 0.05, y: 0.05, w: 0.2, h: 0.2) }
         var d = ProgramDirector()
-        _ = d.handle(.libraryChanged(lib))
+        _ = d.set { $0.library = lib }
         _ = d.handle(.programStarted)
-        _ = d.handle(.sessionChanged(meetingLive: true))
+        _ = d.set { $0.meetingLive = true }
         _ = d.handle(.cutRequested(.refine(.design(lib.design(ShotBuiltIns.shareCameraID)!)), now: 1))
-        let cut = d.handle(.shareEnded(otherPeople: 2, now: 2))
+        let cut = d.shareEnded(otherPeople: 2, now: 2)
         XCTAssertEqual(cut?.shot.design.id, ShotBuiltIns.activeSpeakerID)
         XCTAssertEqual(cut?.reason, ShareEndRules.timelineReason)
     }
@@ -158,11 +158,11 @@ final class OneSceneTests: XCTestCase {
     func testShareEndedCutsToTheLibrarysCopyOfActiveSpeaker() {
         let lib = edited(ShotBuiltIns.activeSpeakerID) { $0.name = "Speaker, mine" }
         var d = ProgramDirector()
-        _ = d.handle(.libraryChanged(lib))
+        _ = d.set { $0.library = lib }
         _ = d.handle(.programStarted)
-        _ = d.handle(.sessionChanged(meetingLive: true))
+        _ = d.set { $0.meetingLive = true }
         _ = d.handle(.cutRequested(.refine(.shareAndCamera(personID: nil, corner: .bottomRight, widthFraction: 0.25)), now: 1))
-        XCTAssertEqual(d.handle(.shareEnded(otherPeople: 2, now: 2))?.shot.design.name, "Speaker, mine")
+        XCTAssertEqual(d.shareEnded(otherPeople: 2, now: 2)?.shot.design.name, "Speaker, mine")
     }
 
     func testTheSwitcherRecognisesAnEditedShareSceneAsAShare() {

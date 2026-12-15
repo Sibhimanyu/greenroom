@@ -19,8 +19,7 @@ extension CoordinatorController {
            let next = SharePopoutRules.applying(.presentation, to: shareTarget) {
             shareTarget = next
         }
-        direct(.ownSlideLookChanged(OwnSlideRules.look(slides.onAir)))
-        objectWillChange.send()
+        objectWillChange.send()   // R123: the own slide look is a program input; the snapshot is rebuilt
     }
 
     func pickOwnSlide(_ id: String) { OwnSlides.shared.pick(id); applyOwnSlide() }

@@ -51,6 +51,24 @@ final class PanelListRulesTests: XCTestCase {
         XCTAssertEqual(r.compactMap(\.key), r.compactMap(\.key).sorted(), "dimmed rows keep their place in the strip")
     }
 
+    // Spec: studio-recording R123 (P1): a share tile with no picture yet says it waits, by name.
+    func testAShareSceneWaitingForItsPictureSaysSo() {
+        let waiting = ShotTileRules.tiles(others: [ana, ben], owner: me, share: .init(sharerID: 10, waiting: true), recentSpeakers: [],
+                                          live: .myStage, queued: nil, corner: .bottomRight, widthFraction: 0.25, library: ShotLibrary(),
+                                          mode: .meeting)
+        let r = R.rows(tiles: waiting, library: ShotLibrary(), mode: .meeting, people: [ana, ben])
+        let share = r.first { $0.name == "Share + Ana" }
+        XCTAssertEqual(share?.waiting, "Waiting for Ana's screen")
+        XCTAssertEqual(share.flatMap { R.stateText($0, monitor: .idle) }, "Waiting for Ana's screen")
+        XCTAssertEqual(share?.isEnabled, true, "it can still be lined up")
+        XCTAssertNil(r.first { $0.name == "Me" }?.waiting)
+        let nameless = R.rows(tiles: waiting, library: ShotLibrary(), mode: .meeting)
+        XCTAssertEqual(nameless.first { $0.name == "Share + Ana" }?.waiting, "Waiting for the shared screen")
+        let arrived = ShotTileRules.tiles(others: [ana, ben], owner: me, share: .init(sharerID: 10), recentSpeakers: [], live: .myStage,
+                                          queued: nil, corner: .bottomRight, widthFraction: 0.25, library: ShotLibrary(), mode: .meeting)
+        XCTAssertTrue(R.rows(tiles: arrived, library: ShotLibrary(), mode: .meeting, people: [ana]).allSatisfy { $0.waiting == nil })
+    }
+
     // Spec: studio-recording R53.2
     func testASceneThatCanShowIsNotDimmed() {
         let r = rows(sharer: .some(10), recent: [10, 11])

@@ -6,7 +6,8 @@
 //  state as one `ProgramConfiguration` (made by the pure `ProgramConfigurationRules.make`), and `applyProgramConfiguration()` gives
 //  it to `ProgramCompositor.apply`, which does only what changed. It runs when any input changes (the pipeline below listens to the
 //  coordinator's own change notice, one hop later so it reads the new values), when a program is made, on each roster tick and when
-//  the shot is chosen. Nothing else calls the program's setters. Also here: who watches the program (R62.2) and Home's preview feed.
+//  the shot is chosen. Nothing else calls the program's setters. R123: the same pipeline builds the ONE snapshot of program inputs
+//  and hands it to the director (`syncProgramInputs`), so the director and the configuration read one value. Also here: who watches the program (R62.2) and Home's preview feed.
 //
 import Combine
 import Foundation
@@ -26,7 +27,7 @@ extension CoordinatorController {
             recording: phase.isRecording,
             onlyHomePreviewWatches: programViewers == [.homePreview],
             camera2Name: secondCameraName,
-            room: programRoom))
+            room: programInputs.room))
     }
 
     /// Hands the program the configuration as it is now. Idempotent, so any change anywhere may call it. `transition` is the
@@ -49,7 +50,7 @@ extension CoordinatorController {
         objectWillChange
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
-                self?.applyProgramConfiguration()
+                self?.syncProgramInputs()   // R123: the director's snapshot, then the configuration (once, whichever decided)
                 self?.shareDeliveryMayHaveChanged()   // R69.4: a changed choice, share, camera or meeting reaches the video channel
             }
             .store(in: &programConfigObservers)

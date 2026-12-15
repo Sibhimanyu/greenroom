@@ -30,6 +30,8 @@ struct PanelListRow: Equatable, Identifiable {
     var state: State
     /// The tile to line up or cut to; nil for a dimmed row.
     var tileID: String?
+    /// R123 (P1): the tile shows someone's share and no picture of it has arrived yet ("Waiting for Ana's screen").
+    var waiting: String? = nil
 
     var isEnabled: Bool { tileID != nil }
 }
@@ -43,10 +45,11 @@ enum PanelListRules {
     /// someone else, Share + camera a shared screen, Side by side two speakers. A Record take (no meeting) leaves
     /// out the rows that are about a meeting instead of dimming them. A scene that is hidden because another tile
     /// looks the same (R32.2) is not "unavailable" and gets no row of its own: its twin's row takes its key.
-    static func rows(tiles: [ShotTile], library: ShotLibrary, mode: SessionMode) -> [PanelListRow] {
+    static func rows(tiles: [ShotTile], library: ShotLibrary, mode: SessionMode, people: [PanelPerson] = []) -> [PanelListRow] {
         var rows: [PanelListRow] = tiles.map { tile in
             PanelListRow(id: tile.id, name: tile.label, key: tile.key,
-                         state: tile.isLive ? .onAir : tile.isQueued ? .next : .idle, tileID: tile.id)
+                         state: tile.isLive ? .onAir : tile.isQueued ? .next : .idle, tileID: tile.id,
+                         waiting: tile.isWaiting ? waitingText(for: tile, people: people) : nil)
         }
         let used = Set(tiles.flatMap { [$0.key].compactMap { $0 } + $0.extraKeys })
         for design in library.all {
@@ -82,6 +85,14 @@ enum PanelListRules {
 
     // MARK: Words (R53.2, R53.3)
 
+    /// R123 (P1): what a scene says while the share it shows has sent no picture yet.
+    static func waitingText(for tile: ShotTile, people: [PanelPerson]) -> String {
+        guard let id = tile.shot.cast.sharer ?? tile.shot.people.first, let who = people.first(where: { $0.id == id }) else {
+            return "Waiting for the shared screen"
+        }
+        return "Waiting for \(who.name)'s screen"
+    }
+
     /// The small state on the right of a row. "On air" once a take rolls; before that the scene is only where the
     /// recording will start, so it says so.
     static func stateText(_ state: PanelListRow.State, monitor: RecordingPhase) -> String? {
@@ -92,6 +103,12 @@ enum PanelListRules {
         case .idle: return nil
         case .unavailable(let reason): return reason
         }
+    }
+
+    /// The row's small words: its state's, or (a scene not yet on air or lined up) that it waits for a share's picture.
+    static func stateText(_ row: PanelListRow, monitor: RecordingPhase) -> String? {
+        if let waiting = row.waiting, row.state == .idle { return waiting }
+        return stateText(row.state, monitor: monitor)
     }
 
     static let nextEmpty = "Click a scene to line it up"
@@ -105,6 +122,9 @@ enum PanelListRules {
         case .unavailable(let reason):
             let name = row.name.replacingOccurrences(of: " + ", with: " plus ")
             return (row.key.map { "Scene \($0), \(name)" } ?? "Scene, \(name)") + ", unavailable, \(reason.lowercased())"
+        case .idle where row.waiting != nil:
+            let name = row.name.replacingOccurrences(of: " + ", with: " plus ")
+            return (row.key.map { "Scene \($0), \(name)" } ?? "Scene, \(name)") + ", \(row.waiting?.lowercased() ?? "")"
         case .onAir, .next, .idle:
             return SwitcherRules.tileSpoken(label: row.name, key: row.key, isLive: row.state == .onAir, isQueued: row.state == .next, monitor: monitor)
         }

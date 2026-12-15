@@ -137,10 +137,10 @@ final class RoomTests: XCTestCase {
     func testAutoWaitsForTheFirstSharePicture() {
         var d = ProgramDirector()
         _ = d.handle(.programStarted)
-        _ = d.handle(.autoTick(remoteRoom(arrived: false), now: 1))
+        _ = d.tick(remoteRoom(arrived: false), now: 1)
         XCTAssertNil(d.state.switcher.next, "nothing lined up while waiting")
         XCTAssertNil(d.state.sharerID)
-        _ = d.handle(.autoTick(remoteRoom(arrived: true), now: 2))
+        _ = d.tick(remoteRoom(arrived: true), now: 2)
         XCTAssertNotNil(d.state.switcher.next, "the picture came: now it lines up")
         XCTAssertEqual(d.state.sharerID, 10)
     }

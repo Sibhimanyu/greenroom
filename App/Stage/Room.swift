@@ -20,6 +20,8 @@ struct Room: Equatable {
     var shareSourceID: UInt32?
     /// The roster has someone in it (a meeting is up); the people feed subscribes only then.
     var rosterKnown = false
+    /// My own screen is on: `ownShareStatus.screenIsChosen` (R114.3), even while someone else's share is the one shown in `share`.
+    var ownScreenChosen = false
     var recentSpeakers: [UInt32] = []
     var corner: Corner = DirectorRules.defaultCorner
     var widthFraction: Double = DirectorRules.defaultWidthFraction
@@ -68,11 +70,30 @@ struct RoomFacts: Equatable {
     var sharePictureArrived = false
 }
 
+/// What Zoom said at the last tick, kept as plain values: a source that answers from memory, so a setting change can rebuild
+/// the Room at once without asking Zoom again.
+struct RoomReading: RoomSource, Equatable {
+    var members: [RoomMember] = []
+    var share: RoomRemoteShare?
+
+    func reconcileShare() {}
+    func roomMembers() -> [RoomMember] { members }
+    func remoteShare() -> RoomRemoteShare? { share }
+
+    /// Asks Zoom (reconciling the share first). Record mode has nobody else, so nothing is asked (R36.3).
+    static func read(_ source: RoomSource, mode: SessionMode) -> RoomReading {
+        guard mode != .record else { return RoomReading() }
+        source.reconcileShare()
+        return RoomReading(members: source.roomMembers(), share: source.remoteShare())
+    }
+}
+
 enum RoomRules {
     static func make(_ source: RoomSource, _ facts: RoomFacts) -> Room {
         let record = facts.mode == .record
         var room = Room()
         room.recentSpeakers = facts.recentSpeakers
+        room.ownScreenChosen = facts.ownScreenChosen
         room.corner = facts.corner
         room.widthFraction = facts.widthFraction
         // R115.4: the chat and reactions the program draws (a Record take has neither), so a tile never counts them as on.

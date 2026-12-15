@@ -154,7 +154,7 @@ struct RecordingPanelView: View {
     private var monitor: RecordingPhase { s.recordingPhase }
     private var queued: ShotTile? { s.tiles.first(where: \.isQueued) }
     private var live: ShotTile? { s.tiles.first(where: \.isLive) }
-    private var rows: [PanelListRow] { L.rows(tiles: s.tiles, library: s.library, mode: s.mode) }
+    private var rows: [PanelListRow] { L.rows(tiles: s.tiles, library: s.library, mode: s.mode, people: s.people) }
     private var spring: Animation? { reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.78) }
 
     var body: some View {
@@ -616,7 +616,7 @@ struct RecordingPanelView: View {
         let onAir = row.state == .onAir, next = row.state == .next
         let liveColor: Color = monitor == .recording ? MeetingTheme.red : monitor == .paused ? Brand.net : Color.primary.opacity(0.6)
         let subtitle = row.tileID == "activeSpeaker" ? s.speakerName : nil
-        let stateText = L.stateText(row.state, monitor: monitor)
+        let stateText = L.stateText(row, monitor: monitor)
         let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
         return ZStack {
             HStack(spacing: 8) {
@@ -709,7 +709,7 @@ struct RecordingPanelView: View {
         case .unavailable:
             Text(text).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
         case .idle:
-            EmptyView()
+            Text(text).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)   // R123 (P1): waiting for a share's picture
         }
     }
 

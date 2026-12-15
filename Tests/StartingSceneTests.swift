@@ -135,10 +135,10 @@ final class StartingSceneTests: XCTestCase {
         XCTAssertEqual(StartingScene.quickChoices.map(\.id),
                        [ShotBuiltIns.myStageID, ShotBuiltIns.activeSpeakerID, ShotBuiltIns.shareCameraID, ShotBuiltIns.everyoneID])
         var d = ProgramDirector()
-        _ = d.handle(.libraryChanged(lib))
-        _ = d.handle(.startingSceneChanged("custom-a"))
+        _ = d.set { $0.library = lib }
+        _ = d.set { $0.startingSceneID = "custom-a" }
         XCTAssertEqual(d.handle(.programStarted)?.shot, .design(lib.design("custom-a")!), "a custom Starts here is honoured")
         // Home picks Everyone: the same one value, so the next start is Everyone (and Home's pick is no longer ignored).
-        XCTAssertEqual(d.handle(.startingSceneChanged(ShotBuiltIns.everyoneID))?.shot, .everyone)
+        XCTAssertEqual(d.set { $0.startingSceneID = ShotBuiltIns.everyoneID }?.shot, .everyone)
     }
 }

@@ -32,16 +32,7 @@ final class StateAuditLifecycleTests: XCTestCase {
     // MARK: R30.8 the share ends under a recording
 
     // Spec: studio-recording R30.8
-    func testTheWatchSeesAShareEndNotTheLackOfOne() {
-        var w = ShareEndRules.Watch()
-        XCTAssertFalse(w.update(shareExists: false), "never shared: nothing ended")
-        XCTAssertFalse(w.update(shareExists: true))
-        XCTAssertFalse(w.update(shareExists: true))
-        XCTAssertTrue(w.update(shareExists: false), "the share went")
-        XCTAssertFalse(w.update(shareExists: false), "and only once")
-        XCTAssertTrue(ShareEndRules.shareExists(remote: true, ownSharesNothing: true))
-        XCTAssertTrue(ShareEndRules.shareExists(remote: false, ownSharesNothing: false))
-        XCTAssertFalse(ShareEndRules.shareExists(remote: false, ownSharesNothing: true))
+    func testTheShareEndLineNamesTheShotTheRecordingCutTo() {
         XCTAssertEqual(ShareEndRules.logLine(to: .activeSpeaker), "The share ended, so the recording cut to Active speaker.")
     }
 

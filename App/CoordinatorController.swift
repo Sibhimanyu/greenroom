@@ -401,9 +401,8 @@ final class CoordinatorController: ObservableObject {
         // every other take ending the other way round.
         syncFlags(recordingFirst: event == .takeFinishingAtMeetingEnd)
         syncSessionMode()
-        if directorState.meetingLive != phase.isInMeeting { direct(.sessionChanged(meetingLive: phase.isInMeeting)) }
+        syncProgramInputs()   // R123: the mode, the meeting live and my screen reach the director before a take starts
         if !tookBefore, phase.isRecording { direct(.takeStarted) }   // R65.3: a Record take begins on the arrangement
-        syncOwnerShareToDirector()   // R80
         syncWhiteboardWindow(.sessionCameLive)   // R70.3: the meeting came up (or ended) with the whiteboard shared
     }
 
@@ -617,7 +616,7 @@ final class CoordinatorController: ObservableObject {
         PresentationFeed.shared.reset()
         PresentationFeed.shared.hideOverlay()
         OwnSlides.shared.clearOnAir()
-        direct(.ownSlideLookChanged(.off))
+        objectWillChange.send()   // R123: the own slide is an input; the snapshot is rebuilt
         QuestionsService.shared.stop()   // S9: closes the session and takes the cards down
         syncWifiCamera()
     }
@@ -995,9 +994,7 @@ final class CoordinatorController: ObservableObject {
     /// to. No workspace carries any of them (layouts-builder R50). Published so views refresh; written only
     /// by `changeSetup`, `savedEditSetup` and `applySetupEvent`.
     @Published private(set) var meetingSetup = MeetingSetup(
-        saved: .init(cameraState: .everyoneAndMe, share: ShareTarget())) {
-        didSet { if oldValue.share != meetingSetup.share { sendRecordCombo() } }   // R61.1: Share on/off adds or drops the Screen piece
-    }
+        saved: .init(cameraState: .everyoneAndMe, share: ShareTarget()))
 
     /// A meeting or a Record session is up (starting, live or between takes): a change from Home, the
     /// bar, the toolbar or the present menu is then for this meeting (R4.1). `SessionPhase.isSessionUp`
@@ -1617,12 +1614,7 @@ final class CoordinatorController: ObservableObject {
     /// R72: the scene a recording starts on, ONE saved id (it travels in the settings file; an id the library lacks reads as
     /// Me through `startingScene`). Applied when the program is made; while no meeting runs, the live program follows it at
     /// once (so Home's pick shows in the Studio panel); during one it only changes the next.
-    @Published var startingSceneID: String = StartingScene.load(from: .standard) {
-        didSet {
-            guard oldValue != startingSceneID else { return }
-            sendStartingScene()
-        }
-    }
+    @Published var startingSceneID: String = StartingScene.load(from: .standard)
     /// The id every surface shows and goes on air with: `startingSceneID`, or Me when that scene is gone.
     var startingScene: String { StartingScene.resolve(startingSceneID, library: shotLibrary) }
     /// R60.1: how your camera is drawn where it sits over something in the recording (Rounded, Circle, Cutout). Zoom's
@@ -1644,13 +1636,7 @@ final class CoordinatorController: ObservableObject {
     }
     /// R41.2: Settings > Studio's switch. Off: no studio; the recording is My stage for the whole take and the Studio panel
     /// has nothing to switch. Read by the director (R65).
-    @Published var studioOn: Bool = SavedSettings.studioOn.load(from: .standard) {
-        didSet {
-            guard oldValue != studioOn else { return }
-            // Off cuts to My stage at once; On leaves the picture alone (nothing jumps), the panel gets its tiles back.
-            direct(.scenesSwitched(studioOn))
-        }
-    }
+    @Published var studioOn: Bool = SavedSettings.studioOn.load(from: .standard)
     /// R66: the one owner of the second camera: consumers (the meeting channel, the program, Home's preview) `want` and
     /// `letGo`; it opens, routes and closes (CoordinatorController+Camera2.swift).
     lazy var secondCamera: SecondCamera = {
@@ -1661,16 +1647,9 @@ final class CoordinatorController: ObservableObject {
     }()
     /// R49.1: what the camera picture counts as right now (what Zoom gets, what "My camera" draws), and the one line
     /// when Two fell back to One.
-    @Published var cameraPicture = CameraPictureRules.Resolved(plan: .one, fallback: nil) {
-        didSet { if oldValue.plan != cameraPicture.plan { sendRecordCombo() } }   // R61.1: Two cameras / the second camera going away
-    }
+    @Published var cameraPicture = CameraPictureRules.Resolved(plan: .one, fallback: nil)
     /// R61.4: where each Record-mode piece sits, per combination (saved; CoordinatorController+RecordArrangement.swift).
-    @Published var recordArrangement = SavedSettings.recordArrangement.load(from: .standard) {
-        didSet {
-            guard oldValue != recordArrangement else { return }
-            direct(.arrangementChanged(recordArrangement))
-        }
-    }
+    @Published var recordArrangement = SavedSettings.recordArrangement.load(from: .standard)
     /// R36.1: the line after a pick changed the other slot ("... Camera 2 is now None"); shown by the pop-out, cleared on the next pick.
     @Published var cameraSlotNotice: String?
     /// R39: Camera 2 as a phone over wifi (CoordinatorController+WifiCamera.swift).
@@ -1682,7 +1661,6 @@ final class CoordinatorController: ObservableObject {
         didSet {
             if oldValue != shotLibrary {
                 SceneLibraryStore.save(shotLibrary, replacing: oldValue, to: defaults)
-                direct(.libraryChanged(shotLibrary))   // R65.2: the scene on air follows its saved version
             }
         }
     }
@@ -2115,8 +2093,10 @@ final class CoordinatorController: ObservableObject {
     // Studio recording: the program and what the director panel sets (CoordinatorController+Director.swift).
     /// The picture the recording takes, and only the recording (R29.4). Made with the stage.
     var program: ProgramCompositor?
-    /// R62.3: who is in the room (from the roster tick), part of the program's one configuration; the pipeline that applies it.
-    var programRoom = Room()
+    /// R123: the snapshot the director and the program's configuration both read (built by `makeProgramInputs`), and what Zoom
+    /// said at the last tick (a setting change rebuilds the snapshot from it without asking again). The pipeline below applies it.
+    var programInputs = ProgramInputs()
+    var roomReading = RoomReading()
     var programConfigObservers = Set<AnyCancellable>()
     /// R62.2: what shows the program now, and Home's Recording preview feed (R62.1).
     var programViewers: Set<ProgramViewer> = []
@@ -2139,15 +2119,12 @@ final class CoordinatorController: ObservableObject {
     /// R35: what is lined up in Next, Back's history, Auto and the notices; one meeting's, cleared with the program.
     var switcher: SwitcherState { directorState.switcher }
     /// R65.1: meeting or Record: one value for the session and its takes (CoordinatorController+Director.swift).
-    @Published var sessionMode = SessionMode.meeting {
-        didSet { if oldValue != sessionMode { direct(.modeChanged(sessionMode)) } }
-    }
+    @Published var sessionMode = SessionMode.meeting
     /// R65.5: ticks the director while a program exists, so automatic switching needs no open panel.
     var autoSwitchTimer: Timer?
     /// R30.8: the cut that follows a share ending says why in the take's timeline (cleared by any other cut).
     var pendingShotReason: (shot: Shot, reason: String)?
-    /// R30.8, R30.14: from some share to none, and whether someone else was sharing a second ago.
-    var shareEndWatch = ShareEndRules.Watch()
+    /// R30.14: whether someone else was sharing a second ago.
     var lastRemoteShare = false
     /// What the shots that need a choice have chosen (R14.2).
     @Published var shotChoices = ShotChoices()
@@ -2899,7 +2876,6 @@ final class CoordinatorController: ObservableObject {
             if stage.status.isRunning || phase.isCameraBusy { stage.update(makeStageConfiguration()) }
         }
         syncWhiteboardWindow(.chosen)
-        syncOwnerShareToDirector()   // R80: the scene on air follows my own screen
     }
 
     /// The whiteboard window is open exactly while the whiteboard is shared in a live meeting (or Record session).

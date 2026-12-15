@@ -6,8 +6,9 @@
 //  P6): it owns the `ProgramCompositor`, feeds the recorder from it, runs Zoom's people
 //  feed only while it is needed, and keeps the Meeting window up while the share is
 //  Nothing. The panel itself is P7; it reads the published `directorState` and sends cuts through `sendCut`.
-//  R65: the shot is decided by one pure `ProgramDirector`; `direct(_:)` is the one place that sends it an event and
-//  applies its Decision.
+//  R65, R123: the shot is decided by one pure `ProgramDirector`. `makeProgramInputs()` builds the one snapshot it follows;
+//  `syncProgramInputs(tick:)` hands it over (on the 0.5 s tick and at once when any input changes) and `direct(_:)` sends the
+//  few events that remain; both apply the Decision through `applyDecision`.
 //
 //  The program only ever feeds the recorder (R29.4). Zoom gets the plain camera and a
 //  separate share (CoordinatorController+Channels.swift, R29), never the Stage or the
@@ -36,8 +37,10 @@ extension CoordinatorController {
         stage.onSharedWindowClosed = { [weak self] in self?.sharedWindowClosed() }
         // R65.2: every setting goes in, then the program starts: the director decides the first shot (R24.1, R36.3, R38.3)
         // and the first configuration is a hard cut onto it (R62.3).
-        programRoom = makeRoom()
-        seedDirector()
+        readRoom()
+        let first = makeProgramInputs()
+        programInputs = first
+        _ = director.update(first, now: ProcessInfo.processInfo.systemUptime)   // the settings go in before the program starts
         direct(.programStarted)
         startAutoSwitchTimer()
         syncProgramPreview()
@@ -65,12 +68,12 @@ extension CoordinatorController {
         program?.stop()
         program = nil
         syncProgramPreview()
-        programRoom = Room()
+        programInputs = ProgramInputs()
+        roomReading = RoomReading()
         autoSwitchTimer?.invalidate()
         autoSwitchTimer = nil
         direct(.programStopped)
         pendingShotReason = nil
-        shareEndWatch = ShareEndRules.Watch()
         lastRemoteShare = false
         shotChoices = ShotChoices()
         directorPanelOpen = false
@@ -109,53 +112,51 @@ extension CoordinatorController {
 
     // MARK: Choices (any time, mid-meeting and mid-take, R12.4)
 
-    /// R65.2: the one way anything reaches the recording's shot. The event goes to the director; the Decision it returns (if any) is
-    /// applied here and nowhere else: through the one configuration (R62.3). `transition` is the switcher's choice (R35.4: Cut is
-    /// instant, Fade is 0.5 s); nil is every other change, which keeps the 0.3 s fade the Fades switch turns off.
+    /// R65.2: the few events that remain (R123): a program started or stopped, a starting scene picked, a cut, a take started. The
+    /// Decision the director returns (if any) is applied by `applyDecision`, the one place that does.
     @discardableResult
     func direct(_ event: ProgramDirector.Event) -> ProgramDirector.Decision? {
         let decision = director.handle(event)
+        return applyDecision(decision)
+    }
+
+    /// R123: THE one way the director learns anything else. Builds the snapshot of the program inputs and hands it over; the
+    /// director compares it with the last. `tick` is the 0.5 s clock (it reads Zoom's roster and shares afresh and runs the
+    /// switcher's automatic parts); without it the last reading of Zoom is reused, so a setting change shows at once.
+    func syncProgramInputs(tick: Bool = false) {
+        guard program != nil else { applyProgramConfiguration(); return }
+        if tick { readRoom() }
+        let inputs = makeProgramInputs()
+        let changed = inputs != programInputs
+        programInputs = inputs
+        guard changed || tick else { applyProgramConfiguration(); return }
+        let now = ProcessInfo.processInfo.systemUptime
+        var decision = director.update(inputs, now: now)
+        if tick, let ticked = director.handle(.tick(now: now)) { decision = ticked }
+        if applyDecision(decision) == nil { applyProgramConfiguration() }
+        if tick { syncPeopleFeed(inputs.room) }
+    }
+
+    /// Publishes the director's state and, for a Decision, logs it and gives it to the program through the one configuration.
+    @discardableResult
+    private func applyDecision(_ decision: ProgramDirector.Decision?) -> ProgramDirector.Decision? {
         if directorState != director.state { directorState = director.state }
         guard let decision else { return nil }
         // R120: what the recording picture shows and why, so a report of a missing screen can be read from the log.
         log("The recording picture shows \(decision.shot.label)\(decision.reason.map { " (\($0))" } ?? "")"
             + " [sharing: \(director.state.ownerSharing), in my video: \(director.state.screenInMyVideo),"
             + " picked while sharing: \(director.state.startPickedWhileSharing)].")
+        if decision.reason == ShareEndRules.timelineReason { log(ShareEndRules.logLine(to: decision.shot)) }   // R30.8
         pendingShotReason = decision.reason.map { (decision.shot, $0) }
         applyProgramConfiguration(transition: decision.transition)
         syncDirectorFeed()
         return decision
     }
 
-    /// The settings the director follows, as they are now. Sent when a program is made: the director keeps no copy of its own.
-    private func seedDirector() {
-        direct(.modeChanged(sessionMode))
-        direct(.scenesSwitched(studioOn))
-        direct(.startingSceneChanged(startingSceneID))
-        direct(.libraryChanged(shotLibrary))
-        direct(.arrangementChanged(recordArrangement))
-        direct(.comboChanged(recordCombo))
-        direct(.ownerShareChanged(on: ownShareStatus.screenIsChosen))
-        direct(.screenInMyVideoChanged(screenInMyVideo))
-        direct(.sessionChanged(meetingLive: phase.isInMeeting))
-    }
-
-    /// R80: my own screen on or off, as the share chosen says. The director ignores a repeat. Sent when the share changes, when
-    /// a session phase changes and twice a second, so no path can miss it.
-    func syncOwnerShareToDirector() {
-        guard program != nil else { return }
-        direct(.ownerShareChanged(on: myScreenIsOn))
-        direct(.screenInMyVideoChanged(screenInMyVideo))
-    }
-
     /// R120: the meeting's video is the scene (In my video) and a screen is chosen, so the scene must carry the screen.
     var screenInMyVideo: Bool {
         ownShareStatus.screenIsChosen && ShareDeliveryRules.meetingSeesProgram(shareDeliveryState)
     }
-
-    func sendStartingScene() { direct(.startingSceneChanged(startingSceneID)) }
-
-    func sendRecordCombo() { direct(.comboChanged(recordCombo)) }
 
     /// R65.1: the session mode follows Home's switch while nothing runs and is held through the session and its takes.
     func syncSessionMode() {
@@ -191,30 +192,45 @@ extension CoordinatorController {
         autoSwitchTimer = timer
     }
 
-    /// Twice a second while a program exists: the room as it is now, for the switcher's automatic parts.
+    /// Twice a second while a program exists: the one clock (R123).
     private func autoSwitchTick() {
         guard program != nil else { return }
-        syncOwnerShareToDirector()
-        let room = makeRoom()
-        programRoom = room
-        direct(.autoTick(room, now: ProcessInfo.processInfo.systemUptime))
-        syncPeopleFeed(room)
+        syncProgramInputs(tick: true)
     }
 
-    /// R123: THE Room, built once per call from the roster, the share viewer (reconciled once, then read) and my own share
-    /// status. The director, the program's configuration and the people feed all read it; nothing else asks who is here.
-    func makeRoom() -> Room {
+    /// R123: asks Zoom who is here and who shares, once (the share viewer is reconciled first). Only the tick asks; a change of
+    /// a setting reuses this reading.
+    private func readRoom() {
+        roomReading = RoomReading.read(ZoomRoomAdapter(client: zoomChatClient), mode: sessionMode)
+    }
+
+    /// R123: THE one place the director's snapshot is built, from the coordinator's settings and the last reading of Zoom.
+    /// The Room in it holds who is here, speaking and sharing; my own screen is `ownShareStatus.screenIsChosen` (R114.3), the
+    /// one answer to "is my screen on" (R111): a share is chosen and the program draws it from this Mac's capture, whatever
+    /// Zoom reports (its own-share event can lag, fail or, with In my video, never come).
+    func makeProgramInputs() -> ProgramInputs {
         let choices = RecordingPanelRules.choices(shotChoices, showing: shot)
         var facts = RoomFacts()
         facts.mode = sessionMode
-        facts.ownScreenChosen = myScreenIsOn
+        facts.ownScreenChosen = ownShareStatus.screenIsChosen
         facts.ownerCameraOn = !cameraIsOff
         facts.overlaySettings = overlaySettings
         facts.recentSpeakers = program?.recentSpeakerIDs ?? []
         facts.corner = choices.corner
         facts.widthFraction = choices.widthFraction
         facts.sharePictureArrived = program?.sharePictureArrived ?? false
-        return RoomRules.make(ZoomRoomAdapter(client: zoomChatClient), facts)
+        var inputs = ProgramInputs()
+        inputs.mode = sessionMode
+        inputs.meetingLive = phase.isInMeeting
+        inputs.scenesOn = studioOn
+        inputs.startingSceneID = startingSceneID
+        inputs.library = shotLibrary
+        inputs.arrangement = recordArrangement
+        inputs.combo = recordCombo
+        inputs.ownSlide = OwnSlideRules.look(OwnSlides.shared.onAir)
+        inputs.screenInMyVideo = screenInMyVideo
+        inputs.room = RoomRules.make(roomReading, facts)
+        return inputs
     }
 
     func setDirectorFades(_ on: Bool) {
@@ -271,7 +287,7 @@ extension CoordinatorController {
         refreshRecordPermission()
         guard recordPermission.feedsMayRun else { stopDirectorFeed(); return }
         directorFeedWanted = true
-        if let _ = Optional(programRoom) { syncPeopleFeed(programRoom) }
+        syncPeopleFeed(programInputs.room)
     }
 
     private func stopDirectorFeed() {
@@ -304,14 +320,6 @@ extension CoordinatorController {
         feed.sync(people: room.others.map(\.id), shareSourceID: room.shareSourceID,
                   cameraOn: Set(room.others.filter(\.cameraOn).map(\.id)))
     }
-
-    /// R111: THE answer to "is my own screen on the recording": a share is chosen and the program draws it from this Mac's
-    /// capture, whatever Zoom reports (its own-share event can lag, fail or, with In my video, never come). The director's
-    /// follow (R80), the Recording panel's Share + camera row and the program's sharer all read this one value; before, the
-    /// follow read the share chosen while the row and the sharer waited for Zoom, so Share + camera went on air drawn as Me
-    /// and its row said "Needs a shared screen" while the owner shared. R114.3: it derives from `ownShareStatus` (a screen is
-    /// chosen, however the meeting gets it, even after Zoom ended or refused the share: the recording still has it).
-    var myScreenIsOn: Bool { program != nil && ownShareStatus.screenIsChosen }
 
     // MARK: Share Nothing (R11)
 

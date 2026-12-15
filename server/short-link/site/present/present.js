@@ -2,7 +2,9 @@
 // The page and the Mac meet through the Greenroom AppSail app (presenter code -> token, WebRTC signals over SSE), then talk
 // straight over the local Wi-Fi: data channels `control`, `upload`, `slides`, and one video track for links and HTML decks.
 // Two ways in: a PDF (sent to the Mac, which draws the slides; this page shows the Mac's pictures and says which slide) or a
-// link / HTML deck (shown in this tab, the tab is captured and sent as video). Pure decisions are in rules.js and unzip.js.
+// link / HTML deck (shown in this tab, the tab is captured and sent as video), or a private deck presented from its own browser tab
+// (that tab is captured and sent the same way). Stop tells the Mac, ends the capture and goes back to "Choose what to present" without
+// dropping the WebRTC link; Start (or Present again) resumes. Pure decisions are in rules.js and unzip.js.
 "use strict";
 (function () {
   const Rules = window.GreenroomRules, Unzip = window.GreenroomUnzip;
@@ -14,17 +16,24 @@
   const CHUNK = 16 * 1024;                  // upload and slide chunks on the data channels
   const CONNECT_TIMEOUT = 20000;
   const el = {
-    chrome: $("chrome"), stage: $("stage"), codeScreen: $("codeScreen"), codeForm: $("codeForm"), pcode: $("pcode"), codeBtn: $("codeBtn"), codeMsg: $("codeMsg"), pname: $("pname"),
-    knock: $("knock"), knockTitle: $("knockTitle"), knockHint: $("knockHint"), knockAgain: $("knockAgain"), knockCancel: $("knockCancel"),
-    start: $("start"), conn: $("conn"), connText: $("connText"), leave: $("leaveBtn"),
+    chrome: $("chrome"), stage: $("stage"), chip: $("chip"), chipText: $("chipText"), steps: $("steps"),
+    screens: { code: $("codeScreen"), knock: $("knock"), connect: $("connect"), start: $("start"), tab: $("tab"), live: $("live") },
+    heads: { knock: $("knockHead"), connect: $("connectTitle"), start: $("startTitle"), tab: $("tabTitle"), live: $("liveTitle") },
+    codeForm: $("codeForm"), pcode: $("pcode"), codeBtn: $("codeBtn"), codeMsg: $("codeMsg"), pname: $("pname"),
+    knockHead: $("knockHead"), knockTitle: $("knockTitle"), knockHint: $("knockHint"), knockAgain: $("knockAgain"), knockCancel: $("knockCancel"), knockCode: $("knockCode"), knockName: $("knockName"), knockBar: $("knockBar"),
+    connectTitle: $("connectTitle"), connectLine: $("connectLine"), checkLink: $("checkLink"), checkReady: $("checkReady"), connectAgain: $("connectAgain"), connectLeave: $("connectLeave"),
+    leave: $("leaveBtn"), startLine: $("startLine"),
+    resume: $("resume"), resumeTitle: $("resumeTitle"), resumeDetail: $("resumeDetail"), resumeLine: $("resumeLine"), resumeBtn: $("resumeBtn"), resumeDrop: $("resumeDrop"),
     deck: $("deck"), web: $("web"), slide: $("slide"), wait: $("wait"), frame: $("frame"), webNote: $("webNote"),
     controls: $("controls"), pill: $("pill"), pillText: $("pillText"), count: $("count"), stop: $("stopBtn"), fs: $("fsBtn"),
     ovCard: $("ovCard"), ovTitle: $("ovTitle"), ovBody: $("ovBody"), ovQuestion: $("ovQuestion"), qText: $("qText"), qName: $("qName"),
     ovJoin: $("ovJoin"), jQr: $("jQr"), jAddr: $("jAddr"), jCode: $("jCode"),
-    drop: $("drop"), file: $("file"), pick: $("pickBtn"), form: $("linkForm"), link: $("link"), linkBtn: $("linkBtn"), linkNote: $("linkNote"),
-    helper: $("helper"), helperTitle: $("helperTitle"), helperBrowser: $("helperBrowser"), helperWays: $("helperWays"), helperRetry: $("helperRetry"), helperPdf: $("helperPdf"),
+    drop: $("drop"), file: $("file"), pick: $("pickBtn"), form: $("linkForm"), link: $("link"), linkBtn: $("linkBtn"), linkNote: $("linkNote"), privateBtn: $("privateBtn"),
+    helper: $("helper"), helperTitle: $("helperTitle"), helperBrowser: $("helperBrowser"), helperWays: $("helperWays"), helperRetry: $("helperRetry"), helperPdf: $("helperPdf"), helperTab: $("helperTab"),
     startGate: $("startGate"), startBtn: $("startBtn"),
     progress: $("progress"), fill: $("progressFill"), progressText: $("progressText"), ready: $("readyBtn"), error: $("error"), hot: $("hot"),
+    tabUrl: $("tabUrl"), tabOpen: $("tabOpen"), tabShare: $("tabShare"), tabStep1: $("tabStep1"), tabStep2: $("tabStep2"), tabError: $("tabError"), tabBack: $("tabBack"),
+    liveLine: $("liveLine"), liveTab: $("liveTab"), liveStop: $("liveStop"), liveSwap: $("liveSwap"),
   };
   const canFullscreen = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
   const canCapture = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
@@ -35,25 +44,65 @@
   let connGen = 0, retryN = 0, retryTimer = 0, connectTimer = 0, lostTimer = 0, firstJoin = null;
   let es = null, esOpen = false, pollTimer = 0, lastSeq = 0, sigQueue = Promise.resolve(), pendingIce = [], haveRemote = false;
   let pc = null, videoTx = null, chan = { control: null, upload: null, slides: null }, controlOpen = false;
-  let mode = null;                                          // null | "pdf" | "link"
+  let mode = null;                                          // null | "pdf" | "link" (a frame in this page) | "tab" (a deck in its own tab)
+  let scr = "code", shareGen = 0, told = false;             // the screen shown; which share question is current; the Mac has been sent `hello`
+  let saved = null, tabOpt = null, advanceTimer = 0;        // what Start brings back after Stop; the deck of the own-tab screen
   let deckCount = 0, cur = 0, deckTimer = 0, lastFile = null, uploadWait = null;
   let stream = null, presenting = false, lastOpt = null, tuneTimer = 0, lastTune = "", idleTimer = 0;
   let localDeck = null;                                     // { url } of a blob deck to revoke, or { id } of a cached zip deck
 
   // ---------- small helpers
   function showError(text) { el.error.textContent = text; el.error.hidden = !text; }
-  function setConn(state, text) { el.conn.dataset.state = state; el.connText.textContent = text; setPill(state, text.replace(/^Connected to your Mac$/, "Connected")); }
+  // A button that starts work: disabled with a spinner and its own words until it ends. Safe to call twice.
+  function busy(btn, on, text) {
+    const t = btn.querySelector(".t");
+    btn.disabled = !!on; btn.setAttribute("aria-busy", on ? "true" : "false");
+    if (!t) return;
+    if (on) { if (btn._t == null) btn._t = t.textContent; if (text) t.textContent = text; }
+    else if (btn._t != null) { t.textContent = btn._t; btn._t = null; }
+  }
+  // The connection, in three places: the chip in the header, the strip on the stage, and the Connecting screen.
+  function setConn(state, text) {
+    el.chip.dataset.state = state; el.chipText.textContent = text;
+    setPill(state, state === "live" ? "Connected" : text);
+    if (scr === "connect") showConnect(state === "connecting" && retryN > 0 ? "reconnecting" : state);
+  }
   function setPill(state, text) { el.pill.dataset.state = state; el.pillText.textContent = text; }
+  function showConnect(state) {
+    const v = Rules.connectView(state);
+    el.connectTitle.textContent = v.title; el.connectLine.textContent = v.line; el.connectAgain.hidden = !v.again;
+    el.checkLink.dataset.s = state === "live" ? "done" : state === "problem" ? "bad" : "busy";
+    el.checkReady.dataset.s = state === "live" ? "done" : "next";
+    clearTimeout(advanceTimer);
+    // Connected stays on screen for a moment, steady, then the page moves on by itself.
+    if (state === "live") advanceTimer = setTimeout(() => { if (scr === "connect") toChoose("", false); }, 900);
+  }
   function enterFullscreen() {
     try { const r = document.documentElement.requestFullscreen ? document.documentElement.requestFullscreen() : document.documentElement.webkitRequestFullscreen(); if (r && r.catch) r.catch(() => {}); return r; } catch (_) { return null; }
   }
   function inFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
   function leaveFullscreen() { try { if (inFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) {} }
-  function screen(which) {                                  // "code" | "knock" | "start" | "deck" | "web"
+  function renderSteps(which) {
+    const key = which === "start" ? "choose" : which;
+    el.steps.textContent = "";
+    Rules.stepStates(key).forEach((st, i) => {
+      const li = document.createElement("li"); li.dataset.s = st.state;
+      if (st.state === "now") li.setAttribute("aria-current", "step");
+      const n = document.createElement("span"); n.className = "n"; n.textContent = String(i + 1);
+      const l = document.createElement("span"); l.className = "l"; l.textContent = st.label;
+      li.appendChild(n); li.appendChild(l); el.steps.appendChild(li);
+    });
+  }
+  function screen(which) {                                  // "code" | "knock" | "connect" | "start" | "tab" | "live" | "deck" | "web"
+    scr = which;
     const onStage = which === "deck" || which === "web";
     el.chrome.hidden = onStage; el.stage.hidden = !onStage; document.body.classList.toggle("staging", onStage);
-    el.codeScreen.hidden = which !== "code"; el.knock.hidden = which !== "knock"; el.start.hidden = which !== "start";
+    Object.keys(el.screens).forEach((k) => { el.screens[k].hidden = k !== which; });
     el.deck.hidden = which !== "deck"; el.web.hidden = which !== "web"; el.controls.hidden = !onStage;
+    el.chip.hidden = which === "code" || which === "knock" || onStage;
+    el.steps.hidden = onStage; if (!onStage) renderSteps(which);
+    const h = el.heads[which]; if (h && !onStage) { try { h.focus({ preventScroll: true }); } catch (_) {} }
+    window.scrollTo(0, 0);
   }
 
   // The strip hides in full screen until the mouse moves.
@@ -85,11 +134,13 @@
   });
   // Ask to join with this code: the host sees a knock and answers Allow or Decline (docs/specs/stage-webrtc.md, S12).
   function begin(c) {
-    code = c; ended = false; retryN = 0; el.codeBtn.disabled = true; codeMsg("Connecting…");
+    code = c; ended = false; retryN = 0; busy(el.codeBtn, true, "Contacting Greenroom…"); codeMsg("");
+    el.knockCode.textContent = c; el.knockName.textContent = Rules.cleanName(el.pname.value) || "Your browser";
     firstJoin = (ok, message) => {
-      firstJoin = null; el.codeBtn.disabled = false;
+      firstJoin = null; busy(el.codeBtn, false);
       if (!ok) { ended = true; screen("code"); codeMsg(message, true); return; }
-      store.set("gr.pcode", code); codeMsg(""); showError(""); screen("start");
+      store.set("gr.pcode", code); codeMsg(""); showError("");
+      screen("connect"); setConn("connecting", "Connecting");
     };
     connect();
   }
@@ -98,9 +149,10 @@
   let knockGen = 0, knockTimer = 0;
   function showKnock(state) {
     const v = Rules.knockView(state);
-    el.knockTitle.textContent = v.title; el.knockAgain.hidden = !v.again; el.knockCancel.hidden = v.again;
-    el.knockHint.hidden = v.again;
-    if (v.again) { knockGen++; clearTimeout(knockTimer); el.codeBtn.disabled = false; firstJoin = null; ended = true; connGen++; }
+    el.knockHead.textContent = Rules.knockHead(state); el.knockTitle.textContent = v.title; el.knockAgain.hidden = !v.again;
+    el.knockCancel.textContent = v.again ? "Use a different code" : "Cancel";
+    el.knockHint.hidden = v.again; el.knockBar.classList.toggle("idle", v.again);
+    if (v.again) { knockGen++; clearTimeout(knockTimer); busy(el.codeBtn, false); firstJoin = null; ended = true; connGen++; }
   }
   function waitForHost(gen, pendingToken) {
     const my = ++knockGen, started = Date.now();
@@ -131,29 +183,30 @@
   el.knockAgain.addEventListener("click", () => { begin(code); });
   el.knockCancel.addEventListener("click", () => {
     knockGen++; clearTimeout(knockTimer); connGen++; ended = true; firstJoin = null;
-    el.codeBtn.disabled = false; screen("code"); codeMsg(""); el.pcode.focus();
+    busy(el.codeBtn, false); screen("code"); codeMsg(""); el.pcode.focus();
   });
   // A reload keeps the allowed token for the visit (sessionStorage): rejoin without knocking while it is still valid.
   (function resume() {
-    let saved = null;
-    try { saved = JSON.parse(store.get("gr.ptoken") || "null"); } catch (_) {}
-    if (!saved || !Rules.isCode(saved.code) || typeof saved.token !== "string" || !saved.token) { store.del("gr.ptoken"); return; }
-    el.pcode.value = saved.code; el.codeBtn.disabled = true; codeMsg("Reconnecting…");
-    fetch(STAGE + "/" + saved.code + "/knock?t=" + encodeURIComponent(saved.token), { cache: "no-store" })
+    let kept = null;
+    try { kept = JSON.parse(store.get("gr.ptoken") || "null"); } catch (_) {}
+    if (!kept || !Rules.isCode(kept.code) || typeof kept.token !== "string" || !kept.token) { store.del("gr.ptoken"); return; }
+    el.pcode.value = kept.code; busy(el.codeBtn, true, "Reconnecting…");
+    fetch(STAGE + "/" + kept.code + "/knock?t=" + encodeURIComponent(kept.token), { cache: "no-store", signal: timeoutSignal(10000) })
       .then((r) => r.json().catch(() => ({})).then((j) => ({ status: r.status, body: j })))
       .then((r) => {
-        el.codeBtn.disabled = false; codeMsg("");
-        if (r.status === 200 && r.body && r.body.state === "allowed") { token = saved.token; el.codeBtn.disabled = true; codeMsg("Reconnecting…"); begin(saved.code); }
+        busy(el.codeBtn, false);
+        if (r.status === 200 && r.body && r.body.state === "allowed") { token = kept.token; begin(kept.code); }
         else store.del("gr.ptoken");
-      }).catch(() => { el.codeBtn.disabled = false; codeMsg(""); });
+      }).catch(() => { busy(el.codeBtn, false); });
   })();
   el.leave.addEventListener("click", () => endSession(""));
 
   // ---------- signalling (AppSail)
   // Cross-origin from here to the AppSail app, so every call is a "simple" request (text/plain body, no custom headers, the
   // presenter token in ?t=): a custom header would need a CORS preflight, and AppSail's gateway answers that without CORS headers.
+  function timeoutSignal(ms) { try { return AbortSignal.timeout(ms); } catch (_) { return undefined; } }
   function apiPost(path, body, withToken) {
-    return fetch(STAGE + path + (withToken ? "?t=" + encodeURIComponent(withToken) : ""), { method: "POST", cache: "no-store", headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: JSON.stringify(body) })
+    return fetch(STAGE + path + (withToken ? "?t=" + encodeURIComponent(withToken) : ""), { method: "POST", cache: "no-store", signal: timeoutSignal(15000), headers: { "Content-Type": "text/plain;charset=UTF-8" }, body: JSON.stringify(body) })
       .then((r) => r.json().catch(() => ({})).then((j) => ({ status: r.status, body: j })));
   }
   // One at a time and in order: the offer must reach the Mac before the first ICE candidate.
@@ -199,7 +252,7 @@
   function connect() {
     const gen = ++connGen;
     teardownPeer();
-    if (firstJoin === null) setConn("connecting", retryN ? "Reconnecting…" : "Connecting to your Mac…");
+    if (firstJoin === null) setConn("connecting", retryN ? "Reconnecting…" : "Connecting");
     const join = { presenterCode: code };
     if (token) join.presenterToken = token;                // a reconnect or reload with the allowed token does not knock again
     const nm = Rules.cleanName(el.pname.value); if (nm) join.name = nm;
@@ -219,12 +272,14 @@
       if (firstJoin) firstJoin(true);
       openSignals(gen);
       makePeer(gen);
-    }).catch(() => { if (gen !== connGen || ended) return; if (firstJoin) firstJoin(false, "Could not reach Greenroom. Check your internet connection."); else retryLater(gen); });
+    }).catch(() => { if (gen !== connGen || ended) return; if (firstJoin) firstJoin(false, "Could not reach Greenroom. Check your internet connection, then press Ask to present again."); else retryLater(gen); });
   }
   function retryLater(gen) {
     if (ended || gen !== connGen) return;
     clearTimeout(retryTimer);
-    setConn(retryN >= 3 ? "problem" : "connecting", retryN >= 3 ? "Can’t reach your Mac. Same Wi-Fi? Is Greenroom on Stage?" : "Reconnecting…");
+    // On the first connection one failed try is already a problem to show (with Try again); later ones get three.
+    const problem = retryN >= 3 || (scr === "connect" && retryN >= 1);
+    setConn(problem ? "problem" : "connecting", problem ? "Can’t reach the Mac" : "Reconnecting…");
     retryTimer = setTimeout(() => { if (!ended) connect(); }, Rules.backoff(retryN++));
   }
   function lost(why) {
@@ -283,10 +338,10 @@
   function onControlOpen() {
     clearTimeout(connectTimer);
     controlOpen = true; retryN = 0;
-    setConn("live", "Connected to your Mac");
+    setConn("live", "Connected to Greenroom");
     // After a reconnect, carry on where we were: the last slide stays on screen the whole time.
     if (mode === "pdf") { sendControl({ type: "hello", mode: "pdf" }); if (deckCount > 0) { sendControl({ type: "goto", slide: cur }); show(cur); resyncDeck(); } }
-    if (mode === "link") applyStream();
+    if (mode === "link" || mode === "tab") applyStream();
   }
   function sendControl(obj) { const c = chan.control; if (c && c.readyState === "open") { c.send(JSON.stringify(obj)); return true; } return false; }
   function onControl(text) {
@@ -315,7 +370,7 @@
     if (!quiet && token && code) { byeNow(); }
     teardownPeer(); token = ""; store.del("gr.ptoken");
     resetPresenting();
-    el.codeBtn.disabled = false; screen("code"); codeMsg(message || "", !!message); showError("");
+    busy(el.codeBtn, false); screen("code"); codeMsg(message || "", !!message); showError("");
   }
 
   // The top layer: cards the Mac pushes over the slides (or the framed page); a null card clears that kind. Text only,
@@ -349,27 +404,69 @@
   function clearOverlays() { setOverlay("card", null); setOverlay("question", null); setOverlay("join", null); }
   function showStageNote(text) { el.webNote.hidden = false; el.webNote.textContent = text; setTimeout(() => { if (el.webNote.textContent === text) el.webNote.hidden = true; }, 8000); }
 
-  // ---------- leaving a presentation (the session stays: back to the start screen)
-  function resetPresenting() {
-    mode = null; presenting = false; lastFile = null; lastOpt = null; deckCount = 0; cur = 0;
-    clearTimeout(deckTimer); clearInterval(tuneTimer);
+  // ---------- leaving a presentation
+  // Everything on the stage goes quiet: no capture, no full screen, no frame, no cards. The deck (a PDF's slides, an HTML deck's
+  // blob) is not touched here, so Stop can keep it for Start.
+  function clearStage() {
+    presenting = false; clearTimeout(deckTimer); clearInterval(tuneTimer); clearTimeout(idleTimer);
     el.startGate.hidden = true;
     stopCapture();
     leaveFullscreen();
     el.frame.src = "about:blank"; el.webNote.hidden = true; el.helper.hidden = true;
-    dropLocalDeck();
-    el.progress.hidden = true; el.ready.hidden = true; el.pick.disabled = false; el.linkBtn.disabled = !canCapture; clearOverlays();
-    el.slide.removeAttribute("src"); slideState.reset(); slideState.clearCache();
+    clearOverlays(); slideState.reset();
   }
-  // `finish`: Stop presenting, or a failure. The Mac is told (bye, then a fresh offer) so both sides start clean.
-  function finish(message) {
-    if (ended) return;
-    resetPresenting();
+  // The end of the session, or Remove: forget the deck too.
+  function resetPresenting() {
+    shareGen++; mode = null; told = false; saved = null; lastFile = null; lastOpt = null; tabOpt = null; deckCount = 0; cur = 0;
+    clearStage(); dropLocalDeck();
+    el.progress.hidden = true; el.ready.hidden = true; busy(el.pick, false); el.linkBtn.disabled = !canCapture; busy(el.tabShare, false);
+    el.slide.removeAttribute("src"); slideState.clearCache(); updateResume(false);
+  }
+
+  // ---------- Stop and Start
+  // Stop is a real stop, and the WebRTC link is kept: the Mac is told {"type":"stop"} on `control` first (it draws its own
+  // "stopped" card, S13.5), then every capture track ends, full screen is left, and the page is back at Choose what to present.
+  // Dropping the link (the old bye and rejoin) cost seconds and a fresh offer for nothing: Start would need Connected again, and a
+  // bye cannot be told apart from leaving. A PDF stays loaded on the Mac and here, so Start resumes at the same slide.
+  // `failed`: a message instead of a stop (the share was refused): nothing was being shown, so there is no "stopped" banner.
+  function stopPresenting(message, failed) {
+    if (mode === null && !told && !message) return;
+    if (told) sendControl({ type: "stop" });
+    const had = told || mode !== null;
+    if (mode) saved = Rules.savedAfterStop(mode, lastFile, deckCount, cur, lastOpt);
+    shareGen++; mode = null; told = false;
+    clearStage();
+    toChoose(message || "", had && !failed);
+  }
+  function toChoose(message, stopped) {
+    clearTimeout(advanceTimer);
+    busy(el.resumeBtn, false);
     screen("start"); showError(message || "");
-    sendSignal("bye").then(() => { if (!ended) { retryN = 0; connect(); } });
-    setConn("connecting", "Reconnecting…");
+    updateResume(stopped);
   }
-  el.stop.addEventListener("click", () => finish(""));
+  function updateResume(stopped) {
+    const v = Rules.resumeView(saved, stopped);
+    el.resume.hidden = !v; el.screens.start.classList.toggle("resuming", !!v && !!saved);
+    el.startLine.textContent = stopped ? "Still connected. Pick something new, or start the last one again." : "Connected. Nothing is shown to the meeting until you start.";
+    if (!v) return;
+    el.resumeTitle.textContent = v.title; el.resumeDetail.textContent = v.detail || ""; el.resumeDetail.hidden = !v.detail;
+    el.resumeLine.textContent = v.line || ""; el.resumeBtn.hidden = !v.action; el.resumeDrop.hidden = !saved;
+    if (v.action) { busy(el.resumeBtn, false); el.resumeBtn.querySelector(".t").textContent = v.action; }
+  }
+  el.stop.addEventListener("click", () => stopPresenting(""));
+  el.liveStop.addEventListener("click", () => stopPresenting(""));
+  el.resumeBtn.addEventListener("click", () => {
+    if (!saved || mode || el.resumeBtn.disabled) return;
+    if (saved.kind === "pdf") startSavedPdf();
+    else if (saved.opt && saved.opt.tab) shareOwnTab(saved.opt);
+    else if (saved.opt) beginShare(saved.opt);
+  });
+  el.resumeDrop.addEventListener("click", () => {
+    saved = null; lastFile = null; lastOpt = null; deckCount = 0; cur = 0; dropLocalDeck(); slideState.clearCache(); el.slide.removeAttribute("src");
+    updateResume(false);
+  });
+  el.connectAgain.addEventListener("click", () => { retryN = 0; clearTimeout(retryTimer); setConn("connecting", "Connecting"); connect(); });
+  el.connectLeave.addEventListener("click", () => endSession(""));
 
   // ---------- PDF
   function chooseFile(file) {
@@ -382,7 +479,7 @@
     if (file.size === 0) { showError("That file is empty."); return; }
     if (/\.html?$/.test(name)) { prepareHtmlDeck(file); return; }
     if (/\.zip$/.test(name) && file.type !== "application/pdf") { prepareZipDeck(file); return; }
-    if (!controlOpen) { showError("Still connecting to your Mac. Wait for “Connected”, then try again."); return; }
+    if (!controlOpen) { showError("Still connecting to the Mac. Wait for “Connected” at the top, then choose the file again."); return; }
     uploadPdf(file);
   }
   function waitLow(c) {
@@ -408,24 +505,37 @@
   }
   function uploadPdf(file) {
     el.progress.hidden = false; el.ready.hidden = true; el.fill.style.width = "0%"; el.progressText.textContent = "Sending " + file.name + "…";
-    el.pick.disabled = true;
-    sendControl({ type: "hello", mode: "pdf" });
+    busy(el.pick, true, "Sending…");
+    sendControl({ type: "hello", mode: "pdf" }); told = true;
     const loaded = new Promise((resolve, reject) => { uploadWait = { resolve, reject }; });
     const timeout = setTimeout(() => { const w = uploadWait; uploadWait = null; if (w) w.reject(new Error("The Mac took too long to open that file.")); }, 180000);
     sendFile(file, (p) => { const n = Math.round(100 * p); el.fill.style.width = n + "%"; el.progressText.textContent = "Sending " + file.name + ": " + n + "%"; })
       .then(() => { el.progressText.textContent = "Getting your slides ready…"; return loaded; })
       .then((count) => { clearTimeout(timeout); lastFile = file; beginDeck(count); })
-      .catch((err) => { clearTimeout(timeout); uploadWait = null; el.pick.disabled = false; el.progress.hidden = true; showError(err && err.message ? err.message : "The upload failed."); });
+      .catch((err) => { clearTimeout(timeout); uploadWait = null; busy(el.pick, false); el.progress.hidden = true; if (!mode) told = false; showError((err && err.message ? err.message : "The upload failed.") + " Choose the file again to retry."); });
   }
   function beginDeck(count) {
-    mode = "pdf"; deckCount = 0; cur = 0;
-    el.pick.disabled = false; el.progress.hidden = true;
+    mode = "pdf"; deckCount = 0; cur = 0; saved = null;
+    busy(el.pick, false); el.progress.hidden = true;
     screen("deck");
     setPill(controlOpen ? "live" : "connecting", controlOpen ? "Connected" : "Reconnecting…");
     el.fs.hidden = !canFullscreen || inFullscreen();
     el.wait.hidden = false; el.wait.textContent = "Getting your slides ready…"; el.count.textContent = "";
     wake();
     gotDeck(count);
+  }
+  // Start after Stop: the same PDF, the same slide. The Mac is told hello, then goto; if it lost the deck meanwhile the
+  // probe in resyncDeck sends the file again.
+  function startSavedPdf() {
+    if (!controlOpen) { showError("Still connecting to the Mac. Wait for “Connected” at the top, then press Start."); return; }
+    showError(""); mode = "pdf"; saved = null;
+    screen("deck");
+    setPill("live", "Connected");
+    el.fs.hidden = !canFullscreen || inFullscreen();
+    el.wait.hidden = !!el.slide.getAttribute("src"); el.wait.textContent = "Getting your slides ready…";
+    sendControl({ type: "hello", mode: "pdf" }); told = true;
+    sendControl({ type: "goto", slide: cur });
+    show(cur); resyncDeck(); wake();
   }
   function gotDeck(count) {
     if (mode !== "pdf" || count < 1) return;
@@ -572,12 +682,12 @@
     // A single page lives in its own blob address, in a frame with no access to this page.
     const url = URL.createObjectURL(new Blob([file], { type: "text/html" }));
     localDeck = { url };
-    readyToShare({ deckSrc: url, site: "deckFile", hint: NOTE_DECK });
+    readyToShare({ deckSrc: url, site: "deckFile", hint: NOTE_DECK, label: file.name });
   }
   async function prepareZipDeck(file) {
     if (!canCapture) { showError("HTML decks need a laptop browser. Upload a PDF instead."); return; }
     if (!("serviceWorker" in navigator) || !window.caches || typeof DecompressionStream === "undefined") { showError("This browser cannot open a zip deck. Upload a single .html or a PDF."); return; }
-    el.progress.hidden = false; el.ready.hidden = true; el.fill.style.width = "0%"; el.progressText.textContent = "Unpacking " + file.name + "…"; el.pick.disabled = true;
+    el.progress.hidden = false; el.ready.hidden = true; el.fill.style.width = "0%"; el.progressText.textContent = "Unpacking " + file.name + "…"; busy(el.pick, true, "Unpacking…");
     try {
       dropLocalDeck();
       const buf = new Uint8Array(await file.arrayBuffer());
@@ -604,10 +714,10 @@
         el.fill.style.width = Math.round(100 * (i + 1) / list.length) + "%";
       }
       localDeck = { id };
-      el.pick.disabled = false;
-      readyToShare({ deckSrc: enc(prefix + entry), site: "deckZip", hint: NOTE_DECK });
+      busy(el.pick, false);
+      readyToShare({ deckSrc: enc(prefix + entry), site: "deckZip", hint: NOTE_DECK, label: file.name });
     } catch (err) {
-      el.pick.disabled = false; el.progress.hidden = true;
+      busy(el.pick, false); el.progress.hidden = true;
       showError(err && err.message ? err.message : "That zip could not be opened.");
     }
   }
@@ -627,10 +737,19 @@
   if (!canCapture) { el.linkNote.hidden = false; el.linkNote.textContent = "Links need a laptop browser. Upload a PDF instead."; el.linkBtn.disabled = true; el.link.disabled = true; }
   el.form.addEventListener("submit", (e) => {
     e.preventDefault(); showError("");
+    if (mode) return;                                       // one share at a time: a second press does nothing
     const r = Rules.normalizeLink(el.link.value);
-    if (!r) { showError("That does not look like a link."); return; }
+    if (!r) { showError("That does not look like a link. Paste the address of your slides, starting with https://."); return; }
     if (!canCapture) { showError("Links need a laptop browser. Upload a PDF instead."); return; }
-    beginShare({ url: r.url, hint: r.hint, ask: r.probe || r.look ? r.original : null, site: r.site });
+    if (!controlOpen) { showError("Still connecting to the Mac. Wait for “Connected” at the top, then try again."); return; }
+    beginShare({ url: r.url, original: r.original, hint: r.hint, ask: r.probe || r.look ? r.original : null, site: r.site });
+  });
+  // "Deck needs a sign-in": skip the frame, go straight to presenting it from its own tab.
+  el.privateBtn.addEventListener("click", () => {
+    showError("");
+    const r = Rules.normalizeLink(el.link.value);
+    if (!r) { showError("Paste the link to your deck first, then choose this."); el.link.focus(); return; }
+    showTabScreen({ url: r.url, original: r.original, site: r.site });
   });
 
   // Click one (the "Share this tab" button): getDisplayMedia is called first, straight from the click, with nothing awaited
@@ -639,9 +758,10 @@
   function beginShare(opt) {
     let media;
     // TODO(audio): pass audio: true here (and send an audio track) when the slides' sound should reach the meeting.
-    try { media = navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } }, audio: false, preferCurrentTab: true, selfBrowserSurface: "include" }); }
+    try { media = navigator.mediaDevices.getDisplayMedia(Rules.thisTabOptions()); }
     catch (err) { media = Promise.reject(err); }
-    mode = "link"; presenting = false; lastOpt = opt;
+    const my = ++shareGen;
+    mode = "link"; presenting = false; lastOpt = opt; saved = null;
     screen("web"); el.fs.hidden = true; el.count.textContent = "";
     loadFrame(opt);
     el.webNote.hidden = false; el.webNote.textContent = (opt && opt.hint) || "If this site refuses to show here, stop and upload a PDF of your slides instead.";
@@ -649,11 +769,16 @@
     setPill("connecting", "Choose what to share…");
     wake();
     media.then((s) => {
-      if (mode !== "link") { s.getTracks().forEach((t) => t.stop()); return; }
+      if (my !== shareGen || mode !== "link") { s.getTracks().forEach((t) => t.stop()); return; }
       stream = s;
-      s.getVideoTracks()[0].addEventListener("ended", () => { if (stream === s && mode === "link") finish("Sharing stopped."); });
+      // The browser's own "Stop sharing" counts as Stop.
+      s.getVideoTracks()[0].addEventListener("ended", () => { if (stream === s && (mode === "link" || mode === "tab")) stopPresenting(""); });
       showStart();   // nothing is sent until this is clicked, so the button never reaches the meeting
-    }).catch((err) => finish(err && err.name === "NotAllowedError" ? "Sharing was not allowed, so nothing was sent. Try again and pick “This tab”." : "Could not share the tab: " + (err && err.message)));
+    }).catch((err) => { if (my === shareGen) stopPresenting(shareFailure(err, "Try again and pick “This tab”."), true); });
+  }
+  function shareFailure(err, again) {
+    if (err && err.name === "NotAllowedError") return "Sharing was not allowed, so nothing was sent. " + again;
+    return "Could not share the tab" + (err && err.message ? ": " + err.message : ".") + " " + again;
   }
   function loadFrame(opt) {
     el.frame.setAttribute("sandbox", Rules.frameSandbox(opt.site));
@@ -666,8 +791,8 @@
         .then((r) => {
           const m = r.body;
           if (r.status !== 200 || !m) { open(opt.url); return; }
-          if (m.mode === "invalid") { finish(m.error); return; }
-          showHelper(m.mode === "blocked" ? m.reason : null);
+          if (m.mode === "invalid") { stopPresenting(m.error || "That link cannot be shown.", true); return; }
+          showHelper(Rules.offersOwnTab(m) ? m.reason : null);
           if (m.mode === "mirror" && m.src) open(API + m.src); else open(m.src || opt.url);
         }).catch(() => open(opt.url));
     } else open(opt.url);
@@ -684,7 +809,14 @@
     el.helper.hidden = false;
   }
   el.helperRetry.addEventListener("click", () => { if (mode === "link" && lastOpt) { el.frame.src = "about:blank"; loadFrame(lastOpt); } });
-  el.helperPdf.addEventListener("click", () => { finish(""); el.file.click(); });
+  el.helperPdf.addEventListener("click", () => { stopPresenting("", true); saved = null; updateResume(false); el.file.click(); });
+  // A private deck: leave the frame (and its pending share question) and present it from its own tab instead.
+  el.helperTab.addEventListener("click", () => {
+    const opt = lastOpt || {};
+    stopPresenting("", true); saved = null;
+    showTabScreen({ url: opt.url, original: opt.original || opt.ask || opt.url, site: opt.site });
+    openDeckTab();
+  });
   function showStart() {
     presenting = false; detachTrack();
     el.startGate.hidden = false; el.startBtn.focus();
@@ -706,15 +838,68 @@
   // The shared tab goes onto the send-only video line, once the Mac is there and "Start presenting" was clicked. Runs again after
   // a reconnect (the same shared tab keeps going).
   function applyStream() {
-    if (mode !== "link" || !presenting || !stream) return;
-    if (!controlOpen || !videoTx) { setPill("connecting", "Connecting…"); return; }
-    sendControl({ type: "hello", mode: "stream" });
+    if ((mode !== "link" && mode !== "tab") || !presenting || !stream) return;
+    if (!controlOpen || !videoTx) { setPill("connecting", "Connecting…"); setLive("Waiting for the Mac. The link dropped, reconnecting."); return; }
+    sendControl({ type: "hello", mode: "stream" }); told = true;
     const track = stream.getVideoTracks()[0];
-    if (!track || track.readyState !== "live") { finish("Sharing stopped."); return; }
+    if (!track || track.readyState !== "live") { stopPresenting("Sharing stopped. Start again to share it.", true); return; }
     track.contentHint = "detail";
-    videoTx.sender.replaceTrack(track).then(() => { tune(true); clearInterval(tuneTimer); tuneTimer = setInterval(() => tune(false), 2000); setPill("live", "Streaming"); })
-      .catch(() => setPill("problem", "Could not send the picture"));
+    videoTx.sender.replaceTrack(track).then(() => { tune(true); clearInterval(tuneTimer); tuneTimer = setInterval(() => tune(false), 2000); setPill("live", "Streaming"); setLive("Streaming to the Mac."); })
+      .catch(() => { setPill("problem", "Could not send the picture"); setLive("Could not send the picture. Press Stop presenting, then share the tab again."); });
   }
+  function setLive(text) { el.liveLine.textContent = text; }
+
+  // ---------- a private deck, presented from its own tab (S13.3)
+  // A frame in this page cannot use the presenter's Google, Microsoft or Zoho sign-in (third-party cookies are blocked), so the
+  // deck opens in a normal tab of its own, where the browser keeps that sign-in, and the page shares that tab like a link.
+  function showTabScreen(opt) {
+    tabOpt = opt; el.tabUrl.textContent = opt.original || opt.url || "";
+    el.tabError.hidden = true; busy(el.tabShare, false);
+    el.tabStep1.dataset.now = "true"; el.tabStep1.dataset.done = "false"; el.tabStep2.dataset.now = "false";
+    el.tabOpen.className = "btn primary"; el.tabShare.className = "btn";
+    screen("tab");
+  }
+  function openDeckTab() {
+    if (!tabOpt) return;
+    // A normal new tab (noopener): the deck sees nobody here, and the browser uses its own sign-in for it.
+    window.open(tabOpt.original || tabOpt.url, "_blank", "noopener");
+    el.tabStep1.dataset.now = "false"; el.tabStep1.dataset.done = "true"; el.tabStep2.dataset.now = "true";
+    el.tabOpen.className = "btn"; el.tabOpen.textContent = "Open it again"; el.tabShare.className = "btn primary";
+  }
+  function tabProblem(text) { el.tabError.textContent = text; el.tabError.hidden = !text; }
+  function shareOwnTab(opt) {
+    if (mode || (el.tabShare.disabled && scr === "tab")) return;
+    tabProblem(""); showError("");
+    if (!controlOpen) { if (scr !== "tab") showTabScreen(opt); tabProblem("Still connecting to the Mac. Wait for “Connected” at the top, then press Share that tab."); return; }
+    if (scr !== "tab") showTabScreen(opt);
+    tabOpt = opt;
+    // From the click, nothing awaited first: a browser tab is offered first, this page is left out of the list.
+    let media;
+    try { media = navigator.mediaDevices.getDisplayMedia(Rules.ownTabOptions()); } catch (err) { media = Promise.reject(err); }
+    const my = ++shareGen;
+    busy(el.tabShare, true, "Waiting for your browser…");
+    media.then((s) => {
+      busy(el.tabShare, false);
+      if (my !== shareGen || mode) { s.getTracks().forEach((t) => t.stop()); return; }
+      const track = s.getVideoTracks()[0];
+      stream = s; mode = "tab"; presenting = true; lastOpt = Object.assign({}, opt, { tab: true }); saved = null;
+      track.addEventListener("ended", () => { if (stream === s && mode === "tab") stopPresenting(""); });   // the browser's "Stop sharing"
+      el.liveTab.textContent = track.label || "A browser tab";
+      setLive("Sending the tab to the Mac…");
+      screen("live");
+      applyStream();
+    }).catch((err) => { busy(el.tabShare, false); if (my === shareGen) tabProblem(shareFailure(err, "Press Share that tab and choose the deck’s tab in the list.")); });
+  }
+  el.tabOpen.addEventListener("click", openDeckTab);
+  el.tabShare.addEventListener("click", () => { if (tabOpt) shareOwnTab(tabOpt); });
+  el.tabBack.addEventListener("click", () => { shareGen++; busy(el.tabShare, false); toChoose("", false); });
+  // Pick another tab: the Mac is told stop first, so it never keeps the old picture, then the browser asks again from this click.
+  el.liveSwap.addEventListener("click", () => {
+    const opt = lastOpt || tabOpt; if (!opt) return;
+    if (told) sendControl({ type: "stop" });
+    told = false; shareGen++; mode = null; clearStage();
+    showTabScreen(opt); shareOwnTab(opt);
+  });
   function detachTrack() { clearInterval(tuneTimer); lastTune = ""; try { if (videoTx && videoTx.sender) videoTx.sender.replaceTrack(null).catch(() => {}); } catch (_) {} }
   function stopCapture() { detachTrack(); if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
   // 1080p30 at most, 6 Mbps, whatever the tab's real size: the picture is scaled down, never up.
@@ -732,5 +917,5 @@
 
   window.addEventListener("pagehide", () => { if (!ended && token) { byeNow(); } });
   screen("code");
-  if (!window.RTCPeerConnection) { el.codeBtn.disabled = true; codeMsg("This browser cannot present. Use a recent Chrome, Edge, Safari or Firefox.", true); }
+  if (!window.RTCPeerConnection) { busy(el.codeBtn, true); codeMsg("This browser cannot present. Use a recent Chrome, Edge, Safari or Firefox.", true); }
 })();

@@ -67,6 +67,18 @@ test('rules: help cards, browsers, codes, bye, chunks, scale', () => {
   assert.strictEqual(Rules.scaleDown(3840, 2160), 2); assert.strictEqual(Rules.scaleDown(1280, 720), 1); assert.strictEqual(Rules.scaleDown(0, 0), 1);
 });
 
+test('rules: sharp text, full-size capture and the stats message', () => {
+  for (const o of [Rules.ownTabOptions(), Rules.screenOptions(), Rules.thisTabOptions('chrome'), Rules.thisTabOptions('safari')]) {
+    assert.deepStrictEqual(o.video.width, { ideal: 1920, max: 1920 });
+    assert.deepStrictEqual(o.video.height, { ideal: 1080, max: 1080 });
+  }
+  assert.strictEqual(Rules.CONTENT_HINT, 'text');
+  assert.strictEqual(Rules.DEGRADATION, 'maintain-resolution');
+  const m = Rules.statsMessage({ frameWidth: 1280, frameHeight: 720, framesPerSecond: 11.6, qualityLimitationReason: 'bandwidth', bytesSent: 1250000, targetBitrate: 2000000, encoderImplementation: 'VideoToolbox' }, { bytesSent: 0 }, 5, 1.5);
+  assert.deepStrictEqual(m, { type: 'stats', w: 1280, h: 720, fps: 12, limit: 'bandwidth', limits: {}, target: 2000, kbps: 2000, encoder: 'VideoToolbox', scale: 1.5 });
+  assert.strictEqual(Rules.statsMessage(null, null, 5, 1), null);
+});
+
 test('rules S13: connecting views', () => {
   assert.strictEqual(Rules.connectView('connecting').busy, true);
   assert.strictEqual(Rules.connectView('reconnecting').busy, true);

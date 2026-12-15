@@ -12,6 +12,20 @@ import CoreImage
 import Foundation
 import WebRTC
 
+/// The live numbers of the presenter's picture for the Stage console's Presenter card. Its own small object, so only the
+/// view that observes it redraws on a tick; the peer reads `watchers` (off the main thread) to poll fast only while the
+/// console is on screen.
+@MainActor
+final class PresenterVideoMonitor: ObservableObject {
+    static let shared = PresenterVideoMonitor()
+    @Published private(set) var quality: StageConsoleRules.VideoQuality?
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var count = 0
+    nonisolated static var watchers: Int { lock.lock(); defer { lock.unlock() }; return count }
+    func watch(_ on: Bool) { Self.lock.lock(); Self.count = max(0, Self.count + (on ? 1 : -1)); Self.lock.unlock() }
+    func set(_ q: StageConsoleRules.VideoQuality?) { if q != quality { quality = q } }
+}
+
 final class PresenterPeer: NSObject, @unchecked Sendable {
     enum Event { case connected, disconnected, failed, deckCountWanted }
 
@@ -37,6 +51,10 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     private var handlers: [String: ChannelHandler] = [:]
     private var control: Outbox?
     private var slides: Outbox?
+    private var pageStats: StagePageStats?
+    private var statsTimer: DispatchSourceTimer?
+    private var lastSample: (at: Date, sample: PresenterVideoSample)?
+    private var lastLogged = Date.distantPast
     private var upload = StageUploadAssembler()
     private var uploadFile: FileHandle?
     private var uploadURL: URL?
@@ -105,6 +123,8 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             PresenterChannel.shared.attachRTC(nil)
             if let t = track, let r = renderer { t.remove(r) }
             track = nil; renderer = nil
+            statsTimer?.cancel(); statsTimer = nil
+            Task { @MainActor in PresenterVideoMonitor.shared.set(nil) }
             for (_, ch) in channels { ch.delegate = nil; ch.close() }
             channels = [:]; handlers = [:]; control = nil; slides = nil
             pc?.delegate = nil
@@ -181,7 +201,46 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         case .hello(let said): mode = said; log("presenter says hello (\(said))"); work.async { PresentationFeed.shared.presenterHello() }
         case .stop: log("presenter pressed Stop"); work.async { PresentationFeed.shared.presenterStopped() }
         case .share(let kind): work.async { PresentationFeed.shared.presenterShares(kind) }
+        case .stats(let stats): pageStats = stats
         case .unknown: break
+        }
+    }
+
+    // MARK: video stats
+
+    /// Every 1.5 s while the console is open (else only every 5 s, for the log): the inbound video numbers, the
+    /// selected path and what the page said it sends, as one "Presenter video:" line every 5 s.
+    private func startStatsTimer() {
+        guard statsTimer == nil else { return }
+        let t = DispatchSource.makeTimerSource(queue: queue)
+        t.schedule(deadline: .now() + 1.5, repeating: 1.5)
+        t.setEventHandler { [weak self] in self?.pollStats() }
+        statsTimer = t; t.resume()
+    }
+
+    private func pollStats() {
+        guard !closed, let pc else { return }
+        let wantLog = Date().timeIntervalSince(lastLogged) >= 5
+        guard wantLog || PresenterVideoMonitor.watchers > 0 else { return }
+        pc.statistics { [weak self] report in
+            let entries = report.statistics.values.map { PresenterVideoStatsRules.Entry(id: $0.id, type: $0.type, values: $0.values) }
+            self?.queue.async { self?.handleStats(entries, wantLog: wantLog) }
+        }
+    }
+
+    private func handleStats(_ entries: [PresenterVideoStatsRules.Entry], wantLog: Bool) {
+        guard !closed, let sample = PresenterVideoStatsRules.sample(from: entries) else { return }
+        let now = Date()
+        defer { lastSample = (now, sample) }
+        guard let before = lastSample else { return }
+        let seconds = now.timeIntervalSince(before.at)
+        let kbps = PresenterVideoStatsRules.kbps(bytesBefore: before.sample.bytes, bytesNow: sample.bytes, seconds: seconds)
+        let flowing = sample.bytes > before.sample.bytes && sample.width > 0
+        let quality = flowing ? StageConsoleRules.videoQuality(width: sample.width, height: sample.height, fps: sample.fps, kbps: kbps, limit: pageStats?.limit) : nil
+        Task { @MainActor in PresenterVideoMonitor.shared.set(quality) }
+        if wantLog, flowing {
+            lastLogged = now
+            log(PresenterVideoStatsRules.logLine(sample, kbps: kbps, lostDelta: sample.packetsLost - before.sample.packetsLost, page: pageStats))
         }
     }
 
@@ -290,8 +349,13 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         queue.async { [self] in
             guard !closed, track !== newTrack else { return }
             if let old = track, let renderer { old.remove(renderer) }
-            let r = PresenterVideoRenderer { PresentationFeed.shared.offerFrame($0) }
+            let size = FeedSize()
+            let r = PresenterVideoRenderer { [log] frame in
+                if let line = size.changed(frame.extent.size) { log(line) }
+                PresentationFeed.shared.offerFrame(frame)
+            }
             renderer = r; track = newTrack
+            startStatsTimer()
             newTrack.add(r)
             log("presenter video track attached")
         }
@@ -393,5 +457,17 @@ private final class Outbox {
             }
         }
         pumping = false
+    }
+}
+
+/// Says once per picture size what size the feed is being given (renderer thread).
+private final class FeedSize: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last = CGSize.zero
+    func changed(_ size: CGSize) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        guard size != last else { return nil }
+        last = size
+        return PresenterVideoStatsRules.feedLine(width: Int(size.width), height: Int(size.height))
     }
 }

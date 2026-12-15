@@ -460,7 +460,7 @@
   // Everything on the stage goes quiet: no capture, no full screen, no frame, no cards. The deck (a PDF's slides, an HTML deck's
   // blob) is not touched here, so Stop can keep it for Start.
   function clearStage() {
-    presenting = false; clearTimeout(deckTimer); clearInterval(tuneTimer); clearTimeout(idleTimer);
+    presenting = false; clearTimeout(deckTimer); clearInterval(tuneTimer); clearInterval(statsTimer); clearTimeout(idleTimer);
     el.startGate.hidden = true;
     stopCapture();
     leaveFullscreen();
@@ -912,8 +912,8 @@
     sendControl({ type: "hello", mode: "stream" }); told = true;
     const track = stream.getVideoTracks()[0];
     if (!track || track.readyState !== "live") { stopPresenting("Sharing stopped. Start again to share it.", true); return; }
-    track.contentHint = "detail";
-    videoTx.sender.replaceTrack(track).then(() => { tune(true); clearInterval(tuneTimer); tuneTimer = setInterval(() => tune(false), 2000); setPill("live", "Streaming"); setLive("Streaming to the Mac."); })
+    try { track.contentHint = Rules.CONTENT_HINT; } catch (_) {}   // every capture path (this tab, own tab, whole screen) ends here
+        videoTx.sender.replaceTrack(track).then(() => { tune(true); clearInterval(tuneTimer); tuneTimer = setInterval(() => tune(false), 2000); startStats(); setPill("live", "Streaming"); setLive("Streaming to the Mac."); })
       .catch(() => { setPill("problem", "Could not send the picture"); setLive("Could not send the picture. Press Stop presenting, then share the tab again."); });
   }
   function setLive(text) { el.liveLine.textContent = text; }
@@ -998,7 +998,25 @@
     if (opt.screen) { toChoose("", false); shareScreen(); return; }
     showTabScreen(opt); shareOwnTab(opt);
   });
-  function detachTrack() { clearInterval(tuneTimer); lastTune = ""; try { if (videoTx && videoTx.sender) videoTx.sender.replaceTrack(null).catch(() => {}); } catch (_) {} }
+  // Every 5 s while video is sent: what the encoder is really doing, to the Mac's session log (nothing shown here).
+  let statsTimer = 0, lastOut = null, lastOutAt = 0;
+  function startStats() {
+    clearInterval(statsTimer); lastOut = null; lastOutAt = 0;
+    statsTimer = setInterval(() => {
+      const sender = videoTx && videoTx.sender; if (!sender || !stream || !sender.getStats) return;
+      sender.getStats().then((rep) => {
+        let out = null; rep.forEach((r) => { if (r.type === "outbound-rtp" && r.kind === "video") out = r; });
+        const now = Date.now(), msg = Rules.statsMessage(out, lastOut, lastOutAt ? (now - lastOutAt) / 1000 : 5, scaleNow());
+        lastOut = out; lastOutAt = now;
+        if (msg) sendControl(msg);
+      }).catch(() => {});
+    }, 5000);
+  }
+  function scaleNow() {
+    const track = stream && stream.getVideoTracks()[0], st = track && track.getSettings ? track.getSettings() : {};
+    return Rules.scaleDown(st.width, st.height);
+  }
+  function detachTrack() { clearInterval(statsTimer); clearInterval(tuneTimer); lastTune = ""; try { if (videoTx && videoTx.sender) videoTx.sender.replaceTrack(null).catch(() => {}); } catch (_) {} }
   function stopCapture() { detachTrack(); if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
   // 1080p30 at most, 6 Mbps, whatever the tab's real size: the picture is scaled down, never up.
   function tune(force) {
@@ -1010,6 +1028,7 @@
     const p = sender.getParameters();
     if (!p.encodings || !p.encodings.length) p.encodings = [{}];
     p.encodings[0].maxBitrate = 6000000; p.encodings[0].maxFramerate = 30; p.encodings[0].scaleResolutionDownBy = scale;
+    p.degradationPreference = Rules.DEGRADATION;   // under a thin link, drop frames, not pixels
     sender.setParameters(p).then(() => { lastTune = sig; }).catch(() => {});
   }
 

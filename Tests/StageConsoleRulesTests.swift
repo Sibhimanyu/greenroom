@@ -217,4 +217,13 @@ final class StageConsoleRulesTests: XCTestCase {
         XCTAssertEqual(paused.clock, "Paused 01:05"); XCTAssertEqual(paused.pauseTitle, "Resume"); XCTAssertEqual(paused.stopTitle, "Stop")
     }
 
+
+    func testPresenterQualityLine() {
+        let good = StageConsoleRules.videoQuality(width: 1920, height: 1080, fps: 30, kbps: 4200, limit: "none")
+        XCTAssertEqual(good.subtitle, "1920\u{00D7}1080 \u{00B7} 30 fps \u{00B7} 4.2 Mbps"); XCTAssertNil(good.warning)
+        XCTAssertEqual(StageConsoleRules.videoQuality(width: 1920, height: 1080, fps: 30, kbps: 4200, limit: "bandwidth").warning, "Limited by their internet")
+        XCTAssertEqual(StageConsoleRules.videoQuality(width: 1920, height: 1080, fps: 30, kbps: 4200, limit: "cpu").warning, "Limited by their computer")
+        XCTAssertEqual(StageConsoleRules.videoQuality(width: 1920, height: 1080, fps: 8, kbps: 400, limit: nil).warning, "Picture may look soft")
+        XCTAssertEqual(StageConsoleRules.videoQuality(width: 960, height: 540, fps: 30, kbps: 900, limit: "none").warning, "Picture may look soft")
+    }
 }

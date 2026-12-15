@@ -44,7 +44,18 @@ fallback until this is proven live, then goes.
 - The **presenter page offers**; the Mac answers. Trickle ICE both ways through signals.
 - ICE servers: `stun:stun.l.google.com:19302` (and `stun:stun1.l.google.com:19302`). No TURN.
 - Video (link/HTML-deck path only): one video track from `getDisplayMedia`,
-  `contentHint = "detail"`, max 1080p30, `maxBitrate` 6 Mbps. PDF path sends no video.
+  `contentHint = "text"` (see S11.25), max 1080p30, `maxBitrate` 6 Mbps. PDF path sends no video.
+- **S11.25** (owner 2026-12-15: sharp text) The presenter's picture keeps its resolution. The page asks
+  `getDisplayMedia` for 1920x1080 as the ideal (max 1920x1080), sets `contentHint = "text"` on every capture
+  path (this tab, own tab, whole screen) and `degradationPreference = "maintain-resolution"` (a thin link
+  drops frames, not pixels); `maxBitrate` stays 6 Mbps; it scales down only above 1080p. The Mac never scales the
+  decoded frame. Diagnostics: the page sends `{"type":"stats","w","h","fps","limit","limits","target","kbps",
+  "encoder","scale"}` on `control` every 5 s from outbound-rtp (unknown types are ignored); the Mac logs one
+  `Presenter video:` line every 5 s (size, fps, kbps, loss, jitter, codec, decoder, ICE path and network type, rtt,
+  available bitrate, what the page sent and why it was limited) and the size reaching the feed once per size. The
+  Stage console's Presenter card shows "1920x1080 · 30 fps · 4.2 Mbps" while streaming, refreshed every 1.5 s
+  while the console is visible, with an amber line when limited by their internet or computer, or fps < 10 or
+  height < 720 ("Picture may look soft").
 - Data channel `control` (ordered, reliable), JSON text messages, same vocabulary as the old
   WebSocket: presenter→Mac `{"type":"hello","mode":"pdf"|"stream"}`, `{"type":"goto","slide":n}`;
   Mac→presenter `{"type":"deck","count":N}`, `{"type":"overlay",...}` (same as today's

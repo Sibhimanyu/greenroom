@@ -159,6 +159,27 @@
   };
 
   // Largest 1080p30 picture (S11 contract): the scale that brings a captured size inside 1920x1080, never up.
+  // What to ask getDisplayMedia for (owner, 2026-12-15: sharp text): the full 1920x1080 as the ideal, never more than it.
+  Rules.captureVideo = function (extra) {
+    return Object.assign({ frameRate: { ideal: 30, max: 30 }, width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 } }, extra || {});
+  };
+  // Text on a screen: keep the pixels, drop frames before resolution.
+  Rules.CONTENT_HINT = "text";
+  Rules.DEGRADATION = "maintain-resolution";
+
+  // The `stats` control message from two outbound-rtp readings (entries as Chrome's getStats gives them) `seconds` apart.
+  Rules.statsMessage = function (cur, prev, seconds, scale) {
+    if (!cur) return null;
+    const dt = seconds > 0 ? seconds : 5;
+    const bytes = Math.max(0, (cur.bytesSent || 0) - ((prev && prev.bytesSent) || 0));
+    return {
+      type: "stats", w: cur.frameWidth || 0, h: cur.frameHeight || 0, fps: Math.round(cur.framesPerSecond || 0),
+      limit: cur.qualityLimitationReason || "none", limits: cur.qualityLimitationDurations || {},
+      target: Math.round((cur.targetBitrate || 0) / 1000), kbps: Math.round(bytes * 8 / 1000 / dt),
+      encoder: cur.encoderImplementation || "", scale: scale || 1,
+    };
+  };
+
   Rules.scaleDown = function (w, h) {
     if (!w || !h) return 1;
     return Math.max(1, w / 1920, h / 1080);
@@ -198,14 +219,14 @@
   // getDisplayMedia options for sharing the deck's own tab: a browser tab, not this page, and the share may switch tabs.
   Rules.ownTabOptions = function () {
     return {
-      video: { displaySurface: "browser", frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } },
+      video: Rules.captureVideo({ displaySurface: "browser" }),
       audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "include", preferCurrentTab: false,
     };
   };
   // Owner, 2026-12-15: the whole screen (Keynote, PowerPoint, anything on the laptop). This page is left out of the list.
   Rules.screenOptions = function () {
     return {
-      video: { displaySurface: "monitor", frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } },
+      video: Rules.captureVideo({ displaySurface: "monitor" }),
       audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "include", preferCurrentTab: false,
     };
   };
@@ -220,7 +241,7 @@
   // while their picker is up); Safari and Firefox offer only a window or the whole screen. One page, per-browser asks.
   Rules.canShareThisTab = function (browser) { return browser === "chrome" || browser === "edge"; };
   Rules.thisTabOptions = function (browser) {
-    const video = { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } };
+    const video = Rules.captureVideo();
     if (browser === undefined || Rules.canShareThisTab(browser)) return { video, audio: false, preferCurrentTab: true, selfBrowserSurface: "include" };
     return { video: Object.assign({ displaySurface: "window" }, video), audio: false };
   };

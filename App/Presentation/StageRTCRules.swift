@@ -291,6 +291,8 @@ enum StageControlMessage: Equatable {
     case goTo(Int)
     /// S13.4: the presenter pressed Stop.
     case stop
+    /// How the page shares (`kind`: greenroomTab, otherTab, screen, pdf, none); see `CardOwnerRules`.
+    case share(CardOwnerRules.ShareKind)
     case unknown
 
     static func parse(_ text: String) -> StageControlMessage {
@@ -304,6 +306,7 @@ enum StageControlMessage: Equatable {
             let n = (obj["slide"] as? Int) ?? Int((obj["slide"] as? Double) ?? -1)
             return n >= 0 && n < 100_000 ? .goTo(n) : .unknown
         case "stop": return .stop
+        case "share": return .share(CardOwnerRules.ShareKind(wire: obj["kind"] as? String ?? ""))
         default: return .unknown
         }
     }

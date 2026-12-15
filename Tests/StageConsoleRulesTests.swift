@@ -217,10 +217,4 @@ final class StageConsoleRulesTests: XCTestCase {
         XCTAssertEqual(paused.clock, "Paused 01:05"); XCTAssertEqual(paused.pauseTitle, "Resume"); XCTAssertEqual(paused.stopTitle, "Stop")
     }
 
-    func testQuestionsNoteShowsOnlyForVideoWithTheProjectorClosed() {
-        XCTAssertEqual(R.questionsNote(projectorOpen: false, phase: .streaming), R.questionsRoomNote)
-        XCTAssertNil(R.questionsNote(projectorOpen: true, phase: .streaming))
-        XCTAssertNil(R.questionsNote(projectorOpen: false, phase: .slides(current: 1, count: 3)))
-        XCTAssertNil(R.questionsNote(projectorOpen: false, phase: .waiting))
-    }
 }

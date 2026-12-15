@@ -11,7 +11,6 @@ extension PresentationFeed {
     /// whether the presenter page (over the overlay channel) or the Mac (the picture, `latestPicture()`) draws them,
     /// and the Projector switching goes through `syncPage` the same way.
     func setCards(_ new: StageCards) {
-        _ = swapCards(new)
-        syncPage()
+        _ = swapCards(new)   // ends in `recompute`, which also tells the presenter page
     }
 }

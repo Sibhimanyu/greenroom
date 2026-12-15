@@ -38,6 +38,13 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// draws itself, and over the presenter's video too while the Projector is open; the page otherwise.
     private var cards = StageCards()
     private var slideDrawn = false
+    /// How the presenter page says it shares (`share` on `control`); `.unknown` until it says, and again after a new
+    /// `hello` or a lost presenter.
+    private var shareKind: CardOwnerRules.ShareKind = .unknown
+    /// What `CardOwnerRules` decided last, and whether the Mac is drawing now (it lags the decision by the handover).
+    private var decision = CardOwnerRules.Decision(macDraws: false, pageDraws: false, note: nil)
+    private var macOn = false
+    private var macNotBefore = Date.distantPast
     /// The Projector window is open: the room watches this Mac (S9.9). Set through `setProjectorOpen`.
     private var projectorOpen = false
     /// The cards the presenter page has been told to show (so a switch sends only what changed).
@@ -67,11 +74,21 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     }
 
     /// Under the lock: the Mac composites the cards over the picture `latestPicture()` would return (S9.9).
-    private func macDrawsCards() -> Bool {
-        guard !cards.isEmpty else { return false }
-        let kind: CardOwnerRules.Picture = ownSlide != nil ? .ownSlide : statusCard != nil ? .statusCard
-            : slideDrawn ? .macSlide : .presenterVideo
-        return CardOwnerRules.macDraws(projectorOpen: projectorOpen, picture: kind)
+    private func macDrawsCards() -> Bool { macOn && !cards.isEmpty }
+
+    /// Under the lock: what the screen slot holds, for `CardOwnerRules`.
+    private func pictureKind() -> CardOwnerRules.Picture {
+        if ownSlide != nil { return .ownSlide }
+        if statusCard != nil { return .statusCard }
+        if image == nil { return .none }
+        return slideDrawn ? .macSlide : .presenterVideo(shareKind)
+    }
+
+    /// The console's line about the cards, nil when nothing needs saying.
+    func cardNote(screenInShot: Bool) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        return CardOwnerRules.decide(projectorOpen: projectorOpen, picture: pictureKind(), cardsShown: !cards.isEmpty,
+                                     screenInShot: screenInShot).note?.text
     }
 
     /// Under the lock: the picture the cards would sit on.
@@ -80,7 +97,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// S15: puts the host's own slide (already decoded, never per frame) in the screen slot, or takes it off (nil).
     func setOwnSlide(_ slide: CIImage?) {
         lock.lock(); ownSlide = slide; seq &+= 1; lock.unlock()
-        prepareLayer()
+        recompute()
     }
 
     /// Stores the cards; the picture is new when they change (so a recorder redraws). Returns the old ones.
@@ -88,13 +105,49 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         lock.lock()
         let old = cards
         guard old != new else { lock.unlock(); return old }
-        let drewBefore = macDrawsCards()
         cards = new
         if new.isEmpty { layer = nil }
-        if drewBefore || macDrawsCards() { seq &+= 1 }
+        seq &+= 1
         lock.unlock()
-        prepareLayer()
+        recompute()
         return old
+    }
+
+    /// The ONE place S9.9 is applied. Every input that can change who draws the cards (Projector, share kind, the
+    /// picture's kind, the cards) ends here: it asks `CardOwnerRules`, tells the presenter page only what changed
+    /// (clearing it FIRST when the Mac takes over presenter video, and holding the Mac back `handoverDelay` so the page's
+    /// card still in flight is gone: a brief gap is fine, a double is not), switches the Mac, and bumps the sequence so
+    /// the recorder redraws. Any thread.
+    func recompute() {
+        lock.lock()
+        let d = CardOwnerRules.decide(projectorOpen: projectorOpen, picture: pictureKind(), cardsShown: !cards.isEmpty)
+        decision = d
+        let wantPage = d.pageDraws ? cards : StageCards()
+        let old = sentToPage
+        sentToPage = wantPage
+        var mac = d.macDraws
+        var retryIn: TimeInterval?
+        if mac, !macOn {
+            if case .presenterVideo = pictureKind(), old != StageCards(), wantPage == StageCards() {   // the page was drawing and is told to stop just now
+                macNotBefore = Date().addingTimeInterval(CardOwnerRules.handoverDelay)
+            }
+            let wait = macNotBefore.timeIntervalSinceNow
+            if wait > 0 { mac = false; retryIn = wait }
+        }
+        let flipped = mac != macOn
+        macOn = mac
+        if flipped { seq &+= 1 }
+        lock.unlock()
+        if old.question != wantPage.question {
+            PresenterChannel.shared.set(kind: "question", card: wantPage.question.map(PresenterRules.questionCard))
+        }
+        if old.join != wantPage.join {
+            PresenterChannel.shared.set(kind: "join", card: wantPage.join.map(PresenterRules.joinCard))
+        }
+        if let retryIn {
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + retryIn + 0.02) { [weak self] in self?.recompute() }
+        }
+        prepareLayer()
     }
 
     /// Draws the cards at the slide's size on a background queue, only when the cards or the slide size changed since
@@ -118,32 +171,23 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         }
     }
 
-    /// S9.9: the Projector opened or closed. Under the lock the Mac's drawing flips (a new sequence number so the recorder
-    /// redraws); the page's overlays are then resent or cleared by `CardOwnerRules`, through the same path `setCards` uses.
+    /// S9.9: the Projector opened or closed.
     func setProjectorOpen(_ open: Bool) {
         lock.lock()
         guard projectorOpen != open else { lock.unlock(); return }
         projectorOpen = open
         seq &+= 1
         lock.unlock()
-        prepareLayer()
-        syncPage()
+        recompute()
     }
 
-    /// Tells the presenter page the cards it should show now (all of them, or none while the Mac draws them), and only
-    /// what differs from what it was last told.
-    func syncPage() {
+    /// The presenter page said how it shares (`{"type":"share","kind":...}`).
+    func presenterShares(_ kind: CardOwnerRules.ShareKind) {
         lock.lock()
-        let want = CardOwnerRules.pageDraws(projectorOpen: projectorOpen) ? cards : StageCards()
-        let old = sentToPage
-        sentToPage = want
+        guard shareKind != kind else { lock.unlock(); return }
+        shareKind = kind; seq &+= 1
         lock.unlock()
-        if old.question != want.question {
-            PresenterChannel.shared.set(kind: "question", card: want.question.map(PresenterRules.questionCard))
-        }
-        if old.join != want.join {
-            PresenterChannel.shared.set(kind: "join", card: want.join.map(PresenterRules.joinCard))
-        }
+        recompute()
     }
 
     /// A decoded frame from the link stream (S3.2). Any thread.
@@ -152,8 +196,11 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         // After a Stop or a lost presenter, frames still in flight must not bring the old picture back over the card
         // (owner, 2026-12-15: "I still see the presentation" after Stop). Only a new `hello` lets video through again.
         if videoHeld { lock.unlock(); return }
-        image = frame; slideDrawn = false; clearCard(); seq &+= 1; lock.unlock()
-        prepareLayer()
+        let before = pictureKind()
+        image = frame; slideDrawn = false; clearCard(); seq &+= 1
+        let changed = pictureKind() != before
+        lock.unlock()
+        if changed { recompute() } else { prepareLayer() }
         publish(.streaming)
     }
 
@@ -161,7 +208,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     private var videoHeld = false
 
     /// The presenter's connection closed (bye, link lost): the screen slot shows the disconnected card.
-    func presenterDisconnected() { holdVideo(); showCard(.disconnected) }
+    func presenterDisconnected() { holdVideo(); resetShareKind(); showCard(.disconnected) }
 
     /// The presenter pressed Stop (`{"type":"stop"}` on `control`): the screen slot shows the stopped card.
     func presenterStopped() { holdVideo(); showCard(.stopped) }
@@ -170,7 +217,10 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// A `hello` from the presenter (they started again) changes nothing here: the card stays until a NEW slide or
     /// video frame arrives (the page sends `goto` after `hello` for a PDF), so a stale frame never comes back (S13.5).
-    func presenterHello() { lock.lock(); videoHeld = false; lock.unlock() }
+    func presenterHello() { lock.lock(); videoHeld = false; lock.unlock(); resetShareKind() }
+
+    /// A new `hello` or a lost presenter: the old share kind is no longer known (the page says it again after `hello`).
+    private func resetShareKind() { presenterShares(.unknown) }
 
     private func showCard(_ kind: PresentationRules.StatusCard) {
         lock.lock()
@@ -180,6 +230,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         lock.lock()
         statusCard = card; statusCardKind = kind; seq &+= 1
         lock.unlock()
+        recompute()
         publish(kind == .stopped ? .stopped : .disconnected)
     }
 
@@ -188,7 +239,8 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// Back to the empty state (new session, or Stage mode left).
     func reset() {
-        lock.lock(); image = nil; ownSlide = nil; slideDrawn = false; clearCard(); videoHeld = false; layer = nil; layerGeneration += 1; seq &+= 1; lock.unlock()
+        lock.lock(); image = nil; ownSlide = nil; slideDrawn = false; clearCard(); videoHeld = false; layer = nil; layerGeneration += 1; shareKind = .unknown; seq &+= 1; lock.unlock()
+        recompute()
         publish(.waiting)
     }
 
@@ -197,7 +249,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// Set by the PDF extension; the page count of the loaded deck.
     func setSlideImage(_ slide: CIImage, current: Int, count: Int) {
         lock.lock(); image = slide; slideDrawn = true; clearCard(); seq &+= 1; lock.unlock()
-        prepareLayer()
+        recompute()
         publish(.slides(current: current, count: count))
     }
 

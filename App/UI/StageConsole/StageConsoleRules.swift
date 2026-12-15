@@ -234,16 +234,6 @@ enum StageConsoleRules {
     static let notesTitle = "Notes"
     static let notesHelp = "Puts the cursor in the notes box."
 
-    /// S9.9: with the Projector closed the room watches the presenter's laptop, which draws the cards only on the Greenroom
-    /// page. The Mac cannot tell a shared tab or screen from the page itself, so the line shows whenever the presenter is
-    /// sending video and the Projector is closed.
-    static let questionsRoomNote = "Questions show on the room screen only when presenting from the Greenroom page."
-
-    static func questionsNote(projectorOpen: Bool, phase: PresentationRules.Phase) -> String? {
-        guard !projectorOpen, case .streaming = phase else { return nil }
-        return questionsRoomNote
-    }
-
     // MARK: Words
 
     static let consoleTitle = "Stage console"

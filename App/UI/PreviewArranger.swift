@@ -72,6 +72,9 @@ struct PreviewArranger: View {
     private static let handleSize: CGFloat = 8
 
     var body: some View {
+        #if DEBUG
+        let _ = Self._printChanges()   // crash hunt 2026-12-15 (Greenroom-body-changes.log); remove when found
+        #endif
         GeometryReader { geo in
             let size = geo.size
             ZStack(alignment: .topLeading) {

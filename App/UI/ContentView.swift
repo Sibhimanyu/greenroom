@@ -162,6 +162,9 @@ struct ContentView: View {
     }
 
     var body: some View {
+        #if DEBUG
+        let _ = Self._printChanges()   // crash hunt 2026-12-15 (Greenroom-body-changes.log); remove when found
+        #endif
         // The window's ROOT content is the split view: only then does macOS 26
         // draw the sidebar from the very top with the traffic lights in it, and
         // keep the toolbar over the detail column. (An earlier attempt let a

@@ -39,6 +39,9 @@ struct HomeTilePanel<Content: View>: View {
     @ViewBuilder var content: () -> Content
 
     var body: some View {
+        #if DEBUG
+        let _ = Self._printChanges()   // crash hunt 2026-12-15 (Greenroom-body-changes.log); remove when found
+        #endif
         VStack(alignment: .leading, spacing: spacing) {
             header
             content()

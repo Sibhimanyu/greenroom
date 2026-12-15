@@ -17,6 +17,9 @@ struct StagePresenterChip: View {
     @ObservedObject private var rtc = PresenterRTC.shared
 
     var body: some View {
+        #if DEBUG
+        let _ = Self._printChanges()   // crash hunt 2026-12-15 (Greenroom-body-changes.log); remove when found
+        #endif
         // S12.4: while somebody knocks the button says so, lit amber.
         let value = StageKnockRules.chipValue(base: PresentationRules.presenterChipValue(feed.status.phase), knocks: rtc.knocks)
         Button { isOpen.toggle() } label: {
@@ -44,6 +47,9 @@ struct StageQuestionsChip: View {
     @ObservedObject private var service = QuestionsService.shared
 
     var body: some View {
+        #if DEBUG
+        let _ = Self._printChanges()   // crash hunt 2026-12-15 (Greenroom-body-changes.log); remove when found
+        #endif
         let value = QuestionsRules.chipValue(service.questions)
         let waiting = service.questions.contains { $0.status == .new }
         Button { isOpen.toggle() } label: {

@@ -86,6 +86,9 @@ struct GreenroomSegmented<Value: Hashable, Label: View>: View {
     }
 
     var body: some View {
+        #if DEBUG
+        let _ = Self._printChanges()   // crash hunt 2026-12-15 (Greenroom-body-changes.log); remove when found
+        #endif
         row
             // A toolbar switcher hugs its labels whatever it is offered; everywhere else it takes at most the
             // offered width (`EqualWidthRow`, R24.9), so it never spills out of a pop-out.
@@ -245,6 +248,9 @@ struct GreenroomUnderlineTabs<Value: Hashable, Label: View>: View {
     }
 
     var body: some View {
+        #if DEBUG
+        let _ = Self._printChanges()   // crash hunt 2026-12-15 (Greenroom-body-changes.log); remove when found
+        #endif
         HStack(spacing: 0) {
             ForEach(options, id: \.self) { option in tab(option) }
         }

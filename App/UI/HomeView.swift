@@ -99,6 +99,9 @@ struct HomeView: View {
     var mode: MeetingMode { coordinator.meetingMode }
 
     var body: some View {
+        #if DEBUG
+        let _ = Self._printChanges()   // crash hunt 2026-12-15 (Greenroom-body-changes.log); remove when found
+        #endif
         // One column, top to bottom. Extra window height is shared out above
         // and below the block, so a tall window never leaves dead space under
         // only one end.

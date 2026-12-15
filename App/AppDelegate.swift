@@ -21,6 +21,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Secrets: read the Keychain item once and finish the one-time move
         // out of UserDefaults (it runs earlier if something asks first).
         SecretStore.prepare()
+        #if DEBUG
+        // Crash hunt (2026-12-15): SwiftUI `_printChanges()` in the Home views writes to stdout; keep it in a file so the
+        // lines just before a layout-loop crash say which state looped. Debug builds only; remove when found.
+        let path = NSHomeDirectory() + "/Library/Logs/Greenroom-body-changes.log"
+        if freopen(path, "w", stdout) != nil { setvbuf(stdout, nil, _IOLBF, 0) }
+        #endif
     }
 
     /// System-wide shortcuts (see HotkeyManager and ShortcutRuntime - they work

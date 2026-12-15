@@ -70,4 +70,54 @@ final class RecordCameraRulesTests: XCTestCase {
         XCTAssertEqual(RecordCameraRules.headerValue(selectedNames: ["FaceTime HD"]), "FaceTime HD")
         XCTAssertEqual(RecordCameraRules.headerValue(selectedNames: ["a", "b"]), "Two cameras")
     }
+
+    // MARK: The one list: Macs' cameras plus paired phones (owner bug: a new phone never showed in the console)
+
+    private func phone(_ id: String, _ name: String = "Sibhi\u{2019}s iPhone (Wi-Fi)", link: WifiLink) -> WifiDeviceRow {
+        WifiDeviceRow(id: id, uid: Camera2Rules.wifiDeviceUID(id), name: name, kind: .phone, link: link)
+    }
+    private let mac = CameraSource(id: "mac", name: "MacBook Pro Camera", kind: .builtIn)
+
+    func testAPairedPhoneIsInTheListTheMomentItIsPaired() {
+        let list = RecordCameraRules.sources(devices: [mac], phones: [phone("p1", link: .notConnected)])
+        XCTAssertEqual(list.map(\.name), ["MacBook Pro Camera", "Sibhi\u{2019}s iPhone \u{00B7} Wi-Fi"])
+        XCTAssertEqual(list.last?.detail, "Waiting for the phone")
+    }
+
+    func testARemovedPhoneIsGone() {
+        XCTAssertEqual(RecordCameraRules.sources(devices: [mac], phones: []).map(\.id), ["mac"])
+    }
+
+    func testNoCamerasAtAllIsAnEmptyList() {
+        XCTAssertTrue(RecordCameraRules.sources(devices: [], phones: []).isEmpty)
+    }
+
+    func testOnlyAPhoneIsTheWholeList() {
+        let list = RecordCameraRules.sources(devices: [], phones: [phone("p1", link: .ready)])
+        XCTAssertEqual(list.count, 1)
+        XCTAssertEqual(RecordCameraRules.detail(source: list[0], on: false), "Connected")
+        XCTAssertEqual(RecordCameraRules.detail(source: list[0], on: true), "In the picture")
+    }
+
+    func testAPhoneThatDisconnectsWhileOnSaysItIsWaiting() {
+        let list = RecordCameraRules.sources(devices: [mac], phones: [phone("p1", link: .notConnected)])
+        XCTAssertEqual(RecordCameraRules.detail(source: list[1], on: true), "Waiting for the phone")
+    }
+
+    func testAnUnpluggedContinuityCameraIsSimplyNotListed() {
+        let withIt = [mac, CameraSource(id: "c", name: "Sibhi\u{2019}s iPhone Camera", kind: .continuity)]
+        XCTAssertEqual(RecordCameraRules.sources(devices: withIt, phones: []).count, 2)
+        XCTAssertEqual(RecordCameraRules.sources(devices: [mac], phones: []).count, 1)
+    }
+
+    func testAWifiEntryAmongTheMacsCamerasIsNotListedTwice() {
+        let stale = CameraSource(id: Camera2Rules.wifiDeviceUID("p1"), name: "x", kind: .phoneOverWiFi)
+        let list = RecordCameraRules.sources(devices: [mac, stale], phones: [phone("p1", link: .connected)])
+        XCTAssertEqual(list.count, 2)
+    }
+
+    func testAMacCameraDetail() {
+        XCTAssertEqual(RecordCameraRules.detail(source: mac, on: true), "In the picture")
+        XCTAssertEqual(RecordCameraRules.detail(source: mac, on: false), "Off")
+    }
 }

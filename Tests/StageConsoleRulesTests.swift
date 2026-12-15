@@ -133,9 +133,26 @@ final class StageConsoleRulesTests: XCTestCase {
     }
 
     func testCameraTilesLightTheSelectedOnes() {
-        let tiles = R.cameraTiles(sources: [("a", "FaceTime", "laptopcomputer"), ("b", "Phone", "iphone")], selected: ["b"])
+        let tiles = R.cameraTiles(sources: [CameraSource(id: "a", name: "FaceTime", kind: .builtIn), CameraSource(id: "b", name: "Phone", kind: .builtIn)], selected: ["b"])
         XCTAssertEqual(tiles.map(\.on), [false, true])
         XCTAssertEqual(tiles.map(\.name), ["FaceTime", "Phone"])
+    }
+
+    func testRemoveShowsWheneverAPresenterIsConnected() {
+        XCTAssertTrue(R.presenterConnected(.streaming, link: .connected))
+        XCTAssertTrue(R.presenterConnected(.slides(current: 1, count: 3), link: .connected))
+        XCTAssertTrue(R.presenterConnected(.stopped, link: .connected))
+        XCTAssertTrue(R.presenterConnected(.waiting, link: .connected), "connected but not sharing yet")
+        XCTAssertFalse(R.presenterConnected(.waiting, link: .waiting))
+        XCTAssertFalse(R.presenterConnected(.disconnected, link: .waiting))
+        XCTAssertEqual(R.removePresenterAsk, "Remove the presenter?")
+    }
+
+    func testAPhoneCameraTileSaysWhereItIs() {
+        let waiting = CameraSource(id: "w", name: "iPhone \u{00B7} Wi-Fi", kind: .phoneOverWiFi, detail: "Waiting for the phone")
+        let live = CameraSource(id: "l", name: "iPhone \u{00B7} Wi-Fi", kind: .phoneOverWiFi, detail: "Connected")
+        let tiles = R.cameraTiles(sources: [waiting, live], selected: ["l"])
+        XCTAssertEqual(tiles.map(\.detail), ["Waiting for the phone", "In the picture"])
     }
 
     // MARK: Sound

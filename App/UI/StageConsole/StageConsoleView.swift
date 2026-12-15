@@ -39,6 +39,7 @@ struct StageConsoleActions {
     var addCamera: () -> Void = {}
     var usePresentation: () -> Void = {}
     var stopPresenting: () -> Void = {}
+    var removePresenter: () -> Void = {}
     var goToSlide: (Int) -> Void = { _ in }
     var setJoinCard: (Bool) -> Void = { _ in }
     var clearQuestion: () -> Void = {}
@@ -125,6 +126,8 @@ struct StageConsoleModel {
     var presentation = StageConsoleRules.presentationTile(.waiting, isSource: true)
     var cameras: [StageConsoleRules.CameraTile] = []
     var cameraNote: String?
+    /// A presenter is connected, in any phase (`StageConsoleRules.presenterConnected`).
+    var presenterConnected = false
 
     // Sound
     var sounds: [StageConsoleRules.SoundRow] = StageConsoleRules.soundRows(recordsMacSound: false)
@@ -325,6 +328,7 @@ struct StageConsoleBar: View {
 
 struct StageConsoleSidebar: View {
     let model: StageConsoleModel
+    @State private var confirmingRemove = false
 
     var body: some View {
         ScrollView {
@@ -380,9 +384,26 @@ struct StageConsoleSidebar: View {
                         Button("Put the slides in the recording") { model.actions.usePresentation() }
                             .controlSize(.small)
                     }
+                    if model.presenterConnected { removeRow }
                     if let knock = model.knock { knockRow(knock) }
                 }
             }
+        }
+    }
+
+    /// Remove the presenter: one press asks, the second confirms (it is not Stop, which only stops the slides).
+    @ViewBuilder private var removeRow: some View {
+        if confirmingRemove {
+            HStack(spacing: 8) {
+                Text(StageConsoleRules.removePresenterAsk).font(.system(size: 12, weight: .medium))
+                Spacer(minLength: 4)
+                Button(StageConsoleRules.removePresenterTitle, role: .destructive) { confirmingRemove = false; model.actions.removePresenter() }
+                Button("Cancel") { confirmingRemove = false }
+            }
+            .controlSize(.small)
+        } else {
+            Button(StageConsoleRules.removePresenterTitle) { confirmingRemove = true }
+                .controlSize(.small).help(StageConsoleRules.removePresenterHelp)
         }
     }
 
@@ -454,7 +475,7 @@ struct StageConsoleSidebar: View {
                             ConsoleGlyph(symbol: camera.symbol)
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(camera.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                                Text(StageConsoleRules.cameraDetail(on: camera.on)).font(.system(size: 11)).foregroundStyle(.secondary)
+                                Text(camera.detail).font(.system(size: 11)).foregroundStyle(.secondary)
                             }
                             Spacer(minLength: 4)
                             ConsoleSwitch(title: camera.name, isOn: camera.on) { _ in model.actions.toggleCamera(camera.id) }

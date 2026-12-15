@@ -109,6 +109,25 @@ final class PresenterRTC: ObservableObject {
         }
     }
 
+    /// The host removes the presenter (S10.17): the peer closes, the service kills that presenter's token (`kick`: the page hears
+    /// `bye` `removed`, and a reload has to knock again and be allowed), and the screen slot shows the calm card.
+    func removePresenter() {
+        guard running, let code = presenterCode, let c = QuestionsService.shared.credentials,
+              let url = StageSignalRules.url(origin: origin, path: [code, "kick"]) else { return }
+        dropPeer(); move(.bye)
+        PresentationFeed.shared.presenterDisconnected()
+        log("presenter removed")
+        let mine = generation, key = c.hostKey, session = self.session
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue(key, forHTTPHeaderField: "X-Host-Key")
+        Task { [weak self] in
+            let status = (try? await session.data(for: request)).flatMap { ($0.1 as? HTTPURLResponse)?.statusCode } ?? 0
+            guard let self, mine == self.generation, status != 200 else { return }
+            self.problem = "The presenter could not be removed for good. Check the connection."
+        }
+    }
+
     private func questionsChanged() {
         guard running else { return }
         if let c = QuestionsService.shared.credentials {

@@ -97,7 +97,7 @@ test('actions: shape fits the server rules, and args cannot override id/rev/type
   assert.strictEqual(R.makeAction('record', null, undefined, 'i').rev, 0);
   assert.strictEqual(R.makeAction('record', {}, 1, 'a b/c!' + 'z'.repeat(80)).id.length, 64);
   // every type the page sends is one the server accepts
-  for (const t of ['record', 'togglePause', 'stopRecording', 'keepRecording', 'end', 'usePresentation', 'stopPresenting', 'clearQuestion', 'startFresh', 'markMoment', 'toggleProjector', 'toggleSlideCamera']) {
+  for (const t of ['record', 'togglePause', 'stopRecording', 'keepRecording', 'end', 'usePresentation', 'stopPresenting', 'clearQuestion', 'startFresh', 'markMoment', 'toggleProjector', 'toggleSlideCamera', 'removePresenter']) {
     assert.ok(A.validateAction(R.makeAction(t, {}, 1, 'i1')).ok, t);
   }
   const good = [['toggleCamera', { cameraId: 'c1' }], ['pickLayout', { preset: 'p' }], ['goToSlide', { to: 2 }], ['setJoinCard', { on: true }], ['setMacSound', { on: false }],
@@ -170,6 +170,8 @@ test('presenter controls: slide targets, knock, stop', () => {
   assert.strictEqual(c.slideText, 'Slide 3 of 12'); assert.strictEqual(c.knock.id, 'k1');
   const w = R.controls(snap());
   assert.ok(!w.prevEnabled && !w.stopPresentingEnabled);
+  assert.ok(!w.removePresenterEnabled, 'no presenter: no Remove');
+  assert.ok(R.controls(snap({ presenter: { phase: 'waiting', connected: true } })).removePresenterEnabled, 'connected in any phase');
 });
 
 test('the "Are you sure?" mirrors the Mac ask and confirms the right action', () => {

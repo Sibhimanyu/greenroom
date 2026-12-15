@@ -140,6 +140,7 @@
       prevEnabled: !!slide && p.prevTarget != null,
       nextEnabled: !!slide && p.nextTarget != null,
       stopPresentingEnabled: p.phase === "slides" || p.phase === "streaming",
+      removePresenterEnabled: !!p.connected,
       usePresentationEnabled: p.phase === "slides" || p.phase === "streaming",
       knock: p.knock || null,
       slideText: slide ? "Slide " + slide.current + " of " + slide.count : "",

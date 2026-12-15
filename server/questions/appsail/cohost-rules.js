@@ -42,7 +42,7 @@ const ACTIONS = {
   record: none, togglePause: none, stopRecording: none, keepRecording: none, end: none,
   pickLayout: (a) => { const preset = idv(a.preset); return preset ? { preset } : null; },
   toggleCamera: (a) => { const cameraId = str(a.cameraId, 200); return cameraId ? { cameraId } : null; },
-  usePresentation: none, stopPresenting: none,
+  usePresentation: none, stopPresenting: none, removePresenter: none,
   goToSlide: (a) => (Number.isInteger(a.to) && a.to >= 0 && a.to <= 100000 ? { to: a.to } : null),
   setJoinCard: (a) => { const on = bool(a.on); return on === null ? null : { on }; },
   clearQuestion: none,

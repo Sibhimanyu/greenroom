@@ -59,6 +59,14 @@ final class StageConsoleFeed: ObservableObject {
         .receive(on: DispatchQueue.main)
         .eraseToAnyPublisher()
         changes.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
+        // The cameras list is the Record list: a paired phone that appears, connects, drops or is removed, and a camera that is
+        // plugged in or unplugged, redraw it (the list was only read when the page opened, so a new phone never showed).
+        coordinator.wifiCamera.$state.map(\.devices).removeDuplicates()
+            .sink { [weak self] _ in self?.refreshDevices() }.store(in: &bag)
+        for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
+            NotificationCenter.default.publisher(for: name)
+                .sink { [weak self] _ in self?.refreshDevices() }.store(in: &bag)
+        }
     }
 
     // MARK: The model
@@ -126,9 +134,10 @@ final class StageConsoleFeed: ObservableObject {
         m.presentation = StageConsoleRules.presentationTile(phase, isSource: share.kind == .presentation)
         let sources = coordinator.recordCameraSources(from: cameras)
         m.cameras = StageConsoleRules.cameraTiles(
-            sources: sources.map { ($0.id, $0.name, $0.kind.symbol) },
+            sources: sources,
             selected: RecordCameraRules.selected(coordinator.cameraModeState, off: coordinator.cameraIsOff))
         m.cameraNote = capNote
+        m.presenterConnected = StageConsoleRules.presenterConnected(phase, link: presenterLink.link)
 
         m.sounds = StageConsoleRules.soundRows(recordsMacSound: coordinator.recordsMacSound)
         m.levels = levels
@@ -175,6 +184,7 @@ final class StageConsoleFeed: ObservableObject {
         }
         a.usePresentation = { [weak self] in coordinator.clearOwnSlide(); self?.pickSource(.presentation) }
         a.stopPresenting = { PresentationFeed.shared.clearDeck() }
+        a.removePresenter = { PresenterRTC.shared.removePresenter() }
         a.goToSlide = { slide in DispatchQueue.global(qos: .userInitiated).async { PresentationFeed.shared.goTo(slide: slide) } }
         a.setJoinCard = { QuestionsService.shared.showJoinCard = $0 }
         a.clearQuestion = { QuestionsService.shared.clear() }

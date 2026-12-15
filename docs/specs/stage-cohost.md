@@ -44,7 +44,7 @@ console."
 | Record, Pause/Resume, Stop, End session (with the same keep/confirm asks) | yes |
 | Layouts row, own slides (pick, camera on/off, remove) | yes |
 | Add slide | yes: upload an image or PDF from the phone or laptop (size cap) |
-| Presenter: allow/decline knock, next/previous slide, stop, put slides in the recording | yes |
+| Presenter: allow/decline knock, next/previous slide, stop, put slides in the recording, **Remove presenter** (asks "Remove the presenter?") | yes |
 | Questions: show, hide, answered, remove, start fresh; join card on/off; clear | yes |
 | Projector on/off | yes (it opens on the Mac's second screen) |
 | Cameras on/off, microphone pick, Mac sound | yes |
@@ -75,7 +75,7 @@ parts tested in `server/questions/test/cohost-page.test.js`). Not deployed.
   20 s shows "The Mac did not answer". No optimistic UI. Stop, End, Remove slide, Start fresh, Remove question and Stop presenting ask
   "Sure?" on the second tap (page-side); Stop recording and End session also show the Mac's own `endAsk` with its countdown.
 - What the Mac must send beyond C7: a `thumb/<key>` for every `layoutCards[].thumb` and `slideCards[].thumb` before the snapshot (a
-  missing one just hides the image); `projector.help` explains a disabled Projector; `presenter.inRecording` true hides "Put slides in
+  missing one just hides the image); `projector.help` explains a disabled Projector; `presenter.connected` (a presenter is connected in any phase) shows Remove presenter; `cameras[].detail` is the row's second line; `presenter.inRecording` true hides "Put slides in
   the recording".
 
 ## C6 Later (not in the first build)
@@ -163,6 +163,7 @@ never collide with those three. The server checks the type and arguments, adds `
 | `pickLayout` | `preset` (a `layoutCards[].id`) | `pickLayout` |
 | `toggleCamera` | `cameraId` | `toggleCamera` |
 | `usePresentation`, `stopPresenting` | none | same names |
+| `removePresenter` | none | `removePresenter`: the Mac closes the peer and calls the stage `kick` (stage-webrtc S12.15); refused "There is no presenter to remove." unless `presenter.connected`. The page asks "Remove the presenter?" first. |
 | `goToSlide` | `to` (integer, the `presenter.prevTarget` / `nextTarget` of the snapshot) | `goToSlide` |
 | `setJoinCard` | `on` bool | `setJoinCard` |
 | `clearQuestion`, `startFresh` | none | same names |

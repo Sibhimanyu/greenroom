@@ -600,6 +600,7 @@ final class CoHostService: ObservableObject {
         case .toggleCamera(let id): a.toggleCamera(id)
         case .usePresentation: a.usePresentation()
         case .stopPresenting: a.stopPresenting()
+        case .removePresenter: a.removePresenter()
         case .goToSlide(let to): a.goToSlide(to)
         case .setJoinCard(let on): a.setJoinCard(on)
         case .clearQuestion: a.clearQuestion()
@@ -705,7 +706,7 @@ extension StageConsoleModel {
         i.layoutCards = layoutCards; i.cameraShape = cameraShape.rawValue; i.slideCards = slideCards
         i.showJoinCard = showJoinCard; i.shownQuestion = shownQuestion
         i.questions = questions; i.questionsNote = questionsNote; i.questionsProblem = questionsProblem; i.questionsLink = questionsLink
-        i.cameras = cameras; i.cameraNote = cameraNote
+        i.cameras = cameras; i.cameraNote = cameraNote; i.presenterConnected = presenterConnected
         i.microphones = microphones; i.micSelection = micSelection; i.micName = micName
         i.macSound = macSound; i.recordsMacSound = sounds.contains { $0.kind == .macSound }
         i.projector = projector

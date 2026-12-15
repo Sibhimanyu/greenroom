@@ -48,6 +48,39 @@ enum RecordCameraRules {
         }
     }
 
+    // MARK: The one list (Home's Camera pop-out and the Stage console draw it)
+
+    /// The words under a paired phone's row: its link, before it is in the picture.
+    static let phoneWaiting = "Waiting for the phone"
+    static let phoneConnected = "Connected"
+
+    /// A phone's name as the list shows it: "Sibhi\u{2019}s iPhone \u{00B7} Wi-Fi".
+    static func phoneName(_ cardName: String) -> String {
+        let tail = " (Wi-Fi)"
+        return cardName.hasSuffix(tail) ? String(cardName.dropLast(tail.count)) + " \u{00B7} Wi-Fi" : cardName
+    }
+
+    /// The ONE list of camera sources a recording can take: every camera on this Mac, then every paired phone or browser
+    /// (kept in the order paired), each with its link as the detail. A phone is in the list the moment it is paired, away or
+    /// not (a removed one is gone); `devices` are the Mac's own cameras, any Wi-Fi entry in them is ignored (the paired
+    /// list is the only truth for those, so nothing shows twice).
+    static func sources(devices: [CameraSource], phones: [WifiDeviceRow]) -> [CameraSource] {
+        let local = devices.filter { $0.kind != .phoneOverWiFi }
+        let paired = phones.map { row in
+            CameraSource(id: row.uid, name: row.kind == .phone ? phoneName(row.name) : row.name, kind: .phoneOverWiFi,
+                         detail: row.link == .notConnected ? phoneWaiting : phoneConnected)
+        }
+        return local + paired
+    }
+
+    /// The row's second line. A Mac camera: In the picture / Off. A phone: Waiting for the phone while away (on or off),
+    /// In the picture once on and connected, else Connected.
+    static func detail(source: CameraSource, on: Bool) -> String {
+        guard source.kind == .phoneOverWiFi, let link = source.detail else { return on ? "In the picture" : "Off" }
+        if link == phoneWaiting { return phoneWaiting }
+        return on ? "In the picture" : link
+    }
+
     // MARK: The look controls
 
     /// R81.4: a selected row offers the look controls (collapsed until opened); never with the camera off.

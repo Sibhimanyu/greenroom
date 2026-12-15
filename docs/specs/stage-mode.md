@@ -163,6 +163,17 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     (`ViewThatFits`). The Stop and End questions (`EndAsk`) take the bar's place in the same row. The top toolbar keeps only the Back
     button, the session name and subtitle and whatever else the window has (the share eye). Words and state: `StageConsoleRules`
     (`recordGroup`, `elapsedClock`, `projectorButton`); view `StageConsoleBar` (docked, plain, not glass).
+  - S10.17 (owner, 2026-12-15) **Remove the presenter.** While a presenter is connected, in any phase (`StageConsoleRules.presenterConnected`:
+    slides, streaming, stopped, or a connected link even before it shares), the PRESENTER card shows **Remove**; one press asks
+    "Remove the presenter?" with Remove / Cancel. Not Stop (that only stops the slides). The Mac closes the peer, calls
+    `POST /api/stage/<code>/kick` (X-Host-Key), and the screen slot shows the calm "Presenter disconnected" card. The presenter page
+    says "The host removed you from presenting."; its token is dead, so a reload knocks again and needs the host's Allow.
+    Co-hosts get the same button (`removePresenter`, stage-cohost C4/C7).
+  - S10.18 (owner, 2026-12-15) **Cameras list is the Record list.** The console's CAMERAS and Home's Record Camera pop-out draw ONE list
+    (`RecordCameraRules.sources`): the Mac's cameras, then every paired phone/browser from the device book as "<name> \u00B7 Wi-Fi" with
+    its state (Waiting for the phone / Connected / In the picture) and the same switch. A phone appears the moment it is paired, goes
+    when removed, and the list redraws when a phone connects or drops or a camera is plugged in or out (the console used to read the
+    list once, when it opened, so a newly paired phone never showed).
 
 ## Not in this round
 Slide audio/video sound from the link stream; Keynote/PPTX conversion; presenter notes or

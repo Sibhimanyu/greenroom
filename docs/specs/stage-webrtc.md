@@ -89,7 +89,7 @@ Not verified: a real Mac, `getDisplayMedia` video (needs a visible tab share), H
 ### What the Mac side must know (payloads the contract left open)
 - **Signals the page sends** (all `to: "host"`): `offer` data `{type:"offer", sdp}`; `ice` data is an `RTCIceCandidateInit` (`{candidate, sdpMid, sdpMLineIndex, usernameFragment}`),
   no end-of-candidates marker; `bye` `{}`. Expects: `answer` data `{type:"answer", sdp}`; `ice` with the same candidate shape; `bye` (no reason = the Mac ended it).
-- **Server signals**: `joined` `{}` to the host on every join; `bye` `{reason: "replaced"|"rotated"}` to a presenter whose token or code was replaced. Stream events carry `id: <seq>`.
+- **Server signals**: `joined` `{}` to the host on every join; `bye` `{reason: "replaced"|"rotated"|"removed"}` to a presenter whose token or code was replaced, or whom the host removed (`removed`: page says "The host removed you from presenting.", no auto-rejoin). Stream events carry `id: <seq>`.
 - **Order of data channels**: the page creates `control`, `upload`, `slides` before the offer. The offer also has one send-only video m-line with no track (H.264 preferred); the
   track is attached with `replaceTrack` only at "Start presenting", so the Mac sees a video track in every session but frames only in stream mode.
 - **Messages the page sends on `control`**: `{"type":"hello","mode":"pdf"}` before an upload and again after every reconnect in pdf mode; `{"type":"hello","mode":"stream"}` at "Start presenting"
@@ -176,6 +176,8 @@ in: the presenter **knocks** and the Mac answers **Allow** or **Decline**.
   gets `joined` as before, every other pending knock stays pending. Decline: the knock's state becomes `declined`.
   Unknown or expired id → 404. The Mac's `knock` / `knock-gone` arrive on the host stream and the polling answer
   like any signal; `SIGNAL_TYPES` gains `knock` and `knock-gone` (server-made only; a client may not send them).
+- S12.15 `POST /api/stage/<code>/kick` (X-Host-Key) → `{ok: true, removed: bool}`. A connected presenter hears `bye` `removed`, its token is cleared
+  (its allowed knock reads `expired`, its signals/streams 403, a `join` with it knocks again), the mailbox is cleared. No presenter: `removed: false`.
 - S12.14 A rejoin with a still-valid allowed token: `POST /api/stage/join` `{presenterCode, presenterToken}` →
   `{presenterToken}` (same token, no knock, host gets `joined`), so a reload resumes.
 

@@ -7,6 +7,7 @@
 //                                      {presenterCode, presenterToken} -> {presenterToken}  (rejoin with an allowed token)
 //   GET  /api/stage/<pc>/knock?t=<token>                             -> {state: pending|allowed|declined|expired}
 //   POST /api/stage/<pc>/admit         X-Host-Key {id, allow}        -> {ok}
+//   POST /api/stage/<pc>/kick          X-Host-Key                    -> {ok, removed}   (the presenter hears `bye` `removed`; its token is dead, a reload must knock again)
 //   POST /api/stage/<pc>/signal        {to,type,data}  X-Host-Key | X-Presenter-Token (browsers: ?t=)   -> {seq}
 //   GET  /api/stage/<pc>/stream?role=host|presenter[&t=<token>][&after=<seq>]   SSE, event "signal"
 //   GET  /api/stage/<pc>/signals?role=...&after=<seq>                            polling fallback
@@ -41,7 +42,7 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
   //          knocks: Map<id, {id, label, tokenHash, at, state}> }   (state: pending | allowed | declined | expired)
 
   function frame(item) { return S.sseFrame(item); }
-  // Server-made bye: data.reason says why (the Mac's own bye has no reason): replaced (another presenter joined) or rotated (new code).
+  // Server-made bye: data.reason says why (the Mac's own bye has no reason): replaced (another presenter joined) rotated (new code) or removed (the host kicked it).
   function byeItem(state, now, reason) { return { seq: state.box.seq, to: 'presenter', type: 'bye', data: { reason }, at: now }; }
 
   function endStreams(state, role, { say = null } = {}) {
@@ -211,6 +212,18 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
           push(st, { to: 'host', type: 'joined', data: {} }, now);
         } else { k.state = 'declined'; k.at = now; }
         return out(200, { ok: true });
+      }
+
+      if (b === 'kick' && method === 'POST') {
+        if (!hostOk(st, headers['x-host-key'])) return err(403, 'forbidden');
+        const had = !!st.tokenHash;
+        if (had) {
+          const dead = st.tokenHash;
+          dropPresenter(st, now, { reason: 'removed' });   // bye `removed`; token cleared, so the same token knocks again from scratch
+          for (const k of st.knocks.values()) if (k.tokenHash === dead) { k.state = 'expired'; k.at = now; }
+          clearMailbox(st);
+        }
+        return out(200, { ok: true, removed: had });
       }
 
       if (b === 'signal' && method === 'POST') {

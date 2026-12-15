@@ -242,7 +242,7 @@ enum CoHostRules {
         case record, togglePause, stopRecording, keepRecording, end
         case pickLayout(String)
         case toggleCamera(String)
-        case usePresentation, stopPresenting
+        case usePresentation, stopPresenting, removePresenter
         case goToSlide(Int)
         case setJoinCard(Bool)
         case clearQuestion, startFresh
@@ -267,6 +267,7 @@ enum CoHostRules {
             case .toggleCamera(let id): return "camera on or off (\(id))"
             case .usePresentation: return "put the slides in the recording"
             case .stopPresenting: return "stop the presenter\u{2019}s slides"
+            case .removePresenter: return "remove the presenter"
             case .goToSlide(let to): return "go to slide \(to + 1)"
             case .setJoinCard(let on): return "join card \(on ? "on" : "off")"
             case .clearQuestion: return "clear the question"
@@ -320,6 +321,7 @@ enum CoHostRules {
         case "toggleCamera": return some(word(args, "cameraId").map { .toggleCamera($0) })
         case "usePresentation": return .command(.usePresentation)
         case "stopPresenting": return .command(.stopPresenting)
+        case "removePresenter": return .command(.removePresenter)
         case "goToSlide": return some(int(args["to"]).map { .goToSlide($0) })
         case "setJoinCard": return some((args["on"] as? Bool).map { .setJoinCard($0) })
         case "clearQuestion": return .command(.clearQuestion)
@@ -366,6 +368,7 @@ enum CoHostRules {
             if id == "custom" { return "Custom is the layout you have now." }
             return s.layoutCards.contains { $0.id == id } ? nil : "That layout is not here any more."
         case .toggleCamera(let id): return s.cameras.contains { $0.id == id } ? nil : "That camera is not available."
+        case .removePresenter: return s.presenter.connected ? nil : "There is no presenter to remove."
         case .goToSlide(let to):
             guard let slide = s.presenter.slide else { return "There are no slides to move through." }
             return (0..<slide.count).contains(to) ? nil : "That slide does not exist."
@@ -464,6 +467,8 @@ enum CoHostRules {
         var knock: KnockRef?
         var inRecording: Bool
         var tile: String
+        /// A presenter is connected, in any phase (the Remove button, C4).
+        var connected: Bool
 
         func encode(to e: Encoder) throws {
             var c = e.container(keyedBy: CodingKeys.self)
@@ -471,6 +476,7 @@ enum CoHostRules {
             try c.encode(code, forKey: .code); try c.encode(slide, forKey: .slide)
             try c.encode(prevTarget, forKey: .prevTarget); try c.encode(nextTarget, forKey: .nextTarget)
             try c.encode(knock, forKey: .knock); try c.encode(inRecording, forKey: .inRecording); try c.encode(tile, forKey: .tile)
+            try c.encode(connected, forKey: .connected)
         }
     }
 
@@ -507,7 +513,7 @@ enum CoHostRules {
         var status: String
         var created: String
     }
-    struct Camera: Codable, Equatable { var id: String; var name: String; var symbol: String; var on: Bool }
+    struct Camera: Codable, Equatable { var id: String; var name: String; var symbol: String; var on: Bool; var detail: String }
     struct Microphone: Codable, Equatable { var id: String; var name: String }
     struct Projector: Codable, Equatable {
         var title: String, compactTitle: String
@@ -593,6 +599,7 @@ enum CoHostRules {
         var questionsNote: String?, questionsProblem: String?, questionsLink: String?
         var cameras: [StageConsoleRules.CameraTile] = []
         var cameraNote: String?
+        var presenterConnected = false
         var microphones: [(id: String, name: String)] = []
         var micSelection = "", micName = ""
         var macSound = false, recordsMacSound = false
@@ -624,7 +631,8 @@ enum CoHostRules {
         let presenter = Presenter(
             phase: phaseName, text: who.text, tone: who.tone == .live ? "live" : "quiet", code: i.code, slide: slide,
             prevTarget: StageConsoleRules.slideTarget(i.phase, delta: -1), nextTarget: StageConsoleRules.slideTarget(i.phase, delta: 1),
-            knock: i.knock.map { KnockRef(id: $0.id, label: $0.label) }, inRecording: i.presentation.isSource, tile: i.presentation.detail)
+            knock: i.knock.map { KnockRef(id: $0.id, label: $0.label) }, inRecording: i.presentation.isSource, tile: i.presentation.detail,
+            connected: i.presenterConnected)
 
         let layouts = i.layoutCards.map { card -> LayoutCard in
             let key = thumbKey("layout", card.id)
@@ -653,7 +661,7 @@ enum CoHostRules {
             showJoinCard: i.showJoinCard,
             shownQuestion: i.shownQuestion.map { ShownQuestion(id: $0.id, text: $0.text, name: $0.name) },
             questions: Array(questions), questionsNote: i.questionsNote, questionsProblem: i.questionsProblem, questionsLink: i.questionsLink,
-            cameras: i.cameras.map { Camera(id: $0.id, name: $0.name, symbol: $0.symbol, on: $0.on) }, cameraNote: i.cameraNote,
+            cameras: i.cameras.map { Camera(id: $0.id, name: $0.name, symbol: $0.symbol, on: $0.on, detail: $0.detail) }, cameraNote: i.cameraNote,
             microphones: i.microphones.map { Microphone(id: $0.id, name: $0.name) }, micSelection: i.micSelection, micName: i.micName,
             macSound: i.macSound, recordsMacSound: i.recordsMacSound,
             projector: Projector(title: i.projector.title, compactTitle: i.projector.compactTitle, lit: i.projector.lit,

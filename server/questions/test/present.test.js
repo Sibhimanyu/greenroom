@@ -56,6 +56,8 @@ test('rules: help cards, browsers, codes, bye, chunks, scale', () => {
   assert.ok(Rules.isLost('failed') && Rules.isLost('disconnected') && !Rules.isLost('connecting') && !Rules.isLost('connected'));
   assert.match(Rules.byeAction({ reason: 'replaced' }).message, /Another presenter/);
   assert.match(Rules.byeAction({ reason: 'rotated' }).message, /new session/);
+  assert.match(Rules.byeAction({ reason: 'removed' }).message, /The host removed you from presenting\./);
+  assert.strictEqual(Rules.byeAction({ reason: 'removed' }).rejoin, false);
   assert.match(Rules.byeAction({}).message, /ended/);
   assert.strictEqual(Rules.cleanName('  Priya \n  Raman '), 'Priya Raman');
   assert.strictEqual(Rules.cleanName('x'.repeat(60)), 'x'.repeat(40));

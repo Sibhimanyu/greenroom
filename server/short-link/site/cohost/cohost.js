@@ -262,6 +262,7 @@
         B("Next ›", { act: "goToSlide", args: { to: p.nextTarget }, disabled: !c.nextEnabled }) + "</div>";
       if (c.usePresentationEnabled || p.inRecording) h += p.inRecording ? '<p class="small"><span class="badge">In the recording</span></p>' : B("Put slides in the recording", { act: "usePresentation", cls: "wide" });
       h += B("Stop presenting", { act: "stopPresenting", two: true, sure: "Sure? Stop", disabled: !c.stopPresentingEnabled, cls: "wide" });
+      if (c.removePresenterEnabled) h += B("Remove presenter", { act: "removePresenter", two: true, sure: "Remove the presenter?", cls: "wide" });
       return card("Presenter", '<div class="stack">' + h + "</div>");
     },
     cameras(st) {

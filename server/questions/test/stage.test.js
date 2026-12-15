@@ -104,6 +104,23 @@ test('reset: a repeat /session keeps the code but drops the presenter (bye rotat
   assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode, presenterToken: p.token } })).body.knockId.length, 16);   // must knock again
 });
 
+test('S12.15 kick: the presenter hears bye removed, its token is dead, a reload knocks again; needs the host key', async () => {
+  const c = await setup();
+  const p = await joined(c);
+  const res = fakeRes();
+  c.stage.subscribe(res, (await c.call('GET', `/${c.presenterCode}/stream`, { headers: p.pres, query: { role: 'presenter' } })).stream);
+  assert.strictEqual((await c.call('POST', `/${c.presenterCode}/kick`, { headers: p.pres })).status, 403);   // the presenter cannot kick itself
+  const k = await c.call('POST', `/${c.presenterCode}/kick`, { headers: c.host });
+  assert.deepStrictEqual(k.body, { ok: true, removed: true });
+  assert.match(res.text(), /"type":"bye","data":\{"reason":"removed"\}/);
+  assert.ok(res.ended);
+  assert.strictEqual((await c.call('POST', `/${c.presenterCode}/signal`, { headers: p.pres, body: { to: 'host', type: 'ice' } })).status, 403);
+  assert.strictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: p.token } })).body.state, 'expired');
+  const again = await c.call('POST', '/join', { body: { presenterCode: c.presenterCode, presenterToken: p.token } });
+  assert.strictEqual(again.body.knockId.length, 16);   // a reload must knock and be allowed again
+  assert.deepStrictEqual((await c.call('POST', `/${c.presenterCode}/kick`, { headers: c.host })).body, { ok: true, removed: false });
+});
+
 test('signals: auth, direction, validation, polling with after', async () => {
   const c = await setup();
   const p = await joined(c);

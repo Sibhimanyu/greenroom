@@ -137,11 +137,16 @@ enum StageConsoleRules {
         var name: String
         var symbol: String
         var on: Bool
+        /// The second line (`RecordCameraRules.detail`).
+        var detail: String = ""
     }
 
     /// One tile per camera that can be listed, lit when it is in the recording.
-    static func cameraTiles(sources: [(id: String, name: String, symbol: String)], selected: [String]) -> [CameraTile] {
-        sources.map { CameraTile(id: $0.id, name: $0.name, symbol: $0.symbol, on: selected.contains($0.id)) }
+    static func cameraTiles(sources: [CameraSource], selected: [String]) -> [CameraTile] {
+        sources.map { s in
+            let on = selected.contains(s.id)
+            return CameraTile(id: s.id, name: s.name, symbol: s.kind.symbol, on: on, detail: RecordCameraRules.detail(source: s, on: on))
+        }
     }
 
     // MARK: Sound
@@ -238,6 +243,16 @@ enum StageConsoleRules {
 
     static let consoleTitle = "Stage console"
     static let presenterTitle = "Presenter"
+    /// S10.17 (C4): a presenter is connected in any phase (even before it shares), so the card offers Remove.
+    static func presenterConnected(_ phase: PresentationRules.Phase, link: StageHostLink.State) -> Bool {
+        switch phase {
+        case .slides, .streaming, .stopped: return true
+        case .waiting, .disconnected: return link == .connected
+        }
+    }
+    static let removePresenterTitle = "Remove"
+    static let removePresenterAsk = "Remove the presenter?"
+    static let removePresenterHelp = "Disconnect the presenter. They have to ask to join again, and you have to allow them."
     static let camerasTitle = "Cameras"
     static let soundTitle = "Sound"
     static let addCameraTitle = "+ Add camera"

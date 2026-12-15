@@ -212,10 +212,12 @@ extension CoordinatorController {
         return MeetingCameraRules.selectedID(zoom: zoom.map { (id: $0.id, name: $0.name) }, inUse: inUse)
     }
 
-    /// The cameras a recording can take, as the Camera pop-out lists them: a phone that is live elsewhere is left out.
+    /// The cameras a recording can take: the ONE list Home's Camera pop-out and the Stage console both draw
+    /// (`RecordCameraRules.sources`). The Mac's cameras come from `all`; paired phones come straight from the device book, so a
+    /// phone appears the moment it is paired and goes the moment it is removed.
     func recordCameraSources(from all: [LocalDeviceResolver.Camera]) -> [CameraSource] {
-        let livePhones: Set<String> = wifiCamera.liveUID.map { [$0] } ?? []
-        return CameraInUseRules.listable(all.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) }, livePhoneIDs: livePhones)
+        RecordCameraRules.sources(devices: all.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) },
+                                  phones: wifiCamera.state.devices)
     }
 
     /// A camera pressed in Record's list (R81.2): applied here, and handed back so the caller can show the cap line.

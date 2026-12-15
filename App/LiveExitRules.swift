@@ -85,6 +85,61 @@ enum LiveExit {
     }
 
 
+    /// Whether Greenroom started this meeting: the one fact End, the End/Leave prompts and the quit prompt all read
+    /// (R101.1). A meeting it created is known by its number; while a Start is still creating one the number is not
+    /// there yet, so the mode the Start began with answers (a snapshot taken at Start, not the Home Mode switch, which
+    /// can move mid-meeting). Once the Start has finished, only a meeting actually created counts.
+    static func createdHere(meetingCreated: Bool, startedInCreateMode: Bool, startInFlight: Bool) -> Bool {
+        meetingCreated || (startInFlight && startedInCreateMode)
+    }
+
+    // MARK: Quit
+
+    /// What quitting does about the recording file (R101.2): one "is a file still closing" fact for both modes.
+    enum QuitTakeStep: Equatable {
+        case nothing
+        /// A take is rolling or paused: stop it, then the file closes.
+        case stopNow
+        /// The take was stopped and its file is still closing (End Session, or Record mode's stop): wait for it.
+        case waitForFile
+    }
+
+    static func quitTakeStep(isRecording: Bool, fileClosing: Bool) -> QuitTakeStep {
+        if isRecording { return .stopNow }
+        return fileClosing ? .waitForFile : .nothing
+    }
+
+    /// What the meeting ending (the SDK's isJoined dropping) means (R101.3). Quit's own leave drops it too, and that
+    /// is quit's teardown, not Zoom ending the meeting: it must not start a second one.
+    enum MeetingOver: Equatable {
+        /// A stop is already running: nothing to add.
+        case ignore
+        /// Quitting: `windDownForQuit` is the one teardown.
+        case quitOwnsTeardown
+        /// The Start is still running and reports it itself.
+        case startReportsIt
+        /// Zoom ended a live meeting: wind the session down.
+        case endSession
+        /// No meeting was live: only the chat closed.
+        case chatClosed
+
+        var logLine: String? {
+            switch self {
+            case .quitOwnsTeardown: return "Quitting \u{2014} leaving the meeting."
+            case .endSession: return "Meeting over \u{2014} ending the session."
+            case .chatClosed: return "Meeting over \u{2014} chat window closed."
+            case .ignore, .startReportsIt: return nil
+            }
+        }
+    }
+
+    static func meetingOver(quitting: Bool, stopping: Bool, startInFlight: Bool, inMeeting: Bool) -> MeetingOver {
+        if stopping { return .ignore }
+        if quitting { return .quitOwnsTeardown }
+        if startInFlight { return .startReportsIt }
+        return inMeeting ? .endSession : .chatClosed
+    }
+
     private static let recordingNote = "Recording will stop and be saved."
 
     /// The sheet shown when the meeting window's close button (or Command-W) is

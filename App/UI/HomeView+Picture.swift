@@ -47,7 +47,7 @@ extension HomeView {
     /// space is kept either way, so the picture does not jump).
     @ViewBuilder var eyebrow: some View {
         if liveFrameReady {
-            PreviewEyebrow(mode: modeBinding, modes: PreviewModeRules.modes(session: coordinator.sessionMode),
+            PreviewEyebrow(mode: modeBinding, modes: PreviewModeRules.modes(recordStyle: coordinator.meetingMode.isRecordStyle),
                            meetingSeesProgram: ShareDeliveryRules.meetingSeesProgram(coordinator.shareDeliveryState))
             .transition(.opacity)
         } else {
@@ -79,7 +79,7 @@ extension HomeView {
 
     /// R36.3: Record mode previews the Recording only.
     var shownMode: PreviewMode {
-        PreviewModeRules.mode(session: coordinator.sessionMode, remembered: previewMode)
+        PreviewModeRules.mode(recordStyle: coordinator.meetingMode.isRecordStyle, remembered: previewMode)
     }
 
     /// R106: what the shown tab draws (the separate pieces, or the program with or without chat and reactions).

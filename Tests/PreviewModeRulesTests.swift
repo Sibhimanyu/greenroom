@@ -26,10 +26,13 @@ final class PreviewModeRulesTests: XCTestCase {
 
     // R36.3: Home in Record mode previews the Recording only.
     func testRecordModePreviewsTheRecordingOnly() {
-        XCTAssertEqual(PreviewModeRules.mode(session: .record, remembered: .meeting), .recording)
-        XCTAssertEqual(PreviewModeRules.mode(session: .meeting, remembered: .meeting), .meeting)
-        XCTAssertEqual(PreviewModeRules.modes(session: .record), [.recording])
-        XCTAssertEqual(PreviewModeRules.modes(session: .meeting), [.meeting, .recording])
+        XCTAssertEqual(PreviewModeRules.mode(recordStyle: true, remembered: .meeting), .recording)
+        XCTAssertEqual(PreviewModeRules.mode(recordStyle: false, remembered: .meeting), .meeting)
+        XCTAssertEqual(PreviewModeRules.mode(recordStyle: false, remembered: .recording), .recording)
+        XCTAssertEqual(PreviewModeRules.modes(recordStyle: true), [.recording])
+        XCTAssertEqual(PreviewModeRules.modes(recordStyle: false), [.meeting, .recording])
+        XCTAssertEqual(PreviewModeRules.namePlaceholder(recordStyle: true), "Session name (optional)")
+        XCTAssertEqual(PreviewModeRules.namePlaceholder(recordStyle: false), "Meeting name (optional)")
     }
 
     // R25.1

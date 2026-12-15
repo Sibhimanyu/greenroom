@@ -44,9 +44,6 @@ struct PreviewEyebrow: View {
                 .help(meetingSeesProgram
                       ? "Meeting: your video as everyone gets it, without chat and reactions. Recording: the same picture with chat and reactions, as the finished video shows them."
                       : "Meeting: what everyone in the meeting gets. Recording: what the recording starts on.")
-            } else {
-                Text(modes.first?.title ?? "Recording").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                    .help("What the recording starts on.")
             }
         }
     }

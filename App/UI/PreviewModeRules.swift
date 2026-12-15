@@ -86,10 +86,20 @@ enum PreviewModeRules {
         }
     }
 
-    static func mode(session: SessionMode, remembered: PreviewMode) -> PreviewMode { session == .record ? .recording : remembered }
+    /// The ONE rule for which views the preview has (owner, 2026-12-15): Meeting mode has Meeting and Recording; Record and Stage
+    /// (`recordStyle`, `MeetingMode.isRecordStyle`: no Zoom meeting) have the Recording only, so no switch is drawn.
+    /// Read from Home's tab (`MeetingMode`), the one truth, never from a copy that can lag behind it.
+    static func modes(recordStyle: Bool) -> [PreviewMode] { recordStyle ? [.recording] : PreviewMode.allCases }
 
-    /// R36.3: the modes the preview's switch offers.
-    static func modes(session: SessionMode) -> [PreviewMode] { session == .record ? [.recording] : PreviewMode.allCases }
+    /// The view shown: the remembered one if this mode offers it, else the first it does. A remembered Meeting from an
+    /// earlier visit cannot stick in Record or Stage.
+    static func mode(recordStyle: Bool, remembered: PreviewMode) -> PreviewMode {
+        let offered = modes(recordStyle: recordStyle)
+        return offered.contains(remembered) ? remembered : offered[0]
+    }
+
+    /// The name field's placeholder before Start (UI words: Meeting says "Meeting", Record and Stage say "Session").
+    static func namePlaceholder(recordStyle: Bool) -> String { recordStyle ? "Session name (optional)" : "Meeting name (optional)" }
 
     // MARK: Meeting (R25.2)
 

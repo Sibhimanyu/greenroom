@@ -365,3 +365,14 @@ The host adds their own pictures (an opening slide) from the console and puts th
 - Built: `App/Stage/OwnSlideRules.swift` (pure, tests `OwnSlideRulesTests`), `App/Presentation/OwnSlides.swift` (store),
   `App/CoordinatorController+OwnSlides.swift` (`applyOwnSlide`), the row in `StageConsoleView.layoutsRow`.
   Not yet: the join / question cards the Mac draws over the presenter's slides are not drawn over an own slide.
+
+## S16 Home's preview in Stage (owner, 2026-12-15)
+
+- S16.1 Stage has no Zoom meeting, so Home's LIVE PREVIEW has no Meeting view and draws no Meeting / Recording switch (one option
+  is noise). One rule (`PreviewModeRules.modes(recordStyle:)`, read from Home's tab, `MeetingMode.isRecordStyle`): Meeting mode
+  offers Meeting and Recording; Record and Stage offer the Recording only. A Meeting choice remembered from an earlier visit
+  does not apply in Stage or Record (`PreviewModeRules.mode(recordStyle:remembered:)`), and is still there on return to Meeting.
+- S16.2 The Recording view in Stage is the program's own picture, the one renderer: the presenter slot (the slides, or the
+  "Waiting for the presenter" card) and the camera as the chosen layout places them; never the Meeting board's "Your screen share".
+- S16.3 The name field says "Session name (optional)" in Stage and Record, "Meeting name (optional)" in Meeting
+  (`PreviewModeRules.namePlaceholder`). Tests: `PreviewModeRulesTests`.

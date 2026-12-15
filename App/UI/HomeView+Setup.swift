@@ -155,7 +155,7 @@ extension HomeView {
         if let live = coordinator.sessionFolder { return live.lastPathComponent }
         // Not started yet: ask for a name in words. Left empty, the folder is
         // still named by date and time (the help says so).
-        if coordinator.className.isEmpty { return "Meeting name (optional)" }
+        if coordinator.className.isEmpty { return PreviewModeRules.namePlaceholder(recordStyle: coordinator.meetingMode.isRecordStyle) }
         return SessionFolders.sessionFolderName(className: coordinator.className, started: Date(),
                                                 fallback: coordinator.sessionMode == .record ? "Recording" : "Green")
     }

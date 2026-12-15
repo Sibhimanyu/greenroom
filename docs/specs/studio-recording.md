@@ -2304,3 +2304,11 @@ Owner: "why are there so many architectural issues like this", then "A" (list, t
 - R116.3. **The workspace in use.** `CoordinatorController.workspaceInUse`: while a session is up the one it started with (nil when it arranges nothing), else the captured or the chosen one. Home's chip, the menu bar, `layoutChoiceName`, Cues' browser, opening apps, Snap Back and the setup guide's Accessibility check read it.
 - R116.4. The microphone's help says a change applies at once (it does, R98.1).
 - Status (2026-12-15): built, unit tests pass; untested live.
+
+### R117. Home's preview asks for what it draws, whatever changed (owner, 2026-12-15)
+
+Owner (screenshot: Share pop-out, Whole screen + In my video ticked, Meeting tab, the preview dark): "pressed in my video and does not seem to work". The Meeting tab draws the program as soon as In my video is on (R106), but the program was only asked for (`setHomePreview`) when the tab, the board, the window or the first frame changed; turning In my video on changed none of them, so the preview drew a program nothing was feeding.
+
+- R117.1. `HomeView.modeFeedInputs` holds every input of `syncModeFeeds` (the board, the shown picture, seen, ready) and is watched as ONE value, so any change to what the preview draws re-asks for it; there is no list of triggers to forget.
+- R117.2. Same shape fixed for the microphone bar: `micBarShouldListen` (page, window, session, the bar's face) is the watched value.
+- Status (2026-12-15): built, unit tests pass; not looked at in the running app.

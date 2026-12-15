@@ -136,10 +136,9 @@ struct HomeView: View {
             if held != pictureAspect { pictureAspect = held }
             if aspectKnown { coordinator.lastPictureAspect = held }
         }
-        .onChange(of: meetingBoard) { _, _ in syncModeFeeds() }
-        .onChange(of: shownMode) { _, _ in syncModeFeeds() }
-        .onChange(of: liveFrameReady) { _, _ in syncModeFeeds() }
-        .onChange(of: windowSeen) { _, _ in syncModeFeeds() }
+        // R117: every input of `syncModeFeeds` in ONE value, so the feeds follow whatever changes what the preview draws
+        // (In my video flipped the shown picture to the program while nothing asked the program for it: a blank preview).
+        .onChange(of: modeFeedInputs) { _, _ in syncModeFeeds() }
         .onAppear {
             coordinator.loadSecretsIfNeeded()
             refreshDevices()
@@ -188,11 +187,10 @@ struct HomeView: View {
             if live { startMeter() } else if !barListening { meter?.stop() }
             syncMicBar()
         }
-        .onChange(of: coordinator.isRunning) { _, _ in syncMicBar() }
         // R58.5: the Meeting-mode Recording pop-out has no tile in Record mode; close it rather than leave it floating.
         .onChange(of: mode) { _, _ in if RecordTileRules.closesRecordPopout(session: coordinator.sessionMode) { recordOpen = false } }
-        .onChange(of: coordinator.mainPage.isHome) { _, _ in syncMicBar() }
-        .onChange(of: windowSeen) { _, _ in syncMicBar() }
+        // R117: one value from every input of the decision (page, window, session, the bar's face), not a trigger per input.
+        .onChange(of: micBarShouldListen) { _, _ in syncMicBar() }
         .onChange(of: coordinator.micDeviceUID) { _, _ in syncMicBar() }
         .onChange(of: coordinator.shareTarget.kind) { _, _ in refreshShareLists() }
         .onReceive(Timer.publish(every: 2, on: .main, in: .common).autoconnect()) { _ in

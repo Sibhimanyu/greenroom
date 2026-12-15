@@ -139,14 +139,28 @@ extension HomeView {
 
     /// Attach the plain camera and the screen only while the Meeting tab draws them, and only while the card is live. Tell the
     /// coordinator Home's preview is a viewer of the program (R62.2) while it is shown, and feeds from it on the Recording tab.
+    /// R117: everything `syncModeFeeds` reads. Watched as one value (HomeView's `onChange`), so a new input added here
+    /// is followed without anyone remembering to add a trigger.
+    struct ModeFeedInputs: Equatable {
+        var board: PreviewBoard
+        var picture: PreviewModeRules.Picture
+        var seen: Bool
+        var ready: Bool
+    }
+
+    var modeFeedInputs: ModeFeedInputs {
+        ModeFeedInputs(board: meetingBoard, picture: shownPicture, seen: showLive && windowSeen, ready: liveFrameReady)
+    }
+
     func syncModeFeeds() {
         modeFeeds.onCameraSource = { [weak coordinator] c in
             if let c { coordinator?.previewWantsSecondCamera(target: c) } else { coordinator?.previewReleasedSecondCamera() }
         }
-        let b = meetingBoard
-        let picture = shownPicture
-        let seen = showLive && windowSeen
-        let on = seen && liveFrameReady && picture == .board
+        let inputs = modeFeedInputs
+        let b = inputs.board
+        let picture = inputs.picture
+        let seen = inputs.seen
+        let on = seen && inputs.ready && picture == .board
         modeFeeds.sync(stage: on ? coordinator.stage : nil, needsCamera: b.needsCameraFeed, needsScreen: b.needsScreenFeed)
         coordinator.setHomePreview(visible: seen, picture: picture)
     }
@@ -491,10 +505,14 @@ extension HomeView {
     }
 
     /// Listens to the microphone only while the bar needs it (`MicBarRules.shouldListen`); never during a meeting.
+    /// R117: whether the bar listens, from all its inputs; watched as one value.
+    var micBarShouldListen: Bool {
+        MicBarRules.shouldListen(homeShown: coordinator.mainPage.isHome, windowSeen: windowSeen,
+                                 sessionRunning: coordinator.isRunning, face: micBarFace)
+    }
+
     func syncMicBar() {
-        let want = MicBarRules.shouldListen(homeShown: coordinator.mainPage.isHome, windowSeen: windowSeen,
-                                            sessionRunning: coordinator.isRunning, face: micBarFace)
-        if want {
+        if micBarShouldListen {
             if !barListening { barListening = true }
             if meter == nil { meter = MicLevelMonitor() }
             meter?.start()

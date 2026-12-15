@@ -41,6 +41,9 @@ final class WifiCamServer {
     var onSessionEnd: (() -> Void)?
     var onConfig: ((WifiCamWire.Config) -> Void)?
     var onFrame: ((WifiCamWire.FrameHeader, Data) -> Void)?
+    /// R122: the live device's microphone: its format, and each block (never counted as a picture).
+    var onAudioConfig: ((WifiCamWire.AudioConfig?) -> Void)?
+    var onAudio: ((WifiCamWire.FrameHeader, Data) -> Void)?
 
     let queue = DispatchQueue(label: "greenroom.wificam.server", qos: .userInitiated)
 
@@ -763,7 +766,7 @@ final class WifiCamServer {
             default: break
             }
         case .binary(let d):
-            guard let h = WifiCamWire.parseFrameHeader(d) else { return }
+            guard let h = WifiCamWire.parseFrameHeader(d), !h.kind.isAudio else { return }
             presenterDecoder.submit(h, Data(d.dropFirst(WifiCamWire.FrameHeader.payloadOffset)))
         default: break
         }
@@ -803,11 +806,14 @@ final class WifiCamServer {
             guard book.live?.conn == c.serial else { return }   // only the live socket may do anything else
             switch message {
             case .config(let cfg): onConfig?(cfg)
+            case .audio(let cfg): onAudioConfig?(cfg)
+            case .audioOff(let why): Self.log("phone sends no microphone: \(why)"); onAudioConfig?(nil)
             case .away(let on): Self.log("page \(on ? "went to the background" : "came back")"); book.away(conn: c.serial, on); c.away = on
             case .hello, .ping, .note, .bye, .unknown: break
             }
         case .binary(let d):
             guard book.live?.conn == c.serial, let h = WifiCamWire.parseFrameHeader(d) else { return }
+            if h.kind.isAudio { onAudio?(h, Data(d.dropFirst(WifiCamWire.FrameHeader.payloadOffset))); return }   // R122: not a picture
             let now = clock
             book.frame(conn: c.serial, now: now)
             feedMark = now

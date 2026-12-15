@@ -75,6 +75,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     /// Record mode (no meeting): only the owner's own shared sound gets a file, "Shared sound - You"
     /// (meeting-audio R11.10). In a meeting it rides with `recordsVoices`.
     var recordsOwnShareTrack = false
+    /// R122: a Wi-Fi phone is paired: the take opens its separate voices so the phone's microphone has a file.
+    var recordsPhoneMic = false
     /// The owner's name for "<name> (you).m4a", and their Zoom user id for `voices.json`.
     var voiceOwnerName = ""
     var voiceOwnerUserID: UInt32 = 0
@@ -326,7 +328,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         // Async, never sync: this is called from the main thread, and the
         // queue may be busy. Frames only start once `recordingActive` is set
         // below, and their handlers queue behind this block.
-        let wantsVoices = (recordsVoices && recordsMeetingAudio) || recordsOwnShareTrack
+        let wantsVoices = (recordsVoices && recordsMeetingAudio) || recordsOwnShareTrack || recordsPhoneMic
         let wantsChat = recordsChat
         let wantsReactions = recordsReactions
         let wantsLayers = LayerRules.wantsLayers(setting: recordsLayers, fullTake: true, hasLayerSource: layerSource != nil)
@@ -677,6 +679,9 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         }
     }
 
+    /// A probe (the sound check, a meter someone watches) holds the microphone open.
+    var micProbeOn: Bool { lock.withLock { micProbe } }
+
     /// A take or the clip buffer needs the microphone (a probe does not count).
     var needsMic: Bool { lock.withLock { recordingActive || bufferActive } }
 
@@ -986,9 +991,9 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         case .share: guard recordsMeetingAudio || recordsShareSound else { return }
         case .microphone: return
         }
+        if lane == .system { noteMacSoundLevel(samples) }   // the meter reads before a take and when the backlog drops a block
         lock.lock(); let wanted = recordingActive || bufferActive; lock.unlock()
         guard wanted else { return }
-        if lane == .system { noteMacSoundLevel(samples) }   // the meter reads even when the backlog drops a block
         guard soundBacklog.enter() else { return }
         queue.async { [weak self] in
             defer { self?.soundBacklog.leave() }
@@ -1018,13 +1023,14 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     /// One block into a voice's own file (the meeting's people, someone's shared sound, "You" for the owner's shared
     /// sound): the same format and clock. Any queue; hops to the writer queue. Dropped while paused, like every other audio,
     /// and when this take has no voice files (`recordsVoices`, `recordsOwnShareTrack`, `dropVoices`).
-    func appendTrack(_ speaker: TakeVoices.Speaker, _ samples: [Float], at time: Double) {
+    /// `mono`: the samples are one channel (the phone's microphone) rather than interleaved stereo.
+    func appendTrack(_ speaker: TakeVoices.Speaker, _ samples: [Float], at time: Double, mono: Bool = false) {
         lock.lock(); let wanted = recordingActive; lock.unlock()
         guard wanted, soundBacklog.enter() else { return }
         queue.async { [weak self] in
             defer { self?.soundBacklog.leave() }
             guard let self, let voices = self.voices, let moved = self.recordingClock.offset(at: time) else { return }
-            voices.add(speaker, stereo: samples, at: time - moved)
+            voices.add(speaker, stereo: samples, at: time - moved, downmixed: mono)
         }
     }
 
@@ -1035,6 +1041,8 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         recordsOwnShareTrack = false
         queue.async { [weak self] in
             guard let self else { return }
+            // R122: the phone's microphone keeps its voices open; only the meeting's people and the owner's file go.
+            guard !self.recordsPhoneMic else { return }
             self.voiceTimer?.cancel(); self.voiceTimer = nil
             self.voices?.discard()
             self.voices = nil

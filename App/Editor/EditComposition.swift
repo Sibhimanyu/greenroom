@@ -113,7 +113,7 @@ enum EditComposition {
     /// masks). Each kept piece of the FIRST url goes into each file's track at the same place and from the same source range
     /// moved by the MP4's first picture time (and the file's own start offset), exactly as the voices do.
     static func build(urls: [URL], pieces: [EditSequence.Piece],
-                      speed: [EditSpeedRange] = [], voices: [URL] = [],
+                      speed: [EditSpeedRange] = [], voices: [URL] = [], voicesBesideRecordingSound: Bool = false,
                       program: TakeComposeSource? = nil) async throws -> Built {
         guard !pieces.isEmpty, !urls.isEmpty else { throw BuildError.nothingToExport }
 
@@ -161,7 +161,8 @@ enum EditComposition {
         // No sound track at all when none of the kept files has any; a file
         // without sound among files with sound gets silence.
         var hasSound = false
-        let separate = !voices.isEmpty
+        // R122: voices that were never in the recording's mix (the phone's microphone) play BESIDE its own sound.
+        let separate = !voices.isEmpty && !voicesBesideRecordingSound
         for piece in pieces where !(separate && piece.segmentIndex == 0) {
             if try await load(piece.segmentIndex).audio != nil { hasSound = true }
         }
@@ -200,7 +201,7 @@ enum EditComposition {
                 programIDs[file.key] = track.trackID
             }
         }
-        let videoStart: Double = (separate || program != nil) ? await firstVideoTime(of: try await load(0).video) : 0
+        let videoStart: Double = (!voices.isEmpty || program != nil) ? await firstVideoTime(of: try await load(0).video) : 0
         var layerPieces: [LayerTimeMap.Piece] = []
 
         var cursor = CMTime.zero

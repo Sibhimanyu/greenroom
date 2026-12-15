@@ -144,6 +144,9 @@ struct VoiceEntry: Codable, Equatable, Identifiable {
     var file: String
     var firstHeardMs: Int
     var secondsHeard: Double
+    /// R122: nil for a person's voice. True for the Wi-Fi phone's microphone: its sound is not in the recording's mix, so the
+    /// editor plays it beside the recording's own sound (muted until turned on) instead of replacing it.
+    var beside: Bool? = nil
 
     var id: String { file }
 }

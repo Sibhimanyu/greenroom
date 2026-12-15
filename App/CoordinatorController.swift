@@ -1942,6 +1942,10 @@ final class CoordinatorController: ObservableObject {
         // R39.1: a phone that connects is one more camera; one that goes while it is the second camera says so once.
         wifiCamera.onAvailabilityChange = { [weak self] was, now in self?.phoneAvailabilityChanged(was: was, now: now) }
         wifiCamera.onMerge = { [weak self] merge in self?.wifiDeviceMerged(merge) }   // R57.1
+        // R122: the phone's microphone goes to the take's own voice file (never into the mix).
+        wifiCamera.onMicBlock = { [weak self] samples, time, id, name in
+            MainActor.assumeIsolated { self?.recorder?.appendTrack(.phoneMic(id: id, name: name), samples, at: time, mono: true) }
+        }
         mergeDuplicateWifiDevicesOnce()   // R57.1
         // Own-apps credentials are in but no identity is stored yet: ask once, in the background.
         if zoomAccount == nil && ownS2SComplete && !zoomUser.isSignedIn {
@@ -2207,6 +2211,9 @@ final class CoordinatorController: ObservableObject {
     @Published var micLevelBand: Int?
     /// Sound-check bookkeeping (the extension owns it).
     var soundTimer: Timer?
+    /// The level probe lease (App/Recording/LiveLevelRules.swift): the microphone stays open while someone reads a meter.
+    var levelLeaseUntil: TimeInterval?
+    var levelProbeOpen = false
     var soundGate = SoundWarningGate()
     var soundToastID: UUID?
     var soundLiveSince: Date?

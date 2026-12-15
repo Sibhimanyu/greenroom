@@ -17,7 +17,7 @@
   // ---------- state
   let code = null, token = null, myId = null;
   let state = null, rev = 0, offset = 0, cohosts = [];
-  let levels = { microphone: 0, macSound: 0 }, levelsAt = 0;
+  let levels = { microphone: 0, macSound: 0, phoneMic: 0 }, levelsAt = 0;
   let previewN = 0, previewAt = 0, previewBusy = false, previewAgain = false;
   let lastAck = 0, attempt = 0, streamGen = 0, knockGen = 0;
   let es = null, esOpen = false, pollTimer = 0, reopenTimer = 0, dead = false;
@@ -163,7 +163,7 @@
     update();
   }
   function onCohosts(list) { cohosts = list || []; const w = $("who"); const t = cohosts.map((c) => (c.id === myId ? "You" : c.label || c.name)).join(" · "); w.textContent = t; w.hidden = !t; }
-  function onLevels(l) { if (!l) return; levels = { microphone: +l.microphone || 0, macSound: +l.macSound || 0 }; levelsAt = Date.now(); applyLevels(); }
+  function onLevels(l) { if (!l) return; levels = { microphone: +l.microphone || 0, macSound: +l.macSound || 0, phoneMic: +l.phoneMic || 0 }; levelsAt = Date.now(); applyLevels(); }
   function onPreview(n) { if (n === previewN || !Number.isInteger(n)) return; previewN = n; loadPreview(); }
   function onAck(a) {
     if (!a) return;
@@ -286,6 +286,7 @@
       h += Sw("Mac sound", st.macSound, "setMacSound", { on: !st.macSound });
       if (st.recordsMacSound) h += '<p class="small">Recorded with the video.</p>';
       h += '<div class="meterlab"><span>Mac sound level</span></div><div class="meter" data-meter="macSound"><i></i></div>';
+      if (st.phoneMic) { h += '<div class="meterlab"><span>' + esc(st.phoneMic) + ' level</span></div><div class="meter" data-meter="phoneMic"><i></i></div><p class="small">Recorded on its own track</p>'; }
       return card("Sound", '<div class="stack">' + h + "</div>");
     },
     screen(st) {

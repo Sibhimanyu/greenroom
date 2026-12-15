@@ -547,6 +547,8 @@ enum CoHostRules {
         var microphones: [Microphone]
         var micSelection: String, micName: String
         var macSound: Bool, recordsMacSound: Bool
+        /// R122: the Wi-Fi phone's microphone row (its voice name), null when none is sending.
+        var phoneMic: String?
         var projector: Projector
         var notesSaved: Int
         var noteStamp: String
@@ -576,6 +578,7 @@ enum CoHostRules {
             try c.encode(microphones, forKey: .microphones); try c.encode(micSelection, forKey: .micSelection)
             try c.encode(micName, forKey: .micName)
             try c.encode(macSound, forKey: .macSound); try c.encode(recordsMacSound, forKey: .recordsMacSound)
+            try c.encode(phoneMic, forKey: .phoneMic)
             try c.encode(projector, forKey: .projector)
             try c.encode(notesSaved, forKey: .notesSaved); try c.encode(noteStamp, forKey: .noteStamp)
         }
@@ -606,6 +609,7 @@ enum CoHostRules {
         var microphones: [(id: String, name: String)] = []
         var micSelection = "", micName = ""
         var macSound = false, recordsMacSound = false
+        var phoneMic: String?
         var projector = StageConsoleRules.projectorButton(open: false, displays: 1, mirrored: false)
         var notesSaved = 0
         var noteStamp = "0:00"
@@ -673,7 +677,7 @@ enum CoHostRules {
             questions: Array(questions), questionsNote: i.questionsNote, questionsProblem: i.questionsProblem, questionsLink: i.questionsLink,
             cameras: i.cameras.map { Camera(id: $0.id, name: $0.name, symbol: $0.symbol, on: $0.on, detail: $0.detail) }, cameraNote: i.cameraNote,
             microphones: i.microphones.map { Microphone(id: $0.id, name: $0.name) }, micSelection: i.micSelection, micName: i.micName,
-            macSound: i.macSound, recordsMacSound: i.recordsMacSound,
+            macSound: i.macSound, recordsMacSound: i.recordsMacSound, phoneMic: i.phoneMic,
             projector: Projector(title: i.projector.title, compactTitle: i.projector.compactTitle, lit: i.projector.lit,
                                  enabled: i.projector.enabled, help: i.projector.help),
             notesSaved: i.notesSaved, noteStamp: i.noteStamp)
@@ -701,11 +705,13 @@ enum CoHostRules {
     static func level(_ x: Double) -> Double { (max(0, min(1, x)) * 100).rounded() / 100 }
 
     /// Nil when nothing changed since the last one (a quiet room sends nothing).
-    static func levelsBody(microphone: Double, macSound: Double?, previous: (Double, Double?)?) -> Data? {
-        let m = level(microphone), s = macSound.map(level)
-        if let previous, previous.0 == m, previous.1 == s { return nil }
+    static func levelsBody(microphone: Double, macSound: Double?, phoneMic: Double? = nil, previousPhone: Double? = nil,
+                           previous: (Double, Double?)?) -> Data? {
+        let m = level(microphone), s = macSound.map(level), p = phoneMic.map(level)
+        if let previous, previous.0 == m, previous.1 == s, previousPhone == p { return nil }
         var levels: [String: Double] = ["microphone": m]
         if let s { levels["macSound"] = s }
+        if let p { levels["phoneMic"] = p }
         return try? JSONSerialization.data(withJSONObject: ["levels": levels], options: [.sortedKeys])
     }
 

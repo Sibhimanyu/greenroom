@@ -177,6 +177,41 @@
     return Math.min(count - 1, Math.max(0, index + step));
   };
 
+  // R122: the phone's own microphone. Echo cancellation off (it would gate the voice against the Mac's sound that never plays
+  // here, and can chop words), noise suppression on (a handheld phone hears wind and handling), automatic gain off (a level that
+  // pumps cannot be edited later). One channel.
+  Rules.audioConstraints = function () {
+    return { echoCancellation: false, noiseSuppression: true, autoGainControl: false, channelCount: 1 };
+  };
+
+  // R122: how the microphone is captured and sent. Opus (48 kHz, mono, 64 kbps) when the browser has an AudioEncoder that takes it
+  // and the capture is at 48 kHz; otherwise 16-bit PCM (about 96 KB/s, fine on a local network).
+  Rules.audioPlan = function (o) {
+    const opus = !!o.hasEncoder && o.rate === 48000;
+    return { codec: opus ? "opus" : "pcm16", source: o.hasProcessor ? "processor" : "script" };
+  };
+
+  // R122: audio is tiny and late sound is useless: a block waits behind at most this much unsent data, else it is dropped.
+  Rules.AUDIO_BUF_LIMIT = 1024 * 1024;
+  Rules.audioAction = function (o) { return o.buffered > Rules.AUDIO_BUF_LIMIT ? "drop" : "send"; };
+
+  // R122: floats in -1..1 to 16-bit little-endian PCM (a Uint8Array).
+  Rules.floatToPcm16 = function (f32) {
+    const out = new Uint8Array(f32.length * 2), dv = new DataView(out.buffer);
+    for (let i = 0; i < f32.length; i++) {
+      const s = Math.max(-1, Math.min(1, f32[i]));
+      dv.setInt16(i * 2, s < 0 ? Math.round(s * 32768) : Math.round(s * 32767), true);
+    }
+    return out;
+  };
+
+  // R122: the page's words when the microphone cannot be used. The camera still works.
+  Rules.audioNote = function (why) {
+    if (why === "denied") return "The microphone is blocked, so only the picture is sent. To send sound too, allow the microphone for this page and start again.";
+    if (why === "unsupported") return "This browser cannot send the microphone. The picture is still sent.";
+    return "No microphone was found. The picture is still sent.";
+  };
+
   if (typeof module !== "undefined" && module.exports) module.exports = Rules;
   else root.GreenroomRules = Rules;
 })(typeof window !== "undefined" ? window : globalThis);

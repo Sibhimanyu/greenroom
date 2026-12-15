@@ -110,6 +110,17 @@ enum VoiceLaneOrder {
     }
 }
 
+extension VoiceLaneOrder {
+    /// R122: when every voice is one that was never in the recording's mix (the phone's microphone), the edit keeps the
+    /// recording's own sound and plays them beside it; with people's voices in the list they carry the whole meeting as before.
+    static func besideRecordingSound(_ entries: [VoiceEntry]) -> Bool {
+        !entries.isEmpty && entries.allSatisfy { $0.beside == true }
+    }
+
+    /// R122: a beside voice with no saved setting starts muted (it hears the room the main microphone already hears).
+    static func startsMuted(_ entry: VoiceEntry) -> Bool { entry.beside == true }
+}
+
 // MARK: - Alignment (R4)
 
 /// Where one kept piece reads a voice file and where it lands in the piece.

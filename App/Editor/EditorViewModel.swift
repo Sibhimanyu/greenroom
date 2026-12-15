@@ -1037,7 +1037,8 @@ final class EditorViewModel: ObservableObject {
             let built = try await EditComposition.build(
                 urls: segments.map(\.url),
                 pieces: EditComposition.wholeFilePieces(fileDurations: segments.map(\.fileDuration)),
-                voices: voices.activeURLs, program: takeCompose.activeSource)
+                voices: voices.activeURLs, voicesBesideRecordingSound: voices.besideRecordingSound,
+                program: takeCompose.activeSource)
             guard !Task.isCancelled, signature == currentPreviewSignature() else { return }
             previewBuilt = built
             previewOverlays = built.programTracks == nil
@@ -1517,6 +1518,7 @@ final class EditorViewModel: ObservableObject {
             },
             speedRanges: editedSpeedRanges(),
             voiceURLs: voices.activeURLs,
+            voicesBesideRecordingSound: voices.besideRecordingSound,
             voiceVolumes: voices.activeVolumes,
             effects: builtEffects(),
             program: takeCompose.activeSource,

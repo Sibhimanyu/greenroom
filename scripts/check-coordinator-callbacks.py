@@ -31,6 +31,7 @@ MAIN_ONLY = {
     "onOpenChange": "RoomScreen is @MainActor; it fires this from open/close on main",
     "onAvailabilityChange": "WifiCameraModel is @MainActor; commit() is main",
     "onMerge": "WifiCameraModel hops the server's callback to main first",
+    "onMicBlock": "WifiCameraModel hops each block to the main queue before calling it (R122)",
     "onClose": "ScreenAnnotationController: UI event",
     "onWhiteboard": "ScreenAnnotationController: UI event",
     "onOverlay": "ScreenAnnotationController: UI event",

@@ -139,7 +139,7 @@ final class StageConsoleFeed: ObservableObject {
         m.presenterConnected = StageConsoleRules.presenterConnected(phase, link: presenterLink.link)
         m.presenterStats = CoHostRules.presenterStats(PresenterVideoMonitor.shared.quality?.subtitle)
 
-        m.sounds = StageConsoleRules.soundRows(recordsMacSound: coordinator.recordsMacSound)
+        m.sounds = soundRows()
         m.levels = levels
         m.microphones = microphones.map { ($0.id, $0.name) }
         m.micSelection = coordinator.micDeviceUID
@@ -239,21 +239,26 @@ final class StageConsoleFeed: ObservableObject {
         localChanges.send()
     }
 
-    /// Where a meter is aiming now, 0...1 (a paused take records no sound: its meters rest). The page smooths it; the
-    /// co-host service sends it as it is.
+    /// Where a meter is aiming now, 0...1, from the coordinator's one level source (`liveMicLevelDB`), which keeps the
+    /// microphone open while read: it moves before Record and while a take is paused (a sound check). The page smooths
+    /// it; the co-host service sends it as it is.
     func meterTarget(_ kind: StageConsoleRules.SoundRow.Kind) -> Double {
-        let db: Double?
         switch kind {
-        case .microphone: db = coordinator.recorder?.micFlow()?.levelDB
-        case .macSound: db = coordinator.recorder?.macSoundLevelDB()
+        case .microphone: return LiveLevelRules.target(db: coordinator.liveMicLevelDB())
+        case .macSound: return LiveLevelRules.target(db: coordinator.liveMacSoundLevelDB())
+        case .phoneMic: return LiveLevelRules.target(db: coordinator.wifiCamera.phoneMic()?.levelDB)   // R122: the same one source, the phone's own
         }
-        return (db != nil && !coordinator.isRecordingPaused) ? MicBarRules.fraction(db: db ?? -.infinity) : 0
+    }
+
+    /// The sound rows now: the microphone, the Mac's sound where recorded, the Wi-Fi phone's microphone while it sends (R122).
+    func soundRows() -> [StageConsoleRules.SoundRow] {
+        StageConsoleRules.soundRows(recordsMacSound: coordinator.recordsMacSound, phoneMic: coordinator.wifiCamera.phoneMic()?.name)
     }
 
     /// The meters, ten times a second while the page is up.
     func poll() {
         var next: [String: Double] = [:]
-        for row in StageConsoleRules.soundRows(recordsMacSound: coordinator.recordsMacSound) {
+        for row in soundRows() {
             next[row.id] = StageConsoleRules.smoothed(previous: levels[row.id] ?? 0, target: meterTarget(row.kind))
         }
         if next != levels { levels = next; objectWillChange.send() }

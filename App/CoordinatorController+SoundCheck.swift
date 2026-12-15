@@ -66,6 +66,7 @@ extension CoordinatorController {
             log(Self.soundLogLine(verdict))   // once per change
             soundVerdict = verdict
         }
+        releaseLevelProbeIfUnread()
         let band = recorder?.micFlow()?.levelDB.map { Self.levelBand($0) }
         if band != micLevelBand { micLevelBand = band }
 

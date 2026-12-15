@@ -99,6 +99,21 @@ enum OwnSlideRules {
     /// Whether the program draws the slide alone (no camera piece).
     static func drawsAlone(_ onAir: OnAir?) -> Bool { onAir.map { !$0.withCamera } ?? false }
 
+    /// What the program draws while an own slide is (or is not) on air (S15.4).
+    enum Look: Equatable {
+        /// No own slide: the usual layouts.
+        case off
+        /// The slide alone.
+        case alone
+        /// The slide with the camera in the corner: always that look, whatever layout was picked last.
+        case withCamera
+    }
+
+    static func look(_ onAir: OnAir?) -> Look {
+        guard let onAir else { return .off }
+        return onAir.withCamera ? .withCamera : .alone
+    }
+
     /// Removing a slide: it leaves the list, and if it was on air the program goes back to the layouts.
     static func removing(_ id: String, from items: [Item], onAir: OnAir?) -> (items: [Item], onAir: OnAir?) {
         (items.filter { $0.id != id }, onAir?.id == id ? nil : onAir)

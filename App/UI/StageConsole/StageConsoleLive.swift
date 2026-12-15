@@ -110,6 +110,7 @@ final class StageConsoleFeed: ObservableObject {
         m.questions = questions.questions
         m.questionsProblem = questions.problem
         m.hasQuestionsLink = questions.joinLink != nil
+        m.questionsNote = StageConsoleRules.questionsNote(projectorOpen: RoomScreen.isOpen, phase: phase)
 
         m.noteStamp = notes.stampLabel
         m.notesSaved = notes.notes.count

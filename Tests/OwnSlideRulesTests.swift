@@ -76,4 +76,10 @@ final class OwnSlideRulesTests: XCTestCase {
     func testAMissingFileDropsItsSlide() {
         XCTAssertEqual(R.keeping([a, b], existing: ["b.png"]), [b])
     }
+
+    func testLookFollowsWhatIsOnAir() {
+        XCTAssertEqual(R.look(nil), .off)
+        XCTAssertEqual(R.look(.init(id: "a", withCamera: false)), .alone)
+        XCTAssertEqual(R.look(.init(id: "a", withCamera: true)), .withCamera)
+    }
 }

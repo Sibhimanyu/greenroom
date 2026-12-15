@@ -184,6 +184,12 @@ enum RecordArrangementRules {
         return ShotStandard.normalized(ShotDesign(id: designID, name: "Recording", boxes: boxes))
     }
 
+    /// Stage S15.4: an own slide with the camera: the screen full and the camera in the standard corner (the starting
+    /// arrangement of screen + one camera), whatever places the person saved for the layouts.
+    static func screenWithCameraDesign() -> ShotDesign {
+        design(combo: RecordCombo(twoCameras: false, screen: true), arrangement: RecordArrangement())
+    }
+
     /// Stage S15: the host's own slide fills the picture alone: one share box over the whole canvas (the slide is fitted
     /// inside it, never stretched), no camera piece.
     static func screenOnlyDesign() -> ShotDesign {

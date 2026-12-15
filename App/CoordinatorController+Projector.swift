@@ -12,6 +12,8 @@ extension CoordinatorController {
     func installProjectorTracking() {
         RoomScreen.onOpenChange = { [weak self] in
             self?.setProgramViewer(.projector, present: RoomScreen.isOpen)
+            PresentationFeed.shared.setProjectorOpen(RoomScreen.isOpen)   // S9.9: the cards follow the room screen
+            self?.objectWillChange.send()
         }
     }
 

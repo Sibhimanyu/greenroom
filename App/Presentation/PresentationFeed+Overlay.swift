@@ -7,15 +7,11 @@ extension PresentationFeed {
     func showOverlay(title: String, body: String) { PresenterChannel.shared.send(overlay: title, body: body) }
     func hideOverlay() { PresenterChannel.shared.clearOverlay() }
 
-    /// S9: the question and join cards. ONE entry point for both places the room sees them: the presenter page
-    /// (over the overlay channel) and, for slides the Mac draws, the picture itself (`latestPicture()`, S9.6).
+    /// S9: the question and join cards. ONE entry point for both places the room sees them (S9.9): `CardOwnerRules` says
+    /// whether the presenter page (over the overlay channel) or the Mac (the picture, `latestPicture()`) draws them,
+    /// and the Projector switching goes through `syncPage` the same way.
     func setCards(_ new: StageCards) {
-        let old = swapCards(new)
-        if old.question != new.question {
-            PresenterChannel.shared.set(kind: "question", card: new.question.map(PresenterRules.questionCard))
-        }
-        if old.join != new.join {
-            PresenterChannel.shared.set(kind: "join", card: new.join.map(PresenterRules.joinCard))
-        }
+        _ = swapCards(new)
+        syncPage()
     }
 }

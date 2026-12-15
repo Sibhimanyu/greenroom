@@ -615,7 +615,7 @@ final class CoordinatorController: ObservableObject {
         PresentationFeed.shared.reset()
         PresentationFeed.shared.hideOverlay()
         OwnSlides.shared.clearOnAir()
-        direct(.ownSlideAloneChanged(false))
+        direct(.ownSlideLookChanged(.off))
         QuestionsService.shared.stop()   // S9: closes the session and takes the cards down
         syncWifiCamera()
     }

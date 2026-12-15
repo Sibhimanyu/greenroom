@@ -34,10 +34,14 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     private let lock = NSLock()
     private var image: CIImage?
     private var seq: UInt64 = 0
-    /// S9: what the room sees over the slides. Drawn onto the picture only when the slides are drawn by the Mac (`slideDrawn`);
-    /// a streamed page already carries its own cards.
+    /// S9: what the room sees over the slides. Who draws them is `CardOwnerRules` (S9.9): the Mac over the pictures it
+    /// draws itself, and over the presenter's video too while the Projector is open; the page otherwise.
     private var cards = StageCards()
     private var slideDrawn = false
+    /// The Projector window is open: the room watches this Mac (S9.9). Set through `setProjectorOpen`.
+    private var projectorOpen = false
+    /// The cards the presenter page has been told to show (so a switch sends only what changed).
+    private var sentToPage = StageCards()
     /// S13.5: while set, the screen slot is this card and not `image` (which is kept so a new `hello` can bring it back).
     private var statusCard: CIImage?
     private var statusCardKind: PresentationRules.StatusCard?
@@ -58,13 +62,25 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         if let ownSlide { return (ownSlide, seq) }
         if let statusCard { return (statusCard, seq) }
         guard let base = image else { return (nil, seq) }
-        guard slideDrawn, !cards.isEmpty, let layer, layer.cards == cards else { return (base, seq) }
+        guard macDrawsCards(), let layer, layer.cards == cards else { return (base, seq) }
         return (StageCardDrawing.compose(base, layer: layer), seq)
     }
+
+    /// Under the lock: the Mac composites the cards over the picture `latestPicture()` would return (S9.9).
+    private func macDrawsCards() -> Bool {
+        guard !cards.isEmpty else { return false }
+        let kind: CardOwnerRules.Picture = ownSlide != nil ? .ownSlide : statusCard != nil ? .statusCard
+            : slideDrawn ? .macSlide : .presenterVideo
+        return CardOwnerRules.macDraws(projectorOpen: projectorOpen, picture: kind)
+    }
+
+    /// Under the lock: the picture the cards would sit on.
+    private var cardBase: CIImage? { ownSlide ?? (statusCard == nil ? image : nil) }
 
     /// S15: puts the host's own slide (already decoded, never per frame) in the screen slot, or takes it off (nil).
     func setOwnSlide(_ slide: CIImage?) {
         lock.lock(); ownSlide = slide; seq &+= 1; lock.unlock()
+        prepareLayer()
     }
 
     /// Stores the cards; the picture is new when they change (so a recorder redraws). Returns the old ones.
@@ -72,9 +88,10 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         lock.lock()
         let old = cards
         guard old != new else { lock.unlock(); return old }
+        let drewBefore = macDrawsCards()
         cards = new
         if new.isEmpty { layer = nil }
-        if slideDrawn { seq &+= 1 }
+        if drewBefore || macDrawsCards() { seq &+= 1 }
         lock.unlock()
         prepareLayer()
         return old
@@ -84,7 +101,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// the layer was made, then swaps the result in (and bumps the sequence so the recorder picks it up).
     private func prepareLayer() {
         lock.lock()
-        guard slideDrawn, !cards.isEmpty, let base = image, let size = StageCardDrawing.drawSize(of: base) else { lock.unlock(); return }
+        guard macDrawsCards(), let base = cardBase, let size = StageCardDrawing.drawSize(of: base) else { lock.unlock(); return }
         if let layer, layer.cards == cards, layer.size == size { lock.unlock(); return }
         layerGeneration += 1
         let generation = layerGeneration, wanted = cards
@@ -101,6 +118,34 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         }
     }
 
+    /// S9.9: the Projector opened or closed. Under the lock the Mac's drawing flips (a new sequence number so the recorder
+    /// redraws); the page's overlays are then resent or cleared by `CardOwnerRules`, through the same path `setCards` uses.
+    func setProjectorOpen(_ open: Bool) {
+        lock.lock()
+        guard projectorOpen != open else { lock.unlock(); return }
+        projectorOpen = open
+        seq &+= 1
+        lock.unlock()
+        prepareLayer()
+        syncPage()
+    }
+
+    /// Tells the presenter page the cards it should show now (all of them, or none while the Mac draws them), and only
+    /// what differs from what it was last told.
+    func syncPage() {
+        lock.lock()
+        let want = CardOwnerRules.pageDraws(projectorOpen: projectorOpen) ? cards : StageCards()
+        let old = sentToPage
+        sentToPage = want
+        lock.unlock()
+        if old.question != want.question {
+            PresenterChannel.shared.set(kind: "question", card: want.question.map(PresenterRules.questionCard))
+        }
+        if old.join != want.join {
+            PresenterChannel.shared.set(kind: "join", card: want.join.map(PresenterRules.joinCard))
+        }
+    }
+
     /// A decoded frame from the link stream (S3.2). Any thread.
     func offerFrame(_ frame: CIImage) {
         lock.lock()
@@ -108,6 +153,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         // (owner, 2026-12-15: "I still see the presentation" after Stop). Only a new `hello` lets video through again.
         if videoHeld { lock.unlock(); return }
         image = frame; slideDrawn = false; clearCard(); seq &+= 1; lock.unlock()
+        prepareLayer()
         publish(.streaming)
     }
 

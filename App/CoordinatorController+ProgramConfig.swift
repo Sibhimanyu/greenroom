@@ -85,6 +85,7 @@ extension CoordinatorController {
         setProgramViewer(.take, present: phase.isSessionUp || phase.isRecording)
         setProgramViewer(.recordingPanel, present: directorPanelOpen)
         setProgramViewer(.projector, present: RoomScreen.isOpen)
+        PresentationFeed.shared.setProjectorOpen(RoomScreen.isOpen)
         setProgramViewer(.meetingVideo, present: meetingVideoSwitch != nil && ShareDeliveryRules.wantsProgram(shareDeliveryState))
     }
 

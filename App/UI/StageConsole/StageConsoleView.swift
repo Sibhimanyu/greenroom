@@ -108,6 +108,8 @@ struct StageConsoleModel {
     var questions: [AudienceQuestion] = []
     var questionsProblem: String?
     var hasQuestionsLink = false
+    /// S9.9: a line under the Questions controls when the cards may not reach the room (`StageConsoleRules.questionsNote`).
+    var questionsNote: String?
 
     // Notes
     /// Where a note typed now lands ("12:48").
@@ -672,6 +674,9 @@ struct StageConsoleContent: View {
                                 .help(QuestionsRules.startFreshHelp)
                         }
                     }
+                }
+                if let note = model.questionsNote {
+                    Text(note).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if let problem = model.questionsProblem {
                     Text(problem).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)

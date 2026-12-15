@@ -323,11 +323,19 @@ final class ProgramDirectorTests: XCTestCase {
         var d = started(.record).director
         _ = d.handle(.comboChanged(RecordCombo(twoCameras: false, screen: true)))
         let before = d.state.shot
-        let alone = d.handle(.ownSlideAloneChanged(true))
+        let alone = d.handle(.ownSlideLookChanged(.alone))
         XCTAssertEqual(alone?.shot, .design(RecordArrangementRules.screenOnlyDesign()))
         XCTAssertEqual(alone?.shot.design.boxes.map(\.role), [.share])
-        XCTAssertNil(d.handle(.ownSlideAloneChanged(true)))   // nothing changes twice
-        let back = d.handle(.ownSlideAloneChanged(false))
+        XCTAssertNil(d.handle(.ownSlideLookChanged(.alone)))   // nothing changes twice
+        let back = d.handle(.ownSlideLookChanged(.off))
         XCTAssertEqual(back?.shot, before)
+    }
+
+    func testOwnSlideWithCameraIsAlwaysTheCornerLookWhateverWasPickedBefore() {
+        var d = started(.record).director
+        _ = d.handle(.comboChanged(RecordCombo(twoCameras: false, screen: false)))   // the layouts show the camera alone
+        let with = d.handle(.ownSlideLookChanged(.withCamera))
+        XCTAssertEqual(with?.shot, .design(RecordArrangementRules.screenWithCameraDesign()))
+        XCTAssertEqual(Set(with?.shot.design.boxes.map(\.role) ?? []), [.share, .mainCamera])
     }
 }

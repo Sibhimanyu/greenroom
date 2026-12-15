@@ -19,7 +19,7 @@ extension CoordinatorController {
            let next = SharePopoutRules.applying(.presentation, to: shareTarget) {
             shareTarget = next
         }
-        direct(.ownSlideAloneChanged(OwnSlideRules.drawsAlone(slides.onAir)))
+        direct(.ownSlideLookChanged(OwnSlideRules.look(slides.onAir)))
         objectWillChange.send()
     }
 

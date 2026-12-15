@@ -27,13 +27,25 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     full screen in the browser and streams that tab to the Mac as video (screen capture of
     the current tab, H.264 over the existing WebSocket, the Wi-Fi camera's encoder).
     Needs a desktop browser (Chrome/Edge best: it can offer "this tab"); the page says so on
-    phones. Google Slides edit links are rewritten to their present/embed form.
+    phones. Google Slides links are rewritten to their embed player (S7.1).
 - **S4** The presenter is a separate connection from the phone camera: a phone camera and a
   presenter can be live at the same time.
 - **S5** Status on the Mac: the Presentation source row reads Waiting for the presenter /
   Slides 3 of 12 / Streaming a link / Presenter left (last slide kept on screen, never black).
 - **S6** Same network only; nothing leaves the local network. The page carries the same
   one-time token idea as the phone pairing so a stranger on the Wi-Fi cannot take the screen.
+
+- **S7** The presenter page is the projector surface, and Greenroom owns it. The presenter
+  never has to leave it or switch tabs.
+  - S7.1 (owner, 2026-12-15) A pasted link **plays live inside our page**: Google Slides through
+    its embed player, PowerPoint Online as shared. Builds, transitions and YouTube videos in the
+    deck play; the presenter drives it with clicks and arrow keys; the tab is streamed to the
+    Mac (S3.2). Links are not turned into PDFs. PDF upload stays for simple decks and phones.
+    A site that refuses to be framed gets a plain message suggesting a PDF; the page never
+    opens another tab. The presenter's sound is not carried this round.
+  - S7.2 The page always has a top layer above the slides that the Mac can fill or clear
+    (a card with a title and body). It is the hook for audience questions later; nothing
+    in the Mac's interface uses it yet.
 
 ## Not in this round
 Slide audio/video sound from the link stream; Keynote/PPTX conversion; presenter notes or

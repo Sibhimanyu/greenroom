@@ -45,11 +45,8 @@ enum RecordLayoutRules {
         let inner = 1 - 2 * m   // the width between the margins
         switch (combo.screen, combo.twoCameras) {
         case (false, false):
-            return [
-                Preset(id: "full", title: "Full frame", short: "Full frame", rects: start),
-                Preset(id: "framed", title: "Framed", short: "Framed",
-                       rects: [.camera1: ShotStandard.row(count: 1)[0]]),   // R85: 16:9 inside the margins, centred
-            ]
+            // R119: one camera is full frame, nothing to choose ("Framed" is gone); the one preset names the dock tile.
+            return [Preset(id: "full", title: "Full frame", short: "Full frame", rects: start)]
         case (false, true):
             return [
                 Preset(id: "sideBySide", title: "Side by side", short: "Side by side", rects: start, cameraOnTop: nil),
@@ -152,7 +149,7 @@ enum RecordLayoutRules {
     /// Side by side no); a shape applies only there (R61.5).
     static func sections(combo: RecordCombo, cameraOff: Bool, arrangement: RecordArrangement = RecordArrangement()) -> [Section] {
         var out: [Section] = []
-        if !cameraOff { out.append(.layouts) }
+        if !cameraOff, RecordArrangementRules.isArrangeable(combo) { out.append(.layouts) }   // R119
         // R115.6: whether a shape means anything is the one rule the drawing uses: a camera over the screen in this design.
         let cameraOverScreen = ShotOutlineRules.hasShapedCamera(in: RecordArrangementRules.design(combo: combo, arrangement: arrangement))
         if !cameraOff && combo.screen && cameraOverScreen { out.append(.shape) }
@@ -186,6 +183,7 @@ enum RecordLayoutRules {
 
     /// One card per recommended layout, the current one marked; a Custom card is added (selected) when none matches.
     static func cards(_ arrangement: RecordArrangement, _ combo: RecordCombo) -> [Card] {
+        guard RecordArrangementRules.isArrangeable(combo) else { return [] }   // R119: one camera, nothing to choose
         let now = current(arrangement, combo)
         var out = presets(combo).map {
             Card(id: $0.id, title: $0.title, design: design($0, combo), selected: $0.id == now?.id, preset: $0)

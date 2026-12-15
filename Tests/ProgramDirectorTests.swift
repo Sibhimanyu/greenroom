@@ -204,10 +204,11 @@ final class ProgramDirectorTests: XCTestCase {
     // Spec: studio-recording R61.5, R65.3
     func testDraggingAPieceOnHomesPreviewWithNoTakeRedrawsTheProgram() {
         var d = started(.record).director
+        _ = d.handle(.comboChanged(RecordCombo(twoCameras: false, screen: true)))   // R119: one camera alone has nothing to drag
         let moved = RecordArrangement().setting(.camera1, UnitRect(x: 0.1, y: 0.2, w: 0.3, h: 0.3), d.state.combo)
         let decision = d.handle(.arrangementChanged(moved))
         guard let design = decision?.shot.design else { return XCTFail("the preview shows the new arrangement") }
-        XCTAssertEqual(design.boxes.first?.rect, UnitRect(x: 0.1, y: 0.2, w: 0.3, h: 0.3))
+        XCTAssertEqual(design.boxes.first { $0.role == .mainCamera }?.rect, UnitRect(x: 0.1, y: 0.2, w: 0.3, h: 0.3))
         XCTAssertEqual(d.state.shot, decision?.shot)
         // In a meeting the arrangement is not a scene: nothing changes.
         var meeting = started(.meeting).director

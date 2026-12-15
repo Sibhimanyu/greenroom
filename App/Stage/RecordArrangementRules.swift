@@ -71,6 +71,8 @@ struct RecordArrangement: Codable, Equatable {
     /// canvas, never under `ShotBox.minimum`).
     func rects(for combo: RecordCombo) -> [RecordPiece: UnitRect] {
         var out = RecordArrangementRules.defaults(combo)
+        // R119: one camera alone has nothing to arrange: always the full picture, whatever was saved before.
+        guard RecordArrangementRules.isArrangeable(combo) else { return out }
         let legacy = RecordArrangementRules.legacyDefaults(combo)
         for piece in combo.pieces {
             guard let rect = saved[combo.key]?[piece.rawValue] else { continue }
@@ -165,6 +167,10 @@ enum RecordArrangementRules {
 
     /// R61.1: the shot the program draws for the combo: one box per piece, screen at the back, the touched camera on top,
     /// in the standard look (flush boxes square, boxes inside the canvas rounded and framed).
+    /// R119 (owner, 2026-12-15: "this two options is unwanted"): a recording of one camera and nothing else is that camera,
+    /// full frame. Layout choices, the preview's arranger and saved places apply only when there are two pieces or more.
+    static func isArrangeable(_ combo: RecordCombo) -> Bool { combo.pieces.count > 1 }
+
     static func design(combo: RecordCombo, arrangement: RecordArrangement) -> ShotDesign {
         let rects = arrangement.rects(for: combo)
         let boxes = arrangement.drawOrder(combo).compactMap { piece -> ShotBox? in

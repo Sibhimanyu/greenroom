@@ -15,7 +15,7 @@ final class RecordLayoutRulesTests: XCTestCase {
 
     // Spec: studio-recording R77.2
     func testEachComboOffersItsRecommendedLayoutsStartingWithTheDefault() {
-        XCTAssertEqual(RecordLayoutRules.presets(one).map(\.title), ["Full frame", "Framed"])
+        XCTAssertEqual(RecordLayoutRules.presets(one).map(\.title), ["Full frame"])   // R119: Framed is gone
         XCTAssertEqual(RecordLayoutRules.presets(two).map(\.title), ["Side by side", "Picture in picture"])
         XCTAssertEqual(RecordLayoutRules.presets(screenOne).map(\.title), ["Corner camera", "Side by side", "Camera large"])
         XCTAssertEqual(RecordLayoutRules.presets(screenTwo).map(\.title), ["Two corners", "Cameras stacked"])
@@ -125,11 +125,12 @@ final class RecordLayoutRulesTests: XCTestCase {
 
     // Spec: studio-recording R77.3
     func testChoosingAPresetThenResetGoesBackToTheDefault() {
-        let a = RecordLayoutRules.applying(preset("framed", one), to: RecordArrangement(), one)
-        XCTAssertEqual(RecordLayoutRules.current(a, one)?.id, "framed")
-        XCTAssertTrue(a.differsFromDefaults(one))
-        let reset = a.resetting(one)
-        XCTAssertEqual(RecordLayoutRules.current(reset, one)?.id, "full")
+        // R119: one camera has no second preset any more; two cameras show the same rule.
+        let a = RecordLayoutRules.applying(preset("inset", two), to: RecordArrangement(), two)
+        XCTAssertEqual(RecordLayoutRules.current(a, two)?.id, "inset")
+        XCTAssertTrue(a.differsFromDefaults(two))
+        let reset = a.resetting(two)
+        XCTAssertEqual(RecordLayoutRules.current(reset, two)?.id, "sideBySide")
     }
 
     // Spec: studio-recording R77.4
@@ -168,7 +169,7 @@ final class RecordLayoutRulesTests: XCTestCase {
         XCTAssertNil(RecordLayoutRules.emptyNote(cameraOff: false, sharing: true))
         XCTAssertTrue(RecordLayoutRules.emptyNote(cameraOff: true, sharing: true)!.contains("screen"))
         XCTAssertNotNil(RecordLayoutRules.emptyNote(cameraOff: true, sharing: false))
-        XCTAssertEqual(RecordLayoutRules.sections(combo: one, cameraOff: false), [.layouts, .folder])
+        XCTAssertEqual(RecordLayoutRules.sections(combo: one, cameraOff: false), [.folder], "R119: one camera, nothing to arrange")
         XCTAssertEqual(RecordLayoutRules.sections(combo: screenOne, cameraOff: false), [.layouts, .shape, .folder])
         XCTAssertEqual(RecordLayoutRules.sections(combo: screenOne, cameraOff: true), [.folder], "no camera: nothing to arrange")
         // Spec: R77.6: Side by side keeps the camera off the screen, so there is no shape to pick.
@@ -197,5 +198,19 @@ final class RecordLayoutRulesTests: XCTestCase {
             XCTAssertFalse(w.localizedCaseInsensitiveContains("class"), w)
             XCTAssertFalse(w.localizedCaseInsensitiveContains("meeting"), w)
         }
+    }
+
+    // Spec: studio-recording R119 (owner: "this two options is unwanted")
+    func testOneCameraAloneIsFullFrameWithNothingToChoose() {
+        XCTAssertFalse(RecordArrangementRules.isArrangeable(one))
+        XCTAssertEqual(RecordLayoutRules.presets(one).map(\.id), ["full"])
+        XCTAssertTrue(RecordLayoutRules.cards(RecordArrangement(), one).isEmpty, "no Layout cards on Home or the Stage console")
+        XCTAssertFalse(RecordLayoutRules.sections(combo: one, cameraOff: false).contains(.layouts))
+        // A place saved by an older build (the old Framed) no longer shrinks the camera.
+        var saved = RecordArrangement()
+        saved.saved[one.key] = [RecordPiece.camera1.rawValue: UnitRect(x: 0.1, y: 0.1, w: 0.8, h: 0.8)]
+        XCTAssertEqual(saved.rects(for: one), RecordArrangementRules.defaults(one))
+        // With two pieces the choices stay.
+        XCTAssertTrue(RecordArrangementRules.isArrangeable(RecordCombo(twoCameras: false, screen: true)))
     }
 }

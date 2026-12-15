@@ -2312,3 +2312,10 @@ Owner (screenshot: Share pop-out, Whole screen + In my video ticked, Meeting tab
 - R117.1. `HomeView.modeFeedInputs` holds every input of `syncModeFeeds` (the board, the shown picture, seen, ready) and is watched as ONE value, so any change to what the preview draws re-asks for it; there is no list of triggers to forget.
 - R117.2. Same shape fixed for the microphone bar: `micBarShouldListen` (page, window, session, the bar's face) is the watched value.
 - Status (2026-12-15): built, unit tests pass; not looked at in the running app.
+
+### R119. One camera alone has nothing to arrange (owner, 2026-12-15)
+
+Owner (screenshot: Record mode's Recording pop-out, Layout "Full frame" / "Framed"): "this two options is unwanted".
+
+- R119.1. `RecordArrangementRules.isArrangeable(combo)`: two pieces or more. A recording of one camera and nothing else is that camera full frame: no Layout section or Reset on Home, no layout cards on the Stage console, nothing to drag on the preview, and a place saved by an older build (the old Framed) is ignored. "Framed" is gone; the one preset "Full frame" names the dock tile. Two cameras, or the screen with a camera, keep their choices.
+- Status (2026-12-15): built, unit tests pass; not looked at in the running app.

@@ -104,6 +104,7 @@ extension HomeView {
 
     /// R61.5: the Record pieces in the current combination, back to front, for the arranger on the preview.
     var recordArrangeItems: [ArrangeItem] {
+        guard RecordArrangementRules.isArrangeable(coordinator.recordCombo) else { return [] }   // R119: nothing to drag
         let design = RecordArrangementRules.design(combo: coordinator.recordCombo, arrangement: coordinator.recordArrangement)
         let outlines = arrangeOutlines(for: design)
         return outlines.compactMap { o in

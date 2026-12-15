@@ -102,6 +102,8 @@ shortcuts.bindings	unset	travels(transferKey: "shortcutBindings")
 shotDesigns	unset	travels(transferKey: "shotDesigns")	
 speakerTileShortcutEnabled	bool(true)	importOnly(transferKey: "speakerTileShortcutEnabled")	
 stageConsole.frame	unset	excluded(reason: "Window position; screens differ per Mac.")	
+stageRoomCode	unset	excluded(reason: "This Mac’s Stage room: the code is its own, made on the first Stage visit.")	
+stageRoomHostKey	unset	excluded(reason: "A key: it proves this Mac owns its Stage room, so it never travels.")	
 startingLookID	string("")	excluded(reason: "Only read to migrate the old starting look; startingSceneID replaced it.")	
 startingSceneID	string("myStage")	travels(transferKey: "startingSceneID")	An id this Mac's scenes lack falls back to Me.
 startingShot	string("myStage")	importOnly(transferKey: "startingShot")	

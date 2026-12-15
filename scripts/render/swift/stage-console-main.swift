@@ -115,5 +115,11 @@ for (w, h) in [(1280, 800), (1000, 640)] {
     armed.cameras = StageConsoleRules.cameraTiles(sources: [("a", "FaceTime HD Camera", "laptopcomputer"), ("b", "Sam\u{2019}s iPhone", "iphone")], selected: ["a", "b"])
     armed.endAsk = .init(title: "End the recording?", keep: "Keep recording", confirm: "End and save", detail: "Ends the take and saves it.", startedAt: Date(), timeout: 6)
     render(console(armed), size: size, "console-armed-\(w)x\(h)")
+    // A presenter knocks (S12.4): "<label> wants to present" with Allow and Decline in the top bar.
+    var knocking = baseModel()
+    knocking.phase = .waiting
+    knocking.presentation = StageConsoleRules.presentationTile(.waiting, isSource: true)
+    knocking.knock = Knock(id: "k1", label: "Maya (Chrome on Mac)")
+    render(console(knocking), size: size, "console-knock-\(w)x\(h)")
 }
 }

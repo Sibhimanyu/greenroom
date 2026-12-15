@@ -16,6 +16,8 @@ struct PresentationPanel: View {
     @State private var qrText = ""
     @ObservedObject private var rtc = PresenterRTC.shared
     @State private var fallbackOpen = false
+    /// The coordinator's `confirmRenewStageCode`: asks, then renews the room and the stage session together.
+    var renewCode: () -> Void
 
     private var phase: PresentationRules.Phase { feed.status.phase }
 
@@ -23,7 +25,7 @@ struct PresentationPanel: View {
         let url = feed.presenterPageURL
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Go to **\(QuestionsRules.shortAddress)** on the laptop or tablet that has the slides, choose \u{201C}I\u{2019}m presenting\u{201D} and type this code:")
+                Text(StageKnockRules.codeLine)
                     .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
                 if let code = rtc.presenterCode {
                     Text(StageSignalRules.displayCode(code))
@@ -35,13 +37,24 @@ struct PresentationPanel: View {
                             NSPasteboard.general.clearContents()
                             NSPasteboard.general.setString(code, forType: .string)
                         }
-                        Button("New code") { rtc.newCode() }
-                            .help("Makes a new presenter code. The old code stops working and a presenter who is connected is disconnected.")
+                        Button(StageKnockRules.renewButton) { renewCode() }
+                            .help(StageKnockRules.renewHelp)
                     }
                 } else {
                     Text(rtc.problem ?? "Getting a code\u{2026}")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
+            }
+            ForEach(rtc.knocks) { knock in
+                HStack(spacing: 8) {
+                    Text(StageKnockRules.wantsToPresent(knock.label))
+                        .font(.system(size: 12, weight: .medium)).lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(StageKnockRules.decline) { rtc.decline(knock.id) }
+                    Button(StageKnockRules.allow) { rtc.allow(knock.id) }.buttonStyle(.borderedProminent)
+                }
+                .controlSize(.small)
+                .accessibilityElement(children: .contain)
             }
             HStack(spacing: 6) {
                 Circle().fill(feed.status == .waiting || feed.status == .presenterLeft ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.green))

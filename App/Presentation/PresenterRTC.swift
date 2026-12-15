@@ -3,7 +3,9 @@
 //  Greenroom
 //
 //  The Mac's side of the presenter path of docs/specs/stage-webrtc.md. While Stage is the mode and a questions session
-//  exists, this asks the service for a presenter code (`POST /api/stage/session`, again for "New code"), listens for
+//  exists, this asks the service for a presenter code (`POST /api/stage/session`; S12: it is the questions code, and a
+//  new questions code starts the run again), publishes the presenters who knock (`knock` / `knock-gone`) and answers
+//  them (`allow` / `decline`), listens for
 //  the presenter page's signals (SSE `stream?role=host`, polling when the stream is down) and hands them to one
 //  `PresenterPeer`. One presenter at a time: a new `joined` or `bye` drops the old connection. The decisions (what a
 //  signal is, the host's state machine, retry waits) are in `StageRTCRules`; this file is the plumbing.
@@ -21,6 +23,8 @@ final class PresenterRTC: ObservableObject {
     @Published private(set) var link: StageHostLink.State = .noCode
     /// One short line when something is wrong (service unreachable, direct connection not made); nil when all is well.
     @Published private(set) var problem: String?
+    /// Presenters waiting to be let in, oldest first (S12.4). Emptied when the run ends or restarts.
+    @Published private(set) var knocks: [Knock] = []
 
     private let origin: String
     private let session: URLSession
@@ -70,10 +74,30 @@ final class PresenterRTC: ObservableObject {
         try? FileManager.default.removeItem(at: PresenterPeer.folder)
     }
 
-    /// "New code": the old one stops working, a presenter who is connected is dropped.
-    func newCode() {
-        guard running, let c = QuestionsService.shared.credentials else { return }
-        beginRun(audience: c.code, key: c.hostKey)
+    /// Allow or decline the presenter who knocked (S12.13). The knock leaves the list once the service took the answer;
+    /// an allow is then followed by the usual `joined` and offer.
+    func allow(_ id: String) { answer(id, allow: true) }
+    func decline(_ id: String) { answer(id, allow: false) }
+
+    private func answer(_ id: String, allow: Bool) {
+        guard running, let code = presenterCode, let c = QuestionsService.shared.credentials,
+              let url = StageSignalRules.url(origin: origin, path: [code, "admit"]) else { return }
+        let mine = generation, key = c.hostKey, session = self.session
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue(key, forHTTPHeaderField: "X-Host-Key")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = StageSignalRules.admitBody(id: id, allow: allow)
+        Task { [weak self] in
+            let status = (try? await session.data(for: request)).flatMap { ($0.1 as? HTTPURLResponse)?.statusCode } ?? 0
+            guard let self, mine == self.generation else { return }
+            if StageSignalRules.admitRemovesKnock(status: status) {
+                self.knocks = StageKnockRules.removing(id, from: self.knocks)
+                self.log("knock \(allow ? "allowed" : "declined") (\(status))")
+            } else {
+                self.problem = "That didn\u{2019}t go through. Check the connection."
+            }
+        }
     }
 
     private func questionsChanged() {
@@ -89,7 +113,7 @@ final class PresenterRTC: ObservableObject {
         generation += 1
         loop?.cancel(); loop = nil
         dropPeer()
-        audienceCode = nil; presenterCode = nil; problem = nil; lastSeq = 0
+        audienceCode = nil; presenterCode = nil; problem = nil; lastSeq = 0; knocks = []
         move(.codeLost)
     }
 
@@ -98,7 +122,7 @@ final class PresenterRTC: ObservableObject {
         let mine = generation
         loop?.cancel()
         dropPeer()
-        audienceCode = audience; presenterCode = nil; problem = nil; lastSeq = 0
+        audienceCode = audience; presenterCode = nil; problem = nil; lastSeq = 0; knocks = []
         move(.codeLost)
         loop = Task { [weak self] in await self?.run(generation: mine, audience: audience, key: key) }
     }
@@ -119,7 +143,7 @@ final class PresenterRTC: ObservableObject {
                 code = await createSession(audience: audience, key: key)
                 guard mine == generation else { return }
                 if let code {
-                    presenterCode = code; problem = nil; failures = 0; lastSeq = 0
+                    presenterCode = code; problem = nil; failures = 0; lastSeq = 0; knocks = []
                     move(.codeReady)
                 } else {
                     failures += 1
@@ -135,7 +159,7 @@ final class PresenterRTC: ObservableObject {
             switch outcome {
             case .gone:
                 // The service forgot the code (restart, expiry): ask for a new one.
-                presenterCode = nil; dropPeer(); move(.codeLost)
+                presenterCode = nil; knocks = []; dropPeer(); move(.codeLost)
                 failures += 1
             case .dropped: failures += 1
             case .ended: failures = 0
@@ -254,6 +278,9 @@ final class PresenterRTC: ObservableObject {
             dropPeer(); move(.bye)
             PresentationFeed.shared.presenterDisconnected()
             log("presenter left")
+        case .knock, .knockGone:
+            let next = StageKnockRules.applying(signal.payload, to: knocks)
+            if next != knocks { knocks = next }
         case .answer: break
         }
     }

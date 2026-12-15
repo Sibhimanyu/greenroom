@@ -184,6 +184,8 @@ enum SettingsCatalog {
         excluded("layoutLibrary.knownStarters", .unset, "Bookkeeping of which starter layouts this Mac has seen."),
         excluded("wifiCameraIdentityPassword", .unset, "The password of this Mac's own phone-over-wifi certificate; it never leaves the Keychain."),
         excluded("youtubeRefreshToken", .unset, "A token: each Mac connects its own account."),
+        excluded("stageRoomCode", .unset, "This Mac\u{2019}s Stage room: the code is its own, made on the first Stage visit."),
+        excluded("stageRoomHostKey", .unset, "A key: it proves this Mac owns its Stage room, so it never travels."),
         excluded("youtubeTokenApp", .unset, "Which Google app issued this Mac's token; goes with the token."),
         excluded("zoomUserRefreshToken", .unset, "A token: each Mac signs in itself."),
         excluded("zoomUserProfile", .unset, "An account: each Mac signs in itself."),

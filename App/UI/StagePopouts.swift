@@ -12,19 +12,23 @@ import SwiftUI
 /// The Presenter button: the presenter code, the link state, the same-Wi-Fi fallback.
 struct StagePresenterChip: View {
     @Binding var isOpen: Bool
+    var renewCode: () -> Void = {}
     @ObservedObject private var feed = PresentationFeed.shared
+    @ObservedObject private var rtc = PresenterRTC.shared
 
     var body: some View {
-        let value = PresentationRules.presenterChipValue(feed.status.phase)
+        // S12.4: while somebody knocks the button says so, lit amber.
+        let value = StageKnockRules.chipValue(base: PresentationRules.presenterChipValue(feed.status.phase), knocks: rtc.knocks)
         Button { isOpen.toggle() } label: {
-            DockFace(symbol: "play.rectangle.on.rectangle", value: value, lit: feed.status != .waiting && feed.status != .presenterLeft)
+            DockFace(symbol: "play.rectangle.on.rectangle", value: value, lit: feed.status != .waiting && feed.status != .presenterLeft,
+                     warn: !rtc.knocks.isEmpty)
         }
         .buttonStyle(DockButtonStyle())
         .greenroomPopover(isPresented: $isOpen) {
             HomeTilePanel(title: PresentationRules.presenterTitle,
                           summary: "The slides come from the presenter\u{2019}s laptop and fill the screen in the recording.",
                           value: value) {
-                PresentationPanel()
+                PresentationPanel(renewCode: renewCode)
             }
         }
         // The panel explains itself, so no hover card.

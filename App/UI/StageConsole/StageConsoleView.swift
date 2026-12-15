@@ -65,6 +65,8 @@ struct StageConsoleActions {
     var cohostAllow: (String) -> Void = { _ in }
     var cohostDecline: (String) -> Void = { _ in }
     var cohostRemove: (String) -> Void = { _ in }
+    /// "New code" on the team QR window (S9.14): a new TEAM code in the same session.
+    var newTeamCode: () -> Void = {}
 }
 
 struct StageConsoleModel {
@@ -385,7 +387,9 @@ struct StageConsoleSidebar: View {
                 .frame(maxWidth: .infinity)
             }
             .sheet(isPresented: $showTeamQR) {
-                if let team = model.teamCode { TeamCodeSheet(code: team) { showTeamQR = false } }
+                if let team = model.teamCode {
+                    ScanToJoinSheet.team(code: team, newCode: model.actions.newTeamCode) { showTeamQR = false }
+                }
             }
         }
     }

@@ -179,7 +179,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     if (a && b === 'open' && parts.length === 2 && method === 'POST') {
       if (limits && !limits.allow('stage', ip, now)) return err(429, 'Slow down a little, then try again.');
       const code = R.normalizeCode(a);
-      const session = code && await store.getSession(code);
+      const session = code && await store.getSessionByTeamCode(code);   // the TEAM code only; the audience code opens nothing here
       if (!session || R.isExpired(session, now)) return err(404, 'not found');
       const key = headers['x-host-key'];
       if (typeof key !== 'string' || !key || !sameHash(hashKey(key), session.host_key_hash)) return err(403, 'forbidden');

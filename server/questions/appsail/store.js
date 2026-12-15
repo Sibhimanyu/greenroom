@@ -16,7 +16,7 @@ function storeFor(req) {
   const flat = (rows, table) => (rows || []).map((r) => r[table]);
 
   const session = (r) => r && ({
-    code: r.code, host_key_hash: r.host_key_hash, title: r.title || '',
+    code: r.code, team_code: r.team_code || '', host_key_hash: r.host_key_hash, title: r.title || '',
     is_open: r.is_open === true || r.is_open === 'true', expires_at: num(r.expires_at), opened_ms: num(r.opened_ms), id: r.ROWID,
     everyone_sees: r.everyone_sees === true || r.everyone_sees === 'true',
   });
@@ -29,6 +29,14 @@ function storeFor(req) {
     async getSession(code) {
       const rows = await run(`SELECT * FROM QSession WHERE code = '${code}'`);
       return rows.length ? session(rows[0].QSession) : null;
+    },
+    async getSessionByTeamCode(code) {
+      const rows = await run(`SELECT * FROM QSession WHERE team_code = '${code}'`);
+      return rows.length ? session(rows[0].QSession) : null;
+    },
+    async endSession(code, now) {
+      const s = await this.getSession(code);
+      if (s) await ds.table('QSession').updateRow({ ROWID: s.id, expires_at: now });
     },
     async createSession(s) {
       await ds.table('QSession').insertRow(s);

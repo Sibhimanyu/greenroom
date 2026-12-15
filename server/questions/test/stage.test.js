@@ -8,7 +8,7 @@ const { makeLimits } = require('../appsail/limits');
 
 function fakeStore() {
   const s = { sessions: {} };
-  return Object.assign(s, { async getSession(c) { return s.sessions[c] || null; }, async createSession(x) { s.sessions[x.code] = x; } });
+  return Object.assign(s, { async getSession(c) { return s.sessions[c] || null; }, async getSessionByTeamCode(c) { return Object.values(s.sessions).find((x) => x.team_code === c) || null; }, async endSession(c, now) { s.sessions[c].expires_at = now; }, async createSession(x) { s.sessions[x.code] = x; } });
 }
 function fakeRes() {
   const r = new EventEmitter();
@@ -26,11 +26,12 @@ async function setup(opts = {}) {
   const store = fakeStore();
   const stage = makeStage({ randomBytes: rnd, setInterval: noTimers, probe: opts.probe });
   const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't' }, store, now: 1000, randomBytes: rnd });
-  const { code, hostKey } = created.body;
+  const { code: audienceCode, teamCode: code, hostKey } = created.body;   // the stage and co-host rooms are the TEAM code's
+  void audienceCode;
   const call = (method, path, o = {}) => stage.handle({ method, path: '/api/stage' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, store, now: o.now || 2000, ip: o.ip || '1.1.1.1', limits: o.limits || null });
   const host = { 'x-host-key': hostKey };
   const reg = await call('POST', '/session', { headers: host, body: { code } });
-  return { store, stage, call, code, hostKey, host, presenterCode: reg.body.presenterCode, reg };
+  return { store, stage, call, code, audienceCode, hostKey, host, presenterCode: reg.body.presenterCode, reg };
 }
 const DAY = 24 * 3600 * 1000;
 // A presenter who knocked and was allowed.
@@ -205,7 +206,7 @@ test('SSE caps: two per role per session (oldest dropped), per IP, and cleanup o
   const sessions = [];
   for (let i = 0; i < 10; i++) {
     const created = await handle({ method: 'POST', path: '/api/questions/session', body: {}, store: one.store, now: 1000, randomBytes: rnd });
-    const reg = await one.call('POST', '/session', { headers: { 'x-host-key': created.body.hostKey }, body: { code: created.body.code } });
+    const reg = await one.call('POST', '/session', { headers: { 'x-host-key': created.body.hostKey }, body: { code: created.body.teamCode } });
     sessions.push({ reg, key: created.body.hostKey });
   }
   for (const s of sessions) {
@@ -451,7 +452,7 @@ test('S12.5 leaving Stage (the room closes) ends the allowed presenter and every
 test('S12.10 two rooms never share knocks or presenters', async () => {
   const c = await setup();
   const created = await handle({ method: 'POST', path: '/api/questions/session', body: {}, store: c.store, now: 1000, randomBytes: rnd });
-  const other = await c.call('POST', '/session', { headers: { 'x-host-key': created.body.hostKey }, body: { code: created.body.code } });
+  const other = await c.call('POST', '/session', { headers: { 'x-host-key': created.body.hostKey }, body: { code: created.body.teamCode } });
   const k = await knocked(c);
   assert.strictEqual((await c.call('GET', `/${other.body.presenterCode}/knock`, { query: { t: k.token } })).status, 403);
   assert.strictEqual((await c.call('POST', `/${other.body.presenterCode}/admit`, { headers: c.host, body: { id: k.id, allow: true } })).status, 403);
@@ -476,11 +477,19 @@ test('stream: a keep-alive comment goes down every open stream on the heartbeat,
   const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't' }, store, now: 1000, randomBytes: rnd });
   const host = { 'x-host-key': created.body.hostKey };
   const call = (method, path, o = {}) => stage.handle({ method, path: '/api/stage' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, store, now: 2000, ip: '1.1.1.1', limits: null });
-  const reg = await call('POST', '/session', { headers: host, body: { code: created.body.code } });
+  const reg = await call('POST', '/session', { headers: host, body: { code: created.body.teamCode } });
   const res = fakeRes();
   stage.subscribe(res, (await call('GET', `/${reg.body.presenterCode}/stream`, { headers: host, query: { role: 'host' } })).stream);
   const beat = ticks.find((t) => t.ms === 20000);
   assert.ok(beat, 'a 20 s heartbeat is set for the stream');
   beat.fn();
   assert.match(res.text(), /: keep-alive\n\n/);
+});
+
+test('S9.14 the audience code makes no stage room and a presenter cannot knock with it', async () => {
+  const c = await setup();
+  assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: { code: c.audienceCode } })).status, 404);
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.audienceCode, name: 'P' } })).status, 404);
+  assert.notStrictEqual(c.presenterCode, c.audienceCode);
+  assert.strictEqual(c.presenterCode, c.code);
 });

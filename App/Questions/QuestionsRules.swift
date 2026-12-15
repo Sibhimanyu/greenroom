@@ -129,10 +129,11 @@ enum QuestionsRules {
         var everyoneSees = false
     }
 
-    static func decodeSession(_ data: Data) -> (code: String, hostKey: String)? {
+    static func decodeSession(_ data: Data) -> (code: String, hostKey: String, teamCode: String)? {
         guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let code = o["code"] as? String, let key = o["hostKey"] as? String, !code.isEmpty, !key.isEmpty else { return nil }
-        return (code, key)
+        // An older service has no team code: presenters and co-hosts then use the one code, as they did.
+        return (code, key, (o["teamCode"] as? String).flatMap { isValidCode($0) ? $0 : nil } ?? code)
     }
 
     static func decodeListing(_ data: Data) -> Listing? {
@@ -220,6 +221,17 @@ enum QuestionsRules {
             var m = q; m.author = a; return m
         }
     }
+
+    // MARK: The team code (S9.14)
+
+    /// What the console's Team QR carries: the home page asks "Present or Co-host?" for a team code (the person still knocks).
+    static func teamLink(code: String) -> String { pageOrigin + "/?team=" + code }
+    static let audienceLabel = "Audience"
+    static let teamLabel = "Team"
+    static let showTeamQR = "Show QR"
+    static let teamQRTitle = "Join the team"
+    static let teamQRStatus = "Scan to present or co-host. You will be asked to let them in."
+    static let teamHelp = "For presenters and co-hosts only. It is never on the room screen or in the recording."
 
     // MARK: Private questions and replies (S9.11)
 

@@ -122,8 +122,8 @@ final class CoHostService: ObservableObject {
         let should = CoHostRules.runs(sessionUp: feed.coordinator.stageSessionUp, questionsStarted: questions.sessionStarted, hasRoom: creds != nil)
         if should, let creds {
             // A new code (New code, a room made again) is a new room: everyone who was in is out (the service says `bye rotated`).
-            if running, creds.code != runCode || creds.hostKey != runKey { stop() }
-            if !running { start(code: creds.code, key: creds.hostKey) }
+            if running, creds.teamCode != runCode || creds.hostKey != runKey { stop() }
+            if !running { start(code: creds.teamCode, key: creds.hostKey) }
             schedulePublish()
         } else if running {
             stop()

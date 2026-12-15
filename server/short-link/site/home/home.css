@@ -26,3 +26,11 @@ h1 { text-wrap: balance; font-size: clamp(28px, 7vw, 36px); line-height: 1.1; le
 .pt { font-size: 18px; font-weight: 800; letter-spacing: -.01em; }
 .pl { color: var(--body); font-size: 15px; line-height: 1.45; }
 @media (prefers-reduced-motion: no-preference) { .pick { transition: border-color .15s; } }
+
+.hform { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin: 0 0 8px; }
+.hcode { font: inherit; font-size: 22px; font-weight: 700; letter-spacing: .08em; text-align: center; font-variant-numeric: tabular-nums; padding: 12px; color: var(--ink); background: var(--soft); border: 1.5px solid var(--line-strong); border-radius: 12px; min-width: 0; }
+.hgo { font: inherit; font-weight: 700; padding: 0 18px; color: var(--ink); background: var(--green); border: 0; border-radius: 12px; cursor: pointer; }
+.hmsg { min-height: 1.5em; margin: 0 0 16px; color: var(--body); font-size: 15px; }
+.hmsg.err { color: #B42318; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+[hidden] { display: none !important; }

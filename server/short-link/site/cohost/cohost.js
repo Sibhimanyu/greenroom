@@ -70,6 +70,7 @@
     const s = saved();
     try { $("cname").value = localStorage.getItem("gr.cohost.name") || ""; } catch (_) {}
     const cc = $("ccode");
+    { const fromLink = (location.hash || "").replace(/^#/, ""); if (R.isCode(fromLink)) cc.value = R.groupCode(fromLink); }   // /cohost/#CODE: from the home page or the team QR
     cc.addEventListener("input", () => { const g = R.groupCode(cc.value); if (cc.value !== g) cc.value = g; });
     if (s && s.token && R.isCode(s.code)) { code = s.code; token = s.token; myId = s.id; screen("connectScreen"); watchKnock(true); }
     else { forget(); showJoin(); }

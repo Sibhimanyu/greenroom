@@ -106,6 +106,7 @@ final class StageConsoleFeed: ObservableObject {
         m.recordHelp = MeetingBarModel.help(StageSessionRules.recordTitle, .toggleRecording, bindings)
         m.phase = phase
         m.code = questions.code
+        m.teamCode = questions.teamCode
         m.knock = presenterLink.knocks.first
 
         m.layoutCards = RecordLayoutRules.cards(coordinator.recordArrangement, coordinator.recordCombo).map {

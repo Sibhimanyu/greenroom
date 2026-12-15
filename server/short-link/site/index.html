@@ -36,6 +36,7 @@ body { margin: 0; }
   fetch("/home/shell.html" + t, { cache: "no-store" })
     .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
     .then(function (html) { app.innerHTML = html; return css("/home/home.css"); })
+    .then(function () { return js("/home/home.js"); })
     .catch(fail);
 })();
 </script>

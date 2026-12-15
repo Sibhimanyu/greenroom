@@ -61,7 +61,7 @@ final class PresenterRTC: ObservableObject {
     func start() {
         guard !running else { return }
         running = true
-        questionsWatch = QuestionsService.shared.$code
+        questionsWatch = QuestionsService.shared.$teamCode
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.questionsChanged() }
@@ -72,7 +72,7 @@ final class PresenterRTC: ObservableObject {
     /// on the same code, so the next session finds a presenter code ready.
     func restart() {
         guard running, let c = QuestionsService.shared.credentials else { return }
-        beginRun(audience: c.code, key: c.hostKey)
+        beginRun(audience: c.teamCode, key: c.hostKey)
     }
 
     /// Stage mode left: the connection closes and the files the presenter brought are deleted. (The service forgets
@@ -133,7 +133,7 @@ final class PresenterRTC: ObservableObject {
     private func questionsChanged() {
         guard running else { return }
         if let c = QuestionsService.shared.credentials {
-            if c.code != audienceCode || loop == nil { beginRun(audience: c.code, key: c.hostKey) }
+            if c.teamCode != audienceCode || loop == nil { beginRun(audience: c.teamCode, key: c.hostKey) }
         } else {
             endRun()
         }
@@ -408,7 +408,7 @@ final class PresenterRTC: ObservableObject {
     private func codeForgotten(generation mine: Int) {
         guard running, mine == generation, let c = QuestionsService.shared.credentials else { return }
         log("the service forgot the presenter code; asking for a new one")
-        beginRun(audience: c.code, key: c.hostKey)
+        beginRun(audience: c.teamCode, key: c.hostKey)
     }
 
     private func log(_ text: String) { WifiCamLog.line("Presenter (WebRTC): \(text)") }

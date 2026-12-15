@@ -9,7 +9,7 @@ const { hashKey } = require('../appsail/core');
 
 function fakeStore() {
   const s = { sessions: {} };
-  return Object.assign(s, { async getSession(c) { return s.sessions[c] || null; }, async createSession(x) { s.sessions[x.code] = x; } });
+  return Object.assign(s, { async getSession(c) { return s.sessions[c] || null; }, async getSessionByTeamCode(c) { return Object.values(s.sessions).find((x) => x.team_code === c) || null; }, async endSession(c, now) { s.sessions[c].expires_at = now; }, async createSession(x) { s.sessions[x.code] = x; } });
 }
 function fakeRes() {
   const r = new EventEmitter();
@@ -28,7 +28,8 @@ async function setup() {
   const store = fakeStore();
   const cohost = makeCohost({ randomBytes: rnd, setInterval: noTimers });
   const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't' }, store, now: 1000, randomBytes: rnd });
-  const { code, hostKey } = created.body;
+  const { code: audienceCode, teamCode: code, hostKey } = created.body;   // the stage and co-host rooms are the TEAM code's
+  void audienceCode;
   let clock = 2000;
   const call = (method, path, o = {}) => cohost.handle({
     method, path: '/api/cohost' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, raw: o.raw || null,
@@ -36,7 +37,7 @@ async function setup() {
   });
   const host = { 'x-host-key': hostKey };
   const inv = await call('POST', `/${code}/open`, { headers: host, body: {} });
-  return { store, cohost, call, code, hostKey, host, inv };
+  return { store, cohost, call, code, audienceCode, hostKey, host, inv };
 }
 // A co-host who knocked and was allowed.
 async function joined(ctx, name = 'Ravi', o = {}) {
@@ -435,4 +436,11 @@ test('stream caps: 2 per co-host (newest wins), 8 per IP', async () => {
   const s1 = await open('2.2.2.2'); const s2 = await open('2.2.2.2'); await open('2.2.2.2');
   assert.ok(s1.r.ended);
   assert.ok(!s2.r.ended);
+});
+
+test('S9.14 the audience code opens no co-host room and cannot be joined with', async () => {
+  const c = await setup();
+  assert.strictEqual((await c.call('POST', `/${c.audienceCode}/open`, { headers: c.host, body: {} })).status, 404);
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: c.audienceCode, name: 'Ravi' } })).status, 404);
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: c.code, name: 'Ravi' } })).status, 200);
 });

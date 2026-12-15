@@ -96,7 +96,9 @@ struct StageConsoleModel {
     /// The session has started: the audience can ask (S14.7); before that the Questions card waits.
     var sessionStarted = true
     var phase: PresentationRules.Phase = .waiting
+    /// The AUDIENCE code (questions only) and the TEAM code (presenters and co-hosts only; S9.14).
     var code: String?
+    var teamCode: String?
     /// The presenter waiting longest at the door (S12.4); the rest wait behind it.
     var knock: Knock?
 
@@ -344,6 +346,7 @@ struct StageConsoleBar: View {
 struct StageConsoleSidebar: View {
     let model: StageConsoleModel
     @State private var confirmingRemove = false
+    @State private var showTeamQR = false
 
     var body: some View {
         ScrollView {
@@ -371,20 +374,36 @@ struct StageConsoleSidebar: View {
     @ViewBuilder private var codeBanner: some View {
         if let code = model.code {
             ConsoleCard(radius: 10, padding: 10) {
-                VStack(spacing: 2) {
-                    Text("Code").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                    Text(StageSignalRules.displayCode(code))
-                        .font(.system(size: 30, weight: .bold, design: .monospaced)).monospacedDigit().tracking(2)
-                        .minimumScaleFactor(0.7).lineLimit(1)
+                VStack(spacing: 8) {
+                    codeRow(QuestionsRules.audienceLabel, code, help: "The code the audience types at \(QuestionsRules.shortAddress) to ask questions.")
+                    if let team = model.teamCode {
+                        codeRow(QuestionsRules.teamLabel, team, help: QuestionsRules.teamHelp) {
+                            Button(QuestionsRules.showTeamQR) { showTeamQR = true }.controlSize(.small)
+                        }
+                    }
                     Text(QuestionsRules.shortAddress).font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.link)
                 }
                 .frame(maxWidth: .infinity)
-                .textSelection(.enabled)
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Code \(StageSignalRules.displayCode(code)) at \(QuestionsRules.shortAddress)")
             }
-            .help("The code presenters, co-hosts and the audience type at \(QuestionsRules.shortAddress)")
+            .sheet(isPresented: $showTeamQR) {
+                if let team = model.teamCode { TeamCodeSheet(code: team) { showTeamQR = false } }
+            }
         }
+    }
+
+    /// "Audience 202 222": the label, the code large in tabular figures (so it reads aloud), and an optional button.
+    private func codeRow<Extra: View>(_ label: String, _ code: String, help: String, @ViewBuilder extra: () -> Extra = { EmptyView() }) -> some View {
+        VStack(spacing: 2) {
+            Text(label).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            Text(StageSignalRules.displayCode(code))
+                .font(.system(size: 28, weight: .bold, design: .monospaced)).monospacedDigit().tracking(2)
+                .minimumScaleFactor(0.7).lineLimit(1).textSelection(.enabled)
+            extra()
+        }
+        .frame(maxWidth: .infinity)
+        .help(help)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(label) code \(StageSignalRules.displayCode(code))")
     }
 
     // MARK: Presenter

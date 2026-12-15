@@ -9,6 +9,8 @@ function fakeStore() {
   const s = { sessions: {}, qs: {}, votes: [], n: 100000 };
   return Object.assign(s, {
     async getSession(c) { return s.sessions[c] || null; },
+    async getSessionByTeamCode(c) { return Object.values(s.sessions).find((x) => x.team_code === c) || null; },
+    async endSession(c, now) { s.sessions[c].expires_at = now; },
     async createSession(x) { s.sessions[x.code] = x; },
     async closeSession(c) { s.sessions[c].is_open = false; },
     async openSession(c, openedMs, expiresAt) { Object.assign(s.sessions[c], { is_open: true, opened_ms: openedMs, expires_at: expiresAt }); },
@@ -284,17 +286,42 @@ test('S12.8 rows without opened_ms behave as opened at 0', async () => {
   assert.equal((await call('POST', `/api/questions/question/${q.body.id}/vote`, { now: 1700, body: { deviceId: 'device-bbbb2222' } })).status, 200);
 });
 
-test('a new session code is six digits and never one already in use', async () => {
+test('a new session makes two different six-digit codes, neither one already in use', async () => {
   const { handle: h } = require('../appsail/core');
-  const store = (() => { const sessions = {}; return { sessions, async getSession(c) { return sessions[c] || null; }, async createSession(x) { sessions[x.code] = x; } }; })();
+  const store = (() => { const sessions = {}; return { sessions, async getSession(c) { return sessions[c] || null; }, async getSessionByTeamCode(c) { return Object.values(sessions).find((x) => x.team_code === c) || null; }, async createSession(x) { sessions[x.code] = x; } }; })();
+  const digits = (d) => [d, d, d, d, d, d, 0, 0, 0, 0, 0, 0];
+  // audience 1, team: same as audience (refused), then 7; second session: audience a taken one, then 9, team 9 again (refused), then 8
+  const seq = [[1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0], [1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0], digits(7), [1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0], digits(9), digits(9), digits(8)];
   let calls = 0;
-  const rb = (n) => { calls++; return Buffer.from(calls <= 1 ? [1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0] : calls <= 2 ? [1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0] : [7, 7, 7, 7, 7, 7, 0, 0, 0, 0, 0, 0]).subarray(0, n); };
+  const rb = (n) => (n === 32 ? Buffer.alloc(32, 5) : Buffer.from(seq[calls++]).subarray(0, n));   // 32 bytes is the host key
   const first = await h({ method: 'POST', path: '/api/questions/session', body: {}, store, now: 1000, randomBytes: rb });
   assert.equal(first.body.code, '123456');
-  calls = 0;
+  assert.equal(first.body.teamCode, '777777');
   const second = await h({ method: 'POST', path: '/api/questions/session', body: {}, store, now: 1000, randomBytes: rb });
-  assert.match(second.body.code, /^[0-9]{6}$/);
-  assert.notEqual(second.body.code, '123456');
+  assert.equal(second.body.code, '999999');
+  assert.equal(second.body.teamCode, '888888');
+});
+
+test('S9.14 each code opens only its own role: the audience code finds no stage or co-host room, the team code no questions', async () => {
+  const { call, code, teamCode, hostKey } = await setup();
+  assert.notEqual(code, teamCode);
+  assert.equal((await call('GET', `/api/questions/session/${code}`)).status, 200);
+  assert.equal((await call('GET', `/api/questions/session/${teamCode}`)).status, 404, 'a team code never asks or reads questions');
+  assert.equal((await call('POST', `/api/questions/session/${teamCode}/question`, { body: { text: 'x', deviceId: 'device-aaaa1111' } })).status, 404);
+  assert.deepEqual((await call('GET', `/api/questions/code/${code}`)).body, { kind: 'audience' });
+  assert.deepEqual((await call('GET', `/api/questions/code/${teamCode}`)).body, { kind: 'team' });
+  assert.equal((await call('GET', `/api/questions/code/111111`)).status, 404);
+  assert.equal((await call('GET', `/api/questions/session/${code}/questions`, { headers: { 'x-host-key': hostKey } })).body.teamCode, teamCode);
+});
+
+test('S9.14 ending the session kills both codes at once', async () => {
+  const { call, code, teamCode, hostKey, store } = await setup();
+  const H = { 'x-host-key': hostKey };
+  const closed = await call('POST', `/api/questions/session/${code}/close`, { headers: H, body: { end: true }, now: 2000 });
+  assert.equal(closed.body.teamCode, teamCode);
+  assert.equal((await call('GET', `/api/questions/session/${code}`, { now: 2001 })).status, 404);
+  assert.equal((await call('GET', `/api/questions/code/${teamCode}`, { now: 2001 })).status, 404);
+  assert.ok(store.sessions[code].expires_at <= 2000);
 });
 
 test('an old letters code is just not found (a Mac that stored one makes a new room)', async () => {

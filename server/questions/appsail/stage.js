@@ -132,7 +132,8 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
     if (a === 'session' && parts.length === 1 && method === 'POST') {
       if (limits && !limits.allow('stage', ip, now)) return err(429, 'Slow down a little, then try again.');
       const code = R.normalizeCode(body && body.code);
-      const session = code && await store.getSession(code);
+      // Presenters use the TEAM code only: the audience code finds no room here.
+      const session = code && await store.getSessionByTeamCode(code);
       if (!session || R.isExpired(session, now)) return err(404, 'not found');
       const key = headers['x-host-key'];
       if (typeof key !== 'string' || !key || !sameHash(hashKey(key), session.host_key_hash)) return err(403, 'forbidden');

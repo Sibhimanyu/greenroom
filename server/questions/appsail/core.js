@@ -6,7 +6,8 @@
 //     -> { status, body }
 //
 // Routes (all under /api/questions; the prefix is optional here):
-//   POST /session                          {title?}              -> {code, hostKey}
+//   POST /session                          {title?}              -> {code, hostKey, teamCode}
+//   GET  /code/:code                                             -> {kind: 'audience'|'team'}  (what a typed code is for)
 //   GET  /session/:code                                          -> {title, open}
 //   POST /session/:code/question           {text, name?, deviceId}
 //   GET  /session/:code/public                                   -> {questions}
@@ -19,7 +20,7 @@
 //   POST /question/:id/reply               {text}                (private reply to the asker; empty takes it back)
 //   POST /session/:code/settings           {everyoneSees: bool}
 //   POST /session/:code/open                                     -> {open, openedAt}  (a new empty visit; S12.7)
-//   POST /session/:code/close
+//   POST /session/:code/close              {end?: true, reason?} (end: both codes die)
 //   GET  /session/:code/stream  (SSE; host=true when X-Host-Key is right)
 
 const crypto = require('node:crypto');
@@ -70,18 +71,31 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
 
   // POST /session
   if (a === 'session' && parts.length === 1 && method === 'POST') {
-    let code = null;
-    for (let i = 0; i < 8 && !code; i++) {
-      const tryCode = R.makeCode(randomBytes);
-      if (!(await store.getSession(tryCode))) code = tryCode;
-    }
-    if (!code) return err(503, 'try again');
+    // Two different codes (S9.14): the audience's, for questions only, and the team's, for presenters and co-hosts only. Neither
+    // is ever the other's, and neither is any live session's code of either kind, so a code opens exactly one thing.
+    const taken = async (x) => !!(await store.getSession(x)) || !!(await store.getSessionByTeamCode(x));
+    let code = null, teamCode = null;
+    for (let i = 0; i < 8 && !code; i++) { const t = R.makeCode(randomBytes); if (!(await taken(t))) code = t; }
+    for (let i = 0; i < 8 && !teamCode; i++) { const t = R.makeCode(randomBytes); if (t !== code && !(await taken(t))) teamCode = t; }
+    if (!code || !teamCode) return err(503, 'try again');
     const hostKey = randomBytes(32).toString('hex');
     await store.createSession({
-      code, host_key_hash: hashKey(hostKey), title: R.cleanTitle(body && body.title),
+      code, team_code: teamCode, host_key_hash: hashKey(hostKey), title: R.cleanTitle(body && body.title),
       is_open: true, expires_at: now + R.SESSION_TTL_MS, opened_ms: now,
     });
-    return out(201, { code, hostKey });
+    return out(201, { code, hostKey, teamCode });
+  }
+
+  // What a typed code is for (the home page routes by it): the audience's opens Ask, the team's opens Present or Co-host.
+  if (a === 'code' && b && parts.length === 2 && method === 'GET') {
+    if (limits && limits.blocked(ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
+    const typed = R.normalizeCode(b);
+    const asked = typed && await liveSession(store, typed, now);
+    if (asked) return out(200, { kind: 'audience' });
+    const team = typed && await store.getSessionByTeamCode(typed);
+    if (team && !R.isExpired(team, now)) return out(200, { kind: 'team' });
+    if (limits) limits.miss(ip, now);
+    return err(404, 'not found');
   }
 
   if (a === 'session' && b) {
@@ -124,7 +138,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       if (!hostOk(session, headers)) return err(403, 'forbidden');
       const since = R.parseSince(query.since);
       const qs = (await listWithFeatured(store, session, since)).filter((q) => R.inVisit(q, session));
-      return out(200, { open: !!session.is_open, everyoneSees: !!session.everyone_sees, questions: qs.sort((x, y) => x.created - y.created).map(hostShape) });
+      return out(200, { open: !!session.is_open, everyoneSees: !!session.everyone_sees, teamCode: session.team_code || null, questions: qs.sort((x, y) => x.created - y.created).map(hostShape) });
     }
     if (c === 'settings' && method === 'POST') {
       if (!hostOk(session, headers)) return err(403, 'forbidden');
@@ -142,8 +156,10 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     if (c === 'close' && method === 'POST') {
       if (!hostOk(session, headers)) return err(403, 'forbidden');
       await store.closeSession(session.code);
+      // {end: true}: the Stage session is over, so both codes stop working at once (the next session makes fresh ones).
+      if (body && body.end === true) await store.endSession(session.code, now);
       notify(session.code);
-      return out(200, { open: false });
+      return out(200, { open: false, teamCode: session.team_code || null });
     }
     return err(404, 'not found');
   }

@@ -80,6 +80,9 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(l?.questions.last?.status, .new)
         XCTAssertNil(QuestionsRules.decodeListing(Data("{}".utf8)))
         XCTAssertEqual(QuestionsRules.decodeSession(Data(#"{"code":"AB","hostKey":"k"}"#.utf8))?.hostKey, "k")
+        XCTAssertEqual(QuestionsRules.decodeSession(Data(#"{"code":"483920","hostKey":"k","teamCode":"481903"}"#.utf8))?.teamCode, "481903")
+        XCTAssertEqual(QuestionsRules.decodeSession(Data(#"{"code":"483920","hostKey":"k"}"#.utf8))?.teamCode, "483920", "an older service: one code")
+        XCTAssertEqual(QuestionsRules.teamLink(code: "481903"), "https://greenroom.onslate.in/?team=481903")
         XCTAssertNil(QuestionsRules.decodeSession(Data(#"{"code":"AB"}"#.utf8)))
     }
 

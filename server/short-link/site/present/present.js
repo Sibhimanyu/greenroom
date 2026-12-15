@@ -196,7 +196,7 @@
   });
   // Setting #pcode from outside (a script, autofill) fills the boxes.
   el.pcode.addEventListener("input", () => { const c = Rules.cleanCode(el.pcode.value); setCodeValue(c); codeMsg(""); });
-  { const saved = store.get("gr.pcode") || ""; setCodeValue(Rules.isCode(saved) ? saved : ""); }
+  { const saved = store.get("gr.pcode") || ""; const fromLink = (location.hash || "").replace(/^#/, ""); setCodeValue(Rules.isCode(fromLink) ? fromLink : Rules.isCode(saved) ? saved : ""); }   // /present/#CODE comes from the home page or the team QR
   function codeMsg(text, bad) { el.codeMsg.textContent = text; el.codeMsg.className = "msg" + (bad ? " err" : ""); el.boxes.classList.toggle("bad", !!bad); }
   el.pname.value = store.get("gr.pname") || "";
   el.codeForm.addEventListener("submit", (e) => {

@@ -33,7 +33,12 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     private let lock = NSLock()
     private var image: CIImage?
-    private var seq: UInt64 = 0
+    private var seq: UInt64 = 0 {
+        // The Projector draws on arrival (S18): every change of the screen slot's picture tells it, under the lock, so
+        // the observer only flags and hops to its own queue.
+        didSet { arrivalObserver?() }
+    }
+    private var arrivalObserver: (() -> Void)?
     /// S9: what the room sees over the slides. Who draws them is `CardOwnerRules` (S9.9): the Mac over the pictures it
     /// draws itself, and over the presenter's video too while the Projector is open; the page otherwise.
     private var cards = StageCards()
@@ -181,7 +186,9 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         }
     }
 
-    /// S9.9: the Projector opened or closed.
+    /// S9.9: the Projector opened or closed. Also read by `PresenterPeer` (S18: it asks the page for 60 fps while open).
+    var isProjectorOpen: Bool { lock.lock(); defer { lock.unlock() }; return projectorOpen }
+
     func setProjectorOpen(_ open: Bool) {
         lock.lock()
         guard projectorOpen != open else { lock.unlock(); return }
@@ -189,7 +196,12 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         seq &+= 1
         lock.unlock()
         recompute()
+        NotificationCenter.default.post(name: .presentationProjectorChanged, object: nil)
     }
+
+    /// S18: told whenever the picture in the screen slot may have changed (any thread, under the lock: return at once).
+    /// One observer (the Projector's renderer); nil stops it.
+    func setArrivalObserver(_ observer: (() -> Void)?) { lock.lock(); arrivalObserver = observer; lock.unlock() }
 
     /// The presenter page said how it shares (`{"type":"share","kind":...}`).
     func presenterShares(_ kind: CardOwnerRules.ShareKind) {
@@ -350,4 +362,9 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
             }
         }
     }
+}
+
+extension Notification.Name {
+    /// The Projector opened or closed (`PresentationFeed.setProjectorOpen`): the presenter's frame rate ask follows (S18).
+    static let presentationProjectorChanged = Notification.Name("greenroom.presentation.projectorChanged")
 }

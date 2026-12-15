@@ -134,6 +134,11 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         }
     }
 
+    private var lastVerdict: ConnectionCheckRules.Verdict?   // queue
+    private var lastCapsFPS = ProjectorPacing.normalFPS          // queue
+    private var capsSent = false                                  // queue
+    private var projectorObserver: NSObjectProtocol?              // queue
+
     func close() {
         queue.sync { [self] in
             guard !closed else { return }
@@ -146,6 +151,8 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
                 PresenterVideoMonitor.shared.set(nil); PresenterVideoMonitor.shared.setSharp(false); PresenterVideoMonitor.shared.setConnection(nil)
             }
             PresentationFeed.shared.setStillHook(owner: self, nil)
+            if let projectorObserver { NotificationCenter.default.removeObserver(projectorObserver) }
+            projectorObserver = nil
             for (_, ch) in channels { ch.delegate = nil; ch.close() }
             channels = [:]; handlers = [:]; control = nil; slides = nil; videoOut = nil; stillOut = nil
             decoder?.reset(); decoder = nil
@@ -188,7 +195,8 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             // Cards that were up before the presenter joined go to the page now, and stay in sync after.
             let box = control
             PresenterChannel.shared.attachRTC { text in box?.send(text: text) }
-            control?.send(text: StageControlWords.caps)   // the page may use the steady data path (S15)
+            sendCaps()   // the page may use the steady data path (S15), and 60 fps while the Projector is open (S18)
+            watchProjector()
             onEvent(.deckCountWanted)
         case "slides": slides = Outbox(channel: channel, queue: queue)
         case "video": videoOut = Outbox(channel: channel, queue: queue)
@@ -422,8 +430,27 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         }
     }
 
+    /// S18: the Mac's frame rate ask, said in `caps`: 60 while the Projector is open on a great (or unjudged) connection.
+    /// Said again whenever either changes; the page switches live. Queue only.
+    private func sendCaps() {
+        let fps = ProjectorPacing.targetFPS(projectorOpen: PresentationFeed.shared.isProjectorOpen, verdict: lastVerdict)
+        guard fps != lastCapsFPS || !capsSent else { return }
+        capsSent = true; lastCapsFPS = fps
+        log("asked the page for \(fps) fps.")
+        control?.send(text: StageControlWords.capsAsking(fps: fps))
+    }
+
+    private func watchProjector() {
+        guard projectorObserver == nil else { return }
+        projectorObserver = NotificationCenter.default.addObserver(forName: .presentationProjectorChanged, object: nil, queue: nil) { [weak self] _ in
+            self?.queue.async { guard let self, !self.closed else { return }; self.sendCaps() }
+        }
+    }
+
     private func connectionChecked(_ result: ConnectionCheckRules.Result) {
         log(ConnectionCheckRules.logLine(result))
+        lastVerdict = result.verdict
+        sendCaps()
         let line = ConnectionCheckRules.line(result)
         Task { @MainActor in PresenterVideoMonitor.shared.setConnection(line) }
     }

@@ -339,7 +339,9 @@ enum StageControlWords {
     static func png(n: Int, size: Int) -> String { json(["type": "png", "n": n, "size": size]) }
     /// Said once when `control` opens: this Mac can decode the steady video on the "video" channel (S15), takes sharp stills on
     /// the "still" channel (S16) and answers the connection check (S17: `ping` on `control`, filler on "probe").
-    static let caps = #"{"type":"caps","check":true,"still":true,"videoData":true}"#
+    /// S18: `fps` is the frame rate the Mac wants (60 while its Projector is open and the connection is great, else 30).
+    static func capsAsking(fps: Int) -> String { #"{"type":"caps","check":true,"fps":\#(fps == 60 ? 60 : 30),"still":true,"videoData":true}"# }
+    static let caps = capsAsking(fps: ProjectorPacing.normalFPS)
 }
 
 enum StageChunking {

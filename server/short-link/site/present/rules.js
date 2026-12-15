@@ -166,7 +166,7 @@
   // Largest 1080p30 picture (S11 contract): the scale that brings a captured size inside 1920x1080, never up.
   // What to ask getDisplayMedia for (owner, 2026-12-15: sharp text): the full 1920x1080 as the ideal, never more than it.
   Rules.captureVideo = function (extra) {
-    return Object.assign({ frameRate: { ideal: 30, max: 30 }, width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 } }, extra || {});
+    return Object.assign({ frameRate: { ideal: 60, max: 60 }, width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 } }, extra || {});
   };
   // Text on a screen: keep the pixels, drop frames before resolution.
   Rules.CONTENT_HINT = "text";
@@ -197,8 +197,8 @@
     MESSAGE_MAX: 16 * 1024,        // one data channel message, header included
     HEADER: 20,                    // seq u32, flags u8, reserved u8, index u16, timestamp u64 (microseconds), total u32; big-endian
     KEY: 1,                        // flags bit 0
-    MAX_W: 1920, MAX_H: 1080, MAX_FPS: 30,
-    BASE_BITRATE: 5e6,             // 5 Mbps at 1920x1080: plenty for screen content at 30 fps; the link is the limit, not the codec
+    MAX_W: 1920, MAX_H: 1080, MAX_FPS: 60,
+    BASE_BITRATE: 5e6,             // 5 Mbps at 1920x1080 at 30 fps (8 Mbps at 60: the 60 step's multiplier); the link is the limit, not the codec
     MIN_BITRATE: 1.5e6,            // smallest "full" bitrate for a small picture
     FLOOR_BITRATE: 1e6,            // no step goes below this
     KEY_EVERY_MS: 2000,
@@ -208,10 +208,11 @@
     MAX_FRAME: 8 * 1024 * 1024,
   };
 
-  // The ladder, best first: frame rate falls first, then bitrate (never below the floor); resolution changes only once the
-  // bitrate is already at the floor.
+  // The ladder, best first: frame rate falls first (60, 30, 20, 15), then bitrate (never below the floor); resolution changes
+  // only once the bitrate is already at the floor. Step 0 is 60 fps with 1.6x the bitrate (8 Mbps at 1080p), only used while the
+  // Mac asks for 60 (the Projector is open, the connection is great: `Rules.targetFps`); otherwise the ladder starts at step 1.
   const LADDER = [
-    { fps: 30, bitrate: 1, scale: 1 }, { fps: 20, bitrate: 1, scale: 1 }, { fps: 15, bitrate: 1, scale: 1 },
+    { fps: 60, bitrate: 1.6, scale: 1 }, { fps: 30, bitrate: 1, scale: 1 }, { fps: 20, bitrate: 1, scale: 1 }, { fps: 15, bitrate: 1, scale: 1 },
     { fps: 15, bitrate: 0.7, scale: 1 }, { fps: 15, bitrate: 0.5, scale: 1 }, { fps: 15, bitrate: 0.35, scale: 1 },
     { fps: 15, bitrate: 0.35, scale: 0.75 }, { fps: 12, bitrate: 0.35, scale: 0.5 },
   ];
@@ -223,6 +224,22 @@
     const full = Math.min(VIDEO.BASE_BITRATE, Math.max(VIDEO.MIN_BITRATE, VIDEO.BASE_BITRATE * (w * h) / (VIDEO.MAX_W * VIDEO.MAX_H)));
     return Math.round(Math.max(VIDEO.FLOOR_BITRATE, full * l.bitrate));
   };
+  // The frame rate the page aims for (docs/specs/stage-webrtc.md S18). `macFps` is what the Mac's `caps` says (60 only while its
+  // Projector is open); the connection check's verdict may cap it: only a great (or not yet judged) connection keeps 60. Mirrors
+  // `ProjectorPacing.targetFPS` on the Mac.
+  Rules.targetFps = function (macFps, verdict) { return macFps >= 60 && (!verdict || verdict === "great") ? 60 : 30; };
+  // The best ladder step for a target: 60 starts at step 0, 30 at step 1.
+  Rules.startStep = function (fps) { return fps >= 60 ? 0 : 1; };
+  // The step after the target changed from `oldFps` to `newFps`: a ceiling moves the step only when the target no longer
+  // allows it (down) or when the sender was at the old best (up); a sender that had stepped further down stays where it is.
+  Rules.stepAfterTarget = function (step, oldFps, newFps) {
+    const lo = Rules.startStep(newFps);
+    if (step < lo) return lo;
+    if (newFps > oldFps && step === Rules.startStep(oldFps)) return lo;
+    return step;
+  };
+  // What the track fallback may send (RTCRtpSender encoding): 6 Mbps at 30 fps, 9 at 60.
+  Rules.trackTune = function (fps) { return fps >= 60 ? { maxBitrate: 9000000, maxFramerate: 60 } : { maxBitrate: 6000000, maxFramerate: 30 }; };
   Rules.videoStep = function (step) { return LADDER[Math.max(0, Math.min(LADDER.length - 1, step | 0))]; };
   // A size inside 1920x1080 at `scale`, even numbers (H.264), never larger than the source.
   Rules.fitSize = function (w, h, scale) {
@@ -238,7 +255,7 @@
     if (env.videoElement) return "video";
     return null;
   };
-  Rules.avcCodecs = function (w, h) { return w * h > 1280 * 720 ? ["avc1.640028", "avc1.42E028"] : ["avc1.64001F", "avc1.42E01F"]; };   // High, then Baseline
+  Rules.avcCodecs = function (w, h) { return w * h > 1280 * 720 ? ["avc1.64002A", "avc1.640028", "avc1.42E028"] : ["avc1.64001F", "avc1.42E01F"]; };   // High 4.2 (1080p60), High 4.0, then Baseline
   // Is this frame due for the encoder at `fps`? (a little early is fine: the source clock is not exact)
   Rules.frameDue = function (lastMs, nowMs, fps) { return !(lastMs > 0) || nowMs - lastMs >= 1000 / Math.max(1, fps) - 4; };
   // A delta frame is skipped (before encoding) while the channel is backed up; a key frame never is.
@@ -246,7 +263,7 @@
   Rules.keyDue = function (forced, lastKeyMs, nowMs) { return !!forced || !(lastKeyMs > 0) || nowMs - lastKeyMs >= VIDEO.KEY_EVERY_MS; };
   // Called every 0.5 s with the channel's backlog. `st` = { backedSince, calmSince } (0 = not started), returns the new state and
   // the move: "down" after BACKED_MS of backlog, "up" after CALM_MS without any.
-  Rules.stepDecision = function (st, buffered, now, step) {
+  Rules.stepDecision = function (st, buffered, now, step, minStep) {
     const backed = buffered > VIDEO.BUFFER_LIMIT / 2;
     let { backedSince, calmSince } = st;
     let move = "hold";
@@ -255,7 +272,7 @@
       if (now - backedSince >= VIDEO.BACKED_MS && step < LADDER.length - 1) { move = "down"; backedSince = now; }
     } else {
       backedSince = 0; if (!calmSince) calmSince = now;
-      if (now - calmSince >= VIDEO.CALM_MS && step > 0) { move = "up"; calmSince = now; }
+      if (now - calmSince >= VIDEO.CALM_MS && step > (minStep | 0)) { move = "up"; calmSince = now; }
     }
     return { state: { backedSince, calmSince }, move };
   };

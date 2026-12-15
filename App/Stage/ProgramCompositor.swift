@@ -46,7 +46,7 @@ import CoreVideo
 import Foundation
 
 final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSource, StageLayerSink, StageDropCounting {
-    typealias Upstream = StageFrameSource & StageLayerSource
+    typealias Upstream = StageFrameSource & StageLayerSource & StageScreenFeed
 
     let outputSize = DirectorRules.programSize
     let frameRate: Int
@@ -102,6 +102,8 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private var peopleSeen: [UInt32: TimeInterval] = [:]
     private var share: PeopleFrame?
     private var shareSeen: TimeInterval = 0
+    /// S18: the Projector's arrival call, while it is open (under `lock`).
+    private var projectorArrival: (() -> Void)?
     /// R34: Camera 2's newest frame (BGRA from its own capture session) and when it came; stale like a person's.
     private var camera2: CVPixelBuffer?
     private var camera2Seen: TimeInterval = 0
@@ -285,8 +287,33 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
         if frame.isShare { share = frame; shareSeen = now } else { people[frame.userID] = frame; peopleSeen[frame.userID] = now }
+        let arrival = frame.isShare ? projectorArrival : nil
         lock.unlock()
+        arrival?()   // S18: a screen someone else shares reaches the Projector on arrival too
     }
+
+    // MARK: The Projector's own feed (S18, R54.8)
+
+    /// The Projector opened its window on this program: `arrival` is called (any thread, return at once) whenever a new
+    /// screen picture may have come (the owner's capture frame, a change of the presenter's picture or cards, a shared
+    /// frame), and the owner's own screen is captured at up to 60 fps while it is on. The program and the recording are
+    /// not touched: they read on the Stage's tick at 30.
+    func startProjectorFeed(arrival: @escaping () -> Void) {
+        lock.lock(); projectorArrival = arrival; lock.unlock()
+        upstream?.setScreenArrival(arrival)
+        upstream?.setScreenFastCapture(true)
+        PresentationFeed.shared.setArrivalObserver(arrival)
+    }
+
+    func stopProjectorFeed() {
+        lock.lock(); projectorArrival = nil; lock.unlock()
+        upstream?.setScreenArrival(nil)
+        upstream?.setScreenFastCapture(false)
+        PresentationFeed.shared.setArrivalObserver(nil)
+    }
+
+    /// The screen slot's newest picture straight from the Stage (not the last tick's). Any thread.
+    func projectorScreen() -> CIImage? { upstream?.currentScreen()?.image }
 
     /// R34.4: Camera 2's newest frame (its own capture queue). A frame older than `staleAfter` counts as no picture.
     func offerCamera2(_ buffer: CVPixelBuffer, mask: CVPixelBuffer? = nil) {

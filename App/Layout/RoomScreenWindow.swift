@@ -222,7 +222,8 @@ enum RoomScreen {
                 let (received, applied) = feeder.takeCounts()
                 let visible = window.occlusionState.contains(.visible)
                 let screen = window.screen?.localizedName ?? "none"
-                healthLog.notice("Projector: \(received) frames in, \(applied) shown in 5 s; visible \(visible); on \(screen, privacy: .public)")
+                let fps = renderer?.takeAchievedFPS() ?? 0
+                healthLog.notice("Projector: \(received) frames in, \(applied) shown in 5 s (\(applied / 5) fps shown, \(Int(fps.rounded())) fps drawn); visible \(visible); on \(screen, privacy: .public)")
                 if received > 0, applied == 0 { log("frames arrive but none reached the layer in 5 s.") }
             }
         }

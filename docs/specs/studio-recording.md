@@ -1626,6 +1626,7 @@ shapes, R37.3's Presenter panel, the Home preview camera drag, and layouts-build
 - R54.6. **Trivial states, walked.** No camera (card, or screen alone); camera off (same); Two cameras (both in Me, both gone in the
   Projector); sharing on/off; Scenes off; Projector with one display (cannot be placed, existing rule); a live meeting (nothing about the
   camera shows on your screen); old settings with bubble keys (ignored, removed).
+- R54.8. **The Projector at up to 60 fps; everything else at 30** (owner, 2026-12-15). `ProjectorRenderer` draws on arrival of a new screen picture (capped at 60 a second, 2/s fallback for cards, nothing between for a still picture; `ProjectorPacing`), reading the newest picture straight from the Stage. While it runs the owner's own screen is captured at up to 60. The recording, the console and co-host previews and the editor are unchanged (30, on the Stage's tick). Presenter side: docs/specs/stage-webrtc.md S18.
 - R54.7. **Floating surfaces and Start/Stop** (owner, "the bubble appears for a moment when starting and stopping"). Cause: the bubble's
   visibility was computed from a snapshot of about ten inputs that settle at different moments (`stage != nil`, `phase.isCameraBusy`,
   `myVideoIsOn` true before joining and after leaving, captured frame, content rect) on a debounced refresh and a poll. It is deleted outright,

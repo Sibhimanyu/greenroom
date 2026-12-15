@@ -125,6 +125,19 @@ protocol StageLayerSource: AnyObject {
     func removeLayerSink(_ sink: StageLayerSink)
 }
 
+/// The screen picture read straight from the Stage, off the Stage's 30 fps tick (S18, R54.8): the Projector draws on
+/// arrival of a new picture, and while it is open the owner's own screen is captured at up to 60 fps. The program
+/// and the recording keep reading it on the tick, at 30.
+protocol StageScreenFeed: AnyObject {
+    /// The picture the screen slot has right now (the owner's capture, the whiteboard page, or Stage's presenter
+    /// video) and its sequence number. Any thread.
+    func currentScreen() -> (image: CIImage, seq: UInt64)?
+    /// Called on the capture queue for each new owner-screen frame (return at once; nil stops it).
+    func setScreenArrival(_ arrival: (() -> Void)?)
+    /// Capture the owner's screen at up to 60 fps (true) or the usual 30 (false).
+    func setScreenFastCapture(_ on: Bool)
+}
+
 /// Weak list of layer sinks, like `StageSinkList`.
 final class StageLayerSinkList {
     private struct Weak { weak var sink: StageLayerSink? }

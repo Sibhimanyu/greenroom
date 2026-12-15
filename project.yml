@@ -477,6 +477,7 @@ targets:
       - path: App/CoHost/CoHostRules.swift
       - path: App/Presentation/PresenterVideoRules.swift
       - path: App/Presentation/StillRules.swift
+      - path: App/Stage/ProjectorPacing.swift
       - path: App/Zoom/MeetingEndWords.swift
       - path: App/RecordStartFlow.swift
       - path: App/SessionPhase.swift

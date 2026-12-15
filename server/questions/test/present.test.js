@@ -75,6 +75,7 @@ test('rules: sharp text, full-size capture and the stats message', () => {
   for (const o of [Rules.ownTabOptions(), Rules.screenOptions(), Rules.thisTabOptions('chrome'), Rules.thisTabOptions('safari')]) {
     assert.deepStrictEqual(o.video.width, { ideal: 1920, max: 1920 });
     assert.deepStrictEqual(o.video.height, { ideal: 1080, max: 1080 });
+    assert.deepStrictEqual(o.video.frameRate, { ideal: 60, max: 60 });   // S18: asked at 60 once; the sender follows the Mac's ask
   }
   assert.strictEqual(Rules.CONTENT_HINT, 'text');
   assert.strictEqual(Rules.DEGRADATION, 'maintain-resolution');
@@ -264,26 +265,54 @@ test('video: sizes stay inside 1080p, even, never up', () => {
   assert.strictEqual(Rules.fitSize(0, 10, 1), null);
 });
 
-test('video: bitrate is 5 Mbps at 1080p and falls with the pixels and the ladder', () => {
-  assert.strictEqual(Rules.videoBitrate(1920, 1080, 0), 5e6);
-  assert.strictEqual(Rules.videoBitrate(1920, 1080, 2), 5e6);                 // frame rate falls before bitrate
-  assert.ok(Rules.videoBitrate(1920, 1080, 3) < 5e6);
-  assert.ok(Rules.videoBitrate(1280, 720, 0) < 5e6 && Rules.videoBitrate(1280, 720, 0) >= 1.5e6);
+test('video: bitrate is 5 Mbps at 1080p30, 8 at 60, and falls with the pixels and the ladder', () => {
+  assert.strictEqual(Rules.videoBitrate(1920, 1080, 0), 8e6);                 // the 60 fps step
+  assert.strictEqual(Rules.videoBitrate(1920, 1080, 1), 5e6);                 // 30 fps
+  assert.strictEqual(Rules.videoBitrate(1920, 1080, 3), 5e6);                 // frame rate falls before bitrate
+  assert.ok(Rules.videoBitrate(1920, 1080, 4) < 5e6);
+  assert.ok(Rules.videoBitrate(1280, 720, 1) < 5e6 && Rules.videoBitrate(1280, 720, 1) >= 1.5e6);
   for (let s = 0; s < Rules.LADDER_SIZE; s++) assert.ok(Rules.videoBitrate(640, 360, s) >= 1e6);
 });
 
-test('video: the ladder drops fps first, then bitrate, and changes resolution only at the bitrate floor', () => {
+test('video: the ladder drops fps first (60, 30, 20, 15), then bitrate, and changes resolution only at the bitrate floor', () => {
   let last = Rules.videoStep(0);
-  assert.strictEqual(last.fps, 30);
+  assert.strictEqual(last.fps, 60);
+  assert.deepStrictEqual([0, 1, 2, 3].map((s) => Rules.videoStep(s).fps), [60, 30, 20, 15]);
   for (let s = 1; s < Rules.LADDER_SIZE; s++) {
     const l = Rules.videoStep(s);
     assert.ok(l.fps <= last.fps && l.bitrate <= last.bitrate && l.scale <= last.scale);
     if (l.scale < last.scale) assert.strictEqual(last.bitrate, Rules.videoStep(Rules.LADDER_SIZE - 1).bitrate);   // already at the floor
-    if (l.bitrate < last.bitrate) assert.strictEqual(last.fps, Rules.videoStep(2).fps);                             // fps was dropped first
+    if (l.bitrate < last.bitrate && s > 1) assert.strictEqual(last.fps, Rules.videoStep(3).fps);                    // fps was dropped first
     last = l;
   }
   assert.strictEqual(Rules.videoStep(0).scale, 1);
   assert.strictEqual(Rules.videoStep(99).scale, Rules.videoStep(Rules.LADDER_SIZE - 1).scale);
+});
+
+test('S18: 60 fps only when the Mac asks and the connection is great (or not yet judged)', () => {
+  assert.strictEqual(Rules.targetFps(30, ''), 30);
+  assert.strictEqual(Rules.targetFps(60, ''), 60);
+  assert.strictEqual(Rules.targetFps(60, 'great'), 60);
+  assert.strictEqual(Rules.targetFps(60, 'ok'), 30);
+  assert.strictEqual(Rules.targetFps(60, 'weak'), 30);
+  assert.strictEqual(Rules.targetFps(60, 'failed'), 30);
+  assert.strictEqual(Rules.targetFps(30, 'great'), 30);
+  assert.strictEqual(Rules.startStep(60), 0); assert.strictEqual(Rules.startStep(30), 1);
+  assert.strictEqual(Rules.videoStep(Rules.startStep(30)).fps, 30);
+  assert.strictEqual(Rules.videoStep(Rules.startStep(60)).fps, 60);
+});
+
+test('S18: the step follows a live change of the target', () => {
+  assert.strictEqual(Rules.stepAfterTarget(0, 60, 30), 1);      // 60 no longer allowed
+  assert.strictEqual(Rules.stepAfterTarget(1, 30, 60), 0);      // was at the old best: takes the new best
+  assert.strictEqual(Rules.stepAfterTarget(3, 30, 60), 3);      // had stepped down for the link: stays
+  assert.strictEqual(Rules.stepAfterTarget(3, 60, 30), 3);
+  assert.strictEqual(Rules.stepAfterTarget(1, 30, 30), 1);
+});
+
+test('S18: the track fallback may send 60 fps and 9 Mbps only at a 60 target', () => {
+  assert.deepStrictEqual(Rules.trackTune(60), { maxBitrate: 9000000, maxFramerate: 60 });
+  assert.deepStrictEqual(Rules.trackTune(30), { maxBitrate: 6000000, maxFramerate: 30 });
 });
 
 test('video: step decisions: down after 2 s backed up, up after 15 s calm', () => {
@@ -298,6 +327,8 @@ test('video: step decisions: down after 2 s backed up, up after 15 s calm', () =
   r = Rules.stepDecision(st, 0, 19000, 1); assert.strictEqual(r.move, "up");
   assert.strictEqual(Rules.stepDecision({ backedSince: 1, calmSince: 0 }, big, 9000, Rules.LADDER_SIZE - 1).move, "hold");   // nothing below the last step
   assert.strictEqual(Rules.stepDecision({ backedSince: 0, calmSince: 1 }, 0, 99999, 0).move, "hold");                          // nothing above the first
+  assert.strictEqual(Rules.stepDecision({ backedSince: 0, calmSince: 1 }, 0, 99999, 1, 1).move, "hold");                       // nothing above the target's best (30 fps)
+  assert.strictEqual(Rules.stepDecision({ backedSince: 0, calmSince: 1 }, 0, 99999, 1, 0).move, "up");
   // a backlog that clears resets the count
   r = Rules.stepDecision({ backedSince: 1000, calmSince: 0 }, 0, 2500, 0); assert.strictEqual(r.state.backedSince, 0);
 });
@@ -321,7 +352,7 @@ test('video: which browsers get the data path', () => {
   assert.strictEqual(Rules.frameSource({ videoEncoder: true, videoFrame: true, trackProcessor: false, videoElement: true }), "video");       // Safari, Firefox
   assert.strictEqual(Rules.frameSource({ videoEncoder: false, videoFrame: true, trackProcessor: true, videoElement: true }), null);          // older browsers: the track
   assert.strictEqual(Rules.frameSource(null), null);
-  assert.deepStrictEqual(Rules.avcCodecs(1920, 1080), ["avc1.640028", "avc1.42E028"]);
+  assert.deepStrictEqual(Rules.avcCodecs(1920, 1080), ["avc1.64002A", "avc1.640028", "avc1.42E028"]);
   assert.deepStrictEqual(Rules.avcCodecs(1280, 720), ["avc1.64001F", "avc1.42E01F"]);
 });
 

@@ -43,6 +43,21 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
     /// compositor's 30 and 4 by default; the Projector asks for the display's
     /// 60 and 3. Set before `start()`.
     var framesPerSecond: Int32 = 30
+
+    /// S18: change the capture rate of a running stream (the Projector opened or closed). `framesPerSecond` is kept
+    /// for a stream that starts later.
+    func setFramesPerSecond(_ fps: Int32) {
+        stateLock.lock()
+        framesPerSecond = fps
+        let running = stream, config = liveConfiguration
+        stateLock.unlock()
+        guard let running, let config else { return }
+        config.minimumFrameInterval = CMTime(value: 1, timescale: fps)
+        Task {
+            do { try await running.updateConfiguration(config); Self.log("Capture rate is now up to \(fps) fps.") }
+            catch { Self.log("The capture rate could not change to \(fps) fps (\(Self.describe(error))); it stays as it was.") }
+        }
+    }
     var queueDepth = 4
     /// Called on the capture queue with each buffer of the Mac's sound
     /// (48 kHz stereo Float32, host-clock stamps). Only when `captureAudio`.
@@ -69,6 +84,8 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
     static let pickersOnScreen = LockedBox<Int>(0)
 
     private var stream: SCStream?   // under stateLock
+    /// The configuration the running stream was started with (under stateLock), so the rate can change in place.
+    private var liveConfiguration: SCStreamConfiguration?
     private var followTask: Task<Void, Never>?   // under stateLock
     /// "Show on my share": watches the windows let into a display share.
     private var exceptionTask: Task<Void, Never>?   // under stateLock
@@ -298,6 +315,7 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
         let configuration = makeConfiguration(for: filter)
 
         let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
+        stateLock.lock(); liveConfiguration = configuration; stateLock.unlock()
         do {
             try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
             if captureAudio {
@@ -338,7 +356,8 @@ final class StageScreenSource: NSObject, SCStreamOutput, SCStreamDelegate {
         configuration.width = max(2, Int((nativeW * fit).rounded()) & ~1)
         configuration.height = max(2, Int((nativeH * fit).rounded()) & ~1)
         Self.log("Filter is \(Int(size.width))\u{00D7}\(Int(size.height)) points; capturing \(configuration.width)\u{00D7}\(configuration.height) pixels.")
-        configuration.minimumFrameInterval = CMTime(value: 1, timescale: framesPerSecond)
+        stateLock.lock(); let fps = framesPerSecond; stateLock.unlock()
+        configuration.minimumFrameInterval = CMTime(value: 1, timescale: fps)
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.showsCursor = true
         configuration.capturesAudio = captureAudio
@@ -628,7 +647,9 @@ extension StageScreenSource {
         let filter = SCContentFilter(desktopIndependentWindow: window)
         do {
             try await running.updateContentFilter(filter)
-            try await running.updateConfiguration(makeConfiguration(for: filter))
+            let made = makeConfiguration(for: filter)
+            try await running.updateConfiguration(made)
+            stateLock.lock(); liveConfiguration = made; stateLock.unlock()
         } catch {
             Self.log("Following the slide show failed: \(Self.describe(error)).")
             return false

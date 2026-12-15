@@ -318,3 +318,33 @@ sharing: the check stops when the presenter picks anything, and runs once per co
 - Not run against a real browser or Mac: canvas reads from a `VideoFrame`, the hidden `<video>` sampler, PNG decode on the Mac,
   the signature of the Mac's Lanczos scale against the page's canvas scale (the two sides compare only their own signatures, never
   each other's), the probe on a real thin link, the ICE pair types in Safari and Firefox.
+
+## S18 60 fps for the Projector only (owner, 2026-12-15)
+
+The Projector window shows the screen at up to 60 fps. The recording, the console preview, the editor and the co-host preview stay at
+30. Nobody pays for 60 unless the Projector is open.
+
+### Contract
+- The Mac says what it wants in `caps`: `{"type":"caps",...,"fps":60}` while the Projector is open and the connection is great (or
+  not yet checked), else `"fps":30` (`ProjectorPacing.targetFPS`). It says `caps` again when the Projector opens or closes or the
+  connection check's verdict arrives (`PresenterPeer.sendCaps`); the page switches live (`fpsChanged`). A page that never hears `fps`
+  stays at 30. The verdict caps it: "ok" and "weak" stay at 30 (`Rules.targetFps`, same rule on the page).
+- Page: `getDisplayMedia` asks for `frameRate` ideal 60, max 60 (the capture is then narrowed to the target with `applyConstraints`).
+  Ladder (`Rules.LADDER`): 60 fps at 1.6x the bitrate (8 Mbps at 1080p), then 30 (5 Mbps), 20, 15, and only then bitrate and size.
+  The target decides the best step (`Rules.startStep`: 60 starts at step 0, 30 at step 1); a live change moves the step
+  (`Rules.stepAfterTarget`: a sender that had stepped down for the link stays where it is). H.264 level 4.2 first (1080p60).
+  Track fallback: `maxFramerate` 60 and 9 Mbps at a 60 target, 30 and 6 Mbps otherwise (`Rules.trackTune`).
+- Mac, drawing (R54.8): the Projector draws on arrival of a new screen picture, at most 60 a second (`ProjectorPacing.decide`), plus a
+  2/s fallback; a still picture draws nothing in between. Arrivals: `PresentationFeed` (every change of its sequence number),
+  the owner's capture frame (`StageCompositor.setScreenArrival`), a shared frame (`ProgramCompositor.offer`). The newest picture
+  is read straight from the Stage (`StageScreenFeed.currentScreen`), not from the 30 fps tick.
+- Mac, capture: while the Projector renders, the owner's own screen is captured at up to 60 (`StageScreenSource.setFramesPerSecond`,
+  `SCStream.updateConfiguration`); closed, back to 30. The program and the recording read it on the Stage's tick, at 30.
+- Console line shows the real incoming fps (`StageConsoleRules.videoQuality`, so "60 fps" when it is 60). The Projector's health
+  log (`Projector: N frames in, M shown in 5 s (x fps shown, y fps drawn)`) reports the achieved rate.
+
+### Tests and what is not proven
+- `npm test` in `server/questions` (target, start step, step after a change, ladder, bitrates, track tune, capture constraints);
+  `Tests/ProjectorPacingTests.swift` (target, capture, draw decisions, the 60 cap, caps words, the console line).
+- Not run live: a 60 Hz display with a real 60 fps presenter, Chrome's capture at 60 on a tab, H.264 level 4.2 on every encoder,
+  `updateConfiguration` on a running window/app capture, the Mac's decoder keeping up at 60.

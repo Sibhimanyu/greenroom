@@ -156,7 +156,7 @@ final class StageInputBoard {
     }
 }
 
-final class StageCompositor: StageFrameSource, StageLayerSource {
+final class StageCompositor: StageFrameSource, StageLayerSource, StageScreenFeed {
 
     let outputSize: CGSize
     let frameRate: Int
@@ -222,6 +222,9 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
 
     /// Where the capture's sound goes: one handler, the sound router (docs/specs/meeting-audio.md). Called on the capture queue.
     /// `.macSound` when the capture hears the Mac, `.ownShare` when it is the owner's shared sound (R11.7: one place only).
+    /// S18: told on each owner-screen frame (the Projector), and whether the capture runs at up to 60 (while it is open).
+    private let screenArrival = LockedBox<(() -> Void)?>(nil)
+    private let fastScreenCapture = LockedBox<Bool>(false)
     private let soundHandler = LockedBox<((SoundRoutes.Source, CMSampleBuffer) -> Void)?>(nil)
     var onSound: ((SoundRoutes.Source, CMSampleBuffer) -> Void)? {
         get { soundHandler.load() }   // R103: never `withLock { $0 }` for a function, it grows on every read
@@ -624,6 +627,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         }
         let source = StageScreenSource(target: target, displayUUID: displayUUID, maxSize: outputSize,
                                        captureAudio: cfg.captureSystemAudio || cfg.captureShareSound)
+        source.framesPerSecond = Int32(ProjectorPacing.captureFPS(projectorOpen: fastScreenCapture.load()))
         let sharesSound = cfg.captureShareSound
         source.quietFailures = true   // `recovery` logs the first loss and the return, nothing between
         // Only the capture that is on air is heard: while a replacement starts
@@ -641,6 +645,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
                 if let back { StageScreenSource.log(back) }
                 self.post { $0.screenLive = true; $0.lastError = nil }
             }
+            self.screenArrival.load()?()   // S18: the Projector draws this frame now, not on the next tick
         }
         // Presentation follow: read live, so the toggle applies without a restart.
         source.followsSlideShow = { [weak self] in
@@ -761,6 +766,23 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         for key in old.keys { screenSources[key] = nil }
         lock.unlock()
         old.values.forEach { $0.stop(because: reason) }
+    }
+
+    // MARK: The screen straight from the Stage (StageScreenFeed, S18)
+
+    func currentScreen() -> (image: CIImage, seq: UInt64)? {
+        board.snapshot().screen.map { ($0.image, $0.seq) }
+    }
+
+    func setScreenArrival(_ arrival: (() -> Void)?) { screenArrival.store(arrival) }
+
+    /// The capture runs at up to 60 only while the Projector is open; every running capture changes in place and a
+    /// capture that starts later starts at the right rate.
+    func setScreenFastCapture(_ on: Bool) {
+        fastScreenCapture.store(on)
+        lock.lock(); let sources = Array(screenSources.values); lock.unlock()
+        let fps = Int32(ProjectorPacing.captureFPS(projectorOpen: on))
+        sources.forEach { $0.setFramesPerSecond(fps) }
     }
 
     // MARK: The clock

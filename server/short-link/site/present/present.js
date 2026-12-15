@@ -52,6 +52,7 @@
   let connGen = 0, retryN = 0, retryTimer = 0, connectTimer = 0, lostTimer = 0, firstJoin = null;
   let es = null, esOpen = false, pollTimer = 0, lastSeq = 0, sigQueue = Promise.resolve(), pendingIce = [], haveRemote = false;
   let pc = null, videoTx = null, chan = { control: null, upload: null, slides: null, video: null, still: null, probe: null }, controlOpen = false;
+  let macFps = 30, chkVerdict = "";               // the Mac's frame rate ask in `caps` (60 only while its Projector is open) / the connection check's verdict (S18)
   let macStill = false, macCheck = false;         // the Mac said it takes sharp stills (S16) / answers the connection check (S17)
   let macDataVideo = false, dataVideoOK = true;   // the Mac said it can decode the data path / it said it cannot (until the page reloads)
   let mode = null;                                          // null | "pdf" | "link" (a frame in this page) | "tab" (a deck in its own tab)
@@ -343,7 +344,7 @@
   function teardownPeer() {
     clearTimeout(connectTimer); clearTimeout(lostTimer); closeSignals();
     controlOpen = false; failPending("The connection to your Mac was lost.");
-    dvStop(); stillStop(); macDataVideo = false; macStill = false; macCheck = false; checkReset();
+    dvStop(); stillStop(); macDataVideo = false; macStill = false; macCheck = false; macFps = 30; chkVerdict = ""; checkReset();
     const old = pc; pc = null; videoTx = null; haveRemote = false; pendingIce = []; slideState.reset();
     Object.keys(chan).forEach((k) => { const c = chan[k]; chan[k] = null; if (c) { c.onopen = c.onclose = c.onmessage = c.onerror = null; try { c.close(); } catch (_) {} } });
     if (old) { old.onicecandidate = old.onconnectionstatechange = null; try { old.close(); } catch (_) {} }
@@ -412,6 +413,7 @@
     let m; try { m = JSON.parse(text); } catch (_) { return; }
     if (m.type === "caps") {
       macDataVideo = !!m.videoData; macStill = !!m.still; macCheck = !!m.check;
+      const before = targetFps(); macFps = (m.fps | 0) >= 60 ? 60 : 30; if (targetFps() !== before) fpsChanged(before);   // live: the Projector opened or closed
       if (macDataVideo && mode && presenting && stream && !dv) startVideo();
       checkMaybe();
     }
@@ -960,16 +962,29 @@
     else if (m.type === "unusable") { dataVideoOK = false; console.info("greenroom: the Mac cannot decode the data video; using the track"); if (dv) dvFail("the Mac cannot decode it"); }
   }
 
+  // ---------- S18: 60 fps only while the Mac's Projector wants it
+  function targetFps() { return Rules.targetFps(macFps, chkVerdict); }
+  // The target changed (the Mac's `caps`, or the connection verdict): the steady encoder moves along the ladder at once, the
+  // capture follows (a lower rate is not captured for nothing), and the track fallback is tuned again.
+  function fpsChanged(before) {
+    const now = targetFps();
+    console.info("greenroom: frame rate target", before, "->", now);
+    if (dv) { dv.step = Rules.stepAfterTarget(dv.step, before, now); dv.forceKey = true; dvApplyStep(dv); }
+    const track = stream && stream.getVideoTracks()[0];
+    if (track && track.applyConstraints) track.applyConstraints({ frameRate: { ideal: now, max: now } }).catch(() => {});
+    tune(true);
+  }
+
   // ---------- steady video over the data link (S15): WebCodecs H.264 at a fixed bitrate, ordered and reliable
   let dv = null;
   function dvStart(track, source, channel) {
     stillStop();
-    const d = dv = { track, channel, source, stopped: false, step: 0, st: { backedSince: 0, calmSince: 0 }, seq: 0, enc: null, cfg: null, size: null, srcSize: "", configuring: false,
+    const d = dv = { track, channel, source, stopped: false, step: Rules.startStep(targetFps()), st: { backedSince: 0, calmSince: 0 }, seq: 0, enc: null, cfg: null, size: null, srcSize: "", configuring: false,
       forceKey: true, lastKeyAt: 0, lastFeedAt: 0, lastConfig: null, reader: null, video: null, vfc: 0, canvas: null, ctx: null, timer: 0, houseTimer: 0, frames: 0, bytes: 0, backedNow: false, codec: "", announced: false };
     d.timer = setTimeout(() => { if (dv === d && !d.cfg) dvFail("no picture from the capture"); }, 4000);
     d.houseTimer = setInterval(() => {
       if (dv !== d) return;
-      const r = Rules.stepDecision(d.st, channel.bufferedAmount, performance.now(), d.step);
+      const r = Rules.stepDecision(d.st, channel.bufferedAmount, performance.now(), d.step, Rules.startStep(targetFps()));
       d.st = r.state; d.backedNow = channel.bufferedAmount > Rules.VIDEO.BUFFER_LIMIT;
       if (r.move === "down" || r.move === "up") { d.step += r.move === "down" ? 1 : -1; d.forceKey = true; console.info("greenroom: video step", d.step); dvApplyStep(d); }
     }, 500);
@@ -1185,16 +1200,16 @@
   }
   function detachTrack() { dvStop(); stillStop(); clearInterval(statsTimer); clearInterval(tuneTimer); lastTune = ""; try { if (videoTx && videoTx.sender) videoTx.sender.replaceTrack(null).catch(() => {}); } catch (_) {} }
   function stopCapture() { detachTrack(); if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
-  // 1080p30 at most, 6 Mbps, whatever the tab's real size: the picture is scaled down, never up.
+  // 1080p30 (60 while the Mac asks for it) at most, 6 Mbps (9 at 60), whatever the tab's real size: the picture is scaled down, never up.
   function tune(force) {
     const sender = videoTx && videoTx.sender, track = stream && stream.getVideoTracks()[0];
     if (!sender || !track) return;
     const st = track.getSettings ? track.getSettings() : {};
-    const scale = Rules.scaleDown(st.width, st.height), sig = scale + "|" + (st.frameRate || 0);
+    const scale = Rules.scaleDown(st.width, st.height), fps = targetFps(), sig = scale + "|" + (st.frameRate || 0) + "|" + fps;
     if (!force && sig === lastTune) return;
     const p = sender.getParameters();
     if (!p.encodings || !p.encodings.length) p.encodings = [{}];
-    p.encodings[0].maxBitrate = 6000000; p.encodings[0].maxFramerate = 30; p.encodings[0].scaleResolutionDownBy = scale;
+    const t = Rules.trackTune(fps); p.encodings[0].maxBitrate = t.maxBitrate; p.encodings[0].maxFramerate = t.maxFramerate; p.encodings[0].scaleResolutionDownBy = scale;
     p.degradationPreference = Rules.DEGRADATION;   // under a thin link, drop frames, not pixels
     sender.setParameters(p).then(() => { lastTune = sig; }).catch(() => {});
   }
@@ -1354,6 +1369,7 @@
       if (!live()) return;
       chk.done = true;
       const view = Rules.checkView(mbps, rtt, path);
+      { const before = targetFps(); chkVerdict = view.verdict; if (targetFps() !== before) fpsChanged(before); }
       checkRender(view.verdict, view); sendControl(Rules.checkMessage(mbps, rtt, path));
       console.info("greenroom: connection check", view.verdict, Rules.mbpsText(mbps), Math.round(rtt) + " ms", path);
     } catch (e) {

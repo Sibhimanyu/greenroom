@@ -557,6 +557,7 @@ final class CoordinatorController: ObservableObject {
         wifiCamera.newPresenterLink()
         QuestionsService.shared.start()   // S9/S14.7: the room is made sure of, not opened; Start Session opens it
         PresenterRTC.shared.start()       // S11: the presenter code and the WebRTC link follow that session
+        CoHostService.shared.attach(feed: stageConsoleFeed)   // stage-cohost: it runs while a session and an invite exist
     }
 
     /// "New code" (stage-webrtc.md S12.1): the Mac's room is replaced by a new one, which also starts the presenter's
@@ -611,6 +612,7 @@ final class CoordinatorController: ObservableObject {
         stageServicesUp = false
         wifiCamera.endPresenterSession()
         PresenterRTC.shared.stop()
+        CoHostService.shared.detach()
         PresentationFeed.shared.clearDeck()
         PresentationFeed.shared.reset()
         PresentationFeed.shared.hideOverlay()
@@ -2118,6 +2120,9 @@ final class CoordinatorController: ObservableObject {
     /// The Stage console's own feed (S10.2): the same program, a bigger picture, attached only while the console is open.
     let consolePreview = ProgramPreviewController(width: ProgramPreviewController.consoleWidth,
                                                   framesPerSecond: ProgramPreviewController.consoleFramesPerSecond)
+    /// The co-hosts' picture (stage-cohost C3.3): the same program, 640 px and two frames a second, attached only while a
+    /// co-host's browser watches (`CoHostService`).
+    let cohostPreview = ProgramPreviewController(width: CoHostRules.previewWidth, framesPerSecond: 2)
     var programPreviewWanted = false
     /// R106.2: Home's program preview draws chat and reactions (Recording tab) or not (Meeting tab, In my video).
     var programPreviewChatAndReactions = true

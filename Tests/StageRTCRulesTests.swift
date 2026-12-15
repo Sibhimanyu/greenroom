@@ -108,7 +108,7 @@ final class StageRTCRulesTests: XCTestCase {
     }
 
     func testSessionAnswerAndGone() {
-        XCTAssertEqual(StageSignalRules.decodePresenterCode(data(#"{"presenterCode":"WUK4F7"}"#)), "WUK4F7")
+        XCTAssertEqual(StageSignalRules.decodePresenterCode(data(#"{"presenterCode":"483920"}"#)), "483920")
         // What a forgotten code answers (a restart of the service): 404 {"error":"not found"}.
         XCTAssertTrue(StageSignalRules.isGone(status: 404))
     }
@@ -116,16 +116,17 @@ final class StageRTCRulesTests: XCTestCase {
     // MARK: addresses and codes
 
     func testURLs() {
-        let u = StageSignalRules.url(origin: "https://x.example/", path: ["ABC234", "stream"], query: [("role", "host")])
-        XCTAssertEqual(u?.absoluteString, "https://x.example/api/stage/ABC234/stream?role=host")
+        let u = StageSignalRules.url(origin: "https://x.example/", path: ["483920", "stream"], query: [("role", "host")])
+        XCTAssertEqual(u?.absoluteString, "https://x.example/api/stage/483920/stream?role=host")
         XCTAssertEqual(StageSignalRules.url(origin: "https://x.example", path: ["session"])?.path, "/api/stage/session")
     }
 
     func testPresenterCode() {
-        XCTAssertEqual(StageSignalRules.decodePresenterCode(data(#"{"presenterCode":"ABC234"}"#)), "ABC234")
+        XCTAssertEqual(StageSignalRules.decodePresenterCode(data(#"{"presenterCode":"483920"}"#)), "483920")
         XCTAssertNil(StageSignalRules.decodePresenterCode(data(#"{"presenterCode":"a b"}"#)))
+        XCTAssertNil(StageSignalRules.decodePresenterCode(data(#"{"presenterCode":"ABC234"}"#)), "codes are digits")
         XCTAssertNil(StageSignalRules.decodePresenterCode(data(#"{}"#)))
-        XCTAssertEqual(StageSignalRules.displayCode("ABC234"), "ABC 234")
+        XCTAssertEqual(StageSignalRules.displayCode("483920"), "483 920")
     }
 
     func testIceServersAreTheContractsTwoStunAndNoTurn() {

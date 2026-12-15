@@ -1,0 +1,727 @@
+//
+//  CoHostRules.swift
+//  Greenroom
+//
+//  Every decision of the co-host path on the Mac (docs/specs/stage-cohost.md C1 to C7), with no network and no AppKit:
+//  the one console snapshot (`Snapshot`, the JSON of C7.5, built from the same values `StageConsoleModel` is built from),
+//  the clock the page counts the take with, what an action from a co-host means (`decode`, `check`, staleness, the log
+//  line, the note's words), the room (opened for the session code), the host calls' addresses and answers,
+//  the sizes pictures must fit, and the words the console's Co-hosts section says. Foundation and CoreGraphics only; the
+//  tests compile this file as it is. The plumbing is `CoHostService`.
+//
+import CoreGraphics
+import Foundation
+
+enum CoHostRules {
+
+    // MARK: Limits (C7.6; the server enforces the same numbers)
+
+    static let maxCoHosts = 3
+    /// An action whose server time is older than this was queued while the Mac was away: refused, never applied late.
+    static let staleMs: Int64 = 30_000
+    static let previewMaxBytes = 150 * 1024
+    static let previewWidth: CGFloat = 640
+    static let thumbMaxBytes = 20 * 1024
+    static let thumbWidth: CGFloat = 320
+    /// The server refuses a snapshot over 64 KB; this leaves room for the envelope.
+    static let stateMaxBytes = 60 * 1024
+    static let maxQuestions = 100
+    static let maxThumbs = 48
+    /// A change is published this long after it settles (the server accepts one a 50 ms).
+    static let publishDelay: TimeInterval = 0.15
+    static let levelsInterval: TimeInterval = 0.25
+    static let previewInterval: TimeInterval = 1.0
+    static let pollInterval: TimeInterval = 1.0
+    static let endAskTimeoutSec = 8
+    /// JPEG qualities tried in turn until a picture fits its size.
+    static let jpegQualities: [Double] = [0.7, 0.55, 0.4, 0.3, 0.2]
+
+    // MARK: Addresses
+
+    /// `<origin>/api/cohost/<code>/<path...>`, each part percent-encoded.
+    static func url(origin: String, code: String, path: [String] = [], query: [(String, String)] = []) -> URL? {
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+        var text = origin
+        while text.hasSuffix("/") { text.removeLast() }
+        text += "/api/cohost/" + ([code] + path).map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0 }.joined(separator: "/")
+        guard var c = URLComponents(string: text) else { return nil }
+        if !query.isEmpty { c.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) } }
+        return c.url
+    }
+
+    /// The key a thumbnail is stored under: `layout-<id>` or `slide-<id>`, only `A-Za-z0-9_-`, at most 64 characters.
+    static func thumbKey(_ prefix: String, _ id: String) -> String {
+        let clean = String(id.unicodeScalars.map { s -> Character in
+            (s.isASCII && (CharacterSet.alphanumerics.contains(s) || s == "-" || s == "_")) ? Character(s) : "_"
+        })
+        return String((prefix + "-" + clean).prefix(64))
+    }
+
+    // MARK: Whether it runs (C3, spec: only while a Stage session runs)
+
+    /// Co-hosts join with the session code (the questions code), so there is nothing to invite: the service runs while a Stage
+    /// session is up and its room is open.
+    static func runs(sessionUp: Bool, questionsStarted: Bool, hasRoom: Bool) -> Bool {
+        sessionUp && questionsStarted && hasRoom
+    }
+
+    // MARK: The room (joined by the session code; the Mac only opens it)
+
+    enum OpenOutcome: Equatable { case ready, retry }
+
+    /// `POST /<code>/open` is idempotent: any 2xx means the room is there. 403/404/5xx or no answer: try again (a wrong key is mended
+    /// by `QuestionsService`, which makes a new room and a new code).
+    static func openOutcome(status: Int) -> OpenOutcome { (200..<300).contains(status) ? .ready : .retry }
+
+    /// A call the service answers 403 or 404 to: the room is gone or the key changed.
+    static func isGone(status: Int) -> Bool { status == 403 || status == 404 }
+
+    // MARK: The people (the server owns the list)
+
+    struct Person: Equatable, Identifiable {
+        var id: String
+        var name: String
+        /// `phone` or `desktop`.
+        var kind: String
+        /// "Ravi \u{00B7} phone".
+        var label: String
+        var connected: Bool
+    }
+
+    /// A co-host waiting at the door.
+    struct Request: Equatable, Identifiable {
+        var id: String
+        var label: String
+        var name: String
+        var kind: String
+    }
+
+    struct Listing: Equatable {
+        var people: [Person] = []
+        var requests: [Request] = []
+        var watching = 0
+    }
+
+    private static func int(_ any: Any?) -> Int? {
+        if let i = any as? Int { return i }
+        if let d = any as? Double { return Int(d) }
+        if let s = any as? String { return Int(s) }
+        return nil
+    }
+    private static func int64(_ any: Any?) -> Int64? { int(any).map(Int64.init) }
+    private static func text(_ any: Any?, max: Int = 80) -> String? {
+        guard let s = any as? String, !s.isEmpty, s.count <= max else { return nil }
+        return s
+    }
+
+    private static func person(_ any: Any?) -> Person? {
+        guard let o = any as? [String: Any], let id = text(o["id"], max: 64), let name = text(o["name"], max: 120) else { return nil }
+        let kind = (o["kind"] as? String) == "phone" ? "phone" : "desktop"
+        return Person(id: id, name: name, kind: kind, label: (o["label"] as? String) ?? "\(name) \u{00B7} \(kind)",
+                      connected: (o["connected"] as? Bool) ?? false)
+    }
+
+    private static func request(_ any: Any?) -> Request? {
+        guard let o = any as? [String: Any], let id = text(o["id"], max: 64) else { return nil }
+        let name = (o["name"] as? String) ?? ""
+        let kind = (o["kind"] as? String) == "phone" ? "phone" : "desktop"
+        let label = (o["label"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? (name.isEmpty ? "Someone \u{00B7} \(kind)" : "\(name) \u{00B7} \(kind)")
+        return Request(id: id, label: label, name: name, kind: kind)
+    }
+
+    /// `GET /<code>/cohosts`.
+    static func decodeListing(_ data: Data) -> Listing? {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        let people = ((o["cohosts"] as? [Any]) ?? []).compactMap(person)
+        let requests = ((o["knocks"] as? [Any]) ?? []).compactMap(request)
+        return Listing(people: people, requests: requests, watching: int(o["watching"]) ?? 0)
+    }
+
+    /// The list after a `knock` or `knock-gone`: oldest first, a repeat changes nothing, at most five.
+    static func applying(_ payload: HostEvent.Payload, to requests: [Request]) -> [Request] {
+        switch payload {
+        case .knock(let r):
+            guard !requests.contains(where: { $0.id == r.id }), requests.count < 5 else { return requests }
+            return requests + [r]
+        case .knockGone(let id): return requests.filter { $0.id != id }
+        default: return requests
+        }
+    }
+
+    // MARK: What arrives from the service (the host's stream and its polling twin)
+
+    struct HostEvent: Equatable {
+        enum Payload: Equatable {
+            case knock(Request)
+            case knockGone(String)
+            case joined(Person)
+            case watching(Int)
+            case action(Incoming)
+            case other
+        }
+        var seq: Int
+        /// The server's clock, ms since 1970.
+        var at: Int64
+        var payload: Payload
+    }
+
+    /// One action from a co-host, decoded.
+    struct Incoming: Equatable {
+        var id: String
+        /// The snapshot rev the co-host was looking at (for the log).
+        var rev: Int
+        var at: Int64
+        var fromName: String
+        var type: String
+        var decoded: Decoded
+    }
+
+    /// `{seq,type,data,at}`: the stream's `data:` line and each entry of the polling answer.
+    static func decodeHostEvent(_ data: Data, fallbackSeq: Int? = nil) -> HostEvent? {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        return hostEvent(o, fallbackSeq: fallbackSeq)
+    }
+
+    private static func hostEvent(_ o: [String: Any], fallbackSeq: Int?) -> HostEvent? {
+        guard let seq = int(o["seq"]) ?? fallbackSeq, let type = o["type"] as? String else { return nil }
+        let at = int64(o["at"]) ?? 0
+        let d = (o["data"] as? [String: Any]) ?? [:]
+        let payload: HostEvent.Payload
+        switch type {
+        case "knock": payload = request(d).map { .knock($0) } ?? .other
+        case "knock-gone": payload = text(d["id"], max: 64).map { .knockGone($0) } ?? .other
+        case "joined": payload = person(d).map { .joined($0) } ?? .other
+        case "watching": payload = .watching(max(0, int(d["count"]) ?? 0))
+        case "action":
+            guard let id = text(d["id"], max: 64), let kind = d["type"] as? String else { payload = .other; break }
+            let from = (d["from"] as? [String: Any]) ?? [:]
+            let name = (from["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "A co-host"
+            var args = d
+            for k in ["id", "rev", "type", "from", "at"] { args.removeValue(forKey: k) }
+            payload = .action(Incoming(id: id, rev: int(d["rev"]) ?? 0, at: int64(d["at"]) ?? at, fromName: name, type: kind,
+                                       decoded: decode(type: kind, args: args)))
+        default: payload = .other
+        }
+        return HostEvent(seq: seq, at: at, payload: payload)
+    }
+
+    /// `GET /<code>/host/actions`: `{events:[...], last}`.
+    static func decodePoll(_ data: Data) -> (events: [HostEvent], last: Int?) {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return ([], nil) }
+        let events = ((o["events"] as? [Any]) ?? []).compactMap { ($0 as? [String: Any]).flatMap { hostEvent($0, fallbackSeq: nil) } }
+        return (events, int(o["last"]))
+    }
+
+    /// The error text of a service answer (`{error}`), or nil.
+    static func errorText(_ data: Data) -> String? {
+        ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error"] as? String
+    }
+
+    /// The server's clock against the Mac's: the smallest gap seen (the gap of an event that travelled fastest) is the offset,
+    /// so a Mac whose clock is a minute out still applies fresh actions, and one that slept still refuses old ones.
+    struct ClockSkew: Equatable {
+        private(set) var floor: Int64?
+
+        mutating func observe(macNow: Int64, serverAt: Int64) {
+            let gap = macNow - serverAt
+            if floor == nil || gap < floor! { floor = gap }
+        }
+
+        /// How long ago, by the server's clock, the action was queued.
+        func ageMs(macNow: Int64, serverAt: Int64) -> Int64 {
+            max(0, (macNow - serverAt) - (floor ?? (macNow - serverAt)))
+        }
+
+        func isStale(macNow: Int64, serverAt: Int64) -> Bool { ageMs(macNow: macNow, serverAt: serverAt) > staleMs }
+    }
+
+    // MARK: Actions (C7.4)
+
+    /// What a co-host can ask for: one case per console action it may reach (`StageConsoleActions`).
+    enum Command: Equatable {
+        case record, togglePause, stopRecording, keepRecording, end
+        case pickLayout(String)
+        case toggleCamera(String)
+        case usePresentation, stopPresenting
+        case goToSlide(Int)
+        case setJoinCard(Bool)
+        case clearQuestion, startFresh
+        case question(QuestionAction, String)
+        case allowKnock(String), declineKnock(String)
+        case pickMic(String)
+        case setMacSound(Bool)
+        case markMoment, toggleProjector
+        case pickSlide(String), removeSlide(String), toggleSlideCamera
+        case note(String)
+        case addSlide(uploadId: String, name: String, size: Int, mime: String)
+
+        /// The session log's words after "Co-host Ravi: ".
+        var logName: String {
+            switch self {
+            case .record: return "record"
+            case .togglePause: return "pause or resume"
+            case .stopRecording: return "stop recording"
+            case .keepRecording: return "keep recording"
+            case .end: return "end session"
+            case .pickLayout(let id): return "pick layout \(id)"
+            case .toggleCamera(let id): return "camera on or off (\(id))"
+            case .usePresentation: return "put the slides in the recording"
+            case .stopPresenting: return "stop the presenter\u{2019}s slides"
+            case .goToSlide(let to): return "go to slide \(to + 1)"
+            case .setJoinCard(let on): return "join card \(on ? "on" : "off")"
+            case .clearQuestion: return "clear the question"
+            case .startFresh: return "start questions fresh"
+            case .question(let a, _): return "question \(a.title.lowercased())"
+            case .allowKnock: return "allow the presenter"
+            case .declineKnock: return "decline the presenter"
+            case .pickMic(let id): return id.isEmpty ? "microphone: system default" : "pick microphone"
+            case .setMacSound(let on): return "Mac sound \(on ? "on" : "off")"
+            case .markMoment: return "mark this moment"
+            case .toggleProjector: return "projector on or off"
+            case .pickSlide: return "pick slide"
+            case .removeSlide: return "remove slide"
+            case .toggleSlideCamera: return "slide camera on or off"
+            case .note: return "note"
+            case .addSlide(_, let name, _, _): return "add slide \(name)"
+            }
+        }
+    }
+
+    enum Decoded: Equatable {
+        case command(Command)
+        /// Not run: the words the co-host's page shows.
+        case refused(String)
+    }
+
+    static let tooOld = "Too old"
+    static let macOnlyError = "That needs the Mac."
+    static let unknownActionError = "The Mac does not know that action."
+    static let badArgumentsError = "The Mac could not read that."
+
+    /// Actions a co-host cannot do (C4): they need the Mac's own screen or keyboard.
+    static let macOnlyTypes: Set<String> = ["focusNotes", "copyQuestionsLink", "addCamera", "commitNote", "dropSlides"]
+
+    private static func word(_ args: [String: Any], _ key: String) -> String? {
+        guard let s = args[key] as? String, !s.isEmpty, s.count <= 200 else { return nil }
+        return s
+    }
+
+    /// An action's type and arguments (the wire names `questionId`, `knockId`, `cameraId`, `micId`, `slideId`) as a command.
+    static func decode(type: String, args: [String: Any]) -> Decoded {
+        func some(_ c: Command?) -> Decoded { c.map { .command($0) } ?? .refused(badArgumentsError) }
+        if macOnlyTypes.contains(type) { return .refused(macOnlyError) }
+        switch type {
+        case "record": return .command(.record)
+        case "togglePause": return .command(.togglePause)
+        case "stopRecording": return .command(.stopRecording)
+        case "keepRecording": return .command(.keepRecording)
+        case "end": return .command(.end)
+        case "pickLayout": return some(word(args, "preset").map { .pickLayout($0) })
+        case "toggleCamera": return some(word(args, "cameraId").map { .toggleCamera($0) })
+        case "usePresentation": return .command(.usePresentation)
+        case "stopPresenting": return .command(.stopPresenting)
+        case "goToSlide": return some(int(args["to"]).map { .goToSlide($0) })
+        case "setJoinCard": return some((args["on"] as? Bool).map { .setJoinCard($0) })
+        case "clearQuestion": return .command(.clearQuestion)
+        case "startFresh": return .command(.startFresh)
+        case "question":
+            let action: QuestionAction?
+            switch args["action"] as? String {
+            case "show": action = .show
+            case "hide": action = .hide
+            case "answered": action = .answered
+            case "remove": action = .remove
+            default: action = nil
+            }
+            guard let action, let id = word(args, "questionId") else { return .refused(badArgumentsError) }
+            return .command(.question(action, id))
+        case "allowKnock": return some(word(args, "knockId").map { .allowKnock($0) })
+        case "declineKnock": return some(word(args, "knockId").map { .declineKnock($0) })
+        case "pickMic":
+            guard let id = args["micId"] as? String, id.count <= 400 else { return .refused(badArgumentsError) }
+            return .command(.pickMic(id))
+        case "setMacSound": return some((args["on"] as? Bool).map { .setMacSound($0) })
+        case "markMoment": return .command(.markMoment)
+        case "toggleProjector": return .command(.toggleProjector)
+        case "pickSlide": return some(word(args, "slideId").map { .pickSlide($0) })
+        case "removeSlide": return some(word(args, "slideId").map { .removeSlide($0) })
+        case "toggleSlideCamera": return .command(.toggleSlideCamera)
+        case "note":
+            guard let t = args["text"] as? String else { return .refused(badArgumentsError) }
+            let clean = t.trimmingCharacters(in: .whitespacesAndNewlines)
+            return clean.isEmpty || clean.count > 2000 ? .refused(badArgumentsError) : .command(.note(clean))
+        case "addSlide":
+            guard let uploadId = word(args, "uploadId"), let name = args["name"] as? String,
+                  let size = int(args["size"]), let mime = args["mime"] as? String else { return .refused(badArgumentsError) }
+            return .command(.addSlide(uploadId: uploadId, name: name, size: size, mime: mime))
+        default: return .refused(unknownActionError)
+        }
+    }
+
+    /// Whether what the command names exists on the Mac now, read from the snapshot the console and the co-hosts share.
+    /// Nil: go ahead. Otherwise the words for the co-host's page.
+    static func check(_ command: Command, against s: Snapshot) -> String? {
+        switch command {
+        case .pickLayout(let id):
+            if id == "custom" { return "Custom is the layout you have now." }
+            return s.layoutCards.contains { $0.id == id } ? nil : "That layout is not here any more."
+        case .toggleCamera(let id): return s.cameras.contains { $0.id == id } ? nil : "That camera is not available."
+        case .goToSlide(let to):
+            guard let slide = s.presenter.slide else { return "There are no slides to move through." }
+            return (0..<slide.count).contains(to) ? nil : "That slide does not exist."
+        case .question(_, let id): return s.questions.contains { $0.id == id } ? nil : "That question is gone."
+        case .allowKnock(let id), .declineKnock(let id): return s.presenter.knock?.id == id ? nil : "That presenter is no longer waiting."
+        case .pickMic(let id): return id.isEmpty || s.microphones.contains { $0.id == id } ? nil : "That microphone is not available."
+        case .pickSlide(let id), .removeSlide(let id): return s.slideCards.contains { $0.id == id } ? nil : "That slide is gone."
+        case .toggleSlideCamera: return s.slideCards.contains { $0.onAir } ? nil : "No slide of yours is on air."
+        default: return nil
+        }
+    }
+
+    /// "Co-host Ravi: pick layout side-by-side" (C2.4).
+    static func logLine(name: String, command: Command) -> String { "Co-host \(name): \(command.logName)" }
+    static func refusedLogLine(name: String, type: String, why: String) -> String { "Co-host \(name): \(type) refused (\(why))" }
+
+    /// A co-host's note, saved with its name so the report says who wrote it.
+    static func noteText(name: String, text: String) -> String { "\(name) (co-host): \(text)" }
+
+    // MARK: Slides sent from a phone (C4: Add slide)
+
+    /// The file extension the own-slides import accepts for an upload, from its name or else its type; nil when the Mac
+    /// cannot make slides of it.
+    static func uploadExtension(name: String, mime: String) -> String? {
+        let ext = (name as NSString).pathExtension.lowercased()
+        if OwnSlideRules.accepts(fileExtension: ext) { return ext }
+        switch mime.lowercased() {
+        case "image/jpeg": return "jpg"
+        case "image/png": return "png"
+        case "image/heic", "image/heif": return "heic"
+        case "application/pdf": return "pdf"
+        default: return nil
+        }
+    }
+    static let unusableUploadError = "The Mac can\u{2019}t use that file. Send a JPEG, PNG, HEIC or PDF."
+
+    /// The temp file name for an upload: its id keeps two uploads apart; the real name stays out of the path.
+    static func uploadFileName(uploadId: String, name: String, ext: String) -> String {
+        let base = OwnSlideRules.baseName(fileName: name)
+        let safe = String(base.unicodeScalars.map { ($0.isASCII && (CharacterSet.alphanumerics.contains($0) || $0 == " " || $0 == "-" || $0 == "_")) ? Character($0) : "_" }).prefix(60)
+        return "\(uploadId.prefix(12))-\(safe).\(ext)"
+    }
+
+    // MARK: The take's clock (the page counts it: no ticking snapshots)
+
+    struct TakeClock: Equatable {
+        var startedAt: Int64
+        var pausedAt: Int64?
+    }
+
+    /// The take's start (and where it paused), kept steady between snapshots so an unchanged take is an unchanged
+    /// snapshot: the start moves only when it drifts by more than 1.5 s or the take paused or resumed.
+    static func takeClock(previous: TakeClock?, nowMs: Int64, elapsedMs: Int64?, paused: Bool) -> TakeClock? {
+        guard let elapsedMs else { return nil }
+        if paused {
+            let at = previous?.pausedAt ?? nowMs
+            let start = at - elapsedMs
+            if let p = previous, p.pausedAt != nil, abs(p.startedAt - start) < 1500 { return p }
+            return TakeClock(startedAt: start, pausedAt: at)
+        }
+        let start = nowMs - elapsedMs
+        if let p = previous, p.pausedAt == nil, abs(p.startedAt - start) < 1500 { return p }
+        return TakeClock(startedAt: start, pausedAt: nil)
+    }
+
+    // MARK: The snapshot (C7.5)
+
+    struct EndAsk: Codable, Equatable {
+        /// `stopRecording` or `endSession`.
+        var kind: String
+        var title: String, keep: String, confirm: String, detail: String
+        var startedAt: Int64?
+        var timeoutSec: Int
+
+        func encode(to e: Encoder) throws {
+            var c = e.container(keyedBy: CodingKeys.self)
+            try c.encode(kind, forKey: .kind); try c.encode(title, forKey: .title); try c.encode(keep, forKey: .keep)
+            try c.encode(confirm, forKey: .confirm); try c.encode(detail, forKey: .detail)
+            try c.encode(startedAt, forKey: .startedAt); try c.encode(timeoutSec, forKey: .timeoutSec)
+        }
+    }
+
+    struct SlidePosition: Codable, Equatable { var current: Int; var count: Int }
+    struct KnockRef: Codable, Equatable { var id: String; var label: String }
+
+    struct Presenter: Codable, Equatable {
+        /// `waiting`, `slides`, `streaming`, `stopped` or `disconnected`.
+        var phase: String
+        var text: String
+        /// `live` or `quiet`.
+        var tone: String
+        var code: String?
+        var slide: SlidePosition?
+        var prevTarget: Int?
+        var nextTarget: Int?
+        var knock: KnockRef?
+        var inRecording: Bool
+        var tile: String
+
+        func encode(to e: Encoder) throws {
+            var c = e.container(keyedBy: CodingKeys.self)
+            try c.encode(phase, forKey: .phase); try c.encode(text, forKey: .text); try c.encode(tone, forKey: .tone)
+            try c.encode(code, forKey: .code); try c.encode(slide, forKey: .slide)
+            try c.encode(prevTarget, forKey: .prevTarget); try c.encode(nextTarget, forKey: .nextTarget)
+            try c.encode(knock, forKey: .knock); try c.encode(inRecording, forKey: .inRecording); try c.encode(tile, forKey: .tile)
+        }
+    }
+
+    struct LayoutCard: Codable, Equatable {
+        var id: String, title: String
+        var selected: Bool
+        var thumb: String?
+        var thumbRev: Int
+
+        func encode(to e: Encoder) throws {
+            var c = e.container(keyedBy: CodingKeys.self)
+            try c.encode(id, forKey: .id); try c.encode(title, forKey: .title); try c.encode(selected, forKey: .selected)
+            try c.encode(thumb, forKey: .thumb); try c.encode(thumbRev, forKey: .thumbRev)
+        }
+    }
+
+    struct SlideCard: Codable, Equatable {
+        var id: String, title: String
+        var onAir: Bool, withCamera: Bool
+        var thumb: String?
+        var thumbRev: Int
+
+        func encode(to e: Encoder) throws {
+            var c = e.container(keyedBy: CodingKeys.self)
+            try c.encode(id, forKey: .id); try c.encode(title, forKey: .title); try c.encode(onAir, forKey: .onAir)
+            try c.encode(withCamera, forKey: .withCamera); try c.encode(thumb, forKey: .thumb); try c.encode(thumbRev, forKey: .thumbRev)
+        }
+    }
+
+    struct ShownQuestion: Codable, Equatable { var id: String; var text: String; var name: String }
+    struct Question: Codable, Equatable {
+        var id: String, text: String, name: String
+        var votes: Int
+        var status: String
+        var created: String
+    }
+    struct Camera: Codable, Equatable { var id: String; var name: String; var symbol: String; var on: Bool }
+    struct Microphone: Codable, Equatable { var id: String; var name: String }
+    struct Projector: Codable, Equatable {
+        var title: String, compactTitle: String
+        var lit: Bool, enabled: Bool
+        var help: String
+    }
+
+    struct Snapshot: Codable, Equatable {
+        var macNow: Int64
+        var sessionName: String
+        var recording: Bool, paused: Bool, countingDown: Bool, saving: Bool, takeBusy: Bool
+        var takeStartedAt: Int64?
+        var pausedAt: Int64?
+        var pausedTotalMs: Int
+        var recordHelp: String, pauseHelp: String, endHelp: String
+        var endAsk: EndAsk?
+        var presenter: Presenter
+        var layoutCards: [LayoutCard]
+        var cameraShape: String
+        var slideCards: [SlideCard]
+        var showJoinCard: Bool
+        var shownQuestion: ShownQuestion?
+        var questions: [Question]
+        var questionsNote: String?
+        var questionsProblem: String?
+        var questionsLink: String?
+        var cameras: [Camera]
+        var cameraNote: String?
+        var microphones: [Microphone]
+        var micSelection: String, micName: String
+        var macSound: Bool, recordsMacSound: Bool
+        var projector: Projector
+        var notesSaved: Int
+        var noteStamp: String
+
+        /// Whether two snapshots show the same thing (the Mac's clock reading is not a change).
+        func sameAs(_ other: Snapshot) -> Bool {
+            var a = self; a.macNow = other.macNow
+            return a == other
+        }
+
+        // C7.5 lists every field and a missing one is `null`: the page can test `=== null`.
+        func encode(to e: Encoder) throws {
+            var c = e.container(keyedBy: CodingKeys.self)
+            try c.encode(macNow, forKey: .macNow); try c.encode(sessionName, forKey: .sessionName)
+            try c.encode(recording, forKey: .recording); try c.encode(paused, forKey: .paused)
+            try c.encode(countingDown, forKey: .countingDown); try c.encode(saving, forKey: .saving); try c.encode(takeBusy, forKey: .takeBusy)
+            try c.encode(takeStartedAt, forKey: .takeStartedAt); try c.encode(pausedAt, forKey: .pausedAt)
+            try c.encode(pausedTotalMs, forKey: .pausedTotalMs)
+            try c.encode(recordHelp, forKey: .recordHelp); try c.encode(pauseHelp, forKey: .pauseHelp); try c.encode(endHelp, forKey: .endHelp)
+            try c.encode(endAsk, forKey: .endAsk); try c.encode(presenter, forKey: .presenter)
+            try c.encode(layoutCards, forKey: .layoutCards); try c.encode(cameraShape, forKey: .cameraShape)
+            try c.encode(slideCards, forKey: .slideCards); try c.encode(showJoinCard, forKey: .showJoinCard)
+            try c.encode(shownQuestion, forKey: .shownQuestion); try c.encode(questions, forKey: .questions)
+            try c.encode(questionsNote, forKey: .questionsNote); try c.encode(questionsProblem, forKey: .questionsProblem)
+            try c.encode(questionsLink, forKey: .questionsLink)
+            try c.encode(cameras, forKey: .cameras); try c.encode(cameraNote, forKey: .cameraNote)
+            try c.encode(microphones, forKey: .microphones); try c.encode(micSelection, forKey: .micSelection)
+            try c.encode(micName, forKey: .micName)
+            try c.encode(macSound, forKey: .macSound); try c.encode(recordsMacSound, forKey: .recordsMacSound)
+            try c.encode(projector, forKey: .projector)
+            try c.encode(notesSaved, forKey: .notesSaved); try c.encode(noteStamp, forKey: .noteStamp)
+        }
+    }
+
+    /// The Stage console model's values, as plain ones (the adapter is `StageConsoleModel.coHostInput`), so the snapshot and
+    /// the console are made from the same things.
+    struct Input {
+        var sessionName = ""
+        var recording = false, paused = false, countingDown = false, saving = false, takeBusy = false
+        var recordHelp = "", pauseHelp = "", endHelp = ""
+        var endAsk: EndAskInput?
+        var phase: PresentationRules.Phase = .waiting
+        var code: String?
+        var knock: Knock?
+        var presentation = StageConsoleRules.presentationTile(.waiting, isSource: true)
+        var layoutCards: [RecordLayoutRules.Card] = []
+        var cameraShape = "rounded"
+        var slideCards: [OwnSlideRules.Card] = []
+        var showJoinCard = false
+        var shownQuestion: AudienceQuestion?
+        var questions: [AudienceQuestion] = []
+        var questionsNote: String?, questionsProblem: String?, questionsLink: String?
+        var cameras: [StageConsoleRules.CameraTile] = []
+        var cameraNote: String?
+        var microphones: [(id: String, name: String)] = []
+        var micSelection = "", micName = ""
+        var macSound = false, recordsMacSound = false
+        var projector = StageConsoleRules.projectorButton(open: false, displays: 1, mirrored: false)
+        var notesSaved = 0
+        var noteStamp = "0:00"
+    }
+
+    struct EndAskInput {
+        var stopsRecording: Bool
+        var title: String, keep: String, confirm: String, detail: String
+        var startedAt: Date?
+    }
+
+    private static func ms(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
+
+    /// The console as C7.5 says it. `thumbs`: the thumbnail keys the service has uploaded, with their revisions (a card
+    /// whose picture is not there names none, so the page never asks for what the server does not have).
+    static func snapshot(_ i: Input, clock: TakeClock?, nowMs: Int64, thumbs: [String: Int]) -> Snapshot {
+        let phaseName: String, slide: SlidePosition?
+        switch i.phase {
+        case .waiting: phaseName = "waiting"; slide = nil
+        case .slides(let current, let count): phaseName = "slides"; slide = SlidePosition(current: current, count: count)
+        case .streaming: phaseName = "streaming"; slide = nil
+        case .stopped: phaseName = "stopped"; slide = nil
+        case .disconnected: phaseName = "disconnected"; slide = nil
+        }
+        let who = StageConsoleRules.presenter(i.phase)
+        let presenter = Presenter(
+            phase: phaseName, text: who.text, tone: who.tone == .live ? "live" : "quiet", code: i.code, slide: slide,
+            prevTarget: StageConsoleRules.slideTarget(i.phase, delta: -1), nextTarget: StageConsoleRules.slideTarget(i.phase, delta: 1),
+            knock: i.knock.map { KnockRef(id: $0.id, label: $0.label) }, inRecording: i.presentation.isSource, tile: i.presentation.detail)
+
+        let layouts = i.layoutCards.map { card -> LayoutCard in
+            let key = thumbKey("layout", card.id)
+            return LayoutCard(id: card.id, title: card.title, selected: card.selected,
+                              thumb: thumbs[key] == nil ? nil : key, thumbRev: thumbs[key] ?? 0)
+        }
+        let slides = i.slideCards.map { card -> SlideCard in
+            let key = thumbKey("slide", card.id)
+            return SlideCard(id: card.id, title: card.title, onAir: card.onAir, withCamera: card.withCamera,
+                             thumb: thumbs[key] == nil ? nil : key, thumbRev: thumbs[key] ?? 0)
+        }
+        // Newest first, at most 100: a long list must still fit one snapshot.
+        let questions = i.questions.sorted { $0.created > $1.created }.prefix(maxQuestions).map {
+            Question(id: $0.id, text: $0.text, name: $0.name, votes: $0.votes, status: $0.status.rawValue, created: $0.created)
+        }
+        let ask = i.endAsk.map {
+            EndAsk(kind: $0.stopsRecording ? "stopRecording" : "endSession", title: $0.title, keep: $0.keep, confirm: $0.confirm,
+                   detail: $0.detail, startedAt: $0.startedAt.map(ms), timeoutSec: endAskTimeoutSec)
+        }
+        return Snapshot(
+            macNow: nowMs, sessionName: i.sessionName,
+            recording: i.recording, paused: i.paused, countingDown: i.countingDown, saving: i.saving, takeBusy: i.takeBusy,
+            takeStartedAt: clock?.startedAt, pausedAt: clock?.pausedAt, pausedTotalMs: 0,
+            recordHelp: i.recordHelp, pauseHelp: i.pauseHelp, endHelp: i.endHelp, endAsk: ask,
+            presenter: presenter, layoutCards: layouts, cameraShape: i.cameraShape, slideCards: slides,
+            showJoinCard: i.showJoinCard,
+            shownQuestion: i.shownQuestion.map { ShownQuestion(id: $0.id, text: $0.text, name: $0.name) },
+            questions: Array(questions), questionsNote: i.questionsNote, questionsProblem: i.questionsProblem, questionsLink: i.questionsLink,
+            cameras: i.cameras.map { Camera(id: $0.id, name: $0.name, symbol: $0.symbol, on: $0.on) }, cameraNote: i.cameraNote,
+            microphones: i.microphones.map { Microphone(id: $0.id, name: $0.name) }, micSelection: i.micSelection, micName: i.micName,
+            macSound: i.macSound, recordsMacSound: i.recordsMacSound,
+            projector: Projector(title: i.projector.title, compactTitle: i.projector.compactTitle, lit: i.projector.lit,
+                                 enabled: i.projector.enabled, help: i.projector.help),
+            notesSaved: i.notesSaved, noteStamp: i.noteStamp)
+    }
+
+    /// The JSON body of `POST /state` for a snapshot, under the server's 64 KB: the oldest questions go first when it is long.
+    static func encode(_ snapshot: Snapshot, rev: Int) -> Data? {
+        var s = snapshot
+        let encoder = JSONEncoder()
+        while true {
+            guard let state = try? encoder.encode(s) else { return nil }
+            if state.count <= stateMaxBytes || s.questions.isEmpty {
+                var body = Data("{\"rev\":\(rev),\"state\":".utf8)
+                body.append(state)
+                body.append(Data("}".utf8))
+                return state.count <= stateMaxBytes ? body : nil
+            }
+            s.questions.removeLast(max(1, s.questions.count / 4))
+        }
+    }
+
+    // MARK: Levels (C3.2: 4 a second, only while someone watches)
+
+    /// A meter fraction as the page wants it: 0 to 1, two decimals.
+    static func level(_ x: Double) -> Double { (max(0, min(1, x)) * 100).rounded() / 100 }
+
+    /// Nil when nothing changed since the last one (a quiet room sends nothing).
+    static func levelsBody(microphone: Double, macSound: Double?, previous: (Double, Double?)?) -> Data? {
+        let m = level(microphone), s = macSound.map(level)
+        if let previous, previous.0 == m, previous.1 == s { return nil }
+        var levels: [String: Double] = ["microphone": m]
+        if let s { levels["macSound"] = s }
+        return try? JSONSerialization.data(withJSONObject: ["levels": levels], options: [.sortedKeys])
+    }
+
+    // MARK: The console's section
+
+    /// What the Co-hosts section of the sidebar shows.
+    struct Panel: Equatable {
+        /// The session code co-hosts type ("483 920"), nil before the room has one.
+        var code: String?
+        /// The room at the service is open: knocks can arrive.
+        var ready = false
+        var requests: [Request] = []
+        var people: [Person] = []
+        var problem: String?
+    }
+
+    static let sectionTitle = "Co-hosts"
+    static let joinHelp = "A helper opens greenroom.onslate.in, chooses Co-host, types this code and asks to join. You let them in. They can run this console from there."
+    static func joinLine(code: String) -> String { "Code \(StageSignalRules.displayCode(code)) at \(QuestionsRules.shortAddress)" }
+    static let startingText = "Getting ready\u{2026}"
+    static let nobodyText = "Nobody has joined yet."
+    static let serviceHelp = "Co-hosts connect through a hosted service, so they can be on any network."
+    static let removeTitle = "Remove"
+    static let unreachable = "Can\u{2019}t reach the co-host service. Trying again."
+    static let didNotGoThrough = "That didn\u{2019}t go through. Check the connection."
+    static let newCodeNote = "New code signs every co-host out."
+
+    static func knockLine(_ label: String) -> String { "\(label) wants to co-host" }
+    static func removeHelp(_ name: String) -> String { "Signs \(name) out. They can ask to join again with the code." }
+    static func personDetail(_ p: Person) -> String { p.connected ? "Here now" : "Not connected" }
+
+    /// "Three co-hosts are already in" is the server's own sentence; anything else is the generic one.
+    static func problemText(status: Int, data: Data) -> String {
+        if status == 409 || status == 429, let words = errorText(data), !words.isEmpty { return words }
+        return didNotGoThrough
+    }
+}

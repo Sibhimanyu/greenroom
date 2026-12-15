@@ -474,6 +474,7 @@ targets:
       - path: App/UI/StageConsole/StageSessionRules.swift
       - path: App/Questions/QuestionsRules.swift
       - path: App/Presentation/StageRTCRules.swift
+      - path: App/CoHost/CoHostRules.swift
       - path: App/Zoom/MeetingEndWords.swift
       - path: App/RecordStartFlow.swift
       - path: App/SessionPhase.swift

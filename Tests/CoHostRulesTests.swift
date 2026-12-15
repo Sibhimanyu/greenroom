@@ -1,0 +1,216 @@
+import XCTest
+
+/// docs/specs/stage-cohost.md C2 to C7: the snapshot, the clock, what an action means, the invite and the words.
+final class CoHostRulesTests: XCTestCase {
+    private typealias R = CoHostRules
+
+    private func input() -> R.Input {
+        var i = R.Input()
+        i.sessionName = "Maths"
+        i.phase = .slides(current: 3, count: 12)
+        i.code = "483920"
+        i.knock = Knock(id: "k1", label: "Ravi")
+        i.slideCards = [OwnSlideRules.Card(id: "s1", title: "Intro", onAir: true, withCamera: false)]
+        i.questions = [
+            AudienceQuestion(id: "q1", text: "Old", name: "A", votes: 1, status: .new, created: "2026-01-01T10:00:00Z"),
+            AudienceQuestion(id: "q2", text: "New", name: "B", votes: 0, status: .shown, created: "2026-01-01T11:00:00Z")]
+        i.cameras = [StageConsoleRules.CameraTile(id: "c1", name: "FaceTime", symbol: "camera", on: true)]
+        i.microphones = [(id: "m1", name: "Mic")]
+        return i
+    }
+
+    // MARK: Snapshot
+
+    func testSnapshotMapsThePresenterAndSlideTargets() {
+        let s = R.snapshot(input(), clock: nil, nowMs: 5, thumbs: [:])
+        XCTAssertEqual(s.presenter.phase, "slides")
+        XCTAssertEqual(s.presenter.slide, R.SlidePosition(current: 3, count: 12))
+        XCTAssertEqual(s.presenter.prevTarget, 1)
+        XCTAssertEqual(s.presenter.nextTarget, 3)
+        XCTAssertEqual(s.presenter.knock?.id, "k1")
+        XCTAssertEqual(s.presenter.tone, "live")
+        XCTAssertEqual(s.questions.map(\.id), ["q2", "q1"], "newest first")
+    }
+
+    func testThumbsAreNamedOnlyOnceUploaded() {
+        var i = input()
+        i.slideCards = [OwnSlideRules.Card(id: "s1", title: "Intro", onAir: false, withCamera: false)]
+        XCTAssertNil(R.snapshot(i, clock: nil, nowMs: 0, thumbs: [:]).slideCards[0].thumb)
+        let s = R.snapshot(i, clock: nil, nowMs: 0, thumbs: ["slide-s1": 2])
+        XCTAssertEqual(s.slideCards[0].thumb, "slide-s1")
+        XCTAssertEqual(s.slideCards[0].thumbRev, 2)
+    }
+
+    func testJSONListsNullsAndEveryField() throws {
+        let s = R.snapshot(input(), clock: nil, nowMs: 5, thumbs: [:])
+        let body = try XCTUnwrap(R.encode(s, rev: 7))
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        XCTAssertEqual(obj["rev"] as? Int, 7)
+        let state = try XCTUnwrap(obj["state"] as? [String: Any])
+        XCTAssertTrue(state["takeStartedAt"] is NSNull)
+        XCTAssertTrue(state["endAsk"] is NSNull)
+        XCTAssertEqual(state["pausedTotalMs"] as? Int, 0)
+        XCTAssertNotNil(state["projector"])
+    }
+
+    func testALongListStaysUnderTheServersLimit() throws {
+        var i = input()
+        i.questions = (0..<300).map { AudienceQuestion(id: "q\($0)", text: String(repeating: "x", count: 900), name: "N", votes: 0, status: .new, created: String(format: "2026-01-01T10:%02d:00Z", $0 % 60)) }
+        let s = R.snapshot(i, clock: nil, nowMs: 0, thumbs: [:])
+        XCTAssertEqual(s.questions.count, 100)
+        let body = try XCTUnwrap(R.encode(s, rev: 1))
+        XCTAssertLessThanOrEqual(body.count, 64 * 1024)
+    }
+
+    func testTheClockReadingIsNotAChange() {
+        let a = R.snapshot(input(), clock: nil, nowMs: 1, thumbs: [:])
+        let b = R.snapshot(input(), clock: nil, nowMs: 999, thumbs: [:])
+        XCTAssertTrue(a.sameAs(b))
+        var i = input(); i.recording = true
+        XCTAssertFalse(a.sameAs(R.snapshot(i, clock: nil, nowMs: 1, thumbs: [:])))
+    }
+
+    func testThumbKeysAreSafe() {
+        XCTAssertEqual(R.thumbKey("layout", "side by.side"), "layout-side_by_side")
+        XCTAssertLessThanOrEqual(R.thumbKey("slide", String(repeating: "a", count: 100)).count, 64)
+    }
+
+    // MARK: Clock
+
+    func testTakeClockHoldsSteadyAndMovesOnPause() {
+        let first = R.takeClock(previous: nil, nowMs: 100_000, elapsedMs: 10_000, paused: false)
+        XCTAssertEqual(first, R.TakeClock(startedAt: 90_000, pausedAt: nil))
+        let later = R.takeClock(previous: first, nowMs: 130_100, elapsedMs: 40_000, paused: false)
+        XCTAssertEqual(later, first, "a small drift keeps the start")
+        let paused = R.takeClock(previous: later, nowMs: 140_000, elapsedMs: 50_000, paused: true)
+        XCTAssertEqual(paused, R.TakeClock(startedAt: 90_000, pausedAt: 140_000))
+        XCTAssertEqual(R.takeClock(previous: paused, nowMs: 200_000, elapsedMs: 50_000, paused: true), paused)
+        let resumed = R.takeClock(previous: paused, nowMs: 210_000, elapsedMs: 50_000, paused: false)
+        XCTAssertEqual(resumed, R.TakeClock(startedAt: 160_000, pausedAt: nil))
+        XCTAssertNil(R.takeClock(previous: resumed, nowMs: 1, elapsedMs: nil, paused: false))
+    }
+
+    // MARK: Actions
+
+    func testDecodeUsesTheWireNames() {
+        XCTAssertEqual(R.decode(type: "question", args: ["action": "answered", "questionId": "q1"]), .command(.question(.answered, "q1")))
+        XCTAssertEqual(R.decode(type: "toggleCamera", args: ["cameraId": "c1"]), .command(.toggleCamera("c1")))
+        XCTAssertEqual(R.decode(type: "pickMic", args: ["micId": ""]), .command(.pickMic("")))
+        XCTAssertEqual(R.decode(type: "goToSlide", args: ["to": 4]), .command(.goToSlide(4)))
+        XCTAssertEqual(R.decode(type: "allowKnock", args: ["knockId": "k"]), .command(.allowKnock("k")))
+        XCTAssertEqual(R.decode(type: "removeSlide", args: ["slideId": "s"]), .command(.removeSlide("s")))
+        XCTAssertEqual(R.decode(type: "note", args: ["text": "  hi "]), .command(.note("hi")))
+        XCTAssertEqual(R.decode(type: "record", args: [:]), .command(.record))
+    }
+
+    func testBadAndMacOnlyActionsAreRefusedWithWords() {
+        XCTAssertEqual(R.decode(type: "addCamera", args: [:]), .refused(R.macOnlyError))
+        XCTAssertEqual(R.decode(type: "commitNote", args: [:]), .refused(R.macOnlyError))
+        XCTAssertEqual(R.decode(type: "question", args: ["action": "nuke", "questionId": "q"]), .refused(R.badArgumentsError))
+        XCTAssertEqual(R.decode(type: "setJoinCard", args: [:]), .refused(R.badArgumentsError))
+        XCTAssertEqual(R.decode(type: "dance", args: [:]), .refused(R.unknownActionError))
+    }
+
+    func testCheckReadsTheSnapshot() {
+        let s = R.snapshot(input(), clock: nil, nowMs: 0, thumbs: [:])
+        XCTAssertNil(R.check(.question(.show, "q1"), against: s))
+        XCTAssertNotNil(R.check(.question(.show, "zz"), against: s))
+        XCTAssertNil(R.check(.allowKnock("k1"), against: s))
+        XCTAssertNotNil(R.check(.allowKnock("other"), against: s))
+        XCTAssertNil(R.check(.goToSlide(11), against: s))
+        XCTAssertNotNil(R.check(.goToSlide(12), against: s))
+        XCTAssertNotNil(R.check(.pickLayout("custom"), against: s))
+        XCTAssertNil(R.check(.pickMic(""), against: s))
+        XCTAssertNil(R.check(.toggleSlideCamera, against: s))
+        XCTAssertNil(R.check(.record, against: s))
+    }
+
+    func testStaleActionsAreRefusedEvenWithAWrongMacClock() {
+        var skew = R.ClockSkew()
+        // The Mac's clock is 5 minutes ahead; a fresh action still counts as fresh.
+        skew.observe(macNow: 1_300_000, serverAt: 1_000_000)
+        XCTAssertFalse(skew.isStale(macNow: 1_310_000, serverAt: 1_010_000))
+        XCTAssertTrue(skew.isStale(macNow: 1_340_000, serverAt: 1_000_000))
+    }
+
+    func testLogAndNoteWords() {
+        XCTAssertEqual(R.logLine(name: "Ravi", command: .record), "Co-host Ravi: record")
+        XCTAssertEqual(R.logLine(name: "Ravi", command: .goToSlide(2)), "Co-host Ravi: go to slide 3")
+        XCTAssertEqual(R.noteText(name: "Ravi", text: "hello"), "Ravi (co-host): hello")
+    }
+
+    // MARK: Events
+
+    func testHostEventsDecode() throws {
+        let knock = #"{"seq":4,"type":"knock","data":{"id":"a","label":"Ravi · phone","name":"Ravi","kind":"phone"},"at":10}"#
+        let e = try XCTUnwrap(R.decodeHostEvent(Data(knock.utf8)))
+        XCTAssertEqual(e.seq, 4)
+        XCTAssertEqual(e.payload, .knock(R.Request(id: "a", label: "Ravi \u{00B7} phone", name: "Ravi", kind: "phone")))
+        let action = #"{"seq":5,"type":"action","data":{"id":"x1","rev":3,"type":"toggleCamera","cameraId":"c1","from":{"id":"p","name":"Ravi"},"at":99},"at":99}"#
+        let a = try XCTUnwrap(R.decodeHostEvent(Data(action.utf8)))
+        guard case .action(let incoming) = a.payload else { return XCTFail("not an action") }
+        XCTAssertEqual(incoming.fromName, "Ravi")
+        XCTAssertEqual(incoming.at, 99)
+        XCTAssertEqual(incoming.decoded, .command(.toggleCamera("c1")))
+        let w = try XCTUnwrap(R.decodeHostEvent(Data(#"{"seq":6,"type":"watching","data":{"count":2},"at":1}"#.utf8)))
+        XCTAssertEqual(w.payload, .watching(2))
+    }
+
+    func testPollAndListingDecode() {
+        let poll = #"{"events":[{"seq":1,"type":"watching","data":{"count":1},"at":1}],"last":1}"#
+        let p = R.decodePoll(Data(poll.utf8))
+        XCTAssertEqual(p.events.count, 1)
+        XCTAssertEqual(p.last, 1)
+        let list = #"{"cohosts":[{"id":"c","name":"Ravi","kind":"phone","label":"Ravi · phone","connected":true}],"knocks":[{"id":"k","label":"Sam · desktop","name":"Sam","kind":"desktop"}],"watching":1}"#
+        let l = R.decodeListing(Data(list.utf8))
+        XCTAssertEqual(l?.people.first?.label, "Ravi \u{00B7} phone")
+        XCTAssertEqual(l?.requests.first?.name, "Sam")
+        XCTAssertEqual(l?.watching, 1)
+    }
+
+    func testKnockListKeepsOrderAndCap() {
+        var list: [R.Request] = []
+        for n in 0..<7 { list = R.applying(.knock(R.Request(id: "\(n)", label: "x", name: "x", kind: "phone")), to: list) }
+        XCTAssertEqual(list.count, 5)
+        XCTAssertEqual(R.applying(.knockGone("0"), to: list).count, 4)
+    }
+
+    // MARK: Invite, addresses, levels, uploads
+
+    func testRoomRules() {
+        XCTAssertEqual(R.openOutcome(status: 200), .ready)
+        XCTAssertEqual(R.openOutcome(status: 403), .retry)
+        XCTAssertEqual(R.openOutcome(status: 0), .retry)
+        XCTAssertTrue(R.runs(sessionUp: true, questionsStarted: true, hasRoom: true))
+        XCTAssertFalse(R.runs(sessionUp: true, questionsStarted: false, hasRoom: true))
+        XCTAssertFalse(R.runs(sessionUp: false, questionsStarted: true, hasRoom: true))
+        XCTAssertEqual(R.joinLine(code: "483920"), "Code 483 920 at greenroom.onslate.in")
+    }
+
+    func testURLs() {
+        let u = R.url(origin: "https://h.example/", code: "483920", path: ["host", "stream"], query: [("after", "3")])
+        XCTAssertEqual(u?.absoluteString, "https://h.example/api/cohost/483920/host/stream?after=3")
+    }
+
+    func testLevelsOnlyWhenTheyChange() throws {
+        let first = try XCTUnwrap(R.levelsBody(microphone: 0.4249, macSound: nil, previous: nil))
+        let levels = (try XCTUnwrap(JSONSerialization.jsonObject(with: first) as? [String: Any]))["levels"] as? [String: Double]
+        XCTAssertEqual(levels?["microphone"] ?? 0, 0.42, accuracy: 0.0001)
+        XCTAssertNil(R.levelsBody(microphone: 0.42, macSound: nil, previous: (0.42, nil)))
+        XCTAssertNotNil(R.levelsBody(microphone: 0.5, macSound: 0.1, previous: (0.42, nil)))
+    }
+
+    func testUploadsNeedAUsableKind() {
+        XCTAssertEqual(R.uploadExtension(name: "Deck.PDF", mime: "application/pdf"), "pdf")
+        XCTAssertEqual(R.uploadExtension(name: "photo", mime: "image/heic"), "heic")
+        XCTAssertNil(R.uploadExtension(name: "a.gif", mime: "image/gif"))
+        XCTAssertEqual(R.uploadFileName(uploadId: "abcdefghijklmnop", name: "My/slide.png", ext: "png"), "abcdefghijkl-My_slide.png")
+    }
+
+    func testPanelWords() {
+        XCTAssertEqual(R.knockLine("Ravi \u{00B7} phone"), "Ravi \u{00B7} phone wants to co-host")
+        let full = #"{"error":"Three co-hosts are already in. Remove one first."}"#
+        XCTAssertEqual(R.problemText(status: 409, data: Data(full.utf8)), "Three co-hosts are already in. Remove one first.")
+        XCTAssertEqual(R.problemText(status: 500, data: Data()), R.didNotGoThrough)
+    }
+}

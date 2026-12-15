@@ -1,0 +1,750 @@
+//
+//  CoHostService.swift
+//  Greenroom
+//
+//  The Mac's side of the co-host path (docs/specs/stage-cohost.md C1 to C7). A co-host is a helper who runs the Stage console
+//  from a browser; this Mac stays the one source of truth. While a Stage session runs the service:
+//
+//   - opens the co-host room for the session code (`POST /<code>/open`, idempotent; co-hosts join with the same code as the
+//     audience and presenters, and each knock needs the host's Allow), lists who is in and who knocks, answers knocks and
+//     removals;
+//   - publishes ONE snapshot of the console (`CoHostRules.snapshot`, built from the same `StageConsoleModel` values the
+//     console draws) whenever something a co-host can see changes, coalesced about 150 ms, with thumbnails uploaded first;
+//   - while a co-host watches only: the program picture as a small JPEG about once a second, and sound levels 4 a second;
+//   - reads the host's stream (SSE; polling when it is down) and runs every action through `StageConsoleFeed.actions`, the
+//     very closures the console's buttons call, acknowledging each one and writing it to the session log.
+//
+//  Decisions (what an action means, what is too old, the snapshot, the words) are in `CoHostRules`; this file is plumbing.
+//  Main actor for state; the network is async. Nothing here runs without a Stage session.
+//
+import AppKit
+import Combine
+import CoreGraphics
+import Foundation
+import ImageIO
+import SwiftUI
+import UniformTypeIdentifiers
+
+@MainActor
+final class CoHostService: ObservableObject {
+    static let shared = CoHostService()
+
+    /// What the console's Co-hosts section shows.
+    @Published private(set) var panel = CoHostRules.Panel()
+
+    private weak var feed: StageConsoleFeed?
+    private var bag: Set<AnyCancellable> = []
+    private var evaluateTask: Task<Void, Never>?
+
+    // The run
+    private var running = false
+    private var runCode: String?
+    private var runKey: String?
+    private var generation = 0
+    private var loop: Task<Void, Never>?
+    private var roomReady = false
+    private var lastSeq = 0
+    private var requests: [CoHostRules.Request] = []
+    private var people: [CoHostRules.Person] = []
+    private var problem: String?
+    private var watching = 0
+    private var skew = CoHostRules.ClockSkew()
+
+    // Publishing
+    private var rev = 0
+    private var lastPublished: CoHostRules.Snapshot?
+    private var clock: CoHostRules.TakeClock?
+    private var publishTask: Task<Void, Never>?
+    private var dirty = false
+    private var forcePending = false
+    private struct Thumb { var content: String; var rev: Int }
+    private var thumbs: [String: Thumb] = [:]
+    private var thumbsRefused: Set<String> = []
+
+    // Actions
+    private var actionChain: Task<Void, Never>?
+    private var handled: [String] = []
+
+    // While watched
+    private var levelsTask: Task<Void, Never>?
+    private var previewTask: Task<Void, Never>?
+    private var lastLevels: (Double, Double?)?
+
+    private let origin: String
+    private let session: URLSession
+    private let streamSession: URLSession
+
+    init(origin: String = QuestionsRules.serviceOrigin) {
+        self.origin = origin
+        let normal = URLSessionConfiguration.ephemeral
+        normal.timeoutIntervalForRequest = 15
+        session = URLSession(configuration: normal)
+        let live = URLSessionConfiguration.ephemeral
+        live.timeoutIntervalForRequest = StageSignalRules.streamIdleTimeout   // the service sends a keep-alive every 20 s
+        live.timeoutIntervalForResource = 24 * 3600
+        streamSession = URLSession(configuration: live)
+    }
+
+    // MARK: Lifecycle
+
+    /// Stage was entered: follows the console's changes from now on. Safe to call again.
+    func attach(feed: StageConsoleFeed) {
+        guard self.feed == nil else { return }
+        self.feed = feed
+        feed.changes.sink { [weak self] in self?.changed() }.store(in: &bag)
+        changed()
+    }
+
+    /// The Stage services were taken down.
+    func detach() {
+        stop()
+        bag.removeAll()
+        feed = nil
+        updatePanel()
+    }
+
+    private func changed() {
+        guard evaluateTask == nil else { return }
+        evaluateTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(CoHostRules.publishDelay * 1e9))
+            guard let self, !Task.isCancelled else { return }
+            self.evaluateTask = nil
+            self.evaluate()
+        }
+    }
+
+    /// Whether the service should run, started or stopped to match; then a publish when it runs.
+    private func evaluate() {
+        guard let feed else { return }
+        let questions = QuestionsService.shared
+        let creds = questions.credentials
+        let should = CoHostRules.runs(sessionUp: feed.coordinator.stageSessionUp, questionsStarted: questions.sessionStarted, hasRoom: creds != nil)
+        if should, let creds {
+            // A new code (New code, a room made again) is a new room: everyone who was in is out (the service says `bye rotated`).
+            if running, creds.code != runCode || creds.hostKey != runKey { stop() }
+            if !running { start(code: creds.code, key: creds.hostKey) }
+            schedulePublish()
+        } else if running {
+            stop()
+        }
+        updatePanel()
+    }
+
+    private func start(code: String, key: String) {
+        running = true
+        runCode = code; runKey = key
+        generation += 1
+        let mine = generation
+        feed?.refreshDevices()
+        OwnSlides.shared.loadIfNeeded()
+        loop = Task { [weak self] in await self?.run(generation: mine, code: code, key: key) }
+    }
+
+    private func stop() {
+        guard running else { return }
+        running = false
+        generation += 1
+        loop?.cancel(); loop = nil
+        publishTask?.cancel(); publishTask = nil
+        actionChain?.cancel(); actionChain = nil
+        roomReady = false
+        lastPublished = nil; clock = nil; dirty = false; forcePending = false
+        thumbs = [:]; thumbsRefused = []
+        requests = []; people = []; problem = nil; lastSeq = 0
+        setWatching(0)
+        runCode = nil; runKey = nil
+    }
+
+    private func updatePanel() {
+        let next = CoHostRules.Panel(code: runCode, ready: roomReady, requests: requests, people: people, problem: problem)
+        if next != panel { panel = next }
+    }
+
+    // MARK: The console's buttons
+
+    /// Allow or decline a co-host who knocked. The knock leaves the list once the service took the answer.
+    func admit(_ id: String, allow: Bool) {
+        guard running, roomReady, let code = runCode, let key = runKey else { return }
+        let mine = generation
+        let body = (try? JSONSerialization.data(withJSONObject: ["id": id, "allow": allow] as [String: Any])) ?? Data("{}".utf8)
+        Task { [weak self] in
+            guard let self else { return }
+            let result = await self.call(code: code, key: key, path: ["admit"], json: body)
+            guard mine == self.generation else { return }
+            let status = result?.1 ?? 0
+            if (200..<300).contains(status) || status == 404 {
+                self.requests = CoHostRules.applying(.knockGone(id), to: self.requests)
+                self.problem = nil
+                await self.refreshListing(generation: mine)
+            } else {
+                self.problem = CoHostRules.problemText(status: status, data: result?.0 ?? Data())
+            }
+            self.updatePanel()
+        }
+    }
+
+    func remove(_ id: String) {
+        guard running, roomReady, let code = runCode, let key = runKey else { return }
+        let mine = generation
+        let body = (try? JSONSerialization.data(withJSONObject: ["id": id])) ?? Data("{}".utf8)
+        Task { [weak self] in
+            guard let self else { return }
+            let result = await self.call(code: code, key: key, path: ["remove"], json: body)
+            guard mine == self.generation else { return }
+            if let status = result?.1, (200..<300).contains(status) || status == 404 {
+                self.people.removeAll { $0.id == id }
+                self.problem = nil
+                await self.refreshListing(generation: mine)
+            } else {
+                self.problem = CoHostRules.didNotGoThrough
+            }
+            self.updatePanel()
+        }
+    }
+
+    // MARK: The loop
+
+    private func run(generation mine: Int, code: String, key: String) async {
+        var failures = 0
+        while !Task.isCancelled, mine == generation {
+            // 1. the room, opened (again after a restart of the service)
+            if await openRoom(code: code, key: key) != .ready {
+                guard mine == generation else { return }
+                failures += 1
+                problem = CoHostRules.unreachable; updatePanel()
+                try? await Task.sleep(nanoseconds: UInt64(StageSignalRules.retryDelay(failures: failures) * 1e9))
+                continue
+            }
+            guard mine == generation else { return }
+            failures = 0
+            roomReady = true; problem = nil
+            lastPublished = nil; thumbs = [:]; thumbsRefused = []
+            updatePanel()
+            await refreshListing(generation: mine)
+            schedulePublish(force: true)
+            // 2. what the co-hosts do: the stream, then polling while it is down
+            let outcome = await listen(code: code, key: key, generation: mine)
+            guard !Task.isCancelled, mine == generation else { return }
+            switch outcome {
+            case .gone: roomReady = false; failures += 1; updatePanel()   // the service forgot the room: restore it
+            case .dropped: failures += 1
+            case .ended: failures = 0
+            }
+            try? await Task.sleep(nanoseconds: UInt64(StageSignalRules.retryDelay(failures: failures) * 1e9))
+        }
+    }
+
+    /// The ONE call that depends on how co-hosts get in: `POST /<code>/open` makes the room for the session code.
+    private func openRoom(code: String, key: String) async -> CoHostRules.OpenOutcome {
+        guard let (_, status) = await call(code: code, key: key, path: ["open"], json: Data("{}".utf8)) else { return .retry }
+        return CoHostRules.openOutcome(status: status)
+    }
+
+    private enum Outcome { case gone, dropped, ended }
+
+    private func listen(code: String, key: String, generation mine: Int) async -> Outcome {
+        switch await stream(code: code, key: key, generation: mine) {
+        case .gone: return .gone
+        case .ended: return .ended
+        case .dropped:
+            var polls = 0
+            while !Task.isCancelled, mine == generation, polls < StageSignalRules.pollsBeforeStreamRetry {
+                switch await poll(code: code, key: key, generation: mine) {
+                case .gone: return .gone
+                case .ended: break
+                case .dropped: return .dropped
+                }
+                polls += 1
+                try? await Task.sleep(nanoseconds: UInt64(CoHostRules.pollInterval * 1e9))
+            }
+            return .ended
+        }
+    }
+
+    private func stream(code: String, key: String, generation mine: Int) async -> Outcome {
+        guard let url = CoHostRules.url(origin: origin, code: code, path: ["host", "stream"], query: [("after", String(lastSeq))]) else { return .dropped }
+        var request = URLRequest(url: url)
+        request.setValue(key, forHTTPHeaderField: "X-Host-Key")
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = StageSignalRules.streamIdleTimeout
+        do {
+            let (bytes, response) = try await streamSession.bytes(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if CoHostRules.isGone(status: status) { return .gone }
+            guard status == 200 else { return .dropped }
+            problem = nil; updatePanel()
+            log("listening for co-hosts")
+            var parser = SSEParser()
+            var line = [UInt8]()
+            for try await byte in bytes {
+                if Task.isCancelled || mine != generation { return .ended }
+                if byte == 10 {
+                    if line.last == 13 { line.removeLast() }
+                    let text = String(decoding: line, as: UTF8.self)
+                    line.removeAll(keepingCapacity: true)
+                    if let event = parser.feed(text), event.name == "host",
+                       let decoded = CoHostRules.decodeHostEvent(Data(event.data.utf8), fallbackSeq: event.id.flatMap(Int.init)) {
+                        handle(decoded, generation: mine)
+                    }
+                } else {
+                    line.append(byte)
+                    if line.count > 400_000 { return .dropped }
+                }
+            }
+            return .dropped
+        } catch {
+            return Task.isCancelled ? .ended : .dropped
+        }
+    }
+
+    private func poll(code: String, key: String, generation mine: Int) async -> Outcome {
+        guard let result = await call(code: code, key: key, path: ["host", "actions"], query: [("after", String(lastSeq))], method: "GET") else { return .dropped }
+        if CoHostRules.isGone(status: result.1) { return .gone }
+        guard (200..<300).contains(result.1) else { return .dropped }
+        guard mine == generation else { return .ended }
+        let decoded = CoHostRules.decodePoll(result.0)
+        for event in decoded.events { handle(event, generation: mine) }
+        if let last = decoded.last { lastSeq = max(lastSeq, last) }
+        return .ended
+    }
+
+    // MARK: Events in
+
+    private func handle(_ event: CoHostRules.HostEvent, generation mine: Int) {
+        guard mine == generation, event.seq > lastSeq else { return }
+        lastSeq = event.seq
+        skew.observe(macNow: Self.nowMs, serverAt: event.at)
+        switch event.payload {
+        case .knock, .knockGone:
+            let next = CoHostRules.applying(event.payload, to: requests)
+            if next != requests { requests = next; updatePanel() }
+        case .joined:
+            Task { [weak self] in await self?.refreshListing(generation: mine) }
+            feed?.refreshDevices()
+            schedulePublish(force: true)   // a co-host who just came in sees the whole console at once
+        case .watching(let count):
+            setWatching(count)
+            Task { [weak self] in await self?.refreshListing(generation: mine) }
+        case .action(let incoming):
+            enqueue(incoming, generation: mine)
+        case .other: break
+        }
+    }
+
+    private func refreshListing(generation mine: Int) async {
+        guard let code = runCode, let key = runKey,
+              let (data, status) = await call(code: code, key: key, path: ["cohosts"], method: "GET"),
+              mine == generation, (200..<300).contains(status), let listing = CoHostRules.decodeListing(data) else { return }
+        people = listing.people
+        requests = listing.requests
+        setWatching(listing.watching)
+        updatePanel()
+    }
+
+    // MARK: Watching: the picture and the levels
+
+    /// Levels and the picture go only while a co-host has a stream open (C3.2).
+    private func setWatching(_ count: Int) {
+        let before = watching
+        watching = count
+        feed?.coordinator.setProgramViewer(.cohost, present: count > 0 && running)
+        if count > 0, running {
+            if levelsTask == nil { startSampling() }
+            if before == 0 { lastLevels = nil }
+        } else {
+            levelsTask?.cancel(); levelsTask = nil
+            previewTask?.cancel(); previewTask = nil
+        }
+    }
+
+    private func startSampling() {
+        let mine = generation
+        levelsTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, mine == self.generation, self.watching > 0 else { return }
+                await self.sendLevels(generation: mine)
+                try? await Task.sleep(nanoseconds: UInt64(CoHostRules.levelsInterval * 1e9))
+            }
+        }
+        previewTask = Task { [weak self] in
+            var lastImage: NSImage?
+            while !Task.isCancelled {
+                guard let self, mine == self.generation, self.watching > 0 else { return }
+                if let image = self.feed?.coordinator.cohostPreview.feed.image, image !== lastImage {
+                    lastImage = image
+                    await self.sendPreview(image, generation: mine)
+                }
+                try? await Task.sleep(nanoseconds: UInt64(CoHostRules.previewInterval * 1e9))
+            }
+        }
+    }
+
+    private func sendLevels(generation mine: Int) async {
+        guard let feed, let code = runCode, let key = runKey else { return }
+        let mac: Double? = feed.coordinator.recordsMacSound ? feed.meterTarget(.macSound) : nil
+        let mic = feed.meterTarget(.microphone)
+        guard let body = CoHostRules.levelsBody(microphone: mic, macSound: mac, previous: lastLevels) else { return }
+        lastLevels = (CoHostRules.level(mic), mac.map(CoHostRules.level))
+        if let (data, status) = await call(code: code, key: key, path: ["levels"], json: body), mine == generation, (200..<300).contains(status),
+           let count = Self.watchingCount(data) { setWatching(count) }
+    }
+
+    private func sendPreview(_ image: NSImage, generation mine: Int) async {
+        guard let code = runCode, let key = runKey,
+              let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let jpeg = JPEGFit.data(cg, maxWidth: CoHostRules.previewWidth, maxBytes: CoHostRules.previewMaxBytes) else { return }
+        if let (data, status) = await call(code: code, key: key, path: ["preview"], raw: jpeg), mine == generation, (200..<300).contains(status),
+           let count = Self.watchingCount(data) { setWatching(count) }
+    }
+
+    private static func watchingCount(_ data: Data) -> Int? {
+        ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["watching"] as? Int
+    }
+
+    // MARK: Publishing the snapshot
+
+    /// `force`: send even when nothing changed (a new room, a co-host who just came in).
+    private func schedulePublish(force: Bool = false) {
+        if force { forcePending = true }
+        dirty = true
+        guard publishTask == nil, running, roomReady else { return }
+        publishTask = Task { [weak self] in await self?.drain() }
+    }
+
+    private func drain() async {
+        let mine = generation
+        while dirty, running, roomReady, !Task.isCancelled, mine == generation {
+            dirty = false
+            let force = forcePending
+            forcePending = false
+            let retry = await publishOnce(force: force, generation: mine)
+            guard mine == generation else { return }
+            if let delay = retry {
+                dirty = true; forcePending = true
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1e9))
+            } else {
+                try? await Task.sleep(nanoseconds: 60_000_000)   // the service takes one snapshot every 50 ms
+            }
+        }
+        publishTask = nil
+    }
+
+    /// The input the console draws from, as plain values (one source of truth with the console).
+    private func currentInput() -> (CoHostRules.Input, elapsedMs: Int64?)? {
+        guard let feed else { return nil }
+        let model = feed.model()
+        let now = Date()
+        let elapsed = model.elapsed(now).map { Int64(($0 * 1000).rounded()) }
+        return (model.coHostInput(questionsLink: feed.questionsLink, macSound: feed.macSoundSetting), elapsed)
+    }
+
+    private var thumbRevs: [String: Int] { thumbs.mapValues(\.rev) }
+
+    /// One snapshot, sent. Nil: done (or nothing to send); a number: try again after that many seconds.
+    private func publishOnce(force: Bool, generation mine: Int) async -> TimeInterval? {
+        guard let code = runCode, let key = runKey, let (input, elapsed) = currentInput() else { return nil }
+        await uploadThumbs(input, code: code, key: key, generation: mine)
+        guard mine == generation else { return nil }
+        let nowMs = Self.nowMs
+        let nextClock = CoHostRules.takeClock(previous: clock, nowMs: nowMs, elapsedMs: elapsed, paused: input.paused)
+        let snapshot = CoHostRules.snapshot(input, clock: nextClock, nowMs: nowMs, thumbs: thumbRevs)
+        if !force, let last = lastPublished, snapshot.sameAs(last) { return nil }
+        guard let body = CoHostRules.encode(snapshot, rev: rev + 1) else {
+            problem = CoHostRules.didNotGoThrough; updatePanel()
+            return nil   // a snapshot that cannot be made small enough is a bug, not a thing to retry
+        }
+        guard let (data, status) = await call(code: code, key: key, path: ["state"], json: body) else { return 2 }
+        guard mine == generation else { return nil }
+        switch status {
+        case 200..<300:
+            rev += 1; clock = nextClock; lastPublished = snapshot
+            if let count = Self.watchingCount(data) { setWatching(count) }
+            return nil
+        case 409:
+            // Stale: the service has a newer rev (this Mac restarted): carry on from there.
+            if let last = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["rev"] as? Int { rev = max(rev, last) } else { rev += 1 }
+            return 0.06
+        case 429:
+            let wait = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["retryMs"] as? Double ?? 100
+            return max(0.06, wait / 1000)
+        case 403, 404:
+            roomReady = false; updatePanel()   // the room is gone: the run restores it
+            loop?.cancel()
+            let m = generation
+            loop = Task { [weak self] in await self?.run(generation: m, code: code, key: key) }
+            return nil
+        default:
+            return 2
+        }
+    }
+
+    // MARK: Thumbnails (uploaded before a snapshot names them)
+
+    private func uploadThumbs(_ input: CoHostRules.Input, code: String, key: String, generation mine: Int) async {
+        let shape = RecordingCameraShape(rawValue: input.cameraShape) ?? .rounded
+        for card in input.layoutCards {
+            let thumbKey = CoHostRules.thumbKey("layout", card.id)
+            let content = shape.rawValue + "|" + Self.json(card.design)
+            guard needs(thumbKey, content) else { continue }
+            guard let image = Self.render(card.design, shape: shape),
+                  let jpeg = JPEGFit.data(image, maxWidth: CoHostRules.thumbWidth, maxBytes: CoHostRules.thumbMaxBytes) else { thumbsRefused.insert(thumbKey + content); continue }
+            await upload(jpeg, key: thumbKey, content: content, code: code, hostKey: key, generation: mine)
+            guard mine == generation else { return }
+        }
+        for card in input.slideCards {
+            let thumbKey = CoHostRules.thumbKey("slide", card.id)
+            guard needs(thumbKey, card.id), let image = OwnSlides.shared.thumbnails[card.id] else { continue }   // not decoded yet: no thumb for now
+            guard let jpeg = JPEGFit.data(image, maxWidth: CoHostRules.thumbWidth, maxBytes: CoHostRules.thumbMaxBytes) else { thumbsRefused.insert(thumbKey + card.id); continue }
+            await upload(jpeg, key: thumbKey, content: card.id, code: code, hostKey: key, generation: mine)
+            guard mine == generation else { return }
+        }
+    }
+
+    /// The picture is not up there yet (or changed), the service has room for it, and it has not already failed.
+    private func needs(_ key: String, _ content: String) -> Bool {
+        if thumbs[key]?.content == content { return false }
+        if thumbsRefused.contains(key + content) { return false }
+        return thumbs[key] != nil || thumbs.count < CoHostRules.maxThumbs
+    }
+
+    private func upload(_ jpeg: Data, key thumbKey: String, content: String, code: String, hostKey: String, generation mine: Int) async {
+        let result = await call(code: code, key: hostKey, path: ["thumb", thumbKey], raw: jpeg)
+        guard mine == generation else { return }
+        if let status = result?.1, (200..<300).contains(status) {
+            thumbs[thumbKey] = Thumb(content: content, rev: (thumbs[thumbKey]?.rev ?? 0) + 1)
+        } else if let status = result?.1, status != 429, status < 500 {
+            thumbsRefused.insert(thumbKey + content)   // refused for good (too big, too many): do not ask again
+        }
+    }
+
+    private static func json(_ design: ShotDesign) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        return (try? encoder.encode(design)).flatMap { String(data: $0, encoding: .utf8) } ?? design.id
+    }
+
+    /// The layout card's own drawing (the one the console shows), at the size of a thumbnail.
+    private static func render(_ design: ShotDesign, shape: RecordingCameraShape) -> CGImage? {
+        let view = SceneSchematic(design: design)
+            .environment(\.recordingCameraShape, shape)
+            .environment(\.colorScheme, .light)
+            .frame(width: CoHostRules.thumbWidth, height: CoHostRules.thumbWidth * 9 / 16)
+            .background(Color.white)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 1
+        return renderer.cgImage
+    }
+
+    // MARK: Actions in (C7.4): one entry point, the console's own closures
+
+    private func enqueue(_ action: CoHostRules.Incoming, generation mine: Int) {
+        let previous = actionChain
+        actionChain = Task { [weak self] in
+            await previous?.value
+            guard let self, !Task.isCancelled, mine == self.generation else { return }
+            await self.run(action, generation: mine)
+        }
+    }
+
+    private func run(_ action: CoHostRules.Incoming, generation mine: Int) async {
+        guard !handled.contains(action.id) else { return }   // the service queues one id once; a retry or a replay must not run twice
+        handled.append(action.id)
+        if handled.count > 300 { handled.removeFirst(100) }
+        let name = action.fromName
+        if skew.isStale(macNow: Self.nowMs, serverAt: action.at) {
+            log(CoHostRules.refusedLogLine(name: name, type: action.type, why: CoHostRules.tooOld))
+            await ack(action.id, error: CoHostRules.tooOld, generation: mine)
+            return
+        }
+        switch action.decoded {
+        case .refused(let why):
+            log(CoHostRules.refusedLogLine(name: name, type: action.type, why: why))
+            await ack(action.id, error: why, generation: mine)
+        case .command(let command):
+            if let why = precondition(command) {
+                log(CoHostRules.refusedLogLine(name: name, type: action.type, why: why))
+                await ack(action.id, error: why, generation: mine)
+                return
+            }
+            log(CoHostRules.logLine(name: name, command: command))
+            if case .addSlide(let uploadId, let fileName, _, let mime) = command {
+                // The fetch is slow: it does not hold up the actions behind it.
+                Task { [weak self] in await self?.importUpload(id: action.id, uploadId: uploadId, name: fileName, mime: mime, generation: mine) }
+                return
+            }
+            let error = perform(command, by: name)
+            await ack(action.id, error: error, generation: mine)
+        }
+    }
+
+    /// Whether what the command names is still there, read from the snapshot the console and the co-hosts share.
+    private func precondition(_ command: CoHostRules.Command) -> String? {
+        guard let (input, _) = currentInput() else { return "The session is not running." }
+        let snapshot = CoHostRules.snapshot(input, clock: nil, nowMs: Self.nowMs, thumbs: [:])
+        return CoHostRules.check(command, against: snapshot)
+    }
+
+    /// The ONE place a co-host's action reaches the console: the same `StageConsoleActions` the console's buttons call.
+    private func perform(_ command: CoHostRules.Command, by name: String) -> String? {
+        guard let feed else { return "The session is not running." }
+        let a = feed.actions
+        switch command {
+        case .record: a.record()
+        case .togglePause: a.togglePause()
+        case .stopRecording: a.stopRecording()   // the first press arms `endAsk`, a second confirms (C2.5)
+        case .keepRecording: a.keepRecording()
+        case .end: a.end()
+        case .pickLayout(let id):
+            guard let preset = feed.model().layoutCards.first(where: { $0.id == id })?.preset else { return "That layout is not here any more." }
+            a.pickLayout(preset)
+        case .toggleCamera(let id): a.toggleCamera(id)
+        case .usePresentation: a.usePresentation()
+        case .stopPresenting: a.stopPresenting()
+        case .goToSlide(let to): a.goToSlide(to)
+        case .setJoinCard(let on): a.setJoinCard(on)
+        case .clearQuestion: a.clearQuestion()
+        case .startFresh: a.startFresh()
+        case .question(let action, let id): a.perform(action, id)
+        case .allowKnock(let id): a.allowKnock(id)
+        case .declineKnock(let id): a.declineKnock(id)
+        case .pickMic(let id): a.pickMic(id)
+        case .setMacSound(let on): a.setMacSound(on)
+        case .markMoment: a.markMoment()
+        case .toggleProjector: a.toggleProjector()
+        case .pickSlide(let id): a.pickSlide(id)
+        case .removeSlide(let id): a.removeSlide(id)
+        case .toggleSlideCamera: a.toggleSlideCamera()
+        case .note(let text):
+            if !SessionNotes.shared.addNote(text, by: name) { return "The Mac couldn\u{2019}t save the note." }
+        case .addSlide: break   // `run` sends it to `importUpload`
+        }
+        return nil
+    }
+
+    // MARK: Slides sent from a phone or laptop (C4)
+
+    /// Fetches the finished upload, imports it like a dropped file, deletes it at the service, then answers.
+    private func importUpload(id: String, uploadId: String, name: String, mime: String, generation mine: Int) async {
+        guard let code = runCode, let key = runKey, let feed else { return }
+        func fail(_ why: String) async { await ack(id, error: why, generation: mine) }
+        guard let ext = CoHostRules.uploadExtension(name: name, mime: mime) else {
+            await drop(uploadId, code: code, key: key)
+            await fail(CoHostRules.unusableUploadError); return
+        }
+        guard let result = await call(code: code, key: key, path: ["upload", uploadId], method: "GET", timeout: 90),
+              (200..<300).contains(result.1), !result.0.isEmpty, mine == generation else {
+            await fail("The Mac couldn\u{2019}t fetch the file. Try sending it again."); return
+        }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("greenroom-cohost", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent(CoHostRules.uploadFileName(uploadId: uploadId, name: name, ext: ext))
+        guard (try? result.0.write(to: file, options: .atomic)) != nil else { await fail("The Mac couldn\u{2019}t save the file."); return }
+        feed.actions.dropSlides([file])
+        await drop(uploadId, code: code, key: key)
+        await ack(id, error: nil, generation: mine)
+        // `OwnSlides.add` copies the file on its own queue: the temp copy goes a little later.
+        Task.detached { try? await Task.sleep(nanoseconds: 120 * 1_000_000_000); try? FileManager.default.removeItem(at: file) }
+    }
+
+    private func drop(_ uploadId: String, code: String, key: String) async {
+        _ = await call(code: code, key: key, path: ["upload", uploadId, "delete"], json: Data("{}".utf8))
+    }
+
+    // MARK: Network
+
+    /// `POST /ack`: every action gets one answer (ok, or the words the co-host's page shows).
+    private func ack(_ id: String, error: String?, generation mine: Int) async {
+        guard mine == generation, let code = runCode, let key = runKey else { return }
+        var body: [String: Any] = ["id": id, "ok": error == nil]
+        if let error { body["error"] = error }
+        guard let data = try? JSONSerialization.data(withJSONObject: body) else { return }
+        _ = await call(code: code, key: key, path: ["ack"], json: data)
+    }
+
+    /// One host call: the host key on it, JSON or raw bytes (a picture) in the body. Nil when the service could not be reached.
+    private func call(code: String, key: String, path: [String], query: [(String, String)] = [], method: String? = nil,
+                      json: Data? = nil, raw: Data? = nil, timeout: TimeInterval = 15) async -> (Data, Int)? {
+        guard let url = CoHostRules.url(origin: origin, code: code, path: path, query: query) else { return nil }
+        var request = URLRequest(url: url)
+        request.httpMethod = method ?? ((json != nil || raw != nil) ? "POST" : "GET")
+        request.timeoutInterval = timeout
+        request.setValue(key, forHTTPHeaderField: "X-Host-Key")
+        if let json {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = json
+        } else if let raw {
+            request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
+            request.httpBody = raw
+        }
+        guard let (data, response) = try? await session.data(for: request) else { return nil }
+        return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+    }
+
+    private static var nowMs: Int64 { Int64((Date().timeIntervalSince1970 * 1000).rounded()) }
+
+    private func log(_ text: String) {
+        feed?.coordinator.log(text)
+        WifiCamLog.line("Co-host: \(text)")
+    }
+}
+
+// MARK: - The console model as plain values
+
+extension StageConsoleModel {
+    /// The values the snapshot is made from: the same ones this model draws (one source of truth, C1.3).
+    func coHostInput(questionsLink: String?, macSound: Bool) -> CoHostRules.Input {
+        var i = CoHostRules.Input()
+        i.sessionName = sessionName
+        i.recording = recording; i.paused = paused; i.countingDown = countingDown; i.saving = saving; i.takeBusy = takeBusy
+        i.recordHelp = recordHelp; i.pauseHelp = pauseHelp; i.endHelp = endHelp
+        i.endAsk = endAsk.map {
+            CoHostRules.EndAskInput(stopsRecording: $0.kind == .stopRecording, title: $0.title, keep: $0.keep, confirm: $0.confirm,
+                                    detail: $0.detail, startedAt: $0.startedAt)
+        }
+        i.phase = phase; i.code = code; i.knock = knock; i.presentation = presentation
+        i.layoutCards = layoutCards; i.cameraShape = cameraShape.rawValue; i.slideCards = slideCards
+        i.showJoinCard = showJoinCard; i.shownQuestion = shownQuestion
+        i.questions = questions; i.questionsNote = questionsNote; i.questionsProblem = questionsProblem; i.questionsLink = questionsLink
+        i.cameras = cameras; i.cameraNote = cameraNote
+        i.microphones = microphones; i.micSelection = micSelection; i.micName = micName
+        i.macSound = macSound; i.recordsMacSound = sounds.contains { $0.kind == .macSound }
+        i.projector = projector
+        i.notesSaved = notesSaved; i.noteStamp = noteStamp
+        return i
+    }
+}
+
+// MARK: - JPEG that fits
+
+/// A picture as JPEG under a byte limit: the quality steps down, then the width halves.
+enum JPEGFit {
+    static func data(_ image: CGImage, maxWidth: CGFloat, maxBytes: Int) -> Data? {
+        var width = min(CGFloat(image.width), maxWidth)
+        for _ in 0..<3 {
+            guard let scaled = scaled(image, width: width) else { return nil }
+            for quality in CoHostRules.jpegQualities {
+                if let data = encode(scaled, quality: quality), data.count <= maxBytes { return data }
+            }
+            width = (width / 2).rounded()
+            if width < 64 { return nil }
+        }
+        return nil
+    }
+
+    private static func scaled(_ image: CGImage, width: CGFloat) -> CGImage? {
+        if CGFloat(image.width) <= width { return image }
+        let height = Int((CGFloat(image.height) * width / CGFloat(image.width)).rounded())
+        guard let ctx = CGContext(data: nil, width: Int(width), height: max(1, height), bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: Int(width), height: max(1, height)))
+        return ctx.makeImage()
+    }
+
+    private static func encode(_ image: CGImage, quality: Double) -> Data? {
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        return CGImageDestinationFinalize(dest) ? out as Data : nil
+    }
+}

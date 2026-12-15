@@ -94,6 +94,7 @@ extension CoordinatorController {
         programPreview.sync(program: program, wanted: programViewers.contains(.homePreview) && programPreviewWanted,
                             chatAndReactions: programPreviewChatAndReactions)
         consolePreview.sync(program: program, wanted: programViewers.contains(.console))
+        cohostPreview.sync(program: program, wanted: programViewers.contains(.cohost))
     }
 
     /// Home's preview is up (a viewer), and what its tab draws (R106): the program, with or without chat and reactions,

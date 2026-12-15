@@ -1,6 +1,6 @@
 # Stage co-host: run the console from a browser (owner, 2026-12-15)
 
-Status: plan; step 1 (server and wire protocol, C7) built; steps 3 and 4 (the page, desktop and phone) built, untested against a live Mac; the Mac side is not. Owner's ask: "a co-host type of web portal. Anyone, from desktop or mobile
+Status: plan; step 1 (server and wire protocol, C7) built; steps 3 and 4 (the page, desktop and phone) built, untested against a live Mac; the Mac side (step 2) built, untested live. Owner's ask: "a co-host type of web portal. Anyone, from desktop or mobile
 (separate specialised UI), should be able to do all the controls remotely: everything from the recording
 console."
 
@@ -232,6 +232,28 @@ since 1970 on the Mac's clock. The Mac sends only fields that changed what the p
   small and retryable: resend a chunk number to replace it). `finish` checks the bytes (magic numbers), not the name. 80 MB of
   uploads in memory per room (503 over that). Memory only: a restart loses unfetched uploads and the page shows the failure.
 - Preview <= 150 KB (JPEG only, latest only), thumbnails <= 20 KB (48 at most), snapshot <= 64 KB.
+
+## Mac side (step 2, built): decisions
+
+- `App/CoHost/CoHostRules.swift` (pure, tested `CoHostRulesTests`): the snapshot (`Snapshot`, built by `snapshot(Input, ...)` from the
+  same values as `StageConsoleModel`; every C7.5 field is always present, a missing value is JSON `null`), the take clock
+  (`takeClock`: `takeStartedAt`/`pausedAt` stay steady so an unchanged take is an unchanged snapshot, `pausedTotalMs` is always 0),
+  action decoding (`decode`, wire names), `check` against the snapshot, staleness (`ClockSkew`: age is measured against the
+  fastest event seen, so a Mac with a wrong clock still applies fresh actions), the log line and the note's words, URLs, levels,
+  upload file rules, the Co-hosts section's words.
+- `App/CoHost/CoHostService.swift`: runs while a Stage session is up and its questions room is open (no invite: co-hosts join with
+  the session code, C2.1). It calls `POST /<code>/open` (the only call that depends on how co-hosts get in), reads the host stream
+  (polling when down), publishes a snapshot 150 ms after the console's inputs change (`StageConsoleFeed.changes`), uploads
+  thumbnails first (layout cards drawn with `SceneSchematic`, slides from the own-slide thumbnails; a card names a thumb only once it
+  is up), and while `watching` > 0 sends levels (4/s, only when changed) and a JPEG still (about 1/s, program viewer `.cohost`,
+  640 px). Every action goes through `StageConsoleFeed.actions`, the closures the console's buttons call, is logged
+  ("Co-host Ravi: record") and acked ok or with words. `stopRecording`/`end` arm `endAsk` like the console (first press asks, second confirms).
+- Mac-only (refused "That needs the Mac."): `addCamera`, `copyQuestionsLink`, `focusNotes`, `commitNote`, `dropSlides`.
+  `note` is saved at the current moment as "Ravi (co-host): text". `addSlide` fetches the upload, imports it through
+  `OwnSlides.add` (GIF/WebP are refused: the Mac imports JPEG, PNG, HEIC and PDF), deletes it at the service, acks `up-<uploadId>`.
+- Preview and levels need no "recording or console open" condition: the session being up is enough.
+- Console: a "Co-hosts" section under Presenter: the code and where to type it, knocks with Allow/Decline, "Name · phone" with Remove.
+  "New code" (rotating the code) closes the old room with `{"reason":"rotated"}`, so every co-host hears `bye rotated`.
 
 ## Build order
 

@@ -72,10 +72,9 @@ enum QuestionsRules {
 
     // MARK: URLs
 
-    /// The code alphabet of the service (no 0, 1, I, L, O).
+    /// The service's codes are six digits (one code for questions, presenters and co-hosts).
     static func isValidCode(_ code: String) -> Bool {
-        let ok = Set("23456789ABCDEFGHJKMNPQRSTUVWXYZ")
-        return code.count == 6 && code.allSatisfy { ok.contains($0) }
+        code.count == 6 && code.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
     /// `base` + path parts (+ query). Parts are percent-encoded one by one.

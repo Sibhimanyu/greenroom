@@ -60,6 +60,10 @@ struct StageConsoleActions {
     var pickSlide: (String) -> Void = { _ in }
     var toggleSlideCamera: () -> Void = {}
     var removeSlide: (String) -> Void = { _ in }
+    /// The Co-hosts section (docs/specs/stage-cohost.md C2). Mac-only: a co-host cannot reach these.
+    var cohostAllow: (String) -> Void = { _ in }
+    var cohostDecline: (String) -> Void = { _ in }
+    var cohostRemove: (String) -> Void = { _ in }
 }
 
 struct StageConsoleModel {
@@ -132,6 +136,9 @@ struct StageConsoleModel {
 
     /// The Projector button's words and state (`StageConsoleRules.projectorButton`).
     var projector = StageConsoleRules.projectorButton(open: false, displays: 1, mirrored: false)
+
+    /// The Co-hosts section: the invite, who waits at the door, who is in.
+    var cohost = CoHostRules.Panel()
 
     var actions = StageConsoleActions()
 }
@@ -323,6 +330,7 @@ struct StageConsoleSidebar: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 presenterSection
+                cohostSection
                 camerasSection
                 soundSection
                 onTheScreenSection
@@ -344,7 +352,7 @@ struct StageConsoleSidebar: View {
         return VStack(alignment: .leading, spacing: 8) {
             ConsoleEyebrow(title: StageConsoleRules.presenterTitle) {
                 if let code = model.code {
-                    Text("Code \(code)").font(.system(size: 11, weight: .bold, design: .monospaced)).tracking(1)
+                    Text("Code \(StageSignalRules.displayCode(code))").font(.system(size: 11, weight: .bold, design: .monospaced)).tracking(1)
                         .foregroundStyle(Brand.link)
                         .help("The code presenters and the audience type at \(QuestionsRules.shortAddress)")
                 }
@@ -406,6 +414,26 @@ struct StageConsoleSidebar: View {
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.net.opacity(0.12)))
         .accessibilityElement(children: .contain)
+    }
+
+    // MARK: Co-hosts (docs/specs/stage-cohost.md C2)
+
+    private var cohostSection: some View {
+        let c = model.cohost
+        return VStack(alignment: .leading, spacing: 8) {
+            ConsoleEyebrow(title: CoHostRules.sectionTitle) {
+                HStack(spacing: 8) {
+                    // DESIGN.md: anything sent to a hosted service reads amber.
+                    Image(systemName: "arrow.up.right.circle.fill").foregroundStyle(Brand.net).imageScale(.small)
+                        .help(CoHostRules.serviceHelp)
+                        .accessibilityLabel("Goes through a hosted service")
+                }
+            }
+            ConsoleCard(radius: 10, padding: 10) {
+                CoHostCard(panel: c, actions: model.actions)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: c)
     }
 
     // MARK: Cameras
@@ -520,6 +548,64 @@ struct StageConsoleSidebar: View {
                     }
                 }
             }
+        }
+    }
+}
+
+// MARK: - The Co-hosts card
+
+/// How to join (the session code, at the one address), who waits at the door (Allow / Decline, like the presenter's knock) and
+/// who is in (Remove). Co-hosts join with the same code as everyone; the Allow is the safety.
+private struct CoHostCard: View {
+    let panel: CoHostRules.Panel
+    let actions: StageConsoleActions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let code = panel.code {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(CoHostRules.joinLine(code: code)).font(.system(size: 12, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                    Text(CoHostRules.joinHelp).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if !panel.ready && panel.problem == nil {
+                Text(CoHostRules.startingText).font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            ForEach(panel.requests) { request in knockRow(request) }
+            if panel.ready && panel.people.isEmpty && panel.requests.isEmpty {
+                Text(CoHostRules.nobodyText).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            ForEach(panel.people) { person in personRow(person) }
+            if let problem = panel.problem {
+                Text(problem).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func knockRow(_ request: CoHostRules.Request) -> some View {
+        HStack(spacing: 8) {
+            Text(CoHostRules.knockLine(request.label))
+                .font(.system(size: 12, weight: .medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Button(StageKnockRules.allow) { actions.cohostAllow(request.id) }
+                .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+            Button(StageKnockRules.decline) { actions.cohostDecline(request.id) }
+        }
+        .controlSize(.small)
+        .padding(8)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.net.opacity(0.12)))
+        .accessibilityElement(children: .contain)
+    }
+
+    private func personRow(_ person: CoHostRules.Person) -> some View {
+        HStack(spacing: 10) {
+            ConsoleGlyph(symbol: person.kind == "phone" ? "iphone" : "laptopcomputer")
+            VStack(alignment: .leading, spacing: 1) {
+                Text(person.label).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Text(CoHostRules.personDetail(person)).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            ConsoleLinkButton(title: CoHostRules.removeTitle, help: CoHostRules.removeHelp(person.name)) { actions.cohostRemove(person.id) }
         }
     }
 }

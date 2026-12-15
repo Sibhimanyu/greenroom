@@ -37,10 +37,15 @@ final class StageConsoleFeed: ObservableObject {
     @Published private(set) var phoneIDsAtOpen: Set<String> = []
 
     private var bag: Set<AnyCancellable> = []
+    private let localChanges = PassthroughSubject<Void, Never>()
+
+    /// Everything the model reads, as one signal (the meters' 10 Hz ticks are not in it): the console redraws on it, and the
+    /// co-host service publishes its snapshot on it (docs/specs/stage-cohost.md C1.3: one source of truth).
+    let changes: AnyPublisher<Void, Never>
 
     init(coordinator: CoordinatorController) {
         self.coordinator = coordinator
-        Publishers.MergeMany([
+        changes = Publishers.MergeMany([
             coordinator.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             presentation.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             questions.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
@@ -48,10 +53,12 @@ final class StageConsoleFeed: ObservableObject {
             notes.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             shortcuts.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             slides.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            CoHostService.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            localChanges.eraseToAnyPublisher(),
         ])
         .receive(on: DispatchQueue.main)
-        .sink { [weak self] in self?.objectWillChange.send() }
-        .store(in: &bag)
+        .eraseToAnyPublisher()
+        changes.sink { [weak self] in self?.objectWillChange.send() }.store(in: &bag)
     }
 
     // MARK: The model
@@ -130,11 +137,17 @@ final class StageConsoleFeed: ObservableObject {
         m.micName = LookSummary.microphoneText(uid: coordinator.micDeviceUID, microphones: microphones,
                                                system: AVCaptureDevice.default(for: .audio)?.localizedName)
         m.projector = coordinator.projectorButton
+        m.cohost = CoHostService.shared.panel
         m.actions = actions
         return m
     }
 
-    private var actions: StageConsoleActions {
+    /// Whether the Mac's sound is switched on (the take records it only when `recordsMacSound` too).
+    var macSoundSetting: Bool { coordinator.recordSystemAudio }
+    var questionsLink: String? { questions.joinLink }
+
+    /// The console's one set of presses: the buttons call these, and so does every co-host's action (CoHostService).
+    var actions: StageConsoleActions {
         let coordinator = self.coordinator
         var a = StageConsoleActions()
         a.togglePause = { coordinator.togglePauseRecording() }
@@ -153,6 +166,7 @@ final class StageConsoleFeed: ObservableObject {
             self?.capNote = nil
             if case .full(let note) = coordinator.tapRecordCamera(uid) { withAnimation { self?.capNote = note } }
             self?.objectWillChange.send()
+            self?.localChanges.send()
         }
         a.addCamera = { [weak self] in
             guard let self else { return }
@@ -181,6 +195,9 @@ final class StageConsoleFeed: ObservableObject {
         a.commitNote = { SessionNotes.shared.commit() }
         a.toggleProjector = { coordinator.toggleProjector() }
         a.markMoment = { SessionNotes.shared.markMoment() }
+        a.cohostAllow = { CoHostService.shared.admit($0, allow: true) }
+        a.cohostDecline = { CoHostService.shared.admit($0, allow: false) }
+        a.cohostRemove = { CoHostService.shared.remove($0) }
         return a
     }
 
@@ -210,20 +227,25 @@ final class StageConsoleFeed: ObservableObject {
         cameras = LocalDeviceResolver.availableCamerasWithPaired()
         microphones = LocalDeviceResolver.availableMicrophones()
         objectWillChange.send()
+        localChanges.send()
+    }
+
+    /// Where a meter is aiming now, 0...1 (a paused take records no sound: its meters rest). The page smooths it; the
+    /// co-host service sends it as it is.
+    func meterTarget(_ kind: StageConsoleRules.SoundRow.Kind) -> Double {
+        let db: Double?
+        switch kind {
+        case .microphone: db = coordinator.recorder?.micFlow()?.levelDB
+        case .macSound: db = coordinator.recorder?.macSoundLevelDB()
+        }
+        return (db != nil && !coordinator.isRecordingPaused) ? MicBarRules.fraction(db: db ?? -.infinity) : 0
     }
 
     /// The meters, ten times a second while the page is up.
     func poll() {
         var next: [String: Double] = [:]
         for row in StageConsoleRules.soundRows(recordsMacSound: coordinator.recordsMacSound) {
-            let db: Double?
-            switch row.kind {
-            case .microphone: db = coordinator.recorder?.micFlow()?.levelDB
-            case .macSound: db = coordinator.recorder?.macSoundLevelDB()
-            }
-            // A paused take records no sound: its meters rest.
-            let target = (db != nil && !coordinator.isRecordingPaused) ? MicBarRules.fraction(db: db ?? -.infinity) : 0
-            next[row.id] = StageConsoleRules.smoothed(previous: levels[row.id] ?? 0, target: target)
+            next[row.id] = StageConsoleRules.smoothed(previous: levels[row.id] ?? 0, target: meterTarget(row.kind))
         }
         if next != levels { levels = next; objectWillChange.send() }
     }

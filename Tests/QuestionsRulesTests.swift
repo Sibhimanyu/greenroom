@@ -57,17 +57,18 @@ final class QuestionsRulesTests: XCTestCase {
     }
 
     func testURLs() {
-        XCTAssertEqual(QuestionsRules.sessionURL("K7P2QM", "questions")?.absoluteString,
-                       "https://greenroom-50047860247.development.catalystappsail.in/api/questions/session/K7P2QM/questions")
+        XCTAssertEqual(QuestionsRules.sessionURL("483920", "questions")?.absoluteString,
+                       "https://greenroom-50047860247.development.catalystappsail.in/api/questions/session/483920/questions")
         XCTAssertEqual(QuestionsRules.statusURL("42")?.path, "/api/questions/question/42/status")
         XCTAssertTrue(QuestionsRules.url(path: ["a/b"])?.absoluteString.hasSuffix("/api/questions/a%2Fb") == true)
-        XCTAssertTrue(QuestionsRules.isValidCode("K7P2QM"))
-        XCTAssertFalse(QuestionsRules.isValidCode("K7P2Q0"))
+        XCTAssertTrue(QuestionsRules.isValidCode("483920"))
+        XCTAssertFalse(QuestionsRules.isValidCode("K7P2QM"), "letter codes are gone")
+        XCTAssertFalse(QuestionsRules.isValidCode("48392"))
     }
 
     func testJoinLinkIsOnTheOnslatePageAndTheShortAddressIsShown() {
-        XCTAssertEqual(QuestionsRules.joinLink(code: "K7P2QM"), "https://greenroom.onslate.in/ask/#K7P2QM")
-        XCTAssertEqual(QuestionsRules.joinAddress(code: "K7P2QM"), "greenroom.onslate.in/ask")
+        XCTAssertEqual(QuestionsRules.joinLink(code: "483920"), "https://greenroom.onslate.in/ask/#483920")
+        XCTAssertEqual(QuestionsRules.joinAddress(code: "483920"), "greenroom.onslate.in/ask")
         XCTAssertEqual(QuestionsRules.shortAddress, "greenroom.onslate.in")
     }
 
@@ -135,15 +136,15 @@ final class QuestionsRulesTests: XCTestCase {
     }
 
     func testStoredRoomNeedsBothHalvesAndAPlausibleCode() {
-        XCTAssertNotNil(QuestionsRules.storedRoom(code: "K7XQ4M", hostKey: "secret"))
-        XCTAssertNil(QuestionsRules.storedRoom(code: "K7XQ4M", hostKey: nil))
-        XCTAssertNil(QuestionsRules.storedRoom(code: "K7XQ4M", hostKey: ""))
+        XCTAssertNotNil(QuestionsRules.storedRoom(code: "483920", hostKey: "secret"))
+        XCTAssertNil(QuestionsRules.storedRoom(code: "483920", hostKey: nil))
+        XCTAssertNil(QuestionsRules.storedRoom(code: "483920", hostKey: ""))
         XCTAssertNil(QuestionsRules.storedRoom(code: nil, hostKey: "secret"))
         XCTAssertNil(QuestionsRules.storedRoom(code: "k7xq", hostKey: "secret"))
     }
 
     func testOpenURLAndAnswer() {
-        XCTAssertEqual(QuestionsRules.sessionURL("K7XQ4M", "open")?.path, "/api/questions/session/K7XQ4M/open")
+        XCTAssertEqual(QuestionsRules.sessionURL("483920", "open")?.path, "/api/questions/session/483920/open")
         XCTAssertTrue(QuestionsRules.decodeOpen(Data(#"{"open":true,"openedAt":5}"#.utf8)))
         XCTAssertFalse(QuestionsRules.decodeOpen(Data("{}".utf8)))
     }

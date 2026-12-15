@@ -159,7 +159,7 @@ enum StageSignalRules {
         (try? JSONSerialization.data(withJSONObject: ["code": audienceCode])) ?? Data("{}".utf8)
     }
 
-    /// `{"presenterCode":"ABC234"}` -> the code, only when it looks like one (letters and digits, 4 to 12).
+    /// `{"presenterCode":"483920"}` -> the code, only when it looks like one (six digits).
     static func decodePresenterCode(_ data: Data) -> String? {
         guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let code = obj["presenterCode"] as? String, isPlausibleCode(code) else { return nil }
@@ -167,10 +167,10 @@ enum StageSignalRules {
     }
 
     static func isPlausibleCode(_ code: String) -> Bool {
-        (4...12).contains(code.count) && code.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+        code.count == 6 && code.allSatisfy { $0.isASCII && $0.isNumber }
     }
 
-    /// The code as shown big: "ABC 234" (groups of three).
+    /// The code as shown big: "483 920" (groups of three).
     static func displayCode(_ code: String) -> String {
         guard code.count > 3 else { return code }
         var out = ""

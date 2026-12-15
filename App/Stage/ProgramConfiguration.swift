@@ -97,6 +97,8 @@ enum ProgramViewer: Hashable, CaseIterable {
     case recordingPanel
     /// The Stage console's program picture while its window is open (stage-mode S10.2).
     case console
+    /// A co-host's browser is watching: a small still about once a second (docs/specs/stage-cohost.md C3.3).
+    case cohost
     /// R69.4: the meeting's video carries the program (In my video).
     case meetingVideo
 
@@ -108,6 +110,7 @@ enum ProgramViewer: Hashable, CaseIterable {
         case .projector: return "the Projector"
         case .recordingPanel: return "the Recording panel"
         case .console: return "the Stage console"
+        case .cohost: return "a co-host\u{2019}s browser"
         case .meetingVideo: return "the meeting\u{2019}s video"
         }
     }

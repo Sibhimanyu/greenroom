@@ -253,7 +253,8 @@ final class QuestionsService: ObservableObject {
                 StoredRoom.write(made.code, made.hostKey)
                 if let old, old.0 != made.code {
                     let (base, session) = (self.base, self.session)
-                    Task { await Self.close(code: old.0, key: old.1, base: base, session: session, timeout: 15) }
+                    // Presenters and co-hosts hear `bye rotated`.
+                    Task { await Self.close(code: old.0, key: old.1, base: base, session: session, timeout: 15, reason: "rotated") }
                 }
                 room = made
                 fresh = true
@@ -400,14 +401,14 @@ final class QuestionsService: ObservableObject {
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
-    private nonisolated static func close(code: String, key: String, base: URL, session: URLSession, timeout: TimeInterval) async {
+    private nonisolated static func close(code: String, key: String, base: URL, session: URLSession, timeout: TimeInterval, reason: String? = nil) async {
         guard let url = QuestionsRules.sessionURL(code, "close", base: base) else { return }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = timeout
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = Data("{}".utf8)
+        request.httpBody = Data((reason.map { "{\"reason\":\"\($0)\"}" } ?? "{}").utf8)
         _ = try? await session.data(for: request)
     }
 }

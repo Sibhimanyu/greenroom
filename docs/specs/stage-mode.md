@@ -1,0 +1,40 @@
+# Stage mode: record a talk with the speaker's own slides
+
+Experiment branch `sibhimanyu/studio-experiment` (off the studio-recording test copy).
+IDs are S-numbers so they never collide with the studio spec's R-numbers.
+
+## What it is
+
+- **S1** Home's mode switcher gains a fourth choice, **Stage**, after Record. Stage works
+  exactly like Record (cameras, Record pieces, arranger, countdown, takes, Edit) plus one
+  more source: **Presentation**.
+  - S1.1 In code the mode is `MeetingMode.stage`; `SessionMode` stays `.record` (Stage is a
+    Record session with the presentation source available). Every `MeetingMode.record` check
+    that means "a Record-style session" also matches `.stage`.
+  - S1.2 The picked mode is saved like the others; the menu bar's mode list shows it.
+- **S2** The Presentation source fills the recording's **screen** slot (like the whiteboard
+  does), so every Record layout that holds a screen holds the slides. When the
+  presentation is the source, the Mac screen is not captured.
+- **S3** The presenter page. The Mac serves a page on the local network (the Wi-Fi camera's
+  server, HTTPS port). Stage mode shows its address as a QR code, the link and a Copy button.
+  The person presenting opens it on their own laptop or tablet and either:
+  - S3.1 **Uploads a PDF.** The file goes to the Mac. The Mac draws each page itself (sharp,
+    no streaming), and the page turns into a full-screen slide viewer on the presenter's
+    side: arrow keys, space, click/tap and swipe go to the next or previous slide, and the
+    Mac shows the same slide. Works on any browser, phone and tablet included.
+    Keynote / PowerPoint: the page says "Export as PDF first" (conversion is later work).
+  - S3.2 **Pastes a link** (Google Slides, Canva, Pitch, any web page). The page opens it
+    full screen in the browser and streams that tab to the Mac as video (screen capture of
+    the current tab, H.264 over the existing WebSocket, the Wi-Fi camera's encoder).
+    Needs a desktop browser (Chrome/Edge best: it can offer "this tab"); the page says so on
+    phones. Google Slides edit links are rewritten to their present/embed form.
+- **S4** The presenter is a separate connection from the phone camera: a phone camera and a
+  presenter can be live at the same time.
+- **S5** Status on the Mac: the Presentation source row reads Waiting for the presenter /
+  Slides 3 of 12 / Streaming a link / Presenter left (last slide kept on screen, never black).
+- **S6** Same network only; nothing leaves the local network. The page carries the same
+  one-time token idea as the phone pairing so a stranger on the Wi-Fi cannot take the screen.
+
+## Not in this round
+Slide audio/video sound from the link stream; Keynote/PPTX conversion; presenter notes or
+a timer on the presenter's side; more than one presenter at a time.

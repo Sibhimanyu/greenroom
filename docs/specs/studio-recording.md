@@ -2313,6 +2313,13 @@ Owner (screenshot: Share pop-out, Whole screen + In my video ticked, Meeting tab
 - R117.2. Same shape fixed for the microphone bar: `micBarShouldListen` (page, window, session, the bar's face) is the watched value.
 - Status (2026-12-15): built, unit tests pass; not looked at in the running app.
 
+### R120. Switching tabs never animates the window's size (crash, 2026-12-15)
+
+The test app crashed twice while the owner switched quickly between Meeting, Record and Stage. The system log showed SwiftUI's hosting view animating the main window's size on every layout pass (`updateAnimatedWindowSize`) until AppKit stopped the app. The switcher wrote its choice inside `withAnimation`, so the meeting mode, Home's resize and the window's held minimum all changed inside a spring, and SwiftUI animated the window against Greenroom's own resize.
+
+- R120.1. A switcher (`GreenroomSegmented`, `GreenroomUnderlineTabs`) writes its selection with no animation and slides its pill with `.animation(_:value:)` on its own row. Guard: `SourceScanTests.testSwitchersWriteTheirChoiceUnanimated`.
+- R120.2. The main window's held minimum changes only in `ContentView.holdMinimum`, inside a transaction with animations disabled; the sidebar measurement is written the same way. Greenroom moves the window; SwiftUI only reads the floor. Guard: `SourceScanTests.testTheWindowMinimumIsHeldInOnePlace`.
+
 ### R119. One camera alone has nothing to arrange (owner, 2026-12-15)
 
 Owner (screenshot: Record mode's Recording pop-out, Layout "Full frame" / "Framed"): "this two options is unwanted".

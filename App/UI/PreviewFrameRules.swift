@@ -29,6 +29,9 @@ enum PreviewFrameRules {
     }
 
     /// Width over height of the picture for a unit crop of a canvas of `canvasAspect`.
+    /// The recording's canvas (1920x1080): the program picture's card is always this shape.
+    static let programAspect: CGFloat = 16.0 / 9.0
+
     static func aspect(canvasAspect: CGFloat, crop: CGRect) -> CGFloat {
         guard crop.height > 0 else { return canvasAspect }
         return canvasAspect * crop.width / crop.height

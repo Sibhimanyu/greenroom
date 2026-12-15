@@ -189,6 +189,10 @@ extension HomeView {
     }
 
     var frameAspect: CGFloat {
+        // The program picture (Record, Stage, the Recording tab, the Meeting tab In my video) IS the recording: one fixed
+        // 16:9 canvas, never trimmed to the shared content. Its card keeps that shape whatever is or is not in it yet
+        // (owner, 2026-12-15: in Stage, before any slide, the trimmed shape ran the card off the window).
+        if showsProgram { return PreviewFrameRules.programAspect }
         let canvasAspect = coordinator.shapePreviewAspect.map { $0.width / max($0.height, 1) } ?? 16.0 / 9.0
         return aspectKnown ? PreviewFrameRules.aspect(canvasAspect: canvasAspect, crop: previewCrop)
             : Self.defaultPictureAspect
@@ -197,7 +201,8 @@ extension HomeView {
     /// A picture whose shape is real: up, and (for a screen share) with its
     /// content rect known. Until then the card keeps its last shape.
     var aspectKnown: Bool {
-        liveFrameReady && !PreviewFrameRules.awaitingContent(
+        if showsProgram { return true }   // a fixed shape: known before the first frame
+        return liveFrameReady && !PreviewFrameRules.awaitingContent(
             capturesScreen: coordinator.shareTarget.kind.capturesScreen,
             presenter: coordinator.stageLayout.cameraShape == .presenterLarge,
             content: coordinator.shapePreviewContent)

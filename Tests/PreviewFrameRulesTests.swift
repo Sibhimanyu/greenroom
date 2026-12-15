@@ -74,4 +74,11 @@ final class PreviewRateTests: XCTestCase {
     func testLiveMeetingHalvesIt() {
         XCTAssertEqual(PreviewRate.framesPerSecond(meetingLive: true), 15)
     }
+
+    func testProgramCardIsTheRecordingsFixedShape() {
+        // The program picture is the 1920x1080 recording: its card never takes a trimmed or odd shape.
+        XCTAssertEqual(PreviewFrameRules.programAspect, 1920.0 / 1080.0, accuracy: 0.0001)
+        XCTAssertLessThan(PreviewFrameRules.cardWidth(columnHeight: 400, eyebrow: 40, aspect: PreviewFrameRules.programAspect),
+                          PreviewFrameRules.cardWidth(columnHeight: 400, eyebrow: 40, aspect: 21.0 / 9.0))
+    }
 }

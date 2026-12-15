@@ -109,7 +109,10 @@ main,footer{position:relative}
 .hp-bar .bd{position:relative;display:inline-flex}
 .hp-bar .bd s{position:absolute;right:-9px;top:-9px;min-width:16px;height:16px;border-radius:8px;background:var(--lime);color:#0F1F14;font:800 10px/16px var(--font);text-align:center;text-decoration:none}
 .hp-bar .end{background:#E0120A;height:38px;padding:0 20px;border-radius:19px;display:flex;align-items:center}
-.hp-fb{right:max(18px,3.4vw);top:calc(var(--nav-h) + 12vh);width:250px;--o:.36}
+/* right column: one flex stack with fixed gaps, hung from the top (clear of the buttons row); pieces can't collide */
+.hp-col{position:absolute;right:max(16px,2.2vw);top:calc(var(--nav-h) + 4vh);display:flex;flex-direction:column;align-items:flex-end;gap:24px}
+.hp-col>.hp{position:relative}
+.hp-fb{width:250px;--o:.36}
 .hp-fb>.hp-f{padding:15px 17px 17px;border-radius:16px;--r:2deg}
 .hp-fb .ch{display:flex;justify-content:space-between;align-items:center;margin-bottom:7px}
 .hp-fb .t{font-weight:700;font-size:14px;letter-spacing:-.01em}
@@ -118,9 +121,9 @@ main,footer{position:relative}
 .hp-fb .row b{color:var(--ink)}
 .hp-fb .meter{height:5px;border-radius:3px;background:#E9E7DE;margin-top:3px}
 .hp-fb .meter i{display:block;height:100%;width:92%;border-radius:3px;background:var(--brand-green)}
-.hp-msg{right:max(150px,11vw);top:calc(var(--nav-h) + 37vh);--o:.22}
+.hp-msg{margin-right:64px;--o:.22}
 .hp-msg>.hp-f{padding:8px 13px;border-radius:14px 14px 14px 4px;font-size:13px;color:#2b2b2b;background:#EEF0EC;border:0;--s:.94;--r:-1.5deg;white-space:nowrap;box-shadow:none}
-.hp-cue{right:max(16px,2.2vw);bottom:calc(var(--peek) + 150px);width:268px;--o:.26}
+.hp-cue{width:268px;--o:.26}
 .hp-cue>.hp-f{display:flex;gap:9px;align-items:center;padding:8px;border-radius:11px;--s:.95;--r:1.6deg}
 .hp-cue .im{width:46px;height:46px;border-radius:7px;background:#E1EBDD;display:grid;place-items:center;flex:none}
 .hp-cue .im svg{width:26px;height:26px;fill:none;stroke:#2F6118;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
@@ -139,7 +142,10 @@ main,footer{position:relative}
 .hp-rc .pill{font-size:11px;font-weight:600;color:var(--brand-green);background:#E3EFD9;border-radius:7px;padding:3px 9px;display:inline-block}
 @media (max-width:1100px){.hp-bubble,.hp-chip,.hp-look,.hp-fb,.hp-msg,.hp-cue,.hp-rc{display:none}}
 @media (max-width:1100px) and (min-width:761px){.hp-bar{display:block}}
-@media (max-height:780px){.hp-bar,.hp-rc,.hp-msg{display:none}.hp-cue{bottom:auto;top:calc(var(--nav-h) + 43vh)}}
+@media (max-width:1499px){.hp-rc{display:none}}
+@media (max-height:780px){.hp-bar,.hp-msg{display:none}}
+@media (max-height:879px){.hp-rc{display:none}}
+@media (max-height:740px){.hp-notch{display:none}}
 @media (max-height:860px){.hp-msg{display:none}}
 @media (max-width:1300px){.hp-msg{display:none}}
 @media (max-width:760px){.hp-bar{display:block;left:8px;bottom:calc(var(--peek) + 10px)}.hp-bar>.hp-f{--s:.62}.hp-chip{display:block;left:16px;top:calc(var(--nav-h) + 40px)}}
@@ -379,7 +385,7 @@ html.static .hp-f{animation:none}
 .priv-col .sub{margin-top:32px}
 .priv-link{margin-top:40px}
 .priv-link a{color:var(--brand-green)}
-.close{position:relative;background:var(--night);color:var(--on-night);padding:clamp(120px,16vw,230px) 0 0;overflow:hidden}
+.close{position:relative;background:var(--night);color:var(--on-night);padding:clamp(120px,16vw,230px) 0 16px;overflow:hidden}
 .close h2{font-size:clamp(56px,11vw,176px);line-height:.92;letter-spacing:-.035em;max-width:9ch}
 .close .actions{display:flex;align-items:flex-start;gap:30px;flex-wrap:wrap;margin-top:clamp(36px,5vw,64px)}
 .close .btn{background:var(--lime);color:var(--night)}
@@ -745,9 +751,11 @@ html.static.snapping .cam{left:0;top:0;margin:0}
   <div class="hp hp-chip" data-side="l"><div class="hp-f"><span class="ci">M</span>Maya <svg viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10m0-1.5a1.5 1.5 0 0 1 3 0V11m0-1a1.5 1.5 0 0 1 3 0v5.5A5.5 5.5 0 0 1 12.5 22H12a5.5 5.5 0 0 1-4.6-2.5L4 14a1.5 1.5 0 0 1 2.5-1.6L9 15"/></svg></div></div>
   <div class="hp hp-look" data-side="l"><div class="hp-f"><div class="lh">LOOK</div><div class="lr"><span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/></svg>Circle</span><span><svg viewBox="0 0 24 24"><rect x="4" y="6" width="16" height="12" rx="4"/></svg>Rounded</span><span class="on"><svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="3"/><path d="M6 19c.8-3.4 3.2-5 6-5s5.2 1.6 6 5"/></svg>Cutout</span><span><svg viewBox="0 0 24 24"><rect x="3" y="5" width="12" height="9" rx="2"/><circle cx="17.5" cy="11" r="2.4"/><path d="M13.5 20c.4-3 2-4.4 4-4.4s3.6 1.4 4 4.4"/></svg>Presenter</span></div></div></div>
   <div class="hp hp-bar" data-side="l"><div class="hp-f"><span class="chip"><svg viewBox="0 0 16 16"><path d="M9 2h5v5M7 14H2V9M14 2L9.5 6.5M2 14l4.5-4.5"/></svg>Meeting</span><i class="sp"></i><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3" fill="#fff"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg><svg viewBox="0 0 24 24"><rect x="3" y="7" width="12" height="10" rx="2.5" fill="#fff"/><path d="M15 11l6-3v8l-6-3z" fill="#fff"/></svg><i class="sp"></i><span class="rec"><b></b>Record <em>00:42</em></span><i class="sp"></i><span class="bd"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z" fill="#fff"/></svg><s>2</s></span><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2" fill="#fff"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6z" fill="#fff"/><circle cx="17" cy="9" r="2.4" fill="#fff"/></svg>18<span class="end">End</span></div></div>
+  <div class="hp-col">
   <div class="hp hp-fb" data-side="r"><div class="hp-f"><div class="ch"><span class="t">Feedback</span><span class="tag">Sample</span></div><div class="row"><span>Filler words</span><b>4</b></div><div class="row"><span>Pacing</span><b>Steady</b></div><div class="row"><span>Facing the room</span><b>92%</b></div><div class="meter"><i></i></div></div></div>
   <div class="hp hp-msg" data-side="r"><div class="hp-f">Maya: Question on page 5?</div></div>
   <div class="hp hp-cue" data-side="r"><div class="hp-f"><span class="im"><svg viewBox="0 0 24 24"><path d="M12 21c-4.5-1-7-4.5-7-9 0-3 1-6 3.5-8.5C9.5 5.5 12 6 14 5.5c2-.5 4-1.5 5-3 .5 5-.5 10-3 14.5"/><path d="M5 21c2-5 5-9 9-11"/></svg></span><span class="tx"><span class="e">TOPIC · WIKIPEDIA</span><b>Chloroplast</b><span class="su">Organelle in plant and algal cells</span></span><span class="gl"><svg viewBox="0 0 24 24"><path d="M7 17L17 7M9 7h8v8"/></svg><svg viewBox="0 0 24 24"><path d="M21 3L10 14M21 3l-7 18-4-7-7-4z"/></svg><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></span></div></div>
+  </div>
   <div class="hp hp-rc" data-side="r"><div class="hp-f"><div class="thumb"><div class="slide"><div class="sl p3"><i class="bar"></i><div class="stag">BIOLOGY · LESSON 4</div><div class="ttl">How leaves make food</div><ul><li>Light, water and carbon dioxide go in</li><li>Sugar and oxygen come out</li><li>It all happens in the <b class="hl-w">chloroplast</b></li></ul><div class="art"><svg viewBox="0 0 310 230"><use href="#sd3"/></svg></div><span class="pg">Page 3 of 12</span></div><div class="sl p4"><i class="bar"></i><div class="stag">BIOLOGY · LESSON 4</div><div class="ttl">Where it happens</div><ul><li>Leaves hold the chloroplasts</li><li>Chlorophyll makes them green</li><li>Tiny pores let the air in</li></ul><div class="art"><svg viewBox="0 0 310 230"><use href="#sd4"/></svg></div><span class="pg">Page 4 of 12</span></div><div class="sl p5"><i class="bar"></i><div class="stag">BIOLOGY · LESSON 4</div><div class="ttl">Why it matters</div><ul><li>Plants make the food</li><li>Animals eat the plants</li><li>Oxygen stays in the air</li></ul><div class="art"><svg viewBox="0 0 310 230"><use href="#sd5"/></svg></div><span class="pg">Page 5 of 12</span></div></div></div><div><div class="rt">Biology: how leaves make food</div><div class="rs">Meeting · 9:00 AM</div><span class="pill">Feedback ready</span></div></div></div>
 </div><div class="hero-wrap" id="hero-wrap"><div class="hero-copy" id="hero-copy">
   <h1 id="h-hero">Host your meeting, record it, get better.</h1>
@@ -1242,9 +1250,11 @@ html.static.snapping .cam{left:0;top:0;margin:0}
     hp.forEach(function (p, i) {
       var side = p.dataset.side, dy = [-14, 18, -10, 26, 14, 30, -16, 22][i % 8];
       var vars = { autoAlpha: 0, duration: 6.4 + (i % 3) * 0.3, ease: 'power1.in' };
-      if (side === 'l') vars.x = function () { return -(p.offsetLeft + p.offsetWidth + 40); };
-      if (side === 'r') vars.x = function () { return stage.clientWidth - p.offsetLeft + 40; };
-      if (side === 'up') vars.y = function () { return -(p.offsetTop + p.offsetHeight + 20); };
+      function ox() { var q = p, x = 0; while (q && q !== stage) { x += q.offsetLeft; q = q.offsetParent; } return x; }
+      function oy() { var q = p, y = 0; while (q && q !== stage) { y += q.offsetTop; q = q.offsetParent; } return y; }
+      if (side === 'l') vars.x = function () { return -(ox() + p.offsetWidth + 40); };
+      if (side === 'r') vars.x = function () { return stage.clientWidth - ox() + 40; };
+      if (side === 'up') vars.y = function () { return -(oy() + p.offsetHeight + 20); };
       else vars.y = dy;
       tl.to(p, vars, 0.15 + i * 0.12);
     });

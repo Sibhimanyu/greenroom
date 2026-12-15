@@ -117,6 +117,11 @@ fi
 # produced a DMG; a zip-only release leaves the previous DMG link in place.
 # If the DMG is uploaded by hand later, run the helper: site-download-link.sh
 # $VERSION dmg. (docs/download-link.js also finds the newest DMG at view time.)
+# The small version line under each Download button always names the newest
+# release (a fresh DMG install updates itself to it on first launch).
+# docs/download-link.js also reads it from the appcast at view time.
+sed -i '' -E "s#(data-gr-version>)Version [0-9.]+#\\1Version $VERSION#g" docs/*.html
+
 if [ "$DOWNLOAD_EXT" = "dmg" ]; then
   "$REPO_DIR/scripts/site-download-link.sh" "$VERSION" dmg
 else

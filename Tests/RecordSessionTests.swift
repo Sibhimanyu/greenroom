@@ -21,6 +21,12 @@ private final class FakeRecordHost: RecordSessionHost {
     var holdBuild = false
     private var buildWaiter: CheckedContinuation<Void, Never>?
     var building = false
+    /// Stage (S14): a start that stops once the picture is up. Its two hooks are kept apart from `calls` so Record's
+    /// exact call order stays what it always was.
+    var startsWithTake = true
+    var stageCalls: [String] = []
+    func sessionIsUp() { stageCalls.append("sessionIsUp") }
+    func sessionEnded() { stageCalls.append("sessionEnded") }
 
     func apply(_ event: SessionPhase.Event) { phase.apply(event) }
     func log(_ line: String) { lines.append(line) }
@@ -243,5 +249,142 @@ final class RecordSessionTests: XCTestCase {
         session.getReady()
         session.stopSession()
         XCTAssertNil(session.startTask)
+    }
+
+    // MARK: Stage (S14): a session with no take, and takes inside it
+
+    private func stageSession() async -> (RecordSession, FakeRecordHost) {
+        let (s, h) = make()
+        h.startsWithTake = false
+        s.getReady()
+        await s.startTask?.value
+        return (s, h)
+    }
+
+    func testStageStartBuildsThePictureAndStopsWithNoTake() async {
+        let (_, h) = await stageSession()
+        XCTAssertEqual(h.calls, ["beginGetReady", "island", "mark:picture:active", "build", "pictureIsUp",
+                                 "mark:picture:done", "finishReadiness:false"])
+        XCTAssertEqual(h.stageCalls, ["sessionIsUp"])
+        XCTAssertTrue(h.phase.recordOnlyActive)
+        XCTAssertFalse(h.phase.isRunning)
+        XCTAssertFalse(h.phase.isRecording)
+    }
+
+    func testRecordStartDoesNotAnnounceASessionWithoutATake() async {
+        let (s, h) = make()
+        s.getReady()
+        await s.startTask?.value
+        XCTAssertEqual(h.stageCalls, [], "Record's start takes, so there is nothing to open")
+        XCTAssertTrue(h.phase.isRecording)
+    }
+
+    func testAFailedStagePictureStillUnwinds() async {
+        let (s, h) = make()
+        h.startsWithTake = false
+        h.buildError = Boom()
+        s.getReady()
+        await s.startTask?.value
+        XCTAssertTrue(h.calls.contains("failReadiness:boom"))
+        XCTAssertEqual(h.stageCalls, [])
+        XCTAssertFalse(h.phase.recordOnlyActive)
+    }
+
+    func testStartTakeRunsTheRecordStepsAndKeepsTheSession() async {
+        let (s, h) = await stageSession()
+        h.calls = []
+        s.startTake()
+        await settle("take", until: h.phase.isRecording)
+        await s.takeTask?.value
+        XCTAssertEqual(h.calls, ["askMic", "probe", "countdown:go=false", "go",
+                                 "busy:true", "folder", "roll", "rolling", "busy:false", "micProbeOff"])
+        XCTAssertTrue(h.phase.recordOnlyActive)
+    }
+
+    func testStartTakeIsRefusedWithNoSessionOrWhileOneRolls() async {
+        let (s, h) = make()
+        s.startTake()
+        XCTAssertNil(s.takeTask)
+        XCTAssertTrue(h.calls.isEmpty)
+
+        let (s2, h2) = await stageSession()
+        s2.startTake()
+        await s2.takeTask?.value
+        h2.calls = []
+        s2.startTake()
+        XCTAssertNil(s2.takeTask, "a second Record while one rolls does nothing")
+        XCTAssertTrue(h2.calls.isEmpty)
+    }
+
+    func testACancelledCountdownLeavesTheSessionUpWithNoTake() async {
+        let (s, h) = await stageSession()
+        h.countdownFinishes = false
+        h.calls = []
+        s.startTake()
+        await s.takeTask?.value
+        XCTAssertEqual(h.lines.last, "Recording cancelled.")
+        XCTAssertFalse(h.calls.contains("roll"))
+        XCTAssertFalse(h.calls.contains("tearDown"))
+        XCTAssertTrue(h.phase.recordOnlyActive)
+        XCTAssertFalse(h.phase.isRecording)
+    }
+
+    func testATakeThatCannotStartKeepsTheSession() async {
+        let (s, h) = await stageSession()
+        h.rollError = Boom()
+        h.calls = []
+        s.startTake()
+        await s.takeTask?.value
+        XCTAssertTrue(h.calls.contains("notifyFailed"))
+        XCTAssertFalse(h.calls.contains("tearDown"))
+        XCTAssertTrue(h.phase.recordOnlyActive)
+        XCTAssertFalse(h.phase.isRecording)
+    }
+
+    func testEndTakeSavesTheTakeKeepsTheSessionAndAsksAfterwards() async {
+        let (s, h) = await stageSession()
+        s.startTake()
+        await s.takeTask?.value
+        h.calls = []
+        s.endTake()
+        await settle("end take", until: h.calls.contains("finished:/tmp/take/Recording.mp4"))
+        XCTAssertEqual(h.calls, ["disarmExit", "finishTake", "reconcile", "finished:/tmp/take/Recording.mp4"])
+        XCTAssertTrue(h.phase.recordOnlyActive, "the picture and session stay up")
+        XCTAssertFalse(h.phase.isRecording)
+        XCTAssertEqual(h.stageCalls, ["sessionIsUp"], "ending a take does not end the session")
+
+        // A second take in the same session.
+        h.calls = []
+        s.startTake()
+        await s.takeTask?.value
+        XCTAssertTrue(h.phase.isRecording)
+    }
+
+    func testEndTakeWithNothingRollingDoesNothing() async {
+        let (s, h) = await stageSession()
+        h.calls = []
+        s.endTake()
+        XCTAssertTrue(h.calls.isEmpty)
+    }
+
+    func testEndSessionSavesARollingTakeThenClosesTheSession() async {
+        let (s, h) = await stageSession()
+        s.startTake()
+        await s.takeTask?.value
+        h.calls = []
+        s.stopSession()
+        await settle("end session", until: h.calls.contains("finished:/tmp/take/Recording.mp4"))
+        XCTAssertEqual(Array(h.calls.dropFirst(2)), ["finishTake", "tearDown", "revive", "reconcile",
+                                                    "finished:/tmp/take/Recording.mp4"])
+        XCTAssertEqual(h.stageCalls, ["sessionIsUp", "sessionEnded"])
+        XCTAssertFalse(h.phase.recordOnlyActive)
+    }
+
+    func testEndSessionWithNoTakeClosesTheSession() async {
+        let (s, h) = await stageSession()
+        s.stopSession()
+        await settle("end session", until: h.stageCalls.contains("sessionEnded"))
+        XCTAssertFalse(h.phase.recordOnlyActive)
+        XCTAssertFalse(h.calls.contains(where: { $0.hasPrefix("finished:") }), "no take, no after-recording question")
     }
 }

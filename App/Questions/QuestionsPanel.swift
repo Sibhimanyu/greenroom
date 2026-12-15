@@ -35,19 +35,34 @@ struct QuestionsPanel: View {
                         NSPasteboard.general.setString(link, forType: .string)
                     }
                 }
-                Button(QuestionsRules.startFreshTitle) { service.startFresh() }
-                    .help(QuestionsRules.startFreshHelp)
+                if QuestionsRules.showsStartFresh(sessionStarted: service.sessionStarted) {
+                    Button(QuestionsRules.startFreshTitle) { service.startFresh() }
+                        .help(QuestionsRules.startFreshHelp)
+                }
             }
             Text(service.code == nil ? QuestionsRules.joinHint(code: nil) : QuestionsRules.codeLine)
                 .font(.system(size: 11)).foregroundStyle(.secondary)
-            Text(QuestionsRules.startFreshHelp)
-                .font(.system(size: 11)).foregroundStyle(.secondary)
+            if QuestionsRules.showsStartFresh(sessionStarted: service.sessionStarted) {
+                Text(QuestionsRules.startFreshHelp)
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
             HomeTileToggleRow(title: "Show join card", isOn: $service.showJoinCard,
                               help: "Puts the QR code and the code on the presenter\u{2019}s screen and in the recording.")
             if let problem = service.problem {
                 Text(problem).font(.system(size: 11)).foregroundStyle(Brand.netText)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if !QuestionsRules.showsList(sessionStarted: service.sessionStarted) {
+                // S14.7: the audience sees a waiting screen too; the list exists once Start Session opens the room.
+                Text(QuestionsRules.waitingText).font(.system(size: 12)).foregroundStyle(.secondary)
+            } else {
+                list
+            }
+        }
+    }
+
+    @ViewBuilder private var list: some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Picker("Order", selection: $order) {
                     ForEach(QuestionOrder.allCases, id: \.self) { Text($0.rawValue).tag($0) }

@@ -15,28 +15,32 @@ enum StageConsoleRules {
     // MARK: Which surface
 
     enum Surface: Equatable {
-        /// No take is rolling in a Record-style session: nothing on screen.
+        /// Nothing on screen for the session (no session, a Record session between takes, or a Stage session whose
+        /// console was closed with no take rolling: Home's live row is the way back).
         case none
-        /// The small floating pill (Record mode always; Stage once its console is closed).
+        /// The small floating pill (Record mode while a take rolls; Stage while a take rolls and its console is closed).
         case pill
         /// The large console window (Stage only).
         case console
     }
 
-    /// S10.7: a Stage take shows the console; Record mode keeps its pill. Closing the console during the take
-    /// (`dismissed`) brings the pill back until the person presses Console on it.
+    /// S10.7 and S14.3: a Stage session shows the console from the moment it is up, recording or not; Record mode keeps
+    /// its pill, while a take rolls only. Closing the console (`dismissed`) brings the pill back while a take rolls, and
+    /// nothing otherwise (the main window returns with its live row, S14.5) until Open console is pressed.
+    /// `recordOnly` is "a Record-style session is up".
     static func surface(recording: Bool, recordOnly: Bool, isStage: Bool, dismissed: Bool) -> Surface {
-        guard recording, recordOnly else { return .none }
-        guard isStage else { return .pill }
-        return dismissed ? .pill : .console
+        guard recordOnly else { return .none }
+        guard isStage else { return recording ? .pill : .none }
+        if !dismissed { return .console }
+        return recording ? .pill : .none
     }
 
     /// The pill carries a Console button in Stage only.
     static func pillOffersConsole(isStage: Bool) -> Bool { isStage }
 
-    /// "Closed by the person" belongs to one take: a take that has ended (or not started) forgets it, so the next
-    /// take opens the console again.
-    static func dismissedAfter(recording: Bool, dismissed: Bool) -> Bool { recording && dismissed }
+    /// "Closed by the person" belongs to one session: a session that is over forgets it, so the next one opens its
+    /// console again. (A take ending does not: closing the console between takes stays closed.)
+    static func dismissedAfter(sessionUp: Bool, dismissed: Bool) -> Bool { sessionUp && dismissed }
 
     // MARK: The window
 

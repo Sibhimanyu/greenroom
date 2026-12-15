@@ -53,18 +53,23 @@ struct StageConsoleLive: View {
         var m = StageConsoleModel()
         let bindings = shortcuts.shownBindings   // R116: only keys that work
         let coordinator = self.coordinator
+        m.recording = coordinator.isRecording
+        m.countingDown = coordinator.recordingCountdown != nil
+        m.saving = coordinator.isSavingRecording
+        m.sessionStarted = questions.sessionStarted
         m.paused = coordinator.isRecordingPaused
         m.elapsed = { coordinator.recordingElapsed(at: $0) }
         m.takeBusy = coordinator.takeBusy
-        if coordinator.exitAsk == .stopTake {
-            m.endAsk = .init(title: coordinator.exitAskTitle, keep: coordinator.exitAskKeep, confirm: coordinator.exitAskConfirm,
+        if coordinator.exitAsk == .stopTake || coordinator.exitAsk == .stopStageTake {
+            m.endAsk = .init(kind: coordinator.exitAsk == .stopStageTake ? .stopRecording : .endSession, title: coordinator.exitAskTitle, keep: coordinator.exitAskKeep, confirm: coordinator.exitAskConfirm,
                              detail: coordinator.exitAskDetail, startedAt: coordinator.exitAskStartedAt,
                              timeout: coordinator.exitAskTimeout)
         }
         m.notesOn = notes.effectiveEnabled
         m.pauseHelp = MeetingBarModel.help(m.paused ? "Resume Recording" : "Pause Recording", .togglePause, bindings)
         m.notesHelp = MeetingBarModel.help(m.notesOn ? "Close the notes bar" : "Open the notes bar", .toggleNotes, bindings)
-        m.endHelp = MeetingBarModel.help("End and save the recording", .toggleRecording, bindings)
+        m.endHelp = MeetingBarModel.help("End the session", .endSession, bindings)
+        m.recordHelp = MeetingBarModel.help(StageSessionRules.recordTitle, .toggleRecording, bindings)
         m.phase = phase
         m.code = questions.code
         m.knock = presenterLink.knocks.first
@@ -105,6 +110,8 @@ struct StageConsoleLive: View {
         a.togglePause = { coordinator.togglePauseRecording() }
         a.toggleNotes = { SessionNotes.shared.toggle() }
         a.end = { coordinator.confirmStopTake() }
+        a.record = { coordinator.startStageTake() }
+        a.stopRecording = { coordinator.confirmStopStageRecording() }
         a.keepRecording = { coordinator.disarmExit() }
         a.pickLayout = { coordinator.chooseRecordLayout($0) }
         a.toggleCamera = { uid in

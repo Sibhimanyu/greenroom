@@ -93,7 +93,9 @@ extension HomeView {
     // MARK: The button
 
     @ViewBuilder var actionRow: some View {
-        if isLive {
+        if coordinator.stageSessionUp {
+            stageLiveRow
+        } else if isLive {
             liveRow
         } else if coordinator.sessionMode == .record {
             primaryButton
@@ -116,7 +118,8 @@ extension HomeView {
         switch mode {
         case .create: return "Start Meeting"
         case .join: return "Start Meeting"
-        case .record, .stage: return "Start Recording"
+        case .record: return "Start Recording"
+        case .stage: return StageSessionRules.startTitle   // S14.1: the take starts inside the console
         }
     }
 
@@ -126,7 +129,9 @@ extension HomeView {
             return "Starts your screen and camera picture, creates a fresh meeting under your Zoom account with you as host, and tiles your windows \u{2014} the whole session in one click."
         case .join:
             return "Starts your screen and camera picture, starts the chosen meeting with you as host, and tiles your windows."
-        case .record, .stage:
+        case .stage:
+            return StageSessionRules.startHelp
+        case .record:
             return "Brings up the picture set in Settings \u{2192} Workspaces, counts down on the notch, then records. The recording bar controls it. No meeting, no windows moved."
         }
     }
@@ -170,8 +175,40 @@ extension HomeView {
         switch mode {
         case .create: Image(systemName: "play.fill")
         case .join: Image(systemName: "play.fill")
-        case .record, .stage: Circle().fill(Color.red).frame(width: 9, height: 9)
+        case .record: Circle().fill(Color.red).frame(width: 9, height: 9)
+        case .stage: Image(systemName: "play.fill")   // a session is not a recording: no red dot (S14.1)
         }
+    }
+
+    /// A Stage session that is up (S14.5): End session and Open console. Record and Stop recording are the console's.
+    /// This is what Home shows when the console was closed with no take rolling.
+    var stageLiveRow: some View {
+        HStack(spacing: 10) {
+            Button {
+                coordinator.confirmAndStop()
+            } label: {
+                Label(coordinator.isStopping ? "Ending\u{2026}"
+                        : coordinator.exitAsk != nil ? "Confirm: \(coordinator.exitConfirmHelp)"
+                        : StageSessionRules.endSessionTitle,
+                      systemImage: coordinator.exitAsk != nil ? "exclamationmark.circle.fill" : "stop.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .greenroomGlassButton(prominent: true)
+            .tint(.red)
+            .disabled(coordinator.isStopping)
+            .help(StageSessionRules.endSessionHelp)
+
+            Button {
+                coordinator.reopenStageConsole()
+            } label: {
+                Label(StageSessionRules.openConsoleTitle, systemImage: "rectangle.on.rectangle")
+                    .frame(maxWidth: .infinity)
+            }
+            .greenroomGlassButton()
+            .disabled(coordinator.isStopping)
+            .help(StageSessionRules.openConsoleHelp)
+        }
+        .controlSize(.extraLarge)
     }
 
     /// Only while a session is live: End Session and the recording control.

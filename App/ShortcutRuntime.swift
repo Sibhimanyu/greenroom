@@ -113,7 +113,7 @@ final class ShortcutRuntime {
                 // Home's one flow: countdown, then the tape.
                 let idle = c.phase.canStart
                 guard !c.isSavingRecording,
-                      idle || c.stageLive || c.isRecording || c.recordingCountdown != nil else { return }
+                      idle || c.stageLive || c.isRecording || c.recordingCountdown != nil || c.stageSessionUp else { return }
                 c.toggleRecording()
             case .togglePause:
                 guard c.isRecording, !c.isSavingRecording else { return }

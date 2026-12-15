@@ -121,5 +121,20 @@ for (w, h) in [(1280, 800), (1000, 640)] {
     knocking.presentation = StageConsoleRules.presentationTile(.waiting, isSource: true)
     knocking.knock = Knock(id: "k1", label: "Maya (Chrome on Mac)")
     render(console(knocking), size: size, "console-knock-\(w)x\(h)")
+    // S14: the session is up and nothing records: Record button, "Not recording", Questions waiting for Start Session.
+    var idle = baseModel()
+    idle.recording = false
+    idle.sessionStarted = false
+    idle.questions = []
+    idle.shownQuestion = nil
+    idle.showJoinCard = false
+    render(console(idle), size: size, "console-not-recording-\(w)x\(h)")
+    // S14.4: End session asked with no take, and Stop recording asked with one rolling.
+    var endingSession = idle
+    endingSession.endAsk = .init(kind: .endSession, title: StageSessionRules.endSessionWords(recording: false).title, keep: "Keep going", confirm: "End session", detail: "", startedAt: Date(), timeout: 6)
+    render(console(endingSession), size: size, "console-end-session-\(w)x\(h)")
+    var stopping = baseModel()
+    stopping.endAsk = .init(kind: .stopRecording, title: StageSessionRules.stopRecordingWords().title, keep: "Keep recording", confirm: "Stop and save", detail: "", startedAt: Date(), timeout: 6)
+    render(console(stopping), size: size, "console-stop-recording-\(w)x\(h)")
 }
 }

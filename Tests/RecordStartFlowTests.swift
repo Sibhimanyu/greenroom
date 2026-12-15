@@ -43,4 +43,35 @@ final class RecordStartFlowTests: XCTestCase {
     func testTheIslandListsPictureThenRecording() {
         XCTAssertEqual(RecordStartFlow.stepLabels, ["Picture", "Recording"])
     }
+
+    // Spec: stage-mode S14.2 (a Stage start builds the picture and stops)
+
+    func testSessionStartStopsAfterThePicture() {
+        var flow = RecordStartFlow(takes: false)
+        XCTAssertEqual(flow.handle(.begin), .buildPicture)
+        XCTAssertEqual(flow.handle(.pictureReady), .finish, "no countdown and no take")
+        XCTAssertEqual(flow.stage, .sessionUp)
+        XCTAssertFalse(flow.endedWithoutRecording)
+        // Late events after it settled change nothing.
+        XCTAssertEqual(flow.handle(.countdownFinished), .idle)
+        XCTAssertEqual(flow.handle(.cancelled), .idle)
+    }
+
+    func testSessionStartStillCancelsAndFailsWhileBuilding() {
+        var cancelled = RecordStartFlow(takes: false)
+        _ = cancelled.handle(.begin)
+        XCTAssertEqual(cancelled.handle(.cancelled), .putAway)
+        var failed = RecordStartFlow(takes: false)
+        _ = failed.handle(.begin)
+        XCTAssertEqual(failed.handle(.failed("no camera")), .showFailure("no camera"))
+    }
+
+    func testRecordStartIsUnchangedAndTheIslandListsOneStepForStage() {
+        XCTAssertTrue(RecordStartFlow().takes, "Record takes by default")
+        var flow = RecordStartFlow()
+        _ = flow.handle(.begin)
+        XCTAssertEqual(flow.handle(.pictureReady), .countdown)
+        XCTAssertEqual(RecordStartFlow.stepLabels, ["Picture", "Recording"])
+        XCTAssertEqual(RecordStartFlow.sessionStepLabels, ["Picture"])
+    }
 }

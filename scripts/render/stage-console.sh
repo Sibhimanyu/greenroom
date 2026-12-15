@@ -15,7 +15,7 @@ printf 'import SwiftUI\nstruct PresentationPanel: View { var body: some View { C
 { echo 'import AppKit'; sed -n '/^final class LevelMeterView/,/^}/p' App/UI/MeetingWindow/MeetingMeters.swift; } > "$STAGE/Meter.swift"
 { echo 'import SwiftUI'; sed -n '/^struct CopyButton/,/^}/p' App/UI/MeetingSheetKit.swift; } > "$STAGE/Copy.swift"
 render stage-console-render stage-console-main.swift $LAYOUT_FILES "$STAGE/PanelStubs.swift" "$STAGE/Scene.swift" "$STAGE/Meter.swift" "$STAGE/Copy.swift" \
-  App/UI/StageConsole/StageConsoleView.swift App/UI/StageConsole/StageConsoleRules.swift App/Questions/QuestionRow.swift App/Questions/QuestionsRules.swift App/Presentation/PresentationRules.swift \
+  App/UI/StageConsole/StageConsoleView.swift App/UI/StageConsole/StageConsoleRules.swift App/UI/StageConsole/StageSessionRules.swift App/Questions/QuestionRow.swift App/Questions/QuestionsRules.swift App/Presentation/PresentationRules.swift \
   App/UI/ProgramPreviewView.swift App/UI/PreviewModeViews.swift App/UI/PreviewModeRules.swift App/UI/PreviewFrameRules.swift \
   App/UI/MicBarRules.swift \
   App/Stage/RecordLayoutRules.swift App/Stage/RecordArrangementRules.swift App/Stage/ShotDesign.swift App/Stage/ShotStandard.swift App/Layout/UnitRect.swift \

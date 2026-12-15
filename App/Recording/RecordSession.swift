@@ -10,6 +10,8 @@ import Foundation
 //
 //     getReady()                   Home's Start Recording, the shortcut, the menu bar: one flow, no screen of its own
 //     stopSession()                finish the take, put the picture away, wait for a start still in flight
+//     startTake() / endTake()      Stage (docs/specs/stage-mode.md S14): a take inside a session that is already up, and
+//                                  its end with the session kept (Stop recording on the console)
 //
 // What it cannot own comes through `RecordSessionHost`: the picture (`buildScene`), the island's steps, the microphone
 // checks, the countdown, the take's folder and recorder, and the windows. Foundation only: the tests drive it with a fake
@@ -76,6 +78,21 @@ protocol RecordSessionHost: AnyObject {
     func cancelCountdown()
     func recordingFinished(path: String)
     func reconcileWindow()
+
+    // Stage (S14): a session that is brought up without a take
+    /// Whether Get ready ends in a take (Record) or stops once the picture is up (Stage).
+    var startsWithTake: Bool { get }
+    /// A start that takes no recording has finished: the session is up (Stage opens its audience questions here).
+    func sessionIsUp()
+    /// The session is over (End session): Stage closes its audience questions here.
+    func sessionEnded()
+}
+
+extension RecordSessionHost {
+    // Record mode: every start takes, and has nothing to open or close.
+    var startsWithTake: Bool { true }
+    func sessionIsUp() {}
+    func sessionEnded() {}
 }
 
 @MainActor
@@ -84,6 +101,10 @@ final class RecordSession {
     private weak var host: RecordSessionHost?
     /// Get ready, while it is in flight.
     private(set) var startTask: Task<Void, Never>?
+    /// A take started from inside the session (Stage), from its countdown to the tape rolling.
+    private(set) var takeTask: Task<Void, Never>?
+    /// A take is being finished and saved (Stop recording): a second press does nothing.
+    private var endingTake = false
 
     init(host: RecordSessionHost) { self.host = host }
 
@@ -103,7 +124,7 @@ final class RecordSession {
 
     private func runFlow() async {
         guard let host else { return }
-        var flow = RecordStartFlow()
+        var flow = RecordStartFlow(takes: host.startsWithTake)
         var action = flow.handle(.begin)
         do {
             run: while true {
@@ -119,25 +140,8 @@ final class RecordSession {
                     host.markRecordStep(.picture, .done)
                     action = flow.handle(.pictureReady)
                 case .countdown:
-                    // The one place the recorder flow asks for the microphone (before the take, so it has an audio track).
-                    await host.askForMicrophone()
-                    try Task.checkCancellation()
-                    let probeStart = host.startSoundProbe()
-                    let finished = await host.countdown(announceGo: false)
-                    try Task.checkCancellation()
-                    if finished, let probeStart {
-                        switch await host.checkSound(since: probeStart) {
-                        case .proceed:
-                            break
-                        case .stopped:
-                            action = flow.handle(.cancelled)
-                            continue run
-                        case .cancelled:
-                            throw CancellationError()
-                        }
-                    }
-                    if finished, host.countdownSeconds > 0 { host.countdownGo() }
-                    action = flow.handle(finished ? .countdownFinished : .cancelled)
+                    let proceed = try await countdownStep()
+                    action = flow.handle(proceed ? .countdownFinished : .cancelled)
                 case .beginTake:
                     host.markRecordStep(.recording, .active)
                     try await beginTake()
@@ -147,6 +151,7 @@ final class RecordSession {
                 case .finish:
                     // Every step settled: the island's "Live" beat, then it folds.
                     host.finishReadiness(liveConfirmed: host.phase.isRecording)
+                    if !flow.takes { host.sessionIsUp() }
                     break run
                 case .putAway:
                     host.log("Recording cancelled.")
@@ -172,6 +177,31 @@ final class RecordSession {
                 host.mainWindowStartFailed()
             }
         }
+    }
+
+    /// The steps between the picture and the tape: the microphone ask, the sound probe, the countdown on the island and
+    /// the sound check. True when the countdown ran out and the sound is fine (or chosen anyway); false when it was
+    /// cancelled or the person chose to fix the microphone. Throws `CancellationError` when the start itself was cancelled.
+    private func countdownStep() async throws -> Bool {
+        guard let host else { throw CancellationError() }
+        // The one place the recorder flow asks for the microphone (before the take, so it has an audio track).
+        await host.askForMicrophone()
+        try Task.checkCancellation()
+        let probeStart = host.startSoundProbe()
+        let finished = await host.countdown(announceGo: false)
+        try Task.checkCancellation()
+        if finished, let probeStart {
+            switch await host.checkSound(since: probeStart) {
+            case .proceed:
+                break
+            case .stopped:
+                return false
+            case .cancelled:
+                throw CancellationError()
+            }
+        }
+        if finished, host.countdownSeconds > 0 { host.countdownGo() }
+        return finished
     }
 
     /// Puts the half-started picture away exactly as Stop would, so the next try begins clean and no camera stays open
@@ -209,6 +239,60 @@ final class RecordSession {
         }
     }
 
+    // MARK: A take inside a session (Stage, S14.4)
+
+    /// The console's Record: the same steps a Record start runs after its picture (microphone ask, sound probe, the
+    /// countdown on the island, the sound check, the tape), with the session and its picture kept whatever happens. A
+    /// cancelled countdown or a failed take leaves the session up with no take. Refused unless a take may begin now.
+    func startTake() {
+        guard let host, takeTask == nil, !endingTake, !host.phase.isRunning else { return }
+        let p = host.phase
+        guard SessionRunRules.mayBeginRecordTake(recordSessionUp: p.recordOnlyActive, rolling: p.isRecording,
+                                                 saving: p.isSavingRecording, stopping: p.isStopping) else { return }
+        takeTask = Task { @MainActor [weak self] in
+            await self?.runTake()
+            self?.takeTask = nil
+        }
+    }
+
+    private func runTake() async {
+        guard let host else { return }
+        do {
+            let proceed = try await countdownStep()
+            guard proceed else {
+                host.log("Recording cancelled.")
+                host.micProbeOff()
+                return
+            }
+            try await beginTake()
+            host.micProbeOff()
+        } catch {
+            host.micProbeOff()
+            if error is CancellationError {
+                host.log("Recording start cancelled.")
+            } else {
+                host.log("Couldn\u{2019}t start recording: \(error.localizedDescription)")
+                host.notifyStartFailed(error.localizedDescription)
+            }
+        }
+    }
+
+    /// The console's Stop recording: the take is finished and saved, the session and its picture stay up, and the
+    /// after-recording step runs for this take (S14.6). `stopSession()` is the End session path.
+    func endTake() {
+        guard let host, !endingTake, host.phase.isRecording, !host.phase.isStopping else { return }
+        endingTake = true
+        host.disarmExit()
+        Task { @MainActor [weak self] in
+            guard let self, let host = self.host else { return }
+            host.log("Stopping the recording\u{2026}")
+            let saved = await host.finishTake()
+            self.endingTake = false
+            host.reconcileWindow()
+            if let saved { host.recordingFinished(path: saved) }
+        }
+    }
+
     // MARK: Stop
 
     /// Ends a Record-mode session: any take finished and saved first, then the picture torn down exactly as End Session
@@ -224,14 +308,19 @@ final class RecordSession {
         host.apply(.stopRequested)
         let pending = startTask
         pending?.cancel()
+        // A take still counting down or starting (Stage) is waited for the same way.
+        let pendingTake = takeTask
+        pendingTake?.cancel()
         Task { @MainActor [weak self] in
             await pending?.value
+            await pendingTake?.value
             guard let self, let host = self.host else { return }
             host.log("Stopping\u{2026}")
             let saved = await host.finishTake()
             // A start that failed has already torn down; this one has not.
             if host.phase.recordOnlyActive { await host.tearDownRecordingScene() }
             host.apply(.recordPictureDown)
+            host.sessionEnded()
             // The teardown tried to bring the preview back while the take still counted as running, so it could not
             // start the camera.
             host.revivePreview()

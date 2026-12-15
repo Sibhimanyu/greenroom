@@ -20,9 +20,26 @@ final class StageConsoleRulesTests: XCTestCase {
         XCTAssertEqual(R.surface(recording: true, recordOnly: true, isStage: true, dismissed: true), .pill)
     }
 
-    func testNothingWithoutATake() {
-        XCTAssertEqual(R.surface(recording: false, recordOnly: true, isStage: true, dismissed: false), .none)
+    func testStageSessionShowsConsoleWithNoTake() {
+        // Spec S14.3: up and not recording is still the console.
+        XCTAssertEqual(R.surface(recording: false, recordOnly: true, isStage: true, dismissed: false), .console)
+    }
+
+    func testNothingWithoutASession() {
         XCTAssertEqual(R.surface(recording: true, recordOnly: false, isStage: true, dismissed: false), .none)
+        XCTAssertEqual(R.surface(recording: false, recordOnly: false, isStage: true, dismissed: false), .none)
+        XCTAssertEqual(R.surface(recording: false, recordOnly: false, isStage: false, dismissed: false), .none)
+    }
+
+    func testRecordModeIsUnchangedBetweenTakes() {
+        // Record shows its pill while a take rolls and nothing between takes, console never.
+        XCTAssertEqual(R.surface(recording: false, recordOnly: true, isStage: false, dismissed: false), .none)
+        XCTAssertEqual(R.surface(recording: false, recordOnly: true, isStage: false, dismissed: true), .none)
+    }
+
+    func testClosedConsoleWithNoTakeShowsNothingSoHomeComesBack() {
+        // Spec S14.5: no pill without a take; the main window's live row is the way back.
+        XCTAssertEqual(R.surface(recording: false, recordOnly: true, isStage: true, dismissed: true), .none)
     }
 
     func testOnlyStageOffersConsoleOnThePill() {
@@ -30,10 +47,10 @@ final class StageConsoleRulesTests: XCTestCase {
         XCTAssertFalse(R.pillOffersConsole(isStage: false))
     }
 
-    func testDismissedIsForgottenWhenTheTakeEnds() {
-        XCTAssertTrue(R.dismissedAfter(recording: true, dismissed: true))
-        XCTAssertFalse(R.dismissedAfter(recording: false, dismissed: true))
-        XCTAssertFalse(R.dismissedAfter(recording: true, dismissed: false))
+    func testDismissedIsForgottenWhenTheSessionEnds() {
+        XCTAssertTrue(R.dismissedAfter(sessionUp: true, dismissed: true))
+        XCTAssertFalse(R.dismissedAfter(sessionUp: false, dismissed: true))
+        XCTAssertFalse(R.dismissedAfter(sessionUp: true, dismissed: false))
     }
 
     // MARK: Window

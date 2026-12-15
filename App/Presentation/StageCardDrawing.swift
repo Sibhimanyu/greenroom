@@ -13,42 +13,56 @@ import Foundation
 
 enum StageCardDrawing {
 
-    /// `base` with the cards over it. `base` itself when there is nothing to show.
-    static func compose(_ base: CIImage, cards: StageCards) -> CIImage {
-        guard !cards.isEmpty else { return base }
-        let extent = base.extent
-        let size = CGSize(width: extent.width.rounded(), height: extent.height.rounded())
-        guard size.width >= 16, size.height >= 16, let layer = overlay(cards, size: size) else { return base }
-        return layer.transformed(by: CGAffineTransform(translationX: extent.origin.x, y: extent.origin.y)).composited(over: base)
+    /// The finished layer for some cards at one slide size: one small picture per card (the card's own region, not a
+    /// full-frame bitmap), already positioned in the slide's coordinates. Built OFF the compositor's lock.
+    struct Layer {
+        var cards: StageCards
+        var size: CGSize
+        var image: CIImage
     }
 
-    // MARK: The transparent layer (cached: it only changes with the cards or the size)
-
-    private struct Key: Equatable { var cards: StageCards; var size: CGSize }
-    private static let lock = NSLock()
-    private static var cached: (key: Key, image: CIImage)?
-
-    private static func overlay(_ cards: StageCards, size: CGSize) -> CIImage? {
-        let key = Key(cards: cards, size: size)
-        lock.lock(); let hit = cached; lock.unlock()
-        if let hit, hit.key == key { return hit.image }
-        guard let cg = draw(cards, size: size) else { return nil }
-        let image = CIImage(cgImage: cg)
-        lock.lock(); cached = (key, image); lock.unlock()
-        return image
+    /// The slide size cards are drawn at, or nil when it is too small to draw on.
+    static func drawSize(of base: CIImage) -> CGSize? {
+        let e = base.extent
+        let size = CGSize(width: e.width.rounded(), height: e.height.rounded())
+        return size.width >= 16 && size.height >= 16 ? size : nil
     }
 
-    /// The cards on a clear picture `size` pixels big (bottom-left origin).
-    static func draw(_ cards: StageCards, size: CGSize) -> CGImage? {
-        guard let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
+    /// Slow (text and QR drawing): call from a background queue, once per change of cards or slide size.
+    static func makeLayer(_ cards: StageCards, size: CGSize) -> Layer? {
+        var image: CIImage?
+        func add(_ rect: CGRect, _ draw: () -> Void) {
+            guard let piece = region(rect, in: size, draw: draw) else { return }
+            image = image.map { piece.composited(over: $0) } ?? piece
+        }
+        if let join = cards.join { add(StageCardLayout.joinRect(in: size)) { drawJoin(join, size: size) } }
+        if let q = cards.question { add(questionRect(q, size: size)) { drawQuestion(q, size: size) } }
+        return image.map { Layer(cards: cards, size: size, image: $0) }
+    }
+
+    /// `base` with a finished layer over it (cheap and lazy: fine under a lock). A layer made for another size is
+    /// scaled to fit; every measure is a fraction of the width, so the look is the same.
+    static func compose(_ base: CIImage, layer: Layer) -> CIImage {
+        let e = base.extent
+        let k = e.width / layer.size.width
+        let t = CGAffineTransform(scaleX: k, y: k).concatenating(CGAffineTransform(translationX: e.origin.x, y: e.origin.y))
+        return layer.image.transformed(by: t).cropped(to: e).composited(over: base)
+    }
+
+    /// Draws into a bitmap as big as `rect` only, with the context moved so the draw calls keep using slide coordinates.
+    private static func region(_ rect: CGRect, in size: CGSize, draw: () -> Void) -> CIImage? {
+        let r = rect.insetBy(dx: -2, dy: -2).intersection(CGRect(origin: .zero, size: size)).integral
+        guard r.width >= 1, r.height >= 1,
+              let ctx = CGContext(data: nil, width: Int(r.width), height: Int(r.height), bitsPerComponent: 8, bytesPerRow: 0,
                                   space: CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB(),
                                   bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.translateBy(x: -r.minX, y: -r.minY)
         let previous = NSGraphicsContext.current
         NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
         defer { NSGraphicsContext.current = previous }
-        if let join = cards.join { drawJoin(join, size: size) }
-        if let q = cards.question { drawQuestion(q, size: size) }
-        return ctx.makeImage()
+        draw()
+        guard let cg = ctx.makeImage() else { return nil }
+        return CIImage(cgImage: cg).transformed(by: CGAffineTransform(translationX: r.minX, y: r.minY))
     }
 
     // MARK: Look (the same values as present.css)
@@ -77,7 +91,9 @@ enum StageCardDrawing {
 
     private static let options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
 
-    private static func drawQuestion(_ q: StageCards.Question, size: CGSize) {
+    private struct QuestionMetrics { var rect: CGRect; var textH: CGFloat; var nameH: CGFloat; var hasName: Bool }
+
+    private static func questionMetrics(_ q: StageCards.Question, size: CGSize) -> QuestionMetrics {
         let W = size.width
         let L = StageCardLayout.self
         let fontSize = L.questionFont * W, nameSize = L.questionNameFont * W
@@ -85,20 +101,31 @@ enum StageCardDrawing {
         let innerW = L.questionWidth * W - 2 * padX
         let textAttrs = attrs(.systemFont(ofSize: fontSize, weight: .semibold), textColor, style(fontSize, align: .left, wrap: .byWordWrapping))
         let maxH = fontSize * L.lineHeight * CGFloat(L.questionMaxLines)
-        let text = q.text as NSString
-        let textH = min(ceil(text.boundingRect(with: CGSize(width: innerW, height: maxH), options: options, attributes: textAttrs).height), maxH)
+        let textH = min(ceil((q.text as NSString).boundingRect(with: CGSize(width: innerW, height: maxH), options: options, attributes: textAttrs).height), maxH)
         let hasName = !q.name.isEmpty
         let nameH = hasName ? nameSize * L.lineHeight : 0
         let content = textH + (hasName ? gap + nameH : 0)
-        let rect = L.questionRect(in: size, contentHeight: content)
-        card(rect, radius: L.cornerRadius * W)
-        let x = rect.minX + padX
-        var top = rect.maxY - L.questionPadY * W
-        text.draw(with: CGRect(x: x, y: top - textH, width: innerW, height: textH), options: options, attributes: textAttrs)
-        top -= textH + gap
-        if hasName {
+        return QuestionMetrics(rect: L.questionRect(in: size, contentHeight: content), textH: textH, nameH: nameH, hasName: hasName)
+    }
+
+    private static func questionRect(_ q: StageCards.Question, size: CGSize) -> CGRect { questionMetrics(q, size: size).rect }
+
+    private static func drawQuestion(_ q: StageCards.Question, size: CGSize) {
+        let W = size.width
+        let L = StageCardLayout.self
+        let fontSize = L.questionFont * W, nameSize = L.questionNameFont * W
+        let padX = L.questionPadX * W, gap = L.joinGap * W
+        let innerW = L.questionWidth * W - 2 * padX
+        let textAttrs = attrs(.systemFont(ofSize: fontSize, weight: .semibold), textColor, style(fontSize, align: .left, wrap: .byWordWrapping))
+        let m = questionMetrics(q, size: size)
+        card(m.rect, radius: L.cornerRadius * W)
+        let x = m.rect.minX + padX
+        var top = m.rect.maxY - L.questionPadY * W
+        (q.text as NSString).draw(with: CGRect(x: x, y: top - m.textH, width: innerW, height: m.textH), options: options, attributes: textAttrs)
+        top -= m.textH + gap
+        if m.hasName {
             let nameAttrs = attrs(.systemFont(ofSize: nameSize, weight: .medium), mutedColor, style(nameSize, align: .left, wrap: .byTruncatingTail))
-            (q.name as NSString).draw(with: CGRect(x: x, y: top - nameH, width: innerW, height: nameH), options: options, attributes: nameAttrs)
+            (q.name as NSString).draw(with: CGRect(x: x, y: top - m.nameH, width: innerW, height: m.nameH), options: options, attributes: nameAttrs)
         }
     }
 

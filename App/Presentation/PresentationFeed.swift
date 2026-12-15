@@ -6,7 +6,7 @@ import Foundation
 /// One owner for "what the slides look like right now". Two writers feed it:
 /// - the presenter page's PDF upload (`loadPDF`, `goTo`), drawn on the Mac;
 /// - the presenter page's link stream (`offerFrame`), decoded video frames.
-/// One reader takes from it: the compositor's screen slot (`latestImage`), and
+/// One reader takes from it: the compositor's screen slot (`latestPicture`), and
 /// the presenter page asks it for slide pictures (`slidePNG`).
 ///
 /// Thread-safe: frames arrive on the server's queue, the compositor reads on its
@@ -36,25 +36,53 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     private var cards = StageCards()
     private var slideDrawn = false
 
-    /// Changes whenever a new picture arrives, so a layer recorder can tell a repeated tick from a new picture.
-    var pictureSeq: UInt64 { lock.lock(); defer { lock.unlock() }; return seq }
+    /// The finished card layer for `cards` at some slide size, made on `overlayQueue` and swapped in under the lock.
+    private var layer: StageCardDrawing.Layer?
+    private var layerGeneration = 0
+    private let overlayQueue = DispatchQueue(label: "greenroom.stage.cards", qos: .userInitiated)
 
-    /// The picture for the screen slot, or nil before anything arrived.
-    /// After the presenter leaves, the last picture stays (S5: never black).
-    func latestImage() -> CIImage? {
-        lock.lock(); let base = image, shown = cards, drawn = slideDrawn; lock.unlock()
-        guard drawn, !shown.isEmpty, let base else { return base }
-        return StageCardDrawing.compose(base, cards: shown)
+    /// The picture for the screen slot and its sequence number, read together under ONE lock so the number always
+    /// belongs to the picture (a layer recorder uses it to tell a repeated tick from a new picture). The picture is nil
+    /// before anything arrived; after the presenter leaves the last one stays (S5: never black).
+    func latestPicture() -> (image: CIImage?, seq: UInt64) {
+        lock.lock(); defer { lock.unlock() }
+        guard let base = image else { return (nil, seq) }
+        guard slideDrawn, !cards.isEmpty, let layer, layer.cards == cards else { return (base, seq) }
+        return (StageCardDrawing.compose(base, layer: layer), seq)
     }
 
     /// Stores the cards; the picture is new when they change (so a recorder redraws). Returns the old ones.
     func swapCards(_ new: StageCards) -> StageCards {
-        lock.lock(); defer { lock.unlock() }
+        lock.lock()
         let old = cards
-        guard old != new else { return old }
+        guard old != new else { lock.unlock(); return old }
         cards = new
+        if new.isEmpty { layer = nil }
         if slideDrawn { seq &+= 1 }
+        lock.unlock()
+        prepareLayer()
         return old
+    }
+
+    /// Draws the cards at the slide's size on a background queue, only when the cards or the slide size changed since
+    /// the layer was made, then swaps the result in (and bumps the sequence so the recorder picks it up).
+    private func prepareLayer() {
+        lock.lock()
+        guard slideDrawn, !cards.isEmpty, let base = image, let size = StageCardDrawing.drawSize(of: base) else { lock.unlock(); return }
+        if let layer, layer.cards == cards, layer.size == size { lock.unlock(); return }
+        layerGeneration += 1
+        let generation = layerGeneration, wanted = cards
+        lock.unlock()
+        overlayQueue.async { [weak self] in
+            let made = StageCardDrawing.makeLayer(wanted, size: size)
+            guard let self else { return }
+            self.lock.lock()
+            if self.layerGeneration == generation, let made {
+                self.layer = made
+                self.seq &+= 1
+            }
+            self.lock.unlock()
+        }
     }
 
     /// A decoded frame from the link stream (S3.2). Any thread.
@@ -70,7 +98,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// Back to the empty state (new session, or Stage mode left).
     func reset() {
-        lock.lock(); image = nil; slideDrawn = false; seq &+= 1; lock.unlock()
+        lock.lock(); image = nil; slideDrawn = false; layer = nil; layerGeneration += 1; seq &+= 1; lock.unlock()
         publish(.waiting)
     }
 
@@ -79,6 +107,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// Set by the PDF extension; the page count of the loaded deck.
     func setSlideImage(_ slide: CIImage, current: Int, count: Int) {
         lock.lock(); image = slide; slideDrawn = true; seq &+= 1; lock.unlock()
+        prepareLayer()
         publish(.slides(current: current, count: count))
     }
 

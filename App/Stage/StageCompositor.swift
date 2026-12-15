@@ -86,11 +86,11 @@ final class StageInputBoard {
         // R70.2: the share plan alone says which picture is "the screen"; one never stands in for the other.
         let shown: Screen?
         // Stage mode: the presenter's picture, read fresh each frame (it changes without a call to us).
-        let slides = plan.drawsPresentation ? PresentationFeed.shared.latestImage() : nil
-        switch ShareSurfaceRules.picked(plan, hasCapture: screen != nil, hasPage: whiteboardPage != nil, hasPresentation: slides != nil) {
+        let slides = plan.drawsPresentation ? PresentationFeed.shared.latestPicture() : (image: nil, seq: 0)
+        switch ShareSurfaceRules.picked(plan, hasCapture: screen != nil, hasPage: whiteboardPage != nil, hasPresentation: slides.image != nil) {
         case .capture: shown = screen
         case .page: shown = whiteboardPage.map { Screen(image: $0, wholeDisplay: true, seq: whiteboardSeq) }
-        case .presentation: shown = slides.map { Screen(image: $0, wholeDisplay: true, seq: PresentationFeed.shared.pictureSeq) }
+        case .presentation: shown = slides.image.map { Screen(image: $0, wholeDisplay: true, seq: slides.seq) }
         case .nothing: shown = nil
         }
         // R42.2: a phone that stopped sending counts as no picture (the meeting must not freeze on its last frame).

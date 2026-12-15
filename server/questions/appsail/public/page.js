@@ -123,10 +123,22 @@
   var code = null, timer = null, live = null, sseOpen = false, voted = {}, busy = false;
   var last = [], order = 'top', ul = $('list'), items = {};
 
+  // Stop everything that belongs to the current session: poll, stream, pending list.
+  function teardown() {
+    clearTimeout(timer); timer = null;
+    if (live) { live.close(); live = null; }
+    sseOpen = false; code = null; busy = false;
+    last = []; Object.keys(items).forEach(function (id) { items[id].li.remove(); delete items[id]; });
+  }
+
+  var joining = null;
   function join(c) {
+    teardown();
+    joining = c;
     setCode(c);
     say('Looking for it...');
     api('GET', '/questions/session/' + c).then(function (r) {
+      if (joining !== c) return;
       if (r.status !== 200) return showEnter("We can't find that code. Check it and try again.", true);
       code = c;
       history.replaceState(null, '', '/' + c);
@@ -151,31 +163,47 @@
   window.addEventListener('online', function () { refresh(); });
 
   function schedule() {
-    clearTimeout(timer);
+    clearTimeout(timer); timer = null;
+    if (body.classList.contains('closed')) return; // ended: nothing more will change
     // Polling is the fallback: quick when the live stream is down, a slow safety net when it is up.
     timer = setTimeout(function () { refresh(); schedule(); }, sseOpen ? 30000 : 4000);
   }
 
   function openStream() {
-    if (!window.EventSource || live) return;
+    if (!window.EventSource || live || body.classList.contains('closed')) return;
     live = new EventSource('/api/questions/session/' + code + '/stream');
     live.onopen = function () { sseOpen = true; };
-    live.addEventListener('change', function () { refresh(); });
+    var mine = live;
+    live.addEventListener('change', function () { if (live === mine) refresh(); });
     live.onerror = function () { sseOpen = false; };
   }
 
   function refresh() {
     if (!code || busy) return;
     busy = true;
-    api('GET', '/questions/session/' + code + '/public').then(function (r) {
+    var asked = code;
+    api('GET', '/questions/session/' + asked + '/public').then(function (r) {
+      if (code !== asked) return; // left or switched meanwhile
       busy = false;
-      if (r.status === 404) return showEnter('That session has ended.');
+      if (r.status === 404) {
+        // Gone for good: stop polling and close the stream, say so once, no focus change.
+        teardown(); joining = null;
+        $('room').hidden = true; $('ask-form').hidden = true; $('enter').hidden = false;
+        body.classList.remove('in-room', 'closed');
+        setCode(''); say('This session has ended.');
+        document.title = 'Ask a question';
+        return;
+      }
       if (r.status !== 200) return setOffline(true);
       setOffline(false);
       setClosed(!r.body.open);
       last = r.body.questions || [];
       render();
-    }).catch(function () { busy = false; setOffline(true); });
+      if (!r.body.open) { // closed by the host: the list is final, stop polling and the stream
+        clearTimeout(timer); timer = null;
+        if (live) { live.close(); live = null; sseOpen = false; }
+      }
+    }).catch(function () { if (code === asked) { busy = false; setOffline(true); } });
   }
 
   function sorted() {

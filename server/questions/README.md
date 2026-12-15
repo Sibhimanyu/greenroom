@@ -57,7 +57,9 @@ npm test    # node --test, no dependencies
   session, never stored (only SHA-256, compared in constant time), and needed for
   the full list, status changes and closing.
 - Limits per `deviceId`: 5 questions and 60 votes per minute (counted in the Data
-  Store). A device id is a random value in the page's localStorage, so this stops
+  Store). Per IP (last `X-Forwarded-For` hop, the one AppSail's proxy appends; in memory): 10 questions and 120 votes per minute,
+  50 new device ids per hour; 1000 questions per session; SSE: 4 audience streams per IP, the
+  host stream never counts. The host list is the newest 300 plus everything shown and the top 100 by votes. A device id is a random value in the page's localStorage, so this stops
   accidents and casual spam, not a determined script; anyone can mint new ids.
   Sessions can be created by anyone; add gateway rate limiting if that is abused.
 - Text is trimmed, control characters removed, lengths capped, and stored as plain

@@ -2,7 +2,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { handle } = require('../appsail/core');
-const { makeBus } = require('../appsail/bus');
+const { makeBus, MAX_PER_IP } = require('../appsail/bus');
+const { makeLimits, clientIp, SESSION_QUESTION_CAP } = require('../appsail/limits');
 
 function fakeStore() {
   const s = { sessions: {}, qs: {}, votes: [], n: 100000 };
@@ -11,7 +12,7 @@ function fakeStore() {
     async createSession(x) { s.sessions[x.code] = x; },
     async closeSession(c) { s.sessions[c].is_open = false; },
     async getQuestion(id) { return s.qs[id] || null; },
-    async listQuestions(c, since) { return Object.values(s.qs).filter((q) => q.session_code === c && (since == null || q.created > since)); },
+    async listQuestions(c, since) { return Object.values(s.qs).filter((q) => q.session_code === c && (since == null || q.created > since)).sort((a, b) => b.created - a.created).slice(0, 300); },
     async insertQuestion(q) { const id = String(++s.n); s.qs[id] = { ...q, id }; return id; },
     async setStatus(id, st) { s.qs[id].status = st; },
     async countRecentQuestions(d, since) { return Object.values(s.qs).filter((q) => q.device_id === d && q.created > since).length; },
@@ -20,6 +21,8 @@ function fakeStore() {
     async insertVote(v) { s.votes.push(v); },
     async countVotes(q) { return s.votes.filter((v) => v.question_id === q).length; },
     async setVotes(id, n) { s.qs[id].votes = n; },
+    async countSessionQuestions(c) { return Object.values(s.qs).filter((q) => q.session_code === c).length; },
+    async listFeatured(c) { return Object.values(s.qs).filter((q) => q.session_code === c && (q.status === 'shown' || q.votes > 0)).sort((a, b) => b.votes - a.votes).slice(0, 100); },
   });
 }
 
@@ -122,4 +125,84 @@ test('bus coalesces notifies and cleans up on close', () => {
   assert.equal(writes.length, 1);
   handlers.close();
   assert.equal(bus.count(), 0);
+});
+
+function fakeRes() {
+  const r = { writes: [], ended: false, handlers: {} };
+  r.write = (x) => r.writes.push(x);
+  r.end = () => { r.ended = true; if (r.handlers.close) r.handlers.close(); };
+  r.on = (e, f) => { r.handlers[e] = f; };
+  return r;
+}
+
+test('clientIp takes the last X-Forwarded-For hop (the one our proxy wrote)', () => {
+  assert.equal(clientIp({ headers: { 'x-forwarded-for': '6.6.6.6, 1.2.3.4' }, socket: {} }), '1.2.3.4');
+  assert.equal(clientIp({ headers: {}, socket: { remoteAddress: '9.9.9.9' } }), '9.9.9.9');
+});
+
+test('per-IP limits: 11th question and 121st vote in a minute are refused', async () => {
+  const { call, code } = await setup();
+  const limits = makeLimits();
+  let r;
+  for (let i = 0; i < 11; i++) r = await call('POST', `/api/questions/session/${code}/question`, { now: 5000 + i, ip: '1.1.1.1', limits, body: { text: 'q' + i, deviceId: 'device-' + String(i).padStart(4, '0') + 'xx' } });
+  assert.equal(r.status, 429);
+  const other = await call('POST', `/api/questions/session/${code}/question`, { now: 5100, ip: '2.2.2.2', limits, body: { text: 'ok', deviceId: 'device-zzzz9999' } });
+  assert.equal(other.status, 201);
+  const qid = other.body.id;
+  let v;
+  for (let i = 0; i < 121; i++) v = await call('POST', `/api/questions/question/${qid}/vote`, { now: 6000 + i, ip: '3.3.3.3', limits, body: { deviceId: 'vdevice' + String(i).padStart(4, '0') } });
+  assert.equal(v.status, 429);
+});
+
+test('per-IP new device ids: 51st in an hour is refused, the hour resets', () => {
+  const l = makeLimits();
+  for (let i = 0; i < 50; i++) assert.ok(l.allowDevice('1.1.1.1', 'dev' + i, 1000));
+  assert.ok(l.allowDevice('1.1.1.1', 'dev0', 2000));
+  assert.ok(!l.allowDevice('1.1.1.1', 'dev50', 2000));
+  assert.ok(l.allowDevice('1.1.1.1', 'dev50', 1000 + 3600 * 1000 + 1));
+});
+
+test('a session stops taking questions at the cap', async () => {
+  const { call, code, store } = await setup();
+  for (let i = 0; i < SESSION_QUESTION_CAP; i++) store.qs['x' + i] = { id: 'x' + i, session_code: code, text: 't', name: '', votes: 0, status: 'new', device_id: 'd', created: 10 + i };
+  const r = await call('POST', `/api/questions/session/${code}/question`, { now: 99999, body: { text: 'one more', deviceId: DEV } });
+  assert.equal(r.status, 429);
+});
+
+test('host list keeps shown and upvoted questions beyond the newest 300', async () => {
+  const { call, code, store, hostKey } = await setup();
+  store.qs.old = { id: 'old', session_code: code, text: 'old shown', name: '', votes: 5, status: 'shown', device_id: 'd', created: 1 };
+  for (let i = 0; i < 310; i++) store.qs['n' + i] = { id: 'n' + i, session_code: code, text: 't', name: '', votes: 0, status: 'new', device_id: 'd', created: 100 + i };
+  const host = await call('GET', `/api/questions/session/${code}/questions`, { headers: { 'x-host-key': hostKey } });
+  assert.equal(host.body.questions.length, 301);
+  assert.ok(host.body.questions.some((q) => q.id === 'old'));
+  const pub = await call('GET', `/api/questions/session/${code}/public`);
+  assert.equal(pub.body.questions[0].id, 'old');
+});
+
+test('bus: 4 audience streams per IP; host is never counted and always admitted', () => {
+  const bus = makeBus({ setTimer: () => {}, heartbeatMs: 1e9 });
+  const rs = [];
+  for (let i = 0; i < MAX_PER_IP; i++) { rs.push(fakeRes()); assert.ok(bus.subscribe('ABC234', rs[i], { ip: '1.1.1.1' })); }
+  assert.ok(!bus.subscribe('ABC234', fakeRes(), { ip: '1.1.1.1' }));
+  assert.ok(bus.subscribe('ABC234', fakeRes(), { ip: '2.2.2.2' }));
+  for (let i = 0; i < 6; i++) assert.ok(bus.subscribe('ABC234', fakeRes(), { ip: '1.1.1.1', host: true }));
+  assert.equal(bus.count(), 5);
+  rs[0].end();
+  assert.ok(bus.subscribe('ABC234', fakeRes(), { ip: '1.1.1.1' }));
+});
+
+test('bus: at the global cap the host evicts the session\'s oldest audience stream', () => {
+  const bus = makeBus({ setTimer: () => {}, heartbeatMs: 1e9 });
+  const first = fakeRes();
+  let ok = bus.subscribe('ABC234', first, { ip: '0.0.0.0' });
+  assert.ok(ok);
+  let n = 1;
+  for (let ip = 1; n < 2000; ip++) for (let k = 0; k < 4 && n < 2000; k++, n++) assert.ok(bus.subscribe('S' + Math.floor(n / 300), fakeRes(), { ip: 'ip' + ip }));
+  assert.ok(!bus.subscribe('ABC234', fakeRes(), { ip: '5.5.5.5' }));
+  const host = fakeRes();
+  assert.ok(bus.subscribe('ABC234', host, { ip: '5.5.5.5', host: true }));
+  assert.ok(first.ended);
+  assert.equal(bus.count(), 1999);
+  assert.ok(!host.ended);
 });

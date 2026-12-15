@@ -45,6 +45,17 @@ function storeFor(req) {
       const rows = await run(`SELECT * FROM Question WHERE session_code = '${code}'${since} ORDER BY created_ms DESC LIMIT 0, 300`);
       return flat(rows, 'Question').map(question);
     },
+    // What must stay visible however many questions arrive: everything shown,
+    // and the 100 most upvoted.
+    async listFeatured(code) {
+      const shown = await run(`SELECT * FROM Question WHERE session_code = '${code}' AND status = 'shown' LIMIT 0, 100`);
+      const top = await run(`SELECT * FROM Question WHERE session_code = '${code}' AND votes > 0 ORDER BY votes DESC LIMIT 0, 100`);
+      return flat(shown, 'Question').concat(flat(top, 'Question')).map(question);
+    },
+    async countSessionQuestions(code) {
+      const r = await run(`SELECT COUNT(ROWID) FROM Question WHERE session_code = '${code}'`);
+      return num(Object.values(r[0].Question)[0]);
+    },
     async insertQuestion(q) {
       const row = await ds.table('Question').insertRow({
         session_code: q.session_code, qbody: q.text, qname: q.name, votes: q.votes,

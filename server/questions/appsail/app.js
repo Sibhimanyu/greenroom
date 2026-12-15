@@ -12,9 +12,11 @@ const path = require('node:path');
 const { handle } = require('./core');
 const { storeFor } = require('./store');
 const { makeBus } = require('./bus');
+const { makeLimits, clientIp } = require('./limits');
 
 const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
 const bus = makeBus();
+const limits = makeLimits();
 const PUBLIC = path.join(__dirname, 'public');
 const FILES = {
   '/': ['index.html', 'text/html; charset=utf-8'],
@@ -58,7 +60,7 @@ async function api(req, res, url) {
   try {
     const result = await handle({
       method: req.method, path: url.pathname, headers: req.headers,
-      query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify,
+      query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits,
     });
     if (result.stream) {
       res.writeHead(200, {
@@ -66,7 +68,7 @@ async function api(req, res, url) {
         Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
       });
       res.write('retry: 4000\n\n');
-      if (!bus.subscribe(result.stream.code, res)) return res.end();
+      if (!bus.subscribe(result.stream.code, res, { ip: clientIp(req), host: result.stream.host })) return res.end();
       return;
     }
     json(res, result.status, result.body);

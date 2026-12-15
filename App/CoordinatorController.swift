@@ -79,6 +79,9 @@ final class CoordinatorController: ObservableObject {
             return Date().timeIntervalSince(started)
         }
 
+        // S9: close the audience question session (bounded to 1.5 s) alongside everything else.
+        let questionsClosed = Task { await QuestionsService.shared.closeForQuit(timeout: 1.5) }
+
         // The recorder is the authority on whether a recording is live.
         let recordStart = Date()
         if isRecording, let recorder {
@@ -105,6 +108,7 @@ final class CoordinatorController: ObservableObject {
         stopStage()
         mark("stage", from: stageStart)
 
+        _ = await Self.boundedWait(seconds: 2) { await questionsClosed.value }
         phases.append("meeting-close=\(Int(await meetingClosed.value * 1000))ms")
 
         // Appended to a file rather than NSLog'd: applicationWillTerminate

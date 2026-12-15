@@ -8,7 +8,7 @@ extension PresentationFeed {
     func hideOverlay() { PresenterChannel.shared.clearOverlay() }
 
     /// S9: the question and join cards. ONE entry point for both places the room sees them: the presenter page
-    /// (over the overlay channel) and, for slides the Mac draws, the picture itself (`latestImage()`, S9.6).
+    /// (over the overlay channel) and, for slides the Mac draws, the picture itself (`latestPicture()`, S9.6).
     func setCards(_ new: StageCards) {
         let old = swapCards(new)
         if old.question != new.question {

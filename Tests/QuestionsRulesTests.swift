@@ -44,6 +44,12 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertNil(QuestionsRules.shown(in: [q("1")]))
     }
 
+    func testShownPrefersTheLocallyPressedOneWhenSeveralAreShown() {
+        let list = [q("1", status: .shown, created: "2026-12-15T10:00:00.000Z"), q("2", status: .shown, created: "2026-12-15T10:03:00.000Z")]
+        XCTAssertEqual(QuestionsRules.shown(in: list, preferring: "1")?.id, "1")
+        XCTAssertEqual(QuestionsRules.shown(in: list, preferring: "9")?.id, "2")
+    }
+
     func testButtonsPerStatus() {
         XCTAssertEqual(QuestionsRules.actions(for: .new), [.show, .answered, .remove])
         XCTAssertEqual(QuestionsRules.actions(for: .shown), [.hide, .answered, .remove])

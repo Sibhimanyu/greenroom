@@ -29,6 +29,10 @@ final class QuestionsService: ObservableObject {
     private var generation = 0
     private var loop: Task<Void, Never>?
     private var pendingChanges = 0
+    /// Status changes run one after another in press order (the last link of the chain).
+    private var changeChain: Task<Void, Never>?
+    /// The question this Mac pressed Show on last; wins if the service reports several shown.
+    private var pressedShownID: String?
     private var qrCache: (code: String, png: Data?)?
 
     private let base: URL
@@ -49,7 +53,7 @@ final class QuestionsService: ObservableObject {
 
     var joinLink: String? { code.map { QuestionsRules.joinLink(code: $0, base: base) } }
     var joinAddress: String? { code.map { QuestionsRules.joinAddress(code: $0, base: base) } }
-    var shown: AudienceQuestion? { QuestionsRules.shown(in: questions) }
+    var shown: AudienceQuestion? { QuestionsRules.shown(in: questions, preferring: pressedShownID) }
 
     // MARK: Lifecycle
 
@@ -67,7 +71,17 @@ final class QuestionsService: ObservableObject {
         running = false
         let closing = (code, hostKey)
         reset()
-        if let code = closing.0, let key = closing.1 { Task { [base, session] in await Self.close(code: code, key: key, base: base, session: session) } }
+        if let code = closing.0, let key = closing.1 { Task { [base, session] in await Self.close(code: code, key: key, base: base, session: session, timeout: 15) } }
+    }
+
+    /// App quit: closes the session now and waits for the answer, but never longer than `timeout` seconds.
+    func closeForQuit(timeout: TimeInterval = 1.5) async {
+        guard running else { return }
+        running = false
+        let closing = (code, hostKey)
+        reset()
+        guard let code = closing.0, let key = closing.1 else { return }
+        await Self.close(code: code, key: key, base: base, session: session, timeout: timeout)
     }
 
     /// "New session": the old one is closed, a new code is made, the join card (if on) shows the new code.
@@ -75,7 +89,7 @@ final class QuestionsService: ObservableObject {
         guard running else { return }
         let closing = (code, hostKey)
         reset()
-        if let code = closing.0, let key = closing.1 { Task { [base, session] in await Self.close(code: code, key: key, base: base, session: session) } }
+        if let code = closing.0, let key = closing.1 { Task { [base, session] in await Self.close(code: code, key: key, base: base, session: session, timeout: 15) } }
         begin()
     }
 
@@ -83,6 +97,7 @@ final class QuestionsService: ObservableObject {
         generation += 1
         loop?.cancel(); loop = nil
         code = nil; hostKey = nil; questions = []; problem = nil; isOpen = true; pendingChanges = 0
+        pressedShownID = nil; changeChain = nil
         publishCards()
     }
 
@@ -98,6 +113,7 @@ final class QuestionsService: ObservableObject {
         // 1. a session (retried with growing waits while the service is unreachable)
         while !Task.isCancelled, mine == generation, code == nil {
             if await createSession(generation: mine) { break }
+            if mine != generation { return }   // Stage was left meanwhile: no stale problem line
             failures += 1
             problem = "Can\u{2019}t reach the questions service. Trying again."
             try? await Task.sleep(nanoseconds: UInt64(QuestionsRules.retryDelay(failures: failures) * 1e9))
@@ -122,7 +138,13 @@ final class QuestionsService: ObservableObject {
     private func createSession(generation mine: Int) async -> Bool {
         guard let url = QuestionsRules.url(base: base, path: ["session"]),
               let (data, status) = try? await send(url, method: "POST", key: nil, json: ["title": title]),
-              (200..<300).contains(status), let made = QuestionsRules.decodeSession(data), mine == generation else { return false }
+              (200..<300).contains(status), let made = QuestionsRules.decodeSession(data) else { return false }
+        guard mine == generation else {
+            // Stage was left (or a new session asked for) while the create was in flight: close what was just made.
+            let (base, session) = (self.base, self.session)
+            Task { await Self.close(code: made.code, key: made.hostKey, base: base, session: session, timeout: 15) }
+            return false
+        }
         code = made.code; hostKey = made.hostKey
         problem = nil
         publishCards()
@@ -176,9 +198,17 @@ final class QuestionsService: ObservableObject {
         guard !changes.isEmpty, hostKey != nil else { return }
         let mine = generation
         questions = QuestionsRules.applying(changes, to: questions)   // at once; the service confirms below
+        for change in changes {
+            if change.status == .shown { pressedShownID = change.id }
+            else if change.id == pressedShownID { pressedShownID = nil }
+        }
         publishCards()
         pendingChanges += 1
-        Task { [weak self] in
+        // One chain, in press order: a press waits for the one before it, and one press (show B = A back to new, then
+        // B shown) is a single ordered run inside it.
+        let previous = changeChain
+        changeChain = Task { [weak self] in
+            await previous?.value
             guard let self else { return }
             var failed = false
             for change in changes {
@@ -190,7 +220,7 @@ final class QuestionsService: ObservableObject {
             guard mine == self.generation else { return }
             self.pendingChanges -= 1
             if failed { self.problem = "That didn\u{2019}t go through. Check the connection." }
-            if let code = self.code, let key = self.hostKey { _ = await self.refresh(code: code, key: key, generation: mine) }
+            if self.pendingChanges == 0, let code = self.code, let key = self.hostKey { _ = await self.refresh(code: code, key: key, generation: mine) }
         }
     }
 
@@ -198,7 +228,7 @@ final class QuestionsService: ObservableObject {
 
     private func publishCards() {
         var cards = StageCards()
-        if let q = QuestionsRules.shown(in: questions), code != nil { cards.question = .init(text: q.text, name: q.name) }
+        if let q = shown, code != nil { cards.question = .init(text: q.text, name: q.name) }
         if showJoinCard, let code, let link = joinLink, let address = joinAddress {
             if qrCache?.code != code { qrCache = (code, QRCodeImage.pngData(link)) }
             cards.join = .init(address: address, code: code, qrPNG: qrCache?.png)
@@ -220,10 +250,11 @@ final class QuestionsService: ObservableObject {
         return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
     }
 
-    private nonisolated static func close(code: String, key: String, base: URL, session: URLSession) async {
+    private nonisolated static func close(code: String, key: String, base: URL, session: URLSession, timeout: TimeInterval) async {
         guard let url = QuestionsRules.sessionURL(code, "close", base: base) else { return }
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
+        request.timeoutInterval = timeout
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data("{}".utf8)

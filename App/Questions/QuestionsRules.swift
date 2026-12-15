@@ -52,7 +52,12 @@ enum QuestionsRules {
 
     // MARK: Where the service lives (the one constant)
 
-    static let apiBase = URL(string: "https://greenroom-50047860247.development.catalystappsail.in/api/questions")!
+    /// THE address of the questions service: one constant, everything else (API base, the QR's direct link) is derived.
+    /// This is the Catalyst DEVELOPMENT AppSail URL, kept on purpose while Stage is an experiment. Production needs a
+    /// change: promote the AppSail app to the Production environment and put its URL here (and `shortAddress`'s redirect).
+    static let serviceOrigin = "https://greenroom-50047860247.development.catalystappsail.in"
+
+    static let apiBase = URL(string: serviceOrigin + "/api/questions")!
 
     /// How often the list is read when the live stream is not working.
     static let pollInterval: TimeInterval = 4
@@ -91,9 +96,6 @@ enum QuestionsRules {
 
     /// The short address shown as text (a Slate redirect to the questions app): "Go to greenroom.onslate.in and enter <CODE>".
     static let shortAddress = "greenroom.onslate.in"
-
-    /// The direct address the QR code carries (no redirect hop): `<origin of the API>/<CODE>`.
-    static let directOrigin = "https://greenroom-50047860247.development.catalystappsail.in"
 
     /// What the QR code encodes.
     static func joinLink(code: String, base: URL = apiBase) -> String {
@@ -157,9 +159,12 @@ enum QuestionsRules {
         return live.sorted(by: before)
     }
 
-    /// The question the room sees: the newest one marked shown (two shown is a race between two hosts; the newest wins).
-    static func shown(in all: [AudienceQuestion]) -> AudienceQuestion? {
-        all.filter { $0.status == .shown }.max { ($0.created, $0.id) < ($1.created, $1.id) }
+    /// The question the room sees. When the service reports several shown (a race between presses, or two hosts) the
+    /// one this Mac pressed last (`preferring`) wins; otherwise the newest.
+    static func shown(in all: [AudienceQuestion], preferring id: String? = nil) -> AudienceQuestion? {
+        let marked = all.filter { $0.status == .shown }
+        if let id, let mine = marked.first(where: { $0.id == id }) { return mine }
+        return marked.max { ($0.created, $0.id) < ($1.created, $1.id) }
     }
 
     /// The buttons a row offers.

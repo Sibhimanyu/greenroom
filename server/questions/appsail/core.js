@@ -19,6 +19,7 @@
 
 const crypto = require('node:crypto');
 const R = require('./rules');
+const { SESSION_QUESTION_CAP } = require('./limits');
 
 const hashKey = (k) => crypto.createHash('sha256').update(String(k)).digest('hex');
 
@@ -34,6 +35,15 @@ function shape(q) {
   return { id: q.id, text: q.text, name: q.name, votes: q.votes, status: q.status, created: new Date(q.created).toISOString() };
 }
 
+// The newest 300 plus everything on screen and the top 100 by votes, so a flood
+// of new questions cannot push the ones that matter out of the list.
+async function listWithFeatured(store, code, since) {
+  const recent = await store.listQuestions(code, since);
+  if (since != null || !store.listFeatured) return recent;
+  const seen = new Set(recent.map((q) => q.id));
+  return recent.concat((await store.listFeatured(code)).filter((q) => !seen.has(q.id)));
+}
+
 async function liveSession(store, code, now) {
   const c = R.normalizeCode(code);
   if (!c) return null;
@@ -46,7 +56,7 @@ function hostOk(session, headers) {
   return typeof key === 'string' && key.length > 0 && sameHash(hashKey(key), session.host_key_hash);
 }
 
-async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {} }) {
+async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {}, ip = 'unknown', limits = null }) {
   const parts = String(path || '/').replace(/^\/api\/questions(?=\/|$)/, '').split('/').filter(Boolean).map(decodeURIComponent);
   const [a, b, c] = parts;
 
@@ -74,7 +84,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       return out(200, { title: session.title || '', open: !!session.is_open });
     }
     if (c === 'public' && method === 'GET') {
-      const qs = (await store.listQuestions(session.code, null)).filter((q) => q.status !== 'hidden');
+      const qs = (await listWithFeatured(store, session.code, null)).filter((q) => q.status !== 'hidden');
       return out(200, { open: !!session.is_open, questions: qs.map((q) => ({ ...q, created: q.created })).sort(R.publicOrder).map(shape) });
     }
     if (c === 'question' && method === 'POST') {
@@ -83,6 +93,8 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       if (!v.ok) return err(400, v.error);
       const recent = await store.countRecentQuestions(v.deviceId, now - R.LIMITS.windowMs);
       if (!R.rateAllowed('question', recent)) return err(429, 'Slow down a little, then try again.');
+      if (limits && !(limits.allowDevice(ip, v.deviceId, now) && limits.allow('question', ip, now))) return err(429, 'Slow down a little, then try again.');
+      if (store.countSessionQuestions && (await store.countSessionQuestions(session.code)) >= SESSION_QUESTION_CAP) return err(429, 'This session has reached its question limit.');
       const id = await store.insertQuestion({
         session_code: session.code, text: v.text, name: v.name, votes: 0, status: 'new', device_id: v.deviceId, created: now,
       });
@@ -96,7 +108,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     if (c === 'questions' && method === 'GET') {
       if (!hostOk(session, headers)) return err(403, 'forbidden');
       const since = R.parseSince(query.since);
-      const qs = await store.listQuestions(session.code, since);
+      const qs = await listWithFeatured(store, session.code, since);
       return out(200, { open: !!session.is_open, questions: qs.sort((x, y) => x.created - y.created).map(shape) });
     }
     if (c === 'close' && method === 'POST') {
@@ -126,9 +138,11 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     if (q.status === 'hidden') return err(404, 'not found');
     const deviceId = body && body.deviceId;
     if (!R.isValidDeviceId(deviceId)) return err(400, 'bad device id');
+    if (limits && !limits.allowDevice(ip, deviceId, now)) return err(429, 'Slow down a little, then try again.');
     if (await store.hasVote(q.id, deviceId)) return out(200, { votes: q.votes, voted: true });
     const recent = await store.countRecentVotes(deviceId, now - R.LIMITS.windowMs);
     if (!R.rateAllowed('vote', recent)) return err(429, 'Slow down a little, then try again.');
+    if (limits && !limits.allow('vote', ip, now)) return err(429, 'Slow down a little, then try again.');
     await store.insertVote({ question_id: q.id, device_id: deviceId, created: now });
     const votes = await store.countVotes(q.id);
     await store.setVotes(q.id, votes);

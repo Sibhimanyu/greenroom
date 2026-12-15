@@ -134,7 +134,7 @@ a timer on the presenter's side; more than one presenter at a time.
 - S13.5 The Mac never keeps a frozen last frame on the screen slot after Stop, a lost presenter or a `bye`: it draws a
   plain card ("The presentation has stopped" or "The presenter disconnected", small line "It comes back when they
   start again"), DESIGN.md colours, so the recording and the projector show that instead. The console and the
-  Presenter button say Stopped / Disconnected. A new `hello` or slide brings the picture back.
+  Presenter button say Stopped / Disconnected. A new slide or video frame brings the picture back (a `hello` alone does not, so no stale frame returns).
 
 ### Built: Mac side (S13)
 
@@ -142,8 +142,8 @@ a timer on the presenter's side; more than one presenter at a time.
   `{"type":"stop"}` on `control`, `StageControlMessage.stop`, handled in `PresenterPeer.controlText`) and
   `presenterDisconnected()` (bye, link lost, a new presenter joining) swap the screen slot for a drawn card;
   `latestPicture()` hands it out with a new seq so the recording picks it up. With no picture yet the feed stays Waiting.
-- A `hello`, a `goto`/slide or a video frame clears the card (`presenterHello()`, `setSlideImage`, `offerFrame`); after a
-  `hello` alone the kept last picture is back until the new one arrives.
+- A `goto`/slide or a video frame clears the card (`setSlideImage`, `offerFrame`). A `hello` alone does not (Neel's review:
+  the owner does not want a stale frame back); the page sends `goto` after `hello` for a PDF.
 - The card: 1920x1080 (`PresentationRules.statusCardSize`), `#1A1A1A` (the meeting window sheet), white title "The
   presentation has stopped" / "The presenter disconnected", muted small line "It comes back when they start again.",
   system font like the other cards. Words and fractions are in `PresentationRules`; drawn by `StageCardDrawing.statusCard`.

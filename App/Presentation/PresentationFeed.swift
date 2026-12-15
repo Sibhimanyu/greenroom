@@ -41,8 +41,6 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// S13.5: while set, the screen slot is this card and not `image` (which is kept so a new `hello` can bring it back).
     private var statusCard: CIImage?
     private var statusCardKind: PresentationRules.StatusCard?
-    /// What `status` was before the card, restored by `presenterHello()`.
-    private var statusBeforeCard: Status = .waiting
 
     /// The finished card layer for `cards` at some slide size, made on `overlayQueue` and swapped in under the lock.
     private var layer: StageCardDrawing.Layer?
@@ -106,24 +104,16 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// The presenter pressed Stop (`{"type":"stop"}` on `control`): the screen slot shows the stopped card.
     func presenterStopped() { showCard(.stopped) }
 
-    /// A `hello` from the presenter (they started again): the live picture comes back. No-op without a card.
-    func presenterHello() {
-        lock.lock()
-        guard statusCard != nil else { lock.unlock(); return }
-        clearCard(); seq &+= 1
-        let back = statusBeforeCard
-        lock.unlock()
-        publish(back)
-    }
+    /// A `hello` from the presenter (they started again) changes nothing here: the card stays until a NEW slide or
+    /// video frame arrives (the page sends `goto` after `hello` for a PDF), so a stale frame never comes back (S13.5).
+    func presenterHello() {}
 
-    /// Nothing ever arrived (no picture): there is nothing to replace, so the feed stays waiting.
     private func showCard(_ kind: PresentationRules.StatusCard) {
         lock.lock()
         guard image != nil, statusCardKind != kind else { lock.unlock(); return }
         lock.unlock()
         guard let card = StageCardDrawing.statusCard(kind) else { return }
         lock.lock()
-        if statusCard == nil { statusBeforeCard = lastPublished }
         statusCard = card; statusCardKind = kind; seq &+= 1
         lock.unlock()
         publish(kind == .stopped ? .stopped : .disconnected)

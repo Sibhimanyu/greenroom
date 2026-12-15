@@ -233,15 +233,14 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
 
     // MARK: Overlays (R21)
 
-    /// The messages the owner let through (R22: `ChatModeration.overlayMessages`, shown ones stamped with
-    /// their show time, hidden ones with `hiddenAt`). Replaces the list. Any thread.
+    /// The chat messages that qualified (`OverlayRules.admit`), each stamped with its arrival. Replaces the list. Any thread.
     func setChat(_ messages: [OverlayMessage]) {
         lock.lock()
         overlayMessages = Array(messages.suffix(40))
         lock.unlock()
     }
 
-    /// R22.7: a meeting ended or a new one starts: no chat message and no reaction of the old one stays.
+    /// A meeting ended or a new one starts: no chat message and no reaction of the old one stays.
     func clearOverlays() {
         lock.lock(); overlayMessages = []; overlayReactions = []; lock.unlock()
     }

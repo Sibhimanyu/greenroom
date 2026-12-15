@@ -268,7 +268,9 @@ Status (2026-12-12): R20.1 to R20.8 built, rules tested (`ShotTileRulesTests`), 
 `SpeakerDwell.owner` as the person id (`DirectorRules.personSource`), which also lands in the timeline's
 `people` for such a shot.
 
-### R22. Moderating what the recording shows (owner, 2026-12-12)
+### R22. Moderating what the recording shows (owner, 2026-12-12) - REMOVED (owner, 2026-12-15)
+
+**Removed (owner, 2026-12-15).** Approve-first and the word filter were on by default, so every chat waited for Show and silently expired after 2 minutes: chats looked as if they never arrived. Chats that pass R21.2 (everyone, never private) now go straight onto the overlay. The text below is history; none of it is built any more. The saved keys `overlayApproveFirst`, `overlayFilterOn`, `overlayFilterWords` are gone from the settings file and ignored if an old file or store still has them.
 
 Moderation applies only to the overlays (R21). The Zoom chat itself is never changed.
 
@@ -522,9 +524,8 @@ and the files named below. Tests: `StateAuditRulesTests` and the suites noted.
 - R30.5. (Superseded by R41.4: the keys follow the scene strip.) Keys are pinned by identity: 1 Active speaker, 2 Everyone, 3 My stage, whatever the grid order and whoever joins or
   shares; the rest take 4 to 9 in grid order (`ShotTileRules.pinnedKeys`). Side by side is the same shot in either order.
 - R30.6. The overlay style stays a saved start setting (Settings > Studio) that carries into every meeting, so while chat or
-  reactions are on the recording the Meeting toolbar's Studio button (a chat mark, and a count while approve-first holds
-  messages) and the Bar's Share cell (the mark, its help and the Studio menu item's note) say so
-  (`OverlayIndicator.line`: "Chat on the recording . 2 waiting"). The panel's caption no longer says the meeting might see it.
+  reactions are on the recording the Meeting toolbar's Studio button (a chat mark; the count of waiting messages is gone with R22) and the Bar's Share cell (the mark, its help and the Studio menu item's note) say so
+  (`OverlayIndicator.line`: "Chat on the recording"). The panel's caption no longer says the meeting might see it.
 - R30.7. The Share menu (Bar, Meeting window, menu bar) has no Layout submenu: Layout is chosen on Home, and a pick there
   silently changed the share.
 - R30.8. The shared screen ends while the program is on Share + camera: the recording cuts to Active speaker (My stage when
@@ -607,7 +608,7 @@ Settings > Studio sets how each meeting's recording STARTS; everything stays cha
   `sendCameraAndScreenSeparately` row is gone from Devices too, R29.4).
 - R24.4. **Chat** (Off, Chat window, Live comments), its position (folds away with chat Off) and **Reactions**: the saved
   overlay settings (R21), the very values the Studio panel edits, so the two never disagree.
-- R24.5. **Chat moderation**: Approve before showing, Filter words and the owner's word list (R22). The group folds away
+- R24.5. (REMOVED 2026-12-15, R22.) **Chat moderation**: Approve before showing, Filter words and the owner's word list (R22). The group folds away
   with chat Off, the list with the filter Off (`StudioSettingsRules`). Animated, never greyed.
 - R24.6. A read-only line lists the shot keys (`StudioSettingsRules.keysLine`, built from `Shot.key`), and that S cuts to
   the person sharing.
@@ -673,7 +674,7 @@ Owner: the preview header gets a small switch so Home can show what the MEETING 
   short messages arriving every 2.5 to 3.5 s, reactions (clap, three hearts, laugh) as rows between them; live comments and reactions slide in, hold and
   fade by `OverlayRules.feed` (R44; the names, messages and times changed with it). No label marks it as a sample (owner, 2026-12-13: the "Sample" chip read as a button and was
   removed; the made-up names and messages read as an example). In a meeting it draws the real recent chat and reactions from the program
-  (`ProgramCompositor.overlayPreviewFrame`), after moderation exactly as the recording would (approve-first holds, hidden, filter). Pure and tested: `OverlayDemoRules`, `OverlayPreviewSource` (`OverlayDemoRulesTests`). Render: `scripts/render/preview-modes.sh`
+  (`ProgramCompositor.overlayPreviewFrame`), exactly as the recording would. Pure and tested: `OverlayDemoRules`, `OverlayPreviewSource` (`OverlayDemoRulesTests`). Render: `scripts/render/preview-modes.sh`
   (`recording-my-stage-chat*.png`, `*-live-comments*.png`, `*-reactions-only.png`, sample data only).
 - R25.7. Home's window is never narrower than its content (owner, 2026-12-13: after a relaunch the preview card and the mic bar ran
   past the right edge, corners cut). (a) Whatever the window's frame came from (restored from an older run, a resize that did not
@@ -1012,7 +1013,7 @@ Status (2026-12-13, P25): built, check.sh green; renders in `.context/shot-edito
 
 (**Layout superseded by R53**: the panel is a list; the switcher rules below stand.)
 
-Replaces the R20 layout and the click-to-cut rule (R20.3), R20.4 (hover enlarge), R20.8 (the "is sharing" button) and the keys of R22.2 (Return and Delete moderate chat; chat keeps its Show and Skip buttons). Goal: someone who has never used a vision mixer directs a recording on the first try and never cuts to the wrong thing by accident. One view in all three hosts (Meeting window column, popped-out window, the Bar's floating panel). Pure rules: `SwitcherRules` (`App/UI/RecordingPanel/`), tests `SwitcherRulesTests`. Brief: `.context/studio-panel-ux.md`.
+Replaces the R20 layout and the click-to-cut rule (R20.3), R20.4 (hover enlarge), R20.8 (the "is sharing" button) and the keys of R22.2 (Return and Delete moderated chat; moderation was removed with R22, 2026-12-15). Goal: someone who has never used a vision mixer directs a recording on the first try and never cuts to the wrong thing by accident. One view in all three hosts (Meeting window column, popped-out window, the Bar's floating panel). Pure rules: `SwitcherRules` (`App/UI/RecordingPanel/`), tests `SwitcherRulesTests`. Brief: `.context/studio-panel-ux.md`.
 
 - R35.1. Header: "Studio" (floating only; the side column has its native title), the timer (red dot and 12:04 while recording, amber "Paused 12:04" frozen when paused, "Not recording" otherwise), a "?" key-map button, the gear (chat moderation, Fades), close (floating) and the native Pop out.
 - R35.2. Two 16:9 monitors side by side, **Next** (green label; "Click a shot to line it up" until something is queued) and **Recording** (exactly what records, overlays included). Not recording: the label reads "Recording starts on" and nothing is red. Under 380 pt wide they stack, Recording on top. Cuts work with nothing recording (they choose the starting shot).
@@ -1073,8 +1074,7 @@ stays; only where and how it is set changes. Pure: `StudioPageRules` (`CameraCar
   right now still show, with a dimmed note: "Needs a second camera"; in a live meeting with nobody else, "Needs someone else in the
   meeting". `SavedSettings.startingLookID` ("" = the starting shot) holds a custom or other look as the starting look;
   an unedited built-in that has a starting shot keeps using `startingShot`. A Record take starts on My stage when the look needs people (R36.3).
-- R38.4. **On the recording.** One card, two rows: "Chat and reactions" (segmented Off / Comments / Window, with a "Moderate..." link
-  that opens a small sheet: approve first, filter words, the words; the link folds away with Off) and "Start recording
+- R38.4. **On the recording.** One card, two rows: "Chat and reactions" (segmented Off / Comments / Window, with a "Moderate..." link, REMOVED 2026-12-15 with R22) and "Start recording
   with the meeting" with "Turns off each time Greenroom opens." Reactions follow the chat choice: Off hides both, Comments and Window show both
   (R24.8's one switch, now the segments; **superseded by R44.6**: two independent switches). The chat's corner is set in the editor, on the Chat box.
 - R38.5. (Superseded by R48.2: the editor has no camera look; scenes are for the recording only and the camera settings are built elsewhere.) **The editor gains the camera look.** Selecting a main-camera box shows its shape (Rectangle, Rounded, Circle, Cutout), background, removal and
@@ -1128,7 +1128,7 @@ and the switch is titled **Scenes**; the app-wide rename of the rest is a separa
   Save footer, no sheet). Edits save by themselves half a second after the last change (so a drag is never half-saved; R33.5's
   intent: the scene on the recording changes only on a settled, saved edit, through `replaceShotLibrary`), and each save, duplicate, delete, reset, move and
   rename is one Settings undo step (Edit > Undo), like Workspaces; undo also restores the picture on air. `shotEditorRequest` deep
-  links now select that card. Chat and reactions style (Off / Comments / Window, Moderate...) moved into the inspector of the Chat box.
+  links now select that card. Chat and reactions style (Off / Comments / Window; the Moderate link is removed, R22) moved into the inspector of the Chat box.
 - R41.6. **Removed from the page:** the Cameras list and "+ Add a phone" (they move to Settings > Devices, built elsewhere), the "On the recording"
   card, the gallery sheet. Kept: "Start recording with the meeting" in a last section "Recording" ("Turns off each time Greenroom opens.").
 - R41.7. **Trivial states.** No custom scenes: seven built-ins and "+ New scene". A second-camera scene with no second camera: dimmed
@@ -1373,7 +1373,7 @@ on Home.** Settings > Workspaces keeps its header switch (R26.7); Layouts' "Ever
 Owner: "The chats appearing now and the reactions showing up and hovering is not nice. Instead go for this format [a live-stream comment column]:
 semi-transparent, and as the comments get older they fade out as they go up." **Supersedes** the bubble look and life of R21.1 (Live comments),
 the floating reactions of R21.3, and R25.6's "floating". Pure: `OverlayRules.feed` (`Row`, `ageOpacity`, `maxRows`, `initials`,
-`avatarColourIndex`, `reactionsJoinComments`), tests `OverlayRulesTests`, `OverlayDemoRulesTests`, `ChatModerationRulesTests`. Drawing:
+`avatarColourIndex`, `reactionsJoinComments`), tests `OverlayRulesTests`, `OverlayDemoRulesTests`. Drawing:
 `OverlayDrawing.column` and `drawRow`, which the recording, Home's Recording preview (`OverlayDemoRules`) and the scene previews all go through.
 
 - R44.1. **Format.** A row is a round avatar on the left and, outside it, a soft rounded bubble (black at 60%, radius 34 px, no outline, no
@@ -1394,14 +1394,12 @@ the floating reactions of R21.3, and R25.6's "floating". Pure: `OverlayRules.fee
   as a comment. With **Live comments** they share one column with the comments, in arrival order.
 - R44.4. **No Chat window.** The Chat window style is gone (see R44.6): the chat is always the comment column. A shot design with a Reactions
   box (R33) still gives reactions their own place in that box (R52.4).
-- R44.5. **Moderation is unchanged** (R22): approve-first, Hide (the row fades in 0.3 s; one hidden the moment it arrives never shows), the word
-  filter; the column draws only what `ChatModeration.overlayMessages` allows.
+- R44.5. (REMOVED 2026-12-15, R22.) Moderation (approve-first, Hide, the word filter) is gone; the column draws every admitted chat as it arrives.
 - R44.6. **Two plain switches, nothing else to choose (owner, 2026-12-13: "the only thing the user can change in a scene is the layout").**
   Chat has no style (Off / Comments / Window dropped) and no corner: it is the comment column, bottom-left of the Chat box (or of the picture).
   "Chat on the recording" and "Reactions on the recording" are two independent switches (`OverlaySettings.chatOn`, `reactionsChosen`; a never-chosen
   reactions value is off). They live in Home's Scenes pop-out and in Settings > Scenes > Recording, under "Start recording with the meeting";
-  the panel's gear and chips use the same two. Reactions show as rows even with the chat off (the column then holds only reactions). "Moderate..."
-  is a small link under the Chat switch in Settings > Scenes > Recording (the moderation sheet is unchanged) and folds away with the chat off.
+  the panel's gear and chips use the same two. Reactions show as rows even with the chat off (the column then holds only reactions). (The "Moderate..." link and sheet are removed, R22, 2026-12-15.)
   The scene editor's inspector has no chat style, no reactions row and no "Messages sit" corner; a Chat or Reactions box says one line
   (`StudioPageWords.overlayBoxNote`). **Migration** (`OverlaySettings.migratedChatOn`, `migratedReactions`): saved chat style "off" or nothing is off,
   "liveComments" and the old "window" are on (a Window user gets the column); a never-chosen reactions value that used to follow the chat becomes on
@@ -1876,7 +1874,7 @@ Owner: "recording, layouts, sending to meeting each seems to change in the forma
 | P11 | Separate camera and share channels: pure routing rules, external share source sender, the choice, fallback. R19 | built, tests pass; not tried live (R19.9 probe needs a meeting). **The choice and the single-picture path were replaced by R29 (P21).** `ChannelRules` is pure; `ChannelCompositor` draws the camera-only and share-plate pictures from the Stage's layer feed (no second Stage render); `ZoomShareSender` + `ZoomMeetingSDKClient+ShareChannel` start the share with `setExternalShareSource` and stop it with `stopShare`. Choice: Settings > Devices > Recording and the Studio panel; saved as `sendCameraAndScreenSeparately`. A Cutout or Presenter look sends the plain camera on the camera channel (no cutout, R19.2). Log: "Share channel:" lines in `~/Library/Logs/Greenroom-video.log`. Also: the choice on Home's share panel (R19.10) and the "Your screen" tile in the Meeting window (R19.11, `OwnShareFeed`) |
 | P12 | The Studio panel as a control room: preview tiles renderer, tile list rules, grid UI, hover, gear, the "is sharing" button. R20 | built 2026-12-12, check.sh green; untested live (CPU of the previews unmeasured) |
 | P13 | Overlays: chat (window, live comments) and reactions drawn into the program. R21 | built 2026-12-12, check.sh green; renders in `.context/overlays/`; untried in a live meeting (real Zoom reaction callback and live frame cost unmeasured) |
-| P14 | Moderation of the overlays: queue, approve/skip, hide, word filter. R22 | built 2026-12-12, check.sh green; renders in `.context/moderation/`; untried in a live meeting (see the R22 status for the keyboard and popover-field caveats) |
+| P14 | REMOVED (owner, 2026-12-15): Moderation of the overlays: queue, approve/skip, hide, word filter. R22 | was built 2026-12-12, check.sh green; renders in `.context/moderation/`; untried in a live meeting (see the R22 status for the keyboard and popover-field caveats) |
 | P15 | Home row starts with camera and mic; every launch starts with no layout, no auto-record, share off. R23 | built 2026-12-12, check.sh green; render `scripts/render/tiles.sh` into `.context/dock/` |
 | P18 | Arrange my windows switch on the Workspace pop-out; "workspace" replaces "layout" in every user-visible string. R26 | built 2026-12-13, check.sh green; renders `.context/dock/` (workspace-panel-*); not tried live. Pure: `WorkspaceSwitchRules`; view `WorkspacePopout` (HomeLayoutPanel is its coordinator adapter) |
 | P16 | Settings > Studio, the lite Recording pop-out, links without lime. R24 | built 2026-12-13, check.sh green; renders `.context/dock/`; not tried live. Pure: `StudioStartRules` (`StartingShot`, `StudioSettingsRules`, `RecordLiteRules`). Switchers capped at their offered width (R24.9, `SegmentedMath.rowWidth`) |

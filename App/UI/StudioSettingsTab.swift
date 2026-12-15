@@ -13,7 +13,6 @@ import SwiftUI
 struct StudioSettingsTab: View {
     @EnvironmentObject private var coordinator: CoordinatorController
     @StateObject private var editorLive = ShotEditorLive()
-    @State private var showModeration = false
     @Environment(\.undoManager) private var undoManager
 
     var body: some View {
@@ -25,13 +24,6 @@ struct StudioSettingsTab: View {
             // R41.5: a deep link (the Studio panel's "Edit looks") selects that card.
             .onChange(of: coordinator.shotEditorRequest) { _, id in if let id { openRequested(id) } }
             .onChange(of: coordinator.phase.isInMeeting) { _, inMeeting in editorLive.attach(inMeeting ? coordinator.program : nil) }
-            .sheet(isPresented: $showModeration) {
-                ChatModerationSheet(approveFirst: $coordinator.overlaySettings.approveFirst,
-                                    filterOn: $coordinator.overlaySettings.filterOn,
-                                    words: coordinator.overlaySettings.ownerWords,
-                                    setWords: { coordinator.overlaySettings.ownerWords = $0 },
-                                    done: { showModeration = false })
-            }
     }
 
     // MARK: The page
@@ -57,7 +49,6 @@ struct StudioSettingsTab: View {
             reactionsOn: Binding(get: { coordinator.overlaySettings.reactionsOn },
                                  set: { coordinator.overlaySettings = RecordLiteRules.settingReactions($0, from: coordinator.overlaySettings) }),
             cameraShape: $coordinator.recordingCameraShape,
-            moderate: { showModeration = true },
             looks: LookGalleryRules.cards(library: library, startsHere: startsHere, othersInMeeting: othersInMeeting),
             library: library,
             selectedID: startsHere,

@@ -667,7 +667,6 @@ struct MeetingToolbarView: View {
         s.shotsOpen = model.sidePanel == .shots || model.poppedOut.contains(.shots)
         let overlay = coordinator.overlayIndicator
         s.overlayLine = overlay?.text
-        s.overlayWaiting = overlay?.waiting ?? 0
         let host = coordinator.liveExitState.kind == .host
         s.endsForAll = host
         s.endName = host ? LiveExitChoice.endMeetingForAll.title : LiveExitChoice.leaveMeeting.title

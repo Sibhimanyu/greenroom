@@ -1692,8 +1692,8 @@ final class CoordinatorController: ObservableObject {
     func commitShotLibrary(_ library: ShotLibrary) { shotLibrary = library }
     /// R33.6: the shot the Studio panel's "Edit shots..." link asks Settings > Studio > Shots to select (taken once).
     @Published var shotEditorRequest: String?
-    /// R22: where each chat message stands (waiting, shown, skipped, hidden, held by the filter). Main actor.
-    var chatModeration = ChatModeration()
+    /// The chat messages on the recording's chat overlay (admitted ones, newest last). Main actor.
+    var overlayChat: [OverlayMessage] = []
     /// The meeting's chat is always saved beside the recording: fixed ON, no setting (studio-recording R37).
     /// The old `saveChatWithRecording` key is ignored, not deleted.
     var saveChatWithRecording: Bool { true }
@@ -1755,10 +1755,7 @@ final class CoordinatorController: ObservableObject {
         let savedChatOn = OverlaySettings.migratedChatOn(savedStyle: SavedSettings.overlayChatStyle.load(from: defaults))
         overlaySettings = OverlaySettings(chatOn: savedChatOn,
                                           reactionsChosen: OverlaySettings.migratedReactions(saved: SavedSettings.overlayReactions.load(from: defaults),
-                                                                                             chatOn: savedChatOn),
-                                          approveFirst: SavedSettings.overlayApproveFirst.load(from: defaults),
-                                          filterOn: SavedSettings.overlayFilterOn.load(from: defaults),
-                                          ownerWords: ChatModerationRules.tidy(SavedSettings.overlayFilterWords.load(from: defaults)))
+                                                                                             chatOn: savedChatOn))
         // ON by default: the point of the built-in browser is that the
         // morning's tabs are where they were left. didSet does not run in
         // init, so the controller's flag is set by hand here.
@@ -2630,9 +2627,8 @@ final class CoordinatorController: ObservableObject {
     var meetingAudioRefusalShown = false
     /// Chat messages already seen, so a recording keeps only what arrives after it begins.
     var chatSeen = Set<String>()
-    /// R63.6: the overlay messages already kept in the take's layout timeline (shown, taken off); a new meeting clears them.
+    /// R63.6: the overlay messages already kept in the take's layout timeline; a new meeting clears them.
     var loggedChatShown = Set<String>()
-    var loggedChatHidden = Set<String>()
 
     /// Records the composited picture (screen + webcam bubble/cutout) with
     /// SessionRecorder - the same picture the meeting gets, so what's

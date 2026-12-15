@@ -34,7 +34,7 @@ struct ProgramLayoutSnapshot: Codable, Equatable {
     /// The shot's name, for people reading the file.
     var shot: String
     var cameraShape: String
-    /// The choices that decide what is drawn (the moderation switches are not here).
+    /// The choices that decide what is drawn .
     var chatOn: Bool
     var reactionsOn: Bool
     /// Where the Chat and Reactions boxes sat, program space (1920x1080, top-left origin); nil: the settings' corner of the picture.
@@ -66,10 +66,9 @@ struct ProgramLayoutEntry: Codable, Equatable {
     var t: Double
     /// A change of layout or overlay style: the whole snapshot from here on.
     var layout: ProgramLayoutSnapshot?
-    /// The owner showed this chat message on the overlay (`ChatLogEntry.id`, with the sender and the words as the overlay
-    /// draws them, so playback needs no chat log) / took it off again.
+    /// This chat message went on the overlay (`ChatLogEntry.id`, with the sender and the words as the overlay
+    /// draws them, so playback needs no chat log). An old take may carry a `chatHidden` key; it is ignored.
     var chatShown: String?
-    var chatHidden: String?
     var sender: String?
     var text: String?
     /// A Zoom reaction that arrived while Reactions were on (`ReactionLogEntry.id`, who, which emoji).
@@ -90,14 +89,13 @@ struct ProgramLayoutTimeline: Codable, Equatable {
         return (layouts.last { $0.t <= t } ?? layouts.first)?.layout
     }
 
-    /// When each message went on the overlay and, if it did, came off; with who sent it and the words.
-    func chatWindows() -> [(id: String, sender: String, text: String, shown: Double, hidden: Double?)] {
-        var out: [(id: String, sender: String, text: String, shown: Double, hidden: Double?)] = []
+    /// When each message went on the overlay, with who sent it and the words.
+    func chatWindows() -> [(id: String, sender: String, text: String, shown: Double)] {
+        var out: [(id: String, sender: String, text: String, shown: Double)] = []
         for e in entries {
             if let id = e.chatShown, !out.contains(where: { $0.id == id }) {
-                out.append((id, e.sender ?? "", e.text ?? "", e.t, nil))
+                out.append((id, e.sender ?? "", e.text ?? "", e.t))
             }
-            if let id = e.chatHidden, let i = out.firstIndex(where: { $0.id == id }), out[i].hidden == nil { out[i].hidden = e.t }
         }
         return out
     }
@@ -124,8 +122,7 @@ enum OverlayPlaybackRules {
         var messages: [OverlayMessage] = []
         if settings.chatOn {
             for w in timeline.chatWindows() where w.shown <= t && !edits.hidesChat(w.id) {
-                let hiddenAt = w.hidden.flatMap { $0 <= t ? $0 : nil }
-                messages.append(OverlayMessage(id: w.id, sender: w.sender, text: w.text, arrival: w.shown, hiddenAt: hiddenAt))
+                messages.append(OverlayMessage(id: w.id, sender: w.sender, text: w.text, arrival: w.shown))
             }
             messages.sort { $0.arrival < $1.arrival }
             messages = Array(messages.suffix(40))
@@ -148,16 +145,10 @@ enum OverlayPlaybackRules {
     static func rowNote(burnedIn: Bool) -> String? { burnedIn ? "Already in this video" : nil }
     static let exportNote = "Chat and reactions are added when you export."
 
-    /// The overlay messages the moderation lets through now, against what was logged before: the ones newly shown and the ids
-    /// newly hidden. `shown` and `hidden` hold what was logged and grow.
-    static func chatEvents(messages: [OverlayMessage], shown: inout Set<String>, hidden: inout Set<String>)
-        -> (shown: [OverlayMessage], hidden: [String]) {
-        var s: [OverlayMessage] = [], h: [String] = []
-        for m in messages {
-            if shown.insert(m.id).inserted { s.append(m) }
-            if m.hiddenAt != nil, hidden.insert(m.id).inserted { h.append(m.id) }
-        }
-        return (s, h)
+    /// The overlay messages now on the list, against what was logged before: the ones newly shown. `shown` holds what
+    /// was logged and grows.
+    static func chatEvents(messages: [OverlayMessage], shown: inout Set<String>) -> [OverlayMessage] {
+        messages.filter { shown.insert($0.id).inserted }
     }
 }
 

@@ -41,17 +41,13 @@ final class ProgramLayoutTimelineTests: XCTestCase {
     }
 
     // Spec: studio-recording R63.6
-    func testAMessageShowsFromWhenItWasShownAndLeavesWhenHidden() {
-        let t = timeline([ProgramLayoutEntry(t: 0, layout: snap(reactions: false)), shown(12, "m1"),
-                          ProgramLayoutEntry(t: 14, chatHidden: "m1")])
+    func testAMessageShowsFromWhenItWentOnTheOverlay() {
+        let t = timeline([ProgramLayoutEntry(t: 0, layout: snap(reactions: false)), shown(12, "m1")])
         XCTAssertNil(OverlayPlaybackRules.frame(at: 11, timeline: t, edits: TimelineEdits()))
         let on = OverlayPlaybackRules.frame(at: 13, timeline: t, edits: TimelineEdits())
         XCTAssertEqual(on?.frame.messages.map(\.id), ["m1"])
         XCTAssertEqual(on?.frame.messages.first?.arrival, 12)
         XCTAssertEqual(on?.frame.messages.first?.text, "hello")
-        XCTAssertNil(on?.frame.messages.first?.hiddenAt)
-        let off = OverlayPlaybackRules.frame(at: 14.1, timeline: t, edits: TimelineEdits())
-        XCTAssertEqual(off?.frame.messages.first?.hiddenAt, 14)
     }
 
     // Spec: studio-recording R63.4 R63.6
@@ -93,16 +89,12 @@ final class ProgramLayoutTimelineTests: XCTestCase {
 
     // Spec: studio-recording R63.6
     func testChatEventsAreLoggedOnceEach() {
-        func m(_ id: String, hidden: Bool = false) -> OverlayMessage {
-            OverlayMessage(id: id, sender: "x", text: "t", arrival: 1, hiddenAt: hidden ? 2 : nil)
-        }
-        var shown = Set<String>(), hidden = Set<String>()
-        var e = OverlayPlaybackRules.chatEvents(messages: [m("a"), m("b")], shown: &shown, hidden: &hidden)
-        XCTAssertEqual(e.shown.map(\.id), ["a", "b"]); XCTAssertEqual(e.hidden, [])
-        e = OverlayPlaybackRules.chatEvents(messages: [m("a", hidden: true), m("b")], shown: &shown, hidden: &hidden)
-        XCTAssertEqual(e.shown.map(\.id), []); XCTAssertEqual(e.hidden, ["a"])
-        e = OverlayPlaybackRules.chatEvents(messages: [m("a", hidden: true)], shown: &shown, hidden: &hidden)
-        XCTAssertEqual(e.hidden, [])
+        func m(_ id: String) -> OverlayMessage { OverlayMessage(id: id, sender: "x", text: "t", arrival: 1) }
+        var shown = Set<String>()
+        var e = OverlayPlaybackRules.chatEvents(messages: [m("a"), m("b")], shown: &shown)
+        XCTAssertEqual(e.map(\.id), ["a", "b"])
+        e = OverlayPlaybackRules.chatEvents(messages: [m("a"), m("b"), m("c")], shown: &shown)
+        XCTAssertEqual(e.map(\.id), ["c"])
     }
 
     // Spec: studio-recording R63.6

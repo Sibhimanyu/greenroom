@@ -124,9 +124,7 @@ final class StudioPageRulesTests: XCTestCase {
     // MARK: Words
 
     // Spec: studio-recording R44.6
-    func testTheModerateLinkFoldsAwayWithTheChatOff() {
-        XCTAssertFalse(StudioPageWords.showsModerate(chatOn: false))
-        XCTAssertTrue(StudioPageWords.showsModerate(chatOn: true))
+    func testTheChatAndReactionsWords() {
         XCTAssertEqual(StudioPageWords.chatTitle, "Chat on the recording")
         XCTAssertEqual(StudioPageWords.reactionsTitle, "Reactions on the recording")
         XCTAssertEqual(StudioPageWords.overlayBoxNote(.chat), "The chat sits at the bottom left of this box.")

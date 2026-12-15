@@ -24,12 +24,6 @@ struct OverlaySettings: Equatable {
     var chatOn = false
     /// What the owner chose for reactions; nil means never chosen, which is off.
     var reactionsChosen: Bool?
-    /// R22.1: each qualifying message waits for the owner's Show. On by default (it matters only while the chat is on).
-    var approveFirst = true
-    /// R22.4: messages with a word from the built-in list or `ownerWords` are held back. On by default.
-    var filterOn = true
-    /// R22.4: the owner's own words, tidied (`ChatModerationRules.tidy`).
-    var ownerWords: [String] = []
 
     /// R44.6: on or off by itself; reactions show as rows even with the chat Off. Never chosen is off, so a host
     /// who never opens the panel gets today's recording (R12.2).
@@ -66,10 +60,8 @@ struct OverlayMessage: Equatable {
     let sender: String
     /// Already admitted and cut (`OverlayRules.admit`).
     let text: String
-    /// When it went on the recording: the time it arrived, or the time the owner pressed Show (R22.1).
+    /// When it went on the recording: the time it arrived.
     let arrival: TimeInterval
-    /// R22.3: when the owner pressed Hide. A row fades out over `hideFade`.
-    var hiddenAt: TimeInterval?
 }
 
 struct OverlayReaction: Equatable {
@@ -91,23 +83,17 @@ struct OverlayFrame: Equatable {
 /// whenever chat or reactions are on the recording the owner can see it, on the Studio button and on the Bar.
 enum OverlayIndicator {
     struct Line: Equatable {
-        /// "Chat on the recording", "Reactions on the recording", "Chat and reactions on the recording",
-        /// with " \u{00B7} 2 waiting" while approve-first holds messages.
+        /// "Chat on the recording", "Reactions on the recording", "Chat and reactions on the recording".
         var text: String
-        /// Messages waiting for Show (0 unless the chat is on and approve-first holds them).
-        var waiting: Int
     }
 
     /// nil when nothing is on the recording.
-    static func line(settings: OverlaySettings, waiting: Int) -> Line? {
+    static func line(settings: OverlaySettings) -> Line? {
         let chat = settings.chatOn
         let reactions = settings.reactionsOn
         guard chat || reactions else { return nil }
-        var text = chat && reactions ? "Chat and reactions on the recording"
-                 : chat ? "Chat on the recording" : "Reactions on the recording"
-        let held = chat && settings.approveFirst ? max(0, waiting) : 0
-        if held > 0 { text += " \u{00B7} \(held) waiting" }
-        return Line(text: text, waiting: held)
+        return Line(text: chat && reactions ? "Chat and reactions on the recording"
+                        : chat ? "Chat on the recording" : "Reactions on the recording")
     }
 }
 
@@ -141,8 +127,6 @@ enum OverlayRules {
     /// A comment stays 7 s, then fades over 0.8 s.
     static let commentHold: TimeInterval = 7
     static let rowFade: TimeInterval = 0.8
-    /// R22.3: a hidden comment fades out this fast.
-    static let hideFade: TimeInterval = 0.3
     /// Rows the column may show, by the room there is; a row that rises past the last one is gone.
     static let maxRowsLimit = 5
     static let minRows = 2
@@ -176,9 +160,8 @@ enum OverlayRules {
         var carried = 0.0                     // rows' worth of newer, still-present items above which this one sits
         var rows: [Row] = []
         for item in items.reversed() {
-            var leave = item.arrival + commentHold, fade = rowFade
-            if let h = item.hiddenAt, h < leave { leave = max(item.arrival, h); fade = h <= item.arrival ? 0 : hideFade }
-            let present = now < leave ? 1.0 : (fade > 0 ? max(0, 1 - (now - leave) / fade) : 0)
+            let leave = item.arrival + commentHold
+            let present = now < leave ? 1.0 : max(0, 1 - (now - leave) / rowFade)
             guard present > 0 else { continue }
             let entered = easeOut((now - item.arrival) / rowSlide)
             let slot = entered - 1 + carried

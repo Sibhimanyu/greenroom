@@ -294,12 +294,6 @@ enum SavedSettings {
     /// Reactions on the recording (R21.3, R44.6). Absent until chosen; an old absent value followed the chat
     /// (`OverlaySettings.migratedReactions`).
     static let overlayReactions = SavedSetting<Bool?>.optionalBool(key: "overlayReactions", file: .travelsByHand("overlayReactions"))
-    /// Each chat message waits for the owner's Show before it reaches the overlay (R22.1). On by default.
-    static let overlayApproveFirst = SavedSetting<Bool>.bool(key: "overlayApproveFirst", default: true, file: .travelsByHand("overlayApproveFirst"))
-    /// Messages with an offensive word are held back from the overlay (R22.4). On by default.
-    static let overlayFilterOn = SavedSetting<Bool>.bool(key: "overlayFilterOn", default: true, file: .travelsByHand("overlayFilterOn"))
-    /// The owner's own words for that filter (R22.4).
-    static let overlayFilterWords = SavedSetting<[String]>.json(key: "overlayFilterWords", default: [String](), other: ["spoiler"], file: .travelsByHand("overlayFilterWords"), catalogDefault: .derived("[]"))
     /// R24.1, replaced by `startingSceneID` (R72): an older file or Mac carries it; read to migrate, never written.
     static let startingShot = SavedSetting<StartingShot>.choice(key: "startingShot", default: StartingShot.myStage, file: .importOnly("startingShot", raw: \.startingShot))
     /// R60.1: how your camera is drawn where it sits over something in the recording.
@@ -348,8 +342,8 @@ enum SavedSettings {
         cameraShownOnMyScreen.info, hideSelfView.info, speakerTileShortcutEnabled.info,
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,
         saveEachVoice.info, saveChatWithRecording.info, saveLayersForEditing.info,
-        overlayChatStyle.info, overlayReactions.info, overlayApproveFirst.info, overlayFilterOn.info,
-        overlayFilterWords.info, startingShot.info, recordingCameraShape.info, shareDelivery.info, recordArrangement.info, shotDesigns.info, studioOn.info, lookOrder.info, clipBufferEnabled.info,
+        overlayChatStyle.info, overlayReactions.info,
+        startingShot.info, recordingCameraShape.info, shareDelivery.info, recordArrangement.info, shotDesigns.info, studioOn.info, lookOrder.info, clipBufferEnabled.info,
         sessionNotesEnabled.info,
         browserRestoresTabs.info, browserSearchSuggestions.info,
         cuesEnabled.info, cuesVideoSearch.info, cuesUseModel.info, cuesSaveTranscript.info,

@@ -57,10 +57,7 @@ meetingWindow.shareLayout	string("standard")	travels(transferKey: "meetingWindow
 meetingWindow.shareSplit	derived("MeetingSplit.defaultFraction")	travels(transferKey: "meetingWindowShareSplit")	
 meetingWindow.view	string("gallery")	travels(transferKey: "meetingWindowView")	
 micDeviceUID	string("")	travels(transferKey: "micDeviceUID")	Applied only if that microphone is connected to the importing Mac.
-overlayApproveFirst	bool(true)	travels(transferKey: "overlayApproveFirst")	
 overlayChatStyle	string("off")	travels(transferKey: "overlayChatStyle")	
-overlayFilterOn	bool(true)	travels(transferKey: "overlayFilterOn")	
-overlayFilterWords	derived("[]")	travels(transferKey: "overlayFilterWords")	
 overlayReactions	unset	travels(transferKey: "overlayReactions")	
 peopleViewDisplayUUID	unset	importOnly(transferKey: "peopleViewDisplayUUID")	
 peopleViewOnStart	unset	importOnly(transferKey: "peopleViewOnStart")	

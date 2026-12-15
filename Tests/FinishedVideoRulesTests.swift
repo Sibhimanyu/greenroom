@@ -55,7 +55,7 @@ final class FinishedVideoRulesTests: XCTestCase {
 
     // Spec: studio-recording R63.6
     func testAStretchAfterTheMessageHasFadedIsCopiedAsRecorded() {
-        let t = timeline([shown(10), ProgramLayoutEntry(t: 12, chatHidden: "m")])
+        let t = timeline([shown(10)])
         XCTAssertEqual(FinishedVideoRules.plan(timeline: t, edits: TimelineEdits(), range: 600...700), .asRecorded)
     }
 

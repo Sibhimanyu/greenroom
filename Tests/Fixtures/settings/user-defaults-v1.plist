@@ -43,16 +43,8 @@
 	<false/>
 	<key>micDeviceUID</key>
 	<string>mic-1</string>
-	<key>overlayApproveFirst</key>
-	<false/>
 	<key>overlayChatStyle</key>
 	<string>window</string>
-	<key>overlayFilterOn</key>
-	<false/>
-	<key>overlayFilterWords</key>
-	<data>
-	WyJzcG9pbGVyIl0=
-	</data>
 	<key>overlayReactions</key>
 	<true/>
 	<key>prompterEnabled</key>

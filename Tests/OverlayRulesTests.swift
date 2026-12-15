@@ -215,15 +215,6 @@ final class OverlayRulesTests: XCTestCase {
         XCTAssertGreaterThan(R.Metrics.reactionRiseFraction, 0.5)
     }
 
-    // Spec: studio-recording R44.5
-    func testAHiddenCommentFadesQuicklyAndOneHiddenBeforeItsTurnNeverShows() {
-        var hidden = msg("a", at: 0); hidden.hiddenAt = 2
-        XCTAssertEqual(feed([hidden], now: 2.15).first!.opacity, 0.5, accuracy: 0.001)
-        XCTAssertTrue(feed([hidden], now: 2.3).isEmpty)
-        var early = msg("b", at: 5); early.hiddenAt = 4
-        XCTAssertTrue(feed([early], now: 5.5).isEmpty)
-    }
-
     // Spec: studio-recording R44.1
     func testInitialsAndAStableAvatarColour() {
         XCTAssertEqual(R.initials("Ana Ruiz"), "AR")

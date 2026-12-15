@@ -41,7 +41,12 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     private var uploadFile: FileHandle?
     private var uploadURL: URL?
     private var uploadBusy = false
-    private var lastPDF: URL?
+    /// The PDF behind the deck on screen. It outlives a connection: the page that reconnects keeps its slides without
+    /// sending the file again. Replaced by the next upload, deleted when Stage mode is left (`folder` is removed).
+    private static let keptPDF = NSLock()
+    private static var lastPDF: URL?
+    /// What the page said last (`pdf` or `stream`); only logged and kept for the tests of the harness.
+    private(set) var mode: String?
 
     static var folder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("GreenroomPresenterRTC", isDirectory: true) }
 
@@ -63,6 +68,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
                     guard let self, !self.closed else { return }
                     if let error { self.log("offer refused: \(error.localizedDescription)"); self.onEvent(.failed); return }
                     self.hasRemoteDescription = true
+                    self.receiveVideo(on: connection)
                     for c in self.pendingCandidates { connection.add(c) { _ in } }
                     self.pendingCandidates = []
                     let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
@@ -86,7 +92,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
 
     func addRemoteCandidate(candidate: String, sdpMid: String?, sdpMLineIndex: Int) {
         queue.async { [self] in
-            guard !closed, !candidate.isEmpty else { return }   // the end marker needs nothing
+            guard !closed, !candidate.isEmpty else { return }
             let c = RTCIceCandidate(sdp: candidate, sdpMLineIndex: Int32(sdpMLineIndex), sdpMid: sdpMid)
             if hasRemoteDescription, let pc { pc.add(c) { _ in } } else { pendingCandidates.append(c) }
         }
@@ -105,7 +111,6 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             pc?.close()
             pc = nil
             abandonUpload()
-            if let lastPDF { try? FileManager.default.removeItem(at: lastPDF); self.lastPDF = nil }
         }
     }
 
@@ -173,7 +178,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     private func controlText(_ text: String) {
         switch StageControlMessage.parse(text) {
         case .goTo(let n): work.async { PresentationFeed.shared.goTo(slide: n) }
-        case .hello(let mode): log("presenter says hello (\(mode))")
+        case .hello(let said): mode = said; log("presenter says hello (\(said))")
         case .unknown: break
         }
     }
@@ -186,7 +191,8 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             let png = PresentationFeed.shared.slidePNG(index: request.n, maxPixelWidth: request.width)
             self?.queue.async {
                 guard let self, !self.closed, let out = self.slides else { return }
-                guard let png, !png.isEmpty else { self.control?.send(text: StageControlWords.error("There is no slide \(request.n + 1).")); return }
+                // The page fails the request in flight from an `error` on `slides` (one on `control` would not reach it).
+                guard let png, !png.isEmpty else { out.send(text: StageControlWords.error("There is no slide \(request.n + 1).")); return }
                 out.send(text: StageControlWords.png(n: request.n, size: png.count), then: StageChunking.ranges(count: png.count).map { png.subdata(in: $0) })
             }
         }
@@ -228,8 +234,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
                 self.queue.async {
                     self.uploadBusy = false
                     if ok {
-                        if let previous = self.lastPDF { try? FileManager.default.removeItem(at: previous) }
-                        self.lastPDF = file
+                        Self.keepPDF(file)
                         self.log("presenter upload done (pdf)")
                         if !self.closed { self.control?.send(text: StageControlWords.loaded(count: PresentationFeed.shared.slideCount)) }
                     } else {
@@ -239,6 +244,12 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
                 }
             }
         }
+    }
+
+    private static func keepPDF(_ file: URL) {
+        keptPDF.lock(); defer { keptPDF.unlock() }
+        if let previous = lastPDF, previous != file { try? FileManager.default.removeItem(at: previous) }
+        lastPDF = file
     }
 
     private func failUpload(_ why: String, keepBusy: Bool = false) {
@@ -261,6 +272,17 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     }
 
     // MARK: Video
+
+    /// The page's first offer already has a send-only video line with no picture on it (the shared tab is put on it
+    /// later, without negotiating again). Answer it receive-only and take its track now, so the first frame of a later
+    /// "Start presenting" lands without an offer in between. Runs after every offer (a renegotiation adds lines too).
+    private func receiveVideo(on connection: RTCPeerConnection) {
+        for transceiver in connection.transceivers where transceiver.mediaType == .video {
+            var error: NSError?
+            if transceiver.direction != .recvOnly { transceiver.setDirection(.recvOnly, error: &error) }
+            if let video = transceiver.receiver.track as? RTCVideoTrack { attach(video: video) }
+        }
+    }
 
     fileprivate func attach(video newTrack: RTCVideoTrack) {
         queue.async { [self] in
@@ -299,7 +321,7 @@ extension PresenterPeer: RTCPeerConnectionDelegate {
     func peerConnection(_ peerConnection: RTCPeerConnection, didGenerate candidate: RTCIceCandidate) {
         queue.async { [self] in
             guard !closed, peerConnection === pc else { return }
-            onSignal(.ice(candidate: candidate.sdp, sdpMid: candidate.sdpMid, sdpMLineIndex: Int(candidate.sdpMLineIndex)))
+            onSignal(.ice(candidate: candidate.sdp, sdpMid: candidate.sdpMid, sdpMLineIndex: Int(candidate.sdpMLineIndex), usernameFragment: nil))
         }
     }
 

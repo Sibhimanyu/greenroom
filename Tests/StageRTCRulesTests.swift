@@ -12,15 +12,39 @@ final class StageRTCRulesTests: XCTestCase {
         XCTAssertEqual(s, StageSignal(payload: .offer(sdp: "v=0"), seq: 4))
     }
 
-    func testSignalForThePresenterIsIgnoredAndMissingToIsAccepted() {
-        XCTAssertNil(StageSignalRules.decode(data(#"{"to":"presenter","type":"bye"}"#)))
-        XCTAssertEqual(StageSignalRules.decode(data(#"{"type":"joined"}"#))?.payload, .joined)
+    func testSignalForThePresenterIsIgnored() {
+        // The server's bye to a replaced presenter (data.reason); never meant for the host.
+        XCTAssertNil(StageSignalRules.decode(data(#"{"seq":5,"to":"presenter","type":"bye","data":{"reason":"replaced"}}"#)))
     }
 
-    func testIceCandidateAndTheEndMarker() {
-        let s = StageSignalRules.decode(data(#"{"to":"host","type":"ice","data":{"candidate":"candidate:1 1 udp 1 abcd.local 5000 typ host","sdpMid":"0","sdpMLineIndex":0}}"#))
-        XCTAssertEqual(s?.payload, .ice(candidate: "candidate:1 1 udp 1 abcd.local 5000 typ host", sdpMid: "0", sdpMLineIndex: 0))
-        XCTAssertEqual(StageSignalRules.decode(data(#"{"type":"ice","data":{}}"#))?.payload, .ice(candidate: "", sdpMid: nil, sdpMLineIndex: 0))
+    // Copied from the live service (a real `joined`, `ice` and `bye` as the SSE stream and the polling answer send them).
+    private let liveICE = #"{"seq":2,"to":"host","type":"ice","data":{"candidate":"candidate:1 1 udp 2113937151 1b2c3d4e-0000-4000-8000-aabbccddeeff.local 51234 typ host generation 0 ufrag Zk3q network-cost 999","sdpMid":"0","sdpMLineIndex":0,"usernameFragment":"Zk3q"}}"#
+
+    func testJoinedIsEmptyDataAndByeFromThePageHasNoReason() {
+        XCTAssertEqual(StageSignalRules.decode(data(#"{"seq":1,"to":"host","type":"joined","data":{}}"#)), StageSignal(payload: .joined, seq: 1))
+        XCTAssertEqual(StageSignalRules.decode(data(#"{"seq":3,"to":"host","type":"bye","data":{}}"#)), StageSignal(payload: .bye, seq: 3))
+    }
+
+    func testIceCandidateInitWithUsernameFragment() {
+        let s = StageSignalRules.decode(data(liveICE))
+        XCTAssertEqual(s?.payload, .ice(candidate: "candidate:1 1 udp 2113937151 1b2c3d4e-0000-4000-8000-aabbccddeeff.local 51234 typ host generation 0 ufrag Zk3q network-cost 999",
+                                       sdpMid: "0", sdpMLineIndex: 0, usernameFragment: "Zk3q"))
+        XCTAssertEqual(s?.seq, 2)
+        // A null sdpMid is allowed by RTCIceCandidateInit; the line index then decides.
+        XCTAssertEqual(StageSignalRules.decode(data(#"{"type":"ice","data":{"candidate":"candidate:2 1 udp 1 10.0.0.2 5 typ host","sdpMid":null,"sdpMLineIndex":1}}"#))?.payload,
+                       .ice(candidate: "candidate:2 1 udp 1 10.0.0.2 5 typ host", sdpMid: nil, sdpMLineIndex: 1, usernameFragment: nil))
+    }
+
+    func testThereIsNoEndOfCandidatesMarker() {
+        // The page sends none; an empty candidate is junk, not a marker.
+        XCTAssertNil(StageSignalRules.decode(data(#"{"type":"ice","data":{}}"#)))
+        XCTAssertNil(StageSignalRules.decode(data(#"{"type":"ice","data":{"candidate":""}}"#)))
+    }
+
+    func testUsernameFragmentIsReadFromTheCandidateLine() {
+        XCTAssertEqual(StageSignalRules.usernameFragment(in: "candidate:1 1 udp 2122 10.0.0.2 5000 typ host generation 0 ufrag abcd network-id 1"), "abcd")
+        XCTAssertNil(StageSignalRules.usernameFragment(in: "candidate:1 1 udp 2122 10.0.0.2 5000 typ host"))
+        XCTAssertNil(StageSignalRules.usernameFragment(in: "candidate:1 ufrag"))
     }
 
     func testRejectsBadSignals() {
@@ -38,18 +62,55 @@ final class StageRTCRulesTests: XCTestCase {
         XCTAssertEqual(a?["to"] as? String, "presenter")
         XCTAssertEqual(a?["type"] as? String, "answer")
         XCTAssertEqual((a?["data"] as? [String: Any])?["sdp"] as? String, "v=0")
-        let i = try JSONSerialization.jsonObject(with: StageSignalRules.encode(.ice(candidate: "c", sdpMid: "0", sdpMLineIndex: 1))) as? [String: Any]
-        XCTAssertEqual((i?["data"] as? [String: Any])?["sdpMLineIndex"] as? Int, 1)
+        let i = try JSONSerialization.jsonObject(with: StageSignalRules.encode(.ice(candidate: "candidate:1 1 udp 2122 10.0.0.2 5000 typ host generation 0 ufrag abcd network-id 1", sdpMid: "0", sdpMLineIndex: 1, usernameFragment: nil))) as? [String: Any]
+        XCTAssertEqual(i?["to"] as? String, "presenter")
+        let d = i?["data"] as? [String: Any]
+        XCTAssertEqual(d?["sdpMLineIndex"] as? Int, 1)
+        XCTAssertEqual(d?["sdpMid"] as? String, "0")
+        XCTAssertEqual(d?["usernameFragment"] as? String, "abcd")   // an RTCIceCandidateInit the page can add as it is
+        XCTAssertEqual((d?["candidate"] as? String)?.hasPrefix("candidate:1"), true)
     }
 
-    func testPollingReadsArraysAndWrappersAndNewestSeq() {
-        let json = #"{"signals":[{"seq":2,"to":"host","type":"joined"},{"seq":3,"signal":{"to":"host","type":"bye"}},{"seq":4,"to":"presenter","type":"bye"},{"junk":1}]}"#
-        let r = StageSignalRules.decodePoll(data(json))
-        XCTAssertEqual(r.signals.map(\.payload), [.joined, .bye])
-        XCTAssertEqual(r.signals.map(\.seq), [2, 3])
+    func testPollingAnswerIsSignalsAndLast() {
+        // The live answer of GET /api/stage/<code>/signals?role=host&after=0, verbatim.
+        let live = #"{"signals":[{"seq":1,"to":"host","type":"joined","data":{}},\#(liveICE),{"seq":3,"to":"host","type":"bye","data":{}}],"last":3}"#
+        let r = StageSignalRules.decodePoll(data(live))
+        XCTAssertEqual(r.signals.map(\.seq), [1, 2, 3])
+        XCTAssertEqual(r.signals.map { $0.payload == .joined || $0.payload == .bye }, [true, false, true])
+        XCTAssertEqual(r.newestSeq, 3)
+        // Nothing new: an empty list, and `last` still says where the mailbox is.
+        let empty = StageSignalRules.decodePoll(data(#"{"signals":[],"last":7}"#))
+        XCTAssertTrue(empty.signals.isEmpty)
+        XCTAssertEqual(empty.newestSeq, 7)
+    }
+
+    func testPollingSkipsWhatItCannotReadAndGuessesNothing() {
+        let r = StageSignalRules.decodePoll(data(#"{"signals":[{"seq":2,"to":"host","type":"nope","data":{}},{"junk":1},{"seq":4,"to":"host","type":"joined","data":{}}],"last":4}"#))
+        XCTAssertEqual(r.signals.map(\.seq), [4])
         XCTAssertEqual(r.newestSeq, 4)
-        XCTAssertEqual(StageSignalRules.decodePoll(data(#"[{"seq":9,"type":"joined"}]"#)).newestSeq, 9)
         XCTAssertTrue(StageSignalRules.decodePoll(data("???")).signals.isEmpty)
+        // Not the service's shape: a bare array or other wrapper names are not read.
+        XCTAssertTrue(StageSignalRules.decodePoll(data(#"[{"seq":9,"to":"host","type":"joined"}]"#)).signals.isEmpty)
+        XCTAssertTrue(StageSignalRules.decodePoll(data(#"{"events":[{"seq":9,"to":"host","type":"joined"}]}"#)).signals.isEmpty)
+    }
+
+    func testTheLiveStreamEventIsReadWithItsId() {
+        // As on the wire, including the `retry:` line the server opens with.
+        var p = SSEParser()
+        var events: [SSEParser.Event] = []
+        for line in ["retry: 3000", "", "id: 1", "event: signal", #"data: {"seq":1,"to":"host","type":"joined","data":{}}"#, ""] {
+            if let e = p.feed(line) { events.append(e) }
+        }
+        XCTAssertEqual(events.count, 1)
+        XCTAssertEqual(events[0].name, "signal")
+        XCTAssertEqual(events[0].id, "1")
+        XCTAssertEqual(StageSignalRules.decode(Data(events[0].data.utf8), fallbackSeq: Int(events[0].id ?? ""))?.payload, .joined)
+    }
+
+    func testSessionAnswerAndGone() {
+        XCTAssertEqual(StageSignalRules.decodePresenterCode(data(#"{"presenterCode":"WUK4F7"}"#)), "WUK4F7")
+        // What a forgotten code answers (a restart of the service): 404 {"error":"not found"}.
+        XCTAssertTrue(StageSignalRules.isGone(status: 404))
     }
 
     // MARK: addresses and codes
@@ -96,11 +157,14 @@ final class StageRTCRulesTests: XCTestCase {
 
     func testControlMessages() {
         XCTAssertEqual(StageControlMessage.parse(#"{"type":"hello","mode":"pdf"}"#), .hello(mode: "pdf"))
+        XCTAssertEqual(StageControlMessage.parse(#"{"type":"hello","mode":"stream"}"#), .hello(mode: "stream"))
         XCTAssertEqual(StageControlMessage.parse(#"{"type":"hello","mode":"other"}"#), .unknown)
         XCTAssertEqual(StageControlMessage.parse(#"{"type":"goto","slide":3}"#), .goTo(3))
         XCTAssertEqual(StageControlMessage.parse(#"{"type":"goto","slide":-1}"#), .unknown)
         XCTAssertEqual(StageControlMessage.parse("nonsense"), .unknown)
         XCTAssertEqual(StageControlWords.loaded(count: 12), #"{"count":12,"type":"loaded"}"#)
+        XCTAssertEqual(StageControlWords.error("x"), #"{"message":"x","type":"error"}"#)
+        XCTAssertEqual(PresenterRules.deckMessage(count: 3), #"{"type":"deck","count":3}"#)
         XCTAssertEqual(StageControlWords.png(n: 2, size: 10), #"{"n":2,"size":10,"type":"png"}"#)
     }
 
@@ -108,6 +172,9 @@ final class StageRTCRulesTests: XCTestCase {
         XCTAssertEqual(StageSlideRequest.parse(#"{"type":"slide","n":4,"w":1280}"#), StageSlideRequest(n: 4, width: 1280))
         XCTAssertEqual(StageSlideRequest.parse(#"{"type":"slide","n":0,"w":99999}"#)?.width, 4096)
         XCTAssertEqual(StageSlideRequest.parse(#"{"type":"slide","n":0}"#)?.width, 1920)
+        // The page's reconnect probe asks one pixel under its usual width; the Mac snaps both to one bucket.
+        XCTAssertEqual(PresentationRules.widthBucket(StageSlideRequest.parse(#"{"type":"slide","n":0,"w":1919}"#)!.width),
+                       PresentationRules.widthBucket(StageSlideRequest.parse(#"{"type":"slide","n":0,"w":1920}"#)!.width))
         XCTAssertNil(StageSlideRequest.parse(#"{"type":"slide","n":-1}"#))
         XCTAssertNil(StageSlideRequest.parse(#"{"type":"png"}"#))
     }

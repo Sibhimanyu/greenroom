@@ -104,17 +104,17 @@ enum CameraInUseRules {
         sources.filter { $0.kind != .phoneOverWiFi || livePhoneIDs.contains($0.id) }
     }
 
-    static func resolve(saved: String?, sources: [CameraSource], livePhoneIDs: Set<String>) -> Result {
+    /// R113: `main` is `CameraSetup.main`, the ONE answer to "which camera is filming"; this only names it and says the
+    /// quiet line. `saved` is the first camera of the saved list: a phone that is away there is why the stand-in films.
+    static func resolve(main: String?, saved: String?, sources: [CameraSource], livePhoneIDs: Set<String>) -> Result {
         let usable = listable(sources, livePhoneIDs: livePhoneIDs)
-        if let saved, let found = usable.first(where: { $0.id == saved }) {
-            return Result(id: found.id, name: found.name, awayNote: nil)
-        }
-        let standIn = usable.first { $0.kind == .builtIn } ?? usable.first
+        let found = main.flatMap { id in usable.first { $0.id == id } }
         var note: String?
-        if let saved, let away = sources.first(where: { $0.id == saved && $0.kind == .phoneOverWiFi }) {
-            note = standIn.map { "\(away.name) isn\u{2019}t connected. Using \($0.name) until it is." } ?? "\(away.name) isn\u{2019}t connected."
+        if let saved, !usable.contains(where: { $0.id == saved }),
+           let away = sources.first(where: { $0.id == saved && $0.kind == .phoneOverWiFi }) {
+            note = found.map { "\(away.name) isn\u{2019}t connected. Using \($0.name) until it is." } ?? "\(away.name) isn\u{2019}t connected."
         }
-        return Result(id: standIn?.id, name: standIn?.name, awayNote: note)
+        return Result(id: found?.id, name: found?.name, awayNote: note)
     }
 }
 

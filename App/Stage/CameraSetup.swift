@@ -42,6 +42,20 @@ struct CameraSetup: Equatable {
         var fallback: String?
         /// R39.1: the paired devices that are sending now.
         var liveWifi: Set<String> = []
+
+        init(available: [String], fallback: String?, liveWifi: Set<String> = []) {
+            self.available = available
+            self.fallback = fallback
+            self.liveWifi = liveWifi
+        }
+
+        /// R113: the same facts from a list a screen already holds (Home keeps one, paired phones that are away included):
+        /// a phone that is away is not among them, the fallback is the Mac's own camera, else the first.
+        init(listing sources: [CameraSource], liveWifi: Set<String>) {
+            let usable = CameraInUseRules.listable(sources, livePhoneIDs: liveWifi)
+            self.init(available: usable.map(\.id), fallback: (usable.first { $0.kind == .builtIn } ?? usable.first)?.id,
+                      liveWifi: liveWifi)
+        }
     }
 
     // MARK: Answers
@@ -94,13 +108,23 @@ struct CameraSetup: Equatable {
     /// R74.1: the saved settings as the mode rules read them. `cameraRuns` false (Off) leaves the main camera unselected
     /// (R45.8: Off is "nothing selected"); the saved settings themselves are untouched.
     func modeState(_ devices: Devices, cameraRuns: Bool) -> CameraModeRules.State {
-        CameraModeRules.State(main: cameraRuns ? main(devices) : nil, second: second, switchList: director.cameraUIDs,
-                              arrangement: arrangement)
+        CameraModeRules.State(main: cameraRuns ? main(devices) : nil, second: second,
+                              secondInUse: effectiveSecond(devices) ?? "", switchList: director.cameraUIDs, arrangement: arrangement)
     }
 
     // MARK: Changes
 
-    enum Change {
+    /// R113: what moving the cards from `now` to `next` (Settings > Devices) changes: the main camera if it moved, the
+    /// second only if it moved. A saved second that is not in use now (a phone that is away) is not `now.second`, so a
+    /// change of the main camera never forgets it.
+    static func changes(from now: CameraSlots, to next: CameraSlots) -> [Change] {
+        var out: [Change] = []
+        if let main = next.main, main != now.main { out.append(.pickMain(main)) }
+        if (next.second ?? "") != (now.second ?? "") { out.append(.pickSecond(next.second ?? "")) }
+        return out
+    }
+
+    enum Change: Equatable {
         /// A camera chosen as the main one (Settings > Studio's cards). Auto-switch on: it goes first in the list.
         case pickMain(String)
         /// R36.1: a camera chosen as the second ("" is None).

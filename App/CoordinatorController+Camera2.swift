@@ -59,17 +59,26 @@ extension CoordinatorController {
         let phoneWasMain = PhoneCameraFeed.shared.route == .stage
         let before = cameraSetup
         var next = before
-        let notice = next.apply(change, devices: cameraDevices(), nameOf: { LocalDeviceResolver.cameraName(uid: $0) })
+        let devices = cameraDevices()
+        let notice = next.apply(change, devices: devices, nameOf: { LocalDeviceResolver.cameraName(uid: $0) })
         if change.isPick { cameraSlotNotice = notice }
         cameraSetup = next
-        // R42.2: choosing the phone as the main camera, or leaving it, takes effect at once (the Stage opens or lets go
-        // of its input), even mid-meeting. Other cameras keep their own rule (a change waits for the next Start).
+        // R113: a new main camera is filmed at once, mid-meeting too (the Stage re-reads the setup), whatever camera it is.
+        // This used to hold only for a phone ("other cameras wait for the next Start") while the pick was ticked and named
+        // everywhere as if it had taken effect.
+        if before.main(devices) != next.main(devices) { applyMainCameraLive() }
+        // R42.2: the phone's pictures go to the Stage while it is the main camera.
         let newMain = next.director.cameraUIDs.first
         if newMain != before.director.cameraUIDs.first, Camera2Rules.isWifiPhone(newMain) || phoneWasMain {
-            if stage != nil, sceneInUse || isRunning { applyCameraStateLive() }
             cameraSetupChanged()
         }
         return notice
+    }
+
+    /// R113: the main camera changed: the Stage films the new one now. A running picture reopens its cameras; Record's settled
+    /// session and the idle preview take it the way they always took a camera change (`previewCamerasChanged`).
+    func applyMainCameraLive() {
+        if phase.isRecordSessionSettled { previewCamerasChanged() } else { applyCameraStateLive() }
     }
 
     /// R36: keeps the camera slots in step with what is plugged in: a camera that goes (Camera 2 mid-meeting, a
@@ -149,13 +158,8 @@ extension CoordinatorController {
     /// R38.2: makes `next` the cameras in use. The main camera and the second go through the setup's one slot rule (the
     /// same device never fills both slots); "" is no second camera.
     func applyStudioCameraSlots(_ next: CameraSlots) {
-        let now = studioCameraSlots
-        if let main = next.main, main != now.main {
-            applyCameraSetup(.pickMain(main))
-            previewCamerasChanged()
-        }
-        let second = next.second ?? ""
-        if second != (now.second ?? "") || (second.isEmpty && !camera2UID.isEmpty) { applyCameraSetup(.pickSecond(second)) }
+        // R113: only what moved is written (`CameraSetup.changes`): a saved second that is away is not erased by a new main.
+        for change in CameraSetup.changes(from: studioCameraSlots, to: next) { applyCameraSetup(change) }
     }
 }
 
@@ -174,13 +178,41 @@ extension CoordinatorController {
         applyCameraSetup(.mode(change))
         // Choosing a camera is asking for it: if this meeting has the camera off, that goes back to what everyone sees.
         turnCameraOnFromHome()
-        previewCamerasChanged()
+        previewCamerasChanged()   // the preview redraws for a mode change that kept the same main camera
     }
 }
 
 // MARK: Record's camera list (Home's Camera pop-out and the Stage console draw the same one)
 
 extension CoordinatorController {
+    /// R113: the camera in use now, from a camera list a screen already holds (Home keeps one, away phones included):
+    /// the same `CameraSetup.main` the Stage films, named. Home's chip, the camera panels and "is there a camera" read this.
+    func cameraInUse(among cameras: [LocalDeviceResolver.Camera]) -> CameraInUseRules.Result {
+        let sources = cameras.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) }
+        let live: Set<String> = wifiCamera.liveUID.map { [$0] } ?? []
+        let devices = CameraSetup.Devices(listing: sources, liveWifi: live)
+        return CameraInUseRules.resolve(main: cameraSetup.main(devices), saved: cameraSetup.director.cameraUIDs.first,
+                                        sources: sources, livePhoneIDs: live)
+    }
+
+    /// R113: a camera picked from the meeting toolbar's menu (Zoom's list). One the Mac knows becomes the main camera, like
+    /// a pick on Home (the Stage films it now); one it does not know is only Zoom's, as before. Returns whether it was taken here.
+    @discardableResult
+    func pickMeetingCamera(id: String, name: String) -> Bool {
+        let local = LocalDeviceResolver.availableCameras().map { (id: $0.id, name: $0.name) }
+        guard let uid = MeetingCameraRules.localUID(forPickedID: id, name: name, among: local) else { return false }
+        if uid != mainCameraUID || cameraIsOff {
+            applyCameraChange(CameraModeRules.pick(uid, slot: 0, mode: cameraMode, state: cameraModeState))
+        }
+        return true
+    }
+
+    /// R113: the Zoom camera entry that is the camera in use, for the toolbar menu's tick.
+    func meetingCameraSelectedID(zoom: [MeetingMenus.Device]) -> String? {
+        let inUse = mainCameraUID.map { (id: $0, name: LocalDeviceResolver.cameraName(uid: $0) ?? "") }
+        return MeetingCameraRules.selectedID(zoom: zoom.map { (id: $0.id, name: $0.name) }, inUse: inUse)
+    }
+
     /// The cameras a recording can take, as the Camera pop-out lists them: a phone that is live elsewhere is left out.
     func recordCameraSources(from all: [LocalDeviceResolver.Camera]) -> [CameraSource] {
         let livePhones: Set<String> = wifiCamera.liveUID.map { [$0] } ?? []

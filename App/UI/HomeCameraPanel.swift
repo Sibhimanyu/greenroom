@@ -41,7 +41,7 @@ struct HomeCameraPanel: View {
     private var allSources: [CameraSource] { CameraInUseRules.listable(everySource, livePhoneIDs: livePhones) }
     /// R49.5: the camera in use now, and the quiet line when the saved main camera is a phone that is away.
     private var inUse: CameraInUseRules.Result {
-        CameraInUseRules.resolve(saved: settings.cameraUIDs.first, sources: everySource, livePhoneIDs: livePhones)
+        coordinator.cameraInUse(among: allCameras)
     }
 
     /// R74.1: the same answer Settings > Devices reads (`CameraSetup.modeState`).
@@ -70,7 +70,7 @@ struct HomeCameraPanel: View {
     var body: some View {
         let sources = usable
         let pair = CameraModeRules.pair(mode: mode, state: state)
-        let noDevice = allCameras.isEmpty
+        let noDevice = inUse.id == nil   // R113: the Stage's answer, not "is anything paired"
         let off = coordinator.cameraIsOff
         HomeCameraModeContent(
             headerValue: CameraModeRules.headerValue(mode: mode, mainName: sources.first { $0.id == single }?.name ?? inUse.name,

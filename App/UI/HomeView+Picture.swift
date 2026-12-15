@@ -61,8 +61,11 @@ extension HomeView {
 
     // MARK: The two modes (R25)
 
+    /// R113: no camera the Stage can film (a paired phone that is away is not one): the one answer every Home chip reads.
+    var noCameraDevice: Bool { coordinator.cameraInUse(among: cameras).id == nil }
+
     var previewCamera: PreviewCamera {
-        if cameras.isEmpty || cameraAccess == .denied || cameraAccess == .restricted { return .noDevice }
+        if noCameraDevice || cameraAccess == .denied || cameraAccess == .restricted { return .noDevice }
         return coordinator.cameraIsOff ? .videoOff : .live
     }
 
@@ -454,7 +457,7 @@ extension HomeView {
         if cameraAccess == .denied || cameraAccess == .restricted {
             return ("Camera unavailable: access is turned off", .cameraPrivacy)
         }
-        if cameras.isEmpty { return ("Camera unavailable: no camera found", nil) }
+        if noCameraDevice { return ("Camera unavailable: no camera found", nil) }
         return nil
     }
 

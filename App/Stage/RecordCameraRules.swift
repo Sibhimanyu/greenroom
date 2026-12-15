@@ -16,10 +16,10 @@ enum RecordCameraRules {
     static let maxCameras = 2
     static let capNote = "A recording holds up to two cameras. Turn one off to add another."
 
-    /// The cameras on, main first. Nothing with the camera off.
+    /// The cameras on, main first. Nothing with the camera off. R113: the cameras in use, not the saved second.
     static func selected(_ state: CameraModeRules.State, off: Bool) -> [String] {
         guard !off else { return [] }
-        return [state.main, state.second].compactMap { $0 }.filter { !$0.isEmpty }
+        return [state.main, state.secondInUse].compactMap { $0 }.filter { !$0.isEmpty }
     }
 
     enum Tap: Equatable {

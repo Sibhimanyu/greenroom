@@ -62,17 +62,14 @@ extension LookSummary {
     static func cameraText(_ coordinator: CoordinatorController,
                                    cameras: [LocalDeviceResolver.Camera]) -> String {
         if coordinator.cameraIsOff { return "No camera" }
-        // sceneCameraUIDs' rule, worked against the list already held rather
-        // than by calling it: it discovers the devices afresh every time.
-        let settings = coordinator.cameraDirectorSettings
-        // R49.5: only cameras that can be used now count (a paired phone that is away does not), so the chip names the camera
-        // really in use: the saved choice when it is connected, else the stand-in.
+        // R113: the Stage's own answer (`CameraSetup`), worked against the list already held rather than by calling it:
+        // it discovers the devices afresh every time. Only cameras that can be used now count (a phone that is away does not).
         let live: Set<String> = coordinator.wifiCamera.liveUID.map { [$0] } ?? []
         let sources = cameras.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) }
-        let usable = CameraInUseRules.listable(sources, livePhoneIDs: live)
-        let chosen = settings.cameraUIDs.compactMap { uid in usable.first { $0.id == uid } }
-        if settings.enabled, chosen.count >= 2 { return "\(chosen.count) cameras, switching" }
-        return CameraInUseRules.resolve(saved: settings.cameraUIDs.first, sources: sources, livePhoneIDs: live).name ?? "No camera found"
+        let devices = CameraSetup.Devices(listing: sources, liveWifi: live)
+        let filming = coordinator.cameraSetup.stageCameras(devices, cameraRuns: true)
+        if filming.count >= 2 { return "\(filming.count) cameras, switching" }
+        return coordinator.cameraInUse(among: cameras).name ?? "No camera found"
     }
 
     /// An empty choice follows the system's input, so it is named as that

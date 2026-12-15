@@ -4,7 +4,7 @@ import XCTest
 // selected cameras is the number of sources (one or two); the layout is the Recording tile's job.
 final class RecordCameraRulesTests: XCTestCase {
     private func state(main: String? = nil, second: String = "", arrangement: CameraArrangement? = nil) -> CameraModeRules.State {
-        CameraModeRules.State(main: main, second: second, switchList: main.map { [$0] } ?? [], arrangement: arrangement)
+        CameraModeRules.State(main: main, second: second, secondInUse: second, switchList: main.map { [$0] } ?? [], arrangement: arrangement)
     }
 
     // Spec: studio-recording R81.1

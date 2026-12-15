@@ -41,7 +41,7 @@ struct HomeRecordCameraPanel: View {
             value: RecordCameraRules.headerValue(selectedNames: names), art: DockHintVisual.camera(off: off),
             moreTitle: "More camera settings\u{2026}", onMore: more
         ) {
-            if allCameras.isEmpty {
+            if coordinator.cameraInUse(among: allCameras).id == nil {   // R113: no camera the Stage can film
                 Text(CameraModeRules.noCameraNote).font(.system(size: 11)).foregroundStyle(.secondary)
             } else {
                 VStack(alignment: .leading, spacing: 2) {

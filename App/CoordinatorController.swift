@@ -463,7 +463,8 @@ final class CoordinatorController: ObservableObject {
         }
         cameraDirector.stop()
         guard let stage else { return }
-        let fallback = LocalDeviceResolver.physicalCameraUID().map { [$0] } ?? []
+        // R113: with nothing to cut between, the Stage films the main camera (Settings' pick), not the built-in one.
+        let fallback = mainCameraUID.map { [$0] } ?? []
         stageCameraUIDs = after.isEmpty ? fallback : after
         stage.update(makeStageConfiguration())
         stage.cut(toSlot: 0, fade: 0)

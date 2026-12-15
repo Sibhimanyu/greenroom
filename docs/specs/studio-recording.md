@@ -2259,3 +2259,16 @@ Owner: "it should act as a normal window but it is not. I am not able to move it
 
 - R112.1. It is now that same kind of window: titled, movable, resizable (minimum 360 x 400), closable and minimisable, with the side style's content as wide as the window (`PoppedStudioView`) and the shared dark frost and eye (`MeetingSidePanelWindow.install`). It stays non-activating, floating, and keeps the scene keys (1-9, S, Esc). The title bar's close lets the feeds go like Esc does. A dragged height is kept; only a window that no longer fits the screen is shrunk. Its frame is saved under a new name.
 - Status (2026-12-15): built, unit tests pass; not looked at in the running app.
+
+### R113. One answer to "which camera is filming" (owner, 2026-12-15)
+
+Owner: "why are there so many architectural issues like this". Audit section 1 (`docs/specs/one-answer-audit.md`). The one owner is `CameraSetup.main` (and `effectiveSecond`, `stageCameras`); every tick, chip, menu and the Stage read it, and every pick goes through `applyCameraSetup`.
+
+- R113.1. **A camera pick applies live.** A new main camera is filmed at once, mid-meeting and in Record, whatever camera it is (`applyCameraSetup` calls `applyMainCameraLive` when `main` changes). Before, only a phone took effect; any other pick was ticked and named but waited for the next Start. Decision: apply live (the Stage re-reads the setup), as the phone already did.
+- R113.2. **No jump to the built-in camera.** Turning auto-switch off mid-meeting leaves the Stage on the main camera (`applyCameraDirectorLive` reads `mainCameraUID`, not `physicalCameraUID`).
+- R113.3. **Home's chip and panels name what films.** `CameraInUseRules.resolve(main:...)` only names `CameraSetup.main` (and says the away-phone line); `CoordinatorController.cameraInUse(among:)` feeds the chip (`LookSummary.cameraText`, "N cameras, switching" from `stageCameras`), the Camera pop-out header and the Record panel. `CameraSetup.Devices(listing:liveWifi:)` builds the facts from a list a screen holds.
+- R113.4. **"Is there a camera" is one answer**: no `CameraSetup.main` means none. Home no longer counts a paired phone that is away (`HomeView.noCameraDevice`), so a Mac mini shows the warning the Stage would deserve.
+- R113.5. **Record's list ticks what films**: `CameraModeRules.State.secondInUse` (the effective second); `RecordCameraRules.selected` reads it, so a saved but away second is not ticked.
+- R113.6. **Make main / card actions keep an away second**: `CameraSetup.changes(from:to:)` writes only what moved; `applyStudioCameraSlots` no longer erases the saved second when the main camera changes.
+- R113.7. **The meeting toolbar's camera menu follows Greenroom**, as the mic menu does (R98.1): the tick is the Zoom entry that is the camera in use (`MeetingCameraRules.selectedID`, none beats a wrong one), and a pick that is a camera the Mac knows becomes the main camera (`pickMeetingCamera`); one it does not know stays Zoom's alone.
+- Status: unit tests pass (`OneAnswerCamerasTests`, 9 new); untested live.

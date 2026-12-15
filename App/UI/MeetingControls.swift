@@ -46,7 +46,6 @@ final class MeetingControlsModel: ObservableObject {
     @Published private(set) var speakerDevices: [(id: String, name: String)] = []
     @Published private(set) var speakerSelectedID: String?
     @Published private(set) var cameraDevices: [MeetingMenus.Device] = []
-    @Published private(set) var cameraSelectedID: String?
     /// The Security menu's live state (host and co-host only).
     @Published private(set) var security = SecurityMenuState()
     /// Why sharing is off for this Mac right now, if it is.
@@ -221,7 +220,6 @@ final class MeetingControlsModel: ObservableObject {
         speakerSelectedID = speakers.selectedID
         let cameras = client.cameraDevices()
         cameraDevices = cameras.devices
-        cameraSelectedID = cameras.selectedID
     }
 
     // MARK: Actions
@@ -345,7 +343,16 @@ final class MeetingControlsModel: ObservableObject {
         act("Denied \(person.name)", code: "deny") { $0.denyWaiting(userID: person.id) }
     }
 
+    /// R113: the tick is the camera Greenroom films (`CameraSetup.main`), not Zoom's own pick; read when the menu opens.
+    func cameraSelectedID() -> String? { coordinator.meetingCameraSelectedID(zoom: cameraDevices) }
+
+    /// R113: a camera the Mac knows becomes the main camera (the Stage films it now); the microphone menu does the same (R98.1).
     func selectCamera(_ device: MeetingMenus.Device) {
+        if coordinator.pickMeetingCamera(id: device.id, name: device.name) {
+            coordinator.log("Camera: \(device.name)")
+            refreshDevices()
+            return
+        }
         act("Camera: \(device.name)", code: "select_camera") { $0.selectCamera(id: device.id) }
         refreshDevices()
     }
@@ -716,7 +723,7 @@ struct MeetingToolbarView: View {
         // The camera button's arrow: the four states, then which camera (nothing is lost from the old menu),
         // then Stop video, last (R49).
         m.video = { () -> [MenuEntry] in
-            model.cameraMenu(cameras: MeetingMenus.video(cameras: model.cameraDevices, selected: model.cameraSelectedID,
+            model.cameraMenu(cameras: MeetingMenus.video(cameras: model.cameraDevices, selected: model.cameraSelectedID(),
                                                          pick: { model.selectCamera($0) }))
         }
         m.security = {

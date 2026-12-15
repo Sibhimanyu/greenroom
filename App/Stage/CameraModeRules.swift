@@ -88,6 +88,9 @@ enum CameraModeRules {
         var main: String?
         /// The saved second camera ("" is None).
         var second: String
+        /// R113: the second camera as it counts now (`CameraSetup.effectiveSecond`; "" when none): a saved phone that is
+        /// away is `second` but not this. What a list ticks is this, so it never ticks a camera that is not filming.
+        var secondInUse: String = ""
         /// `cameraDirectorSettings.cameraUIDs`.
         var switchList: [String]
         /// R49.1: the saved arrangement of two cameras; nil when the picture is not Two.

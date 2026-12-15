@@ -29,7 +29,8 @@ final class SessionRunRulesTests: XCTestCase {
     }
 
     func testMeetingTogglesTheTake() {
-        XCTAssertEqual(press(rolling: true), .stopMeetingTake)
+        // Spec: studio-recording R99: every stop asks first.
+        XCTAssertEqual(press(rolling: true), .confirmStopMeetingTake)
         XCTAssertEqual(press(rolling: false), .beginMeetingTake)
     }
 

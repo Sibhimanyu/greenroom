@@ -2914,20 +2914,20 @@ final class CoordinatorController: ObservableObject {
             return
         case .nothing:
             return
-        case .stopMeetingTake, .beginMeetingTake:
+        case .confirmStopMeetingTake:
+            // R99: every way of stopping (toolbar, bar, puck, menus, shortcut) asks first; the second press stops.
+            confirmStopRecording()
+            return
+        case .beginMeetingTake:
             break
         }
         Task {
             do {
-                if isRecording {
-                    await sessionRun.stopTake(.meetingButton)
-                } else {
-                    // A person pressing Record gets the countdown; the
-                    // meeting's auto-record calls beginTake directly.
-                    if withCountdown { guard await runRecordingCountdown() else { return } }
-                    guard !isRecording, !isSavingRecording, !isStopping else { return }
-                    try sessionRun.beginTake()
-                }
+                // A person pressing Record gets the countdown; the
+                // meeting's auto-record calls beginTake directly.
+                if withCountdown { guard await runRecordingCountdown() else { return } }
+                guard !isRecording, !isSavingRecording, !isStopping else { return }
+                try sessionRun.beginTake()
             } catch {
                 apply(.takeSaved)
                 log("Recording failed: \(error.localizedDescription) \u{2014} press Start first if the session isn't running.")
@@ -3124,7 +3124,7 @@ final class CoordinatorController: ObservableObject {
         guard phase.isInMeeting, !recordOnlyActive, isRecording, !isSavingRecording else { return }
         if exitAsker.isArmed(.stopRecording) {
             disarmExit()
-            toggleRecording()
+            Task { await sessionRun.stopTake(.meetingButton) }
             return
         }
         exitAsker.arm(.stopRecording, words: .init(title: "Stop the recording?",

@@ -47,6 +47,8 @@ struct MeetingToolbarState {
     var recordingPaused = false
     var saving = false
     var recordCaption = "Record"
+    /// R99: the stop question is armed: the Record cell reads Confirm until answered.
+    var recStopArmed = false
     var notesOn = false
     /// The drawing tools are open over the shared screen.
     var drawing = false
@@ -260,10 +262,11 @@ struct MeetingToolbarBar: View {
             }
         case .record:
             HStack(spacing: MeetingToolbarLayout.gap) {
-                cell(symbol: state.recording ? "stop.circle.fill" : "record.circle",
-                     caption: state.saving ? "Saving\u{2026}" : state.recordCaption,
+                cell(symbol: state.recStopArmed ? "exclamationmark.circle.fill" : state.recording ? "stop.circle.fill" : "record.circle",
+                     caption: state.saving ? "Saving\u{2026}" : state.recStopArmed ? "Confirm" : state.recordCaption,
                      tint: state.recording ? MeetingTheme.red : .white,
-                     help: state.recording ? "Stop recording" : "Record this meeting",
+                     help: state.recStopArmed ? "Stop and save the recording. Esc keeps recording."
+                         : state.recording ? "Stop recording" : "Record this meeting",
                      action: actions.toggleRecording)
                     .disabled(state.saving)
                 if state.recording && !state.saving {

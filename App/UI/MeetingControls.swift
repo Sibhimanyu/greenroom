@@ -668,6 +668,7 @@ struct MeetingToolbarView: View {
         s.endsForAll = host
         s.endName = host ? LiveExitChoice.endMeetingForAll.title : LiveExitChoice.leaveMeeting.title
         s.endArmed = coordinator.exitAsk == .end
+        s.recStopArmed = coordinator.exitAsk == .stopRecording
         s.endKeepLabel = coordinator.exitAskKeep
         s.endConfirmLabel = coordinator.exitAskConfirm
         s.endAskDetail = coordinator.exitAskDetail

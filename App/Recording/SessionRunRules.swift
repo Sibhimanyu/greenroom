@@ -20,8 +20,9 @@ enum SessionRunRules {
         case confirmStopTake
         /// A Record-mode session between takes: the press does nothing here (the bar's Start is the way).
         case nothing
-        /// A meeting is up: the press stops the rolling take or starts one (after the countdown the person asked for).
-        case stopMeetingTake
+        /// A meeting take is rolling: stopping it asks first, from every surface and the shortcut (R99, owner 2026-12-15).
+        case confirmStopMeetingTake
+        /// A meeting is up and nothing rolls: the press starts a take (after the countdown the person asked for).
         case beginMeetingTake
     }
 
@@ -31,7 +32,7 @@ enum SessionRunRules {
         if saving || stopping { return .refuseStillSaving }
         if !anythingOnScreen { return .startRecordSession }
         if recordMode { return rolling ? .confirmStopTake : .nothing }
-        return rolling ? .stopMeetingTake : .beginMeetingTake
+        return rolling ? .confirmStopMeetingTake : .beginMeetingTake
     }
 
     // MARK: Stop

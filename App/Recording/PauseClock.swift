@@ -132,6 +132,7 @@ final class PauseClock {
     /// Upstream's `retimed(_:by:)`, with the offset in seconds. Nil if the copy fails.
     static func retimed(_ buffer: CMSampleBuffer, by offset: Double) -> CMSampleBuffer? {
         guard offset != 0 else { return buffer }
+        guard offset.isFinite else { return nil }       // CMTime(seconds: NaN) would hand the writer an invalid stamp
         var count: CMItemCount = 0
         CMSampleBufferGetSampleTimingInfoArray(buffer, entryCount: 0, arrayToFill: nil, entriesNeededOut: &count)
         guard count > 0 else { return buffer }

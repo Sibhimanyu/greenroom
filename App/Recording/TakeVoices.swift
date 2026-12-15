@@ -77,6 +77,8 @@ final class TakeVoices {
     private var overCap = Set<UInt32>()
     private var folderMade = false
     private var discarded = false
+    /// Where the take was at the last `tick`: a block stamped far past it is a broken stamp (R104.3).
+    private var position = 0.0
     private static let maxHeld = 500
     /// Silence is encoded in 100 ms blocks: a fragment closes when the next block passes its edge, so small blocks
     /// keep a quiet voice's last fragment close behind the take (crash-safe-recording R1).
@@ -126,6 +128,7 @@ final class TakeVoices {
     /// Keeps files growing while people are quiet, so the end of a long take
     /// does not have to encode hours of silence. `position` is the take's position now.
     func tick(position: Double) {
+        if position.isFinite { self.position = max(self.position, position) }
         let upTo = position - 1   // late blocks must still find their place
         guard upTo > 0 else { return }
         for voice in voices where voice.named && !voice.failed { pad(voice, toSeconds: upTo) }
@@ -202,6 +205,8 @@ final class TakeVoices {
 
     private func write(_ mono: [Float], at seconds: Double, to v: Voice) {
         guard !v.failed, let input = v.input else { return }
+        // A stamp that is NaN or hours past the take would be filled with silence block by block: refuse it (R104.3).
+        guard SoundGuards.voiceBlockIsPlaceable(seconds: seconds, position: position) else { return }
         let place = v.track.place(fileSeconds: seconds, frames: mono.count)
         var cursor = v.track.written - place.silence - place.keep
         var ok = append(silence: place.silence, to: v, input: input, cursor: &cursor)
@@ -256,7 +261,9 @@ final class TakeVoices {
     /// No voices for this take after all: stop every writer and delete the folder.
     func discard() {
         for v in voices {
-            v.input?.markAsFinished()
+            // markAsFinished on an input whose writer already failed raises an Objective-C exception (R104.5);
+            // cancelWriting alone ends an input anyway.
+            if v.writer?.status == .writing { v.input?.markAsFinished() }
             v.writer?.cancelWriting()
         }
         discarded = true
@@ -293,6 +300,12 @@ final class TakeVoices {
                 } else {
                     try? await Task.sleep(nanoseconds: 5_000_000)
                 }
+            }
+            guard writer.status == .writing else {
+                log("A separate voice file stopped before the end (\(url.lastPathComponent): \(writer.error?.localizedDescription ?? "writer failed")); it is left out.")
+                writer.cancelWriting()
+                try? FileManager.default.removeItem(at: url)
+                continue
             }
             input.markAsFinished()
             await writer.finishWriting()

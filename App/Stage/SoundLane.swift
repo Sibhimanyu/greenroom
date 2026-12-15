@@ -14,6 +14,11 @@ final class SoundLane {
     private let condition = NSCondition()
     private var pending: [() -> Void] = []
     private var stopped = false
+    /// How much may wait. ScreenCaptureKit delivers about 50-100 buffers a second and keeps a small pool of them: a handler
+    /// that stalls must cost a gap in the sound, not a queue that grows without end or a pool the capture starves on.
+    /// 400 is several seconds of sound (studio-recording R104.2).
+    static let maxPending = 400
+    private(set) var dropped = 0
 
     /// `stackSize` in bytes; the thread starts at once and waits for work.
     init(name: String, stackSize: Int = 8 << 20) {
@@ -27,11 +32,13 @@ final class SoundLane {
         thread.start()
     }
 
-    /// Run `work` on the lane, after everything given before it. Dropped once the lane is stopped.
+    /// Run `work` on the lane, after everything given before it. Dropped once the lane is stopped, or when `maxPending` are
+    /// already waiting (the newest is the one lost).
     func async(_ work: @escaping () -> Void) {
         condition.lock()
         defer { condition.unlock() }
         guard !stopped else { return }
+        guard pending.count < Self.maxPending else { dropped += 1; return }
         pending.append(work)
         condition.signal()
     }

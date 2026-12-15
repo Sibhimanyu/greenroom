@@ -514,6 +514,7 @@ targets:
       - path: App/UI/MeetingVideo/GalleryPageRules.swift
       - path: App/UI/MeetingVideo/ShownShareRules.swift
       - path: App/Recording/PauseClock.swift
+      - path: App/Recording/SoundGuards.swift
       - path: App/Recording/FirstFrameRules.swift
       - path: App/Stage/SoundLane.swift
       - path: App/Stage/LockedBox.swift

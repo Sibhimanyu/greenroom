@@ -26,6 +26,29 @@ final class PresentMenuTests: XCTestCase {
         XCTAssertEqual(menu(state()).first?.kind, .header)
     }
 
+    // Spec: studio-recording R102.1
+    func testHowEveryoneSeesItCanBeChangedFromTheMenu() {
+        var picked: ShareDelivery?
+        var a = P.Actions()
+        a.pickDelivery = { picked = $0 }
+        let m = menu(state { $0.delivery = .asShare }, a)
+        let titles = m.filter { $0.kind != .separator }.map(\.title)
+        XCTAssertEqual(Array(titles.suffix(3)), ["How everyone sees it", "As a share", "In my video"])
+        XCTAssertEqual(m.entry(titled: "How everyone sees it")?.kind, .header)
+        XCTAssertEqual(m.entry(titled: "As a share")?.checked, true)
+        XCTAssertEqual(m.entry(titled: "In my video")?.checked, false)
+        m.entry(titled: "In my video")?.action?()
+        XCTAssertEqual(picked, .inMyVideo)
+        XCTAssertEqual(menu(state { $0.delivery = .inMyVideo }).entry(titled: "In my video")?.checked, true)
+    }
+
+    // Spec: studio-recording R102.2
+    func testHowEveryoneSeesItIsHiddenWhenItDoesNotApply() {
+        // No delivery given (Record mode) or nothing shared: no row.
+        XCTAssertNil(menu(state()).entry(titled: "How everyone sees it"))
+        XCTAssertNil(menu(state { $0.delivery = .asShare; $0.kind = .nothing }).entry(titled: "As a share"))
+    }
+
     func testTheCurrentChoiceIsTickedAtEveryLevel() {
         let onWindow = menu(state { $0.kind = .window; $0.windowBundleID = "com.google.Chrome"; $0.windowTitle = "Lesson" })
         XCTAssertEqual(onWindow.entry(titled: "One window")?.checked, true)

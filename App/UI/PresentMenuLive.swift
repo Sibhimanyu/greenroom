@@ -37,6 +37,7 @@ extension CoordinatorController {
         s.windowBundleID = target.appBundleID
         s.windowTitle = target.windowTitle
         s.zoomEndedIt = !target.sharesNothing && !sharesWithMeeting
+        s.delivery = sessionMode == .meeting ? shareDelivery : nil
         return s
     }
 
@@ -72,6 +73,8 @@ extension CoordinatorController {
             self.shareTarget = target
             self.bringSharedWindowForward(bundleID: w.bundleID, title: w.title)
         }
+        // R69.4 applies it live: the pipeline sees the changed choice and swaps the video channel and the Zoom share.
+        a.pickDelivery = { [weak self] d in self?.shareDelivery = d }
         return a
     }
 

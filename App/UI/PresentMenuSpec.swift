@@ -44,6 +44,8 @@ enum PresentMenu {
         var windowTitle = ""
         /// R90.7: a share is chosen but Zoom ended it, so nothing is shared: no tick, and "Share again" instead of Stop.
         var zoomEndedIt = false
+        /// R102: how the screen reaches the meeting (As a share / In my video); nil where it does not apply (Record mode).
+        var delivery: ShareDelivery? = nil
     }
 
     struct Actions {
@@ -52,6 +54,7 @@ enum PresentMenu {
         var setShared: (Bool) -> Void = { _ in }
         var pickDisplay: (String) -> Void = { _ in }
         var pickWindow: (WindowChoice) -> Void = { _ in }
+        var pickDelivery: (ShareDelivery) -> Void = { _ in }
     }
 
     static let stopSharingTitle = "Stop sharing"
@@ -92,6 +95,15 @@ enum PresentMenu {
             out.append(.item(stopSharingTitle) { a.setShared(false) })
         }
 
+        // R102: the Share pop-out's "How everyone sees it" (R69.2), here too, so it can change mid-meeting (R69.4).
+        // Same rule as the pop-out: only while something is shared.
+        if let current = s.delivery, s.kind != .nothing {
+            out.append(.separator)
+            out.append(.header(ShareDeliveryRules.rowTitle))
+            for d in ShareDelivery.allCases {
+                out.append(.item(d.title, checked: d == current) { a.pickDelivery(d) })
+            }
+        }
 
         // R30.7: no Layout submenu. Layout is chosen on Home, and a pick here silently changed the share.
         return out

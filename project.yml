@@ -291,6 +291,8 @@ targets:
       - path: App/WifiCam/PresenterRules.swift
       - path: App/WifiCam/PresenterLinkRules.swift
       - path: App/WifiCam/PresenterDeckRules.swift
+      - path: App/WifiCam/PresenterZipRules.swift
+      - path: App/WifiCam/PresenterNetworkRules.swift
       - path: App/Stage/FollowFramingRules.swift
       - path: App/Stage/FollowMeRules.swift
       - path: App/Stage/HomeCameraLookRules.swift

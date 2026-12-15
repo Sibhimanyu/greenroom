@@ -16,6 +16,7 @@
     start: $("start"), deck: $("deck"), web: $("web"), slide: $("slide"), wait: $("wait"), frame: $("frame"), webNote: $("webNote"),
     controls: $("controls"), pill: $("pill"), pillText: $("pillText"), count: $("count"), stop: $("stopBtn"), fs: $("fsBtn"), overlay: $("overlay"), ovTitle: $("ovTitle"), ovBody: $("ovBody"),
     drop: $("drop"), file: $("file"), pick: $("pickBtn"), form: $("linkForm"), link: $("link"), linkNote: $("linkNote"),
+    startGate: $("startGate"), startBtn: $("startBtn"),
     progress: $("progress"), fill: $("progressFill"), progressText: $("progressText"), ready: $("readyBtn"), error: $("error"), hot: $("hot"),
   };
 
@@ -24,6 +25,7 @@
   let deckCount = 0, cur = 0, deckTimer = 0;
   let linkURL = "", stream = null, pipe = null, pipeGen = 0, lastConfigMsg = null, forceKey = true, scaleStep = 0, calmSecs = 0, adaptTimer = 0;
   let idleTimer = 0;
+  let presenting = false, everOpened = false, failedOpens = 0;   // link mode: Start presenting was clicked / the socket ever opened
 
   // ---------- small helpers
   function showError(text) { el.error.textContent = text; el.error.hidden = !text; }
@@ -44,7 +46,11 @@
   }
   ["mousemove", "pointerdown", "keydown", "touchstart"].forEach((n) => document.addEventListener(n, wake, { passive: true }));
   el.hot.addEventListener("mousemove", wake);
-  document.addEventListener("fullscreenchange", () => { el.fs.hidden = !canFullscreen || inFullscreen() || mode !== "pdf"; wake(); });
+  document.addEventListener("fullscreenchange", () => {
+    el.fs.hidden = !canFullscreen || inFullscreen() || mode !== "pdf"; wake();
+    // Some browsers leave full screen when sharing starts (or the presenter pressed Esc): ask again with a click.
+    if (mode === "link" && stream && presenting && !inFullscreen()) showStart();
+  });
 
   // ---------- the socket
   function send(obj) { if (ws && ws.readyState === 1) { ws.send(typeof obj === "string" ? obj : JSON.stringify(obj)); return true; } return false; }
@@ -58,7 +64,7 @@
     ws = sock;
     sock.onopen = () => {
       if (my !== wsGen) return;
-      retryMs = 500;
+      retryMs = 500; everOpened = true; failedOpens = 0;
       setPill("live", mode === "link" ? "Streaming" : "Connected");
       if (mode === "pdf" && deckCount > 0) send({ type: "goto", slide: cur });
       if (mode === "link") { if (lastConfigMsg) send(lastConfigMsg); forceKey = true; }
@@ -73,6 +79,8 @@
     sock.onclose = (ev) => {
       if (my !== wsGen) return;
       if (ev.code === 4000) { replaced = true; finish("Another presenter took over."); return; }
+      if (ev.code === 4001) { finish("This presenter link was replaced. Open the new link from Greenroom."); return; }
+      if (!everOpened && ++failedOpens >= 6) { finish("Could not connect to the Mac. Open the presenter link from Greenroom again."); return; }
       if (mode) { setPill("connecting", "Reconnecting…"); retryLater(); }
     };
     sock.onerror = () => {};
@@ -89,7 +97,8 @@
 
   // ---------- leaving
   function finish(message) {
-    mode = null;
+    mode = null; presenting = false; everOpened = false; failedOpens = 0;
+    el.startGate.hidden = true;
     clearTimeout(deckTimer); clearTimeout(retryTimer); clearInterval(adaptTimer);
     stopPipeline();
     if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
@@ -135,10 +144,10 @@
         return;
       }
       if (m.kind === "deck") {
-        // An HTML deck plays like a live link, which needs a tap on this page (full screen and tab sharing need one).
+        // An HTML deck plays like a live link: the same two clicks. This one shares the tab, the next one goes full screen.
         el.fill.style.width = "100%"; el.progressText.textContent = "Your deck is ready.";
         el.ready.hidden = false; el.ready.focus();
-        el.ready.onclick = () => { el.ready.hidden = true; el.progress.hidden = true; startFrame(m.src, { hint: Rules_NOTE_DECK }); };
+        el.ready.onclick = () => { el.ready.hidden = true; el.progress.hidden = true; beginShare({ deck: m, hint: Rules_NOTE_DECK }); };
         return;
       }
       el.progressText.textContent = "Getting your slides ready\u2026";
@@ -216,35 +225,70 @@
     const r = Rules.normalizeLink(el.link.value);
     if (!r) { showError("That does not look like a link."); return; }
     if (!canCapture) { showError("Links need a laptop browser. Upload a PDF instead."); return; }
-    startFrame(r.url, { hint: r.hint, ask: r.probe ? r.original : null });
+    beginShare({ url: r.url, hint: r.hint, ask: r.probe ? r.original : null });
   });
-  // The link or deck plays in this page's own full-screen frame and the tab is streamed to the Mac. `ask`: a link the
-  // Mac should look at first (it answers "direct" or "mirror"); the frame opens once it has.
-  function startFrame(url, opt) {
-    // Both need this click, so both start before anything is awaited.
-    enterFullscreen();
+
+  // Click one (the "Share this tab" button): getDisplayMedia is called first, straight from the click, with nothing
+  // awaited before it. The frame loads meanwhile. Click two ("Start presenting", `startPresenting`) goes full screen.
+  // `opt`: { url, hint, ask } for a link (`ask`: a link the Mac should look at first: it answers direct, mirror or invalid)
+  // or { deck, hint } for an uploaded HTML deck (the Mac's answer to the upload).
+  function beginShare(opt) {
     let media;
     // TODO(audio): pass audio: true here (and send an audio track) when the slides' sound should reach the meeting.
     try { media = navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30 }, audio: false, preferCurrentTab: true, selfBrowserSurface: "include" }); }
     catch (err) { media = Promise.reject(err); }
-    mode = "link"; replaced = false; scaleStep = 0; calmSecs = 0; lastConfigMsg = null; forceKey = true;
+    mode = "link"; replaced = false; presenting = false; scaleStep = 0; calmSecs = 0; lastConfigMsg = null; forceKey = true;
     el.start.hidden = true; el.deck.hidden = true; el.web.hidden = false; el.controls.hidden = false;
     el.fs.hidden = true; el.count.textContent = "";
-    const open = (src) => { if (mode === "link") el.frame.src = src; };
-    if (opt && opt.ask) {
-      fetch("/present/link?k=" + encodeURIComponent(token) + "&u=" + encodeURIComponent(opt.ask), { method: "POST" })
-        .then((r) => r.json()).then((m) => {
-          if (m && m.mode === "invalid") { finish(m.error); return; }
-          open(m && m.src ? m.src : url);
-        }).catch(() => open(url));
-    } else open(url);
+    loadFrame(opt);
     el.webNote.hidden = false; el.webNote.textContent = (opt && opt.hint) || "If this site refuses to show here, stop and upload a PDF of your slides instead.";
     setTimeout(() => { if (mode === "link") el.webNote.hidden = true; }, 12000);
     setPill("connecting", "Choose what to share\u2026");
     wake();
-    media.then((s) => { if (mode !== "link") { s.getTracks().forEach((t) => t.stop()); return; } attach(s); connect(); adaptTimer = setInterval(adapt, 1000); })
-      .catch((err) => finish(err && err.name === "NotAllowedError" ? "Sharing was not allowed, so nothing was sent. Try again and pick \u201cThis tab\u201d." : "Could not share the tab: " + (err && err.message)));
+    media.then((s) => {
+      if (mode !== "link") { s.getTracks().forEach((t) => t.stop()); return; }
+      stream = s;
+      s.getVideoTracks()[0].addEventListener("ended", () => { if (stream === s && mode === "link") finish("Sharing stopped."); });
+      connect(); adaptTimer = setInterval(adapt, 1000);
+      showStart();   // nothing is sent until this is clicked, so the button never reaches the meeting
+    }).catch((err) => finish(err && err.name === "NotAllowedError" ? "Sharing was not allowed, so nothing was sent. Try again and pick \u201cThis tab\u201d." : "Could not share the tab: " + (err && err.message)));
   }
+  // The frame's address. Decks and mirrored sites live on the Mac's second port (their own origin, so they cannot reach
+  // this page); `/__enter` there hands the frame a cookie and sends it to the first page.
+  function loadFrame(opt) {
+    const open = (src) => { if (mode === "link") el.frame.src = src; };
+    const onDeckOrigin = (m) => {
+      const base = "https://" + location.hostname + ":" + m.port;
+      fetch(base + "/__ping", { mode: "no-cors" }).catch(() => {
+        if (mode === "link") { el.webNote.hidden = false; el.webNote.textContent = "Your browser does not trust the slides\u2019 address yet. Open " + base + "/__ping once, accept the warning, then present again."; }
+      });
+      open(base + m.src);
+    };
+    if (opt.deck) { onDeckOrigin(opt.deck); return; }
+    if (opt.ask) {
+      fetch("/present/link?k=" + encodeURIComponent(token) + "&u=" + encodeURIComponent(opt.ask), { method: "POST" })
+        .then((r) => r.json()).then((m) => {
+          if (m && m.mode === "invalid") { finish(m.error); return; }
+          if (m && m.mode === "mirror") onDeckOrigin(m); else open(m && m.src ? m.src : opt.url);
+        }).catch(() => open(opt.url));
+    } else open(opt.url);
+  }
+  function showStart() {
+    presenting = false;
+    stopPipeline();
+    el.startGate.hidden = false; el.startBtn.focus();
+    setPill(ws && ws.readyState === 1 ? "live" : "connecting", "Ready");
+  }
+  // Click two: full screen in its own click, then the frame gets the keys and the tab starts streaming.
+  function startPresenting() {
+    enterFullscreen();
+    el.startGate.hidden = true;
+    presenting = true;
+    if (stream && !pipe) attach(stream);
+    focusFrame();
+    setTimeout(focusFrame, 150);
+  }
+  el.startBtn.addEventListener("click", startPresenting);
   // Keys go to the deck: the frame takes focus when it loads and when full screen changes.
   function focusFrame() { if (mode !== "link") return; try { el.frame.focus(); if (el.frame.contentWindow) el.frame.contentWindow.focus(); } catch (_) {} }
   el.frame.addEventListener("load", () => { if (el.frame.src && el.frame.src !== "about:blank") focusFrame(); });
@@ -253,7 +297,6 @@
     stopPipeline();
     stream = s;
     const track = s.getVideoTracks()[0];
-    track.addEventListener("ended", () => { if (stream === s && mode === "link") finish("Sharing stopped."); });
     pipe = startPipeline(track, ++pipeGen);
     setPill(ws && ws.readyState === 1 ? "live" : "connecting", ws && ws.readyState === 1 ? "Streaming" : "Connecting…");
   }

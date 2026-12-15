@@ -65,4 +65,34 @@ final class PresentationRulesTests: XCTestCase {
         XCTAssertEqual(MeetingMode.stage.shortLabel, "Stage")
         XCTAssertEqual(MeetingMode.allCases.last, .stage)
     }
+
+    // Spec: stage-mode S8 (widths snap to a few buckets; a small bounded cache)
+    func testWidthBucketsSnapUp() {
+        XCTAssertEqual(PresentationRules.widthBucket(64), 960)
+        XCTAssertEqual(PresentationRules.widthBucket(960), 960)
+        XCTAssertEqual(PresentationRules.widthBucket(961), 1280)
+        XCTAssertEqual(PresentationRules.widthBucket(1920), 1920)
+        XCTAssertEqual(PresentationRules.widthBucket(2000), 2560)
+        XCTAssertEqual(PresentationRules.widthBucket(3000), 3840)
+        XCTAssertEqual(PresentationRules.widthBucket(4096), 3840, "the biggest bucket is the ceiling")
+        XCTAssertEqual(Set((200...4096).map(PresentationRules.widthBucket)).count, 5)
+    }
+
+    // Spec: stage-mode S8
+    func testLRUCacheKeepsTheNewestAndDropsTheOldest() {
+        var c = LRUCache<Int, String>(capacity: 3)
+        for i in 1...3 { c.set("v\(i)", for: i) }
+        XCTAssertEqual(c.value(for: 1), "v1")        // 1 is now the newest
+        c.set("v4", for: 4)                            // drops 2, the oldest
+        XCTAssertNil(c.value(for: 2))
+        XCTAssertEqual(c.value(for: 1), "v1")
+        XCTAssertEqual(c.value(for: 3), "v3")
+        XCTAssertEqual(c.count, 3)
+        c.set("v1b", for: 1)
+        XCTAssertEqual(c.value(for: 1), "v1b")
+        XCTAssertEqual(c.count, 3, "overwriting adds nothing")
+        c.removeAll()
+        XCTAssertEqual(c.count, 0)
+        XCTAssertEqual(PresentationRules.maxCachedSlides, 12)
+    }
 }

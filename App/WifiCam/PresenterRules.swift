@@ -12,14 +12,10 @@ import Foundation
 enum PresenterRoute: Equatable {
     case page, script, style
     case upload
-    /// GET /present/deck/<token>/<file>: a file of the uploaded HTML deck (the token is in the path so relative links keep it).
-    case deck(token: String, path: String)
     case slide(index: Int, width: Int)
     case socket
     /// POST /present/link?u=<link>: the Mac looks at the site's headers and says whether it can be framed.
     case link
-    /// GET /present/site/<token>/<path>: the mirror of the pasted site (one origin per session).
-    case site(token: String, path: String)
 
     /// The one method each route answers.
     var method: String { self == .upload || self == .link ? "POST" : "GET" }
@@ -33,6 +29,35 @@ enum PresenterRules {
     /// An upload that sends nothing for this long is dropped.
     static let uploadStallSeconds: Double = 20
 
+    // S8: a connection that is not a socket is cut when it has been idle this long (no bytes received, no reply being
+    // worked on). While a reply is pending it has its own, longer limit.
+    static let idleSeconds: Double = 10
+    /// Any request being answered (a page, a slide picture, a deck file).
+    static let requestSeconds: Double = 30
+    /// Looking at a pasted link.
+    static let linkCheckSeconds: Double = 25
+    /// One mirrored response, start to end.
+    static let mirrorSeconds: Double = 180
+    /// Unpacking and checking an uploaded deck or PDF, after its bytes arrived.
+    static let uploadLoadSeconds: Double = 300
+    /// A mirrored response bigger than this is cut (streamed, never held whole).
+    static let mirrorMaxBytes = 300 * 1024 * 1024
+    /// Uploads are refused when the disk has less than this free.
+    static let minFreeDiskBytes: Int64 = 2 * 1024 * 1024 * 1024
+
+    /// Whether a non-socket connection is cut now. `workElapsed` is nil when no reply is pending (then idleness decides).
+    static func shouldCut(idle: Double, uploading: Bool, workElapsed: Double?, workLimit: Double) -> Bool {
+        if let workElapsed { return workElapsed > workLimit }
+        return idle > (uploading ? uploadStallSeconds + 5 : idleSeconds)
+    }
+
+    /// An upload may start only when none is being handled and the disk has room. Nil = go ahead.
+    static func uploadRefusal(busy: Bool, freeBytes: Int64?) -> (status: Int, text: String)? {
+        if busy { return (409, "Another upload is still being handled. Try again in a moment.") }
+        if let freeBytes, freeBytes < minFreeDiskBytes { return (507, "This Mac has less than 2 GB of disk space free, so it cannot take the file.") }
+        return nil
+    }
+
     /// The presenter route a path names, or nil when it is not one of them (query is read separately).
     static func route(path: String, query: [String: String] = [:]) -> PresenterRoute? {
         switch path {
@@ -43,13 +68,6 @@ enum PresenterRules {
         case "/present/ws": return .socket
         case "/present/link": return .link
         default: break
-        }
-        for (prefix, make) in [("/present/deck/", { PresenterRoute.deck(token: $0, path: $1) }), ("/present/site/", { PresenterRoute.site(token: $0, path: $1) })] {
-            guard path.hasPrefix(prefix) else { continue }
-            let rest = path.dropFirst(prefix.count)
-            let token = rest.prefix { $0 != "/" }
-            guard !token.isEmpty else { return nil }
-            return make(String(token), String(rest.dropFirst(token.count + 1)))
         }
         let prefix = "/present/slide/", suffix = ".png"
         guard path.hasPrefix(prefix), path.hasSuffix(suffix) else { return nil }

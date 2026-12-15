@@ -75,9 +75,9 @@ final class PresenterLinkRulesTests: XCTestCase {
         XCTAssertEqual(PresenterFrameRules.mode(url: https, xFrameOptions: nil, csp: nil), .direct)
         XCTAssertEqual(PresenterFrameRules.mode(url: https, xFrameOptions: "DENY", csp: nil), .mirror)
         XCTAssertEqual(PresenterFrameRules.mode(url: http, xFrameOptions: nil, csp: nil), .mirror, "plain http is mixed content in our https page")
-        let src = PresenterFrameRules.mirrorSource(final: URL(string: "https://x.onslate.in/")!, pasted: URL(string: "https://x.onslate.in/#hook/1")!, token: "TOK")
-        XCTAssertEqual(src, "/present/site/TOK/#hook/1")
-        XCTAssertEqual(PresenterFrameRules.mirrorSource(final: URL(string: "https://x.org/a/b.html?q=1")!, pasted: URL(string: "https://x.org/a")!, token: "T"), "/present/site/T/a/b.html?q=1")
+        let src = PresenterFrameRules.mirrorTarget(final: URL(string: "https://x.onslate.in/")!, pasted: URL(string: "https://x.onslate.in/#hook/1")!)
+        XCTAssertEqual(src, "/#hook/1")
+        XCTAssertEqual(PresenterFrameRules.mirrorTarget(final: URL(string: "https://x.org/a/b.html?q=1")!, pasted: URL(string: "https://x.org/a")!), "/a/b.html?q=1")
     }
 
     // Spec: stage-mode S3.2, S6 (one origin per session, never a host from the request)

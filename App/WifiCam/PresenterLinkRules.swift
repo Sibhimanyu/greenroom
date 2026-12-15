@@ -105,11 +105,12 @@ enum PresenterFrameRules {
         return framingAllowed(xFrameOptions: xFrameOptions, csp: csp, parentOrigin: parentOrigin) ? .direct : .mirror
     }
 
-    /// The mirror's address for the page the site ended on: /present/site/<token><path>?<query>#<fragment of the pasted link>.
-    static func mirrorSource(final: URL, pasted: URL, token: String) -> String {
+    /// Where the mirror's frame lands: the path (and query) the site ended on, then the pasted link's fragment. It is a
+    /// place on the deck origin (served at its root), carried by `DeckOriginRules.enterPathAndQuery`.
+    static func mirrorTarget(final: URL, pasted: URL) -> String {
         var path = final.path.isEmpty ? "/" : final.path
         path = path.split(separator: "/", omittingEmptySubsequences: false).map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }.joined(separator: "/")
-        var out = "/present/site/\(token)" + path
+        var out = path
         if let q = final.query { out += "?" + q }
         if let f = pasted.fragment, !f.isEmpty { out += "#" + f }
         return out

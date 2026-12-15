@@ -25,9 +25,9 @@
 
       <form id="linkForm" class="choice" autocomplete="off">
         <h2>Paste a link</h2>
-        <p>Google Slides, Zoho Show, Canva, Pitch or any web page. It plays live, with its animations and videos.</p>
+        <p>Google Slides, Zoho Show, Canva, Pitch or any web page. It plays live, with its animations and videos. Your browser asks what to share: choose <b>This tab</b>.</p>
         <input id="link" type="url" inputmode="url" placeholder="https://" aria-label="Link to your slides">
-        <button id="linkBtn" class="big" type="submit">Present this link</button>
+        <button id="linkBtn" class="big" type="submit">Share this tab</button>
         <p id="linkNote" class="hint" hidden></p>
       </form>
     </div>
@@ -35,7 +35,7 @@
     <div id="progress" class="progress" hidden>
       <div class="bar"><span id="progressFill"></span></div>
       <p id="progressText">Sending…</p>
-      <button id="readyBtn" class="big" type="button" hidden>Present full screen</button>
+      <button id="readyBtn" class="big" type="button" hidden>Share this tab</button>
     </div>
     <p id="error" class="error" role="alert" hidden></p>
   </section>
@@ -46,7 +46,13 @@
   </section>
 
   <section id="web" class="screen web" hidden>
-    <iframe id="frame" title="Your slides" allow="autoplay; fullscreen; encrypted-media" referrerpolicy="no-referrer"></iframe>
+    <iframe id="frame" title="Your slides" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation" allow="autoplay; fullscreen; encrypted-media" referrerpolicy="no-referrer"></iframe>
+    <div id="startGate" class="gate" hidden>
+      <div class="gatebox">
+        <p>The tab is shared. Click to go full screen and start.</p>
+        <button id="startBtn" class="big" type="button">Start presenting</button>
+      </div>
+    </div>
     <div id="webNote" class="webnote" hidden></div>
   </section>
 

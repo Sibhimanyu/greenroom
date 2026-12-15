@@ -70,6 +70,7 @@ final class WifiCameraModel: ObservableObject {
         book = WifiDeviceBook(devices: devices)
         server = WifiCamServer(devices: devices)
         WifiCamLog.sink = { CoordinatorController.sessionLog($0) }
+        PresentationFeed.shared.onNewLink = { [server] in server.rotatePresenter() }
         decoder.onNeedKeyframe = { [server] in server.sendKeyframeRequest() }
         decoder.onDropped = { [server] in server.noteDrop() }
         decoder.onPicture = { [weak self] buffer in self?.offer(buffer) }
@@ -198,6 +199,11 @@ final class WifiCameraModel: ObservableObject {
     func remove(uid: String) { if let id = Camera2Rules.wifiDeviceID(fromUID: uid) { server.remove(deviceID: id) } }
     func setInUse(_ on: Bool) { server.setInUse(on) }
 
+    /// Stage mode (S8): a new presenter token (the old page and QR stop working, a live presenter is dropped).
+    func newPresenterLink() { server.rotatePresenter() }
+    /// Stage mode left (S8): the presenter's socket closes and its deck, mirror and temp files are thrown away.
+    func endPresenterSession() { server.endPresenterSession() }
+
     /// "Sending" means a picture arrived in the last two seconds.
     private func tick() {
         sinkLock.lock(); let last = lastPicture; sinkLock.unlock()
@@ -242,7 +248,8 @@ extension CoordinatorController {
 
     private var wifiShouldListen: Bool {
         WifiCamRules.shouldListen(saved: camera2UID, mainChoices: cameraDirectorSettings.cameraUIDs, pairing: wifiCamera.pairing,
-                                  phoneConnected: wifiCamera.isPhoneConnected, paired: wifiCamera.pairedCount)
+                                  phoneConnected: wifiCamera.isPhoneConnected, paired: wifiCamera.pairedCount,
+                                  stageMode: meetingMode == .stage)
     }
 
     /// R39.7, R42.2: tells the phone whether it is on air: the Stage films it as the main camera, or the recording or the

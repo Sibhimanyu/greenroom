@@ -25,6 +25,8 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     @Published private(set) var status: Status = .waiting
     /// The address the presenter opens (set by the server once it listens).
     @Published var presenterPageURL: URL?
+    /// "New link" in the panel (S8): set once by the server's owner; call on the main thread.
+    var onNewLink: (() -> Void)?
 
     private let lock = NSLock()
     private var image: CIImage?

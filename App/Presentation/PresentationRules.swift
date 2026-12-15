@@ -36,6 +36,17 @@ enum PresentationRules {
         min(max(maxPixelWidth, 64), 4096)
     }
 
+    /// S8: the widths slide pictures are made at. A request snaps UP to the nearest one (the biggest for anything larger),
+    /// so many window sizes share a few cached pictures.
+    static let widthBuckets = [960, 1280, 1920, 2560, 3840]
+
+    static func widthBucket(_ requested: Int) -> Int {
+        widthBuckets.first { $0 >= requested } ?? widthBuckets[widthBuckets.count - 1]
+    }
+
+    /// S8: at most this many drawn slides are kept (per cache).
+    static let maxCachedSlides = 12
+
     // MARK: Where the picture sits
 
     /// The picture scaled to fit inside `box`, centred, never cropped (letterboxed or pillarboxed).
@@ -73,4 +84,35 @@ enum PresentationRules {
 
     /// The dock value for the Screen tile while the presentation is the source.
     static let tileTitle = "Presentation"
+}
+
+
+/// A small least-recently-used cache: reading or writing a key makes it the newest; over `capacity` the oldest goes.
+struct LRUCache<Key: Hashable, Value> {
+    let capacity: Int
+    private var items: [Key: Value] = [:]
+    private var order: [Key] = []   // oldest first
+
+    init(capacity: Int) { self.capacity = max(1, capacity) }
+
+    var count: Int { items.count }
+
+    mutating func value(for key: Key) -> Value? {
+        guard let v = items[key] else { return nil }
+        touch(key)
+        return v
+    }
+
+    mutating func set(_ value: Value, for key: Key) {
+        items[key] = value
+        touch(key)
+        while order.count > capacity { items[order.removeFirst()] = nil }
+    }
+
+    mutating func removeAll() { items = [:]; order = [] }
+
+    private mutating func touch(_ key: Key) {
+        if let i = order.firstIndex(of: key) { order.remove(at: i) }
+        order.append(key)
+    }
 }

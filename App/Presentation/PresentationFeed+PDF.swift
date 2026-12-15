@@ -12,41 +12,64 @@ import Foundation
 import PDFKit
 
 /// The loaded deck and its drawn pages. Private to this file; `PresentationFeed` is the only way in.
+/// S8: two copies of the document, each behind its own lock. The screen copy draws the slide the meeting sees (`goTo`);
+/// the picture copy draws the presenter page's PNGs. A slow prefetch therefore never holds a turn, and the encoding to
+/// PNG happens outside both locks. Each cache keeps about a dozen pictures, least recently used out.
 private final class PresentationDeck: @unchecked Sendable {
     static let shared = PresentationDeck()
-    private let lock = NSLock()
-    private var document: PDFDocument?
-    private var slideImages: [Int: CGImage] = [:]
-    private var pngs: [String: Data] = [:]
-    private(set) var current = 0
 
-    var count: Int { lock.lock(); defer { lock.unlock() }; return document?.pageCount ?? 0 }
+    private let screenLock = NSLock()
+    private var screenDoc: PDFDocument?
+    private var slideImages = LRUCache<Int, CGImage>(capacity: PresentationRules.maxCachedSlides)
+    private var currentIndex = 0
 
-    func load(_ doc: PDFDocument) {
-        lock.lock(); defer { lock.unlock() }
-        document = doc; slideImages = [:]; pngs = [:]; current = 0
+    private let drawLock = NSLock()
+    private var pictureDoc: PDFDocument?
+
+    private let cacheLock = NSLock()
+    private var pngs = LRUCache<String, Data>(capacity: PresentationRules.maxCachedSlides)
+    private var generation = 0
+    private var pages = 0
+
+    var count: Int { cacheLock.lock(); defer { cacheLock.unlock() }; return pages }
+
+    func load(_ screen: PDFDocument, picture: PDFDocument) {
+        cacheLock.lock(); generation += 1; pngs.removeAll(); pages = screen.pageCount; cacheLock.unlock()
+        screenLock.lock(); screenDoc = screen; slideImages.removeAll(); currentIndex = 0; screenLock.unlock()
+        drawLock.lock(); pictureDoc = picture; drawLock.unlock()
+    }
+
+    func clear() {
+        cacheLock.lock(); generation += 1; pngs.removeAll(); pages = 0; cacheLock.unlock()
+        screenLock.lock(); screenDoc = nil; slideImages.removeAll(); currentIndex = 0; screenLock.unlock()
+        drawLock.lock(); pictureDoc = nil; drawLock.unlock()
     }
 
     /// The slide drawn at the screen slot's width (cached), with the clamped index it is for.
     func screenSlide(_ index: Int) -> (index: Int, count: Int, image: CGImage)? {
-        lock.lock(); defer { lock.unlock() }
-        guard let doc = document, let i = PresentationRules.clampedSlide(index, count: doc.pageCount) else { return nil }
-        current = i
-        if let hit = slideImages[i] { return (i, doc.pageCount, hit) }
+        screenLock.lock(); defer { screenLock.unlock() }
+        guard let doc = screenDoc, let i = PresentationRules.clampedSlide(index, count: doc.pageCount) else { return nil }
+        currentIndex = i
+        if let hit = slideImages.value(for: i) { return (i, doc.pageCount, hit) }
         guard let drawn = Self.draw(doc, page: i, width: PresentationRules.screenSlotWidth) else { return nil }
-        slideImages[i] = drawn
+        slideImages.set(drawn, for: i)
         return (i, doc.pageCount, drawn)
     }
 
     func png(_ index: Int, width: Int) -> Data? {
-        lock.lock(); defer { lock.unlock() }
-        guard let doc = document, let i = PresentationRules.clampedSlide(index, count: doc.pageCount) else { return nil }
-        let w = PresentationRules.requestedWidth(width)
+        let w = PresentationRules.widthBucket(PresentationRules.requestedWidth(width))
+        cacheLock.lock(); let gen = generation, total = pages; cacheLock.unlock()
+        guard let i = PresentationRules.clampedSlide(index, count: total) else { return nil }
         let key = "\(i)@\(w)"
-        if let hit = pngs[key] { return hit }
-        guard let image = (w == PresentationRules.screenSlotWidth ? slideImages[i] : nil) ?? Self.draw(doc, page: i, width: w) else { return nil }
-        let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
-        if let data { pngs[key] = data }
+        cacheLock.lock(); let hit = pngs.value(for: key); cacheLock.unlock()
+        if let hit { return hit }
+        drawLock.lock()
+        let image = pictureDoc.flatMap { Self.draw($0, page: i, width: w) }
+        drawLock.unlock()
+        guard let image, let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return nil }
+        cacheLock.lock()
+        if gen == generation { pngs.set(data, for: key) }   // a deck loaded meanwhile keeps its own cache clean
+        cacheLock.unlock()
         return data
     }
 
@@ -78,11 +101,14 @@ extension PresentationFeed {
     /// at least one page (the old deck, if any, stays).
     @discardableResult
     func loadPDF(at url: URL) -> Bool {
-        guard let doc = PDFDocument(url: url), doc.pageCount > 0 else { return false }
-        PresentationDeck.shared.load(doc)
+        guard let doc = PDFDocument(url: url), doc.pageCount > 0, let second = PDFDocument(url: url) else { return false }
+        PresentationDeck.shared.load(doc, picture: second)
         goTo(slide: 0)
         return true
     }
+
+    /// S8: forgets the deck and everything drawn from it (Stage mode left). The picture on screen is `reset()`'s business.
+    func clearDeck() { PresentationDeck.shared.clear() }
 
     /// Shows slide `slide` (0-based; clamped into the deck). Nothing happens before a deck is loaded.
     func goTo(slide: Int) {

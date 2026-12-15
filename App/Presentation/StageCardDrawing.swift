@@ -13,12 +13,19 @@ import Foundation
 
 enum StageCardDrawing {
 
-    /// The finished layer for some cards at one slide size: one small picture per card (the card's own region; the scrim is a
-    /// lazy flat colour), already positioned in the slide's coordinates. Built OFF the compositor's lock.
-    struct Layer {
-        var cards: StageCards
-        var size: CGSize
+    /// One finished card: its own small picture (the card's region with its shadow), already positioned in the slide's
+    /// coordinates, and the height of the card itself (what the motion's drop is a fraction of).
+    struct Piece {
+        var item: StageCardItem
         var image: CIImage
+        var height: CGFloat
+    }
+
+    /// The finished pictures for the cards up (or on their way in or out) at one slide size. Built OFF the compositor's lock.
+    struct Layer {
+        var size: CGSize
+        var pieces: [Piece]
+        func piece(for item: StageCardItem) -> Piece? { pieces.first { $0.item == item } }
     }
 
     /// The slide size cards are drawn at, or nil when it is too small to draw on.
@@ -28,29 +35,58 @@ enum StageCardDrawing {
         return size.width >= 16 && size.height >= 16 ? size : nil
     }
 
-    /// Slow (text and QR drawing): call from a background queue, once per change of cards or slide size.
-    static func makeLayer(_ cards: StageCards, size: CGSize) -> Layer? {
-        var image: CIImage?
-        func add(_ rect: CGRect, _ draw: () -> Void) {
-            guard let piece = region(rect, in: size, draw: draw) else { return }
-            image = image.map { piece.composited(over: $0) } ?? piece
+    /// Slow (text and QR drawing): call from a background queue, once per change of cards or slide size. Pieces of
+    /// `reusing` (same size) that are still wanted are kept, not drawn again.
+    static func makeLayer(_ items: [StageCardItem], size: CGSize, reusing: Layer? = nil) -> Layer {
+        let old = reusing?.size == size ? reusing : nil
+        var pieces: [Piece] = []
+        for item in items where !pieces.contains(where: { $0.item == item }) {
+            if let kept = old?.piece(for: item) { pieces.append(kept); continue }
+            switch item {
+            case .join(let j):
+                let rect = StageCardLayout.joinRect(in: size)
+                if let image = region(cardRegion(rect, width: size.width), in: size, draw: { drawJoin(j, size: size) }) {
+                    pieces.append(Piece(item: item, image: image, height: rect.height))
+                }
+            case .question(let q):
+                let m = questionMetrics(q, size: size)
+                if let image = region(cardRegion(m.rect, width: size.width), in: size, draw: { drawQuestion(q, size: size) }) {
+                    pieces.append(Piece(item: item, image: image, height: m.rect.height))
+                }
+            }
         }
-        if let join = cards.join {
-            // The scrim first: the whole slot, faded (lazy and cheap, no full-frame bitmap).
-            image = CIImage(color: scrimColor).cropped(to: CGRect(origin: .zero, size: size))
-            add(cardRegion(StageCardLayout.joinRect(in: size), width: size.width)) { drawJoin(join, size: size) }
-        }
-        if let q = cards.question { add(questionRect(q, size: size)) { drawQuestion(q, size: size) } }
-        return image.map { Layer(cards: cards, size: size, image: $0) }
+        return Layer(size: size, pieces: pieces)
     }
 
-    /// `base` with a finished layer over it (cheap and lazy: fine under a lock). A layer made for another size is
-    /// scaled to fit; every measure is a fraction of the width, so the look is the same.
-    static func compose(_ base: CIImage, layer: Layer) -> CIImage {
+    /// `base` with the cards over it as the motion says (cheap and lazy: fine under a lock). Back to front: the scrim,
+    /// the join cards, the question cards (a question stays above the join card). A layer made for another size is
+    /// scaled to fit; every measure is a fraction of the width, so the look is the same. This ONE function draws every
+    /// frame of the motion, for the Projector and the recording alike.
+    static func compose(_ base: CIImage, layer: Layer, sprites: [CardSprite<StageCardItem>]) -> CIImage {
         let e = base.extent
         let k = e.width / layer.size.width
         let t = CGAffineTransform(scaleX: k, y: k).concatenating(CGAffineTransform(translationX: e.origin.x, y: e.origin.y))
-        return layer.image.transformed(by: t).cropped(to: e).composited(over: base)
+        func isJoin(_ s: CardSprite<StageCardItem>) -> Bool { if case .join = s.card { return true }; return false }
+        func placed(_ s: CardSprite<StageCardItem>) -> CIImage? {
+            guard let piece = layer.piece(for: s.card), s.alpha > 0.001 else { return nil }
+            var image = piece.image
+            if s.alpha < 0.999 {
+                image = image.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: s.alpha)])
+            }
+            if s.drop != 0 { image = image.transformed(by: CGAffineTransform(translationX: 0, y: -s.drop * piece.height)) }
+            return image
+        }
+        var out = base
+        let joins = sprites.filter(isJoin)
+        if let scrim = joins.map(\.alpha).max(), scrim > 0.001 {
+            let colour = CIColor(red: 0, green: 0, blue: 0, alpha: StageCardLayout.scrimAlpha * scrim)
+            out = CIImage(color: colour).cropped(to: e).composited(over: out)
+        }
+        for s in joins + sprites.filter({ !isJoin($0) }) {
+            guard let image = placed(s) else { continue }
+            out = image.transformed(by: t).cropped(to: e).composited(over: out)
+        }
+        return out
     }
 
     /// Draws into a bitmap as big as `rect` only, with the context moved so the draw calls keep using slide coordinates.
@@ -77,7 +113,6 @@ enum StageCardDrawing {
     private static let inkColor = NSColor(srgbRed: 0x10 / 255, green: 0x18 / 255, blue: 0x28 / 255, alpha: 1)
     private static let secondaryColor = NSColor(srgbRed: 0x47 / 255, green: 0x54 / 255, blue: 0x67 / 255, alpha: 1)
     private static let cardWhite = NSColor.white
-    private static let scrimColor = CIColor(red: 0, green: 0, blue: 0, alpha: StageCardLayout.scrimAlpha)
 
     private static let textColor = NSColor(srgbRed: 245 / 255, green: 247 / 255, blue: 245 / 255, alpha: 1)
     private static let mutedColor = NSColor(srgbRed: 169 / 255, green: 179 / 255, blue: 170 / 255, alpha: 1)

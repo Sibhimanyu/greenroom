@@ -202,6 +202,19 @@
       audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "include", preferCurrentTab: false,
     };
   };
+  // Owner, 2026-12-15: the whole screen (Keynote, PowerPoint, anything on the laptop). This page is left out of the list.
+  Rules.screenOptions = function () {
+    return {
+      video: { displaySurface: "monitor", frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } },
+      audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "include", preferCurrentTab: false,
+    };
+  };
+  // What the presenting screen says for a shared tab or the whole screen.
+  Rules.liveWords = function (screen) {
+    return screen
+      ? { title: "Presenting your screen", line: "Sending your screen to the Mac.", hint: "Everything on this screen goes to the Mac. Open your slides and start the slideshow, then come back here to stop.", swap: "Share something else", fallback: "Your screen" }
+      : { title: "Presenting your tab", line: "Sending the tab to the Mac.", hint: "Start the deck\u2019s own slideshow in its tab, then come back here to stop.", swap: "Share a different tab", fallback: "A browser tab" };
+  };
   // The same, for the page's own frame (a public link or an HTML deck): the share question is answered "This tab".
   // Screen capture differs by browser (owner, 2026-12-15): Chrome and Edge can offer just this tab (and leave full screen
   // while their picker is up); Safari and Firefox offer only a window or the whole screen. One page, per-browser asks.

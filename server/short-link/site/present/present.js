@@ -34,6 +34,7 @@
     progress: $("progress"), fill: $("progressFill"), progressText: $("progressText"), ready: $("readyBtn"), error: $("error"), hot: $("hot"),
     tabUrl: $("tabUrl"), tabOpen: $("tabOpen"), tabShare: $("tabShare"), tabStep1: $("tabStep1"), tabStep2: $("tabStep2"), tabError: $("tabError"), tabBack: $("tabBack"),
     liveLine: $("liveLine"), liveTab: $("liveTab"), liveStop: $("liveStop"), liveSwap: $("liveSwap"),
+    liveHint: $("liveHint"), liveTitle: $("liveTitle"), screenBtn: $("screenBtn"),
   };
   const BROWSER = Rules.browserOf(navigator.userAgent);
   const canFullscreen = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
@@ -462,7 +463,7 @@
   function resetPresenting() {
     shareGen++; mode = null; told = false; saved = null; lastFile = null; lastOpt = null; tabOpt = null; deckCount = 0; cur = 0;
     clearStage(); dropLocalDeck();
-    el.progress.hidden = true; el.ready.hidden = true; busy(el.pick, false); el.linkBtn.disabled = !canCapture; busy(el.tabShare, false);
+    el.progress.hidden = true; el.ready.hidden = true; busy(el.pick, false); el.linkBtn.disabled = !canCapture; busy(el.tabShare, false); busy(el.screenBtn, false);
     el.slide.removeAttribute("src"); slideState.clearCache(); updateResume(false);
   }
 
@@ -499,6 +500,7 @@
   el.resumeBtn.addEventListener("click", () => {
     if (!saved || mode || el.resumeBtn.disabled) return;
     if (saved.kind === "pdf") startSavedPdf();
+    else if (saved.opt && saved.opt.screen) shareScreen();
     else if (saved.opt && saved.opt.tab) shareOwnTab(saved.opt);
     else if (saved.opt) beginShare(saved.opt);
   });
@@ -942,12 +944,40 @@
       const track = s.getVideoTracks()[0];
       stream = s; mode = "tab"; presenting = true; lastOpt = Object.assign({}, opt, { tab: true }); saved = null;
       track.addEventListener("ended", () => { if (stream === s && mode === "tab") stopPresenting(""); });   // the browser's "Stop sharing"
-      el.liveTab.textContent = track.label || "A browser tab";
-      setLive("Sending the tab to the Mac…");
+      liveWords(false, track);
       screen("live");
       applyStream();
     }).catch((err) => { busy(el.tabShare, false); if (my === shareGen) tabProblem(shareFailure(err, "Press Share that tab and choose the deck’s tab in the list.")); });
   }
+  // The presenting screen's words for a tab or the whole screen.
+  function liveWords(screenShare, track) {
+    const w = Rules.liveWords(screenShare);
+    el.liveTitle.textContent = w.title; el.liveHint.textContent = w.hint; el.liveSwap.textContent = w.swap;
+    el.liveTab.textContent = (track && track.label) || w.fallback;
+    setLive(w.line);
+  }
+  // Share your screen (owner, 2026-12-15): the whole screen streams like a shared tab. Straight from the click.
+  function shareScreen() {
+    if (mode || el.screenBtn.disabled) return;
+    showError("");
+    if (!controlOpen) { showError("Still connecting to the Mac. Wait a moment, then try again."); return; }
+    let media;
+    try { media = navigator.mediaDevices.getDisplayMedia(Rules.screenOptions()); } catch (err) { media = Promise.reject(err); }
+    const my = ++shareGen;
+    busy(el.screenBtn, true, "Waiting for your browser…");
+    media.then((s) => {
+      busy(el.screenBtn, false);
+      if (my !== shareGen || mode) { s.getTracks().forEach((t) => t.stop()); return; }
+      const track = s.getVideoTracks()[0];
+      stream = s; mode = "tab"; presenting = true; lastOpt = { tab: true, screen: true, label: "Your screen" }; saved = null;
+      track.addEventListener("ended", () => { if (stream === s && mode === "tab") stopPresenting(""); });   // the browser's "Stop sharing"
+      liveWords(true, track);
+      screen("live");
+      applyStream();
+    }).catch((err) => { busy(el.screenBtn, false); if (my === shareGen) showError(shareFailure(err, "Press Share your screen and pick the screen in the list.")); });
+  }
+  el.screenBtn.addEventListener("click", shareScreen);
+  el.screenBtn.hidden = !canCapture;   // phones and tablets cannot share a screen from the browser
   el.tabOpen.addEventListener("click", openDeckTab);
   el.tabShare.addEventListener("click", () => { if (tabOpt) shareOwnTab(tabOpt); });
   el.tabBack.addEventListener("click", () => { shareGen++; busy(el.tabShare, false); toChoose("", false); });
@@ -956,6 +986,7 @@
     const opt = lastOpt || tabOpt; if (!opt) return;
     if (told) sendControl({ type: "stop" });
     told = false; shareGen++; mode = null; clearStage();
+    if (opt.screen) { toChoose("", false); shareScreen(); return; }
     showTabScreen(opt); shareOwnTab(opt);
   });
   function detachTrack() { clearInterval(tuneTimer); lastTune = ""; try { if (videoTx && videoTx.sender) videoTx.sender.replaceTrack(null).catch(() => {}); } catch (_) {} }

@@ -102,7 +102,10 @@ input:disabled { opacity: .6; }
 .rbtns .textbtn { text-decoration: none; font-size: 22px; line-height: 1; padding: 6px 10px; color: var(--faint); }
 @media (min-width: 600px) { .resume { margin-left: -80px; margin-right: -80px; flex-wrap: nowrap; } }
 .rbtns { display: flex; align-items: center; gap: 4px; }
-.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 24px; }
+.choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 24px; }
+/* Three choices need more room than the 420px column: they break out of it, centred, up to 600px wide. */
+@media (min-width: 640px) { .choices { width: min(600px, calc(100vw - 40px)); margin-left: 50%; transform: translateX(-50%); } }
+@media (max-width: 520px) { .choices { grid-template-columns: 1fr; } }
 .choicewrap { display: grid; border-radius: 14px; }
 .choice { font: inherit; color: var(--ink); background: var(--soft); border: 1.5px solid var(--line); border-radius: 14px; padding: 24px 12px 20px; min-height: 148px; cursor: pointer;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; box-shadow: 0 1px 2px rgba(16, 24, 40, .05); touch-action: manipulation; width: 100%; }

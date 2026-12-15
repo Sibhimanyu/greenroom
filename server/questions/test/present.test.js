@@ -187,3 +187,13 @@ test('S13: share asks follow the browser (Chrome/Edge: this tab; Safari/Firefox:
   assert.strictEqual(Rules.surfaceWarning('browser'), null);
 });
 
+test('Share your screen: asks for the whole screen without this page, and the presenting screen says so', () => {
+  const o = Rules.screenOptions();
+  assert.strictEqual(o.video.displaySurface, 'monitor');
+  assert.strictEqual(o.selfBrowserSurface, 'exclude');
+  assert.strictEqual(o.audio, false);
+  assert.match(Rules.liveWords(true).title, /screen/);
+  assert.match(Rules.liveWords(false).title, /tab/);
+  assert.strictEqual(Rules.savedAfterStop('tab', null, 0, 0, { tab: true, screen: true, label: 'Your screen' }).host, 'Your screen');
+});
+

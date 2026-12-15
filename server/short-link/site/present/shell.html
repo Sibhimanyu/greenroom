@@ -73,6 +73,12 @@
         <span class="t">Present a link</span>
         <span class="sub">Slides, Canva, any page</span>
       </button>
+      <button id="screenBtn" class="choice" type="button">
+        <svg class="ico" viewBox="0 0 24 24" width="32" height="32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+        <span class="spin" aria-hidden="true"></span>
+        <span class="t">Share your screen</span>
+        <span class="sub">Any app on this computer</span>
+      </button>
     </div>
 
     <form id="linkForm" class="linkform" autocomplete="off" hidden>
@@ -121,7 +127,7 @@
     <h1 id="liveTitle" tabindex="-1">Presenting your tab</h1>
     <p id="liveLine" class="lede" role="status">Sending the tab to the Mac.</p>
     <p class="quiet">Sharing <b id="liveTab"></b></p>
-    <p class="quiet">Start the deck&rsquo;s own slideshow in its tab, then come back here to stop.</p>
+    <p id="liveHint" class="quiet">Start the deck&rsquo;s own slideshow in its tab, then come back here to stop.</p>
     <div class="row">
       <button id="liveStop" class="btn danger" type="button">Stop presenting</button>
       <button id="liveSwap" class="textbtn" type="button">Share a different tab</button>

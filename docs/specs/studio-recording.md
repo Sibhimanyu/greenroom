@@ -2203,3 +2203,14 @@ Audit of the sound coming in from the meeting and going back to it, beyond R103'
 - Left alone on purpose: `ZoomRawRecording` is main-thread only and its ledger is balanced by `release` of a non-holder doing nothing (tested in R28). `ZoomSoundSink` and `ZoomShareAudioSource.send` take a lock only to read the sender and call Zoom outside it. `int16Bytes` already skips NaN and clips.
 
 Status (2026-12-15): R105.1 to R105.5 built and tested (`ZoomSoundSafetyRulesTests`, `MeetingAudioIntakeTests`, `OwnSoundMicTests`, `ZoomSoundSoakTests`). Untested live: the real SDK callbacks, a mic change or share toggle during a live meeting, Zoom offering the share-audio sender late.
+
+### R104. The recording half of sound cannot crash or grow over a long meeting (owner, 2026-12-15, "make strong")
+
+Audit of the sound from the screen capture and the microphone to the files on disk, beyond R103's growing handler.
+- R104.1. `AudioMixer` refuses a stamp that is not a real time (`SoundGuards.isSaneTime`), starts its grid over when a stamp jumps more than 30 s from the output (instead of filling an hour of silence or dropping a source forever), cuts a half frame so the channels never swap, turns NaN or infinite samples into silence, and never traps: frame maths goes through `SoundGuards.clampedInt`, and an out-of-range mix is skipped. `floats(from:)` drops big-endian, more than 64 channels, more than 10 minutes in one buffer, an oversized buffer list and broken stamps, and reads planar buffers no further than the shorter plane.
+- R104.2. `SoundLane` holds at most 400 pieces of sound; past that the newest is dropped (a gap, never a queue that grows while a handler stalls).
+- R104.3. A voice block stamped NaN or more than 10 minutes past the take is not placed (it would be filled with hours of silence); voice frame maths never traps.
+- R104.4. The recorder's writer queue holds at most 4,000 pieces of sound across the microphone, the mixed sound and the voice tracks (`SoundBacklog`): a stalled disk costs a gap, not memory.
+- R104.5. Objective-C exceptions are prevented by state: an audio buffer with an invalid stamp or no samples is not appended; `markAsFinished` runs only on a writer that is still writing (voice discard and finish); a non-numeric pause offset drops the buffer.
+- R104.6. Soak (`RecordingSoundSoakTests`): three minutes of synthetic sound by default (an hour with `SOAK_STEPS=36000`; ten minutes passed in 25 s with nothing dropped and at most 37 pieces waiting) through the mixer, the lane and the backlog from three threads on 512 KB stacks; no crash, bounded counts.
+- Status (2026-12-15): built, unit tests pass; not tried in the running app. Untested live: a real disk stall, a real capture clock jump.

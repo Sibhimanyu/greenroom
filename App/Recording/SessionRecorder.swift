@@ -194,6 +194,9 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     private var micLastAttempt = Date.distantPast
     private var attached = false
     private var recordingHadAudio = false
+    /// Sound waiting to run on the writer queue. A stalled disk must cost a gap in the sound, never a queue that grows
+    /// until the app is killed (R104.4). About 10 s of every source together.
+    private let soundBacklog = SoundBacklog(limit: 4_000)
     private var sizeMismatches = 0
     private var bufferFailedAt = Date.distantPast
 
@@ -203,7 +206,11 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         self.log = log
         mic.onSamples = { [weak self] buffer in
             self?.noteMicSample(buffer)
-            self?.queue.async { [weak self] in self?.handleMicrophone(buffer) }
+            guard let self, self.soundBacklog.enter() else { return }
+            self.queue.async { [weak self] in
+                defer { self?.soundBacklog.leave() }
+                self?.handleMicrophone(buffer)
+            }
         }
         mic.onEvent = { [weak self] event in self?.micEvent(event) }
     }
@@ -979,8 +986,9 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         case .microphone: return
         }
         lock.lock(); let wanted = recordingActive || bufferActive; lock.unlock()
-        guard wanted else { return }
+        guard wanted, soundBacklog.enter() else { return }
         queue.async { [weak self] in
+            defer { self?.soundBacklog.leave() }
             self?.mixer?.add(samples, at: time, from: lane)
         }
     }
@@ -990,8 +998,9 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
     /// and when this take has no voice files (`recordsVoices`, `recordsOwnShareTrack`, `dropVoices`).
     func appendTrack(_ speaker: TakeVoices.Speaker, _ samples: [Float], at time: Double) {
         lock.lock(); let wanted = recordingActive; lock.unlock()
-        guard wanted else { return }
+        guard wanted, soundBacklog.enter() else { return }
         queue.async { [weak self] in
+            defer { self?.soundBacklog.leave() }
             guard let self, let voices = self.voices, let moved = self.recordingClock.offset(at: time) else { return }
             voices.add(speaker, stereo: samples, at: time - moved)
         }

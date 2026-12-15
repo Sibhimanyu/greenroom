@@ -240,7 +240,8 @@ final class StageEncoder {
     func appendAudio(_ buffer: CMSampleBuffer) {
         guard !finished, let audio, let start = startTime, writer.status == .writing else { return }
         let pts = CMSampleBufferGetPresentationTimeStamp(buffer)
-        guard pts >= start else { return }
+        // An invalid or non-numeric stamp, or an empty buffer, would make the writer fail the file (R104.5).
+        guard pts.isNumeric, CMSampleBufferGetNumSamples(buffer) > 0, pts >= start else { return }
         // A buffer that starts before the last one ended makes the writer fail the whole file
         // (AVFoundation -11800): drop it and count it instead (crash-safe-recording R13).
         if let lastEnd = lastAudioEnd, pts < lastEnd { audioOverlapDropped += 1; return }

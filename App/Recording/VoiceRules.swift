@@ -48,7 +48,7 @@ enum VoiceRules {
 
     /// R5.1 and R5.3 in frames: where a block of `frames` whose file time is
     /// `seconds` (the take's first frame is 0) sits on the 48 kHz grid.
-    static func frame(at seconds: Double) -> Int { Int((seconds * Double(sampleRate)).rounded()) }
+    static func frame(at seconds: Double) -> Int { SoundGuards.clampedInt((seconds * Double(sampleRate)).rounded()) }
 }
 
 /// R4.3: hands out unique file names for one take.

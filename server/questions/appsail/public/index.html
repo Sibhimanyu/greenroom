@@ -44,7 +44,13 @@
   <section id="room" hidden>
     <p class="eyebrow">Live questions</p>
     <h1 id="title"></h1>
-    <p id="closed" class="notice" hidden>Not taking questions right now. This page opens again when the session starts.</p>
+    <div id="closed" class="waiting" role="status" hidden>
+      <span class="wdot" aria-hidden="true"></span>
+      <div>
+        <p class="wtitle">Waiting for the session to start</p>
+        <p class="wbody">You can ask questions here as soon as it begins. Keep this page open; it updates by itself.</p>
+      </div>
+    </div>
     <p id="offline" class="notice warn" role="status" hidden>Reconnecting. Questions may be out of date.</p>
     <div class="listhead">
       <h2>Questions</h2>

@@ -54,6 +54,13 @@ input[type=url]:focus-visible, .drop:focus-visible, button:focus-visible { outli
 .gatebox { width: min(92%, 420px); text-align: center; }
 .gatebox p { color: var(--text); font-size: 18px; line-height: 1.45; margin: 0 0 18px; }
 .gatebox .big { min-height: 72px; font-size: 22px; }
+.helper { position: absolute; left: 12px; top: 64px; z-index: 5; width: min(92%, 640px); max-height: 70vh; overflow: auto; background: var(--panel);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); padding: 14px 16px; border-radius: var(--r); font-size: 15px; line-height: 1.45; }
+.helper p { margin: 0 0 6px; }
+.helper .htitle { font-weight: 600; }
+.helper .hbrowser { color: var(--text); }
+.helper ul { margin: 0 0 10px; padding-left: 20px; color: var(--muted); }
+.helper .hrow { display: flex; gap: 10px; flex-wrap: wrap; }
 .webnote { position: absolute; left: 50%; transform: translateX(-50%); bottom: 24px; width: min(92%, 560px); background: var(--panel);
   padding: 14px 16px; border-radius: var(--r); font-size: 15px; line-height: 1.45; text-align: center; }
 

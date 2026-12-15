@@ -490,6 +490,22 @@ final class WifiCamServer {
         guard let link = PresenterLinkRules.normalize(text), let pasted = URL(string: link.url), let host = pasted.host else {
             answer(["mode": "invalid", "error": "That does not look like a link."]); return
         }
+        // Known players: the frame always loads link.url. The Mac may *look* (no cookies, nothing kept, only the player's own
+        // hosts) to learn whether a private deck will meet a sign-in wall; "blocked" tells the page to show its helper strip.
+        if let reason = PresenterSignInRules.reason(for: link.site) {
+            queue.async { [self] in fetcher.look(pasted, mayFollow: { PresenterSignInRules.mayFollow(site: link.site, host: $0) }) { result in
+                switch result {
+                case .success(let (http, data)):
+                    let body = String(decoding: data, as: UTF8.self)
+                    let v = PresenterSignInRules.verdict(site: link.site, status: http.statusCode, finalHost: http.url?.host ?? "",
+                                                         finalPath: http.url?.path ?? "", body: body)
+                    if case .blocked = v { Self.log("presenter link: \(reason) (status \(http.statusCode))"); answer(["mode": "blocked", "reason": reason, "src": link.url]) }
+                    else { answer(["mode": "direct", "src": link.url]) }
+                case .failure: answer(["mode": "direct", "src": link.url])   // could not look: let the browser try
+                }
+            } }
+            return
+        }
         guard PresenterLinkRules.needsProbe(link) else { answer(["mode": "direct", "src": link.url]); return }
         let parent = httpsPort != 0 && ip != nil ? "https://\(ip!):\(httpsPort)" : nil
         DispatchQueue.global(qos: .userInitiated).async { [self] in

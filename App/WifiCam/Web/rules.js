@@ -81,17 +81,69 @@
       if (m && m[2] !== "e") {
         const slide = (u.hash.match(/slide=id\.([A-Za-z0-9_.-]+)/) || [])[1];
         return { url: "https://docs.google.com/presentation/d/" + (m[1] || "") + m[2] + "/embed?start=false&loop=false&delayms=60000" + (slide ? "&slide=id." + slide : ""),
-          original, site: "googleSlides", hint: REFUSAL, probe: false };
+          original, site: "googleSlides", hint: REFUSAL, probe: false, look: true };
       }
     }
     if (host.indexOf("show.zoho.") === 0) {
       const embed = /\/show\/(publish|embed)\//.test(u.pathname);
-      return { url: original, original, site: embed ? "zohoEmbed" : "zohoShow", hint: embed ? REFUSAL : ZOHO_REFUSAL, probe: false };
+      return { url: original, original, site: embed ? "zohoEmbed" : "zohoShow", hint: embed ? REFUSAL : ZOHO_REFUSAL, probe: false, look: true };
     }
     if (host === "onedrive.live.com" || host === "1drv.ms" || /\.sharepoint\.com$/.test(host) || /\.officeapps\.live\.com$/.test(host)) {
-      return { url: original, original, site: "powerPoint", hint: REFUSAL, probe: false };
+      return { url: original, original, site: "powerPoint", hint: REFUSAL, probe: false, look: true };
     }
-    return { url: original, original, site: "other", hint: REFUSAL, probe: true };
+    return { url: original, original, site: "other", hint: REFUSAL, probe: true, look: false };
+  };
+
+  // S3.2: which players get the two extra sandbox words (the sign-in cookie via the Storage Access prompt, and pop-ups
+  // such as Google's sign-in window that are not sandboxed). Mirrors the known-player cases of PresenterLinkRules.
+  const BASE_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-popups allow-presentation";
+  Rules.frameSandbox = function (site) {
+    return ["googleSlides", "zohoShow", "zohoEmbed", "powerPoint"].indexOf(site) >= 0
+      ? BASE_SANDBOX + " allow-storage-access-by-user-activation allow-popups-to-escape-sandbox" : BASE_SANDBOX;
+  };
+  Rules.frameAllow = function (site) {
+    return "autoplay; fullscreen; encrypted-media" + (Rules.frameSandbox(site) === BASE_SANDBOX ? "" : "; storage-access");
+  };
+
+  // The browser's family from its user agent: "edge", "chrome", "firefox", "safari" or "other".
+  Rules.browserOf = function (ua) {
+    ua = String(ua || "");
+    if (/Edg\//.test(ua)) return "edge";
+    if (/Firefox\//.test(ua) || /FxiOS\//.test(ua)) return "firefox";
+    if (/Chrome\//.test(ua) || /CriOS\//.test(ua)) return "chrome";
+    if (/Safari\//.test(ua)) return "safari";
+    return "other";
+  };
+
+  // S3.2: what the page shows when the Mac's look (no cookies) says a player wants a sign-in ("blocked" + reason).
+  // The frame still loads; this strip sits above it until "Start presenting". Mirrors PresenterSignInRules reasons.
+  const PDF_WAY = "Or download it as a PDF (File \u2192 Download \u2192 PDF) and upload it here. Animations and videos are lost as a PDF.";
+  const GOOGLE_BROWSER = {
+    chrome: "Chrome: click the eye or cookie icon at the right of the address bar, choose Allow third-party cookies for this site, then Try again.",
+    edge: "Edge: click the eye or cookie icon at the right of the address bar, choose Allow third-party cookies for this site, then Try again.",
+    safari: "Safari: Settings \u2192 Privacy, turn off Prevent cross-site tracking, then Try again. Or use Chrome.",
+    firefox: "Firefox: click the shield icon in the address bar, turn off Enhanced Tracking Protection for this site, then Try again.",
+    other: "Allow cookies from other sites for this page in your browser, then Try again. Or use Chrome.",
+  };
+  Rules.blockCard = function (reason, browser) {
+    if (reason === "google-private") {
+      return {
+        title: "Private deck: if Google says it can\u2019t access your account, allow cookies for this page.",
+        browserStep: GOOGLE_BROWSER[browser] || GOOGLE_BROWSER.other,
+        ways: [
+          "Or make the link public: in Google Slides, Share \u2192 General access \u2192 Anyone with the link (Viewer), then paste the link again.",
+          "Or File \u2192 Share \u2192 Publish to the web \u2192 Embed, and paste that link.",
+          PDF_WAY,
+        ],
+      };
+    }
+    if (reason === "zoho-private") {
+      return { title: "This Zoho Show deck asks for a sign-in.", browserStep: "", ways: ["In Zoho Show, Publish \u2192 make it public, then paste the link again.", PDF_WAY] };
+    }
+    if (reason === "powerpoint-private") {
+      return { title: "This PowerPoint deck asks for a sign-in.", browserStep: "", ways: ["In PowerPoint Online, Share \u2192 Anyone with the link \u2192 Embed, then paste that link.", PDF_WAY] };
+    }
+    return null;
   };
 
   // S3.1: the width slide pictures are asked for: the screen's real pixels, clamped to what the Mac serves.

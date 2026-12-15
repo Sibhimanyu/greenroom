@@ -47,6 +47,12 @@
 
   <section id="web" class="screen web" hidden>
     <iframe id="frame" title="Your slides" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation" allow="autoplay; fullscreen; encrypted-media" referrerpolicy="no-referrer"></iframe>
+    <div id="helper" class="helper" hidden>
+      <p id="helperTitle" class="htitle"></p>
+      <p id="helperBrowser" class="hbrowser"></p>
+      <ul id="helperWays"></ul>
+      <div class="hrow"><button id="helperRetry" class="ctl" type="button">Try again</button><button id="helperPdf" class="ctl" type="button">Upload a PDF instead</button></div>
+    </div>
     <div id="startGate" class="gate" hidden>
       <div class="gatebox">
         <p>The tab is shared. Click to go full screen and start.</p>

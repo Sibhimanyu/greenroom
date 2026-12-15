@@ -17,6 +17,7 @@
     controls: $("controls"), pill: $("pill"), pillText: $("pillText"), count: $("count"), stop: $("stopBtn"), fs: $("fsBtn"), ovCard: $("ovCard"), ovTitle: $("ovTitle"), ovBody: $("ovBody"),
     ovQuestion: $("ovQuestion"), qText: $("qText"), qName: $("qName"), ovJoin: $("ovJoin"), jQr: $("jQr"), jAddr: $("jAddr"), jCode: $("jCode"),
     drop: $("drop"), file: $("file"), pick: $("pickBtn"), form: $("linkForm"), link: $("link"), linkNote: $("linkNote"),
+    helper: $("helper"), helperTitle: $("helperTitle"), helperBrowser: $("helperBrowser"), helperWays: $("helperWays"), helperRetry: $("helperRetry"), helperPdf: $("helperPdf"),
     startGate: $("startGate"), startBtn: $("startBtn"),
     progress: $("progress"), fill: $("progressFill"), progressText: $("progressText"), ready: $("readyBtn"), error: $("error"), hot: $("hot"),
   };
@@ -130,7 +131,7 @@
     if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
     wsGen++; if (ws) { try { ws.close(1000); } catch (_) {} ws = null; }
     leaveFullscreen();
-    el.frame.src = "about:blank"; el.webNote.hidden = true;
+    el.frame.src = "about:blank"; el.webNote.hidden = true; el.helper.hidden = true;
     el.deck.hidden = true; el.web.hidden = true; el.controls.hidden = true; el.start.hidden = false;
     el.progress.hidden = true; el.ready.hidden = true; el.pick.disabled = false; $("linkBtn").disabled = !canCapture; clearOverlays();
     el.slide.removeAttribute("src"); deckCount = 0; cur = 0;
@@ -251,7 +252,7 @@
     const r = Rules.normalizeLink(el.link.value);
     if (!r) { showError("That does not look like a link."); return; }
     if (!canCapture) { showError("Links need a laptop browser. Upload a PDF instead."); return; }
-    beginShare({ url: r.url, hint: r.hint, ask: r.probe ? r.original : null });
+    beginShare({ url: r.url, hint: r.hint, ask: r.probe || r.look ? r.original : null, site: r.site });
   });
 
   // Click one (the "Share this tab" button): getDisplayMedia is called first, straight from the click, with nothing
@@ -282,6 +283,9 @@
   // The frame's address. Decks and mirrored sites live on the Mac's second port (their own origin, so they cannot reach
   // this page); `/__enter` there hands the frame a cookie and sends it to the first page.
   function loadFrame(opt) {
+    el.frame.setAttribute("sandbox", Rules.frameSandbox(opt.site));
+    el.frame.setAttribute("allow", Rules.frameAllow(opt.site));
+    lastOpt = opt;
     const open = (src) => { if (mode === "link") el.frame.src = src; };
     const onDeckOrigin = (m) => {
       const base = "https://" + location.hostname + ":" + m.port;
@@ -295,10 +299,25 @@
       fetch("/present/link?k=" + encodeURIComponent(token) + "&u=" + encodeURIComponent(opt.ask), { method: "POST" })
         .then((r) => r.json()).then((m) => {
           if (m && m.mode === "invalid") { finish(m.error); return; }
+          showHelper(m && m.mode === "blocked" ? m.reason : null);
           if (m && m.mode === "mirror") onDeckOrigin(m); else open(m && m.src ? m.src : opt.url);
         }).catch(() => open(opt.url));
     } else open(opt.url);
   }
+  // The frame loads even for a private deck (a browser that lets Google's frame use the presenter's sign-in shows it); the
+  // strip above it says what to do if Google shows its own error. It goes when "Start presenting" is pressed.
+  let lastOpt = null;
+  function showHelper(reason) {
+    const card = reason ? Rules.blockCard(reason, Rules.browserOf(navigator.userAgent)) : null;
+    if (!card || mode !== "link" || presenting) { el.helper.hidden = true; return; }
+    el.helperTitle.textContent = card.title;
+    el.helperBrowser.textContent = card.browserStep; el.helperBrowser.hidden = !card.browserStep;
+    el.helperWays.textContent = "";
+    card.ways.forEach((w) => { const li = document.createElement("li"); li.textContent = w; el.helperWays.appendChild(li); });
+    el.helper.hidden = false;
+  }
+  el.helperRetry.addEventListener("click", () => { if (mode === "link" && lastOpt) { el.frame.src = "about:blank"; loadFrame(lastOpt); } });
+  el.helperPdf.addEventListener("click", () => { finish(""); el.file.click(); });
   function showStart() {
     presenting = false;
     stopPipeline();
@@ -309,7 +328,7 @@
   function startPresenting() {
     enterFullscreen();
     el.startGate.hidden = true;
-    presenting = true;
+    presenting = true; el.helper.hidden = true;
     if (stream && !pipe) attach(stream);
     focusFrame();
     setTimeout(focusFrame, 150);

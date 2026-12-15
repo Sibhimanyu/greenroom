@@ -84,6 +84,39 @@ t("a published Slides link keeps its /e/ form", () => {
   const r = R.normalizeLink("https://docs.google.com/presentation/d/e/2PACX-abc/pub?start=true");
   assert.ok(r.url.startsWith("https://docs.google.com/presentation/d/e/2PACX-abc/embed?"));
 });
+t("Google Slides: published links (pub and embed) become the public embed", () => {
+  for (const tail of ["pub?start=true&loop=false", "embed?start=false", "pub", "embed"]) {
+    const r = R.normalizeLink("https://docs.google.com/presentation/d/e/2PACX-1vTxJhs1_abc-DEF/" + tail);
+    assert.strictEqual(r.url, "https://docs.google.com/presentation/d/e/2PACX-1vTxJhs1_abc-DEF/embed?start=false&loop=false&delayms=60000", tail);
+    assert.strictEqual(r.look, true);
+  }
+  assert.strictEqual(R.normalizeLink("https://docs.google.com/presentation/d/XYZ/edit").look, true);
+  assert.strictEqual(R.normalizeLink("https://pitch.com/x").look, false);
+});
+t("known players get the storage-access sandbox words, others do not", () => {
+  for (const s of ["googleSlides", "zohoShow", "zohoEmbed", "powerPoint"]) {
+    assert.ok(R.frameSandbox(s).indexOf("allow-storage-access-by-user-activation") >= 0, s);
+    assert.ok(R.frameSandbox(s).indexOf("allow-popups-to-escape-sandbox") >= 0, s);
+    assert.ok(R.frameAllow(s).indexOf("storage-access") >= 0, s);
+  }
+  for (const s of ["other", undefined]) {
+    assert.ok(R.frameSandbox(s).indexOf("storage-access") < 0); assert.ok(R.frameAllow(s).indexOf("storage-access") < 0);
+  }
+  assert.ok(R.frameSandbox("googleSlides").indexOf("allow-same-origin") >= 0);
+});
+t("blocked card: Google has per-browser steps, two ways to make it public and the PDF way", () => {
+  assert.strictEqual(R.browserOf("Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/120 Safari/537.36 Edg/120"), "edge");
+  assert.strictEqual(R.browserOf("Mozilla/5.0 (Macintosh) AppleWebKit/537.36 Chrome/120 Safari/537.36"), "chrome");
+  assert.strictEqual(R.browserOf("Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Version/17 Safari/605.1.15"), "safari");
+  assert.strictEqual(R.browserOf("Mozilla/5.0 (Macintosh; rv:120.0) Gecko/20100101 Firefox/120.0"), "firefox");
+  const c = R.blockCard("google-private", "safari");
+  assert.ok(/Prevent cross-site tracking/.test(c.browserStep));
+  assert.ok(/Anyone with the link/.test(c.ways[0]) && /Publish to the web/.test(c.ways[1]) && /PDF/.test(c.ways[2]) && /lost/.test(c.ways[2]));
+  assert.ok(/shield/.test(R.blockCard("google-private", "firefox").browserStep));
+  assert.ok(/Publish/.test(R.blockCard("zoho-private", "chrome").ways[0]));
+  assert.ok(/Anyone with the link/.test(R.blockCard("powerpoint-private", "chrome").ways[0]));
+  assert.strictEqual(R.blockCard("nope", "chrome"), null);
+});
 t("Zoho Show: any regional host, kept as it is", () => {
   for (const h of ["show.zoho.com", "show.zoho.in", "show.zoho.eu", "show.zoho.com.au", "show.zoho.jp", "show.zoho.com.cn", "show.zoho.sa", "show.zoho.ca"]) {
     const e = R.normalizeLink("https://" + h + "/show/publish/abc123");

@@ -32,7 +32,19 @@ final class MirrorFetcher: NSObject, URLSessionDataDelegate, @unchecked Sendable
     private enum Job {
         case check(from: URL, done: (Result<HTTPURLResponse, Error>) -> Void)
         case stream(Stream)
+        case look(Look)
     }
+
+    /// A sign-in look (S8.4): one GET with no cookies, redirects only where `mayFollow` says, the first bytes of the body
+    /// read and then dropped. Nothing is kept.
+    final class Look {
+        let mayFollow: (String) -> Bool
+        let done: (Result<(HTTPURLResponse, Data), Error>) -> Void
+        fileprivate var head: HTTPURLResponse?
+        fileprivate var data = Data()
+        init(mayFollow: @escaping (String) -> Bool, done: @escaping (Result<(HTTPURLResponse, Data), Error>) -> Void) { self.mayFollow = mayFollow; self.done = done }
+    }
+    static let lookBytes = 400_000
 
     private let queue: DispatchQueue
     private let lock = NSLock()
@@ -89,6 +101,18 @@ final class MirrorFetcher: NSObject, URLSessionDataDelegate, @unchecked Sendable
         task.resume()
     }
 
+    /// Looks at a known player's address for a sign-in wall. `done` runs on `queue`, once.
+    func look(_ url: URL, mayFollow: @escaping (String) -> Bool, done: @escaping (Result<(HTTPURLResponse, Data), Error>) -> Void) {
+        guard PresenterNetworkRules.isWebURL(url) else { done(.failure(CheckFailure.notWeb)); return }
+        var request = URLRequest(url: url, timeoutInterval: PresenterRules.linkCheckSeconds - 5)
+        request.setValue("text/html,*/*", forHTTPHeaderField: "Accept")
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        request.httpShouldHandleCookies = false
+        let task = session.dataTask(with: request)
+        lock.lock(); jobs[task.taskIdentifier] = .look(Look(mayFollow: mayFollow, done: done)); lock.unlock()
+        task.resume()
+    }
+
     // MARK: Mirror
 
     /// Starts `request` for the mirror. The caller has already checked `hostIsSafe`.
@@ -116,6 +140,10 @@ final class MirrorFetcher: NSObject, URLSessionDataDelegate, @unchecked Sendable
             DispatchQueue.global(qos: .userInitiated).async {
                 completionHandler(Self.hostIsSafe(to.host ?? "") ? request : nil)
             }
+        case .look(let l)?:
+            // The look stays inside the player's own hosts; a redirect elsewhere is simply not followed (the 3xx is the answer).
+            guard let to = request.url, PresenterNetworkRules.isWebURL(to), l.mayFollow(to.host ?? "") else { completionHandler(nil); return }
+            completionHandler(request)
         default:
             completionHandler(nil)   // the mirror hands the redirect to the browser (its Location is rewritten there)
         }
@@ -128,6 +156,8 @@ final class MirrorFetcher: NSObject, URLSessionDataDelegate, @unchecked Sendable
         case .check(_, let done)?:
             _ = take(dataTask)
             done(.success(http)); completionHandler(.cancel)
+        case .look(let l)?:
+            l.head = http; completionHandler(.allow)
         case .stream(let s)?:
             s.onHead?(http); completionHandler(.allow)
         case nil: completionHandler(.cancel)
@@ -135,6 +165,14 @@ final class MirrorFetcher: NSObject, URLSessionDataDelegate, @unchecked Sendable
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        if case .look(let l)? = job(dataTask) {
+            l.data.append(data)
+            if l.data.count >= Self.lookBytes, let head = l.head {
+                _ = take(dataTask); dataTask.cancel()
+                l.done(.success((head, l.data)))
+            }
+            return
+        }
         guard case .stream(let s)? = job(dataTask), !s.finished else { return }
         s.received += data.count
         if s.received > PresenterRules.mirrorMaxBytes {
@@ -148,6 +186,8 @@ final class MirrorFetcher: NSObject, URLSessionDataDelegate, @unchecked Sendable
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         switch take(task) {
         case .check(_, let done)?: done(.failure(error ?? URLError(.unknown)))
+        case .look(let l)?:
+            if let head = l.head { l.done(.success((head, l.data))) } else { l.done(.failure(error ?? URLError(.unknown))) }
         case .stream(let s)?: if !s.finished { s.finished = true; s.onEnd?(error) }
         case nil: break
         }

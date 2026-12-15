@@ -33,6 +33,10 @@ enum PresenterLinkRules {
     /// Known players are framed as they are. Any other link is first looked at by the Mac (`PresenterFrameRules`).
     static func needsProbe(_ link: Link) -> Bool { link.site == .other }
 
+    /// Known players the Mac only *looks at* (no cookies, nothing kept) to learn whether the presenter's browser will be
+    /// asked to sign in (`PresenterSignInRules`). The frame loads either way.
+    static func needsSignInLook(_ link: Link) -> Bool { PresenterSignInRules.reason(for: link.site) != nil }
+
     static let genericRefusal = "If this site refuses to show here, stop and upload a PDF of your slides instead."
     static let zohoRefusal = "In Zoho Show, use Share \u{2192} Publish \u{2192} Embed and paste that link."
     static let googleEmbedTail = "?start=false&loop=false&delayms=60000"
@@ -71,6 +75,71 @@ enum PresenterLinkRules {
         }
         // Everything else (Canva, Pitch, a hosted HTML deck) is framed as it is.
         return Link(url: original, original: original, site: .other, hint: genericRefusal)
+    }
+}
+
+/// Known players whose private decks need the presenter's own sign-in. The browser blocks that cookie inside a frame on
+/// another site, so the frame shows the player's error and our page cannot see it. The Mac looks once, WITHOUT cookies,
+/// and `verdict` says whether the page should show its helper strip. Foundation only; `rules.js` mirrors `blockCard`.
+enum PresenterSignInRules {
+    enum Verdict: Equatable { case open, blocked(String) }
+
+    static let googleHosts: Set<String> = ["docs.google.com", "accounts.google.com"]
+    static let googlePrivate = "google-private"
+    static let zohoPrivate = "zoho-private"
+    static let powerPointPrivate = "powerpoint-private"
+
+    /// The reason code a look for this site would give; nil when the site is not looked at.
+    static func reason(for site: PresenterLinkRules.Site) -> String? {
+        switch site {
+        case .googleSlides: return googlePrivate
+        case .zohoShow: return zohoPrivate
+        case .powerPoint: return powerPointPrivate
+        case .other: return nil
+        }
+    }
+
+    /// Redirects the look may follow: inside the player's own hosts only.
+    static func mayFollow(site: PresenterLinkRules.Site, host: String) -> Bool {
+        let h = host.lowercased()
+        switch site {
+        case .googleSlides: return googleHosts.contains(h)
+        case .zohoShow: return h.hasPrefix("show.zoho.") || h.hasPrefix("accounts.zoho.")
+        case .powerPoint:
+            return h == "1drv.ms" || h == "onedrive.live.com" || h == "login.live.com" || h == "login.microsoftonline.com"
+                || h.hasSuffix(".sharepoint.com") || h.hasSuffix(".officeapps.live.com")
+        case .other: return false
+        }
+    }
+
+    private static func isSignInHost(site: PresenterLinkRules.Site, host: String, path: String) -> Bool {
+        let h = host.lowercased(), p = path.lowercased()
+        switch site {
+        case .googleSlides: return h == "accounts.google.com" || p.contains("servicelogin") || p.contains("/signin")
+        case .zohoShow: return h.hasPrefix("accounts.zoho.") || p.contains("/signin")
+        case .powerPoint: return h == "login.live.com" || h == "login.microsoftonline.com" || h == "account.live.com"
+        case .other: return false
+        }
+    }
+
+    /// What the page Google returned (to a request with no cookies) says. `body` is the start of the page.
+    static func googleBodyBlocked(_ body: String) -> Bool {
+        let b = body.replacingOccurrences(of: "\u{2019}", with: "'").lowercased()
+        for m in ["can't access your google account", "we can't access this content", "accounts.google.com/servicelogin",
+                  "sign in - google accounts", "you need access"] where b.contains(m) { return true }
+        return false
+    }
+
+    /// Status, where the redirects ended, and the start of the body decide. A look that gave no clear answer (a network
+    /// error, a 429, a 5xx) is `open`: the browser is left to try.
+    static func verdict(site: PresenterLinkRules.Site, status: Int, finalHost: String, finalPath: String, body: String) -> Verdict {
+        guard let reason = reason(for: site) else { return .open }
+        if isSignInHost(site: site, host: finalHost, path: finalPath) { return .blocked(reason) }
+        if status == 401 || status == 403 { return .blocked(reason) }
+        // Google answers 404 to a deck it will not show without sign-in (and to one that does not exist).
+        if site == .googleSlides, status == 404 { return .blocked(reason) }
+        if site == .googleSlides, status == 200, googleBodyBlocked(body) { return .blocked(reason) }
+        return .open
     }
 }
 

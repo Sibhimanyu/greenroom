@@ -1,18 +1,13 @@
 /* Greenroom short-link site (greenroom.onslate.in): the chooser and the presenter's start screens.
    Tokens from DESIGN.md, same as the audience page; dark mode is a redesigned surface set, not an inversion. */
+/* Owner, 2026-12-15: light only (off-white page, white cards), the logo's lime as the fill colour with dark text on it,
+   no dark-green surfaces. Green TEXT stays --green-text (DESIGN.md: lime is never text). */
 :root {
-  --bg: #fff; --soft: #F9FAFB; --ink: #101828; --body: #475467; --faint: #667085; --line: #EAECF0; --line-strong: #D0D5DD;
-  --deep: #00401C; --green: #2F6118; --green-text: #2F6118; --on-green: #fff; --lime-tint: #EEF6DC;
+  --bg: #FAFAF7; --soft: #FFFFFF; --ink: #101828; --body: #475467; --faint: #667085; --line: #EAECF0; --line-strong: #D0D5DD;
+  --deep: #2F6118; --green: #78C000; --green-text: #2F6118; --on-green: #101828; --lime-tint: #EEF6DC;
   --warn-bg: #FEF6E7; --warn-text: #96600A; --danger: #B42318;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0C120F; --soft: #141B17; --ink: #F2F4F7; --body: #B4BCC8; --faint: #98A2B3; --line: #25302A; --line-strong: #3A473F;
-    --green: #6FA82C; --green-text: #9BD05A; --on-green: #07200F; --lime-tint: #1B2A14;
-    --warn-bg: #2A2112; --warn-text: #F0B24A; --danger: #F97066;
-  }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { -webkit-text-size-adjust: 100%; }
@@ -34,7 +29,7 @@ main { max-width: 640px; margin: 0 auto;
 .mark { display: block; height: 56px; width: auto; margin: 0 auto 20px; }
 h1 { font-size: clamp(28px, 7vw, 36px); line-height: 1.1; letter-spacing: -.025em; font-weight: 800; margin: 0 0 8px; overflow-wrap: anywhere; }
 h2 { font-size: 20px; line-height: 1.3; font-weight: 700; margin: 0 0 6px; }
-.eyebrow { font: 600 12px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--green-text); margin: 0 0 8px; }
+.eyebrow { font: 600 12px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin: 0 0 8px; }
 .lede { color: var(--body); font-size: 17px; margin: 0 0 24px; }
 .msg { min-height: 1.5em; margin: 8px 0 0; font-size: 14.5px; font-weight: 600; color: var(--body); }
 .msg.err { color: var(--danger); }

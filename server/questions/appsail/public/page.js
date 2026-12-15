@@ -47,11 +47,21 @@
     window.visualViewport.addEventListener('resize', track);
     window.visualViewport.addEventListener('scroll', track);
   }
-  if (window.ResizeObserver) {
-    new ResizeObserver(function () {
-      root.style.setProperty('--composer-h', $('ask-form').offsetHeight + 'px');
-    }).observe($('ask-form'));
+  /* ---------- the name: asked with the code, shown in the ask box (owner, 2026-12-15) ---------- */
+  function savedName() { return (store.get('gr.name') || '').trim(); }
+  function renderAsker() {
+    var n = savedName();
+    $('asker').textContent = n ? 'Asking as ' + n + '.' : 'Asking without a name.';
+    $('nameEdit').textContent = n ? 'Change' : 'Add your name';
   }
+  $('name').value = savedName();
+  $('name').addEventListener('input', function () { store.set('gr.name', $('name').value.trim()); });
+  $('nameEdit').addEventListener('click', function () {
+    $('name2').value = savedName(); $('namerow').hidden = false; $('name2').focus();
+  });
+  function nameDone() { store.set('gr.name', $('name2').value.trim()); $('name').value = savedName(); $('namerow').hidden = true; renderAsker(); }
+  $('nameDone').addEventListener('click', nameDone);
+  $('name2').addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); nameDone(); } });
 
   /* ---------- the code boxes ---------- */
   var boxes = [], msgTimer = null;
@@ -147,7 +157,7 @@
       body.classList.add('in-room');
       var t = r.body.title || 'Ask a question';
       $('title').textContent = t; document.title = t;
-      $('name').value = store.get('gr.name') || '';
+      renderAsker();
       setClosed(!r.body.open);
       refresh(); schedule(); openStream();   // openStream does nothing while closed
     }).catch(function () { showEnter('No connection. Try again.', true); });
@@ -247,7 +257,7 @@
     // Keep what the reader is looking at where it is while the list changes under them.
     var anchor = null, before = 0;
     if (window.scrollY > 40) {
-      var lis = ul.children, top = $('ask-form').hidden ? 0 : 60;
+      var lis = ul.children, top = 0;
       for (var i = 0; i < lis.length; i++) {
         var r = lis[i].getBoundingClientRect();
         if (r.bottom > top + 8) { anchor = lis[i]; before = r.top; break; }
@@ -316,9 +326,8 @@
   function askMsg(t, bad) { $('ask-msg').textContent = t; $('ask-msg').classList.toggle('err', !!bad); }
   $('ask-form').addEventListener('submit', function (e) {
     e.preventDefault();
-    var q = text.value.trim(), name = $('name').value.trim();
+    var q = text.value.trim(), name = savedName();
     if (!q) { askMsg('Write a question first.', true); text.focus(); return; }
-    store.set('gr.name', name);
     var send = $('send'); send.disabled = true; send.textContent = 'Sending';
     api('POST', '/questions/session/' + code + '/question', { text: q, name: name, deviceId: DEVICE }).then(function (r) {
       var closed = body.classList.contains('closed');

@@ -1,18 +1,13 @@
 /* Audience page. Tokens from DESIGN.md; dark mode is a redesigned surface set, not an inversion. */
+/* Owner, 2026-12-15: light only (off-white page, white cards), the logo's lime as the fill colour with dark text on it,
+   no dark-green surfaces. Green TEXT stays --green-text (DESIGN.md: lime is never text). */
 :root {
-  --bg: #fff; --soft: #F9FAFB; --ink: #101828; --body: #475467; --faint: #667085; --line: #EAECF0; --line-strong: #D0D5DD;
-  --deep: #00401C; --green: #2F6118; --green-text: #2F6118; --on-green: #fff; --lime-tint: #EEF6DC;
+  --bg: #FAFAF7; --soft: #FFFFFF; --ink: #101828; --body: #475467; --faint: #667085; --line: #EAECF0; --line-strong: #D0D5DD;
+  --deep: #2F6118; --green: #78C000; --green-text: #2F6118; --on-green: #101828; --lime-tint: #EEF6DC;
   --warn-bg: #FEF6E7; --warn-text: #96600A; --danger: #B42318;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
-  --kb: 0px; --composer-h: 0px;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0C120F; --soft: #141B17; --ink: #F2F4F7; --body: #B4BCC8; --faint: #98A2B3; --line: #25302A; --line-strong: #3A473F;
-    --green: #6FA82C; --green-text: #9BD05A; --on-green: #07200F; --lime-tint: #1B2A14;
-    --warn-bg: #2A2112; --warn-text: #F0B24A; --danger: #F97066;
-  }
+
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { -webkit-text-size-adjust: 100%; }
@@ -29,11 +24,11 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); 
 
 main { max-width: 640px; margin: 0 auto;
   padding: 24px calc(16px + env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); }
-body.in-room main { padding-bottom: calc(var(--composer-h) + 24px); }
+body.in-room main { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
 
 h1 { font-size: clamp(28px, 7vw, 36px); line-height: 1.1; letter-spacing: -.025em; font-weight: 800; margin: 0 0 8px; overflow-wrap: anywhere; }
 h2 { font-size: 16px; line-height: 1.3; font-weight: 700; margin: 0; }
-.eyebrow { font: 600 12px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--green-text); margin: 0 0 8px; }
+.eyebrow { font: 600 12px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin: 0 0 8px; }
 .lede { color: var(--body); font-size: 17px; margin: 0 0 24px; }
 .msg { min-height: 1.5em; margin: 8px 0 0; font-size: 14.5px; font-weight: 600; color: var(--body); }
 .msg.err { color: var(--danger); }
@@ -100,26 +95,29 @@ li.shown { border-color: var(--green-text); box-shadow: inset 3px 0 0 var(--gree
 .vote:disabled:not([aria-pressed="true"]) { opacity: .45; cursor: default; }
 .empty { text-align: center; color: var(--body); padding: 48px 16px; margin: 0; border: 1px dashed var(--line-strong); border-radius: 14px; }
 
-/* composer: fixed to the bottom, lifted above the keyboard by --kb */
-.composer { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--bg); border-top: 1px solid var(--line);
-  transform: translateY(calc(-1 * var(--kb))); }
-.composer-in { max-width: 640px; margin: 0 auto;
-  padding: 12px calc(16px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left)); }
-body.kb .composer-in { padding-bottom: 12px; }
-textarea, .composer input { width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: var(--soft);
-  border: 1.5px solid var(--line); border-radius: 10px; padding: 10px 12px; }
-textarea { resize: none; min-height: 64px; max-height: 40vh; display: block; line-height: 1.5; }
-textarea:focus, .composer input:focus { outline: none; border-color: var(--green-text); background: var(--bg); }
-textarea::placeholder, .composer input::placeholder { color: var(--faint); }
-.crow { display: flex; gap: 8px; align-items: center; margin-top: 8px; }
-.crow input { flex: 1; min-width: 0; min-height: 44px; }
+/* the ask box: a card in the page, under the title (owner, 2026-12-15: a box, not a chat bar) */
+.askbox { background: var(--soft); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin: 16px 0 24px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, .05); }
+.asklabel { display: block; font-weight: 700; font-size: 17px; margin: 0 0 10px; color: var(--ink); }
+textarea, .askbox input, .namefield input { width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: var(--bg);
+  border: 1.5px solid var(--line-strong); border-radius: 10px; padding: 10px 12px; }
+textarea { resize: none; min-height: 88px; max-height: 40vh; display: block; line-height: 1.5; }
+textarea:focus, .askbox input:focus, .namefield input:focus { outline: none; border-color: var(--green-text); background: #fff; }
+textarea::placeholder, .askbox input::placeholder, .namefield input::placeholder { color: var(--faint); }
+.crow { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+.asker { flex: 1; min-width: 0; margin: 0; font-size: 14px; color: var(--body); overflow-wrap: anywhere; }
+.linkbtn { font: inherit; font-weight: 600; background: none; border: 0; padding: 4px 0; color: var(--green-text); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .count { font: 500 13px/1 var(--mono); color: var(--faint); min-width: 3ch; text-align: right; font-variant-numeric: tabular-nums; }
 .count.low { color: var(--warn-text); }
 .crow .btn { min-height: 44px; min-width: 88px; }
-.composer .msg { min-height: 0; margin: 0; }
-.composer .msg:not(:empty) { margin-top: 6px; }
-body.closed .composer { display: none; }
-body.closed.in-room main { padding-bottom: calc(32px + env(safe-area-inset-bottom)); }
+.namerow { display: flex; gap: 8px; margin-top: 10px; }
+.namerow input { flex: 1; min-width: 0; min-height: 44px; }
+.askbox .msg { min-height: 0; margin: 0; }
+.askbox .msg:not(:empty) { margin-top: 8px; }
+body.closed .askbox { display: none; }
+.namefield { display: grid; gap: 6px; width: 100%; max-width: 360px; text-align: left; font-size: 14px; font-weight: 600; color: var(--ink); }
+.namefield em { font-style: normal; font-weight: 400; color: var(--faint); margin-left: 4px; }
+.namefield input { min-height: 48px; font-weight: 400; }
 
 /* scanner sheet */
 .sheet { position: fixed; inset: 0; z-index: 20; background: #000; color: #fff; display: grid; place-items: center; overflow: hidden; }

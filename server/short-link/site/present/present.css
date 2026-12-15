@@ -1,19 +1,14 @@
 /* Greenroom presenter page (docs/specs/stage-mode.md S13). Tokens and rules are DESIGN.md: system type, one deep/brand green, lime
    never as text, amber for small text is --warn-text, 4px spacing steps, radii 10 (controls) and 14 (panels). The start screens
    follow the system theme; the stage (the full-screen view shown to a room) is always dark. */
+/* Owner, 2026-12-15: light only (off-white page, white cards), the logo's lime as the fill colour with dark text on it,
+   no dark-green surfaces. Green TEXT stays --green-text (DESIGN.md: lime is never text). */
 :root {
-  --bg: #fff; --soft: #F9FAFB; --ink: #101828; --body: #475467; --faint: #667085; --line: #EAECF0; --line-strong: #D0D5DD;
-  --deep: #00401C; --green: #2F6118; --green-text: #2F6118; --on-green: #fff; --lime-tint: #EEF6DC;
+  --bg: #FAFAF7; --soft: #FFFFFF; --ink: #101828; --body: #475467; --faint: #667085; --line: #EAECF0; --line-strong: #D0D5DD;
+  --deep: #2F6118; --green: #78C000; --green-text: #2F6118; --on-green: #101828; --lime-tint: #EEF6DC;
   --warn-bg: #FEF6E7; --warn-text: #96600A; --danger: #B42318; --on-danger: #fff;
   --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0C120F; --soft: #141B17; --ink: #F2F4F7; --body: #B4BCC8; --faint: #98A2B3; --line: #25302A; --line-strong: #3A473F;
-    --green: #6FA82C; --green-text: #9BD05A; --on-green: #07200F; --lime-tint: #1B2A14;
-    --warn-bg: #2A2112; --warn-text: #F0B24A; --danger: #F97066; --on-danger: #1D0A08;
-  }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html { -webkit-text-size-adjust: 100%; }
@@ -56,7 +51,7 @@ main { max-width: 1104px; margin: 0 auto; padding: 40px calc(32px + env(safe-are
 .cols { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 64px; align-items: start; }
 .narrow { max-width: 560px; }
 .narrow.wide { max-width: 680px; }
-.eyebrow { font: 600 12.5px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--green-text); margin: 0 0 12px; }
+.eyebrow { font: 600 12.5px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); margin: 0 0 12px; }
 h1 { font-size: clamp(30px, 4.6vw, 46px); line-height: 1.1; letter-spacing: -.025em; font-weight: 800; margin: 0 0 12px; overflow-wrap: anywhere; }
 h1:focus { outline: none; }
 h2 { font-size: 17px; line-height: 1.3; font-weight: 700; margin: 0 0 8px; }
@@ -122,7 +117,6 @@ input:disabled { opacity: .6; }
 .checks li[data-s="busy"] .ico { border-color: var(--green-text); border-right-color: transparent; animation: turn .8s linear infinite; }
 .checks li[data-s="bad"] { color: var(--danger); }
 .checks li[data-s="bad"] .ico { border-color: var(--danger); }
-@media (prefers-color-scheme: dark) { .checks li[data-s="done"] .ico { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.5l3 3 6-7' fill='none' stroke='%2307200F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); } }
 
 /* ---- choose what to present */
 .resume { display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap; background: var(--soft); border: 1px solid var(--line); border-radius: 14px; padding: 16px 20px; margin: 0 0 24px; }
@@ -173,7 +167,7 @@ input:disabled { opacity: .6; }
 
 /* ---- the stage: the full-screen slide view, the live frame, the control strip and the cards the Mac puts over them. Dark by
    design (it is shown to a room). It uses the dark-mode tokens of DESIGN.md whatever the system theme is. */
-#stage { --green: #6FA82C; --green-text: #9BD05A; --on-green: #07200F; --stage-bg: #0C120F; --panel: rgba(20, 27, 23, .94); --text: #F2F4F7; --muted: #B4BCC8;
+#stage { --green: #78C000; --green-text: #9BD05A; --on-green: #101828; --stage-bg: #000; --panel: rgba(28, 28, 30, .94); --text: #F2F4F7; --muted: #B4BCC8;
   --warn: #F0B24A; --danger: #F97066; --r: 14px; color: var(--text); font-family: var(--sans); }
 body.staging { overflow: hidden; background: #000; }
 .stagescreen { position: fixed; inset: 0; height: 100vh; height: 100dvh; }

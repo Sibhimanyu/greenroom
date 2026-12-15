@@ -4,9 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
-<meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0c120f" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#FAFAF7">
 <title>Ask a question</title>
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/page.css">
@@ -14,7 +13,6 @@
 <body>
 <header class="top">
   <picture>
-    <source srcset="/logo-dark.svg" media="(prefers-color-scheme: dark)">
     <img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29">
   </picture>
 </header>
@@ -22,13 +20,14 @@
 <main>
   <section id="enter" hidden>
     <picture>
-      <source srcset="/mark-dark.svg" media="(prefers-color-scheme: dark)">
       <img class="mark" src="/mark.svg" alt="" width="56" height="58">
     </picture>
     <h1>Ask the speaker a question</h1>
     <p class="lede">Enter the code on the screen.</p>
     <form id="enter-form" autocomplete="off" novalidate>
       <div id="boxes" class="boxes" role="group" aria-label="Session code, six characters"></div>
+      <label class="namefield" for="name"><span>Your name <em>optional</em></span>
+        <input id="name" maxlength="40" placeholder="So the speaker knows who asked" autocomplete="name" enterkeyhint="go"></label>
       <button type="submit" class="btn primary" id="join">Join</button>
     </form>
     <p id="enter-msg" class="msg" role="status"></p>
@@ -52,6 +51,21 @@
       </div>
     </div>
     <p id="offline" class="notice warn" role="status" hidden>Reconnecting. Questions may be out of date.</p>
+    <form id="ask-form" class="askbox" autocomplete="off" hidden>
+      <label class="asklabel" for="text">Ask a question</label>
+      <textarea id="text" maxlength="280" rows="3" placeholder="Type your question for the speaker"></textarea>
+      <div class="crow">
+        <p class="asker"><span id="asker"></span> <button type="button" class="linkbtn" id="nameEdit"></button></p>
+        <span class="count" aria-live="off"><span id="left">280</span></span>
+        <button type="submit" class="btn primary" id="send">Send</button>
+      </div>
+      <div id="namerow" class="namerow" hidden>
+        <label class="sr" for="name2">Your name</label>
+        <input id="name2" maxlength="40" placeholder="Your name (optional)" autocomplete="name" enterkeyhint="done">
+        <button type="button" class="btn" id="nameDone">Done</button>
+      </div>
+      <p id="ask-msg" class="msg" role="status"></p>
+    </form>
     <div class="listhead">
       <h2>Questions</h2>
       <div class="seg" role="group" aria-label="Order">
@@ -64,19 +78,6 @@
   </section>
 </main>
 
-<form id="ask-form" class="composer" autocomplete="off" hidden>
-  <div class="composer-in">
-    <label class="sr" for="text">Your question</label>
-    <textarea id="text" maxlength="280" rows="2" placeholder="Ask the speaker a question"></textarea>
-    <div class="crow">
-      <label class="sr" for="name">Your name (optional)</label>
-      <input id="name" maxlength="40" placeholder="Name (optional)" autocomplete="name" enterkeyhint="done">
-      <span class="count" aria-live="off"><span id="left">280</span></span>
-      <button type="submit" class="btn primary" id="send">Send</button>
-    </div>
-    <p id="ask-msg" class="msg" role="status"></p>
-  </div>
-</form>
 
 <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-label="Scan a QR code" hidden>
   <video id="cam" playsinline muted></video>

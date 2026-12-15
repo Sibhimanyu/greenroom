@@ -10,10 +10,14 @@
 //   GET  /session/:code                                          -> {title, open}
 //   POST /session/:code/question           {text, name?, deviceId}
 //   GET  /session/:code/public                                   -> {questions}
-//   POST /question/:id/vote                {deviceId}
+//   POST /question/:id/vote                {deviceId}            (only while everyoneSees)
+//   POST /question/:id/unvote              {deviceId}
+//   GET  /session/:code/public?deviceId=   -> {open, everyoneSees, questions}: private by default (own questions + their replies)
 //   host (X-Host-Key):
 //   GET  /session/:code/questions?since=<iso>                    -> {questions}
 //   POST /question/:id/status              {status}
+//   POST /question/:id/reply               {text}                (private reply to the asker; empty takes it back)
+//   POST /session/:code/settings           {everyoneSees: bool}
 //   POST /session/:code/open                                     -> {open, openedAt}  (a new empty visit; S12.7)
 //   POST /session/:code/close
 //   GET  /session/:code/stream  (SSE; host=true when X-Host-Key is right)
@@ -35,6 +39,8 @@ const err = (status, error) => out(status, { error });
 function shape(q) {
   return { id: q.id, text: q.text, name: q.name, votes: q.votes, status: q.status, created: new Date(q.created).toISOString() };
 }
+// The host's and co-hosts' rows also carry the private reply.
+const hostShape = (q) => ({ ...shape(q), reply: q.reply || '' });
 
 // The newest 300 plus everything on screen and the top 100 by votes, so a flood
 // of new questions cannot push the ones that matter out of the list.
@@ -88,8 +94,13 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     }
     if (c === 'public' && method === 'GET') {
       // A closed room shows nothing: the page says it is not taking questions (S12.2).
+      const everyone = !!session.everyone_sees;
+      const device = R.isValidDeviceId(query.deviceId) ? query.deviceId : null;
       const qs = session.is_open ? (await listWithFeatured(store, session, null)).filter((q) => q.status !== 'hidden' && R.inVisit(q, session)) : [];
-      return out(200, { open: !!session.is_open, questions: qs.map((q) => ({ ...q, created: q.created })).sort(R.publicOrder).map(shape) });
+      // Private by default (S9.11): without the setting a device sees only its own questions. A reply is only ever sent to its asker.
+      const rows = R.publicView(qs, device, everyone).sort((x, y) => R.publicOrder(x.q, y.q))
+        .map(({ q, mine }) => ({ ...shape(q), mine, ...(mine && q.reply ? { reply: q.reply } : {}) }));
+      return out(200, { open: !!session.is_open, everyoneSees: everyone, questions: rows });
     }
     if (c === 'question' && method === 'POST') {
       if (!session.is_open) return err(409, 'This session is closed.');
@@ -113,7 +124,14 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       if (!hostOk(session, headers)) return err(403, 'forbidden');
       const since = R.parseSince(query.since);
       const qs = (await listWithFeatured(store, session, since)).filter((q) => R.inVisit(q, session));
-      return out(200, { open: !!session.is_open, questions: qs.sort((x, y) => x.created - y.created).map(shape) });
+      return out(200, { open: !!session.is_open, everyoneSees: !!session.everyone_sees, questions: qs.sort((x, y) => x.created - y.created).map(hostShape) });
+    }
+    if (c === 'settings' && method === 'POST') {
+      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      if (!body || typeof body.everyoneSees !== 'boolean') return err(400, 'bad request');
+      await store.setEveryoneSees(session.code, body.everyoneSees);
+      notify(session.code);
+      return out(200, { everyoneSees: body.everyoneSees });
     }
     if (c === 'open' && method === 'POST') {
       if (!hostOk(session, headers)) return err(403, 'forbidden');
@@ -130,7 +148,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     return err(404, 'not found');
   }
 
-  if (a === 'question' && b && R.isValidRowId(b) && (c === 'vote' || c === 'status') && method === 'POST') {
+  if (a === 'question' && b && R.isValidRowId(b) && (c === 'vote' || c === 'unvote' || c === 'status' || c === 'reply') && method === 'POST') {
     const q = await store.getQuestion(b);
     const session = q && (await liveSession(store, q.session_code, now));
     if (!q || !session || !R.inVisit(q, session)) return err(404, 'not found');
@@ -144,11 +162,32 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       return out(200, { id: q.id, status: to });
     }
 
+    if (c === 'reply') {
+      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      const v = R.cleanReply(body);
+      if (!v.ok) return err(400, v.error);
+      await store.setReply(q.id, v.text);
+      notify(session.code);
+      return out(200, { id: q.id, reply: v.text });
+    }
+
     if (!session.is_open) return err(409, 'This session is closed.');
     if (q.status === 'hidden') return err(404, 'not found');
     const deviceId = body && body.deviceId;
     if (!R.isValidDeviceId(deviceId)) return err(400, 'bad device id');
     if (limits && !limits.allowDevice(ip, deviceId, now)) return err(429, 'Slow down a little, then try again.');
+    if (c === 'unvote') {
+      // Taking a vote back: one vote per person per question, so this removes theirs (always allowed, whatever the setting).
+      if (await store.hasVote(q.id, deviceId)) {
+        await store.deleteVote(q.id, deviceId);
+        const left = await store.countVotes(q.id);
+        await store.setVotes(q.id, left);
+        notify(session.code);
+        return out(200, { votes: left, voted: false });
+      }
+      return out(200, { votes: q.votes, voted: false });
+    }
+    if (!session.everyone_sees) return err(403, 'Voting is off.');
     if (await store.hasVote(q.id, deviceId)) return out(200, { votes: q.votes, voted: true });
     const recent = await store.countRecentVotes(deviceId, now - R.LIMITS.windowMs);
     if (!R.rateAllowed('vote', recent)) return err(429, 'Slow down a little, then try again.');

@@ -89,6 +89,10 @@
   };
   Rules.NOTE_MAX = 2000;
   Rules.noteOk = (text) => { const t = String(text || "").trim(); return t.length >= 1 && t.length <= Rules.NOTE_MAX; };
+  Rules.REPLY_MAX = 500;
+  Rules.replyOk = (text) => String(text || "").trim().length <= Rules.REPLY_MAX;   // empty takes the reply back
+  Rules.QUESTION_MAX = 280;   // the audience limit
+  Rules.questionOk = (text) => { const t = String(text || "").trim(); return t.length >= 1 && t.length <= Rules.QUESTION_MAX; };
   Rules.ACK_TIMEOUT_MS = 20000;
   // What to say when the Mac did not answer in time or the server refused.
   Rules.failText = (status, serverError) => {

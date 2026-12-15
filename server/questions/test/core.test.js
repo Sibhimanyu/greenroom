@@ -21,6 +21,9 @@ function fakeStore() {
     async hasVote(q, d) { return s.votes.some((v) => v.question_id === q && v.device_id === d); },
     async insertVote(v) { s.votes.push(v); },
     async countVotes(q) { return s.votes.filter((v) => v.question_id === q).length; },
+    async deleteVote(q, d) { s.votes = s.votes.filter((v) => !(v.question_id === q && v.device_id === d)); },
+    async setReply(id, text) { s.qs[id].reply = text; },
+    async setEveryoneSees(c, on) { s.sessions[c].everyone_sees = on; },
     async setVotes(id, n) { s.qs[id].votes = n; },
     async countSessionQuestions(c) { return Object.values(s.qs).filter((q) => q.session_code === c).length; },
     async listFeatured(c) { return Object.values(s.qs).filter((q) => q.session_code === c && (q.status === 'shown' || q.votes > 0)).sort((a, b) => b.votes - a.votes).slice(0, 100); },
@@ -28,11 +31,13 @@ function fakeStore() {
 }
 
 const DEV = 'device-aaaa1111';
-async function setup(now = 1000) {
+async function setup(now = 1000, opts = {}) {
   const store = fakeStore();
   const events = [];
   const call = (method, path, o = {}) => handle({ method, path, store, now: o.now ?? now, notify: (c) => events.push(c), ...o });
   const made = await call('POST', '/api/questions/session', { body: { title: 'Q&A' } });
+  // Most tests are about the lists themselves: they run with "Everyone sees all questions" ON (the S9.11 tests turn it off).
+  store.sessions[made.body.code].everyone_sees = !opts.private;
   return { store, call, events, ...made.body };
 }
 
@@ -240,7 +245,7 @@ test('S12.8 each visit starts empty: the public list, the host list and the cap 
   await call('POST', `/api/questions/session/${code}/close`, { headers: H(hostKey), now: 3000 });
   // closed: the audience sees nothing, the host can still read this visit
   const closedPub = await call('GET', `/api/questions/session/${code}/public`, { now: 3100 });
-  assert.deepEqual(closedPub.body, { open: false, questions: [] });
+  assert.deepEqual(closedPub.body, { open: false, everyoneSees: true, questions: [] });
   assert.equal((await call('GET', `/api/questions/session/${code}/questions`, { headers: H(hostKey), now: 3100 })).body.questions.length, 1);
   await call('POST', `/api/questions/session/${code}/open`, { headers: H(hostKey), now: 10000 });
   const pub = await call('GET', `/api/questions/session/${code}/public`, { now: 10500 });
@@ -305,4 +310,58 @@ test('code guessing: 15 misses a minute from one IP, then even a live code is re
   for (let i = 0; i < 15; i++) assert.equal((await call('GET', '/api/questions/session/1000' + (10 + i), { ip: '7.7.7.7', limits: lim })).status, 404);
   assert.equal((await call('GET', '/api/questions/session/' + sess, { ip: '7.7.7.7', limits: lim })).status, 429);
   assert.equal((await call('GET', '/api/questions/session/' + sess, { ip: '6.6.6.6', limits: lim })).status, 200);
+});
+
+test('S9.11 private by default: a device sees only its own questions and replies; vote is off; host sees all', async () => {
+  const { call, code, hostKey, store } = await setup(1000, { private: true });
+  const H = { 'x-host-key': hostKey };
+  const A = 'device-aaaa1111', B = 'device-bbbb2222';
+  const qa = (await call('POST', `/api/questions/session/${code}/question`, { body: { text: 'From A', deviceId: A } })).body.id;
+  await call('POST', `/api/questions/session/${code}/question`, { body: { text: 'From B', deviceId: B } });
+  const pubA = await call('GET', `/api/questions/session/${code}/public`, { query: { deviceId: A } });
+  assert.equal(pubA.body.everyoneSees, false);
+  assert.deepEqual(pubA.body.questions.map((q) => q.text), ['From A']);
+  assert.equal(pubA.body.questions[0].mine, true);
+  assert.deepEqual((await call('GET', `/api/questions/session/${code}/public`)).body.questions, [], 'no device, nothing');
+  assert.equal((await call('POST', `/api/questions/question/${qa}/vote`, { body: { deviceId: B } })).status, 403);
+  const host = await call('GET', `/api/questions/session/${code}/questions`, { headers: H });
+  assert.equal(host.body.questions.length, 2);
+  assert.equal(host.body.everyoneSees, false);
+  // reply: host only, only the asker sees it
+  assert.equal((await call('POST', `/api/questions/question/${qa}/reply`, { body: { text: 'Thanks' } })).status, 403);
+  assert.equal((await call('POST', `/api/questions/question/${qa}/reply`, { headers: H, body: { text: '  Thanks,   later ' } })).status, 200);
+  assert.equal((await call('GET', `/api/questions/session/${code}/public`, { query: { deviceId: A } })).body.questions[0].reply, 'Thanks, later');
+  assert.equal(JSON.stringify((await call('POST', `/api/questions/session/${code}/settings`, { headers: H, body: { everyoneSees: true } })).body), '{"everyoneSees":true}');
+  const pubB = await call('GET', `/api/questions/session/${code}/public`, { query: { deviceId: B } });
+  assert.equal(pubB.body.questions.length, 2);
+  assert.ok(pubB.body.questions.every((q) => q.reply === undefined), 'a reply never reaches anyone else, even with the setting on');
+  assert.equal((await call('GET', `/api/questions/session/${code}/questions`, { headers: H })).body.questions.find((q) => q.id === qa).reply, 'Thanks, later');
+  assert.equal(store.sessions[code].everyone_sees, true);
+});
+
+test('S9.11 settings and reply: bad input, empty reply clears, host key required', async () => {
+  const { call, code, hostKey } = await setup(1000, { private: true });
+  const H = { 'x-host-key': hostKey };
+  const id = (await call('POST', `/api/questions/session/${code}/question`, { body: { text: 'Q', deviceId: 'device-aaaa1111' } })).body.id;
+  assert.equal((await call('POST', `/api/questions/session/${code}/settings`, { body: { everyoneSees: true } })).status, 403);
+  assert.equal((await call('POST', `/api/questions/session/${code}/settings`, { headers: H, body: { everyoneSees: 'yes' } })).status, 400);
+  assert.equal((await call('POST', `/api/questions/question/${id}/reply`, { headers: H, body: { text: 'x'.repeat(501) } })).status, 400);
+  await call('POST', `/api/questions/question/${id}/reply`, { headers: H, body: { text: 'hi' } });
+  await call('POST', `/api/questions/question/${id}/reply`, { headers: H, body: { text: '   ' } });
+  assert.equal((await call('GET', `/api/questions/session/${code}/public`, { query: { deviceId: 'device-aaaa1111' } })).body.questions[0].reply, undefined);
+});
+
+test('S9.11 un-vote: takes the one vote back, counts follow, a repeat does nothing', async () => {
+  const { call, code, events } = await setup();
+  const id = (await call('POST', `/api/questions/session/${code}/question`, { body: { text: 'Q', deviceId: 'device-aaaa1111' } })).body.id;
+  const V = 'device-bbbb2222', W = 'device-cccc3333';
+  await call('POST', `/api/questions/question/${id}/vote`, { body: { deviceId: V } });
+  await call('POST', `/api/questions/question/${id}/vote`, { body: { deviceId: W } });
+  const before = events.length;
+  const u = await call('POST', `/api/questions/question/${id}/unvote`, { body: { deviceId: V } });
+  assert.deepEqual(u.body, { votes: 1, voted: false });
+  assert.ok(events.length > before, 'everyone is told');
+  assert.deepEqual((await call('POST', `/api/questions/question/${id}/unvote`, { body: { deviceId: V } })).body, { votes: 1, voted: false });
+  assert.equal((await call('GET', `/api/questions/session/${code}/public`, { query: { deviceId: V } })).body.questions[0].votes, 1);
+  assert.equal((await call('POST', `/api/questions/question/${id}/vote`, { body: { deviceId: V } })).body.votes, 2, 'can vote again');
 });

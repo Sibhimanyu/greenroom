@@ -121,6 +121,7 @@ final class StageConsoleFeed: ObservableObject {
         m.shownQuestion = questions.shown
 
         m.questions = questions.questions
+        m.everyoneSees = questions.everyoneSees
         m.questionsProblem = questions.problem
         m.hasQuestionsLink = questions.joinLink != nil
         m.presenterRoomLine = PresentationFeed.shared.roomScreenLine   // room screen mode
@@ -204,6 +205,9 @@ final class StageConsoleFeed: ObservableObject {
         a.commitNote = { SessionNotes.shared.commit() }
         a.toggleProjector = { coordinator.toggleProjector() }
         a.markMoment = { SessionNotes.shared.markMoment() }
+        a.addQuestion = { text in Task { @MainActor in await QuestionsService.shared.addQuestion(text) } }
+        a.replyToQuestion = { id, text in Task { @MainActor in await QuestionsService.shared.reply(to: id, text) } }
+        a.setEveryoneSees = { on in Task { @MainActor in await QuestionsService.shared.setEveryoneSees(on) } }
         a.cohostAllow = { CoHostService.shared.admit($0, allow: true) }
         a.cohostDecline = { CoHostService.shared.admit($0, allow: false) }
         a.cohostRemove = { CoHostService.shared.remove($0) }

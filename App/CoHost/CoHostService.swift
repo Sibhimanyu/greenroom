@@ -588,6 +588,22 @@ final class CoHostService: ObservableObject {
                 Task { [weak self] in await self?.importUpload(id: action.id, uploadId: uploadId, name: fileName, mime: mime, generation: mine) }
                 return
             }
+            if case .addQuestion(let text) = command {
+                // The service answers over the network: the co-host's page hears how it went.
+                let error = await QuestionsService.shared.addQuestion(text, author: QuestionsRules.author(coHostName: name))
+                await ack(action.id, error: error, generation: mine)
+                return
+            }
+            if case .setEveryoneSees(let on) = command {
+                let error = await QuestionsService.shared.setEveryoneSees(on)
+                await ack(action.id, error: error, generation: mine)
+                return
+            }
+            if case .replyQuestion(let id, let text) = command {
+                let error = await QuestionsService.shared.reply(to: id, text)
+                await ack(action.id, error: error, generation: mine)
+                return
+            }
             let error = perform(command, by: name)
             await ack(action.id, error: error, generation: mine)
         }
@@ -633,6 +649,7 @@ final class CoHostService: ObservableObject {
         case .toggleSlideCamera: a.toggleSlideCamera()
         case .note(let text):
             if !SessionNotes.shared.addNote(text, by: name) { return "The Mac couldn\u{2019}t save the note." }
+        case .addQuestion, .setEveryoneSees, .replyQuestion: break   // `run` answers these after the service has
         case .addSlide: break   // `run` sends it to `importUpload`
         }
         return nil
@@ -720,7 +737,7 @@ extension StageConsoleModel {
         }
         i.phase = phase; i.code = code; i.knock = knock; i.presentation = presentation
         i.layoutCards = layoutCards; i.cameraShape = cameraShape.rawValue; i.slideCards = slideCards
-        i.showJoinCard = showJoinCard; i.shownQuestion = shownQuestion
+        i.showJoinCard = showJoinCard; i.everyoneSees = everyoneSees; i.shownQuestion = shownQuestion
         i.questions = questions; i.questionsNote = questionsNote; i.questionsProblem = questionsProblem; i.questionsLink = questionsLink
         i.cameras = cameras; i.cameraNote = cameraNote; i.presenterConnected = presenterConnected
         i.presenterStats = presenterStats

@@ -238,6 +238,18 @@ test('action validation: every type, bad arguments, server-only addSlide, Mac-on
   assert.strictEqual((await act(c, a, 'v3', 'question', { action: 'destroy', questionId: 'q' })).status, 400);
   assert.strictEqual((await act(c, a, 'v4', 'note', { text: '   ' })).status, 400);
   assert.strictEqual((await act(c, a, 'v5', 'note', { text: 'x'.repeat(2001) })).status, 400);
+  assert.ok(C.ACTION_TYPES.includes('setEveryoneSees') && C.ACTION_TYPES.includes('replyQuestion'));
+  assert.strictEqual((await act(c, a, 's1', 'setEveryoneSees', { on: true })).status, 200);
+  assert.strictEqual((await act(c, a, 's2', 'setEveryoneSees', { on: 'yes' })).status, 400);
+  assert.strictEqual((await act(c, a, 'r1', 'replyQuestion', { questionId: '123456', text: ' thanks ' })).status, 200);
+  assert.strictEqual((await act(c, a, 'r2', 'replyQuestion', { questionId: '123456', text: '' })).status, 200);
+  assert.strictEqual((await act(c, a, 'r3', 'replyQuestion', { questionId: '123456', text: 'x'.repeat(501) })).status, 400);
+  assert.strictEqual((await act(c, a, 'r4', 'replyQuestion', { text: 'no id' })).status, 400);
+  assert.ok(C.ACTION_TYPES.includes('addQuestion'));
+  assert.strictEqual((await act(c, a, 'q1', 'addQuestion', { text: '  Why now?  ' })).status, 200);
+  assert.strictEqual((await act(c, a, 'q2', 'addQuestion', { text: '   ' })).status, 400);
+  assert.strictEqual((await act(c, a, 'q3', 'addQuestion', { text: 'x'.repeat(281) })).status, 400);
+  assert.strictEqual((await act(c, a, 'q4', 'addQuestion', {})).status, 400);
   assert.strictEqual((await act(c, a, 'v6', 'setJoinCard', { on: 'yes' })).status, 400);
   assert.strictEqual((await c.call('POST', `/${c.code}/action`, { query: a.q, body: { type: 'record' } })).status, 400);
   assert.strictEqual((await c.call('POST', `/${c.code}/action`, { query: a.q, body: { id: 'bad id!', type: 'record' } })).status, 400);

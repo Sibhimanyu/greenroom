@@ -115,6 +115,8 @@ test('action keys name the control', () => {
 });
 
 test('notes: 1 to 2000 characters', () => {
+  assert.ok(R.replyOk('') && R.replyOk('x'.repeat(500)) && !R.replyOk('x'.repeat(501)));
+  assert.ok(!R.questionOk('  ')); assert.ok(R.questionOk('x'.repeat(280))); assert.ok(!R.questionOk('x'.repeat(281)));
   assert.ok(!R.noteOk('   ')); assert.ok(R.noteOk('hi')); assert.ok(R.noteOk('x'.repeat(2000))); assert.ok(!R.noteOk('x'.repeat(2001)));
 });
 

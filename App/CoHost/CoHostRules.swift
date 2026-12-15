@@ -247,6 +247,9 @@ enum CoHostRules {
         case setJoinCard(Bool)
         case clearQuestion, startFresh
         case question(QuestionAction, String)
+        case addQuestion(String)
+        case setEveryoneSees(Bool)
+        case replyQuestion(String, String)
         case allowKnock(String), declineKnock(String)
         case pickMic(String)
         case setMacSound(Bool)
@@ -273,6 +276,9 @@ enum CoHostRules {
             case .clearQuestion: return "clear the question"
             case .startFresh: return "start questions fresh"
             case .question(let a, _): return "question \(a.title.lowercased())"
+            case .addQuestion: return "add a question"
+            case .setEveryoneSees(let on): return "everyone sees all questions \(on ? "on" : "off")"
+            case .replyQuestion: return "reply to a question"
             case .allowKnock: return "allow the presenter"
             case .declineKnock: return "decline the presenter"
             case .pickMic(let id): return id.isEmpty ? "microphone: system default" : "pick microphone"
@@ -337,6 +343,13 @@ enum CoHostRules {
             }
             guard let action, let id = word(args, "questionId") else { return .refused(badArgumentsError) }
             return .command(.question(action, id))
+        case "setEveryoneSees": return some((args["on"] as? Bool).map { .setEveryoneSees($0) })
+        case "replyQuestion":
+            guard let id = word(args, "questionId"), let t = args["text"] as? String, case .ok(let clean) = QuestionsRules.cleanReply(t) else { return .refused(badArgumentsError) }
+            return .command(.replyQuestion(id, clean))
+        case "addQuestion":
+            guard let t = args["text"] as? String, case .ok(let clean) = QuestionsRules.cleanQuestion(t) else { return .refused(badArgumentsError) }
+            return .command(.addQuestion(clean))
         case "allowKnock": return some(word(args, "knockId").map { .allowKnock($0) })
         case "declineKnock": return some(word(args, "knockId").map { .declineKnock($0) })
         case "pickMic":
@@ -372,6 +385,7 @@ enum CoHostRules {
         case .goToSlide(let to):
             guard let slide = s.presenter.slide else { return "There are no slides to move through." }
             return (0..<slide.count).contains(to) ? nil : "That slide does not exist."
+        case .replyQuestion(let id, _): return s.questions.contains { $0.id == id } ? nil : "That question is gone."
         case .question(_, let id): return s.questions.contains { $0.id == id } ? nil : "That question is gone."
         case .allowKnock(let id), .declineKnock(let id): return s.presenter.knock?.id == id ? nil : "That presenter is no longer waiting."
         case .pickMic(let id): return id.isEmpty || s.microphones.contains { $0.id == id } ? nil : "That microphone is not available."
@@ -514,6 +528,8 @@ enum CoHostRules {
         var votes: Int
         var status: String
         var created: String
+        /// The private reply, shown here so the team knows it was answered (never sent to the room).
+        var reply: String
     }
     struct Camera: Codable, Equatable { var id: String; var name: String; var symbol: String; var on: Bool; var detail: String }
     struct Microphone: Codable, Equatable { var id: String; var name: String }
@@ -537,6 +553,7 @@ enum CoHostRules {
         var cameraShape: String
         var slideCards: [SlideCard]
         var showJoinCard: Bool
+        var everyoneSees: Bool
         var shownQuestion: ShownQuestion?
         var questions: [Question]
         var questionsNote: String?
@@ -570,7 +587,7 @@ enum CoHostRules {
             try c.encode(recordHelp, forKey: .recordHelp); try c.encode(pauseHelp, forKey: .pauseHelp); try c.encode(endHelp, forKey: .endHelp)
             try c.encode(endAsk, forKey: .endAsk); try c.encode(presenter, forKey: .presenter)
             try c.encode(layoutCards, forKey: .layoutCards); try c.encode(cameraShape, forKey: .cameraShape)
-            try c.encode(slideCards, forKey: .slideCards); try c.encode(showJoinCard, forKey: .showJoinCard)
+            try c.encode(slideCards, forKey: .slideCards); try c.encode(showJoinCard, forKey: .showJoinCard); try c.encode(everyoneSees, forKey: .everyoneSees)
             try c.encode(shownQuestion, forKey: .shownQuestion); try c.encode(questions, forKey: .questions)
             try c.encode(questionsNote, forKey: .questionsNote); try c.encode(questionsProblem, forKey: .questionsProblem)
             try c.encode(questionsLink, forKey: .questionsLink)
@@ -599,6 +616,7 @@ enum CoHostRules {
         var cameraShape = "rounded"
         var slideCards: [OwnSlideRules.Card] = []
         var showJoinCard = false
+        var everyoneSees = false
         var shownQuestion: AudienceQuestion?
         var questions: [AudienceQuestion] = []
         var questionsNote: String?, questionsProblem: String?, questionsLink: String?
@@ -660,7 +678,7 @@ enum CoHostRules {
         }
         // Newest first, at most 100: a long list must still fit one snapshot.
         let questions = i.questions.sorted { $0.created > $1.created }.prefix(maxQuestions).map {
-            Question(id: $0.id, text: $0.text, name: $0.name, votes: $0.votes, status: $0.status.rawValue, created: $0.created)
+            Question(id: $0.id, text: $0.text, name: QuestionsRules.listName($0), votes: $0.votes, status: $0.status.rawValue, created: $0.created, reply: $0.reply)
         }
         let ask = i.endAsk.map {
             EndAsk(kind: $0.stopsRecording ? "stopRecording" : "endSession", title: $0.title, keep: $0.keep, confirm: $0.confirm,
@@ -672,7 +690,7 @@ enum CoHostRules {
             takeStartedAt: clock?.startedAt, pausedAt: clock?.pausedAt, pausedTotalMs: 0,
             recordHelp: i.recordHelp, pauseHelp: i.pauseHelp, endHelp: i.endHelp, endAsk: ask,
             presenter: presenter, layoutCards: layouts, cameraShape: i.cameraShape, slideCards: slides,
-            showJoinCard: i.showJoinCard,
+            showJoinCard: i.showJoinCard, everyoneSees: i.everyoneSees,
             shownQuestion: i.shownQuestion.map { ShownQuestion(id: $0.id, text: $0.text, name: $0.name) },
             questions: Array(questions), questionsNote: i.questionsNote, questionsProblem: i.questionsProblem, questionsLink: i.questionsLink,
             cameras: i.cameras.map { Camera(id: $0.id, name: $0.name, symbol: $0.symbol, on: $0.on, detail: $0.detail) }, cameraNote: i.cameraNote,
@@ -729,8 +747,6 @@ enum CoHostRules {
     }
 
     static let sectionTitle = "Co-hosts"
-    static let joinHelp = "A helper opens greenroom.onslate.in, chooses Co-host, types this code and asks to join. You let them in. They can run this console from there."
-    static func joinLine(code: String) -> String { "Code \(StageSignalRules.displayCode(code)) at \(QuestionsRules.shortAddress)" }
     static let startingText = "Getting ready\u{2026}"
     static let nobodyText = "Nobody has joined yet."
     static let serviceHelp = "Co-hosts connect through a hosted service, so they can be on any network."

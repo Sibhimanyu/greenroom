@@ -23,6 +23,11 @@ struct AudienceQuestion: Equatable, Identifiable {
     var status: QuestionStatus
     /// ISO-8601 from the server; the same format every time, so plain string order is time order.
     var created: String
+    /// Set on this Mac for a question the host or a co-host typed in (the service keeps no author): "Host" or the co-host's
+    /// name. Empty for the audience. Shown in the lists; never on a card (the card draws `name`, which is empty for these).
+    var author: String = ""
+    /// The private reply the host or a co-host sent to whoever asked (only the host's list has it; S9.11).
+    var reply: String = ""
 }
 
 enum QuestionOrder: String, CaseIterable, Equatable {
@@ -120,6 +125,8 @@ enum QuestionsRules {
     struct Listing: Equatable {
         var open: Bool
         var questions: [AudienceQuestion]
+        /// "Everyone sees all questions" (S9.11): held by the service, so the console, the co-hosts and the audience pages agree.
+        var everyoneSees = false
     }
 
     static func decodeSession(_ data: Data) -> (code: String, hostKey: String)? {
@@ -138,9 +145,9 @@ enum QuestionsRules {
             let votes = (r["votes"] as? Int) ?? Int((r["votes"] as? Double) ?? 0)
             return AudienceQuestion(id: id, text: text, name: (r["name"] as? String) ?? "", votes: max(votes, 0),
                                     status: (r["status"] as? String).flatMap(QuestionStatus.init(rawValue:)) ?? .new,
-                                    created: (r["created"] as? String) ?? "")
+                                    created: (r["created"] as? String) ?? "", reply: (r["reply"] as? String) ?? "")
         }
-        return Listing(open: (o["open"] as? Bool) ?? true, questions: qs)
+        return Listing(open: (o["open"] as? Bool) ?? true, questions: qs, everyoneSees: (o["everyoneSees"] as? Bool) ?? false)
     }
 
     /// A Server-Sent Events line: the event name when it is an `event:` line.
@@ -148,6 +155,101 @@ enum QuestionsRules {
         guard line.hasPrefix("event:") else { return nil }
         return line.dropFirst("event:".count).trimmingCharacters(in: .whitespaces)
     }
+
+    // MARK: Questions the host or a co-host adds (docs/specs/stage-mode.md S9.10)
+
+    /// The same limit as the audience page and the service (`server/questions/appsail/rules.js` MAX_QUESTION).
+    static let maxQuestionLength = 280
+    static let hostAuthor = "Host"
+    static let addPlaceholder = "Add a question"
+    static let addNotOpen = "Questions open when the session starts."
+    static let addFailed = "That question didn\u{2019}t go through. Check the connection."
+    static let addTooLong = "Keep it under \(maxQuestionLength) characters."
+
+    enum QuestionInput: Equatable {
+        case empty, tooLong
+        case ok(String)
+    }
+
+    /// Control characters out, whitespace collapsed (the service does the same); empty text is ignored.
+    static func cleanQuestion(_ raw: String) -> QuestionInput {
+        let spaced = String(raw.unicodeScalars.map { $0.value < 0x20 || $0.value == 0x7f || $0.value == 0x2028 || $0.value == 0x2029 ? " " : Character($0) })
+        let text = spaced.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        if text.isEmpty { return .empty }
+        return text.count > maxQuestionLength ? .tooLong : .ok(text)
+    }
+
+    /// The author is the host's own name for it ("Host") or the co-host's name; a blank co-host name reads "Co-host".
+    static func author(coHostName: String?) -> String {
+        guard let name = coHostName else { return hostAuthor }
+        let t = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? "Co-host" : String(t.prefix(40))
+    }
+
+    /// The question's own device on the service: any valid id (8 to 64 letters, digits, `_`, `-`).
+    static func hostDeviceId(_ uuid: String) -> String { "host-" + uuid.lowercased() }
+
+    /// What goes to `POST /session/:code/question`: the name stays empty so no card shows one.
+    static func addBody(text: String, deviceId: String) -> [String: String] { ["text": text, "name": "", "deviceId": deviceId] }
+
+    static func decodeCreatedId(_ data: Data) -> String? {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        if let s = o["id"] as? String, !s.isEmpty { return s }
+        if let n = o["id"] as? Int { return String(n) }
+        return nil
+    }
+
+    /// The words when the service refuses (nil when it took the question).
+    static func addOutcome(status: Int) -> String? {
+        switch status {
+        case 200..<300: return nil
+        case 409: return addNotOpen
+        case 429: return "Slow down a little, then try again."
+        default: return addFailed
+        }
+    }
+
+    /// Who is shown in the lists: the author when the host or a co-host typed it, else the audience name.
+    static func listName(_ q: AudienceQuestion) -> String { q.author.isEmpty ? q.name : q.author }
+
+    /// The list as the service sent it, with the authors this Mac knows.
+    static func withAuthors(_ all: [AudienceQuestion], _ authors: [String: String]) -> [AudienceQuestion] {
+        guard !authors.isEmpty else { return all }
+        return all.map { q in
+            guard let a = authors[q.id] else { return q }
+            var m = q; m.author = a; return m
+        }
+    }
+
+    // MARK: Private questions and replies (S9.11)
+
+    static let everyoneSeesTitle = "Everyone sees all questions"
+    static let everyoneSeesHelp = "Off: each person sees only their own questions and your replies to them. On: everyone sees every question and can vote."
+    static let maxReplyLength = 500
+    static let replyTitle = "Reply"
+    static let editReplyTitle = "Edit reply"
+    static let replyPlaceholder = "Reply to the person who asked"
+    static let replyHelp = "Only the person who asked sees this reply. Empty takes it back."
+
+    enum ReplyInput: Equatable {
+        case tooLong
+        /// Empty text takes a reply back.
+        case ok(String)
+    }
+
+    static func cleanReply(_ raw: String) -> ReplyInput {
+        let spaced = String(raw.unicodeScalars.map { $0.value < 0x20 || $0.value == 0x7f || $0.value == 0x2028 || $0.value == 0x2029 ? " " : Character($0) })
+        let text = spaced.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+        return text.count > maxReplyLength ? .tooLong : .ok(text)
+    }
+
+    static func replyURL(_ id: String, base: URL = apiBase) -> URL? { url(base: base, path: ["question", id, "reply"]) }
+    static func settingsURL(_ code: String, base: URL = apiBase) -> URL? { sessionURL(code, "settings", base: base) }
+    static func settingsBody(everyoneSees: Bool) -> [String: Any] { ["everyoneSees": everyoneSees] }
+    static func replyBody(_ text: String) -> [String: Any] { ["text": text] }
+
+    /// The line under a question that has a reply, in the host's and co-hosts' lists.
+    static func repliedLine(_ reply: String) -> String { "Replied: " + reply }
 
     // MARK: The list
 

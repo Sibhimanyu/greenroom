@@ -189,6 +189,8 @@ select.sel { font: inherit; font-size: 14.5px; width: 100%; min-height: 40px; pa
 .qacts { display: flex; gap: 6px; flex-wrap: wrap; }
 .qacts .b { min-height: 32px; font-size: 13px; padding: 0 10px; }
 textarea.note { width: 100%; min-height: 96px; resize: vertical; font: inherit; font-size: 15px; padding: 10px 12px; border: 1.5px solid var(--line-strong); border-radius: 10px; background: var(--bg); color: var(--ink); }
+input.note { width: 100%; font: inherit; font-size: 15px; padding: 10px 12px; border: 1.5px solid var(--line-strong); border-radius: 10px; background: var(--bg); color: var(--ink); }
+input.note:focus { outline: none; border-color: var(--green-text); background: #fff; }
 textarea.note:focus { outline: none; border-color: var(--green-text); background: #fff; }
 .linkbox { font-family: var(--mono); font-size: 12.5px; word-break: break-all; background: var(--soft2); border-radius: 8px; padding: 6px 8px; color: var(--ink); }
 
@@ -237,6 +239,7 @@ textarea.note:focus { outline: none; border-color: var(--green-text); background
 .phone .lc { width: 132px; }
 .phone .sc { width: 156px; }
 .phone .up { width: 156px; }
+.phone input.note { font-size: 16px; }
 .phone textarea.note { font-size: 16px; min-height: 140px; }
 @media (hover: none) { .b:hover:not(:disabled) { border-color: var(--line-strong); } }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }

@@ -18,10 +18,11 @@ function storeFor(req) {
   const session = (r) => r && ({
     code: r.code, host_key_hash: r.host_key_hash, title: r.title || '',
     is_open: r.is_open === true || r.is_open === 'true', expires_at: num(r.expires_at), opened_ms: num(r.opened_ms), id: r.ROWID,
+    everyone_sees: r.everyone_sees === true || r.everyone_sees === 'true',
   });
   const question = (r) => ({
     id: String(r.ROWID), session_code: r.session_code, text: r.qbody || '', name: r.qname || '',
-    votes: num(r.votes), status: r.status, device_id: r.device_id, created: num(r.created_ms),
+    votes: num(r.votes), status: r.status, device_id: r.device_id, created: num(r.created_ms), reply: r.reply || '',
   });
 
   return {
@@ -72,6 +73,17 @@ function storeFor(req) {
     },
     async setStatus(id, status) {
       await ds.table('Question').updateRow({ ROWID: id, status });
+    },
+    async setReply(id, reply) {
+      await ds.table('Question').updateRow({ ROWID: id, reply });
+    },
+    async setEveryoneSees(code, on) {
+      const s = await this.getSession(code);
+      if (s) await ds.table('QSession').updateRow({ ROWID: s.id, everyone_sees: on });
+    },
+    async deleteVote(questionId, deviceId) {
+      const r = await run(`SELECT ROWID FROM QVote WHERE question_id = '${questionId}' AND device_id = '${deviceId}'`);
+      for (const row of flat(r, 'QVote')) await ds.table('QVote').deleteRow(row.ROWID);
     },
     async countRecentQuestions(deviceId, sinceMs) {
       const r = await run(`SELECT COUNT(ROWID) FROM Question WHERE device_id = '${deviceId}' AND created_ms > ${Math.floor(sinceMs)}`);

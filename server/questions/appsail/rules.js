@@ -8,6 +8,7 @@ const CODE_LENGTH = 6;
 const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const MAX_QUESTION = 280;
 const MAX_NAME = 40;
+const MAX_REPLY = 500;
 const MAX_TITLE = 120;
 const STATUSES = ['new', 'shown', 'answered', 'hidden'];
 const LIMITS = { questionsPerMinute: 5, votesPerMinute: 60, windowMs: 60 * 1000 };
@@ -99,7 +100,23 @@ function publicOrder(a, b) {
   return rank(a) - rank(b) || b.votes - a.votes || b.created - a.created;
 }
 
+// A private reply from the host or a co-host: control characters out, whitespace collapsed. Empty text takes the reply back.
+function cleanReply(body) {
+  if (!body || typeof body !== 'object' || typeof body.text !== 'string') return { ok: false, error: 'bad request' };
+  const text = cleanText(body.text);
+  if (text.length > MAX_REPLY) return { ok: false, error: `Keep it under ${MAX_REPLY} characters.` };
+  return { ok: true, text };
+}
+
+// What one audience device may see (S9.11). Everyone-sees ON: every question, and only the asker's own carry their reply.
+// OFF (the default): only the device's own questions. `deviceId` never leaves the server. Hidden ones are already filtered.
+function publicView(questions, deviceId, everyoneSees) {
+  const mineOf = (q) => !!deviceId && q.device_id === deviceId;
+  return questions.filter((q) => everyoneSees || mineOf(q)).map((q) => ({ q, mine: mineOf(q) }));
+}
+
 module.exports = {
+  MAX_REPLY, cleanReply, publicView,
   CODE_LENGTH, SESSION_TTL_MS, MAX_QUESTION, MAX_NAME, STATUSES, LIMITS,
   makeCode, normalizeCode, isValidCode, validateQuestion, isValidDeviceId, cleanTitle,
   isValidRowId, parseSince, isExpired, openedAt, inVisit, cleanText, rateAllowed, isValidStatus, nextStatusAllowed, publicOrder,

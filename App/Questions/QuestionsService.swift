@@ -27,6 +27,8 @@ final class QuestionsService: ObservableObject {
     /// One short line for the panel when the service cannot be reached or the session ended; nil when all is well.
     @Published private(set) var problem: String?
     @Published private(set) var isOpen = true
+    /// "Everyone sees all questions" (S9.11): the service's value, off until someone turns it on.
+    @Published private(set) var everyoneSees = false
     /// The session has started and its room is open: the list exists. False from entering Stage until Start Session,
     /// and again after End session (S14.7).
     @Published private(set) var sessionStarted = false
@@ -42,11 +44,16 @@ final class QuestionsService: ObservableObject {
     private var generation = 0
     private var loop: Task<Void, Never>?
     private var pendingChanges = 0
+    /// Settings presses in flight: the list read does not overwrite the toggle while one is.
+    private var pendingSettings = 0
     /// Status changes run one after another in press order (the last link of the chain).
     private var changeChain: Task<Void, Never>?
     /// The question this Mac pressed Show on last; wins if the service reports several shown.
     private var pressedShownID: String?
     private var qrCache: (code: String, png: Data?)?
+    /// Who typed each question the host or a co-host added (question id to author), for this session's list only.
+    private var authors: [String: String] = [:]
+    private let hostDeviceId = QuestionsRules.hostDeviceId(UUID().uuidString)
 
     private let base: URL
     private let session: URLSession
@@ -125,7 +132,7 @@ final class QuestionsService: ObservableObject {
         loop?.cancel(); loop = nil
         let closing = (code, hostKey)
         questions = []; problem = nil; isOpen = true; sessionStarted = false; pendingChanges = 0
-        pressedShownID = nil; changeChain = nil
+        pressedShownID = nil; changeChain = nil; authors = [:]
         publishCards()
         if let code = closing.0, let key = closing.1 {
             await Self.close(code: code, key: key, base: base, session: session, timeout: 15)
@@ -151,7 +158,7 @@ final class QuestionsService: ObservableObject {
             guard mine == self.generation else { return }
             switch outcome {
             case .opened:
-                self.questions = []; self.pressedShownID = nil; self.problem = nil
+                self.questions = []; self.pressedShownID = nil; self.problem = nil; self.authors = [:]
                 self.publishCards()
                 _ = await self.refresh(code: code, key: key, generation: mine)
             case .newRoom: self.roomLost(generation: mine)
@@ -163,8 +170,8 @@ final class QuestionsService: ObservableObject {
     private func reset() {
         generation += 1
         loop?.cancel(); loop = nil
-        code = nil; hostKey = nil; questions = []; problem = nil; isOpen = true; sessionStarted = false; preparing = false; pendingChanges = 0
-        pressedShownID = nil; changeChain = nil
+        code = nil; hostKey = nil; questions = []; problem = nil; isOpen = true; everyoneSees = false; pendingSettings = 0; sessionStarted = false; preparing = false; pendingChanges = 0
+        pressedShownID = nil; changeChain = nil; authors = [:]
         publishCards()
     }
 
@@ -311,7 +318,9 @@ final class QuestionsService: ObservableObject {
         guard (200..<300).contains(status), let listing = QuestionsRules.decodeListing(data) else { return .failed }
         guard mine == generation, pendingChanges == 0 else { return .ok }   // a button press in flight owns the list until it lands
         isOpen = listing.open
-        if listing.questions != questions { questions = listing.questions; publishCards() }
+        if pendingSettings == 0 { everyoneSees = listing.everyoneSees }
+        let merged = QuestionsRules.withAuthors(listing.questions, authors)
+        if merged != questions { questions = merged; publishCards() }
         return .ok
     }
 
@@ -340,6 +349,71 @@ final class QuestionsService: ObservableObject {
 
     func perform(_ action: QuestionAction, on id: String) {
         apply(QuestionsRules.changes(action, id: id, in: questions))
+    }
+
+    /// The host's, or a co-host's, own question (S9.10): into the same list as the audience's, through the same endpoint, with
+    /// no name (so no card shows one); the author is kept here for the lists. Returns the words for a refusal, nil when it
+    /// went in. Empty text is ignored (nil).
+    @discardableResult
+    func addQuestion(_ raw: String, author: String = QuestionsRules.hostAuthor) async -> String? {
+        let text: String
+        switch QuestionsRules.cleanQuestion(raw) {
+        case .empty: return nil
+        case .tooLong: return QuestionsRules.addTooLong
+        case .ok(let t): text = t
+        }
+        guard sessionStarted, let code, let key = hostKey, let url = QuestionsRules.sessionURL(code, "question", base: base) else { return QuestionsRules.addNotOpen }
+        let mine = generation
+        guard let (data, status) = try? await send(url, method: "POST", key: key, json: QuestionsRules.addBody(text: text, deviceId: hostDeviceId)) else {
+            problem = QuestionsRules.addFailed
+            return QuestionsRules.addFailed
+        }
+        if let why = QuestionsRules.addOutcome(status: status) { problem = why; return why }
+        guard mine == generation else { return nil }
+        if let id = QuestionsRules.decodeCreatedId(data) { authors[id] = author }
+        _ = await refresh(code: code, key: key, generation: mine)
+        return nil
+    }
+
+    /// "Everyone sees all questions": held by the service (one value for the console, the co-hosts and the audience pages).
+    /// Returns the words for a refusal, nil when it took.
+    @discardableResult
+    func setEveryoneSees(_ on: Bool) async -> String? {
+        guard let code, let key = hostKey, let url = QuestionsRules.settingsURL(code, base: base) else { return QuestionsRules.addNotOpen }
+        let mine = generation
+        let was = everyoneSees
+        everyoneSees = on
+        pendingSettings += 1
+        let result = try? await send(url, method: "POST", key: key, json: QuestionsRules.settingsBody(everyoneSees: on))
+        guard mine == generation else { return nil }
+        pendingSettings -= 1
+        guard let status = result?.1, (200..<300).contains(status) else {
+            everyoneSees = was
+            problem = QuestionsRules.addFailed
+            return QuestionsRules.addFailed
+        }
+        _ = await refresh(code: code, key: key, generation: mine)
+        return nil
+    }
+
+    /// A private reply to the person who asked (empty text takes it back). Returns the words for a refusal, nil when it went in.
+    @discardableResult
+    func reply(to id: String, _ raw: String) async -> String? {
+        let text: String
+        switch QuestionsRules.cleanReply(raw) {
+        case .tooLong: return QuestionsRules.addTooLong
+        case .ok(let t): text = t
+        }
+        guard let code, let key = hostKey, let url = QuestionsRules.replyURL(id, base: base) else { return QuestionsRules.addNotOpen }
+        let mine = generation
+        guard let (_, status) = try? await send(url, method: "POST", key: key, json: QuestionsRules.replyBody(text)) else {
+            problem = QuestionsRules.addFailed
+            return QuestionsRules.addFailed
+        }
+        if !(200..<300).contains(status) { problem = QuestionsRules.addFailed; return QuestionsRules.addFailed }
+        guard mine == generation else { return nil }
+        _ = await refresh(code: code, key: key, generation: mine)
+        return nil
     }
 
     /// "Clear": nothing is shown.
@@ -389,7 +463,7 @@ final class QuestionsService: ObservableObject {
 
     // MARK: Network
 
-    private func send(_ url: URL, method: String, key: String?, json: [String: String]?) async throws -> (Data, Int) {
+    private func send(_ url: URL, method: String, key: String?, json: [String: Any]?) async throws -> (Data, Int) {
         var request = URLRequest(url: url)
         request.httpMethod = method
         if let key { request.setValue(key, forHTTPHeaderField: "X-Host-Key") }

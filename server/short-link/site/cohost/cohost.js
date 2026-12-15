@@ -174,6 +174,7 @@
     if (!a.ok) toast(a.error || "The Mac could not do that.", true);
     else if (p.type === "note") { const n = $("noteBox"); if (n) n.value = ""; toast("Note saved"); noteStat(); }
     else if (p.type === "addSlide") toast("Slide added");
+    else if (p.type === "addQuestion") { const b = $("qAddBox"); if (b) b.value = ""; }
     update();
   }
 
@@ -311,11 +312,12 @@
       const list = R.sortQuestions(st.questions, qMode);
       let h = '<div class="line"><div class="tabs2" role="group" aria-label="Order"><button data-local="qmode" data-val="top" aria-pressed="' + (qMode === "top") + '">Top</button><button data-local="qmode" data-val="new" aria-pressed="' + (qMode === "new") + '">New</button></div><span class="grow"></span>' +
         B("Start fresh", { act: "startFresh", two: true, sure: "Sure? Clear all" }) + "</div>";
+      h += Sw("Everyone sees all questions", !!st.everyoneSees, "setEveryoneSees", { on: !st.everyoneSees });
       if (st.questionsLink) h += '<div class="linkbox">' + esc(st.questionsLink) + '</div><div class="line">' + B("Copy link", { local: "copy", val: st.questionsLink }) + "</div>";
       if (st.questionsNote) h += '<p class="small">' + esc(st.questionsNote) + "</p>";
       if (st.questionsProblem) h += '<p class="small err-t">' + esc(st.questionsProblem) + "</p>";
       h += '<div class="qlist">' + (list.map((q) => '<div class="qrow ' + esc(q.status) + '"><div class="qtext">' + esc(q.text) + '</div><div class="qmeta"><span>' + esc(q.name || "Anonymous") + "</span><span>" + (q.votes || 0) + " vote" + (q.votes === 1 ? "" : "s") + "</span>" +
-        (q.status !== "new" ? '<span class="badge' + (q.status === "shown" ? "" : " muted") + '">' + esc(q.status === "shown" ? "On screen" : q.status === "answered" ? "Answered" : "Hidden") + "</span>" : "") + '</div><div class="qacts">' +
+        (q.status !== "new" ? '<span class="badge' + (q.status === "shown" ? "" : " muted") + '">' + esc(q.status === "shown" ? "On screen" : q.status === "answered" ? "Answered" : "Hidden") + "</span>" : "") + '</div>' + (q.reply ? '<div class="small">Replied: ' + esc(q.reply) + "</div>" : "") + '<div class="qacts">' + B(q.reply ? "Edit reply" : "Reply", { local: "reply", val: q.id }) +
         R.questionButtons(q).map((b) => B(b.label, { act: "question", args: { action: b.action, questionId: q.id }, two: b.action === "remove", sure: "Sure?", cls: b.action === "show" ? "pri" : "" })).join("") + "</div></div>").join("") || '<p class="small">No questions yet.</p>') + "</div>";
       return card("Questions", '<div class="stack">' + h + "</div>");
     },
@@ -349,6 +351,7 @@
     endsession(st) { return B("End session", { cls: "dng wide", act: "end", title: st.endHelp }) + (st.endHelp ? '<p class="small">' + esc(st.endHelp) + "</p>" : ""); },
   };
 
+  const QADD = '<div class="card"><div class="stack"><input id="qAddBox" class="note" type="text" maxlength="280" autocomplete="off" enterkeyhint="send" placeholder="Add a question" aria-label="Add a question"></div></div>';
   const NOTES = '<div class="card"><h2>Notes</h2><div class="stack"><textarea id="noteBox" class="note" maxlength="2000" placeholder="Write a note for this moment" aria-label="Note"></textarea>' +
     '<div class="line"><button class="b pri" id="noteSave" data-local="noteSave">Save note</button><button class="b" data-act="markMoment">Add marker</button><span class="grow"></span></div><p id="noteStat" class="small"></p></div></div>';
   const PREVIEW = '<div><div class="prog"><img id="progImg" alt="Program picture" hidden><div class="none" id="progNone">The picture shows up here once the Mac sends it.</div></div><p class="ago" id="progAgo"></p></div>';
@@ -364,13 +367,13 @@
     if (want === "desktop") {
       $("desk").innerHTML = '<aside class="side" aria-label="Controls">' + sec("presenter", "card") + sec("cameras", "card") + sec("sound", "card") + sec("screen", "card") + "</aside>" +
         '<section class="centre" aria-label="Program">' + PREVIEW + sec("layouts", "card") + "</section>" +
-        '<aside class="rightc" aria-label="Questions and notes">' + sec("questions", "card") + NOTES + "</aside>" +
+        '<aside class="rightc" aria-label="Questions and notes">' + sec("questions", "card") + QADD + NOTES + "</aside>" +
         '<footer class="bottom">' + sec("bar", "grow", ' style="min-width:0"') + "</footer>";
     } else {
       const tabs = [["live", "Live"], ["questions", "Questions"], ["sources", "Sources"], ["notes", "Notes"]];
       $("phone").innerHTML =
         '<div class="pane" data-pane="live">' + PREVIEW + sec("layouts", "card") + "</div>" +
-        '<div class="pane" data-pane="questions" hidden>' + sec("questions", "card") + "</div>" +
+        '<div class="pane" data-pane="questions" hidden>' + sec("questions", "card") + QADD + "</div>" +
         '<div class="pane" data-pane="sources" hidden>' + sec("presenter", "card") + sec("cameras", "card") + sec("sound", "card") + sec("screen", "card") + sec("projector", "card") + '<div class="card">' + sec("endsession") + "</div></div>" +
         '<div class="pane" data-pane="notes" hidden>' + NOTES + "</div>" +
         '<div class="pbottom"><div class="rbarwrap" data-sec="bar"></div><nav class="tabbar" role="tablist">' + tabs.map((t) => '<button role="tab" data-local="tab" data-val="' + t[0] + '" aria-selected="false">' + t[1] + '<span class="n" data-n="' + t[0] + '" hidden></span></button>').join("") + "</nav></div>";
@@ -438,6 +441,13 @@
       const v = el.dataset.val;
       if (el.dataset.local === "tab") return showTab(v);
       if (el.dataset.local === "qmode") { qMode = v; return update(true); }
+      if (el.dataset.local === "reply") {
+        const q = ((state && state.questions) || []).find((x) => x.id === v); if (!q) return;
+        const t = window.prompt("Reply to " + (q.name || "the person who asked") + " (only they will see it). Leave empty to take a reply back.", q.reply || "");
+        if (t === null) return;
+        if (!R.replyOk(t)) return toast("Keep it under " + R.REPLY_MAX + " characters.", true);
+        return send("replyQuestion", { questionId: v, text: t.trim() });
+      }
       if (el.dataset.local === "addSlide") return $("fileIn").click();
       if (el.dataset.local === "copy") { try { navigator.clipboard.writeText(v).then(() => toast("Link copied"), () => toast("Copy it by hand from the box", true)); } catch (_) { toast("Copy it by hand from the box", true); } return; }
       if (el.dataset.local === "noteSave") {
@@ -457,6 +467,14 @@
     const t = ev.target;
     if (t && t.dataset && t.dataset.pick === "pickMic") send("pickMic", { micId: t.value });
     if (t && t.id === "fileIn") { const f = t.files && t.files[0]; t.value = ""; if (f) startUpload(f); }
+  });
+  document.addEventListener("keydown", (ev) => {
+    if (ev.key !== "Enter" || !ev.target || ev.target.id !== "qAddBox") return;
+    ev.preventDefault();
+    const t = (ev.target.value || "").trim();
+    if (!t) return;
+    if (!R.questionOk(t)) return toast("Keep it under " + R.QUESTION_MAX + " characters.", true);
+    send("addQuestion", { text: t });
   });
   document.addEventListener("error", (ev) => { const t = ev.target; if (t && t.classList && t.classList.contains("thumbimg")) t.style.visibility = "hidden"; }, true);
   let rz = 0;

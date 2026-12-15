@@ -56,8 +56,15 @@
     <div id="webNote" class="webnote" hidden></div>
   </section>
 
-  <div id="overlay" class="overlay" hidden aria-live="polite">
-    <div class="card"><h2 id="ovTitle"></h2><p id="ovBody"></p></div>
+  <div id="overlay" class="overlay" aria-live="polite">
+    <div id="ovCard" class="card" hidden><h2 id="ovTitle"></h2><p id="ovBody"></p></div>
+    <div id="ovQuestion" class="qcard" hidden><p id="qText"></p><div id="qName" class="qname"></div></div>
+    <div id="ovJoin" class="jcard" hidden>
+      <div class="jlabel">Ask a question</div>
+      <img id="jQr" alt="QR code to join">
+      <div id="jAddr" class="jaddr"></div>
+      <div id="jCode" class="jcode"></div>
+    </div>
   </div>
 
   <div id="controls" class="controls" hidden>

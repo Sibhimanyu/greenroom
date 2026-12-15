@@ -14,7 +14,8 @@
   const SCALE_STEPS = [1, 0.7, 0.5, 0.35];
   const el = {
     start: $("start"), deck: $("deck"), web: $("web"), slide: $("slide"), wait: $("wait"), frame: $("frame"), webNote: $("webNote"),
-    controls: $("controls"), pill: $("pill"), pillText: $("pillText"), count: $("count"), stop: $("stopBtn"), fs: $("fsBtn"), overlay: $("overlay"), ovTitle: $("ovTitle"), ovBody: $("ovBody"),
+    controls: $("controls"), pill: $("pill"), pillText: $("pillText"), count: $("count"), stop: $("stopBtn"), fs: $("fsBtn"), ovCard: $("ovCard"), ovTitle: $("ovTitle"), ovBody: $("ovBody"),
+    ovQuestion: $("ovQuestion"), qText: $("qText"), qName: $("qName"), ovJoin: $("ovJoin"), jQr: $("jQr"), jAddr: $("jAddr"), jCode: $("jCode"),
     drop: $("drop"), file: $("file"), pick: $("pickBtn"), form: $("linkForm"), link: $("link"), linkNote: $("linkNote"),
     startGate: $("startGate"), startBtn: $("startBtn"),
     progress: $("progress"), fill: $("progressFill"), progressText: $("progressText"), ready: $("readyBtn"), error: $("error"), hot: $("hot"),
@@ -74,7 +75,7 @@
       let m; try { m = JSON.parse(ev.data); } catch (_) { return; }
       if (m.type === "deck") gotDeck(m.count | 0);
       else if (m.type === "keyframe") forceKey = true;
-      else if (m.type === "overlay") setOverlay(m.card);
+      else if (m.type === "overlay") setOverlay(m.kind, m.card);
     };
     sock.onclose = (ev) => {
       if (my !== wsGen) return;
@@ -87,13 +88,38 @@
   }
   function retryLater() { if (!mode) return; clearTimeout(retryTimer); retryTimer = setTimeout(connect, retryMs); retryMs = Math.min(retryMs * 2, 5000); }
 
-  // The top layer: a card the Mac pushes over the slides (or the framed page); null clears it. Text only, never HTML.
-  function setOverlay(card) {
-    if (!card) { el.overlay.hidden = true; return; }
-    el.ovTitle.textContent = String(card.title || ""); el.ovTitle.hidden = !card.title;
-    el.ovBody.textContent = String(card.body || "");
-    el.overlay.hidden = false;
+  // The top layer: cards the Mac pushes over the slides (or the framed page); a null card clears that kind. Text only,
+  // never HTML. Kinds are independent: a question and the join card can both be up. The look is present.css.
+  const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
+  function setShown(node, on) {
+    clearTimeout(node._hideTimer);
+    if (on) {
+      node.hidden = false;
+      void node.offsetWidth;                // the fade starts from the hidden state
+      node.classList.add("show");
+    } else {
+      node.classList.remove("show");
+      const wait = reduceMotion && reduceMotion.matches ? 0 : 280;
+      node._hideTimer = setTimeout(() => { node.hidden = true; }, wait);
+    }
   }
+  function setOverlay(kind, card) {
+    if (kind === "question") {
+      if (card) { el.qText.textContent = String(card.text || ""); el.qName.textContent = String(card.name || ""); }
+      setShown(el.ovQuestion, !!card);
+    } else if (kind === "join") {
+      if (card) {
+        el.jAddr.textContent = String(card.address || ""); el.jCode.textContent = String(card.code || "");
+        const qr = String(card.qr || "");
+        if (qr.indexOf("data:image/png;base64,") === 0) el.jQr.src = qr; else el.jQr.removeAttribute("src");
+      }
+      setShown(el.ovJoin, !!card);
+    } else {
+      if (card) { el.ovTitle.textContent = String(card.title || ""); el.ovTitle.hidden = !card.title; el.ovBody.textContent = String(card.body || ""); }
+      setShown(el.ovCard, !!card);
+    }
+  }
+  function clearOverlays() { setOverlay("card", null); setOverlay("question", null); setOverlay("join", null); }
 
   // ---------- leaving
   function finish(message) {
@@ -106,7 +132,7 @@
     leaveFullscreen();
     el.frame.src = "about:blank"; el.webNote.hidden = true;
     el.deck.hidden = true; el.web.hidden = true; el.controls.hidden = true; el.start.hidden = false;
-    el.progress.hidden = true; el.ready.hidden = true; el.pick.disabled = false; $("linkBtn").disabled = !canCapture; el.overlay.hidden = true;
+    el.progress.hidden = true; el.ready.hidden = true; el.pick.disabled = false; $("linkBtn").disabled = !canCapture; clearOverlays();
     el.slide.removeAttribute("src"); deckCount = 0; cur = 0;
     showError(message || "");
   }

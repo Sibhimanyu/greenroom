@@ -127,10 +127,26 @@ enum PresenterRules {
 
     /// The Mac to the page: a card over the slides (the projector's top layer), or nil to clear it.
     static func overlayMessage(title: String?, body: String?) -> String {
+        cardMessage(kind: "card", card: (title != nil || body != nil) ? ["title": title ?? "", "body": body ?? ""] : nil)
+    }
+
+    /// S9: one kind of card on the top layer. `kind` is "card" (title and body), "question" (text, name) or "join"
+    /// (address, code, qr = a data URL of the QR code's PNG); a nil card clears that kind. Kinds are independent, so a
+    /// question and the join card can both be up.
+    static func cardMessage(kind: String, card: [String: String]?) -> String {
         var o: [String: Any] = ["type": "overlay"]
-        if title != nil || body != nil { o["card"] = ["title": title ?? "", "body": body ?? ""] } else { o["card"] = NSNull() }
+        if kind != "card" { o["kind"] = kind }   // no kind = the generic card
+        o["card"] = card.map { $0 as Any } ?? NSNull()
         let d = (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys])) ?? Data("{}".utf8)
         return String(decoding: d, as: UTF8.self)
+    }
+
+    static func questionCard(_ q: StageCards.Question) -> [String: String] { ["text": q.text, "name": q.name] }
+
+    static func joinCard(_ j: StageCards.Join) -> [String: String] {
+        var c = ["address": j.address, "code": j.code]
+        if let png = j.qrPNG { c["qr"] = "data:image/png;base64," + png.base64EncodedString() }
+        return c
     }
 
     /// The Mac to the page: how many slides the deck has.

@@ -189,6 +189,8 @@ body.staging { overflow: hidden; background: #000; }
 .gatebox { width: min(92%, 440px); }
 .gatebox { text-align: left; background: var(--panel); border: 1px solid rgba(255,255,255,.14); border-radius: var(--r); padding: 24px; }
 .gatebox p { color: var(--muted); font-size: 16px; line-height: 1.5; margin: 0 0 20px; }
+.gatebox .gatecancel { display: block; margin: 12px auto 0; background: none; border: 0; color: var(--muted); font: inherit; font-size: 15px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; padding: 6px 10px; }
+.gatebox .gatecancel:hover { color: var(--text); }
 .gatebox .gtitle { color: var(--text); font-size: 22px; font-weight: 800; letter-spacing: -.02em; margin: 0 0 8px; }
 .helper { position: absolute; left: 12px; top: 64px; z-index: 5; width: min(92%, 640px); max-height: 70vh; overflow: auto; background: var(--panel);
   padding: 16px 20px; border: 1px solid rgba(255,255,255,.14); border-radius: var(--r); font-size: 15px; line-height: 1.45; }

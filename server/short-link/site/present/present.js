@@ -30,7 +30,7 @@
     ovJoin: $("ovJoin"), jQr: $("jQr"), jAddr: $("jAddr"), jCode: $("jCode"),
     drop: $("drop"), file: $("file"), pick: $("pickBtn"), form: $("linkForm"), link: $("link"), linkBtn: $("linkBtn"), linkNote: $("linkNote"), privateBtn: $("privateBtn"),
     helper: $("helper"), helperTitle: $("helperTitle"), helperBrowser: $("helperBrowser"), helperWays: $("helperWays"), helperRetry: $("helperRetry"), helperPdf: $("helperPdf"), helperTab: $("helperTab"),
-    startGate: $("startGate"), startBtn: $("startBtn"),
+    startGate: $("startGate"), startBtn: $("startBtn"), gateCancel: $("gateCancel"),
     progress: $("progress"), fill: $("progressFill"), progressText: $("progressText"), ready: $("readyBtn"), error: $("error"), hot: $("hot"),
     tabUrl: $("tabUrl"), tabOpen: $("tabOpen"), tabShare: $("tabShare"), tabStep1: $("tabStep1"), tabStep2: $("tabStep2"), tabError: $("tabError"), tabBack: $("tabBack"),
     liveLine: $("liveLine"), liveTab: $("liveTab"), liveStop: $("liveStop"), liveSwap: $("liveSwap"),
@@ -819,18 +819,20 @@
   });
   function showStart() {
     presenting = false; detachTrack();
-    el.startGate.hidden = false; el.startBtn.focus();
+    // One way forward (Start presenting) and one way back (Cancel): the top bar with its Stop stays hidden until it is live.
+    el.startGate.hidden = false; el.controls.hidden = true; el.startBtn.focus();
     setPill(controlOpen ? "live" : "connecting", "Ready");
   }
   // Click two: full screen in its own click, then the frame gets the keys and the tab starts streaming.
   function startPresenting() {
     enterFullscreen();
-    el.startGate.hidden = true;
+    el.startGate.hidden = true; el.controls.hidden = false;
     presenting = true; el.helper.hidden = true;
     applyStream();
     focusFrame(); setTimeout(focusFrame, 150);
   }
   el.startBtn.addEventListener("click", startPresenting);
+  el.gateCancel.addEventListener("click", () => stopPresenting(""));
   // Keys go to the deck: the frame takes focus when it loads and when full screen changes.
   function focusFrame() { if (mode !== "link") return; try { el.frame.focus(); if (el.frame.contentWindow) el.frame.contentWindow.focus(); } catch (_) {} }
   el.frame.addEventListener("load", () => { if (el.frame.src && el.frame.src !== "about:blank") focusFrame(); });

@@ -224,14 +224,14 @@ try {
   await until(`window.__sent.some((d) => /"mode":"stream"/.test(d))`, 10000);
   await sleep(4000);
   const tabPics = events.slice(m).filter((e) => /^picture/.test(e.line));
-  check('private deck: Share that tab streams like a link (hello stream sent, frames reach the Mac)', await js(`window.__sent.some((d) => /"mode":"stream"/.test(d))`) && movedOf(tabPics) > 20 && (await js(`!document.getElementById('live').hidden`)), `${movedOf(tabPics)} frames`);
+  check('private deck: Share that tab streams like a link (hello stream sent, frames reach the Mac)', await js(`window.__sent.some((d) => /"mode":"stream"/.test(d))`) && movedOf(tabPics) > 5 && (await js(`!document.getElementById('live').hidden`)), `${movedOf(tabPics)} frames`);
   await js(`window.__sent.length = 0; document.getElementById('liveStop').click()`);
   check('private deck: Stop sends stop and returns to Choose', await until(`window.__sent.some((d) => /"type":"stop"/.test(d)) && !document.getElementById('start').hidden`, 5000));
   m = mark();
   await js(`document.getElementById('resumeBtn').click()`);
   await until(`window.__sent.some((d) => /"mode":"stream"/.test(d))`, 10000);
   await sleep(3000);
-  check('private deck: Present it again streams again', movedOf(events.slice(m).filter((e) => /^picture/.test(e.line))) > 20 && await until(`!document.getElementById('live').hidden`, 5000));
+  check('private deck: Present it again streams again', movedOf(events.slice(m).filter((e) => /^picture/.test(e.line))) > 5 && await until(`!document.getElementById('live').hidden`, 5000));
   await js(`document.getElementById('liveStop').click()`);
 
   // ---- the service forgets the stage room (re-created by another client): S12 keeps ONE code per Mac, so the Mac

@@ -8,7 +8,7 @@ const { makeLimits } = require('../appsail/limits');
 
 function fakeStore() {
   const s = { sessions: {} };
-  return Object.assign(s, { async getSession(c) { return s.sessions[c] || null; }, async createSession(x) { s.sessions[x.code] = x; } });
+  return Object.assign(s, { async getSession(c) { return s.sessions[c] || null; }, async getSessionByTeamCode(c) { return Object.values(s.sessions).find((x) => x.team_code === c) || null; }, async endSession(c, now) { s.sessions[c].expires_at = now; }, async createSession(x) { s.sessions[x.code] = x; } });
 }
 function fakeRes() {
   const r = new EventEmitter();
@@ -26,13 +26,15 @@ async function setup(opts = {}) {
   const store = fakeStore();
   const stage = makeStage({ randomBytes: rnd, setInterval: noTimers, probe: opts.probe });
   const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't' }, store, now: 1000, randomBytes: rnd });
-  const { code, hostKey } = created.body;
+  const { code: audienceCode, teamCode: code, hostKey } = created.body;   // the stage and co-host rooms are the TEAM code's
+  void audienceCode;
   const call = (method, path, o = {}) => stage.handle({ method, path: '/api/stage' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, store, now: o.now || 2000, ip: o.ip || '1.1.1.1', limits: o.limits || null });
   const host = { 'x-host-key': hostKey };
   const reg = await call('POST', '/session', { headers: host, body: { code } });
-  return { store, stage, call, code, hostKey, host, presenterCode: reg.body.presenterCode, reg };
+  return { store, stage, call, code, audienceCode, hostKey, host, presenterCode: reg.body.presenterCode, reg };
 }
 const DAY = 24 * 3600 * 1000;
+const HOUR = 3600 * 1000;
 // A presenter who knocked and was allowed.
 async function joined(ctx, o = {}) {
   const j = await ctx.call('POST', '/join', { body: { presenterCode: ctx.presenterCode, name: o.name }, headers: o.headers, now: o.now });
@@ -54,7 +56,7 @@ test('session: needs the questions host key; the presenter code IS the questions
   assert.strictEqual((await c.call('POST', '/session', { body: { code: c.code } })).status, 403);
   assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: { code: '999999' } })).status, 404);
   assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: {} })).status, 404);
-  assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: { code: c.code }, now: 1000 + 91 * DAY })).status, 404);
+  assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: { code: c.code }, now: 1000 + 13 * HOUR })).status, 404);
 });
 
 test('join: one code; a wrong code is 404; the pending token is 32 random bytes; every knock gets its own', async () => {
@@ -68,10 +70,10 @@ test('join: one code; a wrong code is 404; the pending token is 32 random bytes;
   assert.notStrictEqual(a, token);
 });
 
-test('a code expires with the questions session (90 days)', async () => {
+test('a code expires with the questions session (12 hours)', async () => {
   const c = await setup();
-  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode }, now: 1000 + 89 * DAY })).status, 200);
-  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode }, now: 1000 + 91 * DAY })).status, 404);
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode }, now: 1000 + 11 * HOUR })).status, 200);
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode }, now: 1000 + 13 * HOUR })).status, 404);
 });
 
 test('allowing a second presenter sends bye `replaced` to the first presenter and kills its token', async () => {
@@ -205,7 +207,7 @@ test('SSE caps: two per role per session (oldest dropped), per IP, and cleanup o
   const sessions = [];
   for (let i = 0; i < 10; i++) {
     const created = await handle({ method: 'POST', path: '/api/questions/session', body: {}, store: one.store, now: 1000, randomBytes: rnd });
-    const reg = await one.call('POST', '/session', { headers: { 'x-host-key': created.body.hostKey }, body: { code: created.body.code } });
+    const reg = await one.call('POST', '/session', { headers: { 'x-host-key': created.body.hostKey }, body: { code: created.body.teamCode } });
     sessions.push({ reg, key: created.body.hostKey });
   }
   for (const s of sessions) {
@@ -271,7 +273,7 @@ test('mirror key stops working when the questions session expires', async () => 
   const m = await c.call('POST', '/link', { headers: p.pres, body: { url: 'b.com' } });
   const key = new URL(m.body.src, 'http://x').searchParams.get('k');
   assert.ok(c.stage.mirrorFor(key, 5000));
-  assert.strictEqual(c.stage.mirrorFor(key, 1000 + 91 * DAY), null);
+  assert.strictEqual(c.stage.mirrorFor(key, 1000 + 13 * HOUR), null);
 });
 
 test('link: junk url is invalid, not an error', async () => {
@@ -451,7 +453,7 @@ test('S12.5 leaving Stage (the room closes) ends the allowed presenter and every
 test('S12.10 two rooms never share knocks or presenters', async () => {
   const c = await setup();
   const created = await handle({ method: 'POST', path: '/api/questions/session', body: {}, store: c.store, now: 1000, randomBytes: rnd });
-  const other = await c.call('POST', '/session', { headers: { 'x-host-key': created.body.hostKey }, body: { code: created.body.code } });
+  const other = await c.call('POST', '/session', { headers: { 'x-host-key': created.body.hostKey }, body: { code: created.body.teamCode } });
   const k = await knocked(c);
   assert.strictEqual((await c.call('GET', `/${other.body.presenterCode}/knock`, { query: { t: k.token } })).status, 403);
   assert.strictEqual((await c.call('POST', `/${other.body.presenterCode}/admit`, { headers: c.host, body: { id: k.id, allow: true } })).status, 403);
@@ -476,11 +478,35 @@ test('stream: a keep-alive comment goes down every open stream on the heartbeat,
   const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't' }, store, now: 1000, randomBytes: rnd });
   const host = { 'x-host-key': created.body.hostKey };
   const call = (method, path, o = {}) => stage.handle({ method, path: '/api/stage' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, store, now: 2000, ip: '1.1.1.1', limits: null });
-  const reg = await call('POST', '/session', { headers: host, body: { code: created.body.code } });
+  const reg = await call('POST', '/session', { headers: host, body: { code: created.body.teamCode } });
   const res = fakeRes();
   stage.subscribe(res, (await call('GET', `/${reg.body.presenterCode}/stream`, { headers: host, query: { role: 'host' } })).stream);
   const beat = ticks.find((t) => t.ms === 20000);
   assert.ok(beat, 'a 20 s heartbeat is set for the stream');
   beat.fn();
   assert.match(res.text(), /: keep-alive\n\n/);
+});
+
+test('S9.14 the audience code makes no stage room and a presenter cannot knock with it', async () => {
+  const c = await setup();
+  assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: { code: c.audienceCode } })).status, 404);
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.audienceCode, name: 'P' } })).status, 404);
+  assert.notStrictEqual(c.presenterCode, c.audienceCode);
+  assert.strictEqual(c.presenterCode, c.code);
+});
+
+test('S9.14 New code: an allowed presenter stays connected, the old code takes no new knock, the new one does', async () => {
+  const c = await setup();
+  const p = await joined(c);
+  const res = fakeRes();
+  c.stage.subscribe(res, (await c.call('GET', `/${c.presenterCode}/stream`, { headers: p.pres, query: { role: 'presenter' } })).stream);
+  c.stage.rotate(c.code, '555555');
+  assert.ok(!res.ended && !/bye/.test(res.text()), 'the presenter is not signed out');
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.code, presenterToken: p.token } })).status, 200, 'a reload resumes under the old code');
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.code, name: 'Other' } })).status, 404);
+  const k = await c.call('POST', '/join', { body: { presenterCode: '555555', name: 'Other' } });
+  assert.strictEqual(k.status, 200);
+  assert.strictEqual((await c.call('POST', `/555555/admit`, { headers: c.host, body: { id: k.body.knockId, allow: true } })).status, 200, 'the host reaches the room by the new code');
+  c.stage.closeRoom('555555', 9000);
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.code, presenterToken: p.token } })).status, 404, 'End session ends every code');
 });

@@ -187,7 +187,14 @@ final class CoHostRulesTests: XCTestCase {
         XCTAssertTrue(R.runs(sessionUp: true, questionsStarted: true, hasRoom: true))
         XCTAssertFalse(R.runs(sessionUp: true, questionsStarted: false, hasRoom: true))
         XCTAssertFalse(R.runs(sessionUp: false, questionsStarted: true, hasRoom: true))
-        XCTAssertEqual(R.joinLine(code: "483920"), "Code 483 920 at greenroom.onslate.in")
+        XCTAssertEqual(R.decode(type: "addQuestion", args: ["text": "  Why now? "]), .command(.addQuestion("Why now?")))
+        XCTAssertEqual(R.decode(type: "setEveryoneSees", args: ["on": true]), .command(.setEveryoneSees(true)))
+        XCTAssertEqual(R.decode(type: "setEveryoneSees", args: ["on": "yes"]), .refused(R.badArgumentsError))
+        XCTAssertEqual(R.decode(type: "replyQuestion", args: ["questionId": "7", "text": " ok "]), .command(.replyQuestion("7", "ok")))
+        XCTAssertEqual(R.decode(type: "replyQuestion", args: ["questionId": "7", "text": ""]), .command(.replyQuestion("7", "")))
+        XCTAssertEqual(R.decode(type: "replyQuestion", args: ["text": "x"]), .refused(R.badArgumentsError))
+        XCTAssertEqual(R.decode(type: "addQuestion", args: ["text": "   "]), .refused(R.badArgumentsError))
+        XCTAssertEqual(R.decode(type: "addQuestion", args: ["text": String(repeating: "a", count: 281)]), .refused(R.badArgumentsError))
     }
 
     func testURLs() {

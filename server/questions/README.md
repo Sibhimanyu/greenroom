@@ -23,6 +23,12 @@ serves the JSON API (and redirects the old audience links), and keeps everything
 | audience | `POST /session/:code/question {text, name?, deviceId}` | `201 {id}`; text 1-280, name 0-40 |
 | audience | `GET /session/:code/public` | `{open, questions}`: this visit's questions not hidden, with votes (answered last, then votes, then newest). While the room is closed the list is empty and the page waits (checks every 15 s) |
 | audience | `POST /question/:id/vote {deviceId}` | `{votes, voted}`; one per device |
+| any | `GET /code/:code` | `{kind: 'audience'\|'team'}` or 404: what a typed code is for (home page). Misses count against the IP like every code lookup |
+| audience | `POST /question/:id/unvote {deviceId}` | takes the device's vote back: `{votes, voted:false}` |
+| audience | `GET /session/:code/public?deviceId=` | private by default (S9.11): only this device's questions (with `mine` and its private `reply`) unless the session's `everyoneSees` is on; vote is 403 while off |
+| host | `POST /session/:code/team-code` | New code: `{teamCode, previous}`; the stage and co-host rooms keep who is in (old code = alias for tokens only) |
+| host | `POST /session/:code/settings {everyoneSees}` | the one value for "Everyone sees all questions" (also in `GET .../questions`) |
+| host | `POST /question/:id/reply {text}` | private reply to the asker (500 chars; empty takes it back) |
 | host | `GET /session/:code/questions?since=<iso>` | this visit's questions incl. hidden (`since` filters on creation time) |
 | host | `POST /question/:id/status {status}` | `new`, `shown`, `answered` or `hidden` |
 | host | `POST /session/:code/open` | `{open: true, openedAt}`: opens the room for a new, empty visit (`opened_ms = now`), extends expiry. 403 bad key, 404 unknown or expired (the Mac then makes a new room) |
@@ -35,8 +41,8 @@ restart loses nothing.
 
 Visit filter (S12.8): every question list, count and vote uses only questions with `created_ms >= QSession.opened_ms` (rows without it count as 0); a vote or status change on an older question is 404.
 
-Tables (Development): `QSession` (code, host_key_hash, title, is_open, expires_at, opened_ms),
-`Question` (session_code, qbody, qname, votes, status, device_id, created_ms),
+Tables (Development): `QSession` (code, team_code text: added for S9.14, create the column in the console; presenters and co-hosts use it, `getSessionByTeamCode`, host_key_hash, title, is_open, expires_at, opened_ms, everyone_sees boolean: added for S9.11, create the column in the console),
+`Question` (session_code, qbody, qname, votes, status, device_id, created_ms, reply text: added for S9.11),
 `QVote` (question_id, device_id, created_ms). Created in the console/API, not by deploy.
 
 ## Stage presenter path (`/api/stage`, `/m/`)

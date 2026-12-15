@@ -20,6 +20,8 @@ const MAX_UPLOAD_TOTAL = 80 * 1024 * 1024;   // memory guard across a room
 const UPLOAD_OPEN_TTL_MS = 10 * 60 * 1000;
 const UPLOAD_READY_TTL_MS = 10 * 60 * 1000;
 const MAX_NOTE = 2000;
+const MAX_REPLY = 500;      // rules.js
+const MAX_QUESTION = 280;   // the audience limit (rules.js)
 
 const RATE = {
   actionsPerMinute: 120, chunksPerMinute: 400, pollsPerMinute: 120, uploadsPerHour: 12,
@@ -48,6 +50,18 @@ const ACTIONS = {
   clearQuestion: none,
   question: (a) => { const questionId = idv(a.questionId); return questionId && ['show', 'hide', 'answered', 'remove'].includes(a.action) ? { action: a.action, questionId } : null; },
   startFresh: none,
+  setEveryoneSees: (a) => { const on = bool(a.on); return on === null ? null : { on }; },
+  replyQuestion: (a) => {
+    const questionId = idv(a.questionId);
+    if (!questionId || typeof a.text !== 'string') return null;
+    const text = a.text.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return text.length <= MAX_REPLY ? { questionId, text } : null;   // empty takes the reply back
+  },
+  addQuestion: (a) => {
+    if (typeof a.text !== 'string') return null;
+    const text = a.text.replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
+    return text && text.length <= MAX_QUESTION ? { text } : null;
+  },
   allowKnock: (a) => { const knockId = idv(a.knockId); return knockId ? { knockId } : null; },
   declineKnock: (a) => { const knockId = idv(a.knockId); return knockId ? { knockId } : null; },
   pickMic: (a) => (typeof a.micId === 'string' && a.micId.length <= 200 ? { micId: a.micId } : null),

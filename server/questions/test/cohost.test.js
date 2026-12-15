@@ -9,7 +9,7 @@ const { hashKey } = require('../appsail/core');
 
 function fakeStore() {
   const s = { sessions: {} };
-  return Object.assign(s, { async getSession(c) { return s.sessions[c] || null; }, async createSession(x) { s.sessions[x.code] = x; } });
+  return Object.assign(s, { async getSession(c) { return s.sessions[c] || null; }, async getSessionByTeamCode(c) { return Object.values(s.sessions).find((x) => x.team_code === c) || null; }, async endSession(c, now) { s.sessions[c].expires_at = now; }, async createSession(x) { s.sessions[x.code] = x; } });
 }
 function fakeRes() {
   const r = new EventEmitter();
@@ -28,7 +28,8 @@ async function setup() {
   const store = fakeStore();
   const cohost = makeCohost({ randomBytes: rnd, setInterval: noTimers });
   const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't' }, store, now: 1000, randomBytes: rnd });
-  const { code, hostKey } = created.body;
+  const { code: audienceCode, teamCode: code, hostKey } = created.body;   // the stage and co-host rooms are the TEAM code's
+  void audienceCode;
   let clock = 2000;
   const call = (method, path, o = {}) => cohost.handle({
     method, path: '/api/cohost' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, raw: o.raw || null,
@@ -36,7 +37,7 @@ async function setup() {
   });
   const host = { 'x-host-key': hostKey };
   const inv = await call('POST', `/${code}/open`, { headers: host, body: {} });
-  return { store, cohost, call, code, hostKey, host, inv };
+  return { store, cohost, call, code, audienceCode, hostKey, host, inv };
 }
 // A co-host who knocked and was allowed.
 async function joined(ctx, name = 'Ravi', o = {}) {
@@ -160,14 +161,32 @@ test('at most 3 admitted co-hosts; remove frees a place and says bye removed', a
   assert.strictEqual((await c.call('POST', `/${c.code}/remove`, { headers: c.host, body: { id: 'nope' } })).status, 404);
 });
 
-test('the host rotating the session code: every co-host hears bye rotated, tokens die, the old code opens nothing', async () => {
+test('S9.14 New code: who is already in stays, the old code takes no new knock, the new one does', async () => {
+  const c = await setup();
+  const a = await joined(c, 'A');
+  const res = fakeRes();
+  c.cohost.subscribe(res, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip: '1.1.1.1' });
+  c.cohost.rotate(c.code, '555555');
+  assert.ok(!res.ended, 'nobody is signed out');
+  assert.doesNotMatch(res.text(), /bye/);
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: a.q })).status, 200, 'the admitted co-host still works under the old code');
+  assert.strictEqual((await c.call('GET', `/555555/poll`, { query: a.q })).status, 200, 'and under the new one');
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: c.code, cohostToken: a.token } })).status, 200, 'a reload resumes');
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: c.code, name: 'New' } })).status, 404, 'the old code opens nothing new');
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: '555555', name: 'New' } })).status, 200);
+  c.cohost.closeRoom('555555', 9000, 'closed');
+  assert.match(res.text(), /bye/);
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: a.q })).status, 404, 'ending the session ends every code');
+});
+
+test('the room closing (End session): every co-host hears bye, tokens die, the code opens nothing', async () => {
   const c = await setup();
   const a = await joined(c, 'A');
   const pending = await c.call('POST', '/join', { body: { code: c.code, name: 'W' } });
   const res = fakeRes();
   c.cohost.subscribe(res, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip: '1.1.1.1' });
-  c.cohost.closeRoom(c.code, 9000, 'rotated');
-  assert.match(res.text(), /event: bye\ndata: {"reason":"rotated"}/);
+  c.cohost.closeRoom(c.code, 9000, 'closed');
+  assert.match(res.text(), /event: bye\ndata: {"reason":"closed"}/);
   assert.ok(res.ended);
   assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: a.q })).status, 404);
   assert.strictEqual((await c.call('GET', `/${c.code}/knock`, { query: { t: pending.body.cohostToken } })).status, 404);
@@ -238,6 +257,18 @@ test('action validation: every type, bad arguments, server-only addSlide, Mac-on
   assert.strictEqual((await act(c, a, 'v3', 'question', { action: 'destroy', questionId: 'q' })).status, 400);
   assert.strictEqual((await act(c, a, 'v4', 'note', { text: '   ' })).status, 400);
   assert.strictEqual((await act(c, a, 'v5', 'note', { text: 'x'.repeat(2001) })).status, 400);
+  assert.ok(C.ACTION_TYPES.includes('setEveryoneSees') && C.ACTION_TYPES.includes('replyQuestion'));
+  assert.strictEqual((await act(c, a, 's1', 'setEveryoneSees', { on: true })).status, 200);
+  assert.strictEqual((await act(c, a, 's2', 'setEveryoneSees', { on: 'yes' })).status, 400);
+  assert.strictEqual((await act(c, a, 'r1', 'replyQuestion', { questionId: '123456', text: ' thanks ' })).status, 200);
+  assert.strictEqual((await act(c, a, 'r2', 'replyQuestion', { questionId: '123456', text: '' })).status, 200);
+  assert.strictEqual((await act(c, a, 'r3', 'replyQuestion', { questionId: '123456', text: 'x'.repeat(501) })).status, 400);
+  assert.strictEqual((await act(c, a, 'r4', 'replyQuestion', { text: 'no id' })).status, 400);
+  assert.ok(C.ACTION_TYPES.includes('addQuestion'));
+  assert.strictEqual((await act(c, a, 'q1', 'addQuestion', { text: '  Why now?  ' })).status, 200);
+  assert.strictEqual((await act(c, a, 'q2', 'addQuestion', { text: '   ' })).status, 400);
+  assert.strictEqual((await act(c, a, 'q3', 'addQuestion', { text: 'x'.repeat(281) })).status, 400);
+  assert.strictEqual((await act(c, a, 'q4', 'addQuestion', {})).status, 400);
   assert.strictEqual((await act(c, a, 'v6', 'setJoinCard', { on: 'yes' })).status, 400);
   assert.strictEqual((await c.call('POST', `/${c.code}/action`, { query: a.q, body: { type: 'record' } })).status, 400);
   assert.strictEqual((await c.call('POST', `/${c.code}/action`, { query: a.q, body: { id: 'bad id!', type: 'record' } })).status, 400);
@@ -423,4 +454,11 @@ test('stream caps: 2 per co-host (newest wins), 8 per IP', async () => {
   const s1 = await open('2.2.2.2'); const s2 = await open('2.2.2.2'); await open('2.2.2.2');
   assert.ok(s1.r.ended);
   assert.ok(!s2.r.ended);
+});
+
+test('S9.14 the audience code opens no co-host room and cannot be joined with', async () => {
+  const c = await setup();
+  assert.strictEqual((await c.call('POST', `/${c.audienceCode}/open`, { headers: c.host, body: {} })).status, 404);
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: c.audienceCode, name: 'Ravi' } })).status, 404);
+  assert.strictEqual((await c.call('POST', '/join', { body: { code: c.code, name: 'Ravi' } })).status, 200);
 });

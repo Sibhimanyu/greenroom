@@ -80,6 +80,9 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(l?.questions.last?.status, .new)
         XCTAssertNil(QuestionsRules.decodeListing(Data("{}".utf8)))
         XCTAssertEqual(QuestionsRules.decodeSession(Data(#"{"code":"AB","hostKey":"k"}"#.utf8))?.hostKey, "k")
+        XCTAssertEqual(QuestionsRules.decodeSession(Data(#"{"code":"483920","hostKey":"k","teamCode":"481903"}"#.utf8))?.teamCode, "481903")
+        XCTAssertEqual(QuestionsRules.decodeSession(Data(#"{"code":"483920","hostKey":"k"}"#.utf8))?.teamCode, "483920", "an older service: one code")
+        XCTAssertEqual(QuestionsRules.teamLink(code: "481903"), "https://greenroom.onslate.in/?team=481903")
         XCTAssertNil(QuestionsRules.decodeSession(Data(#"{"code":"AB"}"#.utf8)))
     }
 
@@ -174,5 +177,99 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(QuestionsRules.checkOutcome(status: 404), .newRoom)
         XCTAssertEqual(QuestionsRules.checkOutcome(status: 500), .retry)
         XCTAssertEqual(QuestionsRules.checkOutcome(status: 0), .retry)
+    }
+
+    // MARK: S9.10 questions the host or a co-host adds
+
+    func testCleanQuestionIgnoresEmptyAndCollapsesSpaces() {
+        XCTAssertEqual(QuestionsRules.cleanQuestion(""), .empty)
+        XCTAssertEqual(QuestionsRules.cleanQuestion("  \n\t "), .empty)
+        XCTAssertEqual(QuestionsRules.cleanQuestion("  What   is\u{0007} this? \n"), .ok("What is this?"))
+    }
+
+    func testCleanQuestionHasTheAudienceLimit() {
+        XCTAssertEqual(QuestionsRules.maxQuestionLength, 280)
+        XCTAssertEqual(QuestionsRules.cleanQuestion(String(repeating: "a", count: 280)), .ok(String(repeating: "a", count: 280)))
+        XCTAssertEqual(QuestionsRules.cleanQuestion(String(repeating: "a", count: 281)), .tooLong)
+    }
+
+    func testAuthorsAndTheNameShownInTheList() {
+        XCTAssertEqual(QuestionsRules.author(coHostName: nil), "Host")
+        XCTAssertEqual(QuestionsRules.author(coHostName: " Ravi "), "Ravi")
+        XCTAssertEqual(QuestionsRules.author(coHostName: "  "), "Co-host")
+        var mine = q("1"); mine.author = "Host"
+        var audience = q("2"); audience = AudienceQuestion(id: "2", text: "t", name: "Mia", votes: 0, status: .new, created: "")
+        XCTAssertEqual(QuestionsRules.listName(mine), "Host")
+        XCTAssertEqual(QuestionsRules.listName(audience), "Mia")
+        let merged = QuestionsRules.withAuthors([q("1"), q("2")], ["1": "Ravi"])
+        XCTAssertEqual(merged.map(\.author), ["Ravi", ""])
+        XCTAssertEqual(merged[0].name, "", "never a name on the card")
+    }
+
+    func testAddBodyAndOutcome() {
+        let id = QuestionsRules.hostDeviceId("ABCD-EF01")
+        XCTAssertTrue((8...64).contains(id.count))
+        XCTAssertEqual(QuestionsRules.addBody(text: "Hi", deviceId: id), ["text": "Hi", "name": "", "deviceId": id])
+        XCTAssertEqual(QuestionsRules.decodeCreatedId(Data(#"{"id":"123456"}"#.utf8)), "123456")
+        XCTAssertNil(QuestionsRules.decodeCreatedId(Data("{}".utf8)))
+        XCTAssertNil(QuestionsRules.addOutcome(status: 201))
+        XCTAssertEqual(QuestionsRules.addOutcome(status: 409), QuestionsRules.addNotOpen)
+        XCTAssertEqual(QuestionsRules.addOutcome(status: 500), QuestionsRules.addFailed)
+    }
+
+    // MARK: S9.11 private questions, un-vote, private replies
+
+    func testListingReadsTheSettingAndTheReply() {
+        let json = #"{"open":true,"everyoneSees":true,"questions":[{"id":"1","text":"a","name":"","votes":0,"status":"new","created":"x","reply":"Thanks"}]}"#
+        let l = QuestionsRules.decodeListing(Data(json.utf8))
+        XCTAssertEqual(l?.everyoneSees, true)
+        XCTAssertEqual(l?.questions.first?.reply, "Thanks")
+        let old = QuestionsRules.decodeListing(Data(#"{"questions":[]}"#.utf8))
+        XCTAssertEqual(old?.everyoneSees, false, "private unless the service says so")
+    }
+
+    func testCleanReplyAllowsEmptyToTakeItBack() {
+        XCTAssertEqual(QuestionsRules.cleanReply("   "), .ok(""))
+        XCTAssertEqual(QuestionsRules.cleanReply(" Thanks,\n  soon "), .ok("Thanks, soon"))
+        XCTAssertEqual(QuestionsRules.cleanReply(String(repeating: "a", count: 501)), .tooLong)
+        XCTAssertEqual(QuestionsRules.cleanReply(String(repeating: "a", count: 500)), .ok(String(repeating: "a", count: 500)))
+    }
+
+    func testReplyAndSettingsRequests() {
+        XCTAssertEqual(QuestionsRules.replyURL("123456")?.path, "/api/questions/question/123456/reply")
+        XCTAssertEqual(QuestionsRules.settingsURL("483920")?.path, "/api/questions/session/483920/settings")
+        XCTAssertEqual(QuestionsRules.settingsBody(everyoneSees: true)["everyoneSees"] as? Bool, true)
+        XCTAssertEqual(QuestionsRules.repliedLine("Hi"), "Replied: Hi")
+    }
+
+    // MARK: question row: one main button, the rest in a menu
+
+    func testRowShowsOneMainActionAndMovesTheRestIntoTheMenu() {
+        XCTAssertEqual(QuestionsRules.rowActions(for: .new).primary, .show)
+        XCTAssertEqual(QuestionsRules.rowActions(for: .new).menu, [.answered, .remove])
+        XCTAssertEqual(QuestionsRules.rowActions(for: .shown).primary, .hide)
+        XCTAssertEqual(QuestionsRules.rowActions(for: .shown).menu, [.answered, .remove])
+        XCTAssertEqual(QuestionsRules.rowActions(for: .answered).primary, .show)
+        XCTAssertEqual(QuestionsRules.rowActions(for: .answered).menu, [.remove])
+        XCTAssertNil(QuestionsRules.rowActions(for: .hidden).primary)
+        XCTAssertEqual(QuestionsRules.rowActions(for: .hidden).menu, [])
+        for s in [QuestionStatus.new, .shown, .answered, .hidden] {
+            let r = QuestionsRules.rowActions(for: s)
+            XCTAssertEqual((r.primary.map { [$0] } ?? []) + r.menu, QuestionsRules.actions(for: s), "nothing lost")
+        }
+    }
+
+    func testNewCodeIsTheTeamCodeOfTheSameSession() {
+        XCTAssertEqual(QuestionsRules.teamCodeURL("483920")?.path, "/api/questions/session/483920/team-code")
+        XCTAssertEqual(QuestionsRules.decodeTeamCode(Data(#"{"teamCode":"481903"}"#.utf8)), "481903")
+        XCTAssertNil(QuestionsRules.decodeTeamCode(Data(#"{"teamCode":"x"}"#.utf8)))
+        XCTAssertTrue(StageKnockRules.renewMessage.contains("stay"), "people already let in stay")
+    }
+
+    func testNewTeamCodeKeepsWhoIsAlreadyIn() {
+        XCTAssertEqual(QuestionsRules.teamCodeChange(heldKey: "k", heldCode: "111111", nowKey: "k", nowCode: "222222"), .followInPlace)
+        XCTAssertEqual(QuestionsRules.teamCodeChange(heldKey: "k", heldCode: "111111", nowKey: "k", nowCode: "111111"), .none)
+        XCTAssertEqual(QuestionsRules.teamCodeChange(heldKey: "k", heldCode: "111111", nowKey: "other", nowCode: "222222"), .restart, "a different session")
+        XCTAssertEqual(QuestionsRules.teamCodeChange(heldKey: nil, heldCode: nil, nowKey: "k", nowCode: "222222"), .restart)
     }
 }

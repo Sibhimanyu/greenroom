@@ -46,7 +46,8 @@ func baseModel() -> StageConsoleModel {
     var m = StageConsoleModel()
     m.sessionName = "Design Elements, Part Two"
     m.elapsed = { _ in 768 }
-    m.code = "SQ83X7"
+    m.code = "202222"
+    m.teamCode = "481903"
     m.phase = .slides(current: 4, count: 12)
     m.presentation = StageConsoleRules.presentationTile(m.phase, isSource: true)
     m.layoutCards = cards()

@@ -136,7 +136,7 @@
   $('enter-form').addEventListener('submit', function (e) { e.preventDefault(); submitCode(); });
 
   /* ---------- the room ---------- */
-  var code = null, timer = null, live = null, sseOpen = false, voted = {}, busy = false;
+  var code = null, timer = null, live = null, sseOpen = false, voted = {}, busy = false, everyone = false;
   var last = [], order = 'top', ul = $('list'), items = {};
 
   // Stop everything that belongs to the current session: poll, stream, pending list.
@@ -209,7 +209,7 @@
     if (!code || busy) return;
     busy = true;
     var asked = code;
-    api('GET', '/questions/session/' + asked + '/public').then(function (r) {
+    api('GET', '/questions/session/' + asked + '/public?deviceId=' + encodeURIComponent(DEVICE)).then(function (r) {
       if (code !== asked) return; // left or switched meanwhile
       busy = false;
       if (r.status === 404) {
@@ -224,6 +224,7 @@
       if (r.status !== 200) return setOffline(true);
       setOffline(false);
       setClosed(!r.body.open);
+      everyone = r.body.everyoneSees === true;
       last = r.body.questions || [];
       render();
     }).catch(function () { if (code === asked) { busy = false; setOffline(true); } });
@@ -242,7 +243,8 @@
     var p = document.createElement('p'); p.className = 'q';
     var who = document.createElement('p'); who.className = 'who';
     var tag = document.createElement('span'); tag.className = 'tag';
-    bodyEl.appendChild(p); bodyEl.appendChild(who); bodyEl.appendChild(tag);
+    var reply = document.createElement('p'); reply.className = 'reply';
+    bodyEl.appendChild(p); bodyEl.appendChild(who); bodyEl.appendChild(tag); bodyEl.appendChild(reply);
     var btn = document.createElement('button'); btn.type = 'button'; btn.className = 'vote';
     var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('aria-hidden', 'true');
@@ -253,7 +255,7 @@
     btn.appendChild(svg); btn.appendChild(n);
     btn.addEventListener('click', function () { vote(q.id); });
     li.appendChild(bodyEl); li.appendChild(btn);
-    return { li: li, p: p, who: who, tag: tag, btn: btn, n: n };
+    return { li: li, p: p, who: who, tag: tag, reply: reply, btn: btn, n: n };
   }
   function setText(el, t) { if (el.textContent !== t) el.textContent = t; }
 
@@ -282,8 +284,12 @@
       var mine = !!voted[q.id];
       setText(it.n, String(q.votes));
       it.btn.setAttribute('aria-pressed', mine ? 'true' : 'false');
-      it.btn.disabled = mine || closed;
-      it.btn.setAttribute('aria-label', (mine ? 'You voted for this question. ' : 'Vote for this question. ') + q.votes + (q.votes === 1 ? ' vote' : ' votes'));
+      // Tapping a vote you gave takes it back. While questions are private nobody votes, so the button goes.
+      it.btn.disabled = closed;
+      it.btn.hidden = !everyone;
+      it.btn.setAttribute('aria-label', (mine ? 'You voted for this question. Tap to take your vote back. ' : 'Vote for this question. ') + q.votes + (q.votes === 1 ? ' vote' : ' votes'));
+      // A private reply, only ever sent to the person who asked.
+      setText(it.reply, q.reply ? 'Reply: ' + q.reply : ''); it.reply.hidden = !q.reply;
       if (it.li === ref) ref = ref.nextSibling; else ul.insertBefore(it.li, ref);
     });
     Object.keys(items).forEach(function (id) {
@@ -306,14 +312,16 @@
 
   function saveVotes() { store.set('gr.voted.' + code, JSON.stringify(voted)); }
   function vote(id) {
-    if (voted[id]) return;
-    voted[id] = 1; saveVotes();
-    last.forEach(function (q) { if (q.id === id) q.votes += 1; });
+    var had = !!voted[id];
+    if (had) delete voted[id]; else voted[id] = 1;
+    saveVotes();
+    last.forEach(function (q) { if (q.id === id) q.votes = Math.max(0, q.votes + (had ? -1 : 1)); });
     render();
-    api('POST', '/questions/question/' + id + '/vote', { deviceId: DEVICE }).then(function (r) {
-      if (r.status === 429) { delete voted[id]; saveVotes(); }
+    function undo() { if (had) voted[id] = 1; else delete voted[id]; saveVotes(); }
+    api('POST', '/questions/question/' + id + (had ? '/unvote' : '/vote'), { deviceId: DEVICE }).then(function (r) {
+      if (r.status >= 400) undo();
       refresh();
-    }).catch(function () { delete voted[id]; saveVotes(); refresh(); });
+    }).catch(function () { undo(); refresh(); });
   }
 
   /* ---------- ask ---------- */

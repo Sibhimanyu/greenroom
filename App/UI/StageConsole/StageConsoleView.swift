@@ -42,6 +42,9 @@ struct StageConsoleActions {
     var setJoinCard: (Bool) -> Void = { _ in }
     var clearQuestion: () -> Void = {}
     var perform: (QuestionAction, String) -> Void = { _, _ in }
+    var addQuestion: (String) -> Void = { _ in }
+    var replyToQuestion: (String, String) -> Void = { _, _ in }
+    var setEveryoneSees: (Bool) -> Void = { _ in }
     var startFresh: () -> Void = {}
     var allowKnock: (String) -> Void = { _ in }
     var declineKnock: (String) -> Void = { _ in }
@@ -92,7 +95,9 @@ struct StageConsoleModel {
     /// The session has started: the audience can ask (S14.7); before that the Questions card waits.
     var sessionStarted = true
     var phase: PresentationRules.Phase = .waiting
+    /// The AUDIENCE code (questions only) and the TEAM code (presenters and co-hosts only; S9.14).
     var code: String?
+    var teamCode: String?
     /// The presenter waiting longest at the door (S12.4); the rest wait behind it.
     var knock: Knock?
 
@@ -109,6 +114,8 @@ struct StageConsoleModel {
 
     // Questions
     var questions: [AudienceQuestion] = []
+    /// "Everyone sees all questions" (S9.11), the service's one value.
+    var everyoneSees = false
     var questionsProblem: String?
     var hasQuestionsLink = false
     /// S9.9: a line under the Questions controls when the cards may not reach the room (`CardOwnerRules.Note`).
@@ -338,10 +345,12 @@ struct StageConsoleBar: View {
 struct StageConsoleSidebar: View {
     let model: StageConsoleModel
     @State private var confirmingRemove = false
+    @State private var showTeamQR = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                codeBanner
                 presenterSection
                 cohostSection
                 camerasSection
@@ -357,19 +366,52 @@ struct StageConsoleSidebar: View {
         .accessibilityLabel(StageConsoleRules.consoleTitle)
     }
 
+    // MARK: The code (the one place it is written)
+
+    /// The session code, large, grouped "202 222" and in tabular figures so it reads aloud, with the address under it.
+    /// It appears once: presenters, co-hosts and the audience all type this one at that address.
+    @ViewBuilder private var codeBanner: some View {
+        if let code = model.code {
+            ConsoleCard(radius: 10, padding: 10) {
+                VStack(spacing: 8) {
+                    codeRow(QuestionsRules.audienceLabel, code, help: "The code the audience types at \(QuestionsRules.shortAddress) to ask questions.")
+                    if let team = model.teamCode {
+                        codeRow(QuestionsRules.teamLabel, team, help: QuestionsRules.teamHelp) {
+                            Button(QuestionsRules.showTeamQR) { showTeamQR = true }.controlSize(.small)
+                        }
+                    }
+                    Text(QuestionsRules.shortAddress).font(.system(size: 12, weight: .medium)).foregroundStyle(Brand.link)
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .sheet(isPresented: $showTeamQR) {
+                if let team = model.teamCode { TeamCodeSheet(code: team) { showTeamQR = false } }
+            }
+        }
+    }
+
+    /// "Audience 202 222": the label, the code large in tabular figures (so it reads aloud), and an optional button.
+    private func codeRow<Extra: View>(_ label: String, _ code: String, help: String, @ViewBuilder extra: () -> Extra = { EmptyView() }) -> some View {
+        VStack(spacing: 2) {
+            Text(label).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+            Text(StageSignalRules.displayCode(code))
+                .font(.system(size: 28, weight: .bold, design: .monospaced)).monospacedDigit().tracking(2)
+                .minimumScaleFactor(0.7).lineLimit(1).textSelection(.enabled)
+            extra()
+        }
+        .frame(maxWidth: .infinity)
+        .help(help)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(label) code \(StageSignalRules.displayCode(code))")
+    }
+
     // MARK: Presenter
 
     private var presenterSection: some View {
         let p = StageConsoleRules.presenter(model.phase)
         let tile = model.presentation
         return VStack(alignment: .leading, spacing: 8) {
-            ConsoleEyebrow(title: StageConsoleRules.presenterTitle) {
-                if let code = model.code {
-                    Text("Code \(StageSignalRules.displayCode(code))").font(.system(size: 11, weight: .bold, design: .monospaced)).tracking(1)
-                        .foregroundStyle(Brand.link)
-                        .help("The code presenters and the audience type at \(QuestionsRules.shortAddress)")
-                }
-            }
+            ConsoleEyebrow(title: StageConsoleRules.presenterTitle) {}
             ConsoleCard(radius: 10, padding: 10) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 10) {
@@ -440,18 +482,8 @@ struct StageConsoleSidebar: View {
 
     /// One knock at a time, oldest first: who, then Allow (the prominent one) and Decline.
     private func knockRow(_ knock: Knock) -> some View {
-        HStack(spacing: 8) {
-            Text(StageKnockRules.wantsToPresent(knock.label))
-                .font(.system(size: 12, weight: .medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
-            Button(StageKnockRules.allow) { model.actions.allowKnock(knock.id) }
-                .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
-            Button(StageKnockRules.decline) { model.actions.declineKnock(knock.id) }
-        }
-        .controlSize(.small)
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.net.opacity(0.12)))
-        .accessibilityElement(children: .contain)
+        KnockRow(text: StageKnockRules.wantsToPresent(knock.label),
+                 allow: { model.actions.allowKnock(knock.id) }, decline: { model.actions.declineKnock(knock.id) })
     }
 
     // MARK: Co-hosts (docs/specs/stage-cohost.md C2)
@@ -593,6 +625,68 @@ struct StageConsoleSidebar: View {
     }
 }
 
+// MARK: - Add a question (S9.10)
+
+/// One line; Return puts the question in the same list as the audience's. Empty text is ignored.
+private struct AddQuestionField: View {
+    let add: (String) -> Void
+    @State private var text = ""
+
+    var body: some View {
+        TextField(QuestionsRules.addPlaceholder, text: $text)
+            .textFieldStyle(.roundedBorder)
+            .font(.system(size: 12))
+            .onChange(of: text) { _, new in
+                if new.count > QuestionsRules.maxQuestionLength { text = String(new.prefix(QuestionsRules.maxQuestionLength)) }
+            }
+            .onSubmit {
+                guard case .ok(let clean) = QuestionsRules.cleanQuestion(text) else { text = ""; return }
+                add(clean)
+                text = ""
+            }
+            .accessibilityLabel(QuestionsRules.addPlaceholder)
+    }
+}
+
+// MARK: - A knock that gets noticed
+
+/// Someone asks to present or to co-host. The whole sentence on as many lines as it needs, then Allow and Decline. It slides and
+/// fades in (250ms ease-out), and its amber edge breathes about every 2 s until a button is pressed (the row is gone then).
+/// Reduce Motion: no slide, no breathing, a steady edge. Amber is the token `Brand.net`.
+private struct KnockRow: View {
+    let text: String
+    let allow: () -> Void
+    let decline: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var arrived = false
+    @State private var glow = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(text).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button(StageKnockRules.allow, action: allow).buttonStyle(.borderedProminent).tint(Brand.buttonFill)
+                Button(StageKnockRules.decline, action: decline)
+            }
+        }
+        .controlSize(.small)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.net.opacity(0.14)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .stroke(Brand.net.opacity(reduceMotion ? 0.8 : (glow ? 0.95 : 0.25)), lineWidth: 1.5))
+        .opacity(arrived || reduceMotion ? 1 : 0)
+        .offset(y: arrived || reduceMotion ? 0 : -8)
+        .onAppear {
+            if reduceMotion { arrived = true; return }
+            withAnimation(.easeOut(duration: 0.25)) { arrived = true }
+            withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) { glow = true }
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
 // MARK: - The Co-hosts card
 
 /// How to join (the session code, at the one address), who waits at the door (Allow / Decline, like the presenter's knock) and
@@ -603,12 +697,6 @@ private struct CoHostCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let code = panel.code {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(CoHostRules.joinLine(code: code)).font(.system(size: 12, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
-                    Text(CoHostRules.joinHelp).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-            }
             if !panel.ready && panel.problem == nil {
                 Text(CoHostRules.startingText).font(.system(size: 12)).foregroundStyle(.secondary)
             }
@@ -624,18 +712,8 @@ private struct CoHostCard: View {
     }
 
     private func knockRow(_ request: CoHostRules.Request) -> some View {
-        HStack(spacing: 8) {
-            Text(CoHostRules.knockLine(request.label))
-                .font(.system(size: 12, weight: .medium)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
-            Button(StageKnockRules.allow) { actions.cohostAllow(request.id) }
-                .buttonStyle(.borderedProminent).tint(Brand.buttonFill)
-            Button(StageKnockRules.decline) { actions.cohostDecline(request.id) }
-        }
-        .controlSize(.small)
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Brand.net.opacity(0.12)))
-        .accessibilityElement(children: .contain)
+        KnockRow(text: CoHostRules.knockLine(request.label),
+                 allow: { actions.cohostAllow(request.id) }, decline: { actions.cohostDecline(request.id) })
     }
 
     private func personRow(_ person: CoHostRules.Person) -> some View {
@@ -841,6 +919,14 @@ struct StageConsoleContent: View {
                 if let problem = model.questionsProblem {
                     Text(problem).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
                 }
+                if shown {
+                    HStack(spacing: 8) {
+                        Text(QuestionsRules.everyoneSeesTitle).font(.system(size: 12))
+                        Spacer(minLength: 0)
+                        ConsoleSwitch(title: QuestionsRules.everyoneSeesTitle, isOn: model.everyoneSees) { model.actions.setEveryoneSees($0) }
+                    }.help(QuestionsRules.everyoneSeesHelp)
+                    AddQuestionField { model.actions.addQuestion($0) }
+                }
                 if !shown {
                     // S14.7: the code is on screen; the list exists once the session starts.
                     Text(QuestionsRules.waitingText).font(.system(size: 12)).foregroundStyle(.secondary)
@@ -851,7 +937,7 @@ struct StageConsoleContent: View {
                 } else {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 6) {
-                            ForEach(rows) { q in QuestionRow(question: q) { model.actions.perform($0, q.id) } }
+                            ForEach(rows) { q in QuestionRow(question: q, perform: { model.actions.perform($0, q.id) }, reply: { model.actions.replyToQuestion(q.id, $0) }) }
                         }
                     }
                 }

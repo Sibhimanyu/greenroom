@@ -10,6 +10,10 @@ import SwiftUI
 struct QuestionRow: View {
     let question: AudienceQuestion
     let perform: (QuestionAction) -> Void
+    /// Sends a private reply (S9.11); nil hides the Reply button (a surface that cannot reply).
+    var reply: ((String) -> Void)? = nil
+    @State private var replying = false
+    @State private var draft = ""
 
     var body: some View {
         let q = question
@@ -17,14 +21,41 @@ struct QuestionRow: View {
         return VStack(alignment: .leading, spacing: 4) {
             Text(q.text).font(.system(size: 12)).lineLimit(4).fixedSize(horizontal: false, vertical: true)
                 .foregroundStyle(q.status == .answered ? .secondary : .primary)
+            Text([QuestionsRules.listName(q).isEmpty ? nil : QuestionsRules.listName(q), "\(q.votes) \(q.votes == 1 ? "vote" : "votes")"].compactMap { $0 }.joined(separator: " \u{00B7} "))
+                .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
             HStack(spacing: 6) {
-                Text([q.name.isEmpty ? nil : q.name, "\(q.votes) \(q.votes == 1 ? "vote" : "votes")"].compactMap { $0 }.joined(separator: " \u{00B7} "))
-                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                Spacer(minLength: 4)
-                ForEach(QuestionsRules.actions(for: q.status), id: \.self) { action in
-                    Button(action.title) { perform(action) }
-                        .controlSize(.small)
+                let split = QuestionsRules.rowActions(for: q.status)
+                Spacer(minLength: 0)
+                if let main = split.primary {
+                    Button(main.title) { perform(main) }.controlSize(.small)
                 }
+                if reply != nil {
+                    Button(q.reply.isEmpty ? QuestionsRules.replyTitle : QuestionsRules.editReplyTitle) {
+                        draft = q.reply; replying.toggle()
+                    }.controlSize(.small).help(QuestionsRules.replyHelp)
+                }
+                if !split.menu.isEmpty {
+                    Menu {
+                        ForEach(split.menu, id: \.self) { action in
+                            Button(action.title, role: action == .remove ? .destructive : nil) { perform(action) }
+                        }
+                    } label: { Image(systemName: "ellipsis") }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .controlSize(.small).help("More").accessibilityLabel("More actions")
+                }
+            }
+            if !q.reply.isEmpty, !replying {
+                Text(QuestionsRules.repliedLine(q.reply)).font(.system(size: 11)).foregroundStyle(.secondary)
+                    .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            }
+            if replying, let reply {
+                TextField(QuestionsRules.replyPlaceholder, text: $draft)
+                    .textFieldStyle(.roundedBorder).font(.system(size: 12))
+                    .onChange(of: draft) { _, new in
+                        if new.count > QuestionsRules.maxReplyLength { draft = String(new.prefix(QuestionsRules.maxReplyLength)) }
+                    }
+                    .onSubmit { reply(draft); replying = false }
+                    .help(QuestionsRules.replyHelp)
             }
         }
         .padding(8)

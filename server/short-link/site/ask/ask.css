@@ -144,3 +144,5 @@ body.closed .askbox { display: none; }
   .btn, .vote, .seg button, .boxes input { transition: background-color .15s, border-color .15s, color .15s, opacity .15s; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+.reply { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--wash, rgba(0,0,0,.05)); font-size: 14px; }

@@ -39,6 +39,7 @@ final class PresenterRTC: ObservableObject {
     private var sendChain: Task<Void, Never>?
     private var lastSeq = 0
     private var audienceCode: String?
+    private var runKey: String?
     /// When the presenter's `joined` arrived (uptime seconds): the Mac's join-to-first-picture line counts from it.
     private var joinedAt = ProcessInfo.processInfo.systemUptime
 
@@ -61,7 +62,7 @@ final class PresenterRTC: ObservableObject {
     func start() {
         guard !running else { return }
         running = true
-        questionsWatch = QuestionsService.shared.$code
+        questionsWatch = QuestionsService.shared.$teamCode
             .removeDuplicates()
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.questionsChanged() }
@@ -72,7 +73,7 @@ final class PresenterRTC: ObservableObject {
     /// on the same code, so the next session finds a presenter code ready.
     func restart() {
         guard running, let c = QuestionsService.shared.credentials else { return }
-        beginRun(audience: c.code, key: c.hostKey)
+        beginRun(audience: c.teamCode, key: c.hostKey)
     }
 
     /// Stage mode left: the connection closes and the files the presenter brought are deleted. (The service forgets
@@ -133,7 +134,14 @@ final class PresenterRTC: ObservableObject {
     private func questionsChanged() {
         guard running else { return }
         if let c = QuestionsService.shared.credentials {
-            if c.code != audienceCode || loop == nil { beginRun(audience: c.code, key: c.hostKey) }
+            switch QuestionsRules.teamCodeChange(heldKey: loop == nil ? nil : runKey, heldCode: audienceCode, nowKey: c.hostKey, nowCode: c.teamCode) {
+            case .none: break
+            case .followInPlace:
+                // New code, same session: whoever is let in stays connected; only the way in changed.
+                audienceCode = c.teamCode
+                if presenterCode != nil { presenterCode = c.teamCode }
+            case .restart: beginRun(audience: c.teamCode, key: c.hostKey)
+            }
         } else {
             endRun()
         }
@@ -143,7 +151,7 @@ final class PresenterRTC: ObservableObject {
         generation += 1
         loop?.cancel(); loop = nil
         dropPeer()
-        audienceCode = nil; presenterCode = nil; problem = nil; lastSeq = 0; knocks = []
+        audienceCode = nil; runKey = nil; presenterCode = nil; problem = nil; lastSeq = 0; knocks = []
         move(.codeLost)
     }
 
@@ -152,7 +160,7 @@ final class PresenterRTC: ObservableObject {
         let mine = generation
         loop?.cancel()
         dropPeer()
-        audienceCode = audience; presenterCode = nil; problem = nil; lastSeq = 0; knocks = []
+        audienceCode = audience; runKey = key; presenterCode = nil; problem = nil; lastSeq = 0; knocks = []
         move(.codeLost)
         loop = Task { [weak self] in await self?.run(generation: mine, audience: audience, key: key) }
     }
@@ -408,7 +416,7 @@ final class PresenterRTC: ObservableObject {
     private func codeForgotten(generation mine: Int) {
         guard running, mine == generation, let c = QuestionsService.shared.credentials else { return }
         log("the service forgot the presenter code; asking for a new one")
-        beginRun(audience: c.code, key: c.hostKey)
+        beginRun(audience: c.teamCode, key: c.hostKey)
     }
 
     private func log(_ text: String) { WifiCamLog.line("Presenter (WebRTC): \(text)") }

@@ -6,21 +6,28 @@
 //     -> { status, body }
 //
 // Routes (all under /api/questions; the prefix is optional here):
-//   POST /session                          {title?}              -> {code, hostKey}
+//   POST /session                          {title?}              -> {code, hostKey, teamCode}
+//   GET  /code/:code                                             -> {kind: 'audience'|'team'}  (what a typed code is for)
 //   GET  /session/:code                                          -> {title, open}
 //   POST /session/:code/question           {text, name?, deviceId}
 //   GET  /session/:code/public                                   -> {questions}
-//   POST /question/:id/vote                {deviceId}
+//   POST /question/:id/vote                {deviceId}            (only while everyoneSees)
+//   POST /question/:id/unvote              {deviceId}
+//   GET  /session/:code/public?deviceId=   -> {open, everyoneSees, questions}: private by default (own questions + their replies)
 //   host (X-Host-Key):
 //   GET  /session/:code/questions?since=<iso>                    -> {questions}
 //   POST /question/:id/status              {status}
+//   POST /question/:id/reply               {text}                (private reply to the asker; empty takes it back)
+//   POST /session/:code/team-code                               -> {teamCode, previous}  (New code: same session)
+//   POST /session/:code/settings           {everyoneSees: bool}
 //   POST /session/:code/open                                     -> {open, openedAt}  (a new empty visit; S12.7)
-//   POST /session/:code/close
+//   POST /session/:code/close              {end?: true, reason?} (end: both codes die)
 //   GET  /session/:code/stream  (SSE; host=true when X-Host-Key is right)
 
 const crypto = require('node:crypto');
 const R = require('./rules');
 const { SESSION_QUESTION_CAP } = require('./limits');
+const { findTeamSession } = require('./team');
 
 const hashKey = (k) => crypto.createHash('sha256').update(String(k)).digest('hex');
 
@@ -35,6 +42,8 @@ const err = (status, error) => out(status, { error });
 function shape(q) {
   return { id: q.id, text: q.text, name: q.name, votes: q.votes, status: q.status, created: new Date(q.created).toISOString() };
 }
+// The host's and co-hosts' rows also carry the private reply.
+const hostShape = (q) => ({ ...shape(q), reply: q.reply || '' });
 
 // The newest 300 plus everything on screen and the top 100 by votes, so a flood
 // of new questions cannot push the ones that matter out of the list.
@@ -64,18 +73,33 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
 
   // POST /session
   if (a === 'session' && parts.length === 1 && method === 'POST') {
-    let code = null;
-    for (let i = 0; i < 8 && !code; i++) {
-      const tryCode = R.makeCode(randomBytes);
-      if (!(await store.getSession(tryCode))) code = tryCode;
-    }
-    if (!code) return err(503, 'try again');
+    // Two different codes (S9.14): the audience's, for questions only, and the team's, for presenters and co-hosts only. Neither
+    // is ever the other's, and neither is any live session's code of either kind, so a code opens exactly one thing.
+    const taken = async (x) => !!(await store.getSession(x)) || !!(await findTeamSession(store, x));
+    let code = null, teamCode = null;
+    for (let i = 0; i < 8 && !code; i++) { const t = R.makeCode(randomBytes); if (!(await taken(t))) code = t; }
+    for (let i = 0; i < 8 && !teamCode; i++) { const t = R.makeCode(randomBytes); if (t !== code && !(await taken(t))) teamCode = t; }
+    if (!code || !teamCode) return err(503, 'try again');
     const hostKey = randomBytes(32).toString('hex');
-    await store.createSession({
-      code, host_key_hash: hashKey(hostKey), title: R.cleanTitle(body && body.title),
+    const stored = await store.createSession({
+      code, team_code: teamCode, everyone_sees: false, host_key_hash: hashKey(hostKey), title: R.cleanTitle(body && body.title),
       is_open: true, expires_at: now + R.SESSION_TTL_MS, opened_ms: now,
     });
-    return out(201, { code, hostKey });
+    // The store could not keep the new columns yet (they are added by hand): the one code does both jobs, as before.
+    if (stored === false) teamCode = code;
+    return out(201, { code, hostKey, teamCode });
+  }
+
+  // What a typed code is for (the home page routes by it): the audience's opens Ask, the team's opens Present or Co-host.
+  if (a === 'code' && b && parts.length === 2 && method === 'GET') {
+    if (limits && limits.blocked(ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
+    const typed = R.normalizeCode(b);
+    const asked = typed && await liveSession(store, typed, now);
+    if (asked) return out(200, { kind: 'audience' });
+    const team = typed && await findTeamSession(store, typed);
+    if (team && !R.isExpired(team, now)) return out(200, { kind: 'team' });
+    if (limits) limits.miss(ip, now);
+    return err(404, 'not found');
   }
 
   if (a === 'session' && b) {
@@ -88,8 +112,13 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     }
     if (c === 'public' && method === 'GET') {
       // A closed room shows nothing: the page says it is not taking questions (S12.2).
+      const everyone = !!session.everyone_sees;
+      const device = R.isValidDeviceId(query.deviceId) ? query.deviceId : null;
       const qs = session.is_open ? (await listWithFeatured(store, session, null)).filter((q) => q.status !== 'hidden' && R.inVisit(q, session)) : [];
-      return out(200, { open: !!session.is_open, questions: qs.map((q) => ({ ...q, created: q.created })).sort(R.publicOrder).map(shape) });
+      // Private by default (S9.11): without the setting a device sees only its own questions. A reply is only ever sent to its asker.
+      const rows = R.publicView(qs, device, everyone).sort((x, y) => R.publicOrder(x.q, y.q))
+        .map(({ q, mine }) => ({ ...shape(q), mine, ...(mine && q.reply ? { reply: q.reply } : {}) }));
+      return out(200, { open: !!session.is_open, everyoneSees: everyone, questions: rows });
     }
     if (c === 'question' && method === 'POST') {
       if (!session.is_open) return err(409, 'This session is closed.');
@@ -111,9 +140,31 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     }
     if (c === 'questions' && method === 'GET') {
       if (!hostOk(session, headers)) return err(403, 'forbidden');
+      // The Mac reads this while it is alive: that keeps the session from expiring (an abandoned one ends by itself).
+      if (store.extendSession && Number(session.expires_at) - now < R.SESSION_TTL_MS - R.TOUCH_EVERY_MS) await store.extendSession(session.code, now + R.SESSION_TTL_MS);
       const since = R.parseSince(query.since);
       const qs = (await listWithFeatured(store, session, since)).filter((q) => R.inVisit(q, session));
-      return out(200, { open: !!session.is_open, questions: qs.sort((x, y) => x.created - y.created).map(shape) });
+      return out(200, { open: !!session.is_open, everyoneSees: !!session.everyone_sees, teamCode: session.team_code || null, questions: qs.sort((x, y) => x.created - y.created).map(hostShape) });
+    }
+    if (c === 'team-code' && method === 'POST') {
+      // "New code": a new way in for presenters and co-hosts, on the SAME session. Who is already in stays (app.js re-keys the rooms).
+      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      const previous = session.team_code || session.code;
+      let fresh = null;
+      for (let i = 0; i < 8 && !fresh; i++) {
+        const t = R.makeCode(randomBytes);
+        if (t !== session.code && t !== previous && !(await store.getSession(t)) && !(await findTeamSession(store, t))) fresh = t;
+      }
+      if (!fresh) return err(503, 'try again');
+      try { await store.setTeamCode(session.code, fresh); } catch (_) { return err(503, 'not available yet'); }
+      return out(200, { teamCode: fresh, previous });
+    }
+    if (c === 'settings' && method === 'POST') {
+      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      if (!body || typeof body.everyoneSees !== 'boolean') return err(400, 'bad request');
+      try { await store.setEveryoneSees(session.code, body.everyoneSees); } catch (_) { return err(503, 'not available yet'); }
+      notify(session.code);
+      return out(200, { everyoneSees: body.everyoneSees });
     }
     if (c === 'open' && method === 'POST') {
       if (!hostOk(session, headers)) return err(403, 'forbidden');
@@ -124,13 +175,15 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     if (c === 'close' && method === 'POST') {
       if (!hostOk(session, headers)) return err(403, 'forbidden');
       await store.closeSession(session.code);
+      // {end: true}: the Stage session is over, so both codes stop working at once (the next session makes fresh ones).
+      if (body && body.end === true) await store.endSession(session.code, now);
       notify(session.code);
-      return out(200, { open: false });
+      return out(200, { open: false, teamCode: session.team_code || session.code });
     }
     return err(404, 'not found');
   }
 
-  if (a === 'question' && b && R.isValidRowId(b) && (c === 'vote' || c === 'status') && method === 'POST') {
+  if (a === 'question' && b && R.isValidRowId(b) && (c === 'vote' || c === 'unvote' || c === 'status' || c === 'reply') && method === 'POST') {
     const q = await store.getQuestion(b);
     const session = q && (await liveSession(store, q.session_code, now));
     if (!q || !session || !R.inVisit(q, session)) return err(404, 'not found');
@@ -144,11 +197,32 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       return out(200, { id: q.id, status: to });
     }
 
+    if (c === 'reply') {
+      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      const v = R.cleanReply(body);
+      if (!v.ok) return err(400, v.error);
+      try { await store.setReply(q.id, v.text); } catch (_) { return err(503, 'not available yet'); }
+      notify(session.code);
+      return out(200, { id: q.id, reply: v.text });
+    }
+
     if (!session.is_open) return err(409, 'This session is closed.');
     if (q.status === 'hidden') return err(404, 'not found');
     const deviceId = body && body.deviceId;
     if (!R.isValidDeviceId(deviceId)) return err(400, 'bad device id');
     if (limits && !limits.allowDevice(ip, deviceId, now)) return err(429, 'Slow down a little, then try again.');
+    if (c === 'unvote') {
+      // Taking a vote back: one vote per person per question, so this removes theirs (always allowed, whatever the setting).
+      if (await store.hasVote(q.id, deviceId)) {
+        await store.deleteVote(q.id, deviceId);
+        const left = await store.countVotes(q.id);
+        await store.setVotes(q.id, left);
+        notify(session.code);
+        return out(200, { votes: left, voted: false });
+      }
+      return out(200, { votes: q.votes, voted: false });
+    }
+    if (!session.everyone_sees) return err(403, 'Voting is off.');
     if (await store.hasVote(q.id, deviceId)) return out(200, { votes: q.votes, voted: true });
     const recent = await store.countRecentVotes(deviceId, now - R.LIMITS.windowMs);
     if (!R.rateAllowed('vote', recent)) return err(429, 'Slow down a little, then try again.');

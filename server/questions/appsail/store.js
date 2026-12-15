@@ -16,12 +16,14 @@ function storeFor(req) {
   const flat = (rows, table) => (rows || []).map((r) => r[table]);
 
   const session = (r) => r && ({
-    code: r.code, host_key_hash: r.host_key_hash, title: r.title || '',
+    code: r.code, team_code: r.team_code || '', host_key_hash: r.host_key_hash, title: r.title || '',
     is_open: r.is_open === true || r.is_open === 'true', expires_at: num(r.expires_at), opened_ms: num(r.opened_ms), id: r.ROWID,
+    // Never set (a session from before the setting, or the column not added yet): today's behaviour, everyone sees.
+    everyone_sees: r.everyone_sees == null || r.everyone_sees === '' ? true : (r.everyone_sees === true || r.everyone_sees === 'true'),
   });
   const question = (r) => ({
     id: String(r.ROWID), session_code: r.session_code, text: r.qbody || '', name: r.qname || '',
-    votes: num(r.votes), status: r.status, device_id: r.device_id, created: num(r.created_ms),
+    votes: num(r.votes), status: r.status, device_id: r.device_id, created: num(r.created_ms), reply: r.reply || '',
   });
 
   return {
@@ -29,8 +31,30 @@ function storeFor(req) {
       const rows = await run(`SELECT * FROM QSession WHERE code = '${code}'`);
       return rows.length ? session(rows[0].QSession) : null;
     },
+    // Throws while the team_code column does not exist (team.js then falls back to the legacy one-code lookup).
+    async getSessionByTeamCode(code) {
+      const rows = await run(`SELECT * FROM QSession WHERE team_code = '${code}'`);
+      return rows.length ? session(rows[0].QSession) : null;
+    },
+    async endSession(code, now) {
+      const s = await this.getSession(code);
+      if (s) await ds.table('QSession').updateRow({ ROWID: s.id, expires_at: now });
+    },
+    // False when the new columns are not there yet: the session is made without them (the one code does both jobs).
     async createSession(s) {
-      await ds.table('QSession').insertRow(s);
+      try { await ds.table('QSession').insertRow(s); return true; } catch (e) {
+        const { team_code, everyone_sees, ...legacy } = s;
+        await ds.table('QSession').insertRow(legacy);
+        return false;
+      }
+    },
+    async setTeamCode(code, teamCode) {
+      const s = await this.getSession(code);
+      if (s) await ds.table('QSession').updateRow({ ROWID: s.id, team_code: teamCode });
+    },
+    async extendSession(code, expiresAt) {
+      const s = await this.getSession(code);
+      if (s) await ds.table('QSession').updateRow({ ROWID: s.id, expires_at: expiresAt });
     },
     async openSession(code, openedMs, expiresAt) {
       const s = await this.getSession(code);
@@ -72,6 +96,17 @@ function storeFor(req) {
     },
     async setStatus(id, status) {
       await ds.table('Question').updateRow({ ROWID: id, status });
+    },
+    async setReply(id, reply) {
+      await ds.table('Question').updateRow({ ROWID: id, reply });
+    },
+    async setEveryoneSees(code, on) {
+      const s = await this.getSession(code);
+      if (s) await ds.table('QSession').updateRow({ ROWID: s.id, everyone_sees: on });
+    },
+    async deleteVote(questionId, deviceId) {
+      const r = await run(`SELECT ROWID FROM QVote WHERE question_id = '${questionId}' AND device_id = '${deviceId}'`);
+      for (const row of flat(r, 'QVote')) await ds.table('QVote').deleteRow(row.ROWID);
     },
     async countRecentQuestions(deviceId, sinceMs) {
       const r = await run(`SELECT COUNT(ROWID) FROM Question WHERE device_id = '${deviceId}' AND created_ms > ${Math.floor(sinceMs)}`);

@@ -121,9 +121,10 @@ final class CoHostService: ObservableObject {
         let creds = questions.credentials
         let should = CoHostRules.runs(sessionUp: feed.coordinator.stageSessionUp, questionsStarted: questions.sessionStarted, hasRoom: creds != nil)
         if should, let creds {
-            // A new code (New code, a room made again) is a new room: everyone who was in is out (the service says `bye rotated`).
-            if running, creds.code != runCode || creds.hostKey != runKey { stop() }
-            if !running { start(code: creds.code, key: creds.hostKey) }
+            // Another session (a different host key) is a new room. A new team code on the SAME session keeps everyone who is in:
+            // the service keeps the room, so the loop is only pointed at the new code.
+            if running, QuestionsRules.teamCodeChange(heldKey: runKey, heldCode: runCode, nowKey: creds.hostKey, nowCode: creds.teamCode) != .none { stop() }
+            if !running { start(code: creds.teamCode, key: creds.hostKey) }
             schedulePublish()
         } else if running {
             stop()
@@ -588,6 +589,22 @@ final class CoHostService: ObservableObject {
                 Task { [weak self] in await self?.importUpload(id: action.id, uploadId: uploadId, name: fileName, mime: mime, generation: mine) }
                 return
             }
+            if case .addQuestion(let text) = command {
+                // The service answers over the network: the co-host's page hears how it went.
+                let error = await QuestionsService.shared.addQuestion(text, author: QuestionsRules.author(coHostName: name))
+                await ack(action.id, error: error, generation: mine)
+                return
+            }
+            if case .setEveryoneSees(let on) = command {
+                let error = await QuestionsService.shared.setEveryoneSees(on)
+                await ack(action.id, error: error, generation: mine)
+                return
+            }
+            if case .replyQuestion(let id, let text) = command {
+                let error = await QuestionsService.shared.reply(to: id, text)
+                await ack(action.id, error: error, generation: mine)
+                return
+            }
             let error = perform(command, by: name)
             await ack(action.id, error: error, generation: mine)
         }
@@ -632,6 +649,7 @@ final class CoHostService: ObservableObject {
         case .removeSlide(let id): a.removeSlide(id)
         case .note(let text):
             if !SessionNotes.shared.addNote(text, by: name) { return "The Mac couldn\u{2019}t save the note." }
+        case .addQuestion, .setEveryoneSees, .replyQuestion: break   // `run` answers these after the service has
         case .addSlide: break   // `run` sends it to `importUpload`
         }
         return nil
@@ -719,7 +737,7 @@ extension StageConsoleModel {
         }
         i.phase = phase; i.code = code; i.knock = knock; i.presentation = presentation
         i.layoutCards = layoutCards; i.cameraShape = cameraShape.rawValue; i.slideCards = slideCards
-        i.showJoinCard = showJoinCard; i.shownQuestion = shownQuestion
+        i.showJoinCard = showJoinCard; i.everyoneSees = everyoneSees; i.shownQuestion = shownQuestion
         i.questions = questions; i.questionsNote = questionsNote; i.questionsProblem = questionsProblem; i.questionsLink = questionsLink
         i.cameras = cameras; i.cameraNote = cameraNote; i.presenterConnected = presenterConnected
         i.presenterStats = presenterStats

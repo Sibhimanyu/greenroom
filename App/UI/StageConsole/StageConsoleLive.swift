@@ -108,11 +108,7 @@ final class StageConsoleFeed: ObservableObject {
         m.code = questions.code
         m.knock = presenterLink.knocks.first
 
-        m.layoutCards = RecordLayoutRules.cards(coordinator.recordArrangement, coordinator.recordCombo).map {
-            var card = $0
-            card.selected = OwnSlideRules.layoutSelected($0.selected, onAir: slides.onAir)   // S15: an own slide on air lights its own card
-            return card
-        }
+        m.layoutCards = RecordLayoutRules.cards(coordinator.recordArrangement, coordinator.recordCombo)   // S15.8: layouts only
         m.slideCards = OwnSlideRules.cards(slides.items, onAir: slides.onAir)
         m.slideThumbnails = slides.thumbnails
         m.cameraShape = coordinator.recordingCameraShape
@@ -164,9 +160,8 @@ final class StageConsoleFeed: ObservableObject {
         a.record = { coordinator.startStageTake() }
         a.stopRecording = { coordinator.requestEnd(.stopRecording, from: .stageConsole) }
         a.keepRecording = { coordinator.disarmExit() }
-        a.pickLayout = { coordinator.clearOwnSlide(); coordinator.chooseRecordLayout($0) }
+        a.pickLayout = { coordinator.chooseRecordLayout($0) }
         a.pickSlide = { coordinator.pickOwnSlide($0) }
-        a.toggleSlideCamera = { coordinator.toggleOwnSlideCamera() }
         a.removeSlide = { coordinator.removeOwnSlide($0) }
         a.dropSlides = { OwnSlides.shared.add($0) }
         a.addSlide = { Self.chooseSlideFiles() }

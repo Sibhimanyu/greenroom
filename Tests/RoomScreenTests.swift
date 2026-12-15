@@ -285,4 +285,13 @@ private enum SharedOwnership { static var value = RoomScreenRules.Ownership()
     func testFitRectEmptyContentGivesAnEmptyRect() {
         XCTAssertTrue(RoomScreenRules.fitRect(content: .zero, in: CGSize(width: 1920, height: 1080)).isEmpty)
     }
+
+    /// stage-mode S15.8: an own slide on air shows on the room screen; switched away, it goes back to what it showed.
+    func testOwnSlideOnAirIsTheRoomScreenPictureAndSwitchingAwayRestoresIt() {
+        typealias R = RoomScreenRules
+        XCTAssertEqual(R.picture(ownSlideOnAir: true, layoutShowsScreen: true), .ownSlide)
+        XCTAssertEqual(R.picture(ownSlideOnAir: true, layoutShowsScreen: false), .ownSlide)
+        XCTAssertEqual(R.picture(ownSlideOnAir: false, layoutShowsScreen: true), .screen)
+        XCTAssertEqual(R.picture(ownSlideOnAir: false, layoutShowsScreen: false), .waiting)
+    }
 }

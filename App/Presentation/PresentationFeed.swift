@@ -86,6 +86,12 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         return (StageCardDrawing.compose(base, layer: layer), seq)
     }
 
+    /// S15.8: the host's own slide while it is on air (the same value `latestPicture` hands the recording), else nil.
+    func onAirOwnSlide() -> CIImage? {
+        lock.lock(); defer { lock.unlock() }
+        return ownSlide
+    }
+
     /// The console's Presenter line while the presenter's laptop plays the picture on the room screen.
     var roomScreenLine: String? {
         lock.lock(); defer { lock.unlock() }

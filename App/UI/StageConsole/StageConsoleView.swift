@@ -57,7 +57,6 @@ struct StageConsoleActions {
     var addSlide: () -> Void = {}
     var dropSlides: ([URL]) -> Void = { _ in }
     var pickSlide: (String) -> Void = { _ in }
-    var toggleSlideCamera: () -> Void = {}
     var removeSlide: (String) -> Void = { _ in }
     /// The Co-hosts section (docs/specs/stage-cohost.md C2). Mac-only: a co-host cannot reach these.
     var cohostAllow: (String) -> Void = { _ in }
@@ -663,7 +662,7 @@ struct StageConsoleContent: View {
     @FocusState private var notesFocused: Bool
 
     private static let gap: CGFloat = 16
-    private static let cardsHeight: CGFloat = 90
+    private static let cardsHeight: CGFloat = 214   // two rows: layouts, then the screen (S15.8)
 
     var body: some View {
         GeometryReader { geo in
@@ -698,21 +697,34 @@ struct StageConsoleContent: View {
         }
     }
 
+    /// Two rows, two separate choices (S15.8): the layout the recording is in, and what the screen shows.
     private func layoutsRow(width: CGFloat) -> some View {
-        let count = CGFloat(model.layoutCards.count + model.slideCards.count + 1)
+        let screenCount = CGFloat(model.slideCards.count + 1)
+        let count = max(CGFloat(model.layoutCards.count), screenCount)
         let each = min(160, max(88, (width - (count - 1) * 10) / count))
-        return VStack(alignment: .leading, spacing: 6) {
-            if model.layoutCards.isEmpty && model.slideCards.isEmpty {
-                Text("Layouts appear once a camera or the slides are in the recording.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach(model.layoutCards) { card in layoutCard(card, width: each) }
-                    ForEach(model.slideCards) { card in slideCard(card, width: each) }
-                    addSlideTile(width: each)
+        return VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(OwnSlideRules.layoutsRowTitle).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                if model.layoutCards.isEmpty {
+                    Text("Layouts appear once a camera or the slides are in the recording.")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
-                .padding(.vertical, 2)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(model.layoutCards) { card in layoutCard(card, width: each) }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(OwnSlideRules.rowTitle).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(model.slideCards) { card in slideCard(card, width: each) }
+                        addSlideTile(width: each)
+                    }
+                    .padding(.vertical, 2)
+                }
             }
         }
         .frame(width: width, alignment: .leading)
@@ -745,34 +757,21 @@ struct StageConsoleContent: View {
         .accessibilityAddTraits(card.selected ? .isSelected : [])
     }
 
-    /// S15: one of the host's own slides. Pressing it puts it on air full; the small camera button on the lit card adds
-    /// the host's camera in the corner; the context menu has the same and Remove.
+    /// S15.8: one card of the screen row: the presenter's screen, or one of the host's own slides. Pressing it makes it
+    /// what the screen shows (every layout's screen box, the recording and the room screen); the layout is not touched.
     private func slideCard(_ card: OwnSlideRules.Card, width: CGFloat) -> some View {
         Button { model.actions.pickSlide(card.id) } label: {
             VStack(spacing: 4) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 4)
                         .fill(Color(.sRGB, red: PictureLook.backdrop.red, green: PictureLook.backdrop.green, blue: PictureLook.backdrop.blue))
-                    if let thumb = model.slideThumbnails[card.id] {
+                    if card.isPresenter {
+                        Image(systemName: "display").font(.system(size: 16, weight: .medium)).foregroundStyle(.secondary)
+                    } else if let thumb = model.slideThumbnails[card.id] {
                         Image(decorative: thumb, scale: 1).resizable().scaledToFit()
                     }
                 }
                 .aspectRatio(16.0 / 9.0, contentMode: .fit)
-                .overlay(alignment: .bottomTrailing) {
-                    if card.onAir {
-                        Button { model.actions.toggleSlideCamera() } label: {
-                            Image(systemName: (card.withCamera ? VisibilitySymbol.cameraOn : VisibilitySymbol.cameraOff).name)
-                                .font(.system(size: 10, weight: .semibold))
-                                .padding(4)
-                                .background(Circle().fill(.regularMaterial))
-                                .foregroundStyle(card.withCamera ? Brand.green : Color.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .padding(3)
-                        .help(OwnSlideRules.cameraOptionHelp)
-                        .accessibilityLabel(card.withCamera ? OwnSlideRules.fullTitle : OwnSlideRules.withCameraTitle)
-                    }
-                }
                 Text(card.title)
                     .font(.system(size: 11, weight: card.onAir ? .semibold : .regular))
                     .foregroundStyle(card.onAir ? .primary : .secondary)
@@ -782,14 +781,13 @@ struct StageConsoleContent: View {
             .frame(width: width)
         }
         .greenroomTile(role: .choice(selected: card.onAir), radius: 10)
-        .help(OwnSlideRules.cardHelp(card.title))
+        .help(card.isPresenter ? OwnSlideRules.presenterHelp : OwnSlideRules.cardHelp(card.title))
         .accessibilityLabel(card.title)
         .accessibilityAddTraits(card.onAir ? .isSelected : [])
         .contextMenu {
-            if card.onAir {
-                Button(card.withCamera ? OwnSlideRules.fullTitle : OwnSlideRules.withCameraTitle) { model.actions.toggleSlideCamera() }
+            if !card.isPresenter {
+                Button(OwnSlideRules.removeTitle, role: .destructive) { model.actions.removeSlide(card.id) }
             }
-            Button(OwnSlideRules.removeTitle, role: .destructive) { model.actions.removeSlide(card.id) }
         }
     }
 

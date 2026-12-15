@@ -68,8 +68,7 @@ parts tested in `server/questions/test/cohost-page.test.js`). Not deployed.
   console. `bye` (rotated, removed, closed), 404 and 403 stop all retries and say why. Stream reopens with backoff 1 s to 15 s; while
   it is down the page polls every 1 s.
 - Layout is chosen by width: 900 px and up is desktop, below is phone; resizing across it rebuilds the other layout.
-- Desktop: sidebar (Presenter, Cameras, Sound with meters, On the screen), centre (program still with "Updated Ns ago", layouts and own
-  slides with Add slide), right (Questions Top/New, Notes), bottom bar (Record group, Projector, End session).
+- Desktop: sidebar (Presenter, Cameras, Sound with meters, On the screen), centre (program still with "Updated Ns ago", a Layout card, then a Screen card: the presenter's screen, own slides, Add slide; two rows, two separate choices, stage-mode S15.8), right (Questions Top/New, Notes), bottom bar (Record group, Projector, End session).
 - Phone: tabs Live / Questions / Sources / Notes, Record bar and tab bar pinned at the bottom, End session and Projector in Sources.
 - Every press is an action with an id; the control shows busy until the Mac's `ack`, an `ack` with an error shows its text, no ack in
   20 s shows "The Mac did not answer". No optimistic UI. Stop, End, Remove slide, Start fresh, Remove question and Stop presenting ask
@@ -172,8 +171,7 @@ never collide with those three. The server checks the type and arguments, adds `
 | `pickMic` | `micId` (`""` = system default) | `pickMic` |
 | `setMacSound` | `on` | `setMacSound` |
 | `markMoment`, `toggleProjector` | none | same names |
-| `pickSlide`, `removeSlide` | `slideId` | same names |
-| `toggleSlideCamera` | none | `toggleSlideCamera` |
+| `pickSlide`, `removeSlide` | `slideId` (`pickSlide` with `presenter` = the presenter's screen; it cannot be removed) | same names. `toggleSlideCamera` is retired (S15.8): the server still accepts it, the Mac refuses it |
 | `note` | `text` (1 to 2000 chars) | saved as a note at the current time with the co-host's name (replaces `commitNote`) |
 | `addSlide` | `uploadId, name, size, mime` | **server-made only**, queued when an upload finishes (a co-host sending it gets 400). The Mac fetches `GET /upload/<uploadId>` (X-Host-Key), imports it like a dropped file (`dropSlides`), deletes it, then acks `id` `up-<uploadId>`. |
 
@@ -202,7 +200,7 @@ since 1970 on the Mac's clock. The Mac sends only fields that changed what the p
   },
   "layoutCards": [{"id","title","selected","thumb":"layout-<id>","thumbRev":2}],
   "cameraShape": "rounded",
-  "slideCards": [{"id","title","onAir":false,"withCamera":false,"thumb":"slide-<id>","thumbRev":1}],
+  "slideCards": [{"id","title","onAir":false,"isPresenter":false,"thumb":"slide-<id>","thumbRev":1}],
   "showJoinCard": false,
   "shownQuestion": {"id","text","name"}|null,
   "questions": [{"id","text","name","votes","status":"new"|"shown"|"answered"|"hidden","created":"<ISO>"}],   // newest 100

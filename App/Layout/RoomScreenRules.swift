@@ -11,6 +11,15 @@ import Foundation
 
 enum RoomScreenRules {
 
+    /// What the room screen draws (stage-mode S15.8). The host's own slide, while it is on air in the recording, is the
+    /// picture whatever the recording's layout shows; otherwise the layout's screen picture, or the waiting card.
+    enum Choice: Equatable { case ownSlide, screen, waiting }
+
+    static func picture(ownSlideOnAir: Bool, layoutShowsScreen: Bool) -> Choice {
+        if ownSlideOnAir { return .ownSlide }
+        return layoutShowsScreen ? .screen : .waiting
+    }
+
     /// Where a picture of `content` size goes inside `container`: as large as fits, never cropped or stretched,
     /// centred (the bars are the caller's black). Zero or negative sizes give an empty rect at the container's centre.
     static func fitRect(content: CGSize, in container: CGSize) -> CGRect {

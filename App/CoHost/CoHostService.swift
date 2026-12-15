@@ -630,7 +630,6 @@ final class CoHostService: ObservableObject {
         case .toggleProjector: a.toggleProjector()
         case .pickSlide(let id): a.pickSlide(id)
         case .removeSlide(let id): a.removeSlide(id)
-        case .toggleSlideCamera: a.toggleSlideCamera()
         case .note(let text):
             if !SessionNotes.shared.addNote(text, by: name) { return "The Mac couldn\u{2019}t save the note." }
         case .addSlide: break   // `run` sends it to `importUpload`

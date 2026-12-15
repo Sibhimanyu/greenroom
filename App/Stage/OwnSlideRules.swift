@@ -18,12 +18,15 @@ enum OwnSlideRules {
         var file: String
     }
 
-    /// The slide on air and its look. Nil (kept outside) means the presenter's slides or a layout card is on air.
+    /// The screen source when it is one of the host's own slides (S15.8). Nil (kept outside) means the presenter's screen.
+    /// Layouts are another choice altogether: a slide never changes the layout and a layout never changes the slide.
     struct OnAir: Equatable {
         var id: String
-        /// False: the slide fills the picture. True: the slide with the host's camera in the corner.
-        var withCamera: Bool
     }
+
+    /// The id of the first card of the screen row: whatever the presenter is sharing. Also the co-host wire's `slideId`.
+    static let presenterID = "presenter"
+    static let presenterTitle = "Presenter\u{2019}s screen"
 
     // MARK: Files
 
@@ -66,55 +69,50 @@ enum OwnSlideRules {
     struct Card: Equatable, Identifiable {
         var id: String
         var title: String
+        /// This is the screen source (lit in the console and the co-host page; the room screen shows it too).
         var onAir: Bool
-        /// The slide is on air with the host's camera in the corner.
-        var withCamera: Bool
+        /// The presenter's screen card: first in the row, never removed.
+        var isPresenter: Bool = false
     }
 
+    /// The screen row: the presenter's screen first, then the host's own slides. Exactly one is `onAir`.
     static func cards(_ items: [Item], onAir: OnAir?) -> [Card] {
-        items.map { item in
-            let live = onAir?.id == item.id
-            return Card(id: item.id, title: item.name, onAir: live, withCamera: live && onAir?.withCamera == true)
+        let live = onAir.flatMap { current in items.contains { $0.id == current.id } ? current : nil }
+        let own = items.enumerated().map { index, item in
+            Card(id: item.id, title: displayTitle(item.name, position: index + 1), onAir: live?.id == item.id)
         }
+        return [Card(id: presenterID, title: presenterTitle, onAir: live == nil, isPresenter: true)] + own
     }
 
-    /// The layout cards are lit only while no own slide is on air.
-    static func layoutSelected(_ selected: Bool, onAir: OnAir?) -> Bool { selected && onAir == nil }
+    /// A clean card name: a random hash prefix ("32210dd9f484-IMG_1586") and any extension are dropped; a name that then
+    /// means nothing ("", hex or digits only, "Slide") is "Slide 3" by its place in the row.
+    static func displayTitle(_ name: String, position: Int) -> String {
+        var t = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let dot = t.lastIndex(of: "."), accepts(fileExtension: String(t[t.index(after: dot)...])) { t = String(t[..<dot]) }
+        if let dash = t.firstIndex(where: { $0 == "-" || $0 == "_" }), dash != t.startIndex {
+            let head = t[..<dash]
+            if head.count >= 8, head.allSatisfy(\.isHexDigit), t.index(after: dash) < t.endIndex { t = String(t[t.index(after: dash)...]) }
+        }
+        t = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        let meaningless = t.isEmpty || t.lowercased() == "slide" || (t.count >= 8 && t.allSatisfy(\.isHexDigit)) || t.allSatisfy(\.isNumber)
+        return meaningless ? "Slide \(position)" : t
+    }
 
     // MARK: Choosing
 
-    /// Pressing a card puts that slide on air full; pressing the one already on air changes nothing (its look stays).
-    static func picking(_ id: String, current: OnAir?) -> OnAir {
+    /// Pressing the presenter's card makes the presenter's screen the source; pressing a slide makes that slide the source.
+    /// Nothing here knows about layouts.
+    static func picking(_ id: String, current: OnAir?) -> OnAir? {
+        if id == presenterID { return nil }
         if let current, current.id == id { return current }
-        return OnAir(id: id, withCamera: false)
+        return OnAir(id: id)
     }
 
-    /// The small camera option on the on-air card: full <-> with my camera.
-    static func togglingCamera(_ current: OnAir?) -> OnAir? {
-        guard var next = current else { return nil }
-        next.withCamera.toggle()
-        return next
-    }
+    /// Retired (S15.8): slides no longer change the program's look. Only `ProgramDirector`'s `ownSlideLookChanged` still
+    /// names it; it is always `.off` now and goes with the director's move to a snapshot.
+    enum Look: Equatable { case off, alone, withCamera }
 
-    /// Whether the program draws the slide alone (no camera piece).
-    static func drawsAlone(_ onAir: OnAir?) -> Bool { onAir.map { !$0.withCamera } ?? false }
-
-    /// What the program draws while an own slide is (or is not) on air (S15.4).
-    enum Look: Equatable {
-        /// No own slide: the usual layouts.
-        case off
-        /// The slide alone.
-        case alone
-        /// The slide with the camera in the corner: always that look, whatever layout was picked last.
-        case withCamera
-    }
-
-    static func look(_ onAir: OnAir?) -> Look {
-        guard let onAir else { return .off }
-        return onAir.withCamera ? .withCamera : .alone
-    }
-
-    /// Removing a slide: it leaves the list, and if it was on air the program goes back to the layouts.
+    /// Removing a slide: it leaves the list, and if it was the source the screen goes back to the presenter's.
     static func removing(_ id: String, from items: [Item], onAir: OnAir?) -> (items: [Item], onAir: OnAir?) {
         (items.filter { $0.id != id }, onAir?.id == id ? nil : onAir)
     }
@@ -128,9 +126,9 @@ enum OwnSlideRules {
 
     static let addTitle = "Add slide"
     static let addHelp = "Adds your own pictures or a PDF (one slide per page). Drop them on this row too."
-    static let fullTitle = "Show full"
-    static let withCameraTitle = "Show with my camera"
     static let removeTitle = "Remove"
-    static let cameraOptionHelp = "Adds or takes away your camera in the corner while this slide is up."
-    static func cardHelp(_ title: String) -> String { "Puts \u{201C}\(title)\u{201D} on air for everyone." }
+    static func cardHelp(_ title: String) -> String { "Shows \u{201C}\(title)\u{201D} on the screen, in the recording and in the room." }
+    static let presenterHelp = "Shows whatever the presenter is sharing on the screen."
+    static let rowTitle = "Screen"
+    static let layoutsRowTitle = "Layout"
 }

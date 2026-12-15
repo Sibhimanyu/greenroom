@@ -10,7 +10,7 @@ final class CoHostRulesTests: XCTestCase {
         i.phase = .slides(current: 3, count: 12)
         i.code = "483920"
         i.knock = Knock(id: "k1", label: "Ravi")
-        i.slideCards = [OwnSlideRules.Card(id: "s1", title: "Intro", onAir: true, withCamera: false)]
+        i.slideCards = OwnSlideRules.cards([.init(id: "s1", name: "Intro", file: "s1.png")], onAir: .init(id: "s1"))
         i.questions = [
             AudienceQuestion(id: "q1", text: "Old", name: "A", votes: 1, status: .new, created: "2026-01-01T10:00:00Z"),
             AudienceQuestion(id: "q2", text: "New", name: "B", votes: 0, status: .shown, created: "2026-01-01T11:00:00Z")]
@@ -34,11 +34,11 @@ final class CoHostRulesTests: XCTestCase {
 
     func testThumbsAreNamedOnlyOnceUploaded() {
         var i = input()
-        i.slideCards = [OwnSlideRules.Card(id: "s1", title: "Intro", onAir: false, withCamera: false)]
-        XCTAssertNil(R.snapshot(i, clock: nil, nowMs: 0, thumbs: [:]).slideCards[0].thumb)
+        i.slideCards = OwnSlideRules.cards([.init(id: "s1", name: "Intro", file: "s1.png")], onAir: nil)
+        XCTAssertNil(R.snapshot(i, clock: nil, nowMs: 0, thumbs: [:]).slideCards[1].thumb)
         let s = R.snapshot(i, clock: nil, nowMs: 0, thumbs: ["slide-s1": 2])
-        XCTAssertEqual(s.slideCards[0].thumb, "slide-s1")
-        XCTAssertEqual(s.slideCards[0].thumbRev, 2)
+        XCTAssertEqual(s.slideCards[1].thumb, "slide-s1")
+        XCTAssertEqual(s.slideCards[1].thumbRev, 2)
     }
 
     func testJSONListsNullsAndEveryField() throws {
@@ -123,7 +123,8 @@ final class CoHostRulesTests: XCTestCase {
         XCTAssertNotNil(R.check(.goToSlide(12), against: s))
         XCTAssertNotNil(R.check(.pickLayout("custom"), against: s))
         XCTAssertNil(R.check(.pickMic(""), against: s))
-        XCTAssertNil(R.check(.toggleSlideCamera, against: s))
+        XCTAssertNil(R.check(.pickSlide(OwnSlideRules.presenterID), against: s))
+        XCTAssertNotNil(R.check(.removeSlide(OwnSlideRules.presenterID), against: s))
         XCTAssertNil(R.check(.record, against: s))
     }
 

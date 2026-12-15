@@ -129,7 +129,12 @@ final class ProjectorRenderer {
         let canvas = CGRect(origin: .zero, size: size)
         let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: canvas)
         let image: CIImage
-        if let screen = drawing.screenPicture(raw), screen.extent.width > 0, screen.extent.height > 0 {
+        // S15.8: an own slide on air in the recording is the room screen's picture too, read from the same feed.
+        let ownSlide = PresentationFeed.shared.onAirOwnSlide()
+        let layoutScreen = drawing.screenPicture(raw)
+        let choice = RoomScreenRules.picture(ownSlideOnAir: ownSlide != nil, layoutShowsScreen: layoutScreen != nil)
+        let picked = choice == .ownSlide ? ownSlide : (choice == .screen ? layoutScreen : nil)
+        if let screen = picked, screen.extent.width > 0, screen.extent.height > 0 {
             let fit = RoomScreenRules.fitRect(content: screen.extent.size, in: size)
             let k = fit.width / screen.extent.width
             image = screen

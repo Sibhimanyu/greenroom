@@ -67,6 +67,52 @@ test('rules: help cards, browsers, codes, bye, chunks, scale', () => {
   assert.strictEqual(Rules.scaleDown(3840, 2160), 2); assert.strictEqual(Rules.scaleDown(1280, 720), 1); assert.strictEqual(Rules.scaleDown(0, 0), 1);
 });
 
+test('rules S13: the four steps follow the screens', () => {
+  assert.deepStrictEqual(Rules.stepStates('code').map((x) => x.state), ['now', 'next', 'next', 'next']);
+  assert.deepStrictEqual(Rules.stepStates('knock').map((x) => x.state), ['done', 'now', 'next', 'next']);
+  assert.deepStrictEqual(Rules.stepStates('connect').map((x) => x.state), ['done', 'done', 'now', 'next']);
+  for (const k of ['choose', 'tab', 'live']) assert.deepStrictEqual(Rules.stepStates(k).map((x) => x.state), ['done', 'done', 'done', 'now']);
+  assert.ok(Rules.stepStates('deck').every((x) => x.state === 'next'));
+  assert.deepStrictEqual(Rules.STEPS, ['Code', 'Host', 'Connect', 'Present']);
+});
+
+test('rules S13: connecting views and knock headings', () => {
+  assert.strictEqual(Rules.connectView('connecting').busy, true);
+  assert.strictEqual(Rules.connectView('reconnecting').busy, true);
+  assert.deepStrictEqual([Rules.connectView('live').title, Rules.connectView('live').busy, Rules.connectView('live').again], ['Connected', false, false]);
+  const p = Rules.connectView('problem'); assert.ok(p.again && !p.busy); assert.match(p.line, /same Wi-Fi/);
+  assert.strictEqual(Rules.knockHead('pending'), 'Asking the host');
+  assert.strictEqual(Rules.knockHead('declined'), 'The host said no');
+  assert.strictEqual(Rules.knockHead('expired'), 'No answer yet');
+});
+
+test('rules S13: what Stop keeps, and what Start says', () => {
+  assert.strictEqual(Rules.savedAfterStop(null, null, 0, 0, null), null);
+  const pdf = Rules.savedAfterStop('pdf', { name: 'talk.pdf' }, 12, 4, null);
+  assert.deepStrictEqual(pdf, { kind: 'pdf', name: 'talk.pdf', count: 12, at: 4 });
+  const v = Rules.resumeView(pdf, true);
+  assert.strictEqual(v.title, 'Presentation stopped'); assert.match(v.detail, /talk\.pdf . slide 5 of 12/); assert.strictEqual(v.action, 'Start from slide 5');
+  const link = Rules.savedAfterStop('link', null, 0, 0, { original: 'https://www.canva.com/design/1', url: 'https://www.canva.com/design/1' });
+  assert.strictEqual(link.kind, 'link'); assert.strictEqual(link.host, 'canva.com');
+  assert.strictEqual(Rules.savedAfterStop('tab', null, 0, 0, { original: 'https://docs.google.com/presentation/d/x/edit', tab: true }).host, 'docs.google.com');
+  assert.strictEqual(Rules.savedAfterStop('link', null, 0, 0, { deckSrc: 'blob:x', label: 'deck.html' }).host, 'deck.html');
+  assert.strictEqual(Rules.resumeView(link, true).action, 'Present it again');
+  assert.strictEqual(Rules.resumeView(null, false), null);
+  assert.strictEqual(Rules.resumeView(null, true).action, '');
+  assert.strictEqual(Rules.resumeView(Rules.savedAfterStop('pdf', { name: '' }, 3, 99, null), false).detail, 'Your deck \u00b7 slide 3 of 3');
+  assert.deepStrictEqual(Rules.STOP_STEPS, ['tell-mac', 'end-capture', 'leave-fullscreen', 'back-to-choose']);
+});
+
+test('rules S13: private decks present from their own tab', () => {
+  assert.strictEqual(Rules.offersOwnTab({ mode: 'blocked', reason: 'google-private' }), true);
+  assert.strictEqual(Rules.offersOwnTab({ mode: 'direct' }), false);
+  assert.strictEqual(Rules.offersOwnTab(null), false);
+  const o = Rules.ownTabOptions();
+  assert.strictEqual(o.video.displaySurface, 'browser'); assert.strictEqual(o.selfBrowserSurface, 'exclude'); assert.strictEqual(o.surfaceSwitching, 'include'); assert.strictEqual(o.audio, false);
+  assert.strictEqual(Rules.thisTabOptions().preferCurrentTab, true);
+  assert.strictEqual(Rules.hostOf('https://www.example.com/a?b'), 'example.com'); assert.strictEqual(Rules.hostOf('nope'), '');
+});
+
 // A minimal zip writer for the tests: stored or deflated entries, optional unix mode.
 function crc32(b) { let c, crc = ~0; for (const x of b) { c = (crc ^ x) & 0xff; for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; crc = (crc >>> 8) ^ c; } return ~crc >>> 0; }
 function makeZip(entries) {

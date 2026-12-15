@@ -7,132 +7,39 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0c120f" media="(prefers-color-scheme: dark)">
-<title>Greenroom presenter</title>
+<title>Present with Greenroom</title>
 <link rel="icon" href="/mark.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/site.css">
-<link rel="stylesheet" href="/present/present.css">
+<style>
+/* Neutral ground so nothing flashes while the page loads. */
+html { background: #fff; color: #101828; font: 16px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+@media (prefers-color-scheme: dark) { html { background: #0C120F; color: #F2F4F7; } }
+body { margin: 0; }
+#boot-msg { padding: 32px; }
+</style>
 </head>
 <body>
-<div id="chrome">
-<header class="top">
-  <picture>
-    <source srcset="/logo-dark.svg" media="(prefers-color-scheme: dark)">
-    <img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29">
-  </picture>
-  <a class="back" href="/">Home</a>
-</header>
-
-<main id="app">
-  <section id="codeScreen" class="screen">
-    <div class="hero">
-      <picture>
-        <source srcset="/mark-dark.svg" media="(prefers-color-scheme: dark)">
-        <img class="mark" src="/mark.svg" alt="" width="56" height="58">
-      </picture>
-      <h1>Present from this computer</h1>
-      <p class="lede">Enter the code from Greenroom, the same one the audience uses. The host lets you in.</p>
-    </div>
-    <form id="codeForm" class="card codecard" autocomplete="off" novalidate>
-      <label class="sr" for="pcode">Code, six characters</label>
-      <input id="pcode" class="code" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="9" placeholder="ABC234" enterkeyhint="go">
-      <label class="field" for="pname">Your name (optional)</label>
-      <input id="pname" class="name" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows it is you">
-      <button id="codeBtn" class="btn primary" type="submit">Ask to present</button>
-      <p id="codeMsg" class="msg" role="status"></p>
-      <p class="hint">The host sees your name, or your browser if you leave it empty, and chooses whether to let you in.</p>
-    </form>
-  </section>
-
-  <section id="knock" class="screen" hidden>
-    <div class="hero">
-      <h1 id="knockTitle" tabindex="-1" role="status">Waiting for the host to let you in…</h1>
-      <p id="knockHint" class="lede">Keep this page open. It moves on by itself when the host answers.</p>
-    </div>
-    <div class="card codecard">
-      <button id="knockAgain" class="btn primary" type="button" hidden>Try again</button>
-      <button id="knockCancel" class="btn" type="button">Cancel</button>
-    </div>
-  </section>
-
-  <section id="start" class="screen" hidden>
-    <p class="eyebrow">Presenting</p>
-    <h1>Present your slides</h1>
-    <p id="conn" class="conn" data-state="connecting"><span class="dot"></span><span id="connText">Connecting to your Mac…</span></p>
-
-    <div class="cards two">
-      <div id="drop" class="card dashed" tabindex="0" role="button" aria-label="Upload a file">
-        <h2>Upload a file</h2>
-        <p>PDF, or an HTML deck (.html or .zip). Drop it here, or choose one.</p>
-        <button id="pickBtn" class="btn primary" type="button">Choose a file</button>
-        <input id="file" type="file" accept="application/pdf,.pdf,.html,.htm,.zip,text/html,application/zip" hidden>
-        <p class="hint">Keynote or PowerPoint? Export it as a PDF first.</p>
-      </div>
-
-      <form id="linkForm" class="card" autocomplete="off">
-        <h2>Paste a link</h2>
-        <p>Google Slides, Zoho Show, Canva, Pitch or any web page. It plays live, with its animations and videos. Your browser asks what to share: choose <b>This tab</b>.</p>
-        <label class="sr" for="link">Link to your slides</label>
-        <input id="link" class="link" type="url" inputmode="url" placeholder="https://">
-        <button id="linkBtn" class="btn primary" type="submit" style="margin-top:12px">Share this tab</button>
-        <p id="linkNote" class="hint" hidden></p>
-      </form>
-    </div>
-
-    <div id="progress" class="progress" hidden>
-      <div class="bar"><span id="progressFill"></span></div>
-      <p id="progressText">Sending…</p>
-      <button id="readyBtn" class="btn primary" type="button" hidden>Share this tab</button>
-    </div>
-    <p id="error" class="error" role="alert" hidden></p>
-    <p class="hint leave"><button id="leaveBtn" class="linkbtn" type="button">Use a different code</button></p>
-  </section>
-</main>
-</div>
-
-<div id="stage" hidden>
-  <section id="deck" class="stagescreen deck" hidden>
-    <img id="slide" alt="" draggable="false">
-    <div id="wait" class="wait">Getting your slides ready…</div>
-  </section>
-
-  <section id="web" class="stagescreen web" hidden>
-    <iframe id="frame" title="Your slides" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation" allow="autoplay; fullscreen; encrypted-media" referrerpolicy="no-referrer"></iframe>
-    <div id="helper" class="helper" hidden>
-      <p id="helperTitle" class="htitle"></p>
-      <p id="helperBrowser" class="hbrowser"></p>
-      <ul id="helperWays"></ul>
-      <div class="hrow"><button id="helperRetry" class="ctl" type="button">Try again</button><button id="helperPdf" class="ctl" type="button">Upload a PDF instead</button></div>
-    </div>
-    <div id="startGate" class="gate" hidden>
-      <div class="gatebox">
-        <p>The tab is shared. Click to go full screen and start.</p>
-        <button id="startBtn" class="big" type="button">Start presenting</button>
-      </div>
-    </div>
-    <div id="webNote" class="webnote" hidden></div>
-  </section>
-
-  <div id="overlay" class="overlay" aria-live="polite">
-    <div id="ovCard" class="ocard" hidden><h2 id="ovTitle"></h2><p id="ovBody"></p></div>
-    <div id="ovQuestion" class="qcard" hidden><p id="qText"></p><div id="qName" class="qname"></div></div>
-    <div id="ovJoin" class="jcard" hidden>
-      <div class="jlabel">Ask a question</div>
-      <img id="jQr" alt="QR code to join">
-      <div id="jAddr" class="jaddr"></div>
-      <div id="jCode" class="jcode"></div>
-    </div>
-  </div>
-
-  <div id="controls" class="controls" hidden>
-    <span id="pill" class="pill" data-state="connecting"><span class="dot"></span><span id="pillText">Connecting…</span></span>
-    <span id="count" class="count"></span>
-    <button id="fsBtn" class="ctl" type="button" hidden>Full screen</button>
-    <button id="stopBtn" class="ctl stop" type="button">Stop presenting</button>
-  </div>
-  <div id="hot" class="hot" aria-hidden="true"></div>
-</div>
-<script src="/present/rules.js"></script>
-<script src="/present/unzip.js"></script>
-<script src="/present/present.js"></script>
+<!-- STABLE BOOTSTRAP. Slate serves every file with "Cache-Control: public, max-age=31536000" and cannot change that, so browsers keep
+     this file for a year. It must never need to change: it fetches shell.html (the markup) and loads the css and scripts, each
+     with a fresh ?t= so those are always the current ones. Change shell.html, present.css and the scripts, not this file. -->
+<div id="app"></div>
+<script>
+(function () {
+  var app = document.getElementById("app"), t = "?t=" + Date.now();
+  function fail() { app.innerHTML = '<p id="boot-msg">Couldn\u2019t load the page. Check your connection and reload.</p>'; }
+  function css(href) {
+    return new Promise(function (ok, no) { var l = document.createElement("link"); l.rel = "stylesheet"; l.href = href + t; l.onload = ok; l.onerror = no; document.head.appendChild(l); });
+  }
+  function js(src) {
+    return new Promise(function (ok, no) { var s = document.createElement("script"); s.src = src + t; s.async = false; s.onload = ok; s.onerror = no; document.body.appendChild(s); });
+  }
+  fetch("/present/shell.html" + t, { cache: "no-store" })
+    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+    .then(function (html) { app.innerHTML = html; return css("/present/present.css"); })
+    .then(function () { return js("/present/rules.js"); })
+    .then(function () { return js("/present/unzip.js"); })
+    .then(function () { return js("/present/present.js"); })
+    .catch(fail);
+})();
+</script>
 </body>
 </html>

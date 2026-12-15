@@ -149,3 +149,20 @@ a timer on the presenter's side; more than one presenter at a time.
   system font like the other cards. Words and fractions are in `PresentationRules`; drawn by `StageCardDrawing.statusCard`.
 - Words: status line "Presenter stopped the presentation" / "Presenter disconnected"; Presenter button Stopped /
   Disconnected; console "Presenter stopped" / "Presenter disconnected". Unknown control types are still ignored.
+
+### Built: presenter page (S13)
+
+`server/short-link/site/present/`: `index.html` is a stable bootstrap (Slate caches every file for a year, so it only fetches
+`shell.html` and loads `present.css`, `rules.js`, `unzip.js`, `present.js` with `?t=<now>`); the page is `shell.html` + `present.css` +
+`present.js`. Screens: code, asking the host, connecting (checklist, Try again on a failed first try), Connected (0.9 s, then on),
+Choose what to present (with a resume strip after Stop), own-tab (open the deck, share that tab), presenting from a tab, and the dark
+stage for PDFs and framed links. A header chip and four steps (Code, Host, Connect, Present) show where you are. Every start button
+goes disabled with a spinner until it ends; calls to the service time out at 15 s.
+**Stop (S13.4) keeps the WebRTC link.** It sends `{"type":"stop"}` on `control`, ends all capture tracks, leaves full screen and returns
+to Choose; the old bye plus fresh offer cost seconds and made Start wait for Connected again. The browser's "Stop sharing" is the same
+Stop. PDF: the deck stays loaded on both sides; Start sends `hello` then `goto` at the same slide (and re-uploads if the Mac lost it).
+Link or tab: Start asks the browser to share again. **Private decks (S13.3):** the helper strip and a link on the Paste panel offer
+"Present it from its own tab": `window.open(url, '_blank', 'noopener')`, then `getDisplayMedia` for a browser tab, then `hello` mode
+`stream`. Pure rules (steps, connect and resume views, share options, what Stop keeps) are in `rules.js` with tests in
+`server/questions/test/present.test.js`; `scripts/rtc-harness/drive.mjs` checks Stop/Start and the own-tab flow. Mac side of S13.5
+(the "stopped" card) is not part of this change.

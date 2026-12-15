@@ -135,6 +135,12 @@
     if (state === "expired") return { title: "No answer from the host. Try again.", again: true };
     return { title: "Waiting for the host to let you in\u2026", again: false };
   };
+  // The heading over the knock screen, per answer.
+  Rules.knockHead = function (state) {
+    if (state === "declined") return "The host said no";
+    if (state === "expired") return "No answer yet";
+    return "Asking the host";
+  };
   Rules.isCode = function (c) { return /^[23456789A-HJKMNP-Z]{6}$/.test(String(c || "")); };
 
   // Reconnect delay for attempt n (0-based): 0.5 s doubling to 5 s.
@@ -162,6 +168,70 @@
   Rules.scaleDown = function (w, h) {
     if (!w || !h) return 1;
     return Math.max(1, w / 1920, h / 1080);
+  };
+
+  // ---------- S13: the states of the page, as plain decisions
+
+  // The four steps along the top of the start screens. `screen` is one of code, knock, connect, choose, tab, live.
+  Rules.STEPS = ["Code", "Host", "Connect", "Present"];
+  Rules.stepOf = function (screen) {
+    const at = { code: 0, knock: 1, connect: 2, choose: 3, tab: 3, live: 3 }[screen];
+    return at === undefined ? -1 : at;
+  };
+  // Each step is "done", "now" or "next".
+  Rules.stepStates = function (screen) {
+    const now = Rules.stepOf(screen);
+    return Rules.STEPS.map((label, i) => ({ label, state: now < 0 ? "next" : i < now ? "done" : i === now ? "now" : "next" }));
+  };
+
+  // The connecting screen. state: "connecting" | "reconnecting" | "problem" | "live". `again` offers Try again.
+  Rules.connectView = function (state) {
+    if (state === "live") return { title: "Connected", line: "Your computer and the Mac are linked.", busy: false, again: false };
+    if (state === "problem") return { title: "Could not reach the Mac", line: "Check that the Mac is on the same Wi-Fi and Greenroom is still in Stage, then try again.", busy: false, again: true };
+    if (state === "reconnecting") return { title: "Connecting to the Mac", line: "The link dropped. Trying again.", busy: true, again: false };
+    return { title: "Connecting to the Mac", line: "Opening a direct link over your Wi-Fi. This takes a few seconds.", busy: true, again: false };
+  };
+
+  // The strip at the top of Choose what to present when something was stopped or can be started again.
+  // saved: null | { kind: "pdf", name, count, at } | { kind: "link", host }. `stopped` is true right after Stop.
+  Rules.resumeView = function (saved, stopped) {
+    if (!saved) return stopped ? { title: "Presentation stopped", line: "Nothing is going to the meeting.", action: "", detail: "" } : null;
+    const head = stopped ? "Presentation stopped" : "Your last presentation";
+    if (saved.kind === "pdf") {
+      const n = Math.max(1, saved.count | 0), at = Math.min(n, Math.max(1, (saved.at | 0) + 1));
+      return { title: head, detail: (saved.name || "Your deck") + " \u00b7 slide " + at + " of " + n,
+        line: stopped ? "Nothing is going to the meeting. Start picks up at slide " + at + "." : "", action: "Start from slide " + at };
+    }
+    return { title: head, detail: saved.host || "Your link", line: stopped ? "Nothing is going to the meeting. Share the tab again to continue." : "", action: "Present it again" };
+  };
+
+  // The short name of a link for a label: its host without "www.". "" when it is not a link.
+  Rules.hostOf = function (text) {
+    try { return new URL(String(text || "")).hostname.replace(/^www\./, ""); } catch (_) { return ""; }
+  };
+
+  // A private deck: the server's look said it wants a sign-in. Then the page offers "Present it from its own tab".
+  Rules.offersOwnTab = function (look) { return !!look && look.mode === "blocked"; };
+
+  // getDisplayMedia options for sharing the deck's own tab: a browser tab, not this page, and the share may switch tabs.
+  Rules.ownTabOptions = function () {
+    return {
+      video: { displaySurface: "browser", frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } },
+      audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "include", preferCurrentTab: false,
+    };
+  };
+  // The same, for the page's own frame (a public link or an HTML deck): the share question is answered "This tab".
+  Rules.thisTabOptions = function () {
+    return { video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } }, audio: false, preferCurrentTab: true, selfBrowserSurface: "include" };
+  };
+
+  // What Stop does, in order, so the page and the tests agree: the Mac is told first, then the capture ends.
+  Rules.STOP_STEPS = ["tell-mac", "end-capture", "leave-fullscreen", "back-to-choose"];
+  // Which saved presentation Stop keeps: a PDF stays loaded (start resumes at the slide); a link or tab is shared again.
+  Rules.savedAfterStop = function (mode, file, deckCount, cur, opt) {
+    if (mode === "pdf" && file) return { kind: "pdf", name: file.name || "", count: deckCount | 0, at: cur | 0 };
+    if ((mode === "link" || mode === "tab") && opt) return { kind: "link", host: opt.label || Rules.hostOf(opt.original || opt.url) || "Your deck", opt };
+    return null;
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = Rules;

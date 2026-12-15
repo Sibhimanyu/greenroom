@@ -55,6 +55,7 @@ async function waitMac(re, ms = 20000, from = 0) {
   return null;
 }
 const mark = () => events.length;
+const movedOf = (pics) => pics.reduce((n, e) => n + Number(/moved=(\d+)/.exec(e.line)?.[1] || 0), 0);
 
 // ---- headless Chrome over CDP
 const profile = join(SCRATCH, 'chrome-profile'); rmSync(profile, { recursive: true, force: true });
@@ -92,8 +93,9 @@ const INIT = `
   // Record every RTCPeerConnection and its data channels so the driver can read their state.
   (() => {
     const Real = window.RTCPeerConnection; window.__pcs = [];
-    window.RTCPeerConnection = function (...a) { const pc = new Real(...a); pc.__ch = []; const mk = pc.createDataChannel.bind(pc); pc.createDataChannel = (...b) => { const c = mk(...b); pc.__ch.push(c); return c; }; window.__pcs.push(pc); return pc; };
+    window.RTCPeerConnection = function (...a) { const pc = new Real(...a); pc.__ch = []; const mk = pc.createDataChannel.bind(pc); pc.createDataChannel = (...b) => { const c = mk(...b); pc.__ch.push(c); if (b[0] === 'control') { const send = c.send.bind(c); window.__sent = window.__sent || []; c.send = (d) => { window.__sent.push(d); return send(d); }; } return c; }; window.__pcs.push(pc); return pc; };
     window.RTCPeerConnection.prototype = Real.prototype; window.RTCPeerConnection.getSupportedCapabilities = Real.getSupportedCapabilities;
+    window.__opened = []; window.open = (...a) => { window.__opened.push(a); return null; };
     // A fake "share this tab": an animated canvas, so no screen is ever captured.
     navigator.mediaDevices.getDisplayMedia = async () => {
       const c = document.createElement('canvas'); c.width = 1280; c.height = 720; const x = c.getContext('2d'); let n = 0;
@@ -127,10 +129,10 @@ try {
   // ---- join + connect
   let m = mark();
   await typeCodeAndJoin(code);
-  const joined = await waitMac(/WebRTC\): presenter joined/, 15000, m);
+  const joined = await waitMac(/WebRTC\): presenter joined/, 45000, m);
   check('Mac saw `joined` from the service stream (SSE)', joined);
   if (!joined) {
-    console.log('  page codeMsg:', await js(`document.getElementById('codeMsg').textContent`), '| conn:', await js(`document.getElementById('connText').textContent`));
+    console.log('  screens:', await js(`[...document.querySelectorAll('section.screen')].filter(s=>!s.hidden).map(s=>s.id).join()+' | '+document.getElementById('knockHead').textContent`)); console.log('  page codeMsg:', await js(`document.getElementById('codeMsg').textContent`), '| conn:', await js(`document.getElementById('chipText').textContent`));
     console.log('  console:', consoleLog.slice(-10).join(' // '));
     console.log('  in-page join:', await js(`fetch('https://greenroom-50047860247.development.catalystappsail.in/api/stage/join',{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({presenterCode:'${code}'})}).then(async r=>r.status+' '+await r.text()).catch(e=>'ERR '+e)`));
     console.log('  pcs:', await js(`window.__pcs.length`), 'ice:', await js(`window.__pcs.map(p=>p.iceConnectionState+'/'+p.signalingState).join(',')`));
@@ -138,7 +140,7 @@ try {
   }
   check('video track attached from the first offer (before any share)', await waitMac(/presenter video track attached/, 20000, m));
   check('ICE connects (Mac link = connected)', await waitMac(/^link connected/, 30000, m));
-  check('page says Connected to your Mac', await until(`/Connected/.test(document.getElementById('connText').textContent)`, 15000), await js(`document.getElementById('connText').textContent`));
+  check('page shows Connected (header chip, then Choose what to present)', await until(`/Connected/.test(document.getElementById('chipText').textContent)`, 15000) && await until(`!document.getElementById('start').hidden`, 10000), await js(`document.getElementById('chipText').textContent`));
   const ch = await until(`(() => { const s = ${CH}; return /control:open/.test(s) && /upload:open/.test(s) && /slides:open/.test(s) ? s : '' })()`, 10000)
     || await channelsOpen();
   check('three data channels open (control, upload, slides)', /control:open/.test(ch) && /upload:open/.test(ch) && /slides:open/.test(ch), ch);
@@ -174,10 +176,26 @@ try {
   check('reconnect: page did not fall back to re-uploading the PDF', events.filter((e) => /presenter upload starts/.test(e.line)).length === uploadsBefore);
   check('reconnect: slide pictures still flow after reconnect', await js(`(() => { const i = document.getElementById('slide'); return i.complete && i.naturalWidth > 100 })()`));
 
-  // ---- Stop presenting = bye then a fresh join
+  // ---- Stop = {"type":"stop"} on control first, capture ended, back to Choose; the link stays; Start resumes at the same slide
   m = mark();
+  await js(`window.__sent.length = 0; document.getElementById('stopBtn').click()`);
+  const sentStop = await until(`window.__sent.some((d) => /"type":"stop"/.test(d))`, 5000);
+  check('Stop: `{"type":"stop"}` sent on the control channel', sentStop, await js(`window.__sent.join(' ')`));
+  check('Stop: page is back at Choose what to present, deck remembered', await until(`!document.getElementById('start').hidden && !document.getElementById('resume').hidden && /slide 2 of 3/.test(document.getElementById('resumeDetail').textContent)`, 5000), await js(`document.getElementById('resumeDetail').textContent`));
+  await sleep(1500);
+  check('Stop: the WebRTC link was kept (no bye, no new join)', !seen(/presenter left/, m) && !seen(/presenter joined/, m));
+  await js(`window.__sent.length = 0; document.getElementById('resumeBtn').click()`);
+  check('Start: hello then goto at the same slide (index 1)', await until(`(() => { const a = window.__sent.map((d) => d.replace(/\\s/g, '')); const h = a.findIndex((d) => /"type":"hello".*"mode":"pdf"/.test(d)); const g = a.findIndex((d) => /"type":"goto","slide":1\\b/.test(d)); return h >= 0 && g > h; })()`, 5000), await js(`window.__sent.join(' ')`));
+  check('Start: slide counter shows 2 / 3 again', await until(`document.getElementById('count').textContent.trim() === '2 / 3'`, 8000));
+  for (let n = 2; n <= 3; n++) {
+    await js(`window.__sent.length = 0; document.getElementById('stopBtn').click()`);
+    const okStop = await until(`window.__sent.some((d) => /"type":"stop"/.test(d)) && !document.getElementById('start').hidden`, 5000);
+    await js(`document.getElementById('resumeBtn').click()`);
+    check(`Stop then Start works again (round ${n})`, okStop && await until(`!document.getElementById('deck').hidden && document.getElementById('count').textContent.trim() === '2 / 3'`, 8000));
+  }
   await js(`document.getElementById('stopBtn').click()`);
-  check('Stop presenting: Mac saw bye then a fresh joined and offer', await waitMac(/WebRTC\): presenter left/, 10000, m) && await waitMac(/WebRTC\): presenter joined/, 10000, m) && await waitMac(/^link connected/, 30000, m));
+  await until(`!document.getElementById('start').hidden`, 5000);
+  await js(`document.getElementById('resumeDrop').click()`);
 
   // ---- stream mode: link -> fake tab share -> frames reach the Mac
   m = mark();
@@ -191,6 +209,30 @@ try {
   const moved = pics.reduce((n, e) => n + Number(/moved=(\d+)/.exec(e.line)?.[1] || 0), 0);
   check('stream: video frames arrive at the Mac (picture sequence keeps moving)', moved > 20, `${moved} picture updates, last ${pics.at(-1)?.line}`);
   check('stream: frame size is the shared tab (1280x720)', pics.some((e) => /size=1280x720/.test(e.line)), pics.at(-1)?.line);
+
+  // ---- Stop in stream mode: capture track ends, then a private deck from its own tab streams the same way
+  await js(`window.__tracks = []; true`);
+  await js(`window.__sent.length = 0; document.getElementById('stopBtn').click()`);
+  check('Stop (stream): stop sent, back at Choose, link kept', await until(`window.__sent.some((d) => /"type":"stop"/.test(d)) && !document.getElementById('start').hidden`, 5000)
+    && !seen(/presenter left/, m));
+  m = mark();
+  await js(`(() => { document.getElementById('link').value = 'https://docs.google.com/presentation/d/AbC123/edit'; document.getElementById('privateBtn').click(); })()`);
+  check('private deck: "Present it from its own tab" screen', await until(`!document.getElementById('tab').hidden`, 5000));
+  await js(`document.getElementById('tabOpen').click()`);
+  check('private deck: opens the deck in a normal new tab (noopener)', await js(`window.__opened.length === 1 && window.__opened[0][1] === '_blank' && /noopener/.test(window.__opened[0][2]) && /docs.google.com/.test(window.__opened[0][0])`));
+  await js(`document.getElementById('tabShare').click()`);
+  await until(`window.__sent.some((d) => /"mode":"stream"/.test(d))`, 10000);
+  await sleep(4000);
+  const tabPics = events.slice(m).filter((e) => /^picture/.test(e.line));
+  check('private deck: Share that tab streams like a link (hello stream sent, frames reach the Mac)', await js(`window.__sent.some((d) => /"mode":"stream"/.test(d))`) && movedOf(tabPics) > 20 && (await js(`!document.getElementById('live').hidden`)), `${movedOf(tabPics)} frames`);
+  await js(`window.__sent.length = 0; document.getElementById('liveStop').click()`);
+  check('private deck: Stop sends stop and returns to Choose', await until(`window.__sent.some((d) => /"type":"stop"/.test(d)) && !document.getElementById('start').hidden`, 5000));
+  m = mark();
+  await js(`document.getElementById('resumeBtn').click()`);
+  await until(`window.__sent.some((d) => /"mode":"stream"/.test(d))`, 10000);
+  await sleep(3000);
+  check('private deck: Present it again streams again', movedOf(events.slice(m).filter((e) => /^picture/.test(e.line))) > 20 && await until(`!document.getElementById('live').hidden`, 5000));
+  await js(`document.getElementById('liveStop').click()`);
 
   // ---- the service forgets the stage room (re-created by another client): S12 keeps ONE code per Mac, so the Mac
   // re-creates the stage room under the same code and the presenter can come back with it.
@@ -206,7 +248,7 @@ try {
   check('same code works again: knock, allow, connect', again, code);
   if (!again) {
     console.log('  mac after rotate:', events.slice(m).map((e) => e.line).slice(-25).join(' // '));
-    console.log('  page:', await js(`document.getElementById('codeMsg')?.textContent + ' | ' + (document.body.className)`));
+    console.log('  page:', await js(`[...document.querySelectorAll('section.screen')].filter(s=>!s.hidden).map(s=>s.id).join() + ' | ' + document.getElementById('chipText').textContent + ' | ' + document.getElementById('connectLine').textContent + ' | ' + document.getElementById('codeMsg').textContent`));
   }
 } catch (e) {
   console.log('DRIVER ERROR', e.stack || e); exitCode = 1;

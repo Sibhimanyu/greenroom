@@ -18,6 +18,10 @@ enum CardOwnerRules {
         case otherTab
         /// The whole screen: it may capture our page, so the page must never draw.
         case screen
+        /// "Present on the room screen" (owner, 2026-12-15): the laptop plugs into the room display and the presenter page
+        /// plays the capture full screen there, so the room watches the PAGE; the page's cards are on the other display
+        /// and are never in the capture.
+        case roomScreen
         /// The page did not say (an older cached page, or before it reports).
         case unknown
 
@@ -27,6 +31,7 @@ enum CardOwnerRules {
             case "greenroomTab": self = .greenroomTab
             case "otherTab": self = .otherTab
             case "screen": self = .screen
+            case "roomScreen": self = .roomScreen
             default: self = .unknown
             }
         }
@@ -91,6 +96,9 @@ enum CardOwnerRules {
             d = Decision(macDraws: true, pageDraws: false, note: !projectorOpen && cardsShown ? .ownSlideRoomShowsLaptop : nil)
         case .presenterVideo(.greenroomTab):
             d = Decision(macDraws: projectorOpen, pageDraws: !projectorOpen, note: nil)
+        case .presenterVideo(.roomScreen):
+            // The Mac draws into the recording and the page draws for the room; the page's cards sit on the other display.
+            d = Decision(macDraws: true, pageDraws: true, note: nil)
         case .presenterVideo(let kind):
             let note: Note = kind == .otherTab ? .roomMissesOtherTab : kind == .screen ? .roomMissesScreen : .roomMissesUnknown
             d = Decision(macDraws: true, pageDraws: false, note: projectorOpen ? nil : note)
@@ -100,7 +108,7 @@ enum CardOwnerRules {
     }
 
     /// The recording holds the card exactly once for a presenter's video: the Mac drew it, or the page drew it and
-    /// that is captured (only for the page's own tab).
+    /// that is captured (only for the page's own tab; in room-screen mode the page's cards are on the other display).
     static func cardInVideoOnce(_ d: Decision, kind: ShareKind) -> Bool {
         d.macDraws != (d.pageDraws && kind == .greenroomTab)
     }

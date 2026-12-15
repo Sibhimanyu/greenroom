@@ -566,9 +566,106 @@
     if (msg.mode === "pdf") return "pdf";
     if (msg.mode !== "stream") return null;
     if (mode === "link") return "greenroomTab";
-    if (mode === "tab") return opt && opt.screen ? "screen" : "otherTab";
+    if (mode === "tab") return opt && opt.room ? "roomScreen" : opt && opt.screen ? "screen" : "otherTab";
     return "none";
   };
+
+
+  // ---------- Present on the room screen (owner, 2026-12-15)
+  // The laptop is plugged into the room display (extended). The presenter picks their LAPTOP screen; this page plays that capture
+  // full screen on the room display, and the same capture goes to the Mac like "Share your screen" (kind `roomScreen`).
+  Rules.ROOM = {
+    title: "Present on the room screen",
+    sub: "Plug into the room\u2019s screen. We show your laptop there, with questions on top.",
+    put: "Put this on the room screen",
+    manual: "Drag this tab to the room screen, then double-click the picture to go full screen.",
+    mirror: "You picked the room screen. Stop and pick your laptop screen instead.",
+    extended: "Set the room screen to extended in your display settings.",
+    denied: "Your browser did not let this page see your screens. Drag this tab to the room screen, then double-click the picture to go full screen.",
+    again: "Press the button once more.",
+    leave: "Leave full screen", enter: "Full screen",
+    label: "Your laptop screen",
+  };
+  // Needs the browser's screen capture; a phone or tablet has none.
+  Rules.roomAvailable = function (canCapture) { return !!canCapture; };
+  // How the picture reaches the other display. Chrome and Edge have the Window Management API (`getScreenDetails`, then
+  // `requestFullscreen({screen})`, after a permission prompt); Safari and Firefox do not, so the tab is dragged over by hand and
+  // a double-click on the picture goes full screen there.
+  Rules.roomFullscreenWay = function (env) { return env && env.getScreenDetails ? "window-management" : "drag-and-double-click"; };
+  Rules.roomInstruction = function (way) { return way === "window-management" ? "" : Rules.ROOM.manual; };
+  Rules.roomFsLabel = function (isFullscreen) { return isFullscreen ? Rules.ROOM.leave : Rules.ROOM.enter; };
+  // screens: [{ isPrimary, isInternal, left, top, width, height }] (plain copies of ScreenDetailed); current: the index of the screen
+  // this tab sits on. The room screen is not the one the tab is on: an external one first, then a non-primary one, then the
+  // first other. -1 when there is no other screen (mirrored, or only one display).
+  Rules.pickRoomScreen = function (screens, current) {
+    let best = -1, bestScore = -1;
+    (screens || []).forEach((sc, i) => {
+      if (i === current) return;
+      const score = (sc && sc.isInternal === false ? 2 : 0) + (sc && !sc.isPrimary ? 1 : 0);
+      if (score > bestScore) { best = i; bestScore = score; }
+    });
+    return best;
+  };
+  // Which screen a capture shows, from its size: the one screen whose shape (and, if several share it, size) matches. -1 when
+  // that cannot be told (two displays of the same size and shape): the visual check decides then.
+  Rules.capturedScreenIndex = function (settings, screens, dpr) {
+    const w = settings && settings.width, h = settings && settings.height;
+    if (!(w > 0 && h > 0) || !screens || !screens.length) return -1;
+    const scale = dpr > 0 ? dpr : 1;
+    const shape = [];
+    screens.forEach((sc, i) => { if (sc && sc.width > 0 && sc.height > 0 && Math.abs(sc.width / sc.height - w / h) < 0.01) shape.push(i); });
+    if (shape.length === 1) return shape[0];
+    const exact = shape.filter((i) => Math.round(screens[i].width * scale) === w && Math.round(screens[i].height * scale) === h);
+    return exact.length === 1 ? exact[0] : -1;
+  };
+  // The guards, before the picture goes to the other display (needs the screen list). Returns null (go on) or
+  // { kind: "extended" | "mirror", text }.
+  //   count: displays seen; target: the index chosen for the room; captured: the index the capture shows (-1: unknown).
+  Rules.roomGuard = function (o) {
+    if (!o) return null;
+    if (!(o.count >= 2) || !(o.target >= 0)) return { kind: "extended", text: Rules.ROOM.extended };
+    if (o.captured >= 0 && o.captured === o.target) return { kind: "mirror", text: Rules.ROOM.mirror };
+    return null;
+  };
+  // Without the screen list, Chrome still says whether the displays are extended (`screen.isExtended`); false means mirrored or one.
+  Rules.roomMirroredDisplays = function (screenObj) { return !!screenObj && screenObj.isExtended === false; };
+  // The hall of mirrors, seen without the room noticing. Only when the size and shape match could not tell. On the way into full
+  // screen, while the picture is still black (the video is hidden), a tiny pattern (4 x 4 cells of 6 px: a checker of two
+  // near-blacks and one mid-grey cell) is drawn in the top-left corner for about 200 ms. If the capture holds this page, the same
+  // pattern shows up in the captured frame's top-left corner, scaled by capture px per page px.
+  Rules.PROBE = { PX: 24, CELL: 6, DARK: 10, LIGHT: 40, MARK: 160, MARK_AT: 6 };   // MARK_AT: the mid-grey cell's index (row 1, col 2)
+  Rules.probePattern = function () {
+    const P = Rules.PROBE, out = [];
+    for (let i = 0; i < 16; i++) out.push(i === P.MARK_AT ? P.MARK : ((i % 4) + Math.floor(i / 4)) % 2 ? P.LIGHT : P.DARK);
+    return out;
+  };
+  // The 16 grey cell averages of an RGBA picture (w x h) cut from its top-left corner `side` px square (a captured frame holds the
+  // pattern scaled up or down; the page draws it to a 24 px canvas first, so w = h = 24 usually).
+  Rules.patternCells = function (rgba, w, h) {
+    if (!rgba || !(w >= 4 && h >= 4) || rgba.length < w * h * 4) return null;
+    const out = [];
+    for (let cy = 0; cy < 4; cy++) for (let cx = 0; cx < 4; cx++) {
+      const x0 = Math.floor(cx * w / 4), x1 = Math.floor((cx + 1) * w / 4), y0 = Math.floor(cy * h / 4), y1 = Math.floor((cy + 1) * h / 4);
+      let sum = 0, n = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * w + x) * 4; sum += (299 * rgba[i] + 587 * rgba[i + 1] + 114 * rgba[i + 2]) / 1000; n++; }
+      out.push(n ? sum / n : 0);
+    }
+    return out;
+  };
+  // Is the pattern there? The mid-grey cell stands out from the rest, and the 16 cells follow the pattern closely (a flat picture,
+  // a gradient or ordinary screen content does not).
+  Rules.probeMatch = function (cells) {
+    if (!cells || cells.length !== 16) return false;
+    const want = Rules.probePattern(), P = Rules.PROBE;
+    let err = 0; for (let i = 0; i < 16; i++) err += Math.abs(cells[i] - want[i]);
+    if (err / 16 > 14) return false;
+    const others = cells.filter((_, i) => i !== P.MARK_AT);
+    return cells[P.MARK_AT] - Math.max.apply(null, others) > 60;
+  };
+  // Any of several samples taken while the pattern is up (the capture lags the page by a little).
+  Rules.probeVerdict = function (samples) { return (samples || []).some(Rules.probeMatch); };
+  // Only a capture whose screen could not be told by size and shape needs the probe.
+  Rules.needsProbe = function (capturedIndex) { return !(capturedIndex >= 0); };
 
   if (typeof module !== "undefined" && module.exports) module.exports = Rules;
   else root.GreenroomRules = Rules;

@@ -114,6 +114,8 @@ struct StageConsoleModel {
     var hasQuestionsLink = false
     /// S9.9: a line under the Questions controls when the cards may not reach the room (`CardOwnerRules.Note`).
     var questionsNote: String?
+    /// "Room screen: on the presenter's laptop" while the presenter plays the picture on the room display.
+    var presenterRoomLine: String?
 
     // Notes
     /// Where a note typed now lands ("12:48").
@@ -385,6 +387,9 @@ struct StageConsoleSidebar: View {
                                 Text(tile.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
                             }
                             PresenterConnectionLine()
+                            if let line = model.presenterRoomLine {
+                                Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                            }
                         }
                         Spacer(minLength: 4)
                         if case .slides = model.phase {

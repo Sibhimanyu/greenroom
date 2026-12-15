@@ -85,6 +85,12 @@
         <span class="t">Share your screen</span>
         <span class="sub">Any app on this computer</span>
       </button>
+      <button id="roomBtn" class="choice" type="button">
+        <svg class="ico" viewBox="0 0 24 24" width="32" height="32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="14" height="10" rx="1.5"/><rect x="9" y="9" width="13" height="10" rx="1.5" fill="var(--soft)"/><path d="M13 22h5"/></svg>
+        <span class="spin" aria-hidden="true"></span>
+        <span class="t">Present on the room screen</span>
+        <span class="sub">Plug into the room&rsquo;s screen. We show your laptop there, with questions on top.</span>
+      </button>
     </div>
 
     <form id="linkForm" class="linkform" autocomplete="off" hidden>
@@ -170,6 +176,18 @@
       </div>
     </div>
     <div id="webNote" class="webnote" hidden></div>
+  </section>
+
+  <section id="room" class="stagescreen room" hidden>
+    <video id="roomVideo" muted playsinline autoplay disablepictureinpicture></video>
+    <canvas id="roomProbe" class="roomprobe" width="24" height="24" hidden></canvas>
+    <div id="roomGate" class="roomgate" hidden>
+      <p id="roomGateText" class="gtext"></p>
+      <div class="hrow">
+        <button id="roomPut" class="ctl primary" type="button">Put this on the room screen</button>
+        <button id="roomStop" class="ctl stop" type="button">Stop</button>
+      </div>
+    </div>
   </section>
 
   <div id="overlay" class="overlay" aria-live="polite">

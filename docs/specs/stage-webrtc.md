@@ -393,3 +393,39 @@ The Projector window shows the screen at up to 60 fps. The recording, the consol
   `Tests/ProjectorPacingTests.swift` (target, capture, draw decisions, the 60 cap, caps words, the console line).
 - Not run live: a 60 Hz display with a real 60 fps presenter, Chrome's capture at 60 on a tab, H.264 level 4.2 on every encoder,
   `updateConfiguration` on a running window/app capture, the Mac's decoder keeping up at 60.
+
+## S20 Present on the room screen (owner, 2026-12-15)
+
+A fourth choice on "Choose what to present": **Present on the room screen**, "Plug into the room's screen. We show your laptop there,
+with questions on top." The presenter's laptop is plugged into the room display (extended). The room watches the presenter's PAGE.
+
+### Contract
+- One capture, two consumers. The pick is `getDisplayMedia` for a whole screen (`Rules.screenOptions`: monitor, 1080p/60 asks, content
+  hint text), the presenter picks their LAPTOP screen. The same stream plays in a full-bleed muted `<video id="roomVideo">`
+  (`srcObject`, no controls, `object-fit: contain` on black: zero network, full resolution) and goes to the Mac exactly like Share
+  your screen (steady data path or track, sharp stills, stats, check, fps from `caps`). `share` kind: `roomScreen`
+  (`Rules.shareKindFor`, `CardOwnerRules.ShareKind.roomScreen`).
+- Full screen on the room display. Chrome and Edge: the Window Management API (`getScreenDetails()` with its permission prompt, the
+  screen that is not the one the tab is on, external first, then not primary: `Rules.pickRoomScreen`; `#stage.requestFullscreen({screen})`).
+  If the prompt uses up the click, the card says "Press the button once more." Safari and Firefox have no such API: the card says
+  "Drag this tab to the room screen, then double-click the picture to go full screen." and a double-click on the picture goes full screen.
+  A refused permission falls back to that. Esc leaves. In full screen the strip (Stop, Leave full screen) shows on mouse move and hides
+  after 2.5 s.
+- Guards. Hall of mirrors: before moving, the capture's shape and size are matched to the screen list (`Rules.capturedScreenIndex`);
+  if it is the room screen: "You picked the room screen. Stop and pick your laptop screen instead." Only when that match is unsure (two displays of one
+  shape, or no screen list in Safari/Firefox): on the way into full screen, while the picture is still black (the video is
+  hidden), a 24 px pattern (4 x 4 cells: a checker of two near-black greys and one mid-grey cell) is drawn in the top-left corner for
+  about 200 ms, and the captured frame's same corner is sampled four times (`Rules.probePattern`, `patternCells`, `probeMatch`,
+  `probeVerdict`). If the pattern is in the capture, it holds this page: same message. The room sees a black screen, never a flash.
+  Mirrored displays: fewer than two screens, or `screen.isExtended ===
+  false`: "Set the room screen to extended in your display settings."
+- Cards. The room watches the page, so the page draws the question and join cards over the local picture (the existing overlay),
+  and the Mac draws them into the recording: `CardOwnerRules`, picture `presenterVideo(.roomScreen)` is macDraws true, pageDraws true
+  (the page's cards are on the other display, so never captured; the invariant forbids a double only for `.greenroomTab`). The
+  console Presenter card says "Room screen: on the presenter's laptop"; the Projector button stays usable.
+
+### Tests and what is not proven
+- `npm test` in `server/questions` (kind, option, per-browser way, screen pick, captured-screen match, guard words, probe verdict);
+  `Tests/CardOwnerRulesTests.swift`.
+- Not run live: Chrome's prompt-then-fullscreen click, a real extended display, the probe against a real hall of mirrors (capture lag vs the 200 ms window), Safari or
+  Firefox dragging, the capture of a display whose size differs from the screen list.

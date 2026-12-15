@@ -41,6 +41,9 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// S13.5: while set, the screen slot is this card and not `image` (which is kept so a new `hello` can bring it back).
     private var statusCard: CIImage?
     private var statusCardKind: PresentationRules.StatusCard?
+    /// S15: a slide of the host's own, put on air from the console. While set it IS the screen slot's picture (the
+    /// presenter's slides, their cards and status are kept underneath and come back when it is taken off air).
+    private var ownSlide: CIImage?
 
     /// The finished card layer for `cards` at some slide size, made on `overlayQueue` and swapped in under the lock.
     private var layer: StageCardDrawing.Layer?
@@ -52,10 +55,16 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// before anything arrived; after Stop or a lost presenter it is a card saying so (S13.5), with a new sequence number.
     func latestPicture() -> (image: CIImage?, seq: UInt64) {
         lock.lock(); defer { lock.unlock() }
+        if let ownSlide { return (ownSlide, seq) }
         if let statusCard { return (statusCard, seq) }
         guard let base = image else { return (nil, seq) }
         guard slideDrawn, !cards.isEmpty, let layer, layer.cards == cards else { return (base, seq) }
         return (StageCardDrawing.compose(base, layer: layer), seq)
+    }
+
+    /// S15: puts the host's own slide (already decoded, never per frame) in the screen slot, or takes it off (nil).
+    func setOwnSlide(_ slide: CIImage?) {
+        lock.lock(); ownSlide = slide; seq &+= 1; lock.unlock()
     }
 
     /// Stores the cards; the picture is new when they change (so a recorder redraws). Returns the old ones.
@@ -133,7 +142,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// Back to the empty state (new session, or Stage mode left).
     func reset() {
-        lock.lock(); image = nil; slideDrawn = false; clearCard(); videoHeld = false; layer = nil; layerGeneration += 1; seq &+= 1; lock.unlock()
+        lock.lock(); image = nil; ownSlide = nil; slideDrawn = false; clearCard(); videoHeld = false; layer = nil; layerGeneration += 1; seq &+= 1; lock.unlock()
         publish(.waiting)
     }
 

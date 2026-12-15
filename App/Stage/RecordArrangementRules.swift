@@ -183,4 +183,11 @@ enum RecordArrangementRules {
         }
         return ShotStandard.normalized(ShotDesign(id: designID, name: "Recording", boxes: boxes))
     }
+
+    /// Stage S15: the host's own slide fills the picture alone: one share box over the whole canvas (the slide is fitted
+    /// inside it, never stretched), no camera piece.
+    static func screenOnlyDesign() -> ShotDesign {
+        ShotStandard.normalized(ShotDesign(id: designID, name: "Recording",
+                                           boxes: [ShotBox(id: RecordPiece.screen.boxID, role: .share, rect: UnitRect(x: 0, y: 0, w: 1, h: 1))]))
+    }
 }

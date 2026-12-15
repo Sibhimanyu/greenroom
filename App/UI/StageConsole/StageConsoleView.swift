@@ -53,6 +53,12 @@ struct StageConsoleActions {
     var markMoment: () -> Void = {}
     /// The Projector button (S10.8): opens or closes the Projector on the extended display.
     var toggleProjector: () -> Void = {}
+    /// S15: the Add slide button (opens the file picker) and files dropped on the layouts row.
+    var addSlide: () -> Void = {}
+    var dropSlides: ([URL]) -> Void = { _ in }
+    var pickSlide: (String) -> Void = { _ in }
+    var toggleSlideCamera: () -> Void = {}
+    var removeSlide: (String) -> Void = { _ in }
 }
 
 struct StageConsoleModel {
@@ -90,6 +96,9 @@ struct StageConsoleModel {
     // Program
     var layoutCards: [RecordLayoutRules.Card] = []
     var cameraShape: RecordingCameraShape = .rounded
+    /// S15: the host's own slides, after the layout cards, and their small pictures.
+    var slideCards: [OwnSlideRules.Card] = []
+    var slideThumbnails: [String: CGImage] = [:]
 
     // On the screen
     var showJoinCard = false
@@ -489,7 +498,7 @@ struct StageConsoleContent: View {
     @FocusState private var notesFocused: Bool
 
     private static let gap: CGFloat = 16
-    private static let cardsHeight: CGFloat = 78
+    private static let cardsHeight: CGFloat = 90
 
     var body: some View {
         GeometryReader { geo in
@@ -526,36 +535,114 @@ struct StageConsoleContent: View {
     }
 
     private func layoutsRow(width: CGFloat) -> some View {
-        Group {
-            if model.layoutCards.isEmpty {
+        let count = CGFloat(model.layoutCards.count + model.slideCards.count + 1)
+        let each = min(160, max(88, (width - (count - 1) * 10) / count))
+        return VStack(alignment: .leading, spacing: 6) {
+            if model.layoutCards.isEmpty && model.slideCards.isEmpty {
                 Text("Layouts appear once a camera or the slides are in the recording.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary).frame(width: width, alignment: .leading)
-            } else {
-                let count = CGFloat(model.layoutCards.count)
-                let each = min(160, max(88, (width - (count - 1) * 10) / count))
+                    .font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
-                    ForEach(model.layoutCards) { card in
-                        Button { if let preset = card.preset { model.actions.pickLayout(preset) } } label: {
-                            VStack(spacing: 4) {
-                                SceneSchematic(design: card.design)
-                                    .environment(\.recordingCameraShape, model.cameraShape)
-                                Text(card.title)
-                                    .font(.system(size: 11, weight: card.selected ? .semibold : .regular))
-                                    .foregroundStyle(card.selected ? .primary : .secondary)
-                                    .lineLimit(1).minimumScaleFactor(0.8)
-                            }
-                            .padding(6)
-                            .frame(width: each)
-                        }
-                        .greenroomTile(role: .choice(selected: card.selected), radius: 10)
-                        .help(card.title)
-                        .accessibilityLabel(card.title)
-                        .accessibilityAddTraits(card.selected ? .isSelected : [])
-                    }
+                    ForEach(model.layoutCards) { card in layoutCard(card, width: each) }
+                    ForEach(model.slideCards) { card in slideCard(card, width: each) }
+                    addSlideTile(width: each)
                 }
-                .frame(width: width, alignment: .leading)
+                .padding(.vertical, 2)
             }
         }
+        .frame(width: width, alignment: .leading)
+        .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+            for provider in providers {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    if let url { DispatchQueue.main.async { model.actions.dropSlides([url]) } }
+                }
+            }
+            return true
+        }
+    }
+
+    private func layoutCard(_ card: RecordLayoutRules.Card, width: CGFloat) -> some View {
+        Button { if let preset = card.preset { model.actions.pickLayout(preset) } } label: {
+            VStack(spacing: 4) {
+                SceneSchematic(design: card.design)
+                    .environment(\.recordingCameraShape, model.cameraShape)
+                Text(card.title)
+                    .font(.system(size: 11, weight: card.selected ? .semibold : .regular))
+                    .foregroundStyle(card.selected ? .primary : .secondary)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .padding(6)
+            .frame(width: width)
+        }
+        .greenroomTile(role: .choice(selected: card.selected), radius: 10)
+        .help(card.title)
+        .accessibilityLabel(card.title)
+        .accessibilityAddTraits(card.selected ? .isSelected : [])
+    }
+
+    /// S15: one of the host's own slides. Pressing it puts it on air full; the small camera button on the lit card adds
+    /// the host's camera in the corner; the context menu has the same and Remove.
+    private func slideCard(_ card: OwnSlideRules.Card, width: CGFloat) -> some View {
+        Button { model.actions.pickSlide(card.id) } label: {
+            VStack(spacing: 4) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(Color(.sRGB, red: PictureLook.backdrop.red, green: PictureLook.backdrop.green, blue: PictureLook.backdrop.blue))
+                    if let thumb = model.slideThumbnails[card.id] {
+                        Image(decorative: thumb, scale: 1).resizable().scaledToFit()
+                    }
+                }
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .overlay(alignment: .bottomTrailing) {
+                    if card.onAir {
+                        Button { model.actions.toggleSlideCamera() } label: {
+                            Image(systemName: (card.withCamera ? VisibilitySymbol.cameraOn : VisibilitySymbol.cameraOff).name)
+                                .font(.system(size: 10, weight: .semibold))
+                                .padding(4)
+                                .background(Circle().fill(.regularMaterial))
+                                .foregroundStyle(card.withCamera ? Brand.green : Color.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(3)
+                        .help(OwnSlideRules.cameraOptionHelp)
+                        .accessibilityLabel(card.withCamera ? OwnSlideRules.fullTitle : OwnSlideRules.withCameraTitle)
+                    }
+                }
+                Text(card.title)
+                    .font(.system(size: 11, weight: card.onAir ? .semibold : .regular))
+                    .foregroundStyle(card.onAir ? .primary : .secondary)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .padding(6)
+            .frame(width: width)
+        }
+        .greenroomTile(role: .choice(selected: card.onAir), radius: 10)
+        .help(OwnSlideRules.cardHelp(card.title))
+        .accessibilityLabel(card.title)
+        .accessibilityAddTraits(card.onAir ? .isSelected : [])
+        .contextMenu {
+            if card.onAir {
+                Button(card.withCamera ? OwnSlideRules.fullTitle : OwnSlideRules.withCameraTitle) { model.actions.toggleSlideCamera() }
+            }
+            Button(OwnSlideRules.removeTitle, role: .destructive) { model.actions.removeSlide(card.id) }
+        }
+    }
+
+    private func addSlideTile(width: CGFloat) -> some View {
+        Button { model.actions.addSlide() } label: {
+            VStack(spacing: 4) {
+                Image(systemName: "plus").font(.system(size: 16, weight: .medium)).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                Text(OwnSlideRules.addTitle).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .padding(6)
+            .frame(width: width)
+        }
+        .greenroomTile(role: .choice(selected: false), radius: 10)
+        .help(OwnSlideRules.addHelp)
+        .accessibilityLabel(OwnSlideRules.addTitle)
     }
 
     // MARK: Questions

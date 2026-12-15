@@ -24,6 +24,7 @@ final class StageConsoleFeed: ObservableObject {
     private let presenterLink = PresenterRTC.shared
     private let notes = SessionNotes.shared
     private let shortcuts = ShortcutStore.shared
+    private let slides = OwnSlides.shared
 
     private(set) var cameras: [LocalDeviceResolver.Camera] = []
     private(set) var microphones: [LocalDeviceResolver.Microphone] = []
@@ -46,6 +47,7 @@ final class StageConsoleFeed: ObservableObject {
             presenterLink.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             notes.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             shortcuts.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            slides.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
         ])
         .receive(on: DispatchQueue.main)
         .sink { [weak self] in self?.objectWillChange.send() }
@@ -93,7 +95,13 @@ final class StageConsoleFeed: ObservableObject {
         m.code = questions.code
         m.knock = presenterLink.knocks.first
 
-        m.layoutCards = RecordLayoutRules.cards(coordinator.recordArrangement, coordinator.recordCombo)
+        m.layoutCards = RecordLayoutRules.cards(coordinator.recordArrangement, coordinator.recordCombo).map {
+            var card = $0
+            card.selected = OwnSlideRules.layoutSelected($0.selected, onAir: slides.onAir)   // S15: an own slide on air lights its own card
+            return card
+        }
+        m.slideCards = OwnSlideRules.cards(slides.items, onAir: slides.onAir)
+        m.slideThumbnails = slides.thumbnails
         m.cameraShape = coordinator.recordingCameraShape
 
         m.showJoinCard = questions.showJoinCard
@@ -134,7 +142,12 @@ final class StageConsoleFeed: ObservableObject {
         a.record = { coordinator.startStageTake() }
         a.stopRecording = { coordinator.confirmStopStageRecording() }
         a.keepRecording = { coordinator.disarmExit() }
-        a.pickLayout = { coordinator.chooseRecordLayout($0) }
+        a.pickLayout = { coordinator.clearOwnSlide(); coordinator.chooseRecordLayout($0) }
+        a.pickSlide = { coordinator.pickOwnSlide($0) }
+        a.toggleSlideCamera = { coordinator.toggleOwnSlideCamera() }
+        a.removeSlide = { coordinator.removeOwnSlide($0) }
+        a.dropSlides = { OwnSlides.shared.add($0) }
+        a.addSlide = { Self.chooseSlideFiles() }
         a.toggleCamera = { [weak self] uid in
             self?.capNote = nil
             if case .full(let note) = coordinator.tapRecordCamera(uid) { withAnimation { self?.capNote = note } }
@@ -145,7 +158,7 @@ final class StageConsoleFeed: ObservableObject {
             self.phoneIDsAtOpen = Set(coordinator.wifiCamera.state.devices.map(\.id))
             self.phonePairing = true
         }
-        a.usePresentation = { [weak self] in self?.pickSource(.presentation) }
+        a.usePresentation = { [weak self] in coordinator.clearOwnSlide(); self?.pickSource(.presentation) }
         a.stopPresenting = { PresentationFeed.shared.clearDeck() }
         a.goToSlide = { slide in DispatchQueue.global(qos: .userInitiated).async { PresentationFeed.shared.goTo(slide: slide) } }
         a.setJoinCard = { QuestionsService.shared.showJoinCard = $0 }
@@ -168,6 +181,19 @@ final class StageConsoleFeed: ObservableObject {
         a.toggleProjector = { coordinator.toggleProjector() }
         a.markMoment = { SessionNotes.shared.markMoment() }
         return a
+    }
+
+    /// S15: the Add slide button: pictures and PDFs, several at once. The picker is the system's open panel.
+    private static func chooseSlideFiles() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.png, .jpeg, .heic, .pdf]
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.message = "Choose pictures or a PDF. A PDF becomes one slide per page."
+        panel.prompt = OwnSlideRules.addTitle
+        panel.begin { response in
+            if response == .OK { OwnSlides.shared.add(panel.urls) }
+        }
     }
 
     /// The Screen pop-out's tile press: the one decision (`SharePopoutRules.applying`).
@@ -235,6 +261,7 @@ struct StageConsolePage: View {
                             draft: Binding(get: { notes.draft }, set: { notes.draft = $0 }),
                             notesFocusRequest: feed.notesFocusRequest)
             .onAppear {
+                OwnSlides.shared.loadIfNeeded()
                 feed.refreshDevices()
                 feed.coordinator.setProgramViewer(.console, present: true)
                 notes.setInConsole(true)

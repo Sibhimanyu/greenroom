@@ -43,6 +43,8 @@ struct ProgramDirector {
         var library = ShotLibrary()
         var arrangement = RecordArrangement()
         var combo = RecordCombo(twoCameras: false, screen: false)
+        /// Stage S15: the host's own slide is on air with no camera: the take is the screen alone.
+        var ownSlideAlone = false
         var room = DirectorRoom()
         var switcher = SwitcherState()
         /// The shot on the recording.
@@ -103,6 +105,8 @@ struct ProgramDirector {
         case libraryChanged(ShotLibrary)
         case arrangementChanged(RecordArrangement)
         case comboChanged(RecordCombo)
+        /// Stage S15: an own slide of the host's went on air full (true) or off air / with the camera (false).
+        case ownSlideAloneChanged(Bool)
         case shareStarted(sharer: UInt32, name: String?, now: TimeInterval)
         case shareEnded(otherPeople: Int, now: TimeInterval)
         /// R80: my own screen went on or off (the share chosen is something / nothing). Zoom reports neither before a
@@ -188,6 +192,10 @@ struct ProgramDirector {
 
         case .comboChanged(let combo):
             state.combo = combo
+            return settleRecord()
+
+        case .ownSlideAloneChanged(let alone):
+            state.ownSlideAlone = alone
             return settleRecord()
 
         case .shareStarted(let sharer, let name, let now):
@@ -304,7 +312,8 @@ struct ProgramDirector {
 
     /// R61.1: the design of the live combination.
     private func recordShot() -> Shot {
-        .design(RecordArrangementRules.design(combo: state.combo, arrangement: state.arrangement))
+        .design(state.ownSlideAlone ? RecordArrangementRules.screenOnlyDesign()
+                                    : RecordArrangementRules.design(combo: state.combo, arrangement: state.arrangement))
     }
 
     /// R41.2, R60.8: Scenes off follows sharing by itself: Share + camera (that scene is Me when nobody shares).

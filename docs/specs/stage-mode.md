@@ -288,3 +288,30 @@ button. Light only (off-white page, white cards, lime fill with dark text, lime 
 - **Kept exactly:** knock and its timeouts, `sessionStorage` rejoin, Stop/Start keeping the link, resume at the slide, the
   private-deck own-tab flow, per-browser `Rules.sharePick` / `shareButton`, auto full screen, the stable bootstrap `index.html`.
   The stage no longer has any dark-green tint (cards are neutral `rgba(20, 20, 20, .9)`).
+
+## S15 The host's own slides in the console (owner, 2026-12-15)
+
+The host adds their own pictures (an opening slide) from the console and puts them on air with the layouts row.
+
+- S15.1 The layouts row ends with an **Add slide** tile (file picker, several at once) and accepts files dropped on the row.
+  PNG, JPG and HEIC pictures and PDFs are accepted; anything else is ignored. A PDF becomes one slide per page, drawn by PDFKit on
+  white and fitted inside 1920 x 1080 with the page's own shape.
+- S15.2 Each slide is its own card after the layout cards, with its picture and a name taken from the file ("Intro.png" is
+  "Intro"; a PDF of several pages is "Intro · 1", "Intro · 2", ...; a name with nothing in it is "Slide").
+- S15.3 Pressing a slide card puts it on air full: it is what the program draws, so the recording, the console's program
+  and the Projector all show it. Pressing a layout card or "Put the slides in the recording" takes it off air and the layouts
+  come back. While a slide is on air no layout card is lit; the slide's card is.
+- S15.4 Two looks: full (the slide alone, letterboxed on the Stage background, never stretched) and with the host's camera in the
+  layout's corner (the current Screen and camera layout). The lit slide card has a small camera button that switches between
+  them; the card's context menu has the same ("Show with my camera" / "Show full") and **Remove**.
+- S15.5 One entry point: the slide on air goes into the screen slot the presenter's slides fill (`PresentationFeed.setOwnSlide`,
+  checked before the presenter's picture), the share is the Presentation, and the director's `ownSlideAloneChanged` makes the take
+  the screen alone (`RecordArrangementRules.screenOnlyDesign`) or leaves the usual arrangement. No second renderer.
+- S15.6 Own slides stay until removed: each picture is copied into Application Support/Greenroom/OwnSlides (a PDF page as its own
+  PNG) with a small `index.json`. They do not depend on the presenter's laptop and need no network. A file that went missing drops
+  its slide when the list loads. Ending Stage takes a slide off air.
+- S15.7 Each slide is decoded once, when added or loaded (at most 1920 on the long side, upright), into a CGImage and a
+  CIImage; putting one on air only hands the compositor the ready picture, so no frame decodes anything.
+- Built: `App/Stage/OwnSlideRules.swift` (pure, tests `OwnSlideRulesTests`), `App/Presentation/OwnSlides.swift` (store),
+  `App/CoordinatorController+OwnSlides.swift` (`applyOwnSlide`), the row in `StageConsoleView.layoutsRow`.
+  Not yet: the join / question cards the Mac draws over the presenter's slides are not drawn over an own slide.

@@ -316,4 +316,18 @@ final class ProgramDirectorTests: XCTestCase {
         XCTAssertEqual(d.handle(.cutRequested(.refine(b), now: 2))?.shot, b)
         XCTAssertEqual(d.state.switcher.back, [])
     }
+
+    // MARK: Stage S15: the host's own slide, alone
+
+    func testOwnSlideAloneIsTheScreenOnlyShotAndBackAgain() {
+        var d = started(.record).director
+        _ = d.handle(.comboChanged(RecordCombo(twoCameras: false, screen: true)))
+        let before = d.state.shot
+        let alone = d.handle(.ownSlideAloneChanged(true))
+        XCTAssertEqual(alone?.shot, .design(RecordArrangementRules.screenOnlyDesign()))
+        XCTAssertEqual(alone?.shot.design.boxes.map(\.role), [.share])
+        XCTAssertNil(d.handle(.ownSlideAloneChanged(true)))   // nothing changes twice
+        let back = d.handle(.ownSlideAloneChanged(false))
+        XCTAssertEqual(back?.shot, before)
+    }
 }

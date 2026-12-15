@@ -118,6 +118,11 @@ enum StageConsoleRules {
         return VideoQuality(subtitle: subtitle, warning: warning)
     }
 
+    /// S16: the Presenter card's second line while a sharp still is on the screen: the picture's own line plus "sharp still".
+    static func presenterSubtitle(quality: VideoQuality?, fallback: String, sharp: Bool) -> String {
+        StillRules.lineWithSharp(quality?.subtitle ?? fallback, sharp: sharp)
+    }
+
     static func recordingWord(paused: Bool) -> String { paused ? "Paused" : "REC" }
 
     // MARK: Sources

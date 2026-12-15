@@ -364,6 +364,7 @@ struct StageConsoleSidebar: View {
                             } else {
                                 Text(tile.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
                             }
+                            PresenterConnectionLine()
                         }
                         Spacer(minLength: 4)
                         if case .slides = model.phase {
@@ -803,12 +804,23 @@ private struct PresenterQualityLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(monitor.quality?.subtitle ?? fallback).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+            Text(StageConsoleRules.presenterSubtitle(quality: monitor.quality, fallback: fallback, sharp: monitor.sharp)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
             if let warning = monitor.quality?.warning {
                 Text(warning).font(.system(size: 11)).foregroundStyle(Brand.netText).lineLimit(1)
             }
         }
         .onAppear { monitor.watch(true) }
         .onDisappear { monitor.watch(false) }
+    }
+}
+
+/// S17: "Connection: great · 18 Mbps · same Wi-Fi" under the Presenter card's lines, once the presenter's page has checked.
+private struct PresenterConnectionLine: View {
+    @ObservedObject private var monitor = PresenterVideoMonitor.shared
+
+    var body: some View {
+        if let line = monitor.connection {
+            Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+        }
     }
 }

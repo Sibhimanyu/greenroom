@@ -297,6 +297,10 @@ enum StageControlMessage: Equatable {
     case stats(StagePageStats)
     /// Which road the picture takes from now on (S15): `data` (steady H.264 on the "video" channel) or `track`.
     case video(PresenterVideoPath)
+    /// S17: a round-trip probe; the Mac answers `pong` with the same id.
+    case ping(Int)
+    /// S17: the page's finished connection check.
+    case check(ConnectionCheckRules.Result)
     case unknown
 
     static func parse(_ text: String) -> StageControlMessage {
@@ -315,6 +319,10 @@ enum StageControlMessage: Equatable {
         case "video":
             guard let path = (obj["path"] as? String).flatMap(PresenterVideoPath.init(rawValue:)) else { return .unknown }
             return .video(path)
+        case "ping":
+            guard let id = (obj["id"] as? NSNumber)?.intValue else { return .unknown }
+            return .ping(id)
+        case "check": return ConnectionCheckRules.parseCheck(obj).map { .check($0) } ?? .unknown
         default: return .unknown
         }
     }
@@ -329,8 +337,9 @@ enum StageControlWords {
     static func loaded(count: Int) -> String { json(["type": "loaded", "count": max(0, count)]) }
     static func error(_ message: String) -> String { json(["type": "error", "message": message]) }
     static func png(n: Int, size: Int) -> String { json(["type": "png", "n": n, "size": size]) }
-    /// Said once when `control` opens: this Mac can decode the steady video on the "video" channel (S15).
-    static let caps = #"{"type":"caps","videoData":true}"#
+    /// Said once when `control` opens: this Mac can decode the steady video on the "video" channel (S15), takes sharp stills on
+    /// the "still" channel (S16) and answers the connection check (S17: `ping` on `control`, filler on "probe").
+    static let caps = #"{"type":"caps","check":true,"still":true,"videoData":true}"#
 }
 
 enum StageChunking {

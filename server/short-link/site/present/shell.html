@@ -58,6 +58,12 @@
 
     <h1 id="startTitle" tabindex="-1">Choose what to present</h1>
 
+    <div id="check" class="check" data-state="idle" hidden>
+      <p id="checkTitle" class="ctitle" role="status"><span class="dot" aria-hidden="true"></span><span id="checkText">Checking your connection&hellip;</span></p>
+      <p id="checkLine" class="quiet cline" hidden></p>
+      <button id="checkAgain" class="textbtn" type="button" hidden>Check again</button>
+    </div>
+
     <div class="choices">
       <div id="drop" class="choicewrap">
         <button id="pickBtn" class="choice" type="button">

@@ -55,6 +55,16 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// S15: a slide of the host's own, put on air from the console. While set it IS the screen slot's picture (the
     /// presenter's slides, their cards and status are kept underneath and come back when it is taken off air).
     private var ownSlide: CIImage?
+    /// S16: the page's full-resolution still of the picture that stopped moving. While set it is the presenter-video picture
+    /// (the latest video frame is kept underneath), until a video frame that is a different picture arrives.
+    private var still: CIImage?
+    private var stillSig: StillSignature?
+    private var stillSize = CGSize.zero
+    private var lastStillCheck = 0.0
+    /// What happened to the still, for the console and the page. Set through `setStillHook`; called off the lock, any thread.
+    enum StillEvent { case shown, motion, gone }
+    private var stillHook: ((StillEvent) -> Void)?
+    private weak var stillOwner: AnyObject?
 
     /// The finished card layer for `cards` at some slide size, made on `overlayQueue` and swapped in under the lock.
     private var layer: StageCardDrawing.Layer?
@@ -68,7 +78,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         if let ownSlide { return (ownSlide, seq) }
         if let statusCard { return (statusCard, seq) }
-        guard let base = image else { return (nil, seq) }
+        guard let base = still ?? image else { return (nil, seq) }
         guard macDrawsCards(), let layer, layer.cards == cards else { return (base, seq) }
         return (StageCardDrawing.compose(base, layer: layer), seq)
     }
@@ -92,7 +102,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     }
 
     /// Under the lock: the picture the cards would sit on.
-    private var cardBase: CIImage? { ownSlide ?? (statusCard == nil ? image : nil) }
+    private var cardBase: CIImage? { ownSlide ?? (statusCard == nil ? (still ?? image) : nil) }
 
     /// S15: puts the host's own slide (already decoded, never per frame) in the screen slot, or takes it off (nil).
     func setOwnSlide(_ slide: CIImage?) {
@@ -190,18 +200,84 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         recompute()
     }
 
-    /// A decoded frame from the link stream (S3.2). Any thread.
+    /// A decoded frame from the link stream (S3.2). Any thread. While a sharp still shows (S16) the frame is only kept
+    /// underneath, and looked at (at most ten times a second): the moment it is a different picture the video takes over.
     func offerFrame(_ frame: CIImage) {
+        let probe = stillProbe()
+        var sameAsStill = true
+        if let probe, let sig = StillSignature.make(from: frame) {
+            sameAsStill = StillRules.keepStill(still: probe.signature, stillSize: probe.size, frame: sig, frameSize: frame.extent.size)
+        }
         lock.lock()
         // After a Stop or a lost presenter, frames still in flight must not bring the old picture back over the card
         // (owner, 2026-12-15: "I still see the presentation" after Stop). Only a new `hello` lets video through again.
         if videoHeld { lock.unlock(); return }
         let before = pictureKind()
-        image = frame; slideDrawn = false; clearCard(); seq &+= 1
+        image = frame
+        var tookOverFromStill = false
+        if still != nil {
+            if sameAsStill { lock.unlock(); return }   // the same picture (or not looked at yet): the still stays
+            tookOverFromStill = dropStillLocked()
+        }
+        slideDrawn = false; clearCard(); seq &+= 1
         let changed = pictureKind() != before
         lock.unlock()
+        if tookOverFromStill { fireStill(.motion) }
         if changed { recompute() } else { prepareLayer() }
         publish(.streaming)
+    }
+
+    /// The still's signature and size when this frame is due to be compared with it; nil when no still shows or it is not time.
+    private func stillProbe() -> (signature: StillSignature, size: CGSize)? {
+        lock.lock(); defer { lock.unlock() }
+        guard let sig = stillSig else { return nil }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard StillRules.checkDue(last: lastStillCheck, now: now) else { return nil }
+        lastStillCheck = now
+        return (sig, stillSize)
+    }
+
+    /// Under the lock: the still goes. True when there was one.
+    private func dropStillLocked() -> Bool {
+        guard still != nil else { return false }
+        still = nil; stillSig = nil; stillSize = .zero
+        return true
+    }
+
+    /// S16: a sharp still arrived (already decoded; `signature` made from this same picture). It is shown only while the latest
+    /// video frame is the same picture; a stale still (motion resumed while it travelled) is dropped and the page is told.
+    func offerStill(_ picture: CIImage, signature: StillSignature) {
+        lock.lock()
+        let ok = !videoHeld && statusCard == nil && !slideDrawn
+        let latest = image
+        lock.unlock()
+        guard ok, let latest else { fireStill(.gone); return }
+        let size = picture.extent.size
+        let current = StillSignature.make(from: latest)
+        guard let current, StillRules.keepStill(still: signature, stillSize: size, frame: current, frameSize: latest.extent.size) else {
+            fireStill(.motion); return
+        }
+        lock.lock()
+        if videoHeld { lock.unlock(); return }
+        still = picture; stillSig = signature; stillSize = size; lastStillCheck = ProcessInfo.processInfo.systemUptime; seq &+= 1
+        lock.unlock()
+        prepareLayer()
+        fireStill(.shown)
+    }
+
+    private func fireStill(_ event: StillEvent) {
+        lock.lock(); let hook = stillHook; lock.unlock()
+        hook?(event)
+    }
+
+    /// Whether a sharp still is on the screen now (the console reads it).
+    var isShowingStill: Bool { lock.lock(); defer { lock.unlock() }; return still != nil }
+
+    /// The peer that owns the page's connection listens for what happens to the still; only that owner can clear it.
+    func setStillHook(owner: AnyObject, _ hook: ((StillEvent) -> Void)?) {
+        lock.lock()
+        if hook != nil { stillOwner = owner; stillHook = hook } else if stillOwner === owner { stillOwner = nil; stillHook = nil }
+        lock.unlock()
     }
 
     /// Set by Stop or a lost presenter, cleared by the presenter's next `hello`: video frames are ignored meanwhile.
@@ -213,11 +289,11 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// The presenter pressed Stop (`{"type":"stop"}` on `control`): the screen slot shows the stopped card.
     func presenterStopped() { holdVideo(); showCard(.stopped) }
 
-    private func holdVideo() { lock.lock(); videoHeld = true; lock.unlock() }
+    private func holdVideo() { lock.lock(); videoHeld = true; let had = dropStillLocked(); let hook = stillHook; lock.unlock(); if had { hook?(.gone) } }
 
     /// A `hello` from the presenter (they started again) changes nothing here: the card stays until a NEW slide or
     /// video frame arrives (the page sends `goto` after `hello` for a PDF), so a stale frame never comes back (S13.5).
-    func presenterHello() { lock.lock(); videoHeld = false; lock.unlock(); resetShareKind() }
+    func presenterHello() { lock.lock(); videoHeld = false; let had = dropStillLocked(); let hook = stillHook; seq &+= had ? 1 : 0; lock.unlock(); if had { hook?(.gone) }; resetShareKind() }
 
     /// A new `hello` or a lost presenter: the old share kind is no longer known (the page says it again after `hello`).
     private func resetShareKind() { presenterShares(.unknown) }
@@ -239,7 +315,10 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// Back to the empty state (new session, or Stage mode left).
     func reset() {
-        lock.lock(); image = nil; ownSlide = nil; slideDrawn = false; clearCard(); videoHeld = false; layer = nil; layerGeneration += 1; shareKind = .unknown; seq &+= 1; lock.unlock()
+        lock.lock(); image = nil; ownSlide = nil; slideDrawn = false; clearCard(); videoHeld = false; layer = nil; layerGeneration += 1; shareKind = .unknown; seq &+= 1
+        let had = dropStillLocked(); let hook = stillHook
+        lock.unlock()
+        if had { hook?(.gone) }
         recompute()
         publish(.waiting)
     }
@@ -248,7 +327,10 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// Set by the PDF extension; the page count of the loaded deck.
     func setSlideImage(_ slide: CIImage, current: Int, count: Int) {
-        lock.lock(); image = slide; slideDrawn = true; clearCard(); seq &+= 1; lock.unlock()
+        lock.lock(); image = slide; slideDrawn = true; clearCard(); seq &+= 1
+        let had = dropStillLocked(); let hook = stillHook
+        lock.unlock()
+        if had { hook?(.gone) }
         recompute()
         publish(.slides(current: current, count: count))
     }

@@ -258,3 +258,61 @@ sent in order on a data channel, decoded on the Mac with VideoToolbox. The media
 - `npm test` in `server/questions` (`present.test.js`: header, chunking, size, bitrate, ladder, step decisions, browsers);
   `Tests/PresenterVideoRulesTests.swift` (header both ways, reassembly, lost and out-of-order chunks, gaps, stats, words).
 - Not run against a real browser or a real link: the encoder, the Safari/Firefox `<video>` source and the decoder end to end.
+
+## S16 Sharp when still (owner, 2026-12-15)
+
+Owner: video is steady but never as crisp as a slide. When the shared picture stops moving, the Mac gets one full-resolution
+still of it and shows that until motion resumes. Works on both roads (data link and media track).
+
+### Contract
+- A fifth data channel `still` (ordered, reliable), created by the page with the others. New `caps` keys, said once when
+  `control` opens: `"still":true` (the Mac takes stills) and `"check":true` (S17). A page that never hears `still` sends none.
+- Page to Mac on `still`: text `{"type":"still","seq","w","h","bytes","mime"}`, then binary chunks of at most 16 KB adding up to
+  `bytes`. A new header drops a half-received picture. Mac to page: text `{"type":"stillDropped"}`.
+- Format: PNG (lossless) at the capture size inside 1920x1080, never up. Over 3 MB it goes as JPEG at q 0.95. WebP lossless was
+  not used: browsers do not promise lossless from `toBlob`, and a PNG of screen content is small.
+- Change detection (page): every 100 ms a 256x144 canvas copy of the frame is reduced to a 64x36 grey signature (4x4 block
+  averages). Changed = mean absolute difference per cell >= 1.5 (of 255), or more than 3 cells differing by more than 24 (a mouse
+  cursor is under one cell, a typed line is more than three). After 500 ms unchanged, ONE still is captured. Never the same
+  picture twice, never two stills within 3 s, a still being sent when the picture changes again is abandoned. The data path
+  samples the frames it already has (`dvFrame`); the track path watches the track through a hidden `<video>`. The video keeps
+  running while a still is sent. `rules.js` `STILL`, `stillSignature`, `sigChanged`, `stillStep`, `stillFormat`, `stillSize`.
+- On the Mac (`PresentationFeed.offerStill`): the still is decoded, its signature made by the Mac's own function
+  (`StillSignature+CoreImage`, same two steps), and shown only while the latest video frame is the same picture (stale stills
+  are dropped and the page told `stillDropped`, which lets a quiet picture go again after the 3 s gap). While it shows, video
+  frames are only kept underneath and compared with it at most every 100 ms (`StillRules.keepStill`: same aspect and the same
+  signature test). The first frame that is a different picture takes over (`stillDropped` goes to the page). Stop, a lost
+  presenter, a new `hello`, a new slide or a reset clear it. Cards (`CardOwnerRules`), the status cards and the host's own
+  slide sit on top exactly as for video: the still is the presenter-video picture, `pictureKind` does not change.
+- Console: the Presenter line adds " · sharp still" while one shows (`StageConsoleRules.presenterSubtitle`); the log has
+  "Presenter video: sharp still 1920x1080 PNG 212 KB".
+
+## S17 The connection check (owner, 2026-12-15)
+
+Before sharing, on "Choose what to present" and once connected, the page checks the link for about 5 s. It never blocks
+sharing: the check stops when the presenter picks anything, and runs once per connection with "Check again" offered.
+
+### Contract
+- Round trip: 8 `{"type":"ping","id"}` on `control`, the Mac answers `{"type":"pong","id"}` at once; the page takes the median
+  (120 ms apart, 1.5 s timeout each; two silent pings in a row mean an older Mac and the check is quietly given up).
+- Throughput: a sixth data channel `probe` (ordered, reliable). The page sends text `{"type":"probe","id"}`, then 16 KB binary
+  filler for 3.5 s with at most 1 MB queued (waits on `bufferedamountlow`), then `{"type":"probeEnd","id"}`. The Mac counts the
+  bytes from the first chunk to the last and answers on `control` `{"type":"probeResult","id","bytes","ms"}`; the page takes
+  Mbps = bytes * 8 / ms / 1000 (if the answer never comes: what left the page minus what was still queued).
+- Path: the selected ICE candidate pair from `getStats()`. host/host (or a private address) is `same-network` ("same Wi-Fi"); any
+  srflx or relay is `internet` ("over the internet").
+- Verdict (`Rules.checkVerdict`, Swift `ConnectionCheckRules.verdict`; weak is judged first): weak when < 2 Mbps or rtt > 300 ms;
+  great when >= 6 Mbps and rtt < 80 ms; otherwise ok. Words: "Great connection — everything will look sharp", "OK — slides sharp,
+  video may be soft", "Weak connection — upload a PDF for the sharpest slides", with a quiet line "18 Mbps up · 12 ms · same Wi-Fi".
+- The page sends `{"type":"check","verdict","mbps","rtt","path"}` on `control`. The Mac recomputes the verdict from the numbers,
+  logs "Connection check: great, 18 Mbps up, round trip 12 ms, same Wi-Fi" and the Presenter card shows "Connection: great ·
+  18 Mbps · same Wi-Fi" (cleared when the link closes).
+- Page look: one calm line with a status dot above the three choices (present.css `.check`: green great, amber ok and busy, red weak).
+
+### Tests and what is not proven
+- `npm test` in `server/questions` (`present.test.js`: signature, change decisions, still step and gaps, size, format, header,
+  verdicts, path kinds, numbers); `Tests/StillRulesTests.swift` (signature, thresholds equal the page's, which picture wins, the
+  still channel's header and reassembly, verdicts, lines, messages, probe counting).
+- Not run against a real browser or Mac: canvas reads from a `VideoFrame`, the hidden `<video>` sampler, PNG decode on the Mac,
+  the signature of the Mac's Lanczos scale against the page's canvas scale (the two sides compare only their own signatures, never
+  each other's), the probe on a real thin link, the ICE pair types in Safari and Firefox.

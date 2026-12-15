@@ -102,6 +102,17 @@ input:disabled { opacity: .6; }
 .rbtns .textbtn { text-decoration: none; font-size: 22px; line-height: 1; padding: 6px 10px; color: var(--faint); }
 @media (min-width: 600px) { .resume { margin-left: -80px; margin-right: -80px; flex-wrap: nowrap; } }
 .rbtns { display: flex; align-items: center; gap: 4px; }
+/* the connection check (S17): one calm line above the choices; it never blocks them */
+.check { margin: 4px auto 0; display: grid; justify-items: center; gap: 2px; }
+.ctitle { margin: 0; display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; color: var(--body); text-wrap: balance; }
+.ctitle .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--faint); flex: none; }
+.check[data-state="busy"] .dot { background: var(--warn-text); animation: blink 1.2s ease-in-out infinite; }
+.check[data-state="great"] .dot { background: var(--green); }
+.check[data-state="ok"] .dot { background: var(--warn-text); }
+.check[data-state="weak"] .dot { background: var(--danger); }
+.check[data-state="weak"] .ctitle { color: var(--danger); }
+.check .cline { margin: 0; }
+.check .textbtn { padding: 4px; }
 .choices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 24px; }
 /* Three choices need more room than the 420px column: they break out of it, centred, up to 600px wide. */
 @media (min-width: 640px) { .choices { width: min(600px, calc(100vw - 40px)); margin-left: 50%; transform: translateX(-50%); } }
@@ -137,7 +148,7 @@ input:disabled { opacity: .6; }
 .sbody p { margin: 0 0 12px; color: var(--body); font-size: 15px; line-height: 1.5; }
 .sbody .btn { max-width: none; }
 .urlline { font-size: 13px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; overflow-wrap: anywhere; }
-@media (prefers-reduced-motion: reduce) { .spin, .orb::before, .chip[data-state="connecting"] .dot { animation-duration: 3s; } .mark.pulse { animation: none; } .orb[data-s="done"] { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .spin, .orb::before, .chip[data-state="connecting"] .dot, .check[data-state="busy"] .dot { animation-duration: 3s; } .mark.pulse { animation: none; } .orb[data-s="done"] { animation: none; } }
 @media (prefers-reduced-motion: no-preference) { .btn, .choice, .boxes input { transition: background-color .15s, border-color .15s, color .15s, opacity .15s; } }
 
 /* ---- the stage: the full-screen slide view, the live frame, the control strip and the cards the Mac puts over them. Dark by

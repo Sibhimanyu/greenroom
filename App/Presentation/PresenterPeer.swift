@@ -27,6 +27,12 @@ final class PresenterVideoMonitor: ObservableObject {
     nonisolated static var watchers: Int { lock.lock(); defer { lock.unlock() }; return count }
     func watch(_ on: Bool) { Self.lock.lock(); Self.count = max(0, Self.count + (on ? 1 : -1)); Self.lock.unlock() }
     func set(_ q: StageConsoleRules.VideoQuality?) { if q != quality { quality = q } }
+    /// S16: a sharp still is on the screen (the Presenter line adds "sharp still").
+    @Published private(set) var sharp = false
+    func setSharp(_ on: Bool) { if sharp != on { sharp = on } }
+    /// S17: "Connection: great · 18 Mbps · same Wi-Fi" once the page has checked; nil until then and after the link closes.
+    @Published private(set) var connection: String?
+    func setConnection(_ line: String?) { if connection != line { connection = line } }
 }
 
 final class PresenterPeer: NSObject, @unchecked Sendable {
@@ -55,6 +61,9 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     private var control: Outbox?
     private var slides: Outbox?
     private var videoOut: Outbox?
+    private var stillOut: Outbox?
+    private var stillParts = StillAssembler()
+    private var probe = ConnectionProbe()
     private var videoPath: PresenterVideoPath = .track
     private var assembler = PresenterVideoAssembler()
     private var decoder: WifiCamDecoder?
@@ -133,9 +142,12 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             if let t = track, let r = renderer { t.remove(r) }
             track = nil; renderer = nil
             statsTimer?.cancel(); statsTimer = nil
-            Task { @MainActor in PresenterVideoMonitor.shared.set(nil) }
+            Task { @MainActor in
+                PresenterVideoMonitor.shared.set(nil); PresenterVideoMonitor.shared.setSharp(false); PresenterVideoMonitor.shared.setConnection(nil)
+            }
+            PresentationFeed.shared.setStillHook(owner: self, nil)
             for (_, ch) in channels { ch.delegate = nil; ch.close() }
-            channels = [:]; handlers = [:]; control = nil; slides = nil; videoOut = nil
+            channels = [:]; handlers = [:]; control = nil; slides = nil; videoOut = nil; stillOut = nil
             decoder?.reset(); decoder = nil
             pc?.delegate = nil
             pc?.close()
@@ -180,6 +192,10 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             onEvent(.deckCountWanted)
         case "slides": slides = Outbox(channel: channel, queue: queue)
         case "video": videoOut = Outbox(channel: channel, queue: queue)
+        case "still":
+            stillOut = Outbox(channel: channel, queue: queue)
+            PresentationFeed.shared.setStillHook(owner: self) { [weak self] event in self?.queue.async { self?.stillEvent(event) } }
+        case "probe": break
         case "upload": break
         default: log("ignored an unknown channel: \(label)")
         }
@@ -193,6 +209,10 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             case "slides" where !buffer.isBinary: slideRequest(String(decoding: buffer.data, as: UTF8.self))
             case "video" where buffer.isBinary: videoChunk(buffer.data)
             case "video": videoText(String(decoding: buffer.data, as: UTF8.self))
+            case "still" where buffer.isBinary: stillBytes(buffer.data)
+            case "still": stillText(String(decoding: buffer.data, as: UTF8.self))
+            case "probe" where buffer.isBinary: probe.received(bytes: buffer.data.count, now: ProcessInfo.processInfo.systemUptime)
+            case "probe": probeText(String(decoding: buffer.data, as: UTF8.self))
             case "upload": uploadMessage(buffer)
             default: break
             }
@@ -218,6 +238,8 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         case .share(let kind): work.async { PresentationFeed.shared.presenterShares(kind) }
         case .stats(let stats): pageStats = stats
         case .video(let path): setVideoPath(path)
+        case .ping(let id): control?.send(text: ConnectionCheckRules.pong(id: id))
+        case .check(let result): connectionChecked(result)
         case .unknown: break
         }
     }
@@ -347,6 +369,63 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         decoder?.reset(); decoder = nil
         assembler.reset(); lastConfigSize = ""
         if videoPath == .data { videoPath = .track; log(PresenterVideoWords.pathLine(.track, detail: "the data channel closed")) }
+    }
+
+    // MARK: sharp stills (S16)
+
+    /// The text before a picture: a new header drops a half-received one.
+    private func stillText(_ text: String) {
+        guard let header = StillHeader.parse(text) else { stillParts.reset(); return }
+        stillParts.begin(header)
+    }
+
+    private func stillBytes(_ data: Data) {
+        switch stillParts.receive(data) {
+        case .waiting: break
+        case .rejected: log("Presenter video: a sharp still was refused (more bytes than it said)")
+        case .picture(let header, let bytes):
+            work.async { [weak self] in
+                guard let image = CIImage(data: bytes), Int(image.extent.width) == header.width, Int(image.extent.height) == header.height,
+                      let signature = StillSignature.make(from: image) else {
+                    self?.queue.async { self?.log("Presenter video: a sharp still could not be read (\(header.mime), \(bytes.count / 1024) KB)") }
+                    return
+                }
+                self?.queue.async { self?.log("Presenter video: sharp still \(header.width)x\(header.height) \(header.mime == "image/png" ? "PNG" : "JPEG") \(bytes.count / 1024) KB") }
+                PresentationFeed.shared.offerStill(image, signature: signature)
+            }
+        }
+    }
+
+    /// What happened to the still: it is on the screen (the console says so), or it went (motion tells the page, so a picture
+    /// that is in fact still gets a new one).
+    private func stillEvent(_ event: PresentationFeed.StillEvent) {
+        guard !closed else { return }
+        switch event {
+        case .shown: Task { @MainActor in PresenterVideoMonitor.shared.setSharp(true) }
+        case .motion:
+            Task { @MainActor in PresenterVideoMonitor.shared.setSharp(false) }
+            stillOut?.send(text: StillRules.droppedMessage)
+        case .gone: Task { @MainActor in PresenterVideoMonitor.shared.setSharp(false) }
+        }
+    }
+
+    // MARK: the connection check (S17)
+
+    /// Text on the `probe` channel: filler begins, filler ends (then the Mac says what arrived).
+    private func probeText(_ text: String) {
+        switch ConnectionCheckRules.parseProbe(text) {
+        case .begin(let id): probe.begin(id: id)
+        case .end(let id):
+            guard let got = probe.finish(id: id) else { return }
+            control?.send(text: ConnectionCheckRules.probeResult(id: id, bytes: got.bytes, ms: got.ms))
+        case nil: break
+        }
+    }
+
+    private func connectionChecked(_ result: ConnectionCheckRules.Result) {
+        log(ConnectionCheckRules.logLine(result))
+        let line = ConnectionCheckRules.line(result)
+        Task { @MainActor in PresenterVideoMonitor.shared.setConnection(line) }
     }
 
     // MARK: slides

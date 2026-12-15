@@ -326,3 +326,104 @@ test('video: the data path reports stats in the same shape as the track path', (
   assert.deepStrictEqual([m.type, m.w, m.h, m.fps, m.kbps, m.target, m.limit], ["stats", 1920, 1080, 30, 5000, 5000, "none"]);
   assert.strictEqual(Rules.dataStatsMessage({ backedUp: true, seconds: 5 }).limit, "bandwidth");
 });
+
+// ---------- S16: a sharp still when the picture stops moving
+function flat(v, n) { return new Uint8Array(n).fill(v); }
+function rgbaOf(w, h, fn) { const a = new Uint8Array(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = fn(x, y), i = (y * w + x) * 4; a[i] = a[i + 1] = a[i + 2] = v; a[i + 3] = 255; } return a; }
+
+test('still signature: block averages of grey', () => {
+  const sig = Rules.stillSignature(rgbaOf(256, 144, () => 100), 256, 144);
+  assert.strictEqual(sig.length, 64 * 36);
+  assert.ok(sig.every((v) => v === 100));
+  const half = Rules.stillSignature(rgbaOf(256, 144, (x) => (x < 128 ? 0 : 200)), 256, 144);
+  assert.strictEqual(half[0], 0); assert.strictEqual(half[63], 200);
+  assert.strictEqual(Rules.stillSignature(new Uint8Array(4), 1, 1), null);
+});
+
+test('still change: codec noise and a cursor are not a change, text and a new slide are', () => {
+  const a = flat(120, 2304);
+  const noisy = a.map((v, i) => v + (i % 2 ? 1 : -1));
+  assert.strictEqual(Rules.sigChanged(a, noisy), false);
+  const cursor = Uint8Array.from(a); cursor[500] = 255; cursor[501] = 0;     // two cells
+  assert.strictEqual(Rules.sigChanged(a, cursor), false);
+  const text = Uint8Array.from(a); for (let i = 0; i < 12; i++) text[i * 7] = 20;   // a typed line
+  assert.strictEqual(Rules.sigChanged(a, text), true);
+  assert.strictEqual(Rules.sigChanged(a, flat(135, 2304)), true);            // a different slide: mean 15
+  assert.strictEqual(Rules.sigChanged(a, flat(121, 2304)), false);           // a mean of 1
+  assert.strictEqual(Rules.sigChanged(a, flat(122, 2304)), true);            // a mean of 2
+  assert.strictEqual(Rules.sigChanged(a, null), true);
+});
+
+test('still step: quiet for 500 ms captures once, a change starts over, never the same picture twice', () => {
+  const a = flat(50, 2304), b = flat(200, 2304);
+  let st = Rules.stillNew(), r;
+  r = Rules.stillStep(st, a, 1000); assert.strictEqual(r.action, 'none'); st = r.state;
+  r = Rules.stillStep(st, a, 1300); assert.strictEqual(r.action, 'none'); st = r.state;
+  r = Rules.stillStep(st, a, 1499); assert.strictEqual(r.action, 'none'); st = r.state;
+  r = Rules.stillStep(st, a, 1500); assert.strictEqual(r.action, 'capture'); st = r.state;
+  r = Rules.stillStep(st, a, 2000); assert.strictEqual(r.action, 'none'); st = r.state;       // same picture: no second still
+  r = Rules.stillStep(st, b, 2100); assert.strictEqual(r.action, 'none'); st = r.state;       // motion: starts over
+  r = Rules.stillStep(st, b, 2700); assert.strictEqual(r.action, 'none', 'at most one still per 3 s'); st = r.state;
+  r = Rules.stillStep(st, b, 4600); assert.strictEqual(r.action, 'capture');
+});
+
+test('still step: the Mac dropping the still lets the quiet picture go again, after the gap', () => {
+  const a = flat(50, 2304);
+  let st = Rules.stillNew(), r = Rules.stillStep(st, a, 1000); st = r.state;
+  r = Rules.stillStep(st, a, 1600); assert.strictEqual(r.action, 'capture'); st = r.state;
+  st = Rules.stillDropped(st);
+  r = Rules.stillStep(st, a, 2000); assert.strictEqual(r.action, 'none'); st = r.state;
+  r = Rules.stillStep(st, a, 4700); assert.strictEqual(r.action, 'capture');
+});
+
+test('still size, format and header', () => {
+  assert.deepStrictEqual(Rules.stillSize(1920, 1080), { w: 1920, h: 1080 });
+  assert.deepStrictEqual(Rules.stillSize(3840, 2160), { w: 1920, h: 1080 });
+  assert.deepStrictEqual(Rules.stillSize(1280, 720), { w: 1280, h: 720 });   // never up
+  assert.strictEqual(Rules.stillSize(0, 10), null);
+  assert.strictEqual(Rules.stillFormat(300 * 1024).mime, 'image/png');
+  assert.strictEqual(Rules.stillFormat(3 * 1024 * 1024).mime, 'image/png');
+  const j = Rules.stillFormat(3 * 1024 * 1024 + 1); assert.strictEqual(j.mime, 'image/jpeg'); assert.strictEqual(j.quality, 0.95);
+  assert.deepStrictEqual(Rules.stillHeader(3, 1920, 1080, 500, 'image/png'), { type: 'still', seq: 3, w: 1920, h: 1080, bytes: 500, mime: 'image/png' });
+  assert.strictEqual(Rules.stillAllowed({ macStill: true, presenting: true, channelOpen: true, pathLive: true }), true);
+  assert.strictEqual(Rules.stillAllowed({ macStill: false, presenting: true, channelOpen: true, pathLive: true }), false);
+  assert.strictEqual(Rules.stillAllowed({ macStill: true, presenting: false, channelOpen: true, pathLive: true }), false);
+});
+
+// ---------- S17: the connection check
+test('check verdict: thresholds', () => {
+  assert.strictEqual(Rules.checkVerdict(6, 79), 'great');
+  assert.strictEqual(Rules.checkVerdict(18, 12), 'great');
+  assert.strictEqual(Rules.checkVerdict(6, 80), 'ok');        // rtt must be under 80
+  assert.strictEqual(Rules.checkVerdict(5.9, 20), 'ok');
+  assert.strictEqual(Rules.checkVerdict(2, 300), 'ok');       // 2 Mbps and 300 ms are still OK
+  assert.strictEqual(Rules.checkVerdict(1.9, 20), 'weak');
+  assert.strictEqual(Rules.checkVerdict(50, 301), 'weak');    // laggy is weak whatever the speed
+  assert.match(Rules.checkWords('great'), /^Great connection — everything will look sharp$/);
+  assert.match(Rules.checkWords('ok'), /^OK — slides sharp, video may be soft$/);
+  assert.match(Rules.checkWords('weak'), /^Weak connection — upload a PDF for the sharpest slides$/);
+});
+
+test('check path: host to host is the same network, anything reflected is the internet', () => {
+  assert.strictEqual(Rules.pathKind({ type: 'host', address: 'abc.local' }, { type: 'host', address: '192.168.1.5' }), 'same-network');
+  assert.strictEqual(Rules.pathKind({ type: 'srflx' }, { type: 'host' }), 'internet');
+  assert.strictEqual(Rules.pathKind({ type: 'host' }, { type: 'srflx' }), 'internet');
+  assert.strictEqual(Rules.pathKind({ type: 'relay' }, { type: 'host' }), 'internet');
+  assert.strictEqual(Rules.pathKind({ type: 'prflx' }, { type: 'host', address: '10.0.0.7' }), 'same-network');
+  assert.strictEqual(Rules.pathKind({ type: 'prflx' }, { type: 'host', address: '203.0.113.9' }), 'internet');
+  assert.strictEqual(Rules.pathKind(null, null), 'internet');
+  assert.strictEqual(Rules.pathWords('same-network'), 'same Wi-Fi');
+});
+
+test('check numbers: median, Mbps, words and the message to the Mac', () => {
+  assert.strictEqual(Rules.median([30, 10, 20]), 20);
+  assert.strictEqual(Rules.median([10, 20, 30, 50]), 25);
+  assert.strictEqual(Rules.median([]), 0);
+  assert.strictEqual(Rules.mbpsOf(2_500_000, 1000), 20);
+  assert.strictEqual(Rules.mbpsOf(1, 0), 0);
+  assert.strictEqual(Rules.mbpsText(18.2), '18 Mbps');
+  assert.strictEqual(Rules.mbpsText(4.24), '4.2 Mbps');
+  const v = Rules.checkView(18.2, 12.4, 'same-network');
+  assert.strictEqual(v.verdict, 'great'); assert.strictEqual(v.line, '18 Mbps up · 12 ms · same Wi-Fi');
+  assert.deepStrictEqual(Rules.checkMessage(18.24, 12.4, 'internet'), { type: 'check', verdict: 'great', mbps: 18.2, rtt: 12, path: 'internet' });
+});

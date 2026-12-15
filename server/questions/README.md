@@ -14,21 +14,24 @@ serves the audience page and the JSON API, and keeps everything in the Data Stor
 
 | Who | Call | Answer |
 |---|---|---|
-| anyone | `POST /session {title?}` | `{code, hostKey}` (code: 6 chars of `23456789ABCDEFGHJKMNPQRSTUVWXYZ`; the host key is 32 random bytes, only its SHA-256 is stored; 24 h expiry) |
+| anyone | `POST /session {title?}` | `{code, hostKey}` (code: 6 chars of `23456789ABCDEFGHJKMNPQRSTUVWXYZ`; the host key is 32 random bytes, only its SHA-256 is stored; 90 day expiry, extended by every `open`). The code and key are the Mac's room: kept by the Mac and reused every Stage visit (S12.6) |
 | audience | `GET /session/:code` | `{title, open}`; 404 if unknown or expired |
 | audience | `POST /session/:code/question {text, name?, deviceId}` | `201 {id}`; text 1-280, name 0-40 |
-| audience | `GET /session/:code/public` | questions not hidden, with votes (answered last, then votes, then newest) |
+| audience | `GET /session/:code/public` | `{open, questions}`: this visit's questions not hidden, with votes (answered last, then votes, then newest). While the room is closed the list is empty and the page waits (checks every 15 s) |
 | audience | `POST /question/:id/vote {deviceId}` | `{votes, voted}`; one per device |
-| host | `GET /session/:code/questions?since=<iso>` | all questions incl. hidden (`since` filters on creation time) |
+| host | `GET /session/:code/questions?since=<iso>` | this visit's questions incl. hidden (`since` filters on creation time) |
 | host | `POST /question/:id/status {status}` | `new`, `shown`, `answered` or `hidden` |
-| host | `POST /session/:code/close` | stops new questions and votes |
+| host | `POST /session/:code/open` | `{open: true, openedAt}`: opens the room for a new, empty visit (`opened_ms = now`), extends expiry. 403 bad key, 404 unknown or expired (the Mac then makes a new room) |
+| host | `POST /session/:code/close` | stops new questions and votes; also ends the stage presenter and every knock for that code |
 | both | `GET /session/:code/stream` | Server-Sent Events: `event: change` whenever the session changed; re-read the list. Needs fetch streaming for the host (EventSource cannot send the key header) |
 
 Pages and the host app keep polling as the fallback (4 s) when the stream drops.
 The stream is only a cache of who is listening; the Data Store is the truth, so a
 restart loses nothing.
 
-Tables (Development): `QSession` (code, host_key_hash, title, is_open, expires_at),
+Visit filter (S12.8): every question list, count and vote uses only questions with `created_ms >= QSession.opened_ms` (rows without it count as 0); a vote or status change on an older question is 404.
+
+Tables (Development): `QSession` (code, host_key_hash, title, is_open, expires_at, opened_ms),
 `Question` (session_code, qbody, qname, votes, status, device_id, created_ms),
 `QVote` (question_id, device_id, created_ms). Created in the console/API, not by deploy.
 
@@ -41,9 +44,12 @@ the Mac calls `POST /api/stage/session` again when a stream answers 404). Code: 
 
 | Who | Call | Answer |
 |---|---|---|
-| host (`X-Host-Key` of the questions session) | `POST /api/stage/session {code}` | `{presenterCode}` (same alphabet; calling again rotates it: the old code dies, a live presenter gets `bye` with `data.reason: "rotated"`). Expires with the questions session. |
-| presenter | `POST /api/stage/join {presenterCode}` | `{presenterToken}` (32 random bytes, hex). A new join ends the old presenter (`bye`, reason `replaced`, then its token is dead) and tells the host `joined`. The audience code never works here. |
-| either | `POST /api/stage/<pc>/signal {to, type, data}` | `{seq}`. `to`: the other side; `type`: `offer`, `answer`, `ice`, `bye`, `joined`; `data` an object up to 32 KB. Host sends `X-Host-Key`, presenter `X-Presenter-Token`. |
+| host (`X-Host-Key` of the questions session) | `POST /api/stage/session {code}` | `{presenterCode}`: the presenter code IS the questions code (S12.10). Calling again resets the stage state for that code: a live presenter gets `bye` with `data.reason: "rotated"`, knocks are cleared. Expires with the questions session. |
+| presenter | `POST /api/stage/join {presenterCode, name?}` | `{knockId, presenterToken}`: the token is **pending** and opens nothing. The host hears `knock` `{id, label}` (`label` = the name cleaned to 40 characters, else "Chrome on Windows" from the User-Agent). Never drops an allowed presenter. At most 5 pending per code (the 6th: 429 "The host already has people waiting. Try again in a minute."); a knock unanswered for 2 minutes expires (host hears `knock-gone` `{id}`). |
+| presenter | `POST /api/stage/join {presenterCode, presenterToken}` | with a still-valid **allowed** token: `{presenterToken}` (same token, no knock, host hears `joined`), so a reload resumes. Any other token knocks as above. |
+| presenter | `GET /api/stage/<pc>/knock?t=<token>` | `{state: "pending"\|"allowed"\|"declined"\|"expired"}`; the page polls it every 2 s (limited as `signal`). 403 for an unknown token. A pending token is refused by signals, streams, polling and `link`. |
+| host | `POST /api/stage/<pc>/admit {id, allow}` (`X-Host-Key`) | `{ok: true}`. Allow: the knock's token becomes THE presenter token (an existing presenter hears `bye` `replaced`), the host hears `joined`, other knocks stay pending. Decline: state `declined`. Unknown, answered or expired id: 404. |
+| either | `POST /api/stage/<pc>/signal {to, type, data}` | `{seq}`. `to`: the other side; `type`: `offer`, `answer`, `ice`, `bye`, `joined` (`knock` and `knock-gone` are made by the server only; a client may not send them); `data` an object up to 32 KB. Host sends `X-Host-Key`, presenter `X-Presenter-Token`. |
 | either | `GET /api/stage/<pc>/stream?role=host\|presenter[&t=<token>][&after=<seq>]` | SSE: `retry: 3000`, then `id: <seq>` + `event: signal` + `data: {seq,to,type,data}` for what is addressed to that role (backlog first; `Last-Event-ID` or `after` skips seen ones), `: keep-alive` every 20 s. The browser uses `?t=`. |
 | either | `GET /api/stage/<pc>/signals?role=...&after=<seq>` | `{signals: [...], last}`, the polling fallback. |
 | presenter | `POST /api/stage/link {url}` (`X-Presenter-Token`) | `{mode: "invalid", error}`, `{mode: "direct", src}`, `{mode: "blocked", reason, src}` (a known player wants a sign-in: `google-private`, `zoho-private`, `powerpoint-private`) or `{mode: "mirror", src}` where `src` is `/m/__enter?k=<key>&to=<path>` on this app. |
@@ -90,6 +96,6 @@ npm test    # node --test, no dependencies
 - Text is trimmed, control characters removed, lengths capped, and stored as plain
   text. The page renders with `textContent` only and a strict Content-Security-Policy.
   Values reaching a ZCQL string are validated first (codes, digit ids, device ids).
-- No personal data beyond an optional typed name. Sessions stop answering after 24 h;
+- No personal data beyond an optional typed name. Rooms stop answering 90 days after their last `open`;
   rows are not purged automatically yet (delete old `QSession`/`Question`/`QVote` rows
   from the console, or add a cron).

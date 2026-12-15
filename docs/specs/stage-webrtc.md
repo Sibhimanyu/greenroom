@@ -178,3 +178,13 @@ in: the presenter **knocks** and the Mac answers **Allow** or **Decline**.
   like any signal; `SIGNAL_TYPES` gains `knock` and `knock-gone` (server-made only; a client may not send them).
 - S12.14 A rejoin with a still-valid allowed token: `POST /api/stage/join` `{presenterCode, presenterToken}` →
   `{presenterToken}` (same token, no knock, host gets `joined`), so a reload resumes.
+
+### Built: Catalyst side (S12)
+- Followed the contract as written (paths, fields, signal types, status codes). Choices inside it:
+  - `GET .../knock` with an unknown token is 403; a stage room that no longer exists is 404 (the page reads both as "No answer").
+  - An allowed knock reads `expired` once a later presenter replaced it. Answered and expired knocks stay readable for 10 minutes.
+  - Expired knocks are marked on any call for that code and by a 15 s sweep, so `knock-gone` can arrive up to 15 s late when nobody calls.
+  - Declining sends no `knock-gone` (the Mac made the choice). Allow keeps still-pending `knock` signals in the host mailbox and clears the rest.
+  - Added: `POST /api/questions/session/:code/close` now also ends the stage room for that code (the presenter hears `bye` `closed`, all knocks and tokens die), so "leaving Stage ends the allowed presenter" holds even if the Mac does not call `/api/stage/session` first. The Mac still calls `/api/stage/session` on entering Stage.
+  - `GET /public` on a closed room returns `{open: false, questions: []}` (the audience page then shows the closed notice and checks every 15 s). The host list still returns this visit's questions after close.
+  - Presenter page: a reload checks `GET /knock` with the stored token first, so an invalid token never makes a surprise knock; on a mid-session reconnect that would need a knock, the page ends with "The host needs to let you in again."

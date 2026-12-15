@@ -14,7 +14,8 @@
   const CHUNK = 16 * 1024;                  // upload and slide chunks on the data channels
   const CONNECT_TIMEOUT = 20000;
   const el = {
-    chrome: $("chrome"), stage: $("stage"), codeScreen: $("codeScreen"), codeForm: $("codeForm"), pcode: $("pcode"), codeBtn: $("codeBtn"), codeMsg: $("codeMsg"),
+    chrome: $("chrome"), stage: $("stage"), codeScreen: $("codeScreen"), codeForm: $("codeForm"), pcode: $("pcode"), codeBtn: $("codeBtn"), codeMsg: $("codeMsg"), pname: $("pname"),
+    knock: $("knock"), knockTitle: $("knockTitle"), knockHint: $("knockHint"), knockAgain: $("knockAgain"), knockCancel: $("knockCancel"),
     start: $("start"), conn: $("conn"), connText: $("connText"), leave: $("leaveBtn"),
     deck: $("deck"), web: $("web"), slide: $("slide"), wait: $("wait"), frame: $("frame"), webNote: $("webNote"),
     controls: $("controls"), pill: $("pill"), pillText: $("pillText"), count: $("count"), stop: $("stopBtn"), fs: $("fsBtn"),
@@ -27,7 +28,7 @@
   };
   const canFullscreen = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
   const canCapture = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
-  const store = { get(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} } };
+  const store = { get(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} }, del(k) { try { sessionStorage.removeItem(k); } catch (_) {} } };
 
   // ---------- state
   let code = "", token = "", ended = true;                  // ended: no session (before the code is accepted, or it was ended on purpose)
@@ -48,10 +49,10 @@
   }
   function inFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
   function leaveFullscreen() { try { if (inFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) {} }
-  function screen(which) {                                  // "code" | "start" | "deck" | "web"
+  function screen(which) {                                  // "code" | "knock" | "start" | "deck" | "web"
     const onStage = which === "deck" || which === "web";
     el.chrome.hidden = onStage; el.stage.hidden = !onStage; document.body.classList.toggle("staging", onStage);
-    el.codeScreen.hidden = which !== "code"; el.start.hidden = which !== "start";
+    el.codeScreen.hidden = which !== "code"; el.knock.hidden = which !== "knock"; el.start.hidden = which !== "start";
     el.deck.hidden = which !== "deck"; el.web.hidden = which !== "web"; el.controls.hidden = !onStage;
   }
 
@@ -74,18 +75,78 @@
   el.pcode.value = Rules.cleanCode(store.get("gr.pcode") || "");
   el.pcode.addEventListener("input", () => { const c = Rules.cleanCode(el.pcode.value); if (el.pcode.value !== c) el.pcode.value = c; codeMsg(""); });
   function codeMsg(text, bad) { el.codeMsg.textContent = text; el.codeMsg.className = "msg" + (bad ? " err" : ""); }
+  el.pname.value = store.get("gr.pname") || "";
   el.codeForm.addEventListener("submit", (e) => {
     e.preventDefault();
     const c = Rules.cleanCode(el.pcode.value);
     if (!Rules.isCode(c)) { codeMsg("The code has six characters.", true); el.pcode.focus(); return; }
+    store.set("gr.pname", Rules.cleanName(el.pname.value));
+    begin(c);
+  });
+  // Ask to join with this code: the host sees a knock and answers Allow or Decline (docs/specs/stage-webrtc.md, S12).
+  function begin(c) {
     code = c; ended = false; retryN = 0; el.codeBtn.disabled = true; codeMsg("Connecting…");
     firstJoin = (ok, message) => {
       firstJoin = null; el.codeBtn.disabled = false;
-      if (!ok) { ended = true; codeMsg(message, true); return; }
+      if (!ok) { ended = true; screen("code"); codeMsg(message, true); return; }
       store.set("gr.pcode", code); codeMsg(""); showError(""); screen("start");
     };
     connect();
+  }
+
+  // ---------- the knock: waiting for the host
+  let knockGen = 0, knockTimer = 0;
+  function showKnock(state) {
+    const v = Rules.knockView(state);
+    el.knockTitle.textContent = v.title; el.knockAgain.hidden = !v.again; el.knockCancel.hidden = v.again;
+    el.knockHint.hidden = v.again;
+    if (v.again) { knockGen++; clearTimeout(knockTimer); el.codeBtn.disabled = false; firstJoin = null; ended = true; connGen++; }
+  }
+  function waitForHost(gen, pendingToken) {
+    const my = ++knockGen, started = Date.now();
+    screen("knock"); showKnock("pending");
+    const stale = () => my !== knockGen || gen !== connGen || ended;
+    const again = () => { knockTimer = setTimeout(tick, 2000); };
+    const tick = () => {
+      if (stale()) return;
+      if (Date.now() - started > Rules.KNOCK_WAIT_MS) { showKnock("expired"); return; }
+      fetch(STAGE + "/" + code + "/knock?t=" + encodeURIComponent(pendingToken), { cache: "no-store" })
+        .then((r) => r.json().catch(() => ({})).then((j) => ({ status: r.status, body: j })))
+        .then((r) => {
+          if (stale()) return;
+          const state = r.status === 200 && r.body ? r.body.state : "";
+          if (state === "allowed") { clearTimeout(knockTimer); knockGen++; admitted(gen, pendingToken); }
+          else if (state === "declined" || state === "expired") showKnock(state);
+          else if (r.status === 403 || r.status === 404) showKnock("expired");
+          else again();
+        }).catch(() => { if (!stale()) again(); });
+    };
+    tick();
+  }
+  function admitted(gen, t) {
+    token = t; store.set("gr.ptoken", JSON.stringify({ code, token }));
+    if (firstJoin) firstJoin(true);
+    openSignals(gen); makePeer(gen);
+  }
+  el.knockAgain.addEventListener("click", () => { begin(code); });
+  el.knockCancel.addEventListener("click", () => {
+    knockGen++; clearTimeout(knockTimer); connGen++; ended = true; firstJoin = null;
+    el.codeBtn.disabled = false; screen("code"); codeMsg(""); el.pcode.focus();
   });
+  // A reload keeps the allowed token for the visit (sessionStorage): rejoin without knocking while it is still valid.
+  (function resume() {
+    let saved = null;
+    try { saved = JSON.parse(store.get("gr.ptoken") || "null"); } catch (_) {}
+    if (!saved || !Rules.isCode(saved.code) || typeof saved.token !== "string" || !saved.token) { store.del("gr.ptoken"); return; }
+    el.pcode.value = saved.code; el.codeBtn.disabled = true; codeMsg("Reconnecting…");
+    fetch(STAGE + "/" + saved.code + "/knock?t=" + encodeURIComponent(saved.token), { cache: "no-store" })
+      .then((r) => r.json().catch(() => ({})).then((j) => ({ status: r.status, body: j })))
+      .then((r) => {
+        el.codeBtn.disabled = false; codeMsg("");
+        if (r.status === 200 && r.body && r.body.state === "allowed") { token = saved.token; el.codeBtn.disabled = true; codeMsg("Reconnecting…"); begin(saved.code); }
+        else store.del("gr.ptoken");
+      }).catch(() => { el.codeBtn.disabled = false; codeMsg(""); });
+  })();
   el.leave.addEventListener("click", () => endSession(""));
 
   // ---------- signalling (AppSail)
@@ -139,14 +200,22 @@
     const gen = ++connGen;
     teardownPeer();
     if (firstJoin === null) setConn("connecting", retryN ? "Reconnecting…" : "Connecting to your Mac…");
-    apiPost("/join", { presenterCode: code }).then((r) => {
+    const join = { presenterCode: code };
+    if (token) join.presenterToken = token;                // a reconnect or reload with the allowed token does not knock again
+    const nm = Rules.cleanName(el.pname.value); if (nm) join.name = nm;
+    apiPost("/join", join).then((r) => {
       if (gen !== connGen || ended) return;
-      if (r.status === 404) { const f = firstJoin; if (f) f(false, "That code is not valid. Check it in Greenroom: Stage, then Presentation."); else endSession("That code no longer works. Type the new one from Greenroom."); return; }
+      if (r.status === 404) { const f = firstJoin; if (f) f(false, "That code is not valid, or the host is not in Stage right now."); else endSession("That code no longer works. Ask the host for the code."); return; }
+      if (r.status === 200 && r.body && r.body.knockId && r.body.presenterToken) {
+        if (firstJoin) { token = ""; waitForHost(gen, r.body.presenterToken); }
+        else endSession("The host needs to let you in again. Enter the code to ask again.");
+        return;
+      }
       if (r.status !== 200 || !r.body || !r.body.presenterToken) {
-        if (firstJoin && r.status === 429) { firstJoin(false, "Too many tries. Wait a minute, then try again."); return; }
+        if (firstJoin && r.status === 429) { firstJoin(false, (r.body && r.body.error) || "Too many tries. Wait a minute, then try again."); return; }
         retryLater(gen); return;
       }
-      token = r.body.presenterToken;
+      token = r.body.presenterToken; store.set("gr.ptoken", JSON.stringify({ code, token }));
       if (firstJoin) firstJoin(true);
       openSignals(gen);
       makePeer(gen);
@@ -244,7 +313,7 @@
   function endSession(message, quiet) {
     ended = true; connGen++; clearTimeout(retryTimer);
     if (!quiet && token && code) { byeNow(); }
-    teardownPeer(); token = "";
+    teardownPeer(); token = ""; store.del("gr.ptoken");
     resetPresenting();
     el.codeBtn.disabled = false; screen("code"); codeMsg(message || "", !!message); showError("");
   }

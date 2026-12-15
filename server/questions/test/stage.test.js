@@ -32,40 +32,49 @@ async function setup(opts = {}) {
   const reg = await call('POST', '/session', { headers: host, body: { code } });
   return { store, stage, call, code, hostKey, host, presenterCode: reg.body.presenterCode, reg };
 }
-async function joined(ctx) {
-  const j = await ctx.call('POST', '/join', { body: { presenterCode: ctx.presenterCode } });
-  return { token: j.body.presenterToken, pres: { 'x-presenter-token': j.body.presenterToken }, j };
+const DAY = 24 * 3600 * 1000;
+// A presenter who knocked and was allowed.
+async function joined(ctx, o = {}) {
+  const j = await ctx.call('POST', '/join', { body: { presenterCode: ctx.presenterCode, name: o.name }, headers: o.headers, now: o.now });
+  const admit = await ctx.call('POST', `/${ctx.presenterCode}/admit`, { headers: ctx.host, body: { id: j.body.knockId, allow: true }, now: o.now });
+  return { token: j.body.presenterToken, pres: { 'x-presenter-token': j.body.presenterToken }, j, admit, id: j.body.knockId };
 }
+// A presenter who knocked and is still waiting.
+async function knocked(ctx, o = {}) {
+  const j = await ctx.call('POST', '/join', { body: { presenterCode: ctx.presenterCode, name: o.name }, headers: o.headers, now: o.now });
+  return { token: j.body.presenterToken, pres: { 'x-presenter-token': j.body.presenterToken }, id: j.body.knockId, j };
+}
+const hostSignals = async (ctx, after = 0) => (await ctx.call('GET', `/${ctx.presenterCode}/signals`, { headers: ctx.host, query: { role: 'host', after: String(after) } })).body.signals;
 
-test('session: needs the questions host key; code is six chars; unknown/expired are 404', async () => {
+test('session: needs the questions host key; the presenter code IS the questions code; unknown/expired are 404', async () => {
   const c = await setup();
   assert.strictEqual(c.reg.status, 200);
-  assert.match(c.reg.body.presenterCode, /^[23456789A-HJKMNP-Z]{6}$/);
-  assert.notStrictEqual(c.reg.body.presenterCode, c.code);
+  assert.strictEqual(c.reg.body.presenterCode, c.code);
   assert.strictEqual((await c.call('POST', '/session', { headers: { 'x-host-key': 'wrong' }, body: { code: c.code } })).status, 403);
   assert.strictEqual((await c.call('POST', '/session', { body: { code: c.code } })).status, 403);
   assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: { code: 'ZZZZZZ' } })).status, 404);
   assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: {} })).status, 404);
-  assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: { code: c.code }, now: 1000 + 25 * 3600 * 1000 })).status, 404);
+  assert.strictEqual((await c.call('POST', '/session', { headers: c.host, body: { code: c.code }, now: 1000 + 91 * DAY })).status, 404);
 });
 
-test('join: only the presenter code works (never the audience code); token is 32 random bytes', async () => {
+test('join: one code; a wrong code is 404; the pending token is 32 random bytes; every knock gets its own', async () => {
   const c = await setup();
-  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.code } })).status, 404);   // the audience code
   assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: 'ABC234' } })).status, 404);
   assert.strictEqual((await c.call('POST', '/join', { body: {} })).status, 404);
-  const { token } = await joined(c);
+  const { token, id } = await knocked(c);
   assert.match(token, /^[0-9a-f]{64}$/);
+  assert.match(id, /^[0-9a-f]{16}$/);
   const a = (await c.call('POST', '/join', { body: { presenterCode: c.presenterCode.toLowerCase() } })).body.presenterToken;
   assert.notStrictEqual(a, token);
 });
 
-test('a code expires with the questions session', async () => {
+test('a code expires with the questions session (90 days)', async () => {
   const c = await setup();
-  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode }, now: 1000 + 25 * 3600 * 1000 })).status, 404);
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode }, now: 1000 + 89 * DAY })).status, 200);
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode }, now: 1000 + 91 * DAY })).status, 404);
 });
 
-test('join tells the host `joined`; a second join sends bye to the first presenter and kills its token', async () => {
+test('allowing a second presenter sends bye `replaced` to the first presenter and kills its token', async () => {
   const c = await setup();
   const one = await joined(c);
   const hostRes = fakeRes();
@@ -82,17 +91,17 @@ test('join tells the host `joined`; a second join sends bye to the first present
   assert.strictEqual((await c.call('POST', `/${c.presenterCode}/signal`, { headers: two.pres, body: { to: 'host', type: 'ice' } })).status, 200);
 });
 
-test('rotate: a repeat call gives a new code, the old one dies, a live presenter hears bye', async () => {
+test('reset: a repeat /session keeps the code but drops the presenter (bye rotated) and clears knocks', async () => {
   const c = await setup();
   const p = await joined(c);
   const res = fakeRes();
   c.stage.subscribe(res, (await c.call('GET', `/${c.presenterCode}/stream`, { headers: p.pres, query: { role: 'presenter' } })).stream);
   const again = await c.call('POST', '/session', { headers: c.host, body: { code: c.code } });
-  assert.notStrictEqual(again.body.presenterCode, c.presenterCode);
   assert.match(res.text(), /"type":"bye","data":\{"reason":"rotated"\}/);
-  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode } })).status, 404);
-  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: again.body.presenterCode } })).status, 200);
-  assert.strictEqual((await c.call('POST', `/${c.presenterCode}/signal`, { headers: p.pres, body: { to: 'host', type: 'ice' } })).status, 404);
+  assert.strictEqual(again.body.presenterCode, c.presenterCode);   // same code, fresh state
+  assert.strictEqual((await c.call('POST', `/${c.presenterCode}/signal`, { headers: p.pres, body: { to: 'host', type: 'ice' } })).status, 403);   // old token is dead
+  assert.strictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: p.token } })).status, 403);
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode, presenterToken: p.token } })).body.knockId.length, 16);   // must knock again
 });
 
 test('signals: auth, direction, validation, polling with after', async () => {
@@ -146,8 +155,8 @@ test('SSE: signals arrive live, replay from Last-Event-ID, and only to their des
   assert.match(presRes.text(), /"type":"answer"/);
   assert.doesNotMatch(presRes.text(), /"type":"offer"/);
   // reconnect with Last-Event-ID skips what was seen
-  const again = await c.call('GET', `/${c.presenterCode}/stream`, { headers: { ...c.host, 'last-event-id': '1' }, query: { role: 'host' } });
-  assert.strictEqual(again.stream.after, 1);
+  const again = await c.call('GET', `/${c.presenterCode}/stream`, { headers: { ...c.host, 'last-event-id': '2' }, query: { role: 'host' } });
+  assert.strictEqual(again.stream.after, 2);
   const r2 = fakeRes(); c.stage.subscribe(r2, again.stream, { now: 2000 });
   assert.doesNotMatch(r2.text(), /"type":"joined"/);
   assert.match(r2.text(), /"type":"offer"/);
@@ -192,11 +201,12 @@ test('SSE caps: two per role per session (oldest dropped), per IP, and cleanup o
 test('rate limits per IP: 11th join and 601st signal in a minute are refused', async () => {
   const limits = makeLimits();
   const c = await setup();
-  for (let i = 0; i < 10; i++) assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode }, limits, now: 5000 })).status, 200);
-  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode }, limits, now: 5000 })).status, 429);
-  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode }, limits, now: 5000, ip: '2.2.2.2' })).status, 200);
-  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode }, limits, now: 5000 + 61000 })).status, 200);
   const p = await joined(c);
+  const rejoin = (o = {}) => c.call('POST', '/join', { body: { presenterCode: c.presenterCode, presenterToken: p.token }, limits, now: 5000, ...o });
+  for (let i = 0; i < 10; i++) assert.strictEqual((await rejoin()).status, 200);
+  assert.strictEqual((await rejoin()).status, 429);
+  assert.strictEqual((await rejoin({ ip: '2.2.2.2' })).status, 200);
+  assert.strictEqual((await rejoin({ now: 5000 + 61000 })).status, 200);
   const l2 = makeLimits();
   let last = 0;
   for (let i = 0; i < 601; i++) last = (await c.call('POST', `/${c.presenterCode}/signal`, { headers: p.pres, body: { to: 'host', type: 'ice' }, limits: l2, now: 9000 })).status;
@@ -244,7 +254,7 @@ test('mirror key stops working when the questions session expires', async () => 
   const m = await c.call('POST', '/link', { headers: p.pres, body: { url: 'b.com' } });
   const key = new URL(m.body.src, 'http://x').searchParams.get('k');
   assert.ok(c.stage.mirrorFor(key, 5000));
-  assert.strictEqual(c.stage.mirrorFor(key, 1000 + 25 * 3600 * 1000), null);
+  assert.strictEqual(c.stage.mirrorFor(key, 1000 + 91 * DAY), null);
 });
 
 test('link: junk url is invalid, not an error', async () => {
@@ -259,4 +269,173 @@ test('unknown routes and codes are 404', async () => {
   assert.strictEqual((await c.call('GET', '/nothing')).status, 404);
   assert.strictEqual((await c.call('POST', '/ZZZZZZ/signal', { headers: c.host, body: { to: 'presenter', type: 'bye' } })).status, 404);
   assert.strictEqual((await c.call('GET', `/${c.presenterCode}/frob`, { headers: c.host })).status, 404);
+});
+
+// ---- S12: knock, admit ----
+const CHROME_WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+
+test('S12.11 join knocks: the host hears knock with the cleaned name, or "Chrome on Windows" from the User-Agent', async () => {
+  const c = await setup();
+  const a = await knocked(c, { name: '  Priya   Raman  ' });
+  const b = await knocked(c, { headers: { 'user-agent': CHROME_WIN } });
+  const long = await knocked(c, { name: 'n'.repeat(80) });
+  const sigs = await hostSignals(c);
+  assert.deepStrictEqual(sigs.map((x) => x.type), ['knock', 'knock', 'knock']);
+  assert.deepStrictEqual(sigs[0].data, { id: a.id, label: 'Priya Raman' });
+  assert.deepStrictEqual(sigs[1].data, { id: b.id, label: 'Chrome on Windows' });
+  assert.strictEqual(sigs[2].data.label, 'n'.repeat(40));
+  assert.strictEqual(long.j.status, 200);
+  assert.strictEqual((await c.call('GET', `/${c.presenterCode}/signals`, { query: { role: 'presenter', t: a.token } })).status, 403);   // not even to read
+});
+
+test('S12.11 a knock does not drop the allowed presenter', async () => {
+  const c = await setup();
+  const p = await joined(c);
+  await knocked(c);
+  assert.strictEqual((await c.call('POST', `/${c.presenterCode}/signal`, { headers: p.pres, body: { to: 'host', type: 'ice' } })).status, 200);
+});
+
+test('S12.12 a pending token is refused everywhere: signals, streams, polling, link; only /knock answers', async () => {
+  const c = await setup({ probe: async () => ({ mode: 'direct', src: 'https://a.com/' }) });
+  const k = await knocked(c);
+  const code = c.presenterCode;
+  assert.strictEqual((await c.call('POST', `/${code}/signal`, { headers: k.pres, body: { to: 'host', type: 'offer', data: {} } })).status, 403);
+  assert.strictEqual((await c.call('POST', `/${code}/signal`, { query: { t: k.token }, body: { to: 'host', type: 'offer', data: {} } })).status, 403);
+  assert.strictEqual((await c.call('GET', `/${code}/stream`, { query: { role: 'presenter', t: k.token } })).status, 403);
+  assert.strictEqual((await c.call('GET', `/${code}/signals`, { query: { role: 'presenter', t: k.token } })).status, 403);
+  assert.strictEqual((await c.call('GET', `/${code}/signals`, { query: { role: 'host', t: k.token } })).status, 403);
+  assert.strictEqual((await c.call('POST', '/link', { query: { t: k.token }, body: { url: 'a.com' } })).status, 403);
+  assert.strictEqual((await c.call('POST', '/link', { headers: k.pres, body: { url: 'a.com' } })).status, 403);
+  assert.strictEqual((await c.call('POST', `/${code}/admit`, { headers: k.pres, body: { id: k.id, allow: true } })).status, 403);   // cannot let itself in
+  // a rejoin with a pending token is not a rejoin: it knocks again
+  const again = await c.call('POST', '/join', { body: { presenterCode: code, presenterToken: k.token } });
+  assert.notStrictEqual(again.body.presenterToken, k.token);
+  assert.ok(again.body.knockId);
+  assert.deepStrictEqual((await c.call('GET', `/${code}/knock`, { query: { t: k.token } })).body, { state: 'pending' });
+});
+
+test('S12.12 knock: states, unknown token, rate limited as signal', async () => {
+  const c = await setup();
+  const k = await knocked(c);
+  const poll = (t, o = {}) => c.call('GET', `/${c.presenterCode}/knock`, { query: { t }, ...o });
+  assert.deepStrictEqual((await poll(k.token)).body, { state: 'pending' });
+  assert.strictEqual((await poll('nope')).status, 403);
+  assert.strictEqual((await poll(undefined)).status, 403);
+  assert.strictEqual((await c.call('GET', '/ZZZZZZ/knock', { query: { t: k.token } })).status, 404);
+  const limits = makeLimits(); let last = 0;
+  for (let i = 0; i < 601; i++) last = (await poll(k.token, { limits, now: 9000 })).status;
+  assert.strictEqual(last, 429);
+});
+
+test('S12.11 at most 5 knocks wait; the 6th is 429 with the words; an answer frees a place', async () => {
+  const c = await setup();
+  const ks = [];
+  for (let i = 0; i < 5; i++) ks.push(await knocked(c));
+  const sixth = await c.call('POST', '/join', { body: { presenterCode: c.presenterCode } });
+  assert.strictEqual(sixth.status, 429);
+  assert.strictEqual(sixth.body.error, 'The host already has people waiting. Try again in a minute.');
+  await c.call('POST', `/${c.presenterCode}/admit`, { headers: c.host, body: { id: ks[0].id, allow: false } });
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode } })).status, 200);
+});
+
+test('S12.11 a knock unanswered for 2 minutes expires and the host hears knock-gone', async () => {
+  const c = await setup();
+  const k = await knocked(c, { now: 2000 });
+  const other = await knocked(c, { now: 100000 });
+  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: k.token }, now: 121999 })).body, { state: 'pending' });
+  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: k.token }, now: 122000 })).body, { state: 'expired' });
+  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: other.token }, now: 122000 })).body, { state: 'pending' });
+  const gone = (await c.call('GET', `/${c.presenterCode}/signals`, { headers: c.host, query: { role: 'host' }, now: 122000 })).body.signals.filter((s) => s.type === 'knock-gone');
+  assert.deepStrictEqual(gone.map((s) => s.data), [{ id: k.id }]);
+  // too late to allow
+  assert.strictEqual((await c.call('POST', `/${c.presenterCode}/admit`, { headers: c.host, body: { id: k.id, allow: true }, now: 122000 })).status, 404);
+  // the sweep does it too, without anyone polling
+  c.stage.sweep(100000 + 120000);
+  const gone2 = (await c.call('GET', `/${c.presenterCode}/signals`, { headers: c.host, query: { role: 'host' }, now: 220000 })).body.signals.filter((s) => s.type === 'knock-gone');
+  assert.strictEqual(gone2.length, 2);
+});
+
+test('S12.13 admit: needs the host key; unknown, expired or answered ids are 404', async () => {
+  const c = await setup();
+  const k = await knocked(c);
+  const admit = (headers, body) => c.call('POST', `/${c.presenterCode}/admit`, { headers, body });
+  assert.strictEqual((await admit({}, { id: k.id, allow: true })).status, 403);
+  assert.strictEqual((await admit({ 'x-host-key': 'wrong' }, { id: k.id, allow: true })).status, 403);
+  assert.strictEqual((await admit(c.host, { id: 'ffffffffffffffff', allow: true })).status, 404);
+  assert.strictEqual((await admit(c.host, {})).status, 404);
+  assert.strictEqual((await admit(c.host, { id: k.id, allow: true })).status, 200);
+  assert.strictEqual((await admit(c.host, { id: k.id, allow: true })).status, 404);   // already answered
+});
+
+test('S12.13 allow: the knock token becomes THE presenter token and opens signals; the host hears joined', async () => {
+  const c = await setup({ probe: async () => ({ mode: 'direct', src: 'https://a.com/' }) });
+  const k = await knocked(c);
+  const other = await knocked(c);
+  const r = await c.call('POST', `/${c.presenterCode}/admit`, { headers: c.host, body: { id: k.id, allow: true } });
+  assert.deepStrictEqual(r.body, { ok: true });
+  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: k.token } })).body, { state: 'allowed' });
+  assert.strictEqual((await c.call('POST', `/${c.presenterCode}/signal`, { headers: k.pres, body: { to: 'host', type: 'offer', data: { sdp: 'v=0' } } })).status, 200);
+  assert.strictEqual((await c.call('POST', '/link', { headers: k.pres, body: { url: 'a.com' } })).body.mode, 'direct');
+  // the mailbox was cleared, except knocks still waiting; the other knock stays pending
+  assert.deepStrictEqual((await hostSignals(c)).map((s) => s.type), ['knock', 'joined', 'offer']);
+  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: other.token } })).body, { state: 'pending' });
+  assert.strictEqual((await c.call('POST', `/${c.presenterCode}/signal`, { headers: other.pres, body: { to: 'host', type: 'ice' } })).status, 403);
+});
+
+test('S12.13 decline: the state is declined and the token opens nothing', async () => {
+  const c = await setup();
+  const k = await knocked(c);
+  assert.deepStrictEqual((await c.call('POST', `/${c.presenterCode}/admit`, { headers: c.host, body: { id: k.id, allow: false } })).body, { ok: true });
+  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: k.token } })).body, { state: 'declined' });
+  assert.strictEqual((await c.call('POST', `/${c.presenterCode}/signal`, { headers: k.pres, body: { to: 'host', type: 'ice' } })).status, 403);
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode, presenterToken: k.token } })).body.knockId.length, 16);   // not a rejoin
+});
+
+test('S12.4 allowing a second presenter replaces the first: bye `replaced`, old token dead, old knock reads expired', async () => {
+  const c = await setup();
+  const first = await joined(c);
+  const res = fakeRes();
+  c.stage.subscribe(res, (await c.call('GET', `/${c.presenterCode}/stream`, { headers: first.pres, query: { role: 'presenter' } })).stream);
+  const second = await knocked(c);
+  await c.call('POST', `/${c.presenterCode}/admit`, { headers: c.host, body: { id: second.id, allow: true } });
+  assert.match(res.text(), /"type":"bye","data":\{"reason":"replaced"\}/);
+  assert.ok(res.ended);
+  assert.strictEqual((await c.call('POST', `/${c.presenterCode}/signal`, { headers: first.pres, body: { to: 'host', type: 'ice' } })).status, 403);
+  assert.deepStrictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: first.token } })).body, { state: 'expired' });
+  assert.strictEqual((await c.call('POST', `/${c.presenterCode}/signal`, { headers: second.pres, body: { to: 'host', type: 'ice' } })).status, 200);
+});
+
+test('S12.14 rejoin with the allowed token: same token, no knock, host hears joined; a wrong token knocks', async () => {
+  const c = await setup();
+  const p = await joined(c);
+  const before = (await hostSignals(c)).filter((s) => s.type === 'joined').length;
+  const r = await c.call('POST', '/join', { body: { presenterCode: c.presenterCode, presenterToken: p.token } });
+  assert.deepStrictEqual(r.body, { presenterToken: p.token });
+  const sigs = await hostSignals(c);
+  assert.strictEqual(sigs.filter((s) => s.type === 'joined').length, 1);   // the mailbox is cleared on a rejoin, then one new joined
+  assert.ok(before === 1);
+  assert.strictEqual(sigs.filter((s) => s.type === 'knock').length, 0);
+  const wrong = await c.call('POST', '/join', { body: { presenterCode: c.presenterCode, presenterToken: 'f'.repeat(64) } });
+  assert.ok(wrong.body.knockId);
+});
+
+test('S12.5 leaving Stage (the room closes) ends the allowed presenter and every knock', async () => {
+  const c = await setup();
+  const p = await joined(c);
+  const k = await knocked(c);
+  const res = fakeRes();
+  c.stage.subscribe(res, (await c.call('GET', `/${c.presenterCode}/stream`, { headers: p.pres, query: { role: 'presenter' } })).stream);
+  c.stage.closeRoom(c.code, 3000);
+  assert.match(res.text(), /"type":"bye"/);
+  assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.presenterCode, presenterToken: p.token } })).status, 404);
+  assert.strictEqual((await c.call('GET', `/${c.presenterCode}/knock`, { query: { t: k.token } })).status, 404);
+});
+
+test('S12.10 two rooms never share knocks or presenters', async () => {
+  const c = await setup();
+  const created = await handle({ method: 'POST', path: '/api/questions/session', body: {}, store: c.store, now: 1000, randomBytes: rnd });
+  const other = await c.call('POST', '/session', { headers: { 'x-host-key': created.body.hostKey }, body: { code: created.body.code } });
+  const k = await knocked(c);
+  assert.strictEqual((await c.call('GET', `/${other.body.presenterCode}/knock`, { query: { t: k.token } })).status, 403);
+  assert.strictEqual((await c.call('POST', `/${other.body.presenterCode}/admit`, { headers: c.host, body: { id: k.id, allow: true } })).status, 403);
 });

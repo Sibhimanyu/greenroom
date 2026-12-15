@@ -3,7 +3,7 @@
 //   /            the audience page ("Enter the code")
 //   /<CODE>      straight into that session (also /#CODE)
 //   /api/questions/...  the JSON API (core.js), /api/questions/session/:code/stream is SSE
-//   /api/stage/...      the presenter path: codes, join, WebRTC signals (stage.js), link check
+//   /api/stage/...      the presenter path: knock, admit, WebRTC signals (stage.js), link check (the presenter code is the questions code)
 //   /m/...              mirrored sites for frame-refusing links (mirror.js), reached through /m/__enter
 //   /health      health check
 // Data lives in the Data Store; nothing here is the truth.
@@ -93,6 +93,10 @@ async function api(req, res, url) {
       res.write('retry: 4000\n\n');
       if (!bus.subscribe(result.stream.code, res, { ip: clientIp(req), host: result.stream.host })) return res.end();
       return;
+    }
+    // Leaving Stage ends the visit: nobody stays allowed and no knock waits (S12.5).
+    if (req.method === 'POST' && result.status === 200 && /^\/api\/questions\/session\/[^/]+\/close\/?$/.test(url.pathname)) {
+      stage.closeRoom(decodeURIComponent(url.pathname.split('/')[4] || ''));
     }
     json(res, result.status, result.body);
   } catch (e) {

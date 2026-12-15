@@ -6,7 +6,7 @@ A Catalyst Slate app named `greenroom` in the "greenroom" project (Development).
 | Path | What |
 |---|---|
 | `/` (`site/index.html`) | Chooser with the Greenroom logo: "Ask a question" (type the audience code, goes to the AppSail audience page `/<CODE>`) and "I'm presenting" (`/present/`). `/?c=CODE` and `/#CODE` still go straight to the audience page. |
-| `/present/` (`site/present/index.html`) | The presenter page (docs/specs/stage-webrtc.md): type the presenter code from Greenroom (Stage, Presentation), then PDF upload, live links, HTML decks, the overlay cards. |
+| `/present/` (`site/present/index.html`) | The presenter page (docs/specs/stage-webrtc.md): type the code from Greenroom (the same one the audience uses) and an optional name, wait while the host Allows or Declines (the page polls `/knock` every 2 s; Try again after a decline or 2 minutes of silence; a reload rejoins with the allowed token kept in `sessionStorage`), then PDF upload, live links, HTML decks, the overlay cards. |
 | `/present/present.js`, `rules.js`, `unzip.js` | The page; its pure decisions (keys, taps, swipes, link rules, help cards); a tiny unzip (`DecompressionStream('deflate-raw')`, no libraries) for `.zip` decks. Pure parts are tested in `server/questions/test/present.test.js`. |
 | `/present/deck/sw.js` | Service Worker scoped to `/present/deck/`: answers an unpacked zip deck from Cache Storage (`gr-deck`). Without service workers the page says "upload a single .html or a PDF". |
 | other paths | Slate's own 404 (`site/404.html` is kept as the forwarder but Slate does not serve it; type the code on `/`). |

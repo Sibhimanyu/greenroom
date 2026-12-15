@@ -8,6 +8,8 @@ body.staging { overflow: hidden; background: #000; }
 .codecard { display: grid; gap: 12px; max-width: 420px; margin: 0 auto; }
 .codecard .hint, .hint { font-size: 14px; color: var(--faint); margin: 4px 0 0; text-align: center; }
 .screen .hint.leave { text-align: left; margin-top: 28px; }
+.codecard .field { font-size: 14px; font-weight: 600; color: var(--body); margin: 4px 0 -6px; }
+.codecard .name { font: inherit; font-size: 16px; width: 100%; min-height: 56px; padding: 0 14px; box-sizing: border-box; border-radius: 10px; color: var(--ink); background: var(--bg); border: 1.5px solid var(--line-strong); }
 .linkbtn { font: inherit; font-size: 14px; font-weight: 600; background: none; border: 0; padding: 8px 0; color: var(--body); text-decoration: underline; cursor: pointer; }
 
 .deck { background: #000; display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; }

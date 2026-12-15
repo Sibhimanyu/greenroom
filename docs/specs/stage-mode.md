@@ -51,6 +51,19 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     (a card with a title and body). It is the hook for audience questions later; nothing
     in the Mac's interface uses it yet.
 
+- **S9** Audience questions (owner, 2026-12-15).
+  - S9.1 Hosted on the Catalyst project "greenroom" (function `questions` + an audience page
+    under /app/), so the audience joins from any network, not the venue Wi-Fi.
+  - S9.2 Each Stage session gets a 6-character code. The audience scans a QR code or goes to
+    the audience page and types the code. They ask a question (optional name) and upvote others.
+  - S9.3 The presenter's screen can show a join card: the QR code, the short address and
+    the code. Greenroom shows or hides it.
+  - S9.4 Questions arrive in a Questions panel in Greenroom (newest and most-voted). Nothing
+    reaches the presenter's screen until the host picks "Show"; then it appears as the
+    overlay card (S7.2). Hide, Answered and Remove are one click each.
+  - S9.5 Code server/questions/; host actions need the session's host key; rate limits per
+    device; sessions expire after 24 hours.
+
 ## Not in this round
 Slide audio/video sound from the link stream; Keynote/PPTX conversion; presenter notes or
 a timer on the presenter's side; more than one presenter at a time.

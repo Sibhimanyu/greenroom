@@ -166,3 +166,30 @@ Link or tab: Start asks the browser to share again. **Private decks (S13.3):** t
 `stream`. Pure rules (steps, connect and resume views, share options, what Stop keeps) are in `rules.js` with tests in
 `server/questions/test/present.test.js`; `scripts/rtc-harness/drive.mjs` checks Stop/Start and the own-tab flow. Mac side of S13.5
 (the "stopped" card) is not part of this change.
+
+## S14 Start session, record from the console (owner, 2026-12-15)
+
+"In the stage the button should not be Start Recording, it should be Start Session, and then I should be able to start
+the recording from inside the console."
+
+- S14.1 Home's button in Stage reads **Start Session** (help: "Brings up the picture and opens the Stage console. Nothing
+  is recorded until you press Record there."). The menu bar item and the start shortcut say and do the same in Stage.
+  Record mode is unchanged (Start Recording, countdown, take).
+- S14.2 Start Session builds the picture exactly as Record does (`RecordStartFlow` buildPicture), then stops: no
+  countdown, no take. The phase is a live record session with no take (`SessionPhase`: session `.live(.record)`, take
+  `.none`; this state already exists between a take saving and the session ending). The island shows one step
+  ("Picture") and folds.
+- S14.3 The Stage console opens as soon as the session is up (not only while recording) and is the session's one
+  surface; the main window steps aside as it does for a take. Presenter, questions, sources, sound and the picture all
+  work before any recording.
+- S14.4 The console's top bar has the take controls:
+  - not recording: a red **Record** button (the countdown from Settings runs on the island as today, the microphone
+    check included); the time area says "Not recording".
+  - recording: REC and the time, **Pause/Resume**, **Stop recording** (two-step, like End: "Stop recording?" Keep
+    recording / Stop and save). Stopping saves the take as its own session folder (as a Record take is today) and
+    the session stays up, so Record again makes a second take.
+  - always: **End session** (two-step; with a take rolling it says "End the session? The recording is saved."), which
+    saves any take, puts the picture away and brings Home back.
+- S14.5 Closing the console window while the session is up and nothing records brings the main window back with the
+  live row (session running, **Open console**, **End session**); while a take rolls it brings the pill back as today.
+- S14.6 Saved takes ask the usual after-recording question per take (as Record does today).

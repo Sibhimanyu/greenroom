@@ -6,12 +6,13 @@
 
 const MIN = 60 * 1000;
 const HOUR = 60 * MIN;
-const IP_LIMITS = { questionsPerMinute: 10, votesPerMinute: 120, newDevicesPerHour: 50 };
+const IP_LIMITS = { questionsPerMinute: 10, votesPerMinute: 120, newDevicesPerHour: 50, joinsPerMinute: 10, signalsPerMinute: 600, stagePerMinute: 20, linksPerMinute: 20 };
+const PER_MINUTE = { question: 'questionsPerMinute', vote: 'votesPerMinute', join: 'joinsPerMinute', signal: 'signalsPerMinute', stage: 'stagePerMinute', link: 'linksPerMinute' };
 const SESSION_QUESTION_CAP = 1000;
 const MAX_IPS = 20000; // memory guard
 
 function makeLimits() {
-  const hits = { question: new Map(), vote: new Map() }; // ip -> [ms]
+  const hits = {}; // kind -> Map(ip -> [ms])
   const devices = new Map(); // ip -> Map(deviceId -> firstSeenMs)
 
   function prune(map, now) {
@@ -23,10 +24,11 @@ function makeLimits() {
     if (map.size > MAX_IPS) map.clear();
   }
 
-  // Counts this attempt when allowed. kind: 'question' | 'vote'.
+  // Counts this attempt when allowed. kind: 'question' | 'vote' | 'join' | 'signal' | 'stage' | 'link'.
   function allow(kind, ip, now) {
-    const limit = kind === 'vote' ? IP_LIMITS.votesPerMinute : IP_LIMITS.questionsPerMinute;
-    const map = hits[kind];
+    const limit = IP_LIMITS[PER_MINUTE[kind]];
+    if (!limit) return false;
+    const map = hits[kind] || (hits[kind] = new Map());
     const arr = (map.get(ip) || []).filter((t) => now - t < MIN);
     if (arr.length >= limit) { map.set(ip, arr); return false; }
     arr.push(now); map.set(ip, arr); prune(map, now);

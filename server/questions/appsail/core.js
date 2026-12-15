@@ -153,4 +153,4 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
   return err(404, 'not found');
 }
 
-module.exports = { handle, hashKey };
+module.exports = { handle, hashKey, sameHash };

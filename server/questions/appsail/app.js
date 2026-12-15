@@ -3,6 +3,8 @@
 //   /            the audience page ("Enter the code")
 //   /<CODE>      straight into that session (also /#CODE)
 //   /api/questions/...  the JSON API (core.js), /api/questions/session/:code/stream is SSE
+//   /api/stage/...      the presenter path: codes, join, WebRTC signals (stage.js), link check
+//   /m/...              mirrored sites for frame-refusing links (mirror.js), reached through /m/__enter
 //   /health      health check
 // Data lives in the Data Store; nothing here is the truth.
 
@@ -13,10 +15,14 @@ const { handle } = require('./core');
 const { storeFor } = require('./store');
 const { makeBus } = require('./bus');
 const { makeLimits, clientIp } = require('./limits');
+const { makeStage } = require('./stage');
+const M = require('./mirror-rules');
+const { serveMirror } = require('./mirror');
 
 const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
 const bus = makeBus();
 const limits = makeLimits();
+const stage = makeStage();
 const PUBLIC = path.join(__dirname, 'public');
 const FILES = {
   '/': ['index.html', 'text/html; charset=utf-8'],
@@ -34,14 +40,14 @@ const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; connect-sr
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Host-Key');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Host-Key, X-Presenter-Token, Last-Event-ID');
   res.setHeader('Access-Control-Max-Age', '600');
 }
 
-function readBody(req) {
+function readBody(req, limit = 10000) {
   return new Promise((resolve) => {
-    let data = '';
-    req.on('data', (c) => { data += c; if (data.length > 10000) req.destroy(); });
+    let data = '', over = false;
+    req.on('data', (c) => { if (over) return; data += c; if (data.length > limit) { over = true; data = ''; resolve(null); } });
     req.on('end', () => { try { resolve(data ? JSON.parse(data) : {}); } catch (e) { resolve(null); } });
     req.on('error', () => resolve(null));
   });
@@ -55,9 +61,26 @@ function json(res, status, body) {
 async function api(req, res, url) {
   cors(res);
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-  const body = req.method === 'POST' ? await readBody(req) : {};
+  const isStage = url.pathname === '/api/stage' || url.pathname.startsWith('/api/stage/');
+  const body = req.method === 'POST' ? await readBody(req, isStage ? 48000 : 10000) : {};
   if (body === null) return json(res, 400, { error: 'bad request' });
   try {
+    if (isStage) {
+      const result = await stage.handle({
+        method: req.method, path: url.pathname, headers: req.headers, query: Object.fromEntries(url.searchParams),
+        body, store: storeFor(req), ip: clientIp(req), limits,
+      });
+      if (result.stream) {
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform',
+          Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
+        });
+        res.write('retry: 3000\n\n');
+        if (!stage.subscribe(res, result.stream, { ip: clientIp(req) })) res.end();
+        return;
+      }
+      return json(res, result.status, result.body);
+    }
     const result = await handle({
       method: req.method, path: url.pathname, headers: req.headers,
       query: Object.fromEntries(url.searchParams), body, store: storeFor(req), notify: bus.notify, ip: clientIp(req), limits,
@@ -78,11 +101,31 @@ async function api(req, res, url) {
   }
 }
 
+// /m/__enter?k=<key>&to=<path> trades the key for a cookie and lands the frame on the mirrored site; every other /m/ GET
+// needs that cookie. The mirror is the one origin the presenter pasted (stage.js keeps it), never a host from the request.
+function mirror(req, res, url) {
+  const p = url.pathname;
+  if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' });
+  if (p === M.MOUNT + '/__enter') {
+    const key = url.searchParams.get('k');
+    const to = M.enterTarget(url.searchParams.get('to'));
+    if (!key || !stage.mirrorFor(key)) { res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('This link is not valid.'); }
+    if (to === null) { res.writeHead(400, { 'Content-Type': 'text/plain' }); return res.end('Bad address.'); }
+    res.writeHead(302, { Location: M.MOUNT + to, 'Set-Cookie': M.setCookieValue(key), 'Cache-Control': 'no-store' });
+    return res.end();
+  }
+  const m = stage.mirrorFor(M.cookieKey(req.headers.cookie));
+  if (!m) { res.writeHead(403, { 'Content-Type': 'text/plain' }); return res.end('This link is not valid.'); }
+  const rest = p.slice(M.MOUNT.length) || '/';
+  return serveMirror(req, res, m.origin, rest, url.search);
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   const p = url.pathname;
   if (p === '/health') return json(res, 200, { status: 'ok' });
   if (p === '/api' || p.startsWith('/api/')) return api(req, res, url);
+  if (p === M.MOUNT || p.startsWith(M.MOUNT + '/')) return mirror(req, res, url);
   if (req.method !== 'GET' && req.method !== 'HEAD') return json(res, 405, { error: 'method not allowed' });
   // "/" and "/K7P2QM" are the page; the page reads the code from the path.
   const key = FILES[p] ? p : (/^\/[A-Za-z0-9]{6}\/?$/.test(p) ? '/' : null);

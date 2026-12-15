@@ -1,7 +1,71 @@
-<!doctype html><meta charset="utf-8"><title>Greenroom</title>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c120f" media="(prefers-color-scheme: dark)">
+<title>Greenroom</title>
+<link rel="icon" href="/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site.css">
 <script>
-var base="https://greenroom-50047860247.development.catalystappsail.in";
-var p=location.pathname.replace(/^\/+/,"");var h=location.hash,q=location.search;
-location.replace(base+"/"+p+q+h);
+/* Old short links keep working: greenroom.onslate.in/?c=CODE and /#CODE go straight to the audience page. */
+(function () {
+  var base = "https://greenroom-50047860247.development.catalystappsail.in";
+  var q = location.search, h = location.hash;
+  if ((q && /[?&]c=/.test(q)) || (h && h.length > 1)) location.replace(base + "/" + q + h);
+})();
 </script>
-<noscript><a href="https://greenroom-50047860247.development.catalystappsail.in/">Open Greenroom questions</a></noscript>
+</head>
+<body>
+<header class="top">
+  <picture>
+    <source srcset="/logo-dark.svg" media="(prefers-color-scheme: dark)">
+    <img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29">
+  </picture>
+</header>
+<main>
+  <section class="hero">
+    <picture>
+      <source srcset="/mark-dark.svg" media="(prefers-color-scheme: dark)">
+      <img class="mark" src="/mark.svg" alt="" width="56" height="58">
+    </picture>
+    <h1>What brings you here?</h1>
+    <p class="lede">Pick one.</p>
+  </section>
+  <div class="cards two">
+    <form class="card" id="ask" autocomplete="off" novalidate>
+      <h2>Ask a question</h2>
+      <p>Enter the code on the screen.</p>
+      <div class="codeform">
+        <label class="sr" for="aud">Audience code, six characters</label>
+        <input id="aud" class="code" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="9" placeholder="ABC234" enterkeyhint="go">
+        <button class="btn primary" type="submit">Join</button>
+      </div>
+      <p id="askMsg" class="msg" role="status"></p>
+    </form>
+    <div class="card">
+      <h2>I&rsquo;m presenting</h2>
+      <p>Show slides, a live link or a deck from this computer, with the code from Greenroom.</p>
+      <a class="btn" href="/present/">Present</a>
+    </div>
+  </div>
+</main>
+<script>
+(function () {
+  var base = "https://greenroom-50047860247.development.catalystappsail.in";
+  var input = document.getElementById("aud"), msg = document.getElementById("askMsg");
+  function clean(s) { return String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/[01OIL]/g, "").slice(0, 6); }
+  input.addEventListener("input", function () { var c = clean(input.value); if (input.value !== c) input.value = c; msg.textContent = ""; msg.className = "msg"; });
+  document.getElementById("ask").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var c = clean(input.value);
+    if (c.length !== 6) { msg.textContent = "The code has six characters."; msg.className = "msg err"; input.focus(); return; }
+    location.href = base + "/" + c;
+  });
+})();
+</script>
+</body>
+</html>

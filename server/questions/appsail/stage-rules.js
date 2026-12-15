@@ -1,0 +1,69 @@
+'use strict';
+// Pure decisions for the Stage presenter path (docs/specs/stage-webrtc.md): signal validation, the
+// mailbox, and who may do what. No I/O, no clock, no randomness unless passed in.
+
+const SIGNAL_TYPES = ['offer', 'answer', 'ice', 'bye', 'joined'];
+const ROLES = ['host', 'presenter'];
+const MAX_SIGNAL_BYTES = 32 * 1024;   // an offer with video is ~6 KB; this is generous
+const MAILBOX_CAP = 200;              // signals kept per direction
+const MAILBOX_BYTES = 512 * 1024;     // all signals kept for one session
+const MAILBOX_TTL_MS = 5 * 60 * 1000; // signals are short-lived
+const MAX_SESSIONS = 2000;
+const STREAMS_PER_ROLE = 2;           // per session; a newer one drops the oldest
+const MAX_STREAMS_TOTAL = 1000;
+const MAX_STREAMS_PER_IP = 8;
+
+const other = (role) => (role === 'host' ? 'presenter' : 'host');
+function isRole(r) { return ROLES.includes(r); }
+
+// Body of POST .../signal sent by `from`. The only legal destination is the other side.
+function validateSignal(body, from) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: 'bad request' };
+  if (!isRole(body.to) || body.to !== other(from)) return { ok: false, error: 'bad destination' };
+  if (!SIGNAL_TYPES.includes(body.type)) return { ok: false, error: 'bad type' };
+  let data = body.data === undefined ? {} : body.data;
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) return { ok: false, error: 'bad data' };
+  if (Buffer.byteLength(JSON.stringify(data)) > MAX_SIGNAL_BYTES) return { ok: false, error: 'too large' };
+  return { ok: true, to: body.to, type: body.type, data };
+}
+
+// A mailbox is { seq, items: [{seq, to, type, data, at}] } shared by both directions; each item is
+// addressed. Appends, then drops expired items and keeps at most MAILBOX_CAP per destination.
+function pushSignal(box, { to, type, data }, now) {
+  const item = { seq: ++box.seq, to, type, data, at: now, size: Buffer.byteLength(JSON.stringify(data)) + 64 };
+  box.items.push(item);
+  pruneMailbox(box, now);
+  return item;
+}
+function pruneMailbox(box, now) {
+  box.items = box.items.filter((i) => now - i.at < MAILBOX_TTL_MS);
+  let total = box.items.reduce((n, i) => n + i.size, 0);
+  while (total > MAILBOX_BYTES && box.items.length > 1) total -= box.items.shift().size;
+  for (const role of ROLES) {
+    const mine = box.items.filter((i) => i.to === role);
+    if (mine.length > MAILBOX_CAP) {
+      const drop = new Set(mine.slice(0, mine.length - MAILBOX_CAP));
+      box.items = box.items.filter((i) => !drop.has(i));
+    }
+  }
+}
+function signalsAfter(box, role, after, now) {
+  const a = Number.isFinite(after) && after > 0 ? after : 0;
+  return box.items.filter((i) => i.to === role && i.seq > a && now - i.at < MAILBOX_TTL_MS);
+}
+function parseAfter(query, headers) {
+  const raw = (query && query.after) != null ? query.after : headers && headers['last-event-id'];
+  const n = parseInt(raw, 10);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+const newMailbox = () => ({ seq: 0, items: [] });
+
+// One SSE frame for a signal.
+function sseFrame(item) {
+  return `id: ${item.seq}\nevent: signal\ndata: ${JSON.stringify({ seq: item.seq, to: item.to, type: item.type, data: item.data })}\n\n`;
+}
+
+module.exports = {
+  SIGNAL_TYPES, ROLES, MAX_SIGNAL_BYTES, MAILBOX_CAP, MAILBOX_BYTES, MAILBOX_TTL_MS, MAX_SESSIONS, STREAMS_PER_ROLE, MAX_STREAMS_TOTAL, MAX_STREAMS_PER_IP,
+  other, isRole, validateSignal, newMailbox, pushSignal, pruneMailbox, signalsAfter, parseAfter, sseFrame,
+};

@@ -260,7 +260,7 @@ final class CoHostService: ObservableObject {
             while !Task.isCancelled, mine == generation, polls < StageSignalRules.pollsBeforeStreamRetry {
                 switch await poll(code: code, key: key, generation: mine) {
                 case .gone: return .gone
-                case .ended: break
+                case .ended, .reopen: break
                 case .dropped: return .dropped
                 }
                 polls += 1

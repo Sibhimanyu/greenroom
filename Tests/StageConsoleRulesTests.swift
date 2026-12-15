@@ -243,4 +243,11 @@ final class StageConsoleRulesTests: XCTestCase {
         XCTAssertEqual(StageConsoleRules.videoQuality(width: 1920, height: 1080, fps: 8, kbps: 400, limit: nil).warning, "Picture may look soft")
         XCTAssertEqual(StageConsoleRules.videoQuality(width: 960, height: 540, fps: 30, kbps: 900, limit: "none").warning, "Picture may look soft")
     }
+
+    func testAddMarkerWords() {
+        XCTAssertEqual(StageConsoleRules.markMomentTitle, "Add marker")
+        XCTAssertEqual(StageConsoleRules.markMomentHelp(recording: true),
+                       "Drops a marker at this moment in the recording, so you can find it later in the editor.")
+        XCTAssertEqual(StageConsoleRules.markMomentHelp(recording: false), "Starts working once you record.")
+    }
 }

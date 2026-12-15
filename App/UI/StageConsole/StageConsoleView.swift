@@ -9,7 +9,7 @@
 //   - `StageConsoleSidebar`   the window's system sidebar column: Presenter, Cameras, Sound, On the screen
 //   - `StageConsoleContent`   the page: the program at the recording's exact 16:9 with the layout cards under it, and a
 //                             right column with the Questions and the Notes
-//   - `StageConsoleBar`       the labelled bar along the page's bottom: Record (or the time, Pause, Stop), Projector, Notes,
+//   - `StageConsoleBar`       the labelled bar along the page's bottom: Record (or the time, Pause, Stop), Projector,
 //                             and End session alone at the right end, with the two-step question in their place while
 //                             one is asked
 //
@@ -25,8 +25,6 @@ import SwiftUI
 
 struct StageConsoleActions {
     var togglePause: () -> Void = {}
-    /// The Notes button: puts the cursor in the notes box.
-    var focusNotes: () -> Void = {}
     /// The End session button and, once armed, its Confirm (the coordinator's two-step).
     var end: () -> Void = {}
     /// The Record button (S14.4): the countdown, then a take, inside the session.
@@ -150,7 +148,23 @@ struct StageConsoleModel {
 
 // MARK: - Shared chrome
 
-/// One plain card on the window's backdrop: system control background, 14pt panel radius, a hairline (DESIGN.md).
+/// The console's ONE surface (owner, 2026-12-15): see-through, so the window's backdrop shows through everywhere, as it does
+/// behind the sidebar. A faint tint of the primary colour (it follows light and dark, text keeps its contrast) and a hairline;
+/// no material, no solid fill. Every card, the notes box and the layouts' tiles use it through `.consoleSurface`.
+enum ConsoleSurfaceStyle {
+    static let tint = 0.06
+    static let hairline = 0.10
+}
+
+extension View {
+    func consoleSurface(radius: CGFloat, fill: Double = ConsoleSurfaceStyle.tint) -> some View {
+        background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color.primary.opacity(fill)))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .strokeBorder(Color.primary.opacity(ConsoleSurfaceStyle.hairline), lineWidth: 1))
+    }
+}
+
+/// One card on the window's backdrop: the console surface, 14pt panel radius unless given.
 private struct ConsoleCard<Content: View>: View {
     var radius: CGFloat = 14
     var padding: CGFloat = 12
@@ -158,8 +172,7 @@ private struct ConsoleCard<Content: View>: View {
     var body: some View {
         content
             .padding(padding)
-            .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Color.primary.opacity(0.08), lineWidth: 1))
+            .consoleSurface(radius: radius)
     }
 }
 
@@ -181,12 +194,14 @@ private struct ConsoleEyebrow<Trailing: View>: View {
 private struct ConsoleLinkButton: View {
     let title: String
     var help: String?
+    var enabled = true
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Brand.link)
+            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(enabled ? Brand.link : Color.secondary)
         }
         .buttonStyle(.plain)
+        .disabled(!enabled)
         .help(help ?? title)
     }
 }
@@ -213,9 +228,9 @@ private struct ConsoleSwitch: View {
 
 // MARK: - The bottom bar
 
-/// The session's controls, labelled, in a bar along the bottom of the page (S10.9): the Record group, Projector, Notes, then
-/// End session alone at the right end. A docked bar is content, not floating, so it is plain (DESIGN.md Glass): the card
-/// colour and a hairline on top. While a Stop or End question is asked it takes the bar's place, in the same row.
+/// The session's controls, labelled, in a bar along the bottom of the page (S10.9): the Record group, Projector, then
+/// End session alone at the right end. A docked bar is content, not floating, so it has no glass; it has no fill either
+/// (the page's see-through look, owner 2026-12-15): just a hairline on top. While a Stop or End question is asked it takes the bar's place, in the same row.
 struct StageConsoleBar: View {
     let model: StageConsoleModel
 
@@ -236,8 +251,7 @@ struct StageConsoleBar: View {
         .padding(.horizontal, 16)
         .frame(height: StageConsoleRules.bottomBarHeight)
         .frame(maxWidth: .infinity)
-        .background(Color(nsColor: .controlBackgroundColor))
-        .overlay(alignment: .top) { Rectangle().fill(Color.primary.opacity(0.10)).frame(height: 1) }
+        .overlay(alignment: .top) { Rectangle().fill(Color.primary.opacity(ConsoleSurfaceStyle.hairline)).frame(height: 1) }
         .animation(.easeOut(duration: 0.15), value: model.endAsk != nil)
     }
 
@@ -247,10 +261,6 @@ struct StageConsoleBar: View {
         return HStack(spacing: 10) {
             recordGroup(bar)
             projectorButton(compact: compact)
-            Button { model.actions.focusNotes() } label: {
-                Label(StageConsoleRules.notesTitle, systemImage: "note.text")
-            }
-            .help(StageConsoleRules.notesHelp)
             Spacer(minLength: 12)
             Button { model.actions.end() } label: {
                 Label(StageSessionRules.endSessionTitle, systemImage: "xmark.circle")
@@ -644,8 +654,6 @@ struct StageConsoleContent: View {
     let model: StageConsoleModel
     let program: ProgramPreviewFeed
     @Binding var draft: String
-    /// Bumped by the toolbar's Notes button: the cursor goes into the notes box.
-    var notesFocusRequest = 0
 
     @State private var order: QuestionOrder = .top
     @FocusState private var notesFocused: Bool
@@ -666,7 +674,6 @@ struct StageConsoleContent: View {
             }
             .padding(Self.gap)
         }
-        .onChange(of: notesFocusRequest) { _, _ in notesFocused = true }
     }
 
     // MARK: Program and layouts
@@ -858,7 +865,8 @@ struct StageConsoleContent: View {
             VStack(alignment: .leading, spacing: 8) {
                 ConsoleEyebrow(title: "Notes") {
                     ConsoleLinkButton(title: StageConsoleRules.markMomentTitle,
-                                      help: "Marks this moment in the recording so it can be found again.") { model.actions.markMoment() }
+                                      help: StageConsoleRules.markMomentHelp(recording: model.recording),
+                                      enabled: model.recording) { model.actions.markMoment() }
                 }
                 ZStack(alignment: .topLeading) {
                     TextEditor(text: $draft)
@@ -874,7 +882,7 @@ struct StageConsoleContent: View {
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color(nsColor: .textBackgroundColor)))
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.05)))
                 .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(notesFocused ? Brand.green : Color.primary.opacity(0.12), lineWidth: notesFocused ? 2 : 1))
                 HStack {

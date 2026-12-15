@@ -277,7 +277,7 @@ enum CoHostRules {
             case .declineKnock: return "decline the presenter"
             case .pickMic(let id): return id.isEmpty ? "microphone: system default" : "pick microphone"
             case .setMacSound(let on): return "Mac sound \(on ? "on" : "off")"
-            case .markMoment: return "mark this moment"
+            case .markMoment: return "add a marker"
             case .toggleProjector: return "projector on or off"
             case .pickSlide: return "pick slide"
             case .removeSlide: return "remove slide"
@@ -300,7 +300,7 @@ enum CoHostRules {
     static let badArgumentsError = "The Mac could not read that."
 
     /// Actions a co-host cannot do (C4): they need the Mac's own screen or keyboard.
-    static let macOnlyTypes: Set<String> = ["focusNotes", "copyQuestionsLink", "addCamera", "commitNote", "dropSlides"]
+    static let macOnlyTypes: Set<String> = ["copyQuestionsLink", "addCamera", "commitNote", "dropSlides"]
 
     private static func word(_ args: [String: Any], _ key: String) -> String? {
         guard let s = args[key] as? String, !s.isEmpty, s.count <= 200 else { return nil }

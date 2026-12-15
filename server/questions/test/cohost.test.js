@@ -230,7 +230,7 @@ test('action validation: every type, bad arguments, server-only addSlide, Mac-on
   const c = await setup();
   const a = await joined(c);
   assert.ok(C.ACTION_TYPES.includes('note'));
-  for (const t of ['focusNotes', 'copyQuestionsLink', 'addCamera', 'addSlide', 'dropSlides', 'commitNote', 'nope']) {
+  for (const t of ['copyQuestionsLink', 'addCamera', 'addSlide', 'dropSlides', 'commitNote', 'nope']) {
     assert.strictEqual((await act(c, a, 'x' + t, t)).status, 400, t);
   }
   assert.strictEqual((await act(c, a, 'v1', 'goToSlide', { to: 'two' })).status, 400);

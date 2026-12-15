@@ -48,7 +48,7 @@ console."
 | Questions: show, hide, answered, remove, start fresh; join card on/off; clear | yes |
 | Projector on/off | yes (it opens on the Mac's second screen) |
 | Cameras on/off, microphone pick, Mac sound | yes |
-| Notes: write a note, Mark this moment | yes (saved with the co-host's name) |
+| Notes: write a note, Add marker | yes (saved with the co-host's name) |
 | Add camera (pair a phone) | no: it needs the Mac's screen; the page says so |
 | Copy questions link | shown as text on the page instead |
 
@@ -177,7 +177,7 @@ never collide with those three. The server checks the type and arguments, adds `
 | `note` | `text` (1 to 2000 chars) | saved as a note at the current time with the co-host's name (replaces `commitNote`) |
 | `addSlide` | `uploadId, name, size, mime` | **server-made only**, queued when an upload finishes (a co-host sending it gets 400). The Mac fetches `GET /upload/<uploadId>` (X-Host-Key), imports it like a dropped file (`dropSlides`), deletes it, then acks `id` `up-<uploadId>`. |
 
-Not available to co-hosts (the server answers 400 "unknown action"): `focusNotes`, `copyQuestionsLink` (the page shows the link as text
+Not available to co-hosts (the server answers 400 "unknown action"): `copyQuestionsLink` (the page shows the link as text
 from `questionsLink`), `addCamera`, `commitNote`, `dropSlides`.
 
 ### C7.5 State snapshot (`state`)
@@ -249,7 +249,7 @@ since 1970 on the Mac's clock. The Mac sends only fields that changed what the p
   is up), and while `watching` > 0 sends levels (4/s, only when changed) and a JPEG still (about 1/s, program viewer `.cohost`,
   640 px). Every action goes through `StageConsoleFeed.actions`, the closures the console's buttons call, is logged
   ("Co-host Ravi: record") and acked ok or with words. `stopRecording`/`end` arm `endAsk` like the console (first press asks, second confirms).
-- Mac-only (refused "That needs the Mac."): `addCamera`, `copyQuestionsLink`, `focusNotes`, `commitNote`, `dropSlides`.
+- Mac-only (refused "That needs the Mac."): `addCamera`, `copyQuestionsLink`, `commitNote`, `dropSlides`.
   `note` is saved at the current moment as "Ravi (co-host): text". `addSlide` fetches the upload, imports it through
   `OwnSlides.add` (GIF/WebP are refused: the Mac imports JPEG, PNG, HEIC and PDF), deletes it at the service, acks `up-<uploadId>`.
 - Preview and levels need no "recording or console open" condition: the session being up is enough.

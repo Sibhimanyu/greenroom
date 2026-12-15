@@ -30,8 +30,6 @@ final class StageConsoleFeed: ObservableObject {
     private(set) var microphones: [LocalDeviceResolver.Microphone] = []
     private(set) var levels: [String: Double] = [:]
     private(set) var capNote: String?
-    /// The toolbar's Notes button bumps this; the page puts the cursor in the notes box.
-    @Published private(set) var notesFocusRequest = 0
     /// The "add a phone" sheet (the same one Home's camera pop-out opens).
     @Published var phonePairing = false
     @Published private(set) var phoneIDsAtOpen: Set<String> = []
@@ -161,7 +159,6 @@ final class StageConsoleFeed: ObservableObject {
         let coordinator = self.coordinator
         var a = StageConsoleActions()
         a.togglePause = { coordinator.togglePauseRecording() }
-        a.focusNotes = { [weak self] in self?.notesFocusRequest += 1 }
         a.end = { coordinator.confirmStopTake() }
         a.record = { coordinator.startStageTake() }
         a.stopRecording = { coordinator.confirmStopStageRecording() }
@@ -287,8 +284,7 @@ struct StageConsolePage: View {
         let model = feed.model()
         VStack(spacing: 0) {
             StageConsoleContent(model: model, program: feed.coordinator.consolePreview.feed,
-                                draft: Binding(get: { notes.draft }, set: { notes.draft = $0 }),
-                                notesFocusRequest: feed.notesFocusRequest)
+                                draft: Binding(get: { notes.draft }, set: { notes.draft = $0 }))
             StageConsoleBar(model: model)   // S10.9: the labelled controls along the bottom
         }
             .onAppear {

@@ -52,7 +52,7 @@ func baseModel() -> StageConsoleModel {
     m.layoutCards = cards()
     m.questions = sampleQuestions
     m.hasQuestionsLink = true
-    m.cameras = StageConsoleRules.cameraTiles(sources: [("a", "MacBook Pro Camera", "laptopcomputer"), ("b", "Sam\u{2019}s iPhone", "iphone")], selected: ["a"])
+    m.cameras = StageConsoleRules.cameraTiles(sources: [CameraSource(id: "a", name: "MacBook Pro Camera", kind: .builtIn), CameraSource(id: "b", name: "Sam\u{2019}s iPhone", kind: .continuity)], selected: ["a"])
     m.microphones = [("m1", "MacBook Pro Microphone"), ("m2", "Shure MV7")]
     m.micSelection = ""
     m.micName = "MacBook Pro Microphone"

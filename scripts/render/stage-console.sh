@@ -12,12 +12,13 @@ printf 'import SwiftUI\nstruct PresentationPanel: View { var body: some View { C
 { echo 'import SwiftUI'; sed -n '/^struct SceneSchematic/,/^}/p' App/UI/StudioPage.swift
   echo 'extension EnvironmentValues { var recordingCameraShape: RecordingCameraShape { get { self[ShapeKey.self] } set { self[ShapeKey.self] = newValue } } }'
   echo 'private struct ShapeKey: EnvironmentKey { static let defaultValue: RecordingCameraShape = .rounded }'; } > "$STAGE/Scene.swift"
+{ echo 'import SwiftUI'; sed -n '/^final class PresenterVideoMonitor/,/^}/p' App/Presentation/PresenterPeer.swift; } > "$STAGE/Monitor.swift"
 { echo 'import AppKit'; sed -n '/^final class LevelMeterView/,/^}/p' App/UI/MeetingWindow/MeetingMeters.swift; } > "$STAGE/Meter.swift"
 { echo 'import SwiftUI'; sed -n '/^struct CopyButton/,/^}/p' App/UI/MeetingSheetKit.swift; } > "$STAGE/Copy.swift"
-render stage-console-render stage-console-main.swift $LAYOUT_FILES "$STAGE/PanelStubs.swift" "$STAGE/Scene.swift" "$STAGE/Meter.swift" "$STAGE/Copy.swift" \
+render stage-console-render stage-console-main.swift $LAYOUT_FILES "$STAGE/PanelStubs.swift" "$STAGE/Scene.swift" "$STAGE/Meter.swift" "$STAGE/Copy.swift" "$STAGE/Monitor.swift" \
   App/UI/StageConsole/StageConsoleView.swift App/UI/StageConsole/StageConsoleRules.swift App/UI/StageConsole/StageSessionRules.swift App/Questions/QuestionRow.swift App/Questions/QuestionsRules.swift App/Presentation/PresentationRules.swift \
   App/UI/ProgramPreviewView.swift App/UI/PreviewModeViews.swift App/UI/PreviewModeRules.swift App/UI/PreviewFrameRules.swift \
-  App/UI/MicBarRules.swift \
+  App/UI/MicBarRules.swift App/Stage/Camera2Rules.swift App/Stage/PhoneCameraRules.swift App/WifiCam/WifiCamWire.swift \
   App/Stage/RecordLayoutRules.swift App/Stage/RecordArrangementRules.swift App/Stage/ShotDesign.swift App/Stage/ShotStandard.swift App/Layout/UnitRect.swift \
   App/Stage/CameraShapeRules.swift App/UI/PictureLookRules.swift
 finish

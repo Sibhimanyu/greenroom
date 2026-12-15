@@ -132,7 +132,7 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
   - S10.4 Right column (~340 pt): **Questions** (Top/New, rows with votes and Show / Answered / Hide; "Questions open when the
     session starts." before the session, S14.7) above **Notes**: a real multi-line box, always visible, that saves into the
     session's notes (`SessionNotes`, `notes.jsonl`) at the moment the first key was pressed (Save note, Command-Return), and
-    "Mark this moment" which saves a time-only note.
+    "Add marker" (was "Mark this moment") which saves a time-only note.
   - S10.5 Surfaces: a Stage session shows nothing floating while the console page is up. With a take rolling and another
     page up (Back to Home), the pill stands in with a Console button; with no take, Home shows its live row (End session,
     Open console). Open console and the pill's Console button switch the main window to the page. Record mode keeps its pill.
@@ -155,7 +155,7 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     disabled and its help says why (`RoomDisplayNote` words). The display going away closes it. Rules: `StageConsoleRules.projectorButton`;
     action: `CoordinatorController.toggleProjector()` (`CoordinatorController+Projector.swift`), which reuses `RoomScreen.toggleOnSecondDisplay`.
   - S10.9 (owner, 2026-12-15) The session's controls are a **labelled bar along the bottom of the console page**, not icon-only toolbar
-    items (nobody could tell the dot from the Projector glyph). Left to right: the Record group, Projector, Notes, a spacer, then
+    items (nobody could tell the dot from the Projector glyph). Left to right: the Record group, Projector, a spacer, then
     End session alone at the right end (red). Record group: idle = red dot + "Record"; rolling = red dot + the time (mm:ss, h:mm:ss
     from an hour) + "Pause" + "Stop"; paused = "Resume" + "Stop" with the time read as "Paused 04:07". The Projector button names its
     state: "Projector: off", "Projector: on \u00B7 <display name>" (`NSScreen.localizedName`; Brand green while on), disabled as
@@ -174,6 +174,14 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     its state (Waiting for the phone / Connected / In the picture) and the same switch. A phone appears the moment it is paired, goes
     when removed, and the list redraws when a phone connects or drops or a camera is plugged in or out (the console used to read the
     list once, when it opened, so a newly paired phone never showed).
+  - S10.19 (owner, 2026-12-15) **One see-through surface; no Notes button; Add marker.** Every panel of the console draws the SAME
+    surface (`ConsoleSurfaceStyle` / `.consoleSurface`: a 6% tint of the primary colour and a hairline, no material, no solid fill),
+    so the Questions card, the Notes card, the sidebar's cards and the notes box sit on the window's backdrop as the sidebar does; the
+    bottom bar has no fill, only the hairline on top; the program preview stays opaque. The bar's Notes button is gone (the box is
+    on the page; `focusNotes` is removed from the actions and the co-host list). "Mark this moment" is renamed **Add marker**: it
+    saves a time-only note ("Marked moment") at the take's current time, which the editor lists on the timeline for jumping or
+    cutting a clip. Help: "Drops a marker at this moment in the recording, so you can find it later in the editor."; disabled
+    while not recording with help "Starts working once you record." Same name on the co-host page.
 
 ## Not in this round
 Slide audio/video sound from the link stream; Keynote/PPTX conversion; presenter notes or

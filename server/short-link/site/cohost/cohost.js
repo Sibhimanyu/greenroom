@@ -344,7 +344,7 @@
   };
 
   const NOTES = '<div class="card"><h2>Notes</h2><div class="stack"><textarea id="noteBox" class="note" maxlength="2000" placeholder="Write a note for this moment" aria-label="Note"></textarea>' +
-    '<div class="line"><button class="b pri" id="noteSave" data-local="noteSave">Save note</button><button class="b" data-act="markMoment">Mark this moment</button><span class="grow"></span></div><p id="noteStat" class="small"></p></div></div>';
+    '<div class="line"><button class="b pri" id="noteSave" data-local="noteSave">Save note</button><button class="b" data-act="markMoment">Add marker</button><span class="grow"></span></div><p id="noteStat" class="small"></p></div></div>';
   const PREVIEW = '<div><div class="prog"><img id="progImg" alt="Program picture" hidden><div class="none" id="progNone">The picture shows up here once the Mac sends it.</div></div><p class="ago" id="progAgo"></p></div>';
 
   // ---------- layouts: separate builds. Sections are filled by update().

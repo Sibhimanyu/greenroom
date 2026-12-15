@@ -14,7 +14,8 @@
   }
 
   // What a scanned or pasted QR holds -> a code, or null.
-  // Accepts a bare code, or a URL on `host` (any host when `host` is omitted) shaped /<CODE>, /#CODE or /?c=CODE.
+  // Accepts a bare code, or a URL on `host` (a host or a list of hosts; any host when omitted) shaped /<CODE>, /#CODE, /?c=CODE,
+  // or on the page itself /ask/#CODE and /ask/?c=CODE.
   function parseQr(text, host) {
     var t = String(text == null ? '' : text).trim();
     if (!t || t.length > 2048) return null;
@@ -23,7 +24,8 @@
     var u;
     try { u = new URL(t); } catch (e) { return null; }
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
-    if (host && u.host.toLowerCase() !== String(host).toLowerCase()) return null;
+    var hosts = host ? [].concat(host).map(function (h) { return String(h).toLowerCase(); }) : null;
+    if (hosts && hosts.indexOf(u.host.toLowerCase()) < 0) return null;
     var m = u.pathname.match(/^\/([A-Za-z0-9]{6})\/?$/);
     return (m && asCode(m[1])) || asCode(u.hash.replace(/^#/, '')) || asCode(u.searchParams.get('c')) || null;
   }

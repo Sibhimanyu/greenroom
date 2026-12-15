@@ -2,12 +2,16 @@
 
 Stage mode lets the audience send questions from their phones. One Catalyst
 AppSail app (Node 20, `node:http`, only `zcatalyst-sdk-node`) named `greenroom`
-serves the audience page and the JSON API, and keeps everything in the Data Store.
+serves the JSON API (and redirects the old audience links), and keeps everything in the Data Store.
 
-- Audience page: `https://greenroom-50047860247.development.catalystappsail.in/` (enter the code),
-  or straight in with `/<CODE>` or `/#<CODE>` or `/?c=<CODE>`.
+- Audience page: `https://greenroom.onslate.in/ask/` (static, on Slate: `server/short-link/site/ask/`), straight in with
+  `/ask/#<CODE>` or `/ask/?c=<CODE>`. People only ever see that address. This app answers `GET /` and `GET /<CODE>` with a
+  `302` to it (`/ask/` and `/ask/#<CODE>`), so old QR codes and links still land on the new page.
+- Cross-origin: the page calls this API from greenroom.onslate.in. The gateway answers CORS preflights without CORS headers, so
+  the page sends POSTs as `text/plain;charset=UTF-8` with a JSON body and no custom headers; `appsail/body.js` reads the body as
+  JSON whatever its type.
 - API base: `https://greenroom-50047860247.development.catalystappsail.in/api/questions`
-- Health: `/health`. Layout: `catalyst.json`, `appsail/{app.js, core.js, rules.js, store.js, bus.js, public/}`.
+- Health: `/health`. Layout: `catalyst.json`, `appsail/{app.js, core.js, rules.js, store.js, bus.js, body.js, page-link.js}` (no `public/`: the page moved to Slate).
   Other Greenroom web features can live under other paths of the same app.
 
 ## Endpoints (JSON; host = header `X-Host-Key: <hostKey>`)

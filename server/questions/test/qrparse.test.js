@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { parseQr, clean } = require('../appsail/public/qrparse.js');
+const { parseQr, clean } = require('../../short-link/site/ask/qrparse.js');
 
 const H = 'greenroom-50047860247.development.catalystappsail.in';
 
@@ -14,6 +14,16 @@ test('this app URL: path, hash, query', () => {
   assert.equal(parseQr(`https://${H}/k7p2qm/`, H), 'K7P2QM');
   assert.equal(parseQr(`https://${H}/#K7P2QM`, H), 'K7P2QM');
   assert.equal(parseQr(`https://${H}/?c=K7P2QM`, H), 'K7P2QM');
+});
+test('the page on onslate: /ask/ with hash or query, and a list of hosts', () => {
+  const O = 'greenroom.onslate.in';
+  assert.equal(parseQr(`https://${O}/ask/#K7P2QM`, [O, H]), 'K7P2QM');
+  assert.equal(parseQr(`https://${O}/ask/?c=k7p2qm`, [O, H]), 'K7P2QM');
+  assert.equal(parseQr(`https://${O}/ask/#K7P2QM`, O), 'K7P2QM');
+  assert.equal(parseQr(`https://${H}/K7P2QM`, [O, H]), 'K7P2QM');
+  assert.equal(parseQr(`https://${O}/ask/`, [O, H]), null);
+  assert.equal(parseQr(`https://evil.example/ask/#K7P2QM`, [O, H]), null);
+  assert.equal(parseQr(`https://${O}.evil.example/ask/#K7P2QM`, [O, H]), null);
 });
 test('another host is refused when a host is given', () => {
   assert.equal(parseQr('https://evil.example/K7P2QM', H), null);

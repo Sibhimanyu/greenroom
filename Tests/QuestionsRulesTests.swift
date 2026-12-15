@@ -65,8 +65,8 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertFalse(QuestionsRules.isValidCode("K7P2Q0"))
     }
 
-    func testJoinLinkIsDirectAndTheShortAddressIsShown() {
-        XCTAssertEqual(QuestionsRules.joinLink(code: "K7P2QM"), "https://greenroom-50047860247.development.catalystappsail.in/K7P2QM")
+    func testJoinLinkIsOnTheOnslatePageAndTheShortAddressIsShown() {
+        XCTAssertEqual(QuestionsRules.joinLink(code: "K7P2QM"), "https://greenroom.onslate.in/ask/#K7P2QM")
         XCTAssertEqual(QuestionsRules.joinAddress(code: "K7P2QM"), "greenroom.onslate.in")
         XCTAssertEqual(QuestionsRules.shortAddress, "greenroom.onslate.in")
     }

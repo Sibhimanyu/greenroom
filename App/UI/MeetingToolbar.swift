@@ -103,7 +103,7 @@ struct MeetingToolbarActions {
     /// Opens or closes the recording panel (R14.1).
     var toggleShots: () -> Void = {}
     var stopSharing: () -> Void = {}
-    /// End: the first press arms, the second ends (CoordinatorController.confirmAndStop).
+    /// End: the first press arms, the second ends (CoordinatorController.requestEnd).
     var end: () -> Void = {}
     /// Keep going: puts End back everywhere.
     var keepGoing: () -> Void = {}

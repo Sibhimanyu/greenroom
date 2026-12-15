@@ -214,7 +214,7 @@ extension CoordinatorController {
 
     /// The cameras a recording can take: the ONE list Home's Camera pop-out and the Stage console both draw
     /// (`RecordCameraRules.sources`). The Mac's cameras come from `all`; paired phones come straight from the device book, so a
-    /// phone appears the moment it is paired and goes the moment it is removed.
+    /// phone is listed only while it is connected.
     func recordCameraSources(from all: [LocalDeviceResolver.Camera]) -> [CameraSource] {
         RecordCameraRules.sources(devices: all.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) },
                                   phones: wifiCamera.state.devices)
@@ -223,7 +223,8 @@ extension CoordinatorController {
     /// A camera pressed in Record's list (R81.2): applied here, and handed back so the caller can show the cap line.
     @discardableResult
     func tapRecordCamera(_ uid: String) -> RecordCameraRules.Tap {
-        let tap = RecordCameraRules.tap(uid, state: cameraModeState, off: cameraIsOff)
+        let away = Set(wifiCamera.state.devices.filter { $0.link == .notConnected }.map(\.uid))
+        let tap = RecordCameraRules.tap(uid, state: cameraModeState, off: cameraIsOff, hidden: away)
         switch tap {
         case .cameraOff: setLiveCameraState(.off)
         case .change(let change): applyCameraChange(change)

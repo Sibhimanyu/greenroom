@@ -31,8 +31,11 @@ enum RecordCameraRules {
 
     /// R81.2: a row tapped. Off: that camera alone. Selected: turned off (the other, if any, becomes the only camera).
     /// Not selected: the second camera, or the cap line when two are already on.
-    static func tap(_ uid: String, state: CameraModeRules.State, off: Bool) -> Tap {
-        let on = selected(state, off: off)
+    /// `hidden`: remembered cameras with no row (a phone that is away). The owner cannot see them, so they never count toward the
+    /// cap or block a tap; a change made while one is remembered writes only the visible cameras, so the phone is forgotten and
+    /// does not come back on at the next reconnect.
+    static func tap(_ uid: String, state: CameraModeRules.State, off: Bool, hidden: Set<String> = []) -> Tap {
+        let on = selected(state, off: off).filter { !hidden.contains($0) }
         func one(_ id: String) -> Tap {
             .change(.init(autoSwitchOn: false, cameraUIDs: [id], camera2UID: "", arrangement: nil))
         }
@@ -50,8 +53,7 @@ enum RecordCameraRules {
 
     // MARK: The one list (Home's Camera pop-out and the Stage console draw it)
 
-    /// The words under a paired phone's row: its link, before it is in the picture.
-    static let phoneWaiting = "Waiting for the phone"
+    /// The words under a connected phone's row, before it is in the picture.
     static let phoneConnected = "Connected"
 
     /// A phone's name as the list shows it: "Sibhi\u{2019}s iPhone \u{00B7} Wi-Fi".
@@ -60,25 +62,25 @@ enum RecordCameraRules {
         return cardName.hasSuffix(tail) ? String(cardName.dropLast(tail.count)) + " \u{00B7} Wi-Fi" : cardName
     }
 
-    /// The ONE list of camera sources a recording can take: every camera on this Mac, then every paired phone or browser
-    /// (kept in the order paired), each with its link as the detail. A phone is in the list the moment it is paired, away or
-    /// not (a removed one is gone); `devices` are the Mac's own cameras, any Wi-Fi entry in them is ignored (the paired
-    /// list is the only truth for those, so nothing shows twice).
+    /// The ONE list of camera sources a recording can take: every camera on this Mac, then every paired phone or browser that
+    /// is CONNECTED right now (socket live, sending or ready to send), in the order paired. A paired phone that is away has no
+    /// row: pairing and managing phones lives in "+ Add camera". Whether it was switched on is the camera choice
+    /// (`CameraModeRules.State`), which this list never touches, so the phone comes back on when it reconnects. `devices` are the
+    /// Mac's own cameras; any Wi-Fi entry in them is ignored (the paired list is the only truth for those, nothing shows twice).
     static func sources(devices: [CameraSource], phones: [WifiDeviceRow]) -> [CameraSource] {
         let local = devices.filter { $0.kind != .phoneOverWiFi }
-        let paired = phones.map { row in
+        var seen = Set<String>()
+        let paired = phones.filter { $0.link != .notConnected && seen.insert($0.uid).inserted }.map { row in
             CameraSource(id: row.uid, name: row.kind == .phone ? phoneName(row.name) : row.name, kind: .phoneOverWiFi,
-                         detail: row.link == .notConnected ? phoneWaiting : phoneConnected)
+                         detail: phoneConnected)
         }
         return local + paired
     }
 
-    /// The row's second line. A Mac camera: In the picture / Off. A phone: Waiting for the phone while away (on or off),
-    /// In the picture once on and connected, else Connected.
+    /// The row's second line: In the picture when on; else Off (a Mac camera) or Connected (a phone).
     static func detail(source: CameraSource, on: Bool) -> String {
-        guard source.kind == .phoneOverWiFi, let link = source.detail else { return on ? "In the picture" : "Off" }
-        if link == phoneWaiting { return phoneWaiting }
-        return on ? "In the picture" : link
+        if on { return "In the picture" }
+        return source.kind == .phoneOverWiFi ? phoneConnected : "Off"
     }
 
     // MARK: The look controls

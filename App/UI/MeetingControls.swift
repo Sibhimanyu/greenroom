@@ -689,14 +689,14 @@ struct MeetingToolbarView: View {
         a.toggleVideo = model.pressCameraButton
         a.togglePeople = model.togglePeople
         a.toggleChat = model.toggleChat
-        a.toggleRecording = { coordinator.toggleRecording() }
+        a.toggleRecording = { coordinator.toggleRecording(from: .meetingToolbar) }
         a.togglePause = { coordinator.togglePauseRecording() }
         a.toggleNotes = model.toggleNotes
         a.toggleDraw = { coordinator.toggleDrawing() }
         a.toggleShots = { RecordingPanelController.shared.toggleSide() }
         a.stopSharing = model.stopShare
         // Asks first, through the same two-step as the bar's End.
-        a.end = { coordinator.confirmAndStop() }
+        a.end = { coordinator.requestEnd(.endSession, from: .meetingToolbar) }
         a.keepGoing = { coordinator.disarmExit() }
         return a
     }
@@ -1098,17 +1098,17 @@ private struct MeetingControlBarView: View {
         a.people = model.showPeople
         a.toggleDraw = { coordinator.toggleDrawing() }
         a.togglePause = { coordinator.togglePauseRecording() }
-        a.startRecording = { coordinator.toggleRecording() }
-        a.stopRecording = { coordinator.confirmStopRecording() }
+        a.startRecording = { coordinator.toggleRecording(from: .controlBar) }
+        a.stopRecording = { coordinator.requestEnd(.stopRecording, from: .controlBar) }
         // Asks first, exactly as the close and quit prompts do.
-        a.end = { coordinator.confirmAndStop() }
+        a.end = { coordinator.requestEnd(.endSession, from: .controlBar) }
         a.keepGoing = { coordinator.disarmExit() }
         a.recordMenu = { [bindings = shortcuts.shownBindings] in
             var r = MeetingBarModel.RecordActions()
-            r.start = { coordinator.toggleRecording() }
-            r.stop = { coordinator.toggleRecording() }
+            r.start = { coordinator.toggleRecording(from: .controlBar) }
+            r.stop = { coordinator.toggleRecording(from: .controlBar) }
             r.togglePause = { coordinator.togglePauseRecording() }
-            r.cancelCountdown = { coordinator.toggleRecording() }
+            r.cancelCountdown = { coordinator.toggleRecording(from: .controlBar) }
             return MeetingBarModel.recordMenu(coordinator.recordingPhase, bindings, r)
         }
         // The Bar is the live surface, so the recording panel is the floating one (R14.6).
@@ -1622,10 +1622,10 @@ enum MeetingControlBarController {
         }
         menu += MeetingBarModel.puckRecordingRows(
             coordinator?.recordingPhase ?? .idle,
-            togglePause: { coordinator?.togglePauseRecording() }, stop: { coordinator?.toggleRecording() })
+            togglePause: { coordinator?.togglePauseRecording() }, stop: { coordinator?.toggleRecording(from: .controlBar) })
         menu.append(.separator)
         // Asks first, exactly as the pill's End does.
-        menu.append(.item("End\u{2026}") { coordinator?.confirmAndStop() })
+        menu.append(.item("End\u{2026}") { coordinator?.requestEnd(.endSession, from: .controlBar) })
         return menu
     }
 

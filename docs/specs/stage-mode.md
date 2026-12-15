@@ -170,10 +170,11 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     says "The host removed you from presenting."; its token is dead, so a reload knocks again and needs the host's Allow.
     Co-hosts get the same button (`removePresenter`, stage-cohost C4/C7).
   - S10.18 (owner, 2026-12-15) **Cameras list is the Record list.** The console's CAMERAS and Home's Record Camera pop-out draw ONE list
-    (`RecordCameraRules.sources`): the Mac's cameras, then every paired phone/browser from the device book as "<name> \u00B7 Wi-Fi" with
-    its state (Waiting for the phone / Connected / In the picture) and the same switch. A phone appears the moment it is paired, goes
-    when removed, and the list redraws when a phone connects or drops or a camera is plugged in or out (the console used to read the
-    list once, when it opened, so a newly paired phone never showed).
+    (`RecordCameraRules.sources`): the Mac's cameras, then every paired phone/browser that is **connected right now** (socket live,
+    sending or ready) as "<name> \u00B7 Wi-Fi" with its state (Connected / In the picture) and the same switch. A phone that is
+    away has no row (no "Waiting for the phone"; pairing and managing stays in "+ Add camera"), on Home's pop-out too. If it was
+    switched on, the choice is remembered, nothing shows meanwhile (the picture just lacks it), and it is on again when the phone
+    reconnects. The list redraws when a phone connects or drops or a camera is plugged in or out.
   - S10.19 (owner, 2026-12-15) **One see-through surface; no Notes button; Add marker.** Every panel of the console draws the SAME
     surface (`ConsoleSurfaceStyle` / `.consoleSurface`: a 6% tint of the primary colour and a hairline, no material, no solid fill),
     so the Questions card, the Notes card, the sidebar's cards and the notes box sit on the window's backdrop as the sidebar does; the
@@ -268,6 +269,7 @@ the recording from inside the console."
 - S14.5 Going Back from the console page while the session is up with nothing recording shows Home with its live row (session
   running, **Open console**, **End session**); while a take rolls the pill stands in as today.
 - S14.6 Saved takes ask the usual after-recording question per take (as Record does today).
+- S14.8 (owner, 2026-12-15) Every Stop recording and End session, from the console, a co-host, the menu bar, a shortcut or the pill, asks with the countdown question through `requestEnd` (studio-recording R101a); a co-host's press arms it and their "Are you sure?" confirm answers it.
 - S14.7 (owner, 2026-12-15) "People should not be able to post questions until the session starts. Until then they should see a
   waiting to start session interface." Entering Stage only makes sure the Mac's room exists and its key works, without
   opening it (the code shows, the presenter can join). Start Session opens it (a fresh empty list) and starts the list;

@@ -2421,6 +2421,11 @@ final class CoordinatorController: ObservableObject {
         guard let state else {
             exitAskStartedAt = nil
             if exitAsk != nil { exitAsk = nil }
+            if pendingEnd?.intent == .closeWindow, !closeAnswered { MeetingSurfaceOwner.send(.closeCancel) }
+            pendingEnd = nil
+            exitAskAlternative = nil
+            exitAskFloating = false
+            ExitAskPanelController.shared.hide()
             return
         }
         exitAskTitle = state.words.title
@@ -2430,6 +2435,7 @@ final class CoordinatorController: ObservableObject {
         exitAskTimeout = state.timeout
         exitAskStartedAt = state.startedAt
         exitAsk = state.ask
+        if exitAskFloating { ExitAskPanelController.shared.show(coordinator: self) }
     }
     func rememberStartRoute(_ route: ZoomRoute) { startRoute = route }
     func forgetGuestJoin() { guestJoin = nil }
@@ -3082,7 +3088,7 @@ final class CoordinatorController: ObservableObject {
     }
 
     /// `withCountdown: false` is for the meeting's own auto-record, which nobody pressed.
-    func toggleRecording(withCountdown: Bool = true) {
+    func toggleRecording(withCountdown: Bool = true, from trigger: EndTrigger = .shortcut) {
         switch SessionRunRules.recordPress(countdownRunning: recordingCountdown != nil, saving: isSavingRecording,
                                            stopping: isStopping, anythingOnScreen: phase.hasSessionOrTakeOnScreen,
                                            recordMode: phase.isRecordMode, rolling: isRecording) {
@@ -3102,7 +3108,7 @@ final class CoordinatorController: ObservableObject {
             return
         case .confirmStopTake:
             // A Record-mode take: stopping it also puts the picture away. A Stage take (S14.4) only stops the take.
-            if meetingMode == .stage { confirmStopStageRecording() } else { confirmStopTake() }
+            requestEnd(.stopRecording, from: trigger)
             return
         case .nothing:
             // A Stage session between takes: the press records (Record mode's bar has its own Start).
@@ -3110,7 +3116,7 @@ final class CoordinatorController: ObservableObject {
             return
         case .confirmStopMeetingTake:
             // R99: every way of stopping (toolbar, bar, puck, menus, shortcut) asks first; the second press stops.
-            confirmStopRecording()
+            requestEnd(.stopRecording, from: trigger)
             return
         case .beginMeetingTake:
             break
@@ -3293,25 +3299,11 @@ final class CoordinatorController: ObservableObject {
     /// about to roll.
     func startRecordingFlow() { recordSession.getReady() }
 
-    /// Stop, from the recording bar, the shortcut or the menu: the file is
-    /// finished and saved, the picture is put away and Home comes back.
-    func stopTake() {
+    /// Record mode's confirmed stop: the file is finished and saved, the picture is put away and Home comes back.
+    /// Only `requestEnd` calls it, after the question.
+    private func stopTake() {
         guard recordOnlyActive, isRecording, !takeBusy else { return }
         stopRecordingSession()
-    }
-
-    /// The Record bar's End recording, the shortcut and the menu: the same two-step as ending a
-    /// meeting (`EndConfirm`, 6 s, the draining fill). The first press arms; the second, anywhere,
-    /// ends and saves. Esc, "Keep recording", a click elsewhere or the timeout put it back.
-    func confirmStopTake() {
-        // Stage (S14.4): this is End session, with or without a take (it saves one that rolls). Record is as it was.
-        if meetingMode == .stage {
-            guard recordOnlyActive, !takeBusy else { return }
-            if pressEnd(.stopTake, words: StageSessionRules.endSessionWords(recording: isRecording)) { stopRecordingSession() }
-            return
-        }
-        guard recordOnlyActive, isRecording, !takeBusy else { return }
-        if pressEnd(.stopTake, words: EndConfirm.words(.endRecording)) { stopTake() }
     }
 
     // MARK: A Stage session (docs/specs/stage-mode.md S14)
@@ -3326,35 +3318,97 @@ final class CoordinatorController: ObservableObject {
         recordSession.startTake()
     }
 
-    /// The console's Stop recording: asks in place ("Stop recording?" Keep recording / Stop and save), the second press
-    /// saves the take and keeps the session up.
-    func confirmStopStageRecording() {
-        guard stageSessionUp, isRecording, !isSavingRecording, !takeBusy else { return }
-        if pressEnd(.stopStageTake, words: StageSessionRules.stopRecordingWords()) { recordSession.endTake() }
-    }
-
     /// The session is over: the console page has nothing to show, so the window goes back to Home (and its old size).
     func closeStageConsole() { if mainPage == .stageConsole { mainPage = .home } }
 
-    /// The one two-step for End and End recording (`ExitAsker.press`).
-    private func pressEnd(_ ask: ExitAsk, words: EndConfirm.Words) -> Bool { exitAsker.press(ask, words: words) }
+    // MARK: Every Stop and End (EndAskRules)
 
-    /// The bar's REC pill during a class: one press arms it (it reads
-    /// Confirm), the second stops and saves the recording. No menu in between
-    /// (owner, 2026-11-17: "it should not need a menu"; the confirmation stays).
-    func confirmStopRecording() {
-        // `isRunning` is only true while a start is under way; a live class is
-        // `stageLive` (the guard read isRunning alone, and REC did nothing).
-        guard phase.isInMeeting, !recordOnlyActive, isRecording, !isSavingRecording else { return }
-        if exitAsker.isArmed(.stopRecording) {
-            disarmExit()
-            Task { await sessionRun.stopTake(.meetingButton) }
+    /// THE entry point for ending a recording, a session or the app (owner, 2026-12-15): every surface calls this with
+    /// what it wants (`intent`) and who is asking (`trigger`). `EndAskRules.resolve` says what the moment calls for: the
+    /// countdown question (Keep / confirm, draining fill, Esc withdraws), an end with nothing to lose, or nothing. The
+    /// first press arms the question, in place or as a floating glass card (`EndAskRules.placement`); the second press,
+    /// from anywhere (the same button, the card, a co-host's confirm), ends. The only endings that skip it are the
+    /// `EndTrigger` cases marked exempt.
+    func requestEnd(_ intent: EndIntent, from trigger: EndTrigger) {
+        assert(trigger.asks, "\(trigger) is exempt from the question and must not call requestEnd")
+        switch EndAskRules.resolve(intent, endAskFacts) {
+        case .ignore:
             return
+        case .endNow:
+            performEnd(intent: intent, ask: nil)
+        case .ask(let ask, let words):
+            if intent == .closeWindow, exitAsker.isArmed(.closeWindow) { closeAnswered = true }
+            exitAskAlternative = EndAskRules.alternative(intent, endAskFacts)
+            exitAskFloating = EndAskRules.placement(ask: ask, trigger: trigger, surfaceVisible: endSurfaceVisible) == .floating
+            pendingEnd = (intent, trigger)
+            if exitAsker.press(ask, words: words) { performEnd(intent: intent, ask: ask) }
         }
-        exitAsker.arm(.stopRecording, words: .init(title: "Stop the recording?",
-                                             detail: "Press Confirm to save it. Esc keeps recording.",
-                                             keep: "Keep recording", confirm: "Confirm"))
     }
+
+    /// The floating card's confirm: the same press again, from the same trigger.
+    func confirmExitAsk() {
+        guard let pending = pendingEnd else { return }
+        requestEnd(pending.intent, from: pending.trigger)
+    }
+
+    private var endAskFacts: EndAskRules.Facts {
+        var f = EndAskRules.Facts()
+        f.recordMode = phase.isRecordMode
+        f.isStage = meetingMode == .stage
+        f.recordOnlyActive = recordOnlyActive
+        f.inMeeting = phase.isInMeeting
+        f.rolling = isRecording
+        f.saving = isSavingRecording
+        f.takeBusy = takeBusy
+        f.meetingKind = liveExitState.kind == .participant ? .participant : .host
+        f.liveSession = hasLiveSession
+        f.uploading = isUploadingToYouTube
+        f.canShrink = liveExitState.canShrink
+        return f
+    }
+
+    /// Whether the session's own surface is up to draw the question: the console page (Stage), the Record bar, or a
+    /// meeting's control bar or window.
+    private var mainWindowFacts: EndAskRules.WindowFacts? {
+        guard let w = MainWindow.current else { return nil }
+        return .init(isVisible: w.isVisible, isMiniaturized: w.isMiniaturized, appHidden: NSApp.isHidden)
+    }
+
+    private var endSurfaceVisible: Bool {
+        if phase.isRecordMode {
+            return meetingMode == .stage ? EndAskRules.consoleVisible(onConsolePage: mainPage == .stageConsole, window: mainWindowFacts)
+                                         : isRecording
+        }
+        return MeetingControlBarController.currentFrame != nil || meetingWindowOpen
+    }
+
+    /// The one place an answered question (or a question-free end) acts.
+    private func performEnd(intent: EndIntent, ask: ExitAsk?) {
+        switch ask {
+        case .end: stop()
+        case .stopTake: if meetingMode == .stage { stopRecordingSession() } else { stopTake() }
+        case .stopStageTake: recordSession.endTake()
+        case .stopRecording: Task { await sessionRun.stopTake(.meetingButton) }
+        case .closeWindow:
+            MeetingSurfaceOwner.send(liveExitState.kind == .participant ? .closeLeave : .closeEnd)
+            stop()
+        case .quit:
+            quitConfirmed = true
+            NSApp.terminate(nil)
+        case nil:
+            // Nothing to lose: a Record view with no take (and its picture) is put away.
+            if intent == .endSession { stopRecordingSession() }
+        }
+    }
+
+    /// Set once the Quit question was answered, so the terminate it triggers does not ask again.
+    private var quitConfirmed = false
+    /// The close card's third answer ("Shrink to bar"), when the window can shrink.
+    @Published private(set) var exitAskAlternative: String?
+    /// The question is drawn as a floating card (`ExitAskPanel`) rather than on a surface.
+    private var exitAskFloating = false
+    /// What the armed question is for, so the card's confirm can press again.
+    private var pendingEnd: (intent: EndIntent, trigger: EndTrigger)?
 
     // MARK: After a session
 
@@ -4220,7 +4274,15 @@ final class CoordinatorController: ObservableObject {
         // Logout, shutdown and restart finish cleanly and save; nobody is there
         // to answer a question, and a question would block the system.
         if systemEnding { return true }
+        // The countdown question was answered: this is the quit it asked for.
+        if quitConfirmed { quitConfirmed = false; return true }
         guard hasLiveSession || isUploadingToYouTube else { return true }
+        // Something live: the same countdown question as every End and Stop (a floating card; nothing is torn down until
+        // it is answered). Only an upload in flight is left to the alert below.
+        if hasLiveSession {
+            requestEnd(.quit, from: .appQuit)
+            return false
+        }
         // The quit may have been triggered from the menu bar while another app
         // held focus, so the alert has to come forward with the app.
         NSApp.activate(ignoringOtherApps: true)
@@ -4275,37 +4337,23 @@ final class CoordinatorController: ObservableObject {
     /// usual (nothing is live); false means a sheet is up on `window` and the
     /// close waits for the answer.
     func confirmCloseMeetingWindow(_ window: NSWindow) -> Bool {
-        guard let prompt = LiveExit.closePrompt(liveExitState) else { return true }
-        let alert = NSAlert()
-        alert.messageText = prompt.title
-        alert.informativeText = prompt.message
-        alert.alertStyle = .warning
-        Self.addButtons(prompt.choices, to: alert)
+        guard LiveExit.closePrompt(liveExitState) != nil else { return true }
+        // ONE question (no sheet first): End or Leave with the countdown, Shrink to bar, or Keep going.
         MeetingSurfaceOwner.send(.closeRequested)
-        alert.beginSheetModal(for: window) { [weak self] response in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
-                guard prompt.choices.indices.contains(index) else { MeetingSurfaceOwner.send(.closeCancel); return }
-                switch prompt.choices[index] {
-                case .endMeetingForAll:
-                    MeetingSurfaceOwner.send(.closeEnd)
-                    self.stop() // hosting ends it
-                case .leaveMeeting:
-                    MeetingSurfaceOwner.send(.closeLeave)
-                    self.stop() // otherwise leaves
-                case .shrinkToControlBar:
-                    // The shrink reads where the meeting is before it tells the model. R18.9: the person's
-                    // own close goes to the Bar whatever the share.
-                    self.shrinkMeetingToBar()
-                    MeetingSurfaceOwner.send(.closeShrink)
-                default:
-                    MeetingSurfaceOwner.send(.closeCancel)
-                }
-            }
-        }
+        closeAnswered = false
+        requestEnd(.closeWindow, from: .windowClose)
         return false
     }
+
+    /// The close card's Shrink to bar.
+    func shrinkFromExitAsk() {
+        closeAnswered = true
+        disarmExit()
+        shrinkMeetingToBar()
+        MeetingSurfaceOwner.send(.closeShrink)
+    }
+
+    private var closeAnswered = false
 
     /// Where a Dock click, Show Greenroom or the menu bar's live header goes.
     private var reopenState: LiveExit.ReopenState {
@@ -4351,26 +4399,6 @@ final class CoordinatorController: ObservableObject {
         return true
     }
 
-    func confirmAndStop() {
-        // A take that is rolling asks first, the way End does (owner,
-        // 2026-11-15). One still starting or counting down has nothing to
-        // lose yet, so it stops at once.
-        if phase.isRecordMode {
-            // Stage (S14.4): End session asks whether or not a take rolls; Record asks only for a take.
-            if recordOnlyActive, isRecording || meetingMode == .stage { confirmStopTake() } else { stopRecordingSession() }
-            return
-        }
-        guard phase.isInMeeting else { return }
-        // Asked in place, like the meeting window's End: the first press arms
-        // End (the button turns into Confirm), the second ends. No alert (it
-        // went to the main window's desktop, which may be empty) and no
-        // buttons in the island, which only says what Confirm will do.
-        let ask = LiveExit.endPrompt(liveExitState)
-        let action = ask?.choices.first ?? .endMeetingForAll
-        let words = EndConfirm.words(action == .leaveMeeting ? .leave : .endForAll)
-        if pressEnd(.end, words: words) { stop() }
-    }
-
     /// What the armed End does, for the buttons' Confirm help.
     var exitConfirmHelp: String {
         switch exitAsk {
@@ -4379,6 +4407,7 @@ final class CoordinatorController: ObservableObject {
                                          : EndConfirm.words(.endRecording).confirm
         case .stopRecording: return "Stop and save the recording"
         case .stopStageTake: return StageSessionRules.stopRecordingWords().confirm
+        case .quit, .closeWindow: return exitAskConfirm
         case .end: return (LiveExit.endPrompt(liveExitState)?.choices.first ?? .endMeetingForAll).title
         case nil: return ""
         }

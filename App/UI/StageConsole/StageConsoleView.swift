@@ -921,13 +921,28 @@ private struct PresenterQualityLine: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(StageConsoleRules.presenterSubtitle(quality: monitor.quality, fallback: fallback, sharp: monitor.sharp)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+            statsLine(StageConsoleRules.presenterSubtitle(quality: monitor.quality, fallback: fallback, sharp: monitor.sharp))
             if let warning = monitor.quality?.warning {
                 Text(warning).font(.system(size: 11)).foregroundStyle(Brand.netText).lineLimit(1)
             }
         }
         .onAppear { monitor.watch(true) }
         .onDisappear { monitor.watch(false) }
+    }
+
+    /// One line, never wrapped: when it does not fit, the bitrate part is dropped so "steady" never sits alone on a second line.
+    private func statsLine(_ text: String) -> some View {
+        let parts = text.components(separatedBy: " \u{00B7} ")
+        let short = parts.filter { !$0.hasSuffix("kbps") && !$0.hasSuffix("Mbps") }.joined(separator: " \u{00B7} ")
+        return ViewThatFits(in: .horizontal) {
+            line(text)
+            line(short)
+            line(short).minimumScaleFactor(0.8)
+        }
+    }
+
+    private func line(_ text: String) -> some View {
+        Text(text).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
     }
 }
 

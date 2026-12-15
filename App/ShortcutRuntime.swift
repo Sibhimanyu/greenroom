@@ -107,7 +107,7 @@ final class ShortcutRuntime {
                 c.start() // guards itself when busy/live
             case .endSession:
                 guard c.phase.isCameraBusy else { return }
-                c.confirmAndStop() // destructive - always confirms
+                c.requestEnd(.endSession, from: .shortcut) // destructive - always asks
             case .toggleRecording:
                 // Idle (nothing live, nothing starting) starts a recording through
                 // Home's one flow: countdown, then the tape.

@@ -219,7 +219,7 @@ private struct RecordingControlBarView: View {
         EndConfirmStrip(title: coordinator.exitAskTitle, keep: coordinator.exitAskKeep,
                         confirm: coordinator.exitAskConfirm, detail: coordinator.exitAskDetail,
                         startedAt: coordinator.exitAskStartedAt, timeout: coordinator.exitAskTimeout,
-                        onKeep: { coordinator.disarmExit() }, onConfirm: { coordinator.confirmStopTake() })
+                        onKeep: { coordinator.disarmExit() }, onConfirm: { coordinator.requestEnd(.endSession, from: .recordBar) })
     }
 
     private func row(paused: Bool, bindings: ShortcutBindings) -> some View {
@@ -269,7 +269,7 @@ private struct RecordingControlBarView: View {
             BarDivider()
             BarRedButton(title: "End", width: L.recordOnlyStop,
                          help: MeetingBarModel.help("End and save the recording", .toggleRecording, bindings),
-                         spoken: "End and save the recording") { coordinator.confirmStopTake() }
+                         spoken: "End and save the recording") { coordinator.requestEnd(.endSession, from: .recordBar) }
                 .disabled(coordinator.takeBusy)
         }
         .padding(.leading, 8)

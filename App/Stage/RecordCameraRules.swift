@@ -31,8 +31,11 @@ enum RecordCameraRules {
 
     /// R81.2: a row tapped. Off: that camera alone. Selected: turned off (the other, if any, becomes the only camera).
     /// Not selected: the second camera, or the cap line when two are already on.
-    static func tap(_ uid: String, state: CameraModeRules.State, off: Bool) -> Tap {
-        let on = selected(state, off: off)
+    /// `hidden`: remembered cameras with no row (a phone that is away). The owner cannot see them, so they never count toward the
+    /// cap or block a tap; a change made while one is remembered writes only the visible cameras, so the phone is forgotten and
+    /// does not come back on at the next reconnect.
+    static func tap(_ uid: String, state: CameraModeRules.State, off: Bool, hidden: Set<String> = []) -> Tap {
+        let on = selected(state, off: off).filter { !hidden.contains($0) }
         func one(_ id: String) -> Tap {
             .change(.init(autoSwitchOn: false, cameraUIDs: [id], camera2UID: "", arrangement: nil))
         }

@@ -89,6 +89,25 @@ final class RecordCameraRulesTests: XCTestCase {
         XCTAssertEqual(list.map(\.id), ["mac"])
     }
 
+    func testAnAwayPhoneDoesNotCountTowardTheCap() {
+        let away = Camera2Rules.wifiDeviceUID("p1")
+        let tap = RecordCameraRules.tap("c", state: state(main: away, second: "b"), off: false, hidden: [away])
+        guard case .change(let c) = tap else { return XCTFail("one visible camera on: a second is allowed") }
+        XCTAssertEqual(c.cameraUIDs, ["b"])
+        XCTAssertEqual(c.camera2UID, "c")
+    }
+
+    func testTwoVisibleCamerasOnForgetTheAwayPhone() {
+        let away = Camera2Rules.wifiDeviceUID("p1")
+        let tap = RecordCameraRules.tap("c", state: state(main: "a", second: "b"), off: false, hidden: [away])
+        guard case .full = tap else { return XCTFail("two visible are on: capped") }
+        // Adding a visible camera while the phone is remembered writes only visible cameras: the phone is forgotten.
+        guard case .change(let c) = RecordCameraRules.tap("c", state: state(main: away, second: "a"), off: false, hidden: [away]) else { return XCTFail() }
+        XCTAssertEqual(c.cameraUIDs, ["a"])
+        XCTAssertEqual(c.camera2UID, "c")
+        XCTAssertFalse(c.cameraUIDs.contains(away) || c.camera2UID == away)
+    }
+
     func testAReconnectedPhoneComesBackStillOn() {
         let uid = Camera2Rules.wifiDeviceUID("p1")
         let on = RecordCameraRules.selected(state(main: uid), off: false)

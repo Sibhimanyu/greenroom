@@ -223,7 +223,8 @@ extension CoordinatorController {
     /// A camera pressed in Record's list (R81.2): applied here, and handed back so the caller can show the cap line.
     @discardableResult
     func tapRecordCamera(_ uid: String) -> RecordCameraRules.Tap {
-        let tap = RecordCameraRules.tap(uid, state: cameraModeState, off: cameraIsOff)
+        let away = Set(wifiCamera.state.devices.filter { $0.link == .notConnected }.map(\.uid))
+        let tap = RecordCameraRules.tap(uid, state: cameraModeState, off: cameraIsOff, hidden: away)
         switch tap {
         case .cameraOff: setLiveCameraState(.off)
         case .change(let change): applyCameraChange(change)

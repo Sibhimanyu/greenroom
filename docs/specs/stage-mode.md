@@ -135,11 +135,20 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     `.console`, requested while the page shows). Reused: `RecordLayoutRules.cards`, `coordinator.tapRecordCamera`,
     `PhonePairingSheet`, `QuestionRow`, `LevelMeterView`, `SharePopoutRules.applying`. Not built: a live thumbnail per camera, and
     a meter for the meeting's other voices (Stage has none).
-  - S10.8 A **Projector** button in the console's toolbar (before Notes) pops the Projector out full screen onto the first extended
+  - S10.8 A **Projector** button in the console's bar (before Notes; moved to the bottom bar by S10.9) pops the Projector out full screen onto the first extended
     display, for the audience: it shows what is on air (slides, join card, a question, whatever scene) without the owner's camera
     (R54). Off unless pressed; lit while open; pressing again closes it. With no second display, or a mirrored one, the button is
     disabled and its help says why (`RoomDisplayNote` words). The display going away closes it. Rules: `StageConsoleRules.projectorButton`;
     action: `CoordinatorController.toggleProjector()` (`CoordinatorController+Projector.swift`), which reuses `RoomScreen.toggleOnSecondDisplay`.
+  - S10.9 (owner, 2026-12-15) The session's controls are a **labelled bar along the bottom of the console page**, not icon-only toolbar
+    items (nobody could tell the dot from the Projector glyph). Left to right: the Record group, Projector, Notes, a spacer, then
+    End session alone at the right end (red). Record group: idle = red dot + "Record"; rolling = red dot + the time (mm:ss, h:mm:ss
+    from an hour) + "Pause" + "Stop"; paused = "Resume" + "Stop" with the time read as "Paused 04:07". The Projector button names its
+    state: "Projector: off", "Projector: on \u00B7 <display name>" (`NSScreen.localizedName`; Brand green while on), disabled as
+    "Projector: no second screen" / "Projector: screen is mirrored"; help text as in S10.8. At a narrow width the display's name drops
+    (`ViewThatFits`). The Stop and End questions (`EndAsk`) take the bar's place in the same row. The top toolbar keeps only the Back
+    button, the session name and subtitle and whatever else the window has (the share eye). Words and state: `StageConsoleRules`
+    (`recordGroup`, `elapsedClock`, `projectorButton`); view `StageConsoleBar` (docked, plain, not glass).
 
 ## Not in this round
 Slide audio/video sound from the link stream; Keynote/PPTX conversion; presenter notes or

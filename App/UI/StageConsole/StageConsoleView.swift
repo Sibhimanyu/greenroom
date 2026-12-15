@@ -9,13 +9,14 @@
 //   - `StageConsoleSidebar`   the window's system sidebar column: Presenter, Cameras, Sound, On the screen
 //   - `StageConsoleContent`   the page: the program at the recording's exact 16:9 with the layout cards under it, and a
 //                             right column with the Questions and the Notes
-//   - `StageConsoleBar`       the window toolbar's controls: REC and time, Pause, Stop recording, Notes, End session (or
-//                             Record while nothing records), with the two-step question in their place while one is asked
+//   - `StageConsoleBar`       the labelled bar along the page's bottom: Record (or the time, Pause, Stop), Projector, Notes,
+//                             and End session alone at the right end, with the two-step question in their place while
+//                             one is asked
 //
 //  It owns no decisions: which surface shows, the sizes and what a row says are in `StageConsoleRules`; the picture is the
 //  real program (`ProgramPreviewView`), the layout cards are Home's (`RecordLayoutRules.cards`), questions are the
 //  panel's rows (`QuestionRow`), the meters are the meeting's (`LevelMeterView`). Content sits on the window's own
-//  backdrop in plain cards; nothing here is glass (the toolbar and sidebar are the system's).
+//  backdrop in plain cards; nothing here is glass (the sidebar is the system's).
 //
 import AppKit
 import SwiftUI
@@ -198,81 +199,117 @@ private struct ConsoleSwitch: View {
     }
 }
 
-// MARK: - The toolbar's controls
+// MARK: - The bottom bar
 
+/// The session's controls, labelled, in a bar along the bottom of the page (S10.9): the Record group, Projector, Notes, then
+/// End session alone at the right end. A docked bar is content, not floating, so it is plain (DESIGN.md Glass): the card
+/// colour and a hairline on top. While a Stop or End question is asked it takes the bar's place, in the same row.
 struct StageConsoleBar: View {
     let model: StageConsoleModel
 
     var body: some View {
+        Group {
+            if let ask = model.endAsk {
+                askRow(ask)
+            } else {
+                // The full words first; the same row with the display's name dropped when it would not fit.
+                ViewThatFits(in: .horizontal) {
+                    row(compact: false)
+                    row(compact: true)
+                }
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.large)
+        .padding(.horizontal, 16)
+        .frame(height: StageConsoleRules.bottomBarHeight)
+        .frame(maxWidth: .infinity)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .overlay(alignment: .top) { Rectangle().fill(Color.primary.opacity(0.10)).frame(height: 1) }
+        .animation(.easeOut(duration: 0.15), value: model.endAsk != nil)
+    }
+
+    private func row(compact: Bool) -> some View {
         let bar = StageSessionRules.topBar(recording: model.recording, countingDown: model.countingDown,
                                            takeBusy: model.takeBusy, saving: model.saving)
-        HStack(spacing: 8) {
-            if let ask = model.endAsk {
-                Text(ask.title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                    .help(ask.detail)
-                Button(ask.keep) { model.actions.keepRecording() }
-                Button(ask.confirm) { ask.kind == .stopRecording ? model.actions.stopRecording() : model.actions.end() }
-                    .buttonStyle(.borderedProminent).tint(.red)
-            } else {
-                if bar.showsTake {
-                    recClock
-                    Button { model.actions.togglePause() } label: {
-                        Label(model.paused ? "Resume" : "Pause", systemImage: model.paused ? "play.fill" : "pause.fill")
+        return HStack(spacing: 10) {
+            recordGroup(bar)
+            projectorButton(compact: compact)
+            Button { model.actions.focusNotes() } label: {
+                Label(StageConsoleRules.notesTitle, systemImage: "note.text")
+            }
+            .help(StageConsoleRules.notesHelp)
+            Spacer(minLength: 12)
+            Button { model.actions.end() } label: {
+                Label(StageSessionRules.endSessionTitle, systemImage: "xmark.circle")
+            }
+            .foregroundStyle(.red)
+            .disabled(model.takeBusy)
+            .help(model.endHelp)
+        }
+        .labelStyle(.titleAndIcon)
+        .lineLimit(1)
+    }
+
+    @ViewBuilder private func recordGroup(_ bar: StageSessionRules.TopBar) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let g = StageConsoleRules.recordGroup(recording: bar.showsTake, paused: model.paused,
+                                                  elapsed: model.elapsed(context.date))
+            HStack(spacing: 10) {
+                if g.showsClock {
+                    HStack(spacing: 6) {
+                        Circle().fill(model.paused ? Color.secondary : Color.red).frame(width: 9, height: 9)
+                        Text(g.clock).font(.system(size: 14, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(model.paused ? Color.secondary : Color.primary)
+                            .fixedSize()
                     }
-                    .help(model.pauseHelp)
-                    Button { model.actions.stopRecording() } label: {
-                        Label(StageSessionRules.stopRecordingTitle, systemImage: "stop.fill")
-                    }
-                    .disabled(model.takeBusy)
-                    .help(StageSessionRules.stopRecordingHelp)
+                    .padding(.trailing, 2)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(model.paused ? "Recording paused at \(g.clock.replacingOccurrences(of: "Paused ", with: ""))"
+                                                     : "Recording \(g.clock)")
+                    Button { model.actions.togglePause() } label: { Label(g.pauseTitle, systemImage: g.pauseSymbol) }
+                        .help(model.pauseHelp)
+                    Button { model.actions.stopRecording() } label: { Label(g.stopTitle, systemImage: "stop.fill") }
+                        .disabled(model.takeBusy)
+                        .help(StageSessionRules.stopRecordingHelp)
                 } else {
                     Button { model.actions.record() } label: {
-                        Label(StageSessionRules.recordTitle, systemImage: "circle.fill")
+                        HStack(spacing: 6) {
+                            Circle().fill(Color.white).frame(width: 9, height: 9)
+                            Text(g.recordTitle)
+                        }
                     }
                     .buttonStyle(.borderedProminent).tint(.red)
                     .disabled(bar.recordDisabled)
                     .help(model.recordHelp)
                 }
-                projectorButton
-                Button("Notes") { model.actions.focusNotes() }
-                    .help("Puts the cursor in the notes box.")
-                Button(StageSessionRules.endSessionTitle) { model.actions.end() }
-                    .foregroundStyle(.red)
-                    .disabled(model.takeBusy)
-                    .help(model.endHelp)
             }
         }
-        .buttonStyle(.bordered)
-        .controlSize(.regular)
-        .animation(.easeOut(duration: 0.15), value: model.endAsk != nil)
+        .fixedSize()
     }
 
     /// Lit (the brand green, from the token) while the Projector is open; disabled with the reason as its help otherwise.
-    @ViewBuilder private var projectorButton: some View {
+    private func projectorButton(compact: Bool) -> some View {
         let p = model.projector
-        Button { model.actions.toggleProjector() } label: {
-            Label(p.title, systemImage: "rectangle.on.rectangle")
+        let title = compact ? p.compactTitle : p.title
+        return Button { model.actions.toggleProjector() } label: {
+            Label(title, systemImage: "rectangle.on.rectangle")
         }
         .tint(p.lit ? Brand.green : nil)
-        .buttonStyle(.bordered)
         .disabled(!p.enabled)
         .help(p.help)
         .accessibilityLabel(p.title)
         .accessibilityValue(p.lit ? "On" : "Off")
     }
 
-    /// The red dot and the time into the take; "Paused" reads in words and goes grey.
-    private var recClock: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let clock = MeetingBarModel.clock(model.elapsed(context.date) ?? 0)
-            HStack(spacing: 6) {
-                Circle().fill(model.paused ? Color.secondary : Color.red).frame(width: 9, height: 9)
-                Text(clock).font(.system(size: 14, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(model.paused ? Color.secondary : Color.primary)
-            }
-            .padding(.trailing, 4)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(model.paused ? "Recording paused at \(clock)" : "Recording \(clock)")
+    private func askRow(_ ask: StageConsoleModel.EndAsk) -> some View {
+        HStack(spacing: 10) {
+            Text(ask.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                .help(ask.detail)
+            Spacer(minLength: 12)
+            Button(ask.keep) { model.actions.keepRecording() }
+            Button(ask.confirm) { ask.kind == .stopRecording ? model.actions.stopRecording() : model.actions.end() }
+                .buttonStyle(.borderedProminent).tint(.red)
         }
     }
 }

@@ -44,6 +44,9 @@ enum StageConsoleRules {
     static let sidebarWidth: ClosedRange<CGFloat> = 280...340
     static let sidebarIdeal: CGFloat = 300
 
+    /// The bottom bar's height (S10.9): one row of large controls.
+    static let bottomBarHeight: CGFloat = 56
+
     /// The right column (Questions over Notes): about 340, narrower in a small window.
     static func rightColumnWidth(for width: CGFloat) -> CGFloat {
         min(max((width * 0.24).rounded(), 300), 360)
@@ -164,7 +167,10 @@ enum StageConsoleRules {
     // MARK: Projector button
 
     struct ProjectorButton: Equatable {
+        /// The full words: "Projector: off", "Projector: on · DELL U2720Q", "Projector: no second screen".
         var title: String
+        /// The same without the display's name, for a narrow bar.
+        var compactTitle: String
         /// Lit while the Projector window is open.
         var lit: Bool
         var enabled: Bool
@@ -172,22 +178,61 @@ enum StageConsoleRules {
         var help: String
     }
 
-    /// S10.8: the button that pops the Projector out onto the extended display. Open: always allowed (it closes). Closed:
-    /// needs a second display that is not mirrored; otherwise the reason is `RoomDisplayNote`'s own words.
-    static func projectorButton(open: Bool, displays: Int, mirrored: Bool) -> ProjectorButton {
+    /// S10.8, S10.9: the button that pops the Projector out onto the extended display, and what it says about itself. Open:
+    /// always allowed (it closes). Closed: needs a second display that is not mirrored; otherwise the reason is
+    /// `RoomDisplayNote`'s own words. `displayName` is the display it is (or would be) on, when known.
+    static func projectorButton(open: Bool, displays: Int, mirrored: Bool, displayName: String? = nil) -> ProjectorButton {
+        let name = displayName?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         if open {
-            return ProjectorButton(title: projectorTitle, lit: true, enabled: true, help: projectorCloseHelp)
+            let full = name.map { "\(projectorTitle): on \u{00B7} \($0)" } ?? "\(projectorTitle): on"
+            return ProjectorButton(title: full, compactTitle: "\(projectorTitle): on", lit: true, enabled: true, help: projectorCloseHelp)
         }
         if displays >= 2 && !mirrored {
-            return ProjectorButton(title: projectorTitle, lit: false, enabled: true, help: projectorOpenHelp)
+            return ProjectorButton(title: "\(projectorTitle): off", compactTitle: "\(projectorTitle): off", lit: false, enabled: true,
+                                   help: projectorOpenHelp)
         }
         let why = mirrored ? RoomDisplayNote.mirrored.text : RoomDisplayNote.connect.text
-        return ProjectorButton(title: projectorTitle, lit: false, enabled: false, help: why + ". " + RoomDisplayNote.hint)
+        let words = mirrored ? "\(projectorTitle): screen is mirrored" : "\(projectorTitle): no second screen"
+        let short = mirrored ? "\(projectorTitle): mirrored" : "\(projectorTitle): no screen"
+        return ProjectorButton(title: words, compactTitle: short, lit: false, enabled: false, help: why + ". " + RoomDisplayNote.hint)
     }
 
     static let projectorTitle = "Projector"
     static let projectorOpenHelp = "Shows just the screen, full frame, on the room display."
     static let projectorCloseHelp = "Closes the Projector window."
+
+    // MARK: The bottom bar (S10.9)
+
+    /// "04:07", "1:02:09": minutes padded to two, an hour only when there is one.
+    static func elapsedClock(_ seconds: TimeInterval) -> String {
+        let total = max(0, Int(seconds))
+        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%02d:%02d", m, s)
+    }
+
+    /// The Record group's words. Idle: the dot and "Record". Rolling: the dot, the time, Pause and Stop. Paused: the time
+    /// reads as paused, and the first button is Resume.
+    struct RecordGroup: Equatable {
+        /// Idle: one "Record" button and no clock.
+        var showsClock: Bool
+        var recordTitle: String
+        /// The clock's words: "04:07", or "Paused 04:07".
+        var clock: String
+        var pauseTitle: String
+        var pauseSymbol: String
+        var stopTitle: String
+    }
+
+    static func recordGroup(recording: Bool, paused: Bool, elapsed: TimeInterval?) -> RecordGroup {
+        let time = elapsedClock(elapsed ?? 0)
+        return RecordGroup(showsClock: recording, recordTitle: "Record",
+                           clock: paused ? "Paused \(time)" : time,
+                           pauseTitle: paused ? "Resume" : "Pause", pauseSymbol: paused ? "play.fill" : "pause.fill",
+                           stopTitle: "Stop")
+    }
+
+    static let notesTitle = "Notes"
+    static let notesHelp = "Puts the cursor in the notes box."
 
     /// S9.9: with the Projector closed the room watches the presenter's laptop, which draws the cards only on the Greenroom
     /// page. The Mac cannot tell a shared tab or screen from the page itself, so the line shows whenever the presenter is
@@ -214,4 +259,8 @@ enum StageConsoleRules {
     static let joinCardTitle = "Join card"
     static let joinCardHelp = "Puts the QR code and the code on the presenter\u{2019}s screen and in the recording."
     static let clearHelp = "Takes the question off the screen."
+}
+
+private extension String {
+    var nilIfEmpty: String? { isEmpty ? nil : self }
 }

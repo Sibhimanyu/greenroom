@@ -87,10 +87,10 @@ struct PageStandIn: View {
                             .font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    StageConsoleBar(model: model)
                 }
                 .padding(.horizontal, 16).frame(height: 52)
                 StageConsoleContent(model: model, program: program, draft: $draft)
+                StageConsoleBar(model: model)
             }
             .background(Color(nsColor: .windowBackgroundColor))
         }

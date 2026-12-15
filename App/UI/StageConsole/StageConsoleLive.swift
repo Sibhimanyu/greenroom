@@ -8,7 +8,7 @@
 //  meters (ten times a second).
 //
 //  One `StageConsoleFeed` serves the console's three live views: the sidebar column (`StageConsoleSidebarLive`), the
-//  toolbar's controls (`StageConsoleBarLive`) and the page (`StageConsolePage`). ContentView holds the feed without
+//  page (`StageConsolePage`, with the bottom bar). ContentView holds the feed without
 //  observing it, so the window does not redraw ten times a second; each live view does.
 //
 import AppKit
@@ -243,14 +243,7 @@ struct StageConsoleSidebarLive: View {
     }
 }
 
-/// The window toolbar's controls while the console page is up.
-struct StageConsoleBarLive: View {
-    @ObservedObject var feed: StageConsoleFeed
-
-    var body: some View { StageConsoleBar(model: feed.model()) }
-}
-
-/// The page itself: the program, the layouts, the questions and the notes.
+/// The page itself: the program, the layouts, the questions and the notes, and the bar of controls along the bottom.
 struct StageConsolePage: View {
     @ObservedObject var feed: StageConsoleFeed
     @ObservedObject private var notes = SessionNotes.shared
@@ -258,9 +251,13 @@ struct StageConsolePage: View {
     private let tick = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        StageConsoleContent(model: feed.model(), program: feed.coordinator.consolePreview.feed,
-                            draft: Binding(get: { notes.draft }, set: { notes.draft = $0 }),
-                            notesFocusRequest: feed.notesFocusRequest)
+        let model = feed.model()
+        VStack(spacing: 0) {
+            StageConsoleContent(model: model, program: feed.coordinator.consolePreview.feed,
+                                draft: Binding(get: { notes.draft }, set: { notes.draft = $0 }),
+                                notesFocusRequest: feed.notesFocusRequest)
+            StageConsoleBar(model: model)   // S10.9: the labelled controls along the bottom
+        }
             .onAppear {
                 OwnSlides.shared.loadIfNeeded()
                 feed.refreshDevices()

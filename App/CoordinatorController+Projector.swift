@@ -21,7 +21,8 @@ extension CoordinatorController {
     var projectorButton: StageConsoleRules.ProjectorButton {
         StageConsoleRules.projectorButton(open: RoomScreen.isOpen,
                                           displays: DisplayResolver.connectedScreenCount(),
-                                          mirrored: DisplayResolver.hasMirroredDisplay())
+                                          mirrored: DisplayResolver.hasMirroredDisplay(),
+                                          displayName: DisplayResolver.firstSecondaryScreen()?.localizedName)
     }
 
     /// The button: open it on the first extended display, or close it. Nothing opens without one (the button is disabled).

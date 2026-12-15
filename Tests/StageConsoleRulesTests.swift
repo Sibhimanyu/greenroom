@@ -186,6 +186,37 @@ final class StageConsoleRulesTests: XCTestCase {
         XCTAssertTrue(open.lit); XCTAssertTrue(open.enabled); XCTAssertEqual(open.help, R.projectorCloseHelp)
     }
 
+    func testProjectorWordsForEveryState() {
+        XCTAssertEqual(R.projectorButton(open: false, displays: 2, mirrored: false, displayName: "DELL U2720Q").title, "Projector: off")
+        XCTAssertEqual(R.projectorButton(open: true, displays: 2, mirrored: false).title, "Projector: on")
+        let named = R.projectorButton(open: true, displays: 2, mirrored: false, displayName: "DELL U2720Q")
+        XCTAssertEqual(named.title, "Projector: on \u{00B7} DELL U2720Q")
+        XCTAssertEqual(named.compactTitle, "Projector: on")
+        XCTAssertEqual(R.projectorButton(open: true, displays: 2, mirrored: false, displayName: "  ").title, "Projector: on")
+        XCTAssertEqual(R.projectorButton(open: false, displays: 1, mirrored: false).title, "Projector: no second screen")
+        XCTAssertEqual(R.projectorButton(open: false, displays: 1, mirrored: true).title, "Projector: screen is mirrored")
+    }
+
+    // MARK: Bottom bar
+
+    func testElapsedClockFormats() {
+        XCTAssertEqual(R.elapsedClock(0), "00:00")
+        XCTAssertEqual(R.elapsedClock(247), "04:07")
+        XCTAssertEqual(R.elapsedClock(3599), "59:59")
+        XCTAssertEqual(R.elapsedClock(3729), "1:02:09")
+        XCTAssertEqual(R.elapsedClock(-5), "00:00")
+    }
+
+    func testRecordGroupWordsIdleRecordingPaused() {
+        let idle = R.recordGroup(recording: false, paused: false, elapsed: nil)
+        XCTAssertFalse(idle.showsClock); XCTAssertEqual(idle.recordTitle, "Record")
+        let rolling = R.recordGroup(recording: true, paused: false, elapsed: 65)
+        XCTAssertTrue(rolling.showsClock)
+        XCTAssertEqual(rolling.clock, "01:05"); XCTAssertEqual(rolling.pauseTitle, "Pause"); XCTAssertEqual(rolling.stopTitle, "Stop")
+        let paused = R.recordGroup(recording: true, paused: true, elapsed: 65)
+        XCTAssertEqual(paused.clock, "Paused 01:05"); XCTAssertEqual(paused.pauseTitle, "Resume"); XCTAssertEqual(paused.stopTitle, "Stop")
+    }
+
     func testQuestionsNoteShowsOnlyForVideoWithTheProjectorClosed() {
         XCTAssertEqual(R.questionsNote(projectorOpen: false, phase: .streaming), R.questionsRoomNote)
         XCTAssertNil(R.questionsNote(projectorOpen: true, phase: .streaming))

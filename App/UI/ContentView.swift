@@ -339,11 +339,8 @@ struct ContentView: View {
         .pageToolbar(back: chromeOnPage ? PageBack(label: backLabel, action: { if isEditorPage { editor.backRequests += 1 } else { coordinator.goBack() } }) : nil,
                      subtitle: chromeOnPage ? pageSubtitle : homeSubtitle)
         .toolbar {
-            if consoleChrome {
-                // The session's controls in the window toolbar (not a custom bar): REC and time, Pause, Stop recording,
-                // Notes and End session, or Record while nothing records.
-                consoleBarItem
-            } else if !chromeOnPage {
+            // The Stage console's controls are a labelled bar along the page's bottom (S10.9), not toolbar items.
+            if !chromeOnPage {
                 // The switcher is the toolbar's centre and the only main choice;
                 // the leading side is empty. Sessions, Help and Settings are the
                 // places and utilities, trailing.
@@ -391,16 +388,6 @@ struct ContentView: View {
             var still = Transaction()
             still.disablesAnimations = true
             withTransaction(still) { sidebarWidth = measured }
-        }
-    }
-
-    @ToolbarContentBuilder
-    private var consoleBarItem: some ToolbarContent {
-        if #available(macOS 26, *) {
-            ToolbarItem(placement: .primaryAction) { StageConsoleBarLive(feed: coordinator.stageConsoleFeed) }
-                .sharedBackgroundVisibility(.hidden)
-        } else {
-            ToolbarItem(placement: .primaryAction) { StageConsoleBarLive(feed: coordinator.stageConsoleFeed) }
         }
     }
 

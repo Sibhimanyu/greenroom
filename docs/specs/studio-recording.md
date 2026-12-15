@@ -2222,3 +2222,10 @@ Audit of the sound from the screen capture and the microphone to the files on di
 - R107.1. The toolbar switch is Meeting | Record (`HomeTab`). `MeetingMode` (create / join / record) stays the one truth for what Start does; the tab is read from it (`MeetingMode.tab`), and clicking Meeting returns to the kind of meeting last picked (a new one when none was).
 - R107.2. Inside Meeting, one picker says which meeting: "New meeting" first (sets `.create`), then "Your meetings": the personal room and scheduled ones (picking one sets `.join`). A new meeting keeps its folder-name field beside the picker; a chosen meeting shows the Edit pencil. The schedule button is now a calendar-plus so it is not read as "new meeting".
 - Status (2026-12-15): built, unit tests pass; not looked at in the running app yet.
+
+### R108. The status log is safe from any thread (crash 2026-12-15 07:56)
+
+The second camera said "is sending a picture" from its frame queue (`SecondCamera.deliver`, on the cutout queue). `log` appended to the published `statusLines` there, SwiftUI re-ran the menu bar's commands off the main thread, and `MainActor.assumeIsolated` trapped.
+
+- R108.1. `CoordinatorController.log` is `nonisolated`: on the main thread it writes at once; from any other thread it hands the line to the main queue (in order). Eleven helpers get a `log:` hook (second camera, layout engine, camera director, Cues, window keeper, display rescue...); all are covered at this one entry point.
+- Status (2026-12-15): built, unit tests pass; the second camera path is untested live.

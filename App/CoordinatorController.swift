@@ -4789,7 +4789,25 @@ final class CoordinatorController: ObservableObject {
 
     /// Internal, not private: the YouTube extension lives in its own file
     /// and writes to the same status log.
-    func log(_ message: String) {
+    ///
+    /// R108: callable from ANY thread. The status log is published UI state, so
+    /// it changes on the main thread only; a line from a worker (the second
+    /// camera's frame queue, the phone server, the layout engine, the camera
+    /// director, Cues...) is handed to the main queue in order. Before, such a
+    /// line mutated `statusLines` on the cutout queue and SwiftUI trapped.
+    /// Every `log:` hook passed to a helper goes through here, so the whole
+    /// family is closed at one entry point.
+    nonisolated func log(_ message: String) {
+        if Thread.isMainThread {
+            MainActor.assumeIsolated { logOnMain(message) }
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.logOnMain(message) }
+            }
+        }
+    }
+
+    private func logOnMain(_ message: String) {
         statusLines.append(message)
         Self.sessionLog(message)
         // The readiness card shows the step; this shows what that step is

@@ -153,7 +153,7 @@ struct GreenroomSegmented<Value: Hashable, Label: View>: View {
         // The slide is this row's own animation, keyed to the selection. The selection itself is written with no
         // animation: a switcher's choice reaches the whole app (Home's tab sets the meeting mode), and a
         // `withAnimation` around it animated everything that followed, the window's minimum size included, so
-        // SwiftUI animated the window against Home's own resize until AppKit gave up (crash 2026-12-15, R120).
+        // SwiftUI animated the window against Home's own resize until AppKit gave up (crash 2026-12-15, R124).
         .animation(motion, value: selection)
         .padding(toolbar ? SegmentedMath.inset : 2)
         .background { if toolbar { toolbarTrack } else { Capsule().fill(.quinary) } }
@@ -259,7 +259,7 @@ struct GreenroomUnderlineTabs<Value: Hashable, Label: View>: View {
         HStack(spacing: 0) {
             ForEach(options, id: \.self) { option in tab(option) }
         }
-        // Local slide; the selection is written unanimated (see GreenroomSegmented.row, R120).
+        // Local slide; the selection is written unanimated (see GreenroomSegmented.row, R124).
         .animation(motion, value: selection)
         .background(alignment: .bottom) {
             Rectangle().fill(.separator).frame(height: 1)

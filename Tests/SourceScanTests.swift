@@ -138,7 +138,7 @@ final class SourceScanTests: XCTestCase {
         XCTAssertEqual(hits.map(\.line), [1, 2], "the guard catches both writes and not a read")
     }
 
-    /// Spec: studio-recording R120 (crash 2026-12-15): a switcher writes its choice with no animation and slides its
+    /// Spec: studio-recording R124 (crash 2026-12-15): a switcher writes its choice with no animation and slides its
     /// own pill locally. A `withAnimation` around the write animated everything the choice changed, Home's window
     /// minimum included, and SwiftUI then animated the window against Greenroom's own resize until AppKit stopped the app.
     func testSwitchersWriteTheirChoiceUnanimated() throws {
@@ -146,17 +146,17 @@ final class SourceScanTests: XCTestCase {
         try check(under: "App", rule: rule, allowed: [
             Allowance("App/UI/LayoutSettingsTab.swift", "withAnimation(anim) { selection = existing.id }",
                       "the layout editor's own piece selection; it sizes nothing outside the editor"),
-        ], what: "write the selection plainly and animate the pill with .animation(_:value:) (R120)") { $0.codeLines }
+        ], what: "write the selection plainly and animate the pill with .animation(_:value:) (R124)") { $0.codeLines }
     }
 
-    /// Spec: studio-recording R120: the main window's held minimum changes only through `holdMinimum`, which never
+    /// Spec: studio-recording R124: the main window's held minimum changes only through `holdMinimum`, which never
     /// animates, so SwiftUI never animates the window's size against `resizeWindow`.
     func testTheWindowMinimumIsHeldInOnePlace() throws {
         let rule = try NSRegularExpression(pattern: #"\bheldMin(Width|Height)\s*=[^=]"#)
         try check(under: "App", rule: rule, allowed: [
             Allowance("App/UI/ContentView.swift", "width != heldMinWidth { heldMinWidth = width }", "holdMinimum itself"),
             Allowance("App/UI/ContentView.swift", "height != heldMinHeight { heldMinHeight = height }", "holdMinimum itself"),
-        ], what: "change the window minimum with holdMinimum, never directly (R120)") { $0.codeLines }
+        ], what: "change the window minimum with holdMinimum, never directly (R124)") { $0.codeLines }
     }
 
     // MARK: Rule 6: secrets never go into UserDefaults

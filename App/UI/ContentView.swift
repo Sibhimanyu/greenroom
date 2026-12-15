@@ -384,7 +384,7 @@ struct ContentView: View {
         let measured = window.contentLayoutRect.width - width
         let range = consoleChrome ? StageConsoleRules.sidebarWidth : SidebarRules.widthRange
         if range.contains(measured), abs(measured - sidebarWidth) > 0.5 {
-            // Measured during layout: never animated, or SwiftUI animates the window's minimum (R120).
+            // Measured during layout: never animated, or SwiftUI animates the window's minimum (R124).
             var still = Transaction()
             still.disablesAnimations = true
             withTransaction(still) { sidebarWidth = measured }
@@ -888,7 +888,7 @@ struct ContentView: View {
         holdMinimum(width: floorWidth)
     }
 
-    /// R120: the one way the window's held minimum changes, and never animated. The minimum is a SwiftUI frame on
+    /// R124: the one way the window's held minimum changes, and never animated. The minimum is a SwiftUI frame on
     /// the content, so a change made inside an animated transaction (a switcher's tap, a spring) made SwiftUI animate
     /// the window's size itself, against `resizeWindow`'s own animation, until AppKit stopped the app for laying the
     /// window out too many times (crash 2026-12-15). Greenroom moves the window; SwiftUI only reads the floor.

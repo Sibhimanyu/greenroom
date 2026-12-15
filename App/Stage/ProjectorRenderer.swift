@@ -2,13 +2,14 @@
 //  ProjectorRenderer.swift
 //  Greenroom
 //
-//  The Projector's picture (docs/specs/studio-recording.md R54): the scene on air, drawn again without
-//  any picture of the owner's camera, for the people in the room. It reads the program's newest inputs
-//  (`ProgramCompositor.previewInputs`, `currentShot`) and draws with `ShotDrawing` on its OWN serial
-//  queue at 30 fps into 1920x1080 buffers, so it never touches the Stage's or the program's queue. It
-//  exists only while a Projector window is placed and a session runs (the coordinator hands the program
-//  to `RoomScreen`, which owns this); with nothing to draw from it draws nothing, and the window shows
-//  its calm placeholder instead.
+//  The Projector's picture (docs/specs/studio-recording.md R54.4): the screen alone, aspect-fit and centred on
+//  pure black, corner to corner of the 1920x1080 buffer, like a native HDMI feed. No frame, rounding, blur,
+//  background design, overlay or camera. The picture is the program's screen slot (`ShotDrawing.screenPicture`
+//  from `ProgramCompositor.previewInputs`; in Stage that is the presentation feed, cards included). It draws on
+//  its OWN serial queue at 30 fps, so it never touches the Stage's or the program's queue. It exists only
+//  while a Projector window is placed and a session runs (the coordinator hands the program to `RoomScreen`,
+//  which owns this); with no screen picture it draws a calm "waiting" card, with no program the window
+//  shows its placeholder instead.
 //
 import AppKit
 import CoreImage
@@ -35,16 +36,6 @@ final class ProjectorRenderer {
         else { context = CIContext(options: options) }
     }
 
-    /// The program's inputs with the owner's camera left out: no source says the camera is on, and the
-    /// drawing is told to leave it out of Me and of name cards too.
-    static func inputs(leavingOutCamera input: ShotDrawing.Inputs) -> ShotDrawing.Inputs {
-        var out = input
-        out.sources = out.sources.withoutOwnCamera
-        out.camera2 = nil
-        out.hidesOwnCamera = true
-        return out
-    }
-
     func start() {
         guard timer == nil else { return }
         let t = DispatchSource.makeTimerSource(queue: queue)
@@ -60,16 +51,33 @@ final class ProjectorRenderer {
 
     private func tick() {
         guard let program, let raw = program.previewInputs(), let buffer = pool?.make() else { return }
-        let inputs = Self.inputs(leavingOutCamera: raw)
-        let shot = program.currentShot
-        let image = drawing.applyOverlays(to: drawing.picture(for: shot, inputs), inputs.overlay, shot: shot, sources: inputs.sources)
-        context.render(image, to: buffer, bounds: CGRect(origin: .zero, size: DirectorRules.programSize), colorSpace: sRGB)
+        let size = DirectorRules.programSize
+        let canvas = CGRect(origin: .zero, size: size)
+        let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: canvas)
+        let image: CIImage
+        if let screen = drawing.screenPicture(raw), screen.extent.width > 0, screen.extent.height > 0 {
+            let fit = RoomScreenRules.fitRect(content: screen.extent.size, in: size)
+            let k = fit.width / screen.extent.width
+            image = screen
+                .transformed(by: CGAffineTransform(translationX: -screen.extent.minX, y: -screen.extent.minY))
+                .transformed(by: CGAffineTransform(scaleX: k, y: k))
+                .transformed(by: CGAffineTransform(translationX: fit.minX, y: fit.minY))
+                .composited(over: black)
+        } else {
+            image = waiting ?? black
+        }
+        context.render(image, to: buffer, bounds: canvas, colorSpace: sRGB)
         onFrame?(buffer, CMClockGetTime(CMClockGetHostTimeClock()))
     }
 
+    /// The calm card for a session with no screen picture yet (made once).
+    private lazy var waiting: CIImage? = Self.card(caption: "Waiting for the screen.").map { CIImage(cvPixelBuffer: $0) }
+
     /// R54: what the Projector shows with no session running: a calm card on the ink backdrop, never the desktop
     /// (an own capture of the shared display could show notes). DESIGN.md neutrals only.
-    static func placeholder() -> CVPixelBuffer? {
+    static func placeholder() -> CVPixelBuffer? { card(caption: "The screen shows here while a meeting runs.") }
+
+    private static func card(caption text: String) -> CVPixelBuffer? {
         guard let buffer = StageBufferPool(size: DirectorRules.programSize, minimumBuffers: 1)?.make() else { return nil }
         let size = DirectorRules.programSize
         let space = CGColorSpace(name: CGColorSpace.sRGB)!
@@ -85,7 +93,7 @@ final class ProjectorRenderer {
         NSRect(origin: .zero, size: size).fill()
         let title = NSAttributedString(string: "Projector", attributes: [
             .font: NSFont.systemFont(ofSize: 64, weight: .semibold), .foregroundColor: NSColor.white])
-        let caption = NSAttributedString(string: "The recording shows here while a meeting runs, without your camera.", attributes: [
+        let caption = NSAttributedString(string: text, attributes: [
             .font: NSFont.systemFont(ofSize: 26), .foregroundColor: NSColor(srgbRed: 152.0 / 255, green: 162.0 / 255, blue: 179.0 / 255, alpha: 1)])
         title.draw(at: NSPoint(x: (size.width - title.size().width) / 2, y: size.height / 2 + 4))
         caption.draw(at: NSPoint(x: (size.width - caption.size().width) / 2, y: size.height / 2 - 48))

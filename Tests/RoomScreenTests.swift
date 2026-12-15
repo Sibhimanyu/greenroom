@@ -47,7 +47,7 @@ final class RoomScreenTests: XCTestCase {
         XCTAssertEqual(cells.cols, LayoutGeometry.divisions)
         XCTAssertEqual(cells.rows, LayoutGeometry.divisions)
         XCTAssertEqual(RoomScreenRules.title, "Projector")
-        XCTAssertEqual(RoomScreenRules.hint, "The recording, without your camera, for a screen in the room")
+        XCTAssertEqual(RoomScreenRules.hint, "Just the screen, full frame, for a screen in the room")
     }
 
     // MARK: canAdd
@@ -157,7 +157,7 @@ final class RoomScreenTests: XCTestCase {
 
     func testTheWordsAreProjector() {
         XCTAssertEqual(RoomScreenRules.title, "Projector")
-        XCTAssertEqual(RoomScreenRules.hint, "The recording, without your camera, for a screen in the room")
+        XCTAssertEqual(RoomScreenRules.hint, "Just the screen, full frame, for a screen in the room")
     }
 
     func testTheLayoutsHideNeverHidesTheRoomScreen() {
@@ -259,4 +259,30 @@ final class RoomScreenWindowControlTests: XCTestCase {
     }
 }
 
-private enum SharedOwnership { static var value = RoomScreenRules.Ownership() }
+private enum SharedOwnership { static var value = RoomScreenRules.Ownership() 
+    // MARK: fitRect
+
+    func testFitRectSameAspectFillsTheFrame() {
+        XCTAssertEqual(RoomScreenRules.fitRect(content: CGSize(width: 1280, height: 720), in: CGSize(width: 1920, height: 1080)),
+                       CGRect(x: 0, y: 0, width: 1920, height: 1080))
+    }
+
+    func testFitRectWiderContentIsBarredTopAndBottom() {
+        let r = RoomScreenRules.fitRect(content: CGSize(width: 2000, height: 500), in: CGSize(width: 1920, height: 1080))
+        XCTAssertEqual(r, CGRect(x: 0, y: 270, width: 1920, height: 480))
+    }
+
+    func testFitRectTallerContentIsBarredLeftAndRight() {
+        let r = RoomScreenRules.fitRect(content: CGSize(width: 1024, height: 768), in: CGSize(width: 1920, height: 1080))
+        XCTAssertEqual(r, CGRect(x: 240, y: 0, width: 1440, height: 1080))
+    }
+
+    func testFitRectSmallContentIsScaledUpNeverCropped() {
+        let r = RoomScreenRules.fitRect(content: CGSize(width: 192, height: 108), in: CGSize(width: 1920, height: 1080))
+        XCTAssertEqual(r, CGRect(x: 0, y: 0, width: 1920, height: 1080))
+    }
+
+    func testFitRectEmptyContentGivesAnEmptyRect() {
+        XCTAssertTrue(RoomScreenRules.fitRect(content: .zero, in: CGSize(width: 1920, height: 1080)).isEmpty)
+    }
+}

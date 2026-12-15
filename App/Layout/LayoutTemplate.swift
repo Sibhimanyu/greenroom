@@ -181,7 +181,7 @@ struct LayoutPiece: Codable, Identifiable, Equatable, Hashable {
         case app(AppPiece)
         /// One part of the meeting in its own window. Needs custom UI.
         case view(MeetingView, startsHidden: Bool)
-        /// The Projector (R54): the recording without your camera, on a screen in the room (RoomScreenWindow). Only
+        /// The Projector (R54): just the screen, full frame, on a screen in the room (RoomScreenWindow). Only
         /// ever on the second display of a two-display version.
         case roomScreen
         /// The Recording panel as a window of its own (layouts-builder R51).

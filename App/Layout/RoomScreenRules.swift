@@ -3,7 +3,7 @@
 //  Greenroom
 //
 //  The pure rules of the Projector piece (R54, once the "Projector"): a window on a second display (a big
-//  screen in the room, set as extended, not mirrored) that shows the recording without the owner's camera.
+//  screen in the room, set as extended, not mirrored) that shows the screen alone, edge to edge, like an HDMI feed.
 //  Foundation only, so the tests compile it.
 //
 import CoreGraphics
@@ -11,12 +11,23 @@ import Foundation
 
 enum RoomScreenRules {
 
+    /// Where a picture of `content` size goes inside `container`: as large as fits, never cropped or stretched,
+    /// centred (the bars are the caller's black). Zero or negative sizes give an empty rect at the container's centre.
+    static func fitRect(content: CGSize, in container: CGSize) -> CGRect {
+        guard content.width > 0, content.height > 0, container.width > 0, container.height > 0 else {
+            return CGRect(x: container.width / 2, y: container.height / 2, width: 0, height: 0)
+        }
+        let scale = min(container.width / content.width, container.height / content.height)
+        let w = content.width * scale, h = content.height * scale
+        return CGRect(x: (container.width - w) / 2, y: (container.height - h) / 2, width: w, height: h)
+    }
+
     /// The hide shortcut and "Starts hidden" are about the owner's own screen; the people in the
     /// room keep their view from Start to Stop, so the layout's hide never reaches the Projector.
     static func isHidden(layoutHidden: Bool) -> Bool { false }
 
     /// The hint under the tile in the Add panel.
-    static let hint = "The recording, without your camera, for a screen in the room"
+    static let hint = "Just the screen, full frame, for a screen in the room"
     static let title = "Projector"
     static let symbol = "tv"
 

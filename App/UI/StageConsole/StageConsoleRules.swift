@@ -186,7 +186,7 @@ enum StageConsoleRules {
     }
 
     static let projectorTitle = "Projector"
-    static let projectorOpenHelp = "Shows what is on air on the room display, without your camera."
+    static let projectorOpenHelp = "Shows just the screen, full frame, on the room display."
     static let projectorCloseHelp = "Closes the Projector window."
 
     /// S9.9: with the Projector closed the room watches the presenter's laptop, which draws the cards only on the Greenroom

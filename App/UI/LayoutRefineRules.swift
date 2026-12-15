@@ -209,7 +209,7 @@ enum PieceInspectorRules {
     static func tooltip(for kind: LayoutPiece.Kind) -> String {
         switch kind {
         case .roomScreen:
-            return "The recording, without your camera, on the screen in the room. Set that screen as an extended display, not mirrored."
+            return "Just the screen, full frame, on the screen in the room. Set that screen as an extended display, not mirrored."
         case .recordingPanel: return "The Recording panel: what is recorded, the scenes, Cut. It opens in this space when the meeting starts."
         case .chat: return "The meeting chat window. It opens in this space when the meeting starts."
         case .meeting: return "The meeting window, in this space."

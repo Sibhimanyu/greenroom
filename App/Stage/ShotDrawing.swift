@@ -56,6 +56,11 @@ final class ShotDrawing {
     /// 320x180 preview): cells, picture fits and name cards are all made at that size.
     func picture(for shot: Shot, _ snap: Inputs, scale: CGFloat = 1) -> CIImage { designPicture(shot, snap, scale: scale) }
 
+    /// R54.4: the picture the program would put in the screen slot, alone: the owner's own screen (in Stage: the
+    /// presenter's video, slides or status card, cards included), else the screen someone shares in the meeting.
+    /// Nil when there is none. Never a camera, never a design.
+    func screenPicture(_ snap: Inputs) -> CIImage? { image(of: .ownerScreen, snap) ?? image(of: .share, snap) }
+
     private func image(of source: ProgramSource, _ snap: Inputs) -> CIImage? {
         switch source {
         case .stage: return mePicture(snap)

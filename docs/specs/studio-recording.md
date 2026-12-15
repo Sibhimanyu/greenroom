@@ -1613,11 +1613,13 @@ shapes, R37.3's Presenter panel, the Home preview camera drag, and layouts-build
   and rounding, thin border); no camera and not sharing, a calm card with your name. The Scenes-off recording (R41.2) is the same Me. The
   program no longer passes the Stage frame through: it draws every shot, the Stage is its clock. The Stage still composes a screen-and-camera
   frame (fixed rounded corner look) for Home's preview and the Start gate.
-- R54.4. **Projector** (was "Room screen"; saved workspaces keep the piece kind `roomScreen`): for the people in the room, the live scene
-  drawn again with every picture of your camera left out (a My camera box, the corner camera of Me, you in Everyone, Two's second camera).
-  In Me that is the screen alone while you share and the name card when only the camera would show. "Show my camera" is gone (an old
-  `showsMyCamera` key is ignored). Wording: tile "Projector", hint "The recording, without your camera, for a screen in the room".
-  Rendered only while a Projector window is placed and not hidden and a session runs (`ProjectorRenderer`, its own queue, 30 fps).
+- R54.4. **Projector** (was "Room screen"; saved workspaces keep the piece kind `roomScreen`): for the people in the room, **the screen only, full
+  frame, like an HDMI feed** (owner, 2026-12-15; earlier it drew the recording's layout minus your camera, which left a framed, blurred slide
+  and a hole). The picture is whatever the program puts in the screen slot (`ShotDrawing.screenPicture`: your screen or, in Stage, the
+  presentation feed with its cards, else a screen someone shares), fitted whole and centred on pure black corner to corner
+  (`RoomScreenRules.fitRect`): never cropped, never stretched, no frame, rounding, blur, background, lower-thirds or chat. No screen yet:
+  a calm card, "Waiting for the screen." Your camera is never drawn. Wording: tile "Projector", hint "Just the screen, full frame, for a
+  screen in the room". Rendered only while a Projector window is placed and not hidden and a session runs (`ProjectorRenderer`, its own queue, 30 fps).
   **Outside a session** it shows a calm placeholder card, never the desktop (the old own capture could show notes; the calmer choice).
 - R54.5. **Old recordings** still open and play: the Editor keeps decoding camera layers, `presenceBox` and shapes from old layer timelines
   (`LayerTimeline`, `LayerEdits`, `LayerRecomposeRules`) and recomposes them with the renderer's shape code, which is now Editor-only.

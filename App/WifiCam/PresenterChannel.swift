@@ -7,6 +7,8 @@ final class PresenterChannel: @unchecked Sendable {
     static let shared = PresenterChannel()
     private let lock = NSLock()
     private var sender: ((String) -> Void)?
+    /// The WebRTC `control` channel (docs/specs/stage-webrtc.md); both paths get every card while both are live.
+    private var rtcSender: ((String) -> Void)?
     private var current: [String: String] = [:]   // kind -> the message that shows it
 
     /// Server only: a presenter socket is live (a closure that sends text to it) or gone (nil).
@@ -15,11 +17,17 @@ final class PresenterChannel: @unchecked Sendable {
         if let send { for message in all { send(message) } }
     }
 
+    /// The presenter over WebRTC: a closure that sends text on its `control` channel, or nil when it is gone.
+    func attachRTC(_ send: ((String) -> Void)?) {
+        lock.lock(); rtcSender = send; let all = current.sorted { $0.key < $1.key }.map(\.value); lock.unlock()
+        if let send { for message in all { send(message) } }
+    }
+
     /// Puts a card of `kind` up (or takes it down with nil).
     func set(kind: String, card: [String: String]?) {
         let message = PresenterRules.cardMessage(kind: kind, card: card)
-        lock.lock(); current[kind] = card == nil ? nil : message; let s = sender; lock.unlock()
-        s?(message)
+        lock.lock(); current[kind] = card == nil ? nil : message; let s = sender, r = rtcSender; lock.unlock()
+        s?(message); r?(message)
     }
 
     func send(overlay title: String, body: String) { set(kind: "card", card: ["title": title, "body": body]) }

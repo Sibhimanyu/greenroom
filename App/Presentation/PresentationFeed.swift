@@ -111,7 +111,12 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         publish(.slides(current: current, count: count))
     }
 
+    /// The newest status asked for, so a steady stream of frames (30 a second) does not hop to the main thread each time.
+    private var lastPublished: Status = .waiting
+
     private func publish(_ next: Status) {
+        lock.lock(); let same = lastPublished == next; lastPublished = next; lock.unlock()
+        if same { return }
         if Thread.isMainThread {
             if status != next { status = next }
         } else {

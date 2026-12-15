@@ -2,9 +2,10 @@
 //  PresentationPanel.swift
 //  Greenroom
 //
-//  Stage mode's Presentation source, as the Screen pop-out shows it (docs/specs/stage-mode.md S3, S5): the address the
-//  presenter opens as a QR code, the link with a Copy button, and one status line. It reads `PresentationFeed`;
-//  every decision about the words is in `PresentationRules`.
+//  Stage mode's Presentation source, as the Screen pop-out shows it (docs/specs/stage-mode.md S3, S5; stage-webrtc.md
+//  S11.1): "Go to greenroom.onslate.in, choose I'm presenting, type this code" with the big presenter code, Copy and
+//  New code, then one status line. The old same-Wi-Fi page (QR code and link) sits under a small disclosure. It reads
+//  `PresentationFeed` and `PresenterRTC`; the words are in `PresentationRules` and `StageHostLink`.
 //
 import AppKit
 import SwiftUI
@@ -13,6 +14,8 @@ struct PresentationPanel: View {
     @ObservedObject private var feed = PresentationFeed.shared
     @State private var qr: NSImage?
     @State private var qrText = ""
+    @ObservedObject private var rtc = PresenterRTC.shared
+    @State private var fallbackOpen = false
 
     private var phase: PresentationRules.Phase {
         switch feed.status {
@@ -26,6 +29,50 @@ struct PresentationPanel: View {
     var body: some View {
         let url = feed.presenterPageURL
         VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Go to **\(QuestionsRules.shortAddress)** on the laptop or tablet that has the slides, choose \u{201C}I\u{2019}m presenting\u{201D} and type this code:")
+                    .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                if let code = rtc.presenterCode {
+                    Text(StageSignalRules.displayCode(code))
+                        .font(.system(size: 30, weight: .semibold, design: .monospaced))
+                        .textSelection(.enabled)
+                        .accessibilityLabel("Presenter code \(code.map(String.init).joined(separator: " "))")
+                    HStack(spacing: 8) {
+                        CopyButton("Copy code") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(code, forType: .string)
+                        }
+                        Button("New code") { rtc.newCode() }
+                            .help("Makes a new presenter code. The old code stops working and a presenter who is connected is disconnected.")
+                    }
+                } else {
+                    Text(rtc.problem ?? "Getting a code\u{2026}")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+            }
+            HStack(spacing: 6) {
+                Circle().fill(feed.status == .waiting || feed.status == .presenterLeft ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.green))
+                    .frame(width: 7, height: 7)
+                Text(StageHostLink.statusOverride(link: rtc.link, feedIsWaiting: feed.status == .waiting || feed.status == .presenterLeft)
+                     ?? PresentationRules.statusText(phase))
+                    .font(.system(size: 12, weight: .medium))
+            }
+            .accessibilityElement(children: .combine)
+            if rtc.presenterCode != nil, let problem = rtc.problem {
+                Text(problem).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            DisclosureGroup("Same-Wi-Fi fallback link", isExpanded: $fallbackOpen) {
+                fallback(url)
+            }
+            .font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+        .onAppear { refresh(url) }
+        .onChange(of: url) { _, new in refresh(new) }
+    }
+
+    /// The old local page: a QR code and a link on this Mac's own certificate (stage-mode S3), kept until the WebRTC path is proven.
+    private func fallback(_ url: URL?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .top, spacing: 12) {
                 Group {
                     if let qr {
@@ -37,11 +84,11 @@ struct PresentationPanel: View {
                             .overlay { Text(PresentationRules.startingText).font(.system(size: 11)).foregroundStyle(.secondary) }
                     }
                 }
-                .frame(width: 112, height: 112)
+                .frame(width: 96, height: 96)
                 .accessibilityLabel("QR code for the presenter page")
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Open this on the laptop or tablet that has the slides.")
-                        .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                    Text("Open this on a laptop or tablet on the same Wi-Fi. The browser warns about the certificate.")
+                        .font(.system(size: 11)).fixedSize(horizontal: false, vertical: true)
                     if let url {
                         HStack(spacing: 8) {
                             CopyButton("Copy link") {
@@ -58,15 +105,8 @@ struct PresentationPanel: View {
             Text(PresentationRules.linkText(url))
                 .font(.system(size: 11)).foregroundStyle(.secondary)
                 .textSelection(.enabled).lineLimit(2)
-            HStack(spacing: 6) {
-                Circle().fill(feed.status == .waiting || feed.status == .presenterLeft ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.green))
-                    .frame(width: 7, height: 7)
-                Text(PresentationRules.statusText(phase)).font(.system(size: 12, weight: .medium))
-            }
-            .accessibilityElement(children: .combine)
         }
-        .onAppear { refresh(url) }
-        .onChange(of: url) { _, new in refresh(new) }
+        .padding(.top, 6)
     }
 
     private func refresh(_ url: URL?) {

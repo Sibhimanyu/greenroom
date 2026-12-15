@@ -513,6 +513,7 @@ final class CoordinatorController: ObservableObject {
     private func enterStage() {
         wifiCamera.newPresenterLink()
         QuestionsService.shared.start()   // S9: a question session for this Stage visit
+        PresenterRTC.shared.start()       // S11: the presenter code and the WebRTC link follow that session
     }
 
     /// Presentation is a Stage-only source (docs/specs/stage-mode.md S2): leaving Stage puts the share back on what it was
@@ -529,6 +530,7 @@ final class CoordinatorController: ObservableObject {
         target.kindBeforePresentation = nil
         if target != shareTarget { shareTarget = target }
         wifiCamera.endPresenterSession()
+        PresenterRTC.shared.stop()
         PresentationFeed.shared.clearDeck()
         PresentationFeed.shared.reset()
         PresentationFeed.shared.hideOverlay()

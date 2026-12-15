@@ -1,0 +1,362 @@
+//
+//  StageRTCRules.swift
+//  Greenroom
+//
+//  The pure decisions of the presenter's WebRTC path (docs/specs/stage-webrtc.md): what a signal looks like and which
+//  ones are believed, how the server's event stream and polling answer are read, what the three data channels say, the
+//  upload that arrives as chunks, the slide pictures that leave as chunks, and the little state machine of the host's
+//  connection. Foundation only, so the test target compiles this file as it is; no WebRTC type appears here.
+//
+import Foundation
+
+// MARK: - Signals
+
+/// One message of the signalling service (`POST /api/stage/<code>/signal`, SSE event `signal`).
+struct StageSignal: Equatable {
+    enum Payload: Equatable {
+        case offer(sdp: String)
+        case answer(sdp: String)
+        /// An empty `candidate` is the end-of-candidates marker.
+        case ice(candidate: String, sdpMid: String?, sdpMLineIndex: Int)
+        case bye
+        case joined
+    }
+
+    var payload: Payload
+    /// The service's sequence number, when it sends one (polling resumes after the newest).
+    var seq: Int?
+}
+
+enum StageSignalRules {
+    static let maxSDPBytes = 200_000
+    static let maxCandidateBytes = 2_000
+
+    /// A signal the host acts on, or nil: not JSON, not meant for the host, an unknown type, or a payload that is
+    /// missing, too long or the wrong shape. `fallbackSeq` is the SSE `id:` line.
+    static func decode(_ data: Data, fallbackSeq: Int? = nil) -> StageSignal? {
+        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        return decode(object: obj, fallbackSeq: fallbackSeq)
+    }
+
+    static func decode(object obj: [String: Any], fallbackSeq: Int? = nil) -> StageSignal? {
+        // Some replies wrap the signal ({"seq":3,"signal":{...}}); read through the wrapper.
+        if obj["type"] == nil, let inner = obj["signal"] as? [String: Any] {
+            var merged = inner
+            if merged["seq"] == nil { merged["seq"] = obj["seq"] }
+            return decode(object: merged, fallbackSeq: fallbackSeq)
+        }
+        if let to = obj["to"] as? String, to != "host" { return nil }
+        guard let type = obj["type"] as? String else { return nil }
+        let seq = intValue(obj["seq"]) ?? fallbackSeq
+        let body = obj["data"] as? [String: Any] ?? [:]
+        switch type {
+        case "joined": return StageSignal(payload: .joined, seq: seq)
+        case "bye": return StageSignal(payload: .bye, seq: seq)
+        case "offer", "answer":
+            guard let sdp = body["sdp"] as? String, !sdp.isEmpty, sdp.utf8.count <= maxSDPBytes else { return nil }
+            return StageSignal(payload: type == "offer" ? .offer(sdp: sdp) : .answer(sdp: sdp), seq: seq)
+        case "ice":
+            // Chrome's null candidate arrives as {} or {"candidate":""}: the end marker.
+            let candidate = body["candidate"] as? String ?? ""
+            guard candidate.utf8.count <= maxCandidateBytes else { return nil }
+            let index = intValue(body["sdpMLineIndex"]) ?? 0
+            guard (0..<64).contains(index) else { return nil }
+            return StageSignal(payload: .ice(candidate: candidate, sdpMid: body["sdpMid"] as? String, sdpMLineIndex: index), seq: seq)
+        default: return nil
+        }
+    }
+
+    /// The body of a signal the Mac sends to the presenter.
+    static func encode(_ payload: StageSignal.Payload) -> Data {
+        var obj: [String: Any] = ["to": "presenter"]
+        switch payload {
+        case .offer(let sdp): obj["type"] = "offer"; obj["data"] = ["type": "offer", "sdp": sdp]
+        case .answer(let sdp): obj["type"] = "answer"; obj["data"] = ["type": "answer", "sdp": sdp]
+        case .ice(let candidate, let mid, let index):
+            obj["type"] = "ice"
+            var d: [String: Any] = ["candidate": candidate, "sdpMLineIndex": index]
+            if let mid { d["sdpMid"] = mid }
+            obj["data"] = d
+        case .bye: obj["type"] = "bye"; obj["data"] = [String: Any]()
+        case .joined: obj["type"] = "joined"; obj["data"] = [String: Any]()
+        }
+        return (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
+    }
+
+    /// The polling answer: an array, or an object holding one (`signals`, `events`, `items`), of signals. Anything
+    /// unreadable is skipped. The newest sequence number seen is returned for the next `after=`.
+    static func decodePoll(_ data: Data) -> (signals: [StageSignal], newestSeq: Int?) {
+        guard let any = try? JSONSerialization.jsonObject(with: data) else { return ([], nil) }
+        var list: [Any] = []
+        if let a = any as? [Any] { list = a }
+        else if let o = any as? [String: Any] {
+            for key in ["signals", "events", "items", "messages"] { if let a = o[key] as? [Any] { list = a; break } }
+        }
+        var found: [StageSignal] = []
+        var newest: Int?
+        for item in list {
+            guard let o = item as? [String: Any] else { continue }
+            let seq = intValue(o["seq"]) ?? (o["signal"] as? [String: Any]).flatMap { intValue($0["seq"]) }
+            if let seq { newest = max(newest ?? seq, seq) }
+            if let s = decode(object: o) { found.append(s) }
+        }
+        return (found, newest)
+    }
+
+    private static func intValue(_ any: Any?) -> Int? {
+        if let i = any as? Int { return i }
+        if let d = any as? Double { return Int(d) }
+        if let s = any as? String { return Int(s) }
+        return nil
+    }
+
+    // MARK: Addresses and bodies
+
+    /// `<origin>/api/stage` + parts, each percent-encoded.
+    static func url(origin: String, path: [String], query: [(String, String)] = []) -> URL? {
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+        var text = origin
+        while text.hasSuffix("/") { text.removeLast() }
+        text += "/api/stage/" + path.map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0 }.joined(separator: "/")
+        guard var c = URLComponents(string: text) else { return nil }
+        if !query.isEmpty { c.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) } }
+        return c.url
+    }
+
+    static func sessionBody(audienceCode: String) -> Data {
+        (try? JSONSerialization.data(withJSONObject: ["code": audienceCode])) ?? Data("{}".utf8)
+    }
+
+    /// `{"presenterCode":"ABC234"}` -> the code, only when it looks like one (letters and digits, 4 to 12).
+    static func decodePresenterCode(_ data: Data) -> String? {
+        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let code = obj["presenterCode"] as? String, isPlausibleCode(code) else { return nil }
+        return code
+    }
+
+    static func isPlausibleCode(_ code: String) -> Bool {
+        (4...12).contains(code.count) && code.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    }
+
+    /// The code as shown big: "ABC 234" (groups of three).
+    static func displayCode(_ code: String) -> String {
+        guard code.count > 3 else { return code }
+        var out = ""
+        for (i, ch) in code.enumerated() { if i > 0, i % 3 == 0 { out.append(" ") }; out.append(ch) }
+        return out
+    }
+
+    /// The two public STUN servers of the contract; no TURN this round.
+    static let iceServerURLs = ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"]
+
+    /// A reply that will not get better by waiting: the code is unknown, expired or the key is wrong.
+    static func isGone(status: Int) -> Bool { status == 403 || status == 404 || status == 410 }
+
+    /// Waits between tries while the service cannot be reached: 1, 2, 4, 8, 16, then 30 seconds.
+    static func retryDelay(failures: Int) -> TimeInterval {
+        guard failures > 0 else { return 1 }
+        return min(pow(2, Double(failures - 1)), 30)
+    }
+
+    /// Polling cadence while the live stream is down (a negotiation needs answers within about a second), and how long
+    /// to poll before trying the stream again.
+    static let pollInterval: TimeInterval = 1
+    static let pollsBeforeStreamRetry = 15
+
+    /// ICE that has not connected after this long is called out as "not on the same Wi-Fi?".
+    static let connectGiveUpSeconds: TimeInterval = 25
+}
+
+// MARK: - Server-Sent Events
+
+/// Reads an event stream line by line. The caller splits lines itself (`AsyncBytes.lines` may drop the blank line that
+/// ends an event).
+struct SSEParser {
+    struct Event: Equatable { var name: String; var data: String; var id: String? }
+    private var name = "message"
+    private var data: [String] = []
+    private var id: String?
+
+    /// Feed one line; returns an event when a blank line closes it.
+    mutating func feed(_ line: String) -> Event? {
+        if line.isEmpty {
+            defer { name = "message"; data = []; id = nil }
+            guard !data.isEmpty else { return nil }
+            return Event(name: name, data: data.joined(separator: "\n"), id: id)
+        }
+        if line.hasPrefix(":") { return nil }
+        let field: String, value: String
+        if let colon = line.firstIndex(of: ":") {
+            field = String(line[..<colon])
+            var rest = line[line.index(after: colon)...]
+            if rest.first == " " { rest = rest.dropFirst() }
+            value = String(rest)
+        } else { field = line; value = "" }
+        switch field {
+        case "event": name = value
+        case "data": data.append(value)
+        case "id": id = value
+        default: break
+        }
+        return nil
+    }
+}
+
+// MARK: - The data channels
+
+enum StageControlMessage: Equatable {
+    case hello(mode: String)
+    case goTo(Int)
+    case unknown
+
+    static func parse(_ text: String) -> StageControlMessage {
+        guard let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
+              let type = obj["type"] as? String else { return .unknown }
+        switch type {
+        case "hello":
+            let mode = obj["mode"] as? String ?? ""
+            return mode == "pdf" || mode == "stream" ? .hello(mode: mode) : .unknown
+        case "goto":
+            let n = (obj["slide"] as? Int) ?? Int((obj["slide"] as? Double) ?? -1)
+            return n >= 0 && n < 100_000 ? .goTo(n) : .unknown
+        default: return .unknown
+        }
+    }
+}
+
+/// Everything the Mac says on `control`, as text.
+enum StageControlWords {
+    static func json(_ obj: [String: Any]) -> String {
+        let d = (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
+        return String(decoding: d, as: UTF8.self)
+    }
+    static func loaded(count: Int) -> String { json(["type": "loaded", "count": max(0, count)]) }
+    static func error(_ message: String) -> String { json(["type": "error", "message": message]) }
+    static func png(n: Int, size: Int) -> String { json(["type": "png", "n": n, "size": size]) }
+}
+
+enum StageChunking {
+    static let maxChunk = 16 * 1024
+
+    /// The byte ranges a payload of `count` bytes leaves in, each at most `maxChunk`.
+    static func ranges(count: Int, chunk: Int = maxChunk) -> [Range<Int>] {
+        guard count > 0, chunk > 0 else { return [] }
+        return stride(from: 0, to: count, by: chunk).map { $0..<min($0 + chunk, count) }
+    }
+}
+
+struct StageSlideRequest: Equatable {
+    var n: Int
+    var width: Int
+
+    /// `{"type":"slide","n":k,"w":px}`; the width is kept to the sane range of `PresentationRules.requestedWidth`.
+    static func parse(_ text: String) -> StageSlideRequest? {
+        guard let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
+              obj["type"] as? String == "slide" else { return nil }
+        let n = (obj["n"] as? Int) ?? Int((obj["n"] as? Double) ?? -1)
+        guard n >= 0, n < 100_000 else { return nil }
+        let w = (obj["w"] as? Int) ?? Int((obj["w"] as? Double) ?? 1920)
+        return StageSlideRequest(n: n, width: min(max(w, 64), 4096))
+    }
+}
+
+// MARK: - The upload
+
+/// Reassembles one upload: a text header, binary chunks, a text `end`. It holds no bytes; the caller writes each chunk
+/// where it likes and is told what to do next.
+struct StageUploadAssembler {
+    static let maxBytes = 200 * 1024 * 1024
+    static let maxName = 255
+
+    enum Step: Equatable {
+        case nothing
+        /// Open a file for `name`; chunks follow.
+        case begin(name: String, size: Int)
+        case write
+        /// All the bytes the header promised arrived.
+        case finished(received: Int)
+        /// Stop, delete what was written, and tell the presenter this.
+        case reject(String)
+    }
+
+    private(set) var expected = 0
+    private(set) var received = 0
+    private(set) var name = ""
+    private(set) var isOpen = false
+
+    /// A text message of the `upload` channel.
+    mutating func receive(text: String) -> Step {
+        guard let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
+              let type = obj["type"] as? String else { return .nothing }
+        switch type {
+        case "file":
+            if isOpen { reset(); return .reject("Another file was still coming. Try again.") }
+            let size = (obj["size"] as? Int) ?? Int((obj["size"] as? Double) ?? -1)
+            guard size > 0 else { return .reject("The file is empty.") }
+            guard size <= Self.maxBytes else { return .reject("That file is over \(Self.maxBytes / 1024 / 1024) MB. Export a smaller PDF.") }
+            let raw = (obj["name"] as? String) ?? "deck.pdf"
+            expected = size; received = 0; isOpen = true
+            name = String(raw.split(separator: "/").last.map(String.init)?.prefix(Self.maxName) ?? "deck.pdf")
+            return .begin(name: name, size: size)
+        case "end":
+            guard isOpen else { return .nothing }
+            let got = received, want = expected
+            reset()
+            return got == want ? .finished(received: got) : .reject("The file did not arrive whole. Try again.")
+        default: return .nothing
+        }
+    }
+
+    /// A binary message of the `upload` channel, `count` bytes.
+    mutating func receive(binary count: Int) -> Step {
+        guard isOpen else { return .nothing }
+        received += count
+        if received > expected { reset(); return .reject("The file was bigger than it said.") }
+        return .write
+    }
+
+    /// The channel closed or the presenter left halfway.
+    mutating func reset() { expected = 0; received = 0; name = ""; isOpen = false }
+}
+
+// MARK: - The host's connection
+
+/// What the Mac knows of the presenter, in one value (spec S11: one presenter at a time).
+enum StageHostLink {
+    enum State: Equatable {
+        /// No presenter code yet (not in Stage, no questions session, or the service is not answering).
+        case noCode
+        /// A code is out; nobody has connected.
+        case waiting
+        /// A presenter joined or offered; ICE has not finished.
+        case connecting
+        case connected
+    }
+
+    enum Event: Equatable {
+        case codeReady, codeLost
+        case presenterJoined, offerReceived
+        case iceConnected, iceDisconnected, iceFailed
+        case bye
+    }
+
+    static func reduce(_ state: State, _ event: Event) -> State {
+        switch (state, event) {
+        case (_, .codeLost): return .noCode
+        case (_, .codeReady): return .waiting
+        case (.noCode, _): return .noCode
+        case (_, .presenterJoined): return .connecting
+        case (.waiting, .offerReceived): return .connecting
+        case (.connecting, .iceConnected): return .connected
+        case (.connected, .iceDisconnected): return .connecting
+        case (.connecting, .iceFailed), (.connected, .iceFailed): return .waiting
+        case (.connecting, .bye), (.connected, .bye): return .waiting
+        default: return state
+        }
+    }
+
+    /// The panel's words for the first line once a code is out; nil when `PresentationRules.statusText` speaks.
+    static func statusOverride(link: State, feedIsWaiting: Bool) -> String? {
+        link == .connecting && feedIsWaiting ? "Connecting\u{2026}" : nil
+    }
+}

@@ -57,3 +57,25 @@ fallback until this is proven live, then goes.
 
 ## Not in this round
 TURN/relay for different networks; presenter sound; removing the local page (after a live test).
+
+## Built: Mac side (2026-12-15, branch sibhimanyu/stage-rtc-mac)
+
+- Package `stasel/WebRTC` 159.0.0 (libwebrtc M159, macOS arm64 + x86_64); about +28 MB in the app. Embedded and signed by Xcode;
+  `XCODE_EMBEDS` in `project.yml` lists it. No new entitlement was needed (the app is not sandboxed; the local network
+  prompt already exists for the phone camera).
+- `PresenterRTC` (signalling, code, SSE with polling fallback), `PresenterPeer` (peer connection and the three data channels),
+  `PresenterVideoRenderer` (track to `PresentationFeed.offerFrame`), `StageRTCRules` (pure, `StageRTCRulesTests`). Panel:
+  presenter code first, the local QR and link under "Same-Wi-Fi fallback link". See codemap/stage.md.
+- Deviations and choices the contract left open:
+  - The polling answer's shape was not in the contract; `StageSignalRules.decodePoll` accepts an array or an object holding
+    `signals`/`events`/`items`/`messages`, each item a signal or `{seq, signal}`. A signal without `to` is taken as for the host.
+  - A presenter code is only believed when it is 4 to 12 letters or digits.
+  - The Mac does not send `bye` or anything unasked to the presenter; on ICE failure it closes its side and waits for the page
+    to join again. `joined` always starts a fresh connection; an `offer` on a live connection is a renegotiation (the page
+    adds its video track when the presenter switches to a link).
+  - `upload` takes PDFs only on this path (HTML decks play in the presenter's browser). Slide requests are answered in order
+    on `slides`; an unknown slide gets an `error` on `control`.
+  - No codec preference is set: H.264 arrives as a hardware-decoded pixel buffer, VP8/VP9 as I420 converted with vImage.
+- Not verified: nothing was run against the live service (it was not deployed when this was built), no real browser,
+  no Local Network permission behaviour, and whether the Zoom SDK's own copy of libwebrtc symbols clashes at launch.
+

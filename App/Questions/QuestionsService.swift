@@ -51,6 +51,13 @@ final class QuestionsService: ObservableObject {
         streamSession = URLSession(configuration: live)
     }
 
+    /// The audience code and the host key of the running session, for the presenter's signalling (S11: the same key
+    /// proves the Mac owns the session). Nil until a session exists.
+    var credentials: (code: String, hostKey: String)? {
+        guard let code, let hostKey else { return nil }
+        return (code, hostKey)
+    }
+
     var joinLink: String? { code.map { QuestionsRules.joinLink(code: $0, base: base) } }
     var joinAddress: String? { code.map { QuestionsRules.joinAddress(code: $0, base: base) } }
     var shown: AudienceQuestion? { QuestionsRules.shown(in: questions, preferring: pressedShownID) }

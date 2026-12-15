@@ -499,7 +499,18 @@ final class CoordinatorController: ObservableObject {
     @Published var meetingMode: MeetingMode = SavedSettings.meetingMode.load(from: .standard) {
         didSet {
             syncSessionMode()   // R65.1: Home's switch is the session mode while nothing runs
+            if oldValue == .stage, meetingMode != .stage { leaveStage() }
         }
+    }
+
+    /// Presentation is a Stage-only source (docs/specs/stage-mode.md S2): leaving Stage puts the share back on the
+    /// screen (also what a share turned off would have come back to) and empties the slides.
+    private func leaveStage() {
+        var target = shareTarget
+        if target.kind == .presentation { target.kind = .display }
+        if target.kindBeforeOff == .presentation { target.kindBeforeOff = nil }
+        if target != shareTarget { shareTarget = target }
+        PresentationFeed.shared.reset()
     }
 
     /// Saved Join Existing shortcuts (name + number + passcode) - one
@@ -2521,6 +2532,7 @@ final class CoordinatorController: ObservableObject {
     /// and something is shared (a screen, or the whiteboard).
     var canDraw: Bool {
         ShareStopRules.canDraw(pictureUp: stage != nil && phase.isCameraBusy, sharing: sharesWithMeeting)
+            && shareTarget.kind != .presentation   // the slides are the presenter's picture: no marks over them
     }
 
     /// R92: Draw is offered (toolbar, bar, record-only bar) only when it can apply, or while the tools are open.
@@ -2575,7 +2587,7 @@ final class CoordinatorController: ObservableObject {
             guard let screen = recordedScreen ?? NSScreen.main ?? NSScreen.screens.first else { return }
             drawing.begin(on: screen, followsWindow: stage?.followsWindow() ?? false)
             isDrawing = true
-        case .nothing:
+        case .nothing, .presentation:
             break
         }
     }
@@ -2652,7 +2664,7 @@ final class CoordinatorController: ObservableObject {
             pushWhiteboardPage()
             // R70.3: in a live meeting the page opens now; before one, only the preview follows it.
             syncWhiteboardWindow(.chosen)
-        case .display, .app, .window:
+        case .display, .app, .window, .presentation:
             let wasWhiteboard = whiteboardWindow.isVisible
             whiteboardWindow.hide()
             // A local whiteboard is still open: the canvas stays put away.
@@ -3952,7 +3964,7 @@ final class CoordinatorController: ObservableObject {
         if !phase.canStart { return true }
         switch meetingMode {
         // Needs nothing but the camera and screen permissions, which Start checks itself.
-        case .record: return false
+        case .record, .stage: return false
         case .create: return !zoomHostingReady
         // Zoom meeting IDs are 9-11 digits. Gating only on "not empty" let
         // "12345" arm Start, which then ran the whole pipeline - cameras,

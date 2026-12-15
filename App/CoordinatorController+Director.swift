@@ -124,7 +124,7 @@ extension CoordinatorController {
         let next: SessionMode
         if phase.isRecordMode { next = .record }
         else if phase.isSessionUp { next = .meeting }
-        else { next = meetingMode == .record ? .record : .meeting }
+        else { next = meetingMode.isRecordStyle ? .record : .meeting }
         if sessionMode != next { sessionMode = next }
     }
 

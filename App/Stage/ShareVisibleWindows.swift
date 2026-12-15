@@ -91,7 +91,7 @@ extension ShowOnShare.ShareKind {
         case .display: self = .display
         case .app: self = .app
         case .window: self = .window
-        case .whiteboard, .nothing: self = .other
+        case .whiteboard, .presentation, .nothing: self = .other
         }
     }
 }
@@ -103,6 +103,7 @@ extension Visibility.Target {
         case .display: self = .wholeScreen
         case .app, .window: self = .window(bundleID: target.appBundleID.isEmpty ? nil : target.appBundleID)
         case .whiteboard: self = .whiteboard
+        case .presentation: self = .presentation
         case .nothing: self = .justMe
         }
     }

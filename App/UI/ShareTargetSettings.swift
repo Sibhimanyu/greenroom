@@ -27,7 +27,7 @@ struct ShareTargetSettings: View {
                     .help("If this screen is unplugged at Start, the main display is shared instead.")
             case .window:
                 windowPicker
-            case .app, .nothing, .whiteboard:
+            case .app, .nothing, .whiteboard, .presentation:
                 // No "which one" to pick.
                 EmptyView()
             }

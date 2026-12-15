@@ -58,7 +58,7 @@ enum SetupSummary {
     /// window that is no longer open. Whole-screen, whiteboard and "nothing"
     /// cannot go missing. An unset app or window is a choice not yet made,
     /// not a loss.
-    enum ShareKind { case display, app, window, whiteboard, nothing }
+    enum ShareKind { case display, app, window, whiteboard, presentation, nothing }
 
     ///
     /// The same rule the share itself follows (`ShareTarget.resolve`): a
@@ -73,7 +73,7 @@ enum SetupSummary {
         case .window:
             return !appBundleID.isEmpty
                 && !openWindows.contains { $0.bundleID == appBundleID }
-        case .display, .whiteboard, .nothing:
+        case .display, .whiteboard, .presentation, .nothing:
             return false
         }
     }
@@ -86,7 +86,7 @@ extension SetupSummary {
         switch kind {
         case .window: return "No \(appName) window open, shares whole screen"
         case .app: return "\(appName) isn\u{2019}t open, shares whole screen"
-        case .display, .whiteboard, .nothing: return ""
+        case .display, .whiteboard, .presentation, .nothing: return ""
         }
     }
 

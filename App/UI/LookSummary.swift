@@ -53,6 +53,7 @@ extension LookSummary {
         case .app: return share.appBundleID.isEmpty ? "One app" : "\(share.displayName) app"
         case .window: return share.appBundleID.isEmpty ? "One window" : "\(share.displayName) window"
         case .whiteboard: return "Whiteboard"
+        case .presentation: return "Presentation"
         case .nothing: return "Nothing behind you"
         }
     }

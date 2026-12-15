@@ -21,7 +21,7 @@ extension CoordinatorController: MeetingStartHost {
         switch startMeetingMode {
         case .create: return .create
         case .join: return .join
-        case .record: return .record
+        case .record, .stage: return .record
         }
     }
 

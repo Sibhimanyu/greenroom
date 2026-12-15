@@ -37,6 +37,7 @@ Read `DESIGN.md` before any visual change.
 | Other people's video, shares, chat, hands up | zoom, ui-meeting | `App/Zoom/` delegates, `App/UI/MeetingWindow/` |
 | What the meeting sees as my camera, looks, backgrounds | stage | `App/Stage/StageCompositor.swift`, `StageRenderer` |
 | Me scene / the Projector (no camera bubble, R54) | stage, layout | `App/Stage/ShotDrawing.swift` (`mePicture`), `MeSceneRules`, `ProjectorRenderer`, `App/Layout/RoomScreenWindow.swift` |
+| Stage mode (a fourth Home mode: Record plus the Presentation source), the presenter page's address/QR, slides in the screen slot | stage, ui, app-core | `App/Presentation/PresentationFeed.swift` (+`+PDF`), `PresentationRules.swift`, `PresentationPanel.swift`, `MeetingMode.swift` (`isRecordStyle`), `ShareSurfaceRules`; spec `docs/specs/stage-mode.md` |
 | Which window is shared, slide-show follow | stage | `App/Stage/ShareTarget.swift`, `ShareVisibleWindows.swift` |
 | Window placement, layouts, displays | layout | `App/Layout/LayoutEngine.swift`, `LayoutTemplate`, `LayoutResolver` |
 | How a take begins, pauses and ends (Record press, Stop route, End Session's file close, the recorder ending itself) | recording, app-core | `App/Recording/SessionRun.swift`, `SessionRunRules.swift`, `CoordinatorController+SessionRun.swift` |

@@ -81,7 +81,7 @@ struct MenuBarLastSession: Equatable {
 // MARK: - Output
 
 enum MenuBarAction: Equatable {
-    case newMeeting, joinMeeting, record
+    case newMeeting, joinMeeting, record, stage
     case sessions, openLastSession
     case settings
     case showGreenroom, openGreenroomWindow, checkForUpdates, howItWorks, quit
@@ -216,6 +216,7 @@ enum MenuBarModel {
         out.append(action(.newMeeting, "New Meeting", "video.badge.plus", key(.startClass)))
         out.append(action(.joinMeeting, "My Meetings\u{2026}", "person.crop.rectangle.badge.plus"))
         out.append(action(.record, "Record\u{2026}", "record.circle"))
+        out.append(action(.stage, "Stage\u{2026}", "play.rectangle.on.rectangle"))
         out.append(.separator)
         out.append(MenuBarItem(kind: .layoutMenu, title: "Workspace: \(state.layoutName)", symbol: "rectangle.3.group"))
         out.append(.separator)

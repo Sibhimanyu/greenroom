@@ -13,7 +13,11 @@ extension ZoomMeetingSDKClient {
     /// True while Zoom's microphone is ours.
     var sharedSoundMicActive: Bool { sharedSoundMicInstalled }
 
-    /// Start reading the microphone, then make it Zoom's. `completion(false)` leaves Zoom's own microphone untouched.
+    /// True while the route is starting (the tap has not answered) or installed: a release or a remake must reach it either way.
+    var sharedSoundMicBusy: Bool { sharedSoundMicInstalled || ownSound.isStarting }
+
+    /// Start reading the microphone, then make it Zoom's. `completion(false)` leaves Zoom's own microphone untouched. A release
+    /// before the tap answers cancels the start and `completion` is not called (R105.3).
     func routeSharedSoundToMicrophone(micUID: String, completion: @escaping (Bool) -> Void) {
         guard !sharedSoundMicInstalled else { completion(true); return }
         ownSound.onTapLost = { [weak self] why in
@@ -27,6 +31,7 @@ extension ZoomMeetingSDKClient {
         ownSound.startTap(uid: micUID) { [weak self] ok in
             MainActor.assumeIsolated {
                 guard let self, ok else { completion(false); return }
+                guard !self.sharedSoundMicInstalled else { completion(true); return }   // an earlier ask got there first
                 guard let controller = ZoomSDK.shared().getRawDataController() else {
                     ZoomShareSender.log("Shared sound in the microphone: the SDK gave no raw data controller.")
                     self.ownSound.stopTap(); completion(false); return

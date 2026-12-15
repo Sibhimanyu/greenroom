@@ -88,7 +88,7 @@ extension ZoomMeetingSDKClient {
         }
         // The share's sound goes with it (meeting-audio R11.3). If Zoom will not take a share with an audio
         // source, the share is asked for again without one: silent, but there.
-        shareAudio.reset()
+        shareAudio.arm()
         var set = helper.setExternalShareSource(shareSender, shareAudioSource: shareAudio)
         if set != ZoomSDKError_Success {
             ZoomShareSender.log("Shared sound: setExternalShareSource with sound returned \(Self.errorName(set)) (\(set.rawValue)); trying the share without sound.")
@@ -125,6 +125,6 @@ extension ZoomMeetingSDKClient {
         shareViewer.onFailedToStart = nil
         shareSender.attach(nil)
         shareSender.reset()
-        shareAudio.reset()
+        shareAudio.disarm()
     }
 }

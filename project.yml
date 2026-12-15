@@ -250,6 +250,7 @@ targets:
     sources:
       - path: Tests
       - path: App/Zoom/MeetingAudioRules.swift
+      - path: App/Zoom/ZoomSoundSafety.swift
       - path: App/Zoom/ParticipantRecordingRules.swift
       - path: App/Zoom/RecordPermissionRules.swift
       - path: App/UI/ParticipantConsole/WaitingAdmitRules.swift

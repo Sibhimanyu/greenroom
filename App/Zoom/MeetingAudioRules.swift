@@ -17,6 +17,7 @@ enum MeetingAudioPCM {
         case empty
         case channels(UInt32)
         case rate(UInt32)
+        case tooLong(Int)
 
         /// Plain words for the log sentence.
         var words: String {
@@ -24,11 +25,14 @@ enum MeetingAudioPCM {
             case .empty: return "it was empty"
             case .channels(let n): return "it had \(n) channels, not 1 or 2"
             case .rate(let hz): return "it arrived at \(hz) Hz, not 48000 Hz"
+            case .tooLong(let bytes): return "one block was \(bytes) bytes"
             }
         }
     }
 
     static let sampleRate: UInt32 = 48_000
+    /// Zoom sends 10 ms blocks. A block over a second is not audio from Zoom (a bad length would otherwise ask for gigabytes).
+    static let maxFrames = 48_000
 
     static func floats(bytes: UnsafeRawBufferPointer, sampleRate rate: UInt32, channels: UInt32)
         -> Result<[Float], Rejection> {
@@ -37,6 +41,7 @@ enum MeetingAudioPCM {
         let perFrame = Int(channels) * MemoryLayout<Int16>.size
         let frames = bytes.count / perFrame            // a trailing partial frame is dropped
         guard frames > 0, let base = bytes.baseAddress else { return .failure(.empty) }
+        guard frames <= maxFrames else { return .failure(.tooLong(bytes.count)) }
         var out = [Float](repeating: 0, count: frames * 2)
         for f in 0..<frames {
             let left = Int16(littleEndian: base.loadUnaligned(fromByteOffset: f * perFrame, as: Int16.self))
@@ -60,7 +65,9 @@ struct MeetingAudioClock {
 
     /// The stamp of a buffer of `frames` (48 kHz) that arrived at `arrival` host seconds.
     mutating func stamp(arrival: Double, frames: Int) -> Double {
-        let length = Double(frames) / Double(MeetingAudioPCM.sampleRate)
+        let length = Double(max(0, frames)) / Double(MeetingAudioPCM.sampleRate)
+        // A host time that is not a number would reach the mixer's frame maths and trap there: it never leaves here.
+        guard arrival.isFinite else { return expected ?? 0 }
         let raw = arrival - length
         var start = raw
         if let expected, abs(raw - expected) <= Self.tolerance { start = expected }

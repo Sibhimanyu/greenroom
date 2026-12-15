@@ -17,12 +17,15 @@ import ZoomSDK
 
 final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
     private let shareAudio: ZoomShareAudioSource
+    /// The ring, the tap's lifecycle and the "Zoom asked" flag: one lock, Zoom-free, tested (R105.3).
+    private let core = OwnSoundMicCore()
+    /// Everything else here (the sender, the tap, the lost handler, the failure count) is read and written from main, the tap's
+    /// queues and Zoom's threads: only under this lock.
     private let lock = NSLock()
-    private var ring = ShareSoundRing()
     private var sender: ZoomSDKAudioRawDataSender?
-    private var sending = false
     private var tap: MicrophoneTap?
     private var failures = 0
+    private var lostHandler: ((String) -> Void)?
 
     init(shareAudio: ZoomShareAudioSource) { self.shareAudio = shareAudio }
 
@@ -32,27 +35,22 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
 
     /// One block of the owner's shared sound for the microphone, interleaved stereo Float at 48 kHz. The sound router
     /// sends it only while the microphone is where the sound goes (`SoundRoutes`).
-    func pushToMicrophone(_ samples: [Float]) {
-        lock.lock(); ring.push(samples); lock.unlock()
-    }
+    func pushToMicrophone(_ samples: [Float]) { core.push(samples) }
 
     /// The microphone is no longer where the sound goes: what waited in the ring is stale.
-    func clearMicrophoneRing() {
-        lock.lock(); ring.clear(); lock.unlock()
-    }
+    func clearMicrophoneRing() { core.clearRing() }
+
+    /// True from the moment a start is asked for until the tap answers (then `sharedSoundMicActive` takes over).
+    var isStarting: Bool { core.phase == .starting }
 
     // MARK: The microphone (on the tap's queue)
 
-    private func micBlock(_ buffer: CMSampleBuffer) {
-        guard let mic = AudioMixer.floats(from: buffer) else { return }
-        lock.lock()
-        let share = ring.pop(mic.samples.count)
-        let current = sender, live = sending
-        lock.unlock()
-        guard live, let current else { return }
-        var data = OwnSharedSoundRules.int16Bytes(ShareDeliveryRules.mix(mic: mic.samples, share: share))
-        guard !data.isEmpty else { return }
-        let length = UInt32(data.count)
+    private func micBlock(_ buffer: CMSampleBuffer, generation: Int) {
+        guard core.isCurrent(generation), let mic = AudioMixer.floats(from: buffer) else { return }
+        guard var data = core.block(mic: mic.samples, generation: generation) else { return }
+        lock.lock(); let current = sender; lock.unlock()
+        guard let current else { return }
+        let length = UInt32(clamping: data.count)
         let result = data.withUnsafeMutableBytes { raw -> ZoomSDKError in
             guard let base = raw.baseAddress?.assumingMemoryBound(to: CChar.self) else { return ZoomSDKError_InvalidParameter }
             return current.send(base, dataLength: length, sampleRate: 48_000, channel: ZoomSDKAudioChannel_Stereo)
@@ -65,32 +63,47 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
     // MARK: Start and stop (main)
 
     /// Reads the microphone (`uid`, "" is the system's); `completion(true)` once it runs and Zoom's microphone may be replaced.
+    /// A second ask while the first is starting joins it. A stop before the answer drops the ask: nobody is called back.
     func startTap(uid: String, completion: @escaping (Bool) -> Void) {
-        guard tap == nil else { completion(true); return }
-        let made = MicrophoneTap()
-        made.onSamples = { [weak self] buffer in self?.micBlock(buffer) }
-        made.onEvent = { [weak self] event in
-            if case .deviceLost(let why) = event { self?.onTapLost?(why) }
-        }
-        tap = made
-        made.start(uid: uid) { [weak self] outcome in
-            guard case .running(let name) = outcome else {
-                Self.note("the microphone could not be read (\(outcome)); the shared sound stays out of the meeting.")
-                self?.tap = nil
-                DispatchQueue.main.async { completion(false) }
-                return
+        switch core.start(completion: completion) {
+        case .answered: completion(true)
+        case .joined: break
+        case .begin(let generation):
+            let made = MicrophoneTap()
+            // A tap that was stopped or replaced may still deliver a block or an event for a moment: it is ignored.
+            made.onSamples = { [weak self] buffer in self?.micBlock(buffer, generation: generation) }
+            made.onEvent = { [weak self] event in
+                guard let self, self.core.isCurrent(generation), case .deviceLost(let why) = event else { return }
+                self.lock.lock(); let handler = self.lostHandler; self.lock.unlock()
+                handler?(why)
             }
-            Self.note("reading \(name).")
-            DispatchQueue.main.async { completion(true) }
+            lock.lock(); tap = made; lock.unlock()
+            made.start(uid: uid) { [weak self] outcome in
+                guard let self else { return }
+                var running = false
+                if case .running(let name) = outcome { running = true; Self.note("reading \(name).") }
+                let answer = self.core.finish(generation: generation, ok: running)
+                guard answer.live else { made.stop(); return }   // stopped meanwhile: the tap is let go with it
+                if !running {
+                    Self.note("the microphone could not be read (\(outcome)); the shared sound stays out of the meeting.")
+                    self.lock.lock(); if self.tap === made { self.tap = nil }; self.lock.unlock()
+                    made.stop()
+                }
+                DispatchQueue.main.async { answer.waiters.forEach { $0(running) } }
+            }
         }
     }
 
     /// The microphone was lost while the route was on: the client removes the external microphone so Zoom's own comes back.
-    var onTapLost: ((String) -> Void)?
+    var onTapLost: ((String) -> Void)? {
+        get { lock.lock(); defer { lock.unlock() }; return lostHandler }
+        set { lock.lock(); lostHandler = newValue; lock.unlock() }
+    }
 
     func stopTap() {
-        tap?.stop(); tap = nil
-        lock.lock(); ring.clear(); sending = false; sender = nil; lock.unlock()
+        core.stop()   // anything in flight is stale from here
+        lock.lock(); let old = tap; tap = nil; sender = nil; lock.unlock()
+        old?.stop()
     }
 
     // MARK: ZoomSDKVirtualAudioMicDelegate
@@ -99,7 +112,7 @@ final class ZoomOwnSoundRoute: NSObject, ZoomSDKVirtualAudioMicDelegate {
         lock.lock(); sender = rawdataSender; failures = 0; lock.unlock()
         Self.note("Zoom set up our microphone (sender \(rawdataSender == nil ? "MISSING" : "present")).")
     }
-    func onMicStartSend() { lock.lock(); sending = true; lock.unlock(); Self.note("Zoom asked for the microphone.") }
-    func onMicStopSend() { lock.lock(); sending = false; lock.unlock(); Self.note("Zoom stopped asking for the microphone (muted or the meeting ended).") }
-    func onMicUninitialized() { lock.lock(); sender = nil; sending = false; lock.unlock() }
+    func onMicStartSend() { core.setSending(true); Self.note("Zoom asked for the microphone.") }
+    func onMicStopSend() { core.setSending(false); Self.note("Zoom stopped asking for the microphone (muted or the meeting ended).") }
+    func onMicUninitialized() { lock.lock(); sender = nil; lock.unlock(); core.setSending(false) }
 }

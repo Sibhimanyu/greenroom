@@ -14,20 +14,25 @@ import ZoomSDK
 
 final class ZoomShareAudioSource: NSObject, ZoomSDKShareAudioSourceDelegate {
     private let lock = NSLock()
-    private var sender: ZoomSDKShareAudioSender?
+    private var slot = ShareAudioSenderSlot<ZoomSDKShareAudioSender>()
     private var failures = 0
 
     private static func note(_ message: String) { ZoomShareSender.log("Shared sound: \(message)") }
 
-    /// Forget the sender (a share channel started or ended).
-    func reset() {
-        lock.lock(); sender = nil; failures = 0; lock.unlock()
+    /// A share channel is starting: Zoom may now offer a sender (R105.4).
+    func arm() {
+        lock.lock(); slot.arm(); failures = 0; lock.unlock()
     }
 
-    var isSending: Bool { lock.lock(); defer { lock.unlock() }; return sender != nil }
+    /// The share channel ended: the sender is let go, and one Zoom offers late is refused (R105.4).
+    func disarm() {
+        lock.lock(); slot.disarm(); failures = 0; lock.unlock()
+    }
+
+    var isSending: Bool { lock.lock(); defer { lock.unlock() }; return slot.sender != nil }
 
     func send(_ stereo: [Float]) {
-        lock.lock(); let current = sender; lock.unlock()
+        lock.lock(); let current = slot.sender; lock.unlock()
         guard let current else { return }
         var data = OwnSharedSoundRules.int16Bytes(stereo)
         guard !data.isEmpty else { return }
@@ -44,12 +49,12 @@ final class ZoomShareAudioSource: NSObject, ZoomSDKShareAudioSourceDelegate {
     // MARK: ZoomSDKShareAudioSourceDelegate
 
     func onStartSendAudio(_ shareAudioSender: ZoomSDKShareAudioSender?) {
-        lock.lock(); sender = shareAudioSender; failures = 0; lock.unlock()
-        Self.note("Zoom asked for the share's sound (sender \(shareAudioSender == nil ? "MISSING" : "present")).")
+        lock.lock(); let kept = slot.offer(shareAudioSender); if kept { failures = 0 }; lock.unlock()
+        Self.note(kept ? "Zoom asked for the share's sound." : "Zoom asked for the share's sound; no share channel is waiting for it, so it is ignored.")
     }
 
     func onStopSendAudio() {
-        lock.lock(); sender = nil; lock.unlock()
+        lock.lock(); slot.withdraw(); lock.unlock()
         Self.note("Zoom stopped asking for the share's sound.")
     }
 }

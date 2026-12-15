@@ -1,57 +1,13 @@
 import XCTest
 
 final class StillRulesTests: XCTestCase {
-    private func flat(_ v: UInt8) -> StillSignature { StillSignature(luma: [UInt8](repeating: v, count: 64 * 36))! }
-    private func rgba(_ w: Int, _ h: Int, _ f: (Int, Int) -> UInt8) -> [UInt8] {
-        var a = [UInt8](repeating: 255, count: w * h * 4)
-        for y in 0..<h { for x in 0..<w { let v = f(x, y), i = (y * w + x) * 4; a[i] = v; a[i + 1] = v; a[i + 2] = v } }
-        return a
-    }
+    // MARK: the page decides
 
-    // MARK: signature
-
-    func testSignatureAveragesBlocks() {
-        let sig = StillSignature.make(rgba: rgba(256, 144) { x, _ in x < 128 ? 0 : 200 }, width: 256, height: 144, rowBytes: 1024)!
-        XCTAssertEqual(sig.luma.count, 2304)
-        XCTAssertEqual(sig.luma[0], 0); XCTAssertEqual(sig.luma[63], 200)
-        XCTAssertNil(StillSignature.make(rgba: [0, 0, 0, 0], width: 1, height: 1, rowBytes: 4))
-        XCTAssertNil(StillSignature(luma: [1, 2, 3]))
-    }
-
-    func testNoiseAndACursorAreNotAChangeButTextAndANewSlideAre() {
-        let a = flat(120)
-        XCTAssertFalse(a.differs(from: StillSignature(luma: a.luma.enumerated().map { $0.offset % 2 == 0 ? $0.element + 1 : $0.element - 1 })!))
-        var cursor = a.luma; cursor[500] = 255; cursor[501] = 0
-        XCTAssertFalse(a.differs(from: StillSignature(luma: cursor)!))
-        var text = a.luma; for i in 0..<12 { text[i * 7] = 20 }
-        XCTAssertTrue(a.differs(from: StillSignature(luma: text)!))
-        XCTAssertTrue(a.differs(from: flat(135)))
-        XCTAssertFalse(a.differs(from: flat(121)))
-        XCTAssertTrue(a.differs(from: flat(122)))
-    }
-
-    func testTheThresholdsEqualThePages() {
-        XCTAssertEqual(StillRules.meanMax, 1.5); XCTAssertEqual(StillRules.cellDelta, 24); XCTAssertEqual(StillRules.cellsMax, 3)
-    }
-
-    // MARK: which picture wins
-
-    func testStillStaysForTheSamePictureAndGoesForADifferentOne() {
-        let size = CGSize(width: 1920, height: 1080)
-        XCTAssertTrue(StillRules.keepStill(still: flat(100), stillSize: size, frame: flat(101), frameSize: size))
-        XCTAssertFalse(StillRules.keepStill(still: flat(100), stillSize: size, frame: flat(160), frameSize: size))
-    }
-
-    func testAnOtherShapeIsAnotherPictureButASmallerStepIsNot() {
-        let still = CGSize(width: 1920, height: 1080)
-        XCTAssertTrue(StillRules.keepStill(still: flat(100), stillSize: still, frame: flat(100), frameSize: CGSize(width: 1440, height: 810)))
-        XCTAssertFalse(StillRules.keepStill(still: flat(100), stillSize: still, frame: flat(100), frameSize: CGSize(width: 1440, height: 900)))
-        XCTAssertFalse(StillRules.keepStill(still: flat(100), stillSize: .zero, frame: flat(100), frameSize: still))
-    }
-
-    func testFramesAreLookedAtTenTimesASecond() {
-        XCTAssertFalse(StillRules.checkDue(last: 10, now: 10.05))
-        XCTAssertTrue(StillRules.checkDue(last: 10, now: 10.1))
+    func testMotionIsTheOnlyWayTheMacDropsAStill() {
+        XCTAssertTrue(StillRules.isMotion(#"{"type":"motion"}"#))
+        XCTAssertFalse(StillRules.isMotion(#"{"type":"still","seq":1,"w":10,"h":10,"bytes":5,"mime":"image/png"}"#))
+        XCTAssertFalse(StillRules.isMotion("nope"))
+        XCTAssertNil(StillHeader.parse(#"{"type":"motion"}"#))
     }
 
     func testConsoleLineSaysSharpStillOnlyWhileOneShows() {

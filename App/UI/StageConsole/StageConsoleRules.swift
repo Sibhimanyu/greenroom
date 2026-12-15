@@ -106,17 +106,22 @@ enum StageConsoleRules {
     }
 
     /// `path` adds "· steady" (H.264 over the data link) or "· adaptive" (the media track) so the owner can see which is live.
-    static func videoQuality(width: Int, height: Int, fps: Double, kbps: Double, limit: String?, path: PresenterVideoPath? = nil) -> VideoQuality {
+    /// `small`: the page says the window it captures is small (owner, 2026-12-15); the amber note then says so, in the page's words.
+    static func videoQuality(width: Int, height: Int, fps: Double, kbps: Double, limit: String?, path: PresenterVideoPath? = nil, small: Bool = false) -> VideoQuality {
         var subtitle = "\(width)\u{00D7}\(height) \u{00B7} \(Int(fps.rounded())) fps \u{00B7} \(PresenterVideoStatsRules.rate(kbps: kbps))"
         if let path { subtitle += " \u{00B7} \(path.word)" }
         let warning: String?
-        switch limit {
+        switch small ? "small" : limit {
+        case "small": warning = smallCaptureLine
         case "bandwidth": warning = "Limited by their internet"
         case "cpu": warning = "Limited by their computer"
         default: warning = (fps < 10 || height < 720) ? "Picture may look soft" : nil
         }
         return VideoQuality(subtitle: subtitle, warning: warning)
     }
+
+    /// Same sentence as the presenter page's (`Rules.SMALL_CAPTURE_LINE`).
+    static let smallCaptureLine = "Your shared window is small, so the room sees it small. Make it bigger, or share the tab or whole screen."
 
     /// S16: the Presenter card's second line while a sharp still is on the screen: the picture's own line plus "sharp still".
     static func presenterSubtitle(quality: VideoQuality?, fallback: String, sharp: Bool) -> String {

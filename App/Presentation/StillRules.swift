@@ -3,95 +3,22 @@
 //  Greenroom
 //
 //  Stage S16 (sharp when still) and S17 (the connection check), docs/specs/stage-webrtc.md. The pure parts of the Mac
-//  side: the "still" channel's header and reassembly, the 64x36 signature that tells "the same picture" from "a
-//  different one", which picture wins in the screen slot, and the connection check's ping, probe, verdict and words.
-//  Foundation only, so the test target compiles this file as it is. The thresholds below equal the page's `STILL` in
-//  server/short-link/site/present/rules.js; change both together.
+//  side: the "still" channel's header, reassembly and `motion` message, the console's words, and the connection check's
+//  ping, probe, verdict and words. The Mac never judges whether the picture is still: the page does (it sees the raw
+//  frames), and the Mac keeps a still until the page says `motion`. Foundation only, so the test target compiles this
+//  file as it is.
 //
 
 import Foundation
 
-// MARK: - A picture's signature
-
-/// A picture shrunk to 64x36 grey values. Two signatures say whether it is still the same picture: video that went through
-/// H.264 differs from the lossless still by a little noise everywhere, a typed word or a new slide by a lot in some cells,
-/// a mouse cursor by next to nothing.
-struct StillSignature: Equatable {
-    static let width = 64, height = 36
-    let luma: [UInt8]
-
-    init?(luma: [UInt8]) {
-        guard luma.count == Self.width * Self.height else { return nil }
-        self.luma = luma
-    }
-
-    /// From RGBA (or BGRA; the weights below are for RGBA, and grey content reads the same) pixels of any size: each
-    /// signature cell is the average grey of its block of pixels.
-    static func make(rgba: [UInt8], width w: Int, height h: Int, rowBytes: Int) -> StillSignature? {
-        guard w >= width, h >= height, rowBytes >= w * 4, rgba.count >= rowBytes * h else { return nil }
-        var out = [UInt8](repeating: 0, count: width * height)
-        for cy in 0..<height {
-            let y0 = cy * h / height, y1 = max(y0 + 1, (cy + 1) * h / height)
-            for cx in 0..<width {
-                let x0 = cx * w / width, x1 = max(x0 + 1, (cx + 1) * w / width)
-                var sum = 0
-                for y in y0..<y1 {
-                    var i = y * rowBytes + x0 * 4
-                    for _ in x0..<x1 {
-                        sum += (299 * Int(rgba[i]) + 587 * Int(rgba[i + 1]) + 114 * Int(rgba[i + 2])) / 1000
-                        i += 4
-                    }
-                }
-                out[cy * width + cx] = UInt8(min(255, sum / ((y1 - y0) * (x1 - x0))))
-            }
-        }
-        return StillSignature(luma: out)
-    }
-
-    /// The mean absolute difference per cell (0...255), and how many cells differ by more than `StillRules.cellDelta`.
-    func difference(to other: StillSignature) -> (mean: Double, cells: Int) {
-        var total = 0, cells = 0
-        for i in 0..<luma.count {
-            let d = abs(Int(luma[i]) - Int(other.luma[i]))
-            total += d
-            if d > StillRules.cellDelta { cells += 1 }
-        }
-        return (Double(total) / Double(luma.count), cells)
-    }
-
-    /// A different picture (not just noise, not just a cursor).
-    func differs(from other: StillSignature) -> Bool {
-        let d = difference(to: other)
-        return d.mean >= StillRules.meanMax || d.cells > StillRules.cellsMax
-    }
-}
-
 // MARK: - Which picture wins
 
 enum StillRules {
-    /// Same numbers as the page (`Rules.STILL`).
-    static let meanMax = 1.5
-    static let cellDelta = 24
-    static let cellsMax = 3
-    /// While a still shows, a video frame is compared with it at most this often (seconds).
-    static let checkEvery = 0.1
     /// A still larger than this, or wider or taller than `maxSide`, is refused.
     static let maxBytes = 16 * 1024 * 1024
     static let maxSide = 4096
     /// Chunks of a still are at most this big (the page cuts them; the Mac only counts).
     static let chunk = 16 * 1024
-
-    /// A video frame arrives while a still shows: the still stays only while the frame is the same picture (the same
-    /// aspect, and a signature that is not different). Motion resumes the moment this says false.
-    static func keepStill(still: StillSignature, stillSize: CGSize, frame: StillSignature, frameSize: CGSize) -> Bool {
-        guard stillSize.width > 0, stillSize.height > 0, frameSize.width > 0, frameSize.height > 0 else { return false }
-        let a = stillSize.width / stillSize.height, b = frameSize.width / frameSize.height
-        if abs(a / b - 1) > 0.02 { return false }
-        return !still.differs(from: frame)
-    }
-
-    /// Time to look at this video frame (throttle), `last` and `now` in seconds.
-    static func checkDue(last: Double, now: Double) -> Bool { now - last >= checkEvery - 0.001 }
 
     /// The console's line while a still shows: the picture's own line (or the card's detail) and "sharp still".
     static func lineWithSharp(_ base: String, sharp: Bool) -> String {
@@ -99,8 +26,11 @@ enum StillRules {
         return base.isEmpty ? "sharp still" : base + " \u{00B7} sharp still"
     }
 
-    /// Mac to page on the `still` channel: the still was dropped (motion, or it was stale); send it again if the picture is still.
-    static let droppedMessage = #"{"type":"stillDropped"}"#
+    /// Page to Mac on the `still` channel: the picture changed; the still goes and the video shows again.
+    static func isMotion(_ text: String) -> Bool {
+        guard let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else { return false }
+        return obj["type"] as? String == "motion"
+    }
 }
 
 // MARK: - The still channel

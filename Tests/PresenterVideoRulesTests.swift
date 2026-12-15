@@ -138,4 +138,42 @@ final class PresenterVideoRulesTests: XCTestCase {
         var sample = PresenterVideoSample(); sample.width = 1280; sample.height = 720
         XCTAssertTrue(PresenterVideoStatsRules.logLine(sample, kbps: 900, lostDelta: 0, page: nil).hasSuffix("media track (adaptive)"))
     }
+
+    func testFirstIntervalNeverReportsNonsenseFPS() {
+        var s = PresenterDataStats()
+        XCTAssertNil(s.take(now: 10))
+        s.pictureShown(width: 640, height: 412)
+        for _ in 0..<135 { s.frameReceived(bytes: 1_000) }
+        XCTAssertNil(s.take(now: 10.2), "under a second: the counts keep adding up, nothing is reported")
+        let r = s.take(now: 11)
+        XCTAssertEqual(r?.fps, 60, "a burst that waited in the channel is capped at the 60 fps that is asked for")
+        for _ in 0..<20 { s.frameReceived(bytes: 1_000) }
+        XCTAssertEqual(s.take(now: 12)?.fps, 20)
+    }
+
+    func testPageTimingLogLine() {
+        let m = StageControlMessage.parse(#"{"type":"timing","ms":{"knock":120,"allowed":3000,"ice":3400,"firstEncoded":9400},"pair":"host/host","path":"data"}"#)
+        guard case .timing(let t) = m else { return XCTFail("not a timing message") }
+        XCTAssertEqual(t.logLine, "Presenter timing (page, from the code): knock sent 120 ms, allowed 3.0 s, connected 3.4 s (host/host), first encoded 9.4 s, data path")
+    }
+
+    func testMacFirstPictureClockLogsOncePerShare() {
+        var c = FirstPictureClock(joinedAt: 100)
+        XCTAssertNil(c.picture(now: 101), "no hello yet: nothing to time")
+        c.hello(now: 104)
+        XCTAssertEqual(c.picture(now: 105.5), "Presenter timing (Mac): join to first picture 5.50 s, hello to first picture 1.50 s")
+        XCTAssertNil(c.picture(now: 106))
+        c.hello(now: 200)
+        XCTAssertNotNil(c.picture(now: 201))
+    }
+
+    func testCaptureNumbersAndTheSmallWindowNote() {
+        let s = StagePageStats(["w": 640, "h": 412, "fps": 20, "capture": ["w": 640, "h": 413, "fps": 30, "surface": "window", "cfgW": 640, "cfgH": 412, "latency": "quality", "mode": "variable"], "small": true])
+        XCTAssertEqual(s.captureWords, "capture 640x413@30 window, encoder set to 640x412 quality/variable, small window")
+        XCTAssertTrue(s.small)
+        XCTAssertNil(StagePageStats(["w": 1280]).captureWords)
+        let q = StageConsoleRules.videoQuality(width: 640, height: 412, fps: 20, kbps: 100, limit: "none", path: .data, small: true)
+        XCTAssertEqual(q.warning, StageConsoleRules.smallCaptureLine)
+        XCTAssertEqual(StageConsoleRules.videoQuality(width: 1670, height: 1080, fps: 20, kbps: 500, limit: "none", path: .data).warning, nil)
+    }
 }

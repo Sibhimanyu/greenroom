@@ -173,7 +173,7 @@
   Rules.DEGRADATION = "maintain-resolution";
 
   // The `stats` control message from two outbound-rtp readings (entries as Chrome's getStats gives them) `seconds` apart.
-  Rules.statsMessage = function (cur, prev, seconds, scale) {
+  Rules.statsMessage = function (cur, prev, seconds, scale, cap) {
     if (!cur) return null;
     const dt = seconds > 0 ? seconds : 5;
     const bytes = Math.max(0, (cur.bytesSent || 0) - ((prev && prev.bytesSent) || 0));
@@ -182,6 +182,8 @@
       limit: cur.qualityLimitationReason || "none", limits: cur.qualityLimitationDurations || {},
       target: Math.round((cur.targetBitrate || 0) / 1000), kbps: Math.round(bytes * 8 / 1000 / dt),
       encoder: cur.encoderImplementation || "", scale: scale || 1,
+      capture: { w: (cap && cap.w) || 0, h: (cap && cap.h) || 0, fps: (cap && cap.fps) || 0, surface: (cap && cap.surface) || "", cfgW: cur.frameWidth || 0, cfgH: cur.frameHeight || 0, latency: "", mode: "" },
+      small: !!(cap && Rules.captureSmall(cap.frameW || cap.w, cap.frameH || cap.h)),
     };
   };
 
@@ -256,6 +258,31 @@
     return null;
   };
   Rules.avcCodecs = function (w, h) { return w * h > 1280 * 720 ? ["avc1.64002A", "avc1.640028", "avc1.42E028"] : ["avc1.64001F", "avc1.42E01F"]; };   // High 4.2 (1080p60), High 4.0, then Baseline
+  // The encoder settings to try, best first (owner, 2026-12-15: soft text). Screen text is mostly still, and a "realtime" encoder
+  // spends almost nothing on a still picture (0.4-0.8 Mbps of a 5 Mbps target), so the text between key frames is soft.
+  // "quality" latency lets the encoder use the target for sharpness (a slide is not a video call: tens of ms more is fine) and
+  // "variable" bitrate lets it spend more on a scroll and less on a still. Per-frame quantizer mode is left out: browsers give
+  // it to software H.264 only, which would put 1080p text encoding on the presenter's CPU. Hardware first, then software; the
+  // plain realtime setting stays as the last resort so an encoder that refuses "quality" still works.
+  Rules.encoderConfigs = function (w, h, bitrate, fps) {
+    const out = [];
+    for (const codec of Rules.avcCodecs(w, h)) {
+      for (const [latencyMode, hardwareAcceleration] of [["quality", "prefer-hardware"], ["realtime", "prefer-hardware"], ["quality", "no-preference"], ["realtime", "no-preference"]]) {
+        out.push({ codec, width: w, height: h, bitrate, framerate: fps, bitrateMode: "variable", latencyMode, avc: { format: "avc" }, hardwareAcceleration });
+      }
+    }
+    return out;
+  };
+  // A shared window this small is shown small to the room (owner, 2026-12-15: a 640x413 capture). Under 1280x720 worth of pixels.
+  Rules.captureSmall = function (w, h) { return w > 0 && h > 0 && w * h < 1280 * 720; };
+  Rules.SMALL_CAPTURE_LINE = "Your shared window is small, so the room sees it small. Make it bigger, or share the tab or whole screen.";
+  // Which of the first-start marks (ms since the code was entered, or null) are in, in order, as `{"type":"timing"}`.
+  Rules.TIMING_MARKS = ["knock", "allowed", "ice", "channels", "picked", "hello", "firstFrame", "config", "firstEncoded"];
+  Rules.timingMessage = function (marks, extra) {
+    const ms = {};
+    for (const k of Rules.TIMING_MARKS) if (marks && marks[k] != null) ms[k] = Math.round(marks[k]);
+    return Object.assign({ type: "timing", ms }, extra || {});
+  };
   // Is this frame due for the encoder at `fps`? (a little early is fine: the source clock is not exact)
   Rules.frameDue = function (lastMs, nowMs, fps) { return !(lastMs > 0) || nowMs - lastMs >= 1000 / Math.max(1, fps) - 4; };
   // A delta frame is skipped (before encoding) while the channel is backed up; a key frame never is.
@@ -305,13 +332,16 @@
   Rules.dataStatsMessage = function (o) {
     const dt = o.seconds > 0 ? o.seconds : 5;
     return { type: "stats", w: o.w || 0, h: o.h || 0, fps: Math.round((o.frames || 0) / dt), limit: o.backedUp ? "bandwidth" : "none", limits: {},
-      target: Math.round((o.bitrate || 0) / 1000), kbps: Math.round((o.bytes || 0) * 8 / 1000 / dt), encoder: o.encoder || "", scale: o.scale || 1 };
+      target: Math.round((o.bitrate || 0) / 1000), kbps: Math.round((o.bytes || 0) * 8 / 1000 / dt), encoder: o.encoder || "", scale: o.scale || 1,
+      // what the browser really captured (track settings and the frames seen), against what the encoder was set to
+      capture: { w: (o.cap && o.cap.w) || 0, h: (o.cap && o.cap.h) || 0, fps: (o.cap && o.cap.fps) || 0, surface: (o.cap && o.cap.surface) || "", cfgW: o.cfgW || 0, cfgH: o.cfgH || 0, latency: o.latency || "", mode: o.bitrateMode || "" },
+      small: !!(o.cap && Rules.captureSmall(o.cap.frameW || o.cap.w, o.cap.frameH || o.cap.h)) };
   };
 
   // ---------- S16: a sharp still when the picture stops moving (docs/specs/stage-webrtc.md)
   // The page watches the frames it captures. A 64x36 grey signature of each (sampled ten times a second) says whether the picture
   // changed; once it has not for QUIET_MS, one full-size lossless still goes on the "still" channel and the Mac shows it until
-  // video of a different picture arrives. The numbers equal Swift `StillRules`; change both together.
+  // the page says `motion`. Only the page judges change (the Mac has no copy of these numbers).
   const STILL = Rules.STILL = {
     W: 64, H: 36,                  // the signature
     RENDER_W: 256, RENDER_H: 144,  // drawn this big first, then each cell averages a 4x4 block (the Mac does the same)
@@ -352,20 +382,32 @@
     const d = Rules.sigDifference(a, b);
     return d.mean >= STILL.MEAN_MAX || d.cells > STILL.CELLS_MAX;
   };
-  Rules.stillNew = function () { return { ref: null, since: 0, sent: false, lastSentAt: 0 }; };
-  // One sample of the picture: returns { state, action: "none" | "capture" }. A change restarts the quiet time and allows a
-  // new still; after QUIET_MS without one, a still is captured once (never the same picture twice, never closer than MIN_GAP_MS).
+  // The PAGE is the one authority on whether the picture is still (owner, 2026-12-15, after a still loop): it sees the raw
+  // captured frames, so it compares raw with raw. It says `{"type":"motion"}` when the picture changes while a still is up; the
+  // Mac keeps the still until `motion`, a new still, a path change or a stop, and never compares video with a still itself.
+  // State: ref (the picture being watched), since, sent, lastSentAt, shown (a still is on the Mac), sentSig (the last still that
+  // was fully sent), pending (the signature of the still being sent).
+  Rules.stillNew = function () { return { ref: null, since: 0, sent: false, lastSentAt: 0, shown: false, sentSig: null, pending: null }; };
+  // One sample of the picture: returns { state, action: "none" | "capture" | "motion" }. A change restarts the quiet time and, if
+  // a still is up, says "motion"; after QUIET_MS without a change a still is captured once: never the same picture twice (it
+  // must differ from the last one sent), never closer than MIN_GAP_MS.
   Rules.stillStep = function (st, sig, now) {
     const s = Object.assign({}, st);
-    if (!s.ref || Rules.sigChanged(s.ref, sig)) { s.ref = sig; s.since = now; s.sent = false; return { state: s, action: "none" }; }
+    if (!s.ref || Rules.sigChanged(s.ref, sig)) {
+      const motion = !!s.shown;
+      s.ref = sig; s.since = now; s.sent = false; s.shown = false;
+      return { state: s, action: motion ? "motion" : "none" };
+    }
     if (!s.sent && now - s.since >= STILL.QUIET_MS && (!(s.lastSentAt > 0) || now - s.lastSentAt >= STILL.MIN_GAP_MS)) {
-      s.sent = true; s.lastSentAt = now;
+      s.sent = true;
+      if (s.sentSig && !Rules.sigChanged(s.sentSig, sig)) return { state: s, action: "none" };   // the picture the Mac last got
+      s.lastSentAt = now; s.pending = sig;
       return { state: s, action: "capture" };
     }
     return { state: s, action: "none" };
   };
-  // The Mac dropped the still (it saw motion, or it arrived stale): the same quiet picture may be sent again (after MIN_GAP_MS).
-  Rules.stillDropped = function (st) { return Object.assign({}, st, { sent: false }); };
+  // The whole still reached the channel: the Mac is showing it now (until `motion`).
+  Rules.stillSent = function (st) { return Object.assign({}, st, { shown: true, sentSig: st.pending || st.sentSig }); };
   // The still's size: the capture size inside 1920x1080, never up (even numbers are not needed for an image).
   Rules.stillSize = function (w, h) {
     if (!(w > 0) || !(h > 0)) return null;

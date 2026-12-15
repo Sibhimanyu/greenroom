@@ -80,7 +80,11 @@ test('rules: sharp text, full-size capture and the stats message', () => {
   assert.strictEqual(Rules.CONTENT_HINT, 'text');
   assert.strictEqual(Rules.DEGRADATION, 'maintain-resolution');
   const m = Rules.statsMessage({ frameWidth: 1280, frameHeight: 720, framesPerSecond: 11.6, qualityLimitationReason: 'bandwidth', bytesSent: 1250000, targetBitrate: 2000000, encoderImplementation: 'VideoToolbox' }, { bytesSent: 0 }, 5, 1.5);
-  assert.deepStrictEqual(m, { type: 'stats', w: 1280, h: 720, fps: 12, limit: 'bandwidth', limits: {}, target: 2000, kbps: 2000, encoder: 'VideoToolbox', scale: 1.5 });
+  const { capture, small, ...rest } = m;
+  assert.deepStrictEqual(rest, { type: 'stats', w: 1280, h: 720, fps: 12, limit: 'bandwidth', limits: {}, target: 2000, kbps: 2000, encoder: 'VideoToolbox', scale: 1.5 });
+  assert.strictEqual(small, false);
+  assert.strictEqual(Rules.statsMessage({ frameWidth: 640, frameHeight: 412 }, null, 5, 1, { w: 640, h: 413, fps: 30, surface: 'window' }).small, true);   // a small window says so
+  assert.deepStrictEqual([capture.w, capture.h], [0, 0]);
   assert.strictEqual(Rules.statsMessage(null, null, 5, 1), null);
 });
 
@@ -402,13 +406,47 @@ test('still step: quiet for 500 ms captures once, a change starts over, never th
   r = Rules.stillStep(st, b, 4600); assert.strictEqual(r.action, 'capture');
 });
 
-test('still step: the Mac dropping the still lets the quiet picture go again, after the gap', () => {
-  const a = flat(50, 2304);
-  let st = Rules.stillNew(), r = Rules.stillStep(st, a, 1000); st = r.state;
+test('still step: motion is the page\'s call, and a still is never sent twice for the same picture', () => {
+  const a = flat(50, 2304), b = flat(200, 2304);
+  let st = Rules.stillNew(), r;
+  r = Rules.stillStep(st, a, 1000); st = r.state;
   r = Rules.stillStep(st, a, 1600); assert.strictEqual(r.action, 'capture'); st = r.state;
-  st = Rules.stillDropped(st);
-  r = Rules.stillStep(st, a, 2000); assert.strictEqual(r.action, 'none'); st = r.state;
-  r = Rules.stillStep(st, a, 4700); assert.strictEqual(r.action, 'capture');
+  r = Rules.stillStep(st, a, 1700); assert.strictEqual(r.action, 'none', 'nothing is shown until the send is done'); st = r.state;
+  st = Rules.stillSent(st); assert.strictEqual(st.shown, true);
+  r = Rules.stillStep(st, a, 5000); assert.strictEqual(r.action, 'none', 'the same still picture is not sent again'); st = r.state;
+  r = Rules.stillStep(st, b, 5100); assert.strictEqual(r.action, 'motion', 'a change while a still is up'); st = r.state;
+  r = Rules.stillStep(st, b, 5200); assert.strictEqual(r.action, 'none', 'motion is said once'); st = r.state;
+  r = Rules.stillStep(st, a, 5300); assert.strictEqual(r.action, 'none'); st = r.state;                      // back to the old picture
+  r = Rules.stillStep(st, a, 6000); assert.strictEqual(r.action, 'none', 'identical to the last sent still: not sent again'); st = r.state;
+  r = Rules.stillStep(st, b, 6100); st = r.state;
+  r = Rules.stillStep(st, b, 6700); assert.strictEqual(r.action, 'capture', 'a different quiet picture is sent'); st = r.state;
+});
+
+test('still step: no loop on a static screen over a minute', () => {
+  const a = flat(80, 2304); let st = Rules.stillNew(), sends = 0, motions = 0;
+  for (let t = 0; t < 60000; t += 100) {
+    const r = Rules.stillStep(st, a, t); st = r.state;
+    if (r.action === 'capture') { sends++; st = Rules.stillSent(st); }
+    if (r.action === 'motion') motions++;
+  }
+  assert.deepStrictEqual([sends, motions], [1, 0]);
+});
+
+test('encoder settings: sharp text first (quality latency, variable bitrate), hardware first, realtime as the last resort', () => {
+  const c = Rules.encoderConfigs(1670, 1080, 4.3e6, 30);
+  assert.deepStrictEqual([c[0].latencyMode, c[0].bitrateMode, c[0].hardwareAcceleration, c[0].codec], ['quality', 'variable', 'prefer-hardware', 'avc1.64002A']);
+  assert.strictEqual(c[1].latencyMode, 'realtime');
+  assert.ok(c.every((x) => x.width === 1670 && x.height === 1080 && x.bitrate === 4.3e6 && x.framerate === 30));
+  assert.strictEqual(c.length, 12);
+});
+
+test('capture: small windows are called out, the timing message keeps only the marks it has', () => {
+  assert.strictEqual(Rules.captureSmall(640, 413), true);
+  assert.strictEqual(Rules.captureSmall(1280, 720), false);
+  assert.strictEqual(Rules.captureSmall(1670, 1080), false);
+  assert.strictEqual(Rules.captureSmall(0, 0), false);
+  assert.ok(/small/.test(Rules.SMALL_CAPTURE_LINE) && /whole screen/.test(Rules.SMALL_CAPTURE_LINE));
+  assert.deepStrictEqual(Rules.timingMessage({ knock: 120.4, allowed: 3000, hello: 9000.6, bogus: 1 }, { pair: 'host/host' }), { type: 'timing', ms: { knock: 120, allowed: 3000, hello: 9001 }, pair: 'host/host' });
 });
 
 test('still size, format and header', () => {

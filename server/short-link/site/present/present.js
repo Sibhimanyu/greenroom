@@ -34,7 +34,7 @@
     progress: $("progress"), fill: $("progressFill"), progressText: $("progressText"), ready: $("readyBtn"), error: $("error"), hot: $("hot"),
     tabUrl: $("tabUrl"), tabOpen: $("tabOpen"), tabShare: $("tabShare"), tabStep1: $("tabStep1"), tabStep2: $("tabStep2"), tabError: $("tabError"), tabBack: $("tabBack"),
     liveLine: $("liveLine"), liveTab: $("liveTab"), liveStop: $("liveStop"), liveSwap: $("liveSwap"),
-    liveHint: $("liveHint"), liveTitle: $("liveTitle"), screenBtn: $("screenBtn"),
+    liveHint: $("liveHint"), liveSmall: $("liveSmall"), liveTitle: $("liveTitle"), screenBtn: $("screenBtn"),
     check: $("check"), checkText: $("checkText"), checkLine: $("checkLine"), checkAgain: $("checkAgain"),
   };
   const BROWSER = Rules.browserOf(navigator.userAgent);
@@ -61,6 +61,25 @@
   let deckCount = 0, cur = 0, deckTimer = 0, lastFile = null, uploadWait = null;
   let stream = null, presenting = false, lastOpt = null, tuneTimer = 0, lastTune = "", idleTimer = 0;
   let sf = null;                                            // the sharp-still watcher of the live picture (S16)
+  // First-start timing (owner, 2026-12-15: slow connection start): ms since the code was entered, sent once as `timing`.
+  const T = { t0: 0, marks: {}, sent: false, pair: "" };
+  function tMark(k) { if (T.t0 && T.marks[k] == null) T.marks[k] = performance.now() - T.t0; }
+  function tShare() { ["picked", "hello", "firstFrame", "config", "firstEncoded"].forEach((k) => { delete T.marks[k]; }); T.sent = false; }
+  function tFlush(path) {
+    if (T.sent || T.marks.firstEncoded == null) return;
+    T.sent = true;
+    const msg = Rules.timingMessage(T.marks, { pair: T.pair, path });
+    sendControl(msg); console.info("greenroom: timing", JSON.stringify(msg.ms), T.pair, path);
+  }
+  function tPair() {
+    if (!pc) return;
+    pc.getStats().then((rep) => {
+      const byId = {}; let pair = null;
+      rep.forEach((r) => { byId[r.id] = r; });
+      rep.forEach((r) => { if (r.type === "transport" && r.selectedCandidatePairId && byId[r.selectedCandidatePairId]) pair = byId[r.selectedCandidatePairId]; });
+      if (pair) { const l = byId[pair.localCandidateId] || {}, r = byId[pair.remoteCandidateId] || {}; T.pair = (l.candidateType || "?") + "/" + (r.candidateType || "?"); }
+    }).catch(() => {});
+  }
   const chk = { run: 0, running: false, done: false, pingId: 0, pings: new Map(), probeId: 0, probeWait: null };   // the connection check (S17)
   let localDeck = null;                                     // { url } of a blob deck to revoke, or { id } of a cached zip deck
 
@@ -186,6 +205,7 @@
   // Ask to join with this code: the host sees a knock and answers Allow or Decline (docs/specs/stage-webrtc.md, S12).
   function begin(c) {
     code = c; ended = false; retryN = 0; busy(el.codeBtn, true, "Contacting Greenroom…"); codeMsg("");
+    T.t0 = performance.now(); T.marks = {}; T.sent = false; T.pair = ""; tMark("entered");
     el.knockCode.textContent = Rules.groupCode(c); el.knockName.textContent = Rules.cleanName(el.pname.value) || "Your browser";
     firstJoin = (ok, message) => {
       firstJoin = null; busy(el.codeBtn, false);
@@ -227,6 +247,7 @@
     tick();
   }
   function admitted(gen, t) {
+    tMark("allowed");
     token = t; store.set("gr.ptoken", JSON.stringify({ code, token }));
     if (firstJoin) firstJoin(true);
     openSignals(gen); makePeer(gen);
@@ -311,6 +332,7 @@
       if (gen !== connGen || ended) return;
       if (r.status === 404) { const f = firstJoin; if (f) f(false, "That code is not valid, or the host is not in Stage right now."); else endSession("That code no longer works. Ask the host for the code."); return; }
       if (r.status === 200 && r.body && r.body.knockId && r.body.presenterToken) {
+        tMark("knock");
         if (firstJoin) { token = ""; waitForHost(gen, r.body.presenterToken); }
         else endSession("The host needs to let you in again. Enter the code to ask again.");
         return;
@@ -319,6 +341,7 @@
         if (firstJoin && r.status === 429) { firstJoin(false, (r.body && r.body.error) || "Too many tries. Wait a minute, then try again."); return; }
         retryLater(gen); return;
       }
+      tMark("allowed");
       token = r.body.presenterToken; store.set("gr.ptoken", JSON.stringify({ code, token }));
       if (firstJoin) firstJoin(true);
       openSignals(gen);
@@ -378,6 +401,7 @@
       if (gen !== connGen) return;
       const s = conn.connectionState;
       clearTimeout(lostTimer);
+      if (s === "connected") { tMark("ice"); tPair(); }
       if (s === "failed" || s === "closed") lost("peer " + s);
       else if (s === "disconnected") lostTimer = setTimeout(() => { if (gen === connGen && conn.connectionState === "disconnected") lost("peer disconnected"); }, 4000);
     };
@@ -394,7 +418,7 @@
   }
   function onControlOpen() {
     clearTimeout(connectTimer);
-    controlOpen = true; retryN = 0;
+    controlOpen = true; retryN = 0; tMark("channels");
     setConn("live", "Connected to Greenroom");
     // After a reconnect, carry on where we were: the last slide stays on screen the whole time.
     if (mode === "pdf") { sendControl({ type: "hello", mode: "pdf" }); if (deckCount > 0) { sendControl({ type: "goto", slide: cur }); show(cur); resyncDeck(); } }
@@ -857,7 +881,7 @@
     wake();
     media.then((s) => {
       if (my !== shareGen || mode !== "link") { s.getTracks().forEach((t) => t.stop()); return; }
-      stream = s;
+      stream = s; tShare(); tMark("picked");
       // The browser's own "Stop sharing" counts as Stop.
       s.getVideoTracks()[0].addEventListener("ended", () => { if (stream === s && (mode === "link" || mode === "tab")) stopPresenting(""); });
       const warn = Rules.surfaceWarning((s.getVideoTracks()[0].getSettings() || {}).displaySurface);
@@ -933,7 +957,7 @@
   function applyStream() {
     if ((mode !== "link" && mode !== "tab") || !presenting || !stream) return;
     if (!controlOpen || !videoTx) { setPill("connecting", "Connecting…"); setLive("Waiting for the Mac. The link dropped, reconnecting."); return; }
-    sendControl({ type: "hello", mode: "stream" }); told = true;
+    sendControl({ type: "hello", mode: "stream" }); told = true; tMark("hello");
     const track = stream.getVideoTracks()[0];
     if (!track || track.readyState !== "live") { stopPresenting("Sharing stopped. Start again to share it.", true); return; }
     try { track.contentHint = Rules.CONTENT_HINT; } catch (_) {}   // every capture path (this tab, own tab, whole screen) ends here
@@ -952,7 +976,7 @@
   function useTrack(track) {
     dvStop(); stillStop(); clearInterval(statsTimer);
     sendControl({ type: "video", path: "track" });
-    videoTx.sender.replaceTrack(track).then(() => { tune(true); clearInterval(tuneTimer); tuneTimer = setInterval(() => tune(false), 2000); startStats(); stillWatchTrack(track); setPill("live", "Streaming"); setLive("Streaming to the Mac."); })
+    videoTx.sender.replaceTrack(track).then(() => { tMark("firstEncoded"); tFlush("track"); tune(true); clearInterval(tuneTimer); tuneTimer = setInterval(() => tune(false), 2000); startStats(); stillWatchTrack(track); setPill("live", "Streaming"); setLive("Streaming to the Mac."); })
       .catch(() => { setPill("problem", "Could not send the picture"); setLive("Could not send the picture. Press Stop presenting, then share the tab again."); });
   }
   // The Mac asks for a key frame, or says it cannot decode this stream (then the track path takes over for this page load).
@@ -971,7 +995,8 @@
     console.info("greenroom: frame rate target", before, "->", now);
     if (dv) { dv.step = Rules.stepAfterTarget(dv.step, before, now); dv.forceKey = true; dvApplyStep(dv); }
     const track = stream && stream.getVideoTracks()[0];
-    if (track && track.applyConstraints) track.applyConstraints({ frameRate: { ideal: now, max: now } }).catch(() => {});
+    // the size asks stay (applyConstraints replaces the whole set: a frame rate alone would drop them and the browser may hand over a smaller picture)
+    if (track && track.applyConstraints) track.applyConstraints(Rules.captureVideo({ frameRate: { ideal: now, max: now } })).catch(() => {});
     tune(true);
   }
 
@@ -980,14 +1005,16 @@
   function dvStart(track, source, channel) {
     stillStop();
     const d = dv = { track, channel, source, stopped: false, step: Rules.startStep(targetFps()), st: { backedSince: 0, calmSince: 0 }, seq: 0, enc: null, cfg: null, size: null, srcSize: "", configuring: false,
-      forceKey: true, lastKeyAt: 0, lastFeedAt: 0, lastConfig: null, reader: null, video: null, vfc: 0, canvas: null, ctx: null, timer: 0, houseTimer: 0, frames: 0, bytes: 0, backedNow: false, codec: "", announced: false };
+      forceKey: true, lastKeyAt: 0, lastFeedAt: 0, lastConfig: null, last: null, lastAt: 0, sawFrame: false, reader: null, video: null, vfc: 0, canvas: null, ctx: null, timer: 0, houseTimer: 0, frames: 0, bytes: 0, backedNow: false, codec: "", announced: false };
     d.timer = setTimeout(() => { if (dv === d && !d.cfg) dvFail("no picture from the capture"); }, 4000);
     d.houseTimer = setInterval(() => {
       if (dv !== d) return;
+      // A still screen sends no frames: a key frame (asked for, or due) is made from the kept picture instead of waiting.
+      if (d.last && d.enc && d.enc.state === "configured" && !d.configuring && performance.now() - d.lastAt >= 250 && Rules.keyDue(d.forceKey, d.lastKeyAt, performance.now())) encodeKept(d);
       const r = Rules.stepDecision(d.st, channel.bufferedAmount, performance.now(), d.step, Rules.startStep(targetFps()));
       d.st = r.state; d.backedNow = channel.bufferedAmount > Rules.VIDEO.BUFFER_LIMIT;
       if (r.move === "down" || r.move === "up") { d.step += r.move === "down" ? 1 : -1; d.forceKey = true; console.info("greenroom: video step", d.step); dvApplyStep(d); }
-    }, 500);
+    }, 250);
     setPill("live", "Streaming"); setLive("Streaming to the Mac.");
     const feedFrame = (f) => dvFrame(d, f);
     if (source === "processor") {
@@ -1013,23 +1040,52 @@
   function dvFrame(d, frame) {
     try {
       if (d.stopped || dv !== d) return;
+      if (!d.sawFrame) { d.sawFrame = true; tMark("firstFrame"); }
       stillObserve(frame, frame.displayWidth, frame.displayHeight);
-      const now = performance.now(), l = Rules.videoStep(d.step);
-      const key = Rules.keyDue(d.forceKey, d.lastKeyAt, now);
-      if (!d.configuring && (!d.enc || d.srcSize !== frame.displayWidth + "x" + frame.displayHeight)) { dvConfigure(d, frame.displayWidth, frame.displayHeight); return; }
-      if (!d.enc || d.configuring || d.enc.state !== "configured") return;
-      if (!Rules.frameDue(d.lastFeedAt, now, l.fps) && !key) return;
-      if (Rules.feedAction({ key, buffered: d.channel.bufferedAmount }) === "skip") return;
-      if (d.enc.encodeQueueSize > 4 && !key) return;
-      let input = frame;
-      if (d.size.w !== frame.displayWidth || d.size.h !== frame.displayHeight) {   // a smaller step: drawn smaller first
-        if (!d.canvas || d.canvas.width !== d.size.w || d.canvas.height !== d.size.h) { d.canvas = document.createElement("canvas"); d.canvas.width = d.size.w; d.canvas.height = d.size.h; d.ctx = d.canvas.getContext("2d", { alpha: false }); }
-        d.ctx.drawImage(frame, 0, 0, d.size.w, d.size.h);
-        input = new VideoFrame(d.canvas, { timestamp: frame.timestamp });
-      }
-      d.lastFeedAt = now; if (key) { d.forceKey = false; d.lastKeyAt = now; }
-      try { d.enc.encode(input, { keyFrame: key }); } finally { if (input !== frame) input.close(); }
+      keepFrame(d, frame);
+      dvEncode(d, frame, false);
     } catch (e) { dvFail("encode failed: " + (e && e.message)); } finally { frame.close(); }
+  }
+  // The newest captured frame is kept (a clone), so a key frame can be made at once when the screen is still: a capture of a
+  // still window sends no frames for seconds, and the Mac's key frame request (or the 2 s key) would wait for the next one.
+  function keepFrame(d, frame) {
+    try { const c = frame.clone(); if (d.last) d.last.close(); d.last = c; d.lastAt = performance.now(); } catch (_) {}
+  }
+  // Encodes the kept frame as a key frame now (a fresh timestamp; the picture is the same).
+  function encodeKept(d) {
+    if (!d.last || d.stopped || dv !== d) return;
+    let f = null;
+    try { f = new VideoFrame(d.last, { timestamp: Math.round(performance.now() * 1000) }); dvEncode(d, f, true); }
+    catch (e) { dvFail("encode failed: " + (e && e.message)); } finally { if (f) f.close(); }
+  }
+  // Does not close `frame` (the caller does). `force`: a key frame for the kept picture, whatever the frame rate.
+  function dvEncode(d, frame, force) {
+    const now = performance.now(), l = Rules.videoStep(d.step);
+    const key = force || Rules.keyDue(d.forceKey, d.lastKeyAt, now);
+    if (!d.configuring && (!d.enc || d.srcSize !== frame.displayWidth + "x" + frame.displayHeight)) { dvConfigure(d, frame.displayWidth, frame.displayHeight); return; }
+    if (!d.enc || d.configuring || d.enc.state !== "configured") return;
+    if (!Rules.frameDue(d.lastFeedAt, now, l.fps) && !key) return;
+    if (Rules.feedAction({ key, buffered: d.channel.bufferedAmount }) === "skip") return;
+    if (d.enc.encodeQueueSize > 4 && !key) return;
+    let input = frame;
+    if (d.size.w !== frame.displayWidth || d.size.h !== frame.displayHeight) {   // a smaller step: drawn smaller first
+      if (!d.canvas || d.canvas.width !== d.size.w || d.canvas.height !== d.size.h) { d.canvas = document.createElement("canvas"); d.canvas.width = d.size.w; d.canvas.height = d.size.h; d.ctx = d.canvas.getContext("2d", { alpha: false }); }
+      d.ctx.drawImage(frame, 0, 0, d.size.w, d.size.h);
+      input = new VideoFrame(d.canvas, { timestamp: frame.timestamp });
+    }
+    d.lastFeedAt = now; if (key) { d.forceKey = false; d.lastKeyAt = now; }
+    try { d.enc.encode(input, { keyFrame: key }); } finally { if (input !== frame) input.close(); }
+  }
+  // What the browser really captured (the track's settings and the frames seen) against what the encoder was set to.
+  function captureNow(d) {
+    const track = d && d.track || (stream && stream.getVideoTracks()[0]), st = track && track.getSettings ? track.getSettings() : {};
+    const fw = d && d.srcSize ? parseInt(d.srcSize, 10) : 0, fh = d && d.srcSize ? parseInt(d.srcSize.split("x")[1], 10) : 0;
+    return { w: st.width || 0, h: st.height || 0, fps: st.frameRate || 0, surface: st.displaySurface || "", frameW: fw || st.width || 0, frameH: fh || st.height || 0 };
+  }
+  // A shared window that is small is shown small: say so to the presenter (the Mac's card says it too, from `stats`).
+  function smallCheck(d) {
+    const cap = captureNow(d), small = Rules.captureSmall(cap.frameW, cap.frameH);
+    el.liveSmall.textContent = small ? Rules.SMALL_CAPTURE_LINE : ""; el.liveSmall.hidden = !small;
   }
   async function dvConfigure(d, srcW, srcH) {
     d.configuring = true; d.srcSize = srcW + "x" + srcH;
@@ -1038,10 +1094,8 @@
       if (!size) throw new Error("no size");
       const bitrate = Rules.videoBitrate(size.w, size.h, d.step);
       let cfg = null;
-      for (const codec of Rules.avcCodecs(size.w, size.h)) for (const hw of ["prefer-hardware", "no-preference"]) {
-        if (cfg) break;
-        const c = { codec, width: size.w, height: size.h, bitrate, framerate: l.fps, latencyMode: "realtime", avc: { format: "avc" }, hardwareAcceleration: hw };
-        try { const r = await VideoEncoder.isConfigSupported(c); if (r && r.supported) cfg = c; } catch (_) {}
+      for (const c of Rules.encoderConfigs(size.w, size.h, bitrate, l.fps)) {   // sharp text first (variable bitrate, quality latency), then plainer
+        try { const r = await VideoEncoder.isConfigSupported(c); if (r && r.supported) { cfg = c; break; } } catch (_) {}
       }
       if (d.stopped || dv !== d) return;
       if (!cfg) throw new Error("no H.264 encoder");
@@ -1051,7 +1105,12 @@
         error: (e) => dvFail("encoder error " + (e && e.message)),
       });
       d.enc.configure(cfg); d.cfg = cfg; d.size = size; d.codec = cfg.codec + " " + cfg.hardwareAcceleration; d.forceKey = true; d.lastConfig = null;
-      console.info("greenroom: data video", size.w + "x" + size.h, Math.round(bitrate / 1000) + " kbps", cfg.codec, cfg.hardwareAcceleration);
+      tMark("config");
+      console.info("greenroom: data video", size.w + "x" + size.h, "from capture", srcW + "x" + srcH, Math.round(bitrate / 1000) + " kbps", cfg.codec, cfg.hardwareAcceleration, cfg.latencyMode, cfg.bitrateMode, JSON.stringify(captureNow(d)));
+      smallCheck(d);
+      // The frame that made us configure is not thrown away: a still screen may not send another for seconds.
+      d.configuring = false;
+      if (d.last) encodeKept(d);
     } catch (e) { dvFail((e && e.message) || "could not set up the encoder"); }
     finally { d.configuring = false; }
   }
@@ -1070,7 +1129,7 @@
       d.lastConfig = JSON.stringify({ type: "config", codec: d.cfg.codec, width: d.cfg.width, height: d.cfg.height, description: btoa(b) });
     }
     if (!d.lastConfig) return;   // a delta before any config cannot be decoded; the encoder starts with a key frame
-    if (!d.announced) { d.announced = true; sendControl({ type: "video", path: "data", codec: d.cfg.codec, w: d.cfg.width, h: d.cfg.height }); startStats(); }
+    if (!d.announced) { d.announced = true; tMark("firstEncoded"); sendControl({ type: "video", path: "data", codec: d.cfg.codec, w: d.cfg.width, h: d.cfg.height }); startStats(); tFlush("data"); }
     const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data);
     try {
       if (key) d.channel.send(d.lastConfig);   // the config always precedes a key frame (the Mac keeps its decoder when it is unchanged)
@@ -1084,6 +1143,8 @@
     try { if (d.reader) d.reader.cancel().catch(() => {}); } catch (_) {}
     if (d.video) { try { if (d.video.cancelVideoFrameCallback && d.vfc) d.video.cancelVideoFrameCallback(d.vfc); else cancelAnimationFrame(d.vfc); d.video.pause(); d.video.srcObject = null; d.video.remove(); } catch (_) {} }
     try { if (d.enc && d.enc.state !== "closed") d.enc.close(); } catch (_) {}
+    try { if (d.last) d.last.close(); d.last = null; } catch (_) {}
+    el.liveSmall.hidden = true;
   }
   // Anything wrong with the data path: this page load goes on with the media track instead.
   function dvFail(why) {
@@ -1127,7 +1188,7 @@
       busy(el.tabShare, false);
       if (my !== shareGen || mode) { s.getTracks().forEach((t) => t.stop()); return; }
       const track = s.getVideoTracks()[0];
-      stream = s; mode = "tab"; presenting = true; lastOpt = Object.assign({}, opt, { tab: true }); saved = null;
+      stream = s; tShare(); tMark("picked"); mode = "tab"; presenting = true; lastOpt = Object.assign({}, opt, { tab: true }); saved = null;
       track.addEventListener("ended", () => { if (stream === s && mode === "tab") stopPresenting(""); });   // the browser's "Stop sharing"
       liveWords(false, track);
       screen("live");
@@ -1155,7 +1216,7 @@
       busy(el.screenBtn, false);
       if (my !== shareGen || mode) { s.getTracks().forEach((t) => t.stop()); return; }
       const track = s.getVideoTracks()[0];
-      stream = s; mode = "tab"; presenting = true; lastOpt = { tab: true, screen: true, label: "Your screen" }; saved = null;
+      stream = s; tShare(); tMark("picked"); mode = "tab"; presenting = true; lastOpt = { tab: true, screen: true, label: "Your screen" }; saved = null;
       track.addEventListener("ended", () => { if (stream === s && mode === "tab") stopPresenting(""); });   // the browser's "Stop sharing"
       liveWords(true, track);
       screen("live");
@@ -1182,13 +1243,14 @@
     statsTimer = setInterval(() => {
       if (dv && dv.cfg) {   // the data path: counted here, from what was sent in the last 5 s
         const d = dv, now = Date.now(), secs = lastOutAt ? (now - lastOutAt) / 1000 : 5;
-        sendControl(Rules.dataStatsMessage({ w: d.size.w, h: d.size.h, frames: d.frames, bytes: d.bytes, seconds: secs, bitrate: d.cfg.bitrate, backedUp: d.backedNow, encoder: d.codec, scale: Rules.scaleDown(parseInt(d.srcSize, 10), parseInt(d.srcSize.split("x")[1], 10)) }));
+        sendControl(Rules.dataStatsMessage({ w: d.size.w, h: d.size.h, frames: d.frames, bytes: d.bytes, seconds: secs, bitrate: d.cfg.bitrate, backedUp: d.backedNow, encoder: d.codec, scale: Rules.scaleDown(parseInt(d.srcSize, 10), parseInt(d.srcSize.split("x")[1], 10)), cap: captureNow(d), cfgW: d.cfg.width, cfgH: d.cfg.height, latency: d.cfg.latencyMode, bitrateMode: d.cfg.bitrateMode }));
+        smallCheck(d);
         d.frames = 0; d.bytes = 0; lastOutAt = now; return;
       }
       const sender = videoTx && videoTx.sender; if (!sender || !stream || !sender.getStats) return;
       sender.getStats().then((rep) => {
         let out = null; rep.forEach((r) => { if (r.type === "outbound-rtp" && r.kind === "video") out = r; });
-        const now = Date.now(), msg = Rules.statsMessage(out, lastOut, lastOutAt ? (now - lastOutAt) / 1000 : 5, scaleNow());
+        const now = Date.now(), msg = Rules.statsMessage(out, lastOut, lastOutAt ? (now - lastOutAt) / 1000 : 5, scaleNow(), captureNow(null));
         lastOut = out; lastOutAt = now;
         if (msg) sendControl(msg);
       }).catch(() => {});
@@ -1218,6 +1280,7 @@
   // Both roads give frames: the data path hands every captured frame to dvFrame, the track path is watched through a hidden
   // <video>. Ten times a second a 64x36 grey signature of the frame is compared with the last (Rules.stillStep); after 500 ms of
   // the same picture one full-size still (PNG, or JPEG at 0.95 over 3 MB) goes on the "still" channel. The video keeps running.
+  // When the picture changes the page says `motion` on the same channel; the Mac keeps the still until then.
   function stillAllowed() {
     const track = stream && stream.getVideoTracks()[0];
     return Rules.stillAllowed({ macStill, presenting, channelOpen: !!(chan.still && chan.still.readyState === "open"), pathLive: !!(track && track.readyState === "live") });
@@ -1246,7 +1309,13 @@
     const before = sf.st.ref, r = Rules.stillStep(sf.st, sig, now);
     sf.st = r.state;
     if (r.state.ref !== before) sf.seq++;   // the picture changed: a still still being sent is out of date
-    if (r.action === "capture") stillCapture(src, w, h);
+    if (r.action === "motion") stillMotion();
+    else if (r.action === "capture") stillCapture(src, w, h);
+  }
+  // The picture changed while a still is up (or on its way): the Mac goes back to the video. The page is the one authority on this.
+  function stillMotion() {
+    const ch = chan.still;
+    if (ch && ch.readyState === "open") { try { ch.send(JSON.stringify({ type: "motion" })); } catch (_) {} }
   }
   function stillCapture(src, w, h) {
     const size = Rules.stillSize(w, h), mine = sf, seq = ++sf.seq;
@@ -1273,12 +1342,11 @@
       if (!live()) return;
       ch.send(bytes.subarray(range[0], range[1]));
     }
+    mine.st = Rules.stillSent(mine.st);   // the Mac shows it until we say `motion`
     console.info("greenroom: sharp still", size.w + "x" + size.h, blob.type, Math.round(bytes.length / 1024) + " KB");
   }
-  function onStillControl(text) {
-    let m; try { m = JSON.parse(text); } catch (_) { return; }
-    if (m.type === "stillDropped" && sf) sf.st = Rules.stillDropped(sf.st);   // the Mac saw motion (or it was stale): the quiet picture may go again
-  }
+  // The Mac no longer decides anything about stills (an old Mac's `stillDropped` is ignored): nothing to read on this channel.
+  function onStillControl() {}
   // The track path has no frames of its own: a hidden <video> on the captured track, sampled ten times a second.
   function stillWatchTrack(track) {
     stillStop();

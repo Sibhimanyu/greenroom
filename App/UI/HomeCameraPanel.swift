@@ -31,10 +31,6 @@ struct HomeCameraPanel: View {
 
     private var settings: CameraDirectorSettings { coordinator.cameraDirectorSettings }
     private var single: String? { state.main }
-    /// R59.7: the cameras Home's "Follow me" switch covers.
-    private var followIDs: [String] {
-        FollowMeRules.camerasInUse(mode: mode, main: single, second: coordinator.camera2UID, switchList: settings.cameraUIDs)
-    }
     private var everySource: [CameraSource] { allCameras.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) } }
     private var livePhones: Set<String> { coordinator.wifiCamera.liveUID.map { [$0] } ?? [] }
     /// R49.5: Home lists only what can be used now: a paired phone that is away is not here (Settings > Devices lists it).
@@ -86,8 +82,6 @@ struct HomeCameraPanel: View {
             arrangement: coordinator.cameraArrangement, sessionMode: coordinator.sessionMode,
             shareDelivery: coordinator.shareDeliveryState,
             setArrangement: { coordinator.applyCameraSetup(.setArrangement($0)) },
-            followMe: followIDs.isEmpty ? nil : FollowMeRules.homeIsOn(inUse: followIDs, following: Set(coordinator.followMeCameras)),
-            setFollowMe: { on in followIDs.forEach { coordinator.setFollowMe(on, camera: $0) } },
             look: HomeCameraLook(background: coordinator.cameraBackground, image: coordinator.cameraBackgroundImage,
                                  mirror: coordinator.cameraMirror,
                                  setBackground: { coordinator.cameraBackground = $0 },

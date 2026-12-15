@@ -267,8 +267,6 @@ enum SavedSettings {
     static let meetingCameraDesignID = SavedSetting<String>.string(key: "meetingCameraDesignID", default: "", file: .excluded("Only read to migrate the old meeting camera; the arrangement replaced it."))
     /// R49.1: how two cameras sit in the camera picture ("sideBySide", "corner"); empty is not Two.
     static let cameraArrangement = SavedSetting<String>.string(key: "cameraArrangement", default: "", file: .excluded("Two cameras need a second camera on this Mac; the choice stays here."))
-    /// R59.1: the cameras (ids, one per line) whose picture follows you as you move.
-    static let followMeCameras = SavedSetting<String>.string(key: "followMeCameras", default: "", file: .excluded("Camera ids on this Mac; an id means nothing on another Mac."))
     static let copyInviteOnStart = SavedSetting<Bool>.bool(key: "copyInviteOnStart", default: true, file: .travels("copyInviteOnStart", \.copyInviteOnStart), home: .defaults)
     static let meetingViewsEnabled = SavedSetting<Bool>.bool(key: "meetingViews.enabled", default: true, file: .travels("meetingViewsEnabled", \.meetingViewsEnabled), home: .defaults)
 
@@ -345,7 +343,7 @@ enum SavedSettings {
     /// Every setting above, for the tests: no shared key, every key round-trips, nothing missing.
     static let all: [SavedSettingInfo] = [
         meetingMode.info, meetingPresets.info, sdkClientID.info, s2sAccountID.info, s2sClientID.info,
-        userDisplayName.info, className.info, micDeviceUID.info, screenCaptureDisplayUUID.info, camera2UID.info, meetingCameraDesignID.info, cameraArrangement.info, followMeCameras.info, startingLookID.info, startingSceneID.info,
+        userDisplayName.info, className.info, micDeviceUID.info, screenCaptureDisplayUUID.info, camera2UID.info, meetingCameraDesignID.info, cameraArrangement.info, startingLookID.info, startingSceneID.info,
         copyInviteOnStart.info, meetingViewsEnabled.info,
         cameraShownOnMyScreen.info, hideSelfView.info, speakerTileShortcutEnabled.info,
         autoRecordOnStart.info, recordingCountdownSeconds.info, recordSystemAudio.info, includeMeetingAudio.info,

@@ -110,13 +110,12 @@ extension CoordinatorController {
 
     /// R66.3: a fact about the cameras changed (a setting, a camera plugged or unplugged, a phone coming or going): resolves
     /// the camera picture and hands the plan and the source to `secondCamera`, which opens or closes itself. The wifi
-    /// server, Follow me and the picture are their own calls, not part of opening the camera. Main thread; cheap to call again.
+    /// server and the picture are their own calls, not part of opening the camera. Main thread; cheap to call again.
     func cameraSetupChanged() {
         syncWifiCamera()
         let devices = cameraDevices()
         let uid = cameraSetup.effectiveSecond(devices)
         let resolved = updateCameraPicture(devices: devices)
-        syncFollowMe()
         // R42.2: where the phone's pictures go: the Stage while it is the main camera, else the second camera.
         PhoneCameraFeed.shared.setRoute(PhoneCameraRules.route(mainIsPhone: phoneIsMainCamera, secondIsPhone: Camera2Rules.isWifiPhone(uid)))
         secondCamera.update(plan: resolved.plan, source: SecondCameraRules.source(uid: uid))

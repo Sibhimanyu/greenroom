@@ -22,8 +22,6 @@
 	<false/>
 	<key>cuesUseWhisper</key>
 	<true/>
-	<key>followMeCameras</key>
-	<string>cam-2</string>
 	<key>hideSelfView</key>
 	<true/>
 	<key>includeMeetingAudio</key>

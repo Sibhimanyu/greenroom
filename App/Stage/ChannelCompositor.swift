@@ -200,9 +200,9 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
         let rect = CGRect(origin: .zero, size: size)
         var out = PictureKit.backdrop(rect)
         if picture == .rawCamera, let raw = frame.camera {
-            // R49.1: the look's background, never a shape or the mask. R59.2: cut to the person when Follow me is on.
+            // R49.1: the look's background, never a shape or the mask.
             // R71: fill when the shape is close, else the whole picture over its own blur; never plain bars.
-            let source = FollowMeHub.shared.follow(frame.cameraLook ?? CIImage(cvPixelBuffer: raw), buffer: raw, slot: .first)
+            let source = frame.cameraLook ?? CIImage(cvPixelBuffer: raw)
             let e = source.extent
             if e.width > 1, e.height > 1 { out = PictureKit.placeCamera(source, in: rect).composited(over: out) }
         } else {
@@ -222,9 +222,8 @@ final class ChannelCompositor: StageFrameSource, StageLayerSink {
         lastKey = nil
         guard let two else { return }
         let started = DispatchTime.now().uptimeNanoseconds
-        let hub = FollowMeHub.shared   // R59.2: each camera cut to its person when Follow me is on
-        let first = (frame.cameraLook ?? frame.camera.map { CIImage(cvPixelBuffer: $0) }).map { hub.follow($0, buffer: frame.camera, slot: .first) }
-        let image = CameraPictureDrawing.twoCameras(first: first, second: hub.follow(CIImage(cvPixelBuffer: two.buffer), buffer: two.buffer, slot: .second),
+        let first = frame.cameraLook ?? frame.camera.map { CIImage(cvPixelBuffer: $0) }
+        let image = CameraPictureDrawing.twoCameras(first: first, second: CIImage(cvPixelBuffer: two.buffer),
                                                     arrangement: arrangement,
                                                     size: CameraPictureRules.meetingSize)
         deliver(image, size: CameraPictureRules.meetingSize, at: frame.time)

@@ -2312,3 +2312,13 @@ Owner (screenshot: Share pop-out, Whole screen + In my video ticked, Meeting tab
 - R117.1. `HomeView.modeFeedInputs` holds every input of `syncModeFeeds` (the board, the shown picture, seen, ready) and is watched as ONE value, so any change to what the preview draws re-asks for it; there is no list of triggers to forget.
 - R117.2. Same shape fixed for the microphone bar: `micBarShouldListen` (page, window, session, the bar's face) is the watched value.
 - Status (2026-12-15): built, unit tests pass; not looked at in the running app.
+
+### R118. Follow me removed; Center Stage is macOS's (owner, 2026-12-15)
+
+Owner: "strip out the follow me feature. center stage should always be off for greenroom unless macos turns it on or off that is up to it"
+
+- R118.1. Follow me (R59, which began as R40 Follow the speaker) is gone: `CoordinatorController+FollowMe.swift`, `CameraFollower`, `FollowFramingRules`, `FollowMeHub`, `FollowMeRules` and their tests; `followMeCameras`, `syncFollowMe`, `followMePaths`, `followMeOwnsCenterStage`; Home's Camera pop-out "Follow me" switch; the Settings > Devices "Follow me" rows (`FollowMeRow`); the crop in `ChannelCompositor` and `ShotDrawing` (and `Inputs.followsCameras`, which only Edit mode set).
+- R118.2. Greenroom never sets Center Stage. The only writes to `AVCaptureDevice.centerStageControlMode` / `isCenterStageEnabled` were in the Follow me file; the control mode is left at the system default, so Control Centre decides.
+- R118.3. Guard: `SourceScanTests.testGreenroomNeverSetsCenterStage` fails if any file under App/ contains `isCenterStageEnabled =` or `centerStageControlMode =` (a read or `==` is fine).
+- R118.4. Saved settings: the `followMeCameras` key is no longer declared (catalog and fixtures updated deliberately). An old UserDefaults store or settings file that still holds it loads without error; the value is never read and an import ignores it (`SettingsFixtureTests.testTheRetiredFollowMeKeyIsIgnored`, `settings-file-old.json`).
+- Status: unit tests pass; untested live.

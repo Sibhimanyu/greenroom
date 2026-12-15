@@ -47,9 +47,6 @@ struct HomeCameraModeContent: View {
     /// R69.3: how the screen reaches the meeting, for the caption (nil: the usual one).
     var shareDelivery: ShareDeliveryRules.State? = nil
     var setArrangement: (CameraArrangement) -> Void = { _ in }
-    /// R59.7: one "Follow me" switch for the cameras in use; nil hides it (camera off, no camera).
-    var followMe: Bool? = nil
-    var setFollowMe: (Bool) -> Void = { _ in }
     /// R68: Background (Blur / Image) and Mirror. nil hides both (camera off, no camera).
     var look: HomeCameraLook? = nil
     var setMode: (CameraMode) -> Void
@@ -87,10 +84,6 @@ struct HomeCameraModeContent: View {
                 }
                 if let look, HomeCameraLookRules.showsSection(cameraOff: off) {
                     HomeCameraBackgroundSection(look: look, sessionMode: sessionMode, mode: mode)
-                }
-                if let followMe, !off {
-                    HomeTileToggleRow(title: "Follow me", isOn: Binding(get: { followMe }, set: setFollowMe),
-                                      help: "Keeps you in frame as you move. Best with a wide camera.")
                 }
                 if let look, HomeCameraLookRules.showsSection(cameraOff: off) {
                     HomeTileToggleRow(title: HomeCameraLookRules.mirrorTitle,

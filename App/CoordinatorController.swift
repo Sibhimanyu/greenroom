@@ -1628,17 +1628,6 @@ final class CoordinatorController: ObservableObject {
         camera.onChange = { [weak self] in self?.secondCameraOpenChanged() }
         return camera
     }()
-    /// R59.1: the cameras whose picture follows you as you move (ids). Applied by `syncFollowMe` (CoordinatorController+FollowMe.swift).
-    @Published var followMeCameras: Set<String> = [] {
-        didSet {
-            guard oldValue != followMeCameras else { return }
-            SavedSettings.followMeCameras.save(FollowMeRules.encode(followMeCameras), to: defaults)
-            syncFollowMe()
-        }
-    }
-    /// R59.4: the path each followed camera took, so the log says it once; and whether Center Stage was turned on by us.
-    var followMePaths: [String: FollowMeRules.Path] = [:]
-    var followMeOwnsCenterStage = false
     /// R49.1: what the camera picture counts as right now (what Zoom gets, what "My camera" draws), and the one line
     /// when Two fell back to One.
     @Published var cameraPicture = CameraPictureRules.Resolved(plan: .one, fallback: nil) {
@@ -1723,7 +1712,6 @@ final class CoordinatorController: ObservableObject {
         MeetingSetupStore.dropOldBubbleKeys(from: defaults)   // R54: the camera bubble's saved shape and spot are gone
         let initialSetup = MeetingSetup(saved: launchSetup)
         meetingSetup = initialSetup
-        followMeCameras = FollowMeRules.decode(SavedSettings.followMeCameras.load(from: defaults))
         // R49.1: the old meeting camera (a scene id) becomes the arrangement when the setup loads; save that, then clear the old key.
         let launchCameraSetup = CameraSetup.load(from: defaults, oldMeetingCameraID: SavedSettings.meetingCameraDesignID.load(from: defaults))
         cameraSetup = launchCameraSetup
@@ -1818,10 +1806,6 @@ final class CoordinatorController: ObservableObject {
             .sink { [weak self] messages in self?.forwardChat(messages) }
             .store(in: &cancellables)
 
-        cameraDirector.$liveCameraName
-            .sink { [weak self] _ in Task { @MainActor in self?.syncFollowMe() } }   // R59.6: Auto-switch cut to another camera
-            .store(in: &cancellables)
-
         cameraDirector.$slotSights
             .sink { [weak self] sights in
                 Task { @MainActor in self?.feedAim(from: sights) }
@@ -1901,8 +1885,6 @@ final class CoordinatorController: ObservableObject {
             .store(in: &cancellables)
 
         cameraDirector.log = { [weak self] line in self?.log(line) }
-        FollowMeHub.shared.onLog = { [weak self] line in DispatchQueue.main.async { self?.log(line) } }   // R59.5
-        syncFollowMe()   // R59: the saved choice, applied
         wireDrawing()
         observeCameraDevices()   // R36: a camera that goes or comes back is seen at once
         // R39.1: a phone that connects is one more camera; one that goes while it is the second camera says so once.

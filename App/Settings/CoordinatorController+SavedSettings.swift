@@ -10,7 +10,7 @@
 //  `@Published var x = SavedSettings.x.load(from: .standard)` to the coordinator, and one line here.
 //
 //  Not bound, and why: `youtubeUsesOwnApp` (a Bool property over a setting that may be absent),
-//  `speakerTileShortcutEnabled` (not published), `camera2UID`, `cameraArrangement` (both saved by `CameraSetup`), `followMeCameras` and `shotLibrary`
+//  `speakerTileShortcutEnabled` (not published), `camera2UID`, `cameraArrangement` (both saved by `CameraSetup`) and `shotLibrary`
 //  (saved in another shape than they are held), the three Keychain secrets and the camera look.
 //
 import Foundation

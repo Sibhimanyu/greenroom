@@ -300,8 +300,6 @@ targets:
       - path: App/WifiCam/PresenterDeckRules.swift
       - path: App/WifiCam/PresenterZipRules.swift
       - path: App/WifiCam/PresenterNetworkRules.swift
-      - path: App/Stage/FollowFramingRules.swift
-      - path: App/Stage/FollowMeRules.swift
       - path: App/Stage/HomeCameraLookRules.swift
       - path: App/Stage/ShotEditorRules.swift
       - path: App/UI/PreviewArrangerRules.swift
@@ -317,8 +315,6 @@ targets:
       - path: App/Stage/ChannelRules.swift
       - path: App/Stage/ChannelCompositor.swift
       - path: App/Stage/StageFrames.swift
-      - path: App/Stage/FollowMeHub.swift
-      - path: App/Stage/CameraFollower.swift
       - path: App/Stage/CameraPictureDrawing.swift
       - path: App/Stage/OwnShareStopLedger.swift
       - path: App/StateAuditRules.swift

@@ -4,7 +4,7 @@
 //
 //  R48: only the layout of a scene is the owner's. Everything else about how a scene looks is one fixed standard,
 //  so every scene looks designed and nothing in the editor can confuse anyone: one background, one corner
-//  radius, one border rule, one margin and gap, one picture fit per role, the name chip and Follow the speaker
+//  radius, one border rule, one margin and gap, one picture fit per role, the name chip
 //  decided by the role, and the stacking order decided by the role. `normalized` applies it to any design (a
 //  saved one with its own colours and radii comes out standard on load and on every save). Foundation only;
 //  the tests compile this file as it is.

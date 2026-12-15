@@ -89,6 +89,15 @@ final class SettingsFixtureTests: XCTestCase {
         XCTAssertEqual(file.browserClosesOnStop, true)
     }
 
+    // Spec: studio-recording R118: Follow me is gone; its old saved key (still in an old store or file) is ignored.
+    func testTheRetiredFollowMeKeyIsIgnored() throws {
+        let (d, _) = try fixtureDefaults()
+        d.set("cam-2", forKey: "followMeCameras")
+        XCTAssertFalse(SavedSettings.all.contains { $0.key == "followMeCameras" })
+        XCTAssertEqual(SavedSettings.meetingMode.load(from: d), .record)
+        XCTAssertFalse(SettingsCatalog.entries.contains { $0.key == "followMeCameras" })
+    }
+
     // R7.2: the file's fields that the bridge owns apply into a store and read back the same.
     func testTheBridgeAppliesAndReadsTheFile() throws {
         let data = try Data(contentsOf: dir.appendingPathComponent("settings-file-current.json"))

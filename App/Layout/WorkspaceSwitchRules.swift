@@ -122,6 +122,10 @@ enum WorkspaceSwitchRules {
 
     /// The tiles can be used when no meeting runs.
     static func tilesEnabled(locked: Bool) -> Bool { !locked }
+    /// Why the tiles are faded, in plain words: `tilesEnabled` is `tilesReason == nil`.
+    static func tilesReason(locked: Bool) -> String? {
+        locked ? "A meeting runs the workspace it started with. Pick the next one after it ends." : nil
+    }
     /// Settings' switch (R26.7): same rule.
     static func switchEnabled(locked: Bool) -> Bool { !locked }
 }

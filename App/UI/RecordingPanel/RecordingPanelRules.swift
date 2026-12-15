@@ -14,6 +14,11 @@ import Foundation
 
 enum RecordingPanelRules {
 
+    // Why a faded button is faded (`.unavailable(because:)`): the words beside each guard.
+    static let lineUpFirstReason = "Line a scene up first."
+    static let noEarlierSceneReason = "There is no earlier scene to go back to."
+    static let askedRecentlyReason = "You asked a moment ago. Try again in a minute."
+
     /// R21: under the overlay choices.
     /// R29.4: the meeting never sees the program, so the caption no longer says it might.
     static let overlayCaption = "Only messages to everyone appear, never private ones. They are on the recording only."

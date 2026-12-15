@@ -104,7 +104,9 @@ final class ShortcutRuntime {
         case .action(let action):
             switch action {
             case .startClass:
-                c.start() // guards itself when busy/live
+                // The same answer that fades Home's Start says why nothing happens (ButtonReasons.start).
+                if let why = c.startUnavailableReason { ToastController.show(why, kind: .failure); return }
+                c.start()
             case .endSession:
                 guard c.phase.isCameraBusy else { return }
                 c.requestEnd(.endSession, from: .shortcut) // destructive - always asks

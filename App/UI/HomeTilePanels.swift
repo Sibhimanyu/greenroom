@@ -166,7 +166,8 @@ struct HomeTileChoice: Identifiable {
     var title: String
     var symbol: String
     var selected: Bool
-    var enabled = true
+    /// Why the tile is faded (`.unavailable(because:)`); nil: it can be picked.
+    var reason: String? = nil
     /// A small second symbol on the corner (Only me wears the struck eye).
     var badge: String? = nil
     /// Tooltip (default: the title) and VoiceOver hint, e.g. "Click again to stop sharing" on the selected tile (R46.2).
@@ -211,7 +212,7 @@ struct HomeTileChoiceRow: View {
                     .frame(width: tileWidth)
                 }
                 .greenroomTile(role: .choice(selected: choice.selected), radius: 10)
-                .disabled(!choice.enabled)
+                .unavailable(because: choice.reason)
                 .overlay { HomeTileKeyRing(show: keyed && index == offset, radius: 10) }
                 .help(choice.help ?? choice.title)
                 .accessibilityLabel(choice.title)
@@ -233,7 +234,8 @@ struct HomeTileListRow: View {
     var title: String
     var detail: String?
     var selected: Bool
-    var disabled = false
+    /// Why the row is faded (`.unavailable(because:)`); nil: it can be picked.
+    var reason: String? = nil
     var keyFocused = false
     /// A quiet note after the title (secondary, regular), unlike `detail`'s green badge text.
     var note: String? = nil
@@ -270,7 +272,7 @@ struct HomeTileListRow: View {
         }
         .buttonStyle(HomeTileRowStyle())
         .overlay { HomeTileKeyRing(show: keyFocused, radius: 8) }
-        .disabled(disabled)
+        .unavailable(because: reason)
         .accessibilityLabel(title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -290,7 +292,6 @@ private struct HomeTileRowStyle: ButtonStyle {
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(.quaternary.opacity(configuration.isPressed ? 1 : hovering && enabled ? 0.7 : 0))
                 )
-                .opacity(enabled ? 1 : 0.45)
                 .onHover { hovering = $0 }
         }
     }

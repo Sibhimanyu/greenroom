@@ -204,14 +204,14 @@ private struct ConsoleEyebrow<Trailing: View>: View {
 private struct ConsoleLinkButton: View {
     let title: String
     var help: String?
-    var enabled = true
+    var reason: String?
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(enabled ? Brand.link : Color.secondary)
+            Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(reason == nil ? Brand.link : Color.secondary)
         }
         .buttonStyle(.plain)
-        .disabled(!enabled)
+        .unavailable(because: reason)
         .help(help ?? title)
     }
 }
@@ -276,7 +276,7 @@ struct StageConsoleBar: View {
                 Label(StageSessionRules.endSessionTitle, systemImage: "xmark.circle")
             }
             .foregroundStyle(.red)
-            .disabled(model.takeBusy)
+            .unavailable(because: StageSessionRules.busyReason(takeBusy: model.takeBusy))
             .help(model.endHelp)
         }
         .labelStyle(.titleAndIcon)
@@ -302,7 +302,7 @@ struct StageConsoleBar: View {
                     Button { model.actions.togglePause() } label: { Label(g.pauseTitle, systemImage: g.pauseSymbol) }
                         .help(model.pauseHelp)
                     Button { model.actions.stopRecording() } label: { Label(g.stopTitle, systemImage: "stop.fill") }
-                        .disabled(model.takeBusy)
+                        .unavailable(because: StageSessionRules.busyReason(takeBusy: model.takeBusy))
                         .help(StageSessionRules.stopRecordingHelp)
                 } else {
                     Button { model.actions.record() } label: {
@@ -312,7 +312,7 @@ struct StageConsoleBar: View {
                         }
                     }
                     .buttonStyle(.borderedProminent).tint(.red)
-                    .disabled(bar.recordDisabled)
+                    .unavailable(because: bar.recordReason)
                     .help(model.recordHelp)
                 }
             }
@@ -328,7 +328,7 @@ struct StageConsoleBar: View {
             Label(title, systemImage: "rectangle.on.rectangle")
         }
         .tint(p.lit ? Brand.green : nil)
-        .disabled(!p.enabled)
+        .unavailable(because: p.reason)
         .help(p.help)
         .accessibilityLabel(p.title)
         .accessibilityValue(p.lit ? "On" : "Off")
@@ -475,11 +475,11 @@ struct StageConsoleSidebar: View {
             Button { if let to = StageConsoleRules.slideTarget(model.phase, delta: -1) { model.actions.goToSlide(to) } } label: {
                 Label("Previous", systemImage: "chevron.left").labelStyle(.iconOnly).frame(maxWidth: .infinity)
             }
-            .disabled(!tile.canPrevious).help("Previous slide").accessibilityLabel("Previous slide")
+            .unavailable(because: tile.canPrevious ? nil : StageConsoleRules.firstSlideReason).help("Previous slide").accessibilityLabel("Previous slide")
             Button { if let to = StageConsoleRules.slideTarget(model.phase, delta: 1) { model.actions.goToSlide(to) } } label: {
                 Label("Next", systemImage: "chevron.right").labelStyle(.iconOnly).frame(maxWidth: .infinity)
             }
-            .disabled(!tile.canNext).help("Next slide").accessibilityLabel("Next slide")
+            .unavailable(because: tile.canNext ? nil : StageConsoleRules.lastSlideReason).help("Next slide").accessibilityLabel("Next slide")
         }
         .controlSize(.small)
     }
@@ -958,7 +958,7 @@ struct StageConsoleContent: View {
                 ConsoleEyebrow(title: "Notes") {
                     ConsoleLinkButton(title: StageConsoleRules.markMomentTitle,
                                       help: StageConsoleRules.markMomentHelp(recording: model.recording),
-                                      enabled: model.recording) { model.actions.markMoment() }
+                                      reason: model.recording ? nil : StageConsoleRules.notRecordingReason) { model.actions.markMoment() }
                 }
                 ZStack(alignment: .topLeading) {
                     TextEditor(text: $draft)
@@ -984,7 +984,7 @@ struct StageConsoleContent: View {
                     Button("Save note") { model.actions.commitNote() }
                         .controlSize(.small)
                         .keyboardShortcut(.return, modifiers: .command)
-                        .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        .unavailable(because: StageConsoleRules.noteReason(draft: draft), shortcut: KeyboardShortcut(.return, modifiers: .command))
                         .help("Saves the note at the moment you began typing (\u{2318}Return).")
                 }
             }

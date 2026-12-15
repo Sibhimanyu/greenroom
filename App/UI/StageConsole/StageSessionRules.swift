@@ -42,13 +42,29 @@ enum StageSessionRules {
         var showsTake: Bool
         /// Record cannot be pressed now (a countdown runs, a take is starting or being saved).
         var recordDisabled: Bool
+        /// Why Record is faded, in plain words; nil when it can be pressed.
+        var recordReason: String? = nil
+    }
+
+    static let countdownReason = "A countdown is running. Recording starts in a moment."
+    static let savingReason = "The last recording is still being saved."
+    static let takeStartingReason = "A recording is starting. Try again in a moment."
+    /// Why Stop recording and End session cannot be pressed now (a take is starting or being saved); nil when they can.
+    static func busyReason(takeBusy: Bool) -> String? { takeBusy ? "A recording is starting or being saved. Try again in a moment." : nil }
+    /// Why Record cannot be pressed: the one function behind the fade and the guard.
+    static func recordReason(countingDown: Bool, takeBusy: Bool, saving: Bool) -> String? {
+        if countingDown { return countdownReason }
+        if saving { return savingReason }
+        if takeBusy { return takeStartingReason }
+        return nil
     }
 
     static func topBar(recording: Bool, countingDown: Bool, takeBusy: Bool, saving: Bool) -> TopBar {
         if recording {
             return TopBar(showsRecord: false, showsTake: true, recordDisabled: false)
         }
-        return TopBar(showsRecord: true, showsTake: false, recordDisabled: countingDown || takeBusy || saving)
+        let why = recordReason(countingDown: countingDown, takeBusy: takeBusy, saving: saving)
+        return TopBar(showsRecord: true, showsTake: false, recordDisabled: why != nil, recordReason: why)
     }
 
     // MARK: The two questions (S14.4), asked in place with the End machinery

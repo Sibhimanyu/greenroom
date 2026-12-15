@@ -89,7 +89,7 @@ struct WorkspacePopout: View {
                 Button { choose(offset) } label: { tile(t) }
                     .greenroomTile(role: .choice(selected: isSelected(t)), radius: 10)
                     .overlay { HomeTileKeyRing(show: keyed && index == offset, radius: 10) }
-                    .disabled(!WorkspaceSwitchRules.tilesEnabled(locked: locked))
+                    .unavailable(because: WorkspaceSwitchRules.tilesReason(locked: locked))
                     .help(help(t))
                     .accessibilityLabel(t.name)
                     .accessibilityHint(isSelected(t) && !locked ? "Click again to turn off" : "")

@@ -225,6 +225,18 @@ enum StageConsoleRules {
         var enabled: Bool
         /// The help text; when disabled it says why.
         var help: String
+        /// Why the button is faded, in one plain sentence (the same condition as `enabled`); nil when it can be pressed.
+        var reason: String? = nil
+    }
+
+    static let connectScreenReason = "Connect a second screen first."
+    static let extendScreenReason = "Set the room display to extended (not mirrored) first."
+    static let firstSlideReason = "This is the first slide."
+    static let lastSlideReason = "This is the last slide."
+    static let noNoteReason = "Type a note first."
+    static let notRecordingReason = "Start recording first."
+    static func noteReason(draft: String) -> String? {
+        draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? noNoteReason : nil
     }
 
     /// S10.8, S10.9: the button that pops the Projector out onto the extended display, and what it says about itself. Open:
@@ -243,7 +255,8 @@ enum StageConsoleRules {
         let why = mirrored ? RoomDisplayNote.mirrored.text : RoomDisplayNote.connect.text
         let words = mirrored ? "\(projectorTitle): screen is mirrored" : "\(projectorTitle): no second screen"
         let short = mirrored ? "\(projectorTitle): mirrored" : "\(projectorTitle): no screen"
-        return ProjectorButton(title: words, compactTitle: short, lit: false, enabled: false, help: why + ". " + RoomDisplayNote.hint)
+        return ProjectorButton(title: words, compactTitle: short, lit: false, enabled: false, help: why + ". " + RoomDisplayNote.hint,
+                             reason: mirrored ? extendScreenReason : connectScreenReason)
     }
 
     static let projectorTitle = "Projector"

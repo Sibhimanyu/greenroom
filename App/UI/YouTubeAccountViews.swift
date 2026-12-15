@@ -98,11 +98,11 @@ struct YouTubeAccountLine: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(Brand.buttonFill)
-                .disabled(!choice.signInEnabled)
+                .unavailable(because: choice.signInReason)
                 .help("Opens Google in your browser to choose an account. Greenroom can upload and edit your own videos, nothing else.")
             case .useAnotherAccount:
                 Button("Use another account", action: signIn)
-                    .disabled(!choice.signInEnabled)
+                    .unavailable(because: choice.signInReason)
                     .help("Google shows its account chooser. The current sign-in is removed once the new one is in.")
             case .signOut:
                 Button("Sign out", action: signOut)

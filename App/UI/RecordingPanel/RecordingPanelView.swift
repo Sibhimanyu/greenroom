@@ -460,12 +460,12 @@ struct RecordingPanelView: View {
     }
 
     private var fadeButton: some View {
-        secondaryButton("Fade", key: "F", enabled: queued != nil, help: "Cross-fade to the lined-up scene over half a second (F)",
+        secondaryButton("Fade", key: "F", reason: queued != nil ? nil : RecordingPanelRules.lineUpFirstReason, help: "Cross-fade to the lined-up scene over half a second (F)",
                         label: queued.map { "Fade to \($0.label)" } ?? "Fade, line up a scene first") { model.actions.fade() }
     }
 
     private var backButton: some View {
-        iconButton("arrow.uturn.backward", enabled: s.canGoBack, help: "Back to the scene before (B)", label: "Back to the previous scene") { model.actions.back() }
+        iconButton("arrow.uturn.backward", reason: s.canGoBack ? nil : RecordingPanelRules.noEarlierSceneReason, help: "Back to the scene before (B)", label: "Back to the previous scene") { model.actions.back() }
     }
 
     @ViewBuilder private var autoPausedLine: some View {
@@ -500,15 +500,16 @@ struct RecordingPanelView: View {
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(HoverPressStyle(enabled: on))
-        .disabled(!on)
-        .help(on ? "Cut to the lined-up scene (Return)" : "Line a scene up first")
+        .unavailable(because: on ? nil : RecordingPanelRules.lineUpFirstReason)
+        .help(on ? "Cut to the lined-up scene (Return)" : RecordingPanelRules.lineUpFirstReason)
         .accessibilityLabel(SwitcherRules.cutHint(nextLabel: queued?.label))
         .background(on ? PointerCursor() : nil)
     }
 
-    private func secondaryButton(_ title: String, key: String, enabled: Bool, help: String, label: String,
+    private func secondaryButton(_ title: String, key: String, reason: String?, help: String, label: String,
                                  _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let enabled = reason == nil
+        return Button(action: action) {
             HStack(spacing: 5) {
                 Text(title).font(.system(size: 13, weight: .medium))
                 Text(key).font(.system(size: 10, weight: .semibold, design: .monospaced)).opacity(0.6)
@@ -519,14 +520,15 @@ struct RecordingPanelView: View {
             .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(HoverPressStyle(enabled: enabled))
-        .disabled(!enabled)
+        .unavailable(because: reason)
         .help(help)
         .accessibilityLabel(label)
         .background(enabled ? PointerCursor() : nil)
     }
 
-    private func iconButton(_ symbol: String, enabled: Bool, help: String, label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func iconButton(_ symbol: String, reason: String?, help: String, label: String, _ action: @escaping () -> Void) -> some View {
+        let enabled = reason == nil
+        return Button(action: action) {
             Image(systemName: symbol).font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(enabled ? Color.primary : Color.secondary.opacity(0.7))
                 .frame(width: 36).frame(maxHeight: .infinity)
@@ -534,7 +536,7 @@ struct RecordingPanelView: View {
                 .contentShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
         }
         .buttonStyle(HoverPressStyle(enabled: enabled))
-        .disabled(!enabled)
+        .unavailable(because: reason)
         .help(help)
         .accessibilityLabel(label)
         .background(enabled ? PointerCursor() : nil)
@@ -823,7 +825,7 @@ struct RecordingPanelView: View {
                 if s.offersAskAgain {
                     Button("Ask again") { model.actions.askAgain() }
                         .controlSize(.small)
-                        .disabled(!s.canAskAgain)
+                        .unavailable(because: s.canAskAgain ? nil : RecordingPanelRules.askedRecentlyReason)
                         .help("Ask the host to allow recording again. Once a minute at most.")
                 }
             }

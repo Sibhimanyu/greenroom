@@ -96,6 +96,12 @@ struct YouTubeAccountChoice: Equatable {
     var buttons: [YouTubeAccountButton]
     /// Sign in (and Use another account) can run now.
     var signInEnabled: Bool
+    /// Why Sign in is faded, in plain words (the same condition as `signInEnabled`); nil when it can run.
+    var signInReason: String? {
+        if signInEnabled { return nil }
+        if waiting { return "Waiting for Google in your browser. Finish signing in there first." }
+        return hint ?? "Set up your Google app first, then sign in."
+    }
     /// Your own app only: "Set up…" / "Edit setup…" and where it lands.
     var setupEntry: YouTubeSetupEntry?
     /// Uploads can go: signed in through the chosen app, and that app can refresh.

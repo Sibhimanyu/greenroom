@@ -16,7 +16,7 @@ import Foundation
 enum SharePopoutContext: Equatable { case thisMeeting, atStart }
 
 enum SharePopoutRules {
-    enum Section: Hashable { case share, gone, permission, sharedDisplay, displays, windows, follow, presentation }
+    enum Section: Hashable { case share, gone, permission, sharedDisplay, displays, windows, follow }
 
     static func title(_ c: SharePopoutContext) -> String {
         "Screen \u{00B7} " + (c == .thisMeeting ? "this meeting" : "at start")
@@ -46,7 +46,6 @@ enum SharePopoutRules {
             case .displays: return .displays
             case .windows: return .windows
             case .follow: return .follow
-            case .presentation: return .presentation
             }
         }
         switch context {
@@ -59,7 +58,6 @@ enum SharePopoutRules {
             if hasTwoDisplays && (kind == .display || kind == .app) { out.append(.sharedDisplay) }
             if live.contains(.windows) { out.append(.windows) }
             if live.contains(.follow) { out.append(.follow) }
-            if live.contains(.presentation) { out.append(.presentation) }
             return out
         }
     }

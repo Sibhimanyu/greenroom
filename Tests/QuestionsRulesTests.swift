@@ -112,4 +112,10 @@ final class QuestionsRulesTests: XCTestCase {
         let j = PresenterRules.joinCard(.init(address: "a", code: "C", qrPNG: Data([1, 2])))
         XCTAssertEqual(j["qr"], "data:image/png;base64,AQI=")
     }
+
+    func testQuestionsChipValue() {
+        XCTAssertEqual(QuestionsRules.chipValue([]), "None yet")
+        XCTAssertEqual(QuestionsRules.chipValue([q("1", status: .new), q("2", status: .answered), q("3", status: .new)]), "2 new")
+        XCTAssertEqual(QuestionsRules.chipValue([q("1", status: .answered), q("2", status: .hidden)]), "2 asked")
+    }
 }

@@ -15,6 +15,15 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
 - **S2** The Presentation source fills the recording's **screen** slot (like the whiteboard
   does), so every Record layout that holds a screen holds the slides. When the
   presentation is the source, the Mac screen is not captured.
+  - S2.1 (owner, 2026-12-15) Stage has **no screen choices**: no Whole screen, A window or
+    Whiteboard, and no Mac screen in the console. Entering Stage (or opening the app in it)
+    makes the presentation the share. Home's dock swaps the Screen button for two: **Presenter**
+    (its pop-out is the presenter code, the link state and the same-Wi-Fi fallback;
+    value Waiting / Slide 3/12 / Live / Left) and **Questions** (its pop-out is the questions
+    list, the session code and the join card switch; value "2 new", "5 asked" or "None yet").
+    The Screen pop-out never offers Presentation.
+  - S2.2 (owner, 2026-12-15) Stage has **no workspaces**: no Workspace button in the dock, and
+    Start in Stage arranges no windows (the session holds no workspace).
 - **S3** The presenter page. The Mac serves a page on the local network (the Wi-Fi camera's
   server, HTTPS port). Stage mode shows its address as a QR code, the link and a Copy button.
   The person presenting opens it on their own laptop or tablet and either:
@@ -88,7 +97,7 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
   - S10.2 Program: the live picture being recorded (the real program, not a copy) with the
     Record layout presets under it, one click each.
   - S10.3 Sources: Presentation (live thumbnail, "Slide 3 of 12", previous/next for PDF decks),
-    each camera (thumbnail, on/off), and the Mac screen.
+    each camera (thumbnail, on/off). No Mac screen (S2.1).
   - S10.4 Sound: a live level meter for every sound the take records (microphone, Mac or
     shared sound where present) and the microphone choice.
   - S10.5 On the screen: what the presenter's screen shows now; the join card on/off; the
@@ -96,7 +105,7 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
   - S10.6 Questions: the live list (New/Top) with Show, Answered, Hide.
   - S10.7 The console never appears in the recording, closes when the take ends, and Record
     mode keeps its pill. Closing the console window brings back the pill; a button reopens it.
-  - S10.8 Built (2026-12-15), `App/UI/StageConsole/`: `StageConsoleRules` (which surface; window frame; tile words), `StageConsoleView` (drawn from plain values, so `scripts/render/stage-console.sh` draws the real view with sample data), `StageConsoleLive` (reads the coordinator, `PresentationFeed`, `QuestionsService`), `StageConsoleWindow` (dark non-activating panel, 1280x800 default, 1000x640 minimum, on the main display, frame remembered, `sharingType = .none`). `RecordingChrome` shows the console for a Stage take (when the countdown has ended and the recording is running) and the pill for Record; the pill gets a Console button in Stage only. The program picture is its own feed (`coordinator.consolePreview`, 1280 px, 20 fps, program viewer `.console`). Reused: `RecordLayoutRules.cards` (Home's layout cards), `coordinator.tapRecordCamera` (Home's camera list), `QuestionRow`, `LevelMeterView`, `EndConfirmStrip`, `SharePopoutRules.applying` (Presentation / Mac screen). Meters: the microphone from `SessionRecorder.micFlow()`, the Mac's sound (only when the take records it) from `macSoundLevelDB()`. Not built: a live thumbnail per camera (cameras are tiles with On/Off), and a meter for the meeting's other voices (Stage has none).
+  - S10.8 Built (2026-12-15), `App/UI/StageConsole/`: `StageConsoleRules` (which surface; window frame; tile words), `StageConsoleView` (drawn from plain values, so `scripts/render/stage-console.sh` draws the real view with sample data), `StageConsoleLive` (reads the coordinator, `PresentationFeed`, `QuestionsService`), `StageConsoleWindow` (dark non-activating panel, 1280x800 default, 1000x640 minimum, on the main display, frame remembered, `sharingType = .none`). `RecordingChrome` shows the console for a Stage take (when the countdown has ended and the recording is running) and the pill for Record; the pill gets a Console button in Stage only. The program picture is its own feed (`coordinator.consolePreview`, 1280 px, 20 fps, program viewer `.console`). Reused: `RecordLayoutRules.cards` (Home's layout cards), `coordinator.tapRecordCamera` (Home's camera list), `QuestionRow`, `LevelMeterView`, `EndConfirmStrip`, `SharePopoutRules.applying` (Presentation). Meters: the microphone from `SessionRecorder.micFlow()`, the Mac's sound (only when the take records it) from `macSoundLevelDB()`. Not built: a live thumbnail per camera (cameras are tiles with On/Off), and a meter for the meeting's other voices (Stage has none).
 
 ## Not in this round
 Slide audio/video sound from the link stream; Keynote/PPTX conversion; presenter notes or

@@ -92,8 +92,15 @@ extension HomeView {
         HStack(spacing: 2) {
             cameraChip
             micChip
-            shareChip
-            layoutChip
+            // Stage (S2.1, S2.2): no screen choices and no workspaces; the presenter is the screen, and the questions
+            // get their own button.
+            if mode == .stage {
+                StagePresenterChip(isOpen: $shareOpen)
+                StageQuestionsChip(isOpen: $questionsOpen)
+            } else {
+                shareChip
+                layoutChip
+            }
             // R77.1: the Recording tile in both modes (Record mode: the layout).
             recordControl
             moreControl

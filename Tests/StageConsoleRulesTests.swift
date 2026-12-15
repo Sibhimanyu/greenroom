@@ -160,15 +160,6 @@ final class StageConsoleRulesTests: XCTestCase {
         XCTAssertEqual(tiles.map(\.name), ["FaceTime", "Phone"])
     }
 
-    func testScreenSlot() {
-        XCTAssertEqual(R.screenSlot(presentationIsSource: true, sharesNothing: false), .presentation)
-        XCTAssertEqual(R.screenSlot(presentationIsSource: false, sharesNothing: false), .macScreen)
-        XCTAssertEqual(R.screenSlot(presentationIsSource: false, sharesNothing: true), .nothing)
-        XCTAssertEqual(R.macScreenDetail(.presentation), "Not captured")
-        XCTAssertEqual(R.macScreenDetail(.macScreen), "In the recording")
-        XCTAssertEqual(R.macScreenDetail(.nothing), "Off")
-    }
-
     // MARK: Sound
 
     func testSoundRows() {

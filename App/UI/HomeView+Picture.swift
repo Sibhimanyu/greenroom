@@ -131,6 +131,7 @@ extension HomeView {
     func openTilePanel(_ tile: HomeDockRules.Tile) {
         cameraOpen = tile == .camera; micOpen = tile == .microphone; shareOpen = tile == .share
         layoutOpen = tile == .layout; recordOpen = tile == .record; moreOpen = tile == .more
+        questionsOpen = false
     }
 
     /// The Meeting tab's board: what Zoom gets (R57.3). The Recording tab has none: it shows the program's own picture (R62.1).
@@ -205,7 +206,8 @@ extension HomeView {
     /// Under the picture, never over it: the second-display note, and the
     /// same Show on screen the Layouts page and the Layout tile use.
     @ViewBuilder var previewFooter: some View {
-        let template = coordinator.layoutLibrary.active
+        // Stage has no workspaces (stage-mode S2.2): no room, second-display or Show on screen line from one.
+        let template = mode == .stage ? nil : coordinator.layoutLibrary.active
         let room = template.flatMap {
             RoomDisplayNote.note(for: $0, connectedDisplays: displays.count, isMirrored: DisplayResolver.hasMirroredDisplay())
         }

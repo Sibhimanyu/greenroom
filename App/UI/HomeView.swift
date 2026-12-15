@@ -79,6 +79,8 @@ struct HomeView: View {
     @State var recordOpen = false
     @State var micOpen = false
     @State var moreOpen = false
+    /// Stage only: the Questions button's pop-out (StagePopouts.swift).
+    @State var questionsOpen = false
     /// Only ever started while a session is live, when the microphone is
     /// already in use: see `micMeter`. Held, not observed: the level changes
     /// about 47 times a second, and only `LiveMiniMeter` watches it, so Home
@@ -214,7 +216,7 @@ struct HomeView: View {
             let name = note.userInfo?["name"] as? String ?? ""
             cameraOpen = name == "camera"; shareOpen = name == "share"
             layoutOpen = name == "layout"; recordOpen = name == "record"; micOpen = name == "mic"
-            moreOpen = name == "more"
+            moreOpen = name == "more"; questionsOpen = name == "questions"
         }
         #endif
     }

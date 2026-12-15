@@ -2,7 +2,7 @@
 //  QuestionsPanel.swift
 //  Greenroom
 //
-//  Stage mode's Questions section, under the Presentation section of the Screen pop-out (docs/specs/stage-mode.md S9.4):
+//  Stage mode's Questions pop-out, its own dock button (StagePopouts.swift; docs/specs/stage-mode.md S9.4):
 //  the session code, the "Show join card" switch, the list (Top / New) and a few buttons per row. One question is on the
 //  projector at a time. All decisions are in `QuestionsRules`; the network is `QuestionsService`.
 //

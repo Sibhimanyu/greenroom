@@ -70,7 +70,8 @@ extension CoordinatorController: MeetingStartHost {
         // The layout this class runs: the card chosen in Settings right now, held for the whole class. None (nil)
         // arranges nothing. The saved camera state, camera piece and share are what the meeting starts with;
         // starting with a workspace never changes the share (layouts-builder R50).
-        holdMeetingLayout(layoutLibrary.active)
+        // Stage (stage-mode S2.2) has no workspaces: it never moves a window.
+        holdMeetingLayout(meetingMode == .stage ? nil : layoutLibrary.active)
         if !sessionArranges { LayoutShareChoice.reset() }
         setSpeakerTileQuickHidden(sessionTemplate.map { layoutEngine.startsHidden($0) } ?? false)
         // The Meeting window opens at Start only where the layout places a Meeting piece; otherwise the Bar is the

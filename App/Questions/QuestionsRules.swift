@@ -219,6 +219,13 @@ enum QuestionsRules {
     // MARK: Words
 
     static let emptyListText = "No questions yet."
+
+    /// Stage's Questions button (stage-mode S9.4): "3 new" while questions wait to be read, else the count, else "None yet".
+    static func chipValue(_ all: [AudienceQuestion]) -> String {
+        let waiting = all.filter { $0.status == .new }.count
+        if waiting > 0 { return "\(waiting) new" }
+        return all.isEmpty ? "None yet" : "\(all.count) asked"
+    }
     static func joinHint(code: String?) -> String {
         code == nil ? "Starting a session\u{2026}" : "Everyone can scan the join card or open the address."
     }

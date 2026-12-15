@@ -542,7 +542,9 @@ final class CoordinatorController: ObservableObject {
     }
 
     /// Entering Stage mode: the presenter link is a new one (stage-mode S8), so an old tab or a photographed QR is of no use.
+    /// Stage has no screen choices: the presenter is the one source of the screen slot (stage-mode S2.1).
     private func enterStage() {
+        if let next = SharePopoutRules.applying(.presentation, to: shareTarget), next != shareTarget { shareTarget = next }
         wifiCamera.newPresenterLink()
         QuestionsService.shared.start()   // S9: a question session for this Stage visit
         PresenterRTC.shared.start()       // S11: the presenter code and the WebRTC link follow that session
@@ -1659,6 +1661,8 @@ final class CoordinatorController: ObservableObject {
             installStopVideoHooks()
             observeDisplays()
             startProgramConfigurationPipeline()
+            // Opened straight into Stage (the saved mode): the same entry as switching to it, after launch settles.
+            if meetingMode == .stage { DispatchQueue.main.async { [weak self] in self?.enterStage() } }
         }
         look = CameraLook.load(from: defaults)
         // First launch with this key migrates today's settings into "Your previous

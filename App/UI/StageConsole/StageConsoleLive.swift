@@ -80,7 +80,6 @@ struct StageConsoleLive: View {
         let share = coordinator.shareTarget
         let presentationIsSource = share.kind == .presentation
         m.presentation = StageConsoleRules.presentationTile(phase, isSource: presentationIsSource)
-        m.screenSlot = StageConsoleRules.screenSlot(presentationIsSource: presentationIsSource, sharesNothing: share.sharesNothing)
         let sources = coordinator.recordCameraSources(from: cameras)
         m.cameras = StageConsoleRules.cameraTiles(
             sources: sources.map { ($0.id, $0.name, $0.kind.symbol) },
@@ -109,7 +108,6 @@ struct StageConsoleLive: View {
             capNote = nil
             if case .full(let note) = coordinator.tapRecordCamera(uid) { withAnimation { capNote = note } }
         }
-        a.useMacScreen = { pickSource(.screen) }
         a.usePresentation = { pickSource(.presentation) }
         a.goToSlide = { slide in DispatchQueue.global(qos: .userInitiated).async { PresentationFeed.shared.goTo(slide: slide) } }
         a.setJoinCard = { QuestionsService.shared.showJoinCard = $0 }

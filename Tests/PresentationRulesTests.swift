@@ -95,4 +95,11 @@ final class PresentationRulesTests: XCTestCase {
         XCTAssertEqual(c.count, 0)
         XCTAssertEqual(PresentationRules.maxCachedSlides, 12)
     }
+
+    func testPresenterChipValue() {
+        XCTAssertEqual(PresentationRules.presenterChipValue(.waiting), "Waiting")
+        XCTAssertEqual(PresentationRules.presenterChipValue(.slides(current: 3, count: 12)), "Slide 3/12")
+        XCTAssertEqual(PresentationRules.presenterChipValue(.streaming), "Live")
+        XCTAssertEqual(PresentationRules.presenterChipValue(.presenterLeft), "Left")
+    }
 }

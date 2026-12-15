@@ -84,6 +84,17 @@ enum PresentationRules {
 
     /// The dock value for the Screen tile while the presentation is the source.
     static let tileTitle = "Presentation"
+
+    /// Stage's Presenter button (stage-mode S2.1): its title, and the short value under it.
+    static let presenterTitle = "Presenter"
+    static func presenterChipValue(_ phase: Phase) -> String {
+        switch phase {
+        case .waiting: return "Waiting"
+        case .slides(let current, let count): return "Slide \(current)/\(count)"
+        case .streaming: return "Live"
+        case .presenterLeft: return "Left"
+        }
+    }
 }
 
 

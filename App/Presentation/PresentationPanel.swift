@@ -2,7 +2,7 @@
 //  PresentationPanel.swift
 //  Greenroom
 //
-//  Stage mode's Presentation source, as the Screen pop-out shows it (docs/specs/stage-mode.md S3, S5; stage-webrtc.md
+//  Stage mode's Presentation source, as the Presenter pop-out shows it (StagePopouts.swift) (docs/specs/stage-mode.md S3, S5; stage-webrtc.md
 //  S11.1): "Go to greenroom.onslate.in, choose I'm presenting, type this code" with the big presenter code, Copy and
 //  New code, then one status line. The old same-Wi-Fi page (QR code and link) sits under a small disclosure. It reads
 //  `PresentationFeed` and `PresenterRTC`; the words are in `PresentationRules` and `StageHostLink`.
@@ -17,14 +17,7 @@ struct PresentationPanel: View {
     @ObservedObject private var rtc = PresenterRTC.shared
     @State private var fallbackOpen = false
 
-    private var phase: PresentationRules.Phase {
-        switch feed.status {
-        case .waiting: return .waiting
-        case .slides(let current, let count): return .slides(current: current, count: count)
-        case .streaming: return .streaming
-        case .presenterLeft: return .presenterLeft
-        }
-    }
+    private var phase: PresentationRules.Phase { feed.status.phase }
 
     var body: some View {
         let url = feed.presenterPageURL
@@ -114,5 +107,17 @@ struct PresentationPanel: View {
         guard text != qrText else { return }
         qrText = text
         qr = QRCodeImage.make(text)
+    }
+}
+
+extension PresentationFeed.Status {
+    /// The feed's state as the words in `PresentationRules` read it.
+    var phase: PresentationRules.Phase {
+        switch self {
+        case .waiting: return .waiting
+        case .slides(let current, let count): return .slides(current: current, count: count)
+        case .streaming: return .streaming
+        case .presenterLeft: return .presenterLeft
+        }
     }
 }

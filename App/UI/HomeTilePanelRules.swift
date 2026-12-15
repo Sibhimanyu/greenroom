@@ -325,13 +325,13 @@ enum MorePanelRules {
 enum ScreenPanelRules {
     /// The three things the SHARE row offers. "One app" is not offered: a saved one is read back as
     /// the whole screen. There is no "just me" tile (R18.1): share off is the switch above them.
+    /// `presentation` is Stage's source; it is never a tile here: Stage has no Screen pop-out, its Presenter button
+    /// takes that place (docs/specs/stage-mode.md S2.1), and the console picks it with the same `applying`.
     enum Tile: String, CaseIterable { case screen, window, whiteboard, presentation }
-    enum Section: Hashable { case share, gone, permission, displays, windows, follow, presentation }
+    enum Section: Hashable { case share, gone, permission, displays, windows, follow }
 
-    /// The tiles a mode offers: Presentation only in Stage mode (docs/specs/stage-mode.md S2).
-    static func tiles(offersPresentation: Bool) -> [Tile] {
-        Tile.allCases.filter { $0 != .presentation || offersPresentation }
-    }
+    /// The tiles the Screen pop-out offers.
+    static let tiles: [Tile] = [.screen, .window, .whiteboard]
 
     /// The tile a kind lights; nil while nothing is shared.
     static func tile(for kind: SetupSummary.ShareKind) -> Tile? {
@@ -361,7 +361,6 @@ enum ScreenPanelRules {
         if (kind == .display || kind == .app) && displayCount >= 2 { out.append(.displays) }
         if kind == .window || browsingWindows { out.append(.windows) }
         if kind == .window { out.append(.follow) }
-        if kind == .presentation { out.append(.presentation) }
         return out
     }
 

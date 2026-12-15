@@ -107,11 +107,10 @@ for (w, h) in [(1280, 800), (1000, 640)] {
     quiet.paused = true
     quiet.levels = ["microphone": 0, "macSound": 0]
     render(console(quiet), size: size, "console-quiet-\(w)x\(h)")
-    // End armed, a streamed link, two cameras, Mac screen as the source.
+    // End armed, a streamed link, two cameras.
     var armed = baseModel()
     armed.phase = .streaming
-    armed.presentation = StageConsoleRules.presentationTile(.streaming, isSource: false)
-    armed.screenSlot = .macScreen
+    armed.presentation = StageConsoleRules.presentationTile(.streaming, isSource: true)
     armed.layoutCards = cards(twoCameras: true)
     armed.cameras = StageConsoleRules.cameraTiles(sources: [("a", "FaceTime HD Camera", "laptopcomputer"), ("b", "Sam\u{2019}s iPhone", "iphone")], selected: ["a", "b"])
     armed.endAsk = .init(title: "End the recording?", keep: "Keep recording", confirm: "End and save", detail: "Ends the take and saves it.", startedAt: Date(), timeout: 6)

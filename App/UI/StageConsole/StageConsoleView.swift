@@ -22,7 +22,6 @@ struct StageConsoleActions {
     var keepRecording: () -> Void = {}
     var pickLayout: (RecordLayoutRules.Preset) -> Void = { _ in }
     var toggleCamera: (String) -> Void = { _ in }
-    var useMacScreen: () -> Void = {}
     var usePresentation: () -> Void = {}
     var goToSlide: (Int) -> Void = { _ in }
     var setJoinCard: (Bool) -> Void = { _ in }
@@ -71,7 +70,6 @@ struct StageConsoleModel {
     var presentation = StageConsoleRules.presentationTile(.waiting, isSource: true)
     var cameras: [StageConsoleRules.CameraTile] = []
     var cameraNote: String?
-    var screenSlot: StageConsoleRules.ScreenSlot = .presentation
 
     // Sound
     var sounds: [StageConsoleRules.SoundRow] = StageConsoleRules.soundRows(recordsMacSound: false)
@@ -334,9 +332,6 @@ struct StageConsoleView: View {
                                    on: camera.on, width: width) { model.actions.toggleCamera(camera.id) }
                             .help(camera.on ? "Take \(camera.name) out of the recording" : "Put \(camera.name) in the recording")
                     }
-                    sourceTile(symbol: "display", title: "Mac screen", detail: StageConsoleRules.macScreenDetail(model.screenSlot),
-                               on: model.screenSlot == .macScreen, width: width) { model.actions.useMacScreen() }
-                        .help("Record the Mac\u{2019}s screen instead of the slides")
                     if let note = model.cameraNote {
                         Text(note).font(.system(size: 11)).foregroundStyle(Brand.netText).frame(width: 150, alignment: .leading)
                     }

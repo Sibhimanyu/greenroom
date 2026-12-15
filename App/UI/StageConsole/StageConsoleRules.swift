@@ -160,27 +160,6 @@ enum StageConsoleRules {
         sources.map { CameraTile(id: $0.id, name: $0.name, symbol: $0.symbol, on: selected.contains($0.id)) }
     }
 
-    enum ScreenSlot: Equatable {
-        /// The Mac's own screen (or a window of it) fills the screen slot.
-        case macScreen
-        /// The presentation fills it: the Mac's screen is not captured.
-        case presentation
-        case nothing
-    }
-
-    static func screenSlot(presentationIsSource: Bool, sharesNothing: Bool) -> ScreenSlot {
-        if presentationIsSource { return .presentation }
-        return sharesNothing ? .nothing : .macScreen
-    }
-
-    static func macScreenDetail(_ slot: ScreenSlot) -> String {
-        switch slot {
-        case .macScreen: return "In the recording"
-        case .presentation: return "Not captured"
-        case .nothing: return "Off"
-        }
-    }
-
     // MARK: Sound
 
     struct SoundRow: Equatable, Identifiable {

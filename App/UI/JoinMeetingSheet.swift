@@ -15,7 +15,8 @@ import SwiftUI
 /// never the brand fill, so Start stays the one thing to press.
 struct HomeJoinAction: View {
     var height: CGFloat = 32
-    var disabled = false
+    /// Why Join cannot be used right now (ButtonReasons), or nil.
+    var unavailable: String?
     let action: () -> Void
 
     var body: some View {
@@ -30,8 +31,7 @@ struct HomeJoinAction: View {
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .disabled(disabled)
-        .opacity(disabled ? 0.5 : 1)
+        .unavailable(because: unavailable)
         .help("Join a meeting someone else is hosting, with your picture, from a link or a meeting number.")
         .accessibilityLabel("Join a meeting")
     }

@@ -4209,18 +4209,13 @@ final class CoordinatorController: ObservableObject {
     /// this - the menu bar skipped the credential/meeting-ID checks, so
     /// "Start Meeting" was clickable with no credentials and "Join
     /// Meeting" with no meeting ID (Codex design audit #1).
-    var startActionDisabled: Bool {
-        if !phase.canStart { return true }
-        switch meetingMode {
-        // Needs nothing but the camera and screen permissions, which Start checks itself.
-        case .record, .stage: return false
-        case .create: return !zoomHostingReady
-        // Zoom meeting IDs are 9-11 digits. Gating only on "not empty" let
-        // "12345" arm Start, which then ran the whole pipeline - cameras,
-        // screen capture - before failing at the join, leaving
-        // a half-started session to clean up.
-        case .join: return meetingNumberDigits.count < 9
-        }
+    var startActionDisabled: Bool { startUnavailableReason != nil }
+
+    /// Why Start cannot run, or nil when it can: the same answer guards the action and words the faded button
+    /// (ButtonReasons.start; DESIGN.md "A faded button says what is missing").
+    var startUnavailableReason: String? {
+        ButtonReasons.start(phaseBlock: phase.startBlockReason, mode: meetingMode, hostingReady: zoomHostingReady,
+                            meetingDigits: meetingNumberDigits.count)
     }
 
 

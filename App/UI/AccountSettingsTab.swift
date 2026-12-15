@@ -165,7 +165,7 @@ struct PostToThriveniSheet: View {
                     Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                     Button("Post") { post() }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(posting || link.isEmpty)
+                        .unavailable(because: ButtonReasons.postLink(link: link, posting: posting), shortcut: .defaultAction)
                 }
             }
         }

@@ -253,7 +253,13 @@ struct SessionPhase: Equatable {
     var isCameraBusy: Bool { sceneInUse || isRunning }
 
     /// Start may begin: nothing running, no picture up, not stopping.
-    var canStart: Bool { !isRunning && !sceneInUse && !isStopping }
+    var canStart: Bool { startBlockReason == nil }
+
+    /// Why Start may not begin, in words for the person (ButtonReasons); nil when it may. The one answer behind
+    /// `canStart`, so the guard and the sentence cannot disagree.
+    var startBlockReason: String? {
+        ButtonReasons.startBlock(isRunning: isRunning, sceneInUse: sceneInUse, isStopping: isStopping)
+    }
 
     /// This is a Record session (starting or up), not a meeting: decides which
     /// Stop to run and which exit prompt to show. Replaces both

@@ -17,9 +17,6 @@ struct ZoomSetUpForMeForm: View {
     var onCancel: () -> Void = {}
     @State private var buildNew: Set<ZoomApp> = []
 
-    private var ready: Bool {
-        !info.name.trimmingCharacters(in: .whitespaces).isEmpty && info.email.contains("@")
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -64,8 +61,8 @@ struct ZoomSetUpForMeForm: View {
                     .buttonStyle(.borderedProminent)
                     .tint(Brand.buttonFill)
                     .keyboardShortcut(.defaultAction)
-                    .disabled(!ready)
-                    .help(ready ? "Starts Set up for me" : "Add your name and email first")
+                    .unavailable(because: ButtonReasons.setUpForMe(name: info.name, email: info.email), shortcut: .defaultAction)
+                    .help("Starts Set up for me")
             }
         }
         .padding(24)

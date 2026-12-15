@@ -365,7 +365,9 @@ struct CuesTryItRows: View {
             status: tester.status,
             heard: tester.heardSoFar,
             cards: tester.cards,
-            canStart: !inClass && ready,
+            startUnavailable: ButtonReasons.startListening(
+                inMeeting: inClass, ready: ready,
+                notReady: coordinator.cuesUseWhisper ? "Whisper not set up" : "Speech model not ready"),
             notReady: ready ? nil
                 : (coordinator.cuesUseWhisper ? "Whisper not set up" : "Speech model not ready"),
             start: {
@@ -394,7 +396,8 @@ struct CuesTryItContent: View {
     let status: String
     let heard: String
     let cards: [CueCard]
-    let canStart: Bool
+    /// Why Start listening cannot run (ButtonReasons.startListening), or nil when it can.
+    let startUnavailable: String?
     /// Why it cannot start yet, in a few words, or nil when it can.
     let notReady: String?
     let start: () -> Void
@@ -415,7 +418,7 @@ struct CuesTryItContent: View {
                         Button(action: start) {
                             Label("Start listening", systemImage: "mic.fill")
                         }
-                        .disabled(!canStart)
+                        .unavailable(because: startUnavailable)
                     }
                 }
             } label: {

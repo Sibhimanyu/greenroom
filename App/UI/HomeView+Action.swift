@@ -104,7 +104,7 @@ extension HomeView {
             HStack(spacing: 8) {
                 primaryButton
                 if JoinFeature.showsHomeEntry {
-                    HomeJoinAction(height: Self.largeControlHeight, disabled: !coordinator.phase.canStart) {
+                    HomeJoinAction(height: Self.largeControlHeight, unavailable: coordinator.phase.startBlockReason) {
                         MeetingSheetWindowController.shared.open(title: "Join a meeting", coordinator: coordinator) {
                             JoinMeetingSheet()
                         }
@@ -158,12 +158,12 @@ extension HomeView {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .disabled(startDisabled)
             .help(primaryHelp)
         }
         .foregroundStyle(.white)
-        .background(Capsule().fill(Brand.buttonFill.opacity(startDisabled ? 0.4 : 1)))
+        .background(Capsule().fill(Brand.buttonFill))
         .clipShape(Capsule())
+        .unavailable(because: coordinator.startUnavailableReason)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: mode)
         // The column keeps its 44pt slot (the window's height is arithmetic
         // from it); the standard 32pt large control sits in it.

@@ -187,24 +187,24 @@ struct PermissionSetupView: View {
             switch SetupStepRules.primaryAction(state) {
             case .ask:
                 Button(SetupStepRules.grantTitle(step)) { model.grant(step) }
-                    .buttonStyle(.borderedProminent).disabled(inMeeting)
+                    .buttonStyle(.borderedProminent).unavailable(because: ButtonReasons.permissionInMeeting(inMeeting: inMeeting))
             case .openSettings:
                 Button("Open System Settings") { model.openSettings(step) }.buttonStyle(.borderedProminent)
             case .openSettingsAndFinder:
                 if SetupStepRules.needsRelaunch(step, state), !model.screenReopened {
                     Button("Quit & Reopen") { model.quitAndReopen() }
-                        .buttonStyle(.borderedProminent).disabled(inMeeting)
+                        .buttonStyle(.borderedProminent).unavailable(because: ButtonReasons.permissionInMeeting(inMeeting: inMeeting))
                     Button("Open System Settings") { model.openSettings(step) }
                 } else {
                     Button("Open System Settings") { model.openSettings(step) }.buttonStyle(.borderedProminent)
                     Button("Show this copy in Finder") { model.showThisCopy() }
                     if step == .screenRecording {
-                        Button("Quit & Reopen") { model.quitAndReopen() }.disabled(inMeeting)
+                        Button("Quit & Reopen") { model.quitAndReopen() }.unavailable(because: ButtonReasons.permissionInMeeting(inMeeting: inMeeting))
                     }
                 }
             case .none:
                 if state == .allowed, step == .notifications {
-                    Button("Send a test notification") { model.grant(.notifications) }.disabled(inMeeting)
+                    Button("Send a test notification") { model.grant(.notifications) }.unavailable(because: ButtonReasons.permissionInMeeting(inMeeting: inMeeting))
                 }
             }
             Spacer()
@@ -223,7 +223,7 @@ struct PermissionSetupView: View {
             }
             Button(index == steps.count - 1 ? "Done with permissions" : "Continue") { advance() }
                 .buttonStyle(.borderedProminent)
-                .disabled(state != .allowed && state != .allowedNotChecked)
+                .unavailable(because: ButtonReasons.continuePermission(allowed: state == .allowed || state == .allowedNotChecked))
         }
     }
 

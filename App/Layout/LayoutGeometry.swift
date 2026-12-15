@@ -346,6 +346,19 @@ enum LayoutGeometry {
         return UnitRect(x: free.x, y: free.y, w: w, h: h)
     }
 
+    /// The display has no room for any window at its smallest minimum size: the same search `placeNew` runs, over every
+    /// kind that could be added. "Add a window" fades on it (ButtonReasons.addWindow).
+    static func isFull(avoiding rects: [UnitRect], display: CGSize, kinds: [LayoutPiece.Kind]) -> Bool {
+        !kinds.contains { placeNew($0, avoiding: rects, display: display) != nil }
+    }
+
+    /// What "Add a window" can add somewhere: Greenroom's own windows and any app, plus the meeting views when they are on.
+    static func addableKinds(viewsEnabled: Bool) -> [LayoutPiece.Kind] {
+        var kinds: [LayoutPiece.Kind] = [.meeting(fillsDisplay: false, startsHidden: false), .chat, .app(AppPiece(bundleID: "")), .recordingPanel]
+        if viewsEnabled { kinds += MeetingView.allCases.map { .view($0, startsHidden: false) } }
+        return kinds
+    }
+
     // MARK: Keyboard
 
     /// One cell in a direction. nil when it would leave the display or touch a

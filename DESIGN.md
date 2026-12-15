@@ -248,9 +248,9 @@ Reference: `App/UI/MeetingWindow/MeetingRootView+Layout.swift`, `railColumn(avai
   each one the moment it is real rather than holding everything back for a
   single reveal. Greenroom's picture is live seconds before the meeting
   connects, so the self view appears seconds before the roster does.
-- **A control that is not ready says so.** Dim and disable it rather than
-  hiding it: the teacher can see what is coming, and nothing looks live while
-  silently doing nothing.
+- **A control that is not ready says so.** Dim it rather than hiding it: the
+  teacher can see what is coming, and nothing looks live while silently doing
+  nothing. A dimmed button that can be pressed says what is missing (below).
 - **A failure belongs on the surface the user was already watching**, named
   against the step it happened on — not in a log on another display.
 - **Pick the carrier by what the display can spare, and only ever one.** A
@@ -266,6 +266,32 @@ Reference: `App/UI/MeetingWindow/MeetingRootView+Layout.swift`, `railColumn(avai
   bottom-right lands on one. Centre favours no placed piece over another, and
   nothing on that display is usable during those seconds anyway.
 - **A progress surface may assert itself; a control surface may not.**
+
+### A faded button says what is missing
+
+Owner rule, 2026-12-15: "When a button is disabled and the user tries to press
+it, the user should be informed what they are missing."
+
+- **One way:** `.unavailable(because: String?)` (App/UI/Unavailable.swift). nil
+  is a normal button. A reason fades it to 45%, stops its action, and a press
+  (click, Return or Space on it, or its own shortcut, passed as `shortcut:`)
+  opens the house popover (`greenroomPopover`, one 230pt line of `.callout`)
+  under it. It leaves after 4 seconds or on the next click.
+- **Never a bare `.disabled(` on a button a person could press and wonder
+  about.** It swallows the click and says nothing. `SourceScanTests` fails a
+  new one unless it is allow-listed with why.
+- **One function answers both questions.** The reason comes from the same pure
+  function that guards the action (`ButtonReasons`, `SessionPhase.startBlockReason`);
+  nil means it may run. Never a second copy of the condition for the words.
+- **The words:** short, plain, say what to do next ("Pick a meeting first: New
+  meeting, your personal room or a scheduled one."). Meeting or everyone, never
+  class. The same sentence is the hover tooltip and the VoiceOver hint, and the
+  press is announced.
+- **Leave `.disabled(` alone for:** a moment of visible progress, a dependent
+  control that folds away with its toggle, a menu item (a disabled menu item
+  gets no click; give it `.help(reason)` where cheap), a field or slider, and
+  a button whose reason is already written beside it. Never turn a destructive
+  confirmation into something that runs.
 
 ### Affordances
 

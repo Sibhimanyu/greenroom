@@ -82,8 +82,9 @@ struct YouTubeUploadSheetContent: View {
         _madeForKids = State(initialValue: madeForKids)
     }
 
-    private var canUpload: Bool {
-        !uploading && YouTubeUploadRules.canUpload(title: title, madeForKids: madeForKids, signedIn: signedIn)
+    /// Why Upload cannot run yet, in words; nil when it can (ButtonReasons).
+    private var uploadBlock: String? {
+        ButtonReasons.youtubeUpload(title: title, madeForKids: madeForKids, signedIn: signedIn, uploading: uploading)
     }
 
     var body: some View {
@@ -217,8 +218,8 @@ struct YouTubeUploadSheetContent: View {
             .buttonStyle(.borderedProminent)
             .tint(Brand.net)
             .keyboardShortcut(.defaultAction)
-            .disabled(!canUpload)
-            .help(madeForKids == nil ? "Answer Made for kids first." : "Sends the recording to YouTube. The file stays on this Mac too.")
+            .unavailable(because: uploadBlock, shortcut: .defaultAction)
+            .help("Sends the recording to YouTube. The file stays on this Mac too.")
         }
     }
 }

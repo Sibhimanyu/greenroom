@@ -742,12 +742,22 @@ struct LayoutPageContent: View {
             .buttonStyle(.bordered)
             .help(LayoutEditorRules.addWindowHelp)
             .accessibilityLabel(LayoutEditorRules.addWindowSpoken(slot: slot, displayCount: template.displayCount))
+            .unavailable(because: addWindowUnavailable(slot: slot, template: template))
             .greenroomPopover(isPresented: Binding(get: { addPanelSlot == target },
                                                    set: { if !$0 && addPanelSlot == target { addPanelSlot = nil } })) {
                 addPanel(slot: target, template: template)
             }
             Spacer(minLength: 0)
         })
+    }
+
+    /// "This display is full" (ButtonReasons.addWindow). Leave my windows alone is never full: pressing the button makes a
+    /// workspace of its own to add to.
+    private func addWindowUnavailable(slot: LayoutSlot, template: LayoutTemplate) -> String? {
+        guard template.movesWindows else { return nil }
+        return ButtonReasons.addWindow(others: template.pieces(for: slot).map(\.rect),
+                                       display: space(for: slot, template).size,
+                                       kinds: LayoutGeometry.addableKinds(viewsEnabled: MeetingViewPieces.enabled))
     }
 
     private func canvas(_ slot: LayoutSlot, space: LayoutDisplaySpace, template: LayoutTemplate? = nil,

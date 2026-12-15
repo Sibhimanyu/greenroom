@@ -484,6 +484,7 @@ targets:
       - path: App/Zoom/MeetingEndWords.swift
       - path: App/RecordStartFlow.swift
       - path: App/SessionPhase.swift
+      - path: App/ButtonReasons.swift
       - path: App/Recording/SessionRunRules.swift
       - path: App/Recording/SessionRun.swift
       - path: App/Recording/SessionStage.swift

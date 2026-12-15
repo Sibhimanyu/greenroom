@@ -1806,7 +1806,8 @@ final class CoordinatorController: ObservableObject {
             .sink { [weak self] recording, paused, recordOnly, countdown in
                 guard let self else { return }
                 self.recordingChrome.update(coordinator: self, recording: recording, paused: paused,
-                                            recordOnly: recordOnly, countdownValue: countdown)
+                                            recordOnly: recordOnly, countdownValue: countdown,
+                                            isStage: self.meetingMode == .stage)
             }
             .store(in: &cancellables)
 
@@ -2004,6 +2005,9 @@ final class CoordinatorController: ObservableObject {
     /// R62.2: what shows the program now, and Home's Recording preview feed (R62.1).
     var programViewers: Set<ProgramViewer> = []
     let programPreview = ProgramPreviewController()
+    /// The Stage console's own feed (S10.2): the same program, a bigger picture, attached only while the console is open.
+    let consolePreview = ProgramPreviewController(width: ProgramPreviewController.consoleWidth,
+                                                  framesPerSecond: ProgramPreviewController.consoleFramesPerSecond)
     var programPreviewWanted = false
     /// R65.2: the one module that decides the shot. Only `direct(_:)` (CoordinatorController+Director.swift) writes it.
     var director = ProgramDirector()
@@ -2428,6 +2432,8 @@ final class CoordinatorController: ObservableObject {
     private(set) lazy var recordCountdown = RecordCountdown(host: self)
     /// Draws the countdown, the control bar and the border (RecordingChrome.swift).
     private let recordingChrome = RecordingChrome()
+    /// The small pill's Console button (Stage only): the console window comes back (stage-mode S10.7).
+    func reopenStageConsole() { recordingChrome.reopenConsole(coordinator: self) }
     /// Drawing on the screen and the whiteboard (phase 5, drawing-port-log.md).
     let drawing = ScreenAnnotationController()
     let whiteboardModel = CameraWhiteboardModel()

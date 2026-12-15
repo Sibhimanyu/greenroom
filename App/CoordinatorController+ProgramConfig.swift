@@ -91,6 +91,7 @@ extension CoordinatorController {
     /// Home's preview feed follows the program (it is made with the stage) and Home's preview being a viewer.
     func syncProgramPreview() {
         programPreview.sync(program: program, wanted: programViewers.contains(.homePreview) && programPreviewWanted)
+        consolePreview.sync(program: program, wanted: programViewers.contains(.console))
     }
 
     /// Home's preview is up (a viewer), and whether it shows the Recording tab (the only tab the program feeds).

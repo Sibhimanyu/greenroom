@@ -101,6 +101,7 @@ shareTarget	derived("ShareTarget()")	travels(transferKey: "shareTarget")
 shortcuts.bindings	unset	travels(transferKey: "shortcutBindings")	
 shotDesigns	unset	travels(transferKey: "shotDesigns")	
 speakerTileShortcutEnabled	bool(true)	importOnly(transferKey: "speakerTileShortcutEnabled")	
+stageConsole.frame	unset	excluded(reason: "Window position; screens differ per Mac.")	
 startingLookID	string("")	excluded(reason: "Only read to migrate the old starting look; startingSceneID replaced it.")	
 startingSceneID	string("myStage")	travels(transferKey: "startingSceneID")	An id this Mac's scenes lack falls back to Me.
 startingShot	string("myStage")	importOnly(transferKey: "startingShot")	

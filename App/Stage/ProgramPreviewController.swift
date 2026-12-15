@@ -13,9 +13,16 @@ import AppKit
 final class ProgramPreviewController {
     static let width: CGFloat = 640
     static let framesPerSecond = 15.0
+    /// The Stage console's picture is the big one on its window (S10.2): wider, a little smoother.
+    static let consoleWidth: CGFloat = 1280
+    static let consoleFramesPerSecond = 20.0
 
     let feed = ProgramPreviewFeed()
-    private let sink = StagePreviewSink(framesPerSecond: ProgramPreviewController.framesPerSecond, width: ProgramPreviewController.width)
+    private let sink: StagePreviewSink
+
+    init(width: CGFloat = ProgramPreviewController.width, framesPerSecond: Double = ProgramPreviewController.framesPerSecond) {
+        sink = StagePreviewSink(framesPerSecond: framesPerSecond, width: width)
+    }
     private weak var attached: ProgramCompositor?
 
     var isAttached: Bool { attached != nil }

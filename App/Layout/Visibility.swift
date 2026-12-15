@@ -117,7 +117,7 @@ enum Visibility {
                 return marked ? .on : .off
             case .browser:
                 return ShareVisibilityRules.alwaysShared(windowKind: window) ? .fixedOn(browserReason) : (marked ? .on : .off)
-            case .setupGuide, .controlBar, .island, .recordingChrome, .annotation, .drawingToolbar, .whiteboard:
+            case .setupGuide, .controlBar, .island, .recordingChrome, .annotation, .drawingToolbar, .stageConsole, .whiteboard:
                 return .fixedOff(window.exclusionReason ?? "Never in the picture")
             }
         }

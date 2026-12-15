@@ -56,15 +56,21 @@ enum SharedSoundRules {
 /// Not thread safe: the feed guards it with its lock.
 struct SharedSoundClocks {
     private var clocks: [UInt32: MeetingAudioClock] = [:]
+    /// People come and go over a long meeting and each new id adds a clock: past this many, start over (a clock only remembers
+    /// where the last block ended, so a restart costs one re-stamp).
+    static let limit = 256
 
     /// The stamp of a block of `frames` that arrived at `arrival`, and whether it is this sharer's first.
     mutating func stamp(userID: UInt32, arrival: Double, frames: Int) -> (seconds: Double, isFirst: Bool) {
         let isFirst = clocks[userID] == nil
+        if isFirst && clocks.count >= Self.limit { clocks = [:] }
         var clock = clocks[userID] ?? MeetingAudioClock()
         let seconds = clock.stamp(arrival: arrival, frames: frames)
         clocks[userID] = clock
         return (seconds, isFirst)
     }
+
+    var count: Int { clocks.count }
 
     mutating func reset() { clocks = [:] }
 }

@@ -121,7 +121,7 @@ extension CoordinatorController {
         let wanted = ShareDeliveryRules.soundDestination(state, shareChannelRunning: running)
         let client = zoomChatClient
         if wanted == .microphone {
-            if !client.sharedSoundMicActive {
+            if !client.sharedSoundMicBusy {
                 // Until the microphone route is up the sound stays out of the meeting (the router holds it back; the recording still has it).
                 client.routeSharedSoundToMicrophone(micUID: micDeviceUID) { [weak self] ok in
                     MainActor.assumeIsolated {
@@ -131,7 +131,7 @@ extension CoordinatorController {
                     }
                 }
             }
-        } else if client.sharedSoundMicActive {
+        } else if client.sharedSoundMicBusy {
             client.releaseSharedSoundMicrophone()
         }
         refreshSoundRoutes()
@@ -140,7 +140,7 @@ extension CoordinatorController {
     /// R98.1: the microphone changed while the owner's shared sound rides in it: the route reads the old device, so it is
     /// let go and made again on the new one (Zoom's own microphone is back in between, for a moment).
     func remakeSharedSoundMicrophone() {
-        guard zoomChatClient.sharedSoundMicActive else { return }
+        guard zoomChatClient.sharedSoundMicBusy else { return }
         zoomChatClient.releaseSharedSoundMicrophone()
         syncSharedSound(shareDeliveryState)
     }

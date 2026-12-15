@@ -155,10 +155,13 @@ enum ShareDeliveryRules {
         var out = mic
         let n = min(mic.count, share.count)
         var i = 0
-        while i < n { out[i] = max(-1, min(1, mic[i] + share[i])); i += 1 }
-        for j in n..<mic.count { out[j] = max(-1, min(1, mic[j])) }
+        while i < n { out[i] = clipped(mic[i] + share[i]); i += 1 }
+        for j in n..<mic.count { out[j] = clipped(mic[j]) }
         return out
     }
+
+    /// Full-scale clip. A NaN (a bad device block) is silence: `min`/`max` would turn it into full scale, a loud click (R105.2).
+    private static func clipped(_ v: Float) -> Float { v.isNaN ? 0 : max(-1, min(1, v)) }
 }
 
 /// R69.5: the shared sound waiting to be mixed into the microphone. The shared sound and the microphone arrive in blocks of

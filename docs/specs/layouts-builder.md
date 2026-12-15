@@ -167,6 +167,20 @@ different order; this table is the authority.
   with `neverPlaced`), a Projector that the unplug closed included; one the owner closed stays closed. Nothing is ordered
   front and no app is activated. The same holds when a display changed during Start (display-changes R3). The rescue of
   windows on no connected screen (R45.7) stays.
+- R45.8 **Windows go to the desktop, not over a full-screen app** (owner, 2026-12-15: "It should take the empty desktop and go
+  from there"). When the display a window is placed on is showing another app's full-screen window (`FullScreenDetector`: a
+  layer-0 window of another app filling the display, the notch's strip allowed for, two windows side by side as Split View;
+  a window that is only maximised does not count; AXFullScreen decides when Accessibility is granted; with "Displays have
+  separate Spaces" off, one answer for every display), `WindowLandingRules.landing` says: Start, choosing a workspace and
+  Snap Back put Greenroom's own windows on that display's ordinary desktop and bring that desktop into view
+  (`spaceInView`: order out, `[.managed, .fullScreenNone]`, frame, order front, activate; a notice says so if the desktop did
+  not come into view); another app's window has no public way to pick a Space, so it waits as a pending first placement
+  until the display shows its desktop (`NSWorkspace.activeSpaceDidChangeNotification`), is placed once, and a new run
+  cancels it (`wait`); a window opened on demand keeps coming to the desktop in view over the app (`here`, the old
+  `comeToThisDesktop`). The full-screen app is never taken out of full screen, no private Space calls are made, and every
+  decision is one line in the session log. The control bar, morph, recording bar and outline, island, notes bar, End ask,
+  annotation panels and menus still float over full-screen apps; the full-display Projector makes its own full-screen
+  Space by design. Every Space call is in `DesktopLanding.swift`.
 - R45.6 Coming back to a desktop keeps Greenroom's windows stacked exactly as the owner left them: a view window
   put over the Greenroom Browser stays over it. Greenroom orders nothing front on a desktop switch; the order it
   remembered is put back without activating or taking key, unless the owner clicked or typed first. A window we

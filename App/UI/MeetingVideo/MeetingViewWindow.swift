@@ -279,6 +279,8 @@ enum MeetingViewWindows {
     static var openViews: Set<MeetingView> { Set(controllers.keys) }
     static func isOpen(_ view: MeetingView) -> Bool { controllers[view] != nil }
     static var anyOpen: Bool { !controllers.isEmpty }
+    /// The window of an open view (the workspace engine lands it on the desktop).
+    static func panel(for view: MeetingView) -> NSWindow? { controllers[view]?.panel }
     static func owns(_ window: NSWindow) -> Bool { controllers.values.contains { $0.panel === window } }
 
     /// The Views menu's checkmarks and offer.

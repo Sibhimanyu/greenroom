@@ -243,6 +243,8 @@ final class RecordingPanelController {
 
     /// The floating panel's frame while it is up (the workspace engine reads it to tell a moved window).
     var floatingFrame: CGRect? { isOpen ? panel?.frame : nil }
+    /// The floating panel's window while it is up (the workspace engine lands it on the desktop).
+    var floatingWindow: NSWindow? { isOpen ? panel : nil }
 
     /// A workspace places the panel (layouts-builder R51.4): its rectangle's top left and full size, clamped to the
     /// screen and to the panel's minimum (`RecordingPanelRules.placedSize`). The view adapts to the width it gets.

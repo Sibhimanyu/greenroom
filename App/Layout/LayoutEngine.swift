@@ -53,10 +53,19 @@ final class LayoutEngine {
     private var runs = PlacementRun()
 
     /// A run starts: every earlier one that is still waiting for a window is stale from now on.
-    private func beginRun() -> Int { runs.begin() }
+    private func beginRun() -> Int {
+        pendingApps.removeAll()
+        stopWatchingDesktop()
+        return runs.begin()
+    }
 
     /// The session is over or the layout is gone: nothing that is still waiting may move a window.
-    func cancelPlacementRuns() { runs.cancelAll() }
+    func cancelPlacementRuns() {
+        runs.cancelAll()
+        landingRun.cancelAll()
+        pendingApps.removeAll()
+        stopWatchingDesktop()
+    }
 
     /// What the piece's window frame reads as now.
     private func reading(_ piece: LayoutPiece) -> LayoutPlacementRules.FrameReading {
@@ -216,8 +225,8 @@ final class LayoutEngine {
                   let frame = frames[placed.piece.id] else { continue }
             let name = AppCatalog.displayName(forBundleID: app.bundleID) ?? app.bundleID
             let minimised = Visibility.opensMinimised(piece: placed.piece)
-            log("Opening \(name)\u{2026}")
-            Task {
+            let work: @MainActor () async -> Void = { [self] in
+                log("Opening \(name)\u{2026}")
                 if let line = await MainPaneManager.openWindow(bundleID: app.bundleID, url: app.url, frame: frame,
                                                                activates: activates, isCurrent: isCurrent) {
                     log(line)
@@ -227,6 +236,8 @@ final class LayoutEngine {
                 // The eye badge off: placed, then out of the way.
                 if minimised { await MainPaneManager.minimiseFrontWindow(bundleID: app.bundleID, isCurrent: isCurrent) }
             }
+            if waitsForDesktop(placed, name: name, run: run, work: work) { continue }
+            Task { await work() }
         }
     }
 
@@ -239,11 +250,16 @@ final class LayoutEngine {
         let isCurrent: @MainActor () -> Bool = { [weak self] in self?.runs.isCurrent(run) ?? false }
         for placed in r.apps {
             guard let app = placed.piece.kind.app, let frame = frames[placed.piece.id] else { continue }
-            if let line = await MainPaneManager.repositionFrontWindow(bundleID: app.bundleID, frame: frame, isCurrent: isCurrent) {
-                log(line)
+            let name = AppCatalog.displayName(forBundleID: app.bundleID) ?? app.bundleID
+            let work: @MainActor () async -> Void = { [self] in
+                if let line = await MainPaneManager.repositionFrontWindow(bundleID: app.bundleID, frame: frame, isCurrent: isCurrent) {
+                    log(line)
+                }
+                guard isCurrent() else { return }
+                recordPlacement(placed.piece)
             }
-            guard isCurrent() else { return }
-            recordPlacement(placed.piece)
+            if waitsForDesktop(placed, name: name, run: run, work: work) { continue }
+            await work()
         }
     }
 
@@ -314,6 +330,7 @@ final class LayoutEngine {
         if LayoutPlacementRules.isExplicit(trigger) { OwnerClosed.ledger.explicitPass() }
         LayoutShareChoice.record(r)      // "Show to everyone" per piece, before the windows open
         let frames = tileFrames(r)
+        defer { landOwnWindows(r, frames: frames, trigger: trigger, hidden: hidden) }
         if let piece = r.chat, let frame = frames[piece.piece.id]?.ns, ChatWindowController.isOpen,
            LayoutPlacementRules.shouldPlace(trigger, placementState(piece.piece)) {
             ChatWindowController.setFrame(frame)
@@ -384,6 +401,127 @@ final class LayoutEngine {
         guard LayoutPlacementRules.shouldPlace(trigger, state, ownerClosed: OwnerClosed.ledger.contains(.projector)) else { return }
         RoomScreen.place(frame: frame, rect: room.piece.rect, screenID: room.screen.id,
                          hidden: RoomScreenRules.isHidden(layoutHidden: layoutHidden), trigger: trigger)
+    }
+
+    // MARK: Landing on the desktop, not over a full-screen app (Rule 2, owner 2026-12-15)
+
+    /// Windows of other apps that wait until their display shows its desktop: a pending first placement.
+    private struct PendingApp {
+        let run: Int
+        let displayUUID: String
+        let name: String
+        let work: @MainActor () async -> Void
+    }
+    private var pendingApps: [PendingApp] = []
+    private var desktopObserver: NSObjectProtocol?
+    /// Numbers the passes that land our own windows, so a late sweep of an old pass does nothing.
+    private var landingRun = PlacementRun()
+    /// Windows of ours already landed or decided for this pass.
+    private var landed: Set<ObjectIdentifier> = []
+
+    private func displayName(_ screen: NSScreen) -> String { screen.localizedName }
+
+    /// The display a frame mostly sits on.
+    private func screenHolding(_ frame: NSRect) -> NSScreen? {
+        NSScreen.screens.max { a, b in
+            let ia = a.frame.intersection(frame), ib = b.frame.intersection(frame)
+            return ia.width * ia.height < ib.width * ib.height
+        }.flatMap { $0.frame.intersects(frame) ? $0 : nil }
+    }
+
+    /// Another app's window on a display that shows a full-screen app waits (no public way to pick its Space)
+    /// and is placed once, when the display shows its desktop. Returns true when it was parked.
+    private func waitsForDesktop(_ placed: Placed, name: String, run: Int, work: @escaping @MainActor () async -> Void) -> Bool {
+        guard let screen = screen(of: placed) else { return false }
+        let full = DesktopLanding.displayIsFullScreen(screen)
+        let landing = WindowLandingRules.landing(trigger: .start, displayIsFullScreen: full, owner: .otherApp)
+        log(WindowLandingRules.logLine(window: name, display: displayName(screen), landing: landing))
+        guard landing == .wait else { return false }
+        if pendingApps.isEmpty { log(WindowLandingRules.waitingNotice(display: displayName(screen))) }
+        pendingApps.append(PendingApp(run: run, displayUUID: placed.screen.id, name: name, work: work))
+        watchDesktop()
+        return true
+    }
+
+    private func watchDesktop() {
+        guard desktopObserver == nil else { return }
+        desktopObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: DesktopLanding.desktopChanged, object: nil, queue: .main) { [weak self] _ in
+            // The Space animation is still running when this arrives.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { MainActor.assumeIsolated { self?.releasePendingApps() } }
+        }
+    }
+
+    private func stopWatchingDesktop() {
+        if let desktopObserver { NSWorkspace.shared.notificationCenter.removeObserver(desktopObserver) }
+        desktopObserver = nil
+    }
+
+    /// A desktop came into view: the pending windows whose display now shows its desktop are placed, once.
+    private func releasePendingApps() {
+        var stillWaiting: [PendingApp] = []
+        for pending in pendingApps {
+            guard runs.isCurrent(pending.run) else { continue }
+            if let screen = DisplayResolver.screen(forUUID: pending.displayUUID), DesktopLanding.displayIsFullScreen(screen) {
+                stillWaiting.append(pending)
+            } else {
+                log("\(pending.name): the display shows its desktop now, placing it.")
+                Task { await pending.work() }
+            }
+        }
+        pendingApps = stillWaiting
+        if stillWaiting.isEmpty { stopWatchingDesktop() }
+    }
+
+    /// Decides, logs and carries out where each of our own windows lands. A pass the owner asked for sends a window
+    /// on a display showing a full-screen app to that display's ordinary desktop and brings the desktop into
+    /// view; windows opened a moment later by that pass (views open half a second apart, the Meeting window by
+    /// the follow loop) are caught by two sweeps. Any other pass only says where a window opens.
+    private func landOwnWindows(_ r: Resolution, frames: [UUID: LayoutFrames], trigger: PlacementTrigger, hidden: Bool, sweep: Int? = nil) {
+        if sweep == nil {
+            _ = landingRun.begin()
+            landed.removeAll()
+            if LayoutPlacementRules.isExplicit(trigger) {
+                let pass = landingRun.number
+                for delay in [1.2, 3.5] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                        MainActor.assumeIsolated {
+                            guard let self, self.landingRun.isCurrent(pass) else { return }
+                            self.landOwnWindows(r, frames: frames, trigger: trigger, hidden: hidden, sweep: pass)
+                        }
+                    }
+                }
+            }
+        }
+        var targets: [(name: String, window: NSWindow?, frame: NSRect?)] = []
+        if let chat = r.chat { targets.append(("The chat", ChatWindowController.isOpen ? ChatWindowController.currentWindow : nil, frames[chat.piece.id]?.ns)) }
+        for placed in r.views {
+            guard let view = placed.piece.kind.view else { continue }
+            targets.append(("The \(view.title) view", MeetingViewWindows.panel(for: view), frames[placed.piece.id]?.ns))
+        }
+        if let panel = r.recordingPanel { targets.append(("The Recording panel", RecordingPanelController.shared.floatingWindow, frames[panel.piece.id]?.ns)) }
+        if let meeting = r.meeting, !hidden {
+            let frame = meeting.fillsDisplay ? screen(of: meeting)?.visibleFrame : meeting.frames.ns
+            targets.append(("The Meeting window", ParticipantGridWindowController.meetingWindow, frame))
+        }
+        var fullScreen: [CGDirectDisplayID: Bool] = [:]
+        for target in targets {
+            guard let window = target.window, window.isVisible, let frame = target.frame, let screen = screenHolding(frame),
+                  let id = DisplayResolver.displayID(of: screen), !landed.contains(ObjectIdentifier(window)) else { continue }
+            let full = fullScreen[id] ?? DesktopLanding.displayIsFullScreen(screen)
+            fullScreen[id] = full
+            let landing = WindowLandingRules.landing(trigger: trigger, displayIsFullScreen: full, owner: .ownWindow)
+            // Windows on an ordinary desktop are left to the pass; they are said once on the pass the owner asked for.
+            if landing == .desktop {
+                if sweep == nil, LayoutPlacementRules.isExplicit(trigger) {
+                    log(WindowLandingRules.logLine(window: target.name, display: displayName(screen), landing: landing))
+                }
+                continue
+            }
+            landed.insert(ObjectIdentifier(window))
+            log(WindowLandingRules.logLine(window: target.name, display: displayName(screen), landing: landing))
+            DesktopLanding.land(window, at: window.frame, landing: landing, display: displayName(screen), log: log)
+        }
     }
 
     /// Opens the Chat piece at its frame: the join of a class.

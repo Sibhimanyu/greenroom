@@ -47,6 +47,11 @@ A settled change sets going, in this order (`DisplayChange.reactions`, the coord
 Acceptance: added, removed and rearranged displays each give the list for an idle app, an idle preview, a live arranged session, a start in flight, and a session arranging nothing.
 Status: built.
 
+### R6. A display that shows a full-screen app
+Where a workspace's windows land when their display is showing another app's full-screen window is layouts-builder R45.8 (`WindowLandingRules`, `FullScreenDetector`, `DesktopLanding`). A display coming or going opens the missing pieces by R2; a window opened that way over a full-screen app comes to the desktop in view (`here`), because no pass the owner asked for is running.
+Acceptance: the landing table and the detector are tested (`WindowLandingTests`).
+Status: built; the Space calls are not verified on real hardware.
+
 ## Phases
 
 | Phase | Delivers | Status | Commit |

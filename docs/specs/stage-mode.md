@@ -52,8 +52,8 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     in the Mac's interface uses it yet.
 
 - **S9** Audience questions (owner, 2026-12-15).
-  - S9.1 Hosted on the Catalyst project "greenroom" (function `questions` + an audience page
-    under /app/), so the audience joins from any network, not the venue Wi-Fi.
+  - S9.1 Hosted on the Catalyst project "greenroom" as an AppSail app (audience page at its root,
+    API under /api, live updates over SSE), so the audience joins from any network.
   - S9.2 Each Stage session gets a 6-character code. The audience scans a QR code or goes to
     the audience page and types the code. They ask a question (optional name) and upvote others.
   - S9.3 The presenter's screen can show a join card: the QR code, the short address and

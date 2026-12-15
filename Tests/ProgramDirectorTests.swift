@@ -317,26 +317,4 @@ final class ProgramDirectorTests: XCTestCase {
         XCTAssertEqual(d.handle(.cutRequested(.refine(b), now: 2))?.shot, b)
         XCTAssertEqual(d.state.switcher.back, [])
     }
-
-    // MARK: Stage S15: the host's own slide, alone
-
-    func testOwnSlideAloneIsTheScreenOnlyShotAndBackAgain() {
-        var d = started(.record).director
-        _ = d.set { $0.combo = RecordCombo(twoCameras: false, screen: true) }
-        let before = d.state.shot
-        let alone = d.set { $0.ownSlide = .alone }
-        XCTAssertEqual(alone?.shot, .design(RecordArrangementRules.screenOnlyDesign()))
-        XCTAssertEqual(alone?.shot.design.boxes.map(\.role), [.share])
-        XCTAssertNil(d.set { $0.ownSlide = .alone })   // nothing changes twice
-        let back = d.set { $0.ownSlide = .off }
-        XCTAssertEqual(back?.shot, before)
-    }
-
-    func testOwnSlideWithCameraIsAlwaysTheCornerLookWhateverWasPickedBefore() {
-        var d = started(.record).director
-        _ = d.set { $0.combo = RecordCombo(twoCameras: false, screen: false) }   // the layouts show the camera alone
-        let with = d.set { $0.ownSlide = .withCamera }
-        XCTAssertEqual(with?.shot, .design(RecordArrangementRules.screenWithCameraDesign()))
-        XCTAssertEqual(Set(with?.shot.design.boxes.map(\.role) ?? []), [.share, .mainCamera])
-    }
 }

@@ -298,14 +298,19 @@
     layouts(st) {
       const lay = (st.layoutCards || []).map((c) => '<button class="lc" data-act="pickLayout" data-args="' + esc(JSON.stringify({ preset: c.id })) + '" aria-pressed="' + !!c.selected + '"' + (pendingKeys().has(R.actionKey("pickLayout", { preset: c.id })) ? ' aria-busy="true" disabled' : "") + ">" +
         '<img class="thumbimg" alt="" loading="lazy" src="' + thumbUrl(c.thumb, c.thumbRev) + '"><span class="t">' + esc(c.title) + "</span></button>").join("");
-      const sl = (st.slideCards || []).map((c) => '<div class="sc' + (c.onAir ? " on" : "") + '"><img class="thumbimg" alt="" loading="lazy" src="' + thumbUrl(c.thumb, c.thumbRev) + '"><div class="t ellip">' + esc(c.title) + (c.onAir ? ' <span class="badge">On air</span>' : "") + '</div><div class="acts">' +
-        B(c.onAir ? "On air" : "Pick", { act: "pickSlide", args: { slideId: c.id }, cls: c.onAir ? "on" : "", pressed: c.onAir }) +
-        (c.onAir ? B("Camera", { act: "toggleSlideCamera", cls: c.withCamera ? "on" : "", pressed: c.withCamera }) : "") +
-        B("Remove", { act: "removeSlide", args: { slideId: c.id }, two: true, sure: "Sure?" }) + "</div></div>").join("");
+      return card("Layout", '<div class="cards" role="group" aria-label="Layouts">' + lay + "</div>");
+    },
+    // The screen row: its own choice, apart from the layout. The presenter's screen first, then the host's own slides.
+    slides(st) {
+      const sl = (st.slideCards || []).map((c) => '<div class="sc' + (c.onAir ? " on" : "") + '">' +
+        (c.isPresenter ? '<div class="thumbimg pres" aria-hidden="true">Presenter</div>' : '<img class="thumbimg" alt="" loading="lazy" src="' + thumbUrl(c.thumb, c.thumbRev) + '">') +
+        '<div class="t ellip">' + esc(c.title) + '</div><div class="acts">' +
+        B(c.onAir ? "Showing" : "Show", { act: "pickSlide", args: { slideId: c.id }, cls: c.onAir ? "on" : "", pressed: c.onAir }) +
+        (c.isPresenter ? "" : B("Remove", { act: "removeSlide", args: { slideId: c.id }, two: true, sure: "Sure?" })) + "</div></div>").join("");
       let up = "";
       if (upload) up = '<div class="up"><div class="ellip">' + esc(upload.name) + '</div><div class="bar2"><i style="width:' + upload.pct + '%"></i></div><div>' + (upload.phase === "adding" ? "Adding on the Mac…" : upload.pct + "%") + "</div></div>";
       else up = '<div class="up"><button class="b" data-local="addSlide">Add slide</button><span class="small" style="margin:0">Image or PDF, up to 25 MB</span></div>';
-      return card("Layouts and slides", '<div class="cards" role="group" aria-label="Layouts">' + lay + '</div><div class="cards" role="group" aria-label="Slides">' + sl + up + "</div>");
+      return card("Screen", '<div class="cards" role="group" aria-label="Screen">' + sl + up + "</div>");
     },
     questions(st) {
       const list = R.sortQuestions(st.questions, qMode);
@@ -363,13 +368,13 @@
     $("desk").innerHTML = ""; $("phone").innerHTML = "";
     if (want === "desktop") {
       $("desk").innerHTML = '<aside class="side" aria-label="Controls">' + sec("presenter", "card") + sec("cameras", "card") + sec("sound", "card") + sec("screen", "card") + "</aside>" +
-        '<section class="centre" aria-label="Program">' + PREVIEW + sec("layouts", "card") + "</section>" +
+        '<section class="centre" aria-label="Program">' + PREVIEW + sec("layouts", "card") + sec("slides", "card") + "</section>" +
         '<aside class="rightc" aria-label="Questions and notes">' + sec("questions", "card") + NOTES + "</aside>" +
         '<footer class="bottom">' + sec("bar", "grow", ' style="min-width:0"') + "</footer>";
     } else {
       const tabs = [["live", "Live"], ["questions", "Questions"], ["sources", "Sources"], ["notes", "Notes"]];
       $("phone").innerHTML =
-        '<div class="pane" data-pane="live">' + PREVIEW + sec("layouts", "card") + "</div>" +
+        '<div class="pane" data-pane="live">' + PREVIEW + sec("layouts", "card") + sec("slides", "card") + "</div>" +
         '<div class="pane" data-pane="questions" hidden>' + sec("questions", "card") + "</div>" +
         '<div class="pane" data-pane="sources" hidden>' + sec("presenter", "card") + sec("cameras", "card") + sec("sound", "card") + sec("screen", "card") + sec("projector", "card") + '<div class="card">' + sec("endsession") + "</div></div>" +
         '<div class="pane" data-pane="notes" hidden>' + NOTES + "</div>" +

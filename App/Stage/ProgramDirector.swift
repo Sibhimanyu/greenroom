@@ -30,8 +30,6 @@ struct ProgramDirector {
         var library: ShotLibrary { inputs.library }
         var arrangement: RecordArrangement { inputs.arrangement }
         var combo: RecordCombo { inputs.combo }
-        /// Stage S15: the host's own slide on air: alone, or with the camera in the corner (never the last picked layout).
-        var ownSlide: OwnSlideRules.Look { inputs.ownSlide }
         var room: Room { inputs.room }
         /// R120: the meeting's video is this scene (In my video) and a screen is chosen. The screen is then only seen by the
         /// meeting through the scene, so a starting scene picked by hand never keeps it out (R110's pick gives way).
@@ -122,7 +120,7 @@ struct ProgramDirector {
         if new.scenesOn != old.scenesOn { note(scenesSwitched()) }
         if new.startingSceneID != old.startingSceneID { note(restart()) }
         if new.library != old.library { note(libraryReplaced()) }
-        if new.arrangement != old.arrangement || new.combo != old.combo || new.ownSlide != old.ownSlide { note(settleRecord()) }
+        if new.arrangement != old.arrangement || new.combo != old.combo { note(settleRecord()) }
         let ownerSharing = new.room.ownScreenChosen
         if ownerSharing != state.ownerSharing {
             state.ownerSharing = ownerSharing
@@ -274,11 +272,7 @@ struct ProgramDirector {
 
     /// R61.1: the design of the live combination.
     private func recordShot() -> Shot {
-        switch state.ownSlide {
-        case .alone: return .design(RecordArrangementRules.screenOnlyDesign())
-        case .withCamera: return .design(RecordArrangementRules.screenWithCameraDesign())
-        case .off: return .design(RecordArrangementRules.design(combo: state.combo, arrangement: state.arrangement))
-        }
+        .design(RecordArrangementRules.design(combo: state.combo, arrangement: state.arrangement))
     }
 
     /// R41.2, R60.8: Scenes off follows sharing by itself: Share + camera (that scene is Me when nobody shares).

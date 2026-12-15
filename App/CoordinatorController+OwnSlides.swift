@@ -2,10 +2,10 @@
 //  CoordinatorController+OwnSlides.swift
 //  Greenroom
 //
-//  Stage S15: the host's own slides on air. ONE entry point (`applyOwnSlide`): the slide on air goes into the screen slot
-//  through `PresentationFeed.setOwnSlide` (the same slot the presenter's slides fill, so the recording, the console's
-//  program and the Projector all draw it through the existing share-box path), and the director is told whether the take
-//  is the slide alone or the usual screen-and-camera layout.
+//  Stage S15: the screen source (the presenter's screen or one of the host's own slides). ONE entry point
+//  (`applyOwnSlide`): the source goes into the screen slot through `PresentationFeed.setOwnSlide` (the same slot the
+//  presenter's slides fill, so every layout's screen box in the recording, the console's program and the Projector all
+//  draw it). It never touches the layout: layouts are their own row and their own choice (S15.8).
 //
 import Foundation
 
@@ -19,14 +19,12 @@ extension CoordinatorController {
            let next = SharePopoutRules.applying(.presentation, to: shareTarget) {
             shareTarget = next
         }
-        objectWillChange.send()   // R123: the own slide look is a program input; the snapshot is rebuilt
     }
 
     func pickOwnSlide(_ id: String) { OwnSlides.shared.pick(id); applyOwnSlide() }
-    func toggleOwnSlideCamera() { OwnSlides.shared.toggleCamera(); applyOwnSlide() }
     func removeOwnSlide(_ id: String) { OwnSlides.shared.remove(id); applyOwnSlide() }
 
-    /// Any other card (a layout, the presenter's slides) was chosen: the own slide comes off air.
+    /// The presenter's screen was chosen as the source: the own slide comes off air.
     func clearOwnSlide() {
         guard OwnSlides.shared.onAir != nil else { return }
         OwnSlides.shared.clearOnAir()

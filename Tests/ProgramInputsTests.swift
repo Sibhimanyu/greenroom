@@ -140,7 +140,6 @@ final class ProgramInputsTests: XCTestCase {
         var d = started { $0.mode = .record }
         let screen = d.set { $0.combo = RecordCombo(twoCameras: false, screen: true) }
         XCTAssertNotNil(screen)
-        XCTAssertEqual(d.set { $0.ownSlide = .alone }?.shot, .design(RecordArrangementRules.screenOnlyDesign()))
     }
 
     // Spec: studio-recording R123: Room reads the same way whoever builds it; the tick uses the Room of the snapshot.

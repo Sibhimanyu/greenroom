@@ -106,12 +106,11 @@ final class OwnSlides: ObservableObject {
 
     // MARK: On air and removing
 
+    /// The screen source: a slide's id, or `OwnSlideRules.presenterID` for the presenter's screen.
     func pick(_ id: String) {
-        guard items.contains(where: { $0.id == id }) else { return }
+        guard id == OwnSlideRules.presenterID || items.contains(where: { $0.id == id }) else { return }
         onAir = OwnSlideRules.picking(id, current: onAir)
     }
-
-    func toggleCamera() { onAir = OwnSlideRules.togglingCamera(onAir) }
 
     func clearOnAir() { if onAir != nil { onAir = nil } }
 

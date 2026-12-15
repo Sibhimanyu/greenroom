@@ -35,51 +35,43 @@ final class OwnSlideRulesTests: XCTestCase {
         XCTAssertEqual(R.fitSize(page: .zero), R.drawBox)
     }
 
-    func testCardsMarkTheOneOnAirAndItsLook() {
+    func testScreenRowStartsWithThePresenterAndLightsExactlyOne() {
         let none = R.cards([a, b], onAir: nil)
-        XCTAssertEqual(none.map(\.title), ["Intro", "Agenda"])
-        XCTAssertTrue(none.allSatisfy { !$0.onAir && !$0.withCamera })
-        let live = R.cards([a, b], onAir: .init(id: "b", withCamera: true))
-        XCTAssertEqual(live.map(\.onAir), [false, true])
-        XCTAssertEqual(live.map(\.withCamera), [false, true])
+        XCTAssertEqual(none.map(\.title), ["Presenter\u{2019}s screen", "Intro", "Agenda"])
+        XCTAssertEqual(none.map(\.onAir), [true, false, false])
+        XCTAssertEqual(none.map(\.isPresenter), [true, false, false])
+        let live = R.cards([a, b], onAir: .init(id: "b"))
+        XCTAssertEqual(live.map(\.onAir), [false, false, true])
+        // a source that is no longer in the list is the presenter's screen
+        XCTAssertEqual(R.cards([a], onAir: .init(id: "gone")).map(\.onAir), [true, false])
     }
 
-    func testLayoutCardsGoQuietWhileASlideIsOnAir() {
-        XCTAssertTrue(R.layoutSelected(true, onAir: nil))
-        XCTAssertFalse(R.layoutSelected(true, onAir: .init(id: "a", withCamera: false)))
-        XCTAssertFalse(R.layoutSelected(false, onAir: nil))
+    func testPickingASlideOrThePresenterChangesOnlyTheScreenSource() {
+        XCTAssertEqual(R.picking("a", current: nil), .init(id: "a"))
+        XCTAssertEqual(R.picking("b", current: .init(id: "a")), .init(id: "b"))
+        XCTAssertEqual(R.picking("a", current: .init(id: "a")), .init(id: "a"))
+        XCTAssertNil(R.picking(R.presenterID, current: .init(id: "a")))
     }
 
-    func testPickingStartsFullAndPickingAgainKeepsTheLook() {
-        XCTAssertEqual(R.picking("a", current: nil), .init(id: "a", withCamera: false))
-        XCTAssertEqual(R.picking("b", current: .init(id: "a", withCamera: true)), .init(id: "b", withCamera: false))
-        XCTAssertEqual(R.picking("a", current: .init(id: "a", withCamera: true)), .init(id: "a", withCamera: true))
-    }
-
-    func testCameraOptionTogglesAndDrawsAloneIsTheFullLook() {
-        let full = R.OnAir(id: "a", withCamera: false)
-        XCTAssertTrue(R.drawsAlone(full))
-        let with = R.togglingCamera(full)
-        XCTAssertEqual(with, .init(id: "a", withCamera: true))
-        XCTAssertFalse(R.drawsAlone(with))
-        XCTAssertNil(R.togglingCamera(nil))
-        XCTAssertFalse(R.drawsAlone(nil))
-    }
-
-    func testRemovingTheOnAirSlideGoesBackToTheLayouts() {
-        let r1 = R.removing("a", from: [a, b], onAir: .init(id: "a", withCamera: false))
+    func testRemovingTheSlideOnAirFallsBackToThePresenter() {
+        let r1 = R.removing("a", from: [a, b], onAir: .init(id: "a"))
         XCTAssertEqual(r1.items, [b]); XCTAssertNil(r1.onAir)
-        let r2 = R.removing("b", from: [a, b], onAir: .init(id: "a", withCamera: true))
-        XCTAssertEqual(r2.items, [a]); XCTAssertEqual(r2.onAir, .init(id: "a", withCamera: true))
+        XCTAssertTrue(R.cards(r1.items, onAir: r1.onAir)[0].onAir)
+        let r2 = R.removing("b", from: [a, b], onAir: .init(id: "a"))
+        XCTAssertEqual(r2.items, [a]); XCTAssertEqual(r2.onAir, .init(id: "a"))
+    }
+
+    func testCardNamesAreCleanedOfHashesAndExtensions() {
+        XCTAssertEqual(R.displayTitle("32210dd9f484-IMG_1586", position: 1), "IMG_1586")
+        XCTAssertEqual(R.displayTitle("32210dd9f484-IMG_1586.png", position: 1), "IMG_1586")
+        XCTAssertEqual(R.displayTitle("Intro \u{00B7} 2", position: 4), "Intro \u{00B7} 2")
+        XCTAssertEqual(R.displayTitle("Q3-plan", position: 2), "Q3-plan")
+        XCTAssertEqual(R.displayTitle("Slide", position: 2), "Slide 2")
+        XCTAssertEqual(R.displayTitle("32210dd9f484", position: 3), "Slide 3")
+        XCTAssertEqual(R.displayTitle("  ", position: 1), "Slide 1")
     }
 
     func testAMissingFileDropsItsSlide() {
         XCTAssertEqual(R.keeping([a, b], existing: ["b.png"]), [b])
-    }
-
-    func testLookFollowsWhatIsOnAir() {
-        XCTAssertEqual(R.look(nil), .off)
-        XCTAssertEqual(R.look(.init(id: "a", withCamera: false)), .alone)
-        XCTAssertEqual(R.look(.init(id: "a", withCamera: true)), .withCamera)
     }
 }

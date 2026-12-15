@@ -227,7 +227,6 @@ extension CoordinatorController {
         inputs.library = shotLibrary
         inputs.arrangement = recordArrangement
         inputs.combo = recordCombo
-        inputs.ownSlide = OwnSlideRules.look(OwnSlides.shared.onAir)
         inputs.screenInMyVideo = screenInMyVideo
         inputs.room = RoomRules.make(roomReading, facts)
         return inputs

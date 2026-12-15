@@ -21,8 +21,6 @@ struct ProgramInputs: Equatable {
     var library = ShotLibrary()
     var arrangement = RecordArrangement()
     var combo = RecordCombo(twoCameras: false, screen: false)
-    /// Stage S15: the host's own slide on air: alone, or with the camera in the corner.
-    var ownSlide: OwnSlideRules.Look = .off
     /// R120: the meeting's video is the scene (In my video) and a screen is chosen.
     var screenInMyVideo = false
     var room = Room()

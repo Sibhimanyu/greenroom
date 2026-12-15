@@ -251,7 +251,7 @@ enum CoHostRules {
         case pickMic(String)
         case setMacSound(Bool)
         case markMoment, toggleProjector
-        case pickSlide(String), removeSlide(String), toggleSlideCamera
+        case pickSlide(String), removeSlide(String)
         case note(String)
         case addSlide(uploadId: String, name: String, size: Int, mime: String)
 
@@ -281,7 +281,6 @@ enum CoHostRules {
             case .toggleProjector: return "projector on or off"
             case .pickSlide: return "pick slide"
             case .removeSlide: return "remove slide"
-            case .toggleSlideCamera: return "slide camera on or off"
             case .note: return "note"
             case .addSlide(_, let name, _, _): return "add slide \(name)"
             }
@@ -347,7 +346,6 @@ enum CoHostRules {
         case "toggleProjector": return .command(.toggleProjector)
         case "pickSlide": return some(word(args, "slideId").map { .pickSlide($0) })
         case "removeSlide": return some(word(args, "slideId").map { .removeSlide($0) })
-        case "toggleSlideCamera": return .command(.toggleSlideCamera)
         case "note":
             guard let t = args["text"] as? String else { return .refused(badArgumentsError) }
             let clean = t.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -375,8 +373,10 @@ enum CoHostRules {
         case .question(_, let id): return s.questions.contains { $0.id == id } ? nil : "That question is gone."
         case .allowKnock(let id), .declineKnock(let id): return s.presenter.knock?.id == id ? nil : "That presenter is no longer waiting."
         case .pickMic(let id): return id.isEmpty || s.microphones.contains { $0.id == id } ? nil : "That microphone is not available."
-        case .pickSlide(let id), .removeSlide(let id): return s.slideCards.contains { $0.id == id } ? nil : "That slide is gone."
-        case .toggleSlideCamera: return s.slideCards.contains { $0.onAir } ? nil : "No slide of yours is on air."
+        case .pickSlide(let id): return s.slideCards.contains { $0.id == id } ? nil : "That slide is gone."
+        case .removeSlide(let id):
+            guard let card = s.slideCards.first(where: { $0.id == id }) else { return "That slide is gone." }
+            return card.isPresenter ? "The presenter\u{2019}s screen can\u{2019}t be removed." : nil
         default: return nil
         }
     }
@@ -497,14 +497,14 @@ enum CoHostRules {
 
     struct SlideCard: Codable, Equatable {
         var id: String, title: String
-        var onAir: Bool, withCamera: Bool
+        var onAir: Bool, isPresenter: Bool
         var thumb: String?
         var thumbRev: Int
 
         func encode(to e: Encoder) throws {
             var c = e.container(keyedBy: CodingKeys.self)
             try c.encode(id, forKey: .id); try c.encode(title, forKey: .title); try c.encode(onAir, forKey: .onAir)
-            try c.encode(withCamera, forKey: .withCamera); try c.encode(thumb, forKey: .thumb); try c.encode(thumbRev, forKey: .thumbRev)
+            try c.encode(isPresenter, forKey: .isPresenter); try c.encode(thumb, forKey: .thumb); try c.encode(thumbRev, forKey: .thumbRev)
         }
     }
 
@@ -655,7 +655,7 @@ enum CoHostRules {
         }
         let slides = i.slideCards.map { card -> SlideCard in
             let key = thumbKey("slide", card.id)
-            return SlideCard(id: card.id, title: card.title, onAir: card.onAir, withCamera: card.withCamera,
+            return SlideCard(id: card.id, title: card.title, onAir: card.onAir, isPresenter: card.isPresenter,
                              thumb: thumbs[key] == nil ? nil : key, thumbRev: thumbs[key] ?? 0)
         }
         // Newest first, at most 100: a long list must still fit one snapshot.

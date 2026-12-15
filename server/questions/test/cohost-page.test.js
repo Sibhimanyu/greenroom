@@ -101,7 +101,7 @@ test('actions: shape fits the server rules, and args cannot override id/rev/type
     assert.ok(A.validateAction(R.makeAction(t, {}, 1, 'i1')).ok, t);
   }
   const good = [['toggleCamera', { cameraId: 'c1' }], ['pickLayout', { preset: 'p' }], ['goToSlide', { to: 2 }], ['setJoinCard', { on: true }], ['setMacSound', { on: false }],
-    ['pickMic', { micId: '' }], ['pickSlide', { slideId: 's' }], ['removeSlide', { slideId: 's' }], ['allowKnock', { knockId: 'k' }], ['declineKnock', { knockId: 'k' }], ['note', { text: 'hello' }]];
+    ['pickMic', { micId: '' }], ['pickSlide', { slideId: 's' }], ['pickSlide', { slideId: 'presenter' }], ['removeSlide', { slideId: 's' }], ['allowKnock', { knockId: 'k' }], ['declineKnock', { knockId: 'k' }], ['note', { text: 'hello' }]];
   for (const [t, args] of good) assert.ok(A.validateAction(R.makeAction(t, args, 1, 'i1')).ok, t);
   assert.ok(!A.validateAction(R.makeAction('addSlide', { uploadId: 'u', name: 'n', size: 1, mime: 'image/png' }, 1, 'i1')).ok, 'addSlide is server-made only');
 });

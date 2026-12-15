@@ -85,7 +85,7 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     | nothing / status card | any | no | no | "The card shows when the slides come back." (cards are kept and return with a picture) |
     | PDF slide (Mac-drawn) | open | yes | no | none |
     | PDF slide | closed | yes | yes (the laptop shows the PDF on our page, not captured into the Mac's render: no double) | none |
-    | own slide | open | yes | no | none |
+    | own slide (the screen source) | open | yes | no | none |
     | own slide | closed | yes | no (the laptop is not showing it) | "Your slide and its cards are in the recording; the room screen shows the presenter's laptop." |
     | presenter video, `greenroomTab` | open | yes | no | none |
     | presenter video, `greenroomTab` | closed | no | yes (captured into their video once) | none |
@@ -339,31 +339,37 @@ button. Light only (off-white page, white cards, lime fill with dark text, lime 
   private-deck own-tab flow, per-browser `Rules.sharePick` / `shareButton`, auto full screen, the stable bootstrap `index.html`.
   The stage no longer has any dark-green tint (cards are neutral `rgba(20, 20, 20, .9)`).
 
-## S15 The host's own slides in the console (owner, 2026-12-15)
+## S15 The screen: the presenter's screen or the host's own slides (owner, 2026-12-15)
 
-The host adds their own pictures (an opening slide) from the console and puts them on air with the layouts row.
+Two separate choices, in two rows of the console (and of the co-host page): the **layout** (how the recording is arranged) and the
+**screen** (what the screen slot shows). Picking one never changes the other.
 
-- S15.1 The layouts row ends with an **Add slide** tile (file picker, several at once) and accepts files dropped on the row.
+- S15.1 The screen row starts with a card for the presenter's screen ("Presenter\u2019s screen", whatever the presenter is sharing),
+  then the host's own slides, then an **Add slide** tile (file picker, several at once; files dropped on the row too).
   PNG, JPG and HEIC pictures and PDFs are accepted; anything else is ignored. A PDF becomes one slide per page, drawn by PDFKit on
   white and fitted inside 1920 x 1080 with the page's own shape.
-- S15.2 Each slide is its own card after the layout cards, with its picture and a name taken from the file ("Intro.png" is
-  "Intro"; a PDF of several pages is "Intro · 1", "Intro · 2", ...; a name with nothing in it is "Slide").
-- S15.3 Pressing a slide card puts it on air full: it is what the program draws, so the recording, the console's program
-  and the Projector all show it. Pressing a layout card or "Put the slides in the recording" takes it off air and the layouts
-  come back. While a slide is on air no layout card is lit; the slide's card is.
-- S15.4 Two looks: full (the slide alone, letterboxed on the Stage background, never stretched) and with the host's camera in the
-  standard corner (always the screen-with-camera-in-corner look, whatever layout was picked last). Cards (S9.9) draw over own slides in both setups. The lit slide card has a small camera button that switches between
-  them; the card's context menu has the same ("Show with my camera" / "Show full") and **Remove**.
-- S15.5 One entry point: the slide on air goes into the screen slot the presenter's slides fill (`PresentationFeed.setOwnSlide`,
-  checked before the presenter's picture), the share is the Presentation, and the director's `ownSlideLookChanged` makes the take
-  the screen alone (`RecordArrangementRules.screenOnlyDesign`) or leaves the usual arrangement. No second renderer.
+- S15.2 Each slide is its own card with its picture and a clean name: a random hash prefix and the extension are dropped
+  ("32210dd9f484-IMG_1586.png" is "IMG_1586"; a PDF of several pages is "Intro \u00B7 1", "Intro \u00B7 2"); a name that means nothing is
+  "Slide 1", "Slide 2" by its place. (`OwnSlideRules.displayTitle`)
+- S15.3 Exactly one card of the screen row is lit: the **screen source**. Pressing a slide makes it the source; pressing the
+  presenter's card makes the presenter's screen the source. The layout row (Corner camera, Side by side, Camera large, ...) lights
+  exactly one layout and changes only the arrangement. Removing the slide that is the source falls back to the presenter's screen.
+- S15.4 The source fills the screen box of every layout, letterboxed on the Stage background, never stretched; a layout with no
+  screen box shows none. There is no per-slide camera: the camera is the layout's.
+- S15.5 One entry point: `applyOwnSlide` puts the source into the screen slot the presenter's slides fill
+  (`PresentationFeed.setOwnSlide`, checked before the presenter's picture) and makes the share the Presentation. The director is not
+  told anything: it never sees the slide (the old `ownSlideLookChanged` is unused). No second renderer.
 - S15.6 Own slides stay until removed: each picture is copied into Application Support/Greenroom/OwnSlides (a PDF page as its own
   PNG) with a small `index.json`. They do not depend on the presenter's laptop and need no network. A file that went missing drops
   its slide when the list loads. Ending Stage takes a slide off air.
 - S15.7 Each slide is decoded once, when added or loaded (at most 1920 on the long side, upright), into a CGImage and a
-  CIImage; putting one on air only hands the compositor the ready picture, so no frame decodes anything.
+  CIImage; making one the source only hands the compositor the ready picture, so no frame decodes anything.
+- S15.8 The room screen (Projector) shows the screen source: while an own slide is the source the Projector draws that same slide,
+  read from the same feed (`PresentationFeed`), whatever the layout shows; back on the presenter's screen it shows what it showed
+  before. Pure rule `RoomScreenRules.picture` (tested). Question/join cards keep S9.9 (the Mac draws them while the Projector is open).
 - Built: `App/Stage/OwnSlideRules.swift` (pure, tests `OwnSlideRulesTests`), `App/Presentation/OwnSlides.swift` (store),
-  `App/CoordinatorController+OwnSlides.swift` (`applyOwnSlide`), the row in `StageConsoleView.layoutsRow`.
+  `App/CoordinatorController+OwnSlides.swift` (`applyOwnSlide`), the two rows in `StageConsoleView.layoutsRow`, the co-host page's
+  `layouts` and `slides` sections.
   Not yet: the join / question cards the Mac draws over the presenter's slides are not drawn over an own slide.
 
 ## S16 Home's preview in Stage (owner, 2026-12-15)

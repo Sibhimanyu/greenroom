@@ -616,7 +616,6 @@ final class CoordinatorController: ObservableObject {
         PresentationFeed.shared.reset()
         PresentationFeed.shared.hideOverlay()
         OwnSlides.shared.clearOnAir()
-        objectWillChange.send()   // R123: the own slide is an input; the snapshot is rebuilt
         QuestionsService.shared.stop()   // S9: closes the session and takes the cards down
         syncWifiCamera()
     }

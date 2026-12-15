@@ -91,7 +91,9 @@ struct HomeView: View {
     // MARK: Derived
 
     var startDisabled: Bool { coordinator.startActionDisabled }
-    var isLive: Bool { coordinator.phase.isInMeeting }
+    /// R115.5: "live" is a session being up: a meeting, or a Record or Stage session, starting or running, and between its
+    /// takes too (it used to leave a Record session out).
+    var isLive: Bool { coordinator.phase.isSessionUp }
     var mode: MeetingMode { coordinator.meetingMode }
 
     var body: some View {

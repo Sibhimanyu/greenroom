@@ -17,17 +17,18 @@ struct HomeRecordPanel: View {
     let more: () -> Void
 
     var body: some View {
-        let on = coordinator.autoRecordOnStart
+        let on = coordinator.recordingStartsWithMeeting
         let sections = RecordPanelRules.sections(isLive: isLive)
         let choices = StartingScene.quickChoices
-        // R110: what the recording really starts on (the saved scene, or Share + camera while my screen is on), so the
-        // selected tile and the line never disagree with the preview. A custom scene selects none of the four tiles.
-        let current = coordinator.recordingStartsOn
-        let currentName = StartingScene.name(current, library: coordinator.shotLibrary)
+        // R110, R115.2: what the recording really starts on (the saved scene, Share + camera while my screen is on or Scenes are
+        // off), so the selected tile, the header and the line never disagree with the preview. A custom scene selects none
+        // of the four tiles.
+        let start = coordinator.recordingStart
+        let current = start.id
+        let currentName = start.name
         HomeTilePanel(
             title: RecordLiteRules.tileLabel,
-            summary: !coordinator.studioOn ? StudioSwitchRules.offCaption   // R41.2
-                : RecordLiteRules.summary(autoRecord: on, scene: currentName),
+            summary: RecordLiteRules.summary(autoRecord: on, scene: currentName, scenesOn: coordinator.studioOn),   // R41.2, R115
             value: RecordLiteRules.headerValue(scene: currentName),
             art: DockHintVisual.record(withMeeting: on),
             moreTitle: "More recording settings\u{2026}", onMore: more

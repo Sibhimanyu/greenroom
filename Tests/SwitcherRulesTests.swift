@@ -333,17 +333,6 @@ final class SwitcherRulesTests: XCTestCase {
 
     // MARK: Words
 
-    // Spec: studio-recording R35.11
-    func testTheRecordingMonitorsLabelsAndTags() {
-        XCTAssertEqual(R.monitorLabel(recording: true, paused: false, saving: false), .recording)
-        XCTAssertEqual(R.monitorLabel(recording: true, paused: true, saving: false), .paused)
-        XCTAssertEqual(R.monitorLabel(recording: false, paused: false, saving: false), .startsOn)
-        XCTAssertEqual(R.monitorLabel(recording: true, paused: false, saving: true), .saving)
-        XCTAssertEqual(R.liveTag(.recording), "REC")
-        XCTAssertEqual(R.liveTag(.startsOn), "Starts here")
-        XCTAssertEqual(R.liveTag(.paused), "Paused")
-    }
-
     // Spec: studio-recording R35.12
     func testVoiceOverSpeaksShotsAndTheCutButton() {
         XCTAssertEqual(R.tileSpoken(label: "Ana's screen + Ana", key: 4, isLive: true, isQueued: false, monitor: .recording),

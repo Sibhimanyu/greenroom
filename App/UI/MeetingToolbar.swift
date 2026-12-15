@@ -42,11 +42,11 @@ struct MeetingToolbarState {
     var unread = 0
     var handRaised = false
     var sharing = false
-    var recording = false
-    /// The recording file is paused (the meeting is not).
-    var recordingPaused = false
-    var saving = false
-    var recordCaption = "Record"
+    /// R115.3: where the recording is (the coordinator's one value); its words are `RecordingPhase`'s.
+    var recordingPhase = RecordingPhase.idle
+    /// The take's clock, for the Record cell's caption while one rolls.
+    var recordClock = "0:00"
+    var recording: Bool { recordingPhase.isRecording }
     /// R99: the stop question is armed: the Record cell reads Confirm until answered.
     var recStopArmed = false
     var notesOn = false
@@ -263,17 +263,18 @@ struct MeetingToolbarBar: View {
         case .record:
             HStack(spacing: MeetingToolbarLayout.gap) {
                 cell(symbol: state.recStopArmed ? "exclamationmark.circle.fill" : state.recording ? "stop.circle.fill" : "record.circle",
-                     caption: state.saving ? "Saving\u{2026}" : state.recStopArmed ? "Confirm" : state.recordCaption,
+                     caption: state.recStopArmed ? "Confirm" : state.recordingPhase.toolbarCaption(clock: state.recordClock),
                      tint: state.recording ? MeetingTheme.red : .white,
                      help: state.recStopArmed ? "Stop and save the recording. Esc keeps recording."
-                         : state.recording ? "Stop recording" : "Record this meeting",
+                         : state.recordingPhase.toolbarHelp,
                      action: actions.toggleRecording)
-                    .disabled(state.saving)
-                if state.recording && !state.saving {
+                    .disabled(state.recordingPhase == .saving)
+                if state.recordingPhase.offersPause {
                     // Pauses the file only; the meeting carries on.
-                    cell(symbol: state.recordingPaused ? "play.circle" : "pause.circle",
-                         caption: state.recordingPaused ? "Resume" : "Pause",
-                         help: state.recordingPaused ? "Resume recording" : "Pause recording (the meeting carries on)",
+                    let paused = state.recordingPhase == .paused
+                    cell(symbol: paused ? "play.circle" : "pause.circle",
+                         caption: paused ? "Resume" : "Pause",
+                         help: paused ? "Resume recording" : "Pause recording (the meeting carries on)",
                          action: actions.togglePause)
                 }
             }
@@ -289,7 +290,7 @@ struct MeetingToolbarBar: View {
             cell(symbol: "film.stack", caption: "Recording", on: state.shotsOpen,
                  badge: state.overlayWaiting > 0 ? (state.overlayWaiting > 9 ? "9+" : "\(state.overlayWaiting)") : nil,
                  symbolBadge: state.overlayLine == nil ? nil : "bubble.left.fill", badgeFilled: true,
-                 recordDot: state.recording && !state.recordingPaused,   // R35.8: the tally
+                 recordDot: state.recordingPhase == .recording,   // R35.8: the tally
                  help: state.overlayLine.map { "\(base). \($0)" } ?? base,
                  value: state.overlayLine, action: actions.toggleShots)
         }
@@ -338,8 +339,8 @@ struct MeetingToolbarBar: View {
             return state.sharing ? .item("Stop Share", actions.stopSharing)
                                  : .submenu("Share", menus.share())
         case .record:
-            return .item(state.recording ? "Stop Recording" : "Record", enabled: !state.saving,
-                         actions.toggleRecording)
+            let row = state.recordingPhase.primaryRow
+            return .item(row.title, enabled: row.isEnabled, actions.toggleRecording)
         case .draw:
             return .item(state.drawing ? "Close Drawing Tools" : "Draw on the Screen",
                          checked: state.drawing, actions.toggleDraw)

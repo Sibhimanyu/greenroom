@@ -153,8 +153,8 @@ enum RecordLayoutRules {
     static func sections(combo: RecordCombo, cameraOff: Bool, arrangement: RecordArrangement = RecordArrangement()) -> [Section] {
         var out: [Section] = []
         if !cameraOff { out.append(.layouts) }
-        let rects = arrangement.rects(for: combo)
-        let cameraOverScreen = combo.pieces.contains { RecordArrangementRules.isOverScreen($0, rects: rects) }
+        // R115.6: whether a shape means anything is the one rule the drawing uses: a camera over the screen in this design.
+        let cameraOverScreen = ShotOutlineRules.hasShapedCamera(in: RecordArrangementRules.design(combo: combo, arrangement: arrangement))
         if !cameraOff && combo.screen && cameraOverScreen { out.append(.shape) }
         out.append(.folder)
         return out

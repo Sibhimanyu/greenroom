@@ -17,12 +17,10 @@ enum MeetingArrangeRules {
     /// - A program is up: the design of the shot on air, verbatim. It may differ from the library's copy (a corner picked from
     ///   a menu, a cast), and it is the one the picture shows, so it is the one the outlines show and the edit changes.
     /// - No program, scenes on: the starting scene (R38.3). Scenes off: the Share + camera scene (R41.2, R60.8).
-    static func editedScene(session: SessionMode, scenesOn: Bool, liveShot: Shot?, startingSceneID: String,
-                            library: ShotLibrary) -> ShotDesign? {
+    static func editedScene(session: SessionMode, liveShot: Shot?, startsOnID: String, library: ShotLibrary) -> ShotDesign? {
         if session == .record { return nil }
         if let live = liveShot { return live.design }
-        if !scenesOn { return library.design(ShotBuiltIns.shareCameraID) }
-        return StartingScene.design(startingSceneID, library: library)
+        return StartingScene.design(startsOnID, library: library)
     }
 
     /// The scene's picture boxes, back to front, named by their role. Chat and reactions are drawn by the program in their

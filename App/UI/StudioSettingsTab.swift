@@ -37,8 +37,10 @@ struct StudioSettingsTab: View {
     // MARK: The page
 
     private var library: ShotLibrary { coordinator.shotLibrary }
+    /// R115.2: the scene a meeting's recording starts on (the same answer as the Recording panel's, Share + camera
+    /// included while my screen is on), whichever tab Home is on.
     private var startsHere: String {
-        coordinator.startingScene
+        coordinator.recordingStart(for: .meeting).id
     }
 
     /// Nil outside a meeting (nothing to say); inside, how many others are there.

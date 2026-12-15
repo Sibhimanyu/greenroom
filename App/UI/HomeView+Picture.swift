@@ -112,9 +112,9 @@ extension HomeView {
 
     /// R61.8: Meeting mode's scene being arranged: the design on air, verbatim (or the starting scene before a program).
     var meetingArrangeScene: ShotDesign? {
-        MeetingArrangeRules.editedScene(session: coordinator.sessionMode, scenesOn: coordinator.studioOn,
-                                        liveShot: onAir?.shot, startingSceneID: coordinator.startingSceneID,
-                                        library: coordinator.shotLibrary)
+        // R115.2: the scene it starts on is the one answer (`recordingStart`), which already knows Scenes off.
+        MeetingArrangeRules.editedScene(session: coordinator.sessionMode, liveShot: onAir?.shot,
+                                        startsOnID: coordinator.recordingStart.id, library: coordinator.shotLibrary)
     }
 
     var meetingArrangeItems: [ArrangeItem] {
@@ -375,7 +375,7 @@ extension HomeView {
         .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: liveFrameReady)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(showLive ? "Live preview. \(PreviewModeRules.summary(shownMode, modeInputs, startingSceneName: StartingScene.name(coordinator.recordingStartsOn, library: coordinator.shotLibrary)))" : "Picture people will see: \(lookText)")
+        .accessibilityLabel(showLive ? "Live preview. \(PreviewModeRules.summary(shownMode, modeInputs, startingSceneName: coordinator.recordingStart.name))" : "Picture people will see: \(lookText)")
     }
 
     /// What the card says in words, for VoiceOver and the tooltip.

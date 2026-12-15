@@ -31,7 +31,15 @@ extension CoordinatorController: MeetingStartHost {
               hostingReady: zoomHostingReady, hasMeetingNumber: !meetingNumberDigits.isEmpty)
     }
 
-    var planInputs: (arranges: Bool, autoRecord: Bool) { (sessionArranges, autoRecordOnStart) }
+    var planInputs: (arranges: Bool, autoRecord: Bool) { (sessionArranges, recordingStartsWithMeeting) }
+
+    /// R115.1: the plan this start will run (the steps and what they do). The island's counted steps are marked from it too
+    /// (`resetStartReadiness`), so what it counts is what runs.
+    var startPlan: MeetingStartRules.Plan {
+        let inputs = planInputs
+        return MeetingStartRules.plan(mode: startMode, isGuestJoin: guestJoinPresent, arranges: inputs.arranges,
+                                      autoRecord: inputs.autoRecord)
+    }
 
     var guestJoinPresent: Bool { guestJoin != nil }
 

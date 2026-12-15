@@ -31,7 +31,7 @@ render studio-page-render studio-page-main.swift "$STAGE/Brand.swift" "$STAGE/Co
   App/UI/ShotEditor/ShotEditorView.swift App/UI/ShotEditor/ShotEditorCanvas.swift App/UI/LayoutCard.swift \
   App/Stage/ShotDesign.swift App/Stage/ShotEditorRules.swift App/Stage/ShotStandard.swift App/Stage/DirectorRules.swift App/Stage/MeSceneRules.swift App/Stage/CameraShapeRules.swift App/Stage/CameraSourceRules.swift App/Stage/CameraModeRules.swift App/Stage/SessionMode.swift App/Stage/PhoneCameraRules.swift App/WifiCam/WifiCamWire.swift App/WifiCam/WifiDeviceRules.swift \
   App/Stage/CameraPictureRules.swift App/Stage/OverlayRules.swift App/Stage/ChatModerationRules.swift App/Layout/UnitRect.swift App/Stage/CameraShapeRules.swift \
-  App/UI/RecordingPanel/RecordingPanelRules.swift App/Stage/ShotTileRules.swift App/Stage/SwitcherRules.swift App/Stage/RecordModeRules.swift App/Stage/Camera2Rules.swift \
+  App/UI/RecordingPanel/RecordingPanelRules.swift App/Stage/ShotTileRules.swift App/Stage/SwitcherRules.swift App/Stage/RecordingPhase.swift App/Stage/RecordModeRules.swift App/Stage/Camera2Rules.swift \
   App/UI/CameraLookControls.swift "$STAGE/LookStub.swift" "$STAGE/StripStub.swift" App/Stage/CameraBackgroundChoice.swift App/Stage/CameraEffects.swift App/Stage/MainPersonSelector.swift App/Stage/WebcamShape.swift \
   App/UI/Segmented.swift App/UI/SegmentedMath.swift App/UI/Tiles.swift App/UI/TileAppearance.swift \
   App/UI/GreenroomPopover.swift App/UI/PopoverPlacement.swift App/UI/Glass.swift

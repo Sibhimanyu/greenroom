@@ -299,38 +299,14 @@ enum SwitcherRules {
         return "Cut to \(nextLabel)"
     }
 
-    /// The Recording monitor's label: red "Recording" while a take rolls, amber "Paused", neutral "Recording
-    /// starts on" before one (R35.11).
-    enum MonitorLabel: Equatable { case recording, paused, startsOn, saving }
-
-    static func monitorLabel(recording: Bool, paused: Bool, saving: Bool) -> MonitorLabel {
-        if saving { return .saving }
-        if recording { return paused ? .paused : .recording }
-        return .startsOn
-    }
-
-    /// The tag on the live tile: "REC" while a take rolls, "Paused", "Starts here" otherwise.
-    static func liveTag(_ label: MonitorLabel) -> String {
-        switch label {
-        case .recording: return "REC"
-        case .paused: return "Paused"
-        case .saving: return "Saving"
-        case .startsOn: return "Starts here"
-        }
-    }
-
     /// What VoiceOver says about a tile: "Shot 4, Ana's screen plus Ana, recording now", "..., next",
     /// or just the shot.
-    static func tileSpoken(label: String, key: Int?, isLive: Bool, isQueued: Bool, monitor: MonitorLabel) -> String {
+    static func tileSpoken(label: String, key: Int?, isLive: Bool, isQueued: Bool, monitor: RecordingPhase) -> String {
         var parts: [String] = []
         let name = label.replacingOccurrences(of: " + ", with: " plus ")
         parts.append(key.map { "Scene \($0), \(name)" } ?? "Scene, \(name)")
         if isLive {
-            switch monitor {
-            case .recording: parts.append("recording now")
-            case .paused: parts.append("on air, recording paused")
-            case .startsOn, .saving: parts.append("the recording starts here")
-            }
+            parts.append(monitor.onAirSpoken)   // R115.3
         } else if isQueued {
             parts.append("lined up next")
         }

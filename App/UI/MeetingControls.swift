@@ -651,12 +651,8 @@ struct MeetingToolbarView: View {
         s.unread = model.unread
         s.handRaised = model.handRaised
         s.sharing = model.sharing
-        s.recording = coordinator.isRecording
-        s.recordingPaused = coordinator.isRecordingPaused
-        s.saving = coordinator.isSavingRecording
-        s.recordCaption = coordinator.isRecording
-            ? MeetingControlsModel.clock(seconds: { _ = model.now; return coordinator.recordingElapsed() ?? 0 }())
-            : "Record"
+        s.recordingPhase = coordinator.recordingPhase   // R115.3
+        s.recordClock = MeetingControlsModel.clock(seconds: { _ = model.now; return coordinator.recordingElapsed() ?? 0 }())
         s.notesOn = SidePanelRules.notesOpen(barWanted: SessionNotes.shared.effectiveEnabled, inPanel: SessionNotes.shared.inPanel)
         s.drawing = coordinator.isDrawing
         s.canDraw = coordinator.canDraw
@@ -889,13 +885,13 @@ private struct MeetingPuckView: View {
     @ObservedObject var model: MeetingControlsModel
     @ObservedObject var coordinator: CoordinatorController
 
-    private var recording: Bool { coordinator.isRecording }
+    private var recording: Bool { coordinator.recordingPhase.isRecording }
     private var muted: Bool { model.inMeeting && model.muted }
 
     /// What VoiceOver says after the label.
     private var stateText: String {
         var parts: [String] = []
-        if recording { parts.append(coordinator.isRecordingPaused ? "Recording paused" : "Recording") }
+        if recording { parts.append(coordinator.recordingPhase == .paused ? "Recording paused" : "Recording") }
         if muted { parts.append("Muted") }
         return parts.joined(separator: ", ")
     }
@@ -913,7 +909,7 @@ private struct MeetingPuckView: View {
             // the square's corner would be cut off flat.
             if recording {
                 // Red is the recording signal everywhere else in the bar.
-                Circle().fill(coordinator.isRecordingPaused ? Color.secondary : Color.red)
+                Circle().fill(coordinator.recordingPhase == .paused ? Color.secondary : Color.red)
                     .frame(width: 10, height: 10)
                     .overlay(Circle().strokeBorder(Color(nsColor: .windowBackgroundColor), lineWidth: 2))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
@@ -1061,9 +1057,7 @@ private struct MeetingControlBarView: View {
         s.videoButtons = model.videoButtons
         s.unread = model.unread
         s.participants = model.participantCount
-        s.phase = MeetingBarRecordPhase(recording: coordinator.isRecording, paused: coordinator.isRecordingPaused,
-                                        saving: coordinator.isSavingRecording,
-                                        countdown: coordinator.recordingCountdown != nil)
+        s.phase = coordinator.recordingPhase
         s.classSeconds = coordinator.sessionStartedAt.map { max(0, Date().timeIntervalSince($0)) } ?? 0
         // Paused time is not recording time: the same clock as the file.
         s.recordingSeconds = coordinator.recordingElapsed() ?? 0
@@ -1107,10 +1101,7 @@ private struct MeetingControlBarView: View {
             r.stop = { coordinator.toggleRecording() }
             r.togglePause = { coordinator.togglePauseRecording() }
             r.cancelCountdown = { coordinator.toggleRecording() }
-            let phase = MeetingBarRecordPhase(recording: coordinator.isRecording, paused: coordinator.isRecordingPaused,
-                                              saving: coordinator.isSavingRecording,
-                                              countdown: coordinator.recordingCountdown != nil)
-            return MeetingBarModel.recordMenu(phase, bindings, r)
+            return MeetingBarModel.recordMenu(coordinator.recordingPhase, bindings, r)
         }
         // The Bar is the live surface, so the recording panel is the floating one (R14.6).
         a.presentMenu = { [bindings = shortcuts.bindings] in
@@ -1622,8 +1613,7 @@ enum MeetingControlBarController {
             menu.append(.item("Stop Share") { model?.stopShare() })
         }
         menu += MeetingBarModel.puckRecordingRows(
-            recording: coordinator?.isRecording ?? false, paused: coordinator?.isRecordingPaused ?? false,
-            saving: coordinator?.isSavingRecording ?? false,
+            coordinator?.recordingPhase ?? .idle,
             togglePause: { coordinator?.togglePauseRecording() }, stop: { coordinator?.toggleRecording() })
         menu.append(.separator)
         // Asks first, exactly as the pill's End does.

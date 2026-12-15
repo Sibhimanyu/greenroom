@@ -29,9 +29,8 @@ struct MenuBarState: Equatable {
     /// Seconds since the session began; nil before it does.
     var sessionElapsed: TimeInterval?
 
-    var isRecording = false
-    var isPaused = false
-    var isSavingRecording = false
+    /// R115.3: where the recording is (the coordinator's one value).
+    var recording = RecordingPhase.idle
     /// Seconds of the recording file (frozen while paused).
     var recordingElapsed: TimeInterval?
 
@@ -150,15 +149,19 @@ enum MenuBarModel {
             out.append(.separator)
 
             // Recording. While the file is being saved nothing here applies.
-            if !state.isSavingRecording {
-                if state.isRecording {
-                    out.append(action(.togglePause,
-                                      state.isPaused ? "Resume Recording" : "Pause Recording",
-                                      state.isPaused ? "play.fill" : "pause.fill",
-                                      key(.togglePause)))
-                    out.append(action(.toggleRecording, "Stop Recording", "stop.circle", key(.toggleRecording)))
-                } else if state.isLive {
-                    out.append(action(.toggleRecording, "Start Recording", "record.circle", key(.toggleRecording)))
+            // R115.3: the rows and their words are the phase's, as in the Bar's menu.
+            for row in state.recording.menuChoices {
+                switch row {
+                case .pause, .resume:
+                    out.append(action(.togglePause, row.title, row == .resume ? "play.fill" : "pause.fill", key(.togglePause)))
+                case .stop:
+                    out.append(action(.toggleRecording, row.title, "stop.circle", key(.toggleRecording)))
+                case .cancelCountdown:
+                    out.append(action(.toggleRecording, row.title, "xmark.circle", key(.toggleRecording)))
+                case .start:
+                    if state.isLive { out.append(action(.toggleRecording, row.title, "record.circle", key(.toggleRecording))) }
+                case .saving:
+                    break   // nothing applies while the file closes; the status line says so
                 }
             }
             if let cues = cuesItems(state) { out += cues }
@@ -258,13 +261,8 @@ enum MenuBarModel {
             // Clickable: the way back to the meeting from anywhere.
             lines.append(MenuBarItem(kind: .action(.showMeeting), title: parts.joined(separator: " \u{00B7} ")))
         }
-        if s.isSavingRecording {
-            lines.append(MenuBarItem(kind: .status, title: "Saving recording\u{2026}"))
-        } else if s.isRecording {
-            var t = "\u{25CF} Recording"
-            if let e = s.recordingElapsed { t += " " + clock(e) }
-            if s.isPaused { t += " \u{00B7} Paused" }
-            lines.append(MenuBarItem(kind: .status, title: t))
+        if let status = s.recording.menuBarStatus(clock: s.recordingElapsed.map(clock)) {
+            lines.append(MenuBarItem(kind: .status, title: status))
         }
         if let p = s.uploadProgress {
             lines.append(MenuBarItem(kind: .status, title: "Uploading to YouTube \u{00B7} \(Int((p * 100).rounded()))%"))

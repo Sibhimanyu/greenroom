@@ -90,7 +90,7 @@ final class PanelListRulesTests: XCTestCase {
     func testTheStateWordsFollowTheTake() {
         XCTAssertEqual(R.stateText(.onAir, monitor: .recording), "On air")
         XCTAssertEqual(R.stateText(.onAir, monitor: .paused), "Paused")
-        XCTAssertEqual(R.stateText(.onAir, monitor: .startsOn), "Starts here")
+        XCTAssertEqual(R.stateText(.onAir, monitor: .idle), "Starts here")
         XCTAssertEqual(R.stateText(.next, monitor: .recording), "Next")
         XCTAssertNil(R.stateText(.idle, monitor: .recording))
         XCTAssertEqual(R.stateText(.unavailable("Needs two speakers"), monitor: .recording), "Needs two speakers")

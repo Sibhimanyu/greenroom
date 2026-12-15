@@ -84,9 +84,26 @@ extension CoordinatorController {
         startingSceneID = id
     }
 
-    /// R110: the scene id the recording starts on, as the director will start it: what the Recording panel selects and says.
-    var recordingStartsOn: String {
-        program != nil && director.startFollowsMyShare ? ShotBuiltIns.shareCameraID : startingScene
+    /// R110, R115.2: THE answer to "what does the recording start on" (id and name), as the director will start it, or as it
+    /// will once a program is up: what the Recording panel selects and says, the preview's words, Settings' "Starts here" and
+    /// the arranger's scene all read it. Scenes off and Record mode answer too (their own start, not the saved scene).
+    var recordingStart: RecordingStartRules.Start { recordingStart(for: sessionMode) }
+
+    /// The same for a given kind of session: Settings' "Starts here" is about meetings whichever tab Home is on.
+    func recordingStart(for session: SessionMode) -> RecordingStartRules.Start {
+        RecordingStartRules.start(session: session, scenesOn: studioOn, startingSceneID: startingSceneID,
+                                  followsMyShare: program != nil && director.startFollowsMyShare, library: shotLibrary)
+    }
+
+    /// R115.1: THE answer to "does the recording start by itself with the meeting". The notch's Recording step, the start
+    /// plan and Home's tile and panel read it, whatever the Scenes switch says.
+    var recordingStartsWithMeeting: Bool {
+        RecordingStartRules.startsWithMeeting(autoRecord: autoRecordOnStart, session: sessionMode)
+    }
+
+    /// R115.3: THE answer to "where is the recording up to": every surface words it from this one value.
+    var recordingPhase: RecordingPhase {
+        RecordingPhase(recording: isRecording, paused: isRecordingPaused, saving: isSavingRecording, countdown: recordingCountdown != nil)
     }
 
     // MARK: Choices (any time, mid-meeting and mid-take, R12.4)
@@ -175,6 +192,8 @@ extension CoordinatorController {
         let others = roster.filter { !$0.isMyself }.map { PanelPerson(id: $0.id, name: $0.name, cameraOn: $0.videoOn) }
         let ownerName = roster.first(where: \.isMyself)?.name ?? "You"
         let choices = RecordingPanelRules.choices(shotChoices, showing: shot)
+        // R115.4: the chat and reactions the program draws (a Record take has neither), so a tile never counts them as on.
+        let overlays = RecordModeRules.overlays(overlaySettings, mode: sessionMode)
         var share: ShotTileRules.Share?
         if sessionMode == .record {
             // R36.3: with no meeting, your own screen is the share while you share it (Screen + Camera 1).
@@ -187,7 +206,7 @@ extension CoordinatorController {
         return DirectorRoom(others: others, owner: PanelPerson(id: SpeakerDwell.owner, name: ownerName, cameraOn: !cameraIsOff),
                             share: share, recentSpeakers: program?.recentSpeakerIDs ?? [],
                             corner: choices.corner, widthFraction: choices.widthFraction,
-                            chatOn: overlaySettings.chatOn, reactionsOn: overlaySettings.reactionsOn)
+                            chatOn: overlays.chatOn, reactionsOn: overlays.reactionsOn)
     }
 
     func setDirectorFades(_ on: Bool) {

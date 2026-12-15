@@ -402,9 +402,7 @@ final class RecordingPanelController {
         next.canGoBack = d.canGoBack
         next.sharerID = d.sharerID
         next.sharerShot = d.sharerShot
-        next.recording = c.isRecording
-        next.paused = c.isRecordingPaused
-        next.saving = c.isSavingRecording
+        next.recordingPhase = c.recordingPhase   // R115.3
         next.elapsed = c.recordingElapsed()
         next.shareRefusal = c.channelPlan.refusalSentence
         next.onAir = ShareDeliveryRules.onAirLabel(c.shareDeliveryState)

@@ -179,7 +179,7 @@ final class OneSceneTests: XCTestCase {
         // The arranger edits Active speaker while One person is on air: the edit is on the recording.
         let lib0 = ShotLibrary()
         let one = Shot.onePerson(3)
-        let scene = MeetingArrangeRules.editedScene(session: .meeting, scenesOn: true, liveShot: one, startingSceneID: ShotBuiltIns.myStageID, library: lib0)
+        let scene = MeetingArrangeRules.editedScene(session: .meeting, liveShot: one, startsOnID: ShotBuiltIns.myStageID, library: lib0)
         XCTAssertEqual(scene?.id, ShotBuiltIns.activeSpeakerID)
         let box = scene!.boxes[0].id
         let lib1 = MeetingArrangeRules.library(lib0, afterMoving: box, to: UnitRect(x: 0.1, y: 0.1, w: 0.5, h: 0.5), in: scene!)

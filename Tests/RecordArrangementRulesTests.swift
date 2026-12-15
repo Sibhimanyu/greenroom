@@ -151,9 +151,11 @@ final class RecordArrangementRulesTests: XCTestCase {
 
     // Spec: studio-recording R60.4, R61.5
     func testACameraIsOverTheScreenOnlyWhenItSitsOverIt() {
-        let rects = RecordArrangement().rects(for: screenOne)
-        XCTAssertTrue(RecordArrangementRules.isOverScreen(.camera1, rects: rects))
-        XCTAssertFalse(RecordArrangementRules.isOverScreen(.camera1, rects: RecordArrangement().rects(for: one)))
-        XCTAssertFalse(RecordArrangementRules.isOverScreen(.screen, rects: rects))
+        // R115.6: the one rule the drawing uses (`ShotOutlineRules`), asked of the design.
+        func shaped(_ combo: RecordCombo) -> Bool {
+            ShotOutlineRules.hasShapedCamera(in: RecordArrangementRules.design(combo: combo, arrangement: RecordArrangement()))
+        }
+        XCTAssertTrue(shaped(screenOne))
+        XCTAssertFalse(shaped(one))
     }
 }

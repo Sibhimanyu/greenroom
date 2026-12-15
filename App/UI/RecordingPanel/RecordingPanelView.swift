@@ -33,9 +33,8 @@ struct RecordingPanelState: Equatable {
     var elapsed: TimeInterval?
     /// Who Active speaker is showing right now.
     var speakerName: String?
-    var recording = false
-    var paused = false
-    var saving = false
+    /// R115.3: where the recording is (the coordinator's one value); every word here is `RecordingPhase`'s.
+    var recordingPhase = RecordingPhase.idle
     /// R29.7: the sentence after Zoom refused the share (nothing is shared with the meeting), else nil.
     var shareRefusal: String?
     /// R69.4: "On air to everyone" while a meeting carries the program as its video (In my video); its cuts are live for everyone.
@@ -152,7 +151,7 @@ struct RecordingPanelView: View {
     private var beside: Bool { layout == .beside }
     /// R53.1: the pictures' width: the whole content width, or in a wide window what the list column leaves.
     private var pictureWidth: CGFloat { beside ? L.pictureWidth(contentWidth: contentWidth, columnGap: Self.columnGap, height: windowHeight) : contentWidth }
-    private var monitor: SwitcherRules.MonitorLabel { SwitcherRules.monitorLabel(recording: s.recording, paused: s.paused, saving: s.saving) }
+    private var monitor: RecordingPhase { s.recordingPhase }
     private var queued: ShotTile? { s.tiles.first(where: \.isQueued) }
     private var live: ShotTile? { s.tiles.first(where: \.isLive) }
     private var rows: [PanelListRow] { L.rows(tiles: s.tiles, library: s.library, mode: s.mode) }
@@ -274,15 +273,14 @@ struct RecordingPanelView: View {
                 Circle().fill(Brand.net).frame(width: 8, height: 8)
                 Text("Paused \(SwitcherRules.timer(seconds: s.elapsed ?? 0))").font(.system(size: 12, weight: .semibold).monospacedDigit())
                     .foregroundStyle(Brand.netText)
-            case .saving:
-                Text("Saving\u{2026}").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-            case .startsOn:
-                Text("Not recording").font(.system(size: 12)).foregroundStyle(.secondary)
+            case .saving, .countdown:
+                Text(monitor.monitorStatus).font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+            case .idle:
+                Text(monitor.monitorStatus).font(.system(size: 12)).foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(monitor == .recording ? "Recording, \(SwitcherRules.timer(seconds: s.elapsed ?? 0))"
-                            : monitor == .paused ? "Recording paused" : monitor == .saving ? "Saving the recording" : "Not recording")
+        .accessibilityLabel(monitor.monitorSpoken(clock: SwitcherRules.timer(seconds: s.elapsed ?? 0)))
     }
 
     private func roundButton(_ symbol: String, help: String, label: String, _ action: @escaping () -> Void) -> some View {
@@ -362,7 +360,7 @@ struct RecordingPanelView: View {
         let height = (pictureWidth * 9 / 16).rounded()
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                monitorLabel(monitor == .startsOn ? "RECORDING STARTS ON" : "RECORDING NOW", color: .secondary)
+                monitorLabel(monitor.monitorHeader, color: .secondary)
                 timerChip
                 if let onAir = s.onAir {
                     Text(onAir).font(.system(size: 10, weight: .semibold)).foregroundStyle(Brand.link).lineLimit(1)
@@ -385,7 +383,7 @@ struct RecordingPanelView: View {
             .frame(width: pictureWidth, height: height)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(ring, lineWidth: monitor == .startsOn ? 1 : 2.5))
+                .strokeBorder(ring, lineWidth: monitor.isRecording ? 2.5 : 1))
             // R35.8: a cut flashes the ring for 150 ms.
             .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white, lineWidth: 4).opacity(flash ? 0.9 : 0))
             .onChange(of: live?.id) { _, _ in
@@ -395,7 +393,7 @@ struct RecordingPanelView: View {
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(live.map { "Recording \(monitor == .startsOn ? "starts on" : "now"): \($0.label)" } ?? "Recording preview")
+        .accessibilityLabel(live.map { "\(monitor.monitorHeader.capitalized): \($0.label)" } ?? "Recording preview")
     }
 
     private func monitorName(_ text: String) -> some View {

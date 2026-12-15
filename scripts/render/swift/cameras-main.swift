@@ -54,7 +54,7 @@ func state(live: Shot, queued: Shot? = nil, recording: Bool, sharing: Bool = tru
     st.people = people
     st.ownerName = "Sam (you)"
     st.speakerName = "Ben Okafor"
-    st.recording = recording
+    st.recordingPhase = recording ? .recording : .idle
     st.elapsed = recording ? 724 : nil
     let share = sharing ? ShotTileRules.Share(sharerID: 13) : nil
     st.tiles = ShotTileRules.tiles(others: people, owner: owner, share: share, recentSpeakers: [12, 11],
@@ -96,7 +96,7 @@ func recordState(sharing: Bool, recording: Bool) -> RecordingPanelState {
     st.shot = .myStage
     st.ownerName = "Sam (you)"
     st.mode = .record
-    st.recording = recording
+    st.recordingPhase = recording ? .recording : .idle
     st.elapsed = recording ? 312 : nil
     st.tiles = ShotTileRules.tiles(others: [], owner: owner, share: sharing ? .init(sharerID: owner.id) : nil, recentSpeakers: [],
                                    live: .myStage, queued: nil, corner: .bottomRight, widthFraction: 0.25, mode: .record)

@@ -84,14 +84,10 @@ enum PanelListRules {
 
     /// The small state on the right of a row. "On air" once a take rolls; before that the scene is only where the
     /// recording will start, so it says so.
-    static func stateText(_ state: PanelListRow.State, monitor: SwitcherRules.MonitorLabel) -> String? {
+    static func stateText(_ state: PanelListRow.State, monitor: RecordingPhase) -> String? {
         switch state {
         case .onAir:
-            switch monitor {
-            case .recording: return "On air"
-            case .paused: return "Paused"
-            case .startsOn, .saving: return "Starts here"
-            }
+            return monitor.onAirRowText   // R115.3
         case .next: return "Next"
         case .idle: return nil
         case .unavailable(let reason): return reason
@@ -104,7 +100,7 @@ enum PanelListRules {
     static let studioOffNote = StudioSwitchRules.panelOffNote
 
     /// The row's spoken form: "Scene 4, Share plus Ana, on air", "Scene 5, Side by side, needs two speakers".
-    static func spoken(_ row: PanelListRow, monitor: SwitcherRules.MonitorLabel) -> String {
+    static func spoken(_ row: PanelListRow, monitor: RecordingPhase) -> String {
         switch row.state {
         case .unavailable(let reason):
             let name = row.name.replacingOccurrences(of: " + ", with: " plus ")

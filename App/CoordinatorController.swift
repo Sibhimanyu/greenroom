@@ -256,12 +256,13 @@ final class CoordinatorController: ObservableObject {
         lastStartWasRecordFlow = false
         // Steps this start will skip are marked now, so the island counts only
         // what it will really do ("1/2", not "2/5").
+        let plan = startPlan   // R115.1: the same plan MeetingStart runs
         startReadiness = .init(steps: StartStep.allCases.map { step in
             let label = step.label
             // Creating meeting is the one network wait before the SDK connects: the
             // REST create (instant start) or the host-key fetch (scheduled start).
             // A scheduled start with a warm host key has nothing to wait for.
-            let skipped = (step == .tiling && !sessionArranges) || (step == .recording && !autoRecordOnStart)
+            let skipped = (step == .tiling && !plan.arranges) || (step == .recording && !plan.steps.contains(.autoRecord))
                 || (step == .creating && (guestJoin != nil || (meetingMode == .join && meetingsDirectory.freshZAK(for: meetingNumberDigits) != nil)))
             return .init(label: label, state: skipped ? .skipped : .pending)
         })
@@ -532,7 +533,11 @@ final class CoordinatorController: ObservableObject {
     /// R107: Home's top switch (Meeting, Record, Stage), read from `meetingMode`.
     var homeTab: HomeTab {
         get { meetingMode.tab }
-        set { if newValue != meetingMode.tab { meetingMode = newValue.mode(lastMeeting: lastMeetingMode) } }
+        set {
+            // R115.5: held still while a session is up (the switch is dimmed too), so Home cannot flip to Record under a meeting.
+            guard HomeTab.isPickable(newValue, current: meetingMode.tab, sessionUp: phase.isSessionUp) else { return }
+            if newValue != meetingMode.tab { meetingMode = newValue.mode(lastMeeting: lastMeetingMode) }
+        }
     }
 
     /// R107: the Meeting picker's first row: Start makes a fresh meeting.

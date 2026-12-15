@@ -96,12 +96,6 @@ final class StudioScenesTests: XCTestCase {
 
     // MARK: The switch (R41.2)
 
-    // Spec: studio-recording R41.2
-    func testTheSwitchsWords() {
-        XCTAssertEqual(StudioSwitchRules.dockValue(on: false), "Recording off")
-        XCTAssertEqual(StudioSwitchRules.dockValue(on: true), "Recording")
-    }
-
     // MARK: Trivial states (R41.7)
 
     // Spec: studio-recording R41.7

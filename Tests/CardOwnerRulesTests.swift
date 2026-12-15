@@ -43,6 +43,14 @@ final class CardOwnerRulesTests: XCTestCase {
         }
     }
 
+    func testRoomScreenBothDrawBecauseThePagesCardsAreOnTheOtherDisplay() {
+        for open in [true, false] {
+            let d = R.decide(projectorOpen: open, picture: .presenterVideo(.roomScreen))
+            XCTAssertEqual(d, R.Decision(macDraws: true, pageDraws: true, note: nil))
+            XCTAssertTrue(R.cardInVideoOnce(d, kind: .roomScreen))
+        }
+    }
+
     func testACameraOnlyShotSaysTheCardIsNotInTheRecording() {
         let d = R.decide(projectorOpen: true, picture: .macSlide, cardsShown: true, screenInShot: false)
         XCTAssertEqual(d.note, .notInThisShot)
@@ -59,7 +67,7 @@ final class CardOwnerRulesTests: XCTestCase {
                     XCTAssertTrue(R.cardInVideoOnce(d, kind: kind), "\(open) \(picture)")
                 }
                 // The page never draws while the Mac does, over a picture the page can end up in.
-                if d.pageDraws, case .presenterVideo(let kind) = picture { XCTAssertEqual(kind, .greenroomTab) }
+                if d.pageDraws, case .presenterVideo(let kind) = picture { XCTAssertTrue(kind == .greenroomTab || kind == .roomScreen) }
                 if case .macSlide = picture { XCTAssertTrue(d.macDraws) }
                 if case .none = picture { XCTAssertFalse(d.macDraws || d.pageDraws) }
             }
@@ -70,6 +78,7 @@ final class CardOwnerRulesTests: XCTestCase {
         XCTAssertEqual(R.ShareKind(wire: "greenroomTab"), .greenroomTab)
         XCTAssertEqual(R.ShareKind(wire: "otherTab"), .otherTab)
         XCTAssertEqual(R.ShareKind(wire: "screen"), .screen)
+        XCTAssertEqual(R.ShareKind(wire: "roomScreen"), .roomScreen)
         for w in ["pdf", "none", "", "x"] { XCTAssertEqual(R.ShareKind(wire: w), .unknown) }
     }
 }

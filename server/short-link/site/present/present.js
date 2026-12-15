@@ -34,7 +34,7 @@
     progress: $("progress"), fill: $("progressFill"), progressText: $("progressText"), ready: $("readyBtn"), error: $("error"), hot: $("hot"),
     tabUrl: $("tabUrl"), tabOpen: $("tabOpen"), tabShare: $("tabShare"), tabStep1: $("tabStep1"), tabStep2: $("tabStep2"), tabError: $("tabError"), tabBack: $("tabBack"),
     liveLine: $("liveLine"), liveTab: $("liveTab"), liveStop: $("liveStop"), liveSwap: $("liveSwap"),
-    liveHint: $("liveHint"), liveSmall: $("liveSmall"), liveTitle: $("liveTitle"), screenBtn: $("screenBtn"),
+    liveHint: $("liveHint"), liveSmall: $("liveSmall"), liveTitle: $("liveTitle"), screenBtn: $("screenBtn"), roomBtn: $("roomBtn"), room: $("room"), roomVideo: $("roomVideo"), roomProbe: $("roomProbe"), roomGate: $("roomGate"), roomGateText: $("roomGateText"), roomPut: $("roomPut"), roomStop: $("roomStop"),
     check: $("check"), checkText: $("checkText"), checkLine: $("checkLine"), checkAgain: $("checkAgain"),
   };
   const BROWSER = Rules.browserOf(navigator.userAgent);
@@ -124,17 +124,19 @@
   // The Full screen button shows whenever slides are on the stage and the page is not full screen (a link only once it
   // is presenting: before that the start box asks). Leaving full screen never pauses anything (owner, 2026-12-15).
   function syncFs() {
+    if (scr === "room") { el.fs.hidden = !canFullscreen; el.fs.textContent = Rules.roomFsLabel(inFullscreen()); return; }
+    el.fs.textContent = Rules.ROOM.enter;
     const onStage = scr === "deck" || scr === "web";
     el.fs.hidden = !canFullscreen || inFullscreen() || !onStage || (mode === "link" && !presenting);
   }
   function leaveFullscreen() { try { if (inFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) {} }
-  function screen(which) {                                  // "code" | "knock" | "connect" | "start" | "tab" | "live" | "deck" | "web"
+  function screen(which) {                                  // "code" | "knock" | "connect" | "start" | "tab" | "live" | "deck" | "web" | "room"
     scr = which;
     if (which !== "start") checkAbort();   // the check's filler must never compete with a share
-    const onStage = which === "deck" || which === "web";
+    const onStage = which === "deck" || which === "web" || which === "room";
     el.chrome.hidden = onStage; el.stage.hidden = !onStage; document.body.classList.toggle("staging", onStage);
     Object.keys(el.screens).forEach((k) => { el.screens[k].hidden = k !== which; });
-    el.deck.hidden = which !== "deck"; el.web.hidden = which !== "web"; el.controls.hidden = !onStage;
+    el.deck.hidden = which !== "deck"; el.web.hidden = which !== "web"; el.room.hidden = which !== "room"; el.controls.hidden = !onStage;
     el.chip.hidden = !(which === "start" || which === "tab" || which === "live");   // a small dot, once connected
     const h = el.heads[which]; if (h && !onStage) { try { h.focus({ preventScroll: true }); } catch (_) {} }
     window.scrollTo(0, 0);
@@ -149,7 +151,7 @@
   ["mousemove", "pointerdown", "keydown", "touchstart"].forEach((n) => document.addEventListener(n, wake, { passive: true }));
   el.hot.addEventListener("mousemove", wake);
   document.addEventListener("fullscreenchange", () => {
-    syncFs(); wake();
+    syncFs(); wake(); roomFullscreenChanged();
     setTimeout(focusFrame, 100);
   });
 
@@ -516,7 +518,7 @@
   function resetPresenting() {
     shareGen++; mode = null; told = false; saved = null; lastFile = null; lastOpt = null; tabOpt = null; deckCount = 0; cur = 0;
     clearStage(); dropLocalDeck();
-    el.progress.hidden = true; el.ready.hidden = true; busy(el.pick, false); el.linkBtn.disabled = !canCapture; busy(el.tabShare, false); busy(el.screenBtn, false);
+    el.progress.hidden = true; el.ready.hidden = true; busy(el.pick, false); el.linkBtn.disabled = !canCapture; busy(el.tabShare, false); busy(el.screenBtn, false); busy(el.roomBtn, false);
     el.slide.removeAttribute("src"); slideState.clearCache(); updateResume(false);
   }
 
@@ -554,7 +556,7 @@
   el.resumeBtn.addEventListener("click", () => {
     if (!saved || mode || el.resumeBtn.disabled) return;
     if (saved.kind === "pdf") startSavedPdf();
-    else if (saved.opt && saved.opt.screen) shareScreen();
+    else if (saved.opt && saved.opt.screen) shareScreen(!!saved.opt.room);
     else if (saved.opt && saved.opt.tab) shareOwnTab(saved.opt);
     else if (saved.opt) beginShare(saved.opt);
   });
@@ -753,7 +755,7 @@
       if (Math.abs(dx) < 12 && Math.abs(dy) < 12) step(Rules.tapStep(e.clientX, window.innerWidth));
     });
   })();
-  el.fs.addEventListener("click", () => enterFullscreen());
+  el.fs.addEventListener("click", () => { if (scr === "room") { if (inFullscreen()) leaveFullscreen(); else putOnRoom(); } else enterFullscreen(); });
   // F toggles full screen while slides are on the stage (keys typed into a field, or inside the deck's frame, are left alone).
   document.addEventListener("keydown", (e) => {
     if ((e.key !== "f" && e.key !== "F") || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -1203,28 +1205,115 @@
     setLive(w.line);
   }
   // Share your screen (owner, 2026-12-15): the whole screen streams like a shared tab. Straight from the click.
-  function shareScreen() {
-    if (mode || el.screenBtn.disabled) return;
+  // `room` (Present on the room screen): the SAME capture also plays full bleed in this page (one capture, two consumers: the
+  // local picture and the encoder), and the Mac is told `roomScreen`.
+  function shareScreen(room) {
+    const btn = room ? el.roomBtn : el.screenBtn;
+    if (mode || btn.disabled) return;
     checkAbort();
     showError("");
     if (!controlOpen) { showError("Still connecting to the Mac. Wait a moment, then try again."); return; }
     let media;
     try { media = navigator.mediaDevices.getDisplayMedia(Rules.screenOptions()); } catch (err) { media = Promise.reject(err); }
     const my = ++shareGen;
-    busy(el.screenBtn, true, "Waiting for your browser…");
+    busy(btn, true, "Waiting for your browser…");
     media.then((s) => {
-      busy(el.screenBtn, false);
+      busy(btn, false);
       if (my !== shareGen || mode) { s.getTracks().forEach((t) => t.stop()); return; }
       const track = s.getVideoTracks()[0];
-      stream = s; tShare(); tMark("picked"); mode = "tab"; presenting = true; lastOpt = { tab: true, screen: true, label: "Your screen" }; saved = null;
+      stream = s; tShare(); tMark("picked"); mode = "tab"; presenting = true;
+      lastOpt = room ? { tab: true, screen: true, room: true, label: Rules.ROOM.label } : { tab: true, screen: true, label: "Your screen" }; saved = null;
       track.addEventListener("ended", () => { if (stream === s && mode === "tab") stopPresenting(""); });   // the browser's "Stop sharing"
-      liveWords(true, track);
-      screen("live");
+      if (room) showRoom(s, track);
+      else { liveWords(true, track); screen("live"); }
       applyStream();
-    }).catch((err) => { busy(el.screenBtn, false); if (my === shareGen) showError(shareFailure(err, "Press Share your screen and pick the screen in the list.")); });
+    }).catch((err) => { busy(btn, false); if (my === shareGen) showError(shareFailure(err, room ? "Press Present on the room screen and pick your laptop screen in the list." : "Press Share your screen and pick the screen in the list.")); });
   }
-  el.screenBtn.addEventListener("click", shareScreen);
+  el.screenBtn.addEventListener("click", () => shareScreen(false));
   el.screenBtn.hidden = !canCapture;   // phones and tablets cannot share a screen from the browser
+  el.roomBtn.addEventListener("click", () => shareScreen(true));
+  el.roomBtn.hidden = !Rules.roomAvailable(canCapture);
+
+  // ---------- Present on the room screen (owner, 2026-12-15)
+  // The picture the room sees is this page's own <video> of the capture (no network, full resolution). Chrome and Edge move it to
+  // the other display with the Window Management API; Safari and Firefox have none, so the tab is dragged over and the picture
+  // double-clicked. The question and join cards are this page's (the room watches the page); the Mac draws them for the recording.
+  const roomWay = Rules.roomFullscreenWay({ getScreenDetails: typeof window.getScreenDetails === "function" });
+  let roomDetails = null, roomProblem = false, roomProbeTimer = 0, roomProbeGen = 0;
+  function roomSay(text, problem) {
+    roomProblem = !!problem; el.roomGateText.textContent = text;
+    el.roomGate.hidden = inFullscreen() && !roomProblem;
+  }
+  function showRoom(s, track) {
+    el.roomVideo.srcObject = s; el.roomVideo.muted = true;
+    try { const p = el.roomVideo.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
+    screen("room");
+    el.roomPut.hidden = roomWay !== "window-management";
+    el.roomVideo.ondblclick = () => { if (!inFullscreen()) putOnRoom(); };
+    roomSay(roomWay === "window-management" ? "Press the button to put this on the room screen." : Rules.roomInstruction(roomWay), false);
+    syncFs();
+  }
+  function plainScreens(details) { return details.screens.map((sc) => ({ isPrimary: !!sc.isPrimary, isInternal: sc.isInternal, left: sc.left, top: sc.top, width: sc.width, height: sc.height })); }
+  // The button (or double-click on the picture): the guards first, then full screen on the other display.
+  function putOnRoom() {
+    if (mode !== "tab" || !lastOpt || !lastOpt.room) return;
+    const fsOn = (opts) => {
+      const r = el.stage.requestFullscreen ? el.stage.requestFullscreen(opts) : el.stage.webkitRequestFullscreen && el.stage.webkitRequestFullscreen();
+      return r && r.then ? r : Promise.resolve();
+    };
+    if (roomWay !== "window-management") {
+      if (Rules.roomMirroredDisplays(window.screen)) { roomSay(Rules.ROOM.extended, true); return; }
+      roomSay(Rules.roomInstruction(roomWay), false);
+      fsOn().catch(() => {}); return;
+    }
+    const go = (details) => {
+      const screens = plainScreens(details), cur = details.screens.indexOf(details.currentScreen);
+      const target = Rules.pickRoomScreen(screens, cur);
+      const track = stream && stream.getVideoTracks()[0];
+      const captured = Rules.capturedScreenIndex(track && track.getSettings ? track.getSettings() : null, screens, window.devicePixelRatio);
+      const guard = Rules.roomGuard({ count: screens.length, target, captured });
+      if (guard) { roomSay(guard.text, true); return; }
+      roomSay("Putting this on the room screen.", false);
+      fsOn({ screen: details.screens[target] }).catch((err) => {
+        // The permission prompt can use up the click: the second press goes straight through.
+        roomSay(err && err.name === "NotAllowedError" ? Rules.ROOM.again : Rules.ROOM.manual, false);
+      });
+    };
+    if (roomDetails) { go(roomDetails); return; }
+    let p; try { p = window.getScreenDetails(); } catch (err) { p = Promise.reject(err); }
+    p.then((d) => { roomDetails = d; go(d); }, () => {
+      roomSay(Rules.ROOM.denied, false);   // the permission was refused: full screen where the tab is, the drag is by hand
+      fsOn().catch(() => {});
+    });
+  }
+  // On the way into full screen the hall of mirrors is looked for (the capture shows this very page); on the way out the set-up
+  // card comes back.
+  function roomFullscreenChanged() {
+    if (scr !== "room" || mode !== "tab") return;
+    clearTimeout(roomProbeTimer); roomProbeGen++;
+    if (!inFullscreen()) { el.roomProbe.hidden = true; roomSay(el.roomGateText.textContent, roomProblem); el.roomGate.hidden = false; return; }
+    el.roomGate.hidden = !roomProblem;
+    const gen = roomProbeGen;
+    roomProbeTimer = setTimeout(() => roomProbe(gen), 900);
+  }
+  // A bright square in the middle of this page for half a second; if it shows up in the middle of the captured picture, the
+  // capture is of this very screen.
+  function roomProbe(gen) {
+    if (gen !== roomProbeGen || scr !== "room" || !inFullscreen()) return;
+    const v = el.roomVideo; if (!(v.videoWidth > 0)) return;
+    const c = document.createElement("canvas"); c.width = 64; c.height = 36;
+    const ctx = c.getContext("2d", { willReadFrequently: true }); if (!ctx) return;
+    const sample = () => { try { ctx.drawImage(v, 0, 0, 64, 36); return Rules.centreColour(ctx.getImageData(0, 0, 64, 36).data, 64, 36, 0.06); } catch (_) { return null; } };
+    const before = sample();
+    el.roomProbe.hidden = false;
+    roomProbeTimer = setTimeout(() => {
+      const during = sample(); el.roomProbe.hidden = true;
+      if (gen !== roomProbeGen || scr !== "room") return;
+      if (Rules.probeVerdict(before, during)) roomSay(Rules.ROOM.mirror, true);
+    }, 600);
+  }
+  el.roomPut.addEventListener("click", () => putOnRoom());
+  el.roomStop.addEventListener("click", () => stopPresenting(""));
   el.tabOpen.addEventListener("click", openDeckTab);
   el.tabShare.addEventListener("click", () => { if (tabOpt) shareOwnTab(tabOpt); });
   el.tabBack.addEventListener("click", () => { shareGen++; busy(el.tabShare, false); toChoose("", false); });
@@ -1233,7 +1322,7 @@
     const opt = lastOpt || tabOpt; if (!opt) return;
     if (told) sendControl({ type: "stop" });
     told = false; shareGen++; mode = null; clearStage();
-    if (opt.screen) { toChoose("", false); shareScreen(); return; }
+    if (opt.screen) { toChoose("", false); shareScreen(!!opt.room); return; }
     showTabScreen(opt); shareOwnTab(opt);
   });
   // Every 5 s while video is sent: what the encoder is really doing, to the Mac's session log (nothing shown here).
@@ -1261,7 +1350,7 @@
     return Rules.scaleDown(st.width, st.height);
   }
   function detachTrack() { dvStop(); stillStop(); clearInterval(statsTimer); clearInterval(tuneTimer); lastTune = ""; try { if (videoTx && videoTx.sender) videoTx.sender.replaceTrack(null).catch(() => {}); } catch (_) {} }
-  function stopCapture() { detachTrack(); if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
+  function stopCapture() { detachTrack(); try { el.roomVideo.srcObject = null; } catch (_) {} if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
   // 1080p30 (60 while the Mac asks for it) at most, 6 Mbps (9 at 60), whatever the tab's real size: the picture is scaled down, never up.
   function tune(force) {
     const sender = videoTx && videoTx.sender, track = stream && stream.getVideoTracks()[0];

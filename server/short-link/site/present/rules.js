@@ -566,8 +566,89 @@
     if (msg.mode === "pdf") return "pdf";
     if (msg.mode !== "stream") return null;
     if (mode === "link") return "greenroomTab";
-    if (mode === "tab") return opt && opt.screen ? "screen" : "otherTab";
+    if (mode === "tab") return opt && opt.room ? "roomScreen" : opt && opt.screen ? "screen" : "otherTab";
     return "none";
+  };
+
+
+  // ---------- Present on the room screen (owner, 2026-12-15)
+  // The laptop is plugged into the room display (extended). The presenter picks their LAPTOP screen; this page plays that capture
+  // full screen on the room display, and the same capture goes to the Mac like "Share your screen" (kind `roomScreen`).
+  Rules.ROOM = {
+    title: "Present on the room screen",
+    sub: "Plug into the room\u2019s screen. We show your laptop there, with questions on top.",
+    put: "Put this on the room screen",
+    manual: "Drag this tab to the room screen, then double-click the picture to go full screen.",
+    mirror: "You picked the room screen. Stop and pick your laptop screen instead.",
+    extended: "Set the room screen to extended in your display settings.",
+    denied: "Your browser did not let this page see your screens. Drag this tab to the room screen, then double-click the picture to go full screen.",
+    again: "Press the button once more.",
+    leave: "Leave full screen", enter: "Full screen",
+    label: "Your laptop screen",
+  };
+  // Needs the browser's screen capture; a phone or tablet has none.
+  Rules.roomAvailable = function (canCapture) { return !!canCapture; };
+  // How the picture reaches the other display. Chrome and Edge have the Window Management API (`getScreenDetails`, then
+  // `requestFullscreen({screen})`, after a permission prompt); Safari and Firefox do not, so the tab is dragged over by hand and
+  // a double-click on the picture goes full screen there.
+  Rules.roomFullscreenWay = function (env) { return env && env.getScreenDetails ? "window-management" : "drag-and-double-click"; };
+  Rules.roomInstruction = function (way) { return way === "window-management" ? "" : Rules.ROOM.manual; };
+  Rules.roomFsLabel = function (isFullscreen) { return isFullscreen ? Rules.ROOM.leave : Rules.ROOM.enter; };
+  // screens: [{ isPrimary, isInternal, left, top, width, height }] (plain copies of ScreenDetailed); current: the index of the screen
+  // this tab sits on. The room screen is not the one the tab is on: an external one first, then a non-primary one, then the
+  // first other. -1 when there is no other screen (mirrored, or only one display).
+  Rules.pickRoomScreen = function (screens, current) {
+    let best = -1, bestScore = -1;
+    (screens || []).forEach((sc, i) => {
+      if (i === current) return;
+      const score = (sc && sc.isInternal === false ? 2 : 0) + (sc && !sc.isPrimary ? 1 : 0);
+      if (score > bestScore) { best = i; bestScore = score; }
+    });
+    return best;
+  };
+  // Which screen a capture shows, from its size: the one screen whose shape (and, if several share it, size) matches. -1 when
+  // that cannot be told (two displays of the same size and shape): the visual check decides then.
+  Rules.capturedScreenIndex = function (settings, screens, dpr) {
+    const w = settings && settings.width, h = settings && settings.height;
+    if (!(w > 0 && h > 0) || !screens || !screens.length) return -1;
+    const scale = dpr > 0 ? dpr : 1;
+    const shape = [];
+    screens.forEach((sc, i) => { if (sc && sc.width > 0 && sc.height > 0 && Math.abs(sc.width / sc.height - w / h) < 0.01) shape.push(i); });
+    if (shape.length === 1) return shape[0];
+    const exact = shape.filter((i) => Math.round(screens[i].width * scale) === w && Math.round(screens[i].height * scale) === h);
+    return exact.length === 1 ? exact[0] : -1;
+  };
+  // The guards, before the picture goes to the other display (needs the screen list). Returns null (go on) or
+  // { kind: "extended" | "mirror", text }.
+  //   count: displays seen; target: the index chosen for the room; captured: the index the capture shows (-1: unknown).
+  Rules.roomGuard = function (o) {
+    if (!o) return null;
+    if (!(o.count >= 2) || !(o.target >= 0)) return { kind: "extended", text: Rules.ROOM.extended };
+    if (o.captured >= 0 && o.captured === o.target) return { kind: "mirror", text: Rules.ROOM.mirror };
+    return null;
+  };
+  // Without the screen list, Chrome still says whether the displays are extended (`screen.isExtended`); false means mirrored or one.
+  Rules.roomMirroredDisplays = function (screenObj) { return !!screenObj && screenObj.isExtended === false; };
+  // The hall of mirrors, seen: while this page is full screen, a small bright square is shown for a moment in the middle of the
+  // page. If the capture holds this page, the square shows up in the middle of the captured picture; if not, nothing changes there.
+  // before / during: the [r,g,b] average of the middle of the captured picture; marker: the square's colour.
+  Rules.ROOM_MARKER = [255, 0, 255];
+  Rules.probeVerdict = function (before, during, marker) {
+    const m = marker || Rules.ROOM_MARKER;
+    if (!before || !during) return false;
+    const dist = (a, b) => Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+    const near = dist(during, m), was = dist(before, m);
+    return near < 110 && was - near > 100;
+  };
+  // [r,g,b] average of the middle `frac` of an RGBA picture (w x h).
+  Rules.centreColour = function (rgba, w, h, frac) {
+    if (!rgba || !(w > 0 && h > 0) || rgba.length < w * h * 4) return null;
+    const f = frac > 0 ? frac : 0.06;
+    const x0 = Math.floor(w * (0.5 - f / 2)), x1 = Math.max(x0 + 1, Math.ceil(w * (0.5 + f / 2)));
+    const y0 = Math.floor(h * (0.5 - f / 2)), y1 = Math.max(y0 + 1, Math.ceil(h * (0.5 + f / 2)));
+    let r = 0, g = 0, b = 0, n = 0;
+    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * w + x) * 4; r += rgba[i]; g += rgba[i + 1]; b += rgba[i + 2]; n++; }
+    return [r / n, g / n, b / n];
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = Rules;

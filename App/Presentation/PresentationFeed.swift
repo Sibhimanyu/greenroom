@@ -86,6 +86,13 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         return (StageCardDrawing.compose(base, layer: layer), seq)
     }
 
+    /// The console's Presenter line while the presenter's laptop plays the picture on the room screen.
+    var roomScreenLine: String? {
+        lock.lock(); defer { lock.unlock() }
+        if case .presenterVideo(.roomScreen) = pictureKind() { return "Room screen: on the presenter\u{2019}s laptop" }
+        return nil
+    }
+
     /// Under the lock: the Mac composites the cards over the picture `latestPicture()` would return (S9.9).
     private func macDrawsCards() -> Bool { macOn && !cards.isEmpty }
 

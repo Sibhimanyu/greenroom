@@ -223,9 +223,17 @@ final class CoHostService: ObservableObject {
             await refreshListing(generation: mine)
             schedulePublish(force: true)
             // 2. what the co-hosts do: the stream, then polling while it is down
-            let outcome = await listen(code: code, key: key, generation: mine)
+            var outcome = await listen(code: code, key: key, generation: mine)
+            // The other end closes a healthy stream about once a minute: open it again at once (it replays from `lastSeq`),
+            // with no polling spell and without redoing the room.
+            while outcome == .reopen, !Task.isCancelled, mine == generation {
+                try? await Task.sleep(nanoseconds: UInt64(StageSignalRules.reconnectAfterClose * 1e9))
+                guard !Task.isCancelled, mine == generation else { return }
+                outcome = await listen(code: code, key: key, generation: mine)
+            }
             guard !Task.isCancelled, mine == generation else { return }
             switch outcome {
+            case .reopen: break
             case .gone: roomReady = false; failures += 1; updatePanel()   // the service forgot the room: restore it
             case .dropped: failures += 1
             case .ended: failures = 0
@@ -240,12 +248,13 @@ final class CoHostService: ObservableObject {
         return CoHostRules.openOutcome(status: status)
     }
 
-    private enum Outcome { case gone, dropped, ended }
+    private enum Outcome { case gone, dropped, ended, reopen }
 
     private func listen(code: String, key: String, generation mine: Int) async -> Outcome {
         switch await stream(code: code, key: key, generation: mine) {
         case .gone: return .gone
         case .ended: return .ended
+        case .reopen: return .reopen
         case .dropped:
             var polls = 0
             while !Task.isCancelled, mine == generation, polls < StageSignalRules.pollsBeforeStreamRetry {
@@ -273,6 +282,7 @@ final class CoHostService: ObservableObject {
             if CoHostRules.isGone(status: status) { return .gone }
             guard status == 200 else { return .dropped }
             problem = nil; updatePanel()
+            let openedAt = Date()
             log("listening for co-hosts")
             var parser = SSEParser()
             var line = [UInt8]()
@@ -291,6 +301,8 @@ final class CoHostService: ObservableObject {
                     if line.count > 400_000 { return .dropped }
                 }
             }
+            let openFor = Date().timeIntervalSince(openedAt)
+            if StageSignalRules.isHealthyClose(openFor: openFor) { log("the co-host stream was closed after \(Int(openFor)) s; listening again at once"); return .reopen }
             return .dropped
         } catch {
             return Task.isCancelled ? .ended : .dropped

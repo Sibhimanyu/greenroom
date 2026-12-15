@@ -1,0 +1,195 @@
+'use strict';
+// The co-host page's pure parts (server/short-link/site/cohost/rules.js), run under node.
+const test = require('node:test');
+const assert = require('node:assert');
+const R = require('../../short-link/site/cohost/rules.js');
+const A = require('../appsail/cohost-rules.js');
+
+test('layout breakpoint: 900 px and up is desktop', () => {
+  assert.strictEqual(R.layoutFor(899), 'phone');
+  assert.strictEqual(R.layoutFor(900), 'desktop');
+  assert.strictEqual(R.layoutFor(390), 'phone');
+});
+
+test('device kind is auto-detected', () => {
+  assert.strictEqual(R.deviceKind('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0)', 390, 5), 'phone');
+  assert.strictEqual(R.deviceKind('Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile', 412, 5), 'phone');
+  assert.strictEqual(R.deviceKind('Mozilla/5.0 (Macintosh; Intel Mac OS X)', 1440, 0), 'desktop');
+  assert.strictEqual(R.deviceKind('Mozilla/5.0 (Macintosh)', 820, 5), 'phone');
+  assert.strictEqual(R.deviceKind('Mozilla/5.0 (Macintosh)', 1180, 5), 'desktop');
+});
+
+test('invite token comes from the fragment and must look right', () => {
+  const t = 'a'.repeat(64);
+  assert.strictEqual(R.inviteFromHash('#' + t), t);
+  assert.strictEqual(R.inviteFromHash(t), t);
+  assert.strictEqual(R.inviteFromHash('#short'), null);
+  assert.strictEqual(R.inviteFromHash('#' + 'a'.repeat(129)), null);
+  assert.strictEqual(R.inviteFromHash('#' + 'a b'.repeat(20)), null);
+  assert.strictEqual(R.inviteFromHash(''), null);
+  assert.ok(A, 'server rules load');
+  assert.ok(new RegExp(R.INVITE_RE).test(t) && /^[A-Za-z0-9_-]{32,128}$/.test(t));
+});
+
+test('names are cleaned to 40 characters', () => {
+  assert.strictEqual(R.cleanName('  Ravi \n  K  '), 'Ravi K');
+  assert.strictEqual(R.cleanName('x'.repeat(60)).length, 40);
+  assert.strictEqual(R.cleanName(null), '');
+});
+
+test('reconnect backoff doubles to a 15 s ceiling', () => {
+  assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 9].map((n) => R.backoff(n, 0.5)), [1000, 2000, 4000, 8000, 15000, 15000, 15000]);
+  assert.ok(R.backoff(0, 0) < 1000 && R.backoff(0, 1) > 1000);
+  assert.ok(R.backoff(20, 1) <= 15000 * 1.15);
+});
+
+test('bye reasons say why and never retry', () => {
+  for (const r of ['rotated', 'removed', 'closed', 'other']) {
+    const m = R.byeMessage(r);
+    assert.ok(m.title && m.text); assert.strictEqual(m.retry, false);
+  }
+  assert.match(R.byeMessage('rotated').text, /new link/);
+  assert.match(R.byeMessage('removed').title, /removed/);
+  assert.strictEqual(R.failKind(404), 'ended');
+  assert.strictEqual(R.failKind(403), 'gone');
+  assert.strictEqual(R.failKind(500), 'retry');
+});
+
+test('record clock: offset to the Mac, frozen while paused', () => {
+  const off = R.clockOffset(1_000_000, 400_000);       // the Mac is 600 s ahead
+  assert.strictEqual(off, 600_000);
+  const st = { takeStartedAt: 940_000, pausedAt: null, pausedTotalMs: 10_000 };
+  assert.strictEqual(R.recordMs(st, off, 400_000 + 70_000), 1_070_000 - 940_000 - 10_000);
+  const p = { takeStartedAt: 940_000, pausedAt: 1_000_000, pausedTotalMs: 5_000 };
+  assert.strictEqual(R.recordMs(p, off, 9_999_999), 55_000);
+  assert.strictEqual(R.recordMs({ takeStartedAt: null }, 0, 1), null);
+  assert.strictEqual(R.recordMs({ takeStartedAt: 10_000, pausedTotalMs: 0 }, 0, 5_000), 0);
+  assert.strictEqual(R.clockOffset(undefined, 5), 0);
+});
+
+test('clock text', () => {
+  assert.strictEqual(R.formatClock(null), '0:00');
+  assert.strictEqual(R.formatClock(61_000), '1:01');
+  assert.strictEqual(R.formatClock(3_725_000), '1:02:05');
+});
+
+test('the Mac ask counts down on the Mac clock', () => {
+  const ask = { startedAt: 1_000_000, timeoutSec: 8 };
+  assert.strictEqual(R.askLeft(ask, 0, 1_003_000), 5);
+  assert.strictEqual(R.askLeft(ask, 0, 1_009_000), 0);
+  assert.strictEqual(R.askLeft({ startedAt: null, timeoutSec: 8 }, 0, 1), null);
+});
+
+test('"updated Ns ago"', () => {
+  assert.strictEqual(R.agoText(0, 1000), 'No picture yet');
+  assert.strictEqual(R.agoText(1000, 1500), 'Updated just now');
+  assert.strictEqual(R.agoText(1000, 13_000), 'Updated 12s ago');
+  assert.strictEqual(R.agoText(1000, 301_000), 'Updated 5 min ago');
+});
+
+test('actions: shape fits the server rules, and args cannot override id/rev/type', () => {
+  const a = R.makeAction('toggleCamera', { cameraId: 'cam1', id: 'x', rev: 9, type: 'end' }, 7, 'c1:abc');
+  assert.deepStrictEqual(a, { id: 'c1:abc', rev: 7, type: 'toggleCamera', cameraId: 'cam1' });
+  assert.match(a.id, /^[A-Za-z0-9_.:-]{1,64}$/);
+  assert.strictEqual(R.makeAction('record', null, undefined, 'i').rev, 0);
+  assert.strictEqual(R.makeAction('record', {}, 1, 'a b/c!' + 'z'.repeat(80)).id.length, 64);
+  // every type the page sends is one the server accepts
+  for (const t of ['record', 'togglePause', 'stopRecording', 'keepRecording', 'end', 'usePresentation', 'stopPresenting', 'clearQuestion', 'startFresh', 'markMoment', 'toggleProjector', 'toggleSlideCamera']) {
+    assert.ok(A.validateAction(R.makeAction(t, {}, 1, 'i1')).ok, t);
+  }
+  const good = [['toggleCamera', { cameraId: 'c1' }], ['pickLayout', { preset: 'p' }], ['goToSlide', { to: 2 }], ['setJoinCard', { on: true }], ['setMacSound', { on: false }],
+    ['pickMic', { micId: '' }], ['pickSlide', { slideId: 's' }], ['removeSlide', { slideId: 's' }], ['allowKnock', { knockId: 'k' }], ['declineKnock', { knockId: 'k' }], ['note', { text: 'hello' }]];
+  for (const [t, args] of good) assert.ok(A.validateAction(R.makeAction(t, args, 1, 'i1')).ok, t);
+  assert.ok(!A.validateAction(R.makeAction('addSlide', { uploadId: 'u', name: 'n', size: 1, mime: 'image/png' }, 1, 'i1')).ok, 'addSlide is server-made only');
+});
+
+test('action keys name the control', () => {
+  assert.strictEqual(R.actionKey('record'), 'record');
+  assert.strictEqual(R.actionKey('question', { action: 'show', questionId: 'q1' }), 'question:show:q1');
+  assert.notStrictEqual(R.actionKey('question', { action: 'show', questionId: 'q1' }), R.actionKey('question', { action: 'hide', questionId: 'q1' }));
+  assert.strictEqual(R.actionKey('goToSlide', { to: 0 }), 'goToSlide:0');
+  assert.strictEqual(R.actionKey('pickMic', { micId: '' }), 'pickMic');
+});
+
+test('notes: 1 to 2000 characters', () => {
+  assert.ok(!R.noteOk('   ')); assert.ok(R.noteOk('hi')); assert.ok(R.noteOk('x'.repeat(2000))); assert.ok(!R.noteOk('x'.repeat(2001)));
+});
+
+test('failure text prefers the server words', () => {
+  assert.strictEqual(R.failText(409, 'Three co-hosts are already in.'), 'Three co-hosts are already in.');
+  assert.match(R.failText(429), /Slow down/);
+  assert.match(R.failText(0), /connection/);
+});
+
+test('uploads: size, type, and 256 KB chunks that cover the file exactly', () => {
+  assert.strictEqual(R.CHUNK_BYTES, A.CHUNK_BYTES);
+  assert.strictEqual(R.MAX_UPLOAD_BYTES, A.MAX_UPLOAD_BYTES);
+  assert.strictEqual(R.uploadProblem({ name: 'a.pdf', size: 10, type: 'application/pdf' }), null);
+  assert.strictEqual(R.uploadProblem({ name: 'IMG_1.HEIC', size: 10, type: '' }), null);
+  assert.match(R.uploadProblem({ name: 'a.zip', size: 10, type: 'application/zip' }), /image or a PDF/);
+  assert.match(R.uploadProblem({ name: 'a.png', size: 26 * 1024 * 1024, type: 'image/png' }), /25 MB/);
+  assert.match(R.uploadProblem({ name: 'a.png', size: 0, type: 'image/png' }), /empty/);
+  const size = 2 * R.CHUNK_BYTES + 5, plan = R.chunkPlan(size);
+  assert.strictEqual(plan.length, 3);
+  assert.deepStrictEqual(plan.map((c) => c.n), [0, 1, 2]);
+  assert.strictEqual(plan[0].end - plan[0].start, R.CHUNK_BYTES);
+  assert.strictEqual(plan[2].end - plan[2].start, 5);
+  assert.strictEqual(plan[2].end, size);
+  assert.strictEqual(R.chunkPlan(R.CHUNK_BYTES).length, 1);
+  assert.strictEqual(R.uploadPercent(50, 200), 25);
+  assert.strictEqual(R.uploadPercent(5, 0), 0);
+});
+
+const snap = (o) => Object.assign({
+  recording: false, paused: false, countingDown: false, saving: false, takeBusy: false, takeStartedAt: null, endAsk: null,
+  presenter: { phase: 'waiting', slide: null, prevTarget: null, nextTarget: null, knock: null, inRecording: false },
+  projector: { title: 'Projector', lit: false, enabled: true, help: '' }, pauseHelp: 'Pause recording',
+}, o);
+
+test('controls mirror the snapshot', () => {
+  let c = R.controls(snap());
+  assert.strictEqual(c.mode, 'idle'); assert.ok(c.recordEnabled); assert.ok(!c.pauseEnabled); assert.ok(!c.stopEnabled); assert.ok(c.projectorEnabled);
+  c = R.controls(snap({ countingDown: true }));
+  assert.strictEqual(c.mode, 'counting'); assert.ok(!c.recordEnabled);
+  c = R.controls(snap({ recording: true, paused: true, takeStartedAt: 1 }));
+  assert.strictEqual(c.mode, 'recording'); assert.strictEqual(c.pauseLabel, 'Resume'); assert.ok(c.pauseEnabled && c.stopEnabled && !c.recordEnabled);
+  c = R.controls(snap({ recording: true, saving: true }));
+  assert.ok(!c.stopEnabled);
+  c = R.controls(snap({ projector: { enabled: false, title: 'P', help: 'Needs a second screen' } }));
+  assert.ok(!c.projectorEnabled);
+  assert.strictEqual(R.controls(null), null);
+});
+
+test('presenter controls: slide targets, knock, stop', () => {
+  const p = { phase: 'slides', slide: { current: 3, count: 12 }, prevTarget: 1, nextTarget: null, knock: { id: 'k1', label: 'Asha' }, inRecording: false };
+  const c = R.controls(snap({ presenter: p }));
+  assert.ok(c.prevEnabled && !c.nextEnabled && c.stopPresentingEnabled);
+  assert.strictEqual(c.slideText, 'Slide 3 of 12'); assert.strictEqual(c.knock.id, 'k1');
+  const w = R.controls(snap());
+  assert.ok(!w.prevEnabled && !w.stopPresentingEnabled);
+});
+
+test('the "Are you sure?" mirrors the Mac ask and confirms the right action', () => {
+  let c = R.controls(snap({ recording: true, endAsk: { kind: 'stopRecording', title: 'Stop?', keep: 'Keep', confirm: 'Stop', startedAt: 5, timeoutSec: 8 } }));
+  assert.strictEqual(c.askConfirmType, 'stopRecording');
+  c = R.controls(snap({ endAsk: { kind: 'endSession', title: 'End?' } }));
+  assert.strictEqual(c.askConfirmType, 'end');
+  assert.strictEqual(R.controls(snap()).askConfirmType, null);
+});
+
+test('questions sort Top by votes and New by time; buttons fit the status', () => {
+  const qs = [{ id: 'a', votes: 1, created: '2026-12-15T10:00:00Z', status: 'new' }, { id: 'b', votes: 5, created: '2026-12-15T09:00:00Z', status: 'new' }, { id: 'c', votes: 5, created: '2026-12-15T11:00:00Z', status: 'shown' }];
+  assert.deepStrictEqual(R.sortQuestions(qs, 'top').map((q) => q.id), ['c', 'b', 'a']);
+  assert.deepStrictEqual(R.sortQuestions(qs, 'new').map((q) => q.id), ['c', 'a', 'b']);
+  assert.deepStrictEqual(R.questionButtons(qs[2]).map((b) => b.action), ['hide', 'answered', 'remove']);
+  assert.deepStrictEqual(R.questionButtons(qs[0]).map((b) => b.action), ['show', 'answered', 'remove']);
+  assert.deepStrictEqual(R.questionButtons({ status: 'answered' }).map((b) => b.action), ['show', 'remove']);
+  for (const b of ['show', 'hide', 'answered', 'remove']) assert.ok(A.validateAction(R.makeAction('question', { action: b, questionId: 'q' }, 1, 'i1')).ok, b);
+});
+
+test('the newest snapshot replaces the current one, even when rev goes backwards', () => {
+  const cur = { rev: 5, state: { a: 1 } };
+  assert.strictEqual(R.takeState(cur, 5, { a: 2 }), cur);
+  assert.deepStrictEqual(R.takeState(cur, 2, { a: 3 }), { rev: 2, state: { a: 3 } });
+  assert.deepStrictEqual(R.takeState(null, 1, { a: 4 }).rev, 1);
+});

@@ -1,0 +1,51 @@
+<div id="chrome">
+<header class="bar">
+  <a class="brand" href="/" aria-label="Greenroom home">
+    <picture><img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29"></picture>
+  </a>
+  <span id="sessionName" class="sname"></span>
+  <span class="grow"></span>
+  <span id="who" class="who" hidden></span>
+  <p id="chip" class="chip" data-state="connecting" role="status" hidden><span class="dot"></span><span id="chipText" class="chiptext">Connecting</span></p>
+</header>
+
+<main id="main">
+  <section id="joinScreen" class="screen" aria-labelledby="joinTitle" hidden>
+    <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <h1 id="joinTitle" tabindex="-1">Co-host this session</h1>
+    <p class="lede">Run the recording from this <span id="deviceWord">device</span>. The host lets you in.</p>
+    <form id="joinForm" class="form" autocomplete="off" novalidate>
+      <label class="namefield" for="cname"><span>Your name</span>
+        <input id="cname" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows it is you" enterkeyhint="go"></label>
+      <button id="joinBtn" class="btn primary wide" type="submit"><span class="spin" aria-hidden="true"></span><span class="t">Ask to join</span></button>
+    </form>
+    <p id="joinMsg" class="msg" role="status"></p>
+  </section>
+
+  <section id="knockScreen" class="screen" hidden aria-labelledby="knockHead">
+    <picture><img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <h1 id="knockHead" tabindex="-1">Waiting for the host to let you in&hellip;</h1>
+    <p class="quiet"><span id="knockName"></span></p>
+    <div class="row"><button id="knockCancel" class="textbtn" type="button">Cancel</button></div>
+  </section>
+
+  <section id="endScreen" class="screen" hidden aria-labelledby="endHead">
+    <picture><img class="mark still" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <h1 id="endHead" tabindex="-1"></h1>
+    <p id="endText" class="lede"></p>
+    <div class="row"><button id="endAgain" class="btn primary wide" type="button" hidden>Try again</button></div>
+  </section>
+
+  <section id="connectScreen" class="screen" hidden aria-label="Connecting">
+    <div class="orb" data-s="spin"><img class="mark" src="/mark.svg" alt="" width="40" height="42"></div>
+    <h1>Connecting&hellip;</h1>
+  </section>
+
+  <div id="console" hidden>
+    <div id="desk" class="desk" hidden></div>
+    <div id="phone" class="phone" hidden></div>
+  </div>
+</main>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<input id="fileIn" type="file" accept="image/*,application/pdf,.pdf,.heic,.heif" hidden>
+</div>

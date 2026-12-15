@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#FAFAF7">
+<title>Co-host with Greenroom</title>
+<link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
+<style>
+/* Neutral ground so nothing flashes while the page loads. */
+html { background: #FAFAF7; color: #101828; font: 16px/1.6 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+body { margin: 0; }
+#boot-msg { padding: 32px; }
+</style>
+</head>
+<body>
+<!-- STABLE BOOTSTRAP. Slate serves every file with "Cache-Control: public, max-age=31536000" and cannot change that, so browsers keep
+     this file for a year. It must never need to change: it fetches shell.html (the markup) and loads the css and scripts, each
+     with a fresh ?t= so those are always the current ones. Change shell.html, cohost.css and the scripts, not this file. -->
+<div id="app"></div>
+<script>
+(function () {
+  var app = document.getElementById("app"), t = "?t=" + Date.now();
+  function fail() { app.innerHTML = '<p id="boot-msg">Couldn\u2019t load the page. Check your connection and reload.</p>'; }
+  function css(href) {
+    return new Promise(function (ok, no) { var l = document.createElement("link"); l.rel = "stylesheet"; l.href = href + t; l.onload = ok; l.onerror = no; document.head.appendChild(l); });
+  }
+  function js(src) {
+    return new Promise(function (ok, no) { var s = document.createElement("script"); s.src = src + t; s.async = false; s.onload = ok; s.onerror = no; document.body.appendChild(s); });
+  }
+  fetch("/cohost/shell.html" + t, { cache: "no-store" })
+    .then(function (r) { if (!r.ok) throw new Error(r.status); return r.text(); })
+    .then(function (html) { app.innerHTML = html; return css("/cohost/cohost.css"); })
+    .then(function () { return js("/cohost/rules.js"); })
+    .then(function () { return js("/cohost/cohost.js"); })
+    .catch(fail);
+})();
+</script>
+</body>
+</html>

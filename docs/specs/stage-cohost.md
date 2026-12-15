@@ -1,6 +1,6 @@
 # Stage co-host: run the console from a browser (owner, 2026-12-15)
 
-Status: plan; step 1 (server and wire protocol, C7) built, Mac and web not yet. Owner's ask: "a co-host type of web portal. Anyone, from desktop or mobile
+Status: plan; step 1 (server and wire protocol, C7) built; steps 3 and 4 (the page, desktop and phone) built, untested against a live Mac; the Mac side is not. Owner's ask: "a co-host type of web portal. Anyone, from desktop or mobile
 (separate specialised UI), should be able to do all the controls remotely: everything from the recording
 console."
 
@@ -57,6 +57,24 @@ console."
 - C5.2 Phone: one column, thumb-sized controls, four tabs: Live (preview, Record bar, layouts and slides),
   Questions, Sources (presenter, cameras, sound, projector), Notes. The Record bar stays pinned at the bottom
   on every tab.
+
+Built (steps 3 to 4): `server/short-link/site/cohost/` (`index.html` stable bootstrap, `shell.html`, `cohost.css`, `rules.js`, `cohost.js`; pure
+parts tested in `server/questions/test/cohost-page.test.js`). Not deployed.
+- Flow: invite from the `#fragment` (then removed from the address bar; kept in `sessionStorage` with the co-host token for reloads),
+  name asked, device auto-detected (only changes the words; the server labels the kind from the user agent), knock screen (Cancel only
+  stops waiting: there is no cancel call in C7, the knock lapses after 2 minutes), declined / expired screens with Try again, then the
+  console. `bye` (rotated, removed, closed), 404 and 403 stop all retries and say why. Stream reopens with backoff 1 s to 15 s; while
+  it is down the page polls every 1 s.
+- Layout is chosen by width: 900 px and up is desktop, below is phone; resizing across it rebuilds the other layout.
+- Desktop: sidebar (Presenter, Cameras, Sound with meters, On the screen), centre (program still with "Updated Ns ago", layouts and own
+  slides with Add slide), right (Questions Top/New, Notes), bottom bar (Record group, Projector, End session).
+- Phone: tabs Live / Questions / Sources / Notes, Record bar and tab bar pinned at the bottom, End session and Projector in Sources.
+- Every press is an action with an id; the control shows busy until the Mac's `ack`, an `ack` with an error shows its text, no ack in
+  20 s shows "The Mac did not answer". No optimistic UI. Stop, End, Remove slide, Start fresh, Remove question and Stop presenting ask
+  "Sure?" on the second tap (page-side); Stop recording and End session also show the Mac's own `endAsk` with its countdown.
+- What the Mac must send beyond C7: a `thumb/<key>` for every `layoutCards[].thumb` and `slideCards[].thumb` before the snapshot (a
+  missing one just hides the image); `projector.help` explains a disabled Projector; `presenter.inRecording` true hides "Put slides in
+  the recording".
 
 ## C6 Later (not in the first build)
 

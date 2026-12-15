@@ -375,7 +375,7 @@ extension HomeView {
         .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: liveFrameReady)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(showLive ? "Live preview. \(PreviewModeRules.summary(shownMode, modeInputs, startingSceneName: StartingScene.name(coordinator.startingSceneID, library: coordinator.shotLibrary)))" : "Picture people will see: \(lookText)")
+        .accessibilityLabel(showLive ? "Live preview. \(PreviewModeRules.summary(shownMode, modeInputs, startingSceneName: StartingScene.name(coordinator.recordingStartsOn, library: coordinator.shotLibrary)))" : "Picture people will see: \(lookText)")
     }
 
     /// What the card says in words, for VoiceOver and the tooltip.

@@ -20,7 +20,9 @@ struct HomeRecordPanel: View {
         let on = coordinator.autoRecordOnStart
         let sections = RecordPanelRules.sections(isLive: isLive)
         let choices = StartingScene.quickChoices
-        let current = coordinator.startingScene   // R72: the one saved scene; a custom one selects none of the four tiles
+        // R110: what the recording really starts on (the saved scene, or Share + camera while my screen is on), so the
+        // selected tile and the line never disagree with the preview. A custom scene selects none of the four tiles.
+        let current = coordinator.recordingStartsOn
         let currentName = StartingScene.name(current, library: coordinator.shotLibrary)
         HomeTilePanel(
             title: RecordLiteRules.tileLabel,

@@ -124,4 +124,32 @@ final class OwnerShareFollowTests: XCTestCase {
         var s = started(library: lib)
         XCTAssertEqual(s.director.handle(.ownerShareChanged(on: true))?.shot, .design(lib.design(ShotBuiltIns.shareCameraID)!))
     }
+
+    // Spec: studio-recording R110. Owner: "I selected Me here, but the recording did not change."
+    func testPickingMeByHandWhileSharingPutsMeOnAndTheAnswerSaysSo() {
+        var s = started(sharing: true)
+        XCTAssertEqual(s.first?.shot, shareScene())
+        XCTAssertTrue(s.director.startFollowsMyShare, "before the pick, the panel says Share + camera")
+        let d = s.director.handle(.startingScenePicked(ShotBuiltIns.myStageID))   // the saved scene, picked again
+        XCTAssertEqual(d?.shot, .myStage, "the pick wins over following my screen")
+        XCTAssertFalse(s.director.startFollowsMyShare)
+        XCTAssertEqual(s.director.startsOn, .myStage)
+    }
+
+    // Spec: studio-recording R110
+    func testThePickHoldsAcrossANewProgramUntilTheShareChanges() {
+        var s = started(sharing: true)
+        _ = s.director.handle(.startingScenePicked(ShotBuiltIns.myStageID))
+        _ = s.director.handle(.programStopped)
+        XCTAssertEqual(s.director.handle(.programStarted)?.shot, .myStage, "the meeting starts on what was picked")
+        _ = s.director.handle(.ownerShareChanged(on: false))
+        XCTAssertEqual(s.director.handle(.ownerShareChanged(on: true))?.shot, shareScene(), "a new share follows again (R80.3)")
+    }
+
+    // Spec: studio-recording R110
+    func testAPickWithoutSharingIsAPlainChange() {
+        var s = started()
+        XCTAssertEqual(s.director.handle(.startingScenePicked(ShotBuiltIns.activeSpeakerID))?.shot, .activeSpeaker)
+        XCTAssertEqual(s.director.handle(.ownerShareChanged(on: true))?.shot, shareScene(), "sharing later still follows")
+    }
 }

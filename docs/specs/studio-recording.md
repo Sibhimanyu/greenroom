@@ -2237,3 +2237,11 @@ Sibling hunt after R108. The compiler does not see actor violations in Swift 5 m
 - R109.2. `SecondCamera.onChange` is main-only by construction: `reevaluate` runs only from `want`, `letGo` and `update`, all called from the coordinator on main; frames reach `deliver` on the capture or decoder queue and only log (R108) and offer to lock-guarded targets. `sendPhoneFrame` (decoder queue, via `PhoneCameraFeed`) touches the lock, the key and the targets only.
 - R109.3. Guard: `scripts/check-coordinator-callbacks.py`, run by `check.sh`. A closure assigned to a callback or passed as a labelled argument in a coordinator file, that touches `self`, must hop to main, only call `log`, or be listed in `MAIN_ONLY` with the reason its callee fires it on main. `MainActor.assumeIsolated` alone does not count (it traps off main). A new hookup fails the check until its author has read the callee.
 - Status: unit tests pass; untested live.
+
+### R110. A starting scene picked by hand wins; one answer to "what the recording starts on" (owner, 2026-12-15)
+
+Owner (screenshot: Recording panel, Starting scene Me ticked, preview still Share + camera): "I selected me here but the recording did not change. these are more basic architectural issues". Two truths: the panel ticked and named the saved scene (Me) while the director, following my shared screen (R80), started on Share + camera; and picking the scene already saved sent nothing at all.
+
+- R110.1. **One answer.** `ProgramDirector.startsOn` is what the recording starts on: the starting scene, or Share + camera in its place while my screen is on (R80). The program starts on it, and the Recording panel's selected tile, its "starts on" line and the preview's words read it (`CoordinatorController.recordingStartsOn`).
+- R110.2. **A pick by hand wins.** A tile tap is its own event, `startingScenePicked`, sent even when the scene is already the saved one. Picked while sharing, the scene goes on air and stays the start (across a new program) until the share changes; then R80 follows again, as with a cut by hand (R80.3). A change from settings or an import (`startingSceneChanged`) still follows the share.
+- Status (2026-12-15): built; `OwnerShareFollowTests` (3 new). Not tried live.

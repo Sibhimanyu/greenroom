@@ -77,7 +77,17 @@ extension CoordinatorController {
     }
 
     /// R38.3: "Start recordings here" on a look card.
-    func startRecordingsHere(_ id: String) { startingSceneID = id }
+    /// R110: a pick by hand: the director hears it first (so a repeat pick of the saved scene still counts, and it wins over
+    /// following my share), then the saved id follows (its own event is then a repeat).
+    func startRecordingsHere(_ id: String) {
+        direct(.startingScenePicked(id))
+        startingSceneID = id
+    }
+
+    /// R110: the scene id the recording starts on, as the director will start it: what the Recording panel selects and says.
+    var recordingStartsOn: String {
+        program != nil && director.startFollowsMyShare ? ShotBuiltIns.shareCameraID : startingScene
+    }
 
     // MARK: Choices (any time, mid-meeting and mid-take, R12.4)
 

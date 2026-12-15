@@ -60,6 +60,9 @@ struct ProgramDirector {
         /// replaced. A cut by hand clears it (the owner's choice wins until the share changes).
         var followingOwnerShare = false
         var returnShot: Shot?
+        /// R110: the owner picked the starting scene by hand while sharing: it is what the recording starts on, not Share +
+        /// camera in its place. Kept across programs (it is about the setting); the next share change clears it (R80.3).
+        var startPickedWhileSharing = false
     }
 
     private(set) var state = State()
@@ -90,6 +93,9 @@ struct ProgramDirector {
         case modeChanged(SessionMode)
         case scenesSwitched(Bool)
         case startingSceneChanged(String)
+        /// R110: the owner picked a starting scene on a tile (even the one already saved): their choice wins over R80's
+        /// "my screen is on, so Share + camera".
+        case startingScenePicked(String)
         /// The library was replaced (a save, a delete, a reset, an undo, an import): the scene on air follows.
         case libraryChanged(ShotLibrary)
         case arrangementChanged(RecordArrangement)
@@ -159,6 +165,11 @@ struct ProgramDirector {
             state.startingSceneID = id
             return restart()
 
+        case .startingScenePicked(let id):
+            state.startingSceneID = id
+            state.startPickedWhileSharing = state.ownerSharing
+            return restart()
+
         case .libraryChanged(let library):
             state.library = library
             guard state.programUp, state.mode == .meeting else { return nil }
@@ -183,6 +194,7 @@ struct ProgramDirector {
         case .ownerShareChanged(let on):
             guard on != state.ownerSharing else { return nil }
             state.ownerSharing = on
+            state.startPickedWhileSharing = false   // R110: a pick by hand holds until the share changes (R80.3)
             return followOwnerShare()
 
         case .shareEnded(let others, let now):
@@ -224,13 +236,23 @@ struct ProgramDirector {
     /// Remembers what it replaced, for when the share stops.
     private mutating func followedStart() -> Shot {
         let start = startShot()
-        state.followingOwnerShare = false
-        state.returnShot = nil
-        guard followsOwnerShare else { return start }
-        let next = OwnerShareFollowRules.shot(start, ownerSharing: true, shareScene: scenesOffShot())
-        if next != start { state.followingOwnerShare = true; state.returnShot = start }
+        let next = startsOn
+        state.followingOwnerShare = next != start
+        state.returnShot = next != start ? start : nil
         return next
     }
+
+    /// R110: THE answer to "what does the recording start on": the starting scene, or (R80) Share + camera in its place
+    /// while my screen is on, unless the owner picked the scene by hand while sharing. The program starts on it and every
+    /// surface (the Recording panel's tiles and line, the preview's words) shows it, so they cannot disagree.
+    var startsOn: Shot {
+        let start = startShot()
+        guard followsOwnerShare, !state.startPickedWhileSharing else { return start }
+        return OwnerShareFollowRules.shot(start, ownerSharing: true, shareScene: scenesOffShot())
+    }
+
+    /// R110: the recording starts on Share + camera in place of the starting scene (my screen is on, no pick by hand).
+    var startFollowsMyShare: Bool { startsOn != startShot() }
 
     /// R80: Meeting mode with Scenes on (Scenes off already follows sharing; Record mode has its own arrangement).
     private var followsOwnerShare: Bool { state.ownerSharing && state.mode == .meeting && state.scenesOn }

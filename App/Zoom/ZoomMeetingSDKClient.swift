@@ -29,6 +29,9 @@ import ZoomSDK
 final class ZoomMeetingSDKClient: NSObject, ObservableObject {
 
     @Published private(set) var isJoined = false
+    /// The tallest size Zoom takes from our picture right now; nil when our source is not set up
+    /// (meeting-video-size R8). Below 720 everyone sees the picture soft.
+    @Published private(set) var meetingVideoTallestOffered: Int?
     /// How the current (or last) meeting ended, as Zoom said: set at Ended or
     /// Failed, before `isJoined` drops; cleared at each start. Plain values only.
     private(set) var lastEnd: MeetingEnd?
@@ -1299,8 +1302,10 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
                 continue
             }
             let sender = stageVideoSender ?? ZoomVideoSender()
+            sender.onOffer = { [weak self] tallest in self?.meetingVideoTallestOffered = tallest }
             sender.onReleased = { [weak self] in
                 self?.stageVideoInstalled = false
+                self?.meetingVideoTallestOffered = nil
                 ZoomVideoSender.log("the SDK let go of our video source; it will be installed again at the next start.")
             }
             if index > 0 {
@@ -1434,6 +1439,14 @@ final class ZoomMeetingSDKClient: NSObject, ObservableObject {
         // renders backwards to the presenter mid-lesson. Off, the
         // self-view shows exactly what the class sees.
         ZoomSDK.shared().getSettingService()?.getVideoSetting()?.enableMirrorEffect(false)
+        // Zoom's "HD" video switch (PERSISTED, asserted every connect). Off, Zoom takes our
+        // picture at 640x480 at most even when the account allows HD, and the shared
+        // screen's text goes soft for everyone (owner, 2026-12-11). The account must still
+        // allow HD: when it does not, Zoom's offer stays low and Greenroom says so (R8).
+        if let video = ZoomSDK.shared().getSettingService()?.getVideoSetting() {
+            let set = video.enableCatchHDVideo(true)
+            Self.logLicenceLine("Meeting video: Zoom's HD video switch turned on (\(Self.errorName(set))); it now reads \(video.isCatchHDVideoOn() ? "on" : "off").")
+        }
         // "Spotlight my video when I speak" OFF (persisted, asserted
         // every connect): with it stuck on, the active-speaker view LOCKS
         // ONTO YOUR OWN video whenever you talk - and a teacher talks

@@ -389,6 +389,7 @@ targets:
       - path: App/Stage/CameraAimRules.swift
       - path: App/UI/WindowFrameRules.swift
       - path: App/Zoom/MeetingVideoSizeNegotiation.swift
+      - path: App/Zoom/MeetingVideoQualityRules.swift
       - path: App/Zoom/I420Converter.swift
       - path: App/Zoom/HostVideoRules.swift
       - path: App/UI/PlayerControlRules.swift

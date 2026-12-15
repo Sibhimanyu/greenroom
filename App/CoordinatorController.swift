@@ -1565,6 +1565,8 @@ final class CoordinatorController: ObservableObject {
     /// first frame arrives.
     /// What was shared before Share \u{2192} Whiteboard was chosen, for "Back to screen".
     private var targetBeforeWhiteboard: ShareTarget?
+    /// The low-quality picture warning went out in this meeting (meeting-video-size R8).
+    private var warnedMeetingVideoLow = false
 
     /// What is shared, in use: the for-this-meeting one if there is one, else the active layout's
     /// (meeting-setup R2.2). The setter is the Home / bar / present-menu door (`changeSetup`).
@@ -1808,6 +1810,15 @@ final class CoordinatorController: ObservableObject {
         // reports the meeting over (host ended it, connection dropped, or
         // our own leave()), the window closes itself instead of lingering
         // with a dead session's messages.
+        // Zoom holding the picture under HD: say so once per meeting (meeting-video-size R8).
+        zoomChatClient.$isJoined.removeDuplicates()
+            .combineLatest(zoomChatClient.$meetingVideoTallestOffered.removeDuplicates())
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] joined, tallest in
+                MainActor.assumeIsolated { self?.noteMeetingVideoOffer(joined: joined, tallest: tallest) }
+            }
+            .store(in: &cancellables)
+
         zoomChatClient.$isJoined
             .dropFirst()
             .removeDuplicates()
@@ -4956,6 +4967,18 @@ final class CoordinatorController: ObservableObject {
 
     /// Internal, not private: the YouTube extension lives in its own file
     /// and writes to the same status log.
+    /// One warning per meeting when Zoom takes the picture under HD (meeting-video-size R8).
+    private func noteMeetingVideoOffer(joined: Bool, tallest: Int?) {
+        if !joined { warnedMeetingVideoLow = false; return }
+        guard MeetingVideoQualityRules.shouldWarn(tallestOffered: tallest, inMeeting: joined,
+                                                  alreadyWarned: warnedMeetingVideoLow),
+              let tallest else { return }
+        warnedMeetingVideoLow = true
+        log(MeetingVideoQualityRules.logLine(tallestOffered: tallest))
+        ToastController.show(MeetingVideoQualityRules.title, detail: MeetingVideoQualityRules.detail,
+                             kind: .info, dismissAfter: 12)
+    }
+
     ///
     /// R108: callable from ANY thread. The status log is published UI state, so
     /// it changes on the main thread only; a line from a worker (the second

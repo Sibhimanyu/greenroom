@@ -94,12 +94,16 @@ enum QuestionsRules {
     }
     static func statusURL(_ id: String, base: URL = apiBase) -> URL? { url(base: base, path: ["question", id, "status"]) }
 
-    /// The short address shown as text (a Slate redirect to the questions app): "Go to greenroom.onslate.in and enter <CODE>".
+    /// The short address shown as text (the audience page on Slate, /ask/): "Go to greenroom.onslate.in and enter <CODE>".
     static let shortAddress = "greenroom.onslate.in"
 
-    /// What the QR code encodes.
+    /// Where people see the audience page: static hosting on Slate. The AppSail app (`serviceOrigin`) is only its API.
+    static let pageOrigin = "https://greenroom.onslate.in"
+
+    /// What the QR code encodes: the page on `pageOrigin`, with the code after the `#` (Slate has no per-code paths).
+    /// `base` is unused now; it stays so callers did not have to change.
     static func joinLink(code: String, base: URL = apiBase) -> String {
-        origin(of: base) + "/" + code
+        pageOrigin + "/ask/#" + code
     }
 
     /// The address text on the join card: the short one, the code is shown separately in big letters.

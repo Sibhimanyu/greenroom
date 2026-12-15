@@ -10,11 +10,10 @@
 <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
 <link rel="stylesheet" href="/site.css">
 <script>
-/* Old short links keep working: greenroom.onslate.in/?c=CODE and /#CODE go straight to the audience page. */
+/* Old short links keep working: greenroom.onslate.in/?c=CODE and /#CODE go straight to the audience page, /ask/. */
 (function () {
-  var base = "https://greenroom-50047860247.development.catalystappsail.in";
   var q = location.search, h = location.hash;
-  if ((q && /[?&]c=/.test(q)) || (h && h.length > 1)) location.replace(base + "/" + q + h);
+  if ((q && /[?&]c=/.test(q)) || (h && h.length > 1)) location.replace("/ask/" + q + h);
 })();
 </script>
 </head>
@@ -52,7 +51,6 @@
 </main>
 <script>
 (function () {
-  var base = "https://greenroom-50047860247.development.catalystappsail.in";
   var input = document.getElementById("aud"), msg = document.getElementById("askMsg");
   function clean(s) { return String(s || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/[01OIL]/g, "").slice(0, 6); }
   input.addEventListener("input", function () { var c = clean(input.value); if (input.value !== c) input.value = c; msg.textContent = ""; msg.className = "msg"; });
@@ -60,7 +58,7 @@
     e.preventDefault();
     var c = clean(input.value);
     if (c.length !== 6) { msg.textContent = "The code has six characters."; msg.className = "msg err"; input.focus(); return; }
-    location.href = base + "/" + c;
+    location.href = "/ask/#" + c;
   });
 })();
 </script>

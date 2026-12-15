@@ -21,10 +21,17 @@
   }
   var DEVICE = deviceId();
 
+  // The page lives on greenroom.onslate.in (static hosting); the questions service is the AppSail app, called cross-origin.
+  // Its gateway answers CORS preflights without CORS headers, so every call is a "simple" request: a POST body is JSON sent as
+  // text/plain, and there are no custom headers (the server reads the body as JSON whatever the type).
+  var API = 'https://greenroom-50047860247.development.catalystappsail.in';
+  var APP_HOST = API.replace(/^https:\/\//, '');
+  var ASSET = '?t=' + Date.now();
+
   function api(method, path, data) {
-    return fetch('/api' + path, {
+    return fetch(API + '/api' + path, {
       method: method, cache: 'no-store',
-      headers: data ? { 'Content-Type': 'application/json' } : {},
+      headers: data ? { 'Content-Type': 'text/plain;charset=UTF-8' } : {},
       body: data ? JSON.stringify(data) : undefined,
     }).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, body: j }; });
@@ -32,8 +39,7 @@
   }
 
   function codeFromUrl() {
-    var m = location.pathname.match(/^\/([A-Za-z0-9]{6})\/?$/);
-    return G.clean((m && m[1]) || location.hash.replace(/^#/, '') || new URLSearchParams(location.search).get('c') || '');
+    return G.clean(location.hash.replace(/^#/, '') || new URLSearchParams(location.search).get('c') || '');
   }
 
   /* ---------- keyboard: keep the composer above it ---------- */
@@ -103,7 +109,7 @@
     el.addEventListener('paste', function (e) {
       var t = (e.clipboardData || window.clipboardData).getData('text');
       e.preventDefault();
-      var c = G.parseQr(t, location.host);
+      var c = G.parseQr(t, [location.host, APP_HOST]);
       if (c) { boxes.forEach(function (x, k) { setBox(k, ''); }); fill(c, 0); } else fill(t, i);
     });
   });
@@ -151,7 +157,7 @@
       if (joining !== c) return;
       if (r.status !== 200) return showEnter("We can't find that code. Check it and try again.", true);
       code = c;
-      history.replaceState(null, '', '/' + c);
+      history.replaceState(null, '', '/ask/#' + c);
       try { voted = JSON.parse(store.get('gr.voted.' + c) || '{}'); } catch (e) { voted = {}; }
       $('enter').hidden = true; $('room').hidden = false; $('ask-form').hidden = false;
       body.classList.add('in-room');
@@ -192,7 +198,7 @@
 
   function openStream() {
     if (!window.EventSource || live || body.classList.contains('closed')) return;
-    live = new EventSource('/api/questions/session/' + code + '/stream');
+    live = new EventSource(API + '/api/questions/session/' + code + '/stream');
     live.onopen = function () { sseOpen = true; };
     var mine = live;
     live.addEventListener('change', function () { if (live === mine) refresh(); });
@@ -357,7 +363,7 @@
   function loadJsQR() {
     if (window.jsQR) return Promise.resolve();
     return new Promise(function (res, rej) {
-      var s = document.createElement('script'); s.src = '/vendor/jsqr.js';
+      var s = document.createElement('script'); s.src = '/ask/vendor/jsqr.js' + ASSET;
       s.onload = res; s.onerror = rej; document.head.appendChild(s);
     });
   }
@@ -415,7 +421,7 @@
     decode().then(function (raw) {
       if (!scanning) return;
       if (raw) {
-        var c = G.parseQr(raw, location.host);
+        var c = G.parseQr(raw, [location.host, APP_HOST]);
         if (c) { closeScanner(); join(c); return; }
         scanSay("That isn't a Greenroom code.", true);
         clearTimeout(errTimer); errTimer = setTimeout(function () { if (scanning) scanSay(IDLE); }, 2500);

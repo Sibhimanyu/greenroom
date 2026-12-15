@@ -222,6 +222,11 @@ the recording from inside the console."
   with a take: the pill as before. The main window steps aside while the console is open (`StageSessionRules.mainWindowLive`).
 - **Questions (S14.7).** `QuestionsService`: `start()` checks the room only; `openSession()` / `closeSession()`; published
   `sessionStarted`. Words and checks in `QuestionsRules` (`waitingText`, `showsList`, `showsStartFresh`, `checkOutcome`).
+- **S15 One address for people.** The audience page moved from the AppSail app to Slate: `https://greenroom.onslate.in/ask/`
+  (`server/short-link/site/ask/`, bootstrap + `shell.html` like `present/`). The QR code encodes `/ask/#<CODE>`
+  (`QuestionsRules.joinLink`, one `pageOrigin` constant). AppSail stays the invisible API (questions, live updates, presenter
+  signalling, mirror) and answers `GET /` and `/<CODE>` with `302` to the new page, so old QR codes still work. The page calls the
+  API cross-origin with `text/plain` JSON bodies (no preflight). The duplicate page files were removed from AppSail.
 - Words are in `StageSessionRules` and `QuestionsRules`, tested in `StageSessionRulesTests`, `QuestionsRulesTests`, `StageConsoleRulesTests`,
   `RecordStartFlowTests`, `RecordSessionTests`. The menu bar has no start item when idle (its Stage item opens Home in Stage), so
   nothing there changed; the in-session menu's Record rows act on takes.

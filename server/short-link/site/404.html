@@ -1,7 +1,8 @@
 <!doctype html><meta charset="utf-8"><title>Greenroom</title>
 <script>
-var base="https://greenroom-50047860247.development.catalystappsail.in";
-var p=location.pathname.replace(/^\/+/,"");var h=location.hash,q=location.search;
-location.replace(base+"/"+p+q+h);
+// Slate answers every unknown path with this page. A bare code (greenroom.onslate.in/K7P2QM) goes to the audience page;
+// anything else goes to the chooser. The code is kept as /ask/#CODE.
+var p=location.pathname.replace(/^\/+|\/+$/g,"");
+location.replace(/^[A-Za-z0-9]{6}$/.test(p)?"/ask/"+location.search+"#"+p.toUpperCase():"/"+location.search+location.hash);
 </script>
-<noscript><a href="https://greenroom-50047860247.development.catalystappsail.in/">Open Greenroom questions</a></noscript>
+<noscript><a href="/ask/">Open Greenroom questions</a></noscript>

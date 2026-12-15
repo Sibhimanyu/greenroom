@@ -640,6 +640,8 @@ enum CoHostRules {
         case .streaming: phaseName = "streaming"; slide = nil
         case .stopped: phaseName = "stopped"; slide = nil
         case .disconnected: phaseName = "disconnected"; slide = nil
+        case .connected: phaseName = "connected"; slide = nil
+        case .reconnecting: phaseName = "reconnecting"; slide = nil
         }
         let who = StageConsoleRules.presenter(i.phase)
         let presenter = Presenter(

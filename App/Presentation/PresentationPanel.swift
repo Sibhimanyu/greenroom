@@ -19,7 +19,7 @@ struct PresentationPanel: View {
     /// The coordinator's `confirmRenewStageCode`: asks, then renews the room and the stage session together.
     var renewCode: () -> Void
 
-    private var phase: PresentationRules.Phase { feed.status.phase }
+    private var phase: PresentationRules.Phase { feed.presenterPhase(link: rtc.link) }
 
     var body: some View {
         let url = feed.presenterPageURL
@@ -57,9 +57,9 @@ struct PresentationPanel: View {
                 .accessibilityElement(children: .contain)
             }
             HStack(spacing: 6) {
-                Circle().fill([.waiting, .stopped, .disconnected].contains(feed.status) ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.green))
+                Circle().fill([.waiting, .stopped, .disconnected, .reconnecting].contains(phase) ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.green))
                     .frame(width: 7, height: 7)
-                Text(StageHostLink.statusOverride(link: rtc.link, feedIsWaiting: [.waiting, .stopped, .disconnected].contains(feed.status))
+                Text(StageHostLink.statusOverride(link: rtc.link, feedIsWaiting: phase == .waiting)
                      ?? PresentationRules.statusText(phase))
                     .font(.system(size: 12, weight: .medium))
             }
@@ -120,6 +120,13 @@ struct PresentationPanel: View {
         guard text != qrText else { return }
         qrText = text
         qr = QRCodeImage.make(text)
+    }
+}
+
+extension PresentationFeed {
+    /// The one answer for the presenter's state (`PresenterStateRules`), for every surface.
+    func presenterPhase(link: StageHostLink.State) -> PresentationRules.Phase {
+        PresenterStateRules.state(link: link, feed: status.phase, everShown: everShown)
     }
 }
 

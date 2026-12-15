@@ -31,8 +31,11 @@ enum MainPaneManager {
     /// the owner is using and is never brought to the front. Only the owner's
     /// own "Open This Layout's Apps" activates; Start hands focus over once, at
     /// its end (`LayoutEngine.activateLargestApp`).
+    ///
+    /// `isCurrent` (R45): a late window waits up to 20 s; a newer placing run makes this one stale, and
+    /// a stale run moves nothing.
     static func openWindow(bundleID: String, url urlString: String, frame: LayoutFrames,
-                           activates: Bool = false) async -> String? {
+                           activates: Bool = false, isCurrent: @MainActor () -> Bool = { true }) async -> String? {
         if AppCatalog.isBuiltInBrowser(bundleID) {
             let framed = BrowserWindowController.show(urlString: urlString, frame: frame.ns, focus: activates)
             let typed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -56,6 +59,7 @@ enum MainPaneManager {
         // ships Chrome's dictionary verbatim; non-Chromium browsers fall
         // through to the generic path below.
         if AppCatalog.isBrowser(bundleID) {
+            guard isCurrent() else { return nil }
             let scriptError = await ChromeWindowManager.openWindow(bundleID: bundleID, occupying: frame.ax,
                                                                    urlString: urlString, activate: activates)
             guard let scriptError else { return nil }
@@ -86,11 +90,15 @@ enum MainPaneManager {
             return "Couldn't open \(name): \(error.localizedDescription)"
         }
 
+        guard isCurrent() else { return nil }
         guard AppWindowManager.hasAccessibilityPermission else {
             AppWindowManager.promptForAccessibilityPermission()
             return "\(name) is open, but Greenroom can't move its window without Accessibility permission \u{2014} allow Greenroom under System Settings \u{2192} Privacy & Security \u{2192} Accessibility, then try again."
         }
-        switch await AppWindowManager.placeFrontWindow(bundleID: bundleID, frame: frame.ax, timeout: windowTimeout) {
+        switch await AppWindowManager.placeFrontWindow(bundleID: bundleID, frame: frame.ax, timeout: windowTimeout,
+                                                       isCurrent: isCurrent) {
+        case .stale:
+            return nil
         case .noWindow:
             return "\(name) launched but never showed a window to tile."
         case .fullScreen:
@@ -104,7 +112,8 @@ enum MainPaneManager {
     /// anything or touching URLs - the "snap back" case after the user
     /// has dragged things around. No-op when the app isn't running.
     @discardableResult
-    static func repositionFrontWindow(bundleID: String, frame: LayoutFrames) async -> String? {
+    static func repositionFrontWindow(bundleID: String, frame: LayoutFrames,
+                                      isCurrent: @MainActor () -> Bool = { true }) async -> String? {
         if AppCatalog.isBuiltInBrowser(bundleID) {
             return BrowserWindowController.reposition(frame: frame.ns)
                 ? nil : "\(AppCatalog.builtInBrowser.name) is full screen, so Greenroom left its window where it is."
@@ -114,8 +123,10 @@ enum MainPaneManager {
         let name = AppCatalog.displayName(forBundleID: bundleID) ?? bundleID
 
         if AppCatalog.isBrowser(bundleID) {
+            guard isCurrent() else { return nil }
             let scriptError = await ChromeWindowManager.repositionFrontWindow(bundleID: bundleID, occupying: frame.ax)
             guard let scriptError else { return nil }
+            guard isCurrent() else { return nil }
             if scriptError.contains("isn't authorized") { return scriptError }
             // Non-Chromium browser - fall through to AX repositioning.
         }
@@ -139,11 +150,12 @@ enum MainPaneManager {
     /// "Opens minimised" (the eye badge off): after the app is open and placed, its
     /// front window goes to the Dock. Another app only. Needs Accessibility, as
     /// placing does; without it the window simply stays up (placing already said so).
-    static func minimiseFrontWindow(bundleID: String) async {
+    static func minimiseFrontWindow(bundleID: String, isCurrent: @MainActor () -> Bool = { true }) async {
         guard !AppCatalog.isBuiltInBrowser(bundleID), AppWindowManager.hasAccessibilityPermission else { return }
         // A cold-launched app may not have a window yet; give it the same wait placing had.
         let deadline = Date().addingTimeInterval(windowTimeout)
         while Date() < deadline {
+            guard isCurrent() else { return }
             if let window = AppWindowManager.frontWindow(ofAppWithBundleID: bundleID) {
                 AppWindowManager.minimize(window)
                 return

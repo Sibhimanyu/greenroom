@@ -21,9 +21,10 @@ struct StagePresenterChip: View {
         let _ = Self._printChanges()   // crash hunt 2026-12-15 (Greenroom-body-changes.log); remove when found
         #endif
         // S12.4: while somebody knocks the button says so, lit amber.
-        let value = StageKnockRules.chipValue(base: PresentationRules.presenterChipValue(feed.status.phase), knocks: rtc.knocks)
+        let phase = feed.presenterPhase(link: rtc.link)
+        let value = StageKnockRules.chipValue(base: PresentationRules.presenterChipValue(phase), knocks: rtc.knocks)
         Button { isOpen.toggle() } label: {
-            DockFace(symbol: "play.rectangle.on.rectangle", value: value, lit: feed.status != .waiting && feed.status != .stopped && feed.status != .disconnected,
+            DockFace(symbol: "play.rectangle.on.rectangle", value: value, lit: ![.waiting, .stopped, .disconnected, .reconnecting].contains(phase),
                      warn: !rtc.knocks.isEmpty)
         }
         .buttonStyle(DockButtonStyle())
@@ -37,7 +38,7 @@ struct StagePresenterChip: View {
         // The panel explains itself, so no hover card.
         .help("Presenter: how the presenter sends their slides.")
         .accessibilityLabel(PresentationRules.presenterTitle)
-        .accessibilityValue(PresentationRules.statusText(feed.status.phase))
+        .accessibilityValue(PresentationRules.statusText(feed.presenterPhase(link: rtc.link)))
     }
 }
 

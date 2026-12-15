@@ -36,8 +36,8 @@ final class DisplayChangeRulesTests: XCTestCase {
         XCTAssertEqual(follow(arranges: false), .nothing)
     }
     // Spec: display-changes R2
-    func testAPluggedOrPulledDisplayRetiles() {
-        XCTAssertEqual(follow(setChanged: true), .snapBack(.displaysConnectedOrDisconnected))
+    func testAPluggedOrPulledDisplayOnlyOpensWhatIsMissing() {
+        XCTAssertEqual(follow(setChanged: true), .openMissing(.displaysConnectedOrDisconnected))
     }
     // Spec: display-changes R2
     func testNewSettingsOnTheSameDisplaysLeaveWindowsAlone() {
@@ -46,9 +46,9 @@ final class DisplayChangeRulesTests: XCTestCase {
 
     // Spec: display-changes R3
     func testAStartRetilesAfterwardsOnlyWhenItArrangesAndAChangeHappened() {
-        XCTAssertTrue(DisplayChange.snapAfterStart(changedDuringStart: true, arranges: true))
-        XCTAssertFalse(DisplayChange.snapAfterStart(changedDuringStart: false, arranges: true))
-        XCTAssertFalse(DisplayChange.snapAfterStart(changedDuringStart: true, arranges: false))
+        XCTAssertTrue(DisplayChange.openMissingAfterStart(changedDuringStart: true, arranges: true))
+        XCTAssertFalse(DisplayChange.openMissingAfterStart(changedDuringStart: false, arranges: true))
+        XCTAssertFalse(DisplayChange.openMissingAfterStart(changedDuringStart: true, arranges: false))
     }
 
     // Spec: display-changes R4
@@ -93,7 +93,7 @@ final class DisplayChangeRulesTests: XCTestCase {
     func testALiveSessionTellsTheStageRefreshesTheCaptureAndRetilesOnAPlug() {
         XCTAssertEqual(reactions(live, added: 1), [
             .log("Displays changed (1 connected). Now: A."), .tellStage, .refreshCapture, .scheduleRescue,
-            .syncReadinessCard, .followUp(.snapBack(.displaysConnectedOrDisconnected)),
+            .syncReadinessCard, .followUp(.openMissing(.displaysConnectedOrDisconnected)),
         ])
     }
     // Spec: display-changes R5

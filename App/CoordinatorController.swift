@@ -1155,9 +1155,8 @@ final class CoordinatorController: ObservableObject {
         return layoutEngine.hasPlacedSurface(template)
     }
 
-    /// \u{2325}\u{2318}Z: hides the placed Meeting piece (the neighbour that
-    /// joins it grows into the gap) or shows it again (the neighbour shrinks
-    /// back). Only a Meeting in a rectangle toggles; one that fills a display or
+    /// \u{2325}\u{2318}Z: hides the placed Meeting piece or shows it again (R45:
+    /// no neighbour moves; a gap is accepted). Only a Meeting in a rectangle toggles; one that fills a display or
     /// a layout with none has nothing to hide.
     func toggleSpeakerTile() {
         guard layoutToolsAvailable else {
@@ -1172,7 +1171,7 @@ final class CoordinatorController: ObservableObject {
         let hide = !speakerTileQuickHidden
         // The meeting window is ours, so hiding it is just ordering it out.
         speakerTileQuickHidden = hide
-        // The Meeting window and every view go together; the neighbours take the room.
+        // The Meeting window and every view go together.
         MeetingViewWindows.setHiddenTogether(hide)
         MeetingSurfaceOwner.send(hide ? .tileHidden : .tileShown)
         if hide {
@@ -1184,7 +1183,6 @@ final class CoordinatorController: ObservableObject {
             // that never opened opens at its rectangle (R45).
             placeCustomSurfaces(trigger: .meetingShown)
         }
-        layoutEngine.moveNeighbour(template, meetingHidden: hide)
         log(hide ? "Meeting hidden \u{2014} \(ShortcutStore.phrase(.toggleMeeting)) shows it."
                  : "Meeting shown \u{2014} \(ShortcutStore.phrase(.toggleMeeting)) hides it again.")
     }
@@ -3576,7 +3574,7 @@ final class CoordinatorController: ObservableObject {
             return
         }
         // The owner's own open: these apps come to the front, as from the Dock.
-        layoutEngine.openApps(template, hidden: speakerTileQuickHidden, all: true, activates: true)
+        layoutEngine.openApps(template, all: true, activates: true)
     }
 
     /// The meeting window's Chat button when no panel carries the chat: the
@@ -3585,7 +3583,7 @@ final class CoordinatorController: ObservableObject {
     func revealChatWindow() {
         ChatWindowController.show(chat: zoomChatBridge,
                                   frame: sessionArranges
-                                      ? sessionTemplate.flatMap { layoutEngine.chatFrame($0, meetingHidden: speakerTileQuickHidden) }
+                                      ? sessionTemplate.flatMap { layoutEngine.chatFrame($0) }
                                       : nil)
     }
 
@@ -3629,7 +3627,7 @@ final class CoordinatorController: ObservableObject {
         if let controller = zoomChatClient.chatController() {
             zoomChatBridge.attach(to: controller)
         }
-        if let template = sessionTemplate { layoutEngine.openChat(template, meetingHidden: speakerTileQuickHidden) }
+        if let template = sessionTemplate { layoutEngine.openChat(template) }
         log("Meeting is live \u{2014} you're hosting from Greenroom.")
         copyInviteWhenReady()
 
@@ -3683,7 +3681,7 @@ final class CoordinatorController: ObservableObject {
         if let controller = zoomChatClient.chatController() {
             zoomChatBridge.attach(to: controller)
         }
-        if let template = sessionTemplate { layoutEngine.openChat(template, meetingHidden: speakerTileQuickHidden) }
+        if let template = sessionTemplate { layoutEngine.openChat(template) }
         log("Joined the meeting \u{2014} you're a participant.")
 
         if sessionArranges {
@@ -3755,7 +3753,7 @@ final class CoordinatorController: ObservableObject {
         if let controller = zoomChatClient.chatController() {
             zoomChatBridge.attach(to: controller)
         }
-        if let template = sessionTemplate { layoutEngine.openChat(template, meetingHidden: speakerTileQuickHidden) }
+        if let template = sessionTemplate { layoutEngine.openChat(template) }
         log("Meeting is live \u{2014} you're hosting from Greenroom.")
         copyInviteWhenReady()
 
@@ -4151,11 +4149,11 @@ final class CoordinatorController: ObservableObject {
         }
     }
 
-    /// The Meeting leaves its slot (or is closed): the neighbour takes the room, the same as hiding the speaker tile.
+    /// The Meeting leaves its slot (or is closed): it counts as hidden, the same as hiding the speaker tile.
     private func giveRoomToNeighbour() {
-        guard let template = sessionTemplate else { return }
+        guard sessionTemplate != nil else { return }
         speakerTileQuickHidden = true
-        layoutEngine.moveNeighbour(template, meetingHidden: true)
+        // R45: nobody grows into the gap; a gap is accepted.
     }
 
     /// The Meeting is coming back: the neighbour gives the room up, and the views
@@ -4163,9 +4161,6 @@ final class CoordinatorController: ObservableObject {
     private func giveRoomBackToMeeting() {
         guard speakerTileQuickHidden else { return }
         speakerTileQuickHidden = false
-        if sessionArranges, let template = sessionTemplate {
-            layoutEngine.moveNeighbour(template, meetingHidden: false)
-        }
         MeetingViewWindows.setHiddenTogether(false)
     }
 
@@ -4410,12 +4405,21 @@ final class CoordinatorController: ObservableObject {
         reapplyLayout(userInitiated: userInitiated, openApps: false, trigger: trigger)
     }
 
+    /// A display was plugged in or pulled out (R45: not a placing pass). Windows stay where they
+    /// are; a piece that is not open yet (a Projector the unplug closed, a view that never opened)
+    /// is opened at its rectangle against the displays as they are now. What the owner closed stays closed.
+    func openMissingWindows(trigger: PlacementTrigger) {
+        guard !LayoutPlacementRules.isExplicit(trigger), layoutToolsAvailable,
+              let chosen = workspaceInUse, chosen.movesWindows, phase.isInMeeting else { return }
+        presentMeetingSurfaces(trigger: trigger)
+    }
+
     /// Re-places everything from the session's layout (or, outside a class, the
     /// one chosen in Settings), re-resolved against the displays as they are NOW.
     /// `openApps` also opens the apps that open at start (Apply now).
     ///
-    /// Only the passes the owner asked for come here (R45): Snap Back, Apply now
-    /// and a display plugged in or pulled out. `LayoutPlacementRules` says so.
+    /// Only the passes the owner asked for come here (R45): Snap Back, Start and
+    /// choosing a workspace. `LayoutPlacementRules` says so.
     private func reapplyLayout(userInitiated: Bool, openApps: Bool, trigger: PlacementTrigger) {
         guard LayoutPlacementRules.isExplicit(trigger) else { return }
         guard let template = workspaceInUse, template.movesWindows else { return }
@@ -4430,9 +4434,8 @@ final class CoordinatorController: ObservableObject {
             // R5.1: Snap Back drops every for-this-meeting change; the layout's own values return.
             applySetupEvent(.snapBack)
         }
-        let hidden = speakerTileQuickHidden
         Task {
-            await layoutEngine.apply(template, open: openApps, meetingHidden: hidden)
+            await layoutEngine.apply(template, open: openApps)
         }
         // Snap Back is also the manual "fix the composite" action: hand the
         // picture its settings again alongside the window re-tiling.
@@ -4524,7 +4527,7 @@ final class CoordinatorController: ObservableObject {
             switch followUp {
             case .deferToStart: displayChangedDuringStart = true
             case .nothing: break
-            case .snapBack(let trigger): snapWindowsBack(userInitiated: false, trigger: trigger)
+            case .openMissing(let trigger): openMissingWindows(trigger: trigger)
             case .leaveWindows:
                 log("Your windows stay where they are. \(ShortcutStore.phrase(.snapBack)) or Snap Windows Back places the workspace again.")
             }

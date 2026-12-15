@@ -106,11 +106,13 @@ final class WindowListTests: XCTestCase {
         XCTAssertLessThanOrEqual(minimum.width, 440)
     }
 
-    func testItHasNoInspectorRowsAndIsPrivateToTheOwner() {
+    func testItHasNoInspectorRowsAndOpensHiddenFromEveryoneUnlessTheOwnerSaysOtherwise() {
         XCTAssertEqual(PieceInspectorRules.rows(for: .recordingPanel, slot: .main), [])
         XCTAssertEqual(Visibility.onMyScreen(piece: piece(.recordingPanel)), .fixedOn(Visibility.onYourScreenReason))
-        XCTAssertEqual(Visibility.everyoneSees(piece: piece(.recordingPanel), target: .wholeScreen),
-                       .fixedOff(Visibility.recordingPanelReason))
+        XCTAssertEqual(Visibility.everyoneSees(piece: piece(.recordingPanel), target: .wholeScreen), .off)
+        var shown = piece(.recordingPanel)
+        shown.opensHiddenFromShare = false
+        XCTAssertEqual(Visibility.everyoneSees(piece: shown, target: .wholeScreen), .on)
     }
 
     func testItOpensOnlyWhereThePanelIsNotAlreadyShownElseWhere() {

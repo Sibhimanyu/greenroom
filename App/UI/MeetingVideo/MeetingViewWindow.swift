@@ -279,6 +279,8 @@ enum MeetingViewWindows {
     static var openViews: Set<MeetingView> { Set(controllers.keys) }
     static func isOpen(_ view: MeetingView) -> Bool { controllers[view] != nil }
     static var anyOpen: Bool { !controllers.isEmpty }
+    /// The window of an open view (the workspace engine lands it on the desktop).
+    static func panel(for view: MeetingView) -> NSWindow? { controllers[view]?.panel }
     static func owns(_ window: NSWindow) -> Bool { controllers.values.contains { $0.panel === window } }
 
     /// The Views menu's checkmarks and offer.
@@ -332,6 +334,7 @@ enum MeetingViewWindows {
         let screen = placed?.screen ?? NSScreen.main
         let frame = placed?.frame ?? defaultFrame(for: view, on: screen)
         let controller = MeetingViewWindowController(view: view, frame: frame, screen: screen)
+        OwnerClosed.ledger.opened(.view(view))
         wire(controller, client: client)
         controllers[view] = controller
 
@@ -459,6 +462,7 @@ enum MeetingViewWindows {
 
     private static func wire(_ controller: MeetingViewWindowController, client: ZoomMeetingSDKClient) {
         controller.onClosedByUser = { view in
+            OwnerClosed.ledger.ownerClosed(.view(view))
             guard let gone = controllers.removeValue(forKey: view) else { return }
             queue.removeAll { $0.view == view }
             teardown(gone)

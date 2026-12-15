@@ -268,9 +268,13 @@ enum ParticipantGridWindowController {
         // one-second pass. Only a placing pass the owner asked for (Start, a
         // switch, Snap Back, a display coming or going) lets the layout's form
         // through, which rebuilds the window when its size class changed.
+        // A grab in the second after the pass is the owner's: the pass's form is dropped, not forced on it.
+        let grabbed = pendingPlacement != nil && (panel.map { window in
+            placedByLayout.map { LayoutPlacementRules.state(windowExists: true, current: window.frame, placed: $0) == .movedByHand }
+                ?? false } ?? false)
         let form: Form
         if panel != nil, let current = currentForm,
-           !LayoutPlacementRules.shouldPlace(pendingPlacement ?? .tick, .placed) {
+           grabbed || !LayoutPlacementRules.shouldPlace(pendingPlacement ?? .tick, .placed) {
             form = current
         } else {
             form = wanted
@@ -363,6 +367,8 @@ enum ParticipantGridWindowController {
     /// (`CoordinatorController.placeCustomSurfaces`), if any. One the owner asked
     /// for lets the next refresh take the layout's form. Cleared by that refresh.
     static var pendingPlacement: PlacementTrigger?
+    /// The frame the last placing pass gave the window, to tell a grab since from the pass's own move.
+    private static var placedByLayout: NSRect?
     /// The last inputs to `refresh`, so a control can redraw the panel the
     /// instant it acts instead of waiting for the next poll tick.
     private static var lastScreen: NSScreen?
@@ -518,6 +524,7 @@ enum ParticipantGridWindowController {
     @discardableResult
     static func place(frame: NSRect) -> Bool {
         guard let panel, let current = currentForm, case .placed = current else { return false }
+        placedByLayout = frame
         let sameClass = Form.placed(frame).matches(current)
         // A different class keeps the old form on record, so the next refresh
         // sees the mismatch and builds the window the new size needs.

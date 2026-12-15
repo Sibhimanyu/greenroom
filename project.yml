@@ -376,6 +376,9 @@ targets:
       - path: App/Layout/LayoutEditorRules.swift
       - path: App/Layout/LayoutEditHistory.swift
       - path: App/Layout/LayoutPlacementRules.swift
+      - path: App/Layout/WindowLandingRules.swift
+      - path: App/Layout/ShareOpening.swift
+      - path: App/Layout/FullScreenDetector.swift
       - path: App/Layout/WindowListRules.swift
       - path: App/Layout/DisplayChangeRules.swift
       - path: App/CrashReport/LogSeverityRules.swift
@@ -472,6 +475,7 @@ targets:
       - path: App/StartChoreography.swift
       - path: App/MeetingStartRules.swift
       - path: App/Presentation/PresentationRules.swift
+      - path: App/Presentation/PresenterStateRules.swift
       - path: App/Presentation/CardOwnerRules.swift
       - path: App/UI/StageConsole/StageConsoleRules.swift
       - path: App/Stage/OwnSlideRules.swift

@@ -94,6 +94,8 @@ enum StageConsoleRules {
         case .streaming: return Presenter(text: "Presenter streaming", tone: .live)
         case .stopped: return Presenter(text: "Presenter stopped", tone: .quiet)
         case .disconnected: return Presenter(text: "Presenter disconnected", tone: .quiet)
+        case .connected: return Presenter(text: PresentationRules.statusText(.connected), tone: .live)
+        case .reconnecting: return Presenter(text: PresentationRules.statusText(.reconnecting), tone: .quiet)
         }
     }
 
@@ -285,7 +287,7 @@ enum StageConsoleRules {
     /// S10.17 (C4): a presenter is connected in any phase (even before it shares), so the card offers Remove.
     static func presenterConnected(_ phase: PresentationRules.Phase, link: StageHostLink.State) -> Bool {
         switch phase {
-        case .slides, .streaming, .stopped: return true
+        case .slides, .streaming, .stopped, .connected, .reconnecting: return true
         case .waiting, .disconnected: return link == .connected
         }
     }

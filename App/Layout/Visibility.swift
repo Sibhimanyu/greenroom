@@ -7,9 +7,11 @@
 //  window kinds have no `default`, so a new kind does not compile until it has an
 //  answer. Foundation only, so the test target compiles this file as it is.
 //
-//  A workspace piece has no "hidden from everyone" setting any more (layouts-builder R50): every
-//  placed piece is in a whole-display share's picture. An app's eye off means it opens minimised
-//  (`opensMinimised`). The Greenroom Browser always is in (ShareVisibilityRules.alwaysShared).
+//  Another app's piece has no "hidden from everyone" setting (layouts-builder R50): it is in a
+//  whole-display share's picture. An app's eye off means it opens minimised (`opensMinimised`). The
+//  Greenroom Browser always is in (ShareVisibilityRules.alwaysShared). Greenroom's own windows (the
+//  Meeting window, Chat, views, the Recording panel) say how they open: `ShareOpening` (R50.3, changed
+//  2026-12-15).
 //
 import Foundation
 
@@ -73,7 +75,6 @@ enum Visibility {
     }
 
     static let browserReason = "The Greenroom Browser is always in the picture"
-    static let recordingPanelReason = "The Recording panel is yours; it is never in the picture"
     static let roomScreenReason = "The Projector shows the recording; it is never in it"
     static let whiteboardReason = "The whiteboard is the whole picture"
     static let presentationReason = "The slides are the whole picture"
@@ -87,11 +88,12 @@ enum Visibility {
     /// Does the meeting see this piece?
     static func everyoneSees(piece: LayoutPiece, target: Target) -> Badge {
         switch piece.kind {
-        case .meeting: return windowBadge(.meetingWindow, marked: true, target: target)
-        case .chat: return windowBadge(.meetingChat, marked: true, target: target)
-        case .view: return windowBadge(.meetingView, marked: true, target: target)
+        case .meeting: return windowBadge(.meetingWindow, marked: !ShareOpening.opensHidden(piece), target: target)
+        case .chat: return windowBadge(.meetingChat, marked: !ShareOpening.opensHidden(piece), target: target)
+        case .view: return windowBadge(.meetingView, marked: !ShareOpening.opensHidden(piece), target: target)
         case .roomScreen: return .fixedOff(roomScreenReason)
-        case .recordingPanel: return .fixedOff(recordingPanelReason)
+        // Opens hidden unless the owner says otherwise; it has an eye like the other side panels.
+        case .recordingPanel: return windowBadge(.meetingView, marked: !ShareOpening.opensHidden(piece), target: target)
         case let .app(app):
             switch target {
             case let .window(chosen):

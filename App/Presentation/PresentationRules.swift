@@ -68,6 +68,10 @@ enum PresentationRules {
         case stopped
         /// The presenter said bye or the link was lost (S13.5): same, with other words.
         case disconnected
+        /// A presenter is connected and has not started (or has stopped sharing): choosing what to present (`PresenterRules`).
+        case connected
+        /// The link dropped for a moment and is coming back (`PresenterRules`).
+        case reconnecting
     }
 
     static func statusText(_ phase: Phase) -> String {
@@ -77,6 +81,8 @@ enum PresentationRules {
         case .streaming: return "Streaming from the presenter\u{2019}s browser"
         case .stopped: return "Presenter stopped the presentation"
         case .disconnected: return "Presenter disconnected"
+        case .connected: return "Presenter connected \u{00B7} choosing what to present"
+        case .reconnecting: return "Presenter reconnecting\u{2026}"
         }
     }
 
@@ -98,6 +104,8 @@ enum PresentationRules {
         case .streaming: return "Live"
         case .stopped: return "Stopped"
         case .disconnected: return "Disconnected"
+        case .connected: return "Connected"
+        case .reconnecting: return "Reconnecting\u{2026}"
         }
     }
 
@@ -107,9 +115,12 @@ enum PresentationRules {
     enum StatusCard: Equatable {
         case stopped
         case disconnected
+        /// Connected and not sharing (a rejoin after the picture was gone).
+        case waiting
 
         var title: String {
             switch self {
+            case .waiting: return "Waiting for the presenter"
             case .stopped: return "The presentation has stopped"
             case .disconnected: return "The presenter disconnected"
             }

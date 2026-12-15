@@ -1113,6 +1113,10 @@ struct LayoutPageContent: View {
             name: l.name, readout: PieceInspectorRules.readout(points: points),
             readoutHelp: PieceInspectorRules.readoutHelp(columns: span.cols, rows: span.rows, points: points),
             tooltip: tip,
+            opening: ShareOpening.offersControl(piece.kind)
+                ? PieceOpening(opensHidden: ShareOpening.opensHidden(piece),
+                               set: { v in update(piece.id) { $0 = ShareOpening.setting($0, opensHidden: v) } })
+                : nil,
             leading: {
                 Group {
                     if let icon = l.icon, !l.missing {
@@ -1261,12 +1265,20 @@ struct LayoutPageContent: View {
     }
 }
 
+/// How a window opens for everyone, and how to change it (the eye beside the \u{22EF} menu).
+struct PieceOpening {
+    var opensHidden: Bool
+    var set: (Bool) -> Void
+}
+
 /// The header every piece inspector shares (R35.1): icon, name, one quiet readout, a menu.
 struct PieceInspectorHeader<Leading: View, MenuContent: View>: View {
     let name: String
     let readout: String
     var readoutHelp: String?
     var tooltip: String?
+    /// "Opens shown to everyone" / "Opens hidden from everyone", for Greenroom's own windows (ShareOpening).
+    var opening: PieceOpening?
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let menu: () -> MenuContent
 
@@ -1280,6 +1292,18 @@ struct PieceInspectorHeader<Leading: View, MenuContent: View>: View {
                 .foregroundStyle(.secondary)
                 .help(readoutHelp ?? "")
             Spacer(minLength: 8)
+            if let opening {
+                Button { opening.set(!opening.opensHidden) } label: {
+                    Label(ShareOpening.words(opensHidden: opening.opensHidden),
+                          systemImage: VisibilitySymbol.everyoneSees(!opening.opensHidden).name)
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .help(ShareOpening.tooltip)
+                .accessibilityLabel("Opens shown to everyone")
+                .accessibilityValue(opening.opensHidden ? "Off" : "On")
+            }
             Menu(content: menu) {
                 Image(systemName: "ellipsis.circle")
             }

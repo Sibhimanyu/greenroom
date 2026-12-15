@@ -94,7 +94,7 @@ protocol MeetingStartHost: AnyObject {
     var placementFinished: Bool { get }
     func finishReadiness(liveConfirmed: Bool)
     func takeDisplayChangedDuringStart() -> Bool
-    func snapWindowsAfterDisplayChange()
+    func openMissingWindowsAfterDisplayChange()
 
     // Ending
     func explainFailure(_ error: Error) -> (message: String, fix: Fix?)
@@ -292,8 +292,8 @@ final class MeetingStart<Host: MeetingStartHost> {
             // A display was plugged or pulled while this was starting: anything placed before that settled is placed
             // against a screen arrangement that no longer exists.
             if host.takeDisplayChangedDuringStart(),
-               DisplayChange.snapAfterStart(changedDuringStart: true, arranges: plan.arranges) {
-                host.snapWindowsAfterDisplayChange()
+               DisplayChange.openMissingAfterStart(changedDuringStart: true, arranges: plan.arranges) {
+                host.openMissingWindowsAfterDisplayChange()
             }
         }
     }

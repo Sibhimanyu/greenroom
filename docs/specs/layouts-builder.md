@@ -142,18 +142,45 @@ different order; this table is the authority.
 
 **R45. Bug list: placed once, only Snap re-places, never steals focus.** (`LayoutPlacementRules`, App/Layout/LayoutPlacementRules.swift; owner, 2026-11-26: "it should only snap back into place when I tell it to ... It should not play tug of war and suddenly change window focus")
 - R45.1 A layout places windows at Start, when the owner switches layouts (Apply now, a Use-layout shortcut, the
-  Present menu) and when the owner asks (the Snap shortcut, the menu bar's Snap Windows Back). Those passes put
-  every window back, one the owner moved included.
+  Present menu) and when the owner asks (the Snap shortcut, the menu bar's Snap Windows Back). Those three passes
+  (`isExplicit`) put every window back: one the owner moved, a Projector the owner moved or took in or out of full
+  screen, and a window the owner closed (owner, 2026-12-15: "This is just initial setup. Snap back is a
+  re-initialization. In between, no tug-of-war."). Each placing run has a number; an app window that shows up late
+  (up to 20 s) checks its run is still the newest before it moves anything, so a Snap Back, another workspace or the
+  end of the session cancels it (`PlacementRun`).
 - R45.2 Nothing else moves a window that is up: not an edit to the running layout (kept for the next Snap Back),
   not the Meeting coming back from the bar or the speaker-tile shortcut, not the one-second loop, not a
   resolution, arrangement or Dock change. A window that appears later (an app that launched late, a view that
-  never opened) is placed once, when it first appears.
-- R45.3 The neighbour that grows into the Meeting's gap stays where the owner put it if they moved it. Dragging
-  the Greenroom Browser by the empty parts of its tab strip or toolbar is such a move (`BrowserChromeDrag`).
+  never opened) is placed once, when it first appears. A window the owner closed (a view, the Recording panel, the
+  Projector from the Views menu) stays closed until an explicit pass (`ClosedByOwner`); the Meeting coming back
+  does not reopen it. The Meeting window's one-second loop takes the layout's size class only after an explicit pass,
+  and not if the owner grabbed the window since that pass.
+- R45.3 **Changed 2026-12-15 (owner).** No neighbour grows into the Meeting's gap or gives the room back: hiding the
+  Meeting, folding it to the Bar or showing it moves no other window; a gap is accepted. (`neighbourMakesRoom` and
+  `LayoutEngine.moveNeighbour` are gone.) A window the owner moved stays where it is, and dragging the Greenroom Browser
+  by the empty parts of its tab strip or toolbar is such a move (`BrowserChromeDrag`). A window we placed but cannot read
+  back (no Accessibility grant) counts as placed, never as one that has not opened.
 - R45.4 Placing never activates an app or takes keyboard focus. The one hand-off is the end of Start (the largest
   app on the main display). Only a pass the owner asked for orders placed windows front.
-- R45.5 A display plugged in or pulled out keeps today's behaviour: everything is placed again and ordered front
-  (no app is activated).
+- R45.5 **Changed 2026-12-15 (owner).** A display plugged in or pulled out is not a placing pass: windows stay
+  where they are and only the pieces that are not open yet are opened at their rectangles (`displaysConnectedOrDisconnected`
+  with `neverPlaced`), a Projector that the unplug closed included; one the owner closed stays closed. Nothing is ordered
+  front and no app is activated. The same holds when a display changed during Start (display-changes R3). The rescue of
+  windows on no connected screen (R45.7) stays.
+- R45.8 **Windows go to the desktop, not over a full-screen app** (owner, 2026-12-15: "It should take the empty desktop and go
+  from there"). When the display a window is placed on is showing another app's full-screen window (`FullScreenDetector`: a
+  layer-0 window of another app filling the display, the notch's strip allowed for, two windows side by side as Split View;
+  a window that is only maximised does not count; AXFullScreen decides when Accessibility is granted; with "Displays have
+  separate Spaces" off, one answer for every display), `WindowLandingRules.landing` says: Start, choosing a workspace and
+  Snap Back put Greenroom's own windows on that display's ordinary desktop and bring that desktop into view
+  (`spaceInView`: order out, `[.managed, .fullScreenNone]`, frame, order front, activate; a notice says so if the desktop did
+  not come into view); another app's window has no public way to pick a Space, so it waits as a pending first placement
+  until the display shows its desktop (`NSWorkspace.activeSpaceDidChangeNotification`), is placed once, and a new run
+  cancels it (`wait`); a window opened on demand keeps coming to the desktop in view over the app (`here`, the old
+  `comeToThisDesktop`). The full-screen app is never taken out of full screen, no private Space calls are made, and every
+  decision is one line in the session log. The control bar, morph, recording bar and outline, island, notes bar, End ask,
+  annotation panels and menus still float over full-screen apps; the full-display Projector makes its own full-screen
+  Space by design. Every Space call is in `DesktopLanding.swift`.
 - R45.6 Coming back to a desktop keeps Greenroom's windows stacked exactly as the owner left them: a view window
   put over the Greenroom Browser stays over it. Greenroom orders nothing front on a desktop switch; the order it
   remembered is put back without activating or taking key, unless the owner clicked or typed first. A window we
@@ -697,10 +724,20 @@ with what the meeting sees or what is recorded.
   that sets the share at launch. The display a whole-screen share captures is the Screen choice (`effectiveCaptureDisplayUUID`),
   never a workspace's. Home's "Saved to <workspace>" line is now "Saved" (`MeetingSetupLine`).
 - R50.3 **Always My screen.** The Preview switch (My screen / Recording) and `LayoutEveryonePicture` / `EveryonePicture` are deleted;
-  "Show on screen" stays. A piece has no "show to everyone" setting (`LayoutPiece.showsToEveryone` is gone, an old file's key is
-  dropped, and a piece that was hidden from everyone is now in a whole-screen share's picture like every other piece); its
-  right-click menu and VoiceOver actions have no "everyone" row. Greenroom's own windows still start shown in a whole-screen share
-  when a workspace places them (`LayoutShareRule.startsShown`), as before. The eye (starts hidden on my screen / opens minimised)
+  "Show on screen" stays. An app piece has no "show to everyone" setting (`LayoutPiece.showsToEveryone` is gone, an old file's key is
+  dropped, and a piece that was hidden from everyone is now in a whole-screen share's picture like every other piece); the
+  right-click menu and VoiceOver actions have no "everyone" row. **Changed 2026-12-15 (owner): each Greenroom window a workspace
+  places opens hidden or shown.** In the selected window's row, beside the \u{22EF} menu, "Opens shown to everyone" /
+  "Opens hidden from everyone" (an eye and these words, apart from "Starts hidden on my screen"; the tooltip says it applies while
+  you share a whole display). It is `LayoutPiece.opensHiddenFromShare` (`Bool?`, a new key; nil = the kind's default; the old
+  `showsToEveryone` is not reused), read by `Visibility.everyoneSees` through `ShareOpening`. Offered for the Meeting window,
+  Chat, views and the Recording panel; not for other apps, the Greenroom Browser (always in a whole-display share) or the
+  Projector (never in it). Defaults: Meeting window, Chat and views open shown; the Recording panel opens hidden, and is shown
+  if the owner says so. A click on a window's live eye changes only that window, never the workspace, and survives the Meeting
+  hiding and showing, a display change and Snap Back. The saved value is pushed to windows that are already open only at Start
+  and when the owner chooses a workspace (`ShareOpening.pushesToOpenWindows`); a window that opens later, a Chat or Recording
+  panel closed and opened again included, takes the workspace's value. Greenroom's own windows start shown in a whole-screen
+  share when the workspace says so (`LayoutShareRule.startsShown`). The eye (starts hidden on my screen / opens minimised)
   stays: `Visibility.flippedEye`. A piece is spoken as "Chat, 3 of 12 columns" (+ "Starts hidden on your screen").
 - R50.4 **Deep links.** Home's Look More and the Share pop-out's More link (`SettingsTabs.cameraLookID`, `shareID`) and the old
   `webcam` id open Settings > Devices, not Workspaces (`SettingsTabs.destination(for:)` returns the tab id).

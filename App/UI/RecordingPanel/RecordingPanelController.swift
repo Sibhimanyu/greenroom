@@ -232,6 +232,9 @@ final class RecordingPanelController {
         guard coordinator != nil else { return }
         let panel = self.panel ?? makePanel()
         self.panel = panel
+        // Opened again after being closed: it opens as the workspace says.
+        if !panel.isVisible { WindowShareController.existing(for: panel)?.set(LayoutShareChoice.recordingPanel) }
+        OwnerClosed.ledger.opened(.recordingPanel)
         refresh()
         if panel.frame.origin == .zero { place(panel) }
         applyHeightCap()
@@ -242,6 +245,8 @@ final class RecordingPanelController {
 
     /// The floating panel's frame while it is up (the workspace engine reads it to tell a moved window).
     var floatingFrame: CGRect? { isOpen ? panel?.frame : nil }
+    /// The floating panel's window while it is up (the workspace engine lands it on the desktop).
+    var floatingWindow: NSWindow? { isOpen ? panel : nil }
 
     /// A workspace places the panel (layouts-builder R51.4): its rectangle's top left and full size, clamped to the
     /// screen and to the panel's minimum (`RecordingPanelRules.placedSize`). The view adapts to the width it gets.
@@ -326,18 +331,19 @@ final class RecordingPanelController {
         let host = MeetingSidePanelWindow.hosting(PoppedStudioView().tint(Brand.green))
         host.sizingOptions = []
         panel.contentView = host
-        _ = MeetingSidePanelWindow.install(in: panel)
+        MeetingSidePanelWindow.install(in: panel).set(LayoutShareChoice.recordingPanel)
         panel.setContentSize(size)
         // A new name: the old borderless frame was a different size.
         panel.setFrameAutosaveName("RecordingPanelWindow")
         panel.onKey = { [weak self] key in self?.perform(key) ?? false }
         panel.onClose = { [weak self] in
             guard let self else { return }
+            OwnerClosed.ledger.ownerClosed(.recordingPanel)
             if !self.sideOpen && !self.poppedOpen { self.stopFeeding() }
         }
         panel.onEscape = { [weak self] in
             guard let self else { return }
-            if self.model.keyMapOpen { self.model.keyMapOpen = false } else { self.close() }
+            if self.model.keyMapOpen { self.model.keyMapOpen = false } else { OwnerClosed.ledger.ownerClosed(.recordingPanel); self.close() }
         }
         return panel
     }

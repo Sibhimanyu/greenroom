@@ -305,7 +305,7 @@ final class PresenterRTC: ObservableObject {
             problem = nil
             joinedAt = ProcessInfo.processInfo.systemUptime
             dropPeer()
-            PresentationFeed.shared.presenterDisconnected()
+            PresentationFeed.shared.presenterRejoined()
             move(.presenterJoined)
             armConnectTimer()
             log("presenter joined")

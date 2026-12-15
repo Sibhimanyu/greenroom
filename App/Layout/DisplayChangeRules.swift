@@ -3,8 +3,9 @@
 //  Greenroom
 //
 //  What follows a display being plugged in or pulled out: the words in the log,
-//  whether to wait for a start to finish, re-tile or leave windows alone, and
-//  whether the Meeting is still hidden after a re-tile. Spec:
+//  whether to wait for a start to finish, open what is missing or leave windows alone,
+//  and whether the Meeting is still hidden after a Snap Back. A display change is not
+//  a placing pass (R45): windows stay, only a piece that is not open yet opens. Spec:
 //  docs/specs/display-changes.md. Pure: Foundation only. The coordinator
 //  (`displaysChanged`) carries out what this says.
 //
@@ -27,7 +28,8 @@ enum DisplayChange {
         /// A start or stop is running: note it, the start re-tiles at its end.
         case deferToStart
         case nothing
-        case snapBack(PlacementTrigger)
+        /// Windows stay where they are; a piece that is not open yet is opened at its rectangle.
+        case openMissing(PlacementTrigger)
         /// Windows stay; the log says how to place the layout again.
         case leaveWindows
     }
@@ -39,7 +41,7 @@ enum DisplayChange {
         if isRunning { return .deferToStart }
         guard stageLive, joined, arranges else { return .nothing }
         let trigger: PlacementTrigger = setChanged ? .displaysConnectedOrDisconnected : .displaySettingsChanged
-        return LayoutPlacementRules.isExplicit(trigger) ? .snapBack(trigger) : .leaveWindows
+        return setChanged ? .openMissing(trigger) : .leaveWindows
     }
 
     // MARK: What a settled change sets going (R5)
@@ -85,8 +87,8 @@ enum DisplayChange {
         return out
     }
 
-    /// At the end of a start (R3). Whatever the change was, it re-tiles as for a plug or unplug.
-    static func snapAfterStart(changedDuringStart: Bool, arranges: Bool) -> Bool {
+    /// At the end of a start (R3). Whatever the change was, the pieces that are not open yet open, as for a plug or unplug.
+    static func openMissingAfterStart(changedDuringStart: Bool, arranges: Bool) -> Bool {
         changedDuringStart && arranges
     }
 

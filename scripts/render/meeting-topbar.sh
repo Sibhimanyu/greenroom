@@ -18,7 +18,7 @@ grep -q trailingTitleReserve "$STAGE/ShareStub.swift" || { echo "render: trailin
 write_brand
 # The model files the share rules pull in (LayoutPiece and what it holds), as in stage_layouts.
 MODEL="App/Layout/UnitRect.swift App/Layout/LayoutTemplate.swift App/Layout/LayoutBuiltIns.swift App/Layout/LayoutGeometry.swift App/Layout/DisplayAssignment.swift App/Layout/LayoutCamera.swift
-  App/Layout/Visibility.swift App/Layout/RoomScreenRules.swift App/Layout/WindowListRules.swift App/Layout/DisplayResolver.swift App/Layout/AppCatalog.swift
+  App/Layout/Visibility.swift App/Layout/ShareOpening.swift App/Layout/LayoutPlacementRules.swift App/Layout/RoomScreenRules.swift App/Layout/WindowListRules.swift App/Layout/DisplayResolver.swift App/Layout/AppCatalog.swift
   App/Stage/CameraState.swift App/Stage/WebcamShape.swift App/Stage/ShareTargetModel.swift App/Stage/PresenceGeometry.swift
   App/Stage/CameraEffects.swift App/Stage/CameraBackgroundChoice.swift App/Stage/StageLayout.swift App/Stage/StageFrame.swift
   App/Stage/MainPersonSelector.swift App/Zoom/MeetingShareRules.swift

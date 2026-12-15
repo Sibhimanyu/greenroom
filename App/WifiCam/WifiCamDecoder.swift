@@ -106,6 +106,7 @@ final class WifiCamDecoder {
             switch header.kind {
             case .jpeg: decodeJPEG(payload)
             case .h264Key, .h264Delta: decodeH264(header, payload)
+            case .opus, .pcm16: break   // R122: the phone's microphone never reaches a picture decoder
             }
         }
     }

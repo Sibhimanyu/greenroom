@@ -49,6 +49,7 @@ extension CoordinatorController: SessionRunHost {
         // Separate voices and the chat (docs/specs/recording-voices-and-chat.md).
         settings.recordsVoices = plan.voices
         settings.recordsOwnShareTrack = plan.ownShareTrackAlone
+        settings.recordsPhoneMic = PhoneMicRules.takeWantsPhoneMic(pairedPhones: wifiCamera.pairedCount)   // R122
         settings.voiceOwnerName = zoomChatClient.myName ?? ""
         settings.voiceOwnerUserID = zoomChatClient.myUserID ?? 0
         settings.voiceNameLookup = { [weak self] id, done in

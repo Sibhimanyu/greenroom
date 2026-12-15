@@ -24,6 +24,8 @@ struct TakeSettings {
     var recordsShareSound = false
     var recordsVoices = false
     var recordsOwnShareTrack = false
+    /// R122: a Wi-Fi phone is paired, so the take opens a voice file for its microphone.
+    var recordsPhoneMic = false
     var voiceOwnerName = ""
     var voiceOwnerUserID: UInt32 = 0
     var voiceNameLookup: (UInt32, @escaping (String?) -> Void) -> Void = { _, done in done(nil) }

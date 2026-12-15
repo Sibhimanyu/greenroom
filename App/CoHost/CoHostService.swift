@@ -69,6 +69,7 @@ final class CoHostService: ObservableObject {
     private var levelsTask: Task<Void, Never>?
     private var previewTask: Task<Void, Never>?
     private var lastLevels: (Double, Double?)?
+    private var lastPhoneLevel: Double?
 
     private let origin: String
     private let session: URLSession
@@ -362,7 +363,7 @@ final class CoHostService: ObservableObject {
         feed?.coordinator.setProgramViewer(.cohost, present: count > 0 && running)
         if count > 0, running {
             if levelsTask == nil { startSampling() }
-            if before == 0 { lastLevels = nil }
+            if before == 0 { lastLevels = nil; lastPhoneLevel = nil }
         } else {
             levelsTask?.cancel(); levelsTask = nil
             previewTask?.cancel(); previewTask = nil
@@ -395,8 +396,11 @@ final class CoHostService: ObservableObject {
         guard let feed, let code = runCode, let key = runKey else { return }
         let mac: Double? = feed.coordinator.recordsMacSound ? feed.meterTarget(.macSound) : nil
         let mic = feed.meterTarget(.microphone)
-        guard let body = CoHostRules.levelsBody(microphone: mic, macSound: mac, previous: lastLevels) else { return }
+        let phone: Double? = feed.coordinator.wifiCamera.phoneMic() != nil ? feed.meterTarget(.phoneMic) : nil   // R122
+        guard let body = CoHostRules.levelsBody(microphone: mic, macSound: mac, phoneMic: phone, previousPhone: lastPhoneLevel,
+                                                previous: lastLevels) else { return }
         lastLevels = (CoHostRules.level(mic), mac.map(CoHostRules.level))
+        lastPhoneLevel = phone.map(CoHostRules.level)
         if let (data, status) = await call(code: code, key: key, path: ["levels"], json: body), mine == generation, (200..<300).contains(status),
            let count = Self.watchingCount(data) { setWatching(count) }
     }
@@ -722,6 +726,7 @@ extension StageConsoleModel {
         i.presenterStats = presenterStats
         i.microphones = microphones; i.micSelection = micSelection; i.micName = micName
         i.macSound = macSound; i.recordsMacSound = sounds.contains { $0.kind == .macSound }
+        i.phoneMic = sounds.first { $0.kind == .phoneMic }?.name
         i.projector = projector
         i.notesSaved = notesSaved; i.noteStamp = noteStamp
         return i

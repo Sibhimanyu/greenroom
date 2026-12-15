@@ -57,6 +57,10 @@ final class EditorVoices: ObservableObject {
         return entries.map { folder.appendingPathComponent($0.file) }
     }
 
+    /// R122: every voice is the phone's microphone (none is in the recording's mix), so they play beside the recording's own
+    /// sound and the recording's sound is kept. When people's voices are there too, they carry the whole meeting as before.
+    var besideRecordingSound: Bool { VoiceLaneOrder.besideRecordingSound(entries) }
+
     /// One volume per active file (R2, R3.3).
     var activeVolumes: [Float] { isActive ? settings.volumes(for: entries.map(\.file)) : [] }
 
@@ -81,6 +85,10 @@ final class EditorVoices: ObservableObject {
         lanesOpen = LaneViewState.load(in: dir).voicesOpen
         var saved = saved ?? VoiceMixSettings()
         saved.prune(to: present.map(\.file))
+        // R122: the phone's microphone starts muted in the edit: it hears the room the main microphone already hears.
+        for entry in present where VoiceLaneOrder.startsMuted(entry) && saved.lanes[entry.file] == nil {
+            saved.setMute(true, for: entry.file)
+        }
         // Set quietly: opening is not a change to save.
         let previous = onChange, previousChanging = onSettingsChanging
         onChange = nil

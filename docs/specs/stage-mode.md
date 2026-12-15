@@ -183,6 +183,10 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     saves a time-only note ("Marked moment") at the take's current time, which the editor lists on the timeline for jumping or
     cutting a clip. Help: "Drops a marker at this moment in the recording, so you can find it later in the editor."; disabled
     while not recording with help "Starts working once you record." Same name on the co-host page.
+  - S10.20 (owner, 2026-12-15) **The sound meters move before Record.** The SOUND meters read one source
+    (`CoordinatorController.liveMicLevelDB()`, `LiveLevelRules`): a read holds the recorder's microphone open (a 2 s lease), so a
+    sound check works with no take and with a take paused. A connected Wi-Fi phone adds a row "<phone> mic" with the note
+    "Recorded on its own track" (studio-recording R122.7).
 
 ## Not in this round
 Slide audio/video sound from the link stream; Keynote/PPTX conversion; presenter notes or

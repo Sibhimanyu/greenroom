@@ -165,4 +165,30 @@ t("slide picture width follows the screen's pixels", () => {
   assert.strictEqual(R.slideWidth(3000, 2), 4096);
   assert.strictEqual(R.slideWidth(50, 1), 200);
 });
+// R122 the phone's microphone
+t("the microphone is asked for without echo cancellation or auto gain, with noise suppression", () => {
+  const c = R.audioConstraints();
+  assert.strictEqual(c.echoCancellation, false); assert.strictEqual(c.autoGainControl, false);
+  assert.strictEqual(c.noiseSuppression, true); assert.strictEqual(c.channelCount, 1);
+});
+t("opus when the browser can encode it at 48 kHz, else pcm", () => {
+  assert.deepStrictEqual(R.audioPlan({ hasEncoder: true, rate: 48000, hasProcessor: true }), { codec: "opus", source: "processor" });
+  assert.strictEqual(R.audioPlan({ hasEncoder: false, rate: 48000, hasProcessor: true }).codec, "pcm16");
+  assert.strictEqual(R.audioPlan({ hasEncoder: true, rate: 44100, hasProcessor: false }).codec, "pcm16");
+  assert.strictEqual(R.audioPlan({ hasEncoder: true, rate: 48000, hasProcessor: false }).source, "script");
+});
+t("audio is dropped only when the socket holds more than a second of video", () => {
+  assert.strictEqual(R.audioAction({ buffered: 300000 }), "send");
+  assert.strictEqual(R.audioAction({ buffered: 2e6 }), "drop");
+});
+t("float to 16-bit little-endian", () => {
+  const b = R.floatToPcm16(new Float32Array([0, 1, -1, 0.5, 2]));
+  const dv = new DataView(b.buffer);
+  assert.strictEqual(b.length, 10);
+  assert.deepStrictEqual([0, 1, 2, 3, 4].map((i) => dv.getInt16(i * 2, true)), [0, 32767, -32768, 16384, 32767]);
+});
+t("each refusal has its words", () => {
+  assert.ok(/blocked/.test(R.audioNote("denied"))); assert.ok(/cannot send/.test(R.audioNote("unsupported"))); assert.ok(/No microphone/.test(R.audioNote("none")));
+});
+
 console.log("wificam page rules: " + n + " tests passed");

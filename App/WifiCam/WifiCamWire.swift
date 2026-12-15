@@ -79,7 +79,12 @@ enum WifiCamWire {
 
     // MARK: Frames
 
-    enum FrameKind: UInt8 { case h264Key = 1, h264Delta = 2, jpeg = 3 }
+    /// 1 to 3 are pictures. 4 and 5 are the phone's own microphone (R122): the same 9-byte header, the phone's capture
+    /// time of the block's first sample, then one Opus packet (20 ms, 48 kHz mono) or 16-bit little-endian mono PCM.
+    enum FrameKind: UInt8 {
+        case h264Key = 1, h264Delta = 2, jpeg = 3, opus = 4, pcm16 = 5
+        var isAudio: Bool { self == .opus || self == .pcm16 }
+    }
 
     struct FrameHeader: Equatable {
         let kind: FrameKind
@@ -171,7 +176,19 @@ enum WifiCamWire {
         case note(String)
         /// R50.1: the page says why it is about to close the socket.
         case bye(String)
+        /// R122: the page will send its microphone in this format (sent before the first audio block, and again after a reconnect).
+        case audio(AudioConfig)
+        /// R122: the page has no microphone to send ("denied", "unsupported", "none"); video is unaffected.
+        case audioOff(String)
         case unknown
+    }
+
+    /// R122: what the phone's audio blocks are. `codec` is "opus" (one packet per binary message) or "pcm16".
+    struct AudioConfig: Equatable {
+        var codec: String
+        var rate: Int
+        var channels: Int
+        var kind: FrameKind? { codec == "opus" ? .opus : codec == "pcm16" ? .pcm16 : nil }
     }
 
     static func parsePhoneMessage(_ text: String) -> PhoneMessage {
@@ -193,6 +210,10 @@ enum WifiCamWire {
         case "away": return .away((obj["on"] as? Bool) ?? true)
         case "note": return .note(String(((obj["text"] as? String) ?? "").prefix(300)))
         case "bye": return .bye(String(((obj["reason"] as? String) ?? "").prefix(120)))
+        case "audio":
+            let cfg = AudioConfig(codec: (obj["codec"] as? String) ?? "", rate: int("rate"), channels: max(1, int("channels")))
+            return cfg.kind != nil && cfg.rate >= 8000 && cfg.rate <= 96000 ? .audio(cfg) : .unknown
+        case "audioOff": return .audioOff(String(((obj["reason"] as? String) ?? "").prefix(40)))
         default: return .unknown
         }
     }

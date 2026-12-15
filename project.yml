@@ -290,6 +290,7 @@ targets:
       - path: App/Stage/RecordModeRules.swift
       - path: App/Stage/RecordTileRules.swift
       - path: App/WifiCam/WifiCamWire.swift
+      - path: App/WifiCam/PhoneMicRules.swift
       - path: App/WifiCam/WifiFeedRules.swift
       - path: App/WifiCam/WifiCamDecoder.swift
       - path: App/WifiCam/WifiDeviceRules.swift
@@ -341,8 +342,8 @@ targets:
       - path: App/Stage/MeetingCameraRules.swift
       - path: App/UI/MicBarRules.swift
       - path: App/Recording/SoundCheckRules.swift
-      - path: App/UI/SetupStepRules.swift
       - path: App/Recording/LiveLevelRules.swift
+      - path: App/UI/SetupStepRules.swift
       - path: App/Recording/LayerRules.swift
       - path: App/Recording/TakeStoragePolicy.swift
       - path: App/Recording/LayerTimeline.swift

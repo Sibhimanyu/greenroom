@@ -31,6 +31,8 @@ struct ExportRecipe {
     /// Separate voices (Spec: editor-voice-tracks R3, R6): the take's voice files and
     /// one volume each, in the same order. Empty = the original's own sound.
     var voiceURLs: [URL] = []
+    /// R122: the voices play beside the recording's own sound instead of replacing it.
+    var voicesBesideRecordingSound = false
     var voiceVolumes: [Float] = []
     /// Visual effects, all times on the FINAL exported timeline.
     var effects: EditedEffects?
@@ -201,7 +203,7 @@ enum VideoExporter {
     private static func buildComposition(recipe: ExportRecipe) async throws
         -> (EditComposition.Built, AVMutableVideoComposition) {
         let built = try await EditComposition.build(urls: recipe.segmentURLs, pieces: recipe.pieces,
-                                                    speed: recipe.speedRanges, voices: recipe.voiceURLs,
+                                                    speed: recipe.speedRanges, voices: recipe.voiceURLs, voicesBesideRecordingSound: recipe.voicesBesideRecordingSound,
                                                     program: recipe.program)
         guard let videoComposition = EditComposition.videoComposition(for: built,
                                                                       crop: recipe.cropRectNormalized)

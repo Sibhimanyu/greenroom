@@ -160,6 +160,102 @@
     } finally { camBusy = false; }
   }
 
+  // ---------- microphone (R122) ----------
+  // The phone's own microphone is sent beside the picture: Opus (WebCodecs AudioEncoder, 48 kHz mono, 64 kbps) when the browser
+  // has it, else 16-bit PCM. Each block is a binary message with the picture header (kind 4 = Opus, 5 = PCM, then the capture
+  // time in microseconds, the same page clock the pictures use). Refused or missing: the picture goes on without it.
+  let mic = null, micCfgMsg = null, micGen = 0;
+  function sendAudioConfig() { if (micCfgMsg && ws && ws.readyState === 1) ws.send(micCfgMsg); }
+  function micOff(why) {
+    micCfgMsg = JSON.stringify({ type: "audioOff", reason: why });
+    note("microphone: " + why); sendAudioConfig();
+    if (why !== "none") showNotice(Rules.audioNote(why), 8000);
+  }
+  function sendAudioBlock(kind, tsMicros, payload) {
+    if (!running || !ws || ws.readyState !== 1 || Rules.audioAction({ buffered: ws.bufferedAmount }) === "drop") return;
+    const buf = new ArrayBuffer(9 + payload.byteLength), dv = new DataView(buf);
+    dv.setUint8(0, kind); dv.setBigUint64(1, BigInt(Number.isFinite(tsMicros) ? Math.max(0, Math.round(tsMicros)) : 0), false);
+    new Uint8Array(buf, 9).set(payload);
+    ws.send(buf);
+  }
+  function stopMic() {
+    micGen++;
+    if (!mic) return;
+    const m = mic; mic = null;
+    try { m.stop(); } catch (_) {}
+  }
+  async function startMic() {
+    stopMic();
+    const myMic = micGen;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return micOff("unsupported");
+    let s;
+    try { s = await navigator.mediaDevices.getUserMedia({ audio: Rules.audioConstraints(), video: false }); }
+    catch (e) { return micOff(e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? "denied" : "none"); }
+    if (myMic !== micGen || !running) { s.getTracks().forEach((t) => t.stop()); return; }
+    const track = s.getAudioTracks()[0];
+    if (!track) { s.getTracks().forEach((t) => t.stop()); return micOff("none"); }
+    const hasProcessor = typeof MediaStreamTrackProcessor !== "undefined";
+    const rate = (track.getSettings && track.getSettings().sampleRate) || 48000;
+    let enc = null, codec = "pcm16", opusOk = false;
+    if (typeof AudioEncoder !== "undefined") {
+      try {
+        const cfg = { codec: "opus", sampleRate: 48000, numberOfChannels: 1, bitrate: 64000 };
+        opusOk = !!(await AudioEncoder.isConfigSupported(cfg)).supported;
+        if (opusOk && Rules.audioPlan({ hasEncoder: true, rate: rate, hasProcessor: hasProcessor }).codec === "opus") {
+          enc = new AudioEncoder({
+            output: (chunk) => { const u8 = new Uint8Array(chunk.byteLength); chunk.copyTo(u8); sendAudioBlock(4, chunk.timestamp, u8); },
+            error: (e) => { note("audio encoder: " + (e && e.message)); },
+          });
+          enc.configure(cfg); codec = "opus";
+        }
+      } catch (_) { enc = null; codec = "pcm16"; }
+    }
+    // The format the Mac is told: Opus is always 48 kHz mono here; PCM carries the rate the capture really has.
+    const sendRate = codec === "opus" ? 48000 : rate;
+    micCfgMsg = JSON.stringify({ type: "audio", codec: codec, rate: sendRate, channels: 1 });
+    sendAudioConfig();
+    const stops = [];
+    const deliver = (f32, frames, tsMicros) => {         // one mono block, the one path for both ways of capturing
+      if (myMic !== micGen) return;
+      if (enc) {
+        if (enc.state !== "configured") return;
+        const ad = new AudioData({ format: "f32-planar", sampleRate: 48000, numberOfFrames: frames, numberOfChannels: 1, timestamp: Math.round(tsMicros), data: f32 });
+        try { enc.encode(ad); } finally { ad.close(); }
+      } else sendAudioBlock(5, tsMicros, Rules.floatToPcm16(f32));
+    };
+    if (hasProcessor) {
+      const reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
+      stops.push(() => { try { reader.cancel(); } catch (_) {} });
+      (async () => {
+        while (myMic === micGen) {
+          const r = await reader.read().catch(() => ({ done: true }));
+          if (r.done || !r.value) break;
+          const ad = r.value;
+          try {
+            const f32 = new Float32Array(ad.numberOfFrames);
+            ad.copyTo(f32, { planeIndex: 0, format: "f32-planar" });   // the first channel; the track is asked for one
+            deliver(f32, ad.numberOfFrames, ad.timestamp);
+          } catch (_) { /* a block that will not copy is skipped */ } finally { ad.close(); }
+        }
+      })();
+    } else {                                              // iOS Safari: a script processor on a 48 kHz context
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      const ctx = new Ctx({ sampleRate: 48000 });
+      const src = ctx.createMediaStreamSource(s), node = ctx.createScriptProcessor(1024, 1, 1), mute = ctx.createGain();
+      mute.gain.value = 0;
+      node.onaudioprocess = (ev) => {
+        const f32 = new Float32Array(ev.inputBuffer.getChannelData(0));
+        deliver(f32, f32.length, performance.now() * 1000 - (f32.length / ctx.sampleRate) * 1e6);
+      };
+      src.connect(node); node.connect(mute); mute.connect(ctx.destination);
+      if (ctx.state === "suspended") ctx.resume().catch(() => {});
+      stops.push(() => { try { node.disconnect(); src.disconnect(); ctx.close(); } catch (_) {} });
+    }
+    track.onended = () => { note("microphone track ended"); };
+    mic = { stop() { stops.forEach((f) => f()); s.getTracks().forEach((t) => t.stop()); if (enc && enc.state !== "closed") { try { enc.close(); } catch (_) {} } micCfgMsg = null; } };
+    note("microphone " + codec + " " + sendRate + " Hz" + (hasProcessor ? " (processor)" : " (script)"));
+  }
+
   // ---------- encode pipeline ----------
   const even = (n) => Math.max(2, Math.floor(n / 2) * 2);
   function pixelSize() {                                  // the pixels actually delivered (rotation-correct)
@@ -373,6 +469,7 @@
     if (!pipe || !ws || ws.readyState !== 1) return;
     ws.send(JSON.stringify({ type: "hello", id: myId, token: token, kind: kind, device: deviceLabel, codec: pipe.codec, width: pipe.width, height: pipe.height, fps: pipe.fps, ver: myVersion }));
     if (lastConfigMsg) ws.send(lastConfigMsg);
+    sendAudioConfig();                                    // R122: the microphone's format, after every hello
   }
   function sendAway(on) { try { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ type: "away", on: on })); } catch (_) {} }   // R47.7
   function connect() {
@@ -539,7 +636,7 @@
   }
   function stopAll() {
     running = false; clearTimeout(reconnectTimer); clearInterval(pingTimer); clearTimeout(noticeTimer); clearInterval(statTimer); clearInterval(watchTimer); stopSettle();
-    teardownPipeline(); stopCamera();
+    teardownPipeline(); stopCamera(); stopMic();
     if (ws) { const old = ws; old.onclose = null; closeWith(old, 1000, "stopped on the phone"); ws = null; }
     if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
     showNotice(""); showScreen(false);
@@ -555,6 +652,7 @@
     requestWake();                                        // needs this tap on iOS
     showScreen(true); syncQualityUI(); connState = "connecting"; updatePill();
     try { await startCamera(); } catch (e) { return fail(e); }
+    startMic().catch((e) => micOff("none"));             // R122: after the picture, never in its way
     showNotice(navigator.wakeLock
       ? "Keep this page open. The screen stays on while the camera is sending. Turn the phone sideways for a wide picture."
       : "Keep this page open. This browser cannot keep the screen awake, so turn off Auto-Lock or the picture stops when the screen sleeps.", 9000);

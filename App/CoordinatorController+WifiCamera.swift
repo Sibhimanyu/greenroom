@@ -62,6 +62,12 @@ final class WifiCameraModel: ObservableObject {
 
     private let server: WifiCamServer
     private let decoder = WifiCamDecoder()
+    /// R122: the phone's own microphone (decoded, lined up, metered). Its blocks go to `onMicBlock` only.
+    let micIngest = WifiMicIngest()
+    /// R122: a block of the phone's microphone for the take's voice file: mono 48 kHz samples, host-clock second of the first
+    /// frame, the device id and its voice name ("<phone> mic"). Main thread.
+    var onMicBlock: (([Float], Double, String, String) -> Void)?
+    private nonisolated(unsafe) var micIdentity: (id: String, name: String)?
     private let sinkLock = NSLock()
     private nonisolated(unsafe) var lastPicture: TimeInterval = 0
     private var book: WifiDeviceBook
@@ -87,8 +93,16 @@ final class WifiCameraModel: ObservableObject {
         server.onAddress = { [weak self] address, problem in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.update { $0.address = address; $0.problem = problem } } }
         }
-        server.onSessionStart = { [decoder] _ in decoder.reset() }
-        server.onSessionEnd = { [decoder] in decoder.reset() }
+        server.onSessionStart = { [decoder, micIngest] _ in decoder.reset(); micIngest.reset() }
+        server.onSessionEnd = { [decoder, micIngest] in decoder.reset(); micIngest.reset() }
+        server.onAudioConfig = { [micIngest] cfg in micIngest.configure(cfg) }
+        server.onAudio = { [micIngest] header, payload in micIngest.submit(header, payload) }
+        micIngest.onBlock = { [weak self] samples, time in
+            guard let self else { return }
+            self.sinkLock.lock(); let who = self.micIdentity; self.sinkLock.unlock()
+            guard let who else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.onMicBlock?(samples, time, who.id, who.name) } }
+        }
         server.onHello = { [weak self] hello in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.update { $0.liveHello = hello; $0.everConnected = true } } }
         }
@@ -112,6 +126,8 @@ final class WifiCameraModel: ObservableObject {
         let old = state
         guard new != old else { return }
         PhoneCameraFeed.shared.setRows(new.devices)
+        let live = new.devices.first { $0.uid == WifiDeviceRules.liveUID(new.devices) }
+        sinkLock.lock(); micIdentity = live.map { ($0.id, PhoneMicRules.voiceName(cardName: $0.name)) }; sinkLock.unlock()
         state = new
         for line in WifiDeviceRules.transitions(old: old.devices, new: new.devices) { WifiCamServer.log(line) }
         let was = WifiDeviceRules.liveUID(old.devices), now = WifiDeviceRules.liveUID(new.devices)
@@ -259,6 +275,14 @@ final class WifiCameraModel: ObservableObject {
     var pairedDevices: [WifiPairedDevice] { saved }
     /// R57.1: drops entries without telling their pages (the cleanup of one phone paired twice).
     func dropDevices(ids: [String]) { for id in ids { server.remove(deviceID: id) } }
+
+    /// R122: the live phone's microphone, for the console: its voice name and meter reading, nil when none is sending.
+    func phoneMic() -> (name: String, levelDB: Double?)? {
+        guard isPhoneConnected, micIngest.isSending else { return nil }
+        sinkLock.lock(); let who = micIdentity; sinkLock.unlock()
+        guard let who else { return nil }
+        return (who.name, micIngest.levelDB())
+    }
 
     func newCode() { server.newCode() }
     /// R47.6: "Disconnect" on a device's row: it is told "paused" and stays paired.

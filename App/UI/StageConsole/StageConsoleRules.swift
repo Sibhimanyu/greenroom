@@ -183,15 +183,26 @@ enum StageConsoleRules {
     // MARK: Sound
 
     struct SoundRow: Equatable, Identifiable {
-        enum Kind: Equatable { case microphone, macSound }
+        enum Kind: Equatable { case microphone, macSound, phoneMic }
         var kind: Kind
-        var id: String { kind == .microphone ? "microphone" : "macSound" }
-        var title: String { kind == .microphone ? "Microphone" : "Mac sound" }
+        /// The Wi-Fi phone's voice name ("<phone> mic"), for `.phoneMic`.
+        var name: String?
+        var id: String {
+            switch kind { case .microphone: return "microphone"; case .macSound: return "macSound"; case .phoneMic: return "phoneMic" }
+        }
+        var title: String {
+            switch kind { case .microphone: return "Microphone"; case .macSound: return "Mac sound"; case .phoneMic: return name ?? "Phone mic" }
+        }
+        /// The small note under a row's meter (the phone's microphone is saved apart from the recording's sound).
+        var note: String? { kind == .phoneMic ? PhoneMicRules.note : nil }
+        init(kind: Kind, name: String? = nil) { self.kind = kind; self.name = name }
     }
 
-    /// A meter for every sound the take records: always the microphone, the Mac's sound when the take records it.
-    static func soundRows(recordsMacSound: Bool) -> [SoundRow] {
+    /// A meter for every sound the take records: always the microphone, the Mac's sound when the take records it, and the
+    /// Wi-Fi phone's microphone (R122) while a phone is connected and sending one (`phoneMic` is its voice name).
+    static func soundRows(recordsMacSound: Bool, phoneMic: String? = nil) -> [SoundRow] {
         [SoundRow(kind: .microphone)] + (recordsMacSound ? [SoundRow(kind: .macSound)] : [])
+            + (phoneMic.map { [SoundRow(kind: .phoneMic, name: $0)] } ?? [])
     }
 
     /// A meter that jumps up and falls back slowly, like the meeting's (`MicLevelMonitor`): fast attack, slow release.

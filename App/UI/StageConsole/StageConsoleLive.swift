@@ -138,7 +138,7 @@ final class StageConsoleFeed: ObservableObject {
         m.presenterConnected = StageConsoleRules.presenterConnected(phase, link: presenterLink.link)
         m.presenterStats = CoHostRules.presenterStats(PresenterVideoMonitor.shared.quality?.subtitle)
 
-        m.sounds = StageConsoleRules.soundRows(recordsMacSound: coordinator.recordsMacSound)
+        m.sounds = soundRows()
         m.levels = levels
         m.microphones = microphones.map { ($0.id, $0.name) }
         m.micSelection = coordinator.micDeviceUID
@@ -245,13 +245,19 @@ final class StageConsoleFeed: ObservableObject {
         switch kind {
         case .microphone: return LiveLevelRules.target(db: coordinator.liveMicLevelDB())
         case .macSound: return LiveLevelRules.target(db: coordinator.liveMacSoundLevelDB())
+        case .phoneMic: return LiveLevelRules.target(db: coordinator.wifiCamera.phoneMic()?.levelDB)   // R122: the same one source, the phone's own
         }
+    }
+
+    /// The sound rows now: the microphone, the Mac's sound where recorded, the Wi-Fi phone's microphone while it sends (R122).
+    func soundRows() -> [StageConsoleRules.SoundRow] {
+        StageConsoleRules.soundRows(recordsMacSound: coordinator.recordsMacSound, phoneMic: coordinator.wifiCamera.phoneMic()?.name)
     }
 
     /// The meters, ten times a second while the page is up.
     func poll() {
         var next: [String: Double] = [:]
-        for row in StageConsoleRules.soundRows(recordsMacSound: coordinator.recordsMacSound) {
+        for row in soundRows() {
             next[row.id] = StageConsoleRules.smoothed(previous: levels[row.id] ?? 0, target: meterTarget(row.kind))
         }
         if next != levels { levels = next; objectWillChange.send() }

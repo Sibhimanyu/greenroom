@@ -2325,6 +2325,56 @@ Owner (screenshot: Share pop-out, Whole screen + In my video ticked, Meeting tab
 - R117.2. Same shape fixed for the microphone bar: `micBarShouldListen` (page, window, session, the bar's face) is the watched value.
 - Status (2026-12-15): built, unit tests pass; not looked at in the running app.
 
+### R122. The Wi-Fi phone's microphone is saved as its own voice track (owner, 2026-12-15)
+
+Owner: "record the Wi-Fi phone camera's own microphone as a separate audio track, for editing later." The phone is often
+closer to the speaker (or the demonstration) than the Mac's microphone. Its sound is NOT mixed into the live program, the
+meeting or the recording's mix; it is one more voice file beside the take.
+
+- R122.1. **The phone sends it.** The phone page asks for the microphone after the camera starts, with
+  `echoCancellation: false` (the Mac plays nothing there, and cancellation chops words), `noiseSuppression: true` (a handheld phone
+  hears wind and handling), `autoGainControl: false` (a level that pumps cannot be edited later), one channel. Refused or
+  missing: the picture goes on, the page says so in one line, and the Mac is told (`audioOff`). Pure parts in `Web/rules.js`
+  (`audioConstraints`, `audioPlan`, `audioAction`, `floatToPcm16`, `audioNote`), tested by `scripts/test-wificam-page.js`.
+- R122.2. **The format.** Opus, 48 kHz, mono, 64 kbps, 20 ms packets (WebCodecs `AudioEncoder`) when the browser has one that
+  takes it; otherwise 16-bit little-endian PCM (about 96 KB/s). A text message `{"type":"audio","codec":"opus"|"pcm16","rate":48000,
+  "channels":1}` follows every hello; each block is a binary message with the picture header (`WifiCamWire.FrameKind` 4 = Opus,
+  5 = PCM; the capture time in microseconds, the phone's clock). Audio is never counted as a picture (no "sending" signal, no
+  picture decoder). A block waits behind at most 1 MB of unsent picture data, else it is dropped.
+- R122.3. **The Mac records it.** `WifiMicIngest` decodes (Opus through AudioToolbox, `OpusPacketDecoder`), meters and aligns it
+  (R122.6) and hands 48 kHz mono blocks, on the host clock, to the take's separate voices (`TakeVoices.Speaker.phoneMic`,
+  `SessionRecorder.appendTrack(..., mono: true)`): its own `<phone name> mic.m4a` (`PhoneMicRules.voiceName`, "Sibhi's iPhone
+  mic"), AAC mono 64 kbps like the other voices, starting at the take's first frame, listed in `voices.json` with `beside: true`.
+  Paused time is dropped like every other sound. It never goes to the mix, the program, Zoom or the Mac-sound lane.
+- R122.4. **When.** A take opens its voice files whenever a phone is paired (`TakeSettings.recordsPhoneMic`,
+  `PhoneMicRules.takeWantsPhoneMic`), and the phone's microphone is recorded whenever that phone is connected during the take,
+  whether or not its picture is on or in the shot (a phone whose camera is off is still a microphone). A phone that connects
+  mid-take starts its file from then (silence before). A take with no sound from the phone leaves no file (silent voices are
+  deleted as for everyone). The meeting-audio setting does not matter.
+- R122.5. **In the editor** the phone's voice is one more lane ("<phone> mic", Mute / Solo / volume like the others). It starts
+  muted (it hears the room the main microphone already hears; unmute or solo it to use it). When the take has only phone voices
+  (Record mode, where the owner's microphone is not a voice file) "Use separate voices" plays them BESIDE the recording's own
+  sound (`EditComposition.build(voicesBesideRecordingSound:)`), so turning it on never drops the main sound; with people's voices
+  in the list they carry the whole meeting as before. `VoiceEntry.beside`, `VoiceLaneOrder.besideRecordingSound` / `startsMuted`.
+- R122.6. **Drift.** The phone's stamps are trusted only for their spacing: `PhoneAudioAligner` turns them into host time with one
+  offset (the lowest arrival - stamp seen, a leaky minimum that may creep up 200 ppm), writes blocks back to back counted in
+  samples (network jitter never shows), and compares that count with where the stamps say the block belongs. Under 10 ms: left
+  alone. Over that: up to 0.5% of the next block is squeezed or stretched (linear resampling, a quarter of the error per block), which
+  follows a phone clock running fast or slow (tested at plus and minus 100 ppm over ten minutes). Over 250 ms (a stall, a
+  reconnect): placed at its stamp, so the file has a real gap or overlap, as for any voice (`VoiceTrack`).
+- R122.7. **In the Stage console** the phone is a SOUND row "<phone name> mic" with a live meter and the note "Recorded on its own
+  track", while it is connected and sending; no switch (it is always recorded, R122.4). Its level is read from the decoded blocks
+  (not the recorder), so it moves before Record. The co-host snapshot has `phoneMic` (the row's name, null when none) and the
+  levels message `phoneMic`; the co-host page draws the same row.
+- R122.8. **One level source for the meters** (the bug that started this): the console's microphone meter read the recorder's
+  microphone, which is only open for a take, so it was dead before Record. `CoordinatorController.liveMicLevelDB()` is now the one
+  place a meter reads; a read takes a 2 s lease on the recorder's microphone probe (`LiveLevelRules`), released by the
+  one-second sound tick when nobody reads. A paused take's meters still move (it is a sound check; only the file pauses).
+  The Mac-sound level is noted before the take-active check, so it reads before a take too.
+- R122.9. Not verified live: a real phone's permission prompt and Opus path, real drift, the phone's audio-versus-picture delay
+  (aligned by arrival, not by a shared clock: any constant offset between sound and picture would show in the editor), iOS
+  Safari's script-processor fallback. A take recovered after a crash loses `beside` for the phone's file (it is then a person's voice).
+
 ### R121. The phone camera says when the Mac's firewall blocks it (from Camera 2, 2026-12-13; numbered R35.11 there)
 
 - R121.1. While the phone server runs (at start, then every 30 s while no device is connected) the app asks

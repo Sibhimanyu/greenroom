@@ -516,7 +516,7 @@ struct StageConsoleSidebar: View {
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(model.sounds) { row in
                         HStack(spacing: 10) {
-                            ConsoleGlyph(symbol: row.kind == .microphone ? "mic.fill" : "speaker.wave.2.fill")
+                            ConsoleGlyph(symbol: row.kind == .microphone ? "mic.fill" : row.kind == .phoneMic ? "iphone" : "speaker.wave.2.fill")
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(row.kind == .microphone ? model.micName : row.title)
                                     .font(.system(size: 13, weight: .medium)).lineLimit(1)
@@ -524,6 +524,9 @@ struct StageConsoleSidebar: View {
                                     .frame(height: 8)
                                     .accessibilityLabel("\(row.title) level")
                                     .accessibilityValue("\(Int(((model.levels[row.id] ?? 0) * 100).rounded())) percent")
+                                if let note = row.note {
+                                    Text(note).font(.system(size: 11)).foregroundStyle(.secondary)
+                                }
                             }
                             if row.kind == .macSound {
                                 ConsoleSwitch(title: row.title, isOn: true) { model.actions.setMacSound($0) }

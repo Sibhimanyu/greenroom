@@ -27,6 +27,8 @@ final class CoordinatorController: ObservableObject {
     /// deadlocking the app into
     /// force-quit territory.
     func prepareForTermination() {
+        // Before leave(): the meeting dropping is quit's own doing, and `windDownForQuit` is its one teardown (R101.3).
+        quitting = true
         // A deliberate quit: the main window is not shown again on the way out.
         applyMainWindow(mainWindowVisibility.handle(.quitting))
         stopCues()
@@ -81,7 +83,7 @@ final class CoordinatorController: ObservableObject {
 
         // The recorder is the authority on whether a recording is live.
         let recordStart = Date()
-        if isRecording, let recorder {
+        if LiveExit.quitTakeStep(isRecording: isRecording, fileClosing: phase.isSavingRecording) == .stopNow, let recorder {
             zoomChatClient.audioFeed.stop()
             if let url = await Self.boundedStop(recorder, seconds: 8) {
                 _ = adoptPendingClips(recordedAt: url.path)
@@ -89,10 +91,11 @@ final class CoordinatorController: ObservableObject {
                               body: savedBody("\(url.lastPathComponent) \u{2014} in Documents/Greenroom."))
             }
             apply(.takeDroppedAtQuit)
-        } else if let saving = savingTask {
-            // End Session stopped the tape in the background; Quit still
-            // gives the file the same bounded wait.
-            _ = await Self.boundedWait(seconds: 8) { await saving.value }
+        } else if LiveExit.quitTakeStep(isRecording: false, fileClosing: phase.isSavingRecording) == .waitForFile {
+            // A take stopped earlier, from End Session or Record mode's stop, is still closing its file: Quit gives
+            // it the same bounded wait, whichever mode it was (R101.2).
+            log("Saving\u{2026}")
+            await waitForFileToClose(seconds: 8)
         }
         mark("record", from: recordStart)
 
@@ -150,19 +153,17 @@ final class CoordinatorController: ObservableObject {
         }
     }
 
-    private static func boundedWait<T: Sendable>(seconds: Double, _ op: @escaping @Sendable () async -> T) async -> T? {
-        await withCheckedContinuation { (cont: CheckedContinuation<T?, Never>) in
-            let once = OnceFlag()
-            Task.detached {
-                let value = await op()
-                if once.take() { cont.resume(returning: value) }
-            }
-            Task.detached {
-                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-                if once.take() { cont.resume(returning: nil) }
-            }
+    /// Waits (up to `seconds`) while a stopped take's file is still closing: the one fact is the phase's saving take,
+    /// which End Session's background close and Record mode's stop both hold until the file is whole.
+    private func waitForFileToClose(seconds: Double) async {
+        let deadline = Date().addingTimeInterval(seconds)
+        while phase.isSavingRecording, Date() < deadline {
+            try? await Task.sleep(nanoseconds: 50_000_000)
         }
     }
+
+    /// Quit has begun (`prepareForTermination`): the meeting dropping is not Zoom ending it.
+    private var quitting = false
 
     @Published private(set) var statusLines: [String] = []
 
@@ -1911,24 +1912,27 @@ final class CoordinatorController: ObservableObject {
         // chat but left the camera and recording running invisibly,
         // making End-in-the-tile and End Session confusingly different.
         // (When stop() itself triggered this observer, isStopping blocks
-        // the re-entry.)
-        guard !isStopping else { return }
-        // Still starting: the start sees Zoom's status itself and fails with words,
-        // rather than this winding it down as a silent cancel.
-        if StartChoreography.meetingEnded(startInFlight: startBarText != nil) == .startReportsIt {
+        // the re-entry; quit's own leave() is handled the same way, R101.3.)
+        let over = LiveExit.meetingOver(quitting: quitting, stopping: isStopping,
+                                        startInFlight: StartChoreography.meetingEnded(startInFlight: startBarText != nil) == .startReportsIt,
+                                        inMeeting: phase.isInMeeting)
+        if let line = over.logLine { log(line) }
+        switch over {
+        case .ignore, .quitOwnsTeardown: return
+        case .startReportsIt:
+            // Still starting: the start sees Zoom's status itself and fails with words,
+            // rather than this winding it down as a silent cancel.
             log("Zoom ended the meeting while it was starting.")
             return
-        }
-        if phase.isInMeeting {
-            log("Meeting over \u{2014} ending the session.")
-            // Zoom ended it, not the owner (End and Leave set isStopping; quit and
-            // both of those call leave() first): say why on the island, then wind
+        case .endSession:
+            // Zoom ended it, not the owner (End and Leave set isStopping, quit sets
+            // `quitting`, and both call leave() first): say why on the island, then wind
             // down as before. Zoom's Ended, with its reason, can land a moment
             // after the Disconnecting that dropped isJoined, so it is waited for.
             if !zoomChatClient.leaveRequested { tellWhyZoomEndedIt() }
             stop()
-        } else {
-            log("Meeting over \u{2014} chat window closed.")
+        case .chatClosed:
+            break
         }
     }
 
@@ -2209,7 +2213,10 @@ final class CoordinatorController: ObservableObject {
 
     /// The Start sequence for either: a host start (`start`) or a join by link (`joinMeeting`). `MeetingStart` runs
     /// it; `CoordinatorController+MeetingStart.swift` is the host it calls.
-    private func beginStart() { meetingStart.begin() }
+    private func beginStart() {
+        sessionStartMode = startMeetingMode
+        meetingStart.begin()
+    }
 
     /// A display event that settled while a Start was still running.
     private var displayChangedDuringStart = false
@@ -2317,6 +2324,24 @@ final class CoordinatorController: ObservableObject {
     /// Greenroom made is Greenroom's to end for everyone; one the teacher
     /// joined belongs to whoever scheduled it, and End only leaves it.
     private var meetingCreatedHere: String?
+
+    /// The mode this session's Start began with, taken once when the Start begins (the Home Mode switch can move
+    /// afterwards). Nil between sessions.
+    private var sessionStartMode: MeetingMode?
+
+    /// A session is over: the next one starts from no facts about this one.
+    func clearSessionMeetingFacts() {
+        sessionStartMode = nil
+        meetingCreatedHere = nil
+    }
+
+    /// Whether Greenroom started this meeting: what End uses (`meetingCreatedHere`), and so what the End/Leave and
+    /// quit prompts say. For the moment a Start is still creating the meeting the number is not there yet, so the
+    /// mode the Start began with stands in (R101.1).
+    var meetingStartedHere: Bool {
+        LiveExit.createdHere(meetingCreated: meetingCreatedHere != nil,
+                             startedInCreateMode: sessionStartMode == .create, startInFlight: phase.isRunning)
+    }
 
     /// End session means the class is over for everyone.
     ///
@@ -4027,7 +4052,7 @@ final class CoordinatorController: ObservableObject {
         if phase.isRecordMode {
             s.kind = .recordOnly
         } else {
-            s.kind = LiveExit.meetingKind(createdHere: startMeetingMode == .create, endsForAll: zoomChatClient.endsForAll,
+            s.kind = LiveExit.meetingKind(createdHere: meetingStartedHere, endsForAll: zoomChatClient.endsForAll,
                                           joinedByLink: guestJoin != nil)
         }
         s.isRecording = isRecording

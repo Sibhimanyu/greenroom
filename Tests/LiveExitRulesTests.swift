@@ -183,3 +183,69 @@ final class LiveExitKindTests: XCTestCase {
         XCTAssertEqual(LiveExit.meetingKind(createdHere: false, endsForAll: false), .participant)
     }
 }
+
+// Spec: studio-recording R101.1
+/// The End/Leave and quit prompts read the fact End uses: did Greenroom start this meeting. Fixed for the
+/// session, so the Home Mode switch moved mid-meeting changes nothing.
+final class LiveExitCreatedHereTests: XCTestCase {
+    func testAMeetingGreenroomCreatedIsCreatedHere() {
+        XCTAssertTrue(LiveExit.createdHere(meetingCreated: true, startedInCreateMode: false, startInFlight: false))
+    }
+    func testJoinedOrPersonalRoomIsNotCreatedHere() {
+        XCTAssertFalse(LiveExit.createdHere(meetingCreated: false, startedInCreateMode: false, startInFlight: false))
+    }
+    func testModeSwitchedToCreateMidMeetingDoesNotMakeItCreatedHere() {
+        // The session began as a join; the mode switch moved later; nothing was created.
+        XCTAssertFalse(LiveExit.createdHere(meetingCreated: false, startedInCreateMode: false, startInFlight: false))
+    }
+    func testAStartStillCreatingCountsAsCreatedHere() {
+        XCTAssertTrue(LiveExit.createdHere(meetingCreated: false, startedInCreateMode: true, startInFlight: true))
+    }
+    func testAStartedJoinStillInFlightIsNotCreatedHere() {
+        XCTAssertFalse(LiveExit.createdHere(meetingCreated: false, startedInCreateMode: false, startInFlight: true))
+    }
+    func testCreateModeIntentIsIgnoredOnceTheStartHasFinished() {
+        XCTAssertFalse(LiveExit.createdHere(meetingCreated: false, startedInCreateMode: true, startInFlight: false))
+    }
+}
+
+// Spec: studio-recording R101.2
+final class QuitTakeStepTests: XCTestCase {
+    func testARollingTakeIsStopped() {
+        XCTAssertEqual(LiveExit.quitTakeStep(isRecording: true, fileClosing: false), .stopNow)
+    }
+    func testAFileStillClosingIsWaitedFor() {
+        XCTAssertEqual(LiveExit.quitTakeStep(isRecording: false, fileClosing: true), .waitForFile)
+    }
+    func testNothingRecordingNothingClosingIsNothing() {
+        XCTAssertEqual(LiveExit.quitTakeStep(isRecording: false, fileClosing: false), .nothing)
+    }
+}
+
+// Spec: studio-recording R101.3
+final class MeetingOverTests: XCTestCase {
+    func testQuitOwnsTheTeardownAndNamesItself() {
+        let a = LiveExit.meetingOver(quitting: true, stopping: false, startInFlight: false, inMeeting: true)
+        XCTAssertEqual(a, .quitOwnsTeardown)
+        XCTAssertEqual(a.logLine, "Quitting \u{2014} leaving the meeting.")
+    }
+    func testQuitWhileStartingStillBelongsToQuit() {
+        XCTAssertEqual(LiveExit.meetingOver(quitting: true, stopping: false, startInFlight: true, inMeeting: false), .quitOwnsTeardown)
+    }
+    func testEndAlreadyStoppingIsLeftAlone() {
+        XCTAssertEqual(LiveExit.meetingOver(quitting: true, stopping: true, startInFlight: false, inMeeting: true), .ignore)
+    }
+    func testZoomEndingItWhileStartingIsTheStartsToReport() {
+        XCTAssertEqual(LiveExit.meetingOver(quitting: false, stopping: false, startInFlight: true, inMeeting: true), .startReportsIt)
+    }
+    func testZoomEndingALiveMeetingEndsTheSession() {
+        let a = LiveExit.meetingOver(quitting: false, stopping: false, startInFlight: false, inMeeting: true)
+        XCTAssertEqual(a, .endSession)
+        XCTAssertEqual(a.logLine, "Meeting over \u{2014} ending the session.")
+    }
+    func testNoMeetingJustClosesTheChat() {
+        let a = LiveExit.meetingOver(quitting: false, stopping: false, startInFlight: false, inMeeting: false)
+        XCTAssertEqual(a, .chatClosed)
+        XCTAssertEqual(a.logLine, "Meeting over \u{2014} chat window closed.")
+    }
+}

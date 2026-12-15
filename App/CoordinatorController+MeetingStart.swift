@@ -294,6 +294,7 @@ extension CoordinatorController: MeetingStartHost {
     func tearDownThePicture() async { await tearDownStage() }
 
     func resetForNextStart(keepingJoin: Bool) {
+        clearSessionMeetingFacts()
         // A failed start keeps its join for Try again; start() clears it for anything new.
         if !keepingJoin { forgetGuestJoin() }
         warmUpForStart()

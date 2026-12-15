@@ -30,6 +30,8 @@ final class WifiCameraModel: ObservableObject {
         var liveHello: WifiCamWire.Hello?
         var sending = false
         var everConnected = false
+        /// R121: what the Mac's Application Firewall does to incoming connections for this app.
+        var firewall: WifiCamWire.FirewallVerdict = .unknown
     }
 
     @Published private(set) var state = State()
@@ -50,7 +52,12 @@ final class WifiCameraModel: ObservableObject {
     private(set) var lastName: String?
     func name(ofUID uid: String?) -> String? { state.devices.first { $0.uid == uid }?.name }
     func provider() -> CameraSourceProvider { WifiPhoneProvider(items: PhoneCameraFeed.shared.rows.map(\.source)) }
-    var statusLine: String { WifiCamWire.statusLine(phone: state.liveHello, sending: state.sending, everConnected: state.everConnected) }
+    var statusLine: String {
+        if !isPhoneConnected, let line = WifiCamWire.firewallLine(state.firewall) { return line }
+        return WifiCamWire.statusLine(phone: state.liveHello, sending: state.sending, everConnected: state.everConnected)
+    }
+    /// R121: the firewall is in the way and no device is connected (the panel offers "Open Firewall settings").
+    var firewallInTheWay: Bool { !isPhoneConnected && WifiCamWire.firewallLine(state.firewall) != nil }
     var isRunning: Bool { running }
 
     private let server: WifiCamServer
@@ -62,6 +69,9 @@ final class WifiCameraModel: ObservableObject {
     private var running = false
     private var ticker: Timer?
     private var stopWork: DispatchWorkItem?
+    private var firewallTimer: Timer?
+    private var firewallBurst: Timer?
+    private var checkingFirewall = false
     private static let savedKey = "wifiPairedDevices"
 
     init() {
@@ -160,6 +170,62 @@ final class WifiCameraModel: ObservableObject {
         ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        recheckFirewall()
+        firewallTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { if self?.isPhoneConnected == false { self?.recheckFirewall() } }
+        }
+    }
+
+    /// R121: asks the Application Firewall about this app, off the main thread (no root needed); logs once per change.
+    func recheckFirewall() {
+        guard running, !checkingFirewall else { return }
+        checkingFirewall = true
+        let path = Bundle.main.bundlePath
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let tool = "/usr/libexec/ApplicationFirewall/socketfilterfw"
+            let verdict = WifiCamWire.firewallVerdict(
+                globalState: Self.runTool(tool, ["--getglobalstate"]),
+                blockAll: Self.runTool(tool, ["--getblockall"]),
+                appBlocked: Self.runTool(tool, ["--getappblocked", path]))
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.checkingFirewall = false
+                    guard self.running, verdict != self.state.firewall else { return }
+                    self.update { $0.firewall = verdict }
+                    CoordinatorController.sessionLog("Wifi camera: firewall \(verdict)")
+                }
+            }
+        }
+    }
+
+    /// R121: "Open Firewall settings"; looks again every 5 s for a minute so the message clears by itself.
+    func openFirewallSettings() {
+        for s in ["x-apple.systempreferences:com.apple.Network-Settings.extension?Firewall",
+                  "x-apple.systempreferences:com.apple.preference.security?Firewall"] {
+            if let u = URL(string: s), NSWorkspace.shared.open(u) { break }
+        }
+        firewallBurst?.invalidate()
+        var left = 12
+        firewallBurst = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] t in
+            MainActor.assumeIsolated {
+                self?.recheckFirewall()
+                left -= 1
+                if left <= 0 { t.invalidate() }
+            }
+        }
+    }
+
+    private nonisolated static func runTool(_ tool: String, _ args: [String]) -> String? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = args
+        let pipe = Pipe()
+        p.standardOutput = pipe; p.standardError = pipe
+        do { try p.run() } catch { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// R47.8: stopping waits a little (`WifiDeviceRules.stopGrace`) so a device that has just scanned, with the sheet
@@ -178,6 +244,8 @@ final class WifiCameraModel: ObservableObject {
         stopWork?.cancel(); stopWork = nil
         running = false
         ticker?.invalidate(); ticker = nil
+        firewallTimer?.invalidate(); firewallTimer = nil
+        firewallBurst?.invalidate(); firewallBurst = nil
         server.stop()
         decoder.reset()
         book.dropLive()

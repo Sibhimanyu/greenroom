@@ -33,7 +33,10 @@ struct WifiCameraPanel: View {
                     HStack(spacing: 6) {
                         Image(systemName: model.state.sending ? "checkmark.circle.fill" : "iphone")
                             .foregroundStyle(model.state.sending ? AnyShapeStyle(Brand.green) : AnyShapeStyle(.secondary))
-                        Text(model.state.problem ?? model.statusLine).font(.callout)
+                        Text(model.state.problem ?? model.statusLine).font(.callout).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if model.firewallInTheWay {
+                        Button("Open Firewall settings") { model.openFirewallSettings() }
                     }
                     Button("New code") { model.newCode() }
                         .help("Makes a new code. Phones and browsers already added keep working.")
@@ -44,7 +47,7 @@ struct WifiCameraPanel: View {
                 Text(url).font(.caption2).foregroundStyle(.secondary).textSelection(.enabled).lineLimit(2)
             }
         }
-        .onAppear { refresh(url) }
+        .onAppear { refresh(url); model.recheckFirewall() }
         .onChange(of: url) { _, new in refresh(new) }
     }
 

@@ -137,4 +137,25 @@ final class WifiCamWireTests: XCTestCase {
         XCTAssertTrue(WifiCamRules.canBeMainCamera("usb"))
         XCTAssertTrue(WifiCamRules.lostLine(name: "Sibhi\u{2019}s iPhone (Wi-Fi)").contains("disconnected"))
     }
+
+    // Spec: studio-recording R121
+    func testFirewallVerdicts() {
+        let on = "Firewall is enabled. (State = 1)\n"
+        let off = "Firewall is disabled. (State = 0)\n"
+        let noBlockAll = "Firewall has block all state set to disabled.\n"
+        let blockAll = "Firewall has block all state set to enabled.\n"
+        let blocked = "Incoming connection to /x/Greenroom.app is blocked.\n"
+        let permitted = "Incoming connection to /x/Greenroom.app is permitted.\n"
+        typealias W = WifiCamWire
+        XCTAssertEqual(W.firewallVerdict(globalState: on, blockAll: noBlockAll, appBlocked: blocked), .blocked)
+        XCTAssertEqual(W.firewallVerdict(globalState: on, blockAll: noBlockAll, appBlocked: permitted), .allowed)
+        XCTAssertEqual(W.firewallVerdict(globalState: on, blockAll: blockAll, appBlocked: permitted), .blockAll)
+        XCTAssertEqual(W.firewallVerdict(globalState: off, blockAll: noBlockAll, appBlocked: blocked), .allowed)
+        XCTAssertEqual(W.firewallVerdict(globalState: nil, blockAll: nil, appBlocked: nil), .unknown)
+        XCTAssertEqual(W.firewallVerdict(globalState: on, blockAll: noBlockAll, appBlocked: nil), .unknown)
+        XCTAssertEqual(W.firewallVerdict(globalState: on, blockAll: noBlockAll, appBlocked: "garbage"), .unknown)
+        XCTAssertNil(W.firewallLine(.allowed)); XCTAssertNil(W.firewallLine(.unknown))
+        XCTAssertTrue(W.firewallLine(.blocked)!.contains("Allow incoming connections"))
+        XCTAssertTrue(W.firewallLine(.blockAll)!.contains("Block all incoming connections"))
+    }
 }

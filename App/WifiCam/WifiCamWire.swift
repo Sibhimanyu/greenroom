@@ -241,6 +241,36 @@ enum WifiCamWire {
         if phone.fps > 0 { parts.append("\(phone.fps) fps") }
         return "Connected: " + parts.joined(separator: " \u{00B7} ")
     }
+
+    // MARK: Firewall (R121)
+
+    enum FirewallVerdict: Equatable { case allowed, blocked, blockAll, unknown }
+
+    static let firewallBlockedLine = "The Mac\u{2019}s firewall is blocking the phone. Open System Settings \u{2192} Network \u{2192} Firewall \u{2192} Options, set Greenroom to Allow incoming connections."
+    static let firewallBlockAllLine = "The Mac\u{2019}s firewall blocks all incoming connections. Turn off \u{201C}Block all incoming connections\u{201D} in Firewall Options."
+
+    /// Reads the output of `socketfilterfw --getglobalstate`, `--getblockall` and `--getappblocked <app>`.
+    /// Nil output means the tool could not be run. Global state "disabled" means nothing is blocked.
+    static func firewallVerdict(globalState: String?, blockAll: String?, appBlocked: String?) -> FirewallVerdict {
+        guard let globalState else { return .unknown }
+        let g = globalState.lowercased()
+        if g.contains("disabled") { return .allowed }
+        guard g.contains("enabled") else { return .unknown }
+        if let b = blockAll?.lowercased(), b.contains("block all state set to enabled") || b.contains("block all is on") { return .blockAll }
+        guard let a = appBlocked?.lowercased() else { return .unknown }
+        if a.contains("is blocked") { return .blocked }
+        if a.contains("is permitted") { return .allowed }
+        return .unknown
+    }
+
+    /// The status line when the firewall is in the way, nil when it is not (or not known).
+    static func firewallLine(_ v: FirewallVerdict) -> String? {
+        switch v {
+        case .blocked: return firewallBlockedLine
+        case .blockAll: return firewallBlockAllLine
+        case .allowed, .unknown: return nil
+        }
+    }
 }
 
 /// R39.1, R39.3: when the phone server listens, and what the camera cards may do with a phone. Pure.

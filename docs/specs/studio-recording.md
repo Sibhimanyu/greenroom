@@ -2313,6 +2313,16 @@ Owner (screenshot: Share pop-out, Whole screen + In my video ticked, Meeting tab
 - R117.2. Same shape fixed for the microphone bar: `micBarShouldListen` (page, window, session, the bar's face) is the watched value.
 - Status (2026-12-15): built, unit tests pass; not looked at in the running app.
 
+### R121. The phone camera says when the Mac's firewall blocks it (from Camera 2, 2026-12-13; numbered R35.11 there)
+
+- R121.1. While the phone server runs (at start, then every 30 s while no device is connected) the app asks
+  `/usr/libexec/ApplicationFirewall/socketfilterfw` (`--getglobalstate`, `--getblockall`, `--getappblocked <bundle path>`;
+  no root) off the main thread. When the app is blocked, or all incoming connections are, the phone panel's status line
+  says so in plain words and "Open Firewall settings" opens System Settings (re-checked every 5 s for a minute after the
+  click, and when the panel appears). Logged once per change as "Wifi camera: firewall ...". Parsing:
+  `WifiCamWire.firewallVerdict`, tested in `WifiCamWireTests.testFirewallVerdicts`. Status: built; not tried with the
+  firewall on.
+
 ### R120. Switching tabs never animates the window's size (crash, 2026-12-15)
 
 The test app crashed twice while the owner switched quickly between Meeting, Record and Stage. The system log showed SwiftUI's hosting view animating the main window's size on every layout pass (`updateAnimatedWindowSize`) until AppKit stopped the app. The switcher wrote its choice inside `withAnimation`, so the meeting mode, Home's resize and the window's held minimum all changed inside a spring, and SwiftUI animated the window against Greenroom's own resize.

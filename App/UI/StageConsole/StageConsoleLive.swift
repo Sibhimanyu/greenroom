@@ -16,6 +16,7 @@ struct StageConsoleLive: View {
     @ObservedObject var coordinator: CoordinatorController
     @ObservedObject private var presentation = PresentationFeed.shared
     @ObservedObject private var questions = QuestionsService.shared
+    @ObservedObject private var presenterLink = PresenterRTC.shared
     @ObservedObject private var notes = SessionNotes.shared
     @ObservedObject private var shortcuts = ShortcutStore.shared
 
@@ -65,6 +66,7 @@ struct StageConsoleLive: View {
         m.endHelp = MeetingBarModel.help("End and save the recording", .toggleRecording, bindings)
         m.phase = phase
         m.code = questions.code
+        m.knock = presenterLink.knocks.first
 
         m.layoutCards = RecordLayoutRules.cards(coordinator.recordArrangement, coordinator.recordCombo)
         m.cameraShape = coordinator.recordingCameraShape
@@ -113,7 +115,9 @@ struct StageConsoleLive: View {
         a.setJoinCard = { QuestionsService.shared.showJoinCard = $0 }
         a.clearQuestion = { QuestionsService.shared.clear() }
         a.perform = { QuestionsService.shared.perform($0, on: $1) }
-        a.newSession = { QuestionsService.shared.newSession() }
+        a.startFresh = { QuestionsService.shared.startFresh() }
+        a.allowKnock = { PresenterRTC.shared.allow($0) }
+        a.declineKnock = { PresenterRTC.shared.decline($0) }
         a.copyQuestionsLink = {
             guard let link = QuestionsService.shared.joinLink else { return }
             NSPasteboard.general.clearContents()

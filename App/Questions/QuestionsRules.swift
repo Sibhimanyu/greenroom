@@ -229,6 +229,36 @@ enum QuestionsRules {
     static func joinHint(code: String?) -> String {
         code == nil ? "Starting a session\u{2026}" : "Everyone can scan the join card or open the address."
     }
+
+    // MARK: The room (docs/specs/stage-webrtc.md S12.6 to S12.9)
+
+    /// Where the Mac keeps its room: the code and its host key, in the Keychain through `SecretStore`.
+    static let roomCodeKey = "stageRoomCode"
+    static let roomHostKeyKey = "stageRoomHostKey"
+
+    /// What `POST /session/:code/open` answered, as the Mac acts on it: 2xx the visit began; 403 or 404 the room is not
+    /// ours any more (wrong key, unknown or expired), so make a new one; anything else (offline, 5xx) try again later.
+    enum OpenOutcome: Equatable { case opened, newRoom, retry }
+
+    static func openOutcome(status: Int) -> OpenOutcome {
+        if (200..<300).contains(status) { return .opened }
+        return isFatal(status: status) ? .newRoom : .retry
+    }
+
+    /// A stored room is used only when both halves are there and the code looks like one.
+    static func storedRoom(code: String?, hostKey: String?) -> (code: String, hostKey: String)? {
+        guard let code, let hostKey, !hostKey.isEmpty, isValidCode(code) else { return nil }
+        return (code, hostKey)
+    }
+
+    static func decodeOpen(_ data: Data) -> Bool {
+        ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["open"] as? Bool == true
+    }
+
+    static let startFreshTitle = "Start fresh"
+    static let startFreshHelp = "Clears the list for a new talk. The code stays the same."
+    static let startFreshFailed = "That didn\u{2019}t go through. Check the connection."
+    static let codeLine = StageKnockRules.codeLine
 }
 
 // MARK: - The two cards the room sees

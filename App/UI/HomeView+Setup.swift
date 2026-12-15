@@ -95,7 +95,7 @@ extension HomeView {
             // Stage (S2.1, S2.2): no screen choices and no workspaces; the presenter is the screen, and the questions
             // get their own button.
             if mode == .stage {
-                StagePresenterChip(isOpen: $shareOpen)
+                StagePresenterChip(isOpen: $shareOpen, renewCode: { coordinator.confirmRenewStageCode() })
                 StageQuestionsChip(isOpen: $questionsOpen)
             } else {
                 shareChip

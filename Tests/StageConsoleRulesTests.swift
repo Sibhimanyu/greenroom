@@ -180,4 +180,13 @@ final class StageConsoleRulesTests: XCTestCase {
                      R.presenter(.streaming).text, R.presenter(.presenterLeft).text]
         for w in words { XCTAssertFalse(w.lowercased().contains("class"), w) }
     }
+
+    func testTheConsoleShowsTheOldestKnockFirst() {
+        var list: [Knock] = []
+        list = StageKnockRules.applying(.knock(id: "a", label: "Maya"), to: list)
+        list = StageKnockRules.applying(.knock(id: "b", label: "Lee"), to: list)
+        XCTAssertEqual(list.first.map { StageKnockRules.wantsToPresent($0.label) }, "Maya wants to present")
+        list = StageKnockRules.removing("a", from: list)
+        XCTAssertEqual(list.first?.label, "Lee")
+    }
 }

@@ -118,4 +118,37 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(QuestionsRules.chipValue([q("1", status: .new), q("2", status: .answered), q("3", status: .new)]), "2 new")
         XCTAssertEqual(QuestionsRules.chipValue([q("1", status: .answered), q("2", status: .hidden)]), "2 asked")
     }
+
+    // MARK: the room (stage-webrtc.md S12)
+
+    func testOpenAnswerDecidesWhatTheMacDoes() {
+        XCTAssertEqual(QuestionsRules.openOutcome(status: 200), .opened)
+        XCTAssertEqual(QuestionsRules.openOutcome(status: 403), .newRoom)
+        XCTAssertEqual(QuestionsRules.openOutcome(status: 404), .newRoom)
+        XCTAssertEqual(QuestionsRules.openOutcome(status: 500), .retry)
+        XCTAssertEqual(QuestionsRules.openOutcome(status: 0), .retry)
+    }
+
+    func testStoredRoomNeedsBothHalvesAndAPlausibleCode() {
+        XCTAssertNotNil(QuestionsRules.storedRoom(code: "K7XQ4M", hostKey: "secret"))
+        XCTAssertNil(QuestionsRules.storedRoom(code: "K7XQ4M", hostKey: nil))
+        XCTAssertNil(QuestionsRules.storedRoom(code: "K7XQ4M", hostKey: ""))
+        XCTAssertNil(QuestionsRules.storedRoom(code: nil, hostKey: "secret"))
+        XCTAssertNil(QuestionsRules.storedRoom(code: "k7xq", hostKey: "secret"))
+    }
+
+    func testOpenURLAndAnswer() {
+        XCTAssertEqual(QuestionsRules.sessionURL("K7XQ4M", "open")?.path, "/api/questions/session/K7XQ4M/open")
+        XCTAssertTrue(QuestionsRules.decodeOpen(Data(#"{"open":true,"openedAt":5}"#.utf8)))
+        XCTAssertFalse(QuestionsRules.decodeOpen(Data("{}".utf8)))
+    }
+
+    func testRoomKeysAreTwoDistinctNames() {
+        XCTAssertNotEqual(QuestionsRules.roomCodeKey, QuestionsRules.roomHostKeyKey)
+    }
+
+    func testStartFreshWords() {
+        XCTAssertEqual(QuestionsRules.startFreshTitle, "Start fresh")
+        XCTAssertEqual(QuestionsRules.startFreshHelp, "Clears the list for a new talk. The code stays the same.")
+    }
 }

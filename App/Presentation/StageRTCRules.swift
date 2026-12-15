@@ -21,6 +21,10 @@ struct StageSignal: Equatable {
         case ice(candidate: String, sdpMid: String?, sdpMLineIndex: Int, usernameFragment: String?)
         case bye
         case joined
+        /// A presenter asks to be let in (S12.11): the service's `id` and a cleaned label ("Maya", "Chrome on Windows").
+        case knock(id: String, label: String)
+        /// A waiting knock ended without an answer from this Mac (expired, or the page left).
+        case knockGone(id: String)
     }
 
     var payload: Payload
@@ -48,6 +52,12 @@ enum StageSignalRules {
         switch type {
         case "joined": return StageSignal(payload: .joined, seq: seq)
         case "bye": return StageSignal(payload: .bye, seq: seq)
+        case "knock":
+            guard let id = knockID(body["id"]) else { return nil }
+            return StageSignal(payload: .knock(id: id, label: StageKnockRules.cleanLabel(body["label"] as? String)), seq: seq)
+        case "knock-gone":
+            guard let id = knockID(body["id"]) else { return nil }
+            return StageSignal(payload: .knockGone(id: id), seq: seq)
         case "offer", "answer":
             guard let sdp = body["sdp"] as? String, !sdp.isEmpty, sdp.utf8.count <= maxSDPBytes else { return nil }
             return StageSignal(payload: type == "offer" ? .offer(sdp: sdp) : .answer(sdp: sdp), seq: seq)
@@ -76,6 +86,9 @@ enum StageSignalRules {
             obj["data"] = d
         case .bye: obj["type"] = "bye"; obj["data"] = [String: Any]()
         case .joined: obj["type"] = "joined"; obj["data"] = [String: Any]()
+        case .knock, .knockGone:
+            // Server-made only (S12.13): the Mac never sends them; an empty `bye`-shaped body keeps this total.
+            obj["type"] = "bye"; obj["data"] = [String: Any]()
         }
         return (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
     }
@@ -103,6 +116,14 @@ enum StageSignalRules {
         return String(words[words.index(after: i)])
     }
 
+    /// A knock id as the service sends it (a string, or a number): non-empty, at most 64 characters.
+    private static func knockID(_ any: Any?) -> String? {
+        let text: String?
+        if let s = any as? String { text = s } else if let i = any as? Int { text = String(i) } else { text = nil }
+        guard let id = text?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty, id.count <= 64 else { return nil }
+        return id
+    }
+
     private static func intValue(_ any: Any?) -> Int? {
         if let i = any as? Int { return i }
         if let d = any as? Double { return Int(d) }
@@ -122,6 +143,15 @@ enum StageSignalRules {
         if !query.isEmpty { c.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) } }
         return c.url
     }
+
+    /// `{"id":..,"allow":true|false}` for `POST /api/stage/<code>/admit` (S12.13).
+    static func admitBody(id: String, allow: Bool) -> Data {
+        (try? JSONSerialization.data(withJSONObject: ["id": id, "allow": allow] as [String: Any], options: [.sortedKeys])) ?? Data("{}".utf8)
+    }
+
+    /// The admit answer after which a knock leaves the list: it worked (2xx), or the service no longer knows it (404:
+    /// expired or answered elsewhere). Anything else (offline, 403) leaves it so the person can press again.
+    static func admitRemovesKnock(status: Int) -> Bool { (200..<300).contains(status) || status == 404 }
 
     static func sessionBody(audienceCode: String) -> Data {
         (try? JSONSerialization.data(withJSONObject: ["code": audienceCode])) ?? Data("{}".utf8)
@@ -165,6 +195,56 @@ enum StageSignalRules {
 
     /// ICE that has not connected after this long is called out as "not on the same Wi-Fi?".
     static let connectGiveUpSeconds: TimeInterval = 25
+}
+
+// MARK: - Knocks
+
+/// One presenter waiting at the door (docs/specs/stage-webrtc.md S12).
+struct Knock: Equatable, Identifiable {
+    var id: String
+    var label: String
+}
+
+enum StageKnockRules {
+    /// The service holds at most 5 pending knocks per code; so does the list.
+    static let maxWaiting = 5
+    static let fallbackLabel = "Someone"
+
+    /// The label as shown: trimmed, one line, at most 40 characters; "Someone" when nothing is left.
+    static func cleanLabel(_ raw: String?) -> String {
+        let t = (raw ?? "").split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
+        return t.isEmpty ? fallbackLabel : String(t.prefix(40))
+    }
+
+    /// The list after `signal`: a knock joins at the end (oldest first, a repeat of an id changes nothing, a sixth
+    /// is not shown); `knock-gone` takes its id out. Every other signal leaves the list as it is.
+    static func applying(_ payload: StageSignal.Payload, to knocks: [Knock]) -> [Knock] {
+        switch payload {
+        case .knock(let id, let label):
+            guard !knocks.contains(where: { $0.id == id }), knocks.count < maxWaiting else { return knocks }
+            return knocks + [Knock(id: id, label: label)]
+        case .knockGone(let id): return removing(id, from: knocks)
+        default: return knocks
+        }
+    }
+
+    static func removing(_ id: String, from knocks: [Knock]) -> [Knock] { knocks.filter { $0.id != id } }
+
+    // MARK: Words
+
+    static func wantsToPresent(_ label: String) -> String { "\(label) wants to present" }
+    static let allow = "Allow"
+    static let decline = "Decline"
+    /// The Presenter dock button's value while somebody waits.
+    static let chipValue = "Knocking"
+    static func chipValue(base: String, knocks: [Knock]) -> String { knocks.isEmpty ? base : chipValue }
+    static let codeLine = "Presenters and the audience use this code at \(QuestionsRules.shortAddress)."
+    static let renewTitle = "Make a new code?"
+    static let renewMessage = "The old code stops working for the presenter and the audience."
+    static let renewConfirm = "New code"
+    static let renewCancel = "Cancel"
+    static let renewButton = "New code\u{2026}"
+    static let renewHelp = "Makes a new code for the presenter and the audience. The old code stops working and a presenter who is connected is disconnected."
 }
 
 // MARK: - Server-Sent Events

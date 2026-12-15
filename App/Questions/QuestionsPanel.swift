@@ -27,7 +27,7 @@ struct QuestionsPanel: View {
                 Text(service.code ?? "\u{2026}")
                     .font(.system(size: 22, weight: .bold, design: .monospaced)).tracking(2)
                     .textSelection(.enabled)
-                    .accessibilityLabel(service.code.map { "Session code \($0)" } ?? "Starting")
+                    .accessibilityLabel(service.code.map { "Code \($0)" } ?? "Starting")
                 Spacer(minLength: 0)
                 if let link = service.joinLink {
                     CopyButton("Copy link") {
@@ -35,10 +35,12 @@ struct QuestionsPanel: View {
                         NSPasteboard.general.setString(link, forType: .string)
                     }
                 }
-                Button("New session") { service.newSession() }
-                    .help("Closes this session and makes a new code. Questions so far are left behind.")
+                Button(QuestionsRules.startFreshTitle) { service.startFresh() }
+                    .help(QuestionsRules.startFreshHelp)
             }
-            Text(QuestionsRules.joinHint(code: service.code))
+            Text(service.code == nil ? QuestionsRules.joinHint(code: nil) : QuestionsRules.codeLine)
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+            Text(QuestionsRules.startFreshHelp)
                 .font(.system(size: 11)).foregroundStyle(.secondary)
             HomeTileToggleRow(title: "Show join card", isOn: $service.showJoinCard,
                               help: "Puts the QR code and the code on the presenter\u{2019}s screen and in the recording.")

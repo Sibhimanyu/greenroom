@@ -102,4 +102,10 @@ final class PresentationRulesTests: XCTestCase {
         XCTAssertEqual(PresentationRules.presenterChipValue(.streaming), "Live")
         XCTAssertEqual(PresentationRules.presenterChipValue(.presenterLeft), "Left")
     }
+
+    func testPresenterButtonSaysKnockingWhileSomebodyWaits() {
+        let waiting = PresentationRules.presenterChipValue(.waiting)
+        XCTAssertEqual(StageKnockRules.chipValue(base: waiting, knocks: [Knock(id: "a", label: "Maya")]), "Knocking")
+        XCTAssertEqual(StageKnockRules.chipValue(base: PresentationRules.presenterChipValue(.streaming), knocks: []), "Live")
+    }
 }

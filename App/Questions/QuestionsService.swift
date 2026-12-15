@@ -2,8 +2,10 @@
 //  QuestionsService.swift
 //  Greenroom
 //
-//  Audience questions in Stage mode (docs/specs/stage-mode.md S9). One session per Stage visit: created when Stage is
-//  entered, kept (code and host key in memory only) until Stage is left or "New session" is pressed, closed on leave.
+//  Audience questions in Stage mode (docs/specs/stage-mode.md S9; stage-webrtc.md S12). The code and its host key are
+//  this Mac's room, kept in the Keychain (`SecretStore`) across Stage visits: entering Stage opens it
+//  (`POST /session/:code/open`, which also empties the list for the visit), leaving or quitting closes it, "Start fresh"
+//  opens it again, "New code" makes a new room and closes the old one. A room the service forgot (403/404) is replaced.
 //  The live list comes over Server-Sent Events (the stream only says "changed", so each signal re-reads the list); if
 //  the stream fails the list is polled every 4 s, with growing waits while the service is unreachable. Nothing here
 //  blocks the main thread: every call is async and the published values are updated on the main actor. What the room
@@ -64,15 +66,15 @@ final class QuestionsService: ObservableObject {
 
     // MARK: Lifecycle
 
-    /// Stage mode entered: starts a session (a second call while one runs does nothing).
+    /// Stage mode entered: opens this Mac's room (a second call while one runs does nothing).
     func start(title name: String? = nil) {
         guard !running else { return }
         running = true
         title = QuestionsRules.sessionTitle(name)
-        begin()
+        begin(forceNew: false, replacing: nil)
     }
 
-    /// Stage mode left: closes the session at the service and empties the room's cards.
+    /// Stage mode left: closes the room at the service (the room itself is kept) and empties the room's cards.
     func stop() {
         guard running else { return }
         running = false
@@ -81,7 +83,7 @@ final class QuestionsService: ObservableObject {
         if let code = closing.0, let key = closing.1 { Task { [base, session] in await Self.close(code: code, key: key, base: base, session: session, timeout: 15) } }
     }
 
-    /// App quit: closes the session now and waits for the answer, but never longer than `timeout` seconds.
+    /// App quit: closes the room now and waits for the answer, but never longer than `timeout` seconds.
     func closeForQuit(timeout: TimeInterval = 1.5) async {
         guard running else { return }
         running = false
@@ -91,13 +93,32 @@ final class QuestionsService: ObservableObject {
         await Self.close(code: code, key: key, base: base, session: session, timeout: timeout)
     }
 
-    /// "New session": the old one is closed, a new code is made, the join card (if on) shows the new code.
-    func newSession() {
+    /// "New code": a new room is made and stored, the old one is closed, the new one is opened. (The presenter run
+    /// follows the code, so its stage session and its knocks start over too.)
+    func newCode() {
         guard running else { return }
-        let closing = (code, hostKey)
+        let old = StoredRoom.read() ?? credentials.map { ($0.code, $0.hostKey) }
         reset()
-        if let code = closing.0, let key = closing.1 { Task { [base, session] in await Self.close(code: code, key: key, base: base, session: session, timeout: 15) } }
-        begin()
+        begin(forceNew: true, replacing: old)
+    }
+
+    /// "Start fresh": the same code, an empty list (a second `open` begins a new visit).
+    func startFresh() {
+        guard running, let code, let key = hostKey else { return }
+        let mine = generation
+        Task { [weak self] in
+            guard let self else { return }
+            let outcome = await self.open(code: code, key: key)
+            guard mine == self.generation else { return }
+            switch outcome {
+            case .opened:
+                self.questions = []; self.pressedShownID = nil; self.problem = nil
+                self.publishCards()
+                _ = await self.refresh(code: code, key: key, generation: mine)
+            case .newRoom: self.roomLost(generation: mine)
+            case .retry: self.problem = QuestionsRules.startFreshFailed
+            }
+        }
     }
 
     private func reset() {
@@ -108,19 +129,29 @@ final class QuestionsService: ObservableObject {
         publishCards()
     }
 
-    private func begin() {
+    private func begin(forceNew: Bool, replacing old: (String, String)?) {
         let mine = generation
-        loop = Task { [weak self] in await self?.run(generation: mine) }
+        loop = Task { [weak self] in await self?.run(generation: mine, forceNew: forceNew, replacing: old) }
+    }
+
+    /// The room the service no longer knows: forget it and start the run again (a new room is made).
+    private func roomLost(generation mine: Int) {
+        guard mine == generation, running else { return }
+        StoredRoom.clear()
+        reset()
+        begin(forceNew: false, replacing: nil)
     }
 
     // MARK: The loop
 
-    private func run(generation mine: Int) async {
+    private func run(generation mine: Int, forceNew: Bool, replacing old: (String, String)?) async {
         var failures = 0
-        // 1. a session (retried with growing waits while the service is unreachable)
+        var forceNew = forceNew
+        // 1. the room, open (retried with growing waits while the service is unreachable)
         while !Task.isCancelled, mine == generation, code == nil {
-            if await createSession(generation: mine) { break }
+            if await openRoom(generation: mine, forceNew: forceNew, replacing: old) { break }
             if mine != generation { return }   // Stage was left meanwhile: no stale problem line
+            forceNew = false   // a room made but not opened is stored: the next try opens it
             failures += 1
             problem = "Can\u{2019}t reach the questions service. Trying again."
             try? await Task.sleep(nanoseconds: UInt64(QuestionsRules.retryDelay(failures: failures) * 1e9))
@@ -132,7 +163,7 @@ final class QuestionsService: ObservableObject {
             case .ok: failures = 0; problem = nil
             case .failed: failures += 1; problem = "Can\u{2019}t reach the questions service. Trying again."
             case .gone:
-                problem = "This question session has ended. Press New session."
+                roomLost(generation: mine)   // the code stopped working: a new room, opened
                 return
             }
             if Task.isCancelled || mine != generation { return }
@@ -142,20 +173,55 @@ final class QuestionsService: ObservableObject {
         }
     }
 
-    private func createSession(generation mine: Int) async -> Bool {
+    /// The stored room opened; or a new one made, stored and opened. True once a visit is open.
+    private func openRoom(generation mine: Int, forceNew: Bool, replacing old: (String, String)?) async -> Bool {
+        var room = forceNew ? nil : StoredRoom.read()
+        for _ in 0..<2 {
+            if room == nil {
+                guard let made = await createRoom() else { return false }
+                guard mine == generation else {
+                    // Stage was left (or another code asked for) while the create was in flight: close what was just made.
+                    let (base, session) = (self.base, self.session)
+                    Task { await Self.close(code: made.code, key: made.hostKey, base: base, session: session, timeout: 15) }
+                    return false
+                }
+                StoredRoom.write(made.code, made.hostKey)
+                if let old, old.0 != made.code {
+                    let (base, session) = (self.base, self.session)
+                    Task { await Self.close(code: old.0, key: old.1, base: base, session: session, timeout: 15) }
+                }
+                room = made
+            }
+            guard let current = room else { return false }
+            let outcome = await open(code: current.code, key: current.hostKey)
+            guard mine == generation else { return false }
+            switch outcome {
+            case .opened:
+                code = current.code; hostKey = current.hostKey
+                problem = nil
+                publishCards()
+                return true
+            case .newRoom:
+                StoredRoom.clear()
+                room = nil
+            case .retry:
+                return false
+            }
+        }
+        return false
+    }
+
+    private func createRoom() async -> (code: String, hostKey: String)? {
         guard let url = QuestionsRules.url(base: base, path: ["session"]),
               let (data, status) = try? await send(url, method: "POST", key: nil, json: ["title": title]),
-              (200..<300).contains(status), let made = QuestionsRules.decodeSession(data) else { return false }
-        guard mine == generation else {
-            // Stage was left (or a new session asked for) while the create was in flight: close what was just made.
-            let (base, session) = (self.base, self.session)
-            Task { await Self.close(code: made.code, key: made.hostKey, base: base, session: session, timeout: 15) }
-            return false
-        }
-        code = made.code; hostKey = made.hostKey
-        problem = nil
-        publishCards()
-        return true
+              (200..<300).contains(status) else { return nil }
+        return QuestionsRules.decodeSession(data)
+    }
+
+    private func open(code: String, key: String) async -> QuestionsRules.OpenOutcome {
+        guard let url = QuestionsRules.sessionURL(code, "open", base: base),
+              let (_, status) = try? await send(url, method: "POST", key: key, json: [:]) else { return .retry }
+        return QuestionsRules.openOutcome(status: status)
     }
 
     private enum Refresh { case ok, failed, gone }
@@ -266,5 +332,20 @@ final class QuestionsService: ObservableObject {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data("{}".utf8)
         _ = try? await session.data(for: request)
+    }
+}
+
+/// The Mac's room in the Keychain (stage-webrtc.md S12.6): one code and its host key, kept across Stage visits.
+private enum StoredRoom {
+    static func read() -> (code: String, hostKey: String)? {
+        QuestionsRules.storedRoom(code: SecretStore.get(QuestionsRules.roomCodeKey), hostKey: SecretStore.get(QuestionsRules.roomHostKeyKey))
+    }
+    static func write(_ code: String, _ hostKey: String) {
+        SecretStore.set(code, forKey: QuestionsRules.roomCodeKey)
+        SecretStore.set(hostKey, forKey: QuestionsRules.roomHostKeyKey)
+    }
+    static func clear() {
+        SecretStore.remove(QuestionsRules.roomCodeKey)
+        SecretStore.remove(QuestionsRules.roomHostKeyKey)
     }
 }

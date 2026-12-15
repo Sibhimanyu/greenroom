@@ -246,4 +246,71 @@ final class StageRTCRulesTests: XCTestCase {
         XCTAssertNil(StageHostLink.statusOverride(link: .connecting, feedIsWaiting: false))
         XCTAssertNil(StageHostLink.statusOverride(link: .waiting, feedIsWaiting: true))
     }
+
+    // MARK: knocks (stage-webrtc.md S12)
+
+    func testDecodesAKnockWithItsLabel() {
+        let s = StageSignalRules.decode(data(#"{"to":"host","type":"knock","data":{"id":"k1","label":"Maya"},"seq":7}"#))
+        XCTAssertEqual(s, StageSignal(payload: .knock(id: "k1", label: "Maya"), seq: 7))
+    }
+
+    func testKnockLabelIsCleanedAndFallsBack() {
+        XCTAssertEqual(StageKnockRules.cleanLabel("  Maya \n Lee "), "Maya Lee")
+        XCTAssertEqual(StageKnockRules.cleanLabel(nil), "Someone")
+        XCTAssertEqual(StageKnockRules.cleanLabel("   "), "Someone")
+        XCTAssertEqual(StageKnockRules.cleanLabel(String(repeating: "a", count: 90)).count, 40)
+        let s = StageSignalRules.decode(data(#"{"to":"host","type":"knock","data":{"id":"k1"}}"#))
+        XCTAssertEqual(s?.payload, .knock(id: "k1", label: "Someone"))
+    }
+
+    func testKnockWithoutAnIdIsDropped() {
+        XCTAssertNil(StageSignalRules.decode(data(#"{"to":"host","type":"knock","data":{"label":"Maya"}}"#)))
+        XCTAssertNil(StageSignalRules.decode(data(#"{"to":"host","type":"knock-gone","data":{}}"#)))
+    }
+
+    func testDecodesKnockGone() {
+        let s = StageSignalRules.decode(data(#"{"to":"host","type":"knock-gone","data":{"id":"k1"},"seq":8}"#))
+        XCTAssertEqual(s, StageSignal(payload: .knockGone(id: "k1"), seq: 8))
+    }
+
+    func testPollingAnswerCarriesKnocks() {
+        let poll = StageSignalRules.decodePoll(data(#"{"signals":[{"seq":1,"to":"host","type":"knock","data":{"id":"a","label":"Chrome on Windows"}},{"seq":2,"to":"host","type":"knock-gone","data":{"id":"a"}}],"last":2}"#))
+        XCTAssertEqual(poll.signals.map(\.payload), [.knock(id: "a", label: "Chrome on Windows"), .knockGone(id: "a")])
+        XCTAssertEqual(poll.newestSeq, 2)
+    }
+
+    func testKnocksWaitOldestFirstWithoutRepeatsUpToFive() {
+        var list: [Knock] = []
+        for i in 1...7 { list = StageKnockRules.applying(.knock(id: "k\(i)", label: "P\(i)"), to: list) }
+        XCTAssertEqual(list.map(\.id), ["k1", "k2", "k3", "k4", "k5"])
+        list = StageKnockRules.applying(.knock(id: "k2", label: "again"), to: list)
+        XCTAssertEqual(list.count, 5)
+        XCTAssertEqual(list[1].label, "P2")
+    }
+
+    func testKnockGoneAndAnswersRemoveOne() {
+        let list = [Knock(id: "a", label: "A"), Knock(id: "b", label: "B")]
+        XCTAssertEqual(StageKnockRules.applying(.knockGone(id: "a"), to: list).map(\.id), ["b"])
+        XCTAssertEqual(StageKnockRules.removing("b", from: list).map(\.id), ["a"])
+        XCTAssertEqual(StageKnockRules.applying(.joined, to: list), list)
+    }
+
+    func testAdmitBodyAndWhenAKnockLeavesTheList() throws {
+        let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: StageSignalRules.admitBody(id: "k1", allow: true)) as? [String: Any])
+        XCTAssertEqual(obj["id"] as? String, "k1")
+        XCTAssertEqual(obj["allow"] as? Bool, true)
+        XCTAssertTrue(StageSignalRules.admitRemovesKnock(status: 200))
+        XCTAssertTrue(StageSignalRules.admitRemovesKnock(status: 404))
+        XCTAssertFalse(StageSignalRules.admitRemovesKnock(status: 403))
+        XCTAssertFalse(StageSignalRules.admitRemovesKnock(status: 0))
+    }
+
+    func testKnockWords() {
+        XCTAssertEqual(StageKnockRules.wantsToPresent("Maya"), "Maya wants to present")
+        XCTAssertEqual(StageKnockRules.chipValue(base: "Waiting", knocks: []), "Waiting")
+        XCTAssertEqual(StageKnockRules.chipValue(base: "Waiting", knocks: [Knock(id: "a", label: "A")]), "Knocking")
+        XCTAssertEqual(StageKnockRules.codeLine, "Presenters and the audience use this code at greenroom.onslate.in.")
+        XCTAssertEqual(StageKnockRules.renewTitle, "Make a new code?")
+        XCTAssertEqual(StageKnockRules.renewMessage, "The old code stops working for the presenter and the audience.")
+    }
 }

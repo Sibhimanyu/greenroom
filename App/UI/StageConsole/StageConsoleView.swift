@@ -27,7 +27,9 @@ struct StageConsoleActions {
     var setJoinCard: (Bool) -> Void = { _ in }
     var clearQuestion: () -> Void = {}
     var perform: (QuestionAction, String) -> Void = { _, _ in }
-    var newSession: () -> Void = {}
+    var startFresh: () -> Void = {}
+    var allowKnock: (String) -> Void = { _ in }
+    var declineKnock: (String) -> Void = { _ in }
     var copyQuestionsLink: () -> Void = {}
     var pickMic: (String) -> Void = { _ in }
 }
@@ -51,6 +53,8 @@ struct StageConsoleModel {
     var endHelp = "End and save the recording"
     var phase: PresentationRules.Phase = .waiting
     var code: String?
+    /// The presenter waiting longest at the door (S12.4); the rest wait behind it.
+    var knock: Knock?
 
     // Program
     var layoutCards: [RecordLayoutRules.Card] = []
@@ -137,15 +141,16 @@ struct StageConsoleView: View {
                 BarLabelledButton(symbol: "note.text", title: "Notes", width: 74, on: model.notesOn, help: model.notesHelp,
                                   spoken: model.notesOn ? "Close the notes bar" : "Open the notes bar") { model.actions.toggleNotes() }
                 presenterChip
+                if let knock = model.knock { knockRow(knock) }
                 Spacer(minLength: 8)
                 if let code = model.code {
                     HStack(spacing: 6) {
-                        Text("Questions").font(.system(size: 11)).foregroundStyle(.secondary)
+                        Text("Code").font(.system(size: 11)).foregroundStyle(.secondary)
                         Text(code).font(.system(size: 14, weight: .bold, design: .monospaced)).tracking(1.5)
                     }
-                    .help("The code everyone types to ask a question")
+                    .help("The code presenters and the audience type at \(QuestionsRules.shortAddress)")
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Questions code \(code)")
+                    .accessibilityLabel("Code \(code)")
                 }
                 BarRedButton(title: "End", width: 56, help: model.endHelp, spoken: "End and save the recording") { model.actions.end() }
                     .disabled(model.takeBusy)
@@ -169,6 +174,18 @@ struct StageConsoleView: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(model.paused ? "Recording paused at \(clock)" : "Recording \(clock)")
         }
+    }
+
+    /// One knock at a time, oldest first: who, then Decline and Allow (the prominent one).
+    private func knockRow(_ knock: Knock) -> some View {
+        HStack(spacing: 8) {
+            Text(StageKnockRules.wantsToPresent(knock.label))
+                .font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.tail)
+            Button(StageKnockRules.decline) { model.actions.declineKnock(knock.id) }
+            Button(StageKnockRules.allow) { model.actions.allowKnock(knock.id) }.buttonStyle(.borderedProminent)
+        }
+        .controlSize(.small)
+        .accessibilityElement(children: .contain)
     }
 
     private var presenterChip: some View {
@@ -298,8 +315,8 @@ struct StageConsoleView: View {
                 if model.hasQuestionsLink {
                     CopyButton("Copy link", iconOnly: true) { model.actions.copyQuestionsLink() }
                 }
-                Button("New session") { model.actions.newSession() }.controlSize(.small)
-                    .help("Closes this session and makes a new code. Questions so far are left behind.")
+                Button(QuestionsRules.startFreshTitle) { model.actions.startFresh() }.controlSize(.small)
+                    .help(QuestionsRules.startFreshHelp)
             }
             if let problem = model.questionsProblem {
                 Text(problem).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)

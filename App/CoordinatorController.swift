@@ -555,6 +555,23 @@ final class CoordinatorController: ObservableObject {
         PresenterRTC.shared.start()       // S11: the presenter code and the WebRTC link follow that session
     }
 
+    /// "New code" (stage-webrtc.md S12.1): the Mac's room is replaced by a new one, which also starts the presenter's
+    /// stage session over (the presenter run follows the questions code), so the old code stops working for both and
+    /// waiting knocks are cleared.
+    func renewStageCode() {
+        QuestionsService.shared.newCode()
+    }
+
+    /// The "New code\u{2026}" button: an alert first (the old code stops working for the presenter and the audience).
+    func confirmRenewStageCode() {
+        let alert = NSAlert()
+        alert.messageText = StageKnockRules.renewTitle
+        alert.informativeText = StageKnockRules.renewMessage
+        alert.addButton(withTitle: StageKnockRules.renewConfirm)
+        alert.addButton(withTitle: StageKnockRules.renewCancel)
+        if alert.runModal() == .alertFirstButtonReturn { renewStageCode() }
+    }
+
     /// Presentation is a Stage-only source (docs/specs/stage-mode.md S2): leaving Stage puts the share back on what it was
     /// before (also what a share turned off would have come back to), empties the slides, and (S8) throws away
     /// everything the presenter brought: the PDF deck, the unpacked deck folder, the mirrored site, the overlay card, the

@@ -38,6 +38,11 @@ Task { @MainActor in
     rtc.$link.removeDuplicates().sink { evt("link", "\($0)") }.store(in: &bag)
     rtc.$problem.removeDuplicates().sink { evt("problem", $0 ?? "none") }.store(in: &bag)
     PresentationFeed.shared.$status.removeDuplicates().sink { evt("feed", "\($0)") }.store(in: &bag)
+    // S12: the page knocks; the harness plays the person at the Mac and answers (HARNESS_KNOCK=decline to refuse).
+    let answer = ProcessInfo.processInfo.environment["HARNESS_KNOCK"] ?? "allow"
+    rtc.$knocks.removeDuplicates().sink { list in
+        for k in list { evt("knock", "\(k.id) \(k.label)"); if answer == "decline" { rtc.decline(k.id) } else { rtc.allow(k.id) } }
+    }.store(in: &bag)
     rtc.start()
 
     // Video frames that reached the compositor's slot: the picture's sequence number moves with each one.

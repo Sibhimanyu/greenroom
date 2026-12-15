@@ -198,3 +198,20 @@ test('the newest snapshot replaces the current one, even when rev goes backwards
   assert.deepStrictEqual(R.takeState(cur, 2, { a: 3 }), { rev: 2, state: { a: 3 } });
   assert.deepStrictEqual(R.takeState(null, 1, { a: 4 }).rev, 1);
 });
+
+test('the confirm fill drains from what is left, on the Mac clock', () => {
+  const ask = { startedAt: 10000, timeoutSec: 6 };
+  assert.deepStrictEqual(R.askDrain(ask, 0, 10000), { from: 100, ms: 6000 });
+  assert.deepStrictEqual(R.askDrain(ask, 0, 13000), { from: 50, ms: 3000 });
+  // A redraw at 4.5 s in resumes from 25%, not from full.
+  assert.deepStrictEqual(R.askDrain(ask, 0, 14500), { from: 25, ms: 1500 });
+  // This device's clock is 2 s behind the Mac's: offset corrects it.
+  assert.deepStrictEqual(R.askDrain(ask, 2000, 11000), { from: 50, ms: 3000 });
+  // Past the end: empty. Before the start: capped at full.
+  assert.deepStrictEqual(R.askDrain(ask, 0, 20000), { from: 0, ms: 0 });
+  assert.deepStrictEqual(R.askDrain(ask, 0, 9000), { from: 100, ms: 6000 });
+  assert.strictEqual(R.askDrain(null, 0, 0), null);
+  assert.strictEqual(R.askDrain({ startedAt: null, timeoutSec: 6 }, 0, 0), null);
+  // The page's own two-step: a 3 s window.
+  assert.deepStrictEqual(R.drain(8000, 3000, 6500), { from: 50, ms: 1500 });
+});

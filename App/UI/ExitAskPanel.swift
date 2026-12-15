@@ -14,33 +14,19 @@ struct ExitAskCard: View {
     @ObservedObject var coordinator: CoordinatorController
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text(coordinator.exitAskTitle)
-                .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1)
-            if let alt = coordinator.exitAskAlternative {
-                Button(action: { coordinator.shrinkFromExitAsk() }) {
-                    Text(alt)
-                        .font(.system(size: 12, weight: .medium))
-                        .padding(.horizontal, 12)
-                        .frame(height: 30)
-                        .background(Color.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
-                        .contentShape(RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.plain)
-                .help("Shrink the meeting window to the control bar. The meeting keeps going.")
-            }
-            EndConfirmButtons(keep: coordinator.exitAskKeep, confirm: coordinator.exitAskConfirm,
-                              detail: coordinator.exitAskDetail, startedAt: coordinator.exitAskStartedAt,
-                              timeout: coordinator.exitAskTimeout, height: 30,
-                              onKeep: { coordinator.disarmExit() },
-                              onConfirm: { coordinator.confirmExitAsk() })
-        }
+        EndConfirmStrip(title: coordinator.exitAskTitle, keep: coordinator.exitAskKeep,
+                        confirm: coordinator.exitAskConfirm, detail: coordinator.exitAskDetail,
+                        startedAt: coordinator.exitAskStartedAt, timeout: coordinator.exitAskTimeout,
+                        alternative: coordinator.exitAskAlternative,
+                        alternativeHelp: "Shrink the meeting window to the control bar. The meeting keeps going.",
+                        height: 30, leadingPad: 0, trailingPad: 0,
+                        onKeep: { coordinator.disarmExit() },
+                        onConfirm: { coordinator.confirmExitAsk() },
+                        onAlternative: { coordinator.shrinkFromExitAsk() })
+        .frame(minWidth: 380)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .greenroomGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(coordinator.exitAskTitle)
     }
 }
 

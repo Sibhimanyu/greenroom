@@ -62,7 +62,7 @@ stage_layouts() {
     App/UI/Glass.swift App/UI/PopoverPlacement.swift App/UI/SegmentedMath.swift
     App/UI/CameraLookControls.swift App/UI/SharePopout.swift App/Stage/ShareDeliveryRules.swift App/Stage/SessionMode.swift
     App/UI/MuteHintRules.swift App/UI/MenuPanelPlacement.swift App/UI/MeetingToolbarLayout.swift App/Layout/MeetingSetup.swift App/Layout/MeetingSetupStore.swift App/Layout/MeetingSetupLine.swift App/UI/HomeTilePanels.swift App/UI/HomeTilePanelRules.swift App/UI/HomeCalmRules.swift App/UI/DockHint.swift
-    App/UI/MeetingBarContent.swift App/UI/MeetingBarModel.swift App/UI/MeetingMenuSpec.swift App/UI/StopVideoRules.swift
+    App/UI/MeetingBarContent.swift App/UI/EndConfirmStrip.swift App/UI/MeetingBarModel.swift App/UI/MeetingMenuSpec.swift App/UI/StopVideoRules.swift
     App/ShareVisibilityRules.swift App/MeetingCollapseRules.swift App/ShortcutStore.swift App/ShortcutModel.swift App/LiveExitRules.swift
     App/Stage/CameraState.swift App/Stage/WebcamShape.swift App/Stage/ShareTargetModel.swift App/Stage/PresenceGeometry.swift
     App/Stage/CameraEffects.swift App/Stage/CameraBackgroundChoice.swift App/Stage/StageLayout.swift App/Stage/MainPersonSelector.swift App/Stage/StageFrame.swift

@@ -56,6 +56,15 @@
     if (!ask || ask.startedAt == null || !ask.timeoutSec) return null;
     return Math.max(0, Math.ceil((ask.startedAt + ask.timeoutSec * 1000 - (localNow + offset)) / 1000));
   };
+  // The draining fill on a confirm button: where it starts (percent of full, from what is LEFT so a redraw never restarts it)
+  // and how long it takes to reach empty. endsAt and now are on the same clock (the caller adds the Mac's offset to a Mac time).
+  Rules.drain = (endsAt, totalMs, now) => {
+    if (endsAt == null || !(totalMs > 0)) return null;
+    const left = Math.min(totalMs, Math.max(0, endsAt - now));
+    return { from: Math.round((left / totalMs) * 1000) / 10, ms: Math.round(left) };
+  };
+  Rules.askDrain = (ask, offset, localNow) => (!ask || ask.startedAt == null || !ask.timeoutSec ? null
+    : Rules.drain(ask.startedAt + ask.timeoutSec * 1000, ask.timeoutSec * 1000, localNow + offset));
   // "updated 3s ago" for the program still.
   Rules.agoText = (updatedAt, now) => {
     if (!updatedAt) return "No picture yet";

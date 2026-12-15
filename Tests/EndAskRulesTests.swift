@@ -125,4 +125,22 @@ final class EndAskRulesTests: XCTestCase {
             }
         }
     }
+
+    // MARK: One confirm view
+
+    /// Every end / stop / quit / close ask is drawn by EndConfirmStrip.swift (the draining countdown fill). No other UI file may build its own keep / confirm button or draw the fill.
+    func testEveryAskIsDrawnByTheOneCountdownView() throws {
+        let ui = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("App/UI")
+        let files = FileManager.default.enumerator(at: ui, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" && $0.lastPathComponent != "EndConfirmStrip.swift" } ?? []
+        try XCTSkipIf(files.isEmpty, "App sources are not next to the tests")
+        let ownButtons = ["Button(ask.confirm", "Button(ask.keep", "Button(confirm", "Button(keep", "Button(coordinator.exitAskConfirm",
+                          "Button(coordinator.exitAskKeep", "Button(state.endConfirmLabel", "Button(state.endKeepLabel"]
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            let code = text.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
+            XCTAssertFalse(code.contains("EndCountdownFill("), "\(file.lastPathComponent) draws the fill itself; use EndConfirmStrip / EndConfirmButtons")
+            for b in ownButtons { XCTAssertFalse(code.contains(b), "\(file.lastPathComponent) builds its own ask button (\(b)); use EndConfirmStrip") }
+        }
+    }
 }

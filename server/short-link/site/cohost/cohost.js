@@ -10,6 +10,7 @@
   const enc = encodeURIComponent;
   const store = { get(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} }, del(k) { try { sessionStorage.removeItem(k); } catch (_) {} } };
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+  const ARM_MS = 3000;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const SAVED = "gr.cohost";
 
@@ -240,7 +241,11 @@
     if (o.title) a.push('title="' + esc(o.title) + '"');
     if (isBusy) a.push('aria-busy="true"');
     if (o.disabled || isBusy) a.push("disabled");
-    return "<button " + a.join(" ") + ">" + esc(arm ? (o.sure || "Sure?") : label) + "</button>";
+    const text = esc(arm ? (o.sure || "Sure?") : label);
+    // A confirm shows the countdown draining: the page's own Are you sure? (3 s) and the Mac's mirrored ask.
+    const d = o.drain || (arm ? R.drain(armed.until, ARM_MS, Date.now()) : null);
+    if (d) { a[0] = a[0].replace('class="b ', 'class="b drain '); return "<button " + a.join(" ") + '><i style="--from:' + d.from + "%;animation-duration:" + d.ms + 'ms"></i><span>' + text + "</span></button>"; }
+    return "<button " + a.join(" ") + ">" + text + "</button>";
   }
   function Sw(label, on, act, args, o) {
     o = o || {};
@@ -318,7 +323,7 @@
       if (c.ask) {
         const left = R.askLeft(c.ask, offset, Date.now());
         return '<div class="ask"><div class="grow" style="min-width:0"><div class="at">' + esc(c.ask.title || "Are you sure?") + '</div><div class="ad">' + esc(c.ask.detail || "") + (left != null ? ' <span data-askleft>' + left + "s</span>" : "") + "</div></div>" +
-          B(c.ask.keep || "Keep going", { act: "keepRecording" }) + B(c.ask.confirm || "Yes", { cls: "dng", act: c.askConfirmType }) + "</div>";
+          B(c.ask.keep || "Keep going", { act: "keepRecording" }) + B(c.ask.confirm || "Yes", { cls: "dng", act: c.askConfirmType, drain: R.askDrain(c.ask, offset, Date.now()) }) + "</div>";
       }
       let rec;
       if (c.mode === "recording") rec = '<span class="rec' + (st.paused ? " paused" : "") + '"><i></i><span class="clock" data-clock>' + R.formatClock(R.recordMs(st, offset, Date.now())) + "</span></span>" +
@@ -443,7 +448,7 @@
     }
     let args = {}; try { args = el.dataset.args ? JSON.parse(el.dataset.args) : {}; } catch (_) {}
     const act = el.dataset.act, key = R.actionKey(act, args);
-    if (el.dataset.two && !(armed && armed.key === key && armed.until > Date.now())) { armed = { key, until: Date.now() + 3000 }; return update(true); }
+    if (el.dataset.two && !(armed && armed.key === key && armed.until > Date.now())) { armed = { key, until: Date.now() + ARM_MS }; return update(true); }
     armed = null;
     send(act, args);
   });

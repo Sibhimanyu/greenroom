@@ -269,7 +269,7 @@ the recording from inside the console."
 - S14.5 Going Back from the console page while the session is up with nothing recording shows Home with its live row (session
   running, **Open console**, **End session**); while a take rolls the pill stands in as today.
 - S14.6 Saved takes ask the usual after-recording question per take (as Record does today).
-- S14.8 (owner, 2026-12-15) Every Stop recording and End session, from the console, a co-host, the menu bar, a shortcut or the pill, asks with the countdown question through `requestEnd` (studio-recording R101a); a co-host's press arms it and their "Are you sure?" confirm answers it.
+- S14.8 (owner, 2026-12-15) Every Stop recording and End session, from the console, a co-host, the menu bar, a shortcut or the pill, asks with the countdown question through `requestEnd` (studio-recording R101a); a co-host's press arms it and their "Are you sure?" confirm answers it. One confirm view draws every such ask, with the draining countdown fill on the confirm button: the console's bottom bar included, and the co-host page's mirrored ask and own "Are you sure?" (S14.8, owner: "all confirmation end sequences should have that countdown effect").
 - S14.7 (owner, 2026-12-15) "People should not be able to post questions until the session starts. Until then they should see a
   waiting to start session interface." Entering Stage only makes sure the Mac's room exists and its key works, without
   opening it (the code shows, the presenter can join). Start Session opens it (a fresh empty list) and starts the list;

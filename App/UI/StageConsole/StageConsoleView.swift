@@ -325,14 +325,10 @@ struct StageConsoleBar: View {
     }
 
     private func askRow(_ ask: StageConsoleModel.EndAsk) -> some View {
-        HStack(spacing: 10) {
-            Text(ask.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                .help(ask.detail)
-            Spacer(minLength: 12)
-            Button(ask.keep) { model.actions.keepRecording() }
-            Button(ask.confirm) { ask.kind == .stopRecording ? model.actions.stopRecording() : model.actions.end() }
-                .buttonStyle(.borderedProminent).tint(.red)
-        }
+        EndConfirmStrip(title: ask.title, keep: ask.keep, confirm: ask.confirm, detail: ask.detail,
+                        startedAt: ask.startedAt, timeout: ask.timeout, height: 32, leadingPad: 0, trailingPad: 0,
+                        onKeep: { model.actions.keepRecording() },
+                        onConfirm: { ask.kind == .stopRecording ? model.actions.stopRecording() : model.actions.end() })
     }
 }
 

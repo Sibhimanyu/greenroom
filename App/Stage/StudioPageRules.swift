@@ -321,15 +321,9 @@ enum StudioPageWords {
     static let reactionsDetail = "Hearts, claps and the like show as small rows, with or without the chat."
     static let startTitle = "Start recording with the meeting"
     static let startDetail = "Turns off each time Greenroom opens."
-    static let moderate = "Moderate\u{2026}"
-    static let moderateTitle = "Moderate the chat"
-    static let moderateNote = "Applies to chat on the recording."
 
     /// R44.6: the one line the editor's inspector says for a Chat or Reactions box.
     static func overlayBoxNote(_ role: ShotRole) -> String {
         role == .chat ? "The chat sits at the bottom left of this box." : "Reactions show as rows at the bottom left of this box."
     }
-
-    /// R44.6: "Moderate..." is a small link under the Chat switch, only while the chat is on.
-    static func showsModerate(chatOn: Bool) -> Bool { StudioSettingsRules.showsModeration(chatOn: chatOn) }
 }

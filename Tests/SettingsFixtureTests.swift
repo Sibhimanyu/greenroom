@@ -46,7 +46,6 @@ final class SettingsFixtureTests: XCTestCase {
         XCTAssertEqual(SavedSettings.recordingCameraShape.load(from: d), .circle)
         XCTAssertEqual(SavedSettings.shareDelivery.load(from: d), .inMyVideo)
         XCTAssertEqual(SavedSettings.youtubeChannel.load(from: d), YouTubeChannel(name: "Maths", avatarURL: "https://example.com/a.png"))
-        XCTAssertEqual(SavedSettings.overlayFilterWords.load(from: d), ["spoiler"])
         XCTAssertEqual(SavedSettings.shotDesigns.load(from: d).first?.id, "custom-a")
         XCTAssertEqual(SavedSettings.meetingViewsEnabled.load(from: d), false)
         XCTAssertEqual(SavedSettings.youtubeMadeForKids.load(from: d), false)
@@ -87,6 +86,22 @@ final class SettingsFixtureTests: XCTestCase {
         XCTAssertEqual(file.cameraShownOnMyScreen, false)
         XCTAssertEqual(file.visibleToRecorders, true)
         XCTAssertEqual(file.browserClosesOnStop, true)
+    }
+
+    // Spec: studio-recording R22 (removed 2026-12-15): chat moderation is gone; its three saved keys are ignored, in an old
+    // store and in an old settings file (which still decodes).
+    func testTheRetiredModerationKeysAreIgnored() throws {
+        let (d, _) = try fixtureDefaults()
+        let keys = ["overlayApproveFirst", "overlayFilterOn", "overlayFilterWords"]
+        for key in keys {
+            d.set(false, forKey: key)
+            XCTAssertFalse(SavedSettings.all.contains { $0.key == key }, key)
+            XCTAssertFalse(SettingsCatalog.entries.contains { $0.key == key }, key)
+        }
+        let old = try Data(contentsOf: dir.appendingPathComponent("settings-file-old.json"))
+        XCTAssertTrue(String(decoding: old, as: UTF8.self).contains("overlayApproveFirst"), "the old file really carries them")
+        XCTAssertNoThrow(try JSONDecoder().decode(SettingsTransfer.self, from: old))
+        XCTAssertEqual(OverlayRules.admit(content: "any words", isPrivate: false), "any words", "no word filter")
     }
 
     // Spec: studio-recording R118: Follow me is gone; its old saved key (still in an old store or file) is ignored.

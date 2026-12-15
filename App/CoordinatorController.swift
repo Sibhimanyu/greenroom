@@ -1667,8 +1667,8 @@ final class CoordinatorController: ObservableObject {
     func commitShotLibrary(_ library: ShotLibrary) { shotLibrary = library }
     /// R33.6: the shot the Studio panel's "Edit shots..." link asks Settings > Studio > Shots to select (taken once).
     @Published var shotEditorRequest: String?
-    /// R22: where each chat message stands (waiting, shown, skipped, hidden, held by the filter). Main actor.
-    var chatModeration = ChatModeration()
+    /// The chat messages on the recording's chat overlay (admitted ones, newest last). Main actor.
+    var overlayChat: [OverlayMessage] = []
     /// The meeting's chat is always saved beside the recording: fixed ON, no setting (studio-recording R37).
     /// The old `saveChatWithRecording` key is ignored, not deleted.
     var saveChatWithRecording: Bool { true }
@@ -1730,10 +1730,7 @@ final class CoordinatorController: ObservableObject {
         let savedChatOn = OverlaySettings.migratedChatOn(savedStyle: SavedSettings.overlayChatStyle.load(from: defaults))
         overlaySettings = OverlaySettings(chatOn: savedChatOn,
                                           reactionsChosen: OverlaySettings.migratedReactions(saved: SavedSettings.overlayReactions.load(from: defaults),
-                                                                                             chatOn: savedChatOn),
-                                          approveFirst: SavedSettings.overlayApproveFirst.load(from: defaults),
-                                          filterOn: SavedSettings.overlayFilterOn.load(from: defaults),
-                                          ownerWords: ChatModerationRules.tidy(SavedSettings.overlayFilterWords.load(from: defaults)))
+                                                                                             chatOn: savedChatOn))
         // ON by default: the point of the built-in browser is that the
         // morning's tabs are where they were left. didSet does not run in
         // init, so the controller's flag is set by hand here.
@@ -1818,6 +1815,7 @@ final class CoordinatorController: ObservableObject {
             .store(in: &cancellables)
 
         // The meeting's chat, kept with a recording (docs/specs/recording-voices-and-chat.md R8).
+        zoomChatBridge.log = { [weak self] in self?.log($0) }
         zoomChatBridge.$messages
             .sink { [weak self] messages in self?.forwardChat(messages) }
             .store(in: &cancellables)
@@ -2603,11 +2601,11 @@ final class CoordinatorController: ObservableObject {
     var recordingStartedAt: Date? { sessionRun.takeStartedAt }
     /// The refusal sentence for the meeting's audio was shown for this recording.
     var meetingAudioRefusalShown = false
-    /// Chat messages already seen, so a recording keeps only what arrives after it begins.
-    var chatSeen = Set<String>()
-    /// R63.6: the overlay messages already kept in the take's layout timeline (shown, taken off); a new meeting clears them.
+    /// How many of the chat list's messages were already handed on (the list only grows within a meeting; the de-dup
+    /// is the bridge's, `ChatIntakeRules.isRepeat`).
+    var chatForwarded = 0
+    /// R63.6: the overlay messages already kept in the take's layout timeline; a new meeting clears them.
     var loggedChatShown = Set<String>()
-    var loggedChatHidden = Set<String>()
 
     /// Records the composited picture (screen + webcam bubble/cutout) with
     /// SessionRecorder - the same picture the meeting gets, so what's
@@ -3170,7 +3168,9 @@ final class CoordinatorController: ObservableObject {
 
     /// Hands a new chat message to the recording, which stamps its position in the take.
     private func forwardChat(_ messages: [ChatMessage]) {
-        for message in messages where chatSeen.insert(message.id).inserted {
+        let fresh = ChatIntakeRules.newRange(total: messages.count, forwarded: chatForwarded)
+        chatForwarded = messages.count
+        for message in messages[fresh] {
             noteOverlayChat(message)
             guard let recorder, recorder.isRecording, recorder.recordsChat else { continue }
             recorder.appendChat(ChatLogEntry(

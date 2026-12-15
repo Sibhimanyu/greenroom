@@ -96,6 +96,8 @@ Note: `startAsHost(... enableMedia: true)` is the real meeting client (camera an
 2. `ZoomMeetingSDKClient` (+ its extensions) is the only place that talks to `ZoomSDK.shared()` services (`getMeetingService`, `getSettingService`, `getAuthService`, `getRawDataController`).
 3. Delegate objects feed events back: `ZoomSDKAuthDelegate`, `ZoomSDKMeetingServiceDelegate` (status), `ZoomSDKVideoContainerDelegate` (subscribe failures, data-type changes), `ZoomSDKMeetingActionControllerDelegate` (speaker, join/leave), `ShareViewer` (ASController + share container + share element), `RoomEvents` (waiting room + reactions), `ZoomChatBridge` (chat controller), `ZoomVideoSender` (virtual video source).
 4. Pure value types (budget, ledgers, rules) sit beside and are called by the client, with no SDK import.
+The chat listener (`ZoomChatBridge.attach`) is re-attached on every InMeeting status (`onJoined`, wired in `CoordinatorController+Channels.swift`), so a reconnect keeps chats coming; it logs one line per received chat (no text).
+
 Callbacks to the UI are plain closures: `onVideoSubscribeFailure`, `onParticipantCountChanged`, `roomEvents.onChange/onWaitingJoin`, `shareViewer.onChange`. The UI polls once a second for roster/speaker state (`MeetingControls`, `ParticipantGridWindowController`) and redraws at once on those closures.
 
 **Auth, join, start flow** (host-only; no guest join):

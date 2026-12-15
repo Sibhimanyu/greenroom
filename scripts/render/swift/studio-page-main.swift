@@ -112,8 +112,5 @@ MainActor.assumeIsolated {
         }
         // R60.7: a scene card with My camera over a screen shows the chosen shape.
         write(Window { Harness(library: base, shape: .circle) }, size: CGSize(width: 960, height: 1000), dark: dark, to: "camera-shape-cards-circle-\(tag)")
-        // Moderation sheet.
-        write(ChatModerationSheet(approveFirst: .constant(true), filterOn: .constant(true), words: ["spoiler", "refund"]),
-              size: CGSize(width: 400, height: 380), dark: dark, to: "moderation-\(tag)")
     }
 }

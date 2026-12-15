@@ -15,8 +15,6 @@ import Foundation
 enum RecordingPanelRules {
 
     /// R21: under the overlay choices.
-    static let approveCaption = "New chat waits in the Recording panel until you press Show. Off: it shows as it arrives."
-    static let filterCaption = "Messages with an offensive word or one of yours are held back, never shown unless you choose."
     /// R29.4: the meeting never sees the program, so the caption no longer says it might.
     static let overlayCaption = "Only messages to everyone appear, never private ones. They are on the recording only."
 
@@ -123,8 +121,8 @@ enum RecordingPanelRules {
     }
 
     /// What a key press does in the panel (R35.2): the same set in the side panel, the popped-out window and the
-    /// floating panel. Supersedes R20.3 (a number cuts) and R22.2 (Return and Delete moderate chat): chat has its
-    /// Show and Skip buttons, the keys belong to the switcher.
+    /// floating panel. Supersedes R20.3 (a number cuts) and R22.2 (Return and Delete moderated chat; moderation is
+    /// gone): the keys belong to the switcher.
     enum PanelKey: Equatable {
         /// 1 to 9: line the shot up in Next.
         case queue(Int)

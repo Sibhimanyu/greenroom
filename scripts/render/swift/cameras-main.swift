@@ -115,7 +115,7 @@ for dark in [false, true] {
         let feed = RecordingPreviewFeed()
         feed.picture = placeholder()
         let h = RecordingPanelRules.floatingPanelHeight
-        let panel = RecordingPanelView(model: model, feed: feed, previews: store(st), heldStartsOpen: true).tint(Brand.green).frame(height: h)
+        let panel = RecordingPanelView(model: model, feed: feed, previews: store(st)).tint(Brand.green).frame(height: h)
         let backdrop = LinearGradient(colors: dark ? [Color(white: 0.16), Color(white: 0.26)] : [Color(white: 0.82), Color(white: 0.94)],
                                       startPoint: .topLeading, endPoint: .bottomTrailing)
         let size = NSSize(width: RecordingPanelView.width + 56, height: h + 56)

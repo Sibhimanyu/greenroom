@@ -32,7 +32,6 @@ final class StageConsoleFeed: ObservableObject {
     private(set) var capNote: String?
     /// The "add a phone" sheet (the same one Home's camera pop-out opens).
     @Published var phonePairing = false
-    @Published private(set) var phoneIDsAtOpen: Set<String> = []
 
     private var bag: Set<AnyCancellable> = []
     private let localChanges = PassthroughSubject<Void, Never>()
@@ -167,7 +166,6 @@ final class StageConsoleFeed: ObservableObject {
         }
         a.addCamera = { [weak self] in
             guard let self else { return }
-            self.phoneIDsAtOpen = Set(coordinator.wifiCamera.state.devices.map(\.id))
             self.phonePairing = true
         }
         a.usePresentation = { [weak self] in coordinator.clearOwnSlide(); self?.pickSource(.presentation) }
@@ -293,13 +291,6 @@ struct StageConsolePage: View {
                 notes.setInConsole(false)
             }
             .onReceive(tick) { _ in feed.poll() }
-            .sheet(isPresented: $feed.phonePairing) {
-                PhonePairingSheet(model: feed.coordinator.wifiCamera) { feed.phonePairing = false }
-                    .onAppear { feed.coordinator.wifiCamera.pairing = true; feed.coordinator.syncWifiCamera() }
-                    .onDisappear { feed.coordinator.wifiCamera.pairing = false; feed.coordinator.syncWifiCamera() }
-                    .onReceive(feed.coordinator.wifiCamera.$state.map { $0.devices.map(\.id) }.removeDuplicates()) { ids in
-                        if WifiDeviceRules.addedWhileOpen(idsAtOpen: feed.phoneIDsAtOpen, idsNow: ids) { feed.phonePairing = false }
-                    }
-            }
+            .phonePairingSheet(isPresented: $feed.phonePairing, coordinator: feed.coordinator)
     }
 }

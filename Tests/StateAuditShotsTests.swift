@@ -29,22 +29,15 @@ final class StateAuditShotsTests: XCTestCase {
     // MARK: R30.6 chat and reactions on the recording are visible
 
     // Spec: studio-recording R30.6
-    func testTheIndicatorSaysWhatIsOnTheRecordingAndHowManyWait() {
+    func testTheIndicatorSaysWhatIsOnTheRecording() {
         var s = OverlaySettings()
-        XCTAssertNil(OverlayIndicator.line(settings: s, waiting: 5), "nothing on: nothing to say")
+        XCTAssertNil(OverlayIndicator.line(settings: s), "nothing on: nothing to say")
         s.chatOn = true
-        XCTAssertEqual(OverlayIndicator.line(settings: s, waiting: 0)?.text, "Chat on the recording", "R44.6: reactions are separate")
+        XCTAssertEqual(OverlayIndicator.line(settings: s)?.text, "Chat on the recording", "R44.6: reactions are separate")
         s.reactionsChosen = true
-        XCTAssertEqual(OverlayIndicator.line(settings: s, waiting: 0)?.text, "Chat and reactions on the recording")
-        s.reactionsChosen = false
-        XCTAssertEqual(OverlayIndicator.line(settings: s, waiting: 0)?.text, "Chat on the recording")
-        XCTAssertEqual(OverlayIndicator.line(settings: s, waiting: 2)?.text, "Chat on the recording \u{00B7} 2 waiting")
-        XCTAssertEqual(OverlayIndicator.line(settings: s, waiting: 2)?.waiting, 2)
-        s.approveFirst = false
-        XCTAssertEqual(OverlayIndicator.line(settings: s, waiting: 2)?.waiting, 0, "nothing waits when approve-first is off")
+        XCTAssertEqual(OverlayIndicator.line(settings: s)?.text, "Chat and reactions on the recording")
         s.chatOn = false
-        s.reactionsChosen = true
-        XCTAssertEqual(OverlayIndicator.line(settings: s, waiting: 3)?.text, "Reactions on the recording", "no waiting count without chat")
+        XCTAssertEqual(OverlayIndicator.line(settings: s)?.text, "Reactions on the recording")
     }
 
     // MARK: R30.17 the panel fits the screen

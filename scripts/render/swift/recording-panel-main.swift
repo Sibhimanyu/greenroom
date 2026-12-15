@@ -125,7 +125,7 @@ func saveFloating(_ st: RecordingPanelState, dark: Bool, height: CGFloat? = nil,
     model.keyMapOpen = keyMap
     let feed = RecordingPreviewFeed()
     feed.picture = placeholder()
-    let panel = RecordingPanelView(model: model, feed: feed, previews: store(st), heldStartsOpen: true).tint(Brand.green).frame(height: height ?? RecordingPanelRules.floatingPanelHeight)
+    let panel = RecordingPanelView(model: model, feed: feed, previews: store(st)).tint(Brand.green).frame(height: height ?? RecordingPanelRules.floatingPanelHeight)
     let pad: CGFloat = 28
     let backdrop = LinearGradient(colors: dark ? [Color(white: 0.16), Color(white: 0.26)] : [Color(white: 0.82), Color(white: 0.94)],
                                   startPoint: .topLeading, endPoint: .bottomTrailing)
@@ -134,15 +134,9 @@ func saveFloating(_ st: RecordingPanelState, dark: Bool, height: CGFloat? = nil,
            size: size, dark: dark, name)
 }
 
-func withChat(_ st: RecordingPanelState, waiting: Int = 2, shown: Bool = true) -> RecordingPanelState {
+func withChat(_ st: RecordingPanelState) -> RecordingPanelState {
     var st = st
-    st.overlays = OverlaySettings(chatOn: true, reactionsChosen: true, approveFirst: true,
-                                  filterOn: true, ownerWords: ["spoiler"])
-    let rows = [ChatRow(id: "w2", sender: "Dara Quinn", text: "Can you zoom into the diagram?"),
-                ChatRow(id: "w1", sender: "Ana Ruiz", text: "Loved the demo! Can you show the pricing page again?")]
-    st.chat = ChatStrip(waiting: Array(rows.prefix(waiting)),
-                        shown: shown ? [ChatRow(id: "s1", sender: "Cy Tran", text: "Great point on the timeline.")] : [],
-                        held: [])
+    st.overlays = OverlaySettings(chatOn: true, reactionsChosen: true)
     return st
 }
 
@@ -162,7 +156,7 @@ recordTake.mode = .record
 recordTake.tiles = ShotTileRules.tiles(others: [], owner: owner, share: nil, recentSpeakers: [], live: .myStage, corner: .bottomRight, widthFraction: 0.25, mode: .record)
 saveColumn(recordTake, width: 400, height: 700, "panel-list-side-record-take")
 
-// 1. Recording, Ben's camera on air, Ana's share lined up, chat live with two waiting.
+// 1. Recording, Ben's camera on air, Ana's share lined up, chat on.
 let queuedShare = withChat(state(live: .activeSpeaker, queued: shareShot, recording: true))
 saveColumn(queuedShare, width: 400, height: 900, "side-recording-queued")
 // 2. Not recording: neutral, "Recording starts on", "Starts here"; nothing lined up; overlays off.
@@ -194,7 +188,7 @@ saveColumn(cleared, width: 400, height: 640, "side-next-cleared")
 // 8. Popped out: three columns at 700; the section beside the shots at 1100.
 saveColumn(withChat(state(live: .activeSpeaker, queued: shareShot, recording: true)), width: 700, height: 820, "popped-three-columns")
 saveColumn(withChat(state(live: .activeSpeaker, queued: shareShot, recording: true)), width: 1100, height: 820, "popped-wide")
-// 9. The section folded, with the waiting count showing.
+// 9. The section folded.
 UserDefaults.standard.set(false, forKey: "studio.onRecordingOpen")
 saveColumn(withChat(state(live: .activeSpeaker, recording: true)), width: 400, height: 700, "side-section-collapsed")
 UserDefaults.standard.set(true, forKey: "studio.onRecordingOpen")
@@ -202,7 +196,7 @@ UserDefaults.standard.set(true, forKey: "studio.onRecordingOpen")
 saveFloating(withChat(state(live: .activeSpeaker, queued: shareShot, recording: true)), dark: true, height: 700, "floating-dark")
 saveFloating(state(live: .myStage, recording: false, sharing: false), dark: false, height: 640, "floating-light-idle")
 
-// The gear popover: chat moderation and fades.
+// The gear popover: chat, reactions and fades.
 func saveGear(_ overlays: OverlaySettings, dark: Bool, _ name: String) {
     var st = state(live: .myStage, recording: true)
     st.overlays = overlays
@@ -213,4 +207,4 @@ func saveGear(_ overlays: OverlaySettings, dark: Bool, _ name: String) {
     let probe = NSHostingView(rootView: content)
     render(content, size: NSSize(width: 300, height: ceil(probe.fittingSize.height)), dark: dark, name)
 }
-saveGear(OverlaySettings(chatOn: true, reactionsChosen: nil, approveFirst: true, filterOn: true, ownerWords: ["spoiler", "plot twist"]), dark: true, "gear-popover-dark")
+saveGear(OverlaySettings(chatOn: true, reactionsChosen: nil), dark: true, "gear-popover-dark")

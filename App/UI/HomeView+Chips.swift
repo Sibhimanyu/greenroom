@@ -119,14 +119,7 @@ extension HomeView {
                 openSettingsTab("devices")
             } }
         }
-        .sheet(isPresented: $phonePairing) {
-            PhonePairingSheet(model: coordinator.wifiCamera) { phonePairing = false }
-                .onAppear { phoneIDsAtOpen = Set(coordinator.wifiCamera.state.devices.map(\.id)); coordinator.wifiCamera.pairing = true; coordinator.syncWifiCamera() }
-                .onDisappear { coordinator.wifiCamera.pairing = false; coordinator.syncWifiCamera() }
-                .onReceive(coordinator.wifiCamera.$state.map { $0.devices.map(\.id) }.removeDuplicates()) { ids in
-                    if WifiDeviceRules.addedWhileOpen(idsAtOpen: phoneIDsAtOpen, idsNow: ids) { phonePairing = false }
-                }
-        }
+        .phonePairingSheet(isPresented: $phonePairing, coordinator: coordinator)
         // The panel explains itself, so no hover card.
         .help(coordinator.videoIsStopped ? "\(StopVideoRules.stoppedWords). \(StopVideoRules.stopNote)"
               : noCameraDevice && !coordinator.cameraIsOff ? SetupSummary.cameraMissingHelp

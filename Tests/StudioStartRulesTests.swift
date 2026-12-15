@@ -27,15 +27,6 @@ final class StudioStartRulesTests: XCTestCase {
         XCTAssertEqual(SavedSettings.startingShot.load(from: suite), .myStage)
     }
 
-    // R24.2 to R24.5: what Settings shows depends on its switches; dependants fold away, never grey.
-    func testSettingsRowsFollowTheirSwitches() {
-        XCTAssertFalse(StudioSettingsRules.showsModeration(chatOn: false))
-        XCTAssertTrue(StudioSettingsRules.showsModeration(chatOn: true))
-        XCTAssertFalse(StudioSettingsRules.showsWordList(chatOn: false, filterOn: true))
-        XCTAssertFalse(StudioSettingsRules.showsWordList(chatOn: true, filterOn: false))
-        XCTAssertTrue(StudioSettingsRules.showsWordList(chatOn: true, filterOn: true))
-    }
-
     // R24.6: the read-only line lists every key, in order.
     func testKeysLineListsEveryShotKey() {
         let line = StudioSettingsRules.keysLine
@@ -62,8 +53,6 @@ final class StudioStartRulesTests: XCTestCase {
         let reactionsOff = RecordLiteRules.settingReactions(false, from: reactions)
         XCTAssertFalse(reactionsOff.reactionsOn)
         XCTAssertTrue(reactionsOff.chatOn, "reactions off leaves the chat on")
-        var moderated = OverlaySettings(); moderated.approveFirst = false; moderated.ownerWords = ["x"]
-        XCTAssertEqual(RecordLiteRules.settingChat(true, from: moderated).ownerWords, ["x"], "moderation stays as it was")
     }
 
     // R24.7: the pop-out's one line and the tile.

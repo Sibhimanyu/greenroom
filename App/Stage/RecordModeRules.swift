@@ -37,6 +37,6 @@ enum RecordModeRules {
     static func showsOnTheRecording(mode: SessionMode) -> Bool { mode == .meeting }
     /// Auto follows the active speaker: nobody else speaks in a Record take.
     static func showsAuto(mode: SessionMode) -> Bool { mode == .meeting }
-    /// The gear holds chat moderation and the speaker fades: both are meeting things.
+    /// The gear holds the chat and reactions switches and the speaker fades: both are meeting things.
     static func showsGear(mode: SessionMode) -> Bool { mode == .meeting }
 }

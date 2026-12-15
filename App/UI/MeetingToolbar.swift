@@ -54,9 +54,8 @@ struct MeetingToolbarState {
     var drawing = false
     /// The recording panel is open.
     var shotsOpen = false
-    /// R30.6: chat or reactions are on the recording (the words), and how many messages wait for Show.
+    /// R30.6: chat or reactions are on the recording (the words).
     var overlayLine: String?
-    var overlayWaiting = 0
     /// There is a screen to draw on.
     var canDraw = true
     /// R92: Draw is on the toolbar (and in More) only when it can apply, or while the tools are open.
@@ -288,7 +287,6 @@ struct MeetingToolbarBar: View {
         case .shots:
             let base = state.shotsOpen ? "Close Recording" : "Choose the scenes for the recording"
             cell(symbol: "film.stack", caption: "Recording", on: state.shotsOpen,
-                 badge: state.overlayWaiting > 0 ? (state.overlayWaiting > 9 ? "9+" : "\(state.overlayWaiting)") : nil,
                  symbolBadge: state.overlayLine == nil ? nil : "bubble.left.fill", badgeFilled: true,
                  recordDot: state.recordingPhase == .recording,   // R35.8: the tally
                  help: state.overlayLine.map { "\(base). \($0)" } ?? base,

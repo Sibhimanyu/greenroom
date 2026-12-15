@@ -54,9 +54,6 @@ enum PhoneCameraRules {
 
     static func backMainLine(phoneName: String) -> String { "\(phoneName) is connected and is your main camera again." }
 
-    /// R42.4, R47.5: the pairing sheet says it once.
-    static let oneAtATimeLine = "One phone sends at a time. A second phone waits until the first one stops."
-
     // MARK: Home's camera lists (R42.3, R42.6)
 
     struct ListRow: Equatable, Identifiable {

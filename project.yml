@@ -294,6 +294,7 @@ targets:
       - path: App/WifiCam/WifiFeedRules.swift
       - path: App/WifiCam/WifiCamDecoder.swift
       - path: App/WifiCam/WifiDeviceRules.swift
+      - path: App/UI/ScanToJoinRules.swift
       - path: App/WifiCam/WifiCamHTTP.swift
       - path: App/WifiCam/WebSocketFraming.swift
       - path: App/WifiCam/PresenterRules.swift
@@ -326,7 +327,7 @@ targets:
       - path: App/Stage/StartingScene.swift
       - path: App/Stage/RecordingStartRules.swift
       - path: App/Stage/RecordingPhase.swift
-      - path: App/Stage/ChatModerationRules.swift
+      - path: App/Stage/ChatIntakeRules.swift
       - path: App/UI/RecordingPanel/RecordingPanelRules.swift
       - path: App/Stage/ShotTileRules.swift
       - path: App/Stage/SwitcherRules.swift

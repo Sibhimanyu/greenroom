@@ -15,12 +15,11 @@ import SwiftUI
 struct StudioPageContent: View {
     @Binding var studioOn: Bool
     @Binding var startWithMeeting: Bool
-    /// R44.6: two plain, independent switches, and the Moderate link under the Chat one.
+    /// R44.6: two plain, independent switches.
     @Binding var chatOn: Bool
     @Binding var reactionsOn: Bool
     /// R60.5: how your camera is drawn where it sits over your screen in the recording.
     var cameraShape: Binding<RecordingCameraShape> = .constant(.rounded)
-    var moderate: () -> Void = {}
     let looks: [LookCard]
     let library: ShotLibrary
     /// The scene recordings start on: the selected card, and the one whose editor shows.
@@ -95,13 +94,9 @@ struct StudioPageContent: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(StudioPageWords.chatTitle)
                         Text(StudioPageWords.chatDetail).font(.callout).foregroundStyle(.secondary)
-                        Collapsible(hidden: !StudioPageWords.showsModerate(chatOn: chatOn)) {
-                            Button(StudioPageWords.moderate) { moderate() }
-                                .buttonStyle(.plain).font(.callout).foregroundStyle(Brand.link)
-                        }
                     }
                     Spacer(minLength: 12)
-                    Toggle(StudioPageWords.chatTitle, isOn: $chatOn.animatedCollapse()).labelsHidden().toggleStyle(.switch)
+                    Toggle(StudioPageWords.chatTitle, isOn: $chatOn).labelsHidden().toggleStyle(.switch)
                 }
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -209,37 +204,6 @@ struct StudioPageContent: View {
         guard let id = renamingID else { return }
         renamingID = nil
         rename(id, renameDraft)
-    }
-}
-
-// MARK: The chat moderation sheet
-
-/// R38.4: the "Moderate..." sheet: approve first, filter words and the owner's words.
-struct ChatModerationSheet: View {
-    @Binding var approveFirst: Bool
-    @Binding var filterOn: Bool
-    let words: [String]
-    var setWords: ([String]) -> Void = { _ in }
-    var done: () -> Void = {}
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(StudioPageWords.moderateTitle).font(.title3.weight(.semibold))
-            Text(StudioPageWords.moderateNote).font(.system(size: 12)).foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Toggle("Approve before showing", isOn: $approveFirst)
-                Text(RecordingPanelRules.approveCaption).font(.caption).foregroundStyle(.secondary)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                Toggle("Filter words", isOn: $filterOn.animatedCollapse())
-                Text(RecordingPanelRules.filterCaption).font(.caption).foregroundStyle(.secondary)
-            }
-            Collapsible(hidden: !filterOn) {
-                FilterWordsEditor(words: words, commit: setWords)
-            }
-            HStack { Spacer(); Button("Done", action: done).keyboardShortcut(.defaultAction) }
-        }
-        .padding(22).frame(width: 400)
     }
 }
 

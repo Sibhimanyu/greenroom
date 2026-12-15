@@ -73,7 +73,6 @@ struct HomeView: View {
     @State var cameraOpen = false
     /// R42.7: the phone pairing sheet, opened from the Camera pop-out.
     @State var phonePairing = false
-    @State var phoneIDsAtOpen: Set<String> = []
     @State var shareOpen = false
     @State var layoutOpen = false
     @State var recordOpen = false

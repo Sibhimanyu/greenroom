@@ -414,7 +414,6 @@ final class RecordingPanelController {
         next.onAir = ShareDeliveryRules.onAirLabel(c.shareDeliveryState, videoStopped: c.videoIsStopped)
         next.fades = c.directorFades
         next.overlays = c.overlaySettings
-        next.chat = c.chatStrip()
         next.hasProgram = c.program != nil
         next.mode = c.sessionMode
         next.permissionSentence = c.recordPermission.sentence
@@ -469,16 +468,6 @@ final class RecordingPanelController {
         a.askAgain = { [weak self] in self?.coordinator?.askRecordPermissionAgain(); self?.refresh() }
         a.setChat = { [weak self] on in self?.coordinator?.overlaySettings.chatOn = on; self?.refresh() }
         a.setReactions = { [weak self] on in self?.coordinator?.overlaySettings.reactionsChosen = on; self?.refresh() }
-        a.chatShow = { [weak self] id in self?.coordinator?.chatShow(id); self?.refresh() }
-        a.chatSkip = { [weak self] id in self?.coordinator?.chatSkip(id); self?.refresh() }
-        a.chatShowAll = { [weak self] in self?.coordinator?.chatShowAll(); self?.refresh() }
-        a.chatHide = { [weak self] id in self?.coordinator?.chatHide(id); self?.refresh() }
-        a.chatShowAnyway = { [weak self] id in self?.coordinator?.chatShowAnyway(id); self?.refresh() }
-        a.setApprove = { [weak self] on in self?.coordinator?.overlaySettings.approveFirst = on; self?.refresh() }
-        a.setFilter = { [weak self] on in self?.coordinator?.overlaySettings.filterOn = on; self?.refresh() }
-        a.setFilterWords = { [weak self] words in
-            self?.coordinator?.overlaySettings.ownerWords = ChatModerationRules.tidy(words); self?.refresh()
-        }
         a.setFades = { [weak self] on in self?.coordinator?.setDirectorFades(on); self?.refresh() }
         a.close = { [weak self] in self?.close() }
         a.editShots = { [weak self] in

@@ -18,9 +18,6 @@ extension CoordinatorController {
             shareTarget: shareTarget,
             overlayChatStyle: overlaySettings.savedChatStyle,
             overlayReactions: overlaySettings.reactionsChosen,
-            overlayApproveFirst: overlaySettings.approveFirst,
-            overlayFilterOn: overlaySettings.filterOn,
-            overlayFilterWords: overlaySettings.ownerWords,
             shotDesigns: shotLibrary.saved,
             layoutLibrary: layoutLibrary,
             shortcutBindings: ShortcutStore.shared.bindings,
@@ -94,9 +91,6 @@ extension CoordinatorController {
         if let value = OverlaySettings.migratedReactions(saved: transfer.overlayReactions, chatOn: overlaySettings.chatOn) {
             overlaySettings.reactionsChosen = value   // R44.6: an old export with no value followed the chat
         }
-        if let value = transfer.overlayApproveFirst { overlaySettings.approveFirst = value }
-        if let value = transfer.overlayFilterOn { overlaySettings.filterOn = value }
-        if let value = transfer.overlayFilterWords { overlaySettings.ownerWords = ChatModerationRules.tidy(value) }
         if let value = transfer.shotDesigns { importShotDesigns(value) }   // R75.2: this Mac keeps its scene order
         if let value = transfer.cameraDirector { applyCameraSetup(.imported(value)) }
         if let value = transfer.screenroomAgent {

@@ -20,7 +20,6 @@ final class RecordModeRulesTests: XCTestCase {
         saved.reactionsChosen = true
         XCTAssertTrue(RecordModeRules.overlays(saved, mode: .record).isOff)
         XCTAssertEqual(RecordModeRules.overlays(saved, mode: .meeting), saved)
-        XCTAssertEqual(RecordModeRules.overlays(saved, mode: .record).approveFirst, saved.approveFirst, "the saved choices are kept for meetings")
     }
 
     // Spec: studio-recording R36.3

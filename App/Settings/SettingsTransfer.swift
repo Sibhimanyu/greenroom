@@ -66,10 +66,8 @@ struct SettingsTransfer: Codable, Equatable {
     /// Added with studio-recording R21 (chat and reactions on the recording).
     var overlayChatStyle: String?
     var overlayReactions: Bool?
-    /// Added with studio-recording R22 (moderating the chat overlay).
-    var overlayApproveFirst: Bool?
-    var overlayFilterOn: Bool?
-    var overlayFilterWords: [String]?
+    // Chat moderation (R22: overlayApproveFirst, overlayFilterOn, overlayFilterWords) is gone (owner, 2026-12-15).
+    // An old file that still carries those fields decodes fine: unknown fields are ignored.
     /// Added with studio-recording R24 (how a recording starts).
     var startingShot: String?
     /// Added with studio-recording R72: the one starting-scene id. `startingShot` above is import-only now (older files).

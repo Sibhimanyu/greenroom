@@ -14,6 +14,6 @@ render preview-arranger-render preview-arranger-main.swift "$STAGE/Brand.swift" 
   App/Stage/StudioPageRules.swift App/WifiCam/WifiCamWire.swift App/WifiCam/WifiDeviceRules.swift App/Stage/PhoneCameraRules.swift \
   App/Stage/WebcamShape.swift App/Stage/CameraEffects.swift App/Stage/CameraBackgroundChoice.swift App/Stage/MainPersonSelector.swift \
   App/UI/RecordingPanel/RecordingPanelRules.swift App/Stage/ShotTileRules.swift App/Stage/SwitcherRules.swift App/Stage/RecordingPhase.swift \
-  App/Stage/RecordModeRules.swift App/Stage/Camera2Rules.swift App/Stage/OverlayRules.swift App/Stage/ChatModerationRules.swift \
+  App/Stage/RecordModeRules.swift App/Stage/Camera2Rules.swift App/Stage/OverlayRules.swift \
   App/Stage/StudioStartRules.swift App/Stage/CameraSourceRules.swift App/Stage/CameraPictureRules.swift
 finish

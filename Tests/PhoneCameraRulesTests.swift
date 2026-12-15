@@ -51,7 +51,6 @@ final class PhoneCameraRulesTests: XCTestCase {
                        "iPhone disconnected. Using MacBook Pro Camera until it connects again.")
         XCTAssertTrue(PhoneCameraRules.lostMainLine(phoneName: "iPhone", fallbackName: nil).contains("no other camera"))
         XCTAssertTrue(PhoneCameraRules.backMainLine(phoneName: "iPhone").contains("main camera again"))
-        XCTAssertTrue(PhoneCameraRules.oneAtATimeLine.contains("One phone sends at a time"))
     }
 
     // Spec: studio-recording R42.2 (the server listens for a phone in either slot)

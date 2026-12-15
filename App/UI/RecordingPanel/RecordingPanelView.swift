@@ -42,8 +42,6 @@ struct RecordingPanelState: Equatable {
     var fades = true
     /// R21: chat and reactions on the recording.
     var overlays = OverlaySettings()
-    /// R22.2: the Chat strip's lists (waiting, on the recording, held by the filter).
-    var chat = ChatStrip()
     /// The program exists (a meeting's picture is being made); until then the preview waits.
     var hasProgram = true
     /// R41.2: Settings > Studio's switch. Off: no tiles, one line saying the recording is My stage.
@@ -80,15 +78,6 @@ struct RecordingPanelActions {
     /// R21.1, R21.3: the overlay choices.
     var setChat: (Bool) -> Void = { _ in }
     var setReactions: (Bool) -> Void = { _ in }
-    /// R22: moderating the chat overlay. Show, Skip, Show all, Hide, Show anyway, and the gear's switches.
-    var chatShow: (String) -> Void = { _ in }
-    var chatSkip: (String) -> Void = { _ in }
-    var chatShowAll: () -> Void = {}
-    var chatHide: (String) -> Void = { _ in }
-    var chatShowAnyway: (String) -> Void = { _ in }
-    var setApprove: (Bool) -> Void = { _ in }
-    var setFilter: (Bool) -> Void = { _ in }
-    var setFilterWords: ([String]) -> Void = { _ in }
     var askAgain: () -> Void = {}
     var close: () -> Void = {}
     /// R33.6: "Edit shots..." opens Settings > Studio > Shots.
@@ -116,8 +105,6 @@ struct RecordingPanelView: View {
     @ObservedObject var feed: RecordingPreviewFeed
     let previews: ShotPreviewStore
     var style: RecordingPanelStyle = .floating
-    /// The held-by-the-filter list starts open (the off-screen render shows it so).
-    var heldStartsOpen = false
     /// The side style's column width: the Meeting window's, or the popped-out window's own (side-panels R4).
     var sideWidth: CGFloat = RecordingPanelRules.sideColumnWidth
 
@@ -126,7 +113,6 @@ struct RecordingPanelView: View {
     @Namespace private var rings
     @State private var gearOpen = false
     @State private var hoveredRow: String?
-    @State private var heldOpen = false
     @State private var flash = false
     /// The wide layout's height, so its two pictures fit it (R53.5).
     @State private var windowHeight: CGFloat?
@@ -181,7 +167,6 @@ struct RecordingPanelView: View {
             }
         }
         .overlay { keyMapOverlay }
-        .onAppear { heldOpen = heldStartsOpen }
     }
 
     private var content: some View {
@@ -296,9 +281,9 @@ struct RecordingPanelView: View {
         .background(PointerCursor())
     }
 
-    /// R20.6: chat moderation and fades (R29.4: the send-to-the-meeting switches are gone).
+    /// R20.6: chat, reactions and fades (R29.4: the send-to-the-meeting switches are gone).
     private var gearButton: some View {
-        roundButton("gearshape.fill", help: "Chat moderation and fades", label: "Recording settings") { gearOpen.toggle() }
+        roundButton("gearshape.fill", help: "Chat, reactions and fades", label: "Recording settings") { gearOpen.toggle() }
             .popover(isPresented: $gearOpen, arrowEdge: .bottom) {
                 switches.padding(14).frame(width: Self.gearWidth)
             }
@@ -715,10 +700,6 @@ struct RecordingPanelView: View {
 
     // MARK: On the recording (R35.14)
 
-    private var waitingCount: Int { s.chat.waiting.count }
-    /// How many rows the section lists before it says "and N more" (more fit in the wide window).
-    private var waitingCap: Int { beside ? 8 : 3 }
-    private var shownCap: Int { beside ? 6 : 2 }
     private var overlaysOff: Bool { !s.overlays.chatOn && !s.overlays.reactionsOn }
 
     /// R36.3: the chat and reactions section is a meeting thing.
@@ -731,11 +712,6 @@ struct RecordingPanelView: View {
             } label: {
                 HStack(spacing: 6) {
                     Text("ON THE RECORDING").font(.system(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(.secondary)
-                    if !onRecordingOpen, waitingCount > 0 {
-                        Text("\(waitingCount) waiting").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white)
-                            .padding(.horizontal, 6).padding(.vertical, 1)
-                            .background(Capsule().fill(Brand.labelFill))
-                    }
                     Spacer(minLength: 0)
                     Image(systemName: onRecordingOpen ? "chevron.down" : "chevron.right")
                         .font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
@@ -771,7 +747,6 @@ struct RecordingPanelView: View {
             if overlaysOff {
                 Text("Nothing is added to the recording").font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
-            if s.overlays.chatOn { queue }
         }
     }
 
@@ -799,44 +774,6 @@ struct RecordingPanelView: View {
     /// R44.6: Chat and Reactions are two plain chips.
     private var chatChip: some View {
         chip("Chat", on: s.overlays.chatOn, help: R.overlayCaption) { model.actions.setChat(!s.overlays.chatOn) }
-    }
-
-    /// The waiting queue: messages slide in at the bottom, each with Show and Skip; shown ones carry Hide.
-    private var queue: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(s.chat.title).font(.system(size: 12, weight: .semibold))
-                Spacer(minLength: 0)
-                if s.chat.offersShowAll {
-                    Button("Show all") { model.actions.chatShowAll() }
-                        .buttonStyle(.plain).font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Brand.link).background(PointerCursor())
-                        .help("Put every waiting message on the recording")
-                }
-            }
-            if s.chat.waiting.isEmpty {
-                Text(s.overlays.approveFirst ? "Nothing waiting" : "Chat shows on the recording as it arrives")
-                    .font(.system(size: 11.5)).foregroundStyle(.secondary)
-            }
-            // Oldest first, so a new message slides in at the bottom; the rest wait behind "Show all".
-            ForEach(Array(s.chat.waiting.prefix(waitingCap).reversed()), id: \.id) { row in
-                waitingRow(row)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
-            }
-            if s.chat.waiting.count > waitingCap {
-                Text("and \(s.chat.waiting.count - waitingCap) more waiting").font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-            if !s.chat.shown.isEmpty {
-                Text("Shown").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).padding(.top, 2)
-                ForEach(s.chat.shown.prefix(shownCap)) { row in
-                    shownRow(row).transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
-                }
-            }
-            if let line = s.chat.heldLine { heldSection(line) }
-        }
-        .animation(spring, value: s.chat)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(s.chat.title)
     }
 
     // MARK: Key map (R35.2)
@@ -899,7 +836,6 @@ struct RecordingPanelView: View {
     var switches: some View {
         VStack(alignment: .leading, spacing: 8) {
             overlayChoices
-            moderationChoices
             Divider()
             // R29.7: only when Zoom refused the share; otherwise nothing to say.
             if let refusal = s.shareRefusal {
@@ -974,142 +910,5 @@ extension RecordingPanelView {
             Text(RecordingPanelRules.overlayCaption).font(.system(size: 11)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-    }
-}
-
-// MARK: Moderation rows (R22) and the gear's switches
-
-extension RecordingPanelView {
-    private func nameAndText(_ row: ChatRow) -> some View {
-        (Text(row.sender + "  ").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-            + Text(row.text).font(.system(size: 12)))
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-    }
-
-    private func smallButton(_ title: String, key: String? = nil, filled: Bool = false, help: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 3) {
-                Text(title).font(.system(size: 11, weight: .semibold))
-                if let key { Text(key).font(.system(size: 10, design: .monospaced)).opacity(0.8) }
-            }
-            .foregroundStyle(filled ? Color.white : Color.primary)
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(filled ? AnyShapeStyle(Brand.labelFill) : AnyShapeStyle(Color.primary.opacity(0.1))))
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        }
-        .buttonStyle(PressScaleStyle(scale: 0.95))
-        .help(help)
-    }
-
-    private func waitingRow(_ row: ChatRow) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            nameAndText(row)
-            smallButton("Show", filled: true, help: "Put it on the recording") { model.actions.chatShow(row.id) }
-                .accessibilityLabel("Show \(row.sender)'s message")
-            smallButton("Skip", help: "Leave it off the recording") { model.actions.chatSkip(row.id) }
-                .accessibilityLabel("Skip \(row.sender)'s message")
-        }
-    }
-
-    private func shownRow(_ row: ChatRow) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            nameAndText(row)
-            smallButton("Hide", help: "Take it off the recording for good") { model.actions.chatHide(row.id) }
-                .accessibilityLabel("Hide \(row.sender)'s message")
-        }
-    }
-
-    private func heldSection(_ line: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Button { withAnimation(.easeOut(duration: 0.15)) { heldOpen.toggle() } } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: heldOpen ? "chevron.down" : "chevron.right").font(.system(size: 9, weight: .bold))
-                    Text(line).font(.system(size: 11, weight: .semibold))
-                }
-                .foregroundStyle(.secondary)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Messages with a filtered word are never offered. Open to review them.")
-            .accessibilityLabel(line)
-            if heldOpen {
-                ForEach(s.chat.held) { row in
-                    HStack(alignment: .top, spacing: 6) {
-                        nameAndText(row)
-                        smallButton("Show anyway", help: "Put it on the recording although a filtered word is in it") {
-                            model.actions.chatShowAnyway(row.id)
-                        }
-                        .accessibilityLabel("Show \(row.sender)'s held message anyway")
-                    }
-                }
-            }
-        }
-        .padding(.top, 4)
-    }
-
-    /// R22.1, R22.4: in the gear, under the chat choice; they fold away with the chat Off.
-    fileprivate var moderationChoices: some View {
-        Collapsible(hidden: !s.overlays.chatOn) {
-            VStack(alignment: .leading, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HomeTileToggleRow(title: "Approve before showing",
-                                      isOn: Binding(get: { s.overlays.approveFirst }, set: { model.actions.setApprove($0) }),
-                                      help: RecordingPanelRules.approveCaption)
-                    Text(RecordingPanelRules.approveCaption).font(.system(size: 11)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                VStack(alignment: .leading, spacing: 2) {
-                    HomeTileToggleRow(title: "Filter words",
-                                      isOn: Binding(get: { s.overlays.filterOn }, set: { model.actions.setFilter($0) }),
-                                      help: RecordingPanelRules.filterCaption)
-                    Text(RecordingPanelRules.filterCaption).font(.system(size: 11)).foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Collapsible(hidden: !s.overlays.filterOn) {
-                    FilterWordsEditor(words: s.overlays.ownerWords) { model.actions.setFilterWords($0) }
-                }
-            }
-        }
-    }
-}
-
-/// R22.4: the owner's own words: a small list, each with a remove button, and a field to add one.
-struct FilterWordsEditor: View {
-    let words: [String]
-    let commit: ([String]) -> Void
-    @State private var draft = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Your words").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-            ForEach(words, id: \.self) { word in
-                HStack(spacing: 6) {
-                    Text(word).font(.system(size: 12)).lineLimit(1)
-                    Spacer(minLength: 0)
-                    Button { commit(words.filter { $0 != word }) } label: {
-                        Image(systemName: "minus.circle.fill").font(.system(size: 13)).foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Remove \"\(word)\"")
-                    .accessibilityLabel("Remove \(word)")
-                }
-            }
-            if words.count < ChatModerationRules.maxOwnerWords {
-                TextField("Add a word", text: $draft)
-                    .textFieldStyle(.roundedBorder).font(.system(size: 12))
-                    .onSubmit(add)
-                    .accessibilityLabel("Add a filter word")
-            }
-        }
-    }
-
-    private func add() {
-        let next = ChatModerationRules.tidy(words + [draft])
-        draft = ""
-        commit(next)
     }
 }

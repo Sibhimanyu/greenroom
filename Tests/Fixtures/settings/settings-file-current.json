@@ -24,12 +24,7 @@
   "meetingWindowView": "gallery",
   "micDeviceUID": "mic-1",
   "mirrorSelfView": true,
-  "overlayApproveFirst": false,
   "overlayChatStyle": "window",
-  "overlayFilterOn": false,
-  "overlayFilterWords": [
-    "spoiler"
-  ],
   "overlayReactions": true,
   "prompterEnabled": true,
   "prompterLocaleIdentifier": "en_GB",

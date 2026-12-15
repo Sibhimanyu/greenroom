@@ -500,17 +500,33 @@ final class CoordinatorController: ObservableObject {
         didSet {
             syncSessionMode()   // R65.1: Home's switch is the session mode while nothing runs
             if oldValue == .stage, meetingMode != .stage { leaveStage() }
+            if oldValue != .stage, meetingMode == .stage { enterStage() }
+            syncWifiCamera()   // the presenter page's server listens for as long as the mode is Stage (stage-mode S8)
         }
     }
 
-    /// Presentation is a Stage-only source (docs/specs/stage-mode.md S2): leaving Stage puts the share back on the
-    /// screen (also what a share turned off would have come back to) and empties the slides.
+    /// Entering Stage mode: the presenter link is a new one (stage-mode S8), so an old tab or a photographed QR is of no use.
+    private func enterStage() {
+        wifiCamera.newPresenterLink()
+    }
+
+    /// Presentation is a Stage-only source (docs/specs/stage-mode.md S2): leaving Stage puts the share back on what it was
+    /// before (also what a share turned off would have come back to), empties the slides, and (S8) throws away
+    /// everything the presenter brought: the PDF deck, the unpacked deck folder, the mirrored site, the overlay card, the
+    /// temp files; the presenter's socket is closed.
     private func leaveStage() {
         var target = shareTarget
-        if target.kind == .presentation { target.kind = .display }
+        if target.kind == .presentation {
+            let before = target.kindBeforePresentation
+            target.kind = (before == .window && !target.appBundleID.isEmpty) ? .window : .display
+        }
         if target.kindBeforeOff == .presentation { target.kindBeforeOff = nil }
+        target.kindBeforePresentation = nil
         if target != shareTarget { shareTarget = target }
+        wifiCamera.endPresenterSession()
+        PresentationFeed.shared.clearDeck()
         PresentationFeed.shared.reset()
+        PresentationFeed.shared.hideOverlay()
     }
 
     /// Saved Join Existing shortcuts (name + number + passcode) - one

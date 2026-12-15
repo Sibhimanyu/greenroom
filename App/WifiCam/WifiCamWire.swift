@@ -247,9 +247,10 @@ enum WifiCamWire {
 enum WifiCamRules {
     /// The server listens while the phone is the saved second camera or the saved main camera (`mainChoices` is the
     /// camera list, whose first entry is the main camera; a dropped phone can come back, R42.2), while the pairing
-    /// sheet is open, while a phone is connected, and (R47.3) while any device is paired, so a phone can come back by itself.
-    static func shouldListen(saved: String, mainChoices: [String] = [], pairing: Bool, phoneConnected: Bool, paired: Int = 0) -> Bool {
-        Camera2Rules.isWifiPhone(saved) || Camera2Rules.isWifiPhone(mainChoices.first) || pairing || phoneConnected
+    /// sheet is open, while a phone is connected, while the meeting mode is Stage (the presenter page lives on this server, stage-mode S8: it
+    /// must not stop mid-talk), and (R47.3) while any device is paired, so a phone can come back by itself.
+    static func shouldListen(saved: String, mainChoices: [String] = [], pairing: Bool, phoneConnected: Bool, paired: Int = 0, stageMode: Bool = false) -> Bool {
+        stageMode || Camera2Rules.isWifiPhone(saved) || Camera2Rules.isWifiPhone(mainChoices.first) || pairing || phoneConnected
             || WifiDeviceRules.shouldListen(paired: paired, pairing: false, savedPhoneChoice: false)   // R47.3: any paired device
     }
 

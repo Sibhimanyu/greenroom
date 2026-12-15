@@ -70,7 +70,9 @@ enum SharePopoutRules {
         switch tile {
         case .screen: out.kind = .display
         case .whiteboard: out.kind = .whiteboard
-        case .presentation: out.kind = .presentation
+        case .presentation:
+            if share.kind != .presentation { out.kindBeforePresentation = share.kind }   // in memory only (ShareTarget.encode)
+            out.kind = .presentation
         case .window: return nil
         }
         return out

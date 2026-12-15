@@ -50,6 +50,10 @@ input[type=url]:focus-visible, .drop:focus-visible, button:focus-visible { outli
 .wait { position: absolute; color: var(--muted); font-size: 18px; }
 .web { background: #000; }
 #frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+.gate { position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; background: rgba(11,15,12,.88); }
+.gatebox { width: min(92%, 420px); text-align: center; }
+.gatebox p { color: var(--text); font-size: 18px; line-height: 1.45; margin: 0 0 18px; }
+.gatebox .big { min-height: 72px; font-size: 22px; }
 .webnote { position: absolute; left: 50%; transform: translateX(-50%); bottom: 24px; width: min(92%, 560px); background: var(--panel);
   padding: 14px 16px; border-radius: var(--r); font-size: 15px; line-height: 1.45; text-align: center; }
 

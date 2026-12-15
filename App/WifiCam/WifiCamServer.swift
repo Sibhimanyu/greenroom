@@ -46,10 +46,12 @@ final class WifiCamServer {
 
     private var httpListener: NWListener?
     private var httpsListener: NWListener?
+    /// S8: the third listener (same HTTPS identity) serves uploaded decks and mirrored sites on their own origin.
+    private var deckListener: NWListener?
     private var monitor: NWPathMonitor?
     private var token = WifiCamWire.makeToken()
     private var ip: String?
-    private var httpPort: UInt16 = 0, httpsPort: UInt16 = 0
+    private var httpPort: UInt16 = 0, httpsPort: UInt16 = 0, deckPort: UInt16 = 0
     private var running = false
     private var generation = 0
     private var connections: [ObjectIdentifier: Connection] = [:]
@@ -63,7 +65,13 @@ final class WifiCamServer {
     /// R51.2: when the live socket last sent a picture or a hello, and when the Mac last asked it to restart.
     private var feedMark: Double = 0
     // Stage mode's presenter (S3, S4, S6): one socket, apart from the phone's book; its own token and decoder.
-    private let presenterToken = WifiCamWire.makeToken()
+    /// S8: new whenever Stage mode is entered and on "New link" (`rotatePresenter`).
+    private var presenterToken = WifiCamWire.makeToken()
+    /// S8: the key of the deck origin's cookie. Separate from the presenter token; it only lets a browser GET deck files.
+    private var deckKey = WifiCamWire.makeToken()
+    /// S8: one upload is handled at a time.
+    private var uploadBusy = false
+    private lazy var fetcher = MirrorFetcher(queue: queue)
     private var presenter: Connection?
     private let presenterDecoder = WifiCamDecoder()
     private var deckWatch: AnyCancellable?
@@ -112,11 +120,14 @@ final class WifiCamServer {
             sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv12)
             let tcp = NWProtocolTCP.Options(); tcp.noDelay = true
             let https = NWParameters(tls: tls, tcp: tcp)
-            listen(params: http, preferred: WifiCamWire.preferredHTTPPort, secure: false, gen: gen) { [self] in
-                listen(params: https, preferred: WifiCamWire.preferredHTTPSPort, secure: true, gen: gen) { [self] in
-                    guard gen == generation else { return }
-                    let a = address(); Self.log("listening on \(a?.ip ?? "?"), http \(httpPort), https \(httpsPort)")
-                    announce(a, nil)
+            let deck = NWParameters(tls: tls, tcp: tcp)
+            listen(params: http, preferred: WifiCamWire.preferredHTTPPort, role: .http, gen: gen) { [self] in
+                listen(params: https, preferred: WifiCamWire.preferredHTTPSPort, role: .https, gen: gen) { [self] in
+                    listen(params: deck, preferred: DeckOriginRules.preferredPort, role: .deck, gen: gen) { [self] in
+                        guard gen == generation else { return }
+                        let a = address(); Self.log("listening on \(a?.ip ?? "?"), http \(httpPort), https \(httpsPort), decks \(deckPort)")
+                        announce(a, nil)
+                    }
                 }
             }
         }
@@ -126,12 +137,14 @@ final class WifiCamServer {
         queue.async { [self] in
             guard running || httpListener != nil else { return }
             running = false; generation += 1
-            httpListener?.cancel(); httpsListener?.cancel(); httpListener = nil; httpsListener = nil
+            httpListener?.cancel(); httpsListener?.cancel(); deckListener?.cancel(); httpListener = nil; httpsListener = nil; deckListener = nil
             monitor?.cancel(); monitor = nil
             let hadLive = book.live != nil
+            presenter = nil; deckWatch = nil; PresenterChannel.shared.attach(nil)
             for c in connections.values { c.cancel() }
             connections.removeAll(); bySerial.removeAll(); book.dropLive()
-            ip = nil; httpPort = 0; httpsPort = 0; inUse = false
+            dropPresenterFiles()
+            ip = nil; httpPort = 0; httpsPort = 0; deckPort = 0; inUse = false; uploadBusy = false
             Self.log("stopped")
             DispatchQueue.main.async { PresentationFeed.shared.presenterPageURL = nil }
             if hadLive { onSessionEnd?(); onBook?(book) }
@@ -145,6 +158,52 @@ final class WifiCamServer {
             Self.log("new code")
             if running, let a = address() { announce(a, nil) }
         }
+    }
+
+    /// S8: a new presenter token. The old page, link and QR stop working, a live presenter is dropped (4001), and the
+    /// deck and mirror of the old session go with it. Entering Stage mode and the panel's "New link" both come here.
+    func rotatePresenter() {
+        queue.async { [self] in
+            presenterToken = WifiCamWire.makeToken()
+            closePresenter(code: 4001, reason: "new link")
+            dropDeckAndMirror()
+            Self.log("new presenter link")
+            if running, let a = address() { announce(a, nil) }
+        }
+    }
+
+    /// S8: Stage mode was left: the presenter's socket closes and everything it brought is deleted. (The token is made
+    /// new when Stage is entered again.)
+    func endPresenterSession() {
+        queue.async { [self] in
+            closePresenter(code: 4001, reason: "stage mode left")
+            dropPresenterFiles()
+            presenterToken = WifiCamWire.makeToken()
+            if running, let a = address() { announce(a, nil) }
+        }
+    }
+
+    /// Closes the presenter's socket without the "Presenter left" status (the caller is resetting that).
+    private func closePresenter(code: UInt16, reason: String) {
+        guard let p = presenter else { return }
+        presenter = nil; deckWatch = nil
+        PresenterChannel.shared.attach(nil)
+        presenterDecoder.reset()
+        p.close(code: code, reason: reason)
+    }
+
+    /// The uploaded deck folder and the mirrored origin are forgotten; the key that opened them is useless now.
+    private func dropDeckAndMirror() {
+        dropDeck()
+        mirrorOrigin = nil
+        deckKey = WifiCamWire.makeToken()
+    }
+
+    /// Every file the presenter brought: deck folder, the PDF, anything half-uploaded.
+    private func dropPresenterFiles() {
+        dropDeckAndMirror()
+        lastPDF = nil
+        try? FileManager.default.removeItem(at: Self.presenterFolder)
     }
 
     /// R47.4: forget a device. If it is connected it is told ("removed") and the socket closes.
@@ -210,7 +269,9 @@ final class WifiCamServer {
 
     // MARK: Listeners
 
-    private func listen(params: NWParameters, preferred: UInt16, secure: Bool, gen: Int, then: @escaping () -> Void) {
+    fileprivate enum Role { case http, https, deck }
+
+    private func listen(params: NWParameters, preferred: UInt16, role: Role, gen: Int, then: @escaping () -> Void) {
         func attempt(port: UInt16?) {
             guard gen == generation else { return }
             let listener: NWListener
@@ -229,17 +290,21 @@ final class WifiCamServer {
                     guard !settled else { return }
                     settled = true
                     let got = listener.port?.rawValue ?? 0
-                    if secure { httpsListener = listener; httpsPort = got } else { httpListener = listener; httpPort = got }
+                    switch role {
+                    case .http: httpListener = listener; httpPort = got
+                    case .https: httpsListener = listener; httpsPort = got
+                    case .deck: deckListener = listener; deckPort = got
+                    }
                     then()
                 case .failed(let error):
                     listener.cancel()
                     if !settled, port != nil { attempt(port: nil) }
                     else if !settled { fatal("\(error)") }
-                    else { Self.log("\(secure ? "https" : "http") listener failed: \(error)") }
+                    else { Self.log("\(role) listener failed: \(error)") }
                 default: break
                 }
             }
-            listener.newConnectionHandler = { [self] nw in accept(nw, secure: secure) }
+            listener.newConnectionHandler = { [self] nw in accept(nw, role: role) }
             listener.start(queue: queue)
         }
         attempt(port: preferred)
@@ -248,7 +313,7 @@ final class WifiCamServer {
     private func fatal(_ why: String) {
         Self.log("couldn\u{2019}t listen: \(why)")
         running = false; generation += 1
-        httpListener?.cancel(); httpsListener?.cancel(); httpListener = nil; httpsListener = nil
+        httpListener?.cancel(); httpsListener?.cancel(); deckListener?.cancel(); httpListener = nil; httpsListener = nil; deckListener = nil
         monitor?.cancel(); monitor = nil
         announce(nil, "Couldn\u{2019}t open a network port: \(why)")
     }
@@ -285,9 +350,9 @@ final class WifiCamServer {
 
     // MARK: Connections
 
-    private func accept(_ nw: NWConnection, secure: Bool) {
+    private func accept(_ nw: NWConnection, role: Role) {
         serial += 1
-        let c = Connection(nw, secure: secure, server: self, serial: serial)
+        let c = Connection(nw, secure: role != .http, isDeckOrigin: role == .deck, server: self, serial: serial)
         connections[ObjectIdentifier(c)] = c
         bySerial[c.serial] = c
         c.start()
@@ -358,9 +423,7 @@ final class WifiCamServer {
     /// Stage mode (S3, S4, S6). Wrong token: 403 for the page, files, upload, slide pictures and the socket alike.
     private func handlePresenter(_ route: PresenterRoute, _ req: WifiHTTPRequest, leftover: Data, on c: Connection) {
         guard req.method == route.method else { c.respond(WifiHTTPResponse.page(status: 405, text: "Not allowed.")); return }
-        var pathToken = false
-        switch route { case .deck, .site: pathToken = true; default: break }
-        guard pathToken || PresenterRules.authorized(query: req.query, token: presenterToken) else {
+        guard PresenterRules.authorized(query: req.query, token: presenterToken) else {
             Self.log("presenter route refused: wrong or missing code")
             c.respond(WifiHTTPResponse.page(status: 403, text: "This link is not valid. Open the presenter link from Greenroom again.")); return
         }
@@ -392,20 +455,20 @@ final class WifiCamServer {
             }
         case .link:
             probeLink(req.query["u"] ?? "", on: c)
-        case .site(let t, let path):
-            guard WifiCamWire.tokensMatch(t, presenterToken) else { c.respond(WifiHTTPResponse.page(status: 403, text: "This link is not valid.")); return }
-            serveMirror(path: path, req: req, on: c)
-        case .deck(let t, let path):
-            guard WifiCamWire.tokensMatch(t, presenterToken) else { c.respond(WifiHTTPResponse.page(status: 403, text: "This link is not valid.")); return }
-            serveDeck(path: path, on: c)
         case .upload:
             switch PresenterRules.uploadVerdict(contentLength: req.headers["content-length"]) {
             case .refuse(let status, let text): c.respond(WifiHTTPResponse.page(status: status, text: text))
             case .ok(let length):
                 let dir = Self.presenterFolder
                 try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                if let no = PresenterRules.uploadRefusal(busy: uploadBusy, freeBytes: Self.freeDiskBytes(at: dir)) {
+                    Self.log("presenter upload refused: \(no.text)")
+                    c.respond(WifiHTTPResponse.page(status: no.status, text: no.text)); return
+                }
                 let file = dir.appendingPathComponent("deck-\(UUID().uuidString).pdf")
+                uploadBusy = true
                 guard c.beginUpload(to: file, length: length, leftover: leftover, name: req.query["n"]) else {
+                    uploadBusy = false
                     c.respond(WifiHTTPResponse.page(status: 400, text: "Couldn\u{2019}t save the file on this Mac.")); return
                 }
                 Self.log("presenter upload starts (\(length / 1024) KB)")
@@ -415,57 +478,123 @@ final class WifiCamServer {
 
     /// S3.2: for a link that is not a known player, the page asks first: does the site allow being framed? If so the
     /// page frames it itself ("direct"); if not (X-Frame-Options, frame-ancestors, or plain http) the Mac serves a
-    /// mirror of the site under /present/site/<token>/ ("mirror"). One mirrored origin per session.
+    /// mirror of the site on the deck origin ("mirror"). One mirrored origin per session. S8: the Mac only looks at
+    /// public sites (`PresenterNetworkRules`, `MirrorFetcher.hostIsSafe`), follows redirects to the same site only, and a
+    /// known player (Google Slides, Zoho Show, PowerPoint) is never fetched by the Mac at all.
     private func probeLink(_ text: String, on c: Connection) {
+        c.working(limit: PresenterRules.linkCheckSeconds)
         func answer(_ obj: [String: Any]) {
             let d = (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
             c.respond(WifiHTTPResponse.make(status: 200, contentType: "application/json", body: d))
         }
-        guard let link = PresenterLinkRules.normalize(text), let pasted = URL(string: link.url) else {
+        guard let link = PresenterLinkRules.normalize(text), let pasted = URL(string: link.url), let host = pasted.host else {
             answer(["mode": "invalid", "error": "That does not look like a link."]); return
         }
-        var request = URLRequest(url: pasted, timeoutInterval: 15)
-        request.setValue("text/html,*/*", forHTTPHeaderField: "Accept")
-        let token = presenterToken
+        guard PresenterLinkRules.needsProbe(link) else { answer(["mode": "direct", "src": link.url]); return }
         let parent = httpsPort != 0 && ip != nil ? "https://\(ip!):\(httpsPort)" : nil
-        Task { [weak self] in
-            do {
-                let (_, response) = try await URLSession(configuration: .ephemeral).bytes(for: request)   // headers only; the body is not read
-                guard let http = response as? HTTPURLResponse else { answer(["mode": "direct", "src": link.url]); return }
-                let final = http.url ?? pasted
-                let mode = PresenterFrameRules.mode(url: final, xFrameOptions: http.value(forHTTPHeaderField: "X-Frame-Options"),
-                                                    csp: http.value(forHTTPHeaderField: "Content-Security-Policy"), parentOrigin: parent)
-                if mode == .mirror, let origin = PresenterFrameRules.origin(of: final) {
-                    self?.queue.async { self?.mirrorOrigin = origin }
-                    Self.log("presenter link: mirroring \(origin.host ?? "?")")
-                    answer(["mode": "mirror", "src": PresenterFrameRules.mirrorSource(final: final, pasted: pasted, token: token)])
-                } else {
-                    answer(["mode": "direct", "src": link.url])
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            guard MirrorFetcher.hostIsSafe(host) else {
+                Self.log("presenter link refused: not a public website")
+                answer(["mode": "invalid", "error": "Greenroom only shows public websites. For a file on your own network, upload it instead."]); return
+            }
+            queue.async { [self] in
+                fetcher.check(pasted) { [self] result in
+                    switch result {
+                    case .success(let http):
+                        let final = http.url ?? pasted
+                        let mode = PresenterFrameRules.mode(url: final, xFrameOptions: http.value(forHTTPHeaderField: "X-Frame-Options"),
+                                                            csp: http.value(forHTTPHeaderField: "Content-Security-Policy"), parentOrigin: parent)
+                        if mode == .mirror, let origin = PresenterFrameRules.origin(of: final), deckPort != 0 {
+                            dropDeck(); mirrorOrigin = origin; deckKey = WifiCamWire.makeToken()
+                            Self.log("presenter link: mirroring \(origin.host ?? "?")")
+                            answer(["mode": "mirror", "port": Int(deckPort),
+                                    "src": DeckOriginRules.enterPathAndQuery(key: deckKey, to: PresenterFrameRules.mirrorTarget(final: final, pasted: pasted))])
+                        } else {
+                            answer(["mode": "direct", "src": link.url])
+                        }
+                    case .failure(let error):
+                        if case MirrorFetcher.CheckFailure.redirectedAway(let other) = error {
+                            answer(["mode": "invalid", "error": "That link goes to another site (\(other)). Paste the address it ends on."])
+                        } else {
+                            answer(["mode": "direct", "src": link.url])   // the Mac could not look: let the browser try
+                        }
+                    }
                 }
-            } catch {
-                answer(["mode": "direct", "src": link.url])   // the Mac could not look: let the browser try
             }
         }
     }
 
-    /// The mirror: GET <origin>/<path> for the pasted site, with the headers that forbid framing left out.
-    private func serveMirror(path: String, req: WifiHTTPRequest, on c: Connection) {
-        guard let origin = mirrorOrigin,
-              let url = PresenterFrameRules.upstreamURL(origin: origin, path: path, rawQuery: req.rawQuery) else {
+    /// S8: everything on the deck origin (its own HTTPS port). `__enter` trades the deck key for a cookie and sends the
+    /// frame to its first page; every other request needs that cookie, and only GETs are answered. Paths are served at
+    /// the root, so a deck's or a mirrored site's root-relative links work.
+    private func handleDeckOrigin(_ req: WifiHTTPRequest, on c: Connection) {
+        guard req.method == "GET" else { c.respond(WifiHTTPResponse.page(status: 405, text: "Not allowed.")); return }
+        if req.path == DeckOriginRules.pingPath { c.respond(WifiHTTPResponse.make(status: 200, body: Data("ok".utf8))); return }
+        if req.path == DeckOriginRules.enterPath {
+            guard WifiCamWire.tokensMatch(req.query["k"], deckKey), deckRoot != nil || mirrorOrigin != nil else {
+                c.respond(WifiHTTPResponse.page(status: 403, text: "This link is not valid.")); return
+            }
+            guard let to = DeckOriginRules.enterTarget(req.query["to"]) else { c.respond(WifiHTTPResponse.page(status: 400, text: "Bad address.")); return }
+            c.respond(WifiHTTPResponse.make(status: 302, body: Data(), extraHeaders: [("Location", to), ("Set-Cookie", DeckOriginRules.setCookieValue(key: deckKey))]))
+            return
+        }
+        guard DeckOriginRules.authorized(cookieHeader: req.headers["cookie"], key: deckKey) else {
+            c.respond(WifiHTTPResponse.page(status: 403, text: "This link is not valid.")); return
+        }
+        if deckRoot != nil { serveDeck(path: String(req.path.dropFirst()), on: c) }
+        else if let origin = mirrorOrigin { serveMirror(origin: origin, req: req, on: c) }
+        else { c.respond(WifiHTTPResponse.page(status: 404, text: "Not found.")) }
+    }
+
+    /// The mirror: a plain pass-through of the presenter-pasted origin (never a host taken from the request). The body is
+    /// streamed (capped at `PresenterRules.mirrorMaxBytes`), the headers that forbid framing are simply not forwarded, a
+    /// redirect to the same site is handed back with its Location rewritten, and any other redirect is refused.
+    private func serveMirror(origin: URL, req: WifiHTTPRequest, on c: Connection) {
+        guard let url = PresenterFrameRules.upstreamURL(origin: origin, path: String(req.path.dropFirst()), rawQuery: req.rawQuery) else {
             c.respond(WifiHTTPResponse.page(status: 404, text: "Not found.")); return
         }
+        c.working(limit: PresenterRules.mirrorSeconds)
         var request = URLRequest(url: url, timeoutInterval: 30)
-        for h in ["Accept", "Accept-Language", "User-Agent"] { if let v = req.headers[h.lowercased()] { request.setValue(v, forHTTPHeaderField: h) } }
-        URLSession(configuration: .ephemeral).dataTask(with: request) { data, response, error in
-            guard let data, let http = response as? HTTPURLResponse else {
-                c.respond(WifiHTTPResponse.page(status: 404, text: "That page could not be reached from the Mac.")); return
+        for h in ["Accept", "Accept-Language", "User-Agent", "Range"] { if let v = req.headers[h.lowercased()] { request.setValue(v, forHTTPHeaderField: h) } }
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        let host = origin.host ?? ""
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            let safe = MirrorFetcher.hostIsSafe(host)
+            queue.async { [self] in
+                guard safe else { c.respond(WifiHTTPResponse.page(status: 403, text: "That site cannot be shown from here.")); return }
+                let stream = MirrorFetcher.Stream()
+                c.attach(stream)
+                stream.onHead = { [weak c] http in
+                    guard let c else { return }
+                    let status = http.statusCode
+                    var extra: [(String, String)] = []
+                    for name in ["Content-Range", "Accept-Ranges"] { if let v = http.value(forHTTPHeaderField: name) { extra.append((name, v)) } }
+                    if (300...399).contains(status) {
+                        guard let loc = http.value(forHTTPHeaderField: "Location"), let local = DeckOriginRules.rewriteLocation(loc, origin: origin) else {
+                            c.respond(WifiHTTPResponse.page(status: 502, text: "That page sends you to another site, which Greenroom does not follow.")); return
+                        }
+                        c.streamSend(WifiHTTPResponse.streamHead(status: status, contentType: "text/plain", length: 0, extraHeaders: extra + [("Location", local)]))
+                        c.streamEnd(); return
+                    }
+                    let encoding = (http.value(forHTTPHeaderField: "Content-Encoding") ?? "identity").lowercased()
+                    var length: Int?
+                    if encoding == "identity" || encoding.isEmpty, let l = http.value(forHTTPHeaderField: "Content-Length").flatMap({ Int($0) }) {
+                        if l > PresenterRules.mirrorMaxBytes {
+                            c.respond(WifiHTTPResponse.page(status: 413, text: "That file is too big to show from here.")); return
+                        }
+                        length = l
+                    }
+                    let type = http.value(forHTTPHeaderField: "Content-Type") ?? PresenterDeckRules.mimeType(forPath: url.path)
+                    c.streamSend(WifiHTTPResponse.streamHead(status: status, contentType: type, length: length, extraHeaders: extra))
+                }
+                stream.onBody = { [weak c] data in c?.streamSend(data) }
+                stream.onEnd = { [weak c] _ in c?.streamEnd() }
+                fetcher.stream(request, stream)
             }
-            let type = http.value(forHTTPHeaderField: "Content-Type") ?? PresenterDeckRules.mimeType(forPath: path)
-            c.respond(WifiHTTPResponse.make(status: http.statusCode == 304 ? 200 : http.statusCode, contentType: type, body: data))
-        }.resume()
+        }
     }
 
-    /// A file of the uploaded HTML deck.
+    /// A file of the uploaded HTML deck (`path` is relative to the deck folder; empty = the entry page).
     private func serveDeck(path: String, on c: Connection) {
         guard let root = deckRoot, PresenterDeckRules.isSafeRequestPath(path) else { c.respond(WifiHTTPResponse.page(status: 404, text: "Not found.")); return }
         var rel = path
@@ -474,27 +603,40 @@ final class WifiCamServer {
         var isDir: ObjCBool = false
         if FileManager.default.fileExists(atPath: file.path, isDirectory: &isDir), isDir.boolValue { file = file.appendingPathComponent("index.html") }
         guard PresenterDeckRules.isInside(base: root.resolvingSymlinksInPath().path, path: file.path),
-              let data = try? Data(contentsOf: file) else { c.respond(WifiHTTPResponse.page(status: 404, text: "Not found.")); return }
+              let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { c.respond(WifiHTTPResponse.page(status: 404, text: "Not found.")); return }
         c.respond(WifiHTTPResponse.make(status: 200, contentType: PresenterDeckRules.mimeType(forPath: file.path), body: data))
     }
 
-    /// Opens an uploaded .html or .zip as a deck folder: returns the entry page (relative), or nil with the words to say.
+    /// Opens an uploaded .html or .zip as a deck folder: returns the entry page (relative), or nil.
+    /// A zip is listed first (`zipinfo -l`) and refused on any symlink, unsafe name, more than 5000 entries or more than
+    /// 1 GB (`PresenterZipRules`) BEFORE a byte is unpacked; what lands on disk is checked again afterwards.
     private static func makeDeck(from file: URL, kind: PresenterDeckRules.UploadKind) -> (root: URL, entry: String)?  {
         let fm = FileManager.default
         let root = presenterFolder.appendingPathComponent("site-\(UUID().uuidString)", isDirectory: true)
         do { try fm.createDirectory(at: root, withIntermediateDirectories: true) } catch { return nil }
-        func fail() -> (root: URL, entry: String)? { try? fm.removeItem(at: root); return nil }
+        func fail(_ why: String? = nil) -> (root: URL, entry: String)? {
+            if let why { log("presenter zip refused: \(why)") }
+            try? fm.removeItem(at: root); return nil
+        }
         if kind == .html {
             do { try fm.copyItem(at: file, to: root.appendingPathComponent("index.html")) } catch { return fail() }
             return (root, "index.html")
         }
-        // A zip: look at every name before anything is written, unpack with ditto, then check what landed.
-        let list = Process(); list.executableURL = URL(fileURLWithPath: "/usr/bin/zipinfo"); list.arguments = ["-1", file.path]
+        let list = Process(); list.executableURL = URL(fileURLWithPath: "/usr/bin/zipinfo"); list.arguments = ["-l", file.path]
         let pipe = Pipe(); list.standardOutput = pipe; list.standardError = FileHandle.nullDevice
-        do { try list.run() } catch { return fail() }
-        let names = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").map(String.init)
+        do { try list.run() } catch { return fail("zipinfo did not start") }
+        var listing = Data()
+        while true {
+            let chunk = pipe.fileHandleForReading.readData(ofLength: 64 * 1024)
+            if chunk.isEmpty { break }
+            listing.append(chunk)
+            if listing.count > PresenterZipRules.maxListingBytes { list.terminate(); return fail("the listing is too long") }
+        }
         list.waitUntilExit()
-        guard list.terminationStatus == 0, !names.isEmpty, names.allSatisfy(PresenterDeckRules.isSafeEntry) else { return fail() }
+        guard list.terminationStatus == 0, let entries = PresenterZipRules.parse(zipinfoLong: String(decoding: listing, as: UTF8.self)) else {
+            return fail("the listing could not be read")
+        }
+        if case .refused(let why) = PresenterZipRules.verdict(entries) { return fail(why) }
         let ditto = Process(); ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto"); ditto.arguments = ["-x", "-k", file.path, root.path]
         ditto.standardOutput = FileHandle.nullDevice; ditto.standardError = FileHandle.nullDevice
         do { try ditto.run() } catch { return fail() }
@@ -502,12 +644,17 @@ final class WifiCamServer {
         guard ditto.terminationStatus == 0 else { return fail() }
         let base = root.resolvingSymlinksInPath().path
         var files: [String] = []
-        if let walk = fm.enumerator(at: root, includingPropertiesForKeys: [.isSymbolicLinkKey, .isRegularFileKey], options: []) {
+        var bytes: Int64 = 0
+        if let walk = fm.enumerator(at: root, includingPropertiesForKeys: [.isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey], options: []) {
             for case let item as URL in walk {
-                let v = try? item.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
-                if v?.isSymbolicLink == true { return fail() }                       // a link could point out of the folder
-                guard PresenterDeckRules.isInside(base: base, path: item.resolvingSymlinksInPath().path) else { return fail() }
-                if v?.isRegularFile == true { files.append(String(item.resolvingSymlinksInPath().path.dropFirst(base.count + 1))) }
+                let v = try? item.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey, .fileSizeKey])
+                if v?.isSymbolicLink == true { return fail("a symbolic link after unpacking") }      // a link could point out of the folder
+                guard PresenterDeckRules.isInside(base: base, path: item.resolvingSymlinksInPath().path) else { return fail("a file outside the folder") }
+                if v?.isRegularFile == true {
+                    bytes += Int64(v?.fileSize ?? 0)
+                    if !PresenterZipRules.unpackedSizeAllowed(bytes) { return fail("more than 1 GB on disk") }
+                    files.append(String(item.resolvingSymlinksInPath().path.dropFirst(base.count + 1)))
+                }
             }
         }
         guard let entry = PresenterDeckRules.entryPage(files: files) else { return fail() }
@@ -516,16 +663,24 @@ final class WifiCamServer {
 
     static var presenterFolder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("GreenroomPresenter", isDirectory: true) }
 
-    /// An upload finished (on `queue`): a PDF goes to the deck; an .html or .zip becomes a folder the Mac serves and the
-    /// page plays like a live link. This answers the upload.
+    private static func freeDiskBytes(at url: URL) -> Int64? {
+        (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+    }
+
+    /// The upload's body stopped arriving or was dropped: the one upload slot is free again.
+    fileprivate func releaseUploadSlot() { uploadBusy = false }
+
+    /// An upload finished (on `queue`): a PDF goes to the deck; an .html or .zip becomes a folder the Mac serves on the
+    /// deck origin and the page plays like a live link. This answers the upload and frees the upload slot.
     fileprivate func uploadFinished(_ file: URL, name: String?, first: Data, on c: Connection) {
+        c.working(limit: PresenterRules.uploadLoadSeconds)
         func answer(_ status: Int, _ obj: [String: Any]) {
+            queue.async { [self] in uploadBusy = false }
             let d = (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
             c.respond(WifiHTTPResponse.make(status: status, contentType: "application/json", body: d))
         }
         let kind = PresenterDeckRules.uploadKind(head: first, filename: name)
         let previous = lastPDF
-        let token = presenterToken
         switch kind {
         case .unknown:
             try? FileManager.default.removeItem(at: file)
@@ -536,7 +691,7 @@ final class WifiCamServer {
                 let ok = PresentationFeed.shared.loadPDF(at: file)
                 if let previous { try? FileManager.default.removeItem(at: previous) }
                 if ok {
-                    self?.queue.async { self?.dropDeck() }
+                    self?.queue.async { self?.dropDeckAndMirror() }
                     answer(200, ["ok": true, "kind": "pdf"])
                 } else {
                     try? FileManager.default.removeItem(at: file)
@@ -548,13 +703,15 @@ final class WifiCamServer {
                 defer { try? FileManager.default.removeItem(at: file) }
                 guard let deck = Self.makeDeck(from: file, kind: kind) else {
                     answer(400, ["ok": false, "error": kind == .zip
-                        ? "That zip could not be opened as a deck. It needs an index.html (or one .html page) and must hold only files."
+                        ? "That zip could not be opened as a deck. It needs an index.html (or one .html page), no links, under 5000 files and under 1 GB."
                         : "That page could not be saved on this Mac."])
                     return
                 }
                 self?.queue.async {
-                    self?.dropDeck(); self?.deckRoot = deck.root; self?.deckEntry = deck.entry
-                    answer(200, ["ok": true, "kind": "deck", "src": "/present/deck/\(token)/\(deck.entry.split(separator: "/").map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }.joined(separator: "/"))"])
+                    guard let self, self.deckPort != 0 else { try? FileManager.default.removeItem(at: deck.root); answer(400, ["ok": false, "error": "Greenroom is not listening right now."]); return }
+                    self.dropDeckAndMirror(); self.deckRoot = deck.root; self.deckEntry = deck.entry
+                    let to = "/" + deck.entry.split(separator: "/").map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }.joined(separator: "/")
+                    answer(200, ["ok": true, "kind": "deck", "port": Int(self.deckPort), "src": DeckOriginRules.enterPathAndQuery(key: self.deckKey, to: to)])
                 }
             }
         }
@@ -595,6 +752,7 @@ final class WifiCamServer {
     }
 
     fileprivate func handle(_ req: WifiHTTPRequest, leftover: Data = Data(), on c: Connection) {
+        if c.isDeckOrigin { handleDeckOrigin(req, on: c); return }
         if c.secure, let route = PresenterRules.route(path: req.path, query: req.query) {
             handlePresenter(route, req, leftover: leftover, on: c); return
         }
@@ -715,6 +873,8 @@ final class WifiCamServer {
 private final class Connection {
     let nw: NWConnection
     let secure: Bool
+    /// S8: accepted on the deck origin's port (decks and mirrored sites), apart from the presenter page.
+    let isDeckOrigin: Bool
     let serial: Int
     unowned let server: WifiCamServer
     /// The code in the socket's URL (an older page sends it there instead of in its hello).
@@ -739,7 +899,21 @@ private final class Connection {
     private var endReason = "closed"
     private var watchdog: DispatchSourceTimer?
 
-    init(_ nw: NWConnection, secure: Bool, server: WifiCamServer, serial: Int) { self.nw = nw; self.secure = secure; self.server = server; self.serial = serial }
+    /// S8: when a reply started being worked on and how long it may take (nil = nothing pending, idleness decides).
+    private var workStart: Date?
+    private var workLimit = PresenterRules.requestSeconds
+    /// A mirrored response being streamed through this connection, and how much of it the network has not taken yet.
+    private var stream: MirrorFetcher.Stream?
+    private var streamPending = 0
+    private var streamPaused = false
+
+    init(_ nw: NWConnection, secure: Bool, isDeckOrigin: Bool = false, server: WifiCamServer, serial: Int) {
+        self.nw = nw; self.secure = secure; self.isDeckOrigin = isDeckOrigin; self.server = server; self.serial = serial
+    }
+
+    /// S8: a reply is being worked on (a link check, a mirrored response, unpacking an upload): the idle cut is off and
+    /// this limit, counted from now, applies instead.
+    func working(limit: Double) { workStart = Date(); workLimit = limit }
 
     func start() {
         nw.stateUpdateHandler = { [self] state in
@@ -750,8 +924,21 @@ private final class Connection {
         }
         nw.start(queue: server.queue)
         receive()
-        // A browser that opens a socket and never speaks is let go.
-        server.queue.asyncAfter(deadline: .now() + 10) { [self] in if !isSocket && upload == nil && !done { cancel() } }
+        watchIdle()
+    }
+
+    /// S8: a connection that is not a socket is let go when it is IDLE (nothing received for `PresenterRules.idleSeconds`,
+    /// nothing being worked on), or when the work it started takes longer than its own limit. A browser that opens a
+    /// connection and never speaks is the first case; a slow link check or a long mirrored video is not cut by it.
+    private func watchIdle() {
+        server.queue.asyncAfter(deadline: .now() + 1) { [self] in
+            guard !done, !isSocket else { return }
+            let now = Date()
+            if PresenterRules.shouldCut(idle: now.timeIntervalSince(lastHeard), uploading: upload != nil,
+                                        workElapsed: workStart.map { now.timeIntervalSince($0) }, workLimit: workLimit) {
+                cancel(why: workStart == nil ? "idle" : "took too long")
+            } else { watchIdle() }
+        }
     }
 
     func cancel(why: String? = nil) {
@@ -762,7 +949,8 @@ private final class Connection {
     private func finish() {
         guard !done else { return }
         done = true
-        if let u = upload { try? u.handle.close(); try? FileManager.default.removeItem(at: u.url); upload = nil }
+        if let u = upload { try? u.handle.close(); try? FileManager.default.removeItem(at: u.url); upload = nil; server.releaseUploadSlot() }
+        stream?.cancel(); stream = nil
         if isSocket && !isPresenter {
             let secs = Int(Date().timeIntervalSince(opened))
             WifiCamServer.log("socket \(serial) ended after \(secs) s: \(endReason)" + (byeReason.map { " (phone said: \($0))" } ?? ""))
@@ -790,6 +978,7 @@ private final class Connection {
         case .needMore: break
         case .invalid: respond(WifiHTTPResponse.page(status: 400, text: "Bad request."))
         case .request(let r, let used):
+            working(limit: PresenterRules.requestSeconds)
             let rest = head.dropFirst(used)
             head = Data(); server.handle(r, leftover: Data(rest), on: self)
         }
@@ -817,6 +1006,7 @@ private final class Connection {
     func beginUpload(to url: URL, length: Int, leftover: Data, name: String?) -> Bool {
         guard FileManager.default.createFile(atPath: url.path, contents: nil), let h = try? FileHandle(forWritingTo: url) else { return false }
         upload = Upload(handle: h, url: url, remaining: length, name: name)
+        workStart = nil   // the body's own stall rule applies while it arrives
         if !leftover.isEmpty { feedUpload(leftover) }
         watchUpload()
         return true
@@ -833,6 +1023,7 @@ private final class Connection {
     private func abortUpload(status: Int, text: String) {
         if let u = upload { try? u.handle.close(); try? FileManager.default.removeItem(at: u.url) }
         upload = nil
+        server.releaseUploadSlot()
         respond(WifiHTTPResponse.page(status: status, text: text))
     }
 
@@ -854,8 +1045,31 @@ private final class Connection {
         nw.send(content: data, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [self] _ in cancel() })
     }
 
+    // MARK: A streamed answer (the mirror)
+
+    func attach(_ s: MirrorFetcher.Stream) { stream = s }
+
+    /// A piece of a streamed answer. When the network is slow to take it the source is paused, so a big file never piles
+    /// up in memory.
+    func streamSend(_ data: Data) {
+        guard !done, !data.isEmpty else { return }
+        streamPending += data.count
+        nw.send(content: data, completion: .contentProcessed { [self] _ in
+            streamPending -= data.count
+            if streamPaused, streamPending < 1 << 20 { streamPaused = false; stream?.resume() }
+        })
+        if streamPending > 4 << 20, !streamPaused { streamPaused = true; stream?.pause() }
+    }
+
+    /// The end of a streamed answer: close once everything queued has gone out.
+    func streamEnd() {
+        guard !done else { return }
+        nw.send(content: nil, contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { [self] _ in cancel() })
+    }
+
     func becomeSocket(handshake: Data) {
         isSocket = true
+        workStart = nil
         send(handshake)
         // R50.3: the Mac pings every 2 s and a browser answers by itself (even when its page is busy), so the answer, the
         // page's own ping or any frame counts as alive; ten seconds of nothing at all means it is gone (longer once the

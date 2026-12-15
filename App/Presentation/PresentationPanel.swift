@@ -43,9 +43,14 @@ struct PresentationPanel: View {
                     Text("Open this on the laptop or tablet that has the slides.")
                         .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
                     if let url {
-                        CopyButton("Copy link") {
-                            NSPasteboard.general.clearContents()
-                            NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                        HStack(spacing: 8) {
+                            CopyButton("Copy link") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                            }
+                            // S8: a new link stops the old one working and drops a live presenter.
+                            Button("New link") { feed.onNewLink?() }
+                                .help("Makes a new presenter link. The old link and QR code stop working and a presenter who is connected is disconnected.")
                         }
                     }
                 }

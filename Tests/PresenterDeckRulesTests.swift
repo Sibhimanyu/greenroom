@@ -57,13 +57,10 @@ final class PresenterDeckRulesTests: XCTestCase {
         XCTAssertFalse(PresenterDeckRules.isSafeRequestPath("a/../../x"))
     }
 
-    // Spec: stage-mode S3, S6
-    func testDeckAndSiteRoutesCarryTheTokenInThePath() {
-        XCTAssertEqual(PresenterRules.route(path: "/present/deck/TOK/assets/a.jpg"), .deck(token: "TOK", path: "assets/a.jpg"))
-        XCTAssertEqual(PresenterRules.route(path: "/present/deck/TOK/"), .deck(token: "TOK", path: ""))
-        XCTAssertEqual(PresenterRules.route(path: "/present/deck/TOK"), .deck(token: "TOK", path: ""))
-        XCTAssertEqual(PresenterRules.route(path: "/present/site/TOK/a/b.js"), .site(token: "TOK", path: "a/b.js"))
-        XCTAssertNil(PresenterRules.route(path: "/present/deck/"))
+    // Spec: stage-mode S3, S8 (decks and sites are on their own origin: no deck or site route on the presenter port)
+    func testDeckAndSiteAreNotPresenterRoutes() {
+        XCTAssertNil(PresenterRules.route(path: "/present/deck/TOK/assets/a.jpg"))
+        XCTAssertNil(PresenterRules.route(path: "/present/site/TOK/a/b.js"))
         XCTAssertEqual(PresenterRules.route(path: "/present/link"), .link)
         XCTAssertEqual(PresenterRoute.link.method, "POST")
     }

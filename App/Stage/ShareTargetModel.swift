@@ -65,6 +65,11 @@ struct ShareTarget: Codable, Equatable {
     /// Recorditor port; see `SlideShowFollow`. On unless turned off.
     var followsSlideShow: Bool = true
 
+    /// S8: what was shared before Presentation was picked. In memory only. `.presentation` is never written to saved
+    /// settings (an older build sharing the same defaults would not know it): `encode` writes this kind instead, so the
+    /// user's saved window or app choice survives. Set by `LayoutRefineRules.applying(.presentation, ...)`.
+    var kindBeforePresentation: Kind?
+
     private enum CodingKeys: String, CodingKey {
         case kind, appBundleID, appName, windowTitle, followsSlideShow, kindBeforeOff
     }
@@ -80,5 +85,20 @@ struct ShareTarget: Codable, Equatable {
         windowTitle = try c.decodeIfPresent(String.self, forKey: .windowTitle) ?? ""
         followsSlideShow = try c.decodeIfPresent(Bool.self, forKey: .followsSlideShow) ?? true
         kindBeforeOff = try c.decodeIfPresent(Kind.self, forKey: .kindBeforeOff)
+    }
+
+    /// `.presentation` (as the kind, or as the kind to come back to) is saved as what was shared before it.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        let stand: Kind = {
+            guard let before = kindBeforePresentation, before != .presentation, before != .nothing else { return .display }
+            return before
+        }()
+        try c.encode(kind == .presentation ? stand : kind, forKey: .kind)
+        try c.encode(appBundleID, forKey: .appBundleID)
+        try c.encode(appName, forKey: .appName)
+        try c.encode(windowTitle, forKey: .windowTitle)
+        try c.encode(followsSlideShow, forKey: .followsSlideShow)
+        try c.encodeIfPresent(kindBeforeOff == .presentation ? stand : kindBeforeOff, forKey: .kindBeforeOff)
     }
 }

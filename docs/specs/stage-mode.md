@@ -45,7 +45,7 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     opens another tab. The presenter's sound is not carried this round.
   - S7.3 HTML decks (reveal.js, Slidev, hand-made animated pages): a hosted one is a link
     (S7.1). One on the presenter's laptop is uploaded as a single .html file or a .zip of its
-    folder; the Mac unpacks it, serves it on the same local address, and the page plays it
+    folder; the Mac unpacks it, serves it on its own port (S8.3), and the page plays it
     live and streams it exactly like a link.
   - S7.2 The page always has a top layer above the slides that the Mac can fill or clear
     (a card with a title and body). It is the hook for audience questions later; nothing
@@ -66,6 +66,18 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     stream; for slides the Mac draws, the Mac draws the same card on the slide.
   - S9.5 Code server/questions/; host actions need the session's host key; rate limits per
     device; sessions expire after 24 hours.
+- **S8** Safety (review round, 2026-12-15).
+  - S8.1 The presenter server listens whenever the meeting mode is Stage, with or without a paired phone, and does not stop mid-talk when the last phone is unpaired.
+  - S8.2 A zip is listed before it is unpacked and refused for any symlink, absolute or `..` name, more than 5000 entries or more than 1 GB; what lands on disk is checked again.
+  - S8.3 Uploaded decks and mirrored sites are served on a separate HTTPS port (their own origin, paths at the root), reached through `/__enter` which sets an HttpOnly, Secure, SameSite=None cookie carrying a per-deck key. They cannot reach the presenter page, its token, its socket or its upload; the deck key only allows GETs there. The frame is sandboxed (scripts, same-origin, forms, popups, presentation).
+  - S8.4 The Mac only fetches public websites: IP literals, `localhost`, `*.local`, and names that resolve to loopback, private, shared (100.64/10), link-local, multicast or IPv6 ULA/link-local addresses are refused; a redirect to another host is not followed; only http and https. Google Slides, Zoho Show and PowerPoint embeds are never fetched or mirrored by the Mac.
+  - S8.5 The mirror streams bodies (at most 300 MB per response) through one shared URLSession, drops X-Frame-Options and CSP, forwards no cookies.
+  - S8.6 The presenter token is new whenever Stage mode is entered and when "New link" is pressed in the Presentation panel, which also drops a live presenter. Leaving Stage closes the presenter's socket and deletes the PDF, deck folder, mirror and temp files.
+  - S8.7 A connection that is not a socket is cut when idle (10 s), not while a reply is pending; link check, mirror and unpacking have their own longer limits.
+  - S8.8 Slide pictures are made at a few widths (960, 1280, 1920, 2560, 3840), about 12 are kept (least recently used out), and drawing or encoding one never holds up changing the slide.
+  - S8.9 The link and HTML-deck path is two clicks: "Share this tab" (the browser's share question comes straight from that click), then "Start presenting" (full screen, focus on the frame, only then is anything sent). If the browser leaves full screen when sharing starts, "Start presenting" is shown again.
+  - S8.10 One upload at a time (409 when busy) and none when the disk has under 2 GB free.
+  - S8.11 `.presentation` is kept in memory only. The saved share target holds what was shared before, so an older build sharing the same settings keeps the saved window or app.
 
 ## Not in this round
 Slide audio/video sound from the link stream; Keynote/PPTX conversion; presenter notes or

@@ -99,4 +99,27 @@ final class PresenterRulesTests: XCTestCase {
         XCTAssertEqual(PresenterRules.overlayMessage(title: "Q", body: "Why?"), #"{"card":{"body":"Why?","title":"Q"},"type":"overlay"}"#)
         XCTAssertEqual(PresenterRules.overlayMessage(title: nil, body: nil), #"{"card":null,"type":"overlay"}"#)
     }
+
+    // Spec: stage-mode S8 (one upload at a time, and room on the disk)
+    func testUploadRefusals() {
+        XCTAssertNil(PresenterRules.uploadRefusal(busy: false, freeBytes: 50 * 1024 * 1024 * 1024))
+        XCTAssertNil(PresenterRules.uploadRefusal(busy: false, freeBytes: nil), "an unreadable disk size does not block")
+        XCTAssertEqual(PresenterRules.uploadRefusal(busy: true, freeBytes: 50 * 1024 * 1024 * 1024)?.status, 409)
+        XCTAssertEqual(PresenterRules.uploadRefusal(busy: false, freeBytes: PresenterRules.minFreeDiskBytes - 1)?.status, 507)
+        XCTAssertNil(PresenterRules.uploadRefusal(busy: false, freeBytes: PresenterRules.minFreeDiskBytes))
+        XCTAssertEqual(PresenterRules.uploadRefusal(busy: true, freeBytes: 1)?.status, 409)
+    }
+
+    // Spec: stage-mode S8 (an idle timeout that does not kill work in progress)
+    func testIdleCutSparesWorkInProgress() {
+        XCTAssertFalse(PresenterRules.shouldCut(idle: 5, uploading: false, workElapsed: nil, workLimit: 30))
+        XCTAssertTrue(PresenterRules.shouldCut(idle: 11, uploading: false, workElapsed: nil, workLimit: 30), "a silent connection is let go")
+        XCTAssertFalse(PresenterRules.shouldCut(idle: 60, uploading: false, workElapsed: 20, workLimit: 30), "a reply being worked on is not idle")
+        XCTAssertTrue(PresenterRules.shouldCut(idle: 0, uploading: false, workElapsed: 31, workLimit: 30), "work has its own limit")
+        XCTAssertFalse(PresenterRules.shouldCut(idle: 15, uploading: true, workElapsed: nil, workLimit: 30), "an upload may pause a few seconds")
+        XCTAssertTrue(PresenterRules.shouldCut(idle: 26, uploading: true, workElapsed: nil, workLimit: 30))
+        XCTAssertGreaterThan(PresenterRules.mirrorSeconds, PresenterRules.requestSeconds)
+        XCTAssertGreaterThan(PresenterRules.linkCheckSeconds, PresenterRules.idleSeconds)
+        XCTAssertGreaterThan(PresenterRules.uploadLoadSeconds, PresenterRules.mirrorSeconds)
+    }
 }

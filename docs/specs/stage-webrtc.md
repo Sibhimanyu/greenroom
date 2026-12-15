@@ -122,3 +122,59 @@ Not verified: a real Mac, `getDisplayMedia` video (needs a visible tab share), H
   asks `POST /api/stage/session` again.
 - `scripts/rtc-harness` (see its README) drives the real page in headless Chrome against the real service: 26 checks pass.
   Still unverified: real `getDisplayMedia` (a fake canvas stream was used), Safari/Firefox, a real Wi-Fi.
+
+## S12 One code per Mac, presenters knock (owner, 2026-12-15, choice A)
+
+The presenter code and the questions code become **one code**, and it **stays the same for this Mac** across
+Stage visits. Because that code is public (it is on the join card), joining as presenter no longer lets anyone
+in: the presenter **knocks** and the Mac answers **Allow** or **Decline**.
+
+### People
+- S12.1 Greenroom shows one code in both Stage pop-outs (Presenter and Questions), the join card and the console.
+  It is the same every time Stage is entered on this Mac. "New code" (with a confirm: "The old code stops working
+  for the presenter and the audience") makes a fresh one; it lives in the Presenter pop-out.
+- S12.2 Audience: unchanged address and code. While the Mac is not in Stage the room is closed: the page says
+  "Not taking questions right now. This page opens again when the session starts." and keeps checking (every 15 s,
+  no stream) so it opens by itself. Each Stage visit starts with an **empty list**: questions from earlier visits are
+  never shown, voted on or counted.
+- S12.3 Presenter: greenroom.onslate.in → I'm presenting → the same code, plus an optional "Your name" field. The
+  page shows "Waiting for the host to let you in…" until the Mac answers. Allow → the existing flow. Decline →
+  "The host didn't let you in." with Try again. No answer within 2 minutes → "No answer from the host. Try again."
+- S12.4 Mac: a knock shows "<name or browser> wants to present" with **Allow** and **Decline** in the Presenter
+  pop-out and in the Stage console's top bar; the Presenter dock button shows "Knocking" lit amber
+  (`Brand.net` glyph, `Brand.netText` small text) while one waits. Allowing a second presenter replaces the first
+  (it hears `bye` `replaced`). Up to 5 knocks wait at once; the oldest shows first.
+- S12.5 An allowed presenter stays allowed for the visit: reloading the page (token kept in `sessionStorage`)
+  rejoins without knocking while the token is valid. Leaving Stage, New code, or the server restarting ends that.
+
+### Contract: questions (`/api/questions`)
+- S12.6 The code and its `hostKey` are now the Mac's **room**: kept by the Mac (Keychain, `SecretStore`), reused
+  every visit. `POST /session` is unchanged (makes a new room). Room TTL: `expires_at = now + 90 days`, extended on
+  every open.
+- S12.7 New `POST /session/:code/open` (X-Host-Key) → `{open: true, openedAt}`: sets `is_open = true`,
+  `opened_ms = now`, extends `expires_at`. Idempotent within a visit only by calling it again (a second open starts a
+  new empty visit). 403 bad key, 404 unknown or expired code (the Mac then makes a new room and stores it).
+- S12.8 Visit filter: every question read, count and vote uses only questions with `created_ms >= opened_ms`
+  (`listQuestions`, `listFeatured`, `countSessionQuestions`, the public list; a vote on an older question → 404).
+  New Data Store column `QSession.opened_ms` (bigint, default 0). Rows without it behave as opened at 0.
+- S12.9 `POST /session/:code/close` is unchanged; the Mac calls it when it leaves Stage or quits (not delete).
+
+### Contract: stage (`/api/stage`)
+- S12.10 `POST /api/stage/session` (X-Host-Key) `{code}` → `{presenterCode: code}`: the presenter code IS the
+  questions code. Calling it again resets the stage state for that code (drops the presenter with `bye` `rotated`,
+  clears knocks) as before.
+- S12.11 `POST /api/stage/join` `{presenterCode, name?}` → `{knockId, presenterToken}` with the token **pending**.
+  It never drops an allowed presenter. Pushes `{to: host, type: "knock", data: {id, label}}`, where `label` is the
+  cleaned name (≤ 40 chars) or, without one, a browser-and-system phrase from the User-Agent ("Chrome on Windows").
+  At most 5 pending per code (the 6th: 429 "The host already has people waiting. Try again in a minute.").
+  Pending knocks expire after 2 minutes (the host gets `{type: "knock-gone", data: {id}}`).
+- S12.12 `GET /api/stage/<code>/knock?t=<token>` → `{state: "pending"|"allowed"|"declined"|"expired"}`. The pending
+  page polls it every 2 s (rate-limited as `signal`). Nothing else accepts a pending token: its signals, streams and
+  `link` calls → 403.
+- S12.13 `POST /api/stage/<code>/admit` (X-Host-Key) `{id, allow: true|false}` → `{ok: true}`. Allow: the knock's
+  token becomes THE presenter token (an existing presenter hears `bye` `replaced`), the mailbox is cleared, the host
+  gets `joined` as before, every other pending knock stays pending. Decline: the knock's state becomes `declined`.
+  Unknown or expired id → 404. The Mac's `knock` / `knock-gone` arrive on the host stream and the polling answer
+  like any signal; `SIGNAL_TYPES` gains `knock` and `knock-gone` (server-made only; a client may not send them).
+- S12.14 A rejoin with a still-valid allowed token: `POST /api/stage/join` `{presenterCode, presenterToken}` →
+  `{presenterToken}` (same token, no knock, host gets `joined`), so a reload resumes.

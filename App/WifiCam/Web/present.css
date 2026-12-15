@@ -1,0 +1,81 @@
+:root {
+  --accent: #5FA83C;        /* app accent: fills, dots, rings. Never used for small text on light. */
+  --brand-green: #2F6118;   /* fill behind white labels (7.4:1) */
+  --bg: #0B0F0C;
+  --panel: rgba(18, 24, 19, .82);
+  --text: #F5F7F5;
+  --muted: #A9B3AA;
+  --amber: #E0A030;
+  --danger: #F97066;
+  --r: 14px;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+[hidden] { display: none !important; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; cursor: pointer; touch-action: manipulation; }
+.screen { position: fixed; inset: 0; height: 100vh; height: 100dvh; }
+
+/* Start */
+.start { overflow-y: auto; max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; justify-content: center;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
+.eyebrow { color: var(--accent); font-weight: 600; font-size: 14px; letter-spacing: .05em; text-transform: uppercase; margin-bottom: 8px; }
+h1 { font-size: 30px; line-height: 1.2; margin: 0 0 10px; }
+h2 { font-size: 20px; margin: 0 0 6px; }
+.lead { color: var(--muted); font-size: 17px; line-height: 1.5; margin: 0 0 24px; }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 640px) { .choices { grid-template-columns: 1fr; } }
+.choice { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12); border-radius: var(--r); padding: 18px; }
+.choice p { color: var(--muted); font-size: 15px; line-height: 1.45; margin: 0 0 14px; }
+.choice .hint { font-size: 14px; margin: 12px 0 0; }
+.drop { border-style: dashed; }
+.drop.over { border-color: var(--accent); background: rgba(95,168,60,.12); }
+.big { background: var(--brand-green); color: #fff; font-size: 18px; font-weight: 700; min-height: 56px; border-radius: var(--r);
+  border: 1px solid var(--accent); width: 100%; }
+.big:active { filter: brightness(.9); }
+.big:disabled { opacity: .5; }
+input[type=url] { width: 100%; min-height: 52px; padding: 0 14px; margin-bottom: 12px; border-radius: 12px; font-size: 16px;
+  background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.22); }
+input[type=url]:focus-visible, .drop:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.progress { margin-top: 20px; }
+.bar { height: 10px; border-radius: 999px; background: rgba(255,255,255,.12); overflow: hidden; }
+.bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s linear; }
+@media (prefers-reduced-motion: reduce) { .bar span { transition: none; } }
+.error { margin: 18px 0 0; padding: 14px 16px; border-radius: var(--r); border: 1px solid var(--danger); line-height: 1.45; font-size: 16px; }
+
+/* Slides */
+.deck { background: #000; display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; }
+#slide { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
+.wait { position: absolute; color: var(--muted); font-size: 18px; }
+.web { background: #000; }
+#frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+.webnote { position: absolute; left: 50%; transform: translateX(-50%); bottom: 24px; width: min(92%, 560px); background: var(--panel);
+  padding: 14px 16px; border-radius: var(--r); font-size: 15px; line-height: 1.45; text-align: center; }
+
+/* The small control strip: shows on first look and when the mouse moves, then hides (also in full screen). */
+.controls { position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); z-index: 5;
+  display: flex; align-items: center; gap: 10px; background: var(--panel); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  padding: 8px 8px 8px 14px; border-radius: 999px; transition: opacity .2s; }
+.controls.idle { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .controls { transition: none; } }
+.pill { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+.pill .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.pill[data-state="live"] .dot { background: var(--accent); }
+.pill[data-state="connecting"] .dot { background: var(--amber); }
+.pill[data-state="problem"] .dot { background: var(--danger); }
+.count { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.ctl { min-height: 40px; padding: 0 16px; border-radius: 999px; background: rgba(255,255,255,.12); font-weight: 600; font-size: 14px; }
+.ctl.stop { background: #B42318; color: #fff; }
+.ctl:active { filter: brightness(.85); }
+
+/* Over a framed page the mouse never reaches this document, so a small strip at the top right wakes the controls. */
+.hot { position: fixed; top: 0; right: 0; width: 420px; height: 64px; z-index: 4; }
+
+/* The top layer: the Mac can put a card over the slides (audience questions later). Above slides and frame, below the controls. */
+.overlay { position: fixed; inset: 0; z-index: 3; display: flex; align-items: flex-end; justify-content: center; pointer-events: none;
+  padding: 0 5vw 6vh; }
+.overlay .card { pointer-events: auto; max-width: min(1100px, 90vw); background: rgba(11,15,12,.9); border: 1px solid rgba(255,255,255,.18); border-radius: 20px;
+  padding: 2.2vh 2.4vw; -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.overlay h2 { font-size: clamp(18px, 2.6vw, 40px); margin: 0 0 .4em; }
+.overlay p { font-size: clamp(16px, 2.2vw, 34px); line-height: 1.35; margin: 0; white-space: pre-wrap; }

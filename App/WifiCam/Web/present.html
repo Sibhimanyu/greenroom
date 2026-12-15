@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0F0C">
+<title>Greenroom presenter</title>
+<link rel="stylesheet" href="/present.css">
+</head>
+<body>
+<main id="app">
+  <section id="start" class="screen start">
+    <div class="eyebrow">Greenroom</div>
+    <h1>Present your slides</h1>
+    <p class="lead">They show on the Mac and in the meeting. Nothing is sent to the internet.</p>
+
+    <div class="choices">
+      <div id="drop" class="choice drop" tabindex="0" role="button" aria-label="Upload a PDF">
+        <h2>Upload a file</h2>
+        <p>PDF, or an HTML deck (.html or .zip). Drop it here, or choose one.</p>
+        <button id="pickBtn" class="big" type="button">Choose a file</button>
+        <input id="file" type="file" accept="application/pdf,.pdf,.html,.htm,.zip,text/html,application/zip" hidden>
+        <p class="hint">Keynote or PowerPoint? Export it as a PDF first.</p>
+      </div>
+
+      <form id="linkForm" class="choice" autocomplete="off">
+        <h2>Paste a link</h2>
+        <p>Google Slides, Zoho Show, Canva, Pitch or any web page. It plays live, with its animations and videos.</p>
+        <input id="link" type="url" inputmode="url" placeholder="https://" aria-label="Link to your slides">
+        <button id="linkBtn" class="big" type="submit">Present this link</button>
+        <p id="linkNote" class="hint" hidden></p>
+      </form>
+    </div>
+
+    <div id="progress" class="progress" hidden>
+      <div class="bar"><span id="progressFill"></span></div>
+      <p id="progressText">Sending…</p>
+      <button id="readyBtn" class="big" type="button" hidden>Present full screen</button>
+    </div>
+    <p id="error" class="error" role="alert" hidden></p>
+  </section>
+
+  <section id="deck" class="screen deck" hidden>
+    <img id="slide" alt="" draggable="false">
+    <div id="wait" class="wait">Getting your slides ready…</div>
+  </section>
+
+  <section id="web" class="screen web" hidden>
+    <iframe id="frame" title="Your slides" allow="autoplay; fullscreen; encrypted-media" referrerpolicy="no-referrer"></iframe>
+    <div id="webNote" class="webnote" hidden></div>
+  </section>
+
+  <div id="overlay" class="overlay" hidden aria-live="polite">
+    <div class="card"><h2 id="ovTitle"></h2><p id="ovBody"></p></div>
+  </div>
+
+  <div id="controls" class="controls" hidden>
+    <span id="pill" class="pill" data-state="connecting"><span class="dot"></span><span id="pillText">Connecting…</span></span>
+    <span id="count" class="count"></span>
+    <button id="fsBtn" class="ctl" type="button" hidden>Full screen</button>
+    <button id="stopBtn" class="ctl stop" type="button">Stop presenting</button>
+  </div>
+</main>
+<div id="hot" class="hot" aria-hidden="true"></div>
+<script src="/rules.js"></script>
+<script src="/present.js"></script>
+</body>
+</html>

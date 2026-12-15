@@ -66,4 +66,70 @@ t("encode size is capped at the chosen quality and never stretched", () => {
   assert.deepStrictEqual(R.encodeSize(640, 480, 1280), { w: 640, h: 480 });
   assert.deepStrictEqual(R.encodeSize(1920, 1080, 1920), { w: 1920, h: 1080 });
 });
+
+// Stage mode S3: the presenter page's pure decisions
+t("Google Slides edit link becomes the embed player", () => {
+  const r = R.normalizeLink("https://docs.google.com/presentation/d/1AbC_dE-f/edit#slide=id.p3");
+  assert.strictEqual(r.site, "googleSlides");
+  assert.strictEqual(r.probe, false);
+  assert.strictEqual(r.url, "https://docs.google.com/presentation/d/1AbC_dE-f/embed?start=false&loop=false&delayms=60000&slide=id.p3");
+});
+t("Google Slides present, view and plain links become embed", () => {
+  for (const tail of ["/present", "/preview", "/edit?usp=sharing", "/htmlpresent", ""]) {
+    const r = R.normalizeLink("docs.google.com/presentation/d/XYZ123" + tail);
+    assert.strictEqual(r.url, "https://docs.google.com/presentation/d/XYZ123/embed?start=false&loop=false&delayms=60000", tail);
+  }
+});
+t("a published Slides link keeps its /e/ form", () => {
+  const r = R.normalizeLink("https://docs.google.com/presentation/d/e/2PACX-abc/pub?start=true");
+  assert.ok(r.url.startsWith("https://docs.google.com/presentation/d/e/2PACX-abc/embed?"));
+});
+t("Zoho Show: any regional host, kept as it is", () => {
+  for (const h of ["show.zoho.com", "show.zoho.in", "show.zoho.eu", "show.zoho.com.au", "show.zoho.jp", "show.zoho.com.cn", "show.zoho.sa", "show.zoho.ca"]) {
+    const e = R.normalizeLink("https://" + h + "/show/publish/abc123");
+    assert.strictEqual(e.site, "zohoEmbed"); assert.strictEqual(e.url, "https://" + h + "/show/publish/abc123"); assert.strictEqual(e.probe, false);
+    assert.strictEqual(R.normalizeLink("https://" + h + "/show/embed/abc").site, "zohoEmbed");
+  }
+  const o = R.normalizeLink("https://show.zoho.com/show/open/abc");
+  assert.strictEqual(o.site, "zohoShow"); assert.strictEqual(o.url, "https://show.zoho.com/show/open/abc");
+  assert.ok(o.hint.indexOf("Share") >= 0 && o.hint.indexOf("Embed") >= 0);
+});
+t("PowerPoint Online links are kept as they are", () => {
+  assert.strictEqual(R.normalizeLink("https://1drv.ms/p/s!Abc").site, "powerPoint");
+  assert.strictEqual(R.normalizeLink("https://contoso.sharepoint.com/:p:/s/team/abc").probe, false);
+});
+t("other links are asked about, https added when missing", () => {
+  const r = R.normalizeLink("pitch.com/public/abc");
+  assert.strictEqual(r.url, "https://pitch.com/public/abc"); assert.strictEqual(r.site, "other"); assert.strictEqual(r.probe, true);
+  assert.strictEqual(R.normalizeLink("https://larynx329-bjtzjcmb.onslate.in/#hook/1").original, "https://larynx329-bjtzjcmb.onslate.in/#hook/1");
+});
+t("not a link", () => {
+  for (const x of ["", "   ", "my slides", "javascript:alert(1)", "file:///etc/passwd", "localhost"]) assert.strictEqual(R.normalizeLink(x), null, x);
+});
+t("slide keys", () => {
+  assert.strictEqual(R.keyStep("ArrowRight"), 1);
+  assert.strictEqual(R.keyStep(" ", false), 1);
+  assert.strictEqual(R.keyStep(" ", true), -1);
+  assert.strictEqual(R.keyStep("PageUp"), -1);
+  assert.strictEqual(R.keyStep("a"), 0);
+});
+t("taps and swipes", () => {
+  assert.strictEqual(R.tapStep(100, 900), -1);
+  assert.strictEqual(R.tapStep(500, 900), 1);
+  assert.strictEqual(R.swipeStep(-120, 10), 1);
+  assert.strictEqual(R.swipeStep(120, 10), -1);
+  assert.strictEqual(R.swipeStep(-30, 0), 0);
+  assert.strictEqual(R.swipeStep(-80, 90), 0);
+});
+t("slide stays inside the deck", () => {
+  assert.strictEqual(R.clampSlide(0, -1, 10), 0);
+  assert.strictEqual(R.clampSlide(9, 1, 10), 9);
+  assert.strictEqual(R.clampSlide(3, 1, 10), 4);
+  assert.strictEqual(R.clampSlide(3, 1, 0), 0);
+});
+t("slide picture width follows the screen's pixels", () => {
+  assert.strictEqual(R.slideWidth(1440, 2), 2880);
+  assert.strictEqual(R.slideWidth(3000, 2), 4096);
+  assert.strictEqual(R.slideWidth(50, 1), 200);
+});
 console.log("wificam page rules: " + n + " tests passed");

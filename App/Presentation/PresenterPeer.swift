@@ -5,10 +5,13 @@
 //  One WebRTC connection to one presenter page (docs/specs/stage-webrtc.md). The page offers, this answers; ICE is
 //  trickled both ways through `onSignal`. The page opens three data channels: `control` (JSON, both ways), `upload`
 //  (a PDF in chunks) and `slides` (PNG pictures out, in chunks); each is wired into the SAME handlers the local page
-//  uses (`PresentationFeed.goTo/loadPDF/slidePNG`, `PresenterChannel` for the cards). The video track, when there is
-//  one, goes to `PresenterVideoRenderer`. All state lives on `queue`; libwebrtc's callbacks hop onto it.
+//  uses (`PresentationFeed.goTo/loadPDF/slidePNG`, `PresenterChannel` for the cards). The picture takes one of two roads
+//  (S15, the page says which on `control`): steady H.264 on a fourth data channel `video` (chunks reassembled by
+//  `PresenterVideoAssembler`, decoded by `WifiCamDecoder`, the phone camera's VideoToolbox decoder), or the video track
+//  (`PresenterVideoRenderer`), the fallback. All state lives on `queue`; libwebrtc's callbacks hop onto it.
 //
 import CoreImage
+import CoreVideo
 import Foundation
 import WebRTC
 
@@ -51,6 +54,12 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     private var handlers: [String: ChannelHandler] = [:]
     private var control: Outbox?
     private var slides: Outbox?
+    private var videoOut: Outbox?
+    private var videoPath: PresenterVideoPath = .track
+    private var assembler = PresenterVideoAssembler()
+    private var decoder: WifiCamDecoder?
+    private let dataStats = LockedBox(PresenterDataStats())
+    private var lastKeyAsk = Date.distantPast
     private var pageStats: StagePageStats?
     private var statsTimer: DispatchSourceTimer?
     private var lastSample: (at: Date, sample: PresenterVideoSample)?
@@ -126,7 +135,8 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             statsTimer?.cancel(); statsTimer = nil
             Task { @MainActor in PresenterVideoMonitor.shared.set(nil) }
             for (_, ch) in channels { ch.delegate = nil; ch.close() }
-            channels = [:]; handlers = [:]; control = nil; slides = nil
+            channels = [:]; handlers = [:]; control = nil; slides = nil; videoOut = nil
+            decoder?.reset(); decoder = nil
             pc?.delegate = nil
             pc?.close()
             pc = nil
@@ -166,8 +176,10 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             // Cards that were up before the presenter joined go to the page now, and stay in sync after.
             let box = control
             PresenterChannel.shared.attachRTC { text in box?.send(text: text) }
+            control?.send(text: StageControlWords.caps)   // the page may use the steady data path (S15)
             onEvent(.deckCountWanted)
         case "slides": slides = Outbox(channel: channel, queue: queue)
+        case "video": videoOut = Outbox(channel: channel, queue: queue)
         case "upload": break
         default: log("ignored an unknown channel: \(label)")
         }
@@ -179,6 +191,8 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             switch label {
             case "control" where !buffer.isBinary: controlText(String(decoding: buffer.data, as: UTF8.self))
             case "slides" where !buffer.isBinary: slideRequest(String(decoding: buffer.data, as: UTF8.self))
+            case "video" where buffer.isBinary: videoChunk(buffer.data)
+            case "video": videoText(String(decoding: buffer.data, as: UTF8.self))
             case "upload": uploadMessage(buffer)
             default: break
             }
@@ -190,6 +204,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             guard !closed else { return }
             if label == "upload" { abandonUpload() }
             if label == "control" { PresenterChannel.shared.attachRTC(nil) }
+            if label == "video", videoPath == .data { dataVideoEnded() }
         }
     }
 
@@ -202,6 +217,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         case .stop: log("presenter pressed Stop"); work.async { PresentationFeed.shared.presenterStopped() }
         case .share(let kind): work.async { PresentationFeed.shared.presenterShares(kind) }
         case .stats(let stats): pageStats = stats
+        case .video(let path): setVideoPath(path)
         case .unknown: break
         }
     }
@@ -219,9 +235,11 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     }
 
     private func pollStats() {
-        guard !closed, let pc else { return }
+        guard !closed else { return }
         let wantLog = Date().timeIntervalSince(lastLogged) >= 5
         guard wantLog || PresenterVideoMonitor.watchers > 0 else { return }
+        if videoPath == .data { handleDataStats(wantLog: wantLog); return }
+        guard let pc else { return }
         pc.statistics { [weak self] report in
             let entries = report.statistics.values.map { PresenterVideoStatsRules.Entry(id: $0.id, type: $0.type, values: $0.values) }
             self?.queue.async { self?.handleStats(entries, wantLog: wantLog) }
@@ -229,19 +247,106 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     }
 
     private func handleStats(_ entries: [PresenterVideoStatsRules.Entry], wantLog: Bool) {
-        guard !closed, let sample = PresenterVideoStatsRules.sample(from: entries) else { return }
+        guard !closed, videoPath == .track, let sample = PresenterVideoStatsRules.sample(from: entries) else { return }
         let now = Date()
         defer { lastSample = (now, sample) }
         guard let before = lastSample else { return }
         let seconds = now.timeIntervalSince(before.at)
         let kbps = PresenterVideoStatsRules.kbps(bytesBefore: before.sample.bytes, bytesNow: sample.bytes, seconds: seconds)
         let flowing = sample.bytes > before.sample.bytes && sample.width > 0
-        let quality = flowing ? StageConsoleRules.videoQuality(width: sample.width, height: sample.height, fps: sample.fps, kbps: kbps, limit: pageStats?.limit) : nil
+        let quality = flowing ? StageConsoleRules.videoQuality(width: sample.width, height: sample.height, fps: sample.fps, kbps: kbps, limit: pageStats?.limit, path: .track) : nil
         Task { @MainActor in PresenterVideoMonitor.shared.set(quality) }
         if wantLog, flowing {
             lastLogged = now
             log(PresenterVideoStatsRules.logLine(sample, kbps: kbps, lostDelta: sample.packetsLost - before.sample.packetsLost, page: pageStats))
         }
+    }
+
+    private func handleDataStats(wantLog: Bool) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let sample = dataStats.withLock { $0.take(now: now) }
+        let quality = sample.map { StageConsoleRules.videoQuality(width: $0.width, height: $0.height, fps: $0.fps, kbps: $0.kbps, limit: pageStats?.limit, path: .data) }
+        Task { @MainActor in PresenterVideoMonitor.shared.set(quality) }
+        if wantLog, let sample {
+            lastLogged = Date()
+            log(PresenterVideoWords.dataLogLine(sample, kbpsText: PresenterVideoStatsRules.rate(kbps: sample.kbps), page: pageStats))
+        }
+    }
+
+    // MARK: steady video over the data link (S15)
+
+    private func setVideoPath(_ path: PresenterVideoPath) {
+        guard path != videoPath else { return }
+        videoPath = path
+        log(PresenterVideoWords.pathLine(path))
+        lastSample = nil
+        dataStats.withLock { $0.reset() }
+        startStatsTimer()
+        if path == .track { dataVideoEnded() }
+    }
+
+    private func makeDecoder() -> WifiCamDecoder {
+        if let decoder { return decoder }
+        let d = WifiCamDecoder(label: "Presenter video", steady: true)
+        let size = FeedSize()
+        let stats = dataStats
+        d.onPicture = { [log] buffer in
+            if let line = size.changed(CGSize(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))) { log(line) }
+            stats.withLock { $0.pictureShown(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer)) }
+            PresentationFeed.shared.offerFrame(CIImage(cvPixelBuffer: buffer))
+        }
+        d.onNeedKeyframe = { [weak self] in self?.queue.async { self?.askForKeyFrame(force: true) } }
+        d.onDropped = { stats.withLock { $0.frameDropped() } }
+        d.onUnusable = { [weak self] in self?.queue.async { self?.dataVideoUnusable() } }
+        decoder = d
+        return d
+    }
+
+    /// A chunk of a frame (the video channel's binary messages).
+    private func videoChunk(_ data: Data) {
+        guard videoPath == .data || decoder != nil, let chunk = PresenterVideoWire.parse(data) else { return }
+        switch assembler.receive(chunk) {
+        case .waiting: break
+        case .dropped(let why):
+            dataStats.withLock { $0.frameDropped() }
+            log("Presenter video: dropped a frame (\(why.rawValue))")
+            askForKeyFrame(force: false)
+        case .frame(let frame):
+            dataStats.withLock { $0.frameReceived(bytes: frame.data.count) }
+            let header = WifiCamWire.FrameHeader(kind: frame.key ? .h264Key : .h264Delta, timestampMicros: frame.timestampMicros)
+            makeDecoder().submit(header, frame.data)
+        }
+    }
+
+    /// Text on the video channel: the page's `config` (codec, size, avcC) before every key frame.
+    private func videoText(_ text: String) {
+        guard case .config(let cfg) = WifiCamWire.parsePhoneMessage(text) else { return }
+        if videoPath != .data { setVideoPath(.data) }
+        let d = makeDecoder()
+        if lastConfigSize != "\(cfg.width)x\(cfg.height)" { lastConfigSize = "\(cfg.width)x\(cfg.height)"; assembler.reset() }
+        d.configure(cfg)
+    }
+    private var lastConfigSize = ""
+
+    private func askForKeyFrame(force: Bool) {
+        let now = Date()
+        guard force || now.timeIntervalSince(lastKeyAsk) > 1 else { return }
+        lastKeyAsk = now
+        dataStats.withLock { $0.keyRequested() }
+        videoOut?.send(text: PresenterVideoWire.keyframeMessage)
+    }
+
+    /// The decoder cannot work with this stream: tell the page to use the track instead.
+    private func dataVideoUnusable() {
+        log("Presenter video: the data video cannot be decoded here; asking the page for the media track")
+        videoOut?.send(text: PresenterVideoWire.unusableMessage)
+    }
+
+    /// The data path is over (the page went back to the track, or its channel closed): nothing of it is kept.
+    private func dataVideoEnded() {
+        decoder?.reset(); decoder = nil
+        assembler.reset(); lastConfigSize = ""
+        if videoPath == .data { videoPath = .track; log(PresenterVideoWords.pathLine(.track, detail: "the data channel closed")) }
     }
 
     // MARK: slides

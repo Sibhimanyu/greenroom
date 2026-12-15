@@ -211,3 +211,50 @@ in: the presenter **knocks** and the Mac answers **Allow** or **Decline**.
   running (two Greenroom copies on one Mac sharing the Keychain room), the knock and allow go through but the WebRTC
   link does not come back ("Couldn't connect to the presenter's browser"). The server now carries signal numbers on
   across a re-made room (`lastSeqByCode`). A relaunch, New code, or a server restart all recover. 25/26 harness checks.
+
+## S15 Steady video over the data link (owner, 2026-12-15)
+
+Owner: "steady-quality video". The media track adapts (it drops resolution when the link wobbles), so text goes soft. The
+presenter's picture now travels the way the phone camera's does: encoded on the page as fixed-bitrate H.264 with WebCodecs,
+sent in order on a data channel, decoded on the Mac with VideoToolbox. The media track stays as the fallback. One road at a time.
+
+### Contract
+- A fourth data channel `video` (ordered, reliable) is created by the page with the other three. When the Mac adopts `control` it
+  says `{"type":"caps","videoData":true}`; a page that never hears it (an older Mac) uses the track.
+- The page uses the data path when `VideoEncoder` and `VideoFrame` exist AND frames can be had: `MediaStreamTrackProcessor`
+  (Chrome, Edge), else a hidden `<video>` drawn through `new VideoFrame(video)` on `requestVideoFrameCallback` (Safari, Firefox).
+  Otherwise, or when the encoder config is refused, no picture arrives within 4 s, an encode or send throws, or the Mac says
+  `{"type":"unusable"}` on `video`, this page load uses the track (`dataVideoOK` stays false until it reloads).
+- The page tells the Mac which road with `control` `{"type":"video","path":"data"|"track"}` (`data` also carries codec and size).
+- `video` text, page to Mac: `{"type":"config","codec","width","height","description":<base64 avcC>}` (same shape as the phone's),
+  sent before every key frame (the Mac keeps its decoder when it is unchanged). Mac to page: `{"type":"keyframe"}`, `{"type":"unusable"}`.
+- `video` binary: every message is a 20-byte header then payload, at most 16 KB in all. Header, big-endian: seq u32, flags u8
+  (bit 0 key), reserved u8, chunk index u16, timestamp u64 (microseconds), total frame length u32. Each chunk of a frame repeats the
+  header with its own index. `rules.js` `videoPack/videoUnpack/videoChunks`, Swift `PresenterVideoWire`.
+
+### Encoding choices
+- H.264 High (`avc1.640028`, then Baseline `42E028`; 720p and under level 3.1), `latencyMode: "realtime"`, `avc.format: "avc"`,
+  hardware first. Size: the capture size inside 1920x1080, never up, even numbers (the capture is already asked for at most
+  1080p30). 30 fps at most.
+- Bitrate 5 Mbps at 1920x1080 (screen content is easy; the link, not the codec, is the limit), in proportion to the pixels
+  below that, never under 1.5 Mbps for a "full" step and 1 Mbps on any step. Key frame every 2 s and whenever the Mac asks.
+- Backpressure: a delta frame is skipped BEFORE encoding while `bufferedAmount` is over 256 KB (about 0.4 s at 5 Mbps); key
+  frames never are. Backed up for 2 s means one step down the ladder, 15 s calm means one step up
+  (`Rules.stepDecision`). Ladder: 30 fps, 20, 15 (bitrate full) then bitrate 70%, 50%, 35% at 15 fps, and only then size
+  0.75 and 0.5. Frames drop before bitrate, bitrate before pixels.
+
+### Mac
+- `PresenterPeer` adopts `video`; `PresenterVideoAssembler` (pure, `PresenterVideoRules.swift`) rebuilds frames. A missing,
+  out-of-order or early-ended frame, or a skipped number, drops the frame and everything after it until a key frame, and asks
+  the page for one (at most once a second). Decoder: `WifiCamDecoder(label: "Presenter video", steady: true)`, the same
+  VideoToolbox decoder the phone camera uses (`steady` skips the phone's lateness and backlog gate, a late picture is still the
+  right picture on an ordered link; three decode failures in a row call `onUnusable`). Pictures go to
+  `PresentationFeed.offerFrame` like the track's, so `videoHeld` and the status card behave the same.
+- Console and log: the Presenter line reads "1920x1080 · 30 fps · 5.0 Mbps · steady" (data) or "... · adaptive" (track), from
+  the frames the decoder handed over (`PresenterDataStats`) or inbound-rtp. The session log's "Presenter video:" line ends with
+  "data link (steady)" or "media track (adaptive)", and a "path is ..." line is written when the road changes.
+
+### Tests and what is not proven
+- `npm test` in `server/questions` (`present.test.js`: header, chunking, size, bitrate, ladder, step decisions, browsers);
+  `Tests/PresenterVideoRulesTests.swift` (header both ways, reassembly, lost and out-of-order chunks, gaps, stats, words).
+- Not run against a real browser or a real link: the encoder, the Safari/Firefox `<video>` source and the decoder end to end.

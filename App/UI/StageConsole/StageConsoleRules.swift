@@ -105,8 +105,10 @@ enum StageConsoleRules {
         var warning: String?
     }
 
-    static func videoQuality(width: Int, height: Int, fps: Double, kbps: Double, limit: String?) -> VideoQuality {
-        let subtitle = "\(width)\u{00D7}\(height) \u{00B7} \(Int(fps.rounded())) fps \u{00B7} \(PresenterVideoStatsRules.rate(kbps: kbps))"
+    /// `path` adds "· steady" (H.264 over the data link) or "· adaptive" (the media track) so the owner can see which is live.
+    static func videoQuality(width: Int, height: Int, fps: Double, kbps: Double, limit: String?, path: PresenterVideoPath? = nil) -> VideoQuality {
+        var subtitle = "\(width)\u{00D7}\(height) \u{00B7} \(Int(fps.rounded())) fps \u{00B7} \(PresenterVideoStatsRules.rate(kbps: kbps))"
+        if let path { subtitle += " \u{00B7} \(path.word)" }
         let warning: String?
         switch limit {
         case "bandwidth": warning = "Limited by their internet"

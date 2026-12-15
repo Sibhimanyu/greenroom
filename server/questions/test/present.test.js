@@ -225,3 +225,104 @@ test('rules: the share kind that follows hello and stop', () => {
   assert.strictEqual(Rules.shareKindFor({ type: 'stop' }, 'tab', { tab: true }), 'none');
   assert.strictEqual(Rules.shareKindFor({ type: 'goto', slide: 1 }, 'pdf', null), null);
 });
+
+// ---------- steady video over the data link (stage-webrtc S15)
+
+test('video: header packs and unpacks, big timestamps included', () => {
+  const payload = new Uint8Array([1, 2, 3, 4, 5]);
+  const m = Rules.videoPack({ seq: 4000000000, key: true, ts: 5000000000123, index: 7, total: 99 }, payload);
+  assert.strictEqual(m.byteLength, Rules.VIDEO.HEADER + 5);
+  const h = Rules.videoUnpack(m);
+  assert.deepStrictEqual([h.seq, h.key, h.ts, h.index, h.total], [4000000000, true, 5000000000123, 7, 99]);
+  assert.deepStrictEqual(Array.from(h.payload), [1, 2, 3, 4, 5]);
+  assert.strictEqual(Rules.videoUnpack(new Uint8Array(Rules.VIDEO.HEADER)), null);   // a header with no bytes is not a chunk
+  assert.strictEqual(Rules.videoUnpack(Rules.videoPack({ seq: 1, key: false, ts: 0, index: 0, total: 1 }, new Uint8Array([9]))).key, false);
+});
+
+test('video: a frame is cut into messages of at most 16 KB that rebuild it', () => {
+  const data = new Uint8Array(50000).map((_, i) => i % 251);
+  const msgs = Rules.videoChunks(9, false, 1234, data);
+  assert.strictEqual(msgs.length, 4);
+  msgs.forEach((m) => assert.ok(m.byteLength <= 16 * 1024));
+  const parts = msgs.map((m) => Rules.videoUnpack(m));
+  parts.forEach((p, i) => { assert.strictEqual(p.index, i); assert.strictEqual(p.total, 50000); assert.strictEqual(p.seq, 9); });
+  const back = new Uint8Array(50000); let at = 0; parts.forEach((p) => { back.set(p.payload, at); at += p.payload.byteLength; });
+  assert.deepStrictEqual(back, data);
+  assert.strictEqual(Rules.videoChunks(1, true, 0, new Uint8Array(100)).length, 1);
+});
+
+test('video: sizes stay inside 1080p, even, never up', () => {
+  assert.deepStrictEqual(Rules.fitSize(1920, 1080, 1), { w: 1920, h: 1080 });
+  assert.deepStrictEqual(Rules.fitSize(3840, 2160, 1), { w: 1920, h: 1080 });
+  assert.deepStrictEqual(Rules.fitSize(1280, 720, 1), { w: 1280, h: 720 });
+  assert.deepStrictEqual(Rules.fitSize(1001, 563, 1), { w: 1000, h: 562 });
+  assert.deepStrictEqual(Rules.fitSize(1920, 1080, 0.5), { w: 960, h: 540 });
+  assert.strictEqual(Rules.fitSize(0, 10, 1), null);
+});
+
+test('video: bitrate is 5 Mbps at 1080p and falls with the pixels and the ladder', () => {
+  assert.strictEqual(Rules.videoBitrate(1920, 1080, 0), 5e6);
+  assert.strictEqual(Rules.videoBitrate(1920, 1080, 2), 5e6);                 // frame rate falls before bitrate
+  assert.ok(Rules.videoBitrate(1920, 1080, 3) < 5e6);
+  assert.ok(Rules.videoBitrate(1280, 720, 0) < 5e6 && Rules.videoBitrate(1280, 720, 0) >= 1.5e6);
+  for (let s = 0; s < Rules.LADDER_SIZE; s++) assert.ok(Rules.videoBitrate(640, 360, s) >= 1e6);
+});
+
+test('video: the ladder drops fps first, then bitrate, and changes resolution only at the bitrate floor', () => {
+  let last = Rules.videoStep(0);
+  assert.strictEqual(last.fps, 30);
+  for (let s = 1; s < Rules.LADDER_SIZE; s++) {
+    const l = Rules.videoStep(s);
+    assert.ok(l.fps <= last.fps && l.bitrate <= last.bitrate && l.scale <= last.scale);
+    if (l.scale < last.scale) assert.strictEqual(last.bitrate, Rules.videoStep(Rules.LADDER_SIZE - 1).bitrate);   // already at the floor
+    if (l.bitrate < last.bitrate) assert.strictEqual(last.fps, Rules.videoStep(2).fps);                             // fps was dropped first
+    last = l;
+  }
+  assert.strictEqual(Rules.videoStep(0).scale, 1);
+  assert.strictEqual(Rules.videoStep(99).scale, Rules.videoStep(Rules.LADDER_SIZE - 1).scale);
+});
+
+test('video: step decisions: down after 2 s backed up, up after 15 s calm', () => {
+  const big = Rules.VIDEO.BUFFER_LIMIT * 2;
+  let st = { backedSince: 0, calmSince: 0 };
+  let r = Rules.stepDecision(st, big, 1000, 0); assert.strictEqual(r.move, "hold"); st = r.state;
+  r = Rules.stepDecision(st, big, 2900, 0); assert.strictEqual(r.move, "hold"); st = r.state;
+  r = Rules.stepDecision(st, big, 3000, 0); assert.strictEqual(r.move, "down"); st = r.state;
+  r = Rules.stepDecision(st, big, 3500, 1); assert.strictEqual(r.move, "hold"); st = r.state;      // the clock restarts after a step
+  r = Rules.stepDecision(st, 0, 4000, 1); assert.strictEqual(r.move, "hold"); st = r.state;
+  r = Rules.stepDecision(st, 0, 18999, 1); assert.strictEqual(r.move, "hold"); st = r.state;
+  r = Rules.stepDecision(st, 0, 19000, 1); assert.strictEqual(r.move, "up");
+  assert.strictEqual(Rules.stepDecision({ backedSince: 1, calmSince: 0 }, big, 9000, Rules.LADDER_SIZE - 1).move, "hold");   // nothing below the last step
+  assert.strictEqual(Rules.stepDecision({ backedSince: 0, calmSince: 1 }, 0, 99999, 0).move, "hold");                          // nothing above the first
+  // a backlog that clears resets the count
+  r = Rules.stepDecision({ backedSince: 1000, calmSince: 0 }, 0, 2500, 0); assert.strictEqual(r.state.backedSince, 0);
+});
+
+test('video: frames are skipped while backed up, but key frames never are', () => {
+  assert.strictEqual(Rules.feedAction({ key: false, buffered: 300 * 1024 }), "skip");
+  assert.strictEqual(Rules.feedAction({ key: true, buffered: 5e6 }), "encode");
+  assert.strictEqual(Rules.feedAction({ key: false, buffered: 1000 }), "encode");
+  assert.strictEqual(Rules.keyDue(false, 1000, 2999), false);
+  assert.strictEqual(Rules.keyDue(false, 1000, 3000), true);
+  assert.strictEqual(Rules.keyDue(true, 1000, 1001), true);
+  assert.strictEqual(Rules.keyDue(false, 0, 5), true);
+  assert.strictEqual(Rules.frameDue(1000, 1033, 30), true);
+  assert.strictEqual(Rules.frameDue(1000, 1016, 30), false);
+  assert.strictEqual(Rules.frameDue(1000, 1050, 20), true);
+  assert.strictEqual(Rules.frameDue(1000, 1040, 20), false);
+});
+
+test('video: which browsers get the data path', () => {
+  assert.strictEqual(Rules.frameSource({ videoEncoder: true, videoFrame: true, trackProcessor: true, videoElement: true }), "processor");   // Chrome, Edge
+  assert.strictEqual(Rules.frameSource({ videoEncoder: true, videoFrame: true, trackProcessor: false, videoElement: true }), "video");       // Safari, Firefox
+  assert.strictEqual(Rules.frameSource({ videoEncoder: false, videoFrame: true, trackProcessor: true, videoElement: true }), null);          // older browsers: the track
+  assert.strictEqual(Rules.frameSource(null), null);
+  assert.deepStrictEqual(Rules.avcCodecs(1920, 1080), ["avc1.640028", "avc1.42E028"]);
+  assert.deepStrictEqual(Rules.avcCodecs(1280, 720), ["avc1.64001F", "avc1.42E01F"]);
+});
+
+test('video: the data path reports stats in the same shape as the track path', () => {
+  const m = Rules.dataStatsMessage({ w: 1920, h: 1080, frames: 150, bytes: 3125000, seconds: 5, bitrate: 5e6, backedUp: false, encoder: "avc1.640028 hw", scale: 1 });
+  assert.deepStrictEqual([m.type, m.w, m.h, m.fps, m.kbps, m.target, m.limit], ["stats", 1920, 1080, 30, 5000, 5000, "none"]);
+  assert.strictEqual(Rules.dataStatsMessage({ backedUp: true, seconds: 5 }).limit, "bandwidth");
+});

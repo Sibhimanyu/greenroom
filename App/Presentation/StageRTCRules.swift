@@ -295,6 +295,8 @@ enum StageControlMessage: Equatable {
     case share(CardOwnerRules.ShareKind)
     /// What the page's encoder is doing (every 5 s while it sends video).
     case stats(StagePageStats)
+    /// Which road the picture takes from now on (S15): `data` (steady H.264 on the "video" channel) or `track`.
+    case video(PresenterVideoPath)
     case unknown
 
     static func parse(_ text: String) -> StageControlMessage {
@@ -310,6 +312,9 @@ enum StageControlMessage: Equatable {
         case "stop": return .stop
         case "share": return .share(CardOwnerRules.ShareKind(wire: obj["kind"] as? String ?? ""))
         case "stats": return .stats(StagePageStats(obj))
+        case "video":
+            guard let path = (obj["path"] as? String).flatMap(PresenterVideoPath.init(rawValue:)) else { return .unknown }
+            return .video(path)
         default: return .unknown
         }
     }
@@ -324,6 +329,8 @@ enum StageControlWords {
     static func loaded(count: Int) -> String { json(["type": "loaded", "count": max(0, count)]) }
     static func error(_ message: String) -> String { json(["type": "error", "message": message]) }
     static func png(n: Int, size: Int) -> String { json(["type": "png", "n": n, "size": size]) }
+    /// Said once when `control` opens: this Mac can decode the steady video on the "video" channel (S15).
+    static let caps = #"{"type":"caps","videoData":true}"#
 }
 
 enum StageChunking {
@@ -558,6 +565,7 @@ enum PresenterVideoStatsRules {
             if !p.encoder.isEmpty { sent += " encoder " + p.encoder }
             parts.append(sent)
         }
+        parts.append("media track (\(PresenterVideoPath.track.word))")
         return "Presenter video: " + parts.joined(separator: ", ")
     }
 

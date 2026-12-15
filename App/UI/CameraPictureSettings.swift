@@ -23,11 +23,6 @@ struct CameraPictureContent<Auto: View>: View {
     var pickFirst: (String) -> Void = { _ in }
     var pickSecond: (String) -> Void = { _ in }
     var setArrangement: (CameraArrangement) -> Void = { _ in }
-    /// R59.3: "Follow me" for the first and second camera (ids come from the pickers).
-    var followFirst = false
-    var followSecond = false
-    var setFollowFirst: (Bool) -> Void = { _ in }
-    var setFollowSecond: (Bool) -> Void = { _ in }
     var look: CameraLookModel
     /// R67.4: quiet lines under the look while a camera's green screen is found (`GreenScreenRules.noteLines`).
     var greenScreenNotes: [String] = []
@@ -49,12 +44,8 @@ struct CameraPictureContent<Auto: View>: View {
             if mode != .one {
                 VStack(alignment: .leading, spacing: 6) {
                     CameraPickerRow(label: CameraModeRules.pickerLabels.first, picker: first, pick: pickFirst)
-                    FollowMeRow(isOn: followFirst, disabled: first.selectedID.isEmpty, set: setFollowFirst)
                     CameraPickerRow(label: CameraModeRules.pickerLabels.second, picker: second, pick: pickSecond)
-                    FollowMeRow(isOn: followSecond, disabled: second.selectedID.isEmpty, set: setFollowSecond)
                 }
-            } else {
-                FollowMeRow(isOn: followFirst, disabled: first.selectedID.isEmpty, set: setFollowFirst)
             }
             if mode == .two {
                 GreenroomSegmented("Arrangement", selection: Binding(get: { arrangement ?? .sideBySide }, set: { setArrangement($0) }),
@@ -71,21 +62,5 @@ struct CameraPictureContent<Auto: View>: View {
                 Text(note).font(.caption).foregroundStyle(.secondary)
             }
         }
-    }
-}
-
-/// R59.3: the "Follow me" switch under a camera picker.
-struct FollowMeRow: View {
-    var isOn: Bool
-    var disabled = false
-    var set: (Bool) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Toggle("Follow me", isOn: Binding(get: { isOn }, set: { set($0) })).disabled(disabled)
-            Text("Keeps you in frame as you move. Best with a wide camera.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.leading, 52)
     }
 }

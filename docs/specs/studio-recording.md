@@ -2319,3 +2319,12 @@ Owner (screenshot: Record mode's Recording pop-out, Layout "Full frame" / "Frame
 
 - R119.1. `RecordArrangementRules.isArrangeable(combo)`: two pieces or more. A recording of one camera and nothing else is that camera full frame: no Layout section or Reset on Home, no layout cards on the Stage console, nothing to drag on the preview, and a place saved by an older build (the old Framed) is ignored. "Framed" is gone; the one preset "Full frame" names the dock tile. Two cameras, or the screen with a camera, keep their choices.
 - Status (2026-12-15): built, unit tests pass; not looked at in the running app.
+### R118. Follow me removed; Center Stage is macOS's (owner, 2026-12-15)
+
+Owner: "strip out the follow me feature. center stage should always be off for greenroom unless macos turns it on or off that is up to it"
+
+- R118.1. Follow me (R59, which began as R40 Follow the speaker) is gone: `CoordinatorController+FollowMe.swift`, `CameraFollower`, `FollowFramingRules`, `FollowMeHub`, `FollowMeRules` and their tests; `followMeCameras`, `syncFollowMe`, `followMePaths`, `followMeOwnsCenterStage`; Home's Camera pop-out "Follow me" switch; the Settings > Devices "Follow me" rows (`FollowMeRow`); the crop in `ChannelCompositor` and `ShotDrawing` (and `Inputs.followsCameras`, which only Edit mode set).
+- R118.2. Greenroom never sets Center Stage. The only writes to `AVCaptureDevice.centerStageControlMode` / `isCenterStageEnabled` were in the Follow me file; the control mode is left at the system default, so Control Centre decides.
+- R118.3. Guard: `SourceScanTests.testGreenroomNeverSetsCenterStage` fails if any file under App/ contains `isCenterStageEnabled =` or `centerStageControlMode =` (a read or `==` is fine).
+- R118.4. Saved settings: the `followMeCameras` key is no longer declared (catalog and fixtures updated deliberately). An old UserDefaults store or settings file that still holds it loads without error; the value is never read and an import ignores it (`SettingsFixtureTests.testTheRetiredFollowMeKeyIsIgnored`, `settings-file-old.json`).
+- Status: unit tests pass; untested live.

@@ -45,7 +45,7 @@ enum HomeCameraLookRules {
     /// The picture row shows only with Image chosen (it folds away otherwise).
     static func showsPictures(_ background: CameraBackground) -> Bool { background == .image }
 
-    /// Hidden with the camera off (like Follow me); with no camera at all the pop-out shows only its note.
+    /// Hidden with the camera off; with no camera at all the pop-out shows only its note.
     static func showsSection(cameraOff: Bool) -> Bool { !cameraOff }
 
     /// R68.3: one short line, true by mode. The look is drawn on the first camera's picture (R49.1), so Two cameras

@@ -127,6 +127,18 @@ final class SourceScanTests: XCTestCase {
         XCTAssertEqual(hits.count, 1, "one Stop video call site, found: \(hits)")
     }
 
+    // MARK: Rule 7: Center Stage is macOS's
+
+    /// Spec: studio-recording R118 (owner, 2026-12-15): Center Stage is always off for Greenroom unless macOS (Control
+    /// Centre) turns it on. Greenroom never writes `isCenterStageEnabled` or `centerStageControlMode`.
+    func testGreenroomNeverSetsCenterStage() throws {
+        let rule = try NSRegularExpression(pattern: #"\b(isCenterStageEnabled|centerStageControlMode)\s*=[^=]"#)
+        try check(under: "App", rule: rule, allowed: [], what: "Center Stage is macOS's to turn on or off (R118)") { $0.codeLines }
+        let probe = Lexed("AVCaptureDevice.centerStageControlMode = .app\nAVCaptureDevice.isCenterStageEnabled = true\nlet on = AVCaptureDevice.isCenterStageEnabled == true")
+        let hits = probe.codeLines.filter { rule.firstMatch(in: $0.text, range: NSRange($0.text.startIndex..., in: $0.text)) != nil }
+        XCTAssertEqual(hits.map(\.line), [1, 2], "the guard catches both writes and not a read")
+    }
+
     // MARK: Rule 6: secrets never go into UserDefaults
 
     /// Secrets live in the Keychain (SecretStore, owner 2026-11-26). Only the

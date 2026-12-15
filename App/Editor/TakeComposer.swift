@@ -122,10 +122,9 @@ final class TakeComposer: @unchecked Sendable, TakeFrameDrawing {
         let sources = DirectorSources(people: [], ownerCameraOn: f.camera1 != nil, ownerScreenOn: screen != nil, shareOn: false,
                                       speaker: nil, recent: [], sharer: nil, chatOn: false, reactionsOn: false,
                                       camera2On: f.camera2 != nil)
-        var inputs = ShotDrawing.Inputs(sources: sources, camera2: f.camera2, layers: layers,
+        let inputs = ShotDrawing.Inputs(sources: sources, camera2: f.camera2, layers: layers,
                                         cameraShape: RecordingCameraShape(rawValue: layout.cameraShape) ?? .rounded,
                                         camera2Mask: f.mask2, now: t, ownerName: "You")
-        inputs.followsCameras = false
         let drawn = drawing.picture(for: .design(Self.design(from: layout)), inputs)
         return overlays?.draw(over: drawn, at: t) ?? drawn
     }

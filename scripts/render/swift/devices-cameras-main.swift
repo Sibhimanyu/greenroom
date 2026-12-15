@@ -25,8 +25,6 @@ struct DevicesSample: View {
     var chosenAway: Set<String> = []
     var mode: CameraMode = .one
     var arrangement: CameraArrangement? = nil
-    /// R59: Follow me on the first camera (sample).
-    var follow = false
     @ViewBuilder var picture: some View {
         let usable = CameraModeRules.usable(CameraInUseRules.listable(sources, livePhoneIDs: [Camera2Rules.wifiDeviceUID("A"), Camera2Rules.wifiDeviceUID("B")]), inUse: [])
         let st = CameraModeRules.State(main: slots.main, second: slots.second ?? "", switchList: ["mac", "usb"], arrangement: arrangement)
@@ -36,7 +34,7 @@ struct DevicesSample: View {
             return CameraModeRules.picker(sources: usable, selected: sel, other: slot == 0 ? pair.second : pair.first, deviceOnly: mode == .auto, missingName: nil)
         }
         CameraPictureContent(modes: CameraModeRules.available(usable: usable, saved: mode), mode: mode, arrangement: arrangement,
-                             first: pick(0), second: pick(1), fallback: nil, followFirst: follow,
+                             first: pick(0), second: pick(1), fallback: nil,
                              look: CameraLookModel(background: .constant(.blur), backgroundImage: .constant("studio"),
                                                    mirror: .constant(false), chooseImage: {})) {
             FacingSwitchContent(dwell: .constant(2), transition: .constant(.cut),
@@ -132,7 +130,7 @@ MainActor.assumeIsolated {
         write(page(DevicesSample(sources: [mac, wifi, ipad, chrome, android], slots: CameraSlots(main: "mac", second: wifi.id),
                                  chosenAway: [chrome.id]), h: 470),
               size: CGSize(width: 900, height: 470), dark: dark, to: "devices-cameras-phone-states-\(tag)")
-        write(page(DevicesSample(sources: [mac, usb, wifi, chrome], slots: CameraSlots(main: "mac", second: "usb"), mode: .two, arrangement: .corner, follow: true), h: 940),
+        write(page(DevicesSample(sources: [mac, usb, wifi, chrome], slots: CameraSlots(main: "mac", second: "usb"), mode: .two, arrangement: .corner), h: 940),
               size: CGSize(width: 900, height: 940), dark: dark, to: "camera-picture-devices-two-\(tag)")
         write(page(DevicesSample(sources: [mac], slots: CameraSlots(main: "mac", second: nil)), h: 300),
               size: CGSize(width: 900, height: 300), dark: dark, to: "devices-cameras-one-\(tag)")

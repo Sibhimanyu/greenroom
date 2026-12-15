@@ -9,6 +9,7 @@
   "copyInviteOnStart": false,
   "cuesUseWhisper": true,
   "customUIMode": true,
+  "followMeCameras": "cam-2",
   "hideSelfView": true,
   "includeMeetingAudio": false,
   "meetingMode": "record",

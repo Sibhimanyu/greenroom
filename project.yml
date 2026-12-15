@@ -470,6 +470,7 @@ targets:
       - path: App/StartChoreography.swift
       - path: App/MeetingStartRules.swift
       - path: App/Presentation/PresentationRules.swift
+      - path: App/Presentation/PresenterStateRules.swift
       - path: App/Presentation/CardOwnerRules.swift
       - path: App/UI/StageConsole/StageConsoleRules.swift
       - path: App/Stage/OwnSlideRules.swift

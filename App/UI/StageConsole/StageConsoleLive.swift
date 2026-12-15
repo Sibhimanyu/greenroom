@@ -70,13 +70,7 @@ final class StageConsoleFeed: ObservableObject {
     // MARK: The model
 
     private var phase: PresentationRules.Phase {
-        switch presentation.status {
-        case .waiting: return .waiting
-        case .slides(let current, let count): return .slides(current: current, count: count)
-        case .streaming: return .streaming
-        case .stopped: return .stopped
-        case .disconnected: return .disconnected
-        }
+        presentation.presenterPhase(link: presenterLink.link)
     }
 
     /// The toolbar's second line.

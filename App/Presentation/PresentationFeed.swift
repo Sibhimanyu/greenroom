@@ -26,6 +26,8 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// Read on the main actor by the UI.
     @Published private(set) var status: Status = .waiting
+    /// Something was shown (slides, video or a stop) since the last `reset()`; `PresenterRules` reads it.
+    @Published private(set) var everShown = false
     /// The address the presenter opens (set by the server once it listens).
     @Published var presenterPageURL: URL?
     /// "New link" in the panel (S8): set once by the server's owner; call on the main thread.
@@ -284,6 +286,15 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// The presenter's connection closed (bye, link lost): the screen slot shows the disconnected card.
     func presenterDisconnected() { holdVideo(); resetShareKind(); showCard(.disconnected) }
 
+    /// The server's `joined` (the page connected, or came back by reload, channel close or an ICE drop): hold the video and
+    /// leave the state as it is. A stop stays "stopped"; a lost picture or an old "disconnected" card gives way to "waiting"
+    /// (the page says `hello` if it is sharing). Never "disconnected": the presenter just arrived.
+    func presenterRejoined() {
+        holdVideo(); resetShareKind()
+        lock.lock(); let keep = statusCardKind == .stopped || statusCardKind == .waiting || slideDrawn; lock.unlock()
+        if !keep { showCard(.waiting) }
+    }
+
     /// The presenter pressed Stop (`{"type":"stop"}` on `control`): the screen slot shows the stopped card.
     func presenterStopped() { holdVideo(); showCard(.stopped) }
 
@@ -305,7 +316,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         statusCard = card; statusCardKind = kind; seq &+= 1
         lock.unlock()
         recompute()
-        publish(kind == .stopped ? .stopped : .disconnected)
+        publish(kind == .stopped ? .stopped : kind == .waiting ? .waiting : .disconnected)
     }
 
     /// Under the lock.
@@ -318,7 +329,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         lock.unlock()
         if had { hook?(.gone) }
         recompute()
-        publish(.waiting)
+        publish(.waiting, resetShown: true)
     }
 
     // MARK: PDF slides (S3.1) — implemented in PresentationFeed+PDF.swift
@@ -336,14 +347,19 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// The newest status asked for, so a steady stream of frames (30 a second) does not hop to the main thread each time.
     private var lastPublished: Status = .waiting
 
-    private func publish(_ next: Status) {
+    private func publish(_ next: Status, resetShown: Bool = false) {
         lock.lock(); let same = lastPublished == next; lastPublished = next; lock.unlock()
-        if same { return }
+        var shown: Bool? = resetShown ? false : nil
+        switch next { case .slides, .streaming, .stopped: shown = true; default: break }
+        if same && shown == nil { return }
         if Thread.isMainThread {
+            if let shown, everShown != shown { everShown = shown }
             if status != next { status = next }
         } else {
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.status != next else { return }
+                guard let self else { return }
+                if let shown, self.everShown != shown { self.everShown = shown }
+                guard self.status != next else { return }
                 self.status = next
             }
         }

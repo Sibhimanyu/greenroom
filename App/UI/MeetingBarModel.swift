@@ -144,7 +144,7 @@ enum MeetingBarModel {
     struct RecordActions {
         var start: () -> Void = {}
         /// Stops and saves the file. It ends nothing for anybody else, so it is
-        /// not asked about (CoordinatorController.confirmAndStop says the same).
+        /// not asked about (CoordinatorController.requestEnd says the same).
         var stop: () -> Void = {}
         var togglePause: () -> Void = {}
         var cancelCountdown: () -> Void = {}

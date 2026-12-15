@@ -301,14 +301,14 @@ final class MenuBarStatusItem: NSObject {
         case .checkForUpdates: SwiftUIActions.checkForUpdates()
         case .howItWorks: NSWorkspace.shared.open(AppLinks.safety)
         case .quit: NSApp.terminate(nil)
-        case .toggleRecording: coordinator.toggleRecording()
+        case .toggleRecording: coordinator.toggleRecording(from: .menuBar)
         case .togglePause: coordinator.togglePauseRecording()
         case .toggleNotes: if let controls = coordinator.meetingControls { controls.toggleNotes() } else { notes.toggle() }
         case .snapBack: coordinator.snapWindowsBack()
         case .toggleSpeakerTile: coordinator.toggleSpeakerTile()
         case .toggleDrawing: coordinator.toggleDrawing()
         case .toggleStopVideo: coordinator.toggleStopVideo()
-        case .endSession: coordinator.confirmAndStop()
+        case .endSession: coordinator.requestEnd(.endSession, from: .menuBar)
         case .stopCues: coordinator.stopCuesForClass()
         case .fix(let fix):
             switch fix {

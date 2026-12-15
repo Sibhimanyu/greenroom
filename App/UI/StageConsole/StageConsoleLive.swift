@@ -162,9 +162,9 @@ final class StageConsoleFeed: ObservableObject {
         var a = StageConsoleActions()
         a.togglePause = { coordinator.togglePauseRecording() }
         a.focusNotes = { [weak self] in self?.notesFocusRequest += 1 }
-        a.end = { coordinator.confirmStopTake() }
+        a.end = { coordinator.requestEnd(.endSession, from: .stageConsole) }
         a.record = { coordinator.startStageTake() }
-        a.stopRecording = { coordinator.confirmStopStageRecording() }
+        a.stopRecording = { coordinator.requestEnd(.stopRecording, from: .stageConsole) }
         a.keepRecording = { coordinator.disarmExit() }
         a.pickLayout = { coordinator.clearOwnSlide(); coordinator.chooseRecordLayout($0) }
         a.pickSlide = { coordinator.pickOwnSlide($0) }

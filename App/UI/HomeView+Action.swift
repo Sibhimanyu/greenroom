@@ -185,7 +185,7 @@ extension HomeView {
     var stageLiveRow: some View {
         HStack(spacing: 10) {
             Button {
-                coordinator.confirmAndStop()
+                coordinator.requestEnd(.endSession, from: .home)
             } label: {
                 Label(coordinator.isStopping ? "Ending\u{2026}"
                         : coordinator.exitAsk != nil ? "Confirm: \(coordinator.exitConfirmHelp)"
@@ -216,7 +216,7 @@ extension HomeView {
     var liveRow: some View {
         HStack(spacing: 10) {
             Button {
-                coordinator.confirmAndStop()
+                coordinator.requestEnd(.endSession, from: .home)
             } label: {
                 // Asks in place: pressed once it names what the second press does.
                 Label(coordinator.isStopping ? "Ending\u{2026}"
@@ -231,7 +231,7 @@ extension HomeView {
             .help("Ends the meeting for everyone when you're hosting (leaves it otherwise), closes the chat window, and stops the camera. Ending the meeting from the Zoom window does the same \u{2014} both roads end the whole session.")
 
             Button {
-                coordinator.toggleRecording()
+                coordinator.toggleRecording(from: .home)
             } label: {
                 Label(coordinator.isSavingRecording ? "Saving\u{2026}"
                         : coordinator.isRecording ? "Stop Recording" : "Record",

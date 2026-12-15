@@ -61,4 +61,12 @@ final class SidebarRulesTests: XCTestCase {
         XCTAssertEqual(HomeToolbarRules.minWindowWidth, 758)
         XCTAssertGreaterThanOrEqual(HomeToolbarRules.minWindowWidth, HomeToolbarRules.need + HomeToolbarRules.safety)
     }
+
+    func testTheConsolePageAlwaysShowsItsSidebarAndNeverChangesTheSavedChoice() {
+        // Hidden for Sessions, yet the console's sidebar (its controls) is up.
+        XCTAssertEqual(SidebarRules.visibility(onSessionsPage: true, hidden: true, onConsole: true), .all)
+        XCTAssertTrue(SidebarRules.shown(onSessionsPage: true, hidden: true, onConsole: true))
+        XCTAssertTrue(SidebarRules.hidden(afterVisibility: .detailOnly, onSessionsPage: true, was: true, onConsole: true))
+        XCTAssertFalse(SidebarRules.hidden(afterVisibility: .detailOnly, onSessionsPage: true, was: false, onConsole: true))
+    }
 }

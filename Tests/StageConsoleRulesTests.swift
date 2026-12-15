@@ -1,45 +1,36 @@
 import CoreGraphics
 import XCTest
 
-/// docs/specs/stage-mode.md S10: which surface a take shows, where the console opens, and what the tiles say.
+/// docs/specs/stage-mode.md S10: which surface a take shows, the console page's sizes, and what the rows say.
 final class StageConsoleRulesTests: XCTestCase {
     private typealias R = StageConsoleRules
 
     // MARK: Surface
 
-    func testStageTakeShowsConsole() {
-        XCTAssertEqual(R.surface(recording: true, recordOnly: true, isStage: true, dismissed: false), .console)
+    func testStageSessionsSurfaceIsThePageSoNothingFloatsOnIt() {
+        // S10.7: on the console page there is no pill, rolling or not.
+        XCTAssertEqual(R.surface(recording: true, recordOnly: true, isStage: true, onConsolePage: true), .none)
+        XCTAssertEqual(R.surface(recording: false, recordOnly: true, isStage: true, onConsolePage: true), .none)
     }
 
-    func testRecordTakeKeepsPill() {
-        XCTAssertEqual(R.surface(recording: true, recordOnly: true, isStage: false, dismissed: false), .pill)
-        XCTAssertEqual(R.surface(recording: true, recordOnly: true, isStage: false, dismissed: true), .pill)
+    func testPillStandsInWhileATakeRollsAndAnotherPageIsUp() {
+        XCTAssertEqual(R.surface(recording: true, recordOnly: true, isStage: true, onConsolePage: false), .pill)
     }
 
-    func testClosedConsoleBringsPill() {
-        XCTAssertEqual(R.surface(recording: true, recordOnly: true, isStage: true, dismissed: true), .pill)
+    func testNoPillBetweenTakesWhenAwayFromThePage() {
+        // S14.5: no take, no pill; Home's live row (Open console) is the way back.
+        XCTAssertEqual(R.surface(recording: false, recordOnly: true, isStage: true, onConsolePage: false), .none)
     }
 
-    func testStageSessionShowsConsoleWithNoTake() {
-        // Spec S14.3: up and not recording is still the console.
-        XCTAssertEqual(R.surface(recording: false, recordOnly: true, isStage: true, dismissed: false), .console)
+    func testRecordModeKeepsItsPillWhateverThePage() {
+        XCTAssertEqual(R.surface(recording: true, recordOnly: true, isStage: false, onConsolePage: false), .pill)
+        XCTAssertEqual(R.surface(recording: true, recordOnly: true, isStage: false, onConsolePage: true), .pill)
+        XCTAssertEqual(R.surface(recording: false, recordOnly: true, isStage: false, onConsolePage: false), .none)
     }
 
     func testNothingWithoutASession() {
-        XCTAssertEqual(R.surface(recording: true, recordOnly: false, isStage: true, dismissed: false), .none)
-        XCTAssertEqual(R.surface(recording: false, recordOnly: false, isStage: true, dismissed: false), .none)
-        XCTAssertEqual(R.surface(recording: false, recordOnly: false, isStage: false, dismissed: false), .none)
-    }
-
-    func testRecordModeIsUnchangedBetweenTakes() {
-        // Record shows its pill while a take rolls and nothing between takes, console never.
-        XCTAssertEqual(R.surface(recording: false, recordOnly: true, isStage: false, dismissed: false), .none)
-        XCTAssertEqual(R.surface(recording: false, recordOnly: true, isStage: false, dismissed: true), .none)
-    }
-
-    func testClosedConsoleWithNoTakeShowsNothingSoHomeComesBack() {
-        // Spec S14.5: no pill without a take; the main window's live row is the way back.
-        XCTAssertEqual(R.surface(recording: false, recordOnly: true, isStage: true, dismissed: true), .none)
+        XCTAssertEqual(R.surface(recording: true, recordOnly: false, isStage: true, onConsolePage: false), .none)
+        XCTAssertEqual(R.surface(recording: false, recordOnly: false, isStage: false, onConsolePage: false), .none)
     }
 
     func testOnlyStageOffersConsoleOnThePill() {
@@ -47,86 +38,55 @@ final class StageConsoleRulesTests: XCTestCase {
         XCTAssertFalse(R.pillOffersConsole(isStage: false))
     }
 
-    func testDismissedIsForgottenWhenTheSessionEnds() {
-        XCTAssertTrue(R.dismissedAfter(sessionUp: true, dismissed: true))
-        XCTAssertFalse(R.dismissedAfter(sessionUp: false, dismissed: true))
-        XCTAssertFalse(R.dismissedAfter(sessionUp: true, dismissed: false))
+    // MARK: The page
+
+    func testProgramIsExactlySixteenByNineInAWideRoom() {
+        // Height is the limit: the picture is as tall as the room and centred, the rest is plain background.
+        let f = R.programFrame(in: CGSize(width: 1400, height: 500))
+        XCTAssertEqual(f.height, 500)
+        XCTAssertEqual(f.width, 889, accuracy: 1)
+        XCTAssertEqual(f.midX, 700, accuracy: 1)
+        XCTAssertEqual(f.width / f.height, 16.0 / 9.0, accuracy: 0.01)
     }
 
-    // MARK: Window
-
-    private let main = CGRect(x: 0, y: 25, width: 1728, height: 1050)
-
-    func testDefaultFrameIsCentredOnMain() {
-        let f = R.frame(saved: nil, main: main, displays: [main])
-        XCTAssertEqual(f.size, R.defaultSize)
-        XCTAssertEqual(f.midX, main.midX, accuracy: 1)
-        XCTAssertEqual(f.midY, main.midY, accuracy: 1)
+    func testProgramIsExactlySixteenByNineInATallRoom() {
+        // Width is the limit.
+        let f = R.programFrame(in: CGSize(width: 800, height: 900))
+        XCTAssertEqual(f.width, 800)
+        XCTAssertEqual(f.height, 450)
+        XCTAssertEqual(f.width / f.height, 16.0 / 9.0, accuracy: 0.01)
     }
 
-    func testDefaultFrameShrinksOnASmallDisplay() {
-        let small = CGRect(x: 0, y: 0, width: 1100, height: 700)
-        let f = R.frame(saved: nil, main: small, displays: [small])
-        XCTAssertEqual(f.width, 1020)
-        XCTAssertEqual(f.height, 640)
-        XCTAssertTrue(small.contains(f))
+    func testNoRoomGivesNoPicture() {
+        XCTAssertEqual(R.programFrame(in: .zero), .zero)
+        XCTAssertEqual(R.programFrame(in: CGSize(width: 400, height: 0)), .zero)
     }
 
-    func testDefaultFrameNeverUnderMinimumOnABigEnoughDisplay() {
-        let tight = CGRect(x: 0, y: 0, width: 1040, height: 660)
-        let f = R.frame(saved: nil, main: tight, displays: [tight])
-        XCTAssertGreaterThanOrEqual(f.width, R.minSize.width)
-        XCTAssertGreaterThanOrEqual(f.height, R.minSize.height)
+    func testRightColumnStaysBetweenBounds() {
+        XCTAssertEqual(R.rightColumnWidth(for: 1000), 300)
+        XCTAssertEqual(R.rightColumnWidth(for: 1512 - 300), 300)
+        XCTAssertEqual(R.rightColumnWidth(for: 1512), 363 > 360 ? 360 : 363)
+        XCTAssertEqual(R.rightColumnWidth(for: 2400), 360)
     }
 
-    func testSavedFrameIsKept() {
-        let saved = CGRect(x: 200, y: 150, width: 1100, height: 700)
-        XCTAssertEqual(R.frame(saved: saved, main: main, displays: [main]), saved)
+    func testSidebarWidthRangeHoldsItsIdeal() {
+        XCTAssertTrue(R.sidebarWidth.contains(R.sidebarIdeal))
     }
 
-    func testSavedFrameOnAnotherDisplayIsKept() {
-        let other = CGRect(x: 1728, y: 0, width: 1920, height: 1080)
-        let saved = CGRect(x: 1800, y: 100, width: 1200, height: 760)
-        XCTAssertEqual(R.frame(saved: saved, main: main, displays: [main, other]), saved)
+    func testSubtitleNamesTheSessionAndTheQuestions() {
+        XCTAssertEqual(R.subtitle(sessionName: "Design Elements", questionsOpen: true),
+                       "Design Elements \u{00B7} Stage session \u{00B7} questions open")
+        XCTAssertEqual(R.subtitle(sessionName: "  ", questionsOpen: false), "Stage session \u{00B7} questions not open yet")
     }
 
-    func testSavedFrameOnAGoneDisplayFallsBackToMain() {
-        let saved = CGRect(x: 4000, y: 100, width: 1200, height: 760)
-        let f = R.frame(saved: saved, main: main, displays: [main])
-        XCTAssertEqual(f.size, R.defaultSize)
-        XCTAssertTrue(main.contains(f))
+    func testNotesPromptSaysWhereTheNoteLands() {
+        XCTAssertEqual(R.notesPrompt(clock: "12:48", recording: true), "Type a note. It is saved with the recording at 12:48.")
+        XCTAssertEqual(R.notesPrompt(clock: "0:30", recording: false), "Type a note. It is saved with this session at 0:30.")
     }
 
-    func testSavedFrameUnderMinimumIsDropped() {
-        let saved = CGRect(x: 100, y: 100, width: 600, height: 400)
-        XCTAssertEqual(R.frame(saved: saved, main: main, displays: [main]).size, R.defaultSize)
-    }
-
-    func testSavedFrameHangingOffTheEdgeIsPulledBack() {
-        let saved = CGRect(x: 1000, y: 100, width: 1100, height: 700)
-        let f = R.frame(saved: saved, main: main, displays: [main])
-        XCTAssertTrue(main.contains(f))
-        XCTAssertEqual(f.size, saved.size)
-    }
-
-    // MARK: Layout
-
-    func testDensityFollowsWidth() {
-        XCTAssertEqual(R.density(width: 1000), .compact)
-        XCTAssertEqual(R.density(width: 1179), .compact)
-        XCTAssertEqual(R.density(width: 1180), .roomy)
-        XCTAssertEqual(R.density(width: 1600), .roomy)
-    }
-
-    func testSideColumnStaysBetweenBounds() {
-        XCTAssertEqual(R.sideColumnWidth(for: 1000), 300)
-        XCTAssertEqual(R.sideColumnWidth(for: 1280), 384)
-        XCTAssertEqual(R.sideColumnWidth(for: 2400), 400)
-    }
-
-    func testStripTallerWithRoom() {
-        XCTAssertEqual(R.stripHeight(for: 640), 128)
-        XCTAssertEqual(R.stripHeight(for: 800), 150)
+    func testCameraDetail() {
+        XCTAssertEqual(R.cameraDetail(on: true), "In the picture")
+        XCTAssertEqual(R.cameraDetail(on: false), "Off")
     }
 
     // MARK: Top bar and sources

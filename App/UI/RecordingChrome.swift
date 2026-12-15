@@ -27,25 +27,13 @@ import SwiftUI
 final class RecordingChrome {
     private let border = RecordingBorderController()
     private let bar = RecordingControlBarController()
-    private let console = StageConsoleController()
     private var wasRecording = false
-    /// The Stage console was closed with its own button during this session: the pill shows (while a take rolls) until Console
-    /// is pressed on it or Open console on Home's live row.
-    private var consoleDismissed = false
     private var lastIsStage = false
     private var lastRecordOnly = false
     private var lastRecording = false
 
     func update(coordinator: CoordinatorController, recording: Bool, paused: Bool,
                 recordOnly: Bool, countdownValue: Int?, isStage: Bool = false) {
-        console.onClosedByPerson = { [weak self, weak coordinator] in
-            guard let self, let coordinator else { return }
-            self.consoleDismissed = true
-            coordinator.setStageConsoleClosed(true)   // S14.5: with no take, the main window comes back
-            self.showSurface(coordinator: coordinator)
-        }
-        consoleDismissed = StageConsoleRules.dismissedAfter(sessionUp: recordOnly, dismissed: consoleDismissed)
-        coordinator.setStageConsoleClosed(consoleDismissed)
         lastRecording = recording; lastRecordOnly = recordOnly; lastIsStage = isStage
         // The countdown lives on the island; the end of a countdown that
         // reached go is announced by the coordinator itself.
@@ -74,46 +62,29 @@ final class RecordingChrome {
         showSurface(coordinator: coordinator)
     }
 
-    /// S10.7: a Stage take shows the console window, Record keeps the pill; the pill also stands in while a Stage
-    /// take's console is closed. One decision (`StageConsoleRules.surface`), applied here.
+    /// S10.7: Record shows its pill while a take rolls. A Stage session's surface is the console PAGE of the main window,
+    /// so the pill only stands in while a take rolls and another page is up. One decision
+    /// (`StageConsoleRules.surface`), applied here.
     private func showSurface(coordinator: CoordinatorController) {
-        switch StageConsoleRules.surface(recording: lastRecording, recordOnly: lastRecordOnly,
-                                         isStage: lastIsStage, dismissed: consoleDismissed) {
-        case .console:
-            bar.hide()
-            // The console opens when the session has settled (the picture built, the island folded), not at the
-            // moment the picture comes up: the island and Home's own hand-off are still moving then, and a window
-            // appearing in the middle of them read as a jump. `refreshSurface` calls this again at that point.
-            if coordinator.phase.isRunning { return }
-            console.show(coordinator: coordinator)
-        case .pill:
-            console.hide()
-            bar.show(coordinator: coordinator)
-        case .none:
-            console.hide()
-            bar.hide()
+        switch StageConsoleRules.surface(recording: lastRecording, recordOnly: lastRecordOnly, isStage: lastIsStage,
+                                         onConsolePage: coordinator.mainPage == .stageConsole) {
+        case .pill: bar.show(coordinator: coordinator)
+        case .none: bar.hide()
         }
     }
 
-    /// The session's start has finished: the console may open now (`showSurface` waits for it).
+    /// The session's start has finished, or the page changed: the surface may change with it.
     func refreshSurface(coordinator: CoordinatorController) { showSurface(coordinator: coordinator) }
-
-    /// The pill's Console button: the window comes back.
-    func reopenConsole(coordinator: CoordinatorController) {
-        consoleDismissed = false
-        coordinator.setStageConsoleClosed(false)
-        showSurface(coordinator: coordinator)
-    }
 
     // No outline while only previewing: the dashed one that marked what the
     // preview showed was removed (owner, 2026-11-16: "unnecessary before we
     // actually start the meeting"). The solid one says "being recorded".
 
     /// The way back to a recording whose main window is hidden: the bar, in front.
-    func bringBarForward() { bar.bringForward(); console.bringForward() }
+    func bringBarForward() { bar.bringForward() }
 
     func teardown() {
-        NotchStatusController.shared.setCountdown(nil); border.hide(); bar.hide(); console.hide()
+        NotchStatusController.shared.setCountdown(nil); border.hide(); bar.hide()
     }
 }
 
@@ -280,7 +251,7 @@ private struct RecordingControlBarView: View {
                 spoken: coordinator.isDrawing ? "Close drawing tools" : "Draw on the screen") {
                 coordinator.toggleDrawing()
             } }
-            // Stage only: the console window closed during the take; this brings it back (stage-mode S10.7).
+            // Stage only: another page than the console is up during the take; this brings the console page back (S10.7).
             if showsConsole {
                 BarLabelledButton(symbol: "macwindow", title: "Console", width: L.console,
                                   help: "Open the Stage console", spoken: "Open the Stage console") {

@@ -48,13 +48,17 @@ final class StageSessionRulesTests: XCTestCase {
         for line in all { XCTAssertFalse(line.lowercased().contains("class"), line) }
     }
 
-    func testMainWindowStepsAsideWhileTheConsoleIsOpenOrATakeRolls() {
-        XCTAssertTrue(R.mainWindowLive(recording: false, isStage: true, consoleClosed: false))
-        XCTAssertFalse(R.mainWindowLive(recording: false, isStage: true, consoleClosed: true), "Home returns with its live row")
-        XCTAssertTrue(R.mainWindowLive(recording: true, isStage: true, consoleClosed: true), "a take keeps it away (pill)")
-        // Record mode: the old rule, only a rolling take.
-        XCTAssertFalse(R.mainWindowLive(recording: false, isStage: false, consoleClosed: false))
-        XCTAssertTrue(R.mainWindowLive(recording: true, isStage: false, consoleClosed: false))
+    func testTheMainWindowBecomesTheConsolePageOnceTheSessionHasSettled() {
+        XCTAssertTrue(R.opensConsolePage(isStage: true, sessionUp: true, startInFlight: false))
+        XCTAssertFalse(R.opensConsolePage(isStage: true, sessionUp: true, startInFlight: true), "the picture is still building")
+        XCTAssertFalse(R.opensConsolePage(isStage: true, sessionUp: false, startInFlight: false), "a failed or cancelled start")
+        XCTAssertFalse(R.opensConsolePage(isStage: false, sessionUp: true, startInFlight: false), "Record keeps its own surface")
+    }
+
+    func testTheConsoleIsReachableOnlyWhileAStageSessionIsUp() {
+        XCTAssertTrue(R.consoleReachable(isStage: true, sessionUp: true))
+        XCTAssertFalse(R.consoleReachable(isStage: true, sessionUp: false))
+        XCTAssertFalse(R.consoleReachable(isStage: false, sessionUp: true))
     }
 
     func testStageServicesOutliveAQuickLookAtAnotherTab() {

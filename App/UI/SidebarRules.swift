@@ -17,12 +17,14 @@ enum SidebarRules {
     /// the watch page wants the width, and the saved choice is untouched, so
     /// the grid comes back the way the person left it.
     static func visibility(onSessionsPage: Bool, hidden: Bool,
-                           onSingleSession: Bool = false) -> NavigationSplitViewVisibility {
-        shown(onSessionsPage: onSessionsPage, hidden: hidden, onSingleSession: onSingleSession) ? .all : .detailOnly
+                           onSingleSession: Bool = false, onConsole: Bool = false) -> NavigationSplitViewVisibility {
+        shown(onSessionsPage: onSessionsPage, hidden: hidden, onSingleSession: onSingleSession, onConsole: onConsole) ? .all : .detailOnly
     }
 
-    static func shown(onSessionsPage: Bool, hidden: Bool, onSingleSession: Bool = false) -> Bool {
-        onSessionsPage && !hidden && !onSingleSession
+    /// The Stage console page always shows its sidebar (Presenter, Cameras, Sound, On the screen are its controls, not a
+    /// browse list), whatever the person chose for Sessions.
+    static func shown(onSessionsPage: Bool, hidden: Bool, onSingleSession: Bool = false, onConsole: Bool = false) -> Bool {
+        onConsole || (onSessionsPage && !hidden && !onSingleSession)
     }
 
     /// What a change of column visibility means for the saved choice. Nothing
@@ -30,8 +32,8 @@ enum SidebarRules {
     /// which is not a choice.
     static func hidden(afterVisibility new: NavigationSplitViewVisibility,
                        onSessionsPage: Bool, was: Bool,
-                       onSingleSession: Bool = false) -> Bool {
-        onSessionsPage && !onSingleSession ? new == .detailOnly : was
+                       onSingleSession: Bool = false, onConsole: Bool = false) -> Bool {
+        onSessionsPage && !onSingleSession && !onConsole ? new == .detailOnly : was
     }
 
     /// The width the sidebar column opens at; the window's page minimum is

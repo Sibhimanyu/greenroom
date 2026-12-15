@@ -1891,6 +1891,17 @@ final class CoordinatorController: ObservableObject {
             }
             .store(in: &cancellables)
 
+        // A Stage take's pill stands in only while another page than the console is up.
+        $mainPage
+            .map { $0 == .stageConsole }
+            .removeDuplicates()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                guard let self else { return }
+                self.recordingChrome.refreshSurface(coordinator: self)
+            }
+            .store(in: &cancellables)
+
         // The main window steps aside while a class or recording is live. Read
         // one hop later, so the values are the new ones.
         objectWillChange
@@ -1939,9 +1950,9 @@ final class CoordinatorController: ObservableObject {
     private var mainWindowLiveSignal: Bool? {
         if isStopping { return nil }
         if recordOnlyActive {
-            // Stage (S14.3, S14.5): the session itself steps Home aside while its console is open.
-            return StageSessionRules.mainWindowLive(recording: isRecording, isStage: meetingMode == .stage,
-                                                    consoleClosed: stageConsoleClosed)
+            // Stage (S14.3): the main window never steps aside; it becomes the console page (`openStageConsole`).
+            if meetingMode == .stage { return nil }
+            return isRecording
         }
         return phase.isMeetingFullyLive && startReadiness.failure == nil && startReadiness.steps.isEmpty
     }
@@ -2543,7 +2554,17 @@ final class CoordinatorController: ObservableObject {
     /// Draws the countdown, the control bar and the border (RecordingChrome.swift).
     let recordingChrome = RecordingChrome()
     /// The small pill's Console button (Stage only): the console window comes back (stage-mode S10.7).
-    func reopenStageConsole() { recordingChrome.reopenConsole(coordinator: self) }
+    /// The console's one feed (model, polling, the phone sheet), shared by its sidebar, toolbar and page.
+    private(set) lazy var stageConsoleFeed = StageConsoleFeed(coordinator: self)
+
+    /// The main window becomes the Stage console page and fills the screen (the Sessions page's motion): Start Session's
+    /// end, Home's Open console, the pill's Console button. The window is brought forward without taking focus.
+    func openStageConsole() {
+        guard StageSessionRules.consoleReachable(isStage: meetingMode == .stage, sessionUp: stageSessionUp) else { return }
+        if MainWindow.current?.isVisible != true { MainWindow.current?.orderFront(nil) }
+        if mainPage != .stageConsole { mainPage = .stageConsole }
+    }
+    func reopenStageConsole() { openStageConsole() }
     /// Drawing on the screen and the whiteboard (phase 5, drawing-port-log.md).
     let drawing = ScreenAnnotationController()
     let whiteboardModel = CameraWhiteboardModel()
@@ -3208,6 +3229,8 @@ final class CoordinatorController: ObservableObject {
         case report(String)
         /// The video editor, in place of the session's page.
         case editor(String)
+        /// The Stage console (stage-mode S10): a Stage session's surface, a page that fills the screen like Sessions.
+        case stageConsole
 
         var isHome: Bool { self == .home }
     }
@@ -3219,7 +3242,7 @@ final class CoordinatorController: ObservableObject {
         switch mainPage {
         case .report(let id), .editor(let id): mainPage = .detail(id)
         case .detail: mainPage = .sessions
-        case .sessions: mainPage = .home
+        case .sessions, .stageConsole: mainPage = .home
         case .home: break
         }
     }
@@ -3291,9 +3314,8 @@ final class CoordinatorController: ObservableObject {
         if pressEnd(.stopStageTake, words: StageSessionRules.stopRecordingWords()) { recordSession.endTake() }
     }
 
-    /// The console was closed with its own button, or opened again: the main window follows (S14.5).
-    @Published private(set) var stageConsoleClosed = false
-    func setStageConsoleClosed(_ closed: Bool) { if stageConsoleClosed != closed { stageConsoleClosed = closed } }
+    /// The session is over: the console page has nothing to show, so the window goes back to Home (and its old size).
+    func closeStageConsole() { if mainPage == .stageConsole { mainPage = .home } }
 
     /// The one two-step for End and End recording (`ExitAsker.press`).
     private func pressEnd(_ ask: ExitAsk, words: EndConfirm.Words) -> Bool { exitAsker.press(ask, words: words) }

@@ -2,10 +2,10 @@
 //  StageConsoleRules.swift
 //  Greenroom
 //
-//  The Stage console's decisions with no AppKit (docs/specs/stage-mode.md S10): which surface a Stage take shows
-//  (the large console window, the small pill, or nothing), where the window opens and how big, how the layout changes
-//  between its smallest and a large size, and what each tile in the Sources and Sound strips says. Foundation and
-//  CoreGraphics only, so the test target compiles this file as it is.
+//  The Stage console's decisions with no AppKit (docs/specs/stage-mode.md S10): which surface a Stage take shows (the
+//  console page of the main window, or the small pill while another page is up), the page's sizes, the program's
+//  16:9 frame, and what each row in the sidebar says. Foundation and CoreGraphics only, so the test target compiles this
+//  file as it is.
 //
 import CoreGraphics
 import Foundation
@@ -15,88 +15,64 @@ enum StageConsoleRules {
     // MARK: Which surface
 
     enum Surface: Equatable {
-        /// Nothing on screen for the session (no session, a Record session between takes, or a Stage session whose
-        /// console was closed with no take rolling: Home's live row is the way back).
+        /// Nothing floats for the session (no session, a Record session between takes, or a Stage session whose console
+        /// page is open: the page is the surface).
         case none
-        /// The small floating pill (Record mode while a take rolls; Stage while a take rolls and its console is closed).
+        /// The small floating pill: Record mode while a take rolls, and Stage while a take rolls and the console page is
+        /// not the page showing (the person went Back to Home).
         case pill
-        /// The large console window (Stage only).
-        case console
     }
 
-    /// S10.7 and S14.3: a Stage session shows the console from the moment it is up, recording or not; Record mode keeps
-    /// its pill, while a take rolls only. Closing the console (`dismissed`) brings the pill back while a take rolls, and
-    /// nothing otherwise (the main window returns with its live row, S14.5) until Open console is pressed.
+    /// S10.7 and S14.3: a Stage session's surface is the console PAGE of the main window; only when another page is up
+    /// while a take rolls does the pill stand in. Record mode keeps its pill while a take rolls.
     /// `recordOnly` is "a Record-style session is up".
-    static func surface(recording: Bool, recordOnly: Bool, isStage: Bool, dismissed: Bool) -> Surface {
+    static func surface(recording: Bool, recordOnly: Bool, isStage: Bool, onConsolePage: Bool) -> Surface {
         guard recordOnly else { return .none }
         guard isStage else { return recording ? .pill : .none }
-        if !dismissed { return .console }
-        return recording ? .pill : .none
+        return (!onConsolePage && recording) ? .pill : .none
     }
 
     /// The pill carries a Console button in Stage only.
     static func pillOffersConsole(isStage: Bool) -> Bool { isStage }
 
-    /// "Closed by the person" belongs to one session: a session that is over forgets it, so the next one opens its
-    /// console again. (A take ending does not: closing the console between takes stays closed.)
-    static func dismissedAfter(sessionUp: Bool, dismissed: Bool) -> Bool { sessionUp && dismissed }
+    // MARK: The page
 
-    // MARK: The window
+    /// The recording's shape: the program is drawn at exactly this, never stretched (the spare room is plain background).
+    static let programAspect: CGFloat = 16.0 / 9.0
 
-    static let defaultSize = CGSize(width: 1280, height: 800)
-    static let minSize = CGSize(width: 1000, height: 640)
+    /// The system sidebar's width (Presenter, Cameras, Sound, On the screen).
+    static let sidebarWidth: ClosedRange<CGFloat> = 280...340
+    static let sidebarIdeal: CGFloat = 300
 
-    /// The room kept around a default-placed window inside its display.
-    private static let margin: CGFloat = 40
-    /// At least this much of a remembered window must still be on a display for it to be used.
-    private static let reachable: CGFloat = 160
-
-    /// Where the console opens. `main` is the Mac's main display's visible area (the one with the menu bar: the
-    /// presenter's screen is elsewhere, and the recorded display may not be this one). A remembered frame wins when it
-    /// is big enough and still reachable on some display; otherwise the window is centred on `main`, 1280x800 or as
-    /// big as `main` allows (never under the minimum unless the display itself is smaller).
-    static func frame(saved: CGRect?, main: CGRect, displays: [CGRect]) -> CGRect {
-        if let saved, saved.width >= minSize.width, saved.height >= minSize.height,
-           let home = displays.first(where: { overlap($0, saved) >= reachable }) {
-            return fit(saved, in: home)
-        }
-        let size = CGSize(width: min(defaultSize.width, max(main.width - 2 * margin, min(minSize.width, main.width))),
-                          height: min(defaultSize.height, max(main.height - 2 * margin, min(minSize.height, main.height))))
-        return CGRect(x: (main.midX - size.width / 2).rounded(), y: (main.midY - size.height / 2).rounded(),
-                      width: size.width, height: size.height)
+    /// The right column (Questions over Notes): about 340, narrower in a small window.
+    static func rightColumnWidth(for width: CGFloat) -> CGFloat {
+        min(max((width * 0.24).rounded(), 300), 360)
     }
 
-    /// The smaller side of the overlap of two rects (0 when apart).
-    private static func overlap(_ a: CGRect, _ b: CGRect) -> CGFloat {
-        let i = a.intersection(b)
-        return i.isNull ? 0 : min(i.width, i.height)
+    /// The largest `programAspect` rectangle inside `available`, centred. Nothing stretches: what is left over is margin.
+    static func programFrame(in available: CGSize) -> CGRect {
+        guard available.width > 0, available.height > 0 else { return .zero }
+        var w = available.width, h = w / programAspect
+        if h > available.height { h = available.height; w = h * programAspect }
+        return CGRect(x: ((available.width - w) / 2).rounded(), y: ((available.height - h) / 2).rounded(),
+                      width: w.rounded(), height: h.rounded())
     }
 
-    /// `frame` moved (and, if need be, shrunk) to sit inside `area`.
-    private static func fit(_ frame: CGRect, in area: CGRect) -> CGRect {
-        let w = min(frame.width, area.width), h = min(frame.height, area.height)
-        let x = min(max(frame.minX, area.minX), area.maxX - w)
-        let y = min(max(frame.minY, area.minY), area.maxY - h)
-        return CGRect(x: x, y: y, width: w, height: h)
+    /// The toolbar's second line: "Stage session · questions open".
+    static func subtitle(sessionName: String, questionsOpen: Bool) -> String {
+        let state = "Stage session \u{00B7} " + (questionsOpen ? "questions open" : "questions not open yet")
+        let name = sessionName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? state : "\(name) \u{00B7} \(state)"
     }
 
-    // MARK: Responsive layout
-
-    /// Below this width the console is `compact`: a narrower side column and tighter strips.
-    static let roomyWidth: CGFloat = 1180
-
-    enum Density: Equatable { case compact, roomy }
-
-    static func density(width: CGFloat) -> Density { width >= roomyWidth ? .roomy : .compact }
-
-    /// The right column ("On the screen", "Questions"): about 30% of the width, between 300 and 400.
-    static func sideColumnWidth(for width: CGFloat) -> CGFloat {
-        min(max((width * 0.30).rounded(), 300), 400)
+    /// What the notes box says before anything is typed: where the note will land.
+    static func notesPrompt(clock: String, recording: Bool) -> String {
+        recording ? "Type a note. It is saved with the recording at \(clock)."
+                  : "Type a note. It is saved with this session at \(clock)."
     }
 
-    /// The bottom strip's height: Sources and Sound stay one row tall, a little taller when there is room.
-    static func stripHeight(for height: CGFloat) -> CGFloat { height >= 760 ? 150 : 128 }
+    /// The camera row's second line.
+    static func cameraDetail(on: Bool) -> String { on ? "In the picture" : "Off" }
 
     // MARK: The top bar
 
@@ -188,6 +164,13 @@ enum StageConsoleRules {
     // MARK: Words
 
     static let consoleTitle = "Stage console"
+    static let presenterTitle = "Presenter"
+    static let camerasTitle = "Cameras"
+    static let soundTitle = "Sound"
+    static let addCameraTitle = "+ Add camera"
+    static let changeMicTitle = "Change mic"
+    static let markMomentTitle = "Mark this moment"
+    static let stopPresenterHelp = "Takes the presenter\u{2019}s slides off the screen."
     static let onTheScreenTitle = "On the screen"
     static let nothingShownText = "Nothing on the presenter\u{2019}s screen but the slides."
     static let joinCardTitle = "Join card"

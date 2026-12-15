@@ -1,7 +1,7 @@
 #!/bin/bash
-# The Stage console (stage-mode S10) off screen: the real StageConsoleView with SAMPLE data (flat colour stand-ins for the program and
-# the slides, made-up names and questions, never a real frame). 1280x800 and 1000x640, a quiet state, a fuller one (a question on
-# the screen, End armed), and the compact/roomy edges. Nothing is launched and no window is shown: an off-screen window only, no focus.
+# The Stage console page (stage-mode S10) off screen: the real StageConsoleSidebar, Content and Bar with SAMPLE data (flat colour stand-ins for the program and
+# the slides, made-up names and questions, never a real frame). 1512x945 light and dark: a take rolling, nothing recording, End asked.
+# Nothing is launched and no window is shown: an off-screen window only, no focus.
 # Usage: scripts/render/stage-console.sh [outdir]   (default $TMPDIR/greenroom-render/stage-console)
 NAME=stage-console; source "$(dirname "$0")/lib.sh"
 stage_layouts   # the meeting bar's cells (BarIconButton, EndConfirmStrip, ...) and everything they pull in; sets LAYOUT_FILES, writes Brand.swift

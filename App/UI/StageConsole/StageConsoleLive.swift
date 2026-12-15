@@ -5,36 +5,51 @@
 //  The Stage console's live side (docs/specs/stage-mode.md S10): reads the coordinator, the presentation and the
 //  questions session into one `StageConsoleModel`, and turns each press into the coordinator's existing action. It adds no
 //  decision of its own (those are in `StageConsoleRules` and the panels' rules); it only polls what has no publisher: the
-//  meters (ten times a second) and the picture on the presenter's screen (once a second).
+//  meters (ten times a second).
+//
+//  One `StageConsoleFeed` serves the console's three live views: the sidebar column (`StageConsoleSidebarLive`), the
+//  toolbar's controls (`StageConsoleBarLive`) and the page (`StageConsolePage`). ContentView holds the feed without
+//  observing it, so the window does not redraw ten times a second; each live view does.
 //
 import AppKit
 import AVFoundation
-import CoreImage
+import Combine
 import SwiftUI
 
-struct StageConsoleLive: View {
-    @ObservedObject var coordinator: CoordinatorController
-    @ObservedObject private var presentation = PresentationFeed.shared
-    @ObservedObject private var questions = QuestionsService.shared
-    @ObservedObject private var presenterLink = PresenterRTC.shared
-    @ObservedObject private var notes = SessionNotes.shared
-    @ObservedObject private var shortcuts = ShortcutStore.shared
+@MainActor
+final class StageConsoleFeed: ObservableObject {
+    let coordinator: CoordinatorController
+    private let presentation = PresentationFeed.shared
+    private let questions = QuestionsService.shared
+    private let presenterLink = PresenterRTC.shared
+    private let notes = SessionNotes.shared
+    private let shortcuts = ShortcutStore.shared
 
-    @State private var cameras: [LocalDeviceResolver.Camera] = []
-    @State private var microphones: [LocalDeviceResolver.Microphone] = []
-    @State private var levels: [String: Double] = [:]
-    @State private var screenPicture: NSImage?
-    @State private var pictureSeq: UInt64 = .max
-    @State private var capNote: String?
-    @State private var ticks = 0
+    private(set) var cameras: [LocalDeviceResolver.Camera] = []
+    private(set) var microphones: [LocalDeviceResolver.Microphone] = []
+    private(set) var levels: [String: Double] = [:]
+    private(set) var capNote: String?
+    /// The toolbar's Notes button bumps this; the page puts the cursor in the notes box.
+    @Published private(set) var notesFocusRequest = 0
+    /// The "add a phone" sheet (the same one Home's camera pop-out opens).
+    @Published var phonePairing = false
+    @Published private(set) var phoneIDsAtOpen: Set<String> = []
 
-    private let tick = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
-    private static let ciContext = CIContext()
+    private var bag: Set<AnyCancellable> = []
 
-    var body: some View {
-        StageConsoleView(model: model, program: coordinator.consolePreview.feed)
-            .onAppear { refreshDevices() }
-            .onReceive(tick) { _ in poll() }
+    init(coordinator: CoordinatorController) {
+        self.coordinator = coordinator
+        Publishers.MergeMany([
+            coordinator.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            presentation.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            questions.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            presenterLink.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            notes.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            shortcuts.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+        ])
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] in self?.objectWillChange.send() }
+        .store(in: &bag)
     }
 
     // MARK: The model
@@ -49,10 +64,16 @@ struct StageConsoleLive: View {
         }
     }
 
-    private var model: StageConsoleModel {
+    /// The toolbar's second line.
+    var subtitle: String {
+        StageConsoleRules.subtitle(sessionName: coordinator.className, questionsOpen: questions.sessionStarted)
+    }
+
+    func model() -> StageConsoleModel {
         var m = StageConsoleModel()
         let bindings = shortcuts.shownBindings   // R116: only keys that work
         let coordinator = self.coordinator
+        m.sessionName = coordinator.className
         m.recording = coordinator.isRecording
         m.countingDown = coordinator.recordingCountdown != nil
         m.saving = coordinator.isSavingRecording
@@ -65,9 +86,7 @@ struct StageConsoleLive: View {
                              detail: coordinator.exitAskDetail, startedAt: coordinator.exitAskStartedAt,
                              timeout: coordinator.exitAskTimeout)
         }
-        m.notesOn = notes.effectiveEnabled
         m.pauseHelp = MeetingBarModel.help(m.paused ? "Resume Recording" : "Pause Recording", .togglePause, bindings)
-        m.notesHelp = MeetingBarModel.help(m.notesOn ? "Close the notes bar" : "Open the notes bar", .toggleNotes, bindings)
         m.endHelp = MeetingBarModel.help("End the session", .endSession, bindings)
         m.recordHelp = MeetingBarModel.help(StageSessionRules.recordTitle, .toggleRecording, bindings)
         m.phase = phase
@@ -77,7 +96,6 @@ struct StageConsoleLive: View {
         m.layoutCards = RecordLayoutRules.cards(coordinator.recordArrangement, coordinator.recordCombo)
         m.cameraShape = coordinator.recordingCameraShape
 
-        m.screenPicture = screenPicture
         m.showJoinCard = questions.showJoinCard
         m.shownQuestion = questions.shown
 
@@ -85,9 +103,11 @@ struct StageConsoleLive: View {
         m.questionsProblem = questions.problem
         m.hasQuestionsLink = questions.joinLink != nil
 
+        m.noteStamp = notes.stampLabel
+        m.notesSaved = notes.notes.count
+
         let share = coordinator.shareTarget
-        let presentationIsSource = share.kind == .presentation
-        m.presentation = StageConsoleRules.presentationTile(phase, isSource: presentationIsSource)
+        m.presentation = StageConsoleRules.presentationTile(phase, isSource: share.kind == .presentation)
         let sources = coordinator.recordCameraSources(from: cameras)
         m.cameras = StageConsoleRules.cameraTiles(
             sources: sources.map { ($0.id, $0.name, $0.kind.symbol) },
@@ -108,17 +128,24 @@ struct StageConsoleLive: View {
         let coordinator = self.coordinator
         var a = StageConsoleActions()
         a.togglePause = { coordinator.togglePauseRecording() }
-        a.toggleNotes = { SessionNotes.shared.toggle() }
+        a.focusNotes = { [weak self] in self?.notesFocusRequest += 1 }
         a.end = { coordinator.confirmStopTake() }
         a.record = { coordinator.startStageTake() }
         a.stopRecording = { coordinator.confirmStopStageRecording() }
         a.keepRecording = { coordinator.disarmExit() }
         a.pickLayout = { coordinator.chooseRecordLayout($0) }
-        a.toggleCamera = { uid in
-            capNote = nil
-            if case .full(let note) = coordinator.tapRecordCamera(uid) { withAnimation { capNote = note } }
+        a.toggleCamera = { [weak self] uid in
+            self?.capNote = nil
+            if case .full(let note) = coordinator.tapRecordCamera(uid) { withAnimation { self?.capNote = note } }
+            self?.objectWillChange.send()
         }
-        a.usePresentation = { pickSource(.presentation) }
+        a.addCamera = { [weak self] in
+            guard let self else { return }
+            self.phoneIDsAtOpen = Set(coordinator.wifiCamera.state.devices.map(\.id))
+            self.phonePairing = true
+        }
+        a.usePresentation = { [weak self] in self?.pickSource(.presentation) }
+        a.stopPresenting = { PresentationFeed.shared.clearDeck() }
         a.goToSlide = { slide in DispatchQueue.global(qos: .userInitiated).async { PresentationFeed.shared.goTo(slide: slide) } }
         a.setJoinCard = { QuestionsService.shared.showJoinCard = $0 }
         a.clearQuestion = { QuestionsService.shared.clear() }
@@ -135,6 +162,9 @@ struct StageConsoleLive: View {
             coordinator.micDeviceUID = uid
             coordinator.previewCamerasChanged()
         }
+        a.setMacSound = { coordinator.recordSystemAudio = $0 }
+        a.commitNote = { SessionNotes.shared.commit() }
+        a.markMoment = { SessionNotes.shared.markMoment() }
         return a
     }
 
@@ -147,14 +177,14 @@ struct StageConsoleLive: View {
 
     // MARK: Polling
 
-    private func refreshDevices() {
+    func refreshDevices() {
         cameras = LocalDeviceResolver.availableCamerasWithPaired()
         microphones = LocalDeviceResolver.availableMicrophones()
-        samplePicture(force: true)
+        objectWillChange.send()
     }
 
-    private func poll() {
-        ticks += 1
+    /// The meters, ten times a second while the page is up.
+    func poll() {
         var next: [String: Double] = [:]
         for row in StageConsoleRules.soundRows(recordsMacSound: coordinator.recordsMacSound) {
             let db: Double?
@@ -166,19 +196,59 @@ struct StageConsoleLive: View {
             let target = (db != nil && !coordinator.isRecordingPaused) ? MicBarRules.fraction(db: db ?? -.infinity) : 0
             next[row.id] = StageConsoleRules.smoothed(previous: levels[row.id] ?? 0, target: target)
         }
-        if next != levels { levels = next }
-        if ticks % 10 == 0 { samplePicture(force: false) }
+        if next != levels { levels = next; objectWillChange.send() }
     }
+}
 
-    /// What the presenter's screen shows now, as a small picture; only redrawn when the picture changed.
-    private func samplePicture(force: Bool) {
-        let latest = PresentationFeed.shared.latestPicture()
-        guard force || latest.seq != pictureSeq else { return }
-        pictureSeq = latest.seq
-        guard let image = latest.image else { screenPicture = nil; return }
-        let scale = min(1, 480 / max(image.extent.width, 1))
-        let small = image.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-        guard let cg = Self.ciContext.createCGImage(small, from: small.extent) else { return }
-        screenPicture = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+// MARK: - The three live views
+
+/// The sidebar column's content while the console page is up.
+struct StageConsoleSidebarLive: View {
+    @ObservedObject var feed: StageConsoleFeed
+
+    var body: some View {
+        StageConsoleSidebar(model: feed.model())
+            .navigationSplitViewColumnWidth(min: StageConsoleRules.sidebarWidth.lowerBound,
+                                            ideal: StageConsoleRules.sidebarIdeal,
+                                            max: StageConsoleRules.sidebarWidth.upperBound)
+    }
+}
+
+/// The window toolbar's controls while the console page is up.
+struct StageConsoleBarLive: View {
+    @ObservedObject var feed: StageConsoleFeed
+
+    var body: some View { StageConsoleBar(model: feed.model()) }
+}
+
+/// The page itself: the program, the layouts, the questions and the notes.
+struct StageConsolePage: View {
+    @ObservedObject var feed: StageConsoleFeed
+    @ObservedObject private var notes = SessionNotes.shared
+
+    private let tick = Timer.publish(every: 0.1, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        StageConsoleContent(model: feed.model(), program: feed.coordinator.consolePreview.feed,
+                            draft: Binding(get: { notes.draft }, set: { notes.draft = $0 }),
+                            notesFocusRequest: feed.notesFocusRequest)
+            .onAppear {
+                feed.refreshDevices()
+                feed.coordinator.setProgramViewer(.console, present: true)
+                notes.setInConsole(true)
+            }
+            .onDisappear {
+                feed.coordinator.setProgramViewer(.console, present: false)
+                notes.setInConsole(false)
+            }
+            .onReceive(tick) { _ in feed.poll() }
+            .sheet(isPresented: $feed.phonePairing) {
+                PhonePairingSheet(model: feed.coordinator.wifiCamera) { feed.phonePairing = false }
+                    .onAppear { feed.coordinator.wifiCamera.pairing = true; feed.coordinator.syncWifiCamera() }
+                    .onDisappear { feed.coordinator.wifiCamera.pairing = false; feed.coordinator.syncWifiCamera() }
+                    .onReceive(feed.coordinator.wifiCamera.$state.map { $0.devices.map(\.id) }.removeDuplicates()) { ids in
+                        if WifiDeviceRules.addedWhileOpen(idsAtOpen: feed.phoneIDsAtOpen, idsNow: ids) { feed.phonePairing = false }
+                    }
+            }
     }
 }

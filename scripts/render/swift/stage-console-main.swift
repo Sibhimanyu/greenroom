@@ -1,4 +1,4 @@
-// Off-screen render of the Stage console (stage-mode S10) from the real StageConsoleView, SAMPLE data only: flat colour stand-ins for
+// Off-screen render of the Stage console PAGE (stage-mode S10) from the real StageConsoleSidebar / Content / Bar, SAMPLE data only: flat colour stand-ins for
 // the recording picture and the slides, made-up questions. No real frame, no app launch, nothing shown on a display.
 import AppKit
 import SwiftUI
@@ -44,35 +44,68 @@ func cards(twoCameras: Bool = false) -> [RecordLayoutRules.Card] {
 
 func baseModel() -> StageConsoleModel {
     var m = StageConsoleModel()
-    m.elapsed = { _ in 754 }
-    m.code = "K7XQ4M"
-    m.phase = .slides(current: 3, count: 12)
+    m.sessionName = "Design Elements, Part Two"
+    m.elapsed = { _ in 768 }
+    m.code = "SQ83X7"
+    m.phase = .slides(current: 4, count: 12)
     m.presentation = StageConsoleRules.presentationTile(m.phase, isSource: true)
     m.layoutCards = cards()
-    m.screenPicture = picture(width: 480)
     m.questions = sampleQuestions
     m.hasQuestionsLink = true
-    m.cameras = StageConsoleRules.cameraTiles(sources: [("a", "FaceTime HD Camera", "laptopcomputer"), ("b", "Sam\u{2019}s iPhone", "iphone")], selected: ["a"])
-    m.screenSlot = .presentation
+    m.cameras = StageConsoleRules.cameraTiles(sources: [("a", "MacBook Pro Camera", "laptopcomputer"), ("b", "Sam\u{2019}s iPhone", "iphone")], selected: ["a"])
     m.microphones = [("m1", "MacBook Pro Microphone"), ("m2", "Shure MV7")]
-    m.micSelection = "m2"
-    m.micName = "Shure MV7"
+    m.micSelection = ""
+    m.micName = "MacBook Pro Microphone"
     m.levels = ["microphone": 0.55, "macSound": 0.2]
     m.sounds = StageConsoleRules.soundRows(recordsMacSound: true)
     m.showJoinCard = true
     m.shownQuestion = sampleQuestions[0]
+    m.noteStamp = "12:48"
+    m.notesSaved = 2
     return m
 }
 
-func render<V: View>(_ view: V, size: NSSize, _ name: String) {
-    let hosting = NSHostingView(rootView: view.environment(\.colorScheme, .dark))
+final class OffscreenWindow: NSWindow { override var canBecomeKey: Bool { true } }
+
+/// The page as the window draws it: the system sidebar column on the left (a flat stand-in for its material), the toolbar
+/// over the detail column (title, subtitle and the bar's controls), then the page on the window's own backdrop.
+struct PageStandIn: View {
+    let model: StageConsoleModel
+    let program: ProgramPreviewFeed
+    @State var draft: String
+    var body: some View {
+        HStack(spacing: 0) {
+            StageConsoleSidebar(model: model)
+                .frame(width: 300)
+                .background(Color(nsColor: .underPageBackgroundColor))
+            Divider()
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Greenroom").font(.system(size: 13, weight: .semibold))
+                        Text(StageConsoleRules.subtitle(sessionName: model.sessionName, questionsOpen: model.sessionStarted))
+                            .font(.system(size: 11)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    StageConsoleBar(model: model)
+                }
+                .padding(.horizontal, 16).frame(height: 52)
+                StageConsoleContent(model: model, program: program, draft: $draft)
+            }
+            .background(Color(nsColor: .windowBackgroundColor))
+        }
+        .tint(Brand.green)
+    }
+}
+
+func render<V: View>(_ view: V, size: NSSize, dark: Bool, _ name: String) {
+    let hosting = NSHostingView(rootView: view.environment(\.colorScheme, dark ? .dark : .light))
     hosting.sizingOptions = []
     hosting.frame = NSRect(origin: .zero, size: size)
     let window = OffscreenWindow(contentRect: NSRect(origin: NSPoint(x: -6000, y: -6000), size: size), styleMask: [.borderless], backing: .buffered, defer: false)
-    let want = NSAppearance(named: .darkAqua)
+    let want = NSAppearance(named: dark ? .darkAqua : .aqua)
     NSAppearance.current = want
     window.appearance = want
-    window.backgroundColor = NSColor(white: 0.14, alpha: 1)
     window.contentView = hosting
     window.orderBack(nil)
     RunLoop.main.run(until: Date().addingTimeInterval(0.8))
@@ -82,59 +115,35 @@ func render<V: View>(_ view: V, size: NSSize, _ name: String) {
     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(outDir)/\(name).png"))
     window.orderOut(nil)
 }
-final class OffscreenWindow: NSWindow { override var canBecomeKey: Bool { true } }
 
-/// The window's own backdrop behind the console, as the dark window draws it.
-@MainActor func console(_ m: StageConsoleModel, withQuestion: Bool = false) -> some View {
+@MainActor func page(_ m: StageConsoleModel) -> PageStandIn {
     let feed = ProgramPreviewFeed()
-    feed.image = picture(withQuestion: withQuestion)
-    return StageConsoleView(model: m, program: feed).tint(Brand.green)
-        .background(Color(white: 0.14))
+    feed.image = picture()
+    return PageStandIn(model: m, program: feed, draft: "")
 }
 
 MainActor.assumeIsolated {
-for (w, h) in [(1280, 800), (1000, 640)] {
-    let size = NSSize(width: w, height: h)
-    render(console(baseModel(), withQuestion: true), size: size, "console-\(w)x\(h)")
-    // Quiet: waiting for the presenter, no questions, one camera, join card off, nothing shown.
-    var quiet = baseModel()
-    quiet.phase = .waiting
-    quiet.presentation = StageConsoleRules.presentationTile(.waiting, isSource: true)
-    quiet.screenPicture = nil
-    quiet.questions = []
-    quiet.shownQuestion = nil
-    quiet.showJoinCard = false
-    quiet.paused = true
-    quiet.levels = ["microphone": 0, "macSound": 0]
-    render(console(quiet), size: size, "console-quiet-\(w)x\(h)")
-    // End armed, a streamed link, two cameras.
-    var armed = baseModel()
-    armed.phase = .streaming
-    armed.presentation = StageConsoleRules.presentationTile(.streaming, isSource: true)
-    armed.layoutCards = cards(twoCameras: true)
-    armed.cameras = StageConsoleRules.cameraTiles(sources: [("a", "FaceTime HD Camera", "laptopcomputer"), ("b", "Sam\u{2019}s iPhone", "iphone")], selected: ["a", "b"])
-    armed.endAsk = .init(title: "End the recording?", keep: "Keep recording", confirm: "End and save", detail: "Ends the take and saves it.", startedAt: Date(), timeout: 6)
-    render(console(armed), size: size, "console-armed-\(w)x\(h)")
-    // A presenter knocks (S12.4): "<label> wants to present" with Allow and Decline in the top bar.
-    var knocking = baseModel()
-    knocking.phase = .waiting
-    knocking.presentation = StageConsoleRules.presentationTile(.waiting, isSource: true)
-    knocking.knock = Knock(id: "k1", label: "Maya (Chrome on Mac)")
-    render(console(knocking), size: size, "console-knock-\(w)x\(h)")
-    // S14: the session is up and nothing records: Record button, "Not recording", Questions waiting for Start Session.
-    var idle = baseModel()
-    idle.recording = false
-    idle.sessionStarted = false
-    idle.questions = []
-    idle.shownQuestion = nil
-    idle.showJoinCard = false
-    render(console(idle), size: size, "console-not-recording-\(w)x\(h)")
-    // S14.4: End session asked with no take, and Stop recording asked with one rolling.
-    var endingSession = idle
-    endingSession.endAsk = .init(kind: .endSession, title: StageSessionRules.endSessionWords(recording: false).title, keep: "Keep going", confirm: "End session", detail: "", startedAt: Date(), timeout: 6)
-    render(console(endingSession), size: size, "console-end-session-\(w)x\(h)")
-    var stopping = baseModel()
-    stopping.endAsk = .init(kind: .stopRecording, title: StageSessionRules.stopRecordingWords().title, keep: "Keep recording", confirm: "Stop and save", detail: "", startedAt: Date(), timeout: 6)
-    render(console(stopping), size: size, "console-stop-recording-\(w)x\(h)")
-}
+    let size = NSSize(width: 1512, height: 945)
+    for dark in [false, true] {
+        let tag = dark ? "dark" : "light"
+        // The session up with a take rolling, a question on the screen, a presenter knocking.
+        var live = baseModel()
+        live.knock = Knock(id: "k1", label: "Priya")
+        render(page(live), size: size, dark: dark, "console-\(tag)-1512x945")
+        // The session up and nothing recording: Record button, questions waiting for the session to start.
+        var idle = baseModel()
+        idle.recording = false
+        idle.sessionStarted = false
+        idle.questions = []
+        idle.shownQuestion = nil
+        idle.showJoinCard = false
+        idle.phase = .waiting
+        idle.presentation = StageConsoleRules.presentationTile(.waiting, isSource: true)
+        idle.levels = ["microphone": 0.1, "macSound": 0]
+        render(page(idle), size: size, dark: dark, "console-not-recording-\(tag)-1512x945")
+        // End session asked (the toolbar's two-step).
+        var ending = baseModel()
+        ending.endAsk = .init(kind: .endSession, title: StageSessionRules.endSessionWords(recording: true).title, keep: "Keep going", confirm: "End session", detail: "", startedAt: Date(), timeout: 6)
+        render(page(ending), size: size, dark: dark, "console-end-asked-\(tag)-1512x945")
+    }
 }

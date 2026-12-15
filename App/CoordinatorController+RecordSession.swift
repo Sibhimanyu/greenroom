@@ -25,12 +25,20 @@ extension CoordinatorController: RecordSessionHost {
         QuestionsService.shared.openSession()
     }
 
-    func startSettled() { recordingChrome.refreshSurface(coordinator: self) }
+    /// A Stage start has ended with the session up: the main window becomes the console page (S14.3).
+    func startSettled() {
+        if StageSessionRules.opensConsolePage(isStage: meetingMode == .stage, sessionUp: stageSessionUp,
+                                              startInFlight: phase.isRunning) {
+            openStageConsole()
+        }
+        recordingChrome.refreshSurface(coordinator: self)
+    }
 
     /// End session: the questions room closes (the audience page goes back to waiting), then the presenter's run starts
     /// over, because closing the room also ended the presenter's stage room on the server.
     func sessionEnded() {
         guard meetingMode == .stage else { return }
+        closeStageConsole()
         Task { @MainActor in
             await QuestionsService.shared.closeSession()
             PresenterRTC.shared.restart()

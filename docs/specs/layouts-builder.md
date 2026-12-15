@@ -724,10 +724,20 @@ with what the meeting sees or what is recorded.
   that sets the share at launch. The display a whole-screen share captures is the Screen choice (`effectiveCaptureDisplayUUID`),
   never a workspace's. Home's "Saved to <workspace>" line is now "Saved" (`MeetingSetupLine`).
 - R50.3 **Always My screen.** The Preview switch (My screen / Recording) and `LayoutEveryonePicture` / `EveryonePicture` are deleted;
-  "Show on screen" stays. A piece has no "show to everyone" setting (`LayoutPiece.showsToEveryone` is gone, an old file's key is
-  dropped, and a piece that was hidden from everyone is now in a whole-screen share's picture like every other piece); its
-  right-click menu and VoiceOver actions have no "everyone" row. Greenroom's own windows still start shown in a whole-screen share
-  when a workspace places them (`LayoutShareRule.startsShown`), as before. The eye (starts hidden on my screen / opens minimised)
+  "Show on screen" stays. An app piece has no "show to everyone" setting (`LayoutPiece.showsToEveryone` is gone, an old file's key is
+  dropped, and a piece that was hidden from everyone is now in a whole-screen share's picture like every other piece); the
+  right-click menu and VoiceOver actions have no "everyone" row. **Changed 2026-12-15 (owner): each Greenroom window a workspace
+  places opens hidden or shown.** In the selected window's row, beside the \u{22EF} menu, "Opens shown to everyone" /
+  "Opens hidden from everyone" (an eye and these words, apart from "Starts hidden on my screen"; the tooltip says it applies while
+  you share a whole display). It is `LayoutPiece.opensHiddenFromShare` (`Bool?`, a new key; nil = the kind's default; the old
+  `showsToEveryone` is not reused), read by `Visibility.everyoneSees` through `ShareOpening`. Offered for the Meeting window,
+  Chat, views and the Recording panel; not for other apps, the Greenroom Browser (always in a whole-display share) or the
+  Projector (never in it). Defaults: Meeting window, Chat and views open shown; the Recording panel opens hidden, and is shown
+  if the owner says so. A click on a window's live eye changes only that window, never the workspace, and survives the Meeting
+  hiding and showing, a display change and Snap Back. The saved value is pushed to windows that are already open only at Start
+  and when the owner chooses a workspace (`ShareOpening.pushesToOpenWindows`); a window that opens later, a Chat or Recording
+  panel closed and opened again included, takes the workspace's value. Greenroom's own windows start shown in a whole-screen
+  share when the workspace says so (`LayoutShareRule.startsShown`). The eye (starts hidden on my screen / opens minimised)
   stays: `Visibility.flippedEye`. A piece is spoken as "Chat, 3 of 12 columns" (+ "Starts hidden on your screen").
 - R50.4 **Deep links.** Home's Look More and the Share pop-out's More link (`SettingsTabs.cameraLookID`, `shareID`) and the old
   `webcam` id open Settings > Devices, not Workspaces (`SettingsTabs.destination(for:)` returns the tab id).

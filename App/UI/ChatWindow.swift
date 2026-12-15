@@ -451,6 +451,8 @@ enum ChatWindowController {
         let targetWindow: NSWindow
         if let window {
             targetWindow = window
+            // Closed with its red button and opened again: it opens as the workspace says, not hidden by default.
+            if !window.isVisible { WindowShareController.existing(for: window)?.set(LayoutShareChoice.chat) }
         } else {
             let hosting = NSHostingController(rootView: ChatWindowView(chat: chat))
             // A non-activating panel from the start (the style cannot be added

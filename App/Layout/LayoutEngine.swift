@@ -328,7 +328,7 @@ final class LayoutEngine {
     func placeMeetingAndChat(_ template: LayoutTemplate, hidden: Bool, trigger: PlacementTrigger) {
         let r = resolve(template, logNotes: LayoutPlacementRules.isExplicit(trigger))
         if LayoutPlacementRules.isExplicit(trigger) { OwnerClosed.ledger.explicitPass() }
-        LayoutShareChoice.record(r)      // "Show to everyone" per piece, before the windows open
+        LayoutShareChoice.record(r, pushing: ShareOpening.pushesToOpenWindows(trigger))   // how each window opens, before they open
         let frames = tileFrames(r)
         defer { landOwnWindows(r, frames: frames, trigger: trigger, hidden: hidden) }
         if let piece = r.chat, let frame = frames[piece.piece.id]?.ns, ChatWindowController.isOpen,

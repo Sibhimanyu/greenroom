@@ -8,9 +8,9 @@
 //  lets the person show that window: it joins ShareVisibleWindows (the capture
 //  excepts it from the exclusion, so it really is in the picture), its background
 //  goes solid (WindowFrost). Off, it leaves the picture and goes back to frost.
-//  Windows a layout places start on (LayoutPiece.defaultShowsToEveryone), the rest
-//  off; the one place a choice is remembered is the layout
-//  (LayoutPiece.showsToEveryone, applied by LayoutShareChoice).
+//  A window a workspace places opens as the workspace says (`LayoutPiece.opensHiddenFromShare`,
+//  `ShareOpening`: the Meeting window, Chat and views open shown, the Recording panel hidden),
+//  applied by LayoutShareChoice; the rest start off. A click on the eye changes that window only.
 //
 //  The decisions (which windows offer it, the words, when it is available) are
 //  ShareSwitchState / ShareableWindow in ShareVisibilityRules.swift (tested); this
@@ -200,16 +200,19 @@ private final class CentredHost: NSView {
 }
 
 
-/// What the layout says about each of Greenroom's own windows ("Show to
-/// everyone" on a piece). Recorded when a layout is applied and used for a
-/// window opened later (the chat opens at the join), and pushed to windows that
-/// are already open.
+/// What the workspace says about how each of Greenroom's own windows opens
+/// (`ShareOpening`). Recorded on every placing pass and used for a window that
+/// opens later (the chat opens at the join, a closed one reopens). Pushed to
+/// windows that are already open only at Start and when the owner chooses a
+/// workspace (`ShareOpening.pushesToOpenWindows`): a click on a live eye is
+/// never undone by Snap Back, hide and show, or a display change.
 @MainActor
 enum LayoutShareChoice {
     /// A window the layout does not place stays hidden; a placed one follows its
-    /// piece, which defaults to shown (LayoutPiece.defaultShowsToEveryone).
+    /// piece (`ShareOpening.opensHidden`).
     static var meeting = false
     static var chat = false
+    static var recordingPanel = false
     static var views: [MeetingView: Bool] = [:]
 
     static func view(_ view: MeetingView) -> Bool { views[view] ?? false }
@@ -220,18 +223,24 @@ enum LayoutShareChoice {
     static func reset() {
         meeting = false
         chat = false
+        recordingPanel = false
         views = [:]
         ShareVisibleWindows.setHiddenApps([])
     }
 
-    static func record(_ r: LayoutResolver.Result) {
+    /// `pushing`: the pass is Start or choosing a workspace, so windows already open take the saved value too.
+    static func record(_ r: LayoutResolver.Result, pushing: Bool) {
         meeting = LayoutShareRule.startsShown(placedBy: r.meeting?.piece)
         chat = LayoutShareRule.startsShown(placedBy: r.chat?.piece)
+        recordingPanel = LayoutShareRule.startsShown(placedBy: r.recordingPanel?.piece)
         views = [:]
         for placed in r.views { if let v = placed.piece.kind.view { views[v] = LayoutShareRule.startsShown(placedBy: placed.piece) } }
-        WindowShareController.existing(for: ChatWindowController.currentWindow)?.set(chat)
-        WindowShareController.existing(for: ParticipantGridWindowController.meetingWindow)?.set(meeting)
-        MeetingViewWindows.applyLayoutShare()
+        if pushing {
+            WindowShareController.existing(for: ChatWindowController.currentWindow)?.set(chat)
+            WindowShareController.existing(for: ParticipantGridWindowController.meetingWindow)?.set(meeting)
+            WindowShareController.existing(for: RecordingPanelController.shared.floatingWindow)?.set(recordingPanel)
+            MeetingViewWindows.applyLayoutShare()
+        }
         // Other apps whose 📡 is off leave the display capture; every layout pass re-says it.
         ShareVisibleWindows.setHiddenApps(Visibility.hiddenAppIDs(pieces: r.apps.map(\.piece), target: .wholeScreen))
     }

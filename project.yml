@@ -375,6 +375,7 @@ targets:
       - path: App/Layout/LayoutEditHistory.swift
       - path: App/Layout/LayoutPlacementRules.swift
       - path: App/Layout/WindowLandingRules.swift
+      - path: App/Layout/ShareOpening.swift
       - path: App/Layout/FullScreenDetector.swift
       - path: App/Layout/WindowListRules.swift
       - path: App/Layout/DisplayChangeRules.swift

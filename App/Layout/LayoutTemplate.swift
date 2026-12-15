@@ -191,14 +191,19 @@ struct LayoutPiece: Codable, Identifiable, Equatable, Hashable {
     var id: UUID
     var kind: Kind
     var rect: UnitRect
-    init(id: UUID = UUID(), kind: Kind, rect: UnitRect) {
+    /// Whether the window opens hidden from everyone (in the eye's words) or shown to everyone while a whole display
+    /// is shared. nil: the owner never chose, so the kind's default (`ShareOpening`). A new key; the old
+    /// `showsToEveryone` is not reused and is dropped when read.
+    var opensHiddenFromShare: Bool?
+    init(id: UUID = UUID(), kind: Kind, rect: UnitRect, opensHiddenFromShare: Bool? = nil) {
         self.id = id
         self.kind = kind
         self.rect = rect
+        self.opensHiddenFromShare = opensHiddenFromShare
     }
 
     /// A saved piece may still carry `showsMyCamera` (the Projector never draws the camera, R54): it is ignored.
-    private enum CodingKeys: String, CodingKey { case id, kind, rect }
+    private enum CodingKeys: String, CodingKey { case id, kind, rect, opensHiddenFromShare }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -206,7 +211,8 @@ struct LayoutPiece: Codable, Identifiable, Equatable, Hashable {
         let kind = try c.decode(Kind.self, forKey: .kind)
         self.init(id: (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID(),
                   kind: kind,
-                  rect: (try? c.decodeIfPresent(UnitRect.self, forKey: .rect)) ?? .full)
+                  rect: (try? c.decodeIfPresent(UnitRect.self, forKey: .rect)) ?? .full,
+                  opensHiddenFromShare: (try? c.decodeIfPresent(Bool.self, forKey: .opensHiddenFromShare)) ?? nil)
     }
 }
 

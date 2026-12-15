@@ -2211,6 +2211,9 @@ final class CoordinatorController: ObservableObject {
     var soundToastID: UUID?
     var soundLiveSince: Date?
     /// Record mode told the person about a silent mic for this take; the general warnings stay quiet after that.
+    /// The level probe lease (App/Recording/LiveLevelRules.swift): the microphone stays open while someone reads a meter.
+    var levelLeaseUntil: TimeInterval?
+    var levelProbeOpen = false
     var recordPrompt = PreCheckPromptState()
     /// Ends a Record-mode pre-check prompt that is waiting for an answer (the start was cancelled meanwhile).
     var soundPromptCancel: (() -> Void)?

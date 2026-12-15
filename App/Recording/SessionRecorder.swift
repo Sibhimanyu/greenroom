@@ -679,6 +679,9 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
 
     /// A take or the clip buffer needs the microphone (a probe does not count).
     var needsMic: Bool { lock.withLock { recordingActive || bufferActive } }
+    /// A probe (the sound check, a meter someone watches) holds the microphone open.
+    var micProbeOn: Bool { lock.withLock { micProbe } }
+
 
     /// Opens (or lets go of) the microphone with no take and no clip buffer, to check that sound arrives
     /// before a take rolls. A take that starts meanwhile keeps the same open mic.
@@ -988,7 +991,7 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         }
         lock.lock(); let wanted = recordingActive || bufferActive; lock.unlock()
         guard wanted else { return }
-        if lane == .system { noteMacSoundLevel(samples) }   // the meter reads even when the backlog drops a block
+        if lane == .system { noteMacSoundLevel(samples) }   // the meter reads before a take and when the backlog drops a block
         guard soundBacklog.enter() else { return }
         queue.async { [weak self] in
             defer { self?.soundBacklog.leave() }

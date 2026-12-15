@@ -238,15 +238,14 @@ final class StageConsoleFeed: ObservableObject {
         localChanges.send()
     }
 
-    /// Where a meter is aiming now, 0...1 (a paused take records no sound: its meters rest). The page smooths it; the
-    /// co-host service sends it as it is.
+    /// Where a meter is aiming now, 0...1, from the coordinator's one level source (`liveMicLevelDB`), which keeps the
+    /// microphone open while read: it moves before Record and while a take is paused (a sound check). The page smooths
+    /// it; the co-host service sends it as it is.
     func meterTarget(_ kind: StageConsoleRules.SoundRow.Kind) -> Double {
-        let db: Double?
         switch kind {
-        case .microphone: db = coordinator.recorder?.micFlow()?.levelDB
-        case .macSound: db = coordinator.recorder?.macSoundLevelDB()
+        case .microphone: return LiveLevelRules.target(db: coordinator.liveMicLevelDB())
+        case .macSound: return LiveLevelRules.target(db: coordinator.liveMacSoundLevelDB())
         }
-        return (db != nil && !coordinator.isRecordingPaused) ? MicBarRules.fraction(db: db ?? -.infinity) : 0
     }
 
     /// The meters, ten times a second while the page is up.

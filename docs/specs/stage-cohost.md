@@ -1,6 +1,6 @@
 # Stage co-host: run the console from a browser (owner, 2026-12-15)
 
-Status: plan, not built. Owner's ask: "a co-host type of web portal. Anyone, from desktop or mobile
+Status: plan; step 1 (server and wire protocol, C7) built, Mac and web not yet. Owner's ask: "a co-host type of web portal. Anyone, from desktop or mobile
 (separate specialised UI), should be able to do all the controls remotely: everything from the recording
 console."
 
@@ -62,6 +62,156 @@ console."
 
 - C6.1 Smooth live preview video (direct link on the same Wi-Fi; a paid relay for elsewhere).
 - C6.2 Co-host roles (e.g. questions-only helper).
+
+## C7 Wire protocol (built in `server/questions/appsail/cohost.js`, tested in `test/cohost.test.js`)
+
+Base: `<api>/api/cohost` on the same AppSail app (`<api>` = `https://greenroom-...catalystappsail.in`). `<code>` is the questions
+code. In memory only: after a server restart the Mac calls `invite` again with its saved token and co-hosts rejoin with theirs
+(a page that gets 404 shows "The session ended").
+
+### C7.1 Auth and transport
+
+- Host (Mac): header `X-Host-Key` (the questions session key), on every host call. Wrong or missing: 403.
+- Co-host (browser): the co-host token in the query `?t=<token>` (a header would force a CORS preflight, which the gateway answers
+  without CORS headers). `X-Cohost-Token` is accepted too (native clients). A pending, declined, removed or rotated token: 403.
+- Browser POSTs send `Content-Type: text/plain;charset=UTF-8` with a JSON body, as the questions and presenter pages do. Binary
+  POSTs (JPEG, upload chunks) are raw bytes in a `Blob` sent as `text/plain`: the server reads them whatever the type.
+- Errors: `{error: "<words a person can read>"}` with 400 bad input, 403 auth, 404 unknown, 409 conflict, 413 too big, 415 wrong type,
+  429 slow down.
+- Invite link: `https://greenroom.onslate.in/cohost/#<inviteToken>`. The token is in the fragment so it never reaches a server log.
+
+### C7.2 Host calls
+
+| Call | Body | Answer |
+|---|---|---|
+| `POST /<code>/invite` | `{rotate?: bool, inviteToken?: string}` | `{inviteToken, rotated}`. No room yet: creates it with a new token (or the supplied one: 32 to 128 chars of `A-Za-z0-9_-`, which lets the Mac restore its saved invite after a restart). Room exists and no `rotate`: 200 only when `inviteToken` matches, else 409. `rotate: true`: new token, **every** co-host token and knock dies, streams get `bye` `rotated`. Only the SHA-256 of the token is stored; it is 32 random bytes (hex, 256 bits) and unrelated to the public code. |
+| `GET /<code>/cohosts` | | `{cohosts:[{id,name,kind,label,joinedAt,connected}], knocks:[{id,label,name,kind,at}], watching}` (`kind`: `phone`\|`desktop`, `label` "Ravi · phone") |
+| `POST /<code>/admit` | `{id, allow}` | `{ok}`. Allow: the knock's token becomes a co-host token. At most **3** admitted: the 4th is 409 "Three co-hosts are already in. Remove one first." and stays pending. Unknown, answered or expired id: 404. |
+| `POST /<code>/remove` | `{id}` | `{ok}`; that co-host's streams get `bye` `removed`, its token dies, its unfinished uploads are dropped |
+| `POST /<code>/state` | `{rev, state}` | `{ok, watching}`. `rev` integer >= 1 and strictly greater than the last: else 409 `{error:"stale", rev:<last>}`. JSON of `state` <= 64 KB (413). At most one per 50 ms (429 `{retryMs}`): coalesce, send the latest. |
+| `POST /<code>/levels` | `{levels:{microphone?:0..1, macSound?:0..1}}` | `{ok, watching}`; nothing is sent when `watching` is 0 (send nothing then); at most 4 a second (extra ones answer `dropped:true`) |
+| `POST /<code>/preview` | raw JPEG | `{n, watching}`; <= 150 KB (413), must start `FF D8 FF` (415), at most 4/s (429). Only the latest is kept. |
+| `POST /<code>/thumb/<key>` | raw JPEG | `{ok, rev}`; <= 20 KB, `<key>` = `A-Za-z0-9_-` up to 64 chars, at most 48 keys. Layout cards use key `layout-<id>`, slides `slide-<id>`. |
+| `GET /<code>/host/stream?after=<seq>` | | SSE (below) |
+| `GET /<code>/host/actions?after=<seq>` | | `{events:[{seq,type,data,at}], last}`, the polling fallback (poll every 1 s when the stream is down) |
+| `POST /<code>/ack` | `{id, ok, error?}` | `{ok}`; `id` is an action id; 404 for an unknown one. Delivered to the sender only. |
+| `GET /<code>/upload/<uploadId>` | | the file bytes (`Content-Type` = the real type, `X-File-Name` = percent-encoded name); 404 until finished |
+| `POST /<code>/upload/<uploadId>/delete` | | `{ok}`; the Mac fetches, imports, then deletes. The server drops unfetched files 10 minutes after finish. |
+
+Host SSE: `retry: 3000`, then `id: <seq>` `event: host` `data: {"seq","type","data","at"}` (`at` = server ms), backlog after `after`
+first, `: keep-alive` every 20 s, 2 streams per room (a newer one drops the oldest). Events kept 5 minutes, 200 at most. `type`:
+
+- `knock` `{id,label,name,kind}`, `knock-gone` `{id}` (expired after 2 min), `joined` `{id,name,kind,label}` (allowed, or reloaded with its token)
+- `watching` `{count}`: how many co-hosts have a stream open. Send levels and previews only while it is above 0.
+- `action`: `data` = `{id, rev, type, ...args, from:{id,name}, at}` (below).
+
+### C7.3 Co-host calls
+
+| Call | Body | Answer |
+|---|---|---|
+| `POST /join` | `{inviteToken, name?, cohostToken?}` | New: `{code, id, knockId, cohostToken}` (the token is **pending**; `name` required, cleaned to 40 chars). With an allowed `cohostToken`: `{code, id, cohostToken}` and no knock (reload, from `sessionStorage`). Bad or rotated invite: 404. 6th pending knock: 429. 10 joins/min/IP. |
+| `GET /<code>/knock?t=` | | `{state: pending\|allowed\|declined\|expired, id}`; poll every 2 s |
+| `GET /<code>/stream?t=&after=<ackSeq>` | | SSE (below) |
+| `GET /<code>/poll?t=&rev=<lastRev>&ack=<lastAckSeq>` | | `{rev, state?, previewN, acks:[{seq,id,ok,error?}], lastAck, cohosts}`; `state` only when newer than `rev`. Every 1 s when the stream is down. 120/min per token. |
+| `GET /<code>/preview?t=` | | latest JPEG, header `X-Preview-N`; 404 before the first |
+| `GET /<code>/thumb/<key>?t=&v=<rev>` | | JPEG, header `X-Thumb-Rev` |
+| `POST /<code>/action?t=` | `{id, rev, type, ...args}` | `{ok, seq}` (or `{ok, duplicate:true}` for an id already sent). 120/min per token. |
+| `POST /<code>/upload?t=` | `{name, size, type}` | `{uploadId, chunkBytes: 262144, chunks}` |
+| `POST /<code>/upload/<id>/chunk?t=&n=<0-based>` | raw bytes | `{received}` |
+| `POST /<code>/upload/<id>/finish?t=` | `{}` | `{ok, actionId}` |
+
+Co-host SSE: `retry: 3000`, then, in order, the latest `state`, the latest `preview`, `cohosts`, and any `ack` after `after`.
+Events: `state` `{rev, state}`; `preview` `{n}` (then GET `/preview`); `cohosts` `{cohosts:[{id,name,kind,label,joinedAt,connected}]}`
+(also when someone connects or leaves); `levels` `{levels, t}`; `ack` `{seq,id,ok,error?}` with `id: <seq>`; `bye` `{reason}` with
+`reason` = `rotated` \| `removed` \| `closed` (the questions room closed or expired), after which the server ends the stream and the page
+shows why and stops retrying. `: keep-alive` every 20 s. 2 streams per co-host (newer drops oldest), 8 per IP, 400 in all.
+
+### C7.4 Actions
+
+Shape `{id, rev, type, ...args}`: `id` = a client-made unique string (`A-Za-z0-9_.:-`, up to 64; resend the same id to retry, the server
+queues it once); `rev` = the snapshot rev the co-host was looking at (for the session log; the Mac still applies it). Argument names
+never collide with those three. The server checks the type and arguments, adds `from` and `at`, and queues in arrival order, one
+`seq` order shared by all co-hosts (C2.6). The Mac:
+
+1. applies actions in `seq` order, each through the same `StageConsoleActions` entry as the console's buttons;
+2. refuses an action whose `at` is older than 30 s (it queued while the Mac was away): `ack {ok:false, error:"Too old"}`;
+3. logs `name` + type (C2.4); replies `POST /ack {id, ok, error?}` (a person-readable `error`) for **every** action; the page shows the error.
+
+| `type` | Arguments | Console entry |
+|---|---|---|
+| `record`, `togglePause`, `stopRecording`, `keepRecording`, `end` | none | `record`, `togglePause`, `stopRecording`, `keepRecording`, `end`. The two-step asks (C2.5) are the Mac's: the first `stopRecording` / `end` arms `endAsk` in the snapshot, a second one confirms, `keepRecording` cancels. The page shows its own "Are you sure?" from `endAsk`. |
+| `pickLayout` | `preset` (a `layoutCards[].id`) | `pickLayout` |
+| `toggleCamera` | `cameraId` | `toggleCamera` |
+| `usePresentation`, `stopPresenting` | none | same names |
+| `goToSlide` | `to` (integer, the `presenter.prevTarget` / `nextTarget` of the snapshot) | `goToSlide` |
+| `setJoinCard` | `on` bool | `setJoinCard` |
+| `clearQuestion`, `startFresh` | none | same names |
+| `question` | `action` = `show`\|`hide`\|`answered`\|`remove`, `questionId` | `perform(action, id)` |
+| `allowKnock`, `declineKnock` | `knockId` (the **presenter** knock in the snapshot) | same names |
+| `pickMic` | `micId` (`""` = system default) | `pickMic` |
+| `setMacSound` | `on` | `setMacSound` |
+| `markMoment`, `toggleProjector` | none | same names |
+| `pickSlide`, `removeSlide` | `slideId` | same names |
+| `toggleSlideCamera` | none | `toggleSlideCamera` |
+| `note` | `text` (1 to 2000 chars) | saved as a note at the current time with the co-host's name (replaces `commitNote`) |
+| `addSlide` | `uploadId, name, size, mime` | **server-made only**, queued when an upload finishes (a co-host sending it gets 400). The Mac fetches `GET /upload/<uploadId>` (X-Host-Key), imports it like a dropped file (`dropSlides`), deletes it, then acks `id` `up-<uploadId>`. |
+
+Not available to co-hosts (the server answers 400 "unknown action"): `focusNotes`, `copyQuestionsLink` (the page shows the link as text
+from `questionsLink`), `addCamera`, `commitNote`, `dropSlides`.
+
+### C7.5 State snapshot (`state`)
+
+One JSON object, the full state every time (never a diff), published on every change that a co-host can see, coalesced. Times are ms
+since 1970 on the Mac's clock. The Mac sends only fields that changed what the page shows. Strings are final words, never ids to look up.
+
+```
+{
+  "macNow": 1767225600000,                 // Mac clock when published; page offset = macNow - its own Date.now() at receipt
+  "sessionName": "Maths class",
+  "recording": true, "paused": false, "countingDown": false, "saving": false, "takeBusy": false,
+  "takeStartedAt": 1767225000000,          // null when no take; page clock = (pausedAt ?? now) - takeStartedAt - pausedTotalMs
+  "pausedAt": null, "pausedTotalMs": 0,
+  "recordHelp": "...", "pauseHelp": "Pause recording", "endHelp": "...",
+  "endAsk": null | {"kind":"stopRecording"|"endSession","title","keep","confirm","detail","startedAt":ms|null,"timeoutSec":8},
+  "presenter": {
+    "phase": "waiting"|"slides"|"streaming"|"stopped"|"disconnected",
+    "text": "Presenter connected", "tone": "live"|"quiet",
+    "code": "K7P2QM"|null, "slide": {"current":3,"count":12}|null, "prevTarget": 1|null, "nextTarget": 3|null,
+    "knock": {"id","label"}|null, "inRecording": true, "tile": "..."
+  },
+  "layoutCards": [{"id","title","selected","thumb":"layout-<id>","thumbRev":2}],
+  "cameraShape": "rounded",
+  "slideCards": [{"id","title","onAir":false,"withCamera":false,"thumb":"slide-<id>","thumbRev":1}],
+  "showJoinCard": false,
+  "shownQuestion": {"id","text","name"}|null,
+  "questions": [{"id","text","name","votes","status":"new"|"shown"|"answered"|"hidden","created":"<ISO>"}],   // newest 100
+  "questionsNote": null, "questionsProblem": null, "questionsLink": "https://greenroom.onslate.in/ask/#K7P2QM"|null,
+  "cameras": [{"id","name","symbol","on"}], "cameraNote": null,
+  "microphones": [{"id","name"}], "micSelection": "", "micName": "System default",
+  "macSound": false, "recordsMacSound": false,
+  "projector": {"title","compactTitle","lit","enabled","help"},
+  "notesSaved": 2, "noteStamp": "12:31"
+}
+```
+
+- Thumbnails are not in the snapshot: the Mac `POST`s a small JPEG to `/thumb/<key>` (<= 20 KB, about 320 px wide) **before** it
+  publishes a snapshot that names it, and bumps `thumbRev` when the picture changes. The page loads `/thumb/<key>?t=..&v=<thumbRev>`.
+  (A data URL in every snapshot would be re-sent with each change.)
+- The list of co-hosts is **not** in `state`: the server owns it and sends the `cohosts` event (and `poll.cohosts`).
+- Levels are separate (C7.2 `levels`): `{microphone: 0..1, macSound: 0..1}`, at most 4/s, only while `watching` > 0. The preview still
+  likewise: about 1/s, <= 150 KB, only while `watching` > 0 (and recording or the console is open).
+- A page that sees `rev` go backwards or sees a gap just takes the newest snapshot: each one is complete.
+
+### C7.6 Limits and lifetimes
+
+- Co-hosts: 3 admitted, 5 pending knocks, a knock expires after 2 minutes (answers kept 10 minutes). Rooms end with the questions
+  room (`close`) or its 90-day expiry; `rotate` and `remove` end tokens at once.
+- Rates: 120 actions/min and 120 polls/min per token, 400 chunks/min per token, 12 uploads/hour per token, 10 joins/min per IP.
+- Upload: image (JPEG, PNG, GIF, WebP, HEIC) or PDF, **25 MB**, one at a time per co-host, sent as 256 KB raw chunks (every chunk but
+  the last exactly 256 KB; the body limit of this app is not documented for larger raw bodies, and the gateway's is unknown, so chunks are
+  small and retryable: resend a chunk number to replace it). `finish` checks the bytes (magic numbers), not the name. 80 MB of
+  uploads in memory per room (503 over that). Memory only: a restart loses unfetched uploads and the page shows the failure.
+- Preview <= 150 KB (JPEG only, latest only), thumbnails <= 20 KB (48 at most), snapshot <= 64 KB.
 
 ## Build order
 

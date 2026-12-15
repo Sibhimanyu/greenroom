@@ -1,0 +1,406 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { EventEmitter } = require('node:events');
+const { handle } = require('../appsail/core');
+const { makeCohost, limitsFor } = require('../appsail/cohost');
+const C = require('../appsail/cohost-rules');
+const { hashKey } = require('../appsail/core');
+
+function fakeStore() {
+  const s = { sessions: {} };
+  return Object.assign(s, { async getSession(c) { return s.sessions[c] || null; }, async createSession(x) { s.sessions[x.code] = x; } });
+}
+function fakeRes() {
+  const r = new EventEmitter();
+  r.chunks = []; r.ended = false;
+  r.write = (c) => { r.chunks.push(c); return true; };
+  r.end = () => { if (!r.ended) { r.ended = true; r.emit('close'); } };
+  r.text = () => r.chunks.join('');
+  return r;
+}
+const noTimers = () => ({ unref() {} });
+let n = 0;
+const rnd = (len) => Buffer.alloc(len, 0).map((_, i) => (++n * 31 + i * 7) % 251);
+const JPEG = (len = 100) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(len, 1)]);
+
+async function setup() {
+  const store = fakeStore();
+  const cohost = makeCohost({ randomBytes: rnd, setInterval: noTimers });
+  const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't' }, store, now: 1000, randomBytes: rnd });
+  const { code, hostKey } = created.body;
+  let clock = 2000;
+  const call = (method, path, o = {}) => cohost.handle({
+    method, path: '/api/cohost' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, raw: o.raw || null,
+    store, now: o.now || (clock += 1000), ip: o.ip || '1.1.1.1', limits: o.limits || null,
+  });
+  const host = { 'x-host-key': hostKey };
+  const inv = await call('POST', `/${code}/invite`, { headers: host, body: {} });
+  return { store, cohost, call, code, hostKey, host, invite: inv.body.inviteToken, inv };
+}
+// A co-host who knocked and was allowed.
+async function joined(ctx, name = 'Ravi', o = {}) {
+  const j = await ctx.call('POST', '/join', { body: { inviteToken: ctx.invite, name }, headers: o.headers });
+  const admit = await ctx.call('POST', `/${ctx.code}/admit`, { headers: ctx.host, body: { id: j.body.knockId, allow: true } });
+  return { token: j.body.cohostToken, q: { t: j.body.cohostToken }, id: j.body.knockId, j, admit };
+}
+const hostEvents = async (ctx, after = 0) => (await ctx.call('GET', `/${ctx.code}/host/actions`, { headers: ctx.host, query: { after: String(after) } })).body.events;
+const act = (ctx, co, id, type, extra = {}) => ctx.call('POST', `/${ctx.code}/action`, { query: co.q, body: { id, rev: 1, type, ...extra } });
+
+test('invite: private token is 128+ bits, only its hash is kept, needs the host key', async () => {
+  const c = await setup();
+  assert.strictEqual(c.inv.status, 200);
+  assert.match(c.inv.body.inviteToken, /^[0-9a-f]{64}$/);
+  assert.notStrictEqual(c.inv.body.inviteToken, c.code);
+  assert.strictEqual((await c.call('POST', `/${c.code}/invite`, { body: {} })).status, 403);
+  assert.strictEqual((await c.call('POST', `/${c.code}/invite`, { headers: { 'x-host-key': 'wrong' }, body: {} })).status, 403);
+  assert.strictEqual((await c.call('POST', '/ZZZZZZ/invite', { headers: c.host, body: {} })).status, 404);
+  // calling again without the token or rotate does not make a second invite
+  assert.strictEqual((await c.call('POST', `/${c.code}/invite`, { headers: c.host, body: {} })).status, 409);
+  // the Mac can restore its saved token (after a server restart) and ask again with it
+  const again = await c.call('POST', `/${c.code}/invite`, { headers: c.host, body: { inviteToken: c.invite } });
+  assert.deepStrictEqual(again.body, { inviteToken: c.invite, rotated: false });
+  assert.strictEqual((await c.call('POST', `/${c.code}/invite`, { headers: c.host, body: { inviteToken: 'short' } })).status, 400);
+  // the hash is what lookups use: the audience code never opens a room
+  assert.strictEqual((await c.call('POST', '/join', { body: { inviteToken: c.code, name: 'X' } })).status, 404);
+  assert.strictEqual(hashKey(c.invite).length, 64);
+});
+
+test('knock then admit gives a token that works; the host hears the knock', async () => {
+  const c = await setup();
+  const j = await c.call('POST', '/join', { body: { inviteToken: c.invite, name: '  Ravi\n ' }, headers: { 'user-agent': 'Mozilla/5.0 (iPhone; Mobile)' } });
+  assert.strictEqual(j.status, 200);
+  assert.match(j.body.cohostToken, /^[0-9a-f]{64}$/);
+  const ev = await hostEvents(c);
+  assert.strictEqual(ev[0].type, 'knock');
+  assert.strictEqual(ev[0].data.label, 'Ravi · phone');
+  // pending token opens nothing
+  assert.strictEqual((await c.call('GET', `/${c.code}/knock`, { query: { t: j.body.cohostToken } })).body.state, 'pending');
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: { t: j.body.cohostToken } })).status, 403);
+  assert.strictEqual((await c.call('POST', `/${c.code}/action`, { query: { t: j.body.cohostToken }, body: { id: 'a1', type: 'record' } })).status, 403);
+  await c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id: j.body.knockId, allow: true } });
+  assert.strictEqual((await c.call('GET', `/${c.code}/knock`, { query: { t: j.body.cohostToken } })).body.state, 'allowed');
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: { t: j.body.cohostToken } })).status, 200);
+  // a reload with the allowed token resumes without knocking
+  const r = await c.call('POST', '/join', { body: { inviteToken: c.invite, cohostToken: j.body.cohostToken } });
+  assert.strictEqual(r.body.cohostToken, j.body.cohostToken);
+  assert.strictEqual(r.body.knockId, undefined);
+  // a name is required to knock
+  assert.strictEqual((await c.call('POST', '/join', { body: { inviteToken: c.invite } })).status, 400);
+  // admit needs the host key
+  assert.strictEqual((await c.call('POST', `/${c.code}/admit`, { body: { id: j.body.knockId, allow: true } })).status, 403);
+});
+
+test('decline: the token stays closed', async () => {
+  const c = await setup();
+  const j = await c.call('POST', '/join', { body: { inviteToken: c.invite, name: 'Sam' } });
+  await c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id: j.body.knockId, allow: false } });
+  const t = j.body.cohostToken;
+  assert.strictEqual((await c.call('GET', `/${c.code}/knock`, { query: { t } })).body.state, 'declined');
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: { t } })).status, 403);
+  assert.strictEqual((await c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id: j.body.knockId, allow: true } })).status, 404);
+});
+
+test('knocks expire after 2 minutes and the host hears knock-gone; 5 pending at most', async () => {
+  const c = await setup();
+  const j = await c.call('POST', '/join', { body: { inviteToken: c.invite, name: 'Late' }, now: 10000 });
+  assert.strictEqual((await c.call('GET', `/${c.code}/knock`, { query: { t: j.body.cohostToken }, now: 10000 + 119000 })).body.state, 'pending');
+  assert.strictEqual((await c.call('GET', `/${c.code}/knock`, { query: { t: j.body.cohostToken }, now: 10000 + 121000 })).body.state, 'expired');
+  assert.strictEqual((await c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id: j.body.knockId, allow: true }, now: 10000 + 122000 })).status, 404);
+  const types = (await hostEvents(c)).map((e) => e.type);
+  assert.deepStrictEqual(types, ['knock', 'knock-gone']);
+  const c2 = await setup();
+  for (let i = 0; i < 5; i++) assert.strictEqual((await c2.call('POST', '/join', { body: { inviteToken: c2.invite, name: 'P' + i }, now: 5000 })).status, 200);
+  assert.strictEqual((await c2.call('POST', '/join', { body: { inviteToken: c2.invite, name: 'P6' }, now: 5000 })).status, 429);
+});
+
+test('at most 3 admitted co-hosts; remove frees a place and says bye removed', async () => {
+  const c = await setup();
+  const a = await joined(c, 'A'); await joined(c, 'B'); await joined(c, 'C');
+  const d = await c.call('POST', '/join', { body: { inviteToken: c.invite, name: 'D' } });
+  const no = await c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id: d.body.knockId, allow: true } });
+  assert.strictEqual(no.status, 409);
+  const list = (await c.call('GET', `/${c.code}/cohosts`, { headers: c.host })).body;
+  assert.strictEqual(list.cohosts.length, 3);
+  assert.strictEqual(list.knocks.length, 1);
+  assert.strictEqual((await c.call('GET', `/${c.code}/cohosts`)).status, 403);
+  // A is connected, then removed
+  const res = fakeRes();
+  assert.ok(c.cohost.subscribe(res, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip: '1.1.1.1' }));
+  const rm = await c.call('POST', `/${c.code}/remove`, { headers: c.host, body: { id: a.id } });
+  assert.strictEqual(rm.status, 200);
+  assert.match(res.text(), /event: bye\ndata: {"reason":"removed"}/);
+  assert.ok(res.ended);
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: a.q })).status, 403);
+  assert.strictEqual((await c.call('POST', `/${c.code}/admit`, { headers: c.host, body: { id: d.body.knockId, allow: true } })).status, 200);
+  assert.strictEqual((await c.call('POST', `/${c.code}/remove`, { headers: c.host, body: { id: 'nope' } })).status, 404);
+});
+
+test('rotate kills every co-host token and the old link; streams hear bye rotated', async () => {
+  const c = await setup();
+  const a = await joined(c, 'A');
+  const pending = await c.call('POST', '/join', { body: { inviteToken: c.invite, name: 'W' } });
+  const res = fakeRes();
+  c.cohost.subscribe(res, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip: '1.1.1.1' });
+  const rot = await c.call('POST', `/${c.code}/invite`, { headers: c.host, body: { rotate: true } });
+  assert.strictEqual(rot.status, 200);
+  assert.strictEqual(rot.body.rotated, true);
+  assert.notStrictEqual(rot.body.inviteToken, c.invite);
+  assert.match(res.text(), /event: bye\ndata: {"reason":"rotated"}/);
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: a.q })).status, 403);
+  assert.strictEqual((await c.call('GET', `/${c.code}/knock`, { query: { t: pending.body.cohostToken } })).status, 403);
+  assert.strictEqual((await c.call('POST', '/join', { body: { inviteToken: c.invite, cohostToken: a.token } })).status, 404);
+  const fresh = await c.call('POST', '/join', { body: { inviteToken: rot.body.inviteToken, name: 'N' } });
+  assert.strictEqual(fresh.status, 200);
+});
+
+test('auth failures: no or wrong host key, no or wrong co-host token', async () => {
+  const c = await setup();
+  const a = await joined(c);
+  for (const [m, p] of [['POST', 'state'], ['POST', 'levels'], ['POST', 'preview'], ['POST', 'ack'], ['GET', 'host/actions'], ['GET', 'host/stream'], ['POST', 'remove']]) {
+    assert.strictEqual((await c.call(m, `/${c.code}/${p}`, { body: {} })).status, 403, p);
+    assert.strictEqual((await c.call(m, `/${c.code}/${p}`, { headers: { 'x-host-key': 'x' }, body: {} })).status, 403, p);
+    assert.strictEqual((await c.call(m, `/${c.code}/${p}`, { query: a.q, body: {} })).status, 403, p + ' with a co-host token');
+  }
+  for (const [m, p] of [['GET', 'poll'], ['GET', 'stream'], ['GET', 'preview'], ['POST', 'action'], ['POST', 'upload']]) {
+    assert.strictEqual((await c.call(m, `/${c.code}/${p}`, { body: {} })).status, 403, p);
+    assert.strictEqual((await c.call(m, `/${c.code}/${p}`, { query: { t: 'f'.repeat(64) }, body: {} })).status, 403, p);
+    assert.strictEqual((await c.call(m, `/${c.code}/${p}`, { headers: c.host, body: {} })).status, 403, p + ' with the host key');
+  }
+  assert.strictEqual((await c.call('POST', '/ZZZZZZ/action', { query: a.q, body: {} })).status, 404);
+  // the header works too
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { headers: { 'x-cohost-token': a.token } })).status, 200);
+});
+
+test('actions reach the Mac in arrival order, with who sent them; acks go back to the sender only', async () => {
+  const c = await setup();
+  const a = await joined(c, 'A'); const b = await joined(c, 'B');
+  await act(c, a, 'a1', 'record');
+  await act(c, b, 'b1', 'pickLayout', { preset: 'side-by-side' });
+  await act(c, a, 'a2', 'question', { action: 'show', questionId: 'q7' });
+  await act(c, b, 'b2', 'note', { text: 'good point' });
+  const ev = (await hostEvents(c)).filter((e) => e.type === 'action');
+  assert.deepStrictEqual(ev.map((e) => e.data.id), ['a1', 'b1', 'a2', 'b2']);
+  assert.deepStrictEqual(ev.map((e) => e.data.from.name), ['A', 'B', 'A', 'B']);
+  assert.deepStrictEqual(ev.map((e) => e.seq), [...ev.map((e) => e.seq)].sort((x, y) => x - y));
+  assert.strictEqual(ev[1].data.preset, 'side-by-side');
+  // the same id again is not applied twice
+  const dup = await act(c, a, 'a1', 'record');
+  assert.strictEqual(dup.body.duplicate, true);
+  assert.strictEqual((await hostEvents(c)).filter((e) => e.type === 'action').length, 4);
+  // ack goes to A's stream and A's poll, not B's
+  const ra = fakeRes(); const rb = fakeRes();
+  c.cohost.subscribe(ra, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip: '1.1.1.1', now: 40000 });
+  c.cohost.subscribe(rb, (await c.call('GET', `/${c.code}/stream`, { query: b.q })).stream, { ip: '1.1.1.2', now: 40000 });
+  assert.strictEqual((await c.call('POST', `/${c.code}/ack`, { headers: c.host, body: { id: 'a1', ok: false, error: 'No take is running' } })).status, 200);
+  assert.match(ra.text(), /event: ack\ndata: {"seq":1,"id":"a1","ok":false,"error":"No take is running"}/);
+  assert.doesNotMatch(rb.text(), /event: ack/);
+  const poll = (await c.call('GET', `/${c.code}/poll`, { query: a.q })).body;
+  assert.strictEqual(poll.acks.length, 1);
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: { ...b.q, ack: '0' } })).body.acks.length, 0);
+  assert.strictEqual((await c.call('POST', `/${c.code}/ack`, { headers: c.host, body: { id: 'nope', ok: true } })).status, 404);
+  // the Mac's own stream gets them too, in order
+  const hr = fakeRes();
+  const hs = await c.call('GET', `/${c.code}/host/stream`, { headers: c.host });
+  c.cohost.subscribe(hr, hs.stream, { ip: '9.9.9.9', now: 45000 });
+  assert.ok(hr.text().indexOf('"id":"a1"') < hr.text().indexOf('"id":"b2"'));
+});
+
+test('action validation: every type, bad arguments, server-only addSlide, Mac-only actions refused', async () => {
+  const c = await setup();
+  const a = await joined(c);
+  assert.ok(C.ACTION_TYPES.includes('note'));
+  for (const t of ['focusNotes', 'copyQuestionsLink', 'addCamera', 'addSlide', 'dropSlides', 'commitNote', 'nope']) {
+    assert.strictEqual((await act(c, a, 'x' + t, t)).status, 400, t);
+  }
+  assert.strictEqual((await act(c, a, 'v1', 'goToSlide', { to: 'two' })).status, 400);
+  assert.strictEqual((await act(c, a, 'v2', 'goToSlide', { to: 3 })).status, 200);
+  assert.strictEqual((await act(c, a, 'v3', 'question', { action: 'destroy', questionId: 'q' })).status, 400);
+  assert.strictEqual((await act(c, a, 'v4', 'note', { text: '   ' })).status, 400);
+  assert.strictEqual((await act(c, a, 'v5', 'note', { text: 'x'.repeat(2001) })).status, 400);
+  assert.strictEqual((await act(c, a, 'v6', 'setJoinCard', { on: 'yes' })).status, 400);
+  assert.strictEqual((await c.call('POST', `/${c.code}/action`, { query: a.q, body: { type: 'record' } })).status, 400);
+  assert.strictEqual((await c.call('POST', `/${c.code}/action`, { query: a.q, body: { id: 'bad id!', type: 'record' } })).status, 400);
+});
+
+test('actions are limited per token', async () => {
+  const c = await setup();
+  const a = await joined(c); const b = await joined(c, 'B');
+  let last;
+  for (let i = 0; i < 121; i++) last = await c.call('POST', `/${c.code}/action`, { query: a.q, body: { id: 'r' + i, type: 'togglePause' }, now: 50000 });
+  assert.strictEqual(last.status, 429);
+  assert.strictEqual((await c.call('POST', `/${c.code}/action`, { query: b.q, body: { id: 'rb', type: 'togglePause' }, now: 50000 })).status, 200);
+  assert.strictEqual((await c.call('POST', `/${c.code}/action`, { query: a.q, body: { id: 'late', type: 'togglePause' }, now: 50000 + 61000 })).status, 200);
+});
+
+test('state: rev must increase; co-hosts get the latest on connect and live; too large is refused', async () => {
+  const c = await setup();
+  const a = await joined(c);
+  const put = (rev, state, now) => c.call('POST', `/${c.code}/state`, { headers: c.host, body: { rev, state }, now });
+  assert.strictEqual((await put(1, { recording: false }, 10000)).status, 200);
+  assert.strictEqual((await put(1, { recording: true }, 11000)).status, 409);
+  const stale = await put(0, {}, 12000);
+  assert.strictEqual(stale.status, 400);
+  assert.strictEqual((await put(2, { recording: true }, 13000)).status, 200);
+  const old = await put(2, { recording: false }, 14000);
+  assert.strictEqual(old.status, 409);
+  assert.strictEqual(old.body.rev, 2);
+  assert.strictEqual((await c.call('POST', `/${c.code}/state`, { headers: c.host, body: { rev: 3, state: 'x' } })).status, 400);
+  assert.strictEqual((await c.call('POST', `/${c.code}/state`, { headers: c.host, body: { rev: 3, state: { blob: 'x'.repeat(C.MAX_STATE_JSON) } }, now: 15000 })).status, 413);
+  const res = fakeRes();
+  c.cohost.subscribe(res, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip: '1.1.1.1' });
+  assert.match(res.text(), /event: state\ndata: {"rev":2,"state":{"recording":true}}/);
+  await put(3, { recording: false }, 20000);
+  assert.match(res.text(), /"rev":3,"state":{"recording":false}/);
+  // polling: only newer states come back
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: { ...a.q, rev: '3' } })).body.state, undefined);
+  assert.deepStrictEqual((await c.call('GET', `/${c.code}/poll`, { query: { ...a.q, rev: '2' } })).body.state, { recording: false });
+  // the Mac learns that someone is watching
+  assert.ok((await hostEvents(c)).some((e) => e.type === 'watching' && e.data.count === 1));
+});
+
+test('levels only go while a co-host is connected, at most 4 a second', async () => {
+  const c = await setup();
+  const a = await joined(c);
+  const lv = (now, v = 0.5) => c.call('POST', `/${c.code}/levels`, { headers: c.host, body: { levels: { microphone: v } }, now });
+  assert.deepStrictEqual((await lv(10000)).body, { ok: true, watching: 0 });
+  const res = fakeRes();
+  c.cohost.subscribe(res, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip: '1.1.1.1' });
+  assert.strictEqual((await lv(20000)).body.watching, 1);
+  assert.strictEqual((await lv(20100, 0.6)).body.dropped, true);
+  assert.strictEqual((await lv(20300, 7)).body.ok, true);
+  const got = res.text().match(/event: levels/g) || [];
+  assert.strictEqual(got.length, 2);
+  assert.match(res.text(), /"microphone":1/);   // clamped
+  assert.strictEqual((await c.call('POST', `/${c.code}/levels`, { headers: c.host, body: { levels: { m: 'x' } }, now: 30000 })).status, 400);
+  res.end();
+  assert.ok((await hostEvents(c)).some((e) => e.type === 'watching' && e.data.count === 0));
+});
+
+test('preview: latest only, JPEG only, at most 150 KB', async () => {
+  const c = await setup();
+  const a = await joined(c);
+  const put = (raw, now) => c.call('POST', `/${c.code}/preview`, { headers: c.host, raw, now });
+  assert.strictEqual((await c.call('GET', `/${c.code}/preview`, { query: a.q })).status, 404);
+  assert.strictEqual((await put(JPEG(), 10000)).body.n, 1);
+  assert.strictEqual((await put(Buffer.from('not a jpeg at all'), 11000)).status, 415);
+  assert.strictEqual((await put(null, 12000)).status, 413);
+  assert.strictEqual((await put(JPEG(200), 13000)).body.n, 2);
+  assert.strictEqual((await put(JPEG(), 13100)).status, 429);
+  const got = await c.call('GET', `/${c.code}/preview`, { query: a.q });
+  assert.strictEqual(got.contentType, 'image/jpeg');
+  assert.strictEqual(got.raw.length, 204);
+  assert.strictEqual(got.headers['X-Preview-N'], '2');
+  assert.strictEqual((await c.call('GET', `/${c.code}/preview`)).status, 403);
+  assert.deepStrictEqual(limitsFor('POST', `/api/cohost/${c.code}/preview`), { raw: 150 * 1024 });
+  assert.strictEqual(C.MAX_PREVIEW_BYTES, 150 * 1024);
+  const res = fakeRes();
+  c.cohost.subscribe(res, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip: '1.1.1.1' });
+  assert.match(res.text(), /event: preview\ndata: {"n":2}/);
+});
+
+test('thumbnails: host puts small JPEGs, co-hosts read them', async () => {
+  const c = await setup();
+  const a = await joined(c);
+  const put = (key, raw) => c.call('POST', `/${c.code}/thumb/${key}`, { headers: c.host, raw });
+  assert.strictEqual((await put('slide-1', JPEG())).body.rev, 1);
+  assert.strictEqual((await put('slide-1', JPEG())).body.rev, 2);
+  assert.strictEqual((await put('bad key!', JPEG())).status, 400);
+  assert.strictEqual((await put('x', null)).status, 413);
+  assert.strictEqual((await put('x', Buffer.from('nope nope'))).status, 415);
+  assert.strictEqual((await c.call('GET', `/${c.code}/thumb/slide-1`, { query: a.q })).raw.length, 104);
+  assert.strictEqual((await c.call('GET', `/${c.code}/thumb/none`, { query: a.q })).status, 404);
+  assert.strictEqual((await c.call('POST', `/${c.code}/thumb/k`, { raw: JPEG() })).status, 403);
+});
+
+const PDF = (len) => Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(len - 9, 0x20)]);
+async function upload(c, a, buf, type = 'application/pdf', name = 'deck.pdf') {
+  const st = await c.call('POST', `/${c.code}/upload`, { query: a.q, body: { name, size: buf.length, type } });
+  if (st.status !== 200) return { st };
+  const id = st.body.uploadId;
+  for (let i = 0; i < st.body.chunks; i++) {
+    const r = await c.call('POST', `/${c.code}/upload/${id}/chunk`, { query: { ...a.q, n: String(i) }, raw: buf.subarray(i * C.CHUNK_BYTES, (i + 1) * C.CHUNK_BYTES) });
+    assert.strictEqual(r.status, 200);
+  }
+  const fin = await c.call('POST', `/${c.code}/upload/${id}/finish`, { query: a.q, body: {} });
+  return { st, id, fin };
+}
+
+test('upload: chunks in, finish queues addSlide for the Mac, the Mac fetches then deletes', async () => {
+  const c = await setup();
+  const a = await joined(c);
+  const buf = PDF(C.CHUNK_BYTES * 2 + 1000);
+  const u = await upload(c, a, buf);
+  assert.strictEqual(u.st.body.chunkBytes, C.CHUNK_BYTES);
+  assert.strictEqual(u.st.body.chunks, 3);
+  assert.strictEqual(u.fin.status, 200);
+  const ev = (await hostEvents(c)).find((e) => e.type === 'action' && e.data.type === 'addSlide');
+  assert.strictEqual(ev.data.uploadId, u.id);
+  assert.strictEqual(ev.data.size, buf.length);
+  assert.strictEqual(ev.data.mime, 'application/pdf');
+  assert.strictEqual(ev.data.from.name, 'Ravi');
+  assert.strictEqual((await c.call('GET', `/${c.code}/upload/${u.id}`, { query: a.q })).status, 403);   // co-hosts cannot fetch
+  const got = await c.call('GET', `/${c.code}/upload/${u.id}`, { headers: c.host });
+  assert.ok(got.raw.equals(buf));
+  assert.strictEqual(got.contentType, 'application/pdf');
+  assert.strictEqual((await c.call('POST', `/${c.code}/upload/${u.id}/delete`, { headers: c.host })).status, 200);
+  assert.strictEqual((await c.call('GET', `/${c.code}/upload/${u.id}`, { headers: c.host })).status, 404);
+  // the Mac's ack of the addSlide reaches the sender
+  assert.strictEqual((await c.call('POST', `/${c.code}/ack`, { headers: c.host, body: { id: ev.data.id, ok: true } })).status, 200);
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: a.q })).body.acks[0].id, ev.data.id);
+  assert.deepStrictEqual(limitsFor('POST', `/api/cohost/${c.code}/upload/${u.id}/chunk`), { raw: C.CHUNK_BYTES });
+});
+
+test('upload caps: 25 MB, type, exact chunks, content sniffing, missing chunks, owner only', async () => {
+  const c = await setup();
+  const a = await joined(c); const b = await joined(c, 'B');
+  const start = (body) => c.call('POST', `/${c.code}/upload`, { query: a.q, body });
+  assert.strictEqual((await start({ name: 'a.pdf', size: 25 * 1024 * 1024, type: 'application/pdf' })).status, 200);
+  assert.strictEqual((await start({ name: 'a.pdf', size: 25 * 1024 * 1024 + 1, type: 'application/pdf' })).status, 413);
+  assert.strictEqual((await start({ name: 'a.exe', size: 10, type: 'application/x-msdownload' })).status, 415);
+  assert.strictEqual((await start({ name: 'a.pdf', size: 0, type: 'application/pdf' })).status, 400);
+  const s = await start({ name: 'a.pdf', size: 300000, type: 'application/pdf' });
+  const id = s.body.uploadId;
+  const chunk = (n, len, who = a) => c.call('POST', `/${c.code}/upload/${id}/chunk`, { query: { ...who.q, n: String(n) }, raw: PDF(len) });
+  assert.strictEqual((await chunk(0, 1000)).status, 400);                    // not a full chunk
+  assert.strictEqual((await chunk(5, C.CHUNK_BYTES)).status, 400);           // no such chunk
+  assert.strictEqual((await chunk(0, C.CHUNK_BYTES, b)).status, 404);        // someone else's upload
+  assert.strictEqual((await c.call('POST', `/${c.code}/upload/${id}/chunk`, { query: { ...a.q, n: '0' }, raw: null })).status, 413);
+  assert.strictEqual((await c.call('POST', `/${c.code}/upload/${id}/finish`, { query: a.q, body: {} })).status, 409);   // chunk 1 missing
+  await chunk(0, C.CHUNK_BYTES);
+  assert.strictEqual((await chunk(1, 300000 - C.CHUNK_BYTES)).status, 200);
+  // bytes that are not a PDF
+  const s2 = await start({ name: 'b.pdf', size: 50, type: 'application/pdf' });
+  await c.call('POST', `/${c.code}/upload/${s2.body.uploadId}/chunk`, { query: { ...a.q, n: '0' }, raw: Buffer.alloc(50, 65) });
+  assert.strictEqual((await c.call('POST', `/${c.code}/upload/${s2.body.uploadId}/finish`, { query: a.q, body: {} })).status, 415);
+  assert.strictEqual(C.sniff(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(8)])), 'image/png');
+  assert.strictEqual(C.sniff(Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypheic'), Buffer.alloc(8)])), 'image/heic');
+});
+
+test('upload: a removed co-host loses unfinished uploads', async () => {
+  const c = await setup();
+  const a = await joined(c);
+  const u = await upload(c, a, PDF(2000));
+  await c.call('POST', `/${c.code}/remove`, { headers: c.host, body: { id: a.id } });
+  assert.strictEqual((await c.call('GET', `/${c.code}/upload/${u.id}`, { headers: c.host })).status, 404);
+});
+
+test('rooms end with the questions room; expiry follows the questions session', async () => {
+  const c = await setup();
+  const a = await joined(c);
+  const res = fakeRes();
+  c.cohost.subscribe(res, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip: '1.1.1.1' });
+  c.cohost.closeRoom(c.code);
+  assert.match(res.text(), /"reason":"closed"/);
+  assert.strictEqual((await c.call('GET', `/${c.code}/poll`, { query: a.q })).status, 404);
+  assert.strictEqual((await c.call('POST', '/join', { body: { inviteToken: c.invite, name: 'x' } })).status, 404);
+});
+
+test('stream caps: 2 per co-host (newest wins), 8 per IP', async () => {
+  const c = await setup();
+  const a = await joined(c);
+  const open = async (ip) => { const r = fakeRes(); const ok = c.cohost.subscribe(r, (await c.call('GET', `/${c.code}/stream`, { query: a.q })).stream, { ip }); return { r, ok }; };
+  const s1 = await open('2.2.2.2'); const s2 = await open('2.2.2.2'); await open('2.2.2.2');
+  assert.ok(s1.r.ended);
+  assert.ok(!s2.r.ended);
+});

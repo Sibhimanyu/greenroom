@@ -11,7 +11,7 @@ serves the JSON API (and redirects the old audience links), and keeps everything
   the page sends POSTs as `text/plain;charset=UTF-8` with a JSON body and no custom headers; `appsail/body.js` reads the body as
   JSON whatever its type.
 - API base: `https://greenroom-50047860247.development.catalystappsail.in/api/questions`
-- Health: `/health`. Layout: `catalyst.json`, `appsail/{app.js, core.js, rules.js, store.js, bus.js, body.js, page-link.js}` (no `public/`: the page moved to Slate).
+- Health: `/health`. Layout: `catalyst.json`, `appsail/{app.js, core.js, cohost.js, cohost-rules.js, rules.js, store.js, bus.js, body.js, page-link.js}` (no `public/`: the page moved to Slate).
   Other Greenroom web features can live under other paths of the same app.
 
 ## Endpoints (JSON; host = header `X-Host-Key: <hostKey>`)
@@ -66,6 +66,28 @@ connection's DNS answer must be public (loopback, private, 100.64/10, link-local
 the connect so the checked address is the one used); redirects only to the same host (www. forgiven); one mirrored origin per presenter session. AppSail's gateway adds
 `X-Frame-Options: DENY` to everything, so mirror answers carry `Content-Security-Policy: frame-ancestors https://greenroom.onslate.in`, which browsers prefer over it.
 Mirrored pages run on this app's origin: it holds no secrets (the host key never reaches a browser), but a mirrored page can call the public audience API.
+
+## Co-host path (`/api/cohost`)
+
+Spec: `docs/specs/stage-cohost.md` C7 (the full wire protocol). A browser at `/cohost/` runs the Stage console through this server;
+the Mac stays the truth. In memory only. Code: `appsail/cohost.js`, pure rules `appsail/cohost-rules.js`. Browsers send the co-host
+token as `?t=` and POST `text/plain` (no preflight); the Mac uses headers.
+
+| Who | Call | Answer |
+|---|---|---|
+| host | `POST /<code>/invite {rotate?, inviteToken?}` | `{inviteToken, rotated}`: creates the room and the private invite (32 random bytes, only the hash is kept); `rotate: true` kills every co-host token (`bye rotated`); a saved `inviteToken` restores it after a server restart |
+| host | `GET /<code>/cohosts`, `POST /<code>/admit {id, allow}`, `POST /<code>/remove {id}` | list, knock answer (at most 3 admitted), removal |
+| host | `POST /<code>/state {rev, state}` | full snapshot, `rev` must rise (409 `stale` otherwise), at most 64 KB |
+| host | `POST /<code>/levels {levels}`, `POST /<code>/preview` (raw JPEG <= 150 KB), `POST /<code>/thumb/<key>` (raw JPEG <= 20 KB) | levels at most 4/s and only while someone watches; latest preview only |
+| host | `GET /<code>/host/stream?after=` (SSE `host` events: knock, knock-gone, joined, watching, action), `GET /<code>/host/actions?after=` | actions in arrival order |
+| host | `POST /<code>/ack {id, ok, error?}`, `GET /<code>/upload/<id>`, `POST /<code>/upload/<id>/delete` | ack goes to the sender; fetch then delete the uploaded file |
+| browser | `POST /join {inviteToken, name?, cohostToken?}` | `{code, id, knockId?, cohostToken}`; pending until allowed; an allowed token rejoins without knocking |
+| browser | `GET /<code>/knock`, `GET /<code>/stream` (SSE: state, preview, cohosts, levels, ack, bye), `GET /<code>/poll?rev=&ack=` | the polling fallback |
+| browser | `GET /<code>/preview`, `GET /<code>/thumb/<key>` | JPEGs |
+| browser | `POST /<code>/action {id, rev, type, ...args}` | `{ok, seq}`; 120/min per token |
+| browser | `POST /<code>/upload {name, size, type}`, `POST /<code>/upload/<id>/chunk?n=` (raw 256 KB chunks), `POST /<code>/upload/<id>/finish` | image or PDF up to 25 MB; finish queues an `addSlide` action for the Mac |
+
+Limits: 5 pending knocks, a knock expires after 2 minutes, 3 co-hosts, 2 streams per co-host, 8 per IP, 400 in all, 80 MB of uploads in memory per room.
 
 ## Deploy
 

@@ -11,4 +11,14 @@ function readBody(req, limit = 10000) {
   });
 }
 
-module.exports = { readBody };
+// Raw bytes (a JPEG, a file chunk), whatever the Content-Type: a Buffer, or null when longer than limit.
+function readRaw(req, limit) {
+  return new Promise((resolve) => {
+    const parts = []; let n = 0, over = false;
+    req.on('data', (c) => { if (over) return; n += c.length; if (n > limit) { over = true; parts.length = 0; resolve(null); } else parts.push(c); });
+    req.on('end', () => { if (!over) resolve(Buffer.concat(parts)); });
+    req.on('error', () => resolve(null));
+  });
+}
+
+module.exports = { readBody, readRaw };

@@ -3,6 +3,7 @@
 //   /, /<CODE>   302 to the audience page on Slate: https://greenroom.onslate.in/ask/ (and /ask/#<CODE>)
 //   /api/questions/...  the JSON API (core.js), /api/questions/session/:code/stream is SSE
 //   /api/stage/...      the presenter path: knock, admit, WebRTC signals (stage.js), link check (the presenter code is the questions code)
+//   /api/cohost/...     the co-host path: invite, knock, state relay, actions, preview, uploads (cohost.js)
 //   /m/...              mirrored sites for frame-refusing links (mirror.js), reached through /m/__enter
 //   /health      health check
 // Data lives in the Data Store; nothing here is the truth.
@@ -15,17 +16,19 @@ const { makeLimits, clientIp } = require('./limits');
 const { makeStage } = require('./stage');
 const M = require('./mirror-rules');
 const { pageRedirect } = require('./page-link');
-const { readBody } = require('./body');
+const { readBody, readRaw } = require('./body');
+const { makeCohost, limitsFor: cohostLimits } = require('./cohost');
 const { serveMirror } = require('./mirror');
 
 const PORT = process.env.X_ZOHO_CATALYST_LISTEN_PORT || 9000;
 const bus = makeBus();
 const limits = makeLimits();
 const stage = makeStage();
+const cohost = makeCohost();
 function cors(res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Host-Key, X-Presenter-Token, Last-Event-ID');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Host-Key, X-Presenter-Token, X-Cohost-Token, Last-Event-ID');
   res.setHeader('Access-Control-Max-Age', '600');
 }
 
@@ -38,9 +41,32 @@ async function api(req, res, url) {
   cors(res);
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
   const isStage = url.pathname === '/api/stage' || url.pathname.startsWith('/api/stage/');
-  const body = req.method === 'POST' ? await readBody(req, isStage ? 48000 : 10000) : {};
+  const isCohost = url.pathname === '/api/cohost' || url.pathname.startsWith('/api/cohost/');
+  const lim = isCohost ? cohostLimits(req.method, url.pathname) : null;
+  const rawBody = lim && lim.raw ? await readRaw(req, lim.raw) : null;
+  const body = lim && lim.raw ? {} : req.method === 'POST' ? await readBody(req, isCohost ? lim.json : isStage ? 48000 : 10000) : {};
   if (body === null) return json(res, 400, { error: 'bad request' });
   try {
+    if (isCohost) {
+      const result = await cohost.handle({
+        method: req.method, path: url.pathname, headers: req.headers, query: Object.fromEntries(url.searchParams),
+        body, raw: rawBody, store: storeFor(req), ip: clientIp(req), limits,
+      });
+      if (result.stream) {
+        res.writeHead(200, {
+          'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store, no-transform',
+          Connection: 'keep-alive', 'X-Accel-Buffering': 'no',
+        });
+        res.write('retry: 3000\n\n');
+        if (!cohost.subscribe(res, result.stream, { ip: clientIp(req) })) res.end();
+        return;
+      }
+      if (result.raw) {
+        res.writeHead(result.status, { 'Content-Type': result.contentType, 'Content-Length': result.raw.length, 'Cache-Control': 'no-store', ...(result.headers || {}) });
+        return res.end(result.raw);
+      }
+      return json(res, result.status, result.body);
+    }
     if (isStage) {
       const result = await stage.handle({
         method: req.method, path: url.pathname, headers: req.headers, query: Object.fromEntries(url.searchParams),
@@ -73,6 +99,7 @@ async function api(req, res, url) {
     // Leaving Stage ends the visit: nobody stays allowed and no knock waits (S12.5).
     if (req.method === 'POST' && result.status === 200 && /^\/api\/questions\/session\/[^/]+\/close\/?$/.test(url.pathname)) {
       stage.closeRoom(decodeURIComponent(url.pathname.split('/')[4] || ''));
+      cohost.closeRoom(decodeURIComponent(url.pathname.split('/')[4] || ''));
     }
     json(res, result.status, result.body);
   } catch (e) {

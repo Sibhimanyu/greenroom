@@ -35,7 +35,13 @@
     tabUrl: $("tabUrl"), tabOpen: $("tabOpen"), tabShare: $("tabShare"), tabStep1: $("tabStep1"), tabStep2: $("tabStep2"), tabError: $("tabError"), tabBack: $("tabBack"),
     liveLine: $("liveLine"), liveTab: $("liveTab"), liveStop: $("liveStop"), liveSwap: $("liveSwap"),
   };
+  const BROWSER = Rules.browserOf(navigator.userAgent);
   const canFullscreen = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+  // The share words follow the browser (Rules.sharePick).
+  (function () {
+    const hint = document.getElementById("pickHint"); if (hint) hint.textContent = Rules.sharePick(BROWSER);
+    ["linkBtn", "readyBtn"].forEach((id) => { const b = document.getElementById(id); const t = b && (b.querySelector(".t") || b); if (t) t.textContent = Rules.shareButton(BROWSER); });
+  })();
   const canCapture = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
   const store = { get(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} }, del(k) { try { sessionStorage.removeItem(k); } catch (_) {} } };
 
@@ -79,6 +85,14 @@
   }
   function enterFullscreen() {
     try { const r = document.documentElement.requestFullscreen ? document.documentElement.requestFullscreen() : document.documentElement.webkitRequestFullscreen(); if (r && r.catch) r.catch(() => {}); return r; } catch (_) { return null; }
+  }
+  // Full screen, and whether it took (some browsers answer with a promise, older Safari with nothing).
+  function tryFullscreen() {
+    if (!canFullscreen) return Promise.resolve(false);
+    if (inFullscreen()) return Promise.resolve(true);
+    const r = enterFullscreen();
+    if (r && r.then) return r.then(() => inFullscreen(), () => false);
+    return new Promise((res) => setTimeout(() => res(inFullscreen()), 400));
   }
   function inFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
   // The Full screen button shows whenever slides are on the stage and the page is not full screen (a link only once it
@@ -769,7 +783,7 @@
   function beginShare(opt) {
     let media;
     // TODO(audio): pass audio: true here (and send an audio track) when the slides' sound should reach the meeting.
-    try { media = navigator.mediaDevices.getDisplayMedia(Rules.thisTabOptions()); }
+    try { media = navigator.mediaDevices.getDisplayMedia(Rules.thisTabOptions(BROWSER)); }
     catch (err) { media = Promise.reject(err); }
     const my = ++shareGen;
     mode = "link"; presenting = false; lastOpt = opt; saved = null;
@@ -784,8 +798,12 @@
       stream = s;
       // The browser's own "Stop sharing" counts as Stop.
       s.getVideoTracks()[0].addEventListener("ended", () => { if (stream === s && (mode === "link" || mode === "tab")) stopPresenting(""); });
-      showStart();   // nothing is sent until this is clicked, so the button never reaches the meeting
-    }).catch((err) => { if (my === shareGen) stopPresenting(shareFailure(err, "Try again and pick “This tab”."), true); });
+      const warn = Rules.surfaceWarning((s.getVideoTracks()[0].getSettings() || {}).displaySurface);
+      if (warn) { el.webNote.hidden = false; el.webNote.textContent = warn; }
+      // Always try full screen straight away (Safari keeps the click's permission through its picker; Chrome usually
+      // does not). Only when the browser refuses does the start box ask for one more click. Nothing is sent before.
+      tryFullscreen().then((ok) => { if (my !== shareGen || mode !== "link") return; if (ok) startPresenting(); else showStart(); });
+    }).catch((err) => { if (my === shareGen) stopPresenting(shareFailure(err, "Try again. " + Rules.sharePick(BROWSER)), true); });
   }
   function shareFailure(err, again) {
     if (err && err.name === "NotAllowedError") return "Sharing was not allowed, so nothing was sent. " + again;

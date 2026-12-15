@@ -182,3 +182,17 @@ test('unzip: names, mime types, rewriting root-relative references', () => {
   assert.ok(html.includes('url(/present/deck/ab12/bg.png)'));
   assert.strictEqual(U.rewriteCss('@import "/a.css"; b{background:url("/c.png")}', p), '@import "/present/deck/ab12/a.css"; b{background:url("/present/deck/ab12/c.png")}');
 });
+
+test('S13: share asks follow the browser (Chrome/Edge: this tab; Safari/Firefox: this window), and a whole screen is called out', () => {
+  assert.strictEqual(Rules.thisTabOptions('chrome').preferCurrentTab, true);
+  assert.strictEqual(Rules.thisTabOptions('safari').preferCurrentTab, undefined);
+  assert.strictEqual(Rules.thisTabOptions('safari').video.displaySurface, 'window');
+  assert.match(Rules.sharePick('edge'), /This tab/);
+  assert.match(Rules.sharePick('safari'), /Safari window/);
+  assert.match(Rules.sharePick('firefox'), /Firefox window/);
+  assert.strictEqual(Rules.shareButton('chrome'), 'Share this tab');
+  assert.strictEqual(Rules.shareButton('safari'), 'Share this window');
+  assert.match(Rules.surfaceWarning('monitor'), /whole screen/);
+  assert.strictEqual(Rules.surfaceWarning('browser'), null);
+});
+

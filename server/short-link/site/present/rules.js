@@ -221,8 +221,25 @@
     };
   };
   // The same, for the page's own frame (a public link or an HTML deck): the share question is answered "This tab".
-  Rules.thisTabOptions = function () {
-    return { video: { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } }, audio: false, preferCurrentTab: true, selfBrowserSurface: "include" };
+  // Screen capture differs by browser (owner, 2026-12-15): Chrome and Edge can offer just this tab (and leave full screen
+  // while their picker is up); Safari and Firefox offer only a window or the whole screen. One page, per-browser asks.
+  Rules.canShareThisTab = function (browser) { return browser === "chrome" || browser === "edge"; };
+  Rules.thisTabOptions = function (browser) {
+    const video = { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } };
+    if (browser === undefined || Rules.canShareThisTab(browser)) return { video, audio: false, preferCurrentTab: true, selfBrowserSurface: "include" };
+    return { video: Object.assign({ displaySurface: "window" }, video), audio: false };
+  };
+  // What to pick in the browser's own share picker.
+  Rules.sharePick = function (browser) {
+    if (Rules.canShareThisTab(browser)) return "Your browser asks what to share: pick This tab.";
+    if (browser === "safari") return "Safari asks what to share: pick this Safari window, not the whole screen.";
+    if (browser === "firefox") return "Firefox asks what to share: pick this Firefox window, not the whole screen.";
+    return "Your browser asks what to share: pick this tab or this window, not the whole screen.";
+  };
+  Rules.shareButton = function (browser) { return Rules.canShareThisTab(browser) ? "Share this tab" : "Share this window"; };
+  // A whole screen was picked: say what that means (everything on it reaches the Mac).
+  Rules.surfaceWarning = function (displaySurface) {
+    return displaySurface === "monitor" ? "You are sharing your whole screen. Everything on it, notifications included, goes to the Mac. To send only the slides, press Stop and pick this window." : null;
   };
 
   // What Stop does, in order, so the page and the tests agree: the Mac is told first, then the capture ends.

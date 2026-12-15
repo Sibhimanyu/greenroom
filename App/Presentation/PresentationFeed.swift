@@ -94,19 +94,28 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// A decoded frame from the link stream (S3.2). Any thread.
     func offerFrame(_ frame: CIImage) {
-        lock.lock(); image = frame; slideDrawn = false; clearCard(); seq &+= 1; lock.unlock()
+        lock.lock()
+        // After a Stop or a lost presenter, frames still in flight must not bring the old picture back over the card
+        // (owner, 2026-12-15: "I still see the presentation" after Stop). Only a new `hello` lets video through again.
+        if videoHeld { lock.unlock(); return }
+        image = frame; slideDrawn = false; clearCard(); seq &+= 1; lock.unlock()
         publish(.streaming)
     }
 
+    /// Set by Stop or a lost presenter, cleared by the presenter's next `hello`: video frames are ignored meanwhile.
+    private var videoHeld = false
+
     /// The presenter's connection closed (bye, link lost): the screen slot shows the disconnected card.
-    func presenterDisconnected() { showCard(.disconnected) }
+    func presenterDisconnected() { holdVideo(); showCard(.disconnected) }
 
     /// The presenter pressed Stop (`{"type":"stop"}` on `control`): the screen slot shows the stopped card.
-    func presenterStopped() { showCard(.stopped) }
+    func presenterStopped() { holdVideo(); showCard(.stopped) }
+
+    private func holdVideo() { lock.lock(); videoHeld = true; lock.unlock() }
 
     /// A `hello` from the presenter (they started again) changes nothing here: the card stays until a NEW slide or
     /// video frame arrives (the page sends `goto` after `hello` for a PDF), so a stale frame never comes back (S13.5).
-    func presenterHello() {}
+    func presenterHello() { lock.lock(); videoHeld = false; lock.unlock() }
 
     private func showCard(_ kind: PresentationRules.StatusCard) {
         lock.lock()
@@ -124,7 +133,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// Back to the empty state (new session, or Stage mode left).
     func reset() {
-        lock.lock(); image = nil; slideDrawn = false; clearCard(); layer = nil; layerGeneration += 1; seq &+= 1; lock.unlock()
+        lock.lock(); image = nil; slideDrawn = false; clearCard(); videoHeld = false; layer = nil; layerGeneration += 1; seq &+= 1; lock.unlock()
         publish(.waiting)
     }
 

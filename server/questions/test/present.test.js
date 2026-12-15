@@ -197,3 +197,10 @@ test('Share your screen: asks for the whole screen without this page, and the pr
   assert.strictEqual(Rules.savedAfterStop('tab', null, 0, 0, { tab: true, screen: true, label: 'Your screen' }).host, 'Your screen');
 });
 
+test('Safari and Firefox go full screen before sharing the window; Chrome and Edge share the tab first', () => {
+  assert.strictEqual(Rules.fullscreenBeforeShare('safari'), true);
+  assert.strictEqual(Rules.fullscreenBeforeShare('firefox'), true);
+  assert.strictEqual(Rules.fullscreenBeforeShare('chrome'), false);
+  assert.strictEqual(Rules.fullscreenBeforeShare('edge'), false);
+});
+

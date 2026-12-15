@@ -231,6 +231,9 @@
     if (browser === "firefox") return "Firefox asks what to share: pick this Firefox window, not the whole screen.";
     return "Your browser asks what to share: pick this tab or this window, not the whole screen.";
   };
+  // Safari and Firefox share a WINDOW; going full screen after that moves the window to its own Space and the share
+  // freezes on the full-screen fade (owner, 2026-12-15). There, full screen comes first, from the same click.
+  Rules.fullscreenBeforeShare = function (browser) { return !Rules.canShareThisTab(browser); };
   Rules.shareButton = function (browser) { return Rules.canShareThisTab(browser) ? "Share this tab" : "Share this window"; };
   // A whole screen was picked: say what that means (everything on it reaches the Mac).
   Rules.surfaceWarning = function (displaySurface) {

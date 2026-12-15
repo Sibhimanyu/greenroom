@@ -812,6 +812,7 @@
   function beginShare(opt) {
     let media;
     // TODO(audio): pass audio: true here (and send an audio track) when the slides' sound should reach the meeting.
+    if (Rules.fullscreenBeforeShare(BROWSER) && canFullscreen && !inFullscreen()) enterFullscreen();   // same click, before the picker
     try { media = navigator.mediaDevices.getDisplayMedia(Rules.thisTabOptions(BROWSER)); }
     catch (err) { media = Promise.reject(err); }
     const my = ++shareGen;

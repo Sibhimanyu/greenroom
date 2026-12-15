@@ -1572,7 +1572,13 @@ final class CoordinatorController: ObservableObject {
     }
     /// R69.1: how the screen reaches the meeting: as a Zoom share (default) or inside the video channel's picture. The
     /// meeting feed follows it (`applyMeetingFeed`) through the change pipeline, so it applies live, mid-meeting.
-    @Published var shareDelivery: ShareDelivery = SavedSettings.shareDelivery.load(from: .standard)
+    /// R114.3: a refusal or an end belongs to the Zoom share, so a change of delivery tries the share again.
+    @Published var shareDelivery: ShareDelivery = SavedSettings.shareDelivery.load(from: .standard) {
+        didSet {
+            guard shareDelivery != oldValue else { return }
+            if case .refused = shareChannelState { shareChannelState = .idle }
+        }
+    }
     /// R41.2: Settings > Studio's switch. Off: no studio; the recording is My stage for the whole take and the Studio panel
     /// has nothing to switch. Read by the director (R65).
     @Published var studioOn: Bool = SavedSettings.studioOn.load(from: .standard) {
@@ -2074,6 +2080,8 @@ final class CoordinatorController: ObservableObject {
     /// The delivery state `applyMeetingFeed` last saw (the pipeline reapplies only when it changes), and whether the
     /// size line was logged for this In my video stretch (R69.4).
     var lastShareDeliveryState: ShareDeliveryRules.State?
+    /// R114.2: whether Zoom's video was last wanted on (`ShareDeliveryRules.zoomVideoShouldBeOn`); a request goes to Zoom only when it flips.
+    var lastZoomVideoWanted: Bool?
     var loggedInMyVideoSize = false
     /// R57.3: Home's live preview's camera picture, while the preview is on screen. It draws two cameras exactly as
     /// Zoom's picture does, so the second camera opens for it. Set only by `previewWantsSecondCamera` and
@@ -2618,7 +2626,7 @@ final class CoordinatorController: ObservableObject {
     /// Drawing needs a picture to draw on: a session or the Record view is up
     /// and something is shared (a screen, or the whiteboard).
     var canDraw: Bool {
-        ShareStopRules.canDraw(pictureUp: stage != nil && phase.isCameraBusy, sharing: sharesWithMeeting)
+        ShareStopRules.canDraw(pictureUp: stage != nil && phase.isCameraBusy, sharing: ownShareStatus.isGreenroomShare)
             && shareTarget.kind != .presentation   // the slides are the presenter's picture: no marks over them
     }
 

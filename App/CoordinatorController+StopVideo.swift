@@ -7,6 +7,8 @@
 //  button, its shortcut, the menu row, Home's Camera switch and Zoom's callback keep the two in step,
 //  and Off asks Zoom for a real video stop (no "off card" frame). A screen share is its own Zoom share
 //  and goes on; the local stage and the recording keep running, since neither goes through Zoom's video.
+//  R114.2: whether Zoom's video should be on is `ShareDeliveryRules.zoomVideoShouldBeOn` (`zoomVideoWanted`), so with In
+//  my video and a screen shared, camera Off keeps the video, and the screen, on air.
 //
 //  This is the one file that calls `setMyVideo` (SourceScanTests allows exactly this call site).
 //  Greenroom never sets `videoStopped` from its own request: it waits for Zoom's video-status
@@ -33,7 +35,7 @@ extension CoordinatorController {
     func noteOwnVideoAtJoin(_ status: OwnVideoStatus) {
         // The join read only shows Zoom's truth; it never moves the camera (a camera that is Off asks for the stop below).
         noteOwnVideoStatus(status, followsWithCamera: false)
-        switch StopVideoRules.joinAction(status: status, cameraOff: cameraState == .off,
+        switch StopVideoRules.joinAction(status: status, videoWanted: zoomVideoWanted,
                                          ownerStoppedThisMeeting: ownerStoppedVideoThisMeeting,
                                          alreadyTried: autoStartedVideoThisMeeting) {
         case .none:
@@ -45,7 +47,7 @@ extension CoordinatorController {
         case .stop:
             // R30.1: the camera is Off, so the meeting is joined with video off.
             autoStartedVideoThisMeeting = true
-            log("Your camera is off, so your video is stopped for the meeting.")
+            log("Nothing of yours is in the meeting's video, so your video is stopped for the meeting.")
             if sendMyVideoRequest(on: false) { ownerStoppedVideoThisMeeting = true }
             else { log(StopVideoRules.refusalLine(.stop, accepted: false) ?? "") }
         }
@@ -62,7 +64,7 @@ extension CoordinatorController {
                                              : "Video stopped. Everyone sees your name.")
                  : "Video started. Everyone sees your picture again.")
         guard followsWithCamera else { return }
-        switch StopVideoRules.cameraFollowing(videoStopped: next, cameraOff: cameraState == .off) {
+        switch StopVideoRules.cameraFollowing(videoStopped: next, state: shareDeliveryState) {
         case .turnOff: setCameraStateWithoutVideoRequest(.off)
         case .turnOn: setCameraStateWithoutVideoRequest(meetingSetup.cameraTurnOnTarget ?? .everyoneAndMe)
         case nil: break
@@ -76,14 +78,31 @@ extension CoordinatorController {
         setLiveCameraState(state)
     }
 
-    /// The camera state changed (Home's switch, the button, a layout): Zoom's video follows (R30.1). Only in a meeting,
-    /// and never when the change came from Zoom's own callback.
+    /// R114.2: whether Zoom's video should be on, from the one rule (camera, delivery and what is shared).
+    var zoomVideoWanted: Bool { ShareDeliveryRules.zoomVideoShouldBeOn(shareDeliveryState) }
+
+    /// R114.2: the one "video is stopped" every label reads (the bar, the toolbar, the menus, the menu bar, Home's chip):
+    /// Zoom's own flag, or, in a meeting, the rule saying the video should be off.
+    var videoIsStopped: Bool {
+        StopVideoRules.videoIsStopped(zoomStopped: videoStopped, inMeeting: zoomChatClient.myUserID != nil, state: shareDeliveryState)
+    }
+
+    /// The camera state changed (Home's switch, the button, a layout), or the share or its delivery did: Zoom's video
+    /// follows (R30.1, R114.2). Only in a meeting, and never when the change came from Zoom's own callback.
     func syncVideoToCameraState() {
+        lastZoomVideoWanted = zoomVideoWanted
         guard !syncingCameraFromVideo, zoomChatClient.myUserID != nil else { return }
-        guard let request = StopVideoRules.requestToMatch(cameraOff: cameraState == .off, videoStopped: videoStopped) else { return }
+        guard let request = StopVideoRules.requestToMatch(videoWanted: zoomVideoWanted, videoStopped: videoStopped) else { return }
         let accepted = sendMyVideoRequest(on: request == .start)
         if request == .stop, accepted { ownerStoppedVideoThisMeeting = true }
         if let line = StopVideoRules.refusalLine(request, accepted: accepted) { log(line) }
+    }
+
+    /// The share, its delivery or the camera moved: ask Zoom only when "the video should be on" itself flipped, so a
+    /// host's stop of a video that stays wanted is never undone by an unrelated change.
+    func syncVideoIfWantedChanged() {
+        guard lastZoomVideoWanted != zoomVideoWanted else { return }
+        syncVideoToCameraState()
     }
 
     /// The one place that asks Zoom to change the owner's video (SourceScanTests allows this one call).
@@ -101,12 +120,14 @@ extension CoordinatorController {
     @discardableResult
     func toggleStopVideo() -> StopVideoRules.ShortcutOutcome {
         guard zoomChatClient.myUserID != nil else { return .notInMeeting }
-        let request = StopVideoRules.request(videoStopped: videoStopped || cameraState == .off)
+        let request = StopVideoRules.request(videoStopped: videoIsStopped)
+        let turnsCameraOn = StopVideoRules.startTurnsCameraOn(state: shareDeliveryState)
         let accepted = sendMyVideoRequest(on: request == .start)
         if request == .stop, accepted { ownerStoppedVideoThisMeeting = true }
         if let line = StopVideoRules.refusalLine(request, accepted: accepted) { log(line) }
         if accepted {
-            setCameraStateWithoutVideoRequest(request == .stop ? .off : (meetingSetup.cameraTurnOnTarget ?? .everyoneAndMe))
+            if request == .stop { setCameraStateWithoutVideoRequest(.off) }
+            else if turnsCameraOn { setCameraStateWithoutVideoRequest(meetingSetup.cameraTurnOnTarget ?? .everyoneAndMe) }
         }
         return .asked(request, accepted: accepted)
     }

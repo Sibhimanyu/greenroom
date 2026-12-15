@@ -25,8 +25,9 @@ extension CoordinatorController {
     func presentMenuState() -> PresentMenu.State {
         var s = PresentMenu.State()
         let target = shareTarget
-        s.kind = PresentMenu.Kind(rawValue: target.kind.rawValue) ?? .display
-        s.displayID = screenCaptureDisplayUUID
+        // A saved One app reads back as the whole screen, as Home's pop-out ticks it (R114.3: one reading of the target).
+        s.kind = PresentMenu.Kind(rawValue: SharePopoutRules.readBack(target).kind.rawValue) ?? .display
+        s.displayID = capturedDisplayChoice
         s.displays = DisplayResolver.connectedDisplays().map { .init(id: $0.id, title: $0.label) }
         var seen = Set<String>()
         s.windows = ShareTarget.windows().filter { seen.insert($0.key).inserted }.map { w in
@@ -36,8 +37,8 @@ extension CoordinatorController {
         }
         s.windowBundleID = target.appBundleID
         s.windowTitle = target.windowTitle
-        s.zoomEndedIt = !target.sharesNothing && !sharesWithMeeting
-        s.delivery = sessionMode == .meeting ? shareDelivery : nil
+        s.zoomEndedIt = ownShareStatus.needsShareAgain
+        s.delivery = ShareDeliveryRules.showsRow(shareDeliveryState) ? shareDelivery : nil
         return s
     }
 
@@ -51,7 +52,7 @@ extension CoordinatorController {
         }
         a.setShared = { [weak self] on in
             guard let self else { return }
-            if on, !self.sharesWithMeeting { self.shareAgainAfterZoomEnded(); return }
+            if on, self.ownShareStatus.needsShareAgain { self.shareAgainAfterZoomEnded(); return }
             self.shareTarget = SharePopoutRules.settingShared(on, in: self.shareTarget)
         }
         a.pickDisplay = { [weak self] id in

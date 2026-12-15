@@ -94,9 +94,13 @@ enum SettingsImportRules {
         return (t, notes)
     }
 
-    /// An older file's two app-wide camera keys read as one state; what the file omits keeps `fallback`.
-    static func oldCameraState(noCamera: Bool?, shownOnMyScreen: Bool?, fallback: CameraState) -> CameraState {
-        CameraState(noCamera: noCamera ?? fallback.noCamera, shownOnMyScreen: shownOnMyScreen ?? fallback.shownOnMyScreen)
+    /// An older file's two app-wide camera keys read as one state (R114.2). Only an OLD file carries one: it has
+    /// `cameraShownOnMyScreen` (import-only, never written now). A current file always encodes `cameraDirector.noCamera`, a
+    /// stale field nobody sets any more, so on its own it says nothing and must not turn this Mac's camera on or off.
+    /// The state is the simplified one (On or Off, R18.10); nil: this Mac keeps its camera state.
+    static func oldCameraState(noCamera: Bool?, shownOnMyScreen: Bool?, fallback: CameraState) -> CameraState? {
+        guard let shownOnMyScreen else { return nil }
+        return CameraState(noCamera: noCamera ?? fallback.noCamera, shownOnMyScreen: shownOnMyScreen).simplified
     }
 
     /// A template with its saved second display cleared when that display is not

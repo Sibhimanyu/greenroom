@@ -161,11 +161,10 @@ extension CoordinatorController {
     /// this meeting (an import during a live session must not become a for-this-meeting change). Keys the file omits
     /// keep what this Mac has.
     fileprivate func importOldCameraSetup(from transfer: SettingsTransfer) {
-        if transfer.cameraDirector?.noCamera != nil || transfer.cameraShownOnMyScreen != nil {
-            let state = SettingsImportRules.oldCameraState(
-                noCamera: transfer.cameraDirector?.noCamera, shownOnMyScreen: transfer.cameraShownOnMyScreen,
-                fallback: savedCameraState)
-            if state != savedCameraState { savedEditSetup(.cameraState(state)) }
+        if let state = SettingsImportRules.oldCameraState(
+            noCamera: transfer.cameraDirector?.noCamera, shownOnMyScreen: transfer.cameraShownOnMyScreen,
+            fallback: savedCameraState), state != savedCameraState {
+            savedEditSetup(.cameraState(state))
         }
         if let value = transfer.shareTarget { savedEditSetup(.share(value)) }
     }

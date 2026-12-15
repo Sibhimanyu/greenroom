@@ -159,7 +159,7 @@ final class MenuBarStatusItem: NSObject {
         s.canDraw = coordinator.canDraw
         s.isDrawing = coordinator.isDrawing
         s.inMeeting = coordinator.zoomChatClient.myUserID != nil
-        s.videoStopped = coordinator.videoStopped
+        s.videoStopped = coordinator.videoIsStopped
         s.layoutName = WorkspaceSwitchRules.dockValue(
             name: coordinator.layoutChoiceName,
             on: WorkspaceSwitchRules.isOn(coordinator.layoutChoiceLocked ? coordinator.sessionTemplate : coordinator.layoutLibrary.active))

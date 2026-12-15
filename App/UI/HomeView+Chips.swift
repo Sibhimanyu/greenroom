@@ -63,7 +63,6 @@ extension HomeView {
         .greenroomPopover(isPresented: $shareOpen) {
             HomeScreenPanel(coordinator: coordinator, displays: displays, windows: windows,
                             gone: shareGone, permissionMissing: problem("screen"), value: shareValue,
-                            cameraCount: cameras.count,
                             more: { shareOpen = false; openSettingsTab(SettingsTabs.shareID) },
                             close: { shareOpen = false })
         }
@@ -84,7 +83,7 @@ extension HomeView {
     /// The tile's icon: no camera connected, else the camera state's own (R17.3).
     var chipMeaning: VisibilitySymbol {
         CameraTileRules.chipMeaning(state: coordinator.cameraState, noDevice: cameras.isEmpty && !coordinator.cameraIsOff,
-                                    videoStopped: coordinator.videoStopped)
+                                    videoStopped: coordinator.videoIsStopped)
     }
 
     var cameraChip: some View {
@@ -94,7 +93,7 @@ extension HomeView {
             dockLabel(symbol: chipMeaning.name, symbolBadge: chipMeaning.badge,
                       value: CameraTileRules.chipValue(state: coordinator.cameraState, cameraInPicture: !coordinator.cameraIsOff,
                                                        deviceName: Self.shortDeviceName(name),
-                                                       videoStopped: coordinator.videoStopped),
+                                                       videoStopped: coordinator.videoIsStopped),
                       warn: warn)
         }
         .buttonStyle(DockButtonStyle())
@@ -129,14 +128,14 @@ extension HomeView {
                 }
         }
         // The panel explains itself, so no hover card.
-        .help(coordinator.videoStopped ? "\(StopVideoRules.stoppedWords). \(StopVideoRules.stopNote)"
+        .help(coordinator.videoIsStopped ? "\(StopVideoRules.stoppedWords). \(StopVideoRules.stopNote)"
               : cameras.isEmpty && !coordinator.cameraIsOff ? SetupSummary.cameraMissingHelp
               : coordinator.cameraIsOff ? "Camera: \(coordinator.cameraState.name). \(coordinator.cameraState.detail)"
               : coordinator.sessionMode == .record ? "Camera: \(name). Which camera the recording shows."
               : "Camera: \(name). Which camera you appear on.")
         .accessibilityLabel("Camera")
         .accessibilityValue(CameraTileRules.chipValue(state: coordinator.cameraState, cameraInPicture: !coordinator.cameraIsOff,
-                                                      deviceName: name, videoStopped: coordinator.videoStopped))
+                                                      deviceName: name, videoStopped: coordinator.videoIsStopped))
     }
 
     /// Microphone: system default or one pinned device, as Settings -> Devices.

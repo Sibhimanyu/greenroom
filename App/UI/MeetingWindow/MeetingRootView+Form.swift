@@ -294,7 +294,7 @@ extension MeetingRootView {
     func updateMeetingChrome() {
         if let sdk = ParticipantGridWindowController.sdk {
             let coordinator = controls?.coordinator
-            let stopped = coordinator?.videoStopped ?? false
+            let stopped = coordinator?.videoIsStopped ?? false
             let look = coordinator?.selfViewLook
             selfPreview.apply(muted: sdk.iAmMuted, camera: coordinator?.cameraState ?? .everyoneAndMe,
                               videoStopped: stopped, content: look?.content ?? .everyoneSees,

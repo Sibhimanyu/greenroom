@@ -219,7 +219,7 @@ final class MeetingToolbarLayoutTests: XCTestCase {
         let font = NSFont.systemFont(ofSize: L.captionSize)
         var captions: [String] = []
         for state in CameraState.allCases {
-            for stopped in [false, true] { captions.append(StopVideoRules.caption(state: state, videoStopped: stopped)) }
+            for stopped in [false, true] { captions.append(StopVideoRules.caption(videoStopped: stopped)) }
         }
         XCTAssertTrue(captions.contains("Stop video") && captions.contains("Start video"))
         for caption in Set(captions) {

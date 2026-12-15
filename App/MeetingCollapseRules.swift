@@ -73,6 +73,12 @@ enum ShowOnShare {
         case other
     }
 
+    /// R114.3: what is actually captured. A chosen app or window that is not there falls back to the whole display
+    /// (`ShareTarget.resolve`), and then the eyes must describe the display, not the old choice.
+    static func capturedKind(chosen: ShareKind, fellBackToDisplay: Bool) -> ShareKind {
+        fellBackToDisplay && (chosen == .app || chosen == .window) ? .display : chosen
+    }
+
     static let label = "Show on my share"
     static let unavailableTip = "Works when you share a whole display"
 

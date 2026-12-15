@@ -96,8 +96,8 @@ enum PresentMenu {
         }
 
         // R102: the Share pop-out's "How everyone sees it" (R69.2), here too, so it can change mid-meeting (R69.4).
-        // Same rule as the pop-out: only while something is shared.
-        if let current = s.delivery, s.kind != .nothing {
+        // `delivery` is nil unless `ShareDeliveryRules.showsRow` (the pop-out's rule: one owner, R114.4).
+        if let current = s.delivery {
             out.append(.separator)
             out.append(.header(ShareDeliveryRules.rowTitle))
             for d in ShareDelivery.allCases {

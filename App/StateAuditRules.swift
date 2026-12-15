@@ -11,12 +11,9 @@ import Foundation
 
 /// R30.15: what Stop Share (the toolbar, the Share menu, the pill's menu) means.
 enum ShareStopRules {
-    /// While the share really is Greenroom's (`ChannelRules.sharesWithMeeting`: chosen, not refused or ended by Zoom)
-    /// it is share off (the Zoom share, the Stage and the recording all follow the target). Otherwise the Zoom
-    /// share that is up is Zoom's own display share (nothing chosen, or the chosen one ended and a display was
-    /// shared on its own after), and it stops the SDK's way; switching the target off would leave it running (R97.1).
-    static func stopsGreenroomShare(sharesWithMeeting: Bool) -> Bool { sharesWithMeeting }
-
+    /// What Stop sharing does is `OwnShareStatus.stopAction` (R114.3): the chosen target goes off while it really reaches the
+    /// meeting (a share or In my video), or Zoom's own display share stops the SDK's way (R97.1).
+    ///
     /// R90.7: Draw is for a picture that is up while the share is real (not chosen but ended by Zoom).
     static func canDraw(pictureUp: Bool, sharing: Bool) -> Bool { pictureUp && sharing }
 

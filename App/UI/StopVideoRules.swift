@@ -7,7 +7,9 @@
 //  keeps going while video is stopped. Since R30.1 camera Off and Stop video are one thing: the camera
 //  button, its shortcut, the camera menu row, Home's Camera switch and Zoom's own callback keep the two in
 //  step (`requestToMatch`), so camera Off really turns Zoom's video off and nothing sends an "off card"
-//  picture. The local stage and the recording keep running.
+//  picture. The local stage and the recording keep running. R114.2: "Zoom's video should be on" is ONE rule,
+//  `ShareDeliveryRules.zoomVideoShouldBeOn`: camera Off (or Only me) with In my video and a screen shared keeps the
+//  video on, because the screen is in it. Every function here takes that answer, never `cameraState == .off`.
 //
 //  Zoom's own state is the truth for "video stopped": the coordinator reads it back from the SDK's
 //  video-status callback (`OwnVideoStatus`), so a stop made by Zoom or a co-host shows too.
@@ -78,6 +80,12 @@ enum StopVideoRules {
         }
     }
 
+    /// R114.2: the one "video is stopped" the labels read: Zoom's own flag, or, in a meeting, the rule saying the meeting's
+    /// video should be off (so the button, the menus and the caption agree with each other before Zoom's callback lands).
+    static func videoIsStopped(zoomStopped: Bool, inMeeting: Bool, state: ShareDeliveryRules.State) -> Bool {
+        zoomStopped || (inMeeting && !ShareDeliveryRules.zoomVideoShouldBeOn(state))
+    }
+
     /// The menu-bar menu's item, in its title case.
     static func menuBarTitle(videoStopped: Bool) -> String { videoStopped ? "Start Video" : "Stop Video" }
 
@@ -94,29 +102,38 @@ enum StopVideoRules {
 
     // MARK: One thing: camera Off and Zoom's video (R30.1)
 
-    /// What to ask Zoom so its video matches the camera state: Off stops it, anything else starts it. nil when they
-    /// already agree. The caller asks only in a meeting, and never from Zoom's own callback.
-    static func requestToMatch(cameraOff: Bool, videoStopped: Bool) -> Request? {
-        if cameraOff, !videoStopped { return .stop }
-        if !cameraOff, videoStopped { return .start }
+    /// What to ask Zoom so its video matches `ShareDeliveryRules.zoomVideoShouldBeOn`: off stops it, on starts it. nil when
+    /// they already agree. The caller asks only in a meeting, and never from Zoom's own callback.
+    static func requestToMatch(videoWanted: Bool, videoStopped: Bool) -> Request? {
+        if !videoWanted, !videoStopped { return .stop }
+        if videoWanted, videoStopped { return .start }
         return nil
     }
 
     /// What the camera state should become when Zoom's own word changed the video (a co-host, Zoom): nil when it
-    /// already agrees. Stopped is Off; started comes back as the last on state.
+    /// already agrees. Stopped is Off, but only where Off would stop the video too (with In my video and a screen shared,
+    /// the video carries the screen without the camera, so a stop leaves the camera alone); started comes back as the last
+    /// on state, but only where the camera being off means video off.
     enum CameraFollow: Equatable { case turnOff, turnOn }
-    static func cameraFollowing(videoStopped: Bool, cameraOff: Bool) -> CameraFollow? {
-        if videoStopped, !cameraOff { return .turnOff }
-        if !videoStopped, cameraOff { return .turnOn }
+    static func cameraFollowing(videoStopped: Bool, state: ShareDeliveryRules.State) -> CameraFollow? {
+        var off = state, on = state
+        off.cameraOff = true; on.cameraOff = false
+        if videoStopped, !state.cameraOff, !ShareDeliveryRules.zoomVideoShouldBeOn(off) { return .turnOff }
+        if !videoStopped, state.cameraOff, !ShareDeliveryRules.zoomVideoShouldBeOn(state) { return .turnOn }
         return nil
     }
 
-    /// At join: what Greenroom asks Zoom, once. A camera that is Off joins with video off (stop it if Zoom started it);
-    /// a room that started the owner's video off while the camera is on gets it started (R49.13).
+    /// What Start video does to the camera: it comes back on only where it being off keeps the video off.
+    static func startTurnsCameraOn(state: ShareDeliveryRules.State) -> Bool {
+        state.cameraOff && !ShareDeliveryRules.zoomVideoShouldBeOn(state)
+    }
+
+    /// At join: what Greenroom asks Zoom, once. A video that should be off joins with it off (stop it if Zoom started it);
+    /// a room that started the owner's video off while it should be on gets it started (R49.13).
     enum JoinAction: Equatable { case none, start, stop }
-    static func joinAction(status: OwnVideoStatus, cameraOff: Bool, ownerStoppedThisMeeting: Bool,
+    static func joinAction(status: OwnVideoStatus, videoWanted: Bool, ownerStoppedThisMeeting: Bool,
                            alreadyTried: Bool) -> JoinAction {
-        if cameraOff { return status == .on && !alreadyTried ? .stop : .none }
+        if !videoWanted { return status == .on && !alreadyTried ? .stop : .none }
         return shouldAutoStart(atJoin: status, ownerStoppedThisMeeting: ownerStoppedThisMeeting,
                                alreadyTried: alreadyTried) ? .start : .none
     }
@@ -154,9 +171,10 @@ enum StopVideoRules {
     /// The bar's, the toolbar's and the "You" tile's camera button. Stopped: Zoom's red, filled
     /// video.slash (`VisibilitySymbol.videoStopped`), which camera state Off (the quiet outline) never
     /// wears. Otherwise the camera state's own cell.
+    /// `videoStopped` is `videoIsStopped` (R114.2): camera Off with no video wears the red mark (R30.1), camera Off with a
+    /// screen on air in the video does not (the video is on).
     static func cell(state: CameraState, videoStopped: Bool) -> MeetingBarModel.IconCell {
-        // R30.1: camera Off is Zoom's video off, so it wears the same red mark.
-        guard videoStopped || state == .off else { return MeetingBarModel.cameraStateCell(state) }
+        guard videoStopped else { return MeetingBarModel.cameraStateCell(state) }
         let symbol = VisibilitySymbol.videoStopped
         return MeetingBarModel.IconCell(
             symbol: symbol.name,
@@ -166,9 +184,7 @@ enum StopVideoRules {
     }
 
     /// The Meeting toolbar's caption under the camera glyph: what a press does, as Zoom words it (R30.1).
-    static func caption(state: CameraState, videoStopped: Bool) -> String {
-        videoStopped || state == .off ? startTitle : stopTitle
-    }
+    static func caption(videoStopped: Bool) -> String { videoStopped ? startTitle : stopTitle }
 
     /// The camera menu's last row, after a divider: "Stop video", or "Start video" while stopped.
     static func menuRow(videoStopped: Bool, toggle: @escaping () -> Void) -> [MenuEntry] {

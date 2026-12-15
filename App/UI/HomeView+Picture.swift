@@ -68,7 +68,7 @@ extension HomeView {
 
     var modeInputs: PreviewModeRules.Inputs {
         PreviewModeRules.Inputs(
-            camera: previewCamera, sharing: !coordinator.shareTarget.sharesNothing,
+            camera: previewCamera, sharing: coordinator.ownShareStatus.isGreenroomShare,   // R114.3: a share Zoom ended is not shown as shared
             screenReady: coordinator.shareTarget.kind == .whiteboard || screenAllowed,
             session: coordinator.sessionMode,
             screenAspect: modeFeeds.screen.map { $0.size.height > 0 ? $0.size.width / $0.size.height : 16.0 / 9.0 } ?? 16.0 / 9.0)

@@ -171,7 +171,7 @@ final class MeetingRootView: NSView {
         ParticipantGridWindowController.sdk?.shareViewer.current
     }
 
-    var selfSharingNow: Bool { ParticipantGridWindowController.sdk?.shareViewer.selfSharing ?? false }
+    var selfSharingNow: Bool { CoordinatorController.shared?.ownShareStatus.meetingHasMyShare ?? false }
 
     /// Someone else's share is the stage's picture.
     var shareOnStage: Bool { plan.mode == .speaker && sharedNow != nil && !shareBeside }

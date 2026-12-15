@@ -38,11 +38,15 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
 - **S7** The presenter page is the projector surface, and Greenroom owns it. The presenter
   never has to leave it or switch tabs.
   - S7.1 (owner, 2026-12-15) A pasted link **plays live inside our page**: Google Slides through
-    its embed player, PowerPoint Online as shared. Builds, transitions and YouTube videos in the
+    its embed player, Zoho Show through its Publish → Embed link (any region), PowerPoint Online as shared. Builds, transitions and YouTube videos in the
     deck play; the presenter drives it with clicks and arrow keys; the tab is streamed to the
     Mac (S3.2). Links are not turned into PDFs. PDF upload stays for simple decks and phones.
     A site that refuses to be framed gets a plain message suggesting a PDF; the page never
     opens another tab. The presenter's sound is not carried this round.
+  - S7.3 HTML decks (reveal.js, Slidev, hand-made animated pages): a hosted one is a link
+    (S7.1). One on the presenter's laptop is uploaded as a single .html file or a .zip of its
+    folder; the Mac unpacks it, serves it on the same local address, and the page plays it
+    live and streams it exactly like a link.
   - S7.2 The page always has a top layer above the slides that the Mac can fill or clear
     (a card with a title and body). It is the hook for audience questions later; nothing
     in the Mac's interface uses it yet.

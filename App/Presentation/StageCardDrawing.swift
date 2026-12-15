@@ -13,8 +13,8 @@ import Foundation
 
 enum StageCardDrawing {
 
-    /// The finished layer for some cards at one slide size: one small picture per card (the card's own region, not a
-    /// full-frame bitmap), already positioned in the slide's coordinates. Built OFF the compositor's lock.
+    /// The finished layer for some cards at one slide size: one small picture per card (the card's own region; the scrim is a
+    /// lazy flat colour), already positioned in the slide's coordinates. Built OFF the compositor's lock.
     struct Layer {
         var cards: StageCards
         var size: CGSize
@@ -35,7 +35,11 @@ enum StageCardDrawing {
             guard let piece = region(rect, in: size, draw: draw) else { return }
             image = image.map { piece.composited(over: $0) } ?? piece
         }
-        if let join = cards.join { add(StageCardLayout.joinRect(in: size)) { drawJoin(join, size: size) } }
+        if let join = cards.join {
+            // The scrim first: the whole slot, faded (lazy and cheap, no full-frame bitmap).
+            image = CIImage(color: scrimColor).cropped(to: CGRect(origin: .zero, size: size))
+            add(cardRegion(StageCardLayout.joinRect(in: size), width: size.width)) { drawJoin(join, size: size) }
+        }
         if let q = cards.question { add(questionRect(q, size: size)) { drawQuestion(q, size: size) } }
         return image.map { Layer(cards: cards, size: size, image: $0) }
     }
@@ -67,15 +71,34 @@ enum StageCardDrawing {
 
     // MARK: Look (the same values as present.css)
 
-    private static let cardFill = NSColor(srgbRed: 11 / 255, green: 15 / 255, blue: 12 / 255, alpha: 0.9)
-    private static let cardEdge = NSColor(white: 1, alpha: 0.18)
+    /// DESIGN.md: light, warm cards. `--accent-lime` #78C000 is a FILL only (never text); ink is `--ink` #101828 and
+    /// the secondary text #475467. The status card below keeps its own dark colours.
+    private static let limeFill = NSColor(srgbRed: 0x78 / 255, green: 0xC0 / 255, blue: 0x00 / 255, alpha: 1)
+    private static let inkColor = NSColor(srgbRed: 0x10 / 255, green: 0x18 / 255, blue: 0x28 / 255, alpha: 1)
+    private static let secondaryColor = NSColor(srgbRed: 0x47 / 255, green: 0x54 / 255, blue: 0x67 / 255, alpha: 1)
+    private static let cardWhite = NSColor.white
+    private static let scrimColor = CIColor(red: 0, green: 0, blue: 0, alpha: StageCardLayout.scrimAlpha)
+
     private static let textColor = NSColor(srgbRed: 245 / 255, green: 247 / 255, blue: 245 / 255, alpha: 1)
     private static let mutedColor = NSColor(srgbRed: 169 / 255, green: 179 / 255, blue: 170 / 255, alpha: 1)
 
-    private static func card(_ rect: CGRect, radius: CGFloat) {
-        let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
-        cardFill.setFill(); path.fill()
-        cardEdge.setStroke(); path.lineWidth = max(1, rect.width * 0.0007); path.stroke()
+    /// White rounded card with the soft shadow.
+    private static func card(_ rect: CGRect, radius: CGFloat, width W: CGFloat) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        let L = StageCardLayout.self
+        ctx.saveGState()
+        ctx.setShadow(offset: CGSize(width: 0, height: -L.shadowOffset * W), blur: L.shadowBlur * W,
+                      color: NSColor.black.withAlphaComponent(L.shadowAlpha).cgColor)
+        cardWhite.setFill()
+        NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+        ctx.restoreGState()
+    }
+
+    /// The area a card's picture needs: its rect plus room for the shadow.
+    private static func cardRegion(_ rect: CGRect, width W: CGFloat) -> CGRect {
+        let L = StageCardLayout.self
+        let e = L.shadowBlur * W + L.shadowOffset * W
+        return rect.insetBy(dx: -e, dy: -e)
     }
 
     private static func style(_ size: CGFloat, align: NSTextAlignment, wrap: NSLineBreakMode) -> NSMutableParagraphStyle {
@@ -91,41 +114,131 @@ enum StageCardDrawing {
 
     private static let options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .truncatesLastVisibleLine]
 
+    /// One line of text, `x` set by `align` inside `rect` and centred vertically on the rect. Returns the text's width.
+    @discardableResult
+    private static func line(_ text: String, font: NSFont, color: NSColor, kern: CGFloat = 0, in rect: CGRect,
+                             align: NSTextAlignment = .left) -> CGFloat {
+        let a: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .kern: kern]
+        let str = NSAttributedString(string: text, attributes: a)
+        let size = str.size()
+        // A trailing kern adds space after the last glyph; ignore it so centring is true.
+        let w = max(0, size.width - kern)
+        let x: CGFloat
+        switch align {
+        case .center: x = rect.midX - w / 2
+        case .right: x = rect.maxX - w
+        default: x = rect.minX
+        }
+        str.draw(at: CGPoint(x: x, y: rect.midY - size.height / 2))
+        return w
+    }
+
+    // The Greenroom mark: the two paths of `server/short-link/site/mark.svg` (965 x 1000, y down), copied.
+    private static let markGPath = "M0.000,240.000 C0.000,107.452 107.452,0.000 240.000,0.000 L585.000,0.000 C623.660,0.000 655.000,31.340 655.000,70.000 L655.000,165.000 C655.000,203.660 623.660,235.000 585.000,235.000 L275.000,235.000 C252.909,235.000 235.000,252.909 235.000,275.000 L235.000,725.000 C235.000,747.091 252.909,765.000 275.000,765.000 L690.000,765.000 C712.091,765.000 730.000,747.091 730.000,725.000 L730.000,598.419 C730.000,585.614 718.134,576.107 705.637,578.901 L552.270,613.182 C514.541,621.616 477.119,597.867 468.686,560.138 L468.686,560.138 C460.252,522.409 484.001,484.987 521.730,476.554 L726.768,430.722 C728.916,430.242 731.111,430.000 733.312,430.000 L910.000,430.000 C940.376,430.000 965.000,454.624 965.000,485.000 L965.000,860.000 C965.000,937.320 902.320,1000.000 825.000,1000.000 L240.000,1000.000 C107.452,1000.000 0.000,892.548 0.000,760.000 Z"
+    private static let markHeadPath = "M730.000,230.000 C730.000,188.579 763.579,155.000 805.000,155.000 L890.000,155.000 C931.421,155.000 965.000,188.579 965.000,230.000 L965.000,315.000 C965.000,356.421 931.421,390.000 890.000,390.000 L805.000,390.000 C763.579,390.000 730.000,356.421 730.000,315.000 Z"
+    private static let markAspect: CGFloat = 965.0 / 1000.0
+
+    /// The mark, `height` tall with its left edge at `x` and its middle on `midY`. Returns its width.
+    @discardableResult
+    private static func drawMark(x: CGFloat, midY: CGFloat, height: CGFloat) -> CGFloat {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return 0 }
+        let k = height / 1000
+        ctx.saveGState()
+        ctx.translateBy(x: x, y: midY + height / 2)
+        ctx.scaleBy(x: k, y: -k)
+        ctx.addPath(markPath(markGPath)); ctx.setFillColor(inkColor.cgColor); ctx.fillPath()
+        ctx.addPath(markPath(markHeadPath)); ctx.setFillColor(limeFill.cgColor); ctx.fillPath()
+        ctx.restoreGState()
+        return height * markAspect
+    }
+
+    /// Absolute M, L, C, Z only: all the mark uses.
+    private static func markPath(_ d: String) -> CGPath {
+        let path = CGMutablePath()
+        var spaced = d.replacingOccurrences(of: ",", with: " ")
+        for c in ["M", "L", "C", "Z"] { spaced = spaced.replacingOccurrences(of: c, with: " \(c) ") }
+        let t = spaced.split(separator: " ").map(String.init)
+        var i = 0
+        func num() -> CGFloat { defer { i += 1 }; return CGFloat(Double(t[i]) ?? 0) }
+        func pt() -> CGPoint { let x = num(); return CGPoint(x: x, y: num()) }
+        while i < t.count {
+            let cmd = t[i]; i += 1
+            switch cmd {
+            case "M": path.move(to: pt())
+            case "L": path.addLine(to: pt())
+            case "C": let c1 = pt(), c2 = pt(); path.addCurve(to: pt(), control1: c1, control2: c2)
+            case "Z": path.closeSubpath()
+            default: break
+            }
+        }
+        return path
+    }
+
     private struct QuestionMetrics { var rect: CGRect; var textH: CGFloat; var nameH: CGFloat; var hasName: Bool }
+
+    private static func questionTextWidth(_ W: CGFloat) -> CGFloat {
+        let L = StageCardLayout.self
+        return L.questionWidth * W - L.questionBar * W - 2 * L.questionPadX * W
+    }
 
     private static func questionMetrics(_ q: StageCards.Question, size: CGSize) -> QuestionMetrics {
         let W = size.width
         let L = StageCardLayout.self
         let fontSize = L.questionFont * W, nameSize = L.questionNameFont * W
-        let padX = L.questionPadX * W, gap = L.joinGap * W
-        let innerW = L.questionWidth * W - 2 * padX
-        let textAttrs = attrs(.systemFont(ofSize: fontSize, weight: .semibold), textColor, style(fontSize, align: .left, wrap: .byWordWrapping))
+        let textAttrs = attrs(.systemFont(ofSize: fontSize, weight: .semibold), inkColor, style(fontSize, align: .left, wrap: .byWordWrapping))
         let maxH = fontSize * L.lineHeight * CGFloat(L.questionMaxLines)
-        let textH = min(ceil((q.text as NSString).boundingRect(with: CGSize(width: innerW, height: maxH), options: options, attributes: textAttrs).height), maxH)
+        let textH = min(ceil((q.text as NSString).boundingRect(with: CGSize(width: questionTextWidth(W), height: maxH), options: options, attributes: textAttrs).height), maxH)
         let hasName = !q.name.isEmpty
         let nameH = hasName ? nameSize * L.lineHeight : 0
-        let content = textH + (hasName ? gap + nameH : 0)
+        let content = textH + (hasName ? L.questionNameGap * W + nameH : 0)
         return QuestionMetrics(rect: L.questionRect(in: size, contentHeight: content), textH: textH, nameH: nameH, hasName: hasName)
     }
 
-    private static func questionRect(_ q: StageCards.Question, size: CGSize) -> CGRect { questionMetrics(q, size: size).rect }
+    private static func questionRect(_ q: StageCards.Question, size: CGSize) -> CGRect {
+        cardRegion(questionMetrics(q, size: size).rect, width: size.width)
+    }
 
     private static func drawQuestion(_ q: StageCards.Question, size: CGSize) {
         let W = size.width
         let L = StageCardLayout.self
         let fontSize = L.questionFont * W, nameSize = L.questionNameFont * W
-        let padX = L.questionPadX * W, gap = L.joinGap * W
-        let innerW = L.questionWidth * W - 2 * padX
-        let textAttrs = attrs(.systemFont(ofSize: fontSize, weight: .semibold), textColor, style(fontSize, align: .left, wrap: .byWordWrapping))
         let m = questionMetrics(q, size: size)
-        card(m.rect, radius: L.cornerRadius * W)
-        let x = m.rect.minX + padX
+        let radius = L.cornerRadius * W
+        card(m.rect, radius: radius, width: W)
+
+        // The lime bar down the left edge, inside the rounded corner.
+        if let ctx = NSGraphicsContext.current?.cgContext {
+            ctx.saveGState()
+            NSBezierPath(roundedRect: m.rect, xRadius: radius, yRadius: radius).addClip()
+            limeFill.setFill()
+            CGRect(x: m.rect.minX, y: m.rect.minY, width: L.questionBar * W, height: m.rect.height).fill()
+            ctx.restoreGState()
+        }
+
+        let x = m.rect.minX + L.questionBar * W + L.questionPadX * W
         var top = m.rect.maxY - L.questionPadY * W
+
+        // Top row: the mark, then the lime "Question" pill.
+        let headH = L.questionHeader * W
+        let midY = top - headH / 2
+        let markW = drawMark(x: x, midY: midY, height: L.questionMark * W)
+        let pillFont = NSFont.systemFont(ofSize: L.pillFont * W, weight: .bold)
+        let kern = L.pillFont * W * 0.08
+        let label = "QUESTION"
+        let labelW = NSAttributedString(string: label, attributes: [.font: pillFont, .kern: kern]).size().width - kern
+        let pill = CGRect(x: x + markW + L.pillGap * W, y: top - headH, width: labelW + 2 * L.pillPadX * W, height: headH)
+        limeFill.setFill()
+        NSBezierPath(roundedRect: pill, xRadius: headH / 2, yRadius: headH / 2).fill()
+        line(label, font: pillFont, color: inkColor, kern: kern, in: pill, align: .center)
+        top -= headH + L.questionHeaderGap * W
+
+        let innerW = questionTextWidth(W)
+        let textAttrs = attrs(.systemFont(ofSize: fontSize, weight: .semibold), inkColor, style(fontSize, align: .left, wrap: .byWordWrapping))
         (q.text as NSString).draw(with: CGRect(x: x, y: top - m.textH, width: innerW, height: m.textH), options: options, attributes: textAttrs)
-        top -= m.textH + gap
+        top -= m.textH + L.questionNameGap * W
         if m.hasName {
-            let nameAttrs = attrs(.systemFont(ofSize: nameSize, weight: .medium), mutedColor, style(nameSize, align: .left, wrap: .byTruncatingTail))
-            (q.name as NSString).draw(with: CGRect(x: x, y: top - m.nameH, width: innerW, height: m.nameH), options: options, attributes: nameAttrs)
+            let nameAttrs = attrs(.systemFont(ofSize: nameSize, weight: .medium), secondaryColor, style(nameSize, align: .left, wrap: .byTruncatingTail))
+            ("\u{2014} " + q.name as NSString).draw(with: CGRect(x: x, y: top - m.nameH, width: innerW, height: m.nameH), options: options, attributes: nameAttrs)
         }
     }
 
@@ -133,42 +246,47 @@ enum StageCardDrawing {
         let W = size.width
         let L = StageCardLayout.self
         let rect = L.joinRect(in: size)
-        card(rect, radius: L.cornerRadius * W)
+        card(rect, radius: L.joinCornerRadius * W, width: W)
         let pad = L.joinPad * W, gap = L.joinGap * W
         let innerW = rect.width - 2 * pad
         let x = rect.minX + pad
         var top = rect.maxY - pad
 
-        let labelSize = L.joinLabelFont * W
-        let labelH = labelSize * L.lineHeight
-        ("Ask a question" as NSString).draw(
-            with: CGRect(x: x, y: top - labelH, width: innerW, height: labelH), options: options,
-            attributes: attrs(.systemFont(ofSize: labelSize, weight: .semibold), textColor, style(labelSize, align: .center, wrap: .byTruncatingTail)))
-        top -= labelH + gap
-
-        let qrRect = CGRect(x: x, y: top - innerW, width: innerW, height: innerW)
+        let headH = L.joinHeader * W
+        // The PNG carries its own white quiet zone, so it is drawn out to the card's edge (the card is white too): the
+        // code itself spans the inner width.
+        // (drawn before the header, which sits over the white margin the picture bleeds into)
+        top -= headH + gap
+        let qrRect = CGRect(x: x, y: top - innerW, width: innerW, height: innerW).insetBy(dx: -pad, dy: -pad)
         if let data = j.qrPNG, let image = NSImage(data: data) {
-            let clip = NSBezierPath(roundedRect: qrRect, xRadius: innerW * 0.04, yRadius: innerW * 0.04)
             NSGraphicsContext.saveGraphicsState()
-            clip.addClip()
+            NSGraphicsContext.current?.imageInterpolation = .none
             image.draw(in: qrRect, from: .zero, operation: .sourceOver, fraction: 1)
             NSGraphicsContext.restoreGraphicsState()
         }
+        top += headH + gap   // back to the top of the header
+        // Header: the mark and "Ask a question" on one line, the pair centred.
+        let labelFont = NSFont.systemFont(ofSize: L.joinLabelFont * W, weight: .bold)
+        let labelW = NSAttributedString(string: "Ask a question", attributes: [.font: labelFont]).size().width
+        let markW = L.joinMark * W * markAspect
+        let startX = rect.midX - (markW + gap + labelW) / 2
+        drawMark(x: startX, midY: top - headH / 2, height: L.joinMark * W)
+        line("Ask a question", font: labelFont, color: inkColor,
+             in: CGRect(x: startX + markW + gap, y: top - headH, width: labelW, height: headH))
+        top -= headH + gap
+
         top -= innerW + gap
 
         let addrSize = L.joinAddressFont * W
-        let addrH = addrSize * L.lineHeight * L.joinAddressLines
-        (j.address as NSString).draw(
-            with: CGRect(x: x, y: top - addrH, width: innerW, height: addrH), options: options,
-            attributes: attrs(.systemFont(ofSize: addrSize, weight: .regular), mutedColor, style(addrSize, align: .center, wrap: .byTruncatingTail)))
+        let addrH = addrSize * L.lineHeight
+        line(j.address, font: .systemFont(ofSize: addrSize, weight: .regular), color: secondaryColor,
+             in: CGRect(x: x, y: top - addrH, width: innerW, height: addrH), align: .center)
         top -= addrH + gap
 
         let codeSize = L.joinCodeFont * W
-        let codeH = codeSize * L.lineHeight
-        (j.code as NSString).draw(
-            with: CGRect(x: x, y: top - codeH, width: innerW, height: codeH), options: options,
-            attributes: attrs(.monospacedSystemFont(ofSize: codeSize, weight: .bold), textColor,
-                              style(codeSize, align: .center, wrap: .byClipping), kern: codeSize * 0.08))
+        let codeH = codeSize * L.joinCodeLineHeight
+        line(j.code, font: .monospacedSystemFont(ofSize: codeSize, weight: .bold), color: inkColor, kern: codeSize * 0.08,
+             in: CGRect(x: x, y: top - codeH, width: innerW, height: codeH), align: .center)
     }
 
     // MARK: The status card (S13.5)

@@ -106,8 +106,9 @@ enum QuestionsRules {
         pageOrigin + "/ask/#" + code
     }
 
-    /// The address text on the join card: the short one, the code is shown separately in big letters.
-    static func joinAddress(code: String = "", base: URL = apiBase) -> String { shortAddress }
+    /// The address text on the join card: the short one with the audience page's path (`greenroom.onslate.in/ask`); the
+    /// code is shown separately in big letters.
+    static func joinAddress(code: String = "", base: URL = apiBase) -> String { shortAddress + "/ask" }
 
     static func origin(of url: URL) -> String {
         var c = URLComponents()
@@ -307,28 +308,45 @@ struct StageCards: Equatable {
 }
 
 /// The look, as fractions of the picture (width `W`, height `H`), shared by `present.css` (vw/vh) and
-/// `StageCardDrawing`. Rects are in a bottom-left origin (CoreGraphics). Change both together.
+/// `StageCardDrawing`. Rects are in a bottom-left origin (CoreGraphics). Change both together (S9.8).
 enum StageCardLayout {
-    // Question card: lower third, centered, narrower than the picture so the join card fits beside it.
-    static let questionWidth: CGFloat = 0.60        // of W
+    // Scrim behind the join card: the whole slot, black at this alpha (the slide stays faintly visible).
+    static let scrimAlpha: CGFloat = 0.55
+
+    // Question card: bottom centre, white, a lime bar on the left edge.
+    static let questionWidth: CGFloat = 0.64        // of W
     static let questionBottom: CGFloat = 0.05       // of H
     static let questionPadX: CGFloat = 0.02         // of W
-    static let questionPadY: CGFloat = 0.016        // of W
-    static let questionFont: CGFloat = 0.022        // of W
+    static let questionPadY: CGFloat = 0.02         // of W
+    static let questionBar: CGFloat = 0.005         // of W, the lime bar inside the left edge
+    static let questionHeader: CGFloat = 0.019      // of W, height of the pill row
+    static let questionHeaderGap: CGFloat = 0.010   // of W, pill row to the question
+    static let questionNameGap: CGFloat = 0.006     // of W
+    static let questionMark: CGFloat = 0.016        // of W, mark height
+    static let pillFont: CGFloat = 0.011            // of W
+    static let pillPadX: CGFloat = 0.007            // of W
+    static let pillGap: CGFloat = 0.006             // of W, mark to pill
+    static let questionFont: CGFloat = 0.024        // of W
     static let questionNameFont: CGFloat = 0.014    // of W
     static let questionMaxLines = 6
-    static let cornerRadius: CGFloat = 0.012        // of W
+    static let cornerRadius: CGFloat = 0.014        // of W (question card)
+    static let joinCornerRadius: CGFloat = 0.016    // of W
 
-    // Join card: bottom right.
-    static let joinWidth: CGFloat = 0.17            // of W
-    static let joinRight: CGFloat = 0.025           // of W
-    static let joinBottom: CGFloat = 0.04           // of H
-    static let joinPad: CGFloat = 0.011             // of W
-    static let joinLabelFont: CGFloat = 0.011       // of W
-    static let joinAddressFont: CGFloat = 0.0115    // of W
-    static let joinAddressLines: CGFloat = 1        // room kept for the address
-    static let joinCodeFont: CGFloat = 0.03         // of W
-    static let joinGap: CGFloat = 0.006             // of W
+    // Shadow under both cards.
+    static let shadowAlpha: CGFloat = 0.25
+    static let shadowBlur: CGFloat = 0.025          // of W
+    static let shadowOffset: CGFloat = 0.006        // of W, downward
+
+    // Join card: centred, big. 32% rather than 34% so it stays under 80% of H at 16:9.
+    static let joinWidth: CGFloat = 0.32            // of W
+    static let joinPad: CGFloat = 0.024             // of W
+    static let joinHeader: CGFloat = 0.028          // of W, the mark + "Ask a question" row
+    static let joinMark: CGFloat = 0.028            // of W
+    static let joinLabelFont: CGFloat = 0.024       // of W
+    static let joinAddressFont: CGFloat = 0.015     // of W
+    static let joinCodeFont: CGFloat = 0.042        // of W
+    static let joinGap: CGFloat = 0.008             // of W
+    static let joinCodeLineHeight: CGFloat = 1.1    // of the code font
 
     /// Line heights as multiples of the font size.
     static let lineHeight: CGFloat = 1.3
@@ -336,19 +354,20 @@ enum StageCardLayout {
     static func joinHeight(width W: CGFloat) -> CGFloat {
         let pad = joinPad * W, gap = joinGap * W
         let inner = joinWidth * W - 2 * pad
-        return pad + joinLabelFont * W * lineHeight + gap + inner + gap
-            + joinAddressFont * W * lineHeight * joinAddressLines + gap + joinCodeFont * W * lineHeight + pad
+        return pad + joinHeader * W + gap + inner + gap
+            + joinAddressFont * W * lineHeight + gap + joinCodeFont * W * joinCodeLineHeight + pad
     }
 
     static func joinRect(in size: CGSize) -> CGRect {
         let w = joinWidth * size.width, h = joinHeight(width: size.width)
-        return CGRect(x: size.width - joinRight * size.width - w, y: joinBottom * size.height, width: w, height: h)
+        return CGRect(x: (size.width - w) / 2, y: (size.height - h) / 2, width: w, height: h)
     }
 
     /// The question card for a text that needs `contentHeight` points (text plus name line).
     static func questionRect(in size: CGSize, contentHeight: CGFloat) -> CGRect {
         let w = questionWidth * size.width
         return CGRect(x: (size.width - w) / 2, y: questionBottom * size.height, width: w,
-                      height: contentHeight + 2 * questionPadY * size.width)
+                      height: questionHeader * size.width + questionHeaderGap * size.width + contentHeight
+                          + 2 * questionPadY * size.width)
     }
 }

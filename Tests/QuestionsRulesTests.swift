@@ -67,7 +67,7 @@ final class QuestionsRulesTests: XCTestCase {
 
     func testJoinLinkIsOnTheOnslatePageAndTheShortAddressIsShown() {
         XCTAssertEqual(QuestionsRules.joinLink(code: "K7P2QM"), "https://greenroom.onslate.in/ask/#K7P2QM")
-        XCTAssertEqual(QuestionsRules.joinAddress(code: "K7P2QM"), "greenroom.onslate.in")
+        XCTAssertEqual(QuestionsRules.joinAddress(code: "K7P2QM"), "greenroom.onslate.in/ask")
         XCTAssertEqual(QuestionsRules.shortAddress, "greenroom.onslate.in")
     }
 
@@ -95,14 +95,19 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(QuestionsRules.sessionTitle(" Talk "), "Talk")
     }
 
-    func testCardLayoutFitsBesideEachOther() {
+    func testCardLayout() {
         let size = CGSize(width: 1920, height: 1080)
+        let slot = CGRect(origin: .zero, size: size)
         let join = StageCardLayout.joinRect(in: size)
         let question = StageCardLayout.questionRect(in: size, contentHeight: 100)
-        XCTAssertLessThan(question.maxX, join.minX, "both cards can be up without touching")
-        XCTAssertLessThanOrEqual(join.maxX, size.width)
-        XCTAssertTrue(CGRect(origin: .zero, size: size).contains(join))
+        XCTAssertEqual(join.midX, size.width / 2, accuracy: 0.01, "the join card is centred both ways")
+        XCTAssertEqual(join.midY, size.height / 2, accuracy: 0.01)
+        XCTAssertLessThan(join.height, size.height * 0.8)
+        XCTAssertTrue(slot.contains(join))
+        XCTAssertTrue(slot.contains(question))
         XCTAssertEqual(question.midX, size.width / 2, accuracy: 0.01)
+        XCTAssertEqual(question.width, size.width * 0.64, accuracy: 0.01)
+        XCTAssertEqual(question.minY, size.height * 0.05, accuracy: 0.01)
     }
 
     func testCardMessages() {

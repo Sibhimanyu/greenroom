@@ -14,6 +14,8 @@ struct WifiHTTPRequest: Equatable {
     /// The path without the query, percent-decoded.
     var path: String
     var query: [String: String]
+    /// The query as sent (order and repeats kept), for the mirror.
+    var rawQuery: String = ""
     /// Lower-cased names.
     var headers: [String: String]
 
@@ -68,7 +70,7 @@ struct WifiHTTPRequest: Equatable {
             if query[k] == nil { query[k] = v }
         }
         let path = rawPath.removingPercentEncoding ?? rawPath
-        return .request(WifiHTTPRequest(method: String(first[0]).uppercased(), path: path, query: query, headers: headers),
+        return .request(WifiHTTPRequest(method: String(first[0]).uppercased(), path: path, query: query, rawQuery: rawQuery, headers: headers),
                         consumed: headEnd + 4)
     }
 }
@@ -81,7 +83,10 @@ enum WifiHTTPResponse {
         case 400: return "Bad Request"
         case 403: return "Forbidden"
         case 404: return "Not Found"
+        case 401: return "Unauthorized"
         case 405: return "Method Not Allowed"
+        case 411: return "Length Required"
+        case 413: return "Payload Too Large"
         default: return "Error"
         }
     }

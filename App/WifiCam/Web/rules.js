@@ -60,6 +60,71 @@
     return { w: even(w * k), h: even(h * k) };
   };
 
+  // Stage mode (S3.2): what a pasted link opens, in the page's own frame (mirrors PresenterLinkRules.normalize).
+  // Google Slides edit/view/present links become the embed player; Zoho Show links are kept; PowerPoint Online links
+  // are kept; anything else ("other") is first looked at by the Mac, which says "direct" or "mirror".
+  // Returns { url, original, site, hint, probe } or null for text that is not a web link.
+  const REFUSAL = "If this site refuses to show here, stop and upload a PDF of your slides instead.";
+  const ZOHO_REFUSAL = "In Zoho Show, use Share \u2192 Publish \u2192 Embed and paste that link.";
+  Rules.normalizeLink = function (text) {
+    let s = String(text || "").trim();
+    if (!s || /\s/.test(s)) return null;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = "https://" + s;
+    let u;
+    try { u = new URL(s); } catch (_) { return null; }
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    const host = u.hostname.toLowerCase();
+    if (!host || host.indexOf(".") < 0) return null;
+    const original = u.toString();
+    if (host === "docs.google.com") {
+      const m = u.pathname.match(/^\/presentation\/d\/(e\/)?([A-Za-z0-9_-]+)/);
+      if (m && m[2] !== "e") {
+        const slide = (u.hash.match(/slide=id\.([A-Za-z0-9_.-]+)/) || [])[1];
+        return { url: "https://docs.google.com/presentation/d/" + (m[1] || "") + m[2] + "/embed?start=false&loop=false&delayms=60000" + (slide ? "&slide=id." + slide : ""),
+          original, site: "googleSlides", hint: REFUSAL, probe: false };
+      }
+    }
+    if (host.indexOf("show.zoho.") === 0) {
+      const embed = /\/show\/(publish|embed)\//.test(u.pathname);
+      return { url: original, original, site: embed ? "zohoEmbed" : "zohoShow", hint: embed ? REFUSAL : ZOHO_REFUSAL, probe: false };
+    }
+    if (host === "onedrive.live.com" || host === "1drv.ms" || /\.sharepoint\.com$/.test(host) || /\.officeapps\.live\.com$/.test(host)) {
+      return { url: original, original, site: "powerPoint", hint: REFUSAL, probe: false };
+    }
+    return { url: original, original, site: "other", hint: REFUSAL, probe: true };
+  };
+
+  // S3.1: the width slide pictures are asked for: the screen's real pixels, clamped to what the Mac serves.
+  Rules.slideWidth = function (cssWidth, dpr) {
+    const w = Math.round((cssWidth || 1280) * (dpr || 1));
+    return Math.min(4096, Math.max(200, w));
+  };
+
+  // S3: next / previous slide from a key. Returns -1, 1, or 0 for "not a slide key".
+  Rules.keyStep = function (key, shift) {
+    switch (key) {
+      case "ArrowRight": case "ArrowDown": case "PageDown": case "Enter": case "n": case "N": return 1;
+      case " ": return shift ? -1 : 1;
+      case "ArrowLeft": case "ArrowUp": case "PageUp": case "Backspace": case "p": case "P": return -1;
+      default: return 0;
+    }
+  };
+
+  // S3: a tap's side: the left third goes back, the rest forward.
+  Rules.tapStep = function (x, width) { return x < width / 3 ? -1 : 1; };
+
+  // S3: a swipe: far enough sideways and mostly sideways. Left goes forward.
+  Rules.swipeStep = function (dx, dy) {
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return 0;
+    return dx < 0 ? 1 : -1;
+  };
+
+  // S3: the slide to show after a step, held inside the deck.
+  Rules.clampSlide = function (index, step, count) {
+    if (!count || count < 1) return 0;
+    return Math.min(count - 1, Math.max(0, index + step));
+  };
+
   if (typeof module !== "undefined" && module.exports) module.exports = Rules;
   else root.GreenroomRules = Rules;
 })(typeof window !== "undefined" ? window : globalThis);

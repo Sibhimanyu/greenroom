@@ -13,6 +13,8 @@
 //  model hops to the main thread for anything published.
 //
 
+import Combine
+import CoreImage
 import Foundation
 import Network
 
@@ -60,9 +62,23 @@ final class WifiCamServer {
     private lazy var pageVersion: String = WifiFeedRules.pageVersion(of: ["cam.html", "cam.js", "rules.js"].map { Self.bundleData($0) })
     /// R51.2: when the live socket last sent a picture or a hello, and when the Mac last asked it to restart.
     private var feedMark: Double = 0
+    // Stage mode's presenter (S3, S4, S6): one socket, apart from the phone's book; its own token and decoder.
+    private let presenterToken = WifiCamWire.makeToken()
+    private var presenter: Connection?
+    private let presenterDecoder = WifiCamDecoder()
+    private var deckWatch: AnyCancellable?
+    private var lastPDF: URL?
+    private var deckRoot: URL?, deckEntry: String?
+    private var mirrorOrigin: URL?
+    /// loadPDF / goTo run here, in order; slide pictures are drawn on the global queue so a slow page never holds a turn.
+    private let presenterWork = DispatchQueue(label: "greenroom.wificam.presenter", qos: .userInitiated)
     private var lastRestart: Double?
 
-    init(devices: [WifiPairedDevice] = []) { book = WifiDeviceBook(devices: devices) }
+    init(devices: [WifiPairedDevice] = []) {
+        book = WifiDeviceBook(devices: devices)
+        presenterDecoder.onPicture = { buffer in PresentationFeed.shared.offerFrame(CIImage(cvPixelBuffer: buffer)) }
+        presenterDecoder.onNeedKeyframe = { [weak self] in self?.queue.async { self?.presenter?.sendText(WifiCamWire.keyframeMessage) } }
+    }
 
     private var macName: String { Host.current().localizedName ?? "Mac" }
     private var clock: Double { ProcessInfo.processInfo.systemUptime }
@@ -74,11 +90,12 @@ final class WifiCamServer {
         queue.async { [self] in
             guard !running else { return }
             running = true; generation += 1
+            try? FileManager.default.removeItem(at: Self.presenterFolder)
             let gen = generation
             startMonitor()
             guard let lanIP = Self.currentLANAddress() else {
                 // Stays "running": the network monitor starts it properly when a wifi address appears.
-                onAddress?(nil, "No wifi address found. Connect this Mac to wifi.")
+                announce(nil, "No wifi address found. Connect this Mac to wifi.")
                 return
             }
             ip = lanIP
@@ -86,7 +103,7 @@ final class WifiCamServer {
             do { identity = try WifiCamIdentity.load(lanIP: lanIP) } catch {
                 Self.log("certificate failed: \(error)")
                 running = false; monitor?.cancel(); monitor = nil
-                onAddress?(nil, "Couldn\u{2019}t make the secure certificate: \(error)")
+                announce(nil, "Couldn\u{2019}t make the secure certificate: \(error)")
                 return
             }
             let http = NWParameters.tcp
@@ -99,7 +116,7 @@ final class WifiCamServer {
                 listen(params: https, preferred: WifiCamWire.preferredHTTPSPort, secure: true, gen: gen) { [self] in
                     guard gen == generation else { return }
                     let a = address(); Self.log("listening on \(a?.ip ?? "?"), http \(httpPort), https \(httpsPort)")
-                    onAddress?(a, nil)
+                    announce(a, nil)
                 }
             }
         }
@@ -116,6 +133,7 @@ final class WifiCamServer {
             connections.removeAll(); bySerial.removeAll(); book.dropLive()
             ip = nil; httpPort = 0; httpsPort = 0; inUse = false
             Self.log("stopped")
+            DispatchQueue.main.async { PresentationFeed.shared.presenterPageURL = nil }
             if hadLive { onSessionEnd?(); onBook?(book) }
         }
     }
@@ -125,7 +143,7 @@ final class WifiCamServer {
         queue.async { [self] in
             token = WifiCamWire.makeToken()
             Self.log("new code")
-            if running, let a = address() { onAddress?(a, nil) }
+            if running, let a = address() { announce(a, nil) }
         }
     }
 
@@ -178,6 +196,13 @@ final class WifiCamServer {
         }
     }
 
+    /// Tell the model, and give Stage mode the presenter's address (S3: the page lives on the same HTTPS listener).
+    private func announce(_ a: Address?, _ problem: String?) {
+        onAddress?(a, problem)
+        let url = a.flatMap { PresenterRules.pageURL(ip: $0.ip, httpsPort: $0.httpsPort, token: presenterToken) }
+        DispatchQueue.main.async { PresentationFeed.shared.presenterPageURL = url }
+    }
+
     private func address() -> Address? {
         guard let ip, httpPort != 0, httpsPort != 0 else { return nil }
         return Address(ip: ip, httpPort: httpPort, httpsPort: httpsPort, token: token)
@@ -225,7 +250,7 @@ final class WifiCamServer {
         running = false; generation += 1
         httpListener?.cancel(); httpsListener?.cancel(); httpListener = nil; httpsListener = nil
         monitor?.cancel(); monitor = nil
-        onAddress?(nil, "Couldn\u{2019}t open a network port: \(why)")
+        announce(nil, "Couldn\u{2019}t open a network port: \(why)")
     }
 
     private func startMonitor() {
@@ -250,7 +275,7 @@ final class WifiCamServer {
             guard now != ip else { return }
             ip = now
             Self.log("address now \(now ?? "none")")
-            onAddress?(address(), now == nil ? "No wifi address found. Connect this Mac to wifi." : nil)
+            announce(address(), now == nil ? "No wifi address found. Connect this Mac to wifi." : nil)
         } else if ip == nil, now != nil {
             // Was waiting for a network, and nothing is listening yet: start from scratch.
             running = false
@@ -271,6 +296,15 @@ final class WifiCamServer {
     fileprivate func finished(_ c: Connection) {
         connections[ObjectIdentifier(c)] = nil
         bySerial[c.serial] = nil
+        if presenter === c {
+            presenter = nil; deckWatch = nil
+            PresenterChannel.shared.attach(nil)
+            presenterDecoder.reset()
+            Self.log("presenter left")
+            presenterWork.async { PresentationFeed.shared.presenterDisconnected() }
+            return
+        }
+        if c.isPresenter { return }   // a replaced presenter: the new one is already in
         if book.closed(conn: c.serial) != nil { onSessionEnd?(); onBook?(book) }
     }
 
@@ -305,7 +339,265 @@ final class WifiCamServer {
         return Bundle.main.url(forResource: base, withExtension: ext, subdirectory: "Web").flatMap { try? Data(contentsOf: $0) } ?? Data()
     }
 
-    fileprivate func handle(_ req: WifiHTTPRequest, on c: Connection) {
+    /// The presenter's page files; the token rides on the script and style links so they pass the same check.
+    private func presenterFile(_ route: PresenterRoute) -> (type: String, data: Data)? {
+        switch route {
+        case .page:
+            let v = pageVersion
+            let html = String(decoding: Self.bundleData("present.html"), as: UTF8.self)
+                .replacingOccurrences(of: "/present.js", with: "/present.js?k=\(presenterToken)&v=\(v)")
+                .replacingOccurrences(of: "/present.css", with: "/present.css?k=\(presenterToken)&v=\(v)")
+                .replacingOccurrences(of: "/rules.js", with: "/rules.js?v=\(v)")
+            return ("html", Data(html.utf8))
+        case .script: return ("js", Self.bundleData("present.js"))
+        case .style: return ("css", Self.bundleData("present.css"))
+        default: return nil
+        }
+    }
+
+    /// Stage mode (S3, S4, S6). Wrong token: 403 for the page, files, upload, slide pictures and the socket alike.
+    private func handlePresenter(_ route: PresenterRoute, _ req: WifiHTTPRequest, leftover: Data, on c: Connection) {
+        guard req.method == route.method else { c.respond(WifiHTTPResponse.page(status: 405, text: "Not allowed.")); return }
+        var pathToken = false
+        switch route { case .deck, .site: pathToken = true; default: break }
+        guard pathToken || PresenterRules.authorized(query: req.query, token: presenterToken) else {
+            Self.log("presenter route refused: wrong or missing code")
+            c.respond(WifiHTTPResponse.page(status: 403, text: "This link is not valid. Open the presenter link from Greenroom again.")); return
+        }
+        switch route {
+        case .page, .script, .style:
+            guard let f = presenterFile(route), !f.data.isEmpty else {
+                c.respond(WifiHTTPResponse.page(status: 404, text: "This page is missing from this build of Greenroom.")); return
+            }
+            c.respond(WifiHTTPResponse.make(status: 200, contentType: WifiHTTPResponse.contentType(forFile: "x." + f.type), body: f.data))
+        case .socket:
+            guard req.isWebSocketUpgrade, let key = req.headers["sec-websocket-key"] else {
+                c.respond(WifiHTTPResponse.page(status: 400, text: "Not a socket request.")); return
+            }
+            if let old = presenter, old !== c { old.isReplaced = true; old.close(code: 4000, reason: "replaced") }
+            c.isPresenter = true; c.helloed = true
+            presenter = c
+            presenterDecoder.reset()
+            Self.log("presenter joined")
+            watchDeck()
+            PresenterChannel.shared.attach { [weak c, weak self] text in self?.queue.async { c?.sendText(text) } }
+            c.becomeSocket(handshake: WebSocketHandshake.upgradeResponse(clientKey: key))
+        case .slide(let index, let width):
+            DispatchQueue.global(qos: .userInitiated).async {
+                if let png = PresentationFeed.shared.slidePNG(index: index, maxPixelWidth: width), !png.isEmpty {
+                    c.respond(WifiHTTPResponse.make(status: 200, contentType: "image/png", body: png))
+                } else {
+                    c.respond(WifiHTTPResponse.page(status: 404, text: "No such slide."))
+                }
+            }
+        case .link:
+            probeLink(req.query["u"] ?? "", on: c)
+        case .site(let t, let path):
+            guard WifiCamWire.tokensMatch(t, presenterToken) else { c.respond(WifiHTTPResponse.page(status: 403, text: "This link is not valid.")); return }
+            serveMirror(path: path, req: req, on: c)
+        case .deck(let t, let path):
+            guard WifiCamWire.tokensMatch(t, presenterToken) else { c.respond(WifiHTTPResponse.page(status: 403, text: "This link is not valid.")); return }
+            serveDeck(path: path, on: c)
+        case .upload:
+            switch PresenterRules.uploadVerdict(contentLength: req.headers["content-length"]) {
+            case .refuse(let status, let text): c.respond(WifiHTTPResponse.page(status: status, text: text))
+            case .ok(let length):
+                let dir = Self.presenterFolder
+                try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                let file = dir.appendingPathComponent("deck-\(UUID().uuidString).pdf")
+                guard c.beginUpload(to: file, length: length, leftover: leftover, name: req.query["n"]) else {
+                    c.respond(WifiHTTPResponse.page(status: 400, text: "Couldn\u{2019}t save the file on this Mac.")); return
+                }
+                Self.log("presenter upload starts (\(length / 1024) KB)")
+            }
+        }
+    }
+
+    /// S3.2: for a link that is not a known player, the page asks first: does the site allow being framed? If so the
+    /// page frames it itself ("direct"); if not (X-Frame-Options, frame-ancestors, or plain http) the Mac serves a
+    /// mirror of the site under /present/site/<token>/ ("mirror"). One mirrored origin per session.
+    private func probeLink(_ text: String, on c: Connection) {
+        func answer(_ obj: [String: Any]) {
+            let d = (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
+            c.respond(WifiHTTPResponse.make(status: 200, contentType: "application/json", body: d))
+        }
+        guard let link = PresenterLinkRules.normalize(text), let pasted = URL(string: link.url) else {
+            answer(["mode": "invalid", "error": "That does not look like a link."]); return
+        }
+        var request = URLRequest(url: pasted, timeoutInterval: 15)
+        request.setValue("text/html,*/*", forHTTPHeaderField: "Accept")
+        let token = presenterToken
+        let parent = httpsPort != 0 && ip != nil ? "https://\(ip!):\(httpsPort)" : nil
+        Task { [weak self] in
+            do {
+                let (_, response) = try await URLSession(configuration: .ephemeral).bytes(for: request)   // headers only; the body is not read
+                guard let http = response as? HTTPURLResponse else { answer(["mode": "direct", "src": link.url]); return }
+                let final = http.url ?? pasted
+                let mode = PresenterFrameRules.mode(url: final, xFrameOptions: http.value(forHTTPHeaderField: "X-Frame-Options"),
+                                                    csp: http.value(forHTTPHeaderField: "Content-Security-Policy"), parentOrigin: parent)
+                if mode == .mirror, let origin = PresenterFrameRules.origin(of: final) {
+                    self?.queue.async { self?.mirrorOrigin = origin }
+                    Self.log("presenter link: mirroring \(origin.host ?? "?")")
+                    answer(["mode": "mirror", "src": PresenterFrameRules.mirrorSource(final: final, pasted: pasted, token: token)])
+                } else {
+                    answer(["mode": "direct", "src": link.url])
+                }
+            } catch {
+                answer(["mode": "direct", "src": link.url])   // the Mac could not look: let the browser try
+            }
+        }
+    }
+
+    /// The mirror: GET <origin>/<path> for the pasted site, with the headers that forbid framing left out.
+    private func serveMirror(path: String, req: WifiHTTPRequest, on c: Connection) {
+        guard let origin = mirrorOrigin,
+              let url = PresenterFrameRules.upstreamURL(origin: origin, path: path, rawQuery: req.rawQuery) else {
+            c.respond(WifiHTTPResponse.page(status: 404, text: "Not found.")); return
+        }
+        var request = URLRequest(url: url, timeoutInterval: 30)
+        for h in ["Accept", "Accept-Language", "User-Agent"] { if let v = req.headers[h.lowercased()] { request.setValue(v, forHTTPHeaderField: h) } }
+        URLSession(configuration: .ephemeral).dataTask(with: request) { data, response, error in
+            guard let data, let http = response as? HTTPURLResponse else {
+                c.respond(WifiHTTPResponse.page(status: 404, text: "That page could not be reached from the Mac.")); return
+            }
+            let type = http.value(forHTTPHeaderField: "Content-Type") ?? PresenterDeckRules.mimeType(forPath: path)
+            c.respond(WifiHTTPResponse.make(status: http.statusCode == 304 ? 200 : http.statusCode, contentType: type, body: data))
+        }.resume()
+    }
+
+    /// A file of the uploaded HTML deck.
+    private func serveDeck(path: String, on c: Connection) {
+        guard let root = deckRoot, PresenterDeckRules.isSafeRequestPath(path) else { c.respond(WifiHTTPResponse.page(status: 404, text: "Not found.")); return }
+        var rel = path
+        if rel.isEmpty { rel = deckEntry ?? "index.html" } else if rel.hasSuffix("/") { rel += "index.html" }
+        var file = root.appendingPathComponent(rel).resolvingSymlinksInPath()
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: file.path, isDirectory: &isDir), isDir.boolValue { file = file.appendingPathComponent("index.html") }
+        guard PresenterDeckRules.isInside(base: root.resolvingSymlinksInPath().path, path: file.path),
+              let data = try? Data(contentsOf: file) else { c.respond(WifiHTTPResponse.page(status: 404, text: "Not found.")); return }
+        c.respond(WifiHTTPResponse.make(status: 200, contentType: PresenterDeckRules.mimeType(forPath: file.path), body: data))
+    }
+
+    /// Opens an uploaded .html or .zip as a deck folder: returns the entry page (relative), or nil with the words to say.
+    private static func makeDeck(from file: URL, kind: PresenterDeckRules.UploadKind) -> (root: URL, entry: String)?  {
+        let fm = FileManager.default
+        let root = presenterFolder.appendingPathComponent("site-\(UUID().uuidString)", isDirectory: true)
+        do { try fm.createDirectory(at: root, withIntermediateDirectories: true) } catch { return nil }
+        func fail() -> (root: URL, entry: String)? { try? fm.removeItem(at: root); return nil }
+        if kind == .html {
+            do { try fm.copyItem(at: file, to: root.appendingPathComponent("index.html")) } catch { return fail() }
+            return (root, "index.html")
+        }
+        // A zip: look at every name before anything is written, unpack with ditto, then check what landed.
+        let list = Process(); list.executableURL = URL(fileURLWithPath: "/usr/bin/zipinfo"); list.arguments = ["-1", file.path]
+        let pipe = Pipe(); list.standardOutput = pipe; list.standardError = FileHandle.nullDevice
+        do { try list.run() } catch { return fail() }
+        let names = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n").map(String.init)
+        list.waitUntilExit()
+        guard list.terminationStatus == 0, !names.isEmpty, names.allSatisfy(PresenterDeckRules.isSafeEntry) else { return fail() }
+        let ditto = Process(); ditto.executableURL = URL(fileURLWithPath: "/usr/bin/ditto"); ditto.arguments = ["-x", "-k", file.path, root.path]
+        ditto.standardOutput = FileHandle.nullDevice; ditto.standardError = FileHandle.nullDevice
+        do { try ditto.run() } catch { return fail() }
+        ditto.waitUntilExit()
+        guard ditto.terminationStatus == 0 else { return fail() }
+        let base = root.resolvingSymlinksInPath().path
+        var files: [String] = []
+        if let walk = fm.enumerator(at: root, includingPropertiesForKeys: [.isSymbolicLinkKey, .isRegularFileKey], options: []) {
+            for case let item as URL in walk {
+                let v = try? item.resourceValues(forKeys: [.isSymbolicLinkKey, .isRegularFileKey])
+                if v?.isSymbolicLink == true { return fail() }                       // a link could point out of the folder
+                guard PresenterDeckRules.isInside(base: base, path: item.resolvingSymlinksInPath().path) else { return fail() }
+                if v?.isRegularFile == true { files.append(String(item.resolvingSymlinksInPath().path.dropFirst(base.count + 1))) }
+            }
+        }
+        guard let entry = PresenterDeckRules.entryPage(files: files) else { return fail() }
+        return (root, entry)
+    }
+
+    static var presenterFolder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("GreenroomPresenter", isDirectory: true) }
+
+    /// An upload finished (on `queue`): a PDF goes to the deck; an .html or .zip becomes a folder the Mac serves and the
+    /// page plays like a live link. This answers the upload.
+    fileprivate func uploadFinished(_ file: URL, name: String?, first: Data, on c: Connection) {
+        func answer(_ status: Int, _ obj: [String: Any]) {
+            let d = (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
+            c.respond(WifiHTTPResponse.make(status: status, contentType: "application/json", body: d))
+        }
+        let kind = PresenterDeckRules.uploadKind(head: first, filename: name)
+        let previous = lastPDF
+        let token = presenterToken
+        switch kind {
+        case .unknown:
+            try? FileManager.default.removeItem(at: file)
+            answer(400, ["ok": false, "error": "That is not a PDF or an HTML deck (.html or .zip)."])
+        case .pdf:
+            lastPDF = file
+            presenterWork.async { [weak self] in
+                let ok = PresentationFeed.shared.loadPDF(at: file)
+                if let previous { try? FileManager.default.removeItem(at: previous) }
+                if ok {
+                    self?.queue.async { self?.dropDeck() }
+                    answer(200, ["ok": true, "kind": "pdf"])
+                } else {
+                    try? FileManager.default.removeItem(at: file)
+                    answer(400, ["ok": false, "error": "That PDF could not be read. Export it again and try once more."])
+                }
+            }
+        case .html, .zip:
+            presenterWork.async { [weak self] in
+                defer { try? FileManager.default.removeItem(at: file) }
+                guard let deck = Self.makeDeck(from: file, kind: kind) else {
+                    answer(400, ["ok": false, "error": kind == .zip
+                        ? "That zip could not be opened as a deck. It needs an index.html (or one .html page) and must hold only files."
+                        : "That page could not be saved on this Mac."])
+                    return
+                }
+                self?.queue.async {
+                    self?.dropDeck(); self?.deckRoot = deck.root; self?.deckEntry = deck.entry
+                    answer(200, ["ok": true, "kind": "deck", "src": "/present/deck/\(token)/\(deck.entry.split(separator: "/").map { $0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? String($0) }.joined(separator: "/"))"])
+                }
+            }
+        }
+        Self.log("presenter upload done (\(kind))")
+    }
+
+    private func dropDeck() {
+        if let r = deckRoot { try? FileManager.default.removeItem(at: r) }
+        deckRoot = nil; deckEntry = nil
+    }
+
+    /// The page hears the slide count whenever the deck's status says it (also once, at once, if a deck is already open).
+    private func watchDeck() {
+        deckWatch = PresentationFeed.shared.$status
+            .compactMap { status -> Int? in if case .slides(_, let count) = status { return count }; return nil }
+            .removeDuplicates()
+            .receive(on: queue)
+            .sink { [weak self] count in self?.presenter?.sendText(PresenterRules.deckMessage(count: count)) }
+    }
+
+    private func presenterMessage(_ m: WebSocketParser.Message, from c: Connection) {
+        guard presenter === c else { return }
+        switch m {
+        case .text(let t):
+            switch PresenterRules.parse(t) {
+            case .goTo(let n): presenterWork.async { PresentationFeed.shared.goTo(slide: n) }
+            case .phone(.config(let cfg)): presenterDecoder.configure(cfg)
+            case .phone(.ping): c.sendText(WifiCamWire.pongMessage)
+            case .phone(.note(let text)): Self.log("presenter says: \(text)")
+            case .phone(.bye(let why)): c.byeReason = why; Self.log("presenter is closing the socket: \(why)")
+            default: break
+            }
+        case .binary(let d):
+            guard let h = WifiCamWire.parseFrameHeader(d) else { return }
+            presenterDecoder.submit(h, Data(d.dropFirst(WifiCamWire.FrameHeader.payloadOffset)))
+        default: break
+        }
+    }
+
+    fileprivate func handle(_ req: WifiHTTPRequest, leftover: Data = Data(), on c: Connection) {
+        if c.secure, let route = PresenterRules.route(path: req.path, query: req.query) {
+            handlePresenter(route, req, leftover: leftover, on: c); return
+        }
         guard req.method == "GET" else { c.respond(WifiHTTPResponse.page(status: 405, text: "Not allowed.")); return }
         if c.secure, req.path == "/ws" {
             // R47.4: no code is checked here any more: the page's first message says who it is, and a known device needs none.
@@ -323,6 +615,7 @@ final class WifiCamServer {
     }
 
     fileprivate func socketMessage(_ m: WebSocketParser.Message, from c: Connection) {
+        if c.isPresenter { presenterMessage(m, from: c); return }   // S4: never the phone's path
         switch m {
         case .text(let t):
             let message = WifiCamWire.parsePhoneMessage(t)
@@ -386,7 +679,7 @@ final class WifiCamServer {
         if book.devices.count > pairedBefore || book.lastMerge != nil {
             // R47.4: the code pairs one device and is replaced, so a photographed QR is of no use.
             token = WifiCamWire.makeToken()
-            if running, let a = address() { onAddress?(a, nil) }
+            if running, let a = address() { announce(a, nil) }
         }
         onBook?(book)
     }
@@ -427,6 +720,11 @@ private final class Connection {
     /// The code in the socket's URL (an older page sends it there instead of in its hello).
     var urlToken: String?
     var helloed = false
+    /// Stage mode's presenter socket (never in the phone book), and one that a newer presenter replaced.
+    var isPresenter = false
+    var isReplaced = false
+    private var upload: Upload?
+    private struct Upload { var handle: FileHandle; var url: URL; var remaining: Int; var name: String?; var first = Data() }
     /// The page said it went to the background (R47.7).
     var away = false
     private var head = Data()
@@ -453,7 +751,7 @@ private final class Connection {
         nw.start(queue: server.queue)
         receive()
         // A browser that opens a socket and never speaks is let go.
-        server.queue.asyncAfter(deadline: .now() + 10) { [self] in if !isSocket && !done { cancel() } }
+        server.queue.asyncAfter(deadline: .now() + 10) { [self] in if !isSocket && upload == nil && !done { cancel() } }
     }
 
     func cancel(why: String? = nil) {
@@ -464,7 +762,8 @@ private final class Connection {
     private func finish() {
         guard !done else { return }
         done = true
-        if isSocket {
+        if let u = upload { try? u.handle.close(); try? FileManager.default.removeItem(at: u.url); upload = nil }
+        if isSocket && !isPresenter {
             let secs = Int(Date().timeIntervalSince(opened))
             WifiCamServer.log("socket \(serial) ended after \(secs) s: \(endReason)" + (byeReason.map { " (phone said: \($0))" } ?? ""))
         }
@@ -477,7 +776,7 @@ private final class Connection {
             guard !done else { return }
             if let data, !data.isEmpty {
                 lastHeard = Date()
-                if isSocket { feedSocket(data) } else { feedHead(data) }
+                if upload != nil { feedUpload(data) } else if isSocket { feedSocket(data) } else { feedHead(data) }
             }
             if let error { cancel(why: "read error \(error)"); return }
             if isComplete { cancel(why: "the phone closed the connection (end of stream, no close frame)"); return }
@@ -490,7 +789,9 @@ private final class Connection {
         switch WifiHTTPRequest.parse(head) {
         case .needMore: break
         case .invalid: respond(WifiHTTPResponse.page(status: 400, text: "Bad request."))
-        case .request(let r, _): head = Data(); server.handle(r, on: self)
+        case .request(let r, let used):
+            let rest = head.dropFirst(used)
+            head = Data(); server.handle(r, leftover: Data(rest), on: self)
         }
     }
 
@@ -510,6 +811,42 @@ private final class Connection {
                 }
             }
         }
+    }
+
+    /// A PDF body straight to disk (S3.1): `length` bytes, the first ones may already be in `leftover`.
+    func beginUpload(to url: URL, length: Int, leftover: Data, name: String?) -> Bool {
+        guard FileManager.default.createFile(atPath: url.path, contents: nil), let h = try? FileHandle(forWritingTo: url) else { return false }
+        upload = Upload(handle: h, url: url, remaining: length, name: name)
+        if !leftover.isEmpty { feedUpload(leftover) }
+        watchUpload()
+        return true
+    }
+
+    private func watchUpload() {
+        server.queue.asyncAfter(deadline: .now() + PresenterRules.uploadStallSeconds) { [self] in
+            guard upload != nil, !done else { return }
+            if Date().timeIntervalSince(lastHeard) >= PresenterRules.uploadStallSeconds { abortUpload(status: 400, text: "The upload stalled.") }
+            else { watchUpload() }
+        }
+    }
+
+    private func abortUpload(status: Int, text: String) {
+        if let u = upload { try? u.handle.close(); try? FileManager.default.removeItem(at: u.url) }
+        upload = nil
+        respond(WifiHTTPResponse.page(status: status, text: text))
+    }
+
+    private func feedUpload(_ data: Data) {
+        guard var u = upload else { return }
+        let part = data.prefix(u.remaining)
+        if u.first.count < 1024 { u.first.append(part.prefix(1024 - u.first.count)) }
+        do { try u.handle.write(contentsOf: part) } catch { upload = u; abortUpload(status: 400, text: "Couldn\u{2019}t save the file on this Mac."); return }
+        u.remaining -= part.count
+        upload = u
+        guard u.remaining == 0 else { return }
+        try? u.handle.close()
+        upload = nil
+        server.uploadFinished(u.url, name: u.name, first: u.first, on: self)
     }
 
     /// One answer, then close.

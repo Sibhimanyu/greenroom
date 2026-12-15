@@ -167,4 +167,22 @@ final class StageConsoleRulesTests: XCTestCase {
         list = StageKnockRules.removing("a", from: list)
         XCTAssertEqual(list.first?.label, "Lee")
     }
+
+    // MARK: Projector button
+
+    func testProjectorButtonOpensOnlyWithAnExtendedDisplay() {
+        let ok = R.projectorButton(open: false, displays: 2, mirrored: false)
+        XCTAssertTrue(ok.enabled); XCTAssertFalse(ok.lit); XCTAssertEqual(ok.help, R.projectorOpenHelp)
+        let none = R.projectorButton(open: false, displays: 1, mirrored: false)
+        XCTAssertFalse(none.enabled)
+        XCTAssertTrue(none.help.hasPrefix(RoomDisplayNote.connect.text))
+        let mirrored = R.projectorButton(open: false, displays: 1, mirrored: true)
+        XCTAssertFalse(mirrored.enabled)
+        XCTAssertTrue(mirrored.help.hasPrefix(RoomDisplayNote.mirrored.text))
+    }
+
+    func testProjectorButtonIsLitAndAlwaysCanCloseWhileOpen() {
+        let open = R.projectorButton(open: true, displays: 1, mirrored: false)   // the display went away
+        XCTAssertTrue(open.lit); XCTAssertTrue(open.enabled); XCTAssertEqual(open.help, R.projectorCloseHelp)
+    }
 }

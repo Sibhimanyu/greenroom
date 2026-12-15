@@ -86,6 +86,10 @@ enum RoomScreen {
 
     static var isOpen: Bool { window != nil }
 
+    /// Called on the main actor after the window opens or closes by any route (the Stage console's button, the Views
+    /// menu, a layout, the display going away), so the coordinator's program-viewer set follows `isOpen`.
+    static var onOpenChange: (() -> Void)?
+
     private static func log(_ line: String) { CoordinatorController.sessionLog("Projector: " + line) }
 
     // MARK: Coordinator and engine API
@@ -139,7 +143,8 @@ enum RoomScreen {
     /// the main one (nothing when there is none). A layout that places a Projector takes it over on its next apply.
     static func toggleOnSecondDisplay() {
         if isOpen { close(); return }
-        guard let screen = DisplayResolver.firstSecondaryScreen(),
+        guard !DisplayResolver.hasMirroredDisplay(),
+              let screen = DisplayResolver.firstSecondaryScreen(),
               let id = DisplayResolver.displayID(of: screen),
               let uuid = DisplayResolver.uuidString(for: id) else { return }
         place(frame: screen.frame, rect: .full, screenID: uuid, hidden: false)
@@ -163,6 +168,7 @@ enum RoomScreen {
         panel.orderOut(nil)
         panel.close()
         log("closed.")
+        onOpenChange?()
     }
 
     // MARK: Window
@@ -195,6 +201,7 @@ enum RoomScreen {
         window = panel
         log("opened.")
         watchHealth(panel, made)
+        onOpenChange?()
         return panel
     }
 

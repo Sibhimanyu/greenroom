@@ -28,6 +28,7 @@ MAIN_ONLY = {
     "handler": "NSEvent local key monitor: delivered on the main thread",
     # Callee is @MainActor or a window/control: UI events and main-queue work.
     "onChange": "SecondCamera.reevaluate runs from want/letGo/update, all called on main (R66.3)",
+    "onOpenChange": "RoomScreen is @MainActor; it fires this from open/close on main",
     "onAvailabilityChange": "WifiCameraModel is @MainActor; commit() is main",
     "onMerge": "WifiCameraModel hops the server's callback to main first",
     "onClose": "ScreenAnnotationController: UI event",

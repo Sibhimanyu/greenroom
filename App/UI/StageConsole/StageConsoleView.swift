@@ -51,6 +51,8 @@ struct StageConsoleActions {
     /// Saves the note being typed, at the moment its first key was pressed.
     var commitNote: () -> Void = {}
     var markMoment: () -> Void = {}
+    /// The Projector button (S10.8): opens or closes the Projector on the extended display.
+    var toggleProjector: () -> Void = {}
 }
 
 struct StageConsoleModel {
@@ -115,6 +117,9 @@ struct StageConsoleModel {
     var microphones: [(id: String, name: String)] = []
     var micSelection = ""
     var micName = "System default"
+
+    /// The Projector button's words and state (`StageConsoleRules.projectorButton`).
+    var projector = StageConsoleRules.projectorButton(open: false, displays: 1, mirrored: false)
 
     var actions = StageConsoleActions()
 }
@@ -217,6 +222,7 @@ struct StageConsoleBar: View {
                     .disabled(bar.recordDisabled)
                     .help(model.recordHelp)
                 }
+                projectorButton
                 Button("Notes") { model.actions.focusNotes() }
                     .help("Puts the cursor in the notes box.")
                 Button(StageSessionRules.endSessionTitle) { model.actions.end() }
@@ -228,6 +234,20 @@ struct StageConsoleBar: View {
         .buttonStyle(.bordered)
         .controlSize(.regular)
         .animation(.easeOut(duration: 0.15), value: model.endAsk != nil)
+    }
+
+    /// Lit (the brand green, from the token) while the Projector is open; disabled with the reason as its help otherwise.
+    @ViewBuilder private var projectorButton: some View {
+        let p = model.projector
+        Button { model.actions.toggleProjector() } label: {
+            Label(p.title, systemImage: "rectangle.on.rectangle")
+        }
+        .tint(p.lit ? Brand.green : nil)
+        .buttonStyle(.bordered)
+        .disabled(!p.enabled)
+        .help(p.help)
+        .accessibilityLabel(p.title)
+        .accessibilityValue(p.lit ? "On" : "Off")
     }
 
     /// The red dot and the time into the take; "Paused" reads in words and goes grey.

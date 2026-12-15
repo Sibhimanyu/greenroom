@@ -69,6 +69,9 @@ enum DisplayResolver {
         .sorted { ($0.isMain ? 0 : 1) < ($1.isMain ? 0 : 1) }
     }
 
+    /// Screens macOS reports (a mirror set counts once).
+    static func connectedScreenCount() -> Int { NSScreen.screens.count }
+
     /// True when any online display is in a mirror set (R15.2: a mirrored room
     /// display is invisible to NSScreen, so this is the only way to tell it from none).
     static func hasMirroredDisplay() -> Bool {

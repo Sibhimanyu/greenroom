@@ -161,6 +161,34 @@ enum StageConsoleRules {
         return max(0, min(1, next < 0.005 ? 0 : next))
     }
 
+    // MARK: Projector button
+
+    struct ProjectorButton: Equatable {
+        var title: String
+        /// Lit while the Projector window is open.
+        var lit: Bool
+        var enabled: Bool
+        /// The help text; when disabled it says why.
+        var help: String
+    }
+
+    /// S10.8: the button that pops the Projector out onto the extended display. Open: always allowed (it closes). Closed:
+    /// needs a second display that is not mirrored; otherwise the reason is `RoomDisplayNote`'s own words.
+    static func projectorButton(open: Bool, displays: Int, mirrored: Bool) -> ProjectorButton {
+        if open {
+            return ProjectorButton(title: projectorTitle, lit: true, enabled: true, help: projectorCloseHelp)
+        }
+        if displays >= 2 && !mirrored {
+            return ProjectorButton(title: projectorTitle, lit: false, enabled: true, help: projectorOpenHelp)
+        }
+        let why = mirrored ? RoomDisplayNote.mirrored.text : RoomDisplayNote.connect.text
+        return ProjectorButton(title: projectorTitle, lit: false, enabled: false, help: why + ". " + RoomDisplayNote.hint)
+    }
+
+    static let projectorTitle = "Projector"
+    static let projectorOpenHelp = "Shows what is on air on the room display, without your camera."
+    static let projectorCloseHelp = "Closes the Projector window."
+
     // MARK: Words
 
     static let consoleTitle = "Stage console"

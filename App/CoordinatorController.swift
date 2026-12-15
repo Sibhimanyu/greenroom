@@ -1711,6 +1711,7 @@ final class CoordinatorController: ObservableObject {
             Self.shared = self
             installStopVideoHooks()
             observeDisplays()
+            installProjectorTracking()
             startProgramConfigurationPipeline()
             // Opened straight into Stage (the saved mode): the same entry as switching to it, after launch settles.
             if meetingMode == .stage { DispatchQueue.main.async { [weak self] in self?.enterStage() } }

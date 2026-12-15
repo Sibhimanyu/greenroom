@@ -134,6 +134,11 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     `.console`, requested while the page shows). Reused: `RecordLayoutRules.cards`, `coordinator.tapRecordCamera`,
     `PhonePairingSheet`, `QuestionRow`, `LevelMeterView`, `SharePopoutRules.applying`. Not built: a live thumbnail per camera, and
     a meter for the meeting's other voices (Stage has none).
+  - S10.8 A **Projector** button in the console's toolbar (before Notes) pops the Projector out full screen onto the first extended
+    display, for the audience: it shows what is on air (slides, join card, a question, whatever scene) without the owner's camera
+    (R54). Off unless pressed; lit while open; pressing again closes it. With no second display, or a mirrored one, the button is
+    disabled and its help says why (`RoomDisplayNote` words). The display going away closes it. Rules: `StageConsoleRules.projectorButton`;
+    action: `CoordinatorController.toggleProjector()` (`CoordinatorController+Projector.swift`), which reuses `RoomScreen.toggleOnSecondDisplay`.
 
 ## Not in this round
 Slide audio/video sound from the link stream; Keynote/PPTX conversion; presenter notes or

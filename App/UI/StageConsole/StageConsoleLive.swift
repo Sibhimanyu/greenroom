@@ -120,6 +120,7 @@ final class StageConsoleFeed: ObservableObject {
         m.micSelection = coordinator.micDeviceUID
         m.micName = LookSummary.microphoneText(uid: coordinator.micDeviceUID, microphones: microphones,
                                                system: AVCaptureDevice.default(for: .audio)?.localizedName)
+        m.projector = coordinator.projectorButton
         m.actions = actions
         return m
     }
@@ -164,6 +165,7 @@ final class StageConsoleFeed: ObservableObject {
         }
         a.setMacSound = { coordinator.recordSystemAudio = $0 }
         a.commitNote = { SessionNotes.shared.commit() }
+        a.toggleProjector = { coordinator.toggleProjector() }
         a.markMoment = { SessionNotes.shared.markMoment() }
         return a
     }

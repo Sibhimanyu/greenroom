@@ -287,6 +287,8 @@ struct SSEParser {
 enum StageControlMessage: Equatable {
     case hello(mode: String)
     case goTo(Int)
+    /// S13.4: the presenter pressed Stop.
+    case stop
     case unknown
 
     static func parse(_ text: String) -> StageControlMessage {
@@ -299,6 +301,7 @@ enum StageControlMessage: Equatable {
         case "goto":
             let n = (obj["slide"] as? Int) ?? Int((obj["slide"] as? Double) ?? -1)
             return n >= 0 && n < 100_000 ? .goTo(n) : .unknown
+        case "stop": return .stop
         default: return .unknown
         }
     }

@@ -18,7 +18,10 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         case waiting
         case slides(current: Int, count: Int)
         case streaming
-        case presenterLeft
+        /// S13: Stop pressed. The screen slot shows a card.
+        case stopped
+        /// S13: bye or link lost. The screen slot shows a card.
+        case disconnected
     }
 
     /// Read on the main actor by the UI.
@@ -35,6 +38,11 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// a streamed page already carries its own cards.
     private var cards = StageCards()
     private var slideDrawn = false
+    /// S13.5: while set, the screen slot is this card and not `image` (which is kept so a new `hello` can bring it back).
+    private var statusCard: CIImage?
+    private var statusCardKind: PresentationRules.StatusCard?
+    /// What `status` was before the card, restored by `presenterHello()`.
+    private var statusBeforeCard: Status = .waiting
 
     /// The finished card layer for `cards` at some slide size, made on `overlayQueue` and swapped in under the lock.
     private var layer: StageCardDrawing.Layer?
@@ -43,9 +51,10 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// The picture for the screen slot and its sequence number, read together under ONE lock so the number always
     /// belongs to the picture (a layer recorder uses it to tell a repeated tick from a new picture). The picture is nil
-    /// before anything arrived; after the presenter leaves the last one stays (S5: never black).
+    /// before anything arrived; after Stop or a lost presenter it is a card saying so (S13.5), with a new sequence number.
     func latestPicture() -> (image: CIImage?, seq: UInt64) {
         lock.lock(); defer { lock.unlock() }
+        if let statusCard { return (statusCard, seq) }
         guard let base = image else { return (nil, seq) }
         guard slideDrawn, !cards.isEmpty, let layer, layer.cards == cards else { return (base, seq) }
         return (StageCardDrawing.compose(base, layer: layer), seq)
@@ -87,18 +96,45 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// A decoded frame from the link stream (S3.2). Any thread.
     func offerFrame(_ frame: CIImage) {
-        lock.lock(); image = frame; slideDrawn = false; seq &+= 1; lock.unlock()
+        lock.lock(); image = frame; slideDrawn = false; clearCard(); seq &+= 1; lock.unlock()
         publish(.streaming)
     }
 
-    /// The presenter's connection closed. Keeps the last picture.
-    func presenterDisconnected() {
-        publish(.presenterLeft)
+    /// The presenter's connection closed (bye, link lost): the screen slot shows the disconnected card.
+    func presenterDisconnected() { showCard(.disconnected) }
+
+    /// The presenter pressed Stop (`{"type":"stop"}` on `control`): the screen slot shows the stopped card.
+    func presenterStopped() { showCard(.stopped) }
+
+    /// A `hello` from the presenter (they started again): the live picture comes back. No-op without a card.
+    func presenterHello() {
+        lock.lock()
+        guard statusCard != nil else { lock.unlock(); return }
+        clearCard(); seq &+= 1
+        let back = statusBeforeCard
+        lock.unlock()
+        publish(back)
     }
+
+    /// Nothing ever arrived (no picture): there is nothing to replace, so the feed stays waiting.
+    private func showCard(_ kind: PresentationRules.StatusCard) {
+        lock.lock()
+        guard image != nil, statusCardKind != kind else { lock.unlock(); return }
+        lock.unlock()
+        guard let card = StageCardDrawing.statusCard(kind) else { return }
+        lock.lock()
+        if statusCard == nil { statusBeforeCard = lastPublished }
+        statusCard = card; statusCardKind = kind; seq &+= 1
+        lock.unlock()
+        publish(kind == .stopped ? .stopped : .disconnected)
+    }
+
+    /// Under the lock.
+    private func clearCard() { statusCard = nil; statusCardKind = nil }
 
     /// Back to the empty state (new session, or Stage mode left).
     func reset() {
-        lock.lock(); image = nil; slideDrawn = false; layer = nil; layerGeneration += 1; seq &+= 1; lock.unlock()
+        lock.lock(); image = nil; slideDrawn = false; clearCard(); layer = nil; layerGeneration += 1; seq &+= 1; lock.unlock()
         publish(.waiting)
     }
 
@@ -106,7 +142,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
 
     /// Set by the PDF extension; the page count of the loaded deck.
     func setSlideImage(_ slide: CIImage, current: Int, count: Int) {
-        lock.lock(); image = slide; slideDrawn = true; seq &+= 1; lock.unlock()
+        lock.lock(); image = slide; slideDrawn = true; clearCard(); seq &+= 1; lock.unlock()
         prepareLayer()
         publish(.slides(current: current, count: count))
     }

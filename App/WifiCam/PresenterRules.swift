@@ -114,13 +114,22 @@ enum PresenterRules {
     /// What the presenter page says over its socket.
     enum Message: Equatable {
         case goTo(Int)
+        /// S13.4: Stop pressed; S13.5: `hello` = they started again.
+        case stop
+        case hello
         case phone(WifiCamWire.PhoneMessage)   // config, ping, note, bye (the link stream uses the camera's encoder messages)
     }
 
     static func parse(_ text: String) -> Message {
-        if let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any], obj["type"] as? String == "goto" {
-            let n = (obj["slide"] as? Int) ?? Int((obj["slide"] as? Double) ?? -1)
-            return n >= 0 && n < 100_000 ? .goTo(n) : .phone(.unknown)
+        if let obj = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any], let type = obj["type"] as? String {
+            switch type {
+            case "goto":
+                let n = (obj["slide"] as? Int) ?? Int((obj["slide"] as? Double) ?? -1)
+                return n >= 0 && n < 100_000 ? .goTo(n) : .phone(.unknown)
+            case "stop": return .stop
+            case "hello": return .hello
+            default: break
+            }
         }
         return .phone(WifiCamWire.parsePhoneMessage(text))
     }

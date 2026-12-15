@@ -79,6 +79,9 @@ final class PresenterRulesTests: XCTestCase {
     func testMessagesFromThePage() {
         XCTAssertEqual(PresenterRules.parse(#"{"type":"goto","slide":4}"#), .goTo(4))
         XCTAssertEqual(PresenterRules.parse(#"{"type":"goto","slide":-1}"#), .phone(.unknown))
+        XCTAssertEqual(PresenterRules.parse(#"{"type":"stop"}"#), .stop)
+        XCTAssertEqual(PresenterRules.parse(#"{"type":"hello","mode":"stream"}"#), .hello)
+        XCTAssertEqual(PresenterRules.parse(#"{"type":"banana"}"#), .phone(.unknown))
         XCTAssertEqual(PresenterRules.parse(#"{"type":"ping"}"#), .phone(.ping))
         XCTAssertEqual(PresenterRules.parse(#"{"type":"note","text":"hi"}"#), .phone(.note("hi")))
         XCTAssertEqual(PresenterRules.parse("not json"), .phone(.unknown))

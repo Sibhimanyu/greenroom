@@ -43,7 +43,8 @@ final class PresentationRulesTests: XCTestCase {
         XCTAssertEqual(PresentationRules.statusText(.waiting), "Waiting for the presenter")
         XCTAssertEqual(PresentationRules.statusText(.slides(current: 3, count: 12)), "Slide 3 of 12")
         XCTAssertEqual(PresentationRules.statusText(.streaming), "Streaming from the presenter\u{2019}s browser")
-        XCTAssertEqual(PresentationRules.statusText(.presenterLeft), "Presenter left \u{2014} last slide stays on screen")
+        XCTAssertEqual(PresentationRules.statusText(.stopped), "Presenter stopped the presentation")
+        XCTAssertEqual(PresentationRules.statusText(.disconnected), "Presenter disconnected")
         XCTAssertEqual(PresentationRules.linkText(nil), "Starting\u{2026}")
         XCTAssertEqual(PresentationRules.linkText(URL(string: "https://192.168.1.5:8443/present")), "https://192.168.1.5:8443/present")
     }
@@ -100,12 +101,31 @@ final class PresentationRulesTests: XCTestCase {
         XCTAssertEqual(PresentationRules.presenterChipValue(.waiting), "Waiting")
         XCTAssertEqual(PresentationRules.presenterChipValue(.slides(current: 3, count: 12)), "Slide 3/12")
         XCTAssertEqual(PresentationRules.presenterChipValue(.streaming), "Live")
-        XCTAssertEqual(PresentationRules.presenterChipValue(.presenterLeft), "Left")
+        XCTAssertEqual(PresentationRules.presenterChipValue(.stopped), "Stopped")
+        XCTAssertEqual(PresentationRules.presenterChipValue(.disconnected), "Disconnected")
     }
 
     func testPresenterButtonSaysKnockingWhileSomebodyWaits() {
         let waiting = PresentationRules.presenterChipValue(.waiting)
         XCTAssertEqual(StageKnockRules.chipValue(base: waiting, knocks: [Knock(id: "a", label: "Maya")]), "Knocking")
         XCTAssertEqual(StageKnockRules.chipValue(base: PresentationRules.presenterChipValue(.streaming), knocks: []), "Live")
+    }
+
+    func testStatusCardWordsAndSize() {
+        XCTAssertEqual(PresentationRules.StatusCard.stopped.title, "The presentation has stopped")
+        XCTAssertEqual(PresentationRules.StatusCard.disconnected.title, "The presenter disconnected")
+        XCTAssertEqual(PresentationRules.statusCardLine, "It comes back when they start again.")
+        XCTAssertEqual(PresentationRules.statusCardSize, CGSize(width: 1920, height: 1080))
+        for w in [PresentationRules.StatusCard.stopped.title, PresentationRules.StatusCard.disconnected.title, PresentationRules.statusCardLine] {
+            XCTAssertFalse(w.lowercased().contains("class"), w)
+        }
+    }
+
+    func testStatusCardTextFitsInsideTheCard() {
+        // Title and line stacked must be a small part of the height, so the card reads as calm and never clips.
+        let R = PresentationRules.self
+        let block = (R.statusCardTitleFont + R.statusCardLineFont) * R.statusCardLineHeight + R.statusCardGap
+        XCTAssertLessThan(block * 1920, 1080 * 0.3)
+        XCTAssertGreaterThan(R.statusCardTitleFont, R.statusCardLineFont)
     }
 }

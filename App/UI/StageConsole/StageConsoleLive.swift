@@ -44,7 +44,8 @@ struct StageConsoleLive: View {
         case .waiting: return .waiting
         case .slides(let current, let count): return .slides(current: current, count: count)
         case .streaming: return .streaming
-        case .presenterLeft: return .presenterLeft
+        case .stopped: return .stopped
+        case .disconnected: return .disconnected
         }
     }
 

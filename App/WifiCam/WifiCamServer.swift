@@ -754,6 +754,8 @@ final class WifiCamServer {
         case .text(let t):
             switch PresenterRules.parse(t) {
             case .goTo(let n): presenterWork.async { PresentationFeed.shared.goTo(slide: n) }
+            case .stop: Self.log("presenter pressed Stop"); presenterWork.async { PresentationFeed.shared.presenterStopped() }
+            case .hello: presenterWork.async { PresentationFeed.shared.presenterHello() }
             case .phone(.config(let cfg)): presenterDecoder.configure(cfg)
             case .phone(.ping): c.sendText(WifiCamWire.pongMessage)
             case .phone(.note(let text)): Self.log("presenter says: \(text)")

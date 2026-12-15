@@ -57,9 +57,9 @@ struct PresentationPanel: View {
                 .accessibilityElement(children: .contain)
             }
             HStack(spacing: 6) {
-                Circle().fill(feed.status == .waiting || feed.status == .presenterLeft ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.green))
+                Circle().fill([.waiting, .stopped, .disconnected].contains(feed.status) ? AnyShapeStyle(.secondary) : AnyShapeStyle(Brand.green))
                     .frame(width: 7, height: 7)
-                Text(StageHostLink.statusOverride(link: rtc.link, feedIsWaiting: feed.status == .waiting || feed.status == .presenterLeft)
+                Text(StageHostLink.statusOverride(link: rtc.link, feedIsWaiting: [.waiting, .stopped, .disconnected].contains(feed.status))
                      ?? PresentationRules.statusText(phase))
                     .font(.system(size: 12, weight: .medium))
             }
@@ -130,7 +130,8 @@ extension PresentationFeed.Status {
         case .waiting: return .waiting
         case .slides(let current, let count): return .slides(current: current, count: count)
         case .streaming: return .streaming
-        case .presenterLeft: return .presenterLeft
+        case .stopped: return .stopped
+        case .disconnected: return .disconnected
         }
     }
 }

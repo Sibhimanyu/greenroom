@@ -185,11 +185,4 @@ final class StageConsoleRulesTests: XCTestCase {
         let open = R.projectorButton(open: true, displays: 1, mirrored: false)   // the display went away
         XCTAssertTrue(open.lit); XCTAssertTrue(open.enabled); XCTAssertEqual(open.help, R.projectorCloseHelp)
     }
-
-    func testQuestionsNoteShowsOnlyForVideoWithTheProjectorClosed() {
-        XCTAssertEqual(R.questionsNote(projectorOpen: false, phase: .streaming), R.questionsRoomNote)
-        XCTAssertNil(R.questionsNote(projectorOpen: true, phase: .streaming))
-        XCTAssertNil(R.questionsNote(projectorOpen: false, phase: .slides(current: 1, count: 3)))
-        XCTAssertNil(R.questionsNote(projectorOpen: false, phase: .waiting))
-    }
 }

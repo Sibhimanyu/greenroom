@@ -204,3 +204,12 @@ test('Safari and Firefox go full screen before sharing the window; Chrome and Ed
   assert.strictEqual(Rules.fullscreenBeforeShare('edge'), false);
 });
 
+
+test('rules: the share kind that follows hello and stop', () => {
+  assert.strictEqual(Rules.shareKindFor({ type: 'hello', mode: 'pdf' }, 'pdf', null), 'pdf');
+  assert.strictEqual(Rules.shareKindFor({ type: 'hello', mode: 'stream' }, 'link', { url: 'x' }), 'greenroomTab');
+  assert.strictEqual(Rules.shareKindFor({ type: 'hello', mode: 'stream' }, 'tab', { tab: true }), 'otherTab');
+  assert.strictEqual(Rules.shareKindFor({ type: 'hello', mode: 'stream' }, 'tab', { tab: true, screen: true }), 'screen');
+  assert.strictEqual(Rules.shareKindFor({ type: 'stop' }, 'tab', { tab: true }), 'none');
+  assert.strictEqual(Rules.shareKindFor({ type: 'goto', slide: 1 }, 'pdf', null), null);
+});

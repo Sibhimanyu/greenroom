@@ -93,7 +93,7 @@ Not verified: a real Mac, `getDisplayMedia` video (needs a visible tab share), H
 - **Order of data channels**: the page creates `control`, `upload`, `slides` before the offer. The offer also has one send-only video m-line with no track (H.264 preferred); the
   track is attached with `replaceTrack` only at "Start presenting", so the Mac sees a video track in every session but frames only in stream mode.
 - **Messages the page sends on `control`**: `{"type":"hello","mode":"pdf"}` before an upload and again after every reconnect in pdf mode; `{"type":"hello","mode":"stream"}` at "Start presenting"
-  (and again after a reconnect while presenting); `{"type":"goto","slide":n}`. **Mac to page**: `deck {count}`, `loaded {count}` (the answer to an upload), `overlay`, `error {message}`.
+  (and again after a reconnect while presenting); `{"type":"goto","slide":n}`; `{"type":"share","kind":"greenroomTab"|"otherTab"|"screen"|"pdf"|"none"}` right after every `hello` and `stop` (so again after a reconnect), saying how the page shares (stage-mode.md S9.9 uses it to decide who draws the cards; the Mac treats a missing or unknown kind as `unknown`, drawing cards itself and never asking the page to). **Mac to page**: `deck {count}`, `loaded {count}` (the answer to an upload), `overlay`, `error {message}`.
   The page treats `loaded` and `deck` alike (shows slide 0 first time, keeps the current slide otherwise).
 - **After a reconnect** (pdf mode) the page sends `hello` + `goto <current>`, waits 4 s for a `deck`, then asks for a slide at a width one pixel below the usual; if the Mac cannot draw it the page
   re-sends the PDF it still holds. A Mac that keeps the deck across reconnects therefore sees no second upload.

@@ -387,7 +387,15 @@
     if (mode === "pdf") { sendControl({ type: "hello", mode: "pdf" }); if (deckCount > 0) { sendControl({ type: "goto", slide: cur }); show(cur); resyncDeck(); } }
     if (mode === "link" || mode === "tab") applyStream();
   }
-  function sendControl(obj) { const c = chan.control; if (c && c.readyState === "open") { c.send(JSON.stringify(obj)); return true; } return false; }
+  // Every hello and stop is followed by `{"type":"share","kind":...}` so the Mac knows who must draw the question and join cards
+  // (stage-webrtc.md: the share message). It rides on the hello, so it is also sent again after every reconnect.
+  function sendControl(obj) {
+    const c = chan.control; if (!(c && c.readyState === "open")) return false;
+    c.send(JSON.stringify(obj));
+    const kind = Rules.shareKindFor(obj, mode, lastOpt);
+    if (kind) c.send(JSON.stringify({ type: "share", kind }));
+    return true;
+  }
   function onControl(text) {
     let m; try { m = JSON.parse(text); } catch (_) { return; }
     if (m.type === "deck") gotDeck(m.count | 0);

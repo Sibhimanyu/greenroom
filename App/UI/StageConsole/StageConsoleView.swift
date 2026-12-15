@@ -108,7 +108,7 @@ struct StageConsoleModel {
     var questions: [AudienceQuestion] = []
     var questionsProblem: String?
     var hasQuestionsLink = false
-    /// S9.9: a line under the Questions controls when the cards may not reach the room (`StageConsoleRules.questionsNote`).
+    /// S9.9: a line under the Questions controls when the cards may not reach the room (`CardOwnerRules.Note`).
     var questionsNote: String?
 
     // Notes

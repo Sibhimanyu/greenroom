@@ -180,6 +180,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         case .goTo(let n): work.async { PresentationFeed.shared.goTo(slide: n) }
         case .hello(let said): mode = said; log("presenter says hello (\(said))"); work.async { PresentationFeed.shared.presenterHello() }
         case .stop: log("presenter pressed Stop"); work.async { PresentationFeed.shared.presenterStopped() }
+        case .share(let kind): work.async { PresentationFeed.shared.presenterShares(kind) }
         case .unknown: break
         }
     }

@@ -3,19 +3,73 @@ import XCTest
 final class CardOwnerRulesTests: XCTestCase {
     typealias R = CardOwnerRules
 
-    func testProjectorOpenTheMacDrawsOverEveryPictureButStatusCards() {
-        XCTAssertTrue(R.macDraws(projectorOpen: true, picture: .presenterVideo))
-        XCTAssertTrue(R.macDraws(projectorOpen: true, picture: .macSlide))
-        XCTAssertTrue(R.macDraws(projectorOpen: true, picture: .ownSlide))
-        XCTAssertFalse(R.macDraws(projectorOpen: true, picture: .statusCard))
-        XCTAssertFalse(R.pageDraws(projectorOpen: true))
+    private func every() -> [(open: Bool, picture: R.Picture)] {
+        var pictures: [R.Picture] = [.none, .statusCard, .macSlide, .ownSlide]
+        pictures += R.ShareKind.allCases.map { R.Picture.presenterVideo($0) }
+        return [true, false].flatMap { open in pictures.map { (open, $0) } }
     }
 
-    func testProjectorClosedThePageDrawsAndTheMacOnlyOverItsOwnPictures() {
-        XCTAssertFalse(R.macDraws(projectorOpen: false, picture: .presenterVideo))
-        XCTAssertTrue(R.macDraws(projectorOpen: false, picture: .macSlide))
-        XCTAssertTrue(R.macDraws(projectorOpen: false, picture: .ownSlide))
-        XCTAssertFalse(R.macDraws(projectorOpen: false, picture: .statusCard))
-        XCTAssertTrue(R.pageDraws(projectorOpen: false))
+    func testNoPictureNoOwnerAndANoteWhenACardIsWaiting() {
+        for open in [true, false] {
+            for p in [R.Picture.none, .statusCard] {
+                let d = R.decide(projectorOpen: open, picture: p)
+                XCTAssertFalse(d.macDraws); XCTAssertFalse(d.pageDraws); XCTAssertEqual(d.note, .afterSlidesReturn)
+                XCTAssertNil(R.decide(projectorOpen: open, picture: p, cardsShown: false).note)
+            }
+        }
+    }
+
+    func testPDFSlideMacAlwaysDrawsAndThePageOnlyWithTheProjectorClosed() {
+        XCTAssertEqual(R.decide(projectorOpen: true, picture: .macSlide), R.Decision(macDraws: true, pageDraws: false, note: nil))
+        XCTAssertEqual(R.decide(projectorOpen: false, picture: .macSlide), R.Decision(macDraws: true, pageDraws: true, note: nil))
+    }
+
+    func testOwnSlideNeverGoesToThePageAndSaysWhyWhenTheRoomWatchesTheLaptop() {
+        XCTAssertEqual(R.decide(projectorOpen: true, picture: .ownSlide), R.Decision(macDraws: true, pageDraws: false, note: nil))
+        XCTAssertEqual(R.decide(projectorOpen: false, picture: .ownSlide),
+                       R.Decision(macDraws: true, pageDraws: false, note: .ownSlideRoomShowsLaptop))
+    }
+
+    func testGreenroomTabFollowsTheProjector() {
+        XCTAssertEqual(R.decide(projectorOpen: true, picture: .presenterVideo(.greenroomTab)), R.Decision(macDraws: true, pageDraws: false, note: nil))
+        XCTAssertEqual(R.decide(projectorOpen: false, picture: .presenterVideo(.greenroomTab)), R.Decision(macDraws: false, pageDraws: true, note: nil))
+    }
+
+    func testOtherTabScreenAndUnknownAlwaysTheMacNeverThePage() {
+        let notes: [R.ShareKind: R.Note] = [.otherTab: .roomMissesOtherTab, .screen: .roomMissesScreen, .unknown: .roomMissesUnknown]
+        for (kind, note) in notes {
+            XCTAssertEqual(R.decide(projectorOpen: true, picture: .presenterVideo(kind)), R.Decision(macDraws: true, pageDraws: false, note: nil))
+            XCTAssertEqual(R.decide(projectorOpen: false, picture: .presenterVideo(kind)), R.Decision(macDraws: true, pageDraws: false, note: note))
+        }
+    }
+
+    func testACameraOnlyShotSaysTheCardIsNotInTheRecording() {
+        let d = R.decide(projectorOpen: true, picture: .macSlide, cardsShown: true, screenInShot: false)
+        XCTAssertEqual(d.note, .notInThisShot)
+        XCTAssertNil(R.decide(projectorOpen: true, picture: .macSlide, cardsShown: false, screenInShot: false).note)
+        XCTAssertNil(R.decide(projectorOpen: true, picture: .macSlide, cardsShown: true, screenInShot: true).note)
+    }
+
+    func testInEveryCombinationTheCardIsInTheRecordingOnceNeverTwice() {
+        for (open, picture) in every() {
+            for cards in [true, false] {
+                let d = R.decide(projectorOpen: open, picture: picture, cardsShown: cards)
+                if case .presenterVideo(let kind) = picture {
+                    XCTAssertFalse(d.macDraws && d.pageDraws && kind == .greenroomTab, "\(open) \(picture)")
+                    XCTAssertTrue(R.cardInVideoOnce(d, kind: kind), "\(open) \(picture)")
+                }
+                // The page never draws while the Mac does, over a picture the page can end up in.
+                if d.pageDraws, case .presenterVideo(let kind) = picture { XCTAssertEqual(kind, .greenroomTab) }
+                if case .macSlide = picture { XCTAssertTrue(d.macDraws) }
+                if case .none = picture { XCTAssertFalse(d.macDraws || d.pageDraws) }
+            }
+        }
+    }
+
+    func testShareKindWords() {
+        XCTAssertEqual(R.ShareKind(wire: "greenroomTab"), .greenroomTab)
+        XCTAssertEqual(R.ShareKind(wire: "otherTab"), .otherTab)
+        XCTAssertEqual(R.ShareKind(wire: "screen"), .screen)
+        for w in ["pdf", "none", "", "x"] { XCTAssertEqual(R.ShareKind(wire: w), .unknown) }
     }
 }

@@ -249,6 +249,19 @@
     return null;
   };
 
+  // Which `share` kind follows a control message (null: none does). The Mac uses it to decide who draws the question and join
+  // cards: "greenroomTab" (this page's own Share this tab), "otherTab" (a deck in its own tab), "screen", "pdf", "none".
+  Rules.shareKindFor = function (msg, mode, opt) {
+    if (!msg) return null;
+    if (msg.type === "stop") return "none";
+    if (msg.type !== "hello") return null;
+    if (msg.mode === "pdf") return "pdf";
+    if (msg.mode !== "stream") return null;
+    if (mode === "link") return "greenroomTab";
+    if (mode === "tab") return opt && opt.screen ? "screen" : "otherTab";
+    return "none";
+  };
+
   if (typeof module !== "undefined" && module.exports) module.exports = Rules;
   else root.GreenroomRules = Rules;
 })(typeof window !== "undefined" ? window : globalThis);

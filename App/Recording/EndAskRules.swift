@@ -17,6 +17,8 @@ enum EndIntent: Equatable {
     case stopRecording
     /// Quit the app. Asked only while something is live.
     case quit
+    /// The Meeting window's close button: ONE card offering End (or Leave) with the countdown, Shrink to bar, or Keep.
+    case closeWindow
 }
 
 /// Every place a Stop, End or quit can come from. The ones that ask are `.asks`; the few that cannot are `.exempt`, each
@@ -81,6 +83,8 @@ enum EndAskRules {
         /// Something is live and not already stopping (`hasLiveSession`).
         var liveSession = false
         var uploading = false
+        /// The meeting window can be shrunk to the control bar.
+        var canShrink = false
     }
 
     enum Resolution: Equatable {
@@ -97,6 +101,9 @@ enum EndAskRules {
         case .quit:
             guard f.liveSession else { return .endNow }
             return .ask(.quit, quitWords(f))
+        case .closeWindow:
+            guard f.inMeeting, !f.recordMode else { return .ignore }
+            return .ask(.closeWindow, EndConfirm.words(f.meetingKind == .participant ? .leave : .endForAll))
         case .endSession:
             if f.recordMode {
                 // Stage: End session asks with or without a take. Record: only while a take rolls (S14.4).
@@ -141,7 +148,21 @@ enum EndAskRules {
 
     private static func shortConfirm(_ choice: LiveExitChoice?) -> String { choice?.title ?? "Quit Greenroom" }
 
+    /// The third answer on the card, beside Keep and the confirm: shrinking the window to the control bar.
+    static func alternative(_ intent: EndIntent, _ f: Facts) -> String? {
+        intent == .closeWindow && f.canShrink ? "Shrink to bar" : nil
+    }
+
     // MARK: Where the question is drawn
+
+    struct WindowFacts: Equatable { var isVisible: Bool; var isMiniaturized: Bool; var appHidden: Bool }
+
+    /// The Stage console is only "up" when its page is the main window's AND that window is actually on screen.
+    static func consoleVisible(onConsolePage: Bool, window: WindowFacts?) -> Bool {
+        guard onConsolePage, let w = window else { return false }
+        return w.isVisible && !w.isMiniaturized && !w.appHidden
+    }
+
 
     enum Placement: Equatable {
         /// On the surface the person used (the console's bar, the control bar, the toolbar, Home, the Record bar).
@@ -153,18 +174,18 @@ enum EndAskRules {
     /// Surfaces that draw the question themselves, because they are what the person pressed.
     private static func triggerDrawsIt(_ t: EndTrigger) -> Bool {
         switch t {
-        case .controlBar, .meetingToolbar, .home, .recordBar, .windowClose: return true
-        case .stageConsole, .menuBar, .shortcut, .appQuit,
+        case .controlBar, .meetingToolbar, .home, .recordBar: return true
+        case .stageConsole, .menuBar, .shortcut, .appQuit, .windowClose,
              .systemShutdown, .recorderEndedItself, .zoomEndedMeeting, .cancelStart, .debugTour: return false
         }
     }
 
-    /// The quit question has no in-place home (no surface draws `.quit`); the others draw where the press was, or
+    /// The quit and close-window questions have no in-place home (no surface draws them); the others draw where the press was, or
     /// wherever the session's own surface is up (`surfaceVisible`), and float otherwise (a shortcut or the menu bar with
     /// nothing of Greenroom's showing, a co-host's tap while the console is on another page: the console's actions
     /// carry `.stageConsole`, which does not assume the console is up).
     static func placement(ask: ExitAsk, trigger: EndTrigger, surfaceVisible: Bool) -> Placement {
-        if ask == .quit { return .floating }
+        if ask == .quit || ask == .closeWindow { return .floating }
         if triggerDrawsIt(trigger) { return .inPlace }
         return surfaceVisible ? .inPlace : .floating
     }

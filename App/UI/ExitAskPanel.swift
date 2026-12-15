@@ -18,6 +18,18 @@ struct ExitAskCard: View {
             Text(coordinator.exitAskTitle)
                 .font(.system(size: 13, weight: .semibold))
                 .lineLimit(1)
+            if let alt = coordinator.exitAskAlternative {
+                Button(action: { coordinator.shrinkFromExitAsk() }) {
+                    Text(alt)
+                        .font(.system(size: 12, weight: .medium))
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(Color.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                        .contentShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+                .help("Shrink the meeting window to the control bar. The meeting keeps going.")
+            }
             EndConfirmButtons(keep: coordinator.exitAskKeep, confirm: coordinator.exitAskConfirm,
                               detail: coordinator.exitAskDetail, startedAt: coordinator.exitAskStartedAt,
                               timeout: coordinator.exitAskTimeout, height: 30,

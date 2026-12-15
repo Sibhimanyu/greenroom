@@ -2421,7 +2421,9 @@ final class CoordinatorController: ObservableObject {
         guard let state else {
             exitAskStartedAt = nil
             if exitAsk != nil { exitAsk = nil }
+            if pendingEnd?.intent == .closeWindow, !closeAnswered { MeetingSurfaceOwner.send(.closeCancel) }
             pendingEnd = nil
+            exitAskAlternative = nil
             exitAskFloating = false
             ExitAskPanelController.shared.hide()
             return
@@ -3335,6 +3337,8 @@ final class CoordinatorController: ObservableObject {
         case .endNow:
             performEnd(intent: intent, ask: nil)
         case .ask(let ask, let words):
+            if intent == .closeWindow, exitAsker.isArmed(.closeWindow) { closeAnswered = true }
+            exitAskAlternative = EndAskRules.alternative(intent, endAskFacts)
             exitAskFloating = EndAskRules.placement(ask: ask, trigger: trigger, surfaceVisible: endSurfaceVisible) == .floating
             pendingEnd = (intent, trigger)
             if exitAsker.press(ask, words: words) { performEnd(intent: intent, ask: ask) }
@@ -3359,13 +3363,22 @@ final class CoordinatorController: ObservableObject {
         f.meetingKind = liveExitState.kind == .participant ? .participant : .host
         f.liveSession = hasLiveSession
         f.uploading = isUploadingToYouTube
+        f.canShrink = liveExitState.canShrink
         return f
     }
 
     /// Whether the session's own surface is up to draw the question: the console page (Stage), the Record bar, or a
     /// meeting's control bar or window.
+    private var mainWindowFacts: EndAskRules.WindowFacts? {
+        guard let w = MainWindow.current else { return nil }
+        return .init(isVisible: w.isVisible, isMiniaturized: w.isMiniaturized, appHidden: NSApp.isHidden)
+    }
+
     private var endSurfaceVisible: Bool {
-        if phase.isRecordMode { return meetingMode == .stage ? mainPage == .stageConsole : isRecording }
+        if phase.isRecordMode {
+            return meetingMode == .stage ? EndAskRules.consoleVisible(onConsolePage: mainPage == .stageConsole, window: mainWindowFacts)
+                                         : isRecording
+        }
         return MeetingControlBarController.currentFrame != nil || meetingWindowOpen
     }
 
@@ -3376,6 +3389,9 @@ final class CoordinatorController: ObservableObject {
         case .stopTake: if meetingMode == .stage { stopRecordingSession() } else { stopTake() }
         case .stopStageTake: recordSession.endTake()
         case .stopRecording: Task { await sessionRun.stopTake(.meetingButton) }
+        case .closeWindow:
+            MeetingSurfaceOwner.send(liveExitState.kind == .participant ? .closeLeave : .closeEnd)
+            stop()
         case .quit:
             quitConfirmed = true
             NSApp.terminate(nil)
@@ -3387,6 +3403,8 @@ final class CoordinatorController: ObservableObject {
 
     /// Set once the Quit question was answered, so the terminate it triggers does not ask again.
     private var quitConfirmed = false
+    /// The close card's third answer ("Shrink to bar"), when the window can shrink.
+    @Published private(set) var exitAskAlternative: String?
     /// The question is drawn as a floating card (`ExitAskPanel`) rather than on a surface.
     private var exitAskFloating = false
     /// What the armed question is for, so the card's confirm can press again.
@@ -4319,37 +4337,23 @@ final class CoordinatorController: ObservableObject {
     /// usual (nothing is live); false means a sheet is up on `window` and the
     /// close waits for the answer.
     func confirmCloseMeetingWindow(_ window: NSWindow) -> Bool {
-        guard let prompt = LiveExit.closePrompt(liveExitState) else { return true }
-        let alert = NSAlert()
-        alert.messageText = prompt.title
-        alert.informativeText = prompt.message
-        alert.alertStyle = .warning
-        Self.addButtons(prompt.choices, to: alert)
+        guard LiveExit.closePrompt(liveExitState) != nil else { return true }
+        // ONE question (no sheet first): End or Leave with the countdown, Shrink to bar, or Keep going.
         MeetingSurfaceOwner.send(.closeRequested)
-        alert.beginSheetModal(for: window) { [weak self] response in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
-                guard prompt.choices.indices.contains(index) else { MeetingSurfaceOwner.send(.closeCancel); return }
-                switch prompt.choices[index] {
-                case .endMeetingForAll:
-                    MeetingSurfaceOwner.send(.closeEnd)
-                    self.requestEnd(.endSession, from: .windowClose) // hosting ends it, after the countdown question
-                case .leaveMeeting:
-                    MeetingSurfaceOwner.send(.closeLeave)
-                    self.requestEnd(.endSession, from: .windowClose) // otherwise leaves, after the question
-                case .shrinkToControlBar:
-                    // The shrink reads where the meeting is before it tells the model. R18.9: the person's
-                    // own close goes to the Bar whatever the share.
-                    self.shrinkMeetingToBar()
-                    MeetingSurfaceOwner.send(.closeShrink)
-                default:
-                    MeetingSurfaceOwner.send(.closeCancel)
-                }
-            }
-        }
+        closeAnswered = false
+        requestEnd(.closeWindow, from: .windowClose)
         return false
     }
+
+    /// The close card's Shrink to bar.
+    func shrinkFromExitAsk() {
+        closeAnswered = true
+        disarmExit()
+        shrinkMeetingToBar()
+        MeetingSurfaceOwner.send(.closeShrink)
+    }
+
+    private var closeAnswered = false
 
     /// Where a Dock click, Show Greenroom or the menu bar's live header goes.
     private var reopenState: LiveExit.ReopenState {
@@ -4403,7 +4407,7 @@ final class CoordinatorController: ObservableObject {
                                          : EndConfirm.words(.endRecording).confirm
         case .stopRecording: return "Stop and save the recording"
         case .stopStageTake: return StageSessionRules.stopRecordingWords().confirm
-        case .quit: return exitAskConfirm
+        case .quit, .closeWindow: return exitAskConfirm
         case .end: return (LiveExit.endPrompt(liveExitState)?.choices.first ?? .endMeetingForAll).title
         case nil: return ""
         }

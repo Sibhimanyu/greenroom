@@ -85,6 +85,26 @@ final class EndAskRulesTests: XCTestCase {
         XCTAssertEqual(EndAskRules.placement(ask: .stopStageTake, trigger: .stageConsole, surfaceVisible: false), .floating)
     }
 
+    func testCloseWindowIsOneCardWithShrink() {
+        let f = facts { $0.inMeeting = true; $0.canShrink = true }
+        XCTAssertEqual(askKind(EndAskRules.resolve(.closeWindow, f)), .closeWindow)
+        XCTAssertEqual(EndAskRules.alternative(.closeWindow, f), "Shrink to bar")
+        XCTAssertNil(EndAskRules.alternative(.closeWindow, facts { $0.inMeeting = true }))
+        XCTAssertNil(EndAskRules.alternative(.endSession, f))
+        XCTAssertEqual(EndAskRules.placement(ask: .closeWindow, trigger: .windowClose, surfaceVisible: true), .floating)
+        XCTAssertEqual(EndAskRules.resolve(.closeWindow, facts { _ in }), .ignore)
+    }
+
+    func testConsoleCountsAsVisibleOnlyWhenItsWindowIsOnScreen() {
+        let shown = EndAskRules.WindowFacts(isVisible: true, isMiniaturized: false, appHidden: false)
+        XCTAssertTrue(EndAskRules.consoleVisible(onConsolePage: true, window: shown))
+        XCTAssertFalse(EndAskRules.consoleVisible(onConsolePage: false, window: shown))
+        XCTAssertFalse(EndAskRules.consoleVisible(onConsolePage: true, window: nil))
+        XCTAssertFalse(EndAskRules.consoleVisible(onConsolePage: true, window: .init(isVisible: false, isMiniaturized: false, appHidden: false)))
+        XCTAssertFalse(EndAskRules.consoleVisible(onConsolePage: true, window: .init(isVisible: true, isMiniaturized: true, appHidden: false)))
+        XCTAssertFalse(EndAskRules.consoleVisible(onConsolePage: true, window: .init(isVisible: true, isMiniaturized: false, appHidden: true)))
+    }
+
     // MARK: No path around the entry point
 
     /// The old per-surface entry points are gone, and the calls that actually end a session or a take appear only in the

@@ -15,8 +15,8 @@ import Foundation
 // clicks elsewhere). Foundation only, so the tests drive it with a fake host that fires them by hand.
 
 /// `stopTake` ends a Record-mode take and its session (and a Stage session, S14: "End the session?"); `stopStageTake` is
-/// Stage's Stop recording, which keeps the session up; `quit` is Quit Greenroom while something is live.
-enum ExitAsk: Equatable { case end, stopTake, stopRecording, stopStageTake, quit }
+/// Stage's Stop recording, which keeps the session up; `quit` is Quit Greenroom while something is live; `closeWindow` is the Meeting window's close (End / Shrink / Keep, drawn only by the floating card).
+enum ExitAsk: Equatable { case end, stopTake, stopRecording, stopStageTake, quit, closeWindow }
 
 /// What an armed question is, for every surface that draws it.
 struct ExitAskState: Equatable {

@@ -64,6 +64,13 @@ final class PresenterRTC: ObservableObject {
         questionsChanged()
     }
 
+    /// The session ended and the service closed the room (which ends the presenter's stage room too): start the run over
+    /// on the same code, so the next session finds a presenter code ready.
+    func restart() {
+        guard running, let c = QuestionsService.shared.credentials else { return }
+        beginRun(audience: c.code, key: c.hostKey)
+    }
+
     /// Stage mode left: the connection closes and the files the presenter brought are deleted. (The service forgets
     /// the presenter code with the questions session.)
     func stop() {

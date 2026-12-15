@@ -227,7 +227,27 @@ enum QuestionsRules {
         return all.isEmpty ? "None yet" : "\(all.count) asked"
     }
     static func joinHint(code: String?) -> String {
-        code == nil ? "Starting a session\u{2026}" : "Everyone can scan the join card or open the address."
+        code == nil ? "Getting your code\u{2026}" : "Everyone can scan the join card or open the address."
+    }
+
+    // MARK: Before the session starts (docs/specs/stage-mode.md S14.7)
+
+    /// What the pop-out and the console say in the list's place until Start Session opens the room.
+    static let waitingText = "Questions open when the session starts."
+
+    /// The list (order, Clear, rows) only exists once the session has started.
+    static func showsList(sessionStarted: Bool) -> Bool { sessionStarted }
+
+    /// "Start fresh" clears a list that does not exist before the session starts, so it is hidden until then.
+    static func showsStartFresh(sessionStarted: Bool) -> Bool { sessionStarted }
+
+    /// What a stored room's check (`GET /session/:code/questions`, which answers 200 even while closed) means for entering
+    /// Stage: 2xx the room works and stays closed; 403 or 404 it is not ours any more (make a new one); else try again.
+    enum CheckOutcome: Equatable { case usable, newRoom, retry }
+
+    static func checkOutcome(status: Int) -> CheckOutcome {
+        if (200..<300).contains(status) { return .usable }
+        return isFatal(status: status) ? .newRoom : .retry
     }
 
     // MARK: The room (docs/specs/stage-webrtc.md S12.6 to S12.9)

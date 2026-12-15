@@ -468,6 +468,7 @@ targets:
       - path: App/MeetingStartRules.swift
       - path: App/Presentation/PresentationRules.swift
       - path: App/UI/StageConsole/StageConsoleRules.swift
+      - path: App/UI/StageConsole/StageSessionRules.swift
       - path: App/Questions/QuestionsRules.swift
       - path: App/Presentation/StageRTCRules.swift
       - path: App/Zoom/MeetingEndWords.swift

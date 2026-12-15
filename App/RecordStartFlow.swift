@@ -25,9 +25,17 @@ struct RecordStartFlow: Equatable {
 
     /// The two steps the island lists. The first is the picture, the second the tape.
     static let stepLabels = ["Picture", "Recording"]
+    /// A Stage start builds the picture and stops (docs/specs/stage-mode.md S14.2): one step.
+    static let sessionStepLabels = ["Picture"]
+
+    /// Whether this start takes a recording (Record: yes) or only brings the session up (Stage: no; the console's Record
+    /// button starts each take later). Fixed for the flow's life.
+    let takes: Bool
+
+    init(takes: Bool = true) { self.takes = takes }
 
     enum Stage: Equatable {
-        case notStarted, buildingPicture, countingDown, startingTake, recording, cancelled, failed(String)
+        case notStarted, buildingPicture, countingDown, startingTake, recording, sessionUp, cancelled, failed(String)
     }
 
     enum Event: Equatable {
@@ -76,6 +84,11 @@ struct RecordStartFlow: Equatable {
         case (.notStarted, .begin):
             stage = .buildingPicture
             return .buildPicture
+
+        case (.buildingPicture, .pictureReady) where !takes:
+            // S14.2: no countdown and no take; the session is up with its picture.
+            stage = .sessionUp
+            return .finish
 
         case (.buildingPicture, .pictureReady):
             stage = .countingDown

@@ -14,7 +14,9 @@ import Foundation
 // The clock and the event monitors are not its to own: they come through `ExitAskHost` (a timer, and a watch for Esc and
 // clicks elsewhere). Foundation only, so the tests drive it with a fake host that fires them by hand.
 
-enum ExitAsk: Equatable { case end, stopTake, stopRecording }
+/// `stopTake` ends a Record-mode take and its session (and a Stage session, S14: "End the session?"); `stopStageTake` is
+/// Stage's Stop recording, which keeps the session up.
+enum ExitAsk: Equatable { case end, stopTake, stopRecording, stopStageTake }
 
 /// What an armed question is, for every surface that draws it.
 struct ExitAskState: Equatable {

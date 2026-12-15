@@ -29,7 +29,8 @@ final class RecordingChrome {
     private let bar = RecordingControlBarController()
     private let console = StageConsoleController()
     private var wasRecording = false
-    /// The Stage console was closed with its own button during this take: the pill shows until Console is pressed on it.
+    /// The Stage console was closed with its own button during this session: the pill shows (while a take rolls) until Console
+    /// is pressed on it or Open console on Home's live row.
     private var consoleDismissed = false
     private var lastIsStage = false
     private var lastRecordOnly = false
@@ -40,9 +41,11 @@ final class RecordingChrome {
         console.onClosedByPerson = { [weak self, weak coordinator] in
             guard let self, let coordinator else { return }
             self.consoleDismissed = true
+            coordinator.setStageConsoleClosed(true)   // S14.5: with no take, the main window comes back
             self.showSurface(coordinator: coordinator)
         }
-        consoleDismissed = StageConsoleRules.dismissedAfter(recording: recording, dismissed: consoleDismissed)
+        consoleDismissed = StageConsoleRules.dismissedAfter(sessionUp: recordOnly, dismissed: consoleDismissed)
+        coordinator.setStageConsoleClosed(consoleDismissed)
         lastRecording = recording; lastRecordOnly = recordOnly; lastIsStage = isStage
         // The countdown lives on the island; the end of a countdown that
         // reached go is announced by the coordinator itself.
@@ -91,6 +94,7 @@ final class RecordingChrome {
     /// The pill's Console button: the window comes back.
     func reopenConsole(coordinator: CoordinatorController) {
         consoleDismissed = false
+        coordinator.setStageConsoleClosed(false)
         showSurface(coordinator: coordinator)
     }
 

@@ -193,3 +193,35 @@ the recording from inside the console."
 - S14.5 Closing the console window while the session is up and nothing records brings the main window back with the
   live row (session running, **Open console**, **End session**); while a take rolls it brings the pill back as today.
 - S14.6 Saved takes ask the usual after-recording question per take (as Record does today).
+- S14.7 (owner, 2026-12-15) "People should not be able to post questions until the session starts. Until then they should see a
+  waiting to start session interface." Entering Stage only makes sure the Mac's room exists and its key works, without
+  opening it (the code shows, the presenter can join). Start Session opens it (a fresh empty list) and starts the list;
+  End session, leaving Stage and quitting close it. The Questions pop-out and the console's questions area show the code and
+  "Questions open when the session starts." instead of the list before then, with Start fresh hidden; the join card switch
+  stays usable. (The audience page's waiting screen is the server side.)
+
+### Built: Mac side (S14)
+
+- **Start Session (S14.1, S14.2).** Home's button in Stage reads Start Session (no red dot; help from `StageSessionRules`).
+  The flow is `RecordStartFlow(takes: false)`: buildPicture, then `finish` straight away (stage `.sessionUp`), no countdown and no take;
+  the island lists one step, "Picture". The phase is a live Record session with `take == .none`. `RecordSessionHost.startsWithTake`
+  is `meetingMode != .stage`; `sessionIsUp()` (Stage only) opens the questions room. Record mode keeps `RecordStartFlow()`
+  (`takes: true`), its two steps and every call order (proved by the old tests plus `testRecordStartDoesNotAnnounceASessionWithoutATake`).
+- **Take control (S14.4).** `RecordSession.startTake()` runs microphone ask, sound probe, island countdown, sound check, `beginTake`
+  (the shared `countdownStep()` is also what Get ready uses), refused unless `SessionRunRules.mayBeginRecordTake`. A cancelled
+  countdown or a failed take leaves the session up. `endTake()` saves the take, keeps picture and session, and calls
+  `recordingFinished(path:)` (the after-recording question per take, S14.6). `stopSession()` (End session) saves a rolling take,
+  waits for a take still starting, tears down and calls `sessionEnded()` (closes the questions room, then restarts the
+  presenter's run because the server's close ends the presenter room). Coordinator: `startStageTake()`,
+  `confirmStopStageRecording()` ("Stop recording?" Keep recording / Stop and save, ask `.stopStageTake`), `confirmStopTake()` is
+  End session in Stage ("End the session?" plus "The recording is saved." while a take rolls, ask `.stopTake`).
+  The record shortcut in a Stage session between takes starts a take; with one rolling it asks "Stop recording?".
+- **Console (S14.3 to S14.5).** `StageConsoleRules.surface` shows the console whenever a Stage session is up. Top bar: not recording is a
+  red Record button and "Not recording"; recording is REC and time, Pause/Resume, Stop recording; always End session. Closing the
+  console with no take: no pill, `stageConsoleClosed` lets the main window come back with `stageLiveRow` (End session, Open console);
+  with a take: the pill as before. The main window steps aside while the console is open (`StageSessionRules.mainWindowLive`).
+- **Questions (S14.7).** `QuestionsService`: `start()` checks the room only; `openSession()` / `closeSession()`; published
+  `sessionStarted`. Words and checks in `QuestionsRules` (`waitingText`, `showsList`, `showsStartFresh`, `checkOutcome`).
+- Words are in `StageSessionRules` and `QuestionsRules`, tested in `StageSessionRulesTests`, `QuestionsRulesTests`, `StageConsoleRulesTests`,
+  `RecordStartFlowTests`, `RecordSessionTests`. The menu bar has no start item when idle (its Stage item opens Home in Stage), so
+  nothing there changed; the in-session menu's Record rows act on takes.

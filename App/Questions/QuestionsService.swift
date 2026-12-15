@@ -2,10 +2,14 @@
 //  QuestionsService.swift
 //  Greenroom
 //
-//  Audience questions in Stage mode (docs/specs/stage-mode.md S9; stage-webrtc.md S12). The code and its host key are
-//  this Mac's room, kept in the Keychain (`SecretStore`) across Stage visits: entering Stage opens it
-//  (`POST /session/:code/open`, which also empties the list for the visit), leaving or quitting closes it, "Start fresh"
-//  opens it again, "New code" makes a new room and closes the old one. A room the service forgot (403/404) is replaced.
+//  Audience questions in Stage mode (docs/specs/stage-mode.md S9, S14.7; stage-webrtc.md S12). The code and its host key
+//  are this Mac's room, kept in the Keychain (`SecretStore`) across Stage visits. Entering Stage only makes sure the room
+//  exists and its key works (`GET /session/:code/questions`, which answers even while the room is closed; a room the
+//  service forgot, 403/404, is replaced with a new one), WITHOUT opening it: the code is shown and the presenter can
+//  join, but the audience page waits. Start Session opens the room (`openSession()`: `POST /session/:code/open`, which
+//  also empties the list for the visit) and starts the list; End session (`closeSession()`), leaving Stage and quitting
+//  close it (`POST .../close`, which on the server also ends the presenter's stage room, so nothing calls it while a
+//  session is only being set up). "Start fresh" opens it again, "New code" makes a new room and closes the old one.
 //  The live list comes over Server-Sent Events (the stream only says "changed", so each signal re-reads the list); if
 //  the stream fails the list is polled every 4 s, with growing waits while the service is unreachable. Nothing here
 //  blocks the main thread: every call is async and the published values are updated on the main actor. What the room
@@ -23,11 +27,18 @@ final class QuestionsService: ObservableObject {
     /// One short line for the panel when the service cannot be reached or the session ended; nil when all is well.
     @Published private(set) var problem: String?
     @Published private(set) var isOpen = true
+    /// The session has started and its room is open: the list exists. False from entering Stage until Start Session,
+    /// and again after End session (S14.7).
+    @Published private(set) var sessionStarted = false
     @Published var showJoinCard = false { didSet { if oldValue != showJoinCard { publishCards() } } }
 
     private var hostKey: String?
     private var title = QuestionsRules.defaultTitle
     private var running = false
+    /// Start Session was pressed: the room is (to be) open. Survives a "New code", which opens the new room.
+    private var wanted = false
+    /// The loop is still making sure of the room, so nothing is open yet.
+    private var preparing = false
     private var generation = 0
     private var loop: Task<Void, Never>?
     private var pendingChanges = 0
@@ -66,7 +77,8 @@ final class QuestionsService: ObservableObject {
 
     // MARK: Lifecycle
 
-    /// Stage mode entered: opens this Mac's room (a second call while one runs does nothing).
+    /// Stage mode entered: makes sure this Mac's room exists and works, without opening it (a second call while one
+    /// runs does nothing).
     func start(title name: String? = nil) {
         guard !running else { return }
         running = true
@@ -78,6 +90,7 @@ final class QuestionsService: ObservableObject {
     func stop() {
         guard running else { return }
         running = false
+        wanted = false
         let closing = (code, hostKey)
         reset()
         if let code = closing.0, let key = closing.1 { Task { [base, session] in await Self.close(code: code, key: key, base: base, session: session, timeout: 15) } }
@@ -87,10 +100,36 @@ final class QuestionsService: ObservableObject {
     func closeForQuit(timeout: TimeInterval = 1.5) async {
         guard running else { return }
         running = false
+        wanted = false
         let closing = (code, hostKey)
         reset()
         guard let code = closing.0, let key = closing.1 else { return }
         await Self.close(code: code, key: key, base: base, session: session, timeout: timeout)
+    }
+
+    /// Start Session (S14.7): opens the room, a fresh empty list, and starts reading it. If the room is still being made
+    /// sure of, it opens as soon as it is ready.
+    func openSession() {
+        guard running, !wanted else { return }
+        wanted = true
+        if !preparing { begin(forceNew: false, replacing: nil) }
+    }
+
+    /// End session: the room is closed (the audience page goes back to waiting), the list and the join card's question
+    /// go, the room itself is kept for the next session. Returns once the service has answered (or timed out).
+    func closeSession() async {
+        guard wanted else { return }
+        wanted = false
+        guard !preparing else { return }   // nothing was opened yet, so nothing to close
+        generation += 1
+        loop?.cancel(); loop = nil
+        let closing = (code, hostKey)
+        questions = []; problem = nil; isOpen = true; sessionStarted = false; pendingChanges = 0
+        pressedShownID = nil; changeChain = nil
+        publishCards()
+        if let code = closing.0, let key = closing.1 {
+            await Self.close(code: code, key: key, base: base, session: session, timeout: 15)
+        }
     }
 
     /// "New code": a new room is made and stored, the old one is closed, the new one is opened. (The presenter run
@@ -104,7 +143,7 @@ final class QuestionsService: ObservableObject {
 
     /// "Start fresh": the same code, an empty list (a second `open` begins a new visit).
     func startFresh() {
-        guard running, let code, let key = hostKey else { return }
+        guard running, sessionStarted, let code, let key = hostKey else { return }
         let mine = generation
         Task { [weak self] in
             guard let self else { return }
@@ -124,17 +163,19 @@ final class QuestionsService: ObservableObject {
     private func reset() {
         generation += 1
         loop?.cancel(); loop = nil
-        code = nil; hostKey = nil; questions = []; problem = nil; isOpen = true; pendingChanges = 0
+        code = nil; hostKey = nil; questions = []; problem = nil; isOpen = true; sessionStarted = false; preparing = false; pendingChanges = 0
         pressedShownID = nil; changeChain = nil
         publishCards()
     }
 
     private func begin(forceNew: Bool, replacing old: (String, String)?) {
         let mine = generation
+        preparing = true
         loop = Task { [weak self] in await self?.run(generation: mine, forceNew: forceNew, replacing: old) }
     }
 
-    /// The room the service no longer knows: forget it and start the run again (a new room is made).
+    /// The room the service no longer knows: forget it and start the run again (a new room is made, and opened if the
+    /// session had started).
     private func roomLost(generation mine: Int) {
         guard mine == generation, running else { return }
         StoredRoom.clear()
@@ -147,23 +188,46 @@ final class QuestionsService: ObservableObject {
     private func run(generation mine: Int, forceNew: Bool, replacing old: (String, String)?) async {
         var failures = 0
         var forceNew = forceNew
-        // 1. the room, open (retried with growing waits while the service is unreachable)
+        // 1. the room, made sure of but not opened (retried with growing waits while the service is unreachable)
         while !Task.isCancelled, mine == generation, code == nil {
-            if await openRoom(generation: mine, forceNew: forceNew, replacing: old) { break }
+            if await ensureRoom(generation: mine, forceNew: forceNew, replacing: old) { break }
             if mine != generation { return }   // Stage was left meanwhile: no stale problem line
-            forceNew = false   // a room made but not opened is stored: the next try opens it
+            forceNew = false   // a room made but not yet checked is stored: the next try checks it
             failures += 1
             problem = "Can\u{2019}t reach the questions service. Trying again."
             try? await Task.sleep(nanoseconds: UInt64(QuestionsRules.retryDelay(failures: failures) * 1e9))
         }
-        // 2. the live list
+        guard !Task.isCancelled, mine == generation else { return }
+        // No suspension between here and `openSession`'s read of `preparing`, so one of the two always sees the other.
+        preparing = false
+        problem = nil
+        guard wanted else { return }
+        // 2. Start Session: the room opens (the list begins empty)
+        failures = 0
+        while !Task.isCancelled, mine == generation, !sessionStarted, wanted, let code, let key = hostKey {
+            switch await open(code: code, key: key) {
+            case .opened:
+                guard mine == generation else { return }
+                sessionStarted = true; problem = nil
+                publishCards()
+            case .newRoom:
+                roomLost(generation: mine)
+                return
+            case .retry:
+                if mine != generation { return }
+                failures += 1
+                problem = "Can\u{2019}t reach the questions service. Trying again."
+                try? await Task.sleep(nanoseconds: UInt64(QuestionsRules.retryDelay(failures: failures) * 1e9))
+            }
+        }
+        // 3. the live list
         failures = 0
         while !Task.isCancelled, mine == generation, let code, let key = hostKey {
             switch await refresh(code: code, key: key, generation: mine) {
             case .ok: failures = 0; problem = nil
             case .failed: failures += 1; problem = "Can\u{2019}t reach the questions service. Trying again."
             case .gone:
-                roomLost(generation: mine)   // the code stopped working: a new room, opened
+                roomLost(generation: mine)   // the code stopped working: a new room (opened again if the session started)
                 return
             }
             if Task.isCancelled || mine != generation { return }
@@ -173,9 +237,10 @@ final class QuestionsService: ObservableObject {
         }
     }
 
-    /// The stored room opened; or a new one made, stored and opened. True once a visit is open.
-    private func openRoom(generation mine: Int, forceNew: Bool, replacing old: (String, String)?) async -> Bool {
+    /// The stored room checked and in use; or a new one made and stored. Nothing is opened. True once there is a room.
+    private func ensureRoom(generation mine: Int, forceNew: Bool, replacing old: (String, String)?) async -> Bool {
         var room = forceNew ? nil : StoredRoom.read()
+        var fresh = false
         for _ in 0..<2 {
             if room == nil {
                 guard let made = await createRoom() else { return false }
@@ -191,24 +256,36 @@ final class QuestionsService: ObservableObject {
                     Task { await Self.close(code: old.0, key: old.1, base: base, session: session, timeout: 15) }
                 }
                 room = made
+                fresh = true
             }
             guard let current = room else { return false }
-            let outcome = await open(code: current.code, key: current.hostKey)
-            guard mine == generation else { return false }
-            switch outcome {
-            case .opened:
-                code = current.code; hostKey = current.hostKey
-                problem = nil
-                publishCards()
-                return true
-            case .newRoom:
-                StoredRoom.clear()
-                room = nil
-            case .retry:
-                return false
+            if !fresh {
+                switch await check(code: current.code, key: current.hostKey) {
+                case .usable: break
+                case .newRoom:
+                    guard mine == generation else { return false }
+                    StoredRoom.clear()
+                    room = nil
+                    continue
+                case .retry:
+                    return false
+                }
+                guard mine == generation else { return false }
             }
+            code = current.code; hostKey = current.hostKey
+            problem = nil
+            publishCards()
+            return true
         }
         return false
+    }
+
+    /// Reads the list of a stored room: it answers 200 while the room is closed too, so this proves the key works
+    /// without opening anything.
+    private func check(code: String, key: String) async -> QuestionsRules.CheckOutcome {
+        guard let url = QuestionsRules.sessionURL(code, "questions", base: base),
+              let (_, status) = try? await send(url, method: "GET", key: key, json: nil) else { return .retry }
+        return QuestionsRules.checkOutcome(status: status)
     }
 
     private func createRoom() async -> (code: String, hostKey: String)? {

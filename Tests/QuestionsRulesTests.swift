@@ -151,4 +151,22 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(QuestionsRules.startFreshTitle, "Start fresh")
         XCTAssertEqual(QuestionsRules.startFreshHelp, "Clears the list for a new talk. The code stays the same.")
     }
+
+    // Spec: stage-mode S14.7 (no questions until the session starts)
+
+    func testBeforeTheSessionStartsTheListAndStartFreshAreHidden() {
+        XCTAssertEqual(QuestionsRules.waitingText, "Questions open when the session starts.")
+        XCTAssertFalse(QuestionsRules.showsList(sessionStarted: false))
+        XCTAssertFalse(QuestionsRules.showsStartFresh(sessionStarted: false))
+        XCTAssertTrue(QuestionsRules.showsList(sessionStarted: true))
+        XCTAssertTrue(QuestionsRules.showsStartFresh(sessionStarted: true))
+    }
+
+    func testAStoredRoomIsCheckedWithoutOpeningIt() {
+        XCTAssertEqual(QuestionsRules.checkOutcome(status: 200), .usable)
+        XCTAssertEqual(QuestionsRules.checkOutcome(status: 403), .newRoom)
+        XCTAssertEqual(QuestionsRules.checkOutcome(status: 404), .newRoom)
+        XCTAssertEqual(QuestionsRules.checkOutcome(status: 500), .retry)
+        XCTAssertEqual(QuestionsRules.checkOutcome(status: 0), .retry)
+    }
 }

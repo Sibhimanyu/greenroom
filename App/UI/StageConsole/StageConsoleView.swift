@@ -18,7 +18,12 @@ import SwiftUI
 struct StageConsoleActions {
     var togglePause: () -> Void = {}
     var toggleNotes: () -> Void = {}
+    /// The End session button and, once armed, its Confirm (the coordinator's two-step).
     var end: () -> Void = {}
+    /// The Record button (S14.4): the countdown, then a take, inside the session.
+    var record: () -> Void = {}
+    /// Stop recording and, once armed, its Confirm (the coordinator's two-step); the session stays up.
+    var stopRecording: () -> Void = {}
     var keepRecording: () -> Void = {}
     var pickLayout: (RecordLayoutRules.Preset) -> Void = { _ in }
     var toggleCamera: (String) -> Void = { _ in }
@@ -36,12 +41,21 @@ struct StageConsoleActions {
 
 struct StageConsoleModel {
     struct EndAsk {
+        /// Which question: stop the take (the session stays) or end the session.
+        enum Kind { case stopRecording, endSession }
+        var kind: Kind = .endSession
         var title: String, keep: String, confirm: String, detail: String
         var startedAt: Date?
         var timeout: TimeInterval
     }
 
     // The top bar
+    /// A take rolls (S14.4); false is the session up with nothing recording.
+    var recording = true
+    /// The countdown before a take is running, or the file of the last take is closing.
+    var countingDown = false
+    var saving = false
+    var recordHelp = StageSessionRules.recordHelp(shortcut: nil)
     var paused = false
     /// Seconds into the take at a moment (the pill's own timer); nil before it has one.
     var elapsed: (Date) -> TimeInterval? = { _ in nil }
@@ -50,7 +64,9 @@ struct StageConsoleModel {
     var notesOn = false
     var pauseHelp = "Pause recording"
     var notesHelp = "Open the notes bar"
-    var endHelp = "End and save the recording"
+    var endHelp = StageSessionRules.endSessionHelp
+    /// The session has started: the audience can ask (S14.7); before that the Questions card waits.
+    var sessionStarted = true
     var phase: PresentationRules.Phase = .waiting
     var code: String?
     /// The presenter waiting longest at the door (S12.4); the rest wait behind it.
@@ -129,15 +145,29 @@ struct StageConsoleView: View {
     // MARK: Top bar
 
     private var topBar: some View {
-        HStack(spacing: 10) {
+        let bar = StageSessionRules.topBar(recording: model.recording, countingDown: model.countingDown,
+                                           takeBusy: model.takeBusy, saving: model.saving)
+        return HStack(spacing: 10) {
             if let ask = model.endAsk {
                 EndConfirmStrip(title: ask.title, keep: ask.keep, confirm: ask.confirm, detail: ask.detail,
                                 startedAt: ask.startedAt, timeout: ask.timeout,
-                                onKeep: model.actions.keepRecording, onConfirm: model.actions.end)
+                                onKeep: model.actions.keepRecording,
+                                onConfirm: ask.kind == .stopRecording ? model.actions.stopRecording : model.actions.end)
             } else {
-                recPill
-                BarIconButton(symbol: model.paused ? "play.fill" : "pause.fill", width: 28, help: model.pauseHelp,
-                              spoken: model.paused ? "Resume recording" : "Pause recording") { model.actions.togglePause() }
+                if bar.showsTake {
+                    recPill
+                    BarIconButton(symbol: model.paused ? "play.fill" : "pause.fill", width: 28, help: model.pauseHelp,
+                                  spoken: model.paused ? "Resume recording" : "Pause recording") { model.actions.togglePause() }
+                    BarLabelledButton(symbol: "stop.circle", title: StageSessionRules.stopRecordingTitle, width: 128, filled: true,
+                                      help: StageSessionRules.stopRecordingHelp, spoken: "Stop recording") { model.actions.stopRecording() }
+                        .disabled(model.takeBusy)
+                } else {
+                    notRecordingPill
+                    BarRedButton(title: StageSessionRules.recordTitle, width: 70, help: model.recordHelp,
+                                 spoken: "Record") { model.actions.record() }
+                        .disabled(bar.recordDisabled)
+                        .opacity(bar.recordDisabled ? 0.5 : 1)
+                }
                 BarLabelledButton(symbol: "note.text", title: "Notes", width: 74, on: model.notesOn, help: model.notesHelp,
                                   spoken: model.notesOn ? "Close the notes bar" : "Open the notes bar") { model.actions.toggleNotes() }
                 presenterChip
@@ -152,13 +182,25 @@ struct StageConsoleView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Code \(code)")
                 }
-                BarRedButton(title: "End", width: 56, help: model.endHelp, spoken: "End and save the recording") { model.actions.end() }
+                BarRedButton(title: StageSessionRules.endSessionTitle, width: 92, help: model.endHelp,
+                             spoken: "End the session") { model.actions.end() }
                     .disabled(model.takeBusy)
             }
         }
         .padding(.leading, Self.lights)
         .frame(height: 52)
         .animation(.easeOut(duration: 0.15), value: model.endAsk != nil)
+    }
+
+    /// S14.4: the time's place while nothing records.
+    private var notRecordingPill: some View {
+        HStack(spacing: 6) {
+            BarRecDot(live: false)
+            Text(StageSessionRules.notRecording).font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
+        }
+        .frame(width: 122, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(StageSessionRules.notRecording)
     }
 
     private var recPill: some View {
@@ -310,18 +352,26 @@ struct StageConsoleView: View {
                 .accessibilityLabel("Goes through a hosted service")
         }) {
             HStack(spacing: 8) {
-                GreenroomSegmented("Order", selection: $order, options: QuestionOrder.allCases) { Text($0.rawValue) }
+                if QuestionsRules.showsList(sessionStarted: model.sessionStarted) {
+                    GreenroomSegmented("Order", selection: $order, options: QuestionOrder.allCases) { Text($0.rawValue) }
+                }
                 Spacer(minLength: 0)
                 if model.hasQuestionsLink {
                     CopyButton("Copy link", iconOnly: true) { model.actions.copyQuestionsLink() }
                 }
-                Button(QuestionsRules.startFreshTitle) { model.actions.startFresh() }.controlSize(.small)
-                    .help(QuestionsRules.startFreshHelp)
+                if QuestionsRules.showsStartFresh(sessionStarted: model.sessionStarted) {
+                    Button(QuestionsRules.startFreshTitle) { model.actions.startFresh() }.controlSize(.small)
+                        .help(QuestionsRules.startFreshHelp)
+                }
             }
             if let problem = model.questionsProblem {
                 Text(problem).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
             }
-            if rows.isEmpty {
+            if !QuestionsRules.showsList(sessionStarted: model.sessionStarted) {
+                // S14.7: the code is on screen; the list exists once the session starts.
+                Text(QuestionsRules.waitingText).font(.system(size: 12)).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            } else if rows.isEmpty {
                 Text(QuestionsRules.emptyListText).font(.system(size: 12)).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             } else {

@@ -12,8 +12,27 @@ import Foundation
 extension CoordinatorController: RecordSessionHost {
 
     func beginGetReady() {
-        enterRecordGetReady(stepLabels: RecordStartFlow.stepLabels)
+        enterRecordGetReady(stepLabels: startsWithTake ? RecordStartFlow.stepLabels : RecordStartFlow.sessionStepLabels)
         recordPrompt.flowBegan()
+    }
+
+    // Stage (S14): Start Session builds the picture and stops; the console's Record starts each take.
+    var startsWithTake: Bool { meetingMode != .stage }
+
+    /// The session is up: the audience's questions open now (S14.7), not when Stage was entered.
+    func sessionIsUp() {
+        guard meetingMode == .stage else { return }
+        QuestionsService.shared.openSession()
+    }
+
+    /// End session: the questions room closes (the audience page goes back to waiting), then the presenter's run starts
+    /// over, because closing the room also ended the presenter's stage room on the server.
+    func sessionEnded() {
+        guard meetingMode == .stage else { return }
+        Task { @MainActor in
+            await QuestionsService.shared.closeSession()
+            PresenterRTC.shared.restart()
+        }
     }
 
     func letTheIslandOpen() async { await ReadinessHUDController.letItOpen() }

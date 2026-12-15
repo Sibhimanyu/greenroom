@@ -551,7 +551,7 @@ final class CoordinatorController: ObservableObject {
     private func enterStage() {
         if let next = SharePopoutRules.applying(.presentation, to: shareTarget), next != shareTarget { shareTarget = next }
         wifiCamera.newPresenterLink()
-        QuestionsService.shared.start()   // S9: a question session for this Stage visit
+        QuestionsService.shared.start()   // S9/S14.7: the room is made sure of, not opened; Start Session opens it
         PresenterRTC.shared.start()       // S11: the presenter code and the WebRTC link follow that session
     }
 
@@ -1913,7 +1913,11 @@ final class CoordinatorController: ObservableObject {
     /// the window comes back when the teardown ends, not when it begins.
     private var mainWindowLiveSignal: Bool? {
         if isStopping { return nil }
-        if recordOnlyActive { return isRecording }
+        if recordOnlyActive {
+            // Stage (S14.3, S14.5): the session itself steps Home aside while its console is open.
+            return StageSessionRules.mainWindowLive(recording: isRecording, isStage: meetingMode == .stage,
+                                                    consoleClosed: stageConsoleClosed)
+        }
         return phase.isMeetingFullyLive && startReadiness.failure == nil && startReadiness.steps.isEmpty
     }
 
@@ -3032,10 +3036,12 @@ final class CoordinatorController: ObservableObject {
             startRecordingFlow()
             return
         case .confirmStopTake:
-            // A Record-mode take: stopping it also puts the picture away.
-            confirmStopTake()
+            // A Record-mode take: stopping it also puts the picture away. A Stage take (S14.4) only stops the take.
+            if meetingMode == .stage { confirmStopStageRecording() } else { confirmStopTake() }
             return
         case .nothing:
+            // A Stage session between takes: the press records (Record mode's bar has its own Start).
+            if stageSessionUp { startStageTake() }
             return
         case .confirmStopMeetingTake:
             // R99: every way of stopping (toolbar, bar, puck, menus, shortcut) asks first; the second press stops.
@@ -3231,9 +3237,38 @@ final class CoordinatorController: ObservableObject {
     /// meeting (`EndConfirm`, 6 s, the draining fill). The first press arms; the second, anywhere,
     /// ends and saves. Esc, "Keep recording", a click elsewhere or the timeout put it back.
     func confirmStopTake() {
+        // Stage (S14.4): this is End session, with or without a take (it saves one that rolls). Record is as it was.
+        if meetingMode == .stage {
+            guard recordOnlyActive, !takeBusy else { return }
+            if pressEnd(.stopTake, words: StageSessionRules.endSessionWords(recording: isRecording)) { stopRecordingSession() }
+            return
+        }
         guard recordOnlyActive, isRecording, !takeBusy else { return }
         if pressEnd(.stopTake, words: EndConfirm.words(.endRecording)) { stopTake() }
     }
+
+    // MARK: A Stage session (docs/specs/stage-mode.md S14)
+
+    /// A Stage session is up: the picture is built and the console is its surface, whether or not a take rolls.
+    var stageSessionUp: Bool { meetingMode == .stage && recordOnlyActive }
+
+    /// The console's Record (and the record shortcut or menu while the session is up): the countdown, then a take. The
+    /// session and its picture stay up whatever happens.
+    func startStageTake() {
+        guard stageSessionUp else { return }
+        recordSession.startTake()
+    }
+
+    /// The console's Stop recording: asks in place ("Stop recording?" Keep recording / Stop and save), the second press
+    /// saves the take and keeps the session up.
+    func confirmStopStageRecording() {
+        guard stageSessionUp, isRecording, !isSavingRecording, !takeBusy else { return }
+        if pressEnd(.stopStageTake, words: StageSessionRules.stopRecordingWords()) { recordSession.endTake() }
+    }
+
+    /// The console was closed with its own button, or opened again: the main window follows (S14.5).
+    @Published private(set) var stageConsoleClosed = false
+    func setStageConsoleClosed(_ closed: Bool) { if stageConsoleClosed != closed { stageConsoleClosed = closed } }
 
     /// The one two-step for End and End recording (`ExitAsker.press`).
     private func pressEnd(_ ask: ExitAsk, words: EndConfirm.Words) -> Bool { exitAsker.press(ask, words: words) }
@@ -4255,7 +4290,8 @@ final class CoordinatorController: ObservableObject {
         // 2026-11-15). One still starting or counting down has nothing to
         // lose yet, so it stops at once.
         if phase.isRecordMode {
-            if recordOnlyActive, isRecording { confirmStopTake() } else { stopRecordingSession() }
+            // Stage (S14.4): End session asks whether or not a take rolls; Record asks only for a take.
+            if recordOnlyActive, isRecording || meetingMode == .stage { confirmStopTake() } else { stopRecordingSession() }
             return
         }
         guard phase.isInMeeting else { return }
@@ -4272,8 +4308,11 @@ final class CoordinatorController: ObservableObject {
     /// What the armed End does, for the buttons' Confirm help.
     var exitConfirmHelp: String {
         switch exitAsk {
-        case .stopTake: return EndConfirm.words(.endRecording).confirm
+        case .stopTake:
+            return meetingMode == .stage ? StageSessionRules.endSessionWords(recording: isRecording).confirm
+                                         : EndConfirm.words(.endRecording).confirm
         case .stopRecording: return "Stop and save the recording"
+        case .stopStageTake: return StageSessionRules.stopRecordingWords().confirm
         case .end: return (LiveExit.endPrompt(liveExitState)?.choices.first ?? .endMeetingForAll).title
         case nil: return ""
         }

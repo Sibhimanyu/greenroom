@@ -554,17 +554,32 @@ test('room screen: the guards', () => {
   assert.strictEqual(Rules.roomMirroredDisplays({}), false);
 });
 
-test('room screen: the hall of mirrors seen through a bright square in the middle', () => {
-  const frame = (w, h, rgb) => { const a = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < w * h; i++) { a[i * 4] = rgb[0]; a[i * 4 + 1] = rgb[1]; a[i * 4 + 2] = rgb[2]; a[i * 4 + 3] = 255; } return a; };
-  const dark = Rules.centreColour(frame(64, 36, [20, 30, 40]), 64, 36, 0.06);
-  const marked = Rules.centreColour(frame(64, 36, [255, 0, 255]), 64, 36, 0.06);
-  assert.deepStrictEqual(dark.map(Math.round), [20, 30, 40]);
-  assert.strictEqual(Rules.probeVerdict(dark, marked), true);
-  assert.strictEqual(Rules.probeVerdict(dark, dark), false);                // the capture is not of this page
-  assert.strictEqual(Rules.probeVerdict(marked, marked), false);           // the slide itself is magenta: no change, no verdict
-  assert.strictEqual(Rules.probeVerdict(dark, [60, 20, 90]), false);       // a slide that moved a little
-  assert.strictEqual(Rules.probeVerdict(null, marked), false);
-  assert.strictEqual(Rules.centreColour(null, 64, 36), null);
+test('room screen: the hall of mirrors, seen by a tiny pattern in the corner (only when size and shape could not tell)', () => {
+  const rgbaOf = (w, h, grey) => { const a = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const g = grey(x, y), i = (y * w + x) * 4; a[i] = a[i + 1] = a[i + 2] = g; a[i + 3] = 255; } return a; };
+  const want = Rules.probePattern();
+  assert.strictEqual(want.length, 16);
+  assert.strictEqual(want[Rules.PROBE.MARK_AT], Rules.PROBE.MARK);
+  assert.ok(Rules.PROBE.PX <= 24 && Math.max(...want.filter((_, i) => i !== Rules.PROBE.MARK_AT)) <= 40);   // near-black cells and one mid-grey
+  const at = (w, h) => rgbaOf(w, h, (x, y) => want[Math.floor(y * 4 / h) * 4 + Math.floor(x * 4 / w)]);
+  for (const [w, h] of [[24, 24], [48, 48], [12, 12]]) assert.strictEqual(Rules.probeMatch(Rules.patternCells(at(w, h), w, h)), true, w + 'x' + h);
+  const noisy = Rules.patternCells(at(24, 24), 24, 24).map((v, i) => v + (i % 2 ? 6 : -5));   // codec noise
+  assert.strictEqual(Rules.probeMatch(noisy), true);
+  assert.strictEqual(Rules.probeMatch(Rules.patternCells(rgbaOf(24, 24, () => 0), 24, 24)), false);           // black: not on the capture
+  assert.strictEqual(Rules.probeMatch(Rules.patternCells(rgbaOf(24, 24, () => 200), 24, 24)), false);         // a white desktop
+  assert.strictEqual(Rules.probeMatch(Rules.patternCells(rgbaOf(24, 24, (x) => x * 10), 24, 24)), false);     // a gradient
+  assert.strictEqual(Rules.probeMatch(Rules.patternCells(rgbaOf(24, 24, (x, y) => ((x >> 3) + (y >> 3)) % 2 ? 40 : 10), 24, 24)), false);   // a checker without the mid-grey cell
+  assert.strictEqual(Rules.probeMatch(null), false);
+  assert.strictEqual(Rules.probeMatch([1, 2, 3]), false);
+  assert.strictEqual(Rules.patternCells(null, 24, 24), null);
+  // the capture lags: one of several samples is enough
+  const blank = Rules.patternCells(rgbaOf(24, 24, () => 0), 24, 24), hit = Rules.patternCells(at(24, 24), 24, 24);
+  assert.strictEqual(Rules.probeVerdict([blank, blank, hit]), true);
+  assert.strictEqual(Rules.probeVerdict([blank, blank]), false);
+  assert.strictEqual(Rules.probeVerdict([]), false);
+  // the probe decides only when the size/shape match is unsure
+  assert.strictEqual(Rules.needsProbe(-1), true);
+  assert.strictEqual(Rules.needsProbe(0), false);
+  assert.strictEqual(Rules.needsProbe(1), false);
 });
 
 test('room screen: the page, the shell and the css carry the option', () => {

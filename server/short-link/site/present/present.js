@@ -1239,13 +1239,13 @@
   // the other display with the Window Management API; Safari and Firefox have none, so the tab is dragged over and the picture
   // double-clicked. The question and join cards are this page's (the room watches the page); the Mac draws them for the recording.
   const roomWay = Rules.roomFullscreenWay({ getScreenDetails: typeof window.getScreenDetails === "function" });
-  let roomDetails = null, roomProblem = false, roomProbeTimer = 0, roomProbeGen = 0;
+  let roomDetails = null, roomKnown = false, roomProblem = false, roomProbeTimer = 0, roomProbeGen = 0;
   function roomSay(text, problem) {
     roomProblem = !!problem; el.roomGateText.textContent = text;
     el.roomGate.hidden = inFullscreen() && !roomProblem;
   }
   function showRoom(s, track) {
-    el.roomVideo.srcObject = s; el.roomVideo.muted = true;
+    roomKnown = false; el.roomVideo.srcObject = s; el.roomVideo.muted = true;
     try { const p = el.roomVideo.play(); if (p && p.catch) p.catch(() => {}); } catch (_) {}
     screen("room");
     el.roomPut.hidden = roomWay !== "window-management";
@@ -1271,6 +1271,7 @@
       const target = Rules.pickRoomScreen(screens, cur);
       const track = stream && stream.getVideoTracks()[0];
       const captured = Rules.capturedScreenIndex(track && track.getSettings ? track.getSettings() : null, screens, window.devicePixelRatio);
+      roomKnown = !Rules.needsProbe(captured);
       const guard = Rules.roomGuard({ count: screens.length, target, captured });
       if (guard) { roomSay(guard.text, true); return; }
       roomSay("Putting this on the room screen.", false);
@@ -1291,26 +1292,34 @@
   function roomFullscreenChanged() {
     if (scr !== "room" || mode !== "tab") return;
     clearTimeout(roomProbeTimer); roomProbeGen++;
-    if (!inFullscreen()) { el.roomProbe.hidden = true; roomSay(el.roomGateText.textContent, roomProblem); el.roomGate.hidden = false; return; }
+    if (!inFullscreen()) { el.roomProbe.hidden = true; el.roomVideo.style.visibility = ""; roomSay(el.roomGateText.textContent, roomProblem); el.roomGate.hidden = false; return; }
     el.roomGate.hidden = !roomProblem;
+    if (roomKnown) return;   // the size and shape match already told which screen it is
+    el.roomVideo.style.visibility = "hidden";   // black while the probe runs: the room sees nothing of it
     const gen = roomProbeGen;
-    roomProbeTimer = setTimeout(() => roomProbe(gen), 900);
+    roomProbeTimer = setTimeout(() => roomProbe(gen), 350);
   }
-  // A bright square in the middle of this page for half a second; if it shows up in the middle of the captured picture, the
-  // capture is of this very screen.
+  // A 24 px pattern in the top-left corner for about 200 ms on the black page; if the capture holds this page, the same pattern
+  // shows up in the top-left corner of the captured picture (Rules.probeVerdict).
   function roomProbe(gen) {
-    if (gen !== roomProbeGen || scr !== "room" || !inFullscreen()) return;
-    const v = el.roomVideo; if (!(v.videoWidth > 0)) return;
-    const c = document.createElement("canvas"); c.width = 64; c.height = 36;
-    const ctx = c.getContext("2d", { willReadFrequently: true }); if (!ctx) return;
-    const sample = () => { try { ctx.drawImage(v, 0, 0, 64, 36); return Rules.centreColour(ctx.getImageData(0, 0, 64, 36).data, 64, 36, 0.06); } catch (_) { return null; } };
-    const before = sample();
-    el.roomProbe.hidden = false;
+    const restore = () => { el.roomProbe.hidden = true; el.roomVideo.style.visibility = ""; };
+    if (gen !== roomProbeGen || scr !== "room" || !inFullscreen()) { restore(); return; }
+    const v = el.roomVideo, P = Rules.PROBE;
+    if (!(v.videoWidth > 0)) { restore(); return; }
+    const pc = el.roomProbe, pctx = pc.getContext("2d"), want = Rules.probePattern();
+    for (let i = 0; i < 16; i++) { const g = want[i]; pctx.fillStyle = "rgb(" + g + "," + g + "," + g + ")"; pctx.fillRect((i % 4) * P.CELL, Math.floor(i / 4) * P.CELL, P.CELL, P.CELL); }
+    const c = document.createElement("canvas"); c.width = P.PX; c.height = P.PX;
+    const ctx = c.getContext("2d", { willReadFrequently: true });
+    const side = Math.max(4, Math.round(P.PX * v.videoWidth / Math.max(1, window.innerWidth)));   // capture px per page px
+    const samples = [];
+    const sample = () => { try { ctx.drawImage(v, 0, 0, side, side, 0, 0, P.PX, P.PX); samples.push(Rules.patternCells(ctx.getImageData(0, 0, P.PX, P.PX).data, P.PX, P.PX)); } catch (_) {} };
+    pc.hidden = false;
+    [60, 100, 140, 190].forEach((t) => setTimeout(() => { if (gen === roomProbeGen) sample(); }, t));
     roomProbeTimer = setTimeout(() => {
-      const during = sample(); el.roomProbe.hidden = true;
+      restore();
       if (gen !== roomProbeGen || scr !== "room") return;
-      if (Rules.probeVerdict(before, during)) roomSay(Rules.ROOM.mirror, true);
-    }, 600);
+      if (Rules.probeVerdict(samples)) roomSay(Rules.ROOM.mirror, true);
+    }, 200);
   }
   el.roomPut.addEventListener("click", () => putOnRoom());
   el.roomStop.addEventListener("click", () => stopPresenting(""));

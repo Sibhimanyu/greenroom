@@ -412,9 +412,12 @@ with questions on top." The presenter's laptop is plugged into the room display 
   A refused permission falls back to that. Esc leaves. In full screen the strip (Stop, Leave full screen) shows on mouse move and hides
   after 2.5 s.
 - Guards. Hall of mirrors: before moving, the capture's shape and size are matched to the screen list (`Rules.capturedScreenIndex`);
-  if it is the room screen: "You picked the room screen. Stop and pick your laptop screen instead." After entering full screen a
-  bright square is flashed in the middle of the page for 600 ms; if it shows up in the middle of the captured picture
-  (`Rules.probeVerdict`) the capture holds this page: same message. Mirrored displays: fewer than two screens, or `screen.isExtended ===
+  if it is the room screen: "You picked the room screen. Stop and pick your laptop screen instead." Only when that match is unsure (two displays of one
+  shape, or no screen list in Safari/Firefox): on the way into full screen, while the picture is still black (the video is
+  hidden), a 24 px pattern (4 x 4 cells: a checker of two near-black greys and one mid-grey cell) is drawn in the top-left corner for
+  about 200 ms, and the captured frame's same corner is sampled four times (`Rules.probePattern`, `patternCells`, `probeMatch`,
+  `probeVerdict`). If the pattern is in the capture, it holds this page: same message. The room sees a black screen, never a flash.
+  Mirrored displays: fewer than two screens, or `screen.isExtended ===
   false`: "Set the room screen to extended in your display settings."
 - Cards. The room watches the page, so the page draws the question and join cards over the local picture (the existing overlay),
   and the Mac draws them into the recording: `CardOwnerRules`, picture `presenterVideo(.roomScreen)` is macDraws true, pageDraws true
@@ -424,5 +427,5 @@ with questions on top." The presenter's laptop is plugged into the room display 
 ### Tests and what is not proven
 - `npm test` in `server/questions` (kind, option, per-browser way, screen pick, captured-screen match, guard words, probe verdict);
   `Tests/CardOwnerRulesTests.swift`.
-- Not run live: Chrome's prompt-then-fullscreen click, a real extended display, the probe against a real hall of mirrors, Safari or
+- Not run live: Chrome's prompt-then-fullscreen click, a real extended display, the probe against a real hall of mirrors (capture lag vs the 200 ms window), Safari or
   Firefox dragging, the capture of a display whose size differs from the screen list.

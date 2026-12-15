@@ -629,27 +629,43 @@
   };
   // Without the screen list, Chrome still says whether the displays are extended (`screen.isExtended`); false means mirrored or one.
   Rules.roomMirroredDisplays = function (screenObj) { return !!screenObj && screenObj.isExtended === false; };
-  // The hall of mirrors, seen: while this page is full screen, a small bright square is shown for a moment in the middle of the
-  // page. If the capture holds this page, the square shows up in the middle of the captured picture; if not, nothing changes there.
-  // before / during: the [r,g,b] average of the middle of the captured picture; marker: the square's colour.
-  Rules.ROOM_MARKER = [255, 0, 255];
-  Rules.probeVerdict = function (before, during, marker) {
-    const m = marker || Rules.ROOM_MARKER;
-    if (!before || !during) return false;
-    const dist = (a, b) => Math.sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
-    const near = dist(during, m), was = dist(before, m);
-    return near < 110 && was - near > 100;
+  // The hall of mirrors, seen without the room noticing. Only when the size and shape match could not tell. On the way into full
+  // screen, while the picture is still black (the video is hidden), a tiny pattern (4 x 4 cells of 6 px: a checker of two
+  // near-blacks and one mid-grey cell) is drawn in the top-left corner for about 200 ms. If the capture holds this page, the same
+  // pattern shows up in the captured frame's top-left corner, scaled by capture px per page px.
+  Rules.PROBE = { PX: 24, CELL: 6, DARK: 10, LIGHT: 40, MARK: 160, MARK_AT: 6 };   // MARK_AT: the mid-grey cell's index (row 1, col 2)
+  Rules.probePattern = function () {
+    const P = Rules.PROBE, out = [];
+    for (let i = 0; i < 16; i++) out.push(i === P.MARK_AT ? P.MARK : ((i % 4) + Math.floor(i / 4)) % 2 ? P.LIGHT : P.DARK);
+    return out;
   };
-  // [r,g,b] average of the middle `frac` of an RGBA picture (w x h).
-  Rules.centreColour = function (rgba, w, h, frac) {
-    if (!rgba || !(w > 0 && h > 0) || rgba.length < w * h * 4) return null;
-    const f = frac > 0 ? frac : 0.06;
-    const x0 = Math.floor(w * (0.5 - f / 2)), x1 = Math.max(x0 + 1, Math.ceil(w * (0.5 + f / 2)));
-    const y0 = Math.floor(h * (0.5 - f / 2)), y1 = Math.max(y0 + 1, Math.ceil(h * (0.5 + f / 2)));
-    let r = 0, g = 0, b = 0, n = 0;
-    for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * w + x) * 4; r += rgba[i]; g += rgba[i + 1]; b += rgba[i + 2]; n++; }
-    return [r / n, g / n, b / n];
+  // The 16 grey cell averages of an RGBA picture (w x h) cut from its top-left corner `side` px square (a captured frame holds the
+  // pattern scaled up or down; the page draws it to a 24 px canvas first, so w = h = 24 usually).
+  Rules.patternCells = function (rgba, w, h) {
+    if (!rgba || !(w >= 4 && h >= 4) || rgba.length < w * h * 4) return null;
+    const out = [];
+    for (let cy = 0; cy < 4; cy++) for (let cx = 0; cx < 4; cx++) {
+      const x0 = Math.floor(cx * w / 4), x1 = Math.floor((cx + 1) * w / 4), y0 = Math.floor(cy * h / 4), y1 = Math.floor((cy + 1) * h / 4);
+      let sum = 0, n = 0;
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * w + x) * 4; sum += (299 * rgba[i] + 587 * rgba[i + 1] + 114 * rgba[i + 2]) / 1000; n++; }
+      out.push(n ? sum / n : 0);
+    }
+    return out;
   };
+  // Is the pattern there? The mid-grey cell stands out from the rest, and the 16 cells follow the pattern closely (a flat picture,
+  // a gradient or ordinary screen content does not).
+  Rules.probeMatch = function (cells) {
+    if (!cells || cells.length !== 16) return false;
+    const want = Rules.probePattern(), P = Rules.PROBE;
+    let err = 0; for (let i = 0; i < 16; i++) err += Math.abs(cells[i] - want[i]);
+    if (err / 16 > 14) return false;
+    const others = cells.filter((_, i) => i !== P.MARK_AT);
+    return cells[P.MARK_AT] - Math.max.apply(null, others) > 60;
+  };
+  // Any of several samples taken while the pattern is up (the capture lags the page by a little).
+  Rules.probeVerdict = function (samples) { return (samples || []).some(Rules.probeMatch); };
+  // Only a capture whose screen could not be told by size and shape needs the probe.
+  Rules.needsProbe = function (capturedIndex) { return !(capturedIndex >= 0); };
 
   if (typeof module !== "undefined" && module.exports) module.exports = Rules;
   else root.GreenroomRules = Rules;

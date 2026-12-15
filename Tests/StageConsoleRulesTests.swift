@@ -149,10 +149,10 @@ final class StageConsoleRulesTests: XCTestCase {
     }
 
     func testAPhoneCameraTileSaysWhereItIs() {
-        let waiting = CameraSource(id: "w", name: "iPhone \u{00B7} Wi-Fi", kind: .phoneOverWiFi, detail: "Waiting for the phone")
+        let idle = CameraSource(id: "i", name: "iPhone \u{00B7} Wi-Fi", kind: .phoneOverWiFi, detail: "Connected")
         let live = CameraSource(id: "l", name: "iPhone \u{00B7} Wi-Fi", kind: .phoneOverWiFi, detail: "Connected")
-        let tiles = R.cameraTiles(sources: [waiting, live], selected: ["l"])
-        XCTAssertEqual(tiles.map(\.detail), ["Waiting for the phone", "In the picture"])
+        let tiles = R.cameraTiles(sources: [idle, live], selected: ["l"])
+        XCTAssertEqual(tiles.map(\.detail), ["Connected", "In the picture"])
     }
 
     // MARK: Sound

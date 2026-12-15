@@ -170,10 +170,11 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
     says "The host removed you from presenting."; its token is dead, so a reload knocks again and needs the host's Allow.
     Co-hosts get the same button (`removePresenter`, stage-cohost C4/C7).
   - S10.18 (owner, 2026-12-15) **Cameras list is the Record list.** The console's CAMERAS and Home's Record Camera pop-out draw ONE list
-    (`RecordCameraRules.sources`): the Mac's cameras, then every paired phone/browser from the device book as "<name> \u00B7 Wi-Fi" with
-    its state (Waiting for the phone / Connected / In the picture) and the same switch. A phone appears the moment it is paired, goes
-    when removed, and the list redraws when a phone connects or drops or a camera is plugged in or out (the console used to read the
-    list once, when it opened, so a newly paired phone never showed).
+    (`RecordCameraRules.sources`): the Mac's cameras, then every paired phone/browser that is **connected right now** (socket live,
+    sending or ready) as "<name> \u00B7 Wi-Fi" with its state (Connected / In the picture) and the same switch. A phone that is
+    away has no row (no "Waiting for the phone"; pairing and managing stays in "+ Add camera"), on Home's pop-out too. If it was
+    switched on, the choice is remembered, nothing shows meanwhile (the picture just lacks it), and it is on again when the phone
+    reconnects. The list redraws when a phone connects or drops or a camera is plugged in or out.
 
 ## Not in this round
 Slide audio/video sound from the link stream; Keynote/PPTX conversion; presenter notes or

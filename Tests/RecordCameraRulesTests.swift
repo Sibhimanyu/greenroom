@@ -78,10 +78,29 @@ final class RecordCameraRulesTests: XCTestCase {
     }
     private let mac = CameraSource(id: "mac", name: "MacBook Pro Camera", kind: .builtIn)
 
-    func testAPairedPhoneIsInTheListTheMomentItIsPaired() {
+    func testOnlyAConnectedPhoneIsInTheList() {
+        let list = RecordCameraRules.sources(devices: [mac], phones: [phone("p1", link: .connected), phone("p2", link: .ready)])
+        XCTAssertEqual(list.count, 3)
+        XCTAssertEqual(list.last?.detail, "Connected")
+    }
+
+    func testAnAwayPhoneHasNoRow() {
         let list = RecordCameraRules.sources(devices: [mac], phones: [phone("p1", link: .notConnected)])
-        XCTAssertEqual(list.map(\.name), ["MacBook Pro Camera", "Sibhi\u{2019}s iPhone \u{00B7} Wi-Fi"])
-        XCTAssertEqual(list.last?.detail, "Waiting for the phone")
+        XCTAssertEqual(list.map(\.id), ["mac"])
+    }
+
+    func testAReconnectedPhoneComesBackStillOn() {
+        let uid = Camera2Rules.wifiDeviceUID("p1")
+        let on = RecordCameraRules.selected(state(main: uid), off: false)
+        XCTAssertEqual(on, [uid], "the choice is remembered while the phone is away")
+        XCTAssertTrue(RecordCameraRules.sources(devices: [mac], phones: [phone("p1", link: .notConnected)]).filter { on.contains($0.id) }.isEmpty)
+        let back = RecordCameraRules.sources(devices: [mac], phones: [phone("p1", link: .ready)])
+        XCTAssertEqual(back.filter { on.contains($0.id) }.count, 1)
+    }
+
+    func testAPhoneListedTwiceShowsOnce() {
+        let list = RecordCameraRules.sources(devices: [], phones: [phone("p1", link: .connected), phone("p1", link: .connected)])
+        XCTAssertEqual(list.count, 1)
     }
 
     func testARemovedPhoneIsGone() {
@@ -97,11 +116,6 @@ final class RecordCameraRulesTests: XCTestCase {
         XCTAssertEqual(list.count, 1)
         XCTAssertEqual(RecordCameraRules.detail(source: list[0], on: false), "Connected")
         XCTAssertEqual(RecordCameraRules.detail(source: list[0], on: true), "In the picture")
-    }
-
-    func testAPhoneThatDisconnectsWhileOnSaysItIsWaiting() {
-        let list = RecordCameraRules.sources(devices: [mac], phones: [phone("p1", link: .notConnected)])
-        XCTAssertEqual(RecordCameraRules.detail(source: list[1], on: true), "Waiting for the phone")
     }
 
     func testAnUnpluggedContinuityCameraIsSimplyNotListed() {

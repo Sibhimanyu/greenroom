@@ -63,8 +63,7 @@ struct HomeRecordCameraPanel: View {
         let open = canLook && looking == source.id
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 2) {
-                HomeTileListRow(symbol: source.kind.symbol, title: source.name, detail: nil, selected: selected,
-                                note: source.kind == .phoneOverWiFi ? RecordCameraRules.detail(source: source, on: false) : nil) { tap(source.id) }
+                HomeTileListRow(symbol: source.kind.symbol, title: source.name, detail: nil, selected: selected) { tap(source.id) }
                     .help(selected ? CameraModeRules.clickAgainHelp : source.name)
                 if canLook {
                     Button { withAnimation(.snappy(duration: 0.2)) { looking = open ? nil : source.id } } label: {

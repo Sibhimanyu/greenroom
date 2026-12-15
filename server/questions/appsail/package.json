@@ -1,0 +1,9 @@
+{
+  "name": "questions-appsail",
+  "version": "1.0.0",
+  "main": "app.js",
+  "private": true,
+  "dependencies": {
+    "zcatalyst-sdk-node": "^3.4.0"
+  }
+}

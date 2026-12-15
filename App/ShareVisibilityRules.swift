@@ -54,6 +54,8 @@ enum ShareableWindow: CaseIterable {
     case setupGuide
     /// Tools for the person running the meeting, not content.
     case controlBar, island, recordingChrome, annotation, drawingToolbar
+    /// The Stage console (stage-mode S10): the presenter-side controls, never content. Also `sharingType = .none`.
+    case stageConsole
     /// The whiteboard is its own share target (our own capture excludes it by
     /// filter; other apps may record it, per PresenceRecorderRules).
     case whiteboard
@@ -63,7 +65,7 @@ enum ShareableWindow: CaseIterable {
     var offersSwitch: Bool {
         switch self {
         case .main, .settings, .meetingChat, .participants, .meetingWindow, .meetingView, .localWhiteboard: return true
-        case .setupGuide, .controlBar, .island, .recordingChrome, .annotation, .drawingToolbar,
+        case .setupGuide, .controlBar, .island, .recordingChrome, .annotation, .drawingToolbar, .stageConsole,
              .whiteboard, .browser: return false
         }
     }
@@ -76,7 +78,7 @@ enum ShareableWindow: CaseIterable {
     var exclusionReason: String? {
         switch self {
         case .setupGuide: return "Setup, not content"
-        case .controlBar, .island, .recordingChrome, .annotation, .drawingToolbar: return "A tool, never content"
+        case .controlBar, .island, .recordingChrome, .annotation, .drawingToolbar, .stageConsole: return "A tool, never content"
         case .whiteboard: return "The whiteboard is its own share"
         case .browser: return "No eye switch (its tab strip fills the title bar); always in a whole-display share via alwaysShared"
         default: return nil

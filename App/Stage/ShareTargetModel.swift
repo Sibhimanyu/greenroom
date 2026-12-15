@@ -17,6 +17,9 @@ struct ShareTarget: Codable, Equatable {
         /// composites over it with the user's own shape and position, but
         /// nothing is captured from the Mac.
         case whiteboard
+        /// Stage mode's slides (docs/specs/stage-mode.md S2): the screen slot shows the presenter's picture from
+        /// `PresentationFeed`, letterboxed. Nothing is captured from the Mac. Offered only in Stage mode.
+        case presentation
         /// No shared content: the camera fills the frame on the backdrop.
         /// For a talking-head recording, or a meeting where the screen is
         /// shared some other way. The compositor lets the screen go and
@@ -26,7 +29,7 @@ struct ShareTarget: Codable, Equatable {
         /// What the pickers offer. One app is gone (owner, 2026-11-16): one
         /// window says the same thing more simply. `.app` stays so a saved
         /// choice still decodes; it is read back as the whole screen.
-        static var pickable: [Kind] { allCases.filter { $0 != .app } }
+        static var pickable: [Kind] { allCases.filter { $0 != .app && $0 != .presentation } }
 
         var label: String {
             switch self {
@@ -34,6 +37,7 @@ struct ShareTarget: Codable, Equatable {
             case .app: return "One app"
             case .window: return "One window"
             case .whiteboard: return "Whiteboard"
+            case .presentation: return "Presentation"
             case .nothing: return "Nothing"
             }
         }
@@ -61,6 +65,11 @@ struct ShareTarget: Codable, Equatable {
     /// Recorditor port; see `SlideShowFollow`. On unless turned off.
     var followsSlideShow: Bool = true
 
+    /// S8: what was shared before Presentation was picked. In memory only. `.presentation` is never written to saved
+    /// settings (an older build sharing the same defaults would not know it): `encode` writes this kind instead, so the
+    /// user's saved window or app choice survives. Set by `LayoutRefineRules.applying(.presentation, ...)`.
+    var kindBeforePresentation: Kind?
+
     private enum CodingKeys: String, CodingKey {
         case kind, appBundleID, appName, windowTitle, followsSlideShow, kindBeforeOff
     }
@@ -76,5 +85,20 @@ struct ShareTarget: Codable, Equatable {
         windowTitle = try c.decodeIfPresent(String.self, forKey: .windowTitle) ?? ""
         followsSlideShow = try c.decodeIfPresent(Bool.self, forKey: .followsSlideShow) ?? true
         kindBeforeOff = try c.decodeIfPresent(Kind.self, forKey: .kindBeforeOff)
+    }
+
+    /// `.presentation` (as the kind, or as the kind to come back to) is saved as what was shared before it.
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        let stand: Kind = {
+            guard let before = kindBeforePresentation, before != .presentation, before != .nothing else { return .display }
+            return before
+        }()
+        try c.encode(kind == .presentation ? stand : kind, forKey: .kind)
+        try c.encode(appBundleID, forKey: .appBundleID)
+        try c.encode(appName, forKey: .appName)
+        try c.encode(windowTitle, forKey: .windowTitle)
+        try c.encode(followsSlideShow, forKey: .followsSlideShow)
+        try c.encodeIfPresent(kindBeforeOff == .presentation ? stand : kindBeforeOff, forKey: .kindBeforeOff)
     }
 }

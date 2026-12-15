@@ -1,0 +1,395 @@
+//
+//  PresenterPeer.swift
+//  Greenroom
+//
+//  One WebRTC connection to one presenter page (docs/specs/stage-webrtc.md). The page offers, this answers; ICE is
+//  trickled both ways through `onSignal`. The page opens three data channels: `control` (JSON, both ways), `upload`
+//  (a PDF in chunks) and `slides` (PNG pictures out, in chunks); each is wired into the SAME handlers the local page
+//  uses (`PresentationFeed.goTo/loadPDF/slidePNG`, `PresenterChannel` for the cards). The video track, when there is
+//  one, goes to `PresenterVideoRenderer`. All state lives on `queue`; libwebrtc's callbacks hop onto it.
+//
+import CoreImage
+import Foundation
+import WebRTC
+
+final class PresenterPeer: NSObject, @unchecked Sendable {
+    enum Event { case connected, disconnected, failed, deckCountWanted }
+
+    /// One factory for the process (it owns libwebrtc's threads).
+    private static let factory: RTCPeerConnectionFactory = {
+        RTCInitializeSSL()
+        return RTCPeerConnectionFactory()
+    }()
+
+    private let queue = DispatchQueue(label: "greenroom.stage.rtc", qos: .userInitiated)
+    private let work = DispatchQueue(label: "greenroom.stage.rtc.work", qos: .userInitiated)
+    private let onSignal: (StageSignal.Payload) -> Void
+    private let onEvent: (Event) -> Void
+    private let log: (String) -> Void
+
+    private var pc: RTCPeerConnection?
+    private var pendingCandidates: [RTCIceCandidate] = []
+    private var hasRemoteDescription = false
+    private var closed = false
+    private var track: RTCVideoTrack?
+    private var renderer: PresenterVideoRenderer?
+    private var channels: [String: RTCDataChannel] = [:]
+    private var handlers: [String: ChannelHandler] = [:]
+    private var control: Outbox?
+    private var slides: Outbox?
+    private var upload = StageUploadAssembler()
+    private var uploadFile: FileHandle?
+    private var uploadURL: URL?
+    private var uploadBusy = false
+    /// The PDF behind the deck on screen. It outlives a connection: the page that reconnects keeps its slides without
+    /// sending the file again. Replaced by the next upload, deleted when Stage mode is left (`folder` is removed).
+    private static let keptPDF = NSLock()
+    private static var lastPDF: URL?
+    /// What the page said last (`pdf` or `stream`); only logged and kept for the tests of the harness.
+    private(set) var mode: String?
+
+    static var folder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("GreenroomPresenterRTC", isDirectory: true) }
+
+    init(onSignal: @escaping (StageSignal.Payload) -> Void, onEvent: @escaping (Event) -> Void, log: @escaping (String) -> Void) {
+        self.onSignal = onSignal; self.onEvent = onEvent; self.log = log
+        super.init()
+    }
+
+    // MARK: Signalling in
+
+    func handleOffer(sdp: String) {
+        queue.async { [self] in
+            guard !closed else { return }
+            let connection = pc ?? makeConnection()
+            guard let connection else { log("could not make a peer connection"); onEvent(.failed); return }
+            pc = connection
+            connection.setRemoteDescription(RTCSessionDescription(type: .offer, sdp: sdp)) { [weak self] error in
+                self?.queue.async {
+                    guard let self, !self.closed else { return }
+                    if let error { self.log("offer refused: \(error.localizedDescription)"); self.onEvent(.failed); return }
+                    self.hasRemoteDescription = true
+                    self.receiveVideo(on: connection)
+                    for c in self.pendingCandidates { connection.add(c) { _ in } }
+                    self.pendingCandidates = []
+                    let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
+                    connection.answer(for: constraints) { [weak self] answer, error in
+                        self?.queue.async {
+                            guard let self, !self.closed else { return }
+                            guard let answer, error == nil else { self.log("no answer: \(error?.localizedDescription ?? "?")"); self.onEvent(.failed); return }
+                            connection.setLocalDescription(answer) { [weak self] error in
+                                self?.queue.async {
+                                    guard let self, !self.closed else { return }
+                                    if let error { self.log("answer not set: \(error.localizedDescription)"); self.onEvent(.failed); return }
+                                    self.onSignal(.answer(sdp: answer.sdp))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    func addRemoteCandidate(candidate: String, sdpMid: String?, sdpMLineIndex: Int) {
+        queue.async { [self] in
+            guard !closed, !candidate.isEmpty else { return }
+            let c = RTCIceCandidate(sdp: candidate, sdpMLineIndex: Int32(sdpMLineIndex), sdpMid: sdpMid)
+            if hasRemoteDescription, let pc { pc.add(c) { _ in } } else { pendingCandidates.append(c) }
+        }
+    }
+
+    func close() {
+        queue.sync { [self] in
+            guard !closed else { return }
+            closed = true
+            PresenterChannel.shared.attachRTC(nil)
+            if let t = track, let r = renderer { t.remove(r) }
+            track = nil; renderer = nil
+            for (_, ch) in channels { ch.delegate = nil; ch.close() }
+            channels = [:]; handlers = [:]; control = nil; slides = nil
+            pc?.delegate = nil
+            pc?.close()
+            pc = nil
+            abandonUpload()
+        }
+    }
+
+    /// The deck's slide count changed (or the page asked): tells the page.
+    func sendDeck(count: Int) { queue.async { [self] in control?.send(text: PresenterRules.deckMessage(count: count)) } }
+
+    // MARK: The connection
+
+    private func makeConnection() -> RTCPeerConnection? {
+        let config = RTCConfiguration()
+        config.sdpSemantics = .unifiedPlan
+        config.iceServers = [RTCIceServer(urlStrings: StageSignalRules.iceServerURLs)]
+        config.bundlePolicy = .maxBundle
+        config.rtcpMuxPolicy = .require
+        config.continualGatheringPolicy = .gatherContinually
+        // mDNS (`xxxx.local`) host candidates from Chrome are resolved by libwebrtc through the system resolver
+        // (getaddrinfo, which asks mDNSResponder); nothing to switch on. This Mac's own candidates stay plain addresses.
+        let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
+        return Self.factory.peerConnection(with: config, constraints: constraints, delegate: self)
+    }
+
+    // MARK: The channels
+
+    private func adopt(_ channel: RTCDataChannel) {
+        let label = channel.label
+        let handler = ChannelHandler(label: label, owner: self)
+        channel.delegate = handler
+        channels[label] = channel
+        handlers[label] = handler
+        switch label {
+        case "control":
+            control = Outbox(channel: channel, queue: queue)
+            // Cards that were up before the presenter joined go to the page now, and stay in sync after.
+            let box = control
+            PresenterChannel.shared.attachRTC { text in box?.send(text: text) }
+            onEvent(.deckCountWanted)
+        case "slides": slides = Outbox(channel: channel, queue: queue)
+        case "upload": break
+        default: log("ignored an unknown channel: \(label)")
+        }
+    }
+
+    fileprivate func channelMessage(_ label: String, buffer: RTCDataBuffer) {
+        queue.async { [self] in
+            guard !closed else { return }
+            switch label {
+            case "control" where !buffer.isBinary: controlText(String(decoding: buffer.data, as: UTF8.self))
+            case "slides" where !buffer.isBinary: slideRequest(String(decoding: buffer.data, as: UTF8.self))
+            case "upload": uploadMessage(buffer)
+            default: break
+            }
+        }
+    }
+
+    fileprivate func channelClosed(_ label: String) {
+        queue.async { [self] in
+            guard !closed else { return }
+            if label == "upload" { abandonUpload() }
+            if label == "control" { PresenterChannel.shared.attachRTC(nil) }
+        }
+    }
+
+    // MARK: control
+
+    private func controlText(_ text: String) {
+        switch StageControlMessage.parse(text) {
+        case .goTo(let n): work.async { PresentationFeed.shared.goTo(slide: n) }
+        case .hello(let said): mode = said; log("presenter says hello (\(said))")
+        case .unknown: break
+        }
+    }
+
+    // MARK: slides
+
+    private func slideRequest(_ text: String) {
+        guard let request = StageSlideRequest.parse(text) else { return }
+        work.async { [weak self] in
+            let png = PresentationFeed.shared.slidePNG(index: request.n, maxPixelWidth: request.width)
+            self?.queue.async {
+                guard let self, !self.closed, let out = self.slides else { return }
+                // The page fails the request in flight from an `error` on `slides` (one on `control` would not reach it).
+                guard let png, !png.isEmpty else { out.send(text: StageControlWords.error("There is no slide \(request.n + 1).")); return }
+                out.send(text: StageControlWords.png(n: request.n, size: png.count), then: StageChunking.ranges(count: png.count).map { png.subdata(in: $0) })
+            }
+        }
+    }
+
+    // MARK: upload
+
+    private func uploadMessage(_ buffer: RTCDataBuffer) {
+        let step: StageUploadAssembler.Step
+        if buffer.isBinary {
+            step = upload.receive(binary: buffer.data.count)
+            if step == .write { do { try uploadFile?.write(contentsOf: buffer.data) } catch { failUpload("This Mac could not save the file.") ; return } }
+        } else {
+            step = upload.receive(text: String(decoding: buffer.data, as: UTF8.self))
+        }
+        switch step {
+        case .nothing, .write: break
+        case .begin(_, let size):
+            if let no = PresenterRules.uploadRefusal(busy: uploadBusy, freeBytes: Self.freeBytes()) {
+                failUpload(no.text, keepBusy: no.status == 409); return
+            }
+            let dir = Self.folder
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let file = dir.appendingPathComponent("deck-\(UUID().uuidString).pdf")
+            guard FileManager.default.createFile(atPath: file.path, contents: nil), let handle = try? FileHandle(forWritingTo: file) else {
+                failUpload("This Mac could not save the file."); return
+            }
+            uploadBusy = true; uploadURL = file; uploadFile = handle
+            log("presenter upload starts (\(size / 1024) KB)")
+        case .reject(let why): failUpload(why)
+        case .finished:
+            try? uploadFile?.close(); uploadFile = nil
+            guard let file = uploadURL else { return }
+            uploadURL = nil
+            work.async { [weak self] in
+                guard let self else { return }
+                let head = (try? FileHandle(forReadingFrom: file)).flatMap { h -> Data? in defer { try? h.close() }; return try? h.read(upToCount: 1024) } ?? Data()
+                let ok = PresenterRules.looksLikePDF(head) && PresentationFeed.shared.loadPDF(at: file)
+                self.queue.async {
+                    self.uploadBusy = false
+                    if ok {
+                        Self.keepPDF(file)
+                        self.log("presenter upload done (pdf)")
+                        if !self.closed { self.control?.send(text: StageControlWords.loaded(count: PresentationFeed.shared.slideCount)) }
+                    } else {
+                        try? FileManager.default.removeItem(at: file)
+                        if !self.closed { self.control?.send(text: StageControlWords.error("That is not a PDF this Mac can read. Export it again and try once more.")) }
+                    }
+                }
+            }
+        }
+    }
+
+    private static func keepPDF(_ file: URL) {
+        keptPDF.lock(); defer { keptPDF.unlock() }
+        if let previous = lastPDF, previous != file { try? FileManager.default.removeItem(at: previous) }
+        lastPDF = file
+    }
+
+    private func failUpload(_ why: String, keepBusy: Bool = false) {
+        let wasBusy = uploadBusy
+        abandonUpload()
+        if keepBusy { uploadBusy = wasBusy }
+        log("presenter upload refused: \(why)")
+        control?.send(text: StageControlWords.error(why))
+    }
+
+    private func abandonUpload() {
+        try? uploadFile?.close(); uploadFile = nil
+        if let uploadURL { try? FileManager.default.removeItem(at: uploadURL) }
+        uploadURL = nil; uploadBusy = false
+        upload.reset()
+    }
+
+    private static func freeBytes() -> Int64? {
+        (try? folder.deletingLastPathComponent().resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage
+    }
+
+    // MARK: Video
+
+    /// The page's first offer already has a send-only video line with no picture on it (the shared tab is put on it
+    /// later, without negotiating again). Answer it receive-only and take its track now, so the first frame of a later
+    /// "Start presenting" lands without an offer in between. Runs after every offer (a renegotiation adds lines too).
+    private func receiveVideo(on connection: RTCPeerConnection) {
+        for transceiver in connection.transceivers where transceiver.mediaType == .video {
+            var error: NSError?
+            if transceiver.direction != .recvOnly { transceiver.setDirection(.recvOnly, error: &error) }
+            if let video = transceiver.receiver.track as? RTCVideoTrack { attach(video: video) }
+        }
+    }
+
+    fileprivate func attach(video newTrack: RTCVideoTrack) {
+        queue.async { [self] in
+            guard !closed, track !== newTrack else { return }
+            if let old = track, let renderer { old.remove(renderer) }
+            let r = PresenterVideoRenderer { PresentationFeed.shared.offerFrame($0) }
+            renderer = r; track = newTrack
+            newTrack.add(r)
+            log("presenter video track attached")
+        }
+    }
+}
+
+// MARK: - Delegates
+
+extension PresenterPeer: RTCPeerConnectionDelegate {
+    func peerConnection(_ peerConnection: RTCPeerConnection, didChange stateChanged: RTCSignalingState) {}
+    func peerConnection(_ peerConnection: RTCPeerConnection, didAdd stream: RTCMediaStream) {}
+    func peerConnection(_ peerConnection: RTCPeerConnection, didRemove stream: RTCMediaStream) {}
+    func peerConnectionShouldNegotiate(_ peerConnection: RTCPeerConnection) {}
+    func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCIceGatheringState) {}
+    func peerConnection(_ peerConnection: RTCPeerConnection, didRemove candidates: [RTCIceCandidate]) {}
+
+    func peerConnection(_ peerConnection: RTCPeerConnection, didChange newState: RTCIceConnectionState) {
+        queue.async { [self] in
+            guard !closed, peerConnection === pc else { return }
+            switch newState {
+            case .connected, .completed: onEvent(.connected)
+            case .disconnected: onEvent(.disconnected)
+            case .failed: onEvent(.failed)
+            default: break
+            }
+        }
+    }
+
+    func peerConnection(_ peerConnection: RTCPeerConnection, didGenerate candidate: RTCIceCandidate) {
+        queue.async { [self] in
+            guard !closed, peerConnection === pc else { return }
+            onSignal(.ice(candidate: candidate.sdp, sdpMid: candidate.sdpMid, sdpMLineIndex: Int(candidate.sdpMLineIndex), usernameFragment: nil))
+        }
+    }
+
+    func peerConnection(_ peerConnection: RTCPeerConnection, didOpen dataChannel: RTCDataChannel) {
+        queue.async { [self] in if !closed, peerConnection === pc { adopt(dataChannel) } }
+    }
+
+    func peerConnection(_ peerConnection: RTCPeerConnection, didStartReceivingOn transceiver: RTCRtpTransceiver) {
+        if let video = transceiver.receiver.track as? RTCVideoTrack { attach(video: video) }
+    }
+
+    func peerConnection(_ peerConnection: RTCPeerConnection, didAdd rtpReceiver: RTCRtpReceiver, streams mediaStreams: [RTCMediaStream]) {
+        if let video = rtpReceiver.track as? RTCVideoTrack { attach(video: video) }
+    }
+}
+
+private final class ChannelHandler: NSObject, RTCDataChannelDelegate {
+    let label: String
+    private weak var owner: PresenterPeer?
+    init(label: String, owner: PresenterPeer) { self.label = label; self.owner = owner }
+
+    func dataChannelDidChangeState(_ dataChannel: RTCDataChannel) {
+        if dataChannel.readyState == .closed { owner?.channelClosed(label) }
+    }
+    func dataChannel(_ dataChannel: RTCDataChannel, didReceiveMessageWith buffer: RTCDataBuffer) {
+        owner?.channelMessage(label, buffer: buffer)
+    }
+}
+
+/// Everything sent on one data channel goes through here, in order, and waits while the channel's own buffer is full
+/// (a slide picture is a hundred chunks; the buffer is not flooded and two pictures never interleave).
+private final class Outbox {
+    private enum Item { case text(String), binary(Data) }
+    private let channel: RTCDataChannel
+    private let queue: DispatchQueue
+    private var items: [Item] = []
+    private var pumping = false
+    private static let highWater: UInt64 = 1 << 20
+
+    init(channel: RTCDataChannel, queue: DispatchQueue) { self.channel = channel; self.queue = queue }
+
+    /// A text message then binary chunks, as one unit. Call on the peer's queue (or any; it hops).
+    func send(text: String, then chunks: [Data] = []) {
+        queue.async { [self] in
+            items.append(.text(text))
+            for c in chunks { items.append(.binary(c)) }
+            pump()
+        }
+    }
+
+    private func pump() {
+        guard !pumping else { return }
+        pumping = true
+        step()
+    }
+
+    private func step() {
+        while !items.isEmpty {
+            guard channel.readyState == .open else { items = []; pumping = false; return }
+            if channel.bufferedAmount > Self.highWater {
+                queue.asyncAfter(deadline: .now() + 0.02) { [weak self] in self?.step() }
+                return
+            }
+            switch items.removeFirst() {
+            case .text(let t): _ = channel.sendData(RTCDataBuffer(data: Data(t.utf8), isBinary: false))
+            case .binary(let d): _ = channel.sendData(RTCDataBuffer(data: d, isBinary: true))
+            }
+        }
+        pumping = false
+    }
+}

@@ -16,7 +16,7 @@ import Foundation
 enum SharePopoutContext: Equatable { case thisMeeting, atStart }
 
 enum SharePopoutRules {
-    enum Section: Hashable { case share, gone, permission, sharedDisplay, displays, windows, follow }
+    enum Section: Hashable { case share, gone, permission, sharedDisplay, displays, windows, follow, presentation }
 
     static func title(_ c: SharePopoutContext) -> String {
         "Screen \u{00B7} " + (c == .thisMeeting ? "this meeting" : "at start")
@@ -29,6 +29,7 @@ enum SharePopoutRules {
         case .app: return .app
         case .window: return .window
         case .whiteboard: return .whiteboard
+        case .presentation: return .presentation
         case .nothing: return .nothing
         }
     }
@@ -45,6 +46,7 @@ enum SharePopoutRules {
             case .displays: return .displays
             case .windows: return .windows
             case .follow: return .follow
+            case .presentation: return .presentation
             }
         }
         switch context {
@@ -57,6 +59,7 @@ enum SharePopoutRules {
             if hasTwoDisplays && (kind == .display || kind == .app) { out.append(.sharedDisplay) }
             if live.contains(.windows) { out.append(.windows) }
             if live.contains(.follow) { out.append(.follow) }
+            if live.contains(.presentation) { out.append(.presentation) }
             return out
         }
     }
@@ -67,6 +70,9 @@ enum SharePopoutRules {
         switch tile {
         case .screen: out.kind = .display
         case .whiteboard: out.kind = .whiteboard
+        case .presentation:
+            if share.kind != .presentation { out.kindBeforePresentation = share.kind }   // in memory only (ShareTarget.encode)
+            out.kind = .presentation
         case .window: return nil
         }
         return out
@@ -247,6 +253,7 @@ enum ShareHintRules {
         case .display, .app: return nil
         case .nothing: return lead + "just you."
         case .whiteboard: return lead + "the whiteboard."
+        case .presentation: return lead + "the slides."
         case .window: return lead + (appName.isEmpty ? "one window." : appName + ".")
         }
     }
@@ -274,6 +281,7 @@ enum ShareHintRules {
         switch kind {
         case .display, .app: return "Whole screen"
         case .whiteboard: return "Whiteboard"
+        case .presentation: return "Presentation"
         case .nothing: return "Not sharing"
         case .window:
             guard !appName.isEmpty else { return "A window" }

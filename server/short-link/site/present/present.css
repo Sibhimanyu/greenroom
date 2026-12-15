@@ -1,0 +1,72 @@
+/* The presenter page's stage: the full-screen slide view, the live frame, the control strip and the cards the Mac puts over
+   them. Dark by design (it is shown to a room). The look of the start screens is /site.css. The stage uses the dark-mode
+   tokens of DESIGN.md whatever the system theme is, and takes its green from them, never from a hardcoded value. */
+#stage { --green: #6FA82C; --green-text: #9BD05A; --on-green: #07200F; --stage-bg: #0C120F; --panel: rgba(20, 27, 23, .86); --text: #F2F4F7; --muted: #B4BCC8;
+  --warn: #F0B24A; --danger: #F97066; --r: 14px; color: var(--text); }
+body.staging { overflow: hidden; background: #000; }
+.stagescreen { position: fixed; inset: 0; height: 100vh; height: 100dvh; }
+.codecard { display: grid; gap: 12px; max-width: 420px; margin: 0 auto; }
+.codecard .hint, .hint { font-size: 14px; color: var(--faint); margin: 4px 0 0; text-align: center; }
+.screen .hint.leave { text-align: left; margin-top: 28px; }
+.linkbtn { font: inherit; font-size: 14px; font-weight: 600; background: none; border: 0; padding: 8px 0; color: var(--body); text-decoration: underline; cursor: pointer; }
+
+.deck { background: #000; display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; }
+#slide { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
+.wait { position: absolute; color: var(--muted); font-size: 18px; }
+.web { background: #000; }
+#frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+
+.big { font: inherit; background: var(--green); color: var(--on-green); font-size: 22px; font-weight: 700; min-height: 72px; border-radius: var(--r); border: 0; width: 100%; cursor: pointer; }
+.big:active { filter: brightness(.9); }
+.gate { position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; background: rgba(12, 18, 15, .9); }
+.gatebox { width: min(92%, 420px); text-align: center; }
+.gatebox p { color: var(--text); font-size: 18px; line-height: 1.45; margin: 0 0 18px; }
+.helper { position: absolute; left: 12px; top: 64px; z-index: 5; width: min(92%, 640px); max-height: 70vh; overflow: auto; background: var(--panel);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); padding: 14px 16px; border-radius: var(--r); font-size: 15px; line-height: 1.45; }
+.helper p { margin: 0 0 6px; }
+.helper .htitle { font-weight: 600; }
+.helper ul { display: block; margin: 0 0 10px; padding-left: 20px; color: var(--muted); list-style: disc; }
+.helper li { display: list-item; border: 0; padding: 0; background: none; }
+.helper .hrow { display: flex; gap: 10px; flex-wrap: wrap; }
+.webnote { position: absolute; left: 50%; transform: translateX(-50%); bottom: 24px; width: min(92%, 560px); background: var(--panel);
+  padding: 14px 16px; border-radius: var(--r); font-size: 15px; line-height: 1.45; text-align: center; }
+
+/* The control strip: shows on first look and when the mouse moves, then hides (also in full screen). */
+.controls { position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); z-index: 5;
+  display: flex; align-items: center; gap: 10px; background: var(--panel); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  padding: 8px 8px 8px 14px; border-radius: 999px; transition: opacity .2s; }
+.controls.idle { opacity: 0; pointer-events: none; }
+.pill { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+.pill .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.pill[data-state="live"] .dot { background: var(--green); }
+.pill[data-state="connecting"] .dot { background: var(--warn); }
+.pill[data-state="problem"] .dot { background: var(--danger); }
+.count { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.ctl { font: inherit; color: var(--text); border: 0; cursor: pointer; min-height: 40px; padding: 0 16px; border-radius: 999px; background: rgba(255,255,255,.14); font-weight: 600; font-size: 14px; }
+.ctl.stop { background: #B42318; color: #fff; }
+.ctl:active { filter: brightness(.85); }
+#stage :focus-visible { outline: 3px solid var(--green-text); outline-offset: 2px; }
+/* Over a framed page the mouse never reaches this document, so a small strip at the top right wakes the controls. */
+.hot { position: fixed; top: 0; right: 0; width: 420px; height: 64px; z-index: 4; }
+
+/* The top layer: cards the Mac puts over the slides (a generic card, an audience question, the join card). Above slides and
+   frame, below the controls. Question and join cards keep the proportions of the Mac's own drawing of them (StageCardLayout):
+   sizes are in vw/vh. */
+.overlay { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
+.ocard, .qcard, .jcard { position: fixed; background: rgba(12, 18, 15, .9); border: 1px solid rgba(255,255,255,.18);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); opacity: 0; transition: opacity .25s ease; }
+.overlay .show { opacity: 1; }
+.ocard { left: 50%; bottom: 6vh; transform: translateX(-50%); max-width: min(1100px, 90vw); border-radius: 20px; padding: 2.2vh 2.4vw; }
+.ocard h2 { font-size: clamp(18px, 2.6vw, 40px); margin: 0 0 .4em; color: var(--text); }
+.ocard p { font-size: clamp(16px, 2.2vw, 34px); line-height: 1.35; margin: 0; white-space: pre-wrap; color: var(--text); }
+.qcard { left: 50%; bottom: 5vh; width: 60vw; margin-left: -30vw; padding: 1.6vw 2vw; border-radius: 1.2vw; }
+.qcard p { margin: 0; font-size: 2.2vw; font-weight: 600; line-height: 1.3; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
+.qname { margin-top: .6vw; font-size: 1.4vw; font-weight: 500; line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qname:empty { display: none; }
+.jcard { right: 2.5vw; bottom: 4vh; width: 17vw; padding: 1.1vw; border-radius: 1.2vw; text-align: center; color: var(--text); }
+.jlabel { font-size: 1.1vw; font-weight: 600; line-height: 1.3; margin-bottom: .6vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jcard img { display: block; width: 100%; aspect-ratio: 1; border-radius: 4%; image-rendering: pixelated; background: #fff; margin-bottom: .6vw; }
+.jaddr { font-size: 1.15vw; line-height: 1.3; height: 1.495vw; overflow: hidden; white-space: nowrap; color: var(--muted); margin-bottom: .6vw; }
+.jcode { font-size: 3vw; line-height: 1.3; font-weight: 700; letter-spacing: .08em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .controls, .ocard, .qcard, .jcard { transition: none; } }

@@ -154,3 +154,5 @@ Chrome-family browsers, DEBUG-only UI tour/film hooks, YouTube upload, and a pla
 - `Brand.green` is `Color("AccentColor")`; the app accent is #5FA83C (the lime #78C000 was rejected as too highlighty). `--accent-lime`-style fills fail contrast as text.
 
 - Microphone (R98.1): one choice, `CoordinatorController.micDeviceUID` (`didSet` tells the recorder, Zoom while starting or live via `MeetingMicRules`, and remakes the shared-sound route). The meeting toolbar's mic menu goes through `pickMeetingMicrophone`, never straight to Zoom. Pure rules: `App/Recording/MeetingMicRules.swift`.
+
+- **Stage mode (`MeetingMode.stage`).** A Record-style mode: every check that means "Record" on a `MeetingMode` uses `MeetingMode.isRecordStyle` (or `case .record, .stage`); `startMode`/`syncSessionMode` map it to the Record flow and `.record`. The Presentation source is described in `codemap/stage.md`.

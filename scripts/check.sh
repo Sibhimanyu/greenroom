@@ -16,7 +16,7 @@ python3 scripts/check-coordinator-callbacks.py || fail "a closure handed to the 
 python3 scripts/check-locked-reads.py || fail "a locked value is read or replaced through withLock (R103: use load()/store())"
 
 if command -v node >/dev/null 2>&1; then
-  for f in App/WifiCam/Web/cam.js App/WifiCam/Web/rules.js; do node --check "$f" || fail "$f does not parse"; done
+  for f in App/WifiCam/Web/cam.js App/WifiCam/Web/rules.js App/WifiCam/Web/present.js; do node --check "$f" || fail "$f does not parse"; done
   node scripts/test-wificam-page.js >"$LOG" 2>&1 || { cat "$LOG"; fail "phone page rules (scripts/test-wificam-page.js)"; }
 fi
 

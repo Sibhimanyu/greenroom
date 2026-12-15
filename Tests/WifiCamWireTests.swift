@@ -125,6 +125,8 @@ final class WifiCamWireTests: XCTestCase {
         let w = Camera2Rules.wifiPhoneUID
         XCTAssertTrue(WifiCamRules.shouldListen(saved: w, pairing: false, phoneConnected: false), "a dropped phone can come back")
         XCTAssertTrue(WifiCamRules.shouldListen(saved: "", pairing: true, phoneConnected: false))
+        XCTAssertTrue(WifiCamRules.shouldListen(saved: "", pairing: false, phoneConnected: false, paired: 0, stageMode: true), "Stage mode: the presenter page needs the server with no phone at all (stage-mode S8)")
+        XCTAssertFalse(WifiCamRules.shouldListen(saved: "", pairing: false, phoneConnected: false, paired: 0, stageMode: false))
         XCTAssertTrue(WifiCamRules.shouldListen(saved: "", pairing: false, phoneConnected: true))
         XCTAssertFalse(WifiCamRules.shouldListen(saved: "usb", pairing: false, phoneConnected: false))
     }

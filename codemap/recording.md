@@ -50,7 +50,7 @@ Everything that turns the Stage's composited picture into files on disk, plus th
 | `App/Recording/ScreenAnnotationController.swift` | The AppKit windows for drawing over the real screen: canvas panel, toolbar panel, hover chrome | `ScreenAnnotationController` (`begin(on:followsWindow:)`, `suspend()`, `end()`, `onOverlay`, `onClose`, `onWhiteboard`, `capturedFrame`), `AnnotationCanvasPanel`, `AnnotationCanvasView`, `AnnotationChromeView` |
 | `App/Recording/CameraWhiteboard.swift` | Stroke model + page renderer for the "whiteboard" share target | `CameraWhiteboardModel` (`begin/extend/finish`, `erase`, `undo`, `renderPage(width:)`, `aspect`, `colors`), `WhiteboardOpenRules` (pure: what the tools' Whiteboard button does, and that only a presented whiteboard feeds the Stage; `Tests/WhiteboardOpenRulesTests.swift`) |
 
-Neighbours that belong with this area: `App/UI/RecordingsView.swift` (Sessions window; lists folders), `App/UI/AnnotationToolbar.swift` + `App/UI/WhiteboardViews.swift` (drawing UI), `App/UI/RecordingChrome.swift` (REC bar), `App/RecordStartFlow.swift`.
+Neighbours that belong with this area: `App/UI/RecordingsView.swift` (Sessions window; lists folders), `App/UI/AnnotationToolbar.swift` + `App/UI/WhiteboardViews.swift` (drawing UI), `App/UI/RecordingChrome.swift` (REC bar; in Stage mode the take shows the Stage console instead, `App/UI/StageConsole/`, which reads `SessionRecorder.micFlow()` and `macSoundLevelDB()` for its meters), `App/RecordStartFlow.swift`.
 
 ## How it fits
 

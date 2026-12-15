@@ -51,7 +51,7 @@ extension HomeView {
     // MARK: Name / meeting
 
     @ViewBuilder var nameSection: some View {
-        if mode != .record {
+        if mode.tab == .meeting {
             // R107: one Meeting row: the picker says which meeting (new first),
             // and a new one keeps its name field beside it.
             scheduledRow
@@ -118,6 +118,7 @@ extension HomeView {
         case .app: kind = .app
         case .window: kind = .window
         case .whiteboard: kind = .whiteboard
+        case .presentation: kind = .presentation
         case .nothing: kind = .nothing
         }
         return SetupSummary.shareIsGone(kind: kind, appBundleID: share.appBundleID,

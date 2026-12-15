@@ -1,0 +1,95 @@
+# Greenroom audience questions (Zoho Catalyst AppSail)
+
+Stage mode lets the audience send questions from their phones. One Catalyst
+AppSail app (Node 20, `node:http`, only `zcatalyst-sdk-node`) named `greenroom`
+serves the audience page and the JSON API, and keeps everything in the Data Store.
+
+- Audience page: `https://greenroom-50047860247.development.catalystappsail.in/` (enter the code),
+  or straight in with `/<CODE>` or `/#<CODE>` or `/?c=<CODE>`.
+- API base: `https://greenroom-50047860247.development.catalystappsail.in/api/questions`
+- Health: `/health`. Layout: `catalyst.json`, `appsail/{app.js, core.js, rules.js, store.js, bus.js, public/}`.
+  Other Greenroom web features can live under other paths of the same app.
+
+## Endpoints (JSON; host = header `X-Host-Key: <hostKey>`)
+
+| Who | Call | Answer |
+|---|---|---|
+| anyone | `POST /session {title?}` | `{code, hostKey}` (code: 6 chars of `23456789ABCDEFGHJKMNPQRSTUVWXYZ`; the host key is 32 random bytes, only its SHA-256 is stored; 24 h expiry) |
+| audience | `GET /session/:code` | `{title, open}`; 404 if unknown or expired |
+| audience | `POST /session/:code/question {text, name?, deviceId}` | `201 {id}`; text 1-280, name 0-40 |
+| audience | `GET /session/:code/public` | questions not hidden, with votes (answered last, then votes, then newest) |
+| audience | `POST /question/:id/vote {deviceId}` | `{votes, voted}`; one per device |
+| host | `GET /session/:code/questions?since=<iso>` | all questions incl. hidden (`since` filters on creation time) |
+| host | `POST /question/:id/status {status}` | `new`, `shown`, `answered` or `hidden` |
+| host | `POST /session/:code/close` | stops new questions and votes |
+| both | `GET /session/:code/stream` | Server-Sent Events: `event: change` whenever the session changed; re-read the list. Needs fetch streaming for the host (EventSource cannot send the key header) |
+
+Pages and the host app keep polling as the fallback (4 s) when the stream drops.
+The stream is only a cache of who is listening; the Data Store is the truth, so a
+restart loses nothing.
+
+Tables (Development): `QSession` (code, host_key_hash, title, is_open, expires_at),
+`Question` (session_code, qbody, qname, votes, status, device_id, created_ms),
+`QVote` (question_id, device_id, created_ms). Created in the console/API, not by deploy.
+
+## Stage presenter path (`/api/stage`, `/m/`)
+
+Spec: `docs/specs/stage-webrtc.md`. The presenter's browser (`https://greenroom.onslate.in/present/`) and the Mac meet here;
+video, slides, uploads and cards then go over the local Wi-Fi by WebRTC. In memory only (a restart means both sides rejoin;
+the Mac calls `POST /api/stage/session` again when a stream answers 404). Code: `appsail/stage.js`, pure rules
+`appsail/stage-rules.js`, `appsail/mirror-rules.js`, network side `appsail/mirror.js`.
+
+| Who | Call | Answer |
+|---|---|---|
+| host (`X-Host-Key` of the questions session) | `POST /api/stage/session {code}` | `{presenterCode}` (same alphabet; calling again rotates it: the old code dies, a live presenter gets `bye` with `data.reason: "rotated"`). Expires with the questions session. |
+| presenter | `POST /api/stage/join {presenterCode}` | `{presenterToken}` (32 random bytes, hex). A new join ends the old presenter (`bye`, reason `replaced`, then its token is dead) and tells the host `joined`. The audience code never works here. |
+| either | `POST /api/stage/<pc>/signal {to, type, data}` | `{seq}`. `to`: the other side; `type`: `offer`, `answer`, `ice`, `bye`, `joined`; `data` an object up to 32 KB. Host sends `X-Host-Key`, presenter `X-Presenter-Token`. |
+| either | `GET /api/stage/<pc>/stream?role=host\|presenter[&t=<token>][&after=<seq>]` | SSE: `retry: 3000`, then `id: <seq>` + `event: signal` + `data: {seq,to,type,data}` for what is addressed to that role (backlog first; `Last-Event-ID` or `after` skips seen ones), `: keep-alive` every 20 s. The browser uses `?t=`. |
+| either | `GET /api/stage/<pc>/signals?role=...&after=<seq>` | `{signals: [...], last}`, the polling fallback. |
+| presenter | `POST /api/stage/link {url}` (`X-Presenter-Token`) | `{mode: "invalid", error}`, `{mode: "direct", src}`, `{mode: "blocked", reason, src}` (a known player wants a sign-in: `google-private`, `zoho-private`, `powerpoint-private`) or `{mode: "mirror", src}` where `src` is `/m/__enter?k=<key>&to=<path>` on this app. |
+| the frame | `GET /m/__enter?k=<key>&to=<path>` then `GET /m/<path>` | Sets an HttpOnly `gr_mirror` cookie (Path `/m`, Secure, SameSite=None) and serves the pasted site's one origin under `/m/`; root-relative `href/src/action/srcset/url()` in HTML and CSS are rewritten to `/m/...`; framing and cookie headers are dropped, nothing is forwarded upstream except Accept, Accept-Language, User-Agent, Range; responses are streamed up to 300 MB; HTML/CSS up to 8 MB are rewritten. |
+
+Limits: per IP joins 10/min, signals and polls 600/min, `session` calls 20/min, link checks 20/min; at most 2000 presenter sessions, 200 signals and 512 KB
+queued per session, signals expire after 5 min, 2 SSE streams per role per session (a newer one drops the oldest), 8 per IP, 1000 in all; 64 mirror
+requests in flight. Mirror rules (stage-mode S8.4, moved from the Mac): http/https only; no IP literals, `localhost`, `*.local`, `*.internal`, bare names; every
+connection's DNS answer must be public (loopback, private, 100.64/10, link-local, multicast, IPv6 ULA/link-local, mapped/6to4/NAT64 IPv4 are refused, checked inside
+the connect so the checked address is the one used); redirects only to the same host (www. forgiven); one mirrored origin per presenter session. AppSail's gateway adds
+`X-Frame-Options: DENY` to everything, so mirror answers carry `Content-Security-Policy: frame-ancestors https://greenroom.onslate.in`, which browsers prefer over it.
+Mirrored pages run on this app's origin: it holds no secrets (the host key never reaches a browser), but a mirrored page can call the public audience API.
+
+## Deploy
+
+```sh
+cd server/questions
+catalyst init --project 53069000044891291 --org 60083782173   # writes .catalystrc (gitignored)
+(cd appsail && npm install --omit=dev)
+catalyst deploy --only appsail:greenroom -ni
+```
+
+It prints the AppSail URL. AppSail needs no Security Rules; `catalyst_auth` stays off
+(the audience is anonymous). Never run a bare `catalyst deploy` from another folder
+that would touch `sdk_signature`.
+
+## Test
+
+```sh
+npm test    # node --test, no dependencies
+```
+
+## Threat note
+
+- The host key is the only secret. It is shown once to the app that created the
+  session, never stored (only SHA-256, compared in constant time), and needed for
+  the full list, status changes and closing.
+- Limits per `deviceId`: 5 questions and 60 votes per minute (counted in the Data
+  Store). Per IP (last `X-Forwarded-For` hop, the one AppSail's proxy appends; in memory): 10 questions and 120 votes per minute,
+  50 new device ids per hour; 1000 questions per session; SSE: 4 audience streams per IP, the
+  host stream never counts. The host list is the newest 300 plus everything shown and the top 100 by votes. A device id is a random value in the page's localStorage, so this stops
+  accidents and casual spam, not a determined script; anyone can mint new ids.
+  Sessions can be created by anyone; add gateway rate limiting if that is abused.
+- Text is trimmed, control characters removed, lengths capped, and stored as plain
+  text. The page renders with `textContent` only and a strict Content-Security-Policy.
+  Values reaching a ZCQL string are validated first (codes, digit ids, device ids).
+- No personal data beyond an optional typed name. Sessions stop answering after 24 h;
+  rows are not purged automatically yet (delete old `QSession`/`Question`/`QVote` rows
+  from the console, or add a cron).

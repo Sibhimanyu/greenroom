@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0c120f" media="(prefers-color-scheme: dark)">
+<title>Ask a question</title>
+<link rel="icon" href="/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/page.css">
+</head>
+<body>
+<header class="top">
+  <picture>
+    <source srcset="/logo-dark.svg" media="(prefers-color-scheme: dark)">
+    <img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29">
+  </picture>
+</header>
+
+<main>
+  <section id="enter" hidden>
+    <picture>
+      <source srcset="/mark-dark.svg" media="(prefers-color-scheme: dark)">
+      <img class="mark" src="/mark.svg" alt="" width="56" height="58">
+    </picture>
+    <h1>Ask the speaker a question</h1>
+    <p class="lede">Enter the code on the screen.</p>
+    <form id="enter-form" autocomplete="off" novalidate>
+      <div id="boxes" class="boxes" role="group" aria-label="Session code, six characters"></div>
+      <button type="submit" class="btn primary" id="join">Join</button>
+    </form>
+    <p id="enter-msg" class="msg" role="status"></p>
+    <div id="scan-wrap" class="scan-wrap" hidden>
+      <div class="or"><span>or</span></div>
+      <button type="button" class="btn" id="scan">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><path d="M8 12h8"/></svg>
+        Scan QR code
+      </button>
+    </div>
+  </section>
+
+  <section id="room" hidden>
+    <p class="eyebrow">Live questions</p>
+    <h1 id="title"></h1>
+    <p id="closed" class="notice" hidden>This session has ended. You can still read the questions.</p>
+    <p id="offline" class="notice warn" role="status" hidden>Reconnecting. Questions may be out of date.</p>
+    <div class="listhead">
+      <h2>Questions</h2>
+      <div class="seg" role="group" aria-label="Order">
+        <button type="button" id="o-top" aria-pressed="true">Top</button>
+        <button type="button" id="o-new" aria-pressed="false">New</button>
+      </div>
+    </div>
+    <ul id="list"></ul>
+    <p id="empty" class="empty" hidden>No questions yet.<br>Be the first to ask.</p>
+  </section>
+</main>
+
+<form id="ask-form" class="composer" autocomplete="off" hidden>
+  <div class="composer-in">
+    <label class="sr" for="text">Your question</label>
+    <textarea id="text" maxlength="280" rows="2" placeholder="Ask the speaker a question"></textarea>
+    <div class="crow">
+      <label class="sr" for="name">Your name (optional)</label>
+      <input id="name" maxlength="40" placeholder="Name (optional)" autocomplete="name" enterkeyhint="done">
+      <span class="count" aria-live="off"><span id="left">280</span></span>
+      <button type="submit" class="btn primary" id="send">Send</button>
+    </div>
+    <p id="ask-msg" class="msg" role="status"></p>
+  </div>
+</form>
+
+<div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-label="Scan a QR code" hidden>
+  <video id="cam" playsinline muted></video>
+  <div class="finder" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+  <p id="scan-msg" class="scan-msg" role="status">Point the camera at the QR code on the screen.</p>
+  <button type="button" class="btn cancel" id="scan-cancel">Cancel</button>
+</div>
+
+<script src="/qrparse.js"></script>
+<script src="/page.js"></script>
+</body>
+</html>

@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0F0C">
+<title>Greenroom presenter</title>
+<link rel="stylesheet" href="/present.css">
+</head>
+<body>
+<main id="app">
+  <section id="start" class="screen start">
+    <div class="eyebrow">Greenroom</div>
+    <h1>Present your slides</h1>
+    <p class="lead">They show on the Mac and in the meeting. Nothing is sent to the internet.</p>
+
+    <div class="choices">
+      <div id="drop" class="choice drop" tabindex="0" role="button" aria-label="Upload a PDF">
+        <h2>Upload a file</h2>
+        <p>PDF, or an HTML deck (.html or .zip). Drop it here, or choose one.</p>
+        <button id="pickBtn" class="big" type="button">Choose a file</button>
+        <input id="file" type="file" accept="application/pdf,.pdf,.html,.htm,.zip,text/html,application/zip" hidden>
+        <p class="hint">Keynote or PowerPoint? Export it as a PDF first.</p>
+      </div>
+
+      <form id="linkForm" class="choice" autocomplete="off">
+        <h2>Paste a link</h2>
+        <p>Google Slides, Zoho Show, Canva, Pitch or any web page. It plays live, with its animations and videos. Your browser asks what to share: choose <b>This tab</b>.</p>
+        <input id="link" type="url" inputmode="url" placeholder="https://" aria-label="Link to your slides">
+        <button id="linkBtn" class="big" type="submit">Share this tab</button>
+        <p id="linkNote" class="hint" hidden></p>
+      </form>
+    </div>
+
+    <div id="progress" class="progress" hidden>
+      <div class="bar"><span id="progressFill"></span></div>
+      <p id="progressText">Sending…</p>
+      <button id="readyBtn" class="big" type="button" hidden>Share this tab</button>
+    </div>
+    <p id="error" class="error" role="alert" hidden></p>
+  </section>
+
+  <section id="deck" class="screen deck" hidden>
+    <img id="slide" alt="" draggable="false">
+    <div id="wait" class="wait">Getting your slides ready…</div>
+  </section>
+
+  <section id="web" class="screen web" hidden>
+    <iframe id="frame" title="Your slides" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation" allow="autoplay; fullscreen; encrypted-media" referrerpolicy="no-referrer"></iframe>
+    <div id="helper" class="helper" hidden>
+      <p id="helperTitle" class="htitle"></p>
+      <p id="helperBrowser" class="hbrowser"></p>
+      <ul id="helperWays"></ul>
+      <div class="hrow"><button id="helperRetry" class="ctl" type="button">Try again</button><button id="helperPdf" class="ctl" type="button">Upload a PDF instead</button></div>
+    </div>
+    <div id="startGate" class="gate" hidden>
+      <div class="gatebox">
+        <p>The tab is shared. Click to go full screen and start.</p>
+        <button id="startBtn" class="big" type="button">Start presenting</button>
+      </div>
+    </div>
+    <div id="webNote" class="webnote" hidden></div>
+  </section>
+
+  <div id="overlay" class="overlay" aria-live="polite">
+    <div id="ovCard" class="card" hidden><h2 id="ovTitle"></h2><p id="ovBody"></p></div>
+    <div id="ovQuestion" class="qcard" hidden><p id="qText"></p><div id="qName" class="qname"></div></div>
+    <div id="ovJoin" class="jcard" hidden>
+      <div class="jlabel">Ask a question</div>
+      <img id="jQr" alt="QR code to join">
+      <div id="jAddr" class="jaddr"></div>
+      <div id="jCode" class="jcode"></div>
+    </div>
+  </div>
+
+  <div id="controls" class="controls" hidden>
+    <span id="pill" class="pill" data-state="connecting"><span class="dot"></span><span id="pillText">Connecting…</span></span>
+    <span id="count" class="count"></span>
+    <button id="fsBtn" class="ctl" type="button" hidden>Full screen</button>
+    <button id="stopBtn" class="ctl stop" type="button">Stop presenting</button>
+  </div>
+</main>
+<div id="hot" class="hot" aria-hidden="true"></div>
+<script src="/rules.js"></script>
+<script src="/present.js"></script>
+</body>
+</html>

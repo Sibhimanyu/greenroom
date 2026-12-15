@@ -14,6 +14,8 @@ struct WifiHTTPRequest: Equatable {
     /// The path without the query, percent-decoded.
     var path: String
     var query: [String: String]
+    /// The query as sent (order and repeats kept), for the mirror.
+    var rawQuery: String = ""
     /// Lower-cased names.
     var headers: [String: String]
 
@@ -68,7 +70,7 @@ struct WifiHTTPRequest: Equatable {
             if query[k] == nil { query[k] = v }
         }
         let path = rawPath.removingPercentEncoding ?? rawPath
-        return .request(WifiHTTPRequest(method: String(first[0]).uppercased(), path: path, query: query, headers: headers),
+        return .request(WifiHTTPRequest(method: String(first[0]).uppercased(), path: path, query: query, rawQuery: rawQuery, headers: headers),
                         consumed: headEnd + 4)
     }
 }
@@ -78,19 +80,45 @@ enum WifiHTTPResponse {
         switch status {
         case 101: return "Switching Protocols"
         case 200: return "OK"
+        case 206: return "Partial Content"
+        case 301: return "Moved Permanently"
+        case 302: return "Found"
+        case 303: return "See Other"
+        case 307: return "Temporary Redirect"
+        case 308: return "Permanent Redirect"
         case 400: return "Bad Request"
         case 403: return "Forbidden"
         case 404: return "Not Found"
+        case 401: return "Unauthorized"
         case 405: return "Method Not Allowed"
+        case 411: return "Length Required"
+        case 409: return "Conflict"
+        case 413: return "Payload Too Large"
+        case 502: return "Bad Gateway"
+        case 507: return "Insufficient Storage"
         default: return "Error"
         }
     }
 
-    static func make(status: Int, contentType: String = "text/plain; charset=utf-8", body: Data = Data()) -> Data {
+    static func make(status: Int, contentType: String = "text/plain; charset=utf-8", body: Data = Data(), extraHeaders: [(String, String)] = []) -> Data {
         var head = "HTTP/1.1 \(status) \(reason(status))\r\n"
         head += "Content-Type: \(contentType)\r\nContent-Length: \(body.count)\r\n"
+        for (k, v) in extraHeaders { head += "\(clean(k)): \(clean(v))\r\n" }
         head += "Cache-Control: no-store\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n\r\n"
         return Data(head.utf8) + body
+    }
+
+    /// A header name or value with line breaks removed, so nothing a site sent can add a header.
+    private static func clean(_ s: String) -> String { s.filter { $0 != "\r" && $0 != "\n" } }
+
+    /// The start of a streamed answer (the body follows as it arrives, and the connection closes at its end). `length`
+    /// only when it is known to be the number of body bytes that will follow.
+    static func streamHead(status: Int, contentType: String, length: Int?, extraHeaders: [(String, String)] = []) -> Data {
+        var head = "HTTP/1.1 \(status) \(reason(status))\r\nContent-Type: \(clean(contentType))\r\n"
+        if let length { head += "Content-Length: \(length)\r\n" }
+        for (k, v) in extraHeaders { head += "\(clean(k)): \(clean(v))\r\n" }
+        head += "Cache-Control: no-store\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\n\r\n"
+        return Data(head.utf8)
     }
 
     static func page(status: Int, text: String) -> Data {

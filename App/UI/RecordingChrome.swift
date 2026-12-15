@@ -27,10 +27,23 @@ import SwiftUI
 final class RecordingChrome {
     private let border = RecordingBorderController()
     private let bar = RecordingControlBarController()
+    private let console = StageConsoleController()
     private var wasRecording = false
+    /// The Stage console was closed with its own button during this take: the pill shows until Console is pressed on it.
+    private var consoleDismissed = false
+    private var lastIsStage = false
+    private var lastRecordOnly = false
+    private var lastRecording = false
 
     func update(coordinator: CoordinatorController, recording: Bool, paused: Bool,
-                recordOnly: Bool, countdownValue: Int?) {
+                recordOnly: Bool, countdownValue: Int?, isStage: Bool = false) {
+        console.onClosedByPerson = { [weak self, weak coordinator] in
+            guard let self, let coordinator else { return }
+            self.consoleDismissed = true
+            self.showSurface(coordinator: coordinator)
+        }
+        consoleDismissed = StageConsoleRules.dismissedAfter(recording: recording, dismissed: consoleDismissed)
+        lastRecording = recording; lastRecordOnly = recordOnly; lastIsStage = isStage
         // The countdown lives on the island; the end of a countdown that
         // reached go is announced by the coordinator itself.
         NotchStatusController.shared.setCountdown(countdownValue) { [weak coordinator] in
@@ -55,11 +68,30 @@ final class RecordingChrome {
         }
         wasRecording = recording
 
-        if recording, recordOnly {
+        showSurface(coordinator: coordinator)
+    }
+
+    /// S10.7: a Stage take shows the console window, Record keeps the pill; the pill also stands in while a Stage
+    /// take's console is closed. One decision (`StageConsoleRules.surface`), applied here.
+    private func showSurface(coordinator: CoordinatorController) {
+        switch StageConsoleRules.surface(recording: lastRecording, recordOnly: lastRecordOnly,
+                                         isStage: lastIsStage, dismissed: consoleDismissed) {
+        case .console:
+            bar.hide()
+            console.show(coordinator: coordinator)
+        case .pill:
+            console.hide()
             bar.show(coordinator: coordinator)
-        } else {
+        case .none:
+            console.hide()
             bar.hide()
         }
+    }
+
+    /// The pill's Console button: the window comes back.
+    func reopenConsole(coordinator: CoordinatorController) {
+        consoleDismissed = false
+        showSurface(coordinator: coordinator)
     }
 
     // No outline while only previewing: the dashed one that marked what the
@@ -67,10 +99,10 @@ final class RecordingChrome {
     // actually start the meeting"). The solid one says "being recorded".
 
     /// The way back to a recording whose main window is hidden: the bar, in front.
-    func bringBarForward() { bar.bringForward() }
+    func bringBarForward() { bar.bringForward(); console.bringForward() }
 
     func teardown() {
-        NotchStatusController.shared.setCountdown(nil); border.hide(); bar.hide()
+        NotchStatusController.shared.setCountdown(nil); border.hide(); bar.hide(); console.hide()
     }
 }
 
@@ -87,11 +119,13 @@ final class RecordingChrome {
 @MainActor
 final class RecordingControlBarController {
     /// R92: one cell narrower without Draw; armed (the stop question) keeps the full width.
-    static func size(showsDraw: Bool = true, armed: Bool = false) -> CGSize {
-        CGSize(width: MeetingBarLayout.recordOnlyWidth(showsDraw: showsDraw, armed: armed), height: MeetingBarLayout.height)
+    static func size(showsDraw: Bool = true, armed: Bool = false, showsConsole: Bool = false) -> CGSize {
+        CGSize(width: MeetingBarLayout.recordOnlyWidth(showsDraw: showsDraw, armed: armed, showsConsole: showsConsole),
+               height: MeetingBarLayout.height)
     }
     private static func size(of coordinator: CoordinatorController) -> CGSize {
-        size(showsDraw: coordinator.showsDraw, armed: coordinator.exitAsk == .stopTake)
+        size(showsDraw: coordinator.showsDraw, armed: coordinator.exitAsk == .stopTake,
+             showsConsole: StageConsoleRules.pillOffersConsole(isStage: coordinator.meetingMode == .stage))
     }
     private static let frameKey = "recordingControlBar.frame"
 
@@ -178,8 +212,11 @@ private struct RecordingControlBarView: View {
 
     private typealias L = MeetingBarLayout
 
+    private var showsConsole: Bool { StageConsoleRules.pillOffersConsole(isStage: coordinator.meetingMode == .stage) }
+
     private var size: CGSize {
-        RecordingControlBarController.size(showsDraw: coordinator.showsDraw, armed: coordinator.exitAsk == .stopTake)
+        RecordingControlBarController.size(showsDraw: coordinator.showsDraw, armed: coordinator.exitAsk == .stopTake,
+                                           showsConsole: showsConsole)
     }
 
     var body: some View {
@@ -232,6 +269,13 @@ private struct RecordingControlBarView: View {
                 spoken: coordinator.isDrawing ? "Close drawing tools" : "Draw on the screen") {
                 coordinator.toggleDrawing()
             } }
+            // Stage only: the console window closed during the take; this brings it back (stage-mode S10.7).
+            if showsConsole {
+                BarLabelledButton(symbol: "macwindow", title: "Console", width: L.console,
+                                  help: "Open the Stage console", spoken: "Open the Stage console") {
+                    coordinator.reopenStageConsole()
+                }
+            }
             // The notes bar: the same action and window as the menu bar's Show Notes.
             BarLabelledButton(
                 symbol: "note.text", title: "Notes", width: L.notes, on: SidePanelRules.notesOpen(barWanted: notes.effectiveEnabled, inPanel: notes.inPanel),

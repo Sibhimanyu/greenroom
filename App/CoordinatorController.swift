@@ -81,6 +81,9 @@ final class CoordinatorController: ObservableObject {
             return Date().timeIntervalSince(started)
         }
 
+        // S9: close the audience question session (bounded to 1.5 s) alongside everything else.
+        let questionsClosed = Task { await QuestionsService.shared.closeForQuit(timeout: 1.5) }
+
         // The recorder is the authority on whether a recording is live.
         let recordStart = Date()
         if LiveExit.quitTakeStep(isRecording: isRecording, fileClosing: phase.isSavingRecording) == .stopNow, let recorder {
@@ -108,6 +111,7 @@ final class CoordinatorController: ObservableObject {
         stopStage()
         mark("stage", from: stageStart)
 
+        _ = await Self.boundedWait(seconds: 2) { await questionsClosed.value }
         phases.append("meeting-close=\(Int(await meetingClosed.value * 1000))ms")
 
         // Appended to a file rather than NSLog'd: applicationWillTerminate
@@ -164,6 +168,21 @@ final class CoordinatorController: ObservableObject {
 
     /// Quit has begun (`prepareForTermination`): the meeting dropping is not Zoom ending it.
     private var quitting = false
+
+    /// Waits for `op` at most `seconds` (Stage's question session at quit, stage-mode S9); nil when it ran out.
+    private static func boundedWait<T: Sendable>(seconds: Double, _ op: @escaping @Sendable () async -> T) async -> T? {
+        await withCheckedContinuation { (cont: CheckedContinuation<T?, Never>) in
+            let once = OnceFlag()
+            Task.detached {
+                let value = await op()
+                if once.take() { cont.resume(returning: value) }
+            }
+            Task.detached {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                if once.take() { cont.resume(returning: nil) }
+            }
+        }
+    }
 
     @Published private(set) var statusLines: [String] = []
 
@@ -499,15 +518,18 @@ final class CoordinatorController: ObservableObject {
     var meetingNumberDigits: String { ZoomMeetingLinkParser.digits(meetingNumber) }
     @Published var meetingMode: MeetingMode = SavedSettings.meetingMode.load(from: .standard) {
         didSet {
-            if meetingMode != .record { lastMeetingMode = meetingMode }
+            if meetingMode.tab == .meeting { lastMeetingMode = meetingMode }
             syncSessionMode()   // R65.1: Home's switch is the session mode while nothing runs
+            if oldValue == .stage, meetingMode != .stage { leaveStage() }
+            if oldValue != .stage, meetingMode == .stage { enterStage() }
+            syncWifiCamera()   // the presenter page's server listens for as long as the mode is Stage (stage-mode S8)
         }
     }
 
     /// R107: the meeting kind the Meeting tab returns to after Record.
     private var lastMeetingMode: MeetingMode = HomeTab.meeting.mode(lastMeeting: SavedSettings.meetingMode.load(from: .standard))
 
-    /// R107: Home's top switch, Meeting or Record, read from `meetingMode`.
+    /// R107: Home's top switch (Meeting, Record, Stage), read from `meetingMode`.
     var homeTab: HomeTab {
         get { meetingMode.tab }
         set { if newValue != meetingMode.tab { meetingMode = newValue.mode(lastMeeting: lastMeetingMode) } }
@@ -516,6 +538,34 @@ final class CoordinatorController: ObservableObject {
     /// R107: the Meeting picker's first row: Start makes a fresh meeting.
     func selectNewMeeting() {
         meetingMode = .create
+    }
+
+    /// Entering Stage mode: the presenter link is a new one (stage-mode S8), so an old tab or a photographed QR is of no use.
+    private func enterStage() {
+        wifiCamera.newPresenterLink()
+        QuestionsService.shared.start()   // S9: a question session for this Stage visit
+        PresenterRTC.shared.start()       // S11: the presenter code and the WebRTC link follow that session
+    }
+
+    /// Presentation is a Stage-only source (docs/specs/stage-mode.md S2): leaving Stage puts the share back on what it was
+    /// before (also what a share turned off would have come back to), empties the slides, and (S8) throws away
+    /// everything the presenter brought: the PDF deck, the unpacked deck folder, the mirrored site, the overlay card, the
+    /// temp files; the presenter's socket is closed.
+    private func leaveStage() {
+        var target = shareTarget
+        if target.kind == .presentation {
+            let before = target.kindBeforePresentation
+            target.kind = (before == .window && !target.appBundleID.isEmpty) ? .window : .display
+        }
+        if target.kindBeforeOff == .presentation { target.kindBeforeOff = nil }
+        target.kindBeforePresentation = nil
+        if target != shareTarget { shareTarget = target }
+        wifiCamera.endPresenterSession()
+        PresenterRTC.shared.stop()
+        PresentationFeed.shared.clearDeck()
+        PresentationFeed.shared.reset()
+        PresentationFeed.shared.hideOverlay()
+        QuestionsService.shared.stop()   // S9: closes the session and takes the cards down
     }
 
     /// Saved Join Existing shortcuts (name + number + passcode) - one
@@ -1787,7 +1837,8 @@ final class CoordinatorController: ObservableObject {
             .sink { [weak self] recording, paused, recordOnly, countdown in
                 guard let self else { return }
                 self.recordingChrome.update(coordinator: self, recording: recording, paused: paused,
-                                            recordOnly: recordOnly, countdownValue: countdown)
+                                            recordOnly: recordOnly, countdownValue: countdown,
+                                            isStage: self.meetingMode == .stage)
             }
             .store(in: &cancellables)
 
@@ -1988,6 +2039,9 @@ final class CoordinatorController: ObservableObject {
     /// R62.2: what shows the program now, and Home's Recording preview feed (R62.1).
     var programViewers: Set<ProgramViewer> = []
     let programPreview = ProgramPreviewController()
+    /// The Stage console's own feed (S10.2): the same program, a bigger picture, attached only while the console is open.
+    let consolePreview = ProgramPreviewController(width: ProgramPreviewController.consoleWidth,
+                                                  framesPerSecond: ProgramPreviewController.consoleFramesPerSecond)
     var programPreviewWanted = false
     /// R106.2: Home's program preview draws chat and reactions (Recording tab) or not (Meeting tab, In my video).
     var programPreviewChatAndReactions = true
@@ -2435,6 +2489,8 @@ final class CoordinatorController: ObservableObject {
     private(set) lazy var recordCountdown = RecordCountdown(host: self)
     /// Draws the countdown, the control bar and the border (RecordingChrome.swift).
     private let recordingChrome = RecordingChrome()
+    /// The small pill's Console button (Stage only): the console window comes back (stage-mode S10.7).
+    func reopenStageConsole() { recordingChrome.reopenConsole(coordinator: self) }
     /// Drawing on the screen and the whiteboard (phase 5, drawing-port-log.md).
     let drawing = ScreenAnnotationController()
     let whiteboardModel = CameraWhiteboardModel()
@@ -2563,6 +2619,7 @@ final class CoordinatorController: ObservableObject {
     /// and something is shared (a screen, or the whiteboard).
     var canDraw: Bool {
         ShareStopRules.canDraw(pictureUp: stage != nil && phase.isCameraBusy, sharing: sharesWithMeeting)
+            && shareTarget.kind != .presentation   // the slides are the presenter's picture: no marks over them
     }
 
     /// R92: Draw is offered (toolbar, bar, record-only bar) only when it can apply, or while the tools are open.
@@ -2617,7 +2674,7 @@ final class CoordinatorController: ObservableObject {
             guard let screen = recordedScreen ?? NSScreen.main ?? NSScreen.screens.first else { return }
             drawing.begin(on: screen, followsWindow: stage?.followsWindow() ?? false)
             isDrawing = true
-        case .nothing:
+        case .nothing, .presentation:
             break
         }
     }
@@ -2694,7 +2751,7 @@ final class CoordinatorController: ObservableObject {
             pushWhiteboardPage()
             // R70.3: in a live meeting the page opens now; before one, only the preview follows it.
             syncWhiteboardWindow(.chosen)
-        case .display, .app, .window:
+        case .display, .app, .window, .presentation:
             let wasWhiteboard = whiteboardWindow.isVisible
             whiteboardWindow.hide()
             // A local whiteboard is still open: the canvas stays put away.
@@ -3994,7 +4051,7 @@ final class CoordinatorController: ObservableObject {
         if !phase.canStart { return true }
         switch meetingMode {
         // Needs nothing but the camera and screen permissions, which Start checks itself.
-        case .record: return false
+        case .record, .stage: return false
         case .create: return !zoomHostingReady
         // Zoom meeting IDs are 9-11 digits. Gating only on "not empty" let
         // "12345" arm Start, which then ran the whole pipeline - cameras,

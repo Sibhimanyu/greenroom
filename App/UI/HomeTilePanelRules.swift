@@ -325,8 +325,13 @@ enum MorePanelRules {
 enum ScreenPanelRules {
     /// The three things the SHARE row offers. "One app" is not offered: a saved one is read back as
     /// the whole screen. There is no "just me" tile (R18.1): share off is the switch above them.
-    enum Tile: String, CaseIterable { case screen, window, whiteboard }
-    enum Section: Hashable { case share, gone, permission, displays, windows, follow }
+    enum Tile: String, CaseIterable { case screen, window, whiteboard, presentation }
+    enum Section: Hashable { case share, gone, permission, displays, windows, follow, presentation }
+
+    /// The tiles a mode offers: Presentation only in Stage mode (docs/specs/stage-mode.md S2).
+    static func tiles(offersPresentation: Bool) -> [Tile] {
+        Tile.allCases.filter { $0 != .presentation || offersPresentation }
+    }
 
     /// The tile a kind lights; nil while nothing is shared.
     static func tile(for kind: SetupSummary.ShareKind) -> Tile? {
@@ -334,6 +339,7 @@ enum ScreenPanelRules {
         case .display, .app: return .screen
         case .window: return .window
         case .whiteboard: return .whiteboard
+        case .presentation: return .presentation
         case .nothing: return nil
         }
     }
@@ -341,7 +347,7 @@ enum ScreenPanelRules {
     static func capturesScreen(_ kind: SetupSummary.ShareKind) -> Bool {
         switch kind {
         case .display, .app, .window: return true
-        case .whiteboard, .nothing: return false
+        case .whiteboard, .presentation, .nothing: return false
         }
     }
 
@@ -355,6 +361,7 @@ enum ScreenPanelRules {
         if (kind == .display || kind == .app) && displayCount >= 2 { out.append(.displays) }
         if kind == .window || browsingWindows { out.append(.windows) }
         if kind == .window { out.append(.follow) }
+        if kind == .presentation { out.append(.presentation) }
         return out
     }
 

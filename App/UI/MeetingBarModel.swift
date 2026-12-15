@@ -330,12 +330,15 @@ enum MeetingBarLayout {
     static let recordOnlyPill: CGFloat = 116
     static let notes: CGFloat = 74
     static let recordOnlyStop: CGFloat = 56
+    /// Stage's pill only: the button that brings the console back (stage-mode S10.7).
+    static let console: CGFloat = 84
     static var recordOnlyWidth: CGFloat { recordOnlyWidth(showsDraw: true) }
 
     /// R92: one cell narrower without Draw. Armed (the stop question) keeps the full width, which the strip needs.
-    static func recordOnlyWidth(showsDraw: Bool, armed: Bool = false) -> CGFloat {
+    static func recordOnlyWidth(showsDraw: Bool, armed: Bool = false, showsConsole: Bool = false) -> CGFloat {
         var cells: [CGFloat] = [recordOnlyPill, pause, divider, present]
         if showsDraw || armed { cells.append(draw) }
+        if showsConsole { cells.append(console) }
         cells += [notes, divider, recordOnlyStop]
         return 8 + 8 + cells.reduce(0, +) + spacing * CGFloat(cells.count - 1)
     }

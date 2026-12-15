@@ -222,6 +222,8 @@ final class MeetingBarModelTests: XCTestCase {
         typealias L = MeetingBarLayout
         XCTAssertEqual(L.recordOnlyWidth(showsDraw: true), L.recordOnlyWidth)
         XCTAssertEqual(L.recordOnlyWidth(showsDraw: true) - L.recordOnlyWidth(showsDraw: false), L.draw + L.spacing)
+        // Stage's pill carries the Console button (stage-mode S10.7): one more cell, only there.
+        XCTAssertEqual(L.recordOnlyWidth(showsDraw: true, showsConsole: true) - L.recordOnlyWidth(showsDraw: true), L.console + L.spacing)
         XCTAssertEqual(L.recordOnlyWidth(showsDraw: false, armed: true), L.recordOnlyWidth(showsDraw: true),
                        "the armed question keeps the full width")
     }

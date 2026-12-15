@@ -1,0 +1,108 @@
+:root {
+  --accent: #5FA83C;        /* app accent: fills, dots, rings. Never used for small text on light. */
+  --brand-green: #2F6118;   /* fill behind white labels (7.4:1) */
+  --bg: #0B0F0C;
+  --panel: rgba(18, 24, 19, .82);
+  --text: #F5F7F5;
+  --muted: #A9B3AA;
+  --amber: #E0A030;
+  --danger: #F97066;
+  --r: 14px;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+[hidden] { display: none !important; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; cursor: pointer; touch-action: manipulation; }
+.screen { position: fixed; inset: 0; height: 100vh; height: 100dvh; }
+
+/* Start */
+.start { overflow-y: auto; max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; justify-content: center;
+  padding: max(24px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); }
+.eyebrow { color: var(--accent); font-weight: 600; font-size: 14px; letter-spacing: .05em; text-transform: uppercase; margin-bottom: 8px; }
+h1 { font-size: 30px; line-height: 1.2; margin: 0 0 10px; }
+h2 { font-size: 20px; margin: 0 0 6px; }
+.lead { color: var(--muted); font-size: 17px; line-height: 1.5; margin: 0 0 24px; }
+.choices { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 640px) { .choices { grid-template-columns: 1fr; } }
+.choice { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12); border-radius: var(--r); padding: 18px; }
+.choice p { color: var(--muted); font-size: 15px; line-height: 1.45; margin: 0 0 14px; }
+.choice .hint { font-size: 14px; margin: 12px 0 0; }
+.drop { border-style: dashed; }
+.drop.over { border-color: var(--accent); background: rgba(95,168,60,.12); }
+.big { background: var(--brand-green); color: #fff; font-size: 18px; font-weight: 700; min-height: 56px; border-radius: var(--r);
+  border: 1px solid var(--accent); width: 100%; }
+.big:active { filter: brightness(.9); }
+.big:disabled { opacity: .5; }
+input[type=url] { width: 100%; min-height: 52px; padding: 0 14px; margin-bottom: 12px; border-radius: 12px; font-size: 16px;
+  background: rgba(0,0,0,.35); border: 1px solid rgba(255,255,255,.22); }
+input[type=url]:focus-visible, .drop:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.progress { margin-top: 20px; }
+.bar { height: 10px; border-radius: 999px; background: rgba(255,255,255,.12); overflow: hidden; }
+.bar span { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s linear; }
+@media (prefers-reduced-motion: reduce) { .bar span { transition: none; } }
+.error { margin: 18px 0 0; padding: 14px 16px; border-radius: var(--r); border: 1px solid var(--danger); line-height: 1.45; font-size: 16px; }
+
+/* Slides */
+.deck { background: #000; display: flex; align-items: center; justify-content: center; touch-action: none; user-select: none; -webkit-user-select: none; }
+#slide { max-width: 100%; max-height: 100%; width: 100%; height: 100%; object-fit: contain; }
+.wait { position: absolute; color: var(--muted); font-size: 18px; }
+.web { background: #000; }
+#frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+.gate { position: absolute; inset: 0; z-index: 6; display: flex; align-items: center; justify-content: center; background: rgba(11,15,12,.88); }
+.gatebox { width: min(92%, 420px); text-align: center; }
+.gatebox p { color: var(--text); font-size: 18px; line-height: 1.45; margin: 0 0 18px; }
+.gatebox .big { min-height: 72px; font-size: 22px; }
+.helper { position: absolute; left: 12px; top: 64px; z-index: 5; width: min(92%, 640px); max-height: 70vh; overflow: auto; background: var(--panel);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); padding: 14px 16px; border-radius: var(--r); font-size: 15px; line-height: 1.45; }
+.helper p { margin: 0 0 6px; }
+.helper .htitle { font-weight: 600; }
+.helper .hbrowser { color: var(--text); }
+.helper ul { margin: 0 0 10px; padding-left: 20px; color: var(--muted); }
+.helper .hrow { display: flex; gap: 10px; flex-wrap: wrap; }
+.webnote { position: absolute; left: 50%; transform: translateX(-50%); bottom: 24px; width: min(92%, 560px); background: var(--panel);
+  padding: 14px 16px; border-radius: var(--r); font-size: 15px; line-height: 1.45; text-align: center; }
+
+/* The small control strip: shows on first look and when the mouse moves, then hides (also in full screen). */
+.controls { position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); z-index: 5;
+  display: flex; align-items: center; gap: 10px; background: var(--panel); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  padding: 8px 8px 8px 14px; border-radius: 999px; transition: opacity .2s; }
+.controls.idle { opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .controls { transition: none; } }
+.pill { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
+.pill .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); }
+.pill[data-state="live"] .dot { background: var(--accent); }
+.pill[data-state="connecting"] .dot { background: var(--amber); }
+.pill[data-state="problem"] .dot { background: var(--danger); }
+.count { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.ctl { min-height: 40px; padding: 0 16px; border-radius: 999px; background: rgba(255,255,255,.12); font-weight: 600; font-size: 14px; }
+.ctl.stop { background: #B42318; color: #fff; }
+.ctl:active { filter: brightness(.85); }
+
+/* Over a framed page the mouse never reaches this document, so a small strip at the top right wakes the controls. */
+.hot { position: fixed; top: 0; right: 0; width: 420px; height: 64px; z-index: 4; }
+
+/* The top layer: cards the Mac puts over the slides (a generic card, an audience question, the join card). Above slides and
+   frame, below the controls. The question and join cards use the same proportions as the Mac's own drawing of them
+   (StageCardLayout in QuestionsRules.swift, drawn by StageCardDrawing.swift for the recording): sizes are in vw/vh. */
+.overlay { position: fixed; inset: 0; z-index: 3; pointer-events: none; }
+.overlay .card, .qcard, .jcard { position: fixed; background: rgba(11,15,12,.9); border: 1px solid rgba(255,255,255,.18);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); opacity: 0; transition: opacity .25s ease; }
+.overlay .show { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .overlay .card, .qcard, .jcard { transition: none; } }
+.overlay .card { left: 50%; bottom: 6vh; transform: translateX(-50%); max-width: min(1100px, 90vw); border-radius: 20px; padding: 2.2vh 2.4vw; }
+.overlay h2 { font-size: clamp(18px, 2.6vw, 40px); margin: 0 0 .4em; }
+.overlay .card p { font-size: clamp(16px, 2.2vw, 34px); line-height: 1.35; margin: 0; white-space: pre-wrap; }
+
+.qcard { left: 50%; bottom: 5vh; width: 60vw; margin-left: -30vw; padding: 1.6vw 2vw; border-radius: 1.2vw; }
+.qcard p { margin: 0; font-size: 2.2vw; font-weight: 600; line-height: 1.3; white-space: pre-wrap; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; overflow: hidden; }
+.qname { margin-top: .6vw; font-size: 1.4vw; font-weight: 500; line-height: 1.3; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qname:empty { display: none; }
+
+.jcard { right: 2.5vw; bottom: 4vh; width: 17vw; padding: 1.1vw; border-radius: 1.2vw; text-align: center; }
+.jlabel { font-size: 1.1vw; font-weight: 600; line-height: 1.3; margin-bottom: .6vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.jcard img { display: block; width: 100%; aspect-ratio: 1; border-radius: 4%; image-rendering: pixelated; background: #fff; margin-bottom: .6vw; }
+.jaddr { font-size: 1.15vw; line-height: 1.3; height: 1.495vw; overflow: hidden; white-space: nowrap; color: var(--muted); margin-bottom: .6vw; }
+.jcode { font-size: 3vw; line-height: 1.3; font-weight: 700; letter-spacing: .08em; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }

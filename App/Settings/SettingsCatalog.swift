@@ -161,6 +161,7 @@ enum SettingsCatalog {
         excluded("editorBlockHeight", .unset, "View state of this Mac's window."),
         excluded("NSWindow Frame *", .unset, "Window positions; screens differ per Mac. Keys are built at run time."),
         excluded("recordingControlBar.frame", .unset, "Window position; screens differ per Mac."),
+        excluded("stageConsole.frame", .unset, "Window position; screens differ per Mac."),
         excluded("meetingControlBar.collapsed", .unset, "Window state of this Mac's control bar."),
         excluded("meetingControlBar.pillFrame", .unset, "Window position; screens differ per Mac."),
         excluded("meetingControlBar.puckFrame", .unset, "Window position; screens differ per Mac."),

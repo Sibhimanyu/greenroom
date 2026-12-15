@@ -54,6 +54,8 @@ struct SharePopout: View {
     /// R69.2: how everyone sees the screen (Home, Meeting mode only; nil: the row is not offered, as in Layouts).
     var delivery: ShareDelivery?
     var setDelivery: (ShareDelivery) -> Void = { _ in }
+    /// Stage mode (docs/specs/stage-mode.md S2): the Presentation tile is offered.
+    var offersPresentation = false
 
     @State private var browsing = false
 
@@ -76,6 +78,7 @@ struct SharePopout: View {
         case .screen: return VisibilitySymbol.share.name
         case .window: return "macwindow"
         case .whiteboard: return "scribble"
+        case .presentation: return "play.rectangle.on.rectangle"
         }
     }
 
@@ -84,11 +87,12 @@ struct SharePopout: View {
         case .screen: return "Whole screen"
         case .window: return "A window"
         case .whiteboard: return "Whiteboard"
+        case .presentation: return PresentationRules.tileTitle
         }
     }
 
     var body: some View {
-        let tiles = ScreenPanelRules.Tile.allCases
+        let tiles = ScreenPanelRules.tiles(offersPresentation: offersPresentation)
         let selectedTile = ScreenPanelRules.tile(for: SharePopoutRules.shareKind(effective.kind))
         let sharing = SharePopoutRules.isSharing(share)
         HomeTilePanel(
@@ -160,6 +164,9 @@ struct SharePopout: View {
                     }
                 case .windows:
                     HomeTileSection(title: context == .atStart ? "App" : "Windows") { windowList }
+                case .presentation:
+                    HomeTileSection(title: PresentationRules.tileTitle) { PresentationPanel() }
+                    HomeTileSection(title: "Questions") { QuestionsPanel() }
                 case .follow:
                     HomeTileToggleRow(
                         title: "Follow slide shows",

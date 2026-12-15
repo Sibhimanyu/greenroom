@@ -60,6 +60,123 @@
     return { w: even(w * k), h: even(h * k) };
   };
 
+  // Stage mode (S3.2): what a pasted link opens, in the page's own frame (mirrors PresenterLinkRules.normalize).
+  // Google Slides edit/view/present links become the embed player; Zoho Show links are kept; PowerPoint Online links
+  // are kept; anything else ("other") is first looked at by the Mac, which says "direct" or "mirror".
+  // Returns { url, original, site, hint, probe } or null for text that is not a web link.
+  const REFUSAL = "If this site refuses to show here, stop and upload a PDF of your slides instead.";
+  const ZOHO_REFUSAL = "In Zoho Show, use Share \u2192 Publish \u2192 Embed and paste that link.";
+  Rules.normalizeLink = function (text) {
+    let s = String(text || "").trim();
+    if (!s || /\s/.test(s)) return null;
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = "https://" + s;
+    let u;
+    try { u = new URL(s); } catch (_) { return null; }
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    const host = u.hostname.toLowerCase();
+    if (!host || host.indexOf(".") < 0) return null;
+    const original = u.toString();
+    if (host === "docs.google.com") {
+      const m = u.pathname.match(/^\/presentation\/d\/(e\/)?([A-Za-z0-9_-]+)/);
+      if (m && m[2] !== "e") {
+        const slide = (u.hash.match(/slide=id\.([A-Za-z0-9_.-]+)/) || [])[1];
+        return { url: "https://docs.google.com/presentation/d/" + (m[1] || "") + m[2] + "/embed?start=false&loop=false&delayms=60000" + (slide ? "&slide=id." + slide : ""),
+          original, site: "googleSlides", hint: REFUSAL, probe: false, look: true };
+      }
+    }
+    if (host.indexOf("show.zoho.") === 0) {
+      const embed = /\/show\/(publish|embed)\//.test(u.pathname);
+      return { url: original, original, site: embed ? "zohoEmbed" : "zohoShow", hint: embed ? REFUSAL : ZOHO_REFUSAL, probe: false, look: true };
+    }
+    if (host === "onedrive.live.com" || host === "1drv.ms" || /\.sharepoint\.com$/.test(host) || /\.officeapps\.live\.com$/.test(host)) {
+      return { url: original, original, site: "powerPoint", hint: REFUSAL, probe: false, look: true };
+    }
+    return { url: original, original, site: "other", hint: REFUSAL, probe: true, look: false };
+  };
+
+  // S3.2: which players get the two extra sandbox words (the sign-in cookie via the Storage Access prompt, and pop-ups
+  // such as Google's sign-in window that are not sandboxed). Mirrors the known-player cases of PresenterLinkRules.
+  const BASE_SANDBOX = "allow-scripts allow-same-origin allow-forms allow-popups allow-presentation";
+  Rules.frameSandbox = function (site) {
+    return ["googleSlides", "zohoShow", "zohoEmbed", "powerPoint"].indexOf(site) >= 0
+      ? BASE_SANDBOX + " allow-storage-access-by-user-activation allow-popups-to-escape-sandbox" : BASE_SANDBOX;
+  };
+  Rules.frameAllow = function (site) {
+    return "autoplay; fullscreen; encrypted-media" + (Rules.frameSandbox(site) === BASE_SANDBOX ? "" : "; storage-access");
+  };
+
+  // The browser's family from its user agent: "edge", "chrome", "firefox", "safari" or "other".
+  Rules.browserOf = function (ua) {
+    ua = String(ua || "");
+    if (/Edg\//.test(ua)) return "edge";
+    if (/Firefox\//.test(ua) || /FxiOS\//.test(ua)) return "firefox";
+    if (/Chrome\//.test(ua) || /CriOS\//.test(ua)) return "chrome";
+    if (/Safari\//.test(ua)) return "safari";
+    return "other";
+  };
+
+  // S3.2: what the page shows when the Mac's look (no cookies) says a player wants a sign-in ("blocked" + reason).
+  // The frame still loads; this strip sits above it until "Start presenting". Mirrors PresenterSignInRules reasons.
+  const PDF_WAY = "Or download it as a PDF (File \u2192 Download \u2192 PDF) and upload it here. Animations and videos are lost as a PDF.";
+  const GOOGLE_BROWSER = {
+    chrome: "Chrome: click the eye or cookie icon at the right of the address bar, choose Allow third-party cookies for this site, then Try again.",
+    edge: "Edge: click the eye or cookie icon at the right of the address bar, choose Allow third-party cookies for this site, then Try again.",
+    safari: "Safari: Settings \u2192 Privacy, turn off Prevent cross-site tracking, then Try again. Or use Chrome.",
+    firefox: "Firefox: click the shield icon in the address bar, turn off Enhanced Tracking Protection for this site, then Try again.",
+    other: "Allow cookies from other sites for this page in your browser, then Try again. Or use Chrome.",
+  };
+  Rules.blockCard = function (reason, browser) {
+    if (reason === "google-private") {
+      return {
+        title: "Private deck: if Google says it can\u2019t access your account, allow cookies for this page.",
+        browserStep: GOOGLE_BROWSER[browser] || GOOGLE_BROWSER.other,
+        ways: [
+          "Or make the link public: in Google Slides, Share \u2192 General access \u2192 Anyone with the link (Viewer), then paste the link again.",
+          "Or File \u2192 Share \u2192 Publish to the web \u2192 Embed, and paste that link.",
+          PDF_WAY,
+        ],
+      };
+    }
+    if (reason === "zoho-private") {
+      return { title: "This Zoho Show deck asks for a sign-in.", browserStep: "", ways: ["In Zoho Show, Publish \u2192 make it public, then paste the link again.", PDF_WAY] };
+    }
+    if (reason === "powerpoint-private") {
+      return { title: "This PowerPoint deck asks for a sign-in.", browserStep: "", ways: ["In PowerPoint Online, Share \u2192 Anyone with the link \u2192 Embed, then paste that link.", PDF_WAY] };
+    }
+    return null;
+  };
+
+  // S3.1: the width slide pictures are asked for: the screen's real pixels, clamped to what the Mac serves.
+  Rules.slideWidth = function (cssWidth, dpr) {
+    const w = Math.round((cssWidth || 1280) * (dpr || 1));
+    return Math.min(4096, Math.max(200, w));
+  };
+
+  // S3: next / previous slide from a key. Returns -1, 1, or 0 for "not a slide key".
+  Rules.keyStep = function (key, shift) {
+    switch (key) {
+      case "ArrowRight": case "ArrowDown": case "PageDown": case "Enter": case "n": case "N": return 1;
+      case " ": return shift ? -1 : 1;
+      case "ArrowLeft": case "ArrowUp": case "PageUp": case "Backspace": case "p": case "P": return -1;
+      default: return 0;
+    }
+  };
+
+  // S3: a tap's side: the left third goes back, the rest forward.
+  Rules.tapStep = function (x, width) { return x < width / 3 ? -1 : 1; };
+
+  // S3: a swipe: far enough sideways and mostly sideways. Left goes forward.
+  Rules.swipeStep = function (dx, dy) {
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.5) return 0;
+    return dx < 0 ? 1 : -1;
+  };
+
+  // S3: the slide to show after a step, held inside the deck.
+  Rules.clampSlide = function (index, step, count) {
+    if (!count || count < 1) return 0;
+    return Math.min(count - 1, Math.max(0, index + step));
+  };
+
   if (typeof module !== "undefined" && module.exports) module.exports = Rules;
   else root.GreenroomRules = Rules;
 })(typeof window !== "undefined" ? window : globalThis);

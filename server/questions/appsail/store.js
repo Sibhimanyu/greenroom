@@ -1,0 +1,94 @@
+'use strict';
+// The Data Store behind core.js's `store` interface (tables QSession,
+// Question, QVote). Every value that goes into a ZCQL string has already been
+// checked by rules.js (codes, digit-only ids, device ids from a safe alphabet,
+// integers), so nothing free-form is ever interpolated. Free text goes in
+// through insertRow, never through a query.
+
+const catalyst = require('zcatalyst-sdk-node');
+
+function storeFor(req) {
+  const app = catalyst.initialize(req, { scope: 'admin' });
+  const zcql = app.zcql();
+  const ds = app.datastore();
+  const run = (q) => zcql.executeZCQLQuery(q);
+  const num = (v) => Number(v) || 0;
+  const flat = (rows, table) => (rows || []).map((r) => r[table]);
+
+  const session = (r) => r && ({
+    code: r.code, host_key_hash: r.host_key_hash, title: r.title || '',
+    is_open: r.is_open === true || r.is_open === 'true', expires_at: num(r.expires_at), id: r.ROWID,
+  });
+  const question = (r) => ({
+    id: String(r.ROWID), session_code: r.session_code, text: r.qbody || '', name: r.qname || '',
+    votes: num(r.votes), status: r.status, device_id: r.device_id, created: num(r.created_ms),
+  });
+
+  return {
+    async getSession(code) {
+      const rows = await run(`SELECT * FROM QSession WHERE code = '${code}'`);
+      return rows.length ? session(rows[0].QSession) : null;
+    },
+    async createSession(s) {
+      await ds.table('QSession').insertRow(s);
+    },
+    async closeSession(code) {
+      const s = await this.getSession(code);
+      if (s) await ds.table('QSession').updateRow({ ROWID: s.id, is_open: false });
+    },
+    async getQuestion(id) {
+      const rows = await run(`SELECT * FROM Question WHERE ROWID = ${id}`);
+      return rows.length ? question(rows[0].Question) : null;
+    },
+    async listQuestions(code, sinceMs) {
+      const since = Number.isFinite(sinceMs) && sinceMs !== null ? ` AND created_ms > ${Math.floor(sinceMs)}` : '';
+      const rows = await run(`SELECT * FROM Question WHERE session_code = '${code}'${since} ORDER BY created_ms DESC LIMIT 0, 300`);
+      return flat(rows, 'Question').map(question);
+    },
+    // What must stay visible however many questions arrive: everything shown,
+    // and the 100 most upvoted.
+    async listFeatured(code) {
+      const shown = await run(`SELECT * FROM Question WHERE session_code = '${code}' AND status = 'shown' LIMIT 0, 100`);
+      const top = await run(`SELECT * FROM Question WHERE session_code = '${code}' AND votes > 0 ORDER BY votes DESC LIMIT 0, 100`);
+      return flat(shown, 'Question').concat(flat(top, 'Question')).map(question);
+    },
+    async countSessionQuestions(code) {
+      const r = await run(`SELECT COUNT(ROWID) FROM Question WHERE session_code = '${code}'`);
+      return num(Object.values(r[0].Question)[0]);
+    },
+    async insertQuestion(q) {
+      const row = await ds.table('Question').insertRow({
+        session_code: q.session_code, qbody: q.text, qname: q.name, votes: q.votes,
+        status: q.status, device_id: q.device_id, created_ms: q.created,
+      });
+      return String(row.ROWID);
+    },
+    async setStatus(id, status) {
+      await ds.table('Question').updateRow({ ROWID: id, status });
+    },
+    async countRecentQuestions(deviceId, sinceMs) {
+      const r = await run(`SELECT COUNT(ROWID) FROM Question WHERE device_id = '${deviceId}' AND created_ms > ${Math.floor(sinceMs)}`);
+      return num(Object.values(r[0].Question)[0]);
+    },
+    async countRecentVotes(deviceId, sinceMs) {
+      const r = await run(`SELECT COUNT(ROWID) FROM QVote WHERE device_id = '${deviceId}' AND created_ms > ${Math.floor(sinceMs)}`);
+      return num(Object.values(r[0].QVote)[0]);
+    },
+    async hasVote(questionId, deviceId) {
+      const r = await run(`SELECT ROWID FROM QVote WHERE question_id = '${questionId}' AND device_id = '${deviceId}' LIMIT 0, 1`);
+      return r.length > 0;
+    },
+    async insertVote(v) {
+      await ds.table('QVote').insertRow({ question_id: v.question_id, device_id: v.device_id, created_ms: v.created });
+    },
+    async countVotes(questionId) {
+      const r = await run(`SELECT COUNT(ROWID) FROM QVote WHERE question_id = '${questionId}'`);
+      return num(Object.values(r[0].QVote)[0]);
+    },
+    async setVotes(id, votes) {
+      await ds.table('Question').updateRow({ ROWID: id, votes });
+    },
+  };
+}
+
+module.exports = { storeFor };

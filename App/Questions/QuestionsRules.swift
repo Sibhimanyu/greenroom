@@ -1,0 +1,293 @@
+//
+//  QuestionsRules.swift
+//  Greenroom
+//
+//  Audience questions in Stage mode (docs/specs/stage-mode.md S9): every decision with no network and no AppKit.
+//  The API address, the join link, ordering Top/New, what each button does to the statuses (exactly one question is
+//  shown at a time), how the JSON list is read, the retry delays, and the proportions of the two cards the room sees
+//  (the presenter page's CSS and the Mac's own drawing both follow `StageCardLayout`). Foundation and CoreGraphics only.
+//
+import CoreGraphics
+import Foundation
+
+enum QuestionStatus: String, Codable, Equatable {
+    case new, shown, answered, hidden
+}
+
+/// One row of the host's list (`GET /session/:code/questions`).
+struct AudienceQuestion: Equatable, Identifiable {
+    var id: String
+    var text: String
+    var name: String
+    var votes: Int
+    var status: QuestionStatus
+    /// ISO-8601 from the server; the same format every time, so plain string order is time order.
+    var created: String
+}
+
+enum QuestionOrder: String, CaseIterable, Equatable {
+    case top = "Top"
+    case new = "New"
+}
+
+enum QuestionAction: Equatable {
+    case show, hide, answered, remove
+
+    var title: String {
+        switch self {
+        case .show: return "Show"
+        case .hide: return "Hide"
+        case .answered: return "Answered"
+        case .remove: return "Remove"
+        }
+    }
+}
+
+struct QuestionStatusChange: Equatable {
+    var id: String
+    var status: QuestionStatus
+}
+
+enum QuestionsRules {
+
+    // MARK: Where the service lives (the one constant)
+
+    /// THE address of the questions service: one constant, everything else (API base, the QR's direct link) is derived.
+    /// This is the Catalyst DEVELOPMENT AppSail URL, kept on purpose while Stage is an experiment. Production needs a
+    /// change: promote the AppSail app to the Production environment and put its URL here (and `shortAddress`'s redirect).
+    static let serviceOrigin = "https://greenroom-50047860247.development.catalystappsail.in"
+
+    static let apiBase = URL(string: serviceOrigin + "/api/questions")!
+
+    /// How often the list is read when the live stream is not working.
+    static let pollInterval: TimeInterval = 4
+
+    static let defaultTitle = "Stage"
+
+    /// The session title: the meeting or take name, or "Stage".
+    static func sessionTitle(_ name: String?) -> String {
+        let t = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? defaultTitle : String(t.prefix(80))
+    }
+
+    // MARK: URLs
+
+    /// The code alphabet of the service (no 0, 1, I, L, O).
+    static func isValidCode(_ code: String) -> Bool {
+        let ok = Set("23456789ABCDEFGHJKMNPQRSTUVWXYZ")
+        return code.count == 6 && code.allSatisfy { ok.contains($0) }
+    }
+
+    /// `base` + path parts (+ query). Parts are percent-encoded one by one.
+    static func url(base: URL = apiBase, path: [String], query: [(String, String)] = []) -> URL? {
+        let allowed = CharacterSet.urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))
+        var text = base.absoluteString
+        while text.hasSuffix("/") { text.removeLast() }
+        text += "/" + path.map { $0.addingPercentEncoding(withAllowedCharacters: allowed) ?? $0 }.joined(separator: "/")
+        guard var c = URLComponents(string: text) else { return nil }
+        if !query.isEmpty { c.queryItems = query.map { URLQueryItem(name: $0.0, value: $0.1) } }
+        return c.url
+    }
+
+    static func sessionURL(_ code: String, _ leaf: String? = nil, base: URL = apiBase) -> URL? {
+        url(base: base, path: ["session", code] + (leaf.map { [$0] } ?? []))
+    }
+    static func statusURL(_ id: String, base: URL = apiBase) -> URL? { url(base: base, path: ["question", id, "status"]) }
+
+    /// The short address shown as text (a Slate redirect to the questions app): "Go to greenroom.onslate.in and enter <CODE>".
+    static let shortAddress = "greenroom.onslate.in"
+
+    /// What the QR code encodes.
+    static func joinLink(code: String, base: URL = apiBase) -> String {
+        origin(of: base) + "/" + code
+    }
+
+    /// The address text on the join card: the short one, the code is shown separately in big letters.
+    static func joinAddress(code: String = "", base: URL = apiBase) -> String { shortAddress }
+
+    static func origin(of url: URL) -> String {
+        var c = URLComponents()
+        c.scheme = url.scheme; c.host = url.host; c.port = url.port
+        return c.string ?? ""
+    }
+
+    // MARK: Reading the answers
+
+    struct Listing: Equatable {
+        var open: Bool
+        var questions: [AudienceQuestion]
+    }
+
+    static func decodeSession(_ data: Data) -> (code: String, hostKey: String)? {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let code = o["code"] as? String, let key = o["hostKey"] as? String, !code.isEmpty, !key.isEmpty else { return nil }
+        return (code, key)
+    }
+
+    static func decodeListing(_ data: Data) -> Listing? {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let rows = o["questions"] as? [[String: Any]] else { return nil }
+        let qs: [AudienceQuestion] = rows.compactMap { r in
+            let id: String
+            if let s = r["id"] as? String { id = s } else if let n = r["id"] as? Int { id = String(n) } else { return nil }
+            guard !id.isEmpty, let text = r["text"] as? String else { return nil }
+            let votes = (r["votes"] as? Int) ?? Int((r["votes"] as? Double) ?? 0)
+            return AudienceQuestion(id: id, text: text, name: (r["name"] as? String) ?? "", votes: max(votes, 0),
+                                    status: (r["status"] as? String).flatMap(QuestionStatus.init(rawValue:)) ?? .new,
+                                    created: (r["created"] as? String) ?? "")
+        }
+        return Listing(open: (o["open"] as? Bool) ?? true, questions: qs)
+    }
+
+    /// A Server-Sent Events line: the event name when it is an `event:` line.
+    static func eventName(ofLine line: String) -> String? {
+        guard line.hasPrefix("event:") else { return nil }
+        return line.dropFirst("event:".count).trimmingCharacters(in: .whitespaces)
+    }
+
+    // MARK: The list
+
+    /// Not hidden; answered ones last; then Top = most votes (newest first on a tie), New = newest first.
+    static func ordered(_ all: [AudienceQuestion], by order: QuestionOrder) -> [AudienceQuestion] {
+        let live = all.filter { $0.status != .hidden }
+        func before(_ a: AudienceQuestion, _ b: AudienceQuestion) -> Bool {
+            if (a.status == .answered) != (b.status == .answered) { return b.status == .answered }
+            if order == .top, a.votes != b.votes { return a.votes > b.votes }
+            if a.created != b.created { return a.created > b.created }
+            return a.id > b.id
+        }
+        return live.sorted(by: before)
+    }
+
+    /// The question the room sees. When the service reports several shown (a race between presses, or two hosts) the
+    /// one this Mac pressed last (`preferring`) wins; otherwise the newest.
+    static func shown(in all: [AudienceQuestion], preferring id: String? = nil) -> AudienceQuestion? {
+        let marked = all.filter { $0.status == .shown }
+        if let id, let mine = marked.first(where: { $0.id == id }) { return mine }
+        return marked.max { ($0.created, $0.id) < ($1.created, $1.id) }
+    }
+
+    /// The buttons a row offers.
+    static func actions(for status: QuestionStatus) -> [QuestionAction] {
+        switch status {
+        case .new: return [.show, .answered, .remove]
+        case .shown: return [.hide, .answered, .remove]
+        case .answered: return [.show, .remove]
+        case .hidden: return []
+        }
+    }
+
+    /// What a button changes. Exactly one question is shown: showing one puts the one on screen back to new; Hide puts
+    /// it back to new too; Answered and Remove (= hidden) take it off screen by moving it on.
+    static func changes(_ action: QuestionAction, id: String, in all: [AudienceQuestion]) -> [QuestionStatusChange] {
+        guard let q = all.first(where: { $0.id == id }) else { return [] }
+        switch action {
+        case .show:
+            if q.status == .shown, all.filter({ $0.status == .shown }).count == 1 { return [] }
+            return all.filter { $0.status == .shown && $0.id != id }.map { QuestionStatusChange(id: $0.id, status: .new) }
+                + [QuestionStatusChange(id: id, status: .shown)]
+        case .hide: return q.status == .shown ? [QuestionStatusChange(id: id, status: .new)] : []
+        case .answered: return q.status == .answered ? [] : [QuestionStatusChange(id: id, status: .answered)]
+        case .remove: return q.status == .hidden ? [] : [QuestionStatusChange(id: id, status: .hidden)]
+        }
+    }
+
+    /// "Clear": whatever is shown goes back to new.
+    static func clearChanges(in all: [AudienceQuestion]) -> [QuestionStatusChange] {
+        all.filter { $0.status == .shown }.map { QuestionStatusChange(id: $0.id, status: .new) }
+    }
+
+    static func applying(_ changes: [QuestionStatusChange], to all: [AudienceQuestion]) -> [AudienceQuestion] {
+        all.map { q in
+            var q = q
+            if let c = changes.last(where: { $0.id == q.id }) { q.status = c.status }
+            return q
+        }
+    }
+
+    // MARK: Retrying
+
+    /// The wait after `failures` failed reads in a row: 4 s while things work (and for the first miss), then doubling to 30 s.
+    static func retryDelay(failures: Int) -> TimeInterval {
+        guard failures > 0 else { return pollInterval }
+        return min(pollInterval * pow(2, Double(failures)), 30)
+    }
+
+    /// A reply that will never get better: the session is gone, expired, or the key is wrong.
+    static func isFatal(status: Int) -> Bool { status == 403 || status == 404 }
+
+    // MARK: Words
+
+    static let emptyListText = "No questions yet."
+    static func joinHint(code: String?) -> String {
+        code == nil ? "Starting a session\u{2026}" : "Everyone can scan the join card or open the address."
+    }
+}
+
+// MARK: - The two cards the room sees
+
+/// What is on the projector (and in the recording): at most one question, and the join card. One value; the presenter
+/// page and the Mac's own drawing both show exactly this.
+struct StageCards: Equatable {
+    struct Question: Equatable {
+        var text: String
+        var name: String
+    }
+    struct Join: Equatable {
+        var address: String
+        var code: String
+        /// PNG of the QR code (black on white, quiet zone included).
+        var qrPNG: Data?
+    }
+    var question: Question?
+    var join: Join?
+
+    var isEmpty: Bool { question == nil && join == nil }
+}
+
+/// The look, as fractions of the picture (width `W`, height `H`), shared by `present.css` (vw/vh) and
+/// `StageCardDrawing`. Rects are in a bottom-left origin (CoreGraphics). Change both together.
+enum StageCardLayout {
+    // Question card: lower third, centered, narrower than the picture so the join card fits beside it.
+    static let questionWidth: CGFloat = 0.60        // of W
+    static let questionBottom: CGFloat = 0.05       // of H
+    static let questionPadX: CGFloat = 0.02         // of W
+    static let questionPadY: CGFloat = 0.016        // of W
+    static let questionFont: CGFloat = 0.022        // of W
+    static let questionNameFont: CGFloat = 0.014    // of W
+    static let questionMaxLines = 6
+    static let cornerRadius: CGFloat = 0.012        // of W
+
+    // Join card: bottom right.
+    static let joinWidth: CGFloat = 0.17            // of W
+    static let joinRight: CGFloat = 0.025           // of W
+    static let joinBottom: CGFloat = 0.04           // of H
+    static let joinPad: CGFloat = 0.011             // of W
+    static let joinLabelFont: CGFloat = 0.011       // of W
+    static let joinAddressFont: CGFloat = 0.0115    // of W
+    static let joinAddressLines: CGFloat = 1        // room kept for the address
+    static let joinCodeFont: CGFloat = 0.03         // of W
+    static let joinGap: CGFloat = 0.006             // of W
+
+    /// Line heights as multiples of the font size.
+    static let lineHeight: CGFloat = 1.3
+
+    static func joinHeight(width W: CGFloat) -> CGFloat {
+        let pad = joinPad * W, gap = joinGap * W
+        let inner = joinWidth * W - 2 * pad
+        return pad + joinLabelFont * W * lineHeight + gap + inner + gap
+            + joinAddressFont * W * lineHeight * joinAddressLines + gap + joinCodeFont * W * lineHeight + pad
+    }
+
+    static func joinRect(in size: CGSize) -> CGRect {
+        let w = joinWidth * size.width, h = joinHeight(width: size.width)
+        return CGRect(x: size.width - joinRight * size.width - w, y: joinBottom * size.height, width: w, height: h)
+    }
+
+    /// The question card for a text that needs `contentHeight` points (text plus name line).
+    static func questionRect(in size: CGSize, contentHeight: CGFloat) -> CGRect {
+        let w = questionWidth * size.width
+        return CGRect(x: (size.width - w) / 2, y: questionBottom * size.height, width: w,
+                      height: contentHeight + 2 * questionPadY * size.width)
+    }
+}

@@ -31,4 +31,10 @@ enum QRCodeImage {
         guard let image = ctx.makeImage() else { return nil }
         return NSImage(cgImage: image, size: NSSize(width: side, height: side))
     }
+
+    /// The same picture as PNG bytes (for the presenter page's join card and the Mac's own drawing of it).
+    static func pngData(_ text: String, minimumPixels: Int = 360) -> Data? {
+        guard let image = make(text, minimumPixels: minimumPixels), let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        return NSBitmapImageRep(cgImage: cg).representation(using: .png, properties: [:])
+    }
 }

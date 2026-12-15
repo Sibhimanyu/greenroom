@@ -42,6 +42,10 @@ packages:
   Heresay:
     url: https://github.com/Sibhimanyu/heresay-swift
     from: 0.2.14
+  # Stage presenter over WebRTC (docs/specs/stage-webrtc.md): a prebuilt libwebrtc xcframework (macOS arm64 + x86_64).
+  WebRTC:
+    url: https://github.com/stasel/WebRTC
+    exactVersion: 159.0.0
 
 targets:
   Greenroom:
@@ -99,6 +103,7 @@ targets:
         weak: true
       - package: Sparkle
       - package: Heresay
+      - package: WebRTC
     preBuildScripts:
       # The Zoom SDK is the one thing a clone does not come with: ~600 MB and
       # not redistributable, so it is gitignored and downloaded with your own
@@ -173,7 +178,7 @@ targets:
           # --delete erases it and the app dies at launch with a dyld
           # "Library not loaded" (v0.3.0 shipped that way: Sparkle was
           # embedded by Xcode, wiped by this rsync, crash on open).
-          XCODE_EMBEDS=" ZoomSDK.framework Sparkle.framework "
+          XCODE_EMBEDS=" ZoomSDK.framework Sparkle.framework WebRTC.framework "
           # Fail the build rather than repeat that bug silently. Anything in
           # the bundle that neither came from Vendor/ZoomSDK nor is on the
           # list above is about to be deleted, so say so now instead of
@@ -289,6 +294,11 @@ targets:
       - path: App/WifiCam/WifiDeviceRules.swift
       - path: App/WifiCam/WifiCamHTTP.swift
       - path: App/WifiCam/WebSocketFraming.swift
+      - path: App/WifiCam/PresenterRules.swift
+      - path: App/WifiCam/PresenterLinkRules.swift
+      - path: App/WifiCam/PresenterDeckRules.swift
+      - path: App/WifiCam/PresenterZipRules.swift
+      - path: App/WifiCam/PresenterNetworkRules.swift
       - path: App/Stage/FollowFramingRules.swift
       - path: App/Stage/FollowMeRules.swift
       - path: App/Stage/HomeCameraLookRules.swift
@@ -456,6 +466,10 @@ targets:
       - path: App/MainWindowVisibility.swift
       - path: App/StartChoreography.swift
       - path: App/MeetingStartRules.swift
+      - path: App/Presentation/PresentationRules.swift
+      - path: App/UI/StageConsole/StageConsoleRules.swift
+      - path: App/Questions/QuestionsRules.swift
+      - path: App/Presentation/StageRTCRules.swift
       - path: App/Zoom/MeetingEndWords.swift
       - path: App/RecordStartFlow.swift
       - path: App/SessionPhase.swift

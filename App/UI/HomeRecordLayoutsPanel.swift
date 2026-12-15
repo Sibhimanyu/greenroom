@@ -46,24 +46,8 @@ struct HomeRecordLayoutsPanel: View {
 
     // MARK: The layout cards
 
-    private struct Card: Identifiable {
-        var id: String
-        var title: String
-        var design: ShotDesign
-        var selected: Bool
-        var preset: RecordLayoutRules.Preset?
-    }
-
-    private func cards(_ arrangement: RecordArrangement) -> [Card] {
-        let current = RecordLayoutRules.current(arrangement, combo)
-        var out = RecordLayoutRules.presets(combo).map {
-            Card(id: $0.id, title: $0.title, design: RecordLayoutRules.design($0, combo), selected: $0.id == current?.id, preset: $0)
-        }
-        if current == nil {
-            out.append(Card(id: "custom", title: RecordLayoutRules.customTitle,
-                            design: RecordLayoutRules.customDesign(arrangement, combo), selected: true, preset: nil))
-        }
-        return out
+    private func cards(_ arrangement: RecordArrangement) -> [RecordLayoutRules.Card] {
+        RecordLayoutRules.cards(arrangement, combo)
     }
 
     private func layouts(_ arrangement: RecordArrangement) -> some View {

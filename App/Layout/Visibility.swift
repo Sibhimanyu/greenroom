@@ -48,6 +48,8 @@ enum Visibility {
         /// One window (or the old "one app"); nil until one is chosen.
         case window(bundleID: String?)
         case whiteboard
+        /// Stage mode's slides: the whole picture, like the whiteboard.
+        case presentation
         /// Just the camera (Share: Nothing).
         case justMe
 
@@ -65,7 +67,7 @@ enum Visibility {
             switch self {
             case .wholeScreen: return .display
             case .window: return .window
-            case .whiteboard, .justMe: return .other
+            case .whiteboard, .presentation, .justMe: return .other
             }
         }
     }
@@ -74,6 +76,7 @@ enum Visibility {
     static let recordingPanelReason = "The Recording panel is yours; it is never in the picture"
     static let roomScreenReason = "The Projector shows the recording; it is never in it"
     static let whiteboardReason = "The whiteboard is the whole picture"
+    static let presentationReason = "The slides are the whole picture"
     static let justMeReason = "Only your camera is shared"
     static let chosenWindowReason = "This is the shared window"
     static let otherWindowReason = "Only the shared window is in the picture"
@@ -93,7 +96,7 @@ enum Visibility {
             switch target {
             case let .window(chosen):
                 return app.bundleID == chosen ? .fixedOn(chosenWindowReason) : .fixedOff(otherWindowReason)
-            case .whiteboard, .justMe:
+            case .whiteboard, .presentation, .justMe:
                 return nothingElse(target)
             case .wholeScreen:
                 if app.bundleID == builtInBrowserID { return windowBadge(.browser, marked: true, target: target) }
@@ -106,7 +109,7 @@ enum Visibility {
     /// list (`ShowOnShare.exceptionIDs`) asks this too, per window.
     static func windowBadge(_ window: ShareableWindow, marked: Bool, target: Target) -> Badge {
         switch target {
-        case .whiteboard, .justMe: return nothingElse(target)
+        case .whiteboard, .presentation, .justMe: return nothingElse(target)
         case .window: return .fixedOff(ShowOnShare.unavailableTip)
         case .wholeScreen:
             switch window {
@@ -114,7 +117,7 @@ enum Visibility {
                 return marked ? .on : .off
             case .browser:
                 return ShareVisibilityRules.alwaysShared(windowKind: window) ? .fixedOn(browserReason) : (marked ? .on : .off)
-            case .setupGuide, .controlBar, .island, .recordingChrome, .annotation, .drawingToolbar, .whiteboard:
+            case .setupGuide, .controlBar, .island, .recordingChrome, .annotation, .drawingToolbar, .stageConsole, .whiteboard:
                 return .fixedOff(window.exclusionReason ?? "Never in the picture")
             }
         }
@@ -123,6 +126,7 @@ enum Visibility {
     private static func nothingElse(_ target: Target) -> Badge {
         switch target {
         case .whiteboard: return .fixedOff(whiteboardReason)
+        case .presentation: return .fixedOff(presentationReason)
         case .justMe: return .fixedOff(justMeReason)
         case .wholeScreen, .window: return .fixedOff(ShowOnShare.unavailableTip)
         }
@@ -218,7 +222,7 @@ enum Visibility {
             let inList = exceptionList.contains(w.number)
             switch target {
             case .wholeScreen: return badge.isFixed && badge.isOn != inList ? w.piece.id : nil
-            case .window, .whiteboard, .justMe: return inList ? w.piece.id : nil
+            case .window, .whiteboard, .presentation, .justMe: return inList ? w.piece.id : nil
             }
         }
     }

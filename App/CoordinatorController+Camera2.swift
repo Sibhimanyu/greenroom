@@ -177,3 +177,25 @@ extension CoordinatorController {
         previewCamerasChanged()
     }
 }
+
+// MARK: Record's camera list (Home's Camera pop-out and the Stage console draw the same one)
+
+extension CoordinatorController {
+    /// The cameras a recording can take, as the Camera pop-out lists them: a phone that is live elsewhere is left out.
+    func recordCameraSources(from all: [LocalDeviceResolver.Camera]) -> [CameraSource] {
+        let livePhones: Set<String> = wifiCamera.liveUID.map { [$0] } ?? []
+        return CameraInUseRules.listable(all.map { CameraSource(id: $0.id, name: $0.name, kind: $0.kind) }, livePhoneIDs: livePhones)
+    }
+
+    /// A camera pressed in Record's list (R81.2): applied here, and handed back so the caller can show the cap line.
+    @discardableResult
+    func tapRecordCamera(_ uid: String) -> RecordCameraRules.Tap {
+        let tap = RecordCameraRules.tap(uid, state: cameraModeState, off: cameraIsOff)
+        switch tap {
+        case .cameraOff: setLiveCameraState(.off)
+        case .change(let change): applyCameraChange(change)
+        case .full: break
+        }
+        return tap
+    }
+}

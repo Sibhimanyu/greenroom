@@ -315,4 +315,10 @@ final class StageRTCRulesTests: XCTestCase {
         XCTAssertEqual(StageKnockRules.renewTitle, "Make a new code?")
         XCTAssertEqual(StageKnockRules.renewMessage, "The old code stops working for the presenter and the audience.")
     }
+
+    func testStreamIdleTimeoutOutlivesTwoMissedKeepAlivesOnly() {
+        // The service's keep-alive is every 20 s: two missed beats is a dead stream, one is not.
+        XCTAssertGreaterThan(StageSignalRules.streamIdleTimeout, 40)
+        XCTAssertLessThan(StageSignalRules.streamIdleTimeout, 60)
+    }
 }

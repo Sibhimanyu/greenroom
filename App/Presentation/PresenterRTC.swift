@@ -46,7 +46,9 @@ final class PresenterRTC: ObservableObject {
         normal.timeoutIntervalForRequest = 15
         session = URLSession(configuration: normal)
         let live = URLSessionConfiguration.ephemeral
-        live.timeoutIntervalForRequest = 3600
+        // The service sends a keep-alive every 20 s, so 45 s of silence means the stream is dead even if it was never closed
+        // (a stage room re-made on the service can leave the old stream open and silent; knocks then never arrive).
+        live.timeoutIntervalForRequest = StageSignalRules.streamIdleTimeout
         live.timeoutIntervalForResource = 24 * 3600
         streamSession = URLSession(configuration: live)
     }
@@ -214,13 +216,14 @@ final class PresenterRTC: ObservableObject {
         var request = URLRequest(url: url)
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        request.timeoutInterval = 3600
+        request.timeoutInterval = StageSignalRules.streamIdleTimeout
         do {
             let (bytes, response) = try await streamSession.bytes(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? 0
             if StageSignalRules.isGone(status: status) { return .gone }
             guard status == 200 else { return .dropped }
             problem = nil
+            log("listening for the presenter (code \(code))")
             var parser = SSEParser()
             var line = [UInt8]()
             for try await byte in bytes {
@@ -238,8 +241,10 @@ final class PresenterRTC: ObservableObject {
                     if line.count > 400_000 { return .dropped }
                 }
             }
+            log("the presenter stream closed; polling, then reconnecting")
             return .dropped   // the server closed it: poll, then try the stream again
         } catch {
+            if !Task.isCancelled { log("the presenter stream went quiet or failed; polling, then reconnecting") }
             return Task.isCancelled ? .ended : .dropped
         }
     }

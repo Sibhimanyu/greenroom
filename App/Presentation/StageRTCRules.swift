@@ -33,6 +33,8 @@ struct StageSignal: Equatable {
 }
 
 enum StageSignalRules {
+    /// Seconds of silence after which the host's signal stream counts as dead (the service's keep-alive is every 20 s).
+    static let streamIdleTimeout: TimeInterval = 45
     static let maxSDPBytes = 200_000
     static let maxCandidateBytes = 2_000
 

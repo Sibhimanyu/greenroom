@@ -178,7 +178,7 @@ final class MenuBarStatusItem: NSObject {
     private func problems() -> [MenuBarProblem] {
         var out: [MenuBarProblem] = []
         let mode = coordinator.meetingMode
-        if mode != .record {
+        if !mode.isRecordStyle {
             let sdk = !coordinator.zoomSDKReady
             let host = !coordinator.zoomHostingReady
             if mode == .create ? (sdk || host) : sdk {
@@ -308,6 +308,7 @@ final class MenuBarStatusItem: NSObject {
         case .joinMeeting: home(.join)
         // Never starts silently: Home's Record mode, where its button gets ready.
         case .record: home(.record)
+        case .stage: home(.stage)
         case .sessions:
             coordinator.mainPage = .sessions
             showMain()

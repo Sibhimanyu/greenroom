@@ -455,6 +455,7 @@ targets:
       - path: App/MainWindowVisibility.swift
       - path: App/StartChoreography.swift
       - path: App/MeetingStartRules.swift
+      - path: App/Presentation/PresentationRules.swift
       - path: App/Zoom/MeetingEndWords.swift
       - path: App/RecordStartFlow.swift
       - path: App/SessionPhase.swift

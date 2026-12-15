@@ -30,7 +30,7 @@ extension HomeView {
     /// and Screen Recording permissions it would otherwise stall on.
     var readiness: [ReadinessItem] {
         var items: [ReadinessItem] = []
-        if mode != .record {
+        if !mode.isRecordStyle {
             let sdk = !coordinator.zoomSDKReady
             let host = !coordinator.zoomHostingReady
             let missing = mode == .create ? (sdk || host) : sdk
@@ -153,7 +153,7 @@ extension HomeView {
         switch mode {
         case .create: return "Start Meeting"
         case .join: return "Start Meeting"
-        case .record: return "Start Recording"
+        case .record, .stage: return "Start Recording"
         }
     }
 
@@ -163,7 +163,7 @@ extension HomeView {
             return "Starts your screen and camera picture, creates a fresh meeting under your Zoom account with you as host, and tiles your windows \u{2014} the whole session in one click."
         case .join:
             return "Starts your screen and camera picture, starts the chosen meeting with you as host, and tiles your windows."
-        case .record:
+        case .record, .stage:
             return "Brings up the picture set in Settings \u{2192} Workspaces, counts down on the notch, then records. The recording bar controls it. No meeting, no windows moved."
         }
     }
@@ -207,7 +207,7 @@ extension HomeView {
         switch mode {
         case .create: Image(systemName: "play.fill")
         case .join: Image(systemName: "play.fill")
-        case .record: Circle().fill(Color.red).frame(width: 9, height: 9)
+        case .record, .stage: Circle().fill(Color.red).frame(width: 9, height: 9)
         }
     }
 

@@ -17,6 +17,9 @@ struct ShareTarget: Codable, Equatable {
         /// composites over it with the user's own shape and position, but
         /// nothing is captured from the Mac.
         case whiteboard
+        /// Stage mode's slides (docs/specs/stage-mode.md S2): the screen slot shows the presenter's picture from
+        /// `PresentationFeed`, letterboxed. Nothing is captured from the Mac. Offered only in Stage mode.
+        case presentation
         /// No shared content: the camera fills the frame on the backdrop.
         /// For a talking-head recording, or a meeting where the screen is
         /// shared some other way. The compositor lets the screen go and
@@ -26,7 +29,7 @@ struct ShareTarget: Codable, Equatable {
         /// What the pickers offer. One app is gone (owner, 2026-11-16): one
         /// window says the same thing more simply. `.app` stays so a saved
         /// choice still decodes; it is read back as the whole screen.
-        static var pickable: [Kind] { allCases.filter { $0 != .app } }
+        static var pickable: [Kind] { allCases.filter { $0 != .app && $0 != .presentation } }
 
         var label: String {
             switch self {
@@ -34,6 +37,7 @@ struct ShareTarget: Codable, Equatable {
             case .app: return "One app"
             case .window: return "One window"
             case .whiteboard: return "Whiteboard"
+            case .presentation: return "Presentation"
             case .nothing: return "Nothing"
             }
         }

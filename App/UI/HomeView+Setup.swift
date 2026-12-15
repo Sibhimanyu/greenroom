@@ -113,6 +113,7 @@ extension HomeView {
         case .app: kind = .app
         case .window: kind = .window
         case .whiteboard: kind = .whiteboard
+        case .presentation: kind = .presentation
         case .nothing: kind = .nothing
         }
         return SetupSummary.shareIsGone(kind: kind, appBundleID: share.appBundleID,

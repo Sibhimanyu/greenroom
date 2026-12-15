@@ -42,7 +42,7 @@ final class ShareVisibilityTruthTests: XCTestCase {
         case .roomScreen, .recordingPanel: return false
         }
         switch target {
-        case .whiteboard, .justMe: return false
+        case .whiteboard, .presentation, .justMe: return false
         case let .window(id):
             if case let .app(a) = p.kind { return a.bundleID == id }
             return false

@@ -327,6 +327,17 @@ enum DockHintVisual {
                         .stroke(Color(red: 0.2, green: 0.25, blue: 0.3), style: StrokeStyle(lineWidth: 2, lineCap: .round))
                     }
                     .padding(10)
+            case .presentation:
+                RoundedRectangle(cornerRadius: 5, style: .continuous).fill(.white.opacity(0.92))
+                    .overlay(alignment: .topLeading) {
+                        Path { p in
+                            p.move(to: CGPoint(x: 18, y: 24)); p.addLine(to: CGPoint(x: 84, y: 24))
+                            p.move(to: CGPoint(x: 18, y: 46)); p.addLine(to: CGPoint(x: 120, y: 46))
+                            p.move(to: CGPoint(x: 18, y: 60)); p.addLine(to: CGPoint(x: 100, y: 60))
+                        }
+                        .stroke(Color(red: 0.2, green: 0.25, blue: 0.3), style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    }
+                    .padding(10)
             case .nothing:
                 if !cameraOff {
                     you(size: 70)

@@ -43,7 +43,7 @@ extension ShareTarget {
         switch kind {
         // Nothing is shared, so nothing is captured from this. A display is
         // returned so a caller that does capture from it gets a valid source.
-        case .display, .nothing, .whiteboard:
+        case .display, .nothing, .whiteboard, .presentation:
             return Resolved(kind: .display, windowID: nil, label: nil, fallback: nil)
 
         case .app:
@@ -176,7 +176,7 @@ extension ShareTarget.Kind {
         case .display: return .display
         case .app: return .app
         case .window: return .window
-        case .whiteboard: return .whiteboard
+        case .whiteboard, .presentation: return .whiteboard
         case .nothing: return .nothing
         }
     }

@@ -215,7 +215,7 @@ extension HomeView {
     /// recording that starts by itself is never a surprise.
     var recordControl: some View {
         // R77.1: Record mode's Recording tile is the layout of the recording (the sources are the Camera and Screen tiles).
-        if mode == .record { return AnyView(recordLayoutsControl) }
+        if mode.isRecordStyle { return AnyView(recordLayoutsControl) }
         let on = coordinator.autoRecordOnStart
         return AnyView(Button { recordOpen.toggle() } label: {
             dockLabel(symbol: "rectangle.3.group", value: StudioSwitchRules.dockValue(on: coordinator.studioOn), lit: on && coordinator.studioOn)
@@ -289,6 +289,7 @@ extension HomeView {
         case .app: return "macwindow"
         case .window: return "macwindow.on.rectangle"
         case .whiteboard: return "pencil.and.outline"
+        case .presentation: return "play.rectangle.on.rectangle"
         case .nothing: return VisibilitySymbol.shareNothing.name
         }
     }

@@ -201,3 +201,8 @@ Record is `MeetingMode.record` (enum in CoordinatorController.swift; Create / My
 
 - UI/CameraPictureSettings.swift (R49.3): Settings > Devices > Camera's "Camera picture" block (`CameraPictureContent`: mode, pickers, arrangement, Auto's controls, Background, Mirror); the adapter is `DevicesCameraSection.picture`; mode writes go through `CoordinatorController.applyCameraChange` (`+Camera2.swift`), shared with `HomeCameraPanel`.
 - Record mode's Recording tile (R77, `HomeRecordLayoutsPanel`) has no scenes (R61): layout cards, camera shape, a quiet "Reset arrangement" (`RecordTileRules.showsReset`), the folder. The take's shot is the director's arrangement design in Record mode (`ProgramDirector`, R65; combination from `CoordinatorController+RecordArrangement.swift`); `setRecordPiece`, `resetRecordArrangement`. Home reads `coordinator.sessionMode` for Record mode.
+
+### Stage mode UI
+
+- `App/Presentation/PresentationPanel.swift`: the Presentation section of the Screen pop-out (QR of `PresentationFeed.presenterPageURL` via `QRCodeImage`, the link, `CopyButton`, the status line; "Starting…" until the address exists). Shown by `SharePopout` as `SharePopoutRules.Section.presentation` when the share is `.presentation`; `HomeScreenPanel` passes `offersPresentation: meetingMode == .stage`.
+- `ContentView.modeSwitcher` lists `MeetingMode.allCases` (four segments, `shortLabel`); `MenuBarModel` has a `.stage` action ("Stage…") that opens Home in Stage mode.

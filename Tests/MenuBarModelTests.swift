@@ -22,7 +22,7 @@ final class MenuBarModelTests: XCTestCase {
         XCTAssertEqual(items.first?.kind, .status)
         XCTAssertEqual(items.first?.title, "Greenroom \u{00B7} Ready")
         XCTAssertFalse(items.first!.attention)
-        XCTAssertEqual(actions(items), [.newMeeting, .joinMeeting, .record, .sessions, .showGreenroom,
+        XCTAssertEqual(actions(items), [.newMeeting, .joinMeeting, .record, .stage, .sessions, .showGreenroom,
                                         .settings, .checkForUpdates, .howItWorks, .quit])
         XCTAssertTrue(items.contains { $0.kind == .layoutMenu && $0.title == "Workspace: Off" })
     }

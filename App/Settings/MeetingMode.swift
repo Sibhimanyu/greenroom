@@ -15,6 +15,8 @@ enum MeetingMode: String, CaseIterable, Identifiable {
     /// No meeting: the Webcam page's picture recorded to this Mac. See
     /// `startRecordingFlow`.
     case record
+    /// Record, plus the Presentation source (docs/specs/stage-mode.md S1).
+    case stage
 
     var id: String { rawValue }
 
@@ -27,6 +29,7 @@ enum MeetingMode: String, CaseIterable, Identifiable {
         case .create: return "New Meeting"
         case .join: return "My Meetings"
         case .record: return "Record"
+        case .stage: return "Stage"
         }
     }
 
@@ -35,8 +38,13 @@ enum MeetingMode: String, CaseIterable, Identifiable {
     var shortLabel: String {
         switch self {
         case .create: return "New"
-        case .join: return "My Meetings"
+        case .join: return "Meetings"
         case .record: return "Record"
+        case .stage: return "Stage"
         }
     }
+
+    /// A Record-style session (no Zoom meeting): Record and Stage. The one answer to "is this Record?" for a
+    /// `MeetingMode`; Stage only adds the Presentation source.
+    var isRecordStyle: Bool { self == .record || self == .stage }
 }

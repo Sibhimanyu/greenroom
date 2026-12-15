@@ -10,7 +10,8 @@ final class ShareOffTests: XCTestCase {
 
     // Spec: studio-recording R18.1
     func testShareHasNoJustMeChoice() {
-        XCTAssertEqual(ScreenPanelRules.Tile.allCases, [.screen, .window, .whiteboard])
+        XCTAssertEqual(ScreenPanelRules.tiles(offersPresentation: false), [.screen, .window, .whiteboard], "Presentation is Stage only")
+        XCTAssertEqual(ScreenPanelRules.tiles(offersPresentation: true), [.screen, .window, .whiteboard, .presentation])
         XCTAssertNil(ScreenPanelRules.tile(for: .nothing), "off selects no tile")
         XCTAssertEqual(ScreenPanelRules.tile(for: .display), .screen)
         XCTAssertEqual(ScreenPanelRules.tile(for: .app), .screen)

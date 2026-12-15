@@ -22,6 +22,8 @@ enum ShareSurfaceRules {
         case capture
         /// The whiteboard page the host draws on. Nothing is captured.
         case page
+        /// Stage mode's slides: `PresentationFeed`'s picture, letterboxed into the screen slot. Nothing is captured.
+        case presentation
         /// Share off: no content.
         case none
     }
@@ -36,6 +38,8 @@ enum ShareSurfaceRules {
         var marksApply: Bool { content == .capture }
         /// The Zoom share plate has a picture to send.
         var plateHasPicture: Bool { content != .none }
+        /// The slides are the screen of the picture (fit, never cropped).
+        var drawsPresentation: Bool { content == .presentation }
         /// The drawing surface for this share is a Greenroom window (the whiteboard), not a canvas over the screen.
         var drawsInWhiteboardWindow: Bool { content == .page }
     }
@@ -44,6 +48,7 @@ enum ShareSurfaceRules {
         switch kind {
         case .display, .app, .window: return Plan(content: .capture)
         case .whiteboard: return Plan(content: .page)
+        case .presentation: return Plan(content: .presentation)
         case .nothing: return Plan(content: .none)
         }
     }
@@ -51,12 +56,13 @@ enum ShareSurfaceRules {
     /// Which picture the Stage's board hands out as "the screen" (and so every reader after it: the Stage's own
     /// frame, the program, the channel plate, the layers). The page never falls back to a capture and a capture
     /// never to the page: a missing picture is nothing, which each reader draws as its own card.
-    enum Picked: Equatable { case capture, page, nothing }
+    enum Picked: Equatable { case capture, page, presentation, nothing }
 
-    static func picked(_ plan: Plan, hasCapture: Bool, hasPage: Bool) -> Picked {
+    static func picked(_ plan: Plan, hasCapture: Bool, hasPage: Bool, hasPresentation: Bool = false) -> Picked {
         switch plan.content {
         case .capture: return hasCapture ? .capture : .nothing
         case .page: return hasPage ? .page : .nothing
+        case .presentation: return hasPresentation ? .presentation : .nothing
         case .none: return .nothing
         }
     }

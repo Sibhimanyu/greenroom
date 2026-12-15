@@ -138,6 +138,7 @@ final class StageConsoleFeed: ObservableObject {
             selected: RecordCameraRules.selected(coordinator.cameraModeState, off: coordinator.cameraIsOff))
         m.cameraNote = capNote
         m.presenterConnected = StageConsoleRules.presenterConnected(phase, link: presenterLink.link)
+        m.presenterStats = CoHostRules.presenterStats(PresenterVideoMonitor.shared.quality?.subtitle)
 
         m.sounds = StageConsoleRules.soundRows(recordsMacSound: coordinator.recordsMacSound)
         m.levels = levels

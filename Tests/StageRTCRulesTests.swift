@@ -325,4 +325,41 @@ final class StageRTCRulesTests: XCTestCase {
         XCTAssertGreaterThan(StageSignalRules.streamIdleTimeout, 40)
         XCTAssertLessThan(StageSignalRules.streamIdleTimeout, 60)
     }
+
+    // MARK: presenter video stats
+
+    private typealias Entry = PresenterVideoStatsRules.Entry
+
+    func testStatsMessageFromThePage() {
+        let m = StageControlMessage.parse(#"{"type":"stats","w":1280,"h":720,"fps":12,"limit":"bandwidth","kbps":2000,"encoder":"X","scale":1.5}"#)
+        guard case .stats(let s) = m else { return XCTFail() }
+        XCTAssertEqual(s.width, 1280); XCTAssertEqual(s.limit, "bandwidth"); XCTAssertEqual(s.scale, 1.5); XCTAssertEqual(s.sentKbps, 2000)
+        XCTAssertEqual(StageControlMessage.parse(#"{"type":"nonsense"}"#), .unknown)
+    }
+
+    func testSampleReadsInboundVideoAndTheSelectedPair() {
+        let report = [
+            Entry(id: "IV", type: "inbound-rtp", values: ["kind": "video", "frameWidth": 1920, "frameHeight": 1080, "framesPerSecond": 29.7, "bytesReceived": 5_000_000,
+                                                        "packetsLost": 3, "jitter": 0.004, "decoderImplementation": "VideoToolbox", "codecId": "C1"]),
+            Entry(id: "C1", type: "codec", values: ["mimeType": "video/H264"]),
+            Entry(id: "T", type: "transport", values: ["selectedCandidatePairId": "P"]),
+            Entry(id: "P", type: "candidate-pair", values: ["localCandidateId": "L", "remoteCandidateId": "R", "currentRoundTripTime": 0.012, "availableIncomingBitrate": 8_000_000]),
+            Entry(id: "L", type: "local-candidate", values: ["candidateType": "host", "networkType": "wifi"]),
+            Entry(id: "R", type: "remote-candidate", values: ["candidateType": "srflx"]),
+        ]
+        let s = PresenterVideoStatsRules.sample(from: report)
+        XCTAssertEqual(s?.width, 1920); XCTAssertEqual(s?.codec, "video/H264"); XCTAssertEqual(s?.pairType, "host/srflx"); XCTAssertEqual(s?.rtt, 0.012)
+        XCTAssertNil(PresenterVideoStatsRules.sample(from: [Entry(id: "A", type: "inbound-rtp", values: ["kind": "audio"])]))
+    }
+
+    func testRatesAndTheLogLine() {
+        XCTAssertEqual(PresenterVideoStatsRules.kbps(bytesBefore: 0, bytesNow: 625_000, seconds: 1), 5000, accuracy: 0.01)
+        XCTAssertEqual(PresenterVideoStatsRules.kbps(bytesBefore: 10, bytesNow: 5, seconds: 1), 0)
+        XCTAssertEqual(PresenterVideoStatsRules.rate(kbps: 4200), "4.2 Mbps"); XCTAssertEqual(PresenterVideoStatsRules.rate(kbps: 640), "640 kbps")
+        var s = PresenterVideoSample(); s.width = 1280; s.height = 720; s.fps = 12; s.codec = "video/H264"; s.pairType = "host"; s.localNetwork = "wifi"
+        var page = StagePageStats(); page.width = 1280; page.height = 720; page.fps = 12; page.limit = "bandwidth"
+        let line = PresenterVideoStatsRules.logLine(s, kbps: 900, lostDelta: 2, page: page)
+        XCTAssertTrue(line.hasPrefix("Presenter video: got 1280x720@12 900 kbps, lost 2"))
+        XCTAssertTrue(line.contains("path host (wifi)")); XCTAssertTrue(line.contains("sent 1280x720@12 limited by bandwidth"))
+    }
 }

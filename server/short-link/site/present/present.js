@@ -35,6 +35,7 @@
     tabUrl: $("tabUrl"), tabOpen: $("tabOpen"), tabShare: $("tabShare"), tabStep1: $("tabStep1"), tabStep2: $("tabStep2"), tabError: $("tabError"), tabBack: $("tabBack"),
     liveLine: $("liveLine"), liveTab: $("liveTab"), liveStop: $("liveStop"), liveSwap: $("liveSwap"),
     liveHint: $("liveHint"), liveTitle: $("liveTitle"), screenBtn: $("screenBtn"),
+    check: $("check"), checkText: $("checkText"), checkLine: $("checkLine"), checkAgain: $("checkAgain"),
   };
   const BROWSER = Rules.browserOf(navigator.userAgent);
   const canFullscreen = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
@@ -50,12 +51,16 @@
   let code = "", token = "", ended = true;                  // ended: no session (before the code is accepted, or it was ended on purpose)
   let connGen = 0, retryN = 0, retryTimer = 0, connectTimer = 0, lostTimer = 0, firstJoin = null;
   let es = null, esOpen = false, pollTimer = 0, lastSeq = 0, sigQueue = Promise.resolve(), pendingIce = [], haveRemote = false;
-  let pc = null, videoTx = null, chan = { control: null, upload: null, slides: null }, controlOpen = false;
+  let pc = null, videoTx = null, chan = { control: null, upload: null, slides: null, video: null, still: null, probe: null }, controlOpen = false;
+  let macStill = false, macCheck = false;         // the Mac said it takes sharp stills (S16) / answers the connection check (S17)
+  let macDataVideo = false, dataVideoOK = true;   // the Mac said it can decode the data path / it said it cannot (until the page reloads)
   let mode = null;                                          // null | "pdf" | "link" (a frame in this page) | "tab" (a deck in its own tab)
   let scr = "code", shareGen = 0, told = false;             // the screen shown; which share question is current; the Mac has been sent `hello`
   let saved = null, tabOpt = null, advanceTimer = 0;        // what Start brings back after Stop; the deck of the own-tab screen
   let deckCount = 0, cur = 0, deckTimer = 0, lastFile = null, uploadWait = null;
   let stream = null, presenting = false, lastOpt = null, tuneTimer = 0, lastTune = "", idleTimer = 0;
+  let sf = null;                                            // the sharp-still watcher of the live picture (S16)
+  const chk = { run: 0, running: false, done: false, pingId: 0, pings: new Map(), probeId: 0, probeWait: null };   // the connection check (S17)
   let localDeck = null;                                     // { url } of a blob deck to revoke, or { id } of a cached zip deck
 
   // ---------- small helpers
@@ -105,6 +110,7 @@
   function leaveFullscreen() { try { if (inFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) {} }
   function screen(which) {                                  // "code" | "knock" | "connect" | "start" | "tab" | "live" | "deck" | "web"
     scr = which;
+    if (which !== "start") checkAbort();   // the check's filler must never compete with a share
     const onStage = which === "deck" || which === "web";
     el.chrome.hidden = onStage; el.stage.hidden = !onStage; document.body.classList.toggle("staging", onStage);
     Object.keys(el.screens).forEach((k) => { el.screens[k].hidden = k !== which; });
@@ -337,6 +343,7 @@
   function teardownPeer() {
     clearTimeout(connectTimer); clearTimeout(lostTimer); closeSignals();
     controlOpen = false; failPending("The connection to your Mac was lost.");
+    dvStop(); stillStop(); macDataVideo = false; macStill = false; macCheck = false; checkReset();
     const old = pc; pc = null; videoTx = null; haveRemote = false; pendingIce = []; slideState.reset();
     Object.keys(chan).forEach((k) => { const c = chan[k]; chan[k] = null; if (c) { c.onopen = c.onclose = c.onmessage = c.onerror = null; try { c.close(); } catch (_) {} } });
     if (old) { old.onicecandidate = old.onconnectionstatechange = null; try { old.close(); } catch (_) {} }
@@ -347,7 +354,12 @@
     chan.control = conn.createDataChannel("control", { ordered: true });
     chan.upload = conn.createDataChannel("upload", { ordered: true });
     chan.slides = conn.createDataChannel("slides", { ordered: true });
-    chan.upload.binaryType = "arraybuffer"; chan.slides.binaryType = "arraybuffer";
+    chan.video = conn.createDataChannel("video", { ordered: true });   // steady H.264 (S15); an older Mac ignores it
+    chan.still = conn.createDataChannel("still", { ordered: true });   // sharp stills when the picture stops moving (S16)
+    chan.probe = conn.createDataChannel("probe", { ordered: true });   // filler for the connection check (S17)
+    chan.upload.binaryType = "arraybuffer"; chan.slides.binaryType = "arraybuffer"; chan.video.binaryType = "arraybuffer"; chan.still.binaryType = "arraybuffer"; chan.probe.binaryType = "arraybuffer";
+    chan.video.onmessage = (ev) => { if (gen === connGen && typeof ev.data === "string") onVideoControl(ev.data); };
+    chan.still.onmessage = (ev) => { if (gen === connGen && typeof ev.data === "string") onStillControl(ev.data); };
     // The first offer already carries a send-only video line, with no picture yet: "Start presenting" later puts the shared tab
     // on it (replaceTrack), so nothing has to be negotiated again and nothing reaches the Mac before that click.
     if (canCapture) {
@@ -398,7 +410,14 @@
   }
   function onControl(text) {
     let m; try { m = JSON.parse(text); } catch (_) { return; }
-    if (m.type === "deck") gotDeck(m.count | 0);
+    if (m.type === "caps") {
+      macDataVideo = !!m.videoData; macStill = !!m.still; macCheck = !!m.check;
+      if (macDataVideo && mode && presenting && stream && !dv) startVideo();
+      checkMaybe();
+    }
+    else if (m.type === "pong") { const f = chk.pings.get(m.id | 0); if (f) { chk.pings.delete(m.id | 0); f(); } }
+    else if (m.type === "probeResult") { const w = chk.probeWait; if (w && w.id === (m.id | 0)) { chk.probeWait = null; w.res(m); } }
+    else if (m.type === "deck") gotDeck(m.count | 0);
     else if (m.type === "loaded") { const w = uploadWait; uploadWait = null; if (w) w.resolve(m.count | 0); else gotDeck(m.count | 0); }
     else if (m.type === "overlay") setOverlay(m.kind, m.card);
     else if (m.type === "error") {
@@ -460,7 +479,7 @@
   // Everything on the stage goes quiet: no capture, no full screen, no frame, no cards. The deck (a PDF's slides, an HTML deck's
   // blob) is not touched here, so Stop can keep it for Start.
   function clearStage() {
-    presenting = false; clearTimeout(deckTimer); clearInterval(tuneTimer); clearTimeout(idleTimer);
+    presenting = false; clearTimeout(deckTimer); clearInterval(tuneTimer); clearInterval(statsTimer); clearTimeout(idleTimer);
     el.startGate.hidden = true;
     stopCapture();
     leaveFullscreen();
@@ -495,6 +514,7 @@
     busy(el.resumeBtn, false);
     screen("start"); showError(message || "");
     updateResume(stopped);
+    checkMaybe();
   }
   function updateResume(stopped) {
     const v = Rules.resumeView(saved, stopped);
@@ -521,6 +541,7 @@
 
   // ---------- PDF
   function chooseFile(file) {
+    checkAbort();
     showError("");
     if (!file) return;
     const name = (file.name || "").toLowerCase();
@@ -578,6 +599,7 @@
   // Start after Stop: the same PDF, the same slide. The Mac is told hello, then goto; if it lost the deck meanwhile the
   // probe in resyncDeck sends the file again.
   function startSavedPdf() {
+    checkAbort();
     if (!controlOpen) { showError("Still connecting to the Mac. Wait a moment, then press Start."); return; }
     showError(""); mode = "pdf"; saved = null;
     screen("deck");
@@ -912,9 +934,148 @@
     sendControl({ type: "hello", mode: "stream" }); told = true;
     const track = stream.getVideoTracks()[0];
     if (!track || track.readyState !== "live") { stopPresenting("Sharing stopped. Start again to share it.", true); return; }
-    track.contentHint = "detail";
-    videoTx.sender.replaceTrack(track).then(() => { tune(true); clearInterval(tuneTimer); tuneTimer = setInterval(() => tune(false), 2000); setPill("live", "Streaming"); setLive("Streaming to the Mac."); })
+    try { track.contentHint = Rules.CONTENT_HINT; } catch (_) {}   // every capture path (this tab, own tab, whole screen) ends here
+    if (dv && dv.track === track && dv.channel === chan.video && !dv.stopped) return;   // already sending it
+    startVideo();
+  }
+  // Which path carries the picture: steady H.264 over the "video" data channel when this browser can encode it and the Mac can
+  // decode it, else the media track as before. Only one at a time.
+  function startVideo() {
+    const track = stream && stream.getVideoTracks()[0]; if (!track) return;
+    dvStop();
+    const env = { videoEncoder: typeof VideoEncoder !== "undefined", videoFrame: typeof VideoFrame !== "undefined", trackProcessor: typeof MediaStreamTrackProcessor !== "undefined", videoElement: typeof HTMLVideoElement !== "undefined" };
+    const src = Rules.frameSource(env), ch = chan.video;
+    if (src && macDataVideo && dataVideoOK && ch && ch.readyState === "open") dvStart(track, src, ch); else useTrack(track);
+  }
+  function useTrack(track) {
+    dvStop(); stillStop(); clearInterval(statsTimer);
+    sendControl({ type: "video", path: "track" });
+    videoTx.sender.replaceTrack(track).then(() => { tune(true); clearInterval(tuneTimer); tuneTimer = setInterval(() => tune(false), 2000); startStats(); stillWatchTrack(track); setPill("live", "Streaming"); setLive("Streaming to the Mac."); })
       .catch(() => { setPill("problem", "Could not send the picture"); setLive("Could not send the picture. Press Stop presenting, then share the tab again."); });
+  }
+  // The Mac asks for a key frame, or says it cannot decode this stream (then the track path takes over for this page load).
+  function onVideoControl(text) {
+    let m; try { m = JSON.parse(text); } catch (_) { return; }
+    if (m.type === "keyframe" && dv) dv.forceKey = true;
+    else if (m.type === "unusable") { dataVideoOK = false; console.info("greenroom: the Mac cannot decode the data video; using the track"); if (dv) dvFail("the Mac cannot decode it"); }
+  }
+
+  // ---------- steady video over the data link (S15): WebCodecs H.264 at a fixed bitrate, ordered and reliable
+  let dv = null;
+  function dvStart(track, source, channel) {
+    stillStop();
+    const d = dv = { track, channel, source, stopped: false, step: 0, st: { backedSince: 0, calmSince: 0 }, seq: 0, enc: null, cfg: null, size: null, srcSize: "", configuring: false,
+      forceKey: true, lastKeyAt: 0, lastFeedAt: 0, lastConfig: null, reader: null, video: null, vfc: 0, canvas: null, ctx: null, timer: 0, houseTimer: 0, frames: 0, bytes: 0, backedNow: false, codec: "", announced: false };
+    d.timer = setTimeout(() => { if (dv === d && !d.cfg) dvFail("no picture from the capture"); }, 4000);
+    d.houseTimer = setInterval(() => {
+      if (dv !== d) return;
+      const r = Rules.stepDecision(d.st, channel.bufferedAmount, performance.now(), d.step);
+      d.st = r.state; d.backedNow = channel.bufferedAmount > Rules.VIDEO.BUFFER_LIMIT;
+      if (r.move === "down" || r.move === "up") { d.step += r.move === "down" ? 1 : -1; d.forceKey = true; console.info("greenroom: video step", d.step); dvApplyStep(d); }
+    }, 500);
+    setPill("live", "Streaming"); setLive("Streaming to the Mac.");
+    const feedFrame = (f) => dvFrame(d, f);
+    if (source === "processor") {
+      try {
+        d.reader = new MediaStreamTrackProcessor({ track }).readable.getReader();
+        (async () => { for (;;) { const r = await d.reader.read().catch(() => ({ done: true })); if (r.done || !r.value) break; if (d.stopped) { r.value.close(); break; } feedFrame(r.value); } })();
+      } catch (_) { dvFail("no frames from the capture"); }
+    } else {
+      const v = d.video = document.createElement("video");
+      v.muted = true; v.playsInline = true; v.srcObject = new MediaStream([track]);
+      v.style.cssText = "position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
+      document.body.appendChild(v);
+      const hasVfc = "requestVideoFrameCallback" in v;
+      const tick = () => {
+        if (d.stopped) return;
+        schedule();
+        if (v.videoWidth > 0 && v.readyState >= 2) { try { feedFrame(new VideoFrame(v, { timestamp: Math.round(performance.now() * 1000) })); } catch (_) {} }
+      };
+      const schedule = () => { if (hasVfc) d.vfc = v.requestVideoFrameCallback(tick); else d.vfc = requestAnimationFrame(tick); };
+      v.play().then(schedule).catch(() => dvFail("the capture would not play"));
+    }
+  }
+  function dvFrame(d, frame) {
+    try {
+      if (d.stopped || dv !== d) return;
+      stillObserve(frame, frame.displayWidth, frame.displayHeight);
+      const now = performance.now(), l = Rules.videoStep(d.step);
+      const key = Rules.keyDue(d.forceKey, d.lastKeyAt, now);
+      if (!d.configuring && (!d.enc || d.srcSize !== frame.displayWidth + "x" + frame.displayHeight)) { dvConfigure(d, frame.displayWidth, frame.displayHeight); return; }
+      if (!d.enc || d.configuring || d.enc.state !== "configured") return;
+      if (!Rules.frameDue(d.lastFeedAt, now, l.fps) && !key) return;
+      if (Rules.feedAction({ key, buffered: d.channel.bufferedAmount }) === "skip") return;
+      if (d.enc.encodeQueueSize > 4 && !key) return;
+      let input = frame;
+      if (d.size.w !== frame.displayWidth || d.size.h !== frame.displayHeight) {   // a smaller step: drawn smaller first
+        if (!d.canvas || d.canvas.width !== d.size.w || d.canvas.height !== d.size.h) { d.canvas = document.createElement("canvas"); d.canvas.width = d.size.w; d.canvas.height = d.size.h; d.ctx = d.canvas.getContext("2d", { alpha: false }); }
+        d.ctx.drawImage(frame, 0, 0, d.size.w, d.size.h);
+        input = new VideoFrame(d.canvas, { timestamp: frame.timestamp });
+      }
+      d.lastFeedAt = now; if (key) { d.forceKey = false; d.lastKeyAt = now; }
+      try { d.enc.encode(input, { keyFrame: key }); } finally { if (input !== frame) input.close(); }
+    } catch (e) { dvFail("encode failed: " + (e && e.message)); } finally { frame.close(); }
+  }
+  async function dvConfigure(d, srcW, srcH) {
+    d.configuring = true; d.srcSize = srcW + "x" + srcH;
+    try {
+      const l = Rules.videoStep(d.step), size = Rules.fitSize(srcW, srcH, l.scale);
+      if (!size) throw new Error("no size");
+      const bitrate = Rules.videoBitrate(size.w, size.h, d.step);
+      let cfg = null;
+      for (const codec of Rules.avcCodecs(size.w, size.h)) for (const hw of ["prefer-hardware", "no-preference"]) {
+        if (cfg) break;
+        const c = { codec, width: size.w, height: size.h, bitrate, framerate: l.fps, latencyMode: "realtime", avc: { format: "avc" }, hardwareAcceleration: hw };
+        try { const r = await VideoEncoder.isConfigSupported(c); if (r && r.supported) cfg = c; } catch (_) {}
+      }
+      if (d.stopped || dv !== d) return;
+      if (!cfg) throw new Error("no H.264 encoder");
+      if (d.enc) { try { d.enc.close(); } catch (_) {} }
+      d.enc = new VideoEncoder({
+        output: (chunk, meta) => dvOutput(d, chunk, meta),
+        error: (e) => dvFail("encoder error " + (e && e.message)),
+      });
+      d.enc.configure(cfg); d.cfg = cfg; d.size = size; d.codec = cfg.codec + " " + cfg.hardwareAcceleration; d.forceKey = true; d.lastConfig = null;
+      console.info("greenroom: data video", size.w + "x" + size.h, Math.round(bitrate / 1000) + " kbps", cfg.codec, cfg.hardwareAcceleration);
+    } catch (e) { dvFail((e && e.message) || "could not set up the encoder"); }
+    finally { d.configuring = false; }
+  }
+  function dvApplyStep(d) {      // frame rate is the feed's; bitrate changes in place; a new size is a new configuration
+    const l = Rules.videoStep(d.step), size = d.size && Rules.fitSize(parseInt(d.srcSize, 10), parseInt(d.srcSize.split("x")[1], 10), l.scale);
+    if (!size || !d.cfg) return;
+    if (size.w !== d.size.w || size.h !== d.size.h) { d.srcSize = ""; return; }   // the next frame reconfigures
+    try { if (d.enc.state === "configured") { d.cfg = Object.assign({}, d.cfg, { bitrate: Rules.videoBitrate(size.w, size.h, d.step), framerate: l.fps }); d.enc.configure(d.cfg); } } catch (_) {}
+  }
+  function dvOutput(d, chunk, meta) {
+    if (d.stopped || dv !== d || d.channel.readyState !== "open") return;
+    const key = chunk.type === "key";
+    if (meta && meta.decoderConfig && meta.decoderConfig.description) {
+      const x = meta.decoderConfig.description, u8 = new Uint8Array(x.buffer ? x.buffer.slice(x.byteOffset, x.byteOffset + x.byteLength) : x);
+      let b = ""; for (let i = 0; i < u8.length; i++) b += String.fromCharCode(u8[i]);
+      d.lastConfig = JSON.stringify({ type: "config", codec: d.cfg.codec, width: d.cfg.width, height: d.cfg.height, description: btoa(b) });
+    }
+    if (!d.lastConfig) return;   // a delta before any config cannot be decoded; the encoder starts with a key frame
+    if (!d.announced) { d.announced = true; sendControl({ type: "video", path: "data", codec: d.cfg.codec, w: d.cfg.width, h: d.cfg.height }); startStats(); }
+    const data = new Uint8Array(chunk.byteLength); chunk.copyTo(data);
+    try {
+      if (key) d.channel.send(d.lastConfig);   // the config always precedes a key frame (the Mac keeps its decoder when it is unchanged)
+      Rules.videoChunks(d.seq++ >>> 0, key, Math.round(chunk.timestamp), data).forEach((m) => d.channel.send(m));
+    } catch (e) { dvFail("send failed: " + (e && e.message)); return; }
+    d.frames++; d.bytes += data.byteLength;
+  }
+  function dvStop() {
+    const d = dv; if (!d) return; dv = null; d.stopped = true;
+    clearTimeout(d.timer); clearInterval(d.houseTimer);
+    try { if (d.reader) d.reader.cancel().catch(() => {}); } catch (_) {}
+    if (d.video) { try { if (d.video.cancelVideoFrameCallback && d.vfc) d.video.cancelVideoFrameCallback(d.vfc); else cancelAnimationFrame(d.vfc); d.video.pause(); d.video.srcObject = null; d.video.remove(); } catch (_) {} }
+    try { if (d.enc && d.enc.state !== "closed") d.enc.close(); } catch (_) {}
+  }
+  // Anything wrong with the data path: this page load goes on with the media track instead.
+  function dvFail(why) {
+    console.info("greenroom: data video failed, using the track:", why);
+    const d = dv; if (!d) return;
+    const track = d.track; dvStop(); dataVideoOK = false;
+    if (stream && presenting && track && track.readyState === "live") useTrack(track);
   }
   function setLive(text) { el.liveLine.textContent = text; }
 
@@ -968,6 +1129,7 @@
   // Share your screen (owner, 2026-12-15): the whole screen streams like a shared tab. Straight from the click.
   function shareScreen() {
     if (mode || el.screenBtn.disabled) return;
+    checkAbort();
     showError("");
     if (!controlOpen) { showError("Still connecting to the Mac. Wait a moment, then try again."); return; }
     let media;
@@ -998,7 +1160,30 @@
     if (opt.screen) { toChoose("", false); shareScreen(); return; }
     showTabScreen(opt); shareOwnTab(opt);
   });
-  function detachTrack() { clearInterval(tuneTimer); lastTune = ""; try { if (videoTx && videoTx.sender) videoTx.sender.replaceTrack(null).catch(() => {}); } catch (_) {} }
+  // Every 5 s while video is sent: what the encoder is really doing, to the Mac's session log (nothing shown here).
+  let statsTimer = 0, lastOut = null, lastOutAt = 0;
+  function startStats() {
+    clearInterval(statsTimer); lastOut = null; lastOutAt = 0;
+    statsTimer = setInterval(() => {
+      if (dv && dv.cfg) {   // the data path: counted here, from what was sent in the last 5 s
+        const d = dv, now = Date.now(), secs = lastOutAt ? (now - lastOutAt) / 1000 : 5;
+        sendControl(Rules.dataStatsMessage({ w: d.size.w, h: d.size.h, frames: d.frames, bytes: d.bytes, seconds: secs, bitrate: d.cfg.bitrate, backedUp: d.backedNow, encoder: d.codec, scale: Rules.scaleDown(parseInt(d.srcSize, 10), parseInt(d.srcSize.split("x")[1], 10)) }));
+        d.frames = 0; d.bytes = 0; lastOutAt = now; return;
+      }
+      const sender = videoTx && videoTx.sender; if (!sender || !stream || !sender.getStats) return;
+      sender.getStats().then((rep) => {
+        let out = null; rep.forEach((r) => { if (r.type === "outbound-rtp" && r.kind === "video") out = r; });
+        const now = Date.now(), msg = Rules.statsMessage(out, lastOut, lastOutAt ? (now - lastOutAt) / 1000 : 5, scaleNow());
+        lastOut = out; lastOutAt = now;
+        if (msg) sendControl(msg);
+      }).catch(() => {});
+    }, 5000);
+  }
+  function scaleNow() {
+    const track = stream && stream.getVideoTracks()[0], st = track && track.getSettings ? track.getSettings() : {};
+    return Rules.scaleDown(st.width, st.height);
+  }
+  function detachTrack() { dvStop(); stillStop(); clearInterval(statsTimer); clearInterval(tuneTimer); lastTune = ""; try { if (videoTx && videoTx.sender) videoTx.sender.replaceTrack(null).catch(() => {}); } catch (_) {} }
   function stopCapture() { detachTrack(); if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
   // 1080p30 at most, 6 Mbps, whatever the tab's real size: the picture is scaled down, never up.
   function tune(force) {
@@ -1010,8 +1195,172 @@
     const p = sender.getParameters();
     if (!p.encodings || !p.encodings.length) p.encodings = [{}];
     p.encodings[0].maxBitrate = 6000000; p.encodings[0].maxFramerate = 30; p.encodings[0].scaleResolutionDownBy = scale;
+    p.degradationPreference = Rules.DEGRADATION;   // under a thin link, drop frames, not pixels
     sender.setParameters(p).then(() => { lastTune = sig; }).catch(() => {});
   }
+
+  // ---------- S16: a sharp still when the picture stops moving
+  // Both roads give frames: the data path hands every captured frame to dvFrame, the track path is watched through a hidden
+  // <video>. Ten times a second a 64x36 grey signature of the frame is compared with the last (Rules.stillStep); after 500 ms of
+  // the same picture one full-size still (PNG, or JPEG at 0.95 over 3 MB) goes on the "still" channel. The video keeps running.
+  function stillAllowed() {
+    const track = stream && stream.getVideoTracks()[0];
+    return Rules.stillAllowed({ macStill, presenting, channelOpen: !!(chan.still && chan.still.readyState === "open"), pathLive: !!(track && track.readyState === "live") });
+  }
+  function drawCanvas(w, h) {
+    if (typeof OffscreenCanvas !== "undefined") return new OffscreenCanvas(w, h);
+    const c = document.createElement("canvas"); c.width = w; c.height = h; return c;
+  }
+  function canvasBlob(c, type, quality) {
+    if (c.convertToBlob) return c.convertToBlob({ type, quality });
+    return new Promise((resolve) => c.toBlob(resolve, type, quality));
+  }
+  function stillObserve(src, w, h) {
+    if (!(w > 0 && h > 0) || !stillAllowed()) return;
+    const S = Rules.STILL, now = performance.now();
+    if (!sf) sf = { st: Rules.stillNew(), lastAt: 0, seq: 0, small: null, ctx: null, timer: 0, video: null };
+    if (now - sf.lastAt < S.SAMPLE_MS - 4) return;
+    sf.lastAt = now;
+    let sig = null;
+    try {
+      if (!sf.small) { sf.small = drawCanvas(S.RENDER_W, S.RENDER_H); sf.ctx = sf.small.getContext("2d", { willReadFrequently: true }); }
+      sf.ctx.drawImage(src, 0, 0, S.RENDER_W, S.RENDER_H);
+      sig = Rules.stillSignature(sf.ctx.getImageData(0, 0, S.RENDER_W, S.RENDER_H).data, S.RENDER_W, S.RENDER_H);
+    } catch (_) { return; }
+    if (!sig) return;
+    const before = sf.st.ref, r = Rules.stillStep(sf.st, sig, now);
+    sf.st = r.state;
+    if (r.state.ref !== before) sf.seq++;   // the picture changed: a still still being sent is out of date
+    if (r.action === "capture") stillCapture(src, w, h);
+  }
+  function stillCapture(src, w, h) {
+    const size = Rules.stillSize(w, h), mine = sf, seq = ++sf.seq;
+    if (!size) return;
+    let big;
+    try { big = drawCanvas(size.w, size.h); big.getContext("2d", { alpha: false }).drawImage(src, 0, 0, size.w, size.h); } catch (_) { return; }   // copied now: the frame closes right after
+    (async () => {
+      let blob = await canvasBlob(big, "image/png");
+      const f = Rules.stillFormat(blob && blob.size);
+      if (blob && f.mime !== "image/png") blob = await canvasBlob(big, f.mime, f.quality);
+      if (!blob || sf !== mine || mine.seq !== seq) return;
+      await stillSend(mine, seq, size, blob);
+    })().catch(() => {});
+  }
+  async function stillSend(mine, seq, size, blob) {
+    const ch = chan.still;
+    if (!ch || ch.readyState !== "open" || blob.size > Rules.STILL.MAX_BYTES) return;
+    const bytes = new Uint8Array(await blob.arrayBuffer()), live = () => sf === mine && mine.seq === seq && ch.readyState === "open";
+    if (!live()) return;
+    ch.bufferedAmountLowThreshold = Rules.STILL.BUFFER_LIMIT / 2;
+    ch.send(JSON.stringify(Rules.stillHeader(seq, size.w, size.h, bytes.length, blob.type)));
+    for (const range of Rules.chunks(bytes.length, Rules.STILL.CHUNK)) {
+      while (live() && ch.bufferedAmount > Rules.STILL.BUFFER_LIMIT) await waitLow(ch);
+      if (!live()) return;
+      ch.send(bytes.subarray(range[0], range[1]));
+    }
+    console.info("greenroom: sharp still", size.w + "x" + size.h, blob.type, Math.round(bytes.length / 1024) + " KB");
+  }
+  function onStillControl(text) {
+    let m; try { m = JSON.parse(text); } catch (_) { return; }
+    if (m.type === "stillDropped" && sf) sf.st = Rules.stillDropped(sf.st);   // the Mac saw motion (or it was stale): the quiet picture may go again
+  }
+  // The track path has no frames of its own: a hidden <video> on the captured track, sampled ten times a second.
+  function stillWatchTrack(track) {
+    stillStop();
+    if (typeof HTMLVideoElement === "undefined") return;
+    const v = document.createElement("video");
+    v.muted = true; v.playsInline = true; v.srcObject = new MediaStream([track]);
+    v.style.cssText = "position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
+    document.body.appendChild(v);
+    sf = { st: Rules.stillNew(), lastAt: 0, seq: 0, small: null, ctx: null, timer: 0, video: v };
+    const mine = sf;
+    v.play().then(() => {
+      if (sf !== mine) return;
+      mine.timer = setInterval(() => { if (sf === mine && v.videoWidth > 0 && v.readyState >= 2) stillObserve(v, v.videoWidth, v.videoHeight); }, Rules.STILL.SAMPLE_MS);
+    }).catch(() => {});
+  }
+  function stillStop() {
+    const x = sf; if (!x) return; sf = null;
+    clearInterval(x.timer);
+    if (x.video) { try { x.video.pause(); x.video.srcObject = null; x.video.remove(); } catch (_) {} }
+  }
+
+  // ---------- S17: the connection check before sharing (about 5 s over the data link, never blocks)
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  function checkReset() { chk.run++; chk.running = false; chk.done = false; chk.pings.clear(); chk.probeWait = null; el.check.hidden = true; }
+  function checkRender(state, view) {
+    const c = el.check;
+    if (state === "hidden") { c.hidden = true; return; }
+    c.hidden = false; c.dataset.state = state;
+    if (state === "busy") { el.checkText.textContent = "Checking your connection…"; el.checkLine.hidden = true; el.checkAgain.hidden = true; return; }
+    if (state === "failed") { el.checkText.textContent = "Could not check your connection. You can still present."; el.checkLine.hidden = true; el.checkAgain.hidden = false; return; }
+    el.checkText.textContent = view.title; el.checkLine.textContent = view.line; el.checkLine.hidden = false; el.checkAgain.hidden = false;
+  }
+  function checkMaybe() { if (macCheck && controlOpen && scr === "start" && !mode && !chk.done && !chk.running) runCheck(); }
+  function checkAbort() { if (!chk.running) return; chk.run++; chk.running = false; if (!chk.done) checkRender("hidden"); }
+  function pingOnce() {
+    return new Promise((resolve) => {
+      const id = ++chk.pingId, t0 = performance.now();
+      const to = setTimeout(() => { chk.pings.delete(id); resolve(-1); }, Rules.CHECK.PING_TIMEOUT_MS);
+      chk.pings.set(id, () => { clearTimeout(to); resolve(performance.now() - t0); });
+      if (!sendControl({ type: "ping", id })) { clearTimeout(to); chk.pings.delete(id); resolve(-1); }
+    });
+  }
+  // Filler on "probe" for PROBE_MS with a small queue; the Mac counts from the first byte to the last and answers on control.
+  async function probeRun(live) {
+    const C = Rules.CHECK, ch = chan.probe;
+    if (!ch || ch.readyState !== "open") return null;
+    const id = ++chk.probeId, filler = new Uint8Array(C.CHUNK);
+    const answer = new Promise((res) => { chk.probeWait = { id, res }; setTimeout(() => { if (chk.probeWait && chk.probeWait.id === id) { chk.probeWait = null; res(null); } }, C.PROBE_MS + C.PROBE_WAIT_MS); });
+    ch.bufferedAmountLowThreshold = C.FILLER_LOW;
+    ch.send(JSON.stringify({ type: "probe", id }));
+    const t0 = performance.now(); let sent = 0;
+    while (live() && performance.now() - t0 < C.PROBE_MS && ch.readyState === "open") {
+      if (ch.bufferedAmount > C.FILLER_HIGH) { await waitLow(ch); continue; }
+      ch.send(filler); sent += filler.length;
+    }
+    const secs = performance.now() - t0, queued = ch.readyState === "open" ? ch.bufferedAmount : 0;
+    if (ch.readyState === "open") ch.send(JSON.stringify({ type: "probeEnd", id }));
+    const r = await answer;
+    return r && r.bytes > 0 ? Rules.mbpsOf(r.bytes, r.ms) : Rules.mbpsOf(Math.max(0, sent - queued), secs);   // the Mac's count, else what left this page
+  }
+  // The ICE path of the selected candidate pair (host to host is the same network, anything reflected is the internet).
+  async function selectedPath() {
+    try {
+      const rep = await pc.getStats(), byId = {}; let pair = null;
+      rep.forEach((r) => { byId[r.id] = r; });
+      rep.forEach((r) => { if (r.type === "transport" && r.selectedCandidatePairId && byId[r.selectedCandidatePairId]) pair = byId[r.selectedCandidatePairId]; });
+      if (!pair) rep.forEach((r) => { if (r.type === "candidate-pair" && (r.selected || (r.nominated && r.state === "succeeded"))) pair = r; });
+      const side = (id) => { const c = byId[id] || {}; return { type: c.candidateType, address: c.address || c.ip }; };
+      return pair ? Rules.pathKind(side(pair.localCandidateId), side(pair.remoteCandidateId)) : "internet";
+    } catch (_) { return "internet"; }
+  }
+  async function runCheck() {
+    const C = Rules.CHECK, run = ++chk.run, gen = connGen;
+    const live = () => chk.run === run && gen === connGen && controlOpen;
+    chk.running = true; checkRender("busy");
+    try {
+      const rtts = [];
+      for (let i = 0; i < C.PINGS && live(); i++) {
+        const ms = await pingOnce(); if (ms >= 0) rtts.push(ms);
+        if (i === 1 && !rtts.length) break;   // no answers: an older Mac
+        await sleep(C.PING_GAP_MS);
+      }
+      if (!live()) return;
+      if (!rtts.length) throw new Error("no answer to ping");
+      const rtt = Rules.median(rtts), mbps = await probeRun(live);
+      if (!live()) return;
+      const path = await selectedPath();
+      if (!live()) return;
+      chk.done = true;
+      const view = Rules.checkView(mbps, rtt, path);
+      checkRender(view.verdict, view); sendControl(Rules.checkMessage(mbps, rtt, path));
+      console.info("greenroom: connection check", view.verdict, Rules.mbpsText(mbps), Math.round(rtt) + " ms", path);
+    } catch (e) {
+      if (live()) { chk.done = true; checkRender("failed"); console.info("greenroom: connection check failed:", e && e.message); }
+    } finally { if (chk.run === run) chk.running = false; }
+  }
+  el.checkAgain.addEventListener("click", () => { if (chk.running || mode || scr !== "start") return; chk.done = false; checkMaybe(); });
 
   window.addEventListener("pagehide", () => { if (!ended && token) { byeNow(); } });
   screen("code");

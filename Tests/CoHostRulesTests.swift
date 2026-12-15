@@ -215,4 +215,10 @@ final class CoHostRulesTests: XCTestCase {
         XCTAssertEqual(R.problemText(status: 409, data: Data(full.utf8)), "Three co-hosts are already in. Remove one first.")
         XCTAssertEqual(R.problemText(status: 500, data: Data()), R.didNotGoThrough)
     }
+
+    func testPresenterStatsKeepsSizeAndRateOnly() {
+        XCTAssertEqual(CoHostRules.presenterStats("1920\u{00D7}1080 \u{00B7} 30 fps \u{00B7} 4.2 Mbps \u{00B7} steady"), "1920\u{00D7}1080 \u{00B7} 30 fps")
+        XCTAssertNil(CoHostRules.presenterStats("Slide 3 of 12"))
+        XCTAssertNil(CoHostRules.presenterStats(nil))
+    }
 }

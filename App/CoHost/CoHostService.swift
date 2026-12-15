@@ -707,6 +707,7 @@ extension StageConsoleModel {
         i.showJoinCard = showJoinCard; i.shownQuestion = shownQuestion
         i.questions = questions; i.questionsNote = questionsNote; i.questionsProblem = questionsProblem; i.questionsLink = questionsLink
         i.cameras = cameras; i.cameraNote = cameraNote; i.presenterConnected = presenterConnected
+        i.presenterStats = presenterStats
         i.microphones = microphones; i.micSelection = micSelection; i.micName = micName
         i.macSound = macSound; i.recordsMacSound = sounds.contains { $0.kind == .macSound }
         i.projector = projector

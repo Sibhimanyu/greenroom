@@ -293,6 +293,14 @@ enum StageControlMessage: Equatable {
     case stop
     /// How the page shares (`kind`: greenroomTab, otherTab, screen, pdf, none); see `CardOwnerRules`.
     case share(CardOwnerRules.ShareKind)
+    /// What the page's encoder is doing (every 5 s while it sends video).
+    case stats(StagePageStats)
+    /// Which road the picture takes from now on (S15): `data` (steady H.264 on the "video" channel) or `track`.
+    case video(PresenterVideoPath)
+    /// S17: a round-trip probe; the Mac answers `pong` with the same id.
+    case ping(Int)
+    /// S17: the page's finished connection check.
+    case check(ConnectionCheckRules.Result)
     case unknown
 
     static func parse(_ text: String) -> StageControlMessage {
@@ -307,6 +315,14 @@ enum StageControlMessage: Equatable {
             return n >= 0 && n < 100_000 ? .goTo(n) : .unknown
         case "stop": return .stop
         case "share": return .share(CardOwnerRules.ShareKind(wire: obj["kind"] as? String ?? ""))
+        case "stats": return .stats(StagePageStats(obj))
+        case "video":
+            guard let path = (obj["path"] as? String).flatMap(PresenterVideoPath.init(rawValue:)) else { return .unknown }
+            return .video(path)
+        case "ping":
+            guard let id = (obj["id"] as? NSNumber)?.intValue else { return .unknown }
+            return .ping(id)
+        case "check": return ConnectionCheckRules.parseCheck(obj).map { .check($0) } ?? .unknown
         default: return .unknown
         }
     }
@@ -321,6 +337,9 @@ enum StageControlWords {
     static func loaded(count: Int) -> String { json(["type": "loaded", "count": max(0, count)]) }
     static func error(_ message: String) -> String { json(["type": "error", "message": message]) }
     static func png(n: Int, size: Int) -> String { json(["type": "png", "n": n, "size": size]) }
+    /// Said once when `control` opens: this Mac can decode the steady video on the "video" channel (S15), takes sharp stills on
+    /// the "still" channel (S16) and answers the connection check (S17: `ping` on `control`, filler on "probe").
+    static let caps = #"{"type":"caps","check":true,"still":true,"videoData":true}"#
 }
 
 enum StageChunking {
@@ -447,4 +466,118 @@ enum StageHostLink {
     static func statusOverride(link: State, feedIsWaiting: Bool) -> String? {
         link == .connecting && feedIsWaiting ? "Connecting\u{2026}" : nil
     }
+}
+
+// MARK: - Presenter video stats (session log and the console)
+
+/// The page's `{"type":"stats"}`: what its encoder sends. `limit` is Chrome's qualityLimitationReason
+/// ("none", "bandwidth", "cpu", "other").
+struct StagePageStats: Equatable {
+    var width = 0, height = 0
+    var fps = 0.0
+    var limit = "none"
+    var sentKbps = 0.0
+    var encoder = ""
+    var scale = 1.0
+
+    init() {}
+    init(_ obj: [String: Any]) {
+        func num(_ k: String) -> Double { (obj[k] as? NSNumber)?.doubleValue ?? 0 }
+        width = Int(num("w")); height = Int(num("h")); fps = num("fps"); sentKbps = num("kbps")
+        limit = obj["limit"] as? String ?? "none"; encoder = obj["encoder"] as? String ?? ""
+        scale = max(1, num("scale"))
+    }
+}
+
+/// One reading of the Mac's inbound video (RTCPeerConnection stats, inbound-rtp video plus the selected candidate pair).
+struct PresenterVideoSample: Equatable {
+    var width = 0, height = 0
+    var fps = 0.0
+    var bytes = 0.0
+    var packetsLost = 0.0
+    var jitter = 0.0
+    var decoder = "", codec = ""
+    var pairType = "", localNetwork = "", remoteNetwork = ""
+    var rtt: Double?
+    var availableIncoming: Double?
+}
+
+enum PresenterVideoStatsRules {
+    /// One stats entry as the WebRTC report gives it.
+    struct Entry { var id: String; var type: String; var values: [String: Any] }
+
+    private static func num(_ v: Any?) -> Double? { (v as? NSNumber)?.doubleValue }
+
+    /// Reads a report into one sample; nil when no inbound video is in it.
+    static func sample(from entries: [Entry]) -> PresenterVideoSample? {
+        guard let inbound = entries.first(where: { $0.type == "inbound-rtp" && ($0.values["kind"] as? String ?? $0.values["mediaType"] as? String) == "video" }) else { return nil }
+        let v = inbound.values
+        var s = PresenterVideoSample()
+        s.width = Int(num(v["frameWidth"]) ?? 0); s.height = Int(num(v["frameHeight"]) ?? 0)
+        s.fps = num(v["framesPerSecond"]) ?? 0; s.bytes = num(v["bytesReceived"]) ?? 0
+        s.packetsLost = num(v["packetsLost"]) ?? 0; s.jitter = num(v["jitter"]) ?? 0
+        s.decoder = v["decoderImplementation"] as? String ?? ""
+        if let codecID = v["codecId"] as? String, let codec = entries.first(where: { $0.id == codecID }) {
+            s.codec = codec.values["mimeType"] as? String ?? ""
+        }
+        let byID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let selected = (entries.first(where: { $0.type == "transport" })?.values["selectedCandidatePairId"] as? String).flatMap { byID[$0] }
+            ?? entries.first(where: { $0.type == "candidate-pair" && ($0.values["nominated"] as? NSNumber)?.boolValue == true && $0.values["state"] as? String == "succeeded" })
+        if let pair = selected {
+            s.rtt = num(pair.values["currentRoundTripTime"]); s.availableIncoming = num(pair.values["availableIncomingBitrate"])
+            if let l = (pair.values["localCandidateId"] as? String).flatMap({ byID[$0] }) {
+                s.pairType = l.values["candidateType"] as? String ?? ""; s.localNetwork = l.values["networkType"] as? String ?? ""
+            }
+            if let r = (pair.values["remoteCandidateId"] as? String).flatMap({ byID[$0] }) {
+                let t = r.values["candidateType"] as? String ?? ""
+                s.pairType = s.pairType.isEmpty ? t : s.pairType + (t.isEmpty || t == s.pairType ? "" : "/" + t)
+                s.remoteNetwork = r.values["networkType"] as? String ?? ""
+            }
+        }
+        return s
+    }
+
+    /// Received kilobits per second from two byte counts `seconds` apart; 0 when it cannot be told.
+    static func kbps(bytesBefore: Double, bytesNow: Double, seconds: Double) -> Double {
+        guard seconds > 0, bytesNow >= bytesBefore else { return 0 }
+        return (bytesNow - bytesBefore) * 8 / 1000 / seconds
+    }
+
+    /// "Mbps" above 1000 kbps, else kbps.
+    static func rate(kbps: Double) -> String {
+        kbps >= 1000 ? String(format: "%.1f Mbps", kbps / 1000) : String(format: "%.0f kbps", kbps)
+    }
+
+    /// The one session-log line (prefix "Presenter video:").
+    static func logLine(_ s: PresenterVideoSample, kbps: Double, lostDelta: Double, page: StagePageStats?) -> String {
+        var parts = ["got \(s.width)x\(s.height)@\(Int(s.fps.rounded())) \(rate(kbps: kbps))", "lost \(Int(lostDelta))", String(format: "jitter %.0f ms", s.jitter * 1000)]
+        if !s.codec.isEmpty { parts.append(s.codec) }
+        if !s.decoder.isEmpty { parts.append("decoder " + s.decoder) }
+        if !s.pairType.isEmpty {
+            var net = "path " + s.pairType
+            let nets = [s.localNetwork, s.remoteNetwork].filter { !$0.isEmpty }
+            if !nets.isEmpty { net += " (" + nets.joined(separator: "/") + ")" }
+            parts.append(net)
+        }
+        if let rtt = s.rtt { parts.append(String(format: "rtt %.0f ms", rtt * 1000)) }
+        if let a = s.availableIncoming { parts.append("available " + rate(kbps: a / 1000)) }
+        if let p = page {
+            var sent = "sent \(p.width)x\(p.height)@\(Int(p.fps.rounded()))"
+            switch p.limit {
+            case "bandwidth": sent += " limited by bandwidth"
+            case "cpu": sent += " limited by cpu"
+            case "other": sent += " limited (other)"
+            default: break
+            }
+            if p.sentKbps > 0 { sent += " " + rate(kbps: p.sentKbps) }
+            if p.scale > 1 { sent += String(format: " scaled 1/%.1f", p.scale) }
+            if !p.encoder.isEmpty { sent += " encoder " + p.encoder }
+            parts.append(sent)
+        }
+        parts.append("media track (\(PresenterVideoPath.track.word))")
+        return "Presenter video: " + parts.joined(separator: ", ")
+    }
+
+    /// The picture's size as it reaches the feed, logged once per size.
+    static func feedLine(width: Int, height: Int) -> String { "Presenter video: picture reaching the feed is \(width)x\(height)" }
 }

@@ -469,6 +469,8 @@ enum CoHostRules {
         var tile: String
         /// A presenter is connected, in any phase (the Remove button, C4).
         var connected: Bool
+        /// While video flows: "1920\u{00D7}1080 \u{00B7} 30 fps" (size and rate only), else null.
+        var stats: String?
 
         func encode(to e: Encoder) throws {
             var c = e.container(keyedBy: CodingKeys.self)
@@ -476,7 +478,7 @@ enum CoHostRules {
             try c.encode(code, forKey: .code); try c.encode(slide, forKey: .slide)
             try c.encode(prevTarget, forKey: .prevTarget); try c.encode(nextTarget, forKey: .nextTarget)
             try c.encode(knock, forKey: .knock); try c.encode(inRecording, forKey: .inRecording); try c.encode(tile, forKey: .tile)
-            try c.encode(connected, forKey: .connected)
+            try c.encode(connected, forKey: .connected); try c.encode(stats, forKey: .stats)
         }
     }
 
@@ -600,6 +602,7 @@ enum CoHostRules {
         var cameras: [StageConsoleRules.CameraTile] = []
         var cameraNote: String?
         var presenterConnected = false
+        var presenterStats: String?
         var microphones: [(id: String, name: String)] = []
         var micSelection = "", micName = ""
         var macSound = false, recordsMacSound = false
@@ -612,6 +615,13 @@ enum CoHostRules {
         var stopsRecording: Bool
         var title: String, keep: String, confirm: String, detail: String
         var startedAt: Date?
+    }
+
+    /// The first two parts of the Presenter card's stats line ("1920\u{00D7}1080 \u{00B7} 30 fps"); nil when no video flows.
+    static func presenterStats(_ subtitle: String?) -> String? {
+        guard let subtitle else { return nil }
+        let parts = subtitle.components(separatedBy: " \u{00B7} ")
+        return parts.count >= 2 ? parts[0...1].joined(separator: " \u{00B7} ") : nil
     }
 
     private static func ms(_ date: Date) -> Int64 { Int64((date.timeIntervalSince1970 * 1000).rounded()) }
@@ -632,7 +642,7 @@ enum CoHostRules {
             phase: phaseName, text: who.text, tone: who.tone == .live ? "live" : "quiet", code: i.code, slide: slide,
             prevTarget: StageConsoleRules.slideTarget(i.phase, delta: -1), nextTarget: StageConsoleRules.slideTarget(i.phase, delta: 1),
             knock: i.knock.map { KnockRef(id: $0.id, label: $0.label) }, inRecording: i.presentation.isSource, tile: i.presentation.detail,
-            connected: i.presenterConnected)
+            connected: i.presenterConnected, stats: i.presenterStats)
 
         let layouts = i.layoutCards.map { card -> LayoutCard in
             let key = thumbKey("layout", card.id)

@@ -255,6 +255,7 @@
     presenter(st) {
       const p = st.presenter || {}, c = R.controls(st);
       let h = '<div class="line"><span class="dotl ' + (p.tone === "live" ? "live" : "") + '"></span><span class="grow"><b>' + esc(p.text || "No presenter") + "</b></span></div>";
+      if (p.stats) h += '<p class="small">' + esc(p.stats) + "</p>";
       if (p.code) h += '<p class="small">Presenter code <span class="mono">' + esc(p.code) + "</span></p>";
       if (c.knock) h += '<div class="knockbox"><div class="ellip"><b>' + esc(c.knock.label) + '</b></div><p class="small">wants to present</p><div class="line" style="margin-top:8px">' +
         B("Allow", { cls: "pri", act: "allowKnock", args: { knockId: c.knock.id } }) + B("Decline", { act: "declineKnock", args: { knockId: c.knock.id } }) + "</div></div>";

@@ -38,7 +38,18 @@ final class WifiCamDecoder {
     private var decodedCount = 0
     private var pool: (w: Int, h: Int, pool: CVPixelBufferPool)?
 
-    private static func log(_ s: String) { WifiCamLog.line("Wifi camera: \(s)") }
+    /// What the lines in the session log start with ("Wifi camera" for the phone, "Presenter video" for the presenter's data link).
+    private let label: String
+    /// The presenter's data link is ordered and reliable and a late picture is still the right picture: no lateness or
+    /// backlog gate (the assembler already guarantees a key frame first).
+    private let steady: Bool
+    /// The stream cannot be decoded here (no usable avcC record, or the decoder failed three times without a picture).
+    var onUnusable: (() -> Void)?
+    private var failuresInRow = 0                  // queue only
+
+    init(label: String = "Wifi camera", steady: Bool = false) { self.label = label; self.steady = steady }
+
+    private func log(_ s: String) { WifiCamLog.line("\(label): \(s)") }
     private var current: WifiCamWire.Config?       // queue only
     private var gate = WifiFeedRules.Gate()        // under `lock`
     private var errorCount = 0                     // queue only
@@ -50,11 +61,11 @@ final class WifiCamDecoder {
             // R50.2: the same config again keeps the session; a different one (a turned phone) rebuilds it.
             switch WifiFeedRules.configAction(current: current, new: cfg) {
             case .keep: return
-            case .rebuild(let from, _): Self.log(WifiFeedRules.configLine(cfg, from: from))
+            case .rebuild(let from, _): self.log(WifiFeedRules.configLine(cfg, from: from))
             }
             teardown()
             current = nil
-            guard let avc = WifiCamWire.parseAVCC(cfg.description) else { Self.log("config had no usable avcC record"); return }
+            guard let avc = WifiCamWire.parseAVCC(cfg.description) else { self.log("config had no usable avcC record"); onUnusable?(); return }
             var fmt: CMVideoFormatDescription?
             let status: OSStatus = avc.sps.first!.withUnsafeBytes { spsRaw in
                 avc.pps.first!.withUnsafeBytes { ppsRaw in
@@ -65,7 +76,7 @@ final class WifiCamDecoder {
                         nalUnitHeaderLength: Int32(avc.nalLengthSize), formatDescriptionOut: &fmt)
                 }
             }
-            guard status == noErr, let fmt else { Self.log("format description failed (\(status))"); return }
+            guard status == noErr, let fmt else { self.log("format description failed (\(status))"); onUnusable?(); return }
             format = fmt; nalLengthSize = avc.nalLengthSize
             current = cfg
             lock.lock(); gate.reset(); lock.unlock()
@@ -78,7 +89,7 @@ final class WifiCamDecoder {
     func submit(_ header: WifiCamWire.FrameHeader, _ payload: Data, arrival: Double = ProcessInfo.processInfo.systemUptime) {
         lock.lock()
         pending += 1
-        let verdict = gate.admit(isKey: header.kind == .h264Key || header.kind == .jpeg, phoneMicros: header.timestampMicros,
+        let verdict = steady ? WifiFeedRules.Verdict.decode : gate.admit(isKey: header.kind == .h264Key || header.kind == .jpeg, phoneMicros: header.timestampMicros,
                                  arrival: arrival, pending: pending - 1)
         lock.unlock()
         queue.async { [self] in
@@ -117,7 +128,7 @@ final class WifiCamDecoder {
         var s: VTDecompressionSession?
         let st = VTDecompressionSessionCreate(allocator: nil, formatDescription: format, decoderSpecification: nil,
                                               imageBufferAttributes: attrs as CFDictionary, outputCallback: nil, decompressionSessionOut: &s)
-        guard st == noErr, let s else { Self.log("decoder session failed (\(st))"); return }
+        guard st == noErr, let s else { self.log("decoder session failed (\(st))"); return }
         session = s
         sessionGen += 1
     }
@@ -134,8 +145,9 @@ final class WifiCamDecoder {
             guard let self else { return }
             if status == noErr, let image {
                 self.queue.async {
+                    self.failuresInRow = 0
                     self.decodedCount += 1
-                    if self.decodedCount == 1 { Self.log("first picture \(CVPixelBufferGetWidth(image))\u{00D7}\(CVPixelBufferGetHeight(image))") }
+                    if self.decodedCount == 1 { self.log("first picture \(CVPixelBufferGetWidth(image))\u{00D7}\(CVPixelBufferGetHeight(image))") }
                     self.onPicture?(image)
                 }
             } else {
@@ -164,8 +176,9 @@ final class WifiCamDecoder {
     }
 
     private func recover(_ why: String) {
-        errorCount += 1
-        Self.log("\(why); rebuilding the decoder (error \(errorCount))")
+        errorCount += 1; failuresInRow += 1
+        self.log("\(why); rebuilding the decoder (error \(errorCount))")
+        if failuresInRow >= 3 { failuresInRow = 0; onUnusable?() }
         teardown(keepFormat: true)
         makeSession()
         gotKeyFrame = false
@@ -186,7 +199,7 @@ final class WifiCamDecoder {
         let now = ProcessInfo.processInfo.systemUptime
         guard force || now - lastAsk > 1 else { return }
         lastAsk = now
-        Self.log("keyframe requested (\(why))")
+        self.log("keyframe requested (\(why))")
         onNeedKeyframe?()
     }
 
@@ -202,7 +215,7 @@ final class WifiCamDecoder {
                                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return }
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         decodedCount += 1
-        if decodedCount == 1 { Self.log("first JPEG picture \(image.width)\u{00D7}\(image.height)") }
+        if decodedCount == 1 { self.log("first JPEG picture \(image.width)\u{00D7}\(image.height)") }
         onPicture?(buffer)
     }
 

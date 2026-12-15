@@ -97,6 +97,32 @@ enum StageConsoleRules {
         }
     }
 
+    // MARK: The presenter's picture quality
+
+    /// The Presenter card while video flows: "1920×1080 · 30 fps · 4.2 Mbps", and an amber note when it may look soft.
+    struct VideoQuality: Equatable {
+        var subtitle: String
+        var warning: String?
+    }
+
+    /// `path` adds "· steady" (H.264 over the data link) or "· adaptive" (the media track) so the owner can see which is live.
+    static func videoQuality(width: Int, height: Int, fps: Double, kbps: Double, limit: String?, path: PresenterVideoPath? = nil) -> VideoQuality {
+        var subtitle = "\(width)\u{00D7}\(height) \u{00B7} \(Int(fps.rounded())) fps \u{00B7} \(PresenterVideoStatsRules.rate(kbps: kbps))"
+        if let path { subtitle += " \u{00B7} \(path.word)" }
+        let warning: String?
+        switch limit {
+        case "bandwidth": warning = "Limited by their internet"
+        case "cpu": warning = "Limited by their computer"
+        default: warning = (fps < 10 || height < 720) ? "Picture may look soft" : nil
+        }
+        return VideoQuality(subtitle: subtitle, warning: warning)
+    }
+
+    /// S16: the Presenter card's second line while a sharp still is on the screen: the picture's own line plus "sharp still".
+    static func presenterSubtitle(quality: VideoQuality?, fallback: String, sharp: Bool) -> String {
+        StillRules.lineWithSharp(quality?.subtitle ?? fallback, sharp: sharp)
+    }
+
     static func recordingWord(paused: Bool) -> String { paused ? "Paused" : "REC" }
 
     // MARK: Sources

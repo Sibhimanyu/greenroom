@@ -164,10 +164,254 @@
   };
 
   // Largest 1080p30 picture (S11 contract): the scale that brings a captured size inside 1920x1080, never up.
+  // What to ask getDisplayMedia for (owner, 2026-12-15: sharp text): the full 1920x1080 as the ideal, never more than it.
+  Rules.captureVideo = function (extra) {
+    return Object.assign({ frameRate: { ideal: 30, max: 30 }, width: { ideal: 1920, max: 1920 }, height: { ideal: 1080, max: 1080 } }, extra || {});
+  };
+  // Text on a screen: keep the pixels, drop frames before resolution.
+  Rules.CONTENT_HINT = "text";
+  Rules.DEGRADATION = "maintain-resolution";
+
+  // The `stats` control message from two outbound-rtp readings (entries as Chrome's getStats gives them) `seconds` apart.
+  Rules.statsMessage = function (cur, prev, seconds, scale) {
+    if (!cur) return null;
+    const dt = seconds > 0 ? seconds : 5;
+    const bytes = Math.max(0, (cur.bytesSent || 0) - ((prev && prev.bytesSent) || 0));
+    return {
+      type: "stats", w: cur.frameWidth || 0, h: cur.frameHeight || 0, fps: Math.round(cur.framesPerSecond || 0),
+      limit: cur.qualityLimitationReason || "none", limits: cur.qualityLimitationDurations || {},
+      target: Math.round((cur.targetBitrate || 0) / 1000), kbps: Math.round(bytes * 8 / 1000 / dt),
+      encoder: cur.encoderImplementation || "", scale: scale || 1,
+    };
+  };
+
   Rules.scaleDown = function (w, h) {
     if (!w || !h) return 1;
     return Math.max(1, w / 1920, h / 1080);
   };
+
+  // ---------- Steady video over the data link (docs/specs/stage-webrtc.md S15)
+  // The shared picture is encoded here with WebCodecs (H.264, fixed bitrate) and sent on the reliable "video" data channel; the
+  // Mac decodes it with VideoToolbox. The WebRTC media track stays as the fallback. Only one path carries pictures at a time.
+  const VIDEO = Rules.VIDEO = {
+    MESSAGE_MAX: 16 * 1024,        // one data channel message, header included
+    HEADER: 20,                    // seq u32, flags u8, reserved u8, index u16, timestamp u64 (microseconds), total u32; big-endian
+    KEY: 1,                        // flags bit 0
+    MAX_W: 1920, MAX_H: 1080, MAX_FPS: 30,
+    BASE_BITRATE: 5e6,             // 5 Mbps at 1920x1080: plenty for screen content at 30 fps; the link is the limit, not the codec
+    MIN_BITRATE: 1.5e6,            // smallest "full" bitrate for a small picture
+    FLOOR_BITRATE: 1e6,            // no step goes below this
+    KEY_EVERY_MS: 2000,
+    BUFFER_LIMIT: 256 * 1024,      // skip a frame (before encoding) while this much waits in the channel: about 0.4 s at 5 Mbps
+    BACKED_MS: 2000,               // backed up this long: one step down
+    CALM_MS: 15000,                // calm this long: one step up
+    MAX_FRAME: 8 * 1024 * 1024,
+  };
+
+  // The ladder, best first: frame rate falls first, then bitrate (never below the floor); resolution changes only once the
+  // bitrate is already at the floor.
+  const LADDER = [
+    { fps: 30, bitrate: 1, scale: 1 }, { fps: 20, bitrate: 1, scale: 1 }, { fps: 15, bitrate: 1, scale: 1 },
+    { fps: 15, bitrate: 0.7, scale: 1 }, { fps: 15, bitrate: 0.5, scale: 1 }, { fps: 15, bitrate: 0.35, scale: 1 },
+    { fps: 15, bitrate: 0.35, scale: 0.75 }, { fps: 12, bitrate: 0.35, scale: 0.5 },
+  ];
+  Rules.LADDER_SIZE = LADDER.length;
+  // Bitrate for a picture of this size at ladder step `step`: 5 Mbps at 1080p, in proportion to the pixels below it, never under
+  // the floor.
+  Rules.videoBitrate = function (w, h, step) {
+    const l = LADDER[Math.max(0, Math.min(LADDER.length - 1, step | 0))];
+    const full = Math.min(VIDEO.BASE_BITRATE, Math.max(VIDEO.MIN_BITRATE, VIDEO.BASE_BITRATE * (w * h) / (VIDEO.MAX_W * VIDEO.MAX_H)));
+    return Math.round(Math.max(VIDEO.FLOOR_BITRATE, full * l.bitrate));
+  };
+  Rules.videoStep = function (step) { return LADDER[Math.max(0, Math.min(LADDER.length - 1, step | 0))]; };
+  // A size inside 1920x1080 at `scale`, even numbers (H.264), never larger than the source.
+  Rules.fitSize = function (w, h, scale) {
+    if (!(w > 0) || !(h > 0)) return null;
+    const k = Math.min(1, VIDEO.MAX_W / w, VIDEO.MAX_H / h) * (scale || 1);
+    return { w: Math.max(2, Math.floor(w * k / 2) * 2), h: Math.max(2, Math.floor(h * k / 2) * 2) };
+  };
+  // Which way to get frames: MediaStreamTrackProcessor (Chrome, Edge), else a <video> element drawn through VideoFrame
+  // (Safari, Firefox); null when this browser cannot encode, and the track path is used.
+  Rules.frameSource = function (env) {
+    if (!env || !env.videoEncoder || !env.videoFrame) return null;
+    if (env.trackProcessor) return "processor";
+    if (env.videoElement) return "video";
+    return null;
+  };
+  Rules.avcCodecs = function (w, h) { return w * h > 1280 * 720 ? ["avc1.640028", "avc1.42E028"] : ["avc1.64001F", "avc1.42E01F"]; };   // High, then Baseline
+  // Is this frame due for the encoder at `fps`? (a little early is fine: the source clock is not exact)
+  Rules.frameDue = function (lastMs, nowMs, fps) { return !(lastMs > 0) || nowMs - lastMs >= 1000 / Math.max(1, fps) - 4; };
+  // A delta frame is skipped (before encoding) while the channel is backed up; a key frame never is.
+  Rules.feedAction = function (o) { return !o.key && o.buffered > VIDEO.BUFFER_LIMIT ? "skip" : "encode"; };
+  Rules.keyDue = function (forced, lastKeyMs, nowMs) { return !!forced || !(lastKeyMs > 0) || nowMs - lastKeyMs >= VIDEO.KEY_EVERY_MS; };
+  // Called every 0.5 s with the channel's backlog. `st` = { backedSince, calmSince } (0 = not started), returns the new state and
+  // the move: "down" after BACKED_MS of backlog, "up" after CALM_MS without any.
+  Rules.stepDecision = function (st, buffered, now, step) {
+    const backed = buffered > VIDEO.BUFFER_LIMIT / 2;
+    let { backedSince, calmSince } = st;
+    let move = "hold";
+    if (backed) {
+      calmSince = 0; if (!backedSince) backedSince = now;
+      if (now - backedSince >= VIDEO.BACKED_MS && step < LADDER.length - 1) { move = "down"; backedSince = now; }
+    } else {
+      backedSince = 0; if (!calmSince) calmSince = now;
+      if (now - calmSince >= VIDEO.CALM_MS && step > 0) { move = "up"; calmSince = now; }
+    }
+    return { state: { backedSince, calmSince }, move };
+  };
+
+  // The wire: every message is [header][payload bytes]. A frame is cut into messages of at most MESSAGE_MAX; each carries the
+  // same seq, flags, timestamp and total frame length, and its own index.
+  Rules.videoPack = function (h, payload) {
+    const out = new Uint8Array(VIDEO.HEADER + payload.byteLength), dv = new DataView(out.buffer);
+    dv.setUint32(0, h.seq >>> 0, false); dv.setUint8(4, h.key ? VIDEO.KEY : 0); dv.setUint8(5, 0); dv.setUint16(6, h.index, false);
+    dv.setUint32(8, Math.floor((h.ts || 0) / 4294967296) >>> 0, false); dv.setUint32(12, (h.ts || 0) >>> 0, false);
+    dv.setUint32(16, h.total >>> 0, false);
+    out.set(payload, VIDEO.HEADER);
+    return out;
+  };
+  Rules.videoUnpack = function (buf) {
+    const u8 = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
+    if (u8.byteLength <= VIDEO.HEADER) return null;
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+    return { seq: dv.getUint32(0, false), key: (dv.getUint8(4) & VIDEO.KEY) !== 0, index: dv.getUint16(6, false),
+      ts: dv.getUint32(8, false) * 4294967296 + dv.getUint32(12, false), total: dv.getUint32(16, false), payload: u8.subarray(VIDEO.HEADER) };
+  };
+  // One encoded frame as the messages to send, in order.
+  Rules.videoChunks = function (seq, key, ts, data) {
+    const per = VIDEO.MESSAGE_MAX - VIDEO.HEADER, out = [];
+    Rules.chunks(data.byteLength, per).forEach((r, i) => out.push(Rules.videoPack({ seq, key, ts, index: i, total: data.byteLength }, data.subarray(r[0], r[1]))));
+    return out;
+  };
+
+  // The `stats` control message while the data path is live (same keys as statsMessage, so the Mac reads both alike).
+  Rules.dataStatsMessage = function (o) {
+    const dt = o.seconds > 0 ? o.seconds : 5;
+    return { type: "stats", w: o.w || 0, h: o.h || 0, fps: Math.round((o.frames || 0) / dt), limit: o.backedUp ? "bandwidth" : "none", limits: {},
+      target: Math.round((o.bitrate || 0) / 1000), kbps: Math.round((o.bytes || 0) * 8 / 1000 / dt), encoder: o.encoder || "", scale: o.scale || 1 };
+  };
+
+  // ---------- S16: a sharp still when the picture stops moving (docs/specs/stage-webrtc.md)
+  // The page watches the frames it captures. A 64x36 grey signature of each (sampled ten times a second) says whether the picture
+  // changed; once it has not for QUIET_MS, one full-size lossless still goes on the "still" channel and the Mac shows it until
+  // video of a different picture arrives. The numbers equal Swift `StillRules`; change both together.
+  const STILL = Rules.STILL = {
+    W: 64, H: 36,                  // the signature
+    RENDER_W: 256, RENDER_H: 144,  // drawn this big first, then each cell averages a 4x4 block (the Mac does the same)
+    SAMPLE_MS: 100,                // look at the picture this often
+    QUIET_MS: 500,                 // unchanged this long: send the still
+    MIN_GAP_MS: 3000,              // never two stills closer than this (also what stops a loop if the two sides disagree)
+    MEAN_MAX: 1.5,                 // changed: mean grey difference per cell at or above this (0-255) ...
+    CELL_DELTA: 24, CELLS_MAX: 3,  // ... or more than CELLS_MAX cells differing by more than CELL_DELTA (a cursor is under one cell)
+    MAX_SIDE: 1920,                // the still is at most 1920x1080 (the capture size, never up)
+    MAX_PNG: 3 * 1024 * 1024,      // a PNG larger than this goes as JPEG instead
+    JPEG_QUALITY: 0.95,
+    CHUNK: 16 * 1024, BUFFER_LIMIT: 1024 * 1024, MAX_BYTES: 16 * 1024 * 1024,
+  };
+
+  // RGBA pixels (any size at least 64x36, usually 256x144) to the grey signature: each cell is the average grey of its block.
+  Rules.stillSignature = function (rgba, w, h) {
+    if (!rgba || w < STILL.W || h < STILL.H || rgba.length < w * h * 4) return null;
+    const out = new Uint8Array(STILL.W * STILL.H);
+    for (let cy = 0; cy < STILL.H; cy++) {
+      const y0 = Math.floor(cy * h / STILL.H), y1 = Math.max(y0 + 1, Math.floor((cy + 1) * h / STILL.H));
+      for (let cx = 0; cx < STILL.W; cx++) {
+        const x0 = Math.floor(cx * w / STILL.W), x1 = Math.max(x0 + 1, Math.floor((cx + 1) * w / STILL.W));
+        let sum = 0;
+        for (let y = y0; y < y1; y++) for (let x = x0, i = (y * w + x0) * 4; x < x1; x++, i += 4) sum += Math.floor((299 * rgba[i] + 587 * rgba[i + 1] + 114 * rgba[i + 2]) / 1000);
+        out[cy * STILL.W + cx] = Math.min(255, Math.floor(sum / ((y1 - y0) * (x1 - x0))));
+      }
+    }
+    return out;
+  };
+  Rules.sigDifference = function (a, b) {
+    let total = 0, cells = 0;
+    for (let i = 0; i < a.length; i++) { const d = Math.abs(a[i] - b[i]); total += d; if (d > STILL.CELL_DELTA) cells++; }
+    return { mean: total / a.length, cells };
+  };
+  // A different picture, not codec noise and not a cursor.
+  Rules.sigChanged = function (a, b) {
+    if (!a || !b || a.length !== b.length) return true;
+    const d = Rules.sigDifference(a, b);
+    return d.mean >= STILL.MEAN_MAX || d.cells > STILL.CELLS_MAX;
+  };
+  Rules.stillNew = function () { return { ref: null, since: 0, sent: false, lastSentAt: 0 }; };
+  // One sample of the picture: returns { state, action: "none" | "capture" }. A change restarts the quiet time and allows a
+  // new still; after QUIET_MS without one, a still is captured once (never the same picture twice, never closer than MIN_GAP_MS).
+  Rules.stillStep = function (st, sig, now) {
+    const s = Object.assign({}, st);
+    if (!s.ref || Rules.sigChanged(s.ref, sig)) { s.ref = sig; s.since = now; s.sent = false; return { state: s, action: "none" }; }
+    if (!s.sent && now - s.since >= STILL.QUIET_MS && (!(s.lastSentAt > 0) || now - s.lastSentAt >= STILL.MIN_GAP_MS)) {
+      s.sent = true; s.lastSentAt = now;
+      return { state: s, action: "capture" };
+    }
+    return { state: s, action: "none" };
+  };
+  // The Mac dropped the still (it saw motion, or it arrived stale): the same quiet picture may be sent again (after MIN_GAP_MS).
+  Rules.stillDropped = function (st) { return Object.assign({}, st, { sent: false }); };
+  // The still's size: the capture size inside 1920x1080, never up (even numbers are not needed for an image).
+  Rules.stillSize = function (w, h) {
+    if (!(w > 0) || !(h > 0)) return null;
+    const k = Math.min(1, STILL.MAX_SIDE / w, 1080 / h);
+    return { w: Math.max(1, Math.floor(w * k)), h: Math.max(1, Math.floor(h * k)) };
+  };
+  // PNG (lossless) unless it is over MAX_PNG, then JPEG at 0.95.
+  Rules.stillFormat = function (pngBytes) { return pngBytes != null && pngBytes <= STILL.MAX_PNG ? { mime: "image/png", quality: undefined } : { mime: "image/jpeg", quality: STILL.JPEG_QUALITY }; };
+  Rules.stillHeader = function (seq, w, h, bytes, mime) { return { type: "still", seq: seq | 0, w, h, bytes, mime }; };
+  // Stills only when the Mac said it takes them and the path is live.
+  Rules.stillAllowed = function (o) { return !!(o && o.macStill && o.presenting && o.channelOpen && o.pathLive); };
+
+  // ---------- S17: the connection check before sharing (docs/specs/stage-webrtc.md)
+  // About five seconds over the data link: round trips on `control` (ping/pong), then filler on the "probe" channel that the Mac
+  // counts and reports back, and the ICE path type. The verdict is plain words; sharing is never blocked. Numbers equal Swift
+  // `ConnectionCheckRules`.
+  const CHECK = Rules.CHECK = {
+    GREAT_MBPS: 6, GREAT_RTT: 80, WEAK_MBPS: 2, WEAK_RTT: 300,
+    PINGS: 8, PING_GAP_MS: 120, PING_TIMEOUT_MS: 1500,
+    PROBE_MS: 3500, PROBE_WAIT_MS: 3000, FILLER_HIGH: 1024 * 1024, FILLER_LOW: 512 * 1024, CHUNK: 16 * 1024,
+  };
+  // Weak first (a slow or laggy link is weak whatever else is true), then great, else ok.
+  Rules.checkVerdict = function (mbps, rttMs) {
+    if (mbps < CHECK.WEAK_MBPS || rttMs > CHECK.WEAK_RTT) return "weak";
+    if (mbps >= CHECK.GREAT_MBPS && rttMs < CHECK.GREAT_RTT) return "great";
+    return "ok";
+  };
+  Rules.checkWords = function (verdict) {
+    if (verdict === "great") return "Great connection \u2014 everything will look sharp";
+    if (verdict === "ok") return "OK \u2014 slides sharp, video may be soft";
+    return "Weak connection \u2014 upload a PDF for the sharpest slides";
+  };
+  Rules.median = function (xs) {
+    const a = xs.filter((x) => x >= 0).sort((p, q) => p - q);
+    if (!a.length) return 0;
+    const m = a.length >> 1;
+    return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+  };
+  Rules.mbpsOf = function (bytes, ms) { return !(ms > 0) ? 0 : bytes * 8 / ms / 1000; };
+  Rules.mbpsText = function (mbps) { return mbps >= 10 ? Math.round(mbps) + " Mbps" : (Math.round(mbps * 10) / 10).toFixed(1) + " Mbps"; };
+  // Addresses that are on a local network (private, link-local, or a .local name).
+  Rules.isLocalAddress = function (a) {
+    a = String(a || "").toLowerCase();
+    return /\.local$/.test(a) || /^10\./.test(a) || /^192\.168\./.test(a) || /^172\.(1[6-9]|2\d|3[01])\./.test(a) || /^169\.254\./.test(a) || /^f[cd][0-9a-f]{2}:/.test(a) || /^fe80:/.test(a);
+  };
+  // The selected candidate pair, each side { type, address }: "same-network" when neither side needed the internet.
+  Rules.pathKind = function (local, remote) {
+    const l = local || {}, r = remote || {};
+    if (l.type === "relay" || r.type === "relay" || l.type === "srflx" || r.type === "srflx") return "internet";
+    if (l.type === "host" && r.type === "host") return "same-network";
+    return Rules.isLocalAddress(r.address) ? "same-network" : "internet";
+  };
+  Rules.pathWords = function (path) { return path === "same-network" ? "same Wi-Fi" : "over the internet"; };
+  // What the page shows once it has numbers: { verdict, title, line }. line: "18 Mbps up, 12 ms, same Wi-Fi".
+  Rules.checkView = function (mbps, rttMs, path) {
+    const verdict = Rules.checkVerdict(mbps, rttMs);
+    return { verdict, title: Rules.checkWords(verdict), line: Rules.mbpsText(mbps) + " up \u00b7 " + Math.round(rttMs) + " ms \u00b7 " + Rules.pathWords(path) };
+  };
+  // The message to the Mac.
+  Rules.checkMessage = function (mbps, rttMs, path) {
+    return { type: "check", verdict: Rules.checkVerdict(mbps, rttMs), mbps: Math.round(mbps * 10) / 10, rtt: Math.round(rttMs), path };
+  };
+
 
   // ---------- S13: the states of the page, as plain decisions
 
@@ -203,14 +447,14 @@
   // getDisplayMedia options for sharing the deck's own tab: a browser tab, not this page, and the share may switch tabs.
   Rules.ownTabOptions = function () {
     return {
-      video: { displaySurface: "browser", frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } },
+      video: Rules.captureVideo({ displaySurface: "browser" }),
       audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "include", preferCurrentTab: false,
     };
   };
   // Owner, 2026-12-15: the whole screen (Keynote, PowerPoint, anything on the laptop). This page is left out of the list.
   Rules.screenOptions = function () {
     return {
-      video: { displaySurface: "monitor", frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } },
+      video: Rules.captureVideo({ displaySurface: "monitor" }),
       audio: false, selfBrowserSurface: "exclude", surfaceSwitching: "include", preferCurrentTab: false,
     };
   };
@@ -225,7 +469,7 @@
   // while their picker is up); Safari and Firefox offer only a window or the whole screen. One page, per-browser asks.
   Rules.canShareThisTab = function (browser) { return browser === "chrome" || browser === "edge"; };
   Rules.thisTabOptions = function (browser) {
-    const video = { frameRate: { ideal: 30, max: 30 }, width: { max: 1920 }, height: { max: 1080 } };
+    const video = Rules.captureVideo();
     if (browser === undefined || Rules.canShareThisTab(browser)) return { video, audio: false, preferCurrentTab: true, selfBrowserSurface: "include" };
     return { video: Object.assign({ displaySurface: "window" }, video), audio: false };
   };

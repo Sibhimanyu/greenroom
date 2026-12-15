@@ -198,7 +198,7 @@ since 1970 on the Mac's clock. The Mac sends only fields that changed what the p
     "phase": "waiting"|"slides"|"streaming"|"stopped"|"disconnected",
     "text": "Presenter connected", "tone": "live"|"quiet",
     "code": "K7P2QM"|null, "slide": {"current":3,"count":12}|null, "prevTarget": 1|null, "nextTarget": 3|null,
-    "knock": {"id","label"}|null, "inRecording": true, "tile": "..."
+    "knock": {"id","label"}|null, "inRecording": true, "tile": "...", "connected": true, "stats": "1920×1080 · 30 fps"|null
   },
   "layoutCards": [{"id","title","selected","thumb":"layout-<id>","thumbRev":2}],
   "cameraShape": "rounded",

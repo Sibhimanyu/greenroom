@@ -128,6 +128,8 @@ struct StageConsoleModel {
     var cameraNote: String?
     /// A presenter is connected, in any phase (`StageConsoleRules.presenterConnected`).
     var presenterConnected = false
+    /// "1920\u{00D7}1080 \u{00B7} 30 fps" while video flows (co-host snapshot only; the card observes the monitor itself).
+    var presenterStats: String?
 
     // Sound
     var sounds: [StageConsoleRules.SoundRow] = StageConsoleRules.soundRows(recordsMacSound: false)
@@ -371,7 +373,12 @@ struct StageConsoleSidebar: View {
                                     .frame(width: 7, height: 7)
                                 Text(p.text).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
                             }
-                            Text(tile.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                            if case .streaming = model.phase {
+                                PresenterQualityLine(fallback: tile.detail)
+                            } else {
+                                Text(tile.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+                            }
+                            PresenterConnectionLine()
                         }
                         Spacer(minLength: 4)
                         if case .slides = model.phase {
@@ -896,4 +903,33 @@ struct ConsoleMeter: NSViewRepresentable {
     }
 
     func updateNSView(_ view: LevelMeterView, context: Context) { view.level = level }
+}
+
+/// The Presenter card's second line while video flows: size, rate, and an amber note when it may look soft. It observes the
+/// stats object itself, so a tick redraws this view only, not the console.
+private struct PresenterQualityLine: View {
+    let fallback: String
+    @ObservedObject private var monitor = PresenterVideoMonitor.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(StageConsoleRules.presenterSubtitle(quality: monitor.quality, fallback: fallback, sharp: monitor.sharp)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+            if let warning = monitor.quality?.warning {
+                Text(warning).font(.system(size: 11)).foregroundStyle(Brand.netText).lineLimit(1)
+            }
+        }
+        .onAppear { monitor.watch(true) }
+        .onDisappear { monitor.watch(false) }
+    }
+}
+
+/// S17: "Connection: great · 18 Mbps · same Wi-Fi" under the Presenter card's lines, once the presenter's page has checked.
+private struct PresenterConnectionLine: View {
+    @ObservedObject private var monitor = PresenterVideoMonitor.shared
+
+    var body: some View {
+        if let line = monitor.connection {
+            Text(line).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
 }

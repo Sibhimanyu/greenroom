@@ -44,7 +44,18 @@ fallback until this is proven live, then goes.
 - The **presenter page offers**; the Mac answers. Trickle ICE both ways through signals.
 - ICE servers: `stun:stun.l.google.com:19302` (and `stun:stun1.l.google.com:19302`). No TURN.
 - Video (link/HTML-deck path only): one video track from `getDisplayMedia`,
-  `contentHint = "detail"`, max 1080p30, `maxBitrate` 6 Mbps. PDF path sends no video.
+  `contentHint = "text"` (see S11.25), max 1080p30, `maxBitrate` 6 Mbps. PDF path sends no video.
+- **S11.25** (owner 2026-12-15: sharp text) The presenter's picture keeps its resolution. The page asks
+  `getDisplayMedia` for 1920x1080 as the ideal (max 1920x1080), sets `contentHint = "text"` on every capture
+  path (this tab, own tab, whole screen) and `degradationPreference = "maintain-resolution"` (a thin link
+  drops frames, not pixels); `maxBitrate` stays 6 Mbps; it scales down only above 1080p. The Mac never scales the
+  decoded frame. Diagnostics: the page sends `{"type":"stats","w","h","fps","limit","limits","target","kbps",
+  "encoder","scale"}` on `control` every 5 s from outbound-rtp (unknown types are ignored); the Mac logs one
+  `Presenter video:` line every 5 s (size, fps, kbps, loss, jitter, codec, decoder, ICE path and network type, rtt,
+  available bitrate, what the page sent and why it was limited) and the size reaching the feed once per size. The
+  Stage console's Presenter card shows "1920x1080 · 30 fps · 4.2 Mbps" while streaming, refreshed every 1.5 s
+  while the console is visible, with an amber line when limited by their internet or computer, or fps < 10 or
+  height < 720 ("Picture may look soft").
 - Data channel `control` (ordered, reliable), JSON text messages, same vocabulary as the old
   WebSocket: presenter→Mac `{"type":"hello","mode":"pdf"|"stream"}`, `{"type":"goto","slide":n}`;
   Mac→presenter `{"type":"deck","count":N}`, `{"type":"overlay",...}` (same as today's
@@ -202,3 +213,108 @@ in: the presenter **knocks** and the Mac answers **Allow** or **Decline**.
   running (two Greenroom copies on one Mac sharing the Keychain room), the knock and allow go through but the WebRTC
   link does not come back ("Couldn't connect to the presenter's browser"). The server now carries signal numbers on
   across a re-made room (`lastSeqByCode`). A relaunch, New code, or a server restart all recover. 25/26 harness checks.
+
+## S15 Steady video over the data link (owner, 2026-12-15)
+
+Owner: "steady-quality video". The media track adapts (it drops resolution when the link wobbles), so text goes soft. The
+presenter's picture now travels the way the phone camera's does: encoded on the page as fixed-bitrate H.264 with WebCodecs,
+sent in order on a data channel, decoded on the Mac with VideoToolbox. The media track stays as the fallback. One road at a time.
+
+### Contract
+- A fourth data channel `video` (ordered, reliable) is created by the page with the other three. When the Mac adopts `control` it
+  says `{"type":"caps","videoData":true}`; a page that never hears it (an older Mac) uses the track.
+- The page uses the data path when `VideoEncoder` and `VideoFrame` exist AND frames can be had: `MediaStreamTrackProcessor`
+  (Chrome, Edge), else a hidden `<video>` drawn through `new VideoFrame(video)` on `requestVideoFrameCallback` (Safari, Firefox).
+  Otherwise, or when the encoder config is refused, no picture arrives within 4 s, an encode or send throws, or the Mac says
+  `{"type":"unusable"}` on `video`, this page load uses the track (`dataVideoOK` stays false until it reloads).
+- The page tells the Mac which road with `control` `{"type":"video","path":"data"|"track"}` (`data` also carries codec and size).
+- `video` text, page to Mac: `{"type":"config","codec","width","height","description":<base64 avcC>}` (same shape as the phone's),
+  sent before every key frame (the Mac keeps its decoder when it is unchanged). Mac to page: `{"type":"keyframe"}`, `{"type":"unusable"}`.
+- `video` binary: every message is a 20-byte header then payload, at most 16 KB in all. Header, big-endian: seq u32, flags u8
+  (bit 0 key), reserved u8, chunk index u16, timestamp u64 (microseconds), total frame length u32. Each chunk of a frame repeats the
+  header with its own index. `rules.js` `videoPack/videoUnpack/videoChunks`, Swift `PresenterVideoWire`.
+
+### Encoding choices
+- H.264 High (`avc1.640028`, then Baseline `42E028`; 720p and under level 3.1), `latencyMode: "realtime"`, `avc.format: "avc"`,
+  hardware first. Size: the capture size inside 1920x1080, never up, even numbers (the capture is already asked for at most
+  1080p30). 30 fps at most.
+- Bitrate 5 Mbps at 1920x1080 (screen content is easy; the link, not the codec, is the limit), in proportion to the pixels
+  below that, never under 1.5 Mbps for a "full" step and 1 Mbps on any step. Key frame every 2 s and whenever the Mac asks.
+- Backpressure: a delta frame is skipped BEFORE encoding while `bufferedAmount` is over 256 KB (about 0.4 s at 5 Mbps); key
+  frames never are. Backed up for 2 s means one step down the ladder, 15 s calm means one step up
+  (`Rules.stepDecision`). Ladder: 30 fps, 20, 15 (bitrate full) then bitrate 70%, 50%, 35% at 15 fps, and only then size
+  0.75 and 0.5. Frames drop before bitrate, bitrate before pixels.
+
+### Mac
+- `PresenterPeer` adopts `video`; `PresenterVideoAssembler` (pure, `PresenterVideoRules.swift`) rebuilds frames. A missing,
+  out-of-order or early-ended frame, or a skipped number, drops the frame and everything after it until a key frame, and asks
+  the page for one (at most once a second). Decoder: `WifiCamDecoder(label: "Presenter video", steady: true)`, the same
+  VideoToolbox decoder the phone camera uses (`steady` skips the phone's lateness and backlog gate, a late picture is still the
+  right picture on an ordered link; three decode failures in a row call `onUnusable`). Pictures go to
+  `PresentationFeed.offerFrame` like the track's, so `videoHeld` and the status card behave the same.
+- Console and log: the Presenter line reads "1920x1080 · 30 fps · 5.0 Mbps · steady" (data) or "... · adaptive" (track), from
+  the frames the decoder handed over (`PresenterDataStats`) or inbound-rtp. The session log's "Presenter video:" line ends with
+  "data link (steady)" or "media track (adaptive)", and a "path is ..." line is written when the road changes.
+
+### Tests and what is not proven
+- `npm test` in `server/questions` (`present.test.js`: header, chunking, size, bitrate, ladder, step decisions, browsers);
+  `Tests/PresenterVideoRulesTests.swift` (header both ways, reassembly, lost and out-of-order chunks, gaps, stats, words).
+- Not run against a real browser or a real link: the encoder, the Safari/Firefox `<video>` source and the decoder end to end.
+
+## S16 Sharp when still (owner, 2026-12-15)
+
+Owner: video is steady but never as crisp as a slide. When the shared picture stops moving, the Mac gets one full-resolution
+still of it and shows that until motion resumes. Works on both roads (data link and media track).
+
+### Contract
+- A fifth data channel `still` (ordered, reliable), created by the page with the others. New `caps` keys, said once when
+  `control` opens: `"still":true` (the Mac takes stills) and `"check":true` (S17). A page that never hears `still` sends none.
+- Page to Mac on `still`: text `{"type":"still","seq","w","h","bytes","mime"}`, then binary chunks of at most 16 KB adding up to
+  `bytes`. A new header drops a half-received picture. Mac to page: text `{"type":"stillDropped"}`.
+- Format: PNG (lossless) at the capture size inside 1920x1080, never up. Over 3 MB it goes as JPEG at q 0.95. WebP lossless was
+  not used: browsers do not promise lossless from `toBlob`, and a PNG of screen content is small.
+- Change detection (page): every 100 ms a 256x144 canvas copy of the frame is reduced to a 64x36 grey signature (4x4 block
+  averages). Changed = mean absolute difference per cell >= 1.5 (of 255), or more than 3 cells differing by more than 24 (a mouse
+  cursor is under one cell, a typed line is more than three). After 500 ms unchanged, ONE still is captured. Never the same
+  picture twice, never two stills within 3 s, a still being sent when the picture changes again is abandoned. The data path
+  samples the frames it already has (`dvFrame`); the track path watches the track through a hidden `<video>`. The video keeps
+  running while a still is sent. `rules.js` `STILL`, `stillSignature`, `sigChanged`, `stillStep`, `stillFormat`, `stillSize`.
+- On the Mac (`PresentationFeed.offerStill`): the still is decoded, its signature made by the Mac's own function
+  (`StillSignature+CoreImage`, same two steps), and shown only while the latest video frame is the same picture (stale stills
+  are dropped and the page told `stillDropped`, which lets a quiet picture go again after the 3 s gap). While it shows, video
+  frames are only kept underneath and compared with it at most every 100 ms (`StillRules.keepStill`: same aspect and the same
+  signature test). The first frame that is a different picture takes over (`stillDropped` goes to the page). Stop, a lost
+  presenter, a new `hello`, a new slide or a reset clear it. Cards (`CardOwnerRules`), the status cards and the host's own
+  slide sit on top exactly as for video: the still is the presenter-video picture, `pictureKind` does not change.
+- Console: the Presenter line adds " · sharp still" while one shows (`StageConsoleRules.presenterSubtitle`); the log has
+  "Presenter video: sharp still 1920x1080 PNG 212 KB".
+
+## S17 The connection check (owner, 2026-12-15)
+
+Before sharing, on "Choose what to present" and once connected, the page checks the link for about 5 s. It never blocks
+sharing: the check stops when the presenter picks anything, and runs once per connection with "Check again" offered.
+
+### Contract
+- Round trip: 8 `{"type":"ping","id"}` on `control`, the Mac answers `{"type":"pong","id"}` at once; the page takes the median
+  (120 ms apart, 1.5 s timeout each; two silent pings in a row mean an older Mac and the check is quietly given up).
+- Throughput: a sixth data channel `probe` (ordered, reliable). The page sends text `{"type":"probe","id"}`, then 16 KB binary
+  filler for 3.5 s with at most 1 MB queued (waits on `bufferedamountlow`), then `{"type":"probeEnd","id"}`. The Mac counts the
+  bytes from the first chunk to the last and answers on `control` `{"type":"probeResult","id","bytes","ms"}`; the page takes
+  Mbps = bytes * 8 / ms / 1000 (if the answer never comes: what left the page minus what was still queued).
+- Path: the selected ICE candidate pair from `getStats()`. host/host (or a private address) is `same-network` ("same Wi-Fi"); any
+  srflx or relay is `internet` ("over the internet").
+- Verdict (`Rules.checkVerdict`, Swift `ConnectionCheckRules.verdict`; weak is judged first): weak when < 2 Mbps or rtt > 300 ms;
+  great when >= 6 Mbps and rtt < 80 ms; otherwise ok. Words: "Great connection — everything will look sharp", "OK — slides sharp,
+  video may be soft", "Weak connection — upload a PDF for the sharpest slides", with a quiet line "18 Mbps up · 12 ms · same Wi-Fi".
+- The page sends `{"type":"check","verdict","mbps","rtt","path"}` on `control`. The Mac recomputes the verdict from the numbers,
+  logs "Connection check: great, 18 Mbps up, round trip 12 ms, same Wi-Fi" and the Presenter card shows "Connection: great ·
+  18 Mbps · same Wi-Fi" (cleared when the link closes).
+- Page look: one calm line with a status dot above the three choices (present.css `.check`: green great, amber ok and busy, red weak).
+
+### Tests and what is not proven
+- `npm test` in `server/questions` (`present.test.js`: signature, change decisions, still step and gaps, size, format, header,
+  verdicts, path kinds, numbers); `Tests/StillRulesTests.swift` (signature, thresholds equal the page's, which picture wins, the
+  still channel's header and reassembly, verdicts, lines, messages, probe counting).
+- Not run against a real browser or Mac: canvas reads from a `VideoFrame`, the hidden `<video>` sampler, PNG decode on the Mac,
+  the signature of the Mac's Lanczos scale against the page's canvas scale (the two sides compare only their own signatures, never
+  each other's), the probe on a real thin link, the ICE pair types in Safari and Firefox.

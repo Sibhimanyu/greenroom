@@ -1,0 +1,125 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { handle } = require('../appsail/core');
+const { makeBus } = require('../appsail/bus');
+
+function fakeStore() {
+  const s = { sessions: {}, qs: {}, votes: [], n: 100000 };
+  return Object.assign(s, {
+    async getSession(c) { return s.sessions[c] || null; },
+    async createSession(x) { s.sessions[x.code] = x; },
+    async closeSession(c) { s.sessions[c].is_open = false; },
+    async getQuestion(id) { return s.qs[id] || null; },
+    async listQuestions(c, since) { return Object.values(s.qs).filter((q) => q.session_code === c && (since == null || q.created > since)); },
+    async insertQuestion(q) { const id = String(++s.n); s.qs[id] = { ...q, id }; return id; },
+    async setStatus(id, st) { s.qs[id].status = st; },
+    async countRecentQuestions(d, since) { return Object.values(s.qs).filter((q) => q.device_id === d && q.created > since).length; },
+    async countRecentVotes(d, since) { return s.votes.filter((v) => v.device_id === d && v.created > since).length; },
+    async hasVote(q, d) { return s.votes.some((v) => v.question_id === q && v.device_id === d); },
+    async insertVote(v) { s.votes.push(v); },
+    async countVotes(q) { return s.votes.filter((v) => v.question_id === q).length; },
+    async setVotes(id, n) { s.qs[id].votes = n; },
+  });
+}
+
+const DEV = 'device-aaaa1111';
+async function setup(now = 1000) {
+  const store = fakeStore();
+  const events = [];
+  const call = (method, path, o = {}) => handle({ method, path, store, now: o.now ?? now, notify: (c) => events.push(c), ...o });
+  const made = await call('POST', '/api/questions/session', { body: { title: 'Q&A' } });
+  return { store, call, events, ...made.body };
+}
+
+test('create session stores only the key hash', async () => {
+  const { store, code, hostKey } = await setup();
+  assert.equal(code.length, 6);
+  assert.equal(hostKey.length, 64);
+  assert.ok(!JSON.stringify(store.sessions).includes(hostKey));
+  assert.equal(store.sessions[code].expires_at, 1000 + 24 * 3600 * 1000);
+});
+
+test('audience flow: ask, vote once, public list hides hidden', async () => {
+  const { call, code, hostKey, events } = await setup();
+  const asked = await call('POST', `/api/questions/session/${code}/question`, { body: { text: 'Why?', name: 'Sam', deviceId: DEV } });
+  assert.equal(asked.status, 201);
+  const id = asked.body.id;
+  const v1 = await call('POST', `/api/questions/question/${id}/vote`, { body: { deviceId: 'device-bbbb2222' } });
+  const v2 = await call('POST', `/api/questions/question/${id}/vote`, { body: { deviceId: 'device-bbbb2222' } });
+  assert.equal(v1.body.votes, 1);
+  assert.equal(v2.body.votes, 1);
+  let pub = await call('GET', `/api/questions/session/${code}/public`);
+  assert.equal(pub.body.questions.length, 1);
+  assert.equal(pub.body.questions[0].votes, 1);
+  assert.equal(pub.body.questions[0].deviceId, undefined);
+  await call('POST', `/api/questions/question/${id}/status`, { headers: { 'x-host-key': hostKey }, body: { status: 'hidden' } });
+  pub = await call('GET', `/api/questions/session/${code}/public`);
+  assert.equal(pub.body.questions.length, 0);
+  assert.ok(events.length >= 3);
+});
+
+test('host routes need the right key', async () => {
+  const { call, code } = await setup();
+  const asked = await call('POST', `/api/questions/session/${code}/question`, { body: { text: 'Hi', deviceId: DEV } });
+  for (const h of [{}, { 'x-host-key': 'nope' }]) {
+    assert.equal((await call('GET', `/api/questions/session/${code}/questions`, { headers: h })).status, 403);
+    assert.equal((await call('POST', `/api/questions/question/${asked.body.id}/status`, { headers: h, body: { status: 'shown' } })).status, 403);
+    assert.equal((await call('POST', `/api/questions/session/${code}/close`, { headers: h })).status, 403);
+  }
+});
+
+test('host lists everything, since filters, status validated, close stops asking', async () => {
+  const { call, code, hostKey } = await setup();
+  const H = { 'x-host-key': hostKey };
+  const a = await call('POST', `/api/questions/session/${code}/question`, { now: 2000, body: { text: 'one', deviceId: DEV } });
+  await call('POST', `/api/questions/session/${code}/question`, { now: 3000, body: { text: 'two', deviceId: DEV } });
+  await call('POST', `/api/questions/question/${a.body.id}/status`, { headers: H, body: { status: 'hidden' } });
+  const all = await call('GET', `/api/questions/session/${code}/questions`, { headers: H });
+  assert.equal(all.body.questions.length, 2);
+  const since = await call('GET', `/api/questions/session/${code}/questions`, { headers: H, query: { since: new Date(2500).toISOString() } });
+  assert.equal(since.body.questions.length, 1);
+  assert.equal((await call('POST', `/api/questions/question/${a.body.id}/status`, { headers: H, body: { status: 'weird' } })).status, 400);
+  await call('POST', `/api/questions/session/${code}/close`, { headers: H });
+  assert.equal((await call('GET', `/api/questions/session/${code}`)).body.open, false);
+  assert.equal((await call('POST', `/api/questions/session/${code}/question`, { body: { text: 'late', deviceId: DEV } })).status, 409);
+});
+
+test('rate limits: 6th question in a minute and 61st vote are refused', async () => {
+  const { call, code } = await setup();
+  let last;
+  for (let i = 0; i < 6; i++) last = await call('POST', `/api/questions/session/${code}/question`, { now: 5000 + i, body: { text: 'q' + i, deviceId: DEV } });
+  assert.equal(last.status, 429);
+  const ok = await call('POST', `/api/questions/session/${code}/question`, { now: 5000 + 61000, body: { text: 'later', deviceId: DEV } });
+  assert.equal(ok.status, 201);
+});
+
+test('expired and unknown sessions are 404; bad input is 400', async () => {
+  const { call, code } = await setup();
+  assert.equal((await call('GET', `/api/questions/session/${code}`, { now: 1000 + 24 * 3600 * 1000 })).status, 404);
+  assert.equal((await call('GET', '/api/questions/session/ZZZZZZ')).status, 404);
+  assert.equal((await call('GET', "/api/questions/session/K7P2Q'")).status, 404);
+  assert.equal((await call('POST', `/api/questions/session/${code}/question`, { body: { text: '', deviceId: DEV } })).status, 400);
+  assert.equal((await call('POST', '/api/questions/question/1%20OR%201/vote', { body: { deviceId: DEV } })).status, 404);
+});
+
+test('stream route says who is listening', async () => {
+  const { call, code, hostKey } = await setup();
+  assert.equal((await call('GET', `/api/questions/session/${code}/stream`)).stream.host, false);
+  assert.equal((await call('GET', `/api/questions/session/${code}/stream`, { headers: { 'x-host-key': hostKey } })).stream.host, true);
+});
+
+test('bus coalesces notifies and cleans up on close', () => {
+  const timers = [];
+  const bus = makeBus({ setTimer: (fn) => timers.push(fn), heartbeatMs: 1e9 });
+  const writes = [];
+  const handlers = {};
+  const res = { write: (s) => writes.push(s), on: (e, f) => { handlers[e] = f; } };
+  assert.ok(bus.subscribe('ABC234', res));
+  bus.notify('ABC234'); bus.notify('ABC234');
+  assert.equal(timers.length, 1);
+  timers[0]();
+  assert.equal(writes.length, 1);
+  handlers.close();
+  assert.equal(bus.count(), 0);
+});

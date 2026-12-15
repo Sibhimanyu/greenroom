@@ -139,3 +139,5 @@ Not covered by XCTest: the real Zoom window adapter (`ZoomMarketplaceWindow`) an
 - Site design: never hardcode a green; `--accent-lime` is not valid for text; amber under 14px uses `--net-text` (`DESIGN.md`). UI wording says "meeting"/"everyone", not "class".
 - `docs/` is public: do not put credentials, the user's own footage, or private names there.
 - `dist/` is deleted at the start of each release run.
+
+- `server/questions` - Stage audience questions: one Catalyst AppSail app `greenroom` (Node 20) serving the audience page at `/` and `/<CODE>` plus the JSON API under `/api/questions/...` (SSE stream, 4 s polling fallback), Data Store tables QSession/Question/QVote; pure rules in `appsail/rules.js`, `node --test` in `server/questions/test`. See its README.

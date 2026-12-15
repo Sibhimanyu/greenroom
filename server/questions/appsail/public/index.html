@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Ask a question</title>
+<link rel="stylesheet" href="/page.css">
+</head>
+<body>
+<main>
+  <section id="enter" hidden>
+    <h1>Enter the code</h1>
+    <p class="hint">It is on the screen. Six letters and numbers.</p>
+    <form id="enter-form" autocomplete="off">
+      <label class="sr" for="code">Code</label>
+      <input id="code" maxlength="6" autocapitalize="characters" autocorrect="off" spellcheck="false" inputmode="text" placeholder="K7P2QM">
+      <button type="submit" class="primary">Join</button>
+    </form>
+    <p id="enter-msg" class="msg" role="status"></p>
+  </section>
+
+  <section id="room" hidden>
+    <h1 id="title"></h1>
+    <p id="closed" class="notice" hidden>This session has ended. You can still read the questions.</p>
+    <form id="ask-form" autocomplete="off">
+      <label for="text">Ask a question</label>
+      <textarea id="text" maxlength="280" rows="3" placeholder="Type your question for everyone"></textarea>
+      <div class="row">
+        <label class="sr" for="name">Your name (optional)</label>
+        <input id="name" maxlength="40" placeholder="Your name (optional)">
+        <button type="submit" class="primary" id="send">Send</button>
+      </div>
+      <p class="count"><span id="left">280</span> left</p>
+      <p id="ask-msg" class="msg" role="status"></p>
+    </form>
+    <h2>Questions</h2>
+    <ul id="list"></ul>
+    <p id="empty" class="hint" hidden>No questions yet. Be the first to ask.</p>
+  </section>
+</main>
+<script src="/page.js"></script>
+</body>
+</html>

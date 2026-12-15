@@ -1,0 +1,100 @@
+'use strict';
+// Pure decisions for audience questions: no I/O, no clock, no randomness
+// unless passed in. Everything here has node:test tests.
+
+const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // no 0 O 1 I L
+const CODE_LENGTH = 6;
+const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const MAX_QUESTION = 280;
+const MAX_NAME = 40;
+const MAX_TITLE = 120;
+const STATUSES = ['new', 'shown', 'answered', 'hidden'];
+const LIMITS = { questionsPerMinute: 5, votesPerMinute: 60, windowMs: 60 * 1000 };
+
+// randomBytes(n) -> iterable of n bytes. Rejection sampling keeps it unbiased.
+function makeCode(randomBytes) {
+  const limit = 256 - (256 % CODE_ALPHABET.length);
+  let out = '';
+  while (out.length < CODE_LENGTH) {
+    for (const b of randomBytes(CODE_LENGTH * 2)) {
+      if (b < limit && out.length < CODE_LENGTH) out += CODE_ALPHABET[b % CODE_ALPHABET.length];
+    }
+  }
+  return out;
+}
+
+function isValidCode(c) {
+  return typeof c === 'string' && c.length === CODE_LENGTH && [...c].every((ch) => CODE_ALPHABET.includes(ch));
+}
+
+// Typed codes: forgive case and spaces. Returns null when it cannot be a code.
+function normalizeCode(input) {
+  if (typeof input !== 'string') return null;
+  const c = input.trim().toUpperCase().replace(/[\s-]/g, '');
+  return isValidCode(c) ? c : null;
+}
+
+// Control characters out, whitespace collapsed. HTML is NOT stripped: it is
+// stored as plain text and the page renders with textContent only.
+function cleanText(s) {
+  return String(s).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function isValidDeviceId(id) {
+  return typeof id === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(id);
+}
+
+function validateQuestion(body) {
+  if (!body || typeof body !== 'object') return { ok: false, error: 'bad request' };
+  if (typeof body.text !== 'string') return { ok: false, error: 'Write a question first.' };
+  const text = cleanText(body.text);
+  if (!text) return { ok: false, error: 'Write a question first.' };
+  if (text.length > MAX_QUESTION) return { ok: false, error: `Keep it under ${MAX_QUESTION} characters.` };
+  let name = '';
+  if (body.name != null) {
+    if (typeof body.name !== 'string') return { ok: false, error: 'bad name' };
+    name = cleanText(body.name);
+    if (name.length > MAX_NAME) return { ok: false, error: `Keep your name under ${MAX_NAME} characters.` };
+  }
+  if (!isValidDeviceId(body.deviceId)) return { ok: false, error: 'bad device id' };
+  return { ok: true, text, name, deviceId: body.deviceId };
+}
+
+function cleanTitle(t) {
+  if (typeof t !== 'string') return '';
+  return cleanText(t).slice(0, MAX_TITLE);
+}
+
+// ids are Data Store ROWIDs: digits only. Anything else never reaches a query.
+function isValidRowId(id) { return typeof id === 'string' && /^[0-9]{6,24}$/.test(id); }
+
+// ISO string -> epoch ms, or null when absent or unparseable.
+function parseSince(s) {
+  if (s == null || s === '') return null;
+  const t = Date.parse(s);
+  return Number.isFinite(t) ? t : null;
+}
+
+function isExpired(session, now) { return !session || Number(session.expires_at) <= now; }
+
+// recentCount = how many this device did inside the window.
+function rateAllowed(kind, recentCount) {
+  const limit = kind === 'vote' ? LIMITS.votesPerMinute : LIMITS.questionsPerMinute;
+  return recentCount < limit;
+}
+
+function isValidStatus(s) { return STATUSES.includes(s); }
+// The host can set any known status from any other (a mis-tap goes back).
+function nextStatusAllowed(from, to) { return isValidStatus(from) && isValidStatus(to); }
+
+// Audience order: answered sink, then most votes, then newest.
+function publicOrder(a, b) {
+  const rank = (q) => (q.status === 'answered' ? 1 : 0);
+  return rank(a) - rank(b) || b.votes - a.votes || b.created - a.created;
+}
+
+module.exports = {
+  CODE_ALPHABET, CODE_LENGTH, SESSION_TTL_MS, MAX_QUESTION, MAX_NAME, STATUSES, LIMITS,
+  makeCode, normalizeCode, isValidCode, validateQuestion, isValidDeviceId, cleanTitle,
+  isValidRowId, parseSince, isExpired, rateAllowed, isValidStatus, nextStatusAllowed, publicOrder,
+};

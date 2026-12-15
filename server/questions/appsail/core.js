@@ -1,0 +1,142 @@
+'use strict';
+// Routing and decisions, with the Data Store behind an injected `store` so the
+// whole thing runs in node:test with an in-memory fake.
+//
+//   handle({ method, path, headers, query, body, store, now, randomBytes, notify })
+//     -> { status, body }
+//
+// Routes (all under /api/questions; the prefix is optional here):
+//   POST /session                          {title?}              -> {code, hostKey}
+//   GET  /session/:code                                          -> {title, open}
+//   POST /session/:code/question           {text, name?, deviceId}
+//   GET  /session/:code/public                                   -> {questions}
+//   POST /question/:id/vote                {deviceId}
+//   host (X-Host-Key):
+//   GET  /session/:code/questions?since=<iso>                    -> {questions}
+//   POST /question/:id/status              {status}
+//   POST /session/:code/close
+//   GET  /session/:code/stream  (SSE; host=true when X-Host-Key is right)
+
+const crypto = require('node:crypto');
+const R = require('./rules');
+
+const hashKey = (k) => crypto.createHash('sha256').update(String(k)).digest('hex');
+
+function sameHash(a, b) {
+  const x = Buffer.from(String(a)); const y = Buffer.from(String(b));
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+
+const out = (status, body) => ({ status, body });
+const err = (status, error) => out(status, { error });
+
+function shape(q) {
+  return { id: q.id, text: q.text, name: q.name, votes: q.votes, status: q.status, created: new Date(q.created).toISOString() };
+}
+
+async function liveSession(store, code, now) {
+  const c = R.normalizeCode(code);
+  if (!c) return null;
+  const s = await store.getSession(c);
+  return R.isExpired(s, now) ? null : s;
+}
+
+function hostOk(session, headers) {
+  const key = headers['x-host-key'];
+  return typeof key === 'string' && key.length > 0 && sameHash(hashKey(key), session.host_key_hash);
+}
+
+async function handle({ method, path, headers = {}, query = {}, body, store, now = Date.now(), randomBytes = crypto.randomBytes, notify = () => {} }) {
+  const parts = String(path || '/').replace(/^\/api\/questions(?=\/|$)/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  const [a, b, c] = parts;
+
+  // POST /session
+  if (a === 'session' && parts.length === 1 && method === 'POST') {
+    let code = null;
+    for (let i = 0; i < 8 && !code; i++) {
+      const tryCode = R.makeCode(randomBytes);
+      if (!(await store.getSession(tryCode))) code = tryCode;
+    }
+    if (!code) return err(503, 'try again');
+    const hostKey = randomBytes(32).toString('hex');
+    await store.createSession({
+      code, host_key_hash: hashKey(hostKey), title: R.cleanTitle(body && body.title),
+      is_open: true, expires_at: now + R.SESSION_TTL_MS,
+    });
+    return out(201, { code, hostKey });
+  }
+
+  if (a === 'session' && b) {
+    const session = await liveSession(store, b, now);
+    if (!session) return err(404, 'not found');
+
+    if (parts.length === 2 && method === 'GET') {
+      return out(200, { title: session.title || '', open: !!session.is_open });
+    }
+    if (c === 'public' && method === 'GET') {
+      const qs = (await store.listQuestions(session.code, null)).filter((q) => q.status !== 'hidden');
+      return out(200, { open: !!session.is_open, questions: qs.map((q) => ({ ...q, created: q.created })).sort(R.publicOrder).map(shape) });
+    }
+    if (c === 'question' && method === 'POST') {
+      if (!session.is_open) return err(409, 'This session is closed.');
+      const v = R.validateQuestion(body);
+      if (!v.ok) return err(400, v.error);
+      const recent = await store.countRecentQuestions(v.deviceId, now - R.LIMITS.windowMs);
+      if (!R.rateAllowed('question', recent)) return err(429, 'Slow down a little, then try again.');
+      const id = await store.insertQuestion({
+        session_code: session.code, text: v.text, name: v.name, votes: 0, status: 'new', device_id: v.deviceId, created: now,
+      });
+      notify(session.code);
+      return out(201, { id });
+    }
+    if (c === 'stream' && method === 'GET') {
+      // app.js turns this into a Server-Sent Events response.
+      return { status: 200, body: null, stream: { code: session.code, host: hostOk(session, headers) } };
+    }
+    if (c === 'questions' && method === 'GET') {
+      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      const since = R.parseSince(query.since);
+      const qs = await store.listQuestions(session.code, since);
+      return out(200, { open: !!session.is_open, questions: qs.sort((x, y) => x.created - y.created).map(shape) });
+    }
+    if (c === 'close' && method === 'POST') {
+      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      await store.closeSession(session.code);
+      notify(session.code);
+      return out(200, { open: false });
+    }
+    return err(404, 'not found');
+  }
+
+  if (a === 'question' && b && R.isValidRowId(b) && (c === 'vote' || c === 'status') && method === 'POST') {
+    const q = await store.getQuestion(b);
+    const session = q && (await liveSession(store, q.session_code, now));
+    if (!q || !session) return err(404, 'not found');
+
+    if (c === 'status') {
+      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      const to = body && body.status;
+      if (!R.nextStatusAllowed(q.status, to)) return err(400, 'bad status');
+      await store.setStatus(q.id, to);
+      notify(session.code);
+      return out(200, { id: q.id, status: to });
+    }
+
+    if (!session.is_open) return err(409, 'This session is closed.');
+    if (q.status === 'hidden') return err(404, 'not found');
+    const deviceId = body && body.deviceId;
+    if (!R.isValidDeviceId(deviceId)) return err(400, 'bad device id');
+    if (await store.hasVote(q.id, deviceId)) return out(200, { votes: q.votes, voted: true });
+    const recent = await store.countRecentVotes(deviceId, now - R.LIMITS.windowMs);
+    if (!R.rateAllowed('vote', recent)) return err(429, 'Slow down a little, then try again.');
+    await store.insertVote({ question_id: q.id, device_id: deviceId, created: now });
+    const votes = await store.countVotes(q.id);
+    await store.setVotes(q.id, votes);
+    notify(session.code);
+    return out(200, { votes, voted: true });
+  }
+
+  return err(404, 'not found');
+}
+
+module.exports = { handle, hashKey };

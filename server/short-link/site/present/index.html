@@ -30,15 +30,28 @@
         <img class="mark" src="/mark.svg" alt="" width="56" height="58">
       </picture>
       <h1>Present from this computer</h1>
-      <p class="lede">Enter the presenter code from Greenroom: Stage, then Presentation.</p>
+      <p class="lede">Enter the code from Greenroom, the same one the audience uses. The host lets you in.</p>
     </div>
     <form id="codeForm" class="card codecard" autocomplete="off" novalidate>
-      <label class="sr" for="pcode">Presenter code, six characters</label>
+      <label class="sr" for="pcode">Code, six characters</label>
       <input id="pcode" class="code" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="9" placeholder="ABC234" enterkeyhint="go">
-      <button id="codeBtn" class="btn primary" type="submit">Connect</button>
+      <label class="field" for="pname">Your name (optional)</label>
+      <input id="pname" class="name" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows it is you">
+      <button id="codeBtn" class="btn primary" type="submit">Ask to present</button>
       <p id="codeMsg" class="msg" role="status"></p>
-      <p class="hint">This is not the code the audience uses. Your Mac and this computer need to be on the same Wi-Fi.</p>
+      <p class="hint">The host sees your name, or your browser if you leave it empty, and chooses whether to let you in.</p>
     </form>
+  </section>
+
+  <section id="knock" class="screen" hidden>
+    <div class="hero">
+      <h1 id="knockTitle" tabindex="-1" role="status">Waiting for the host to let you in…</h1>
+      <p id="knockHint" class="lede">Keep this page open. It moves on by itself when the host answers.</p>
+    </div>
+    <div class="card codecard">
+      <button id="knockAgain" class="btn primary" type="button" hidden>Try again</button>
+      <button id="knockCancel" class="btn" type="button">Cancel</button>
+    </div>
   </section>
 
   <section id="start" class="screen" hidden>

@@ -13,7 +13,7 @@ test('validateSignal: only to the other side, known types, object data', () => {
   assert.strictEqual(S.validateSignal({ to: 'host', type: 'ice', data: 'str' }, 'presenter').ok, false);
   assert.strictEqual(S.validateSignal(null, 'host').ok, false);
   assert.deepStrictEqual(S.validateSignal({ to: 'host', type: 'bye' }, 'presenter').data, {});
-  for (const t of S.SIGNAL_TYPES) assert.ok(S.validateSignal({ to: 'host', type: t }, 'presenter').ok);
+  for (const t of S.CLIENT_SIGNAL_TYPES) assert.ok(S.validateSignal({ to: 'host', type: t }, 'presenter').ok);
 });
 
 test('validateSignal: size cap', () => {
@@ -62,4 +62,23 @@ test('sseFrame is one event named signal with the id', () => {
   const f = S.sseFrame({ seq: 4, to: 'host', type: 'ice', data: { a: 1 } });
   assert.match(f, /^id: 4\nevent: signal\ndata: \{.*\}\n\n$/);
   assert.deepStrictEqual(JSON.parse(f.split('data: ')[1]), { seq: 4, to: 'host', type: 'ice', data: { a: 1 } });
+});
+
+test('S12.13 clients cannot send knock or knock-gone; the server-made types are in SIGNAL_TYPES', () => {
+  assert.ok(S.SIGNAL_TYPES.includes('knock') && S.SIGNAL_TYPES.includes('knock-gone'));
+  for (const type of ['knock', 'knock-gone']) {
+    assert.strictEqual(S.validateSignal({ to: 'host', type, data: { id: 'x' } }, 'presenter').ok, false);
+    assert.strictEqual(S.validateSignal({ to: 'presenter', type, data: {} }, 'host').ok, false);
+  }
+});
+
+test('S12.11 knock label: the cleaned name (40 chars), else browser and system from the User-Agent', () => {
+  assert.strictEqual(S.knockLabel('  Priya \n  S.  ', 'x'), 'Priya S.');
+  assert.strictEqual(S.knockLabel('x'.repeat(60), ''), 'x'.repeat(40));
+  assert.strictEqual(S.knockLabel('\u0007\t ', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'), 'Chrome on Windows');
+  assert.strictEqual(S.knockLabel(5, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36 Edg/126.0'), 'Edge on Windows');
+  assert.strictEqual(S.knockLabel(undefined, 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15'), 'Safari on Mac');
+  assert.strictEqual(S.knockLabel('', 'Mozilla/5.0 (X11; Linux x86_64; rv:127.0) Gecko/20100101 Firefox/127.0'), 'Firefox on Linux');
+  assert.strictEqual(S.knockLabel('', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/126.0 Mobile/15E148 Safari/604.1'), 'Chrome on iPhone');
+  assert.strictEqual(S.knockLabel('', undefined), 'A browser');
 });

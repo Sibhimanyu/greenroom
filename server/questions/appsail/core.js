@@ -14,6 +14,7 @@
 //   host (X-Host-Key):
 //   GET  /session/:code/questions?since=<iso>                    -> {questions}
 //   POST /question/:id/status              {status}
+//   POST /session/:code/open                                     -> {open, openedAt}  (a new empty visit; S12.7)
 //   POST /session/:code/close
 //   GET  /session/:code/stream  (SSE; host=true when X-Host-Key is right)
 
@@ -37,11 +38,12 @@ function shape(q) {
 
 // The newest 300 plus everything on screen and the top 100 by votes, so a flood
 // of new questions cannot push the ones that matter out of the list.
-async function listWithFeatured(store, code, since) {
-  const recent = await store.listQuestions(code, since);
+async function listWithFeatured(store, session, since) {
+  const code = session.code, opened = R.openedAt(session);
+  const recent = await store.listQuestions(code, since, opened);
   if (since != null || !store.listFeatured) return recent;
   const seen = new Set(recent.map((q) => q.id));
-  return recent.concat((await store.listFeatured(code)).filter((q) => !seen.has(q.id)));
+  return recent.concat((await store.listFeatured(code, opened)).filter((q) => !seen.has(q.id)));
 }
 
 async function liveSession(store, code, now) {
@@ -71,7 +73,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     const hostKey = randomBytes(32).toString('hex');
     await store.createSession({
       code, host_key_hash: hashKey(hostKey), title: R.cleanTitle(body && body.title),
-      is_open: true, expires_at: now + R.SESSION_TTL_MS,
+      is_open: true, expires_at: now + R.SESSION_TTL_MS, opened_ms: now,
     });
     return out(201, { code, hostKey });
   }
@@ -84,7 +86,8 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       return out(200, { title: session.title || '', open: !!session.is_open });
     }
     if (c === 'public' && method === 'GET') {
-      const qs = (await listWithFeatured(store, session.code, null)).filter((q) => q.status !== 'hidden');
+      // A closed room shows nothing: the page says it is not taking questions (S12.2).
+      const qs = session.is_open ? (await listWithFeatured(store, session, null)).filter((q) => q.status !== 'hidden' && R.inVisit(q, session)) : [];
       return out(200, { open: !!session.is_open, questions: qs.map((q) => ({ ...q, created: q.created })).sort(R.publicOrder).map(shape) });
     }
     if (c === 'question' && method === 'POST') {
@@ -94,7 +97,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
       const recent = await store.countRecentQuestions(v.deviceId, now - R.LIMITS.windowMs);
       if (!R.rateAllowed('question', recent)) return err(429, 'Slow down a little, then try again.');
       if (limits && !(limits.allowDevice(ip, v.deviceId, now) && limits.allow('question', ip, now))) return err(429, 'Slow down a little, then try again.');
-      if (store.countSessionQuestions && (await store.countSessionQuestions(session.code)) >= SESSION_QUESTION_CAP) return err(429, 'This session has reached its question limit.');
+      if (store.countSessionQuestions && (await store.countSessionQuestions(session.code, R.openedAt(session))) >= SESSION_QUESTION_CAP) return err(429, 'This session has reached its question limit.');
       const id = await store.insertQuestion({
         session_code: session.code, text: v.text, name: v.name, votes: 0, status: 'new', device_id: v.deviceId, created: now,
       });
@@ -108,8 +111,14 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     if (c === 'questions' && method === 'GET') {
       if (!hostOk(session, headers)) return err(403, 'forbidden');
       const since = R.parseSince(query.since);
-      const qs = await listWithFeatured(store, session.code, since);
+      const qs = (await listWithFeatured(store, session, since)).filter((q) => R.inVisit(q, session));
       return out(200, { open: !!session.is_open, questions: qs.sort((x, y) => x.created - y.created).map(shape) });
+    }
+    if (c === 'open' && method === 'POST') {
+      if (!hostOk(session, headers)) return err(403, 'forbidden');
+      await store.openSession(session.code, now, now + R.SESSION_TTL_MS);
+      notify(session.code);
+      return out(200, { open: true, openedAt: now });
     }
     if (c === 'close' && method === 'POST') {
       if (!hostOk(session, headers)) return err(403, 'forbidden');
@@ -123,7 +132,7 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
   if (a === 'question' && b && R.isValidRowId(b) && (c === 'vote' || c === 'status') && method === 'POST') {
     const q = await store.getQuestion(b);
     const session = q && (await liveSession(store, q.session_code, now));
-    if (!q || !session) return err(404, 'not found');
+    if (!q || !session || !R.inVisit(q, session)) return err(404, 'not found');
 
     if (c === 'status') {
       if (!hostOk(session, headers)) return err(403, 'forbidden');

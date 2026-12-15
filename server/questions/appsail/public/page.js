@@ -149,14 +149,25 @@
       $('title').textContent = t; document.title = t;
       $('name').value = store.get('gr.name') || '';
       setClosed(!r.body.open);
-      refresh(); schedule(); openStream();
+      refresh(); schedule(); openStream();   // openStream does nothing while closed
     }).catch(function () { showEnter('No connection. Try again.', true); });
   }
 
+  // Closed means the Mac is not in Stage right now (S12.2): the list is empty, nothing is streamed, and the page checks
+  // again every 15 s so it opens by itself, with the new visit's empty list.
   function setClosed(closed) {
+    var was = body.classList.contains('closed');
     $('closed').hidden = !closed;
     $('send').disabled = closed; $('text').disabled = closed;
     body.classList.toggle('closed', closed);
+    if (closed && !was) {
+      last = []; render();
+      if (live) { live.close(); live = null; sseOpen = false; }
+    }
+    if (was && !closed) {          // a new visit: start clean, go live
+      last = []; render(); voted = {}; saveVotes();
+      openStream(); schedule();
+    }
   }
   function setOffline(off) { $('offline').hidden = !off; }
   window.addEventListener('offline', function () { setOffline(true); });
@@ -164,9 +175,9 @@
 
   function schedule() {
     clearTimeout(timer); timer = null;
-    if (body.classList.contains('closed')) return; // ended: nothing more will change
-    // Polling is the fallback: quick when the live stream is down, a slow safety net when it is up.
-    timer = setTimeout(function () { refresh(); schedule(); }, sseOpen ? 30000 : 4000);
+    // Closed: look again every 15 s. Open: polling is the fallback, quick when the live stream is down, a slow safety net when it is up.
+    var wait = body.classList.contains('closed') ? 15000 : sseOpen ? 30000 : 4000;
+    timer = setTimeout(function () { refresh(); schedule(); }, wait);
   }
 
   function openStream() {
@@ -199,10 +210,6 @@
       setClosed(!r.body.open);
       last = r.body.questions || [];
       render();
-      if (!r.body.open) { // closed by the host: the list is final, stop polling and the stream
-        clearTimeout(timer); timer = null;
-        if (live) { live.close(); live = null; sseOpen = false; }
-      }
     }).catch(function () { if (code === asked) { busy = false; setOffline(true); } });
   }
 
@@ -236,7 +243,7 @@
 
   function render() {
     var qs = sorted(), closed = body.classList.contains('closed');
-    $('empty').hidden = qs.length > 0;
+    $('empty').hidden = qs.length > 0 || closed;
     // Keep what the reader is looking at where it is while the list changes under them.
     var anchor = null, before = 0;
     if (window.scrollY > 40) {

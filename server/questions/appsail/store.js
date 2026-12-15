@@ -17,7 +17,7 @@ function storeFor(req) {
 
   const session = (r) => r && ({
     code: r.code, host_key_hash: r.host_key_hash, title: r.title || '',
-    is_open: r.is_open === true || r.is_open === 'true', expires_at: num(r.expires_at), id: r.ROWID,
+    is_open: r.is_open === true || r.is_open === 'true', expires_at: num(r.expires_at), opened_ms: num(r.opened_ms), id: r.ROWID,
   });
   const question = (r) => ({
     id: String(r.ROWID), session_code: r.session_code, text: r.qbody || '', name: r.qname || '',
@@ -32,6 +32,10 @@ function storeFor(req) {
     async createSession(s) {
       await ds.table('QSession').insertRow(s);
     },
+    async openSession(code, openedMs, expiresAt) {
+      const s = await this.getSession(code);
+      if (s) await ds.table('QSession').updateRow({ ROWID: s.id, is_open: true, opened_ms: openedMs, expires_at: expiresAt });
+    },
     async closeSession(code) {
       const s = await this.getSession(code);
       if (s) await ds.table('QSession').updateRow({ ROWID: s.id, is_open: false });
@@ -40,20 +44,23 @@ function storeFor(req) {
       const rows = await run(`SELECT * FROM Question WHERE ROWID = ${id}`);
       return rows.length ? question(rows[0].Question) : null;
     },
-    async listQuestions(code, sinceMs) {
+    // openedMs: only this visit's questions (created_ms >= opened_ms), S12.8.
+    async listQuestions(code, sinceMs, openedMs) {
       const since = Number.isFinite(sinceMs) && sinceMs !== null ? ` AND created_ms > ${Math.floor(sinceMs)}` : '';
-      const rows = await run(`SELECT * FROM Question WHERE session_code = '${code}'${since} ORDER BY created_ms DESC LIMIT 0, 300`);
+      const visit = ` AND created_ms >= ${Math.floor(num(openedMs))}`;
+      const rows = await run(`SELECT * FROM Question WHERE session_code = '${code}'${visit}${since} ORDER BY created_ms DESC LIMIT 0, 300`);
       return flat(rows, 'Question').map(question);
     },
     // What must stay visible however many questions arrive: everything shown,
     // and the 100 most upvoted.
-    async listFeatured(code) {
-      const shown = await run(`SELECT * FROM Question WHERE session_code = '${code}' AND status = 'shown' LIMIT 0, 100`);
-      const top = await run(`SELECT * FROM Question WHERE session_code = '${code}' AND votes > 0 ORDER BY votes DESC LIMIT 0, 100`);
+    async listFeatured(code, openedMs) {
+      const visit = ` AND created_ms >= ${Math.floor(num(openedMs))}`;
+      const shown = await run(`SELECT * FROM Question WHERE session_code = '${code}' AND status = 'shown'${visit} LIMIT 0, 100`);
+      const top = await run(`SELECT * FROM Question WHERE session_code = '${code}' AND votes > 0${visit} ORDER BY votes DESC LIMIT 0, 100`);
       return flat(shown, 'Question').concat(flat(top, 'Question')).map(question);
     },
-    async countSessionQuestions(code) {
-      const r = await run(`SELECT COUNT(ROWID) FROM Question WHERE session_code = '${code}'`);
+    async countSessionQuestions(code, openedMs) {
+      const r = await run(`SELECT COUNT(ROWID) FROM Question WHERE session_code = '${code}' AND created_ms >= ${Math.floor(num(openedMs))}`);
       return num(Object.values(r[0].Question)[0]);
     },
     async insertQuestion(q) {

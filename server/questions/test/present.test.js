@@ -53,8 +53,15 @@ test('rules: help cards, browsers, codes, bye, chunks, scale', () => {
   assert.deepStrictEqual([0, 1, 2, 3, 4, 9].map(Rules.backoff), [500, 1000, 2000, 4000, 5000, 5000]);
   assert.ok(Rules.isLost('failed') && Rules.isLost('disconnected') && !Rules.isLost('connecting') && !Rules.isLost('connected'));
   assert.match(Rules.byeAction({ reason: 'replaced' }).message, /Another presenter/);
-  assert.match(Rules.byeAction({ reason: 'rotated' }).message, /new one/);
+  assert.match(Rules.byeAction({ reason: 'rotated' }).message, /new session/);
   assert.match(Rules.byeAction({}).message, /ended/);
+  assert.strictEqual(Rules.cleanName('  Priya \n  Raman '), 'Priya Raman');
+  assert.strictEqual(Rules.cleanName('x'.repeat(60)), 'x'.repeat(40));
+  assert.strictEqual(Rules.cleanName(null), '');
+  assert.strictEqual(Rules.knockView('pending').again, false);
+  assert.match(Rules.knockView('pending').title, /Waiting for the host to let you in/);
+  assert.deepStrictEqual(Rules.knockView('declined'), { title: 'The host didn\u2019t let you in.', again: true });
+  assert.match(Rules.knockView('expired').title, /No answer from the host\. Try again/);
   assert.deepStrictEqual(Rules.chunks(40000, 16384), [[0, 16384], [16384, 32768], [32768, 40000]]);
   assert.deepStrictEqual(Rules.chunks(0, 16384), []);
   assert.strictEqual(Rules.scaleDown(3840, 2160), 2); assert.strictEqual(Rules.scaleDown(1280, 720), 1); assert.strictEqual(Rules.scaleDown(0, 0), 1);

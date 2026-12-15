@@ -2,8 +2,11 @@
 // Stage presenter path (docs/specs/stage-webrtc.md): the introduction desk between the presenter's browser
 // and the Mac. Everything here is in memory (signals are short-lived; a restart means both sides rejoin).
 //
-//   POST /api/stage/session            X-Host-Key, {code}            -> {presenterCode}   (again = rotate)
-//   POST /api/stage/join               {presenterCode}               -> {presenterToken}  (one presenter at a time)
+//   POST /api/stage/session            X-Host-Key, {code}            -> {presenterCode}   (the presenter code IS the questions code, S12.10; again = reset)
+//   POST /api/stage/join               {presenterCode, name?}        -> {knockId, presenterToken}  (token pending until the host allows)
+//                                      {presenterCode, presenterToken} -> {presenterToken}  (rejoin with an allowed token)
+//   GET  /api/stage/<pc>/knock?t=<token>                             -> {state: pending|allowed|declined|expired}
+//   POST /api/stage/<pc>/admit         X-Host-Key {id, allow}        -> {ok}
 //   POST /api/stage/<pc>/signal        {to,type,data}  X-Host-Key | X-Presenter-Token (browsers: ?t=)   -> {seq}
 //   GET  /api/stage/<pc>/stream?role=host|presenter[&t=<token>][&after=<seq>]   SSE, event "signal"
 //   GET  /api/stage/<pc>/signals?role=...&after=<seq>                            polling fallback
@@ -21,14 +24,14 @@ const out = (status, body) => ({ status, body });
 const err = (status, error) => out(status, { error });
 
 function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval: setIv = setInterval, sseHeartbeatMs = 20000 } = {}) {
-  const sessions = new Map();     // questions session code -> state
-  const byPresenter = new Map();  // presenter code -> state
+  const sessions = new Map();     // the one code (questions code = presenter code) -> state
   const byToken = new Map();      // sha256(presenterToken) -> state
   const byMirror = new Map();     // mirror key -> state
   let streamTotal = 0;
   const perIp = new Map();
 
-  // state: { sessionCode, presenterCode, expiresAt, hostHash, tokenHash, box, streams:Set<entry>, mirror:{key, origin}|null }
+  // state: { sessionCode, presenterCode, expiresAt, hostHash, tokenHash, box, streams:Set<entry>, mirror:{key, origin}|null,
+  //          knocks: Map<id, {id, label, tokenHash, at, state}> }   (state: pending | allowed | declined | expired)
 
   function frame(item) { return S.sseFrame(item); }
   // Server-made bye: data.reason says why (the Mac's own bye has no reason): replaced (another presenter joined) or rotated (new code).
@@ -55,10 +58,29 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
     dropPresenter(state, now, { tellPresenter: tell, reason });
     endStreams(state, 'host');
     sessions.delete(state.sessionCode);
-    byPresenter.delete(state.presenterCode);
   }
   function sweep(now) {
-    for (const st of [...sessions.values()]) if (st.expiresAt <= now) destroy(st, now);
+    for (const st of [...sessions.values()]) { if (st.expiresAt <= now) destroy(st, now); else sweepKnocks(st, now); }
+  }
+
+  // Pending knocks the host has not answered in 2 minutes expire (the host hears knock-gone); old answers are forgotten.
+  function sweepKnocks(state, now) {
+    for (const k of [...state.knocks.values()]) {
+      if (k.state === 'pending' && now - k.at >= S.KNOCK_TTL_MS) {
+        k.state = 'expired'; k.at = now;
+        push(state, { to: 'host', type: 'knock-gone', data: { id: k.id } }, now);
+      } else if (k.state !== 'pending' && now - k.at >= S.KNOCK_KEEP_MS) state.knocks.delete(k.id);
+    }
+  }
+  const pendingCount = (state) => [...state.knocks.values()].filter((k) => k.state === 'pending').length;
+  // A new presenter starts clean: whatever was queued belonged to the old one. Knocks still waiting stay queued for the host.
+  function clearMailbox(state) {
+    state.box.items = state.box.items.filter((i) => i.type === 'knock' && state.knocks.get(i.data.id) && state.knocks.get(i.data.id).state === 'pending');
+  }
+  // The Mac left Stage: the room closes, so nobody stays allowed and no knock waits (S12.5).
+  function closeRoom(code, now = Date.now()) {
+    const st = sessions.get(R.normalizeCode(code));
+    if (st) destroy(st, now, true, 'closed');
   }
 
   function push(state, item, now) {
@@ -69,9 +91,10 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
 
   function live(code, now) {
     const c = R.normalizeCode(code);
-    const st = c && byPresenter.get(c);
+    const st = c && sessions.get(c);
     if (!st) return null;
     if (st.expiresAt <= now) { destroy(st, now); return null; }
+    sweepKnocks(st, now);
     return st;
   }
   function presenterOk(state, token) {
@@ -104,30 +127,33 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
       const old = sessions.get(code);
       if (old) destroy(old, now);
       else if (sessions.size >= S.MAX_SESSIONS) return err(503, 'try again');
-      let presenterCode = null;
-      for (let i = 0; i < 8 && !presenterCode; i++) {
-        const c = R.makeCode(randomBytes);
-        if (!byPresenter.has(c) && !(await store.getSession(c))) presenterCode = c;
-      }
-      if (!presenterCode) return err(503, 'try again');
       const state = {
-        sessionCode: code, presenterCode, expiresAt: Number(session.expires_at), hostHash: session.host_key_hash,
-        tokenHash: null, box: S.newMailbox(), streams: new Set(), mirror: null,
+        sessionCode: code, presenterCode: code, expiresAt: Number(session.expires_at), hostHash: session.host_key_hash,
+        tokenHash: null, box: S.newMailbox(), streams: new Set(), mirror: null, knocks: new Map(),
       };
-      sessions.set(code, state); byPresenter.set(presenterCode, state);
-      return out(200, { presenterCode });
+      sessions.set(code, state);
+      return out(200, { presenterCode: code });
     }
 
     if (a === 'join' && parts.length === 1 && method === 'POST') {
       if (limits && !limits.allow('join', ip, now)) return err(429, 'Slow down a little, then try again.');
       const st = live(body && body.presenterCode, now);
       if (!st) return err(404, 'That code is not valid. Check it in Greenroom (Stage, Presentation).');
-      if (st.tokenHash) dropPresenter(st, now);          // the old presenter hears `bye`
-      st.box.items = [];                                  // anything queued belongs to the old presenter
+      // A reload with the allowed token resumes without knocking (S12.14).
+      const had = body && body.presenterToken;
+      if (typeof had === 'string' && had && presenterOk(st, had)) {
+        clearMailbox(st);
+        push(st, { to: 'host', type: 'joined', data: {} }, now);
+        return out(200, { presenterToken: had });
+      }
+      // Anyone else knocks: the token is pending and opens nothing until the host allows it (S12.11).
+      if (pendingCount(st) >= S.MAX_PENDING_KNOCKS) return err(429, 'The host already has people waiting. Try again in a minute.');
       const token = randomBytes(32).toString('hex');
-      st.tokenHash = hashKey(token); byToken.set(st.tokenHash, st);
-      push(st, { to: 'host', type: 'joined', data: {} }, now);
-      return out(200, { presenterToken: token });
+      const id = randomBytes(8).toString('hex');
+      const label = S.knockLabel(body && body.name, headers['user-agent']);
+      st.knocks.set(id, { id, label, tokenHash: hashKey(token), at: now, state: 'pending' });
+      push(st, { to: 'host', type: 'knock', data: { id, label } }, now);
+      return out(200, { knockId: id, presenterToken: token });
     }
 
     if (a === 'link' && parts.length === 1 && method === 'POST') {
@@ -148,6 +174,31 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
     if (a && b && parts.length === 2) {
       const st = live(a, now);
       if (!st) return err(404, 'not found');
+
+      if (b === 'knock' && method === 'GET') {
+        if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');
+        const t = query.t;
+        const h = typeof t === 'string' && t ? hashKey(t) : null;
+        const k = h && [...st.knocks.values()].find((x) => sameHash(h, x.tokenHash));
+        if (!k) return err(403, 'forbidden');
+        // An allowed knock is only "allowed" while its token is THE presenter token; a replaced presenter is out.
+        const state = k.state === 'allowed' && st.tokenHash !== k.tokenHash ? 'expired' : k.state;
+        return out(200, { state });
+      }
+
+      if (b === 'admit' && method === 'POST') {
+        if (!hostOk(st, headers['x-host-key'])) return err(403, 'forbidden');
+        const k = body && typeof body.id === 'string' ? st.knocks.get(body.id) : null;
+        if (!k || k.state !== 'pending') return err(404, 'not found');
+        if (body.allow === true) {
+          if (st.tokenHash) dropPresenter(st, now);        // the old presenter hears `bye` `replaced`
+          st.tokenHash = k.tokenHash; byToken.set(k.tokenHash, st);
+          k.state = 'allowed'; k.at = now;
+          clearMailbox(st);
+          push(st, { to: 'host', type: 'joined', data: {} }, now);
+        } else { k.state = 'declined'; k.at = now; }
+        return out(200, { ok: true });
+      }
 
       if (b === 'signal' && method === 'POST') {
         const from = authRole(st, headers, query, null);
@@ -202,9 +253,9 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
     return { origin: st.mirror.origin };
   }
 
-  const timer = setIv(() => sweep(Date.now()), 60000);
+  const timer = setIv(() => sweep(Date.now()), 15000);
   if (timer.unref) timer.unref();
-  return { handle, subscribe, mirrorFor, sweep, stats: () => ({ sessions: sessions.size, streams: streamTotal }) };
+  return { handle, subscribe, mirrorFor, sweep, closeRoom, stats: () => ({ sessions: sessions.size, streams: streamTotal }) };
 }
 
 module.exports = { makeStage };

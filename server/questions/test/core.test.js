@@ -11,6 +11,7 @@ function fakeStore() {
     async getSession(c) { return s.sessions[c] || null; },
     async createSession(x) { s.sessions[x.code] = x; },
     async closeSession(c) { s.sessions[c].is_open = false; },
+    async openSession(c, openedMs, expiresAt) { Object.assign(s.sessions[c], { is_open: true, opened_ms: openedMs, expires_at: expiresAt }); },
     async getQuestion(id) { return s.qs[id] || null; },
     async listQuestions(c, since) { return Object.values(s.qs).filter((q) => q.session_code === c && (since == null || q.created > since)).sort((a, b) => b.created - a.created).slice(0, 300); },
     async insertQuestion(q) { const id = String(++s.n); s.qs[id] = { ...q, id }; return id; },
@@ -40,7 +41,8 @@ test('create session stores only the key hash', async () => {
   assert.equal(code.length, 6);
   assert.equal(hostKey.length, 64);
   assert.ok(!JSON.stringify(store.sessions).includes(hostKey));
-  assert.equal(store.sessions[code].expires_at, 1000 + 24 * 3600 * 1000);
+  assert.equal(store.sessions[code].expires_at, 1000 + 90 * 24 * 3600 * 1000);
+  assert.equal(store.sessions[code].opened_ms, 1000);
 });
 
 test('audience flow: ask, vote once, public list hides hidden', async () => {
@@ -99,7 +101,7 @@ test('rate limits: 6th question in a minute and 61st vote are refused', async ()
 
 test('expired and unknown sessions are 404; bad input is 400', async () => {
   const { call, code } = await setup();
-  assert.equal((await call('GET', `/api/questions/session/${code}`, { now: 1000 + 24 * 3600 * 1000 })).status, 404);
+  assert.equal((await call('GET', `/api/questions/session/${code}`, { now: 1000 + 90 * 24 * 3600 * 1000 })).status, 404);
   assert.equal((await call('GET', '/api/questions/session/ZZZZZZ')).status, 404);
   assert.equal((await call('GET', "/api/questions/session/K7P2Q'")).status, 404);
   assert.equal((await call('POST', `/api/questions/session/${code}/question`, { body: { text: '', deviceId: DEV } })).status, 400);
@@ -171,8 +173,8 @@ test('a session stops taking questions at the cap', async () => {
 
 test('host list keeps shown and upvoted questions beyond the newest 300', async () => {
   const { call, code, store, hostKey } = await setup();
-  store.qs.old = { id: 'old', session_code: code, text: 'old shown', name: '', votes: 5, status: 'shown', device_id: 'd', created: 1 };
-  for (let i = 0; i < 310; i++) store.qs['n' + i] = { id: 'n' + i, session_code: code, text: 't', name: '', votes: 0, status: 'new', device_id: 'd', created: 100 + i };
+  store.qs.old = { id: 'old', session_code: code, text: 'old shown', name: '', votes: 5, status: 'shown', device_id: 'd', created: 1000 };
+  for (let i = 0; i < 310; i++) store.qs['n' + i] = { id: 'n' + i, session_code: code, text: 't', name: '', votes: 0, status: 'new', device_id: 'd', created: 1100 + i };
   const host = await call('GET', `/api/questions/session/${code}/questions`, { headers: { 'x-host-key': hostKey } });
   assert.equal(host.body.questions.length, 301);
   assert.ok(host.body.questions.some((q) => q.id === 'old'));
@@ -205,4 +207,74 @@ test('bus: at the global cap the host evicts the session\'s oldest audience stre
   assert.ok(first.ended);
   assert.equal(bus.count(), 1999);
   assert.ok(!host.ended);
+});
+
+// ---- S12: one room per Mac, visits ----
+const H = (hostKey) => ({ 'x-host-key': hostKey });
+const ask = (call, code, text, now, dev = DEV) => call('POST', `/api/questions/session/${code}/question`, { now, body: { text, deviceId: dev } });
+
+test('S12.7 open: needs the host key, 404 for unknown, extends expiry, returns openedAt', async () => {
+  const { call, code, hostKey, store } = await setup();
+  assert.equal((await call('POST', `/api/questions/session/${code}/open`)).status, 403);
+  assert.equal((await call('POST', `/api/questions/session/${code}/open`, { headers: H('nope') })).status, 403);
+  assert.equal((await call('POST', '/api/questions/session/ZZZZZZ/open', { headers: H(hostKey) })).status, 404);
+  await call('POST', `/api/questions/session/${code}/close`, { headers: H(hostKey) });
+  assert.equal((await call('GET', `/api/questions/session/${code}`)).body.open, false);
+  const r = await call('POST', `/api/questions/session/${code}/open`, { headers: H(hostKey), now: 5000 });
+  assert.deepEqual(r.body, { open: true, openedAt: 5000 });
+  assert.equal(store.sessions[code].opened_ms, 5000);
+  assert.equal(store.sessions[code].expires_at, 5000 + 90 * 24 * 3600 * 1000);
+  assert.equal((await call('GET', `/api/questions/session/${code}`)).body.open, true);
+});
+
+test('S12.7 open on an expired room is 404 (the Mac makes a new room)', async () => {
+  const { call, code, hostKey } = await setup();
+  assert.equal((await call('POST', `/api/questions/session/${code}/open`, { headers: H(hostKey), now: 1000 + 91 * 24 * 3600 * 1000 })).status, 404);
+});
+
+test('S12.8 each visit starts empty: the public list, the host list and the cap count only this visit', async () => {
+  const { call, code, hostKey } = await setup();
+  const a = await ask(call, code, 'first visit', 2000);
+  assert.equal(a.status, 201);
+  assert.equal((await call('GET', `/api/questions/session/${code}/public`, { now: 2500 })).body.questions.length, 1);
+  await call('POST', `/api/questions/session/${code}/close`, { headers: H(hostKey), now: 3000 });
+  // closed: the audience sees nothing, the host can still read this visit
+  const closedPub = await call('GET', `/api/questions/session/${code}/public`, { now: 3100 });
+  assert.deepEqual(closedPub.body, { open: false, questions: [] });
+  assert.equal((await call('GET', `/api/questions/session/${code}/questions`, { headers: H(hostKey), now: 3100 })).body.questions.length, 1);
+  await call('POST', `/api/questions/session/${code}/open`, { headers: H(hostKey), now: 10000 });
+  const pub = await call('GET', `/api/questions/session/${code}/public`, { now: 10500 });
+  assert.equal(pub.body.open, true);
+  assert.deepEqual(pub.body.questions, []);
+  assert.deepEqual((await call('GET', `/api/questions/session/${code}/questions`, { headers: H(hostKey), now: 10500 })).body.questions, []);
+  const b = await ask(call, code, 'second visit', 11000);
+  assert.equal(b.status, 201);
+  const mine = await call('GET', `/api/questions/session/${code}/public`, { now: 11500 });
+  assert.deepEqual(mine.body.questions.map((q) => q.text), ['second visit']);
+});
+
+test('S12.8 old shown and upvoted questions do not come back through the featured list', async () => {
+  const { call, code, hostKey, store } = await setup();
+  store.qs.old = { id: 'old', session_code: code, text: 'old shown', name: '', votes: 5, status: 'shown', device_id: 'd', created: 1500 };
+  await call('POST', `/api/questions/session/${code}/open`, { headers: H(hostKey), now: 9000 });
+  assert.deepEqual((await call('GET', `/api/questions/session/${code}/questions`, { headers: H(hostKey), now: 9500 })).body.questions, []);
+  assert.deepEqual((await call('GET', `/api/questions/session/${code}/public`, { now: 9500 })).body.questions, []);
+});
+
+test('S12.8 a vote (or a status change) on an older visit question is 404', async () => {
+  const { call, code, hostKey } = await setup();
+  const old = await ask(call, code, 'old', 2000);
+  await call('POST', `/api/questions/session/${code}/open`, { headers: H(hostKey), now: 9000 });
+  assert.equal((await call('POST', `/api/questions/question/${old.body.id}/vote`, { now: 9500, body: { deviceId: 'device-bbbb2222' } })).status, 404);
+  assert.equal((await call('POST', `/api/questions/question/${old.body.id}/status`, { now: 9500, headers: H(hostKey), body: { status: 'shown' } })).status, 404);
+  const fresh = await ask(call, code, 'fresh', 9600);
+  assert.equal((await call('POST', `/api/questions/question/${fresh.body.id}/vote`, { now: 9700, body: { deviceId: 'device-bbbb2222' } })).status, 200);
+});
+
+test('S12.8 rows without opened_ms behave as opened at 0', async () => {
+  const { call, code, store } = await setup();
+  delete store.sessions[code].opened_ms;
+  const q = await ask(call, code, 'hello', 1500);
+  assert.equal((await call('GET', `/api/questions/session/${code}/public`, { now: 1600 })).body.questions.length, 1);
+  assert.equal((await call('POST', `/api/questions/question/${q.body.id}/vote`, { now: 1700, body: { deviceId: 'device-bbbb2222' } })).status, 200);
 });

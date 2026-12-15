@@ -123,6 +123,18 @@
     const c = String(input || "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/[01OIL]/g, "");
     return c.slice(0, 6);
   };
+  // The optional "Your name" the host sees when you knock: control characters out, spaces collapsed, at most 40 characters.
+  Rules.NAME_MAX = 40;
+  Rules.cleanName = function (input) {
+    return String(input == null ? "" : input).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim().slice(0, Rules.NAME_MAX).trim();
+  };
+  // What the page shows for each answer to a knock (S12.3). `again` says whether Try again is offered.
+  Rules.KNOCK_WAIT_MS = 130000;   // the server expires a knock at 2 minutes; this is the page's own backstop
+  Rules.knockView = function (state) {
+    if (state === "declined") return { title: "The host didn\u2019t let you in.", again: true };
+    if (state === "expired") return { title: "No answer from the host. Try again.", again: true };
+    return { title: "Waiting for the host to let you in\u2026", again: false };
+  };
   Rules.isCode = function (c) { return /^[23456789A-HJKMNP-Z]{6}$/.test(String(c || "")); };
 
   // Reconnect delay for attempt n (0-based): 0.5 s doubling to 5 s.
@@ -135,7 +147,7 @@
   Rules.byeAction = function (data) {
     const reason = data && data.reason;
     if (reason === "replaced") return { rejoin: false, message: "Another presenter took over." };
-    if (reason === "rotated") return { rejoin: false, message: "This presenter code was replaced. Type the new one from Greenroom." };
+    if (reason === "rotated") return { rejoin: false, message: "The host started a new session. Enter the code to ask to join again." };
     return { rejoin: false, message: "Greenroom ended the presentation." };
   };
 

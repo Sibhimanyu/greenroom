@@ -4,7 +4,8 @@
 
 const CODE_ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // no 0 O 1 I L
 const CODE_LENGTH = 6;
-const SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+// The room is the Mac's own and stays across Stage visits (S12.6): 90 days, extended on every open.
+const SESSION_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const MAX_QUESTION = 280;
 const MAX_NAME = 40;
 const MAX_TITLE = 120;
@@ -77,6 +78,11 @@ function parseSince(s) {
 
 function isExpired(session, now) { return !session || Number(session.expires_at) <= now; }
 
+// S12.8: a question belongs to the current visit when it was asked at or after the last open. Rows without
+// opened_ms behave as opened at 0.
+function openedAt(session) { return Number(session && session.opened_ms) || 0; }
+function inVisit(q, session) { return Number(q.created) >= openedAt(session); }
+
 // recentCount = how many this device did inside the window.
 function rateAllowed(kind, recentCount) {
   const limit = kind === 'vote' ? LIMITS.votesPerMinute : LIMITS.questionsPerMinute;
@@ -96,5 +102,5 @@ function publicOrder(a, b) {
 module.exports = {
   CODE_ALPHABET, CODE_LENGTH, SESSION_TTL_MS, MAX_QUESTION, MAX_NAME, STATUSES, LIMITS,
   makeCode, normalizeCode, isValidCode, validateQuestion, isValidDeviceId, cleanTitle,
-  isValidRowId, parseSince, isExpired, rateAllowed, isValidStatus, nextStatusAllowed, publicOrder,
+  isValidRowId, parseSince, isExpired, openedAt, inVisit, cleanText, rateAllowed, isValidStatus, nextStatusAllowed, publicOrder,
 };

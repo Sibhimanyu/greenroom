@@ -35,6 +35,8 @@ struct ShotTile: Equatable, Identifiable {
     var isQueued = false
     /// Share + camera with a camera on: whose face is in the corner (the preview names it, R32.3).
     var cameraName: String? = nil
+    /// R123 (P1): the scene shows someone's share and no picture of it has arrived yet.
+    var isWaiting = false
 
     /// The corner and size of a Share + camera tile.
     var cornerCamera: (corner: Corner, widthFraction: Double)? { shot.cornerCamera }
@@ -56,6 +58,8 @@ enum ShotTileRules {
     /// nil when it is not known whose).
     struct Share: Equatable {
         var sharerID: UInt32?
+        /// R123 (P1): someone else's share the program has no picture of yet: its tiles wait, Auto does not cut to it.
+        var waiting = false
     }
 
     // MARK: The tiles (R20.2)
@@ -147,7 +151,7 @@ enum ShotTileRules {
         let roleSources = DirectorSources(
             people: DirectorRules.peopleOrder(onCamera: others.filter(\.cameraOn).map(\.id), recentSpeakers: recentSpeakers),
             ownerCameraOn: owner.cameraOn, ownerScreenOn: share?.sharerID == owner.id,
-            shareOn: share != nil && share?.sharerID != owner.id, speaker: recentSpeakers.first, recent: recentSpeakers,
+            shareOn: share != nil && share?.sharerID != owner.id && share?.waiting != true, speaker: recentSpeakers.first, recent: recentSpeakers,
             sharer: share?.sharerID, chatOn: chatOn, reactionsOn: reactionsOn)
 
         // R32.2: only shots that would look different right now.
@@ -210,7 +214,7 @@ enum ShotTileRules {
             shots.first { sameShot($0.shot, q) }?.id ?? shots.first { signature($0.shot) == signature(q) }?.id
         }
         return numbered(shots, liveID: liveID, queuedID: queuedID, people: people, sceneKeys: sceneKeys,
-                        firstFreeKey: SceneKeyRules.used(in: library) + 1)
+                        firstFreeKey: SceneKeyRules.used(in: library) + 1, waiting: share?.waiting == true)
     }
 
     /// R41.4: the tile id each scene key picks, 1 first. A scene with no tile right now (a Camera 2 scene with no second
@@ -237,7 +241,8 @@ enum ShotTileRules {
     /// the scenes leave over (`firstFreeKey` to 9), in the order they sit. Exactly one tile is live: the program's shot,
     /// or its kept twin when R32.2 hid the shot it is on.
     private static func numbered(_ shots: [(id: String, shot: Shot, label: String)], liveID: String?, queuedID: String?,
-                                 people: [PanelPerson], sceneKeys: [(key: Int, tileID: String)], firstFreeKey: Int) -> [ShotTile] {
+                                 people: [PanelPerson], sceneKeys: [(key: Int, tileID: String)], firstFreeKey: Int,
+                                 waiting: Bool) -> [ShotTile] {
         var next = firstFreeKey
         return shots.map { t in
             let mine = sceneKeys.filter { $0.tileID == t.id }.map(\.key)
@@ -249,8 +254,9 @@ enum ShotTileRules {
             if t.shot.isShareScene, let id = t.shot.cast.sharer, let who = people.first(where: { $0.id == id }), who.cameraOn {
                 camera = who.name
             }
+            let waits = waiting && t.shot.design.boxes.contains { $0.role == .share }
             return ShotTile(id: t.id, shot: t.shot, label: t.label, key: key, extraKeys: Array(mine.dropFirst()), isLive: t.id == liveID,
-                            isQueued: t.id == queuedID, cameraName: camera)
+                            isQueued: t.id == queuedID, cameraName: camera, isWaiting: waits)
         }
     }
 

@@ -36,6 +36,7 @@ extension CoordinatorController {
         stage.onSharedWindowClosed = { [weak self] in self?.sharedWindowClosed() }
         // R65.2: every setting goes in, then the program starts: the director decides the first shot (R24.1, R36.3, R38.3)
         // and the first configuration is a hard cut onto it (R62.3).
+        programRoom = makeRoom()
         seedDirector()
         direct(.programStarted)
         startAutoSwitchTimer()
@@ -64,7 +65,7 @@ extension CoordinatorController {
         program?.stop()
         program = nil
         syncProgramPreview()
-        programPeople = ProgramPeople()
+        programRoom = Room()
         autoSwitchTimer?.invalidate()
         autoSwitchTimer = nil
         direct(.programStopped)
@@ -194,30 +195,26 @@ extension CoordinatorController {
     private func autoSwitchTick() {
         guard program != nil else { return }
         syncOwnerShareToDirector()
-        direct(.autoTick(directorRoom(), now: ProcessInfo.processInfo.systemUptime))
+        let room = makeRoom()
+        programRoom = room
+        direct(.autoTick(room, now: ProcessInfo.processInfo.systemUptime))
+        syncPeopleFeed(room)
     }
 
-    /// Who is here, who shares, and the choices the tiles need. Someone else's share, or the owner's own screen while it runs.
-    private func directorRoom() -> DirectorRoom {
-        let roster = zoomChatClient.meetingRoster()
-        let others = roster.filter { !$0.isMyself }.map { PanelPerson(id: $0.id, name: $0.name, cameraOn: $0.videoOn) }
-        let ownerName = roster.first(where: \.isMyself)?.name ?? "You"
+    /// R123: THE Room, built once per call from the roster, the share viewer (reconciled once, then read) and my own share
+    /// status. The director, the program's configuration and the people feed all read it; nothing else asks who is here.
+    func makeRoom() -> Room {
         let choices = RecordingPanelRules.choices(shotChoices, showing: shot)
-        // R115.4: the chat and reactions the program draws (a Record take has neither), so a tile never counts them as on.
-        let overlays = RecordModeRules.overlays(overlaySettings, mode: sessionMode)
-        var share: ShotTileRules.Share?
-        if sessionMode == .record {
-            // R36.3: with no meeting, your own screen is the share while you share it (Screen + Camera 1).
-            share = ownShareStatus.screenIsChosen ? .init(sharerID: SpeakerDwell.owner) : nil
-        } else if let theirs = zoomChatClient.shareViewer.current {
-            share = .init(sharerID: theirs.userID)
-        } else if myScreenIsOn {
-            share = .init(sharerID: SpeakerDwell.owner)
-        }
-        return DirectorRoom(others: others, owner: PanelPerson(id: SpeakerDwell.owner, name: ownerName, cameraOn: !cameraIsOff),
-                            share: share, recentSpeakers: program?.recentSpeakerIDs ?? [],
-                            corner: choices.corner, widthFraction: choices.widthFraction,
-                            chatOn: overlays.chatOn, reactionsOn: overlays.reactionsOn)
+        var facts = RoomFacts()
+        facts.mode = sessionMode
+        facts.ownScreenChosen = myScreenIsOn
+        facts.ownerCameraOn = !cameraIsOff
+        facts.overlaySettings = overlaySettings
+        facts.recentSpeakers = program?.recentSpeakerIDs ?? []
+        facts.corner = choices.corner
+        facts.widthFraction = choices.widthFraction
+        facts.sharePictureArrived = program?.sharePictureArrived ?? false
+        return RoomRules.make(ZoomRoomAdapter(client: zoomChatClient), facts)
     }
 
     func setDirectorFades(_ on: Bool) {
@@ -273,19 +270,12 @@ extension CoordinatorController {
         // R16.1, R16.3: as a participant the feed waits for the host; it starts when the rules allow.
         refreshRecordPermission()
         guard recordPermission.feedsMayRun else { stopDirectorFeed(); return }
-        if directorTimer == nil {
-            let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.directorTick() }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            directorTimer = timer
-        }
-        directorTick()
+        directorFeedWanted = true
+        if let _ = Optional(programRoom) { syncPeopleFeed(programRoom) }
     }
 
     private func stopDirectorFeed() {
-        directorTimer?.invalidate()
-        directorTimer = nil
+        directorFeedWanted = false
         if let token = directorFeedToken {
             zoomChatClient.peopleFeed.removeListener(token)
             directorFeedToken = nil
@@ -293,12 +283,11 @@ extension CoordinatorController {
         program?.clearPeople()
     }
 
-    /// Follows the roster: who to subscribe, who has a camera on, what they are called.
-    private func directorTick() {
-        guard let program else { return }
-        let roster = zoomChatClient.meetingRoster()
+    /// Follows the Room: who to subscribe, who has a camera on. Runs on the one 0.5 s clock while the feed is wanted.
+    func syncPeopleFeed(_ room: Room) {
+        guard directorFeedWanted, let program else { return }
         let feed = zoomChatClient.peopleFeed
-        guard !roster.isEmpty else {
+        guard room.rosterKnown else {
             if let token = directorFeedToken {
                 feed.removeListener(token)
                 directorFeedToken = nil
@@ -312,18 +301,8 @@ extension CoordinatorController {
             mine.onFrame = { [weak program] frame in program?.offer(frame) }
             directorFeedToken = feed.addListener(mine)
         }
-        let others = roster.filter { !$0.isMyself }
-        // R28.3: ask Zoom who shares, not only wait for its event (a share whose event never came is still found).
-        zoomChatClient.shareViewer.reconcile()
-        feed.sync(people: others.map(\.id), shareSourceID: zoomChatClient.shareViewer.current?.sourceID,
-                  cameraOn: Set(others.filter(\.videoOn).map(\.id)))
-        let theirShare = zoomChatClient.shareViewer.current?.userID
-        programPeople = ProgramPeople(
-            ownerName: roster.first(where: \.isMyself)?.name ?? "You",
-            names: Dictionary(others.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
-            onCamera: others.filter(\.videoOn).map(\.id),
-            sharer: theirShare ?? (myScreenIsOn ? SpeakerDwell.owner : nil))
-        applyProgramConfiguration()
+        feed.sync(people: room.others.map(\.id), shareSourceID: room.shareSourceID,
+                  cameraOn: Set(room.others.filter(\.cameraOn).map(\.id)))
     }
 
     /// R111: THE answer to "is my own screen on the recording": a share is chosen and the program draws it from this Mac's

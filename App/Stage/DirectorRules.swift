@@ -212,6 +212,40 @@ struct DirectorSources: Equatable {
     }
 }
 
+/// R123: what the program draws from, decided from the Room (what exists) and what the program holds (pictures).
+/// P1: someone else's share is drawn only once its first picture has arrived, and the last picture is held, however old,
+/// until the Room says the share ended. P2: my camera box stays while the camera setting is on, with or without a picture
+/// (the drawing falls to the owner's name card); camera off drops it.
+enum ProgramFreshnessRules {
+    /// What the program itself knows right now.
+    struct Live: Equatable {
+        /// The program holds a share picture (it arrived and was not dropped by the share ending).
+        var sharePictureHeld = false
+        var ownerScreenOn = false
+        var camera2On = false
+        var speaker: UInt32?
+        var recent: [UInt32] = []
+        var chatOn = false
+        var reactionsOn = false
+    }
+
+    static func sources(room: Room, live: Live) -> DirectorSources {
+        let onCamera = room.others.filter(\.cameraOn).map(\.id)
+        return DirectorSources(
+            people: DirectorRules.peopleOrder(onCamera: onCamera, recentSpeakers: live.recent),
+            ownerCameraOn: room.owner.cameraOn, ownerScreenOn: live.ownerScreenOn,
+            shareOn: room.hasRemoteShare && live.sharePictureHeld,
+            speaker: live.speaker, recent: live.recent, sharer: room.share?.sharerID,
+            chatOn: live.chatOn, reactionsOn: live.reactionsOn, camera2On: live.camera2On)
+    }
+
+    /// Whether the held share frame is drawn: while the Room has someone else's share, whatever the frame's age.
+    static func drawsShareFrame(room: Room, hasFrame: Bool) -> Bool { hasFrame && room.hasRemoteShare }
+
+    /// Whether the held share frame is kept (false: the share ended, drop it so the next share waits for its own picture).
+    static func keepsShareFrame(room: Room) -> Bool { room.hasRemoteShare }
+}
+
 enum DirectorFeed: Equatable { case stage, program }
 
 enum DirectorRules {

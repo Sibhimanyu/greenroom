@@ -27,14 +27,16 @@ struct ProgramConfiguration: Equatable {
     var speakerFades = true
     /// R36.3: Record mode (no meeting, no other people).
     var recordMode = false
-    /// The owner's name and the others': who is in the room with a camera on, their names, who shares (`SpeakerDwell.owner`
-    /// for the owner's own share). From the roster; empty before a meeting.
-    var ownerName = "You"
+    /// R123: the one Room (who is here, who shares); empty before a meeting.
+    var room = Room()
     /// R83.2: the second camera's own name, for its card when it sends no picture.
     var camera2Name: String?
-    var names: [UInt32: String] = [:]
-    var onCamera: [UInt32] = []
-    var sharer: UInt32?
+
+    /// The owner's name and the others': names, who is on camera, who shares (`SpeakerDwell.owner` for the owner's own share).
+    var ownerName: String { room.owner.name }
+    var names: [UInt32: String] { Dictionary(room.others.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
+    var onCamera: [UInt32] { room.others.filter(\.cameraOn).map(\.id) }
+    var sharer: UInt32? { room.share?.sharerID }
 
     var wantsSecondCamera: Bool { arrangement != nil }
 }
@@ -55,11 +57,8 @@ enum ProgramConfigurationRules {
         var recording = false
         /// Home's preview is the only viewer (R62.2): the Projector and the panel never show sample chat.
         var onlyHomePreviewWatches = false
-        var ownerName = "You"
         var camera2Name: String?
-        var names: [UInt32: String] = [:]
-        var onCamera: [UInt32] = []
-        var sharer: UInt32?
+        var room = Room()
     }
 
     static func make(_ i: Inputs) -> ProgramConfiguration {
@@ -72,11 +71,8 @@ enum ProgramConfigurationRules {
             arrangement: i.arrangement,
             speakerFades: i.speakerFades,
             recordMode: i.mode == .record,
-            ownerName: i.ownerName,
-            camera2Name: i.camera2Name,
-            names: i.names,
-            onCamera: i.onCamera,
-            sharer: i.sharer)
+            room: i.room,
+            camera2Name: i.camera2Name)
     }
 
     /// R62.4: sample chat only where there is no meeting, no take and no Record mode, and only Home's preview watches.

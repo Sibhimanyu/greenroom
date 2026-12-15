@@ -15,19 +15,6 @@
 
 import Foundation
 
-/// Who and what is in the room right now, as the tiles need it (from the roster tick).
-struct DirectorRoom: Equatable {
-    var others: [PanelPerson] = []
-    var owner = PanelPerson(id: SpeakerDwell.owner, name: "You")
-    /// Someone else's share, or the owner's own screen (`SpeakerDwell.owner`).
-    var share: ShotTileRules.Share?
-    var recentSpeakers: [UInt32] = []
-    var corner: Corner = DirectorRules.defaultCorner
-    var widthFraction: Double = DirectorRules.defaultWidthFraction
-    var chatOn = false
-    var reactionsOn = false
-}
-
 struct ProgramDirector {
 
     // MARK: State
@@ -45,7 +32,7 @@ struct ProgramDirector {
         var combo = RecordCombo(twoCameras: false, screen: false)
         /// Stage S15: the host's own slide on air: alone, or with the camera in the corner (never the last picked layout).
         var ownSlide: OwnSlideRules.Look = .off
-        var room = DirectorRoom()
+        var room = Room()
         var switcher = SwitcherState()
         /// The shot on the recording.
         var shot: Shot = .myStage
@@ -117,7 +104,7 @@ struct ProgramDirector {
         case cutRequested(CutRequest, now: TimeInterval)
         /// The clock: the room as it is now; the switcher's automatic parts (a new share lines up, a lost source
         /// clears Next, notices fade). Needs no panel.
-        case autoTick(DirectorRoom, now: TimeInterval)
+        case autoTick(Room, now: TimeInterval)
         case takeStarted
     }
 
@@ -149,7 +136,7 @@ struct ProgramDirector {
             state.followingOwnerShare = false
             state.returnShot = nil
             state.switcher = SwitcherRules.fresh
-            state.room = DirectorRoom()
+            state.room = Room()
             return nil
 
         case .sessionChanged(let live):
@@ -416,7 +403,8 @@ struct ProgramDirector {
         let room = state.room
         var sw = state.switcher
         var list = allTiles(queued: sw.next)
-        let sharer = room.share?.sharerID.flatMap { $0 == SpeakerDwell.owner ? nil : $0 }
+        // R123 (P1): a share with no picture yet is not offered to Auto.
+        let sharer = room.share.flatMap { $0.waiting ? nil : $0.sharerID }.flatMap { $0 == SpeakerDwell.owner ? nil : $0 }
         let sharerTile = sharer.flatMap { id in list.first { $0.id == "share-\(id)" } }
         let sharerName = nameOverride ?? sharer.flatMap { id in room.others.first { $0.id == id }?.name }
         sw = SwitcherRules.observeShare(sharer: sharer, name: sharerName, shot: sharerTile?.shot, in: sw, live: state.shot, now: now)
@@ -445,7 +433,7 @@ struct ProgramDirector {
         state.canGoBack = state.switcher.back.contains { shot in
             list.contains { ShotTileRules.sameShot($0.shot, shot) } && !ShotTileRules.sameShot(shot, state.shot)
         }
-        let sharer = state.room.share?.sharerID.flatMap { $0 == SpeakerDwell.owner ? nil : $0 }
+        let sharer = state.room.share.flatMap { $0.waiting ? nil : $0.sharerID }.flatMap { $0 == SpeakerDwell.owner ? nil : $0 }
         state.sharerID = sharer
         state.sharerShot = sharer.flatMap { id in list.first { $0.id == "share-\(id)" }?.shot }
     }

@@ -2116,7 +2116,7 @@ final class CoordinatorController: ObservableObject {
     /// The picture the recording takes, and only the recording (R29.4). Made with the stage.
     var program: ProgramCompositor?
     /// R62.3: who is in the room (from the roster tick), part of the program's one configuration; the pipeline that applies it.
-    var programPeople = ProgramPeople()
+    var programRoom = Room()
     var programConfigObservers = Set<AnyCancellable>()
     /// R62.2: what shows the program now, and Home's Recording preview feed (R62.1).
     var programViewers: Set<ProgramViewer> = []
@@ -2171,7 +2171,8 @@ final class CoordinatorController: ObservableObject {
     @Published var directorFades = true
     /// The recording panel (P7) is open; its previews need the people feed (R12.5).
     @Published var directorPanelOpen = false { didSet { if oldValue != directorPanelOpen { syncDirectorFeed() } } }
-    var directorTimer: Timer?
+    /// The people feed is wanted (the live shot or the open panel needs it); `syncPeopleFeed` runs it on the 0.5 s clock.
+    var directorFeedWanted = false
     /// The director's listener on Zoom's people feed (shared with the debug probe).
     var directorFeedToken: Int?
     /// Recording as a participant (studio-recording R16): the rules for asking the host.

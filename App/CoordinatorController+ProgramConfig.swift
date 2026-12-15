@@ -11,14 +11,6 @@
 import Combine
 import Foundation
 
-/// Who is in the room, from the roster tick: not a setting the owner chooses, but part of what the picture draws.
-struct ProgramPeople: Equatable {
-    var ownerName = "You"
-    var names: [UInt32: String] = [:]
-    var onCamera: [UInt32] = []
-    var sharer: UInt32?
-}
-
 extension CoordinatorController {
 
     /// The coordinator's state as the program should see it right now.
@@ -33,11 +25,8 @@ extension CoordinatorController {
             inMeeting: phase.isInMeeting,
             recording: phase.isRecording,
             onlyHomePreviewWatches: programViewers == [.homePreview],
-            ownerName: programPeople.ownerName,
             camera2Name: secondCameraName,
-            names: programPeople.names,
-            onCamera: programPeople.onCamera,
-            sharer: programPeople.sharer))
+            room: programRoom))
     }
 
     /// Hands the program the configuration as it is now. Idempotent, so any change anywhere may call it. `transition` is the

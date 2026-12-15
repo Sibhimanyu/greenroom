@@ -75,7 +75,7 @@ final class OwnerShareFollowTests: XCTestCase {
     func testACutByHandWinsUntilTheShareChanges() {
         var s = started()
         _ = s.director.handle(.ownerShareChanged(on: true))
-        var room = DirectorRoom()
+        var room = Room()
         room.others = [PanelPerson(id: 10, name: "Ana", cameraOn: true)]
         _ = s.director.handle(.autoTick(room, now: 1))
         let cut = s.director.handle(.cutRequested(.hotCut(tileID: "one-10"), now: 2))

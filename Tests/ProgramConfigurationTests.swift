@@ -19,10 +19,11 @@ final class ProgramConfigurationTests: XCTestCase {
             $0.arrangement = .sideBySide
             $0.speakerFades = false
             $0.inMeeting = true
-            $0.ownerName = "Ms Rao"
-            $0.names = [7: "Ana"]
-            $0.onCamera = [7]
-            $0.sharer = 7
+            var room = Room()
+            room.owner = PanelPerson(id: SpeakerDwell.owner, name: "Ms Rao")
+            room.others = [PanelPerson(id: 7, name: "Ana")]
+            room.share = ShotTileRules.Share(sharerID: 7)
+            $0.room = room
         })
         XCTAssertEqual(config.shot, .everyone)
         XCTAssertEqual(config.cameraShape, .cutout)

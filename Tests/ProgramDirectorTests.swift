@@ -11,8 +11,8 @@ final class ProgramDirectorTests: XCTestCase {
         ShotDesign(id: id, name: id, boxes: roles.map { ShotBox(role: $0, rect: UnitRect(x: 0, y: 0, w: 0.5, h: 0.5)) })
     }
 
-    private func room(others: [PanelPerson] = [], share: UInt32? = nil) -> DirectorRoom {
-        var r = DirectorRoom()
+    private func room(others: [PanelPerson] = [], share: UInt32? = nil) -> Room {
+        var r = Room()
         r.others = others
         r.share = share.map { .init(sharerID: $0) }
         return r
@@ -232,7 +232,7 @@ final class ProgramDirectorTests: XCTestCase {
         _ = d.handle(.programStopped)
         XCTAssertEqual(d.state.shot, .myStage)
         XCTAssertEqual(d.state.switcher, SwitcherState())
-        XCTAssertEqual(d.state.room, DirectorRoom())
+        XCTAssertEqual(d.state.room, Room())
     }
 
     // MARK: The switcher, with no panel (R35, R65.5)

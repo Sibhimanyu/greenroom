@@ -114,12 +114,11 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     /// R60: how my camera is drawn over something, and the second camera's person mask (for a Cutout of Two). Under `lock`.
     private var cameraShape: RecordingCameraShape = .rounded
     private var camera2Mask: CVPixelBuffer?
-    private var onCamera: [UInt32] = []
+    /// R123: the one Room, as the last configuration had it (who is here, who shares, my camera setting).
+    private var room = Room()
     private var names: [UInt32: String] = [:]
     private var ownerName = "You"
     private var camera2Name: String?
-    /// R33: whose share it is (`SpeakerDwell.owner` for the owner's own), for the sharer's-camera role.
-    private var sharer: UInt32?
     private var backlog = RenderBacklog()
     /// R21: the choices and the newest chat messages and reactions (arrival host times).
     private var overlaySettings = OverlaySettings()
@@ -193,11 +192,12 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         overlaySettings = config.overlays
         if config.demoOverlays, !demoOverlays { demoStartedAt = ProcessInfo.processInfo.systemUptime }
         demoOverlays = config.demoOverlays
-        onCamera = config.onCamera
+        room = config.room
         names = config.names
         ownerName = config.ownerName
         camera2Name = config.camera2Name
-        sharer = config.sharer
+        // R123 (P1): the last share picture is held while the Room has someone's share; the share ending drops it.
+        if !ProgramFreshnessRules.keepsShareFrame(room: room) { share = nil; shareSeen = 0 }
         lock.unlock()
         cut(to: config.shot, fadeSeconds: shotFade)
     }
@@ -225,7 +225,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         lock.lock(); defer { lock.unlock() }
         guard latestStage != nil else { return nil }
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
-        let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
+        let shareFrame = ProgramFreshnessRules.drawsShareFrame(room: room, hasFrame: share != nil) ? share : nil
         return ShotDrawing.Inputs(sources: currentSources(now: now), people: fresh,
                                   share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, cameraShape: cameraShape, camera2Mask: camera2Mask, now: now, names: names, ownerName: ownerName, camera2Name: camera2Name,
                                   overlay: overlayFrame(now: now))
@@ -476,7 +476,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         }
         if let f = fade, ShotFade.mix(cutAt: f.cutAt, now: now, fadesOn: true, duration: f.duration) >= 1 { fade = nil; fadeFrom = nil }
         let fresh = people.filter { now - (peopleSeen[$0.key] ?? 0) < Self.staleAfter }
-        let shareFrame = now - shareSeen < Self.staleAfter ? share : nil
+        let shareFrame = ProgramFreshnessRules.drawsShareFrame(room: room, hasFrame: share != nil) ? share : nil
         let inputs = ShotDrawing.Inputs(sources: currentSources(now: now), people: fresh,
                                         share: shareFrame, camera2: freshCamera2(now: now), arrangement: arrangement, layers: layerFrame, cameraShape: cameraShape, camera2Mask: camera2Mask, now: now, names: names, ownerName: ownerName, camera2Name: camera2Name,
                                         overlay: overlayFrame(now: now))
@@ -560,13 +560,13 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     }
 
     private func currentSources(now: TimeInterval) -> DirectorSources {
-        let ids = DirectorRules.peopleOrder(onCamera: onCamera, recentSpeakers: recentSpeakers)
-        let ownerCameraOn = layerFrame?.camera != nil
-        let ownerScreenOn = layerFrame?.screen != nil
-        return DirectorSources(people: ids, ownerCameraOn: ownerCameraOn, ownerScreenOn: ownerScreenOn,
-                               shareOn: now - shareSeen < Self.staleAfter && share != nil,
-                               speaker: dwell.shown, recent: recentSpeakers, sharer: sharer,
-                               chatOn: overlaySettings.chatOn, reactionsOn: overlaySettings.reactionsOn,
-                               camera2On: freshCamera2(now: now) != nil)
+        // R123: one rule (`ProgramFreshnessRules`) for what exists (the Room) and what has a picture (held here).
+        ProgramFreshnessRules.sources(room: room, live: .init(
+            sharePictureHeld: share != nil, ownerScreenOn: layerFrame?.screen != nil, camera2On: freshCamera2(now: now) != nil,
+            speaker: dwell.shown, recent: recentSpeakers,
+            chatOn: overlaySettings.chatOn, reactionsOn: overlaySettings.reactionsOn))
     }
+
+    /// R123 (P1): a picture of someone else's share has arrived (and the share has not ended since).
+    var sharePictureArrived: Bool { lock.lock(); defer { lock.unlock() }; return share != nil }
 }

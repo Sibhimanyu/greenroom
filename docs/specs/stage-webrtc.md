@@ -114,3 +114,11 @@ Not verified: a real Mac, `getDisplayMedia` video (needs a visible tab share), H
 - A single `.html` deck plays in a frame without `allow-same-origin` (opaque origin); a `.zip` deck needs it (service worker) and shares the page's origin.
 - The old Mac page is untouched and still the fallback.
 
+
+## Joined up and proven (2026-12-15, branch sibhimanyu/stage-rtc-join)
+- The Mac now matches the Catalyst payloads: polling answer `{signals:[{seq,to,type,data}], last}` only (no guesses), ICE as
+  `RTCIceCandidateInit` with `usernameFragment` and no end marker, slide errors on `slides`, the page's send-only video line
+  answered receive-only and attached from the first offer, the uploaded PDF kept across reconnects, and a 404 on signal sends
+  asks `POST /api/stage/session` again.
+- `scripts/rtc-harness` (see its README) drives the real page in headless Chrome against the real service: 26 checks pass.
+  Still unverified: real `getDisplayMedia` (a fake canvas stream was used), Safari/Firefox, a real Wi-Fi.

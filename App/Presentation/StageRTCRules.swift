@@ -16,8 +16,9 @@ struct StageSignal: Equatable {
     enum Payload: Equatable {
         case offer(sdp: String)
         case answer(sdp: String)
-        /// An empty `candidate` is the end-of-candidates marker.
-        case ice(candidate: String, sdpMid: String?, sdpMLineIndex: Int)
+        /// An `RTCIceCandidateInit` (`candidate`, `sdpMid`, `sdpMLineIndex`, `usernameFragment`). The page sends no
+        /// end-of-candidates marker, so an empty candidate is never one.
+        case ice(candidate: String, sdpMid: String?, sdpMLineIndex: Int, usernameFragment: String?)
         case bye
         case joined
     }
@@ -39,12 +40,7 @@ enum StageSignalRules {
     }
 
     static func decode(object obj: [String: Any], fallbackSeq: Int? = nil) -> StageSignal? {
-        // Some replies wrap the signal ({"seq":3,"signal":{...}}); read through the wrapper.
-        if obj["type"] == nil, let inner = obj["signal"] as? [String: Any] {
-            var merged = inner
-            if merged["seq"] == nil { merged["seq"] = obj["seq"] }
-            return decode(object: merged, fallbackSeq: fallbackSeq)
-        }
+        // The service's shape, in the stream and in the polling answer alike: {"seq":3,"to":"host","type":..,"data":{..}}.
         if let to = obj["to"] as? String, to != "host" { return nil }
         guard let type = obj["type"] as? String else { return nil }
         let seq = intValue(obj["seq"]) ?? fallbackSeq
@@ -56,12 +52,12 @@ enum StageSignalRules {
             guard let sdp = body["sdp"] as? String, !sdp.isEmpty, sdp.utf8.count <= maxSDPBytes else { return nil }
             return StageSignal(payload: type == "offer" ? .offer(sdp: sdp) : .answer(sdp: sdp), seq: seq)
         case "ice":
-            // Chrome's null candidate arrives as {} or {"candidate":""}: the end marker.
-            let candidate = body["candidate"] as? String ?? ""
-            guard candidate.utf8.count <= maxCandidateBytes else { return nil }
+            // RTCIceCandidateInit from `candidate.toJSON()`. `sdpMid` and `sdpMLineIndex` may each be null.
+            guard let candidate = body["candidate"] as? String, !candidate.isEmpty, candidate.utf8.count <= maxCandidateBytes else { return nil }
             let index = intValue(body["sdpMLineIndex"]) ?? 0
             guard (0..<64).contains(index) else { return nil }
-            return StageSignal(payload: .ice(candidate: candidate, sdpMid: body["sdpMid"] as? String, sdpMLineIndex: index), seq: seq)
+            return StageSignal(payload: .ice(candidate: candidate, sdpMid: body["sdpMid"] as? String, sdpMLineIndex: index,
+                                             usernameFragment: body["usernameFragment"] as? String), seq: seq)
         default: return nil
         }
     }
@@ -72,10 +68,11 @@ enum StageSignalRules {
         switch payload {
         case .offer(let sdp): obj["type"] = "offer"; obj["data"] = ["type": "offer", "sdp": sdp]
         case .answer(let sdp): obj["type"] = "answer"; obj["data"] = ["type": "answer", "sdp": sdp]
-        case .ice(let candidate, let mid, let index):
+        case .ice(let candidate, let mid, let index, let ufrag):
             obj["type"] = "ice"
             var d: [String: Any] = ["candidate": candidate, "sdpMLineIndex": index]
             if let mid { d["sdpMid"] = mid }
+            if let ufrag = ufrag ?? usernameFragment(in: candidate) { d["usernameFragment"] = ufrag }
             obj["data"] = d
         case .bye: obj["type"] = "bye"; obj["data"] = [String: Any]()
         case .joined: obj["type"] = "joined"; obj["data"] = [String: Any]()
@@ -83,24 +80,27 @@ enum StageSignalRules {
         return (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
     }
 
-    /// The polling answer: an array, or an object holding one (`signals`, `events`, `items`), of signals. Anything
-    /// unreadable is skipped. The newest sequence number seen is returned for the next `after=`.
+    /// The polling answer, exactly as the service sends it: `{"signals":[{"seq","to","type","data"}], "last":<seq>}`.
+    /// `last` is the service's newest sequence number (the next `after=`); without it the newest signal's is used.
+    /// A signal that cannot be read is skipped (its sequence number still counts).
     static func decodePoll(_ data: Data) -> (signals: [StageSignal], newestSeq: Int?) {
-        guard let any = try? JSONSerialization.jsonObject(with: data) else { return ([], nil) }
-        var list: [Any] = []
-        if let a = any as? [Any] { list = a }
-        else if let o = any as? [String: Any] {
-            for key in ["signals", "events", "items", "messages"] { if let a = o[key] as? [Any] { list = a; break } }
-        }
+        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let list = obj["signals"] as? [Any] else { return ([], nil) }
         var found: [StageSignal] = []
-        var newest: Int?
+        var newest = intValue(obj["last"])
         for item in list {
             guard let o = item as? [String: Any] else { continue }
-            let seq = intValue(o["seq"]) ?? (o["signal"] as? [String: Any]).flatMap { intValue($0["seq"]) }
-            if let seq { newest = max(newest ?? seq, seq) }
+            if let seq = intValue(o["seq"]) { newest = max(newest ?? seq, seq) }
             if let s = decode(object: o) { found.append(s) }
         }
         return (found, newest)
+    }
+
+    /// The `ufrag` of a candidate line ("candidate:1 1 udp 2122 10.0.0.2 5000 typ host generation 0 ufrag abcd network-id 1").
+    static func usernameFragment(in candidate: String) -> String? {
+        let words = candidate.split(separator: " ")
+        guard let i = words.firstIndex(of: "ufrag"), words.index(after: i) < words.endIndex else { return nil }
+        return String(words[words.index(after: i)])
     }
 
     private static func intValue(_ any: Any?) -> Int? {
@@ -224,7 +224,7 @@ enum StageControlMessage: Equatable {
     }
 }
 
-/// Everything the Mac says on `control`, as text.
+/// Everything the Mac says on `control` (and `slides`), as text.
 enum StageControlWords {
     static func json(_ obj: [String: Any]) -> String {
         let d = (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)

@@ -247,7 +247,7 @@ final class PresenterRTC: ObservableObject {
         case .offer(let sdp):
             if peer == nil { makePeer() ; move(.presenterJoined); armConnectTimer() } else { move(.offerReceived) }
             peer?.handleOffer(sdp: sdp)
-        case .ice(let candidate, let mid, let index):
+        case .ice(let candidate, let mid, let index, _):
             peer?.addRemoteCandidate(candidate: candidate, sdpMid: mid, sdpMLineIndex: index)
         case .bye:
             guard peer != nil || link != .waiting else { return }
@@ -314,7 +314,7 @@ final class PresenterRTC: ObservableObject {
               let url = StageSignalRules.url(origin: origin, path: [code, "signal"]) else { return }
         let body = StageSignalRules.encode(payload), key = c.hostKey, session = self.session
         let previous = sendChain
-        sendChain = Task {
+        sendChain = Task { [weak self] in
             await previous?.value
             // One retry: an answer or a candidate that is lost leaves the presenter waiting for ever.
             for attempt in 0..<2 {
@@ -324,10 +324,22 @@ final class PresenterRTC: ObservableObject {
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.httpBody = body
                 if let (_, response) = try? await session.data(for: request),
-                   let status = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(status) { return }
+                   let status = (response as? HTTPURLResponse)?.statusCode {
+                    if (200..<300).contains(status) { return }
+                    // The service forgot the code (it keeps codes in memory, so a restart does): ask for a new one.
+                    if StageSignalRules.isGone(status: status) { self?.codeForgotten(generation: mine); return }
+                }
                 if attempt == 0 { try? await Task.sleep(nanoseconds: 400_000_000) }
             }
         }
+    }
+
+    /// A signal was refused as unknown (404) or forbidden: the presenter code is dead. A fresh `POST /api/stage/session`
+    /// gives a new one and the panel shows it; a presenter types the new code (or rejoins by its own retry).
+    private func codeForgotten(generation mine: Int) {
+        guard running, mine == generation, let c = QuestionsService.shared.credentials else { return }
+        log("the service forgot the presenter code; asking for a new one")
+        beginRun(audience: c.code, key: c.hostKey)
     }
 
     private func log(_ text: String) { WifiCamLog.line("Presenter (WebRTC): \(text)") }

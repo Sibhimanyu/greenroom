@@ -39,6 +39,8 @@ final class PresenterRTC: ObservableObject {
     private var sendChain: Task<Void, Never>?
     private var lastSeq = 0
     private var audienceCode: String?
+    /// When the presenter's `joined` arrived (uptime seconds): the Mac's join-to-first-picture line counts from it.
+    private var joinedAt = ProcessInfo.processInfo.systemUptime
 
     init(origin: String = QuestionsRules.serviceOrigin) {
         self.origin = origin
@@ -184,6 +186,7 @@ final class PresenterRTC: ObservableObject {
             // 2. the signals: the live stream, then polling while it is down
             let outcome = await listen(code: code, key: key, generation: mine)
             guard !Task.isCancelled, mine == generation else { return }
+            if outcome == .ended { failures = 0; try? await Task.sleep(nanoseconds: UInt64(StageSignalRules.reconnectAfterClose * 1e9)); continue }
             switch outcome {
             case .gone:
                 // The service forgot the code (restart, expiry): ask for a new one.
@@ -231,7 +234,7 @@ final class PresenterRTC: ObservableObject {
     }
 
     private func stream(code: String, key: String, generation mine: Int) async -> Outcome {
-        guard let url = StageSignalRules.url(origin: origin, path: [code, "stream"], query: [("role", "host")]) else { return .dropped }
+        guard let url = StageSignalRules.url(origin: origin, path: [code, "stream"], query: [("role", "host"), ("after", String(lastSeq))]) else { return .dropped }
         var request = URLRequest(url: url)
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
@@ -242,6 +245,7 @@ final class PresenterRTC: ObservableObject {
             if StageSignalRules.isGone(status: status) { return .gone }
             guard status == 200 else { return .dropped }
             problem = nil
+            let openedAt = Date()
             log("listening for the presenter (code \(code))")
             var parser = SSEParser()
             var line = [UInt8]()
@@ -260,8 +264,13 @@ final class PresenterRTC: ObservableObject {
                     if line.count > 400_000 { return .dropped }
                 }
             }
-            log("the presenter stream closed; polling, then reconnecting")
-            return .dropped   // the server closed it: poll, then try the stream again
+            let openFor = Date().timeIntervalSince(openedAt)
+            if StageSignalRules.isHealthyClose(openFor: openFor) {
+                log("the presenter stream was closed after \(Int(openFor)) s; listening again at once")
+                return .ended   // the other end closes it about once a minute: open it again, no polling spell
+            }
+            log("the presenter stream closed after \(Int(openFor)) s; polling, then reconnecting")
+            return .dropped
         } catch {
             if !Task.isCancelled { log("the presenter stream went quiet or failed; polling, then reconnecting") }
             return Task.isCancelled ? .ended : .dropped
@@ -294,6 +303,7 @@ final class PresenterRTC: ObservableObject {
         switch signal.payload {
         case .joined:
             problem = nil
+            joinedAt = ProcessInfo.processInfo.systemUptime
             dropPeer()
             PresentationFeed.shared.presenterDisconnected()
             move(.presenterJoined)
@@ -321,6 +331,7 @@ final class PresenterRTC: ObservableObject {
     private func makePeer() {
         let mine = generation
         let p = PresenterPeer(
+            joinedAt: joinedAt,
             onSignal: { [weak self] payload in Task { @MainActor in self?.send(payload, generation: mine) } },
             onEvent: { [weak self] event in Task { @MainActor in self?.peerEvent(event, generation: mine) } },
             log: { [weak self] text in Task { @MainActor in self?.log(text) } })

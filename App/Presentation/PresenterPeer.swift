@@ -61,8 +61,9 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     private var control: Outbox?
     private var slides: Outbox?
     private var videoOut: Outbox?
-    private var stillOut: Outbox?
     private var stillParts = StillAssembler()
+    /// Join to first picture, for the log (set when the presenter joined; `hello` starts each share's clock).
+    private let firstPicture: LockedBox<FirstPictureClock>
     private var probe = ConnectionProbe()
     private var videoPath: PresenterVideoPath = .track
     private var assembler = PresenterVideoAssembler()
@@ -86,8 +87,9 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
 
     static var folder: URL { FileManager.default.temporaryDirectory.appendingPathComponent("GreenroomPresenterRTC", isDirectory: true) }
 
-    init(onSignal: @escaping (StageSignal.Payload) -> Void, onEvent: @escaping (Event) -> Void, log: @escaping (String) -> Void) {
+    init(joinedAt: Double = ProcessInfo.processInfo.systemUptime, onSignal: @escaping (StageSignal.Payload) -> Void, onEvent: @escaping (Event) -> Void, log: @escaping (String) -> Void) {
         self.onSignal = onSignal; self.onEvent = onEvent; self.log = log
+        self.firstPicture = LockedBox(FirstPictureClock(joinedAt: joinedAt))
         super.init()
     }
 
@@ -154,7 +156,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
             if let projectorObserver { NotificationCenter.default.removeObserver(projectorObserver) }
             projectorObserver = nil
             for (_, ch) in channels { ch.delegate = nil; ch.close() }
-            channels = [:]; handlers = [:]; control = nil; slides = nil; videoOut = nil; stillOut = nil
+            channels = [:]; handlers = [:]; control = nil; slides = nil; videoOut = nil
             decoder?.reset(); decoder = nil
             pc?.delegate = nil
             pc?.close()
@@ -201,7 +203,6 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         case "slides": slides = Outbox(channel: channel, queue: queue)
         case "video": videoOut = Outbox(channel: channel, queue: queue)
         case "still":
-            stillOut = Outbox(channel: channel, queue: queue)
             PresentationFeed.shared.setStillHook(owner: self) { [weak self] event in self?.queue.async { self?.stillEvent(event) } }
         case "probe": break
         case "upload": break
@@ -241,13 +242,17 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     private func controlText(_ text: String) {
         switch StageControlMessage.parse(text) {
         case .goTo(let n): work.async { PresentationFeed.shared.goTo(slide: n) }
-        case .hello(let said): mode = said; log("presenter says hello (\(said))"); work.async { PresentationFeed.shared.presenterHello() }
+        case .hello(let said):
+            mode = said; log("presenter says hello (\(said))")
+            firstPicture.withLock { $0.hello(now: ProcessInfo.processInfo.systemUptime) }
+            work.async { PresentationFeed.shared.presenterHello() }
         case .stop: log("presenter pressed Stop"); work.async { PresentationFeed.shared.presenterStopped() }
         case .share(let kind): work.async { PresentationFeed.shared.presenterShares(kind) }
         case .stats(let stats): pageStats = stats
         case .video(let path): setVideoPath(path)
         case .ping(let id): control?.send(text: ConnectionCheckRules.pong(id: id))
         case .check(let result): connectionChecked(result)
+        case .timing(let timing): log(timing.logLine)
         case .unknown: break
         }
     }
@@ -284,7 +289,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         let seconds = now.timeIntervalSince(before.at)
         let kbps = PresenterVideoStatsRules.kbps(bytesBefore: before.sample.bytes, bytesNow: sample.bytes, seconds: seconds)
         let flowing = sample.bytes > before.sample.bytes && sample.width > 0
-        let quality = flowing ? StageConsoleRules.videoQuality(width: sample.width, height: sample.height, fps: sample.fps, kbps: kbps, limit: pageStats?.limit, path: .track) : nil
+        let quality = flowing ? StageConsoleRules.videoQuality(width: sample.width, height: sample.height, fps: sample.fps, kbps: kbps, limit: pageStats?.limit, path: .track, small: pageStats?.small ?? false) : nil
         Task { @MainActor in PresenterVideoMonitor.shared.set(quality) }
         if wantLog, flowing {
             lastLogged = now
@@ -295,7 +300,7 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
     private func handleDataStats(wantLog: Bool) {
         let now = ProcessInfo.processInfo.systemUptime
         let sample = dataStats.withLock { $0.take(now: now) }
-        let quality = sample.map { StageConsoleRules.videoQuality(width: $0.width, height: $0.height, fps: $0.fps, kbps: $0.kbps, limit: pageStats?.limit, path: .data) }
+        let quality = sample.map { StageConsoleRules.videoQuality(width: $0.width, height: $0.height, fps: $0.fps, kbps: $0.kbps, limit: pageStats?.limit, path: .data, small: pageStats?.small ?? false) }
         Task { @MainActor in PresenterVideoMonitor.shared.set(quality) }
         if wantLog, let sample {
             lastLogged = Date()
@@ -313,14 +318,16 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         dataStats.withLock { $0.reset() }
         startStatsTimer()
         if path == .track { dataVideoEnded() }
+        work.async { PresentationFeed.shared.stillMotion() }   // a new road: whatever still was up is out of date
     }
 
     private func makeDecoder() -> WifiCamDecoder {
         if let decoder { return decoder }
         let d = WifiCamDecoder(label: "Presenter video", steady: true)
         let size = FeedSize()
-        let stats = dataStats
+        let stats = dataStats, clock = firstPicture
         d.onPicture = { [log] buffer in
+            if let line = clock.withLock({ $0.picture(now: ProcessInfo.processInfo.systemUptime) }) { log(line) }
             if let line = size.changed(CGSize(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))) { log(line) }
             stats.withLock { $0.pictureShown(width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer)) }
             PresentationFeed.shared.offerFrame(CIImage(cvPixelBuffer: buffer))
@@ -353,7 +360,10 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         guard case .config(let cfg) = WifiCamWire.parsePhoneMessage(text) else { return }
         if videoPath != .data { setVideoPath(.data) }
         let d = makeDecoder()
-        if lastConfigSize != "\(cfg.width)x\(cfg.height)" { lastConfigSize = "\(cfg.width)x\(cfg.height)"; assembler.reset() }
+        if lastConfigSize != "\(cfg.width)x\(cfg.height)" {
+            lastConfigSize = "\(cfg.width)x\(cfg.height)"; assembler.reset()
+            work.async { PresentationFeed.shared.stillMotion() }   // another picture size: the still belongs to the old one
+        }
         d.configure(cfg)
     }
     private var lastConfigSize = ""
@@ -383,6 +393,11 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
 
     /// The text before a picture: a new header drops a half-received one.
     private func stillText(_ text: String) {
+        if StillRules.isMotion(text) {   // the page is the one judge of change: the still goes, the video shows
+            stillParts.reset()
+            work.async { PresentationFeed.shared.stillMotion() }
+            return
+        }
         guard let header = StillHeader.parse(text) else { stillParts.reset(); return }
         stillParts.begin(header)
     }
@@ -393,26 +408,21 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         case .rejected: log("Presenter video: a sharp still was refused (more bytes than it said)")
         case .picture(let header, let bytes):
             work.async { [weak self] in
-                guard let image = CIImage(data: bytes), Int(image.extent.width) == header.width, Int(image.extent.height) == header.height,
-                      let signature = StillSignature.make(from: image) else {
+                guard let image = CIImage(data: bytes), Int(image.extent.width) == header.width, Int(image.extent.height) == header.height else {
                     self?.queue.async { self?.log("Presenter video: a sharp still could not be read (\(header.mime), \(bytes.count / 1024) KB)") }
                     return
                 }
                 self?.queue.async { self?.log("Presenter video: sharp still \(header.width)x\(header.height) \(header.mime == "image/png" ? "PNG" : "JPEG") \(bytes.count / 1024) KB") }
-                PresentationFeed.shared.offerStill(image, signature: signature)
+                PresentationFeed.shared.offerStill(image)
             }
         }
     }
 
-    /// What happened to the still: it is on the screen (the console says so), or it went (motion tells the page, so a picture
-    /// that is in fact still gets a new one).
+    /// What happened to the still: it is on the screen (the console says so), or it went.
     private func stillEvent(_ event: PresentationFeed.StillEvent) {
         guard !closed else { return }
         switch event {
         case .shown: Task { @MainActor in PresenterVideoMonitor.shared.setSharp(true) }
-        case .motion:
-            Task { @MainActor in PresenterVideoMonitor.shared.setSharp(false) }
-            stillOut?.send(text: StillRules.droppedMessage)
         case .gone: Task { @MainActor in PresenterVideoMonitor.shared.setSharp(false) }
         }
     }
@@ -560,8 +570,9 @@ final class PresenterPeer: NSObject, @unchecked Sendable {
         queue.async { [self] in
             guard !closed, track !== newTrack else { return }
             if let old = track, let renderer { old.remove(renderer) }
-            let size = FeedSize()
+            let size = FeedSize(), clock = firstPicture
             let r = PresenterVideoRenderer { [log] frame in
+                if let line = clock.withLock({ $0.picture(now: ProcessInfo.processInfo.systemUptime) }) { log(line) }
                 if let line = size.changed(frame.extent.size) { log(line) }
                 PresentationFeed.shared.offerFrame(frame)
             }

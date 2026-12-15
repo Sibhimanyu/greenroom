@@ -270,7 +270,8 @@ still of it and shows that until motion resumes. Works on both roads (data link 
 - A fifth data channel `still` (ordered, reliable), created by the page with the others. New `caps` keys, said once when
   `control` opens: `"still":true` (the Mac takes stills) and `"check":true` (S17). A page that never hears `still` sends none.
 - Page to Mac on `still`: text `{"type":"still","seq","w","h","bytes","mime"}`, then binary chunks of at most 16 KB adding up to
-  `bytes`. A new header drops a half-received picture. Mac to page: text `{"type":"stillDropped"}`.
+  `bytes`. A new header drops a half-received picture. Page to Mac, same channel: text `{"type":"motion"}` (see S19). The old Mac
+to page `stillDropped` is gone; a page that still hears it ignores it.
 - Format: PNG (lossless) at the capture size inside 1920x1080, never up. Over 3 MB it goes as JPEG at q 0.95. WebP lossless was
   not used: browsers do not promise lossless from `toBlob`, and a PNG of screen content is small.
 - Change detection (page): every 100 ms a 256x144 canvas copy of the frame is reduced to a 64x36 grey signature (4x4 block
@@ -279,15 +280,59 @@ still of it and shows that until motion resumes. Works on both roads (data link 
   picture twice, never two stills within 3 s, a still being sent when the picture changes again is abandoned. The data path
   samples the frames it already has (`dvFrame`); the track path watches the track through a hidden `<video>`. The video keeps
   running while a still is sent. `rules.js` `STILL`, `stillSignature`, `sigChanged`, `stillStep`, `stillFormat`, `stillSize`.
-- On the Mac (`PresentationFeed.offerStill`): the still is decoded, its signature made by the Mac's own function
-  (`StillSignature+CoreImage`, same two steps), and shown only while the latest video frame is the same picture (stale stills
-  are dropped and the page told `stillDropped`, which lets a quiet picture go again after the 3 s gap). While it shows, video
-  frames are only kept underneath and compared with it at most every 100 ms (`StillRules.keepStill`: same aspect and the same
-  signature test). The first frame that is a different picture takes over (`stillDropped` goes to the page). Stop, a lost
-  presenter, a new `hello`, a new slide or a reset clear it. Cards (`CardOwnerRules`), the status cards and the host's own
-  slide sit on top exactly as for video: the still is the presenter-video picture, `pictureKind` does not change.
+- On the Mac (`PresentationFeed.offerStill`): the still is decoded and shown at once over the latest video frame (not while a card
+  or a Mac slide is up). The Mac does NOT compare video with the still (owner, 2026-12-15, S19: that comparison saw H.264 noise as
+  motion and looped). While it shows, video frames are only kept underneath. It goes on `{"type":"motion"}` from the page
+  (`PresentationFeed.stillMotion`), a new still, a new video path or picture size, Stop, a lost presenter, a new `hello`, a new
+  slide or a reset. Cards (`CardOwnerRules`), the status cards and the host's own slide sit on top exactly as for video: the still
+  is the presenter-video picture, `pictureKind` does not change.
 - Console: the Presenter line adds " · sharp still" while one shows (`StageConsoleRules.presenterSubtitle`); the log has
   "Presenter video: sharp still 1920x1080 PNG 212 KB".
+
+## S19 Stream fixes after a live test (owner, 2026-12-15)
+
+Owner: "the stream is not working, the latency of the connection init seems high, and quality as well." Evidence: the session log.
+
+- **One judge of change, the page.** The log showed a 662 KB still every 3 s for a static screen: the Mac compared decoded video
+  with the lossless still, saw compression noise as motion, dropped the still and told the page, which re-sent after its 3 s gap.
+  Now only the page decides: `Rules.stillStep` returns `capture`, `none` or `motion`. It sends `{"type":"motion"}` when the raw
+  picture changes while a still is up (or on its way); `Rules.stillSent` records the last still that was fully sent
+  (`sentSig`); a quiet picture identical to it is never sent again (after motion and back, the video stays until it differs).
+  The Mac keeps the still until `motion`. The Mac-side signature (`StillSignature`) is removed.
+- **Capture size.** The second session captured 640x413: the browser handed over a small window (the still, taken from the same
+  frame, was 640x413; the encoder rounds to 412). No ladder step carries over (`d.step` is per capture, starts at
+  `startStep`). One real cause fixed: `fpsChanged` called `applyConstraints({frameRate})`, which replaces the whole constraint
+  set and drops the 1920x1080 asks; it now re-asks with `Rules.captureVideo`. `stats` carries `capture` (track settings width,
+  height, frameRate, displaySurface, the frame size seen, the encoder's configured size, latency and bitrate mode) and `small`
+  (`Rules.captureSmall`: under 1280x720 of pixels). The Mac logs it ("capture 640x413@30 window, encoder set to 640x412
+  quality/variable, small window"). A small capture shows `Rules.SMALL_CAPTURE_LINE` ("Your shared window is small, so the room
+  sees it small. Make it bigger, or share the tab or whole screen.") on the page (`#liveSmall`) and as the amber line on the
+  console Presenter card (`StageConsoleRules.smallCaptureLine`, same words).
+- **Text quality.** `Rules.encoderConfigs`: `latencyMode: "quality"` with `bitrateMode: "variable"` at the ladder's target
+  (5 Mbps at 1080p30, 8 at 60), hardware first, then software, `"realtime"` as the last resort. Why: a realtime encoder spends
+  almost nothing on a still picture (0.4-0.8 Mbps of 5), so text between key frames is soft; "quality" lets it spend the target on
+  sharpness, "variable" lets a scroll take more and a still less. A slide deck can afford tens of ms more. Per-frame
+  quantizer mode is not used: browsers offer it for software H.264 only (1080p text on the presenter's CPU). Key frames every
+  2 s stay. Static pages are covered by stills; scrolling relies on this.
+- **First start.** The page records ms since the code was entered for: knock sent, allowed, ICE connected (and the pair type),
+  channels open, share picked, hello, first frame, encoder ready, first encoded; once per share it sends
+  `{"type":"timing","ms":{...},"pair":"host/host","path":"data"}` and the Mac logs it as one line ("Presenter timing (page, from
+  the code): ..."); the Mac also logs "Presenter timing (Mac): join to first picture X s, hello to first picture Y s"
+  (`FirstPictureClock`). Waits removed: (1) the frame that triggers the encoder set-up is kept and encoded as a key frame at once
+  (it was thrown away, and a still window sends no frame for seconds: the log showed the first picture 3 s after the config);
+  (2) the newest frame is kept (a clone) and the 250 ms housekeeping encodes it as a key frame whenever a key is asked for or
+  due and no frame came for 250 ms, so a key frame request on a still screen is answered at once; (3) the 4 s "no picture"
+  fallback only fires before the first config, as before, and does not gate frames. The connection check already stops when a share
+  starts. Signalling: the Mac's host stream is closed by the other end about once a minute (log: "stream closed" every ~63 s, then a
+  15 s polling spell, "listening" again ~17 s later). A stream open at least 5 s and then closed is reopened after 0.2 s with
+  `after=<seq>` and no polling (`StageSignalRules.isHealthyClose`); a stream that dies at once still polls. The service's SSE
+  keep-alive comment (`: keep-alive` every 20 s, `sseHeartbeatMs`) was already in `stage.js`; a test now pins it.
+- **Stats.** The first data-path interval never reports a rate from under a second of frames, and the rate is capped at 60
+  (`PresenterDataStats.take`): the log said "got 640x412@135".
+- Tests: `npm test` (still step, no loop over a minute, encoder configs, small capture, timing message, heartbeat);
+  `StillRulesTests`, `PresenterVideoRulesTests` (fps, timing line, first-picture clock, capture words, small note),
+  `StageRTCRulesTests` (healthy close). Not proven live: that "quality" latency does not slow a first picture on the
+  presenter's Chrome, that the re-asked constraints keep a small window from shrinking again, the reopened stream on the real service.
 
 ## S17 The connection check (owner, 2026-12-15)
 

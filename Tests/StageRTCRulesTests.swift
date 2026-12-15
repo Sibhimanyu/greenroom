@@ -137,6 +137,9 @@ final class StageRTCRulesTests: XCTestCase {
         XCTAssertTrue(StageSignalRules.isGone(status: 404))
         XCTAssertFalse(StageSignalRules.isGone(status: 500))
         XCTAssertEqual((0...8).map { StageSignalRules.retryDelay(failures: $0) }, [1, 1, 2, 4, 8, 16, 30, 30, 30])
+        XCTAssertFalse(StageSignalRules.isHealthyClose(openFor: 0.4), "a stream that dies at once is a failure")
+        XCTAssertTrue(StageSignalRules.isHealthyClose(openFor: 46), "a stream closed after its minute is just reopened")
+        XCTAssertLessThan(StageSignalRules.reconnectAfterClose, 1)
     }
 
     // MARK: server-sent events

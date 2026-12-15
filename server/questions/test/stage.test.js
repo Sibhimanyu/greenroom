@@ -468,3 +468,19 @@ test('S12: a stage room made again under the same code carries its signal number
   const after = await hostSignals(c, last);
   assert.ok(after.some((s) => s.type === 'knock' && s.seq > last), JSON.stringify(after));
 });
+
+test('stream: a keep-alive comment goes down every open stream on the heartbeat, so an idle proxy never closes it', async () => {
+  const ticks = [];
+  const store = fakeStore();
+  const stage = makeStage({ randomBytes: rnd, setInterval: (fn, ms) => { ticks.push({ fn, ms }); return { unref() {} }; } });
+  const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't' }, store, now: 1000, randomBytes: rnd });
+  const host = { 'x-host-key': created.body.hostKey };
+  const call = (method, path, o = {}) => stage.handle({ method, path: '/api/stage' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, store, now: 2000, ip: '1.1.1.1', limits: null });
+  const reg = await call('POST', '/session', { headers: host, body: { code: created.body.code } });
+  const res = fakeRes();
+  stage.subscribe(res, (await call('GET', `/${reg.body.presenterCode}/stream`, { headers: host, query: { role: 'host' } })).stream);
+  const beat = ticks.find((t) => t.ms === 20000);
+  assert.ok(beat, 'a 20 s heartbeat is set for the stream');
+  beat.fn();
+  assert.match(res.text(), /: keep-alive\n\n/);
+});

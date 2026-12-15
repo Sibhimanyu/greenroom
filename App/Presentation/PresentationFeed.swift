@@ -61,13 +61,11 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// presenter's slides, their cards and status are kept underneath and come back when it is taken off air).
     private var ownSlide: CIImage?
     /// S16: the page's full-resolution still of the picture that stopped moving. While set it is the presenter-video picture
-    /// (the latest video frame is kept underneath), until a video frame that is a different picture arrives.
+    /// (the latest video frame is kept underneath), until the page says `motion` (the ONE judge of change: it sees the raw
+    /// frames; the Mac never compares video with a still), a new still, a slide, a hello or a stop.
     private var still: CIImage?
-    private var stillSig: StillSignature?
-    private var stillSize = CGSize.zero
-    private var lastStillCheck = 0.0
-    /// What happened to the still, for the console and the page. Set through `setStillHook`; called off the lock, any thread.
-    enum StillEvent { case shown, motion, gone }
+    /// What happened to the still, for the console. Set through `setStillHook`; called off the lock, any thread.
+    enum StillEvent { case shown, gone }
     private var stillHook: ((StillEvent) -> Void)?
     private weak var stillOwner: AnyObject?
 
@@ -212,66 +210,47 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         recompute()
     }
 
-    /// A decoded frame from the link stream (S3.2). Any thread. While a sharp still shows (S16) the frame is only kept
-    /// underneath, and looked at (at most ten times a second): the moment it is a different picture the video takes over.
+    /// A decoded frame from the link stream (S3.2). Any thread. While a sharp still shows (S16) the frame is only kept underneath:
+    /// the page says `motion` when the picture really changes (`stillMotion`).
     func offerFrame(_ frame: CIImage) {
-        let probe = stillProbe()
-        var sameAsStill = true
-        if let probe, let sig = StillSignature.make(from: frame) {
-            sameAsStill = StillRules.keepStill(still: probe.signature, stillSize: probe.size, frame: sig, frameSize: frame.extent.size)
-        }
         lock.lock()
         // After a Stop or a lost presenter, frames still in flight must not bring the old picture back over the card
         // (owner, 2026-12-15: "I still see the presentation" after Stop). Only a new `hello` lets video through again.
         if videoHeld { lock.unlock(); return }
         let before = pictureKind()
         image = frame
-        var tookOverFromStill = false
-        if still != nil {
-            if sameAsStill { lock.unlock(); return }   // the same picture (or not looked at yet): the still stays
-            tookOverFromStill = dropStillLocked()
-        }
+        if still != nil { lock.unlock(); return }   // the still stays until the page says motion
         slideDrawn = false; clearCard(); seq &+= 1
         let changed = pictureKind() != before
         lock.unlock()
-        if tookOverFromStill { fireStill(.motion) }
         if changed { recompute() } else { prepareLayer() }
         publish(.streaming)
-    }
-
-    /// The still's signature and size when this frame is due to be compared with it; nil when no still shows or it is not time.
-    private func stillProbe() -> (signature: StillSignature, size: CGSize)? {
-        lock.lock(); defer { lock.unlock() }
-        guard let sig = stillSig else { return nil }
-        let now = ProcessInfo.processInfo.systemUptime
-        guard StillRules.checkDue(last: lastStillCheck, now: now) else { return nil }
-        lastStillCheck = now
-        return (sig, stillSize)
     }
 
     /// Under the lock: the still goes. True when there was one.
     private func dropStillLocked() -> Bool {
         guard still != nil else { return false }
-        still = nil; stillSig = nil; stillSize = .zero
+        still = nil
         return true
     }
 
-    /// S16: a sharp still arrived (already decoded; `signature` made from this same picture). It is shown only while the latest
-    /// video frame is the same picture; a stale still (motion resumed while it travelled) is dropped and the page is told.
-    func offerStill(_ picture: CIImage, signature: StillSignature) {
+    /// The page saw the picture change (`{"type":"motion"}` on the still channel): the video shows again.
+    func stillMotion() {
         lock.lock()
-        let ok = !videoHeld && statusCard == nil && !slideDrawn
-        let latest = image
+        let had = dropStillLocked()
+        if had { seq &+= 1 }
         lock.unlock()
-        guard ok, let latest else { fireStill(.gone); return }
-        let size = picture.extent.size
-        let current = StillSignature.make(from: latest)
-        guard let current, StillRules.keepStill(still: signature, stillSize: size, frame: current, frameSize: latest.extent.size) else {
-            fireStill(.motion); return
-        }
+        guard had else { return }
+        prepareLayer()
+        fireStill(.gone)
+    }
+
+    /// S16: a sharp still arrived (already decoded). It shows at once, over the latest video frame, until the page says `motion`.
+    /// A still that arrives with no video behind it, or while a card or a Mac slide is up, is not shown.
+    func offerStill(_ picture: CIImage) {
         lock.lock()
-        if videoHeld { lock.unlock(); return }
-        still = picture; stillSig = signature; stillSize = size; lastStillCheck = ProcessInfo.processInfo.systemUptime; seq &+= 1
+        guard !videoHeld, statusCard == nil, !slideDrawn, image != nil else { lock.unlock(); return }
+        still = picture; seq &+= 1
         lock.unlock()
         prepareLayer()
         fireStill(.shown)

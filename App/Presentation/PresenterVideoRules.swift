@@ -174,12 +174,17 @@ struct PresenterDataStats: Equatable {
     mutating func frameDropped() { dropped += 1 }
     mutating func keyRequested() { keyRequests += 1 }
 
-    /// The numbers since the last call; nil the first time (it only starts the clock) and when nothing arrived.
+    /// The numbers since the last call; nil the first time (it only starts the clock), when nothing arrived, and when less than
+    /// `minSeconds` have passed (the counts keep adding up, so a short first interval never reports "135 fps"). The rate is never
+    /// above the 60 fps the page is asked for: a burst of frames that waited in the channel is not a frame rate.
+    static let minSeconds = 1.0, maxFPS = 60.0
     mutating func take(now: Double) -> Sample? {
-        defer { frames = 0; bytes = 0; dropped = 0; keyRequests = 0; since = now }
-        guard let start = since, now > start, frames > 0, width > 0 else { return nil }
+        guard let start = since else { since = now; frames = 0; bytes = 0; dropped = 0; keyRequests = 0; return nil }
         let s = now - start
-        return Sample(width: width, height: height, fps: Double(frames) / s, kbps: Double(bytes) * 8 / 1000 / s, dropped: dropped, keyRequests: keyRequests)
+        guard s >= Self.minSeconds else { return nil }
+        defer { frames = 0; bytes = 0; dropped = 0; keyRequests = 0; since = now }
+        guard frames > 0, width > 0 else { return nil }
+        return Sample(width: width, height: height, fps: min(Self.maxFPS, Double(frames) / s), kbps: Double(bytes) * 8 / 1000 / s, dropped: dropped, keyRequests: keyRequests)
     }
 
     mutating func reset() { self = PresenterDataStats() }
@@ -195,6 +200,7 @@ enum PresenterVideoWords {
             if p.sentKbps > 0 { sent += String(format: " %.1f Mbps", p.sentKbps / 1000) }
             if !p.encoder.isEmpty { sent += " encoder " + p.encoder }
             parts.append(sent)
+            if let c = p.captureWords { parts.append(c) }
         }
         parts.append("data link (\(PresenterVideoPath.data.word))")
         return "Presenter video: " + parts.joined(separator: ", ")

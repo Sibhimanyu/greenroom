@@ -193,6 +193,15 @@ enum StageSignalRules {
     /// Polling cadence while the live stream is down (a negotiation needs answers within about a second), and how long
     /// to poll before trying the stream again.
     static let pollInterval: TimeInterval = 1
+
+    /// The service (or a proxy in front of it) closes the live stream now and then, about once a minute (owner, 2026-12-15: the log
+    /// showed "stream closed" every ~63 s and "listening" again ~17 s later, after a polling spell). A stream that was open for at
+    /// least `healthyStream` seconds and was then closed by the other end is simply reopened after `reconnectAfterClose`, with no
+    /// polling spell in between (the reopened stream replays what it missed: `after=<seq>`). A stream that dies at once is a real
+    /// failure and goes the slow way.
+    static let healthyStream: TimeInterval = 5
+    static let reconnectAfterClose: TimeInterval = 0.2
+    static func isHealthyClose(openFor seconds: TimeInterval) -> Bool { seconds >= healthyStream }
     static let pollsBeforeStreamRetry = 15
 
     /// ICE that has not connected after this long is called out as "not on the same Wi-Fi?".
@@ -301,6 +310,8 @@ enum StageControlMessage: Equatable {
     case ping(Int)
     /// S17: the page's finished connection check.
     case check(ConnectionCheckRules.Result)
+    /// How long each step of the first start took on the page (once per share).
+    case timing(PageTiming)
     case unknown
 
     static func parse(_ text: String) -> StageControlMessage {
@@ -323,6 +334,7 @@ enum StageControlMessage: Equatable {
             guard let id = (obj["id"] as? NSNumber)?.intValue else { return .unknown }
             return .ping(id)
         case "check": return ConnectionCheckRules.parseCheck(obj).map { .check($0) } ?? .unknown
+        case "timing": return .timing(PageTiming(obj))
         default: return .unknown
         }
     }
@@ -481,6 +493,14 @@ struct StagePageStats: Equatable {
     var sentKbps = 0.0
     var encoder = ""
     var scale = 1.0
+    /// What the browser really captured (track settings, frames seen), next to what the encoder was set to.
+    var captureWidth = 0, captureHeight = 0
+    var captureFPS = 0.0
+    var surface = ""
+    var configuredWidth = 0, configuredHeight = 0
+    var latency = "", bitrateMode = ""
+    /// The page says the window it captures is small.
+    var small = false
 
     init() {}
     init(_ obj: [String: Any]) {
@@ -488,6 +508,61 @@ struct StagePageStats: Equatable {
         width = Int(num("w")); height = Int(num("h")); fps = num("fps"); sentKbps = num("kbps")
         limit = obj["limit"] as? String ?? "none"; encoder = obj["encoder"] as? String ?? ""
         scale = max(1, num("scale"))
+        small = (obj["small"] as? NSNumber)?.boolValue ?? false
+        if let c = obj["capture"] as? [String: Any] {
+            func cn(_ k: String) -> Double { (c[k] as? NSNumber)?.doubleValue ?? 0 }
+            captureWidth = Int(cn("w")); captureHeight = Int(cn("h")); captureFPS = cn("fps"); surface = c["surface"] as? String ?? ""
+            configuredWidth = Int(cn("cfgW")); configuredHeight = Int(cn("cfgH"))
+            latency = c["latency"] as? String ?? ""; bitrateMode = c["mode"] as? String ?? ""
+        }
+    }
+
+    /// "capture 640x413@30 window, encoder set to 640x412 quality/variable" for the log; nil when the page said nothing.
+    var captureWords: String? {
+        guard captureWidth > 0 || configuredWidth > 0 else { return nil }
+        var s = "capture \(captureWidth)x\(captureHeight)"
+        if captureFPS > 0 { s += "@\(Int(captureFPS.rounded()))" }
+        if !surface.isEmpty { s += " " + surface }
+        if configuredWidth > 0 {
+            s += ", encoder set to \(configuredWidth)x\(configuredHeight)"
+            if !latency.isEmpty { s += " \(latency)/\(bitrateMode)" }
+        }
+        if small { s += ", small window" }
+        return s
+    }
+}
+
+/// The page's `{"type":"timing"}`: milliseconds from "code entered" to each step of the first start.
+struct PageTiming: Equatable {
+    var ms: [String: Int] = [:]
+    var pair = "", path = ""
+    static let order: [(key: String, word: String)] = [("knock", "knock sent"), ("allowed", "allowed"), ("ice", "connected"), ("channels", "channels open"),
+                                                         ("picked", "share picked"), ("hello", "hello"), ("firstFrame", "first frame"), ("config", "encoder ready"), ("firstEncoded", "first encoded")]
+    init(_ obj: [String: Any]) {
+        if let m = obj["ms"] as? [String: Any] { for (k, v) in m { if let n = (v as? NSNumber)?.intValue { ms[k] = n } } }
+        pair = obj["pair"] as? String ?? ""; path = obj["path"] as? String ?? ""
+    }
+    /// One log line: "Presenter timing (page, from the code): knock sent 0.1 s, allowed 3.0 s, connected 3.4 s (host/host), ...".
+    var logLine: String {
+        func t(_ n: Int) -> String { n >= 1000 ? String(format: "%.1f s", Double(n) / 1000) : "\(n) ms" }
+        let parts = Self.order.compactMap { item in ms[item.key].map { "\(item.word) \(t($0))" + (item.key == "ice" && !pair.isEmpty ? " (\(pair))" : "") } }
+        return "Presenter timing (page, from the code): " + (parts.isEmpty ? "no marks" : parts.joined(separator: ", ")) + (path.isEmpty ? "" : ", \(path) path")
+    }
+}
+
+/// Times the first start on the Mac: from the presenter joining to the first picture (and from the share's `hello`).
+struct FirstPictureClock: Equatable {
+    var joinedAt: Double
+    var helloAt: Double?
+    var logged = false
+    init(joinedAt: Double) { self.joinedAt = joinedAt }
+    /// The presenter said hello (a new share): the next picture is its first.
+    mutating func hello(now: Double) { helloAt = now; logged = false }
+    /// A picture reached the feed; the line to log the first time after a hello, else nil.
+    mutating func picture(now: Double) -> String? {
+        guard !logged, let hello = helloAt else { return nil }
+        logged = true
+        return String(format: "Presenter timing (Mac): join to first picture %.2f s, hello to first picture %.2f s", now - joinedAt, now - hello)
     }
 }
 
@@ -575,6 +650,7 @@ enum PresenterVideoStatsRules {
             if p.scale > 1 { sent += String(format: " scaled 1/%.1f", p.scale) }
             if !p.encoder.isEmpty { sent += " encoder " + p.encoder }
             parts.append(sent)
+            if let c = p.captureWords { parts.append(c) }
         }
         parts.append("media track (\(PresenterVideoPath.track.word))")
         return "Presenter video: " + parts.joined(separator: ", ")

@@ -79,6 +79,23 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
   - S8.10 One upload at a time (409 when busy) and none when the disk has under 2 GB free.
   - S8.11 `.presentation` is kept in memory only. The saved share target holds what was shared before, so an older build sharing the same settings keeps the saved window or app.
 
+- **S10** The Stage console (owner, 2026-12-15). During a Stage take Greenroom does not shrink
+  to the small recording pill. It opens one large console window on the Mac (the presenter's
+  screen is elsewhere) to run the whole session:
+  - S10.1 Top bar: REC and time, Pause, End (the same two-step stop question), Notes, the
+    presenter's connection, and the questions code.
+  - S10.2 Program: the live picture being recorded (the real program, not a copy) with the
+    Record layout presets under it, one click each.
+  - S10.3 Sources: Presentation (live thumbnail, "Slide 3 of 12", previous/next for PDF decks),
+    each camera (thumbnail, on/off), and the Mac screen.
+  - S10.4 Sound: a live level meter for every sound the take records (microphone, Mac or
+    shared sound where present) and the microphone choice.
+  - S10.5 On the screen: what the presenter's screen shows now; the join card on/off; the
+    question showing now with Clear.
+  - S10.6 Questions: the live list (New/Top) with Show, Answered, Hide.
+  - S10.7 The console never appears in the recording, closes when the take ends, and Record
+    mode keeps its pill. Closing the console window brings back the pill; a button reopens it.
+
 ## Not in this round
 Slide audio/video sound from the link stream; Keynote/PPTX conversion; presenter notes or
 a timer on the presenter's side; more than one presenter at a time.

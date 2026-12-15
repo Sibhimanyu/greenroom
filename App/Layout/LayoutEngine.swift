@@ -17,10 +17,12 @@
 //  they are at that moment.
 //
 //  When a window may move at all is LayoutPlacementRules' (R45): placed once,
-//  re-placed only by Start, a layout switch, Snap Back or a display coming or
-//  going; a window the owner moved stays put; placing never activates an app.
-//  The engine keeps a record of the frame it last put each piece at
-//  (`placedFrames`) so it can tell a window the owner moved from one it placed.
+//  re-placed only by Start, choosing a workspace or Snap Back; a display coming
+//  or going opens only what is missing; a window the owner moved stays put and one
+//  the owner closed stays closed; placing never activates an app. The engine keeps
+//  a record of the frame it last put each piece at (`placedFrames`) so it can tell
+//  a window the owner moved from one it placed, and numbers each run of placing
+//  (`runs`) so a late window never lands on top of a newer decision.
 //
 import AppKit
 
@@ -45,23 +47,37 @@ final class LayoutEngine {
     /// in Accessibility coordinates, Greenroom's own windows in AppKit ones; each
     /// piece is always read the same way (`currentFrame`).
     private var placedFrames: [UUID: CGRect] = [:]
+    /// Pieces whose window we placed, whether or not its frame could be read back.
+    private var placedPieces: Set<UUID> = []
+    /// Each placing run's number: a late window checks its run is still the newest before it moves.
+    private var runs = PlacementRun()
 
-    /// The piece's window frame now, or nil when there is none to read (not
-    /// running, no Accessibility grant, closed).
-    private func currentFrame(_ piece: LayoutPiece) -> CGRect? {
+    /// A run starts: every earlier one that is still waiting for a window is stale from now on.
+    private func beginRun() -> Int { runs.begin() }
+
+    /// The session is over or the layout is gone: nothing that is still waiting may move a window.
+    func cancelPlacementRuns() { runs.cancelAll() }
+
+    /// What the piece's window frame reads as now.
+    private func reading(_ piece: LayoutPiece) -> LayoutPlacementRules.FrameReading {
         switch piece.kind {
         case .chat:
-            guard ChatWindowController.isOpen else { return nil }
-            return ChatWindowController.currentWindow?.frame
+            guard ChatWindowController.isOpen, let frame = ChatWindowController.currentWindow?.frame else { return .noWindow }
+            return .frame(frame)
         case .app(let app):
-            if AppCatalog.isBuiltInBrowser(app.bundleID) { return BrowserWindowController.visibleFrame }
-            guard AppWindowManager.hasAccessibilityPermission,
-                  let window = AppWindowManager.frontWindow(ofAppWithBundleID: app.bundleID) else { return nil }
-            return AppWindowManager.frame(of: window)
+            if AppCatalog.isBuiltInBrowser(app.bundleID) {
+                return BrowserWindowController.visibleFrame.map { .frame($0) } ?? .noWindow
+            }
+            let running = !NSRunningApplication.runningApplications(withBundleIdentifier: app.bundleID).isEmpty
+            // Without Accessibility an open app's window cannot be read: a window we placed is still placed
+            // (a dragged Chrome must not read as one that never opened and be put back).
+            guard AppWindowManager.hasAccessibilityPermission else { return running ? .unreadable : .noWindow }
+            guard let window = AppWindowManager.frontWindow(ofAppWithBundleID: app.bundleID) else { return .noWindow }
+            return AppWindowManager.frame(of: window).map { .frame($0) } ?? .unreadable
         case .recordingPanel:
-            return RecordingPanelController.shared.floatingFrame
+            return RecordingPanelController.shared.floatingFrame.map { .frame($0) } ?? .noWindow
         case .meeting, .view, .roomScreen:
-            return nil
+            return .noWindow
         }
     }
 
@@ -72,13 +88,18 @@ final class LayoutEngine {
     }
 
     private func recordPlacement(_ piece: LayoutPiece) {
-        placedFrames[piece.id] = currentFrame(piece)
+        placedPieces.insert(piece.id)
+        if case .frame(let frame) = reading(piece) { placedFrames[piece.id] = frame } else { placedFrames[piece.id] = nil }
     }
 
     /// Where this piece's window stands: never placed, still placed, or moved by hand.
     private func placementState(_ piece: LayoutPiece) -> PlacedWindowState {
-        let current = currentFrame(piece)
-        return LayoutPlacementRules.state(windowExists: current != nil, current: current, placed: placedFrames[piece.id])
+        LayoutPlacementRules.state(reading: reading(piece), placed: placedFrames[piece.id], wasPlaced: placedPieces.contains(piece.id))
+    }
+
+    /// The frames of a resolution. R45: nothing grows into the Meeting's gap, hidden or not; a gap is accepted.
+    private func tileFrames(_ r: Resolution) -> [UUID: LayoutFrames] {
+        LayoutResolver.frames(of: r, meetingHidden: false)
     }
 
     // MARK: Resolving
@@ -166,11 +187,11 @@ final class LayoutEngine {
         return (screen, .placed(meeting.fillsDisplay ? screen.visibleFrame : meeting.frames.ns))
     }
 
-    /// The Chat piece's frame now (grown into the gap while the Meeting is hidden).
-    func chatFrame(_ template: LayoutTemplate, meetingHidden: Bool) -> NSRect? {
+    /// The Chat piece's frame now.
+    func chatFrame(_ template: LayoutTemplate) -> NSRect? {
         let r = resolve(template)
         guard let piece = r.chat else { return nil }
-        return LayoutResolver.frames(of: r, meetingHidden: meetingHidden)[piece.piece.id]?.ns
+        return tileFrames(r)[piece.piece.id]?.ns
     }
 
     /// Where the Greenroom Browser piece is, for a page opened later (Cues).
@@ -185,9 +206,11 @@ final class LayoutEngine {
     /// Each app is placed once, when its window first appears (however late), and
     /// is not activated (R45) unless `activates` (the owner's own "Open This
     /// Layout's Apps"); Start hands focus over once, at its end.
-    func openApps(_ template: LayoutTemplate, hidden: Bool = false, all: Bool = false, activates: Bool = false) {
+    func openApps(_ template: LayoutTemplate, all: Bool = false, activates: Bool = false) {
         let r = resolve(template, logNotes: true)
-        let frames = LayoutResolver.frames(of: r, meetingHidden: hidden)
+        let frames = tileFrames(r)
+        let run = beginRun()
+        let isCurrent: @MainActor () -> Bool = { [weak self] in self?.runs.isCurrent(run) ?? false }
         for placed in r.apps {
             guard let app = placed.piece.kind.app, all || app.opensAtStart,
                   let frame = frames[placed.piece.id] else { continue }
@@ -196,26 +219,30 @@ final class LayoutEngine {
             log("Opening \(name)\u{2026}")
             Task {
                 if let line = await MainPaneManager.openWindow(bundleID: app.bundleID, url: app.url, frame: frame,
-                                                               activates: activates) {
+                                                               activates: activates, isCurrent: isCurrent) {
                     log(line)
                 }
+                guard isCurrent() else { return }
                 recordPlacement(placed.piece)
                 // The eye badge off: placed, then out of the way.
-                if minimised { await MainPaneManager.minimiseFrontWindow(bundleID: app.bundleID) }
+                if minimised { await MainPaneManager.minimiseFrontWindow(bundleID: app.bundleID, isCurrent: isCurrent) }
             }
         }
     }
 
     /// Snap Back: every App piece's front window back in its frame. Launches
     /// nothing; an app that is not running is left alone.
-    func repositionApps(_ template: LayoutTemplate, hidden: Bool) async {
+    func repositionApps(_ template: LayoutTemplate) async {
         let r = resolve(template, logNotes: true)
-        let frames = LayoutResolver.frames(of: r, meetingHidden: hidden)
+        let frames = tileFrames(r)
+        let run = beginRun()
+        let isCurrent: @MainActor () -> Bool = { [weak self] in self?.runs.isCurrent(run) ?? false }
         for placed in r.apps {
             guard let app = placed.piece.kind.app, let frame = frames[placed.piece.id] else { continue }
-            if let line = await MainPaneManager.repositionFrontWindow(bundleID: app.bundleID, frame: frame) {
+            if let line = await MainPaneManager.repositionFrontWindow(bundleID: app.bundleID, frame: frame, isCurrent: isCurrent) {
                 log(line)
             }
+            guard isCurrent() else { return }
             recordPlacement(placed.piece)
         }
     }
@@ -224,13 +251,13 @@ final class LayoutEngine {
     /// what is there. `open: true` also opens the apps (Apply now with another
     /// layout). The Chat moves if it is open; the Meeting is the coordinator's,
     /// because it depends on whose window the picture is in.
-    func apply(_ template: LayoutTemplate, open: Bool, meetingHidden: Bool) async {
+    func apply(_ template: LayoutTemplate, open: Bool) async {
         if open {
-            openApps(template, hidden: meetingHidden)
+            openApps(template)
         } else {
-            await repositionApps(template, hidden: meetingHidden)
+            await repositionApps(template)
         }
-        if ChatWindowController.isOpen, let frame = chatFrame(template, meetingHidden: meetingHidden) {
+        if ChatWindowController.isOpen, let frame = chatFrame(template) {
             ChatWindowController.setFrame(frame)
             if let chat = resolve(template).chat { recordPlacement(chat.piece) }
         }
@@ -278,13 +305,15 @@ final class LayoutEngine {
     /// needs no placing here: the participants window opens on that display by
     /// itself.
     ///
-    /// `trigger` (R45): Start, a switch, Snap Back and a display coming or going
-    /// place everything; the Meeting coming back (`.meetingShown`) only opens a
-    /// view that never opened, and moves or raises nothing already up.
+    /// `trigger` (R45): Start, a switch and Snap Back place everything, a hand-moved
+    /// Projector and a window the owner closed included. Every other pass (a display
+    /// coming or going, the Meeting coming back) only opens a piece that is not open
+    /// yet and that the owner did not close: it moves or raises nothing already up.
     func placeMeetingAndChat(_ template: LayoutTemplate, hidden: Bool, trigger: PlacementTrigger) {
         let r = resolve(template, logNotes: LayoutPlacementRules.isExplicit(trigger))
+        if LayoutPlacementRules.isExplicit(trigger) { OwnerClosed.ledger.explicitPass() }
         LayoutShareChoice.record(r)      // "Show to everyone" per piece, before the windows open
-        let frames = LayoutResolver.frames(of: r, meetingHidden: hidden)
+        let frames = tileFrames(r)
         if let piece = r.chat, let frame = frames[piece.piece.id]?.ns, ChatWindowController.isOpen,
            LayoutPlacementRules.shouldPlace(trigger, placementState(piece.piece)) {
             ChatWindowController.setFrame(frame)
@@ -292,10 +321,7 @@ final class LayoutEngine {
         }
         placeViews(r, frames: frames, hidden: hidden, trigger: trigger)
         placeRecordingPanel(r, frames: frames, trigger: trigger)
-        let roomState: PlacedWindowState = RoomScreen.isOpen ? .placed : .neverPlaced
-        if LayoutPlacementRules.shouldPlace(trigger, roomState) {
-            placeRoomScreen(r, frames: frames, layoutHidden: hidden)
-        }
+        placeRoomScreen(r, frames: frames, layoutHidden: hidden, trigger: trigger)
         // The Meeting window: a placing pass the owner asked for puts it back. Any
         // other pass leaves it; one that is not there yet is made at its rectangle
         // by the follow loop (ParticipantGridWindowController.refresh).
@@ -325,100 +351,63 @@ final class LayoutEngine {
             // Hiding is not placing: a view that should be away goes, whatever the pass.
             if away { MeetingViewWindows.hide(view); continue }
             let state: PlacedWindowState = MeetingViewWindows.isOpen(view) ? .placed : .neverPlaced
-            guard LayoutPlacementRules.shouldPlace(trigger, state) else { continue }
+            guard LayoutPlacementRules.shouldPlace(trigger, state, ownerClosed: OwnerClosed.ledger.contains(.view(view))) else { continue }
             MeetingViewWindows.place(view, frame: frame, hidden: false)
         }
     }
 
     /// The Recording panel (layouts-builder R51): opens as a window of its own at its rectangle at Start, and
-    /// is re-placed by the same passes as the Chat; one the owner moved stays. Where it is already up in the
-    /// Meeting window's side column or popped out, nothing opens (never a second copy), and it is never closed here.
+    /// is re-placed by the same passes as the Chat; one the owner moved stays, one the owner closed stays closed.
+    /// Where it is already up in the Meeting window's side column or popped out, nothing opens (never a second
+    /// copy), and it is never closed here.
     private func placeRecordingPanel(_ r: Resolution, frames: [UUID: LayoutFrames], trigger: PlacementTrigger) {
         guard let placed = r.recordingPanel, let frame = frames[placed.piece.id]?.ns else { return }
         let panel = RecordingPanelController.shared
         guard WindowListRules.opensAsOwnWindow(sideOpen: panel.sideOpen, poppedOpen: panel.poppedOpen),
-              LayoutPlacementRules.shouldPlace(trigger, placementState(placed.piece)) else { return }
+              LayoutPlacementRules.shouldPlace(trigger, placementState(placed.piece),
+                                               ownerClosed: OwnerClosed.ledger.contains(.recordingPanel)) else { return }
         panel.show(takeKey: false, at: frame)
         recordPlacement(placed.piece)
     }
 
     /// The Projector: opens on its display at its rectangle, stays up from Start to Stop whatever the
     /// layout's hide does (it is the room's view, not the owner's), and closes when the layout has none, the second display is gone or it
-    /// is mirrored (no second slot then; `RoomScreenRules.placement`).
-    private func placeRoomScreen(_ r: Resolution, frames: [UUID: LayoutFrames], layoutHidden: Bool) {
-        guard let room = r.roomScreen, let frame = frames[room.piece.id]?.ns else { RoomScreen.close(); return }
-        RoomScreen.place(frame: frame, rect: room.piece.rect, screenID: room.screen.id, hidden: RoomScreenRules.isHidden(layoutHidden: layoutHidden))
+    /// is mirrored (no second slot then; `RoomScreenRules.placement`). A display coming back opens it again,
+    /// unless the owner closed it; one the owner moved by hand is put back only by an explicit pass.
+    private func placeRoomScreen(_ r: Resolution, frames: [UUID: LayoutFrames], layoutHidden: Bool, trigger: PlacementTrigger) {
+        guard let room = r.roomScreen, let frame = frames[room.piece.id]?.ns else {
+            // No slot for it right now: only a pass that places, or a display change, closes it.
+            if LayoutPlacementRules.isExplicit(trigger) || trigger == .displaysConnectedOrDisconnected { RoomScreen.close() }
+            return
+        }
+        let state: PlacedWindowState = RoomScreen.isOpen ? .placed : .neverPlaced
+        guard LayoutPlacementRules.shouldPlace(trigger, state, ownerClosed: OwnerClosed.ledger.contains(.projector)) else { return }
+        RoomScreen.place(frame: frame, rect: room.piece.rect, screenID: room.screen.id,
+                         hidden: RoomScreenRules.isHidden(layoutHidden: layoutHidden), trigger: trigger)
     }
 
     /// Opens the Chat piece at its frame: the join of a class.
-    func openChat(_ template: LayoutTemplate, meetingHidden: Bool) {
-        guard let frame = chatFrame(template, meetingHidden: meetingHidden) else { return }
+    func openChat(_ template: LayoutTemplate) {
+        guard let frame = chatFrame(template) else { return }
         ChatWindowController.show(chat: chat, frame: frame)
         if let piece = resolve(template).chat { recordPlacement(piece.piece) }
     }
 
     /// The chat button on the meeting window: the layout's chat if there is one,
     /// else a window opened on demand and left where it lands.
-    func revealChat(_ template: LayoutTemplate?, hidden: Bool) {
+    func revealChat(_ template: LayoutTemplate?) {
         if ChatWindowController.isOpen {
             ChatWindowController.reveal()
         } else {
-            ChatWindowController.show(chat: chat, frame: template.flatMap { chatFrame($0, meetingHidden: hidden) })
+            ChatWindowController.show(chat: chat, frame: template.flatMap { chatFrame($0) })
             if let piece = template.flatMap({ resolve($0).chat }) { recordPlacement(piece.piece) }
         }
     }
+}
 
-    // MARK: Hiding and showing the Meeting (\u{2325}\u{2318}Z)
-
-    /// The neighbour that joins the Meeting into a rectangle grows into its gap
-    /// when it hides, and shrinks back when it returns. The Meeting's own window
-    /// is the caller's. A neighbour the owner moved or resized is left where it
-    /// is (R45); Snap Back puts it back.
-    func moveNeighbour(_ template: LayoutTemplate, meetingHidden: Bool) {
-        let r = resolve(template)
-        let shown = LayoutResolver.frames(of: r, meetingHidden: false)
-        let chosen = LayoutResolver.frames(of: r, meetingHidden: meetingHidden)
-        // Only the joining neighbour differs between the two; nothing else is touched.
-        for placed in r.placed where !placed.piece.kind.isMeetingSurface && chosen[placed.piece.id] != shown[placed.piece.id] {
-            guard let frame = chosen[placed.piece.id] else { continue }
-            move(placed, to: frame)
-        }
-        // Shown again: the neighbour that had grown goes back to its own rect.
-        if !meetingHidden {
-            let hiddenFrames = LayoutResolver.frames(of: r, meetingHidden: true)
-            for placed in r.placed where !placed.piece.kind.isMeetingSurface && hiddenFrames[placed.piece.id] != shown[placed.piece.id] {
-                if let frame = shown[placed.piece.id] { move(placed, to: frame) }
-            }
-        }
-    }
-
-    // MARK: Moving one piece
-
-    private func move(_ placed: Placed, to frames: LayoutFrames) {
-        guard LayoutPlacementRules.shouldPlace(.neighbourMakesRoom, placementState(placed.piece)) else {
-            log("\(pieceName(placed.piece)) stays where you put it. Snap Windows Back puts it back in the workspace.")
-            return
-        }
-        switch placed.piece.kind {
-        case .chat:
-            if ChatWindowController.isOpen {
-                ChatWindowController.setFrame(frames.ns)
-                recordPlacement(placed.piece)
-            }
-        case .app(let app):
-            Task {
-                if let line = await MainPaneManager.repositionFrontWindow(bundleID: app.bundleID, frame: frames) {
-                    log(line)
-                }
-                recordPlacement(placed.piece)
-            }
-        case .recordingPanel:
-            if RecordingPanelController.shared.isOpen {
-                RecordingPanelController.shared.show(takeKey: false, at: frames.ns)
-                recordPlacement(placed.piece)
-            }
-        case .meeting, .view, .roomScreen:
-            break
-        }
-    }
+/// The windows the owner closed this session (`ClosedByOwner`). Written by the windows' own close paths,
+/// read by the engine, cleared by an explicit pass and when the session ends.
+@MainActor
+enum OwnerClosed {
+    static var ledger = ClosedByOwner()
 }

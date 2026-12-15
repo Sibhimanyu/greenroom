@@ -6,6 +6,7 @@ import CoreGraphics
 /// owner moved stays where it is; nothing a layout does activates an app.
 final class LayoutPlacementRulesTests: XCTestCase {
 
+    /// Only these three place windows (R45, owner 2026-12-15: "Snap back is a re-initialization. In between, no tug-of-war").
     private let explicit: [PlacementTrigger] = [.start, .switchedLayout, .snapBack]
 
     // MARK: Snap, Start and a switch re-place everything
@@ -27,8 +28,7 @@ final class LayoutPlacementRulesTests: XCTestCase {
     // MARK: Nothing else re-places a placed window
 
     func testAMoveByHandIsNeverUndone() {
-        for trigger in PlacementTrigger.allCases where !explicit.contains(trigger)
-            && trigger != .displaysConnectedOrDisconnected {
+        for trigger in PlacementTrigger.allCases where !explicit.contains(trigger) {
             XCTAssertFalse(LayoutPlacementRules.shouldPlace(trigger, .movedByHand), "\(trigger)")
         }
     }
@@ -60,11 +60,11 @@ final class LayoutPlacementRulesTests: XCTestCase {
         }
     }
 
-    /// Kept as it is today: a display plugged in or pulled out re-places everything.
-    func testADisplayComingOrGoingStillRePlacesEverything() {
-        for state in PlacedWindowState.allCases {
-            XCTAssertTrue(LayoutPlacementRules.shouldPlace(.displaysConnectedOrDisconnected, state), "\(state)")
-        }
+    /// Changed 2026-12-15: a display plugged in or pulled out places nothing that is already up.
+    func testADisplayComingOrGoingOnlyOpensWhatIsMissing() {
+        XCTAssertTrue(LayoutPlacementRules.shouldPlace(.displaysConnectedOrDisconnected, .neverPlaced))
+        XCTAssertFalse(LayoutPlacementRules.shouldPlace(.displaysConnectedOrDisconnected, .placed))
+        XCTAssertFalse(LayoutPlacementRules.shouldPlace(.displaysConnectedOrDisconnected, .movedByHand))
     }
 
     // MARK: A window that appears later
@@ -73,13 +73,6 @@ final class LayoutPlacementRulesTests: XCTestCase {
         XCTAssertTrue(LayoutPlacementRules.shouldPlace(.windowAppeared, .neverPlaced))
         XCTAssertFalse(LayoutPlacementRules.shouldPlace(.windowAppeared, .placed))
         XCTAssertFalse(LayoutPlacementRules.shouldPlace(.windowAppeared, .movedByHand))
-    }
-
-    // MARK: The neighbour that grows into the Meeting's gap
-
-    func testTheNeighbourGrowsOnlyIfItIsStillWhereTheLayoutPutIt() {
-        XCTAssertTrue(LayoutPlacementRules.shouldPlace(.neighbourMakesRoom, .placed))
-        XCTAssertFalse(LayoutPlacementRules.shouldPlace(.neighbourMakesRoom, .movedByHand))
     }
 
     // MARK: Focus
@@ -98,7 +91,7 @@ final class LayoutPlacementRulesTests: XCTestCase {
 
     func testOnlyAnExplicitPassOrdersPlacedWindowsFront() {
         for trigger in PlacementTrigger.allCases {
-            let raises = explicit.contains(trigger) || trigger == .displaysConnectedOrDisconnected
+            let raises = explicit.contains(trigger)
             XCTAssertEqual(LayoutPlacementRules.raisesPlacedWindows(trigger), raises, "\(trigger)")
         }
     }

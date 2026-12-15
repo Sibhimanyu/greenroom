@@ -223,6 +223,8 @@ neighbours. Spec: `docs/specs/zoom-setup-flow.md`. Decision: `docs/adr/0003-one-
 
 **Everyone sees**: what the meeting gets: the shared display (or window, or whiteboard) with hidden windows left out. "Hidden" here means hidden from everyone, not from the owner. Shown everywhere in the app by the eye (open: everyone sees it; struck: only you); the eye means nothing else. Greenroom's own windows start hidden, except the Annotations whiteboard, which opens visible to everyone.
 
+**Snap Back**: the owner asking the workspace to place every window again (the Snap shortcut, the menu bar's Snap Windows Back). With Start and choosing a workspace it is one of the three passes that place windows; in between nothing moves a window ("Snap back is a re-initialization", owner 2026-12-15). A display coming or going is not one: it only opens the pieces that are not open yet. Spec: `docs/specs/layouts-builder.md` R45.
+
 **Starts hidden**: a window placed by a layout that does not appear on the owner's screen at Start (an app opens minimised). Shown by a dashed outline, never by the eye.
 
 **Shared display**: the display a layout gives to everyone (Main unless the layout says otherwise). Each layout has its own.

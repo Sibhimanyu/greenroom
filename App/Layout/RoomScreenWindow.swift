@@ -97,13 +97,18 @@ enum RoomScreen {
     /// Opens the window at `frame` on the display `screenID`, or places it there: native full screen
     /// on that display when the piece fills it, else a window at `frame`
     /// (`RoomScreenRules.placeSteps`). Nothing moves once the owner has moved it by hand.
-    static func place(frame: NSRect, rect: UnitRect, screenID: String, hidden: Bool) {
+    ///
+    /// `trigger` (R45): an explicit pass (Start, a workspace, Snap Back) puts a Projector the owner moved
+    /// back; any other pass leaves it as the owner left it.
+    static func place(frame: NSRect, rect: UnitRect, screenID: String, hidden: Bool, trigger: PlacementTrigger = .start) {
         guard DisplayResolver.screen(forUUID: screenID) != nil else { close(); return }
         roomScreenID = screenID
         let win = window ?? makeWindow()
         let fullScreen = win.styleMask.contains(.fullScreen)
+        let holds = LayoutPlacementRules.ownerMoveHolds(trigger, ownerTookOver: ownership.ownerTookOver)
+        if ownership.ownerTookOver, !holds { ownership = RoomScreenRules.Ownership() }
         let steps = RoomScreenRules.placeSteps(rect: rect, pieceFrame: frame, currentFrame: win.frame,
-                                               isFullScreen: fullScreen, ownerTookOver: ownership.ownerTookOver)
+                                               isFullScreen: fullScreen, ownerTookOver: holds)
         // In full screen a frame waits until our exit from it ends (`frameAfterFullScreen`).
         if !fullScreen, case .setFrame(let target)? = steps.first {
             ownership.beginPlacing(); win.setFrame(target, display: false); ownership.endPlacing()
@@ -142,7 +147,7 @@ enum RoomScreen {
     /// R88.2: the Views menu's Projector item. Open: closes it. Closed: opens it filling the first display that is not
     /// the main one (nothing when there is none). A layout that places a Projector takes it over on its next apply.
     static func toggleOnSecondDisplay() {
-        if isOpen { close(); return }
+        if isOpen { OwnerClosed.ledger.ownerClosed(.projector); close(); return }
         guard !DisplayResolver.hasMirroredDisplay(),
               let screen = DisplayResolver.firstSecondaryScreen(),
               let id = DisplayResolver.displayID(of: screen),
@@ -199,6 +204,7 @@ enum RoomScreen {
         let made = RoomFrameFeeder(layer: view.displayLayer)
         feeder = made
         window = panel
+        OwnerClosed.ledger.opened(.projector)
         log("opened.")
         watchHealth(panel, made)
         onOpenChange?()

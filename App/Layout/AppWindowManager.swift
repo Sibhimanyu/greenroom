@@ -174,13 +174,18 @@ enum AppWindowManager {
         case placed(CGRect)   // the frame the window actually ended up with
         case fullScreen       // left alone
         case noWindow         // none appeared before the timeout
+        case stale            // a newer placing run took over while this one waited: nothing was moved
     }
 
     /// `positionFrontWindow`, but a window in a full-screen Space is skipped
     /// rather than fought, and the result says which happened.
-    static func placeFrontWindow(bundleID: String, frame: CGRect, timeout: TimeInterval) async -> PlaceOutcome {
+    /// `isCurrent` is asked before every attempt: a newer run (Snap Back, another workspace) ends this one.
+    @MainActor
+    static func placeFrontWindow(bundleID: String, frame: CGRect, timeout: TimeInterval,
+                                 isCurrent: @MainActor () -> Bool = { true }) async -> PlaceOutcome {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
+            guard isCurrent() else { return .stale }
             if let window = frontWindow(ofAppWithBundleID: bundleID) {
                 if isFullScreen(window) { return .fullScreen }
                 if let actual = setFrame(frame, of: window) { return .placed(actual) }

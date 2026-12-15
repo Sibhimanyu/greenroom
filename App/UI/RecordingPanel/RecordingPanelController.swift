@@ -232,6 +232,7 @@ final class RecordingPanelController {
         guard coordinator != nil else { return }
         let panel = self.panel ?? makePanel()
         self.panel = panel
+        OwnerClosed.ledger.opened(.recordingPanel)
         refresh()
         if panel.frame.origin == .zero { place(panel) }
         applyHeightCap()
@@ -333,11 +334,12 @@ final class RecordingPanelController {
         panel.onKey = { [weak self] key in self?.perform(key) ?? false }
         panel.onClose = { [weak self] in
             guard let self else { return }
+            OwnerClosed.ledger.ownerClosed(.recordingPanel)
             if !self.sideOpen && !self.poppedOpen { self.stopFeeding() }
         }
         panel.onEscape = { [weak self] in
             guard let self else { return }
-            if self.model.keyMapOpen { self.model.keyMapOpen = false } else { self.close() }
+            if self.model.keyMapOpen { self.model.keyMapOpen = false } else { OwnerClosed.ledger.ownerClosed(.recordingPanel); self.close() }
         }
         return panel
     }

@@ -81,7 +81,7 @@ private final class FakeMeetingHost: MeetingStartHost {
     func showRecordingProofFailure(_ words: String) { note("toast") }
     func finishReadiness(liveConfirmed: Bool) { note("finishReadiness:\(liveConfirmed)") }
     func takeDisplayChangedDuringStart() -> Bool { let was = displayChanged; displayChanged = false; return was }
-    func snapWindowsAfterDisplayChange() { note("snap") }
+    func openMissingWindowsAfterDisplayChange() { note("openMissing") }
 
     func explainFailure(_ error: Error) -> (message: String, fix: String?) {
         note("explain"); return (error.localizedDescription, "fix")
@@ -193,13 +193,13 @@ final class MeetingStartTests: XCTestCase {
     func testADisplayChangeDuringTheStartSnapsAtTheEnd() async {
         let (host, start) = make { $0.displayChanged = true }
         await started(host, start)
-        XCTAssertEqual(host.calls.last, "snap")
+        XCTAssertEqual(host.calls.last, "openMissing")
     }
 
     func testNoSnapWhenNothingIsArranged() async {
         let (host, start) = make { $0.displayChanged = true; $0.arranges = false }
         await started(host, start)
-        XCTAssertFalse(host.calls.contains("snap"))
+        XCTAssertFalse(host.calls.contains("openMissing"))
     }
 
     // MARK: Refused and routed

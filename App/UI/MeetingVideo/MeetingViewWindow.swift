@@ -332,6 +332,7 @@ enum MeetingViewWindows {
         let screen = placed?.screen ?? NSScreen.main
         let frame = placed?.frame ?? defaultFrame(for: view, on: screen)
         let controller = MeetingViewWindowController(view: view, frame: frame, screen: screen)
+        OwnerClosed.ledger.opened(.view(view))
         wire(controller, client: client)
         controllers[view] = controller
 
@@ -459,6 +460,7 @@ enum MeetingViewWindows {
 
     private static func wire(_ controller: MeetingViewWindowController, client: ZoomMeetingSDKClient) {
         controller.onClosedByUser = { view in
+            OwnerClosed.ledger.ownerClosed(.view(view))
             guard let gone = controllers.removeValue(forKey: view) else { return }
             queue.removeAll { $0.view == view }
             teardown(gone)

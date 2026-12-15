@@ -128,7 +128,7 @@ extension CoordinatorController: MeetingStartHost {
         noteStartOpenedApps(opensApps)
         mark(.workspace, opensApps ? .active : .skipped)
         if opensApps, let template = sessionTemplate {
-            layoutEngine.openApps(template, hidden: speakerTileQuickHidden)
+            layoutEngine.openApps(template)
             mark(.workspace, .done)
         }
     }
@@ -211,8 +211,8 @@ extension CoordinatorController: MeetingStartHost {
 
     func takeDisplayChangedDuringStart() -> Bool { takeDisplayChangeNote() }
 
-    func snapWindowsAfterDisplayChange() {
-        snapWindowsBack(userInitiated: false, trigger: .displaysConnectedOrDisconnected)
+    func openMissingWindowsAfterDisplayChange() {
+        openMissingWindows(trigger: .displaysConnectedOrDisconnected)
     }
 
     // MARK: Ending
@@ -285,6 +285,9 @@ extension CoordinatorController: MeetingStartHost {
         if closingMeetingWindow { ParticipantGridWindowController.close() }
         RoomScreen.close()
         MeetingViewWindows.reset()
+        // The session is over: nothing that waits for a window may move one, and what the owner closed is forgotten.
+        layoutEngine.cancelPlacementRuns()
+        OwnerClosed.ledger.reset()
         setMeetingWindowWanted(true)
         zoomChatClient.releaseCustomUIVideo()
     }

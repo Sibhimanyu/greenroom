@@ -142,18 +142,31 @@ different order; this table is the authority.
 
 **R45. Bug list: placed once, only Snap re-places, never steals focus.** (`LayoutPlacementRules`, App/Layout/LayoutPlacementRules.swift; owner, 2026-11-26: "it should only snap back into place when I tell it to ... It should not play tug of war and suddenly change window focus")
 - R45.1 A layout places windows at Start, when the owner switches layouts (Apply now, a Use-layout shortcut, the
-  Present menu) and when the owner asks (the Snap shortcut, the menu bar's Snap Windows Back). Those passes put
-  every window back, one the owner moved included.
+  Present menu) and when the owner asks (the Snap shortcut, the menu bar's Snap Windows Back). Those three passes
+  (`isExplicit`) put every window back: one the owner moved, a Projector the owner moved or took in or out of full
+  screen, and a window the owner closed (owner, 2026-12-15: "This is just initial setup. Snap back is a
+  re-initialization. In between, no tug-of-war."). Each placing run has a number; an app window that shows up late
+  (up to 20 s) checks its run is still the newest before it moves anything, so a Snap Back, another workspace or the
+  end of the session cancels it (`PlacementRun`).
 - R45.2 Nothing else moves a window that is up: not an edit to the running layout (kept for the next Snap Back),
   not the Meeting coming back from the bar or the speaker-tile shortcut, not the one-second loop, not a
   resolution, arrangement or Dock change. A window that appears later (an app that launched late, a view that
-  never opened) is placed once, when it first appears.
-- R45.3 The neighbour that grows into the Meeting's gap stays where the owner put it if they moved it. Dragging
-  the Greenroom Browser by the empty parts of its tab strip or toolbar is such a move (`BrowserChromeDrag`).
+  never opened) is placed once, when it first appears. A window the owner closed (a view, the Recording panel, the
+  Projector from the Views menu) stays closed until an explicit pass (`ClosedByOwner`); the Meeting coming back
+  does not reopen it. The Meeting window's one-second loop takes the layout's size class only after an explicit pass,
+  and not if the owner grabbed the window since that pass.
+- R45.3 **Changed 2026-12-15 (owner).** No neighbour grows into the Meeting's gap or gives the room back: hiding the
+  Meeting, folding it to the Bar or showing it moves no other window; a gap is accepted. (`neighbourMakesRoom` and
+  `LayoutEngine.moveNeighbour` are gone.) A window the owner moved stays where it is, and dragging the Greenroom Browser
+  by the empty parts of its tab strip or toolbar is such a move (`BrowserChromeDrag`). A window we placed but cannot read
+  back (no Accessibility grant) counts as placed, never as one that has not opened.
 - R45.4 Placing never activates an app or takes keyboard focus. The one hand-off is the end of Start (the largest
   app on the main display). Only a pass the owner asked for orders placed windows front.
-- R45.5 A display plugged in or pulled out keeps today's behaviour: everything is placed again and ordered front
-  (no app is activated).
+- R45.5 **Changed 2026-12-15 (owner).** A display plugged in or pulled out is not a placing pass: windows stay
+  where they are and only the pieces that are not open yet are opened at their rectangles (`displaysConnectedOrDisconnected`
+  with `neverPlaced`), a Projector that the unplug closed included; one the owner closed stays closed. Nothing is ordered
+  front and no app is activated. The same holds when a display changed during Start (display-changes R3). The rescue of
+  windows on no connected screen (R45.7) stays.
 - R45.6 Coming back to a desktop keeps Greenroom's windows stacked exactly as the owner left them: a view window
   put over the Greenroom Browser stays over it. Greenroom orders nothing front on a desktop switch; the order it
   remembered is put back without activating or taking key, unless the owner clicked or typed first. A window we

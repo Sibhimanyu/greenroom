@@ -28,13 +28,13 @@ Status: built.
 After the stage, capture display, rescue and readiness card are looked after (always), `DisplayChange.followUp` answers, first match wins:
 1. A start or stop is running (`isRunning`): `.deferToStart` (the coordinator notes it for the end of the start).
 2. The stage is not live, or Zoom is not joined, or the session arranges no windows: `.nothing`.
-3. The trigger is `displaysConnectedOrDisconnected` when the display set changed, else `displaySettingsChanged`. When the trigger is explicit (`LayoutPlacementRules.isExplicit`): `.snapBack(trigger)` (not user initiated). Otherwise `.leaveWindows`, and the coordinator logs that windows stay and Snap Back places the layout again.
-Acceptance: each row has a test. A set change re-tiles; the same displays with new settings leave windows alone.
+3. The trigger is `displaysConnectedOrDisconnected` when the display set changed, else `displaySettingsChanged`. When the display set changed (changed 2026-12-15, layouts-builder R45.5): `.openMissing(trigger)`: windows stay where they are and only the pieces that are not open yet are opened at their rectangles (a Projector the unplug closed, a view that never opened); what the owner closed stays closed, nothing is raised or activated. Otherwise `.leaveWindows`, and the coordinator logs that windows stay and Snap Back places the layout again.
+Acceptance: each row has a test. A set change opens what is missing; the same displays with new settings leave windows alone.
 Status: built.
 
 ### R3. A display changed while starting
-When a display changed during a start, then at the end of the start, if the session arranges windows, it re-tiles with `displaysConnectedOrDisconnected`, whatever the change was. Quirk kept: a settings-only change during a start re-tiles, though the same change outside a start leaves windows alone (R2).
-Acceptance: `DisplayChange.snapAfterStart(changedDuringStart:arranges:)` is true only when both are true.
+When a display changed during a start, then at the end of the start, if the session arranges windows, it opens the missing pieces with `displaysConnectedOrDisconnected` (R2), whatever the change was; it does not place anything again (changed 2026-12-15). Quirk kept: a settings-only change during a start does this, though the same change outside a start leaves windows alone.
+Acceptance: `DisplayChange.openMissingAfterStart(changedDuringStart:arranges:)` is true only when both are true.
 Status: built.
 
 ### R4. Is the Meeting still hidden after a re-tile
@@ -43,7 +43,7 @@ Acceptance: `DisplayChange.hiddenAfterRetile(userInitiated:layoutStartsHidden:ha
 Status: built.
 
 ### R5. The reactions, in order
-A settled change sets going, in this order (`DisplayChange.reactions`, the coordinator's `carryOut` does each): the log line (R1); tell the stage (only when there is one: the preview's too), which decides whether its screen capture stays; refresh the capture's configuration (only when a picture is up and a stage exists); schedule the rescue of stranded windows (R45.7); redraw the island or card; then the follow-up (R2). Recording, paused or not, is a take inside a live session and changes none of this. The Projector, panels and the whiteboard window are placed by the layout engine and the snap-back, not here (non-goal).
+A settled change sets going, in this order (`DisplayChange.reactions`, the coordinator's `carryOut` does each): the log line (R1); tell the stage (only when there is one: the preview's too), which decides whether its screen capture stays; refresh the capture's configuration (only when a picture is up and a stage exists); schedule the rescue of stranded windows (R45.7); redraw the island or card; then the follow-up (R2: open what is missing, never a re-tile). Recording, paused or not, is a take inside a live session and changes none of this. The Projector, panels and the whiteboard window are placed by the layout engine and the snap-back, not here (non-goal).
 Acceptance: added, removed and rearranged displays each give the list for an idle app, an idle preview, a live arranged session, a start in flight, and a session arranging nothing.
 Status: built.
 

@@ -1350,7 +1350,14 @@ final class CoordinatorController: ObservableObject {
     /// The name the layout lines show: the class's own layout while it is live,
     /// otherwise the Start choice. "None" when nothing is arranged.
     var layoutChoiceName: String {
-        (layoutChoiceLocked ? sessionTemplate : layoutLibrary.active)?.name ?? "None"
+        workspaceInUse?.name ?? "None"
+    }
+
+    /// R116: THE workspace in use: while a session is up, the one it started with (nil when it arranges nothing);
+    /// before (Start has captured it), that one; otherwise the Start choice. Home's chip, the menu bar, Cues' browser,
+    /// opening apps, Snap Back and the setup guide all read this one (they had three rules and could name different ones).
+    var workspaceInUse: LayoutTemplate? {
+        phase.isSessionUp ? sessionTemplate : (sessionTemplate ?? layoutLibrary.active)
     }
 
     /// The class is live and arranged, so another layout can be applied now.
@@ -3419,7 +3426,7 @@ final class CoordinatorController: ObservableObject {
     /// runs (or of the one chosen in Settings, before a class). nil when there is
     /// none, which means the system's default browser.
     var cueCardAppBundleID: String? {
-        (sessionTemplate ?? layoutLibrary.active)?.firstAppBundleID
+        workspaceInUse?.firstAppBundleID
     }
 
     /// The Layout chip's "Open This Layout's Apps": opens the apps of the layout this class runs, or
@@ -3427,7 +3434,7 @@ final class CoordinatorController: ObservableObject {
     /// Chrome-family browsers go through AppleScript; everything else launches
     /// and AX-tiles, which can take a few seconds for a cold-started app.
     func openMainAppWindow() {
-        guard let template = sessionTemplate ?? layoutLibrary.active else {
+        guard let template = workspaceInUse else {
             log("No workspace is chosen, so there are no apps to open. Pick one in Settings (\u{2318},) \u{2192} Workspaces.")
             return
         }
@@ -3455,7 +3462,7 @@ final class CoordinatorController: ObservableObject {
 
     /// There is a layout with at least one App piece to open.
     var layoutHasApps: Bool {
-        guard let template = sessionTemplate ?? layoutLibrary.active else { return false }
+        guard let template = workspaceInUse else { return false }
         return !layoutEngine.resolve(template).apps.isEmpty
     }
 
@@ -4285,7 +4292,7 @@ final class CoordinatorController: ObservableObject {
             log("Snap Windows Back skipped \u{2014} this session arranges no windows.")
             return
         }
-        guard let chosen = sessionTemplate ?? layoutLibrary.active, chosen.movesWindows else {
+        guard let chosen = workspaceInUse, chosen.movesWindows else {
             log("Snap Windows Back skipped \u{2014} the workspace moves no windows.")
             return
         }
@@ -4300,7 +4307,7 @@ final class CoordinatorController: ObservableObject {
     /// and a display plugged in or pulled out. `LayoutPlacementRules` says so.
     private func reapplyLayout(userInitiated: Bool, openApps: Bool, trigger: PlacementTrigger) {
         guard LayoutPlacementRules.isExplicit(trigger) else { return }
-        guard let template = sessionTemplate ?? layoutLibrary.active, template.movesWindows else { return }
+        guard let template = workspaceInUse, template.movesWindows else { return }
         liveEditWaitingForSnap = false
         // Snap Back: back to the layout's own starting state (hidden if the Meeting
         // starts hidden). A display change can turn a placed Meeting into a

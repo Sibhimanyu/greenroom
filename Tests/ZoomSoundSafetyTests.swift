@@ -311,6 +311,8 @@ final class ZoomSoundSoakTests: XCTestCase {
         XCTAssertEqual(maxRing.value, 0, "the ring never passed its limit")
         XCTAssertLessThanOrEqual(core.ringCount, ShareSoundRing.limit)
         XCTAssertGreaterThan(delivered.value, 0)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 10, "an hour of sound in under ten seconds")
+        // The soak proves no crash and no growth; its speed depends on how busy the Mac is (24 s at a load of 30 on
+        // 2026-12-15), so the clock only catches a hang, within the 60 s wait above.
+        XCTAssertLessThan(Date().timeIntervalSince(started), 60, "an hour of sound without a hang")
     }
 }

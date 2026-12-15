@@ -221,7 +221,7 @@ private struct RecordingControlBarView: View {
 
     var body: some View {
         let paused = coordinator.isRecordingPaused
-        let bindings = shortcuts.bindings
+        let bindings = shortcuts.shownBindings   // R116: only keys that work
         Group {
             if coordinator.exitAsk == .stopTake { armedStrip } else { row(paused: paused, bindings: bindings) }
         }

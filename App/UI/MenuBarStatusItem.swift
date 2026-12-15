@@ -160,7 +160,7 @@ final class MenuBarStatusItem: NSObject {
         s.videoStopped = coordinator.videoIsStopped
         s.layoutName = WorkspaceSwitchRules.dockValue(
             name: coordinator.layoutChoiceName,
-            on: WorkspaceSwitchRules.isOn(coordinator.layoutChoiceLocked ? coordinator.sessionTemplate : coordinator.layoutLibrary.active))
+            on: WorkspaceSwitchRules.isOn(coordinator.workspaceInUse))
         s.layoutLocked = coordinator.layoutChoiceLocked
         s.uploadProgress = coordinator.youtubeUploadProgress
         s.cuesListening = coordinator.cuesListening
@@ -171,33 +171,11 @@ final class MenuBarStatusItem: NSObject {
         return s
     }
 
-    /// The same four checks as Home's readiness pills, for the mode Home is
-    /// in, so the menu and Home never disagree about what is wrong.
+    /// R116: Home's readiness list itself (`readinessItems`), so the menu and Home never disagree about what is wrong.
     private func problems() -> [MenuBarProblem] {
-        var out: [MenuBarProblem] = []
-        let mode = coordinator.meetingMode
-        if !mode.isRecordStyle {
-            let sdk = !coordinator.zoomSDKReady
-            let host = !coordinator.zoomHostingReady
-            if mode == .create ? (sdk || host) : sdk {
-                out.append(MenuBarProblem(fix: .zoomSettings, text: ZoomRouteWords.homeProblem(coordinator.zoomRoute) ?? "Zoom: sign in"))
-            } else if let attention = coordinator.zoomRouteAttention {
-                out.append(MenuBarProblem(fix: .zoomSettings, text: attention))
-            }
+        coordinator.readinessItems().compactMap { item in
+            item.problem.map { MenuBarProblem(fix: .forReadiness(item.id), text: $0) }
         }
-        if !coordinator.cameraIsOff {
-            let a = AVCaptureDevice.authorizationStatus(for: .video)
-            if a == .denied || a == .restricted {
-                out.append(MenuBarProblem(fix: .cameraPrivacy, text: "Camera: not allowed"))
-            }
-        }
-        if let text = SoundCheckRules.pillProblem(coordinator.soundVerdict) {
-            out.append(MenuBarProblem(fix: .micPrivacy, text: text))
-        }
-        if coordinator.shareTarget.kind.capturesScreen, !StageCompositor.screenRecordingGranted {
-            out.append(MenuBarProblem(fix: .screenPrivacy, text: "Screen: permission needed"))
-        }
-        return out
     }
 
     /// Newest session on disk, as Home's footer reads it. Kept ready, so the
@@ -240,7 +218,7 @@ final class MenuBarStatusItem: NSObject {
 
     private func menuEntries() -> [MenuEntry] {
         MenuBarModel.items(state: state(), problems: problems(),
-                           lastSession: lastSession, shortcuts: shortcuts.bindings)
+                           lastSession: lastSession, shortcuts: shortcuts.shownBindings)
             .map(entry(for:))
     }
 
@@ -340,6 +318,7 @@ final class MenuBarStatusItem: NSObject {
             case .cameraPrivacy: coordinator.openSetup(at: .camera)
             case .micPrivacy: coordinator.fixMicrophone()
             case .screenPrivacy: coordinator.openSetup(at: .screenRecording)
+            case .finishSetup: coordinator.openSetup(at: coordinator.setupGaps.first)
             }
         }
     }

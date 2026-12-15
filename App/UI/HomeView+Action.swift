@@ -13,49 +13,12 @@ import SwiftUI
 extension HomeView {
     // MARK: Readiness
 
-    enum Fix { case zoomSettings, cameraPrivacy, micPrivacy, screenPrivacy, finishSetup }
+    typealias Fix = MenuBarProblem.Fix
 
-    func fixFor(_ id: String) -> Fix {
-        switch id {
-        case "zoom": return .zoomSettings
-        case "camera": return .cameraPrivacy
-        case "mic": return .micPrivacy
-        case "setup": return .finishSetup
-        default: return .screenPrivacy
-        }
-    }
+    func fixFor(_ id: String) -> Fix { .forReadiness(id) }   // R116: one id-to-fix map
 
-    /// What a start needs, from the same facts the start itself checks: the
-    /// Zoom credentials `start()` refuses without, and the camera, microphone
-    /// and Screen Recording permissions it would otherwise stall on.
-    var readiness: [ReadinessItem] {
-        var items: [ReadinessItem] = []
-        if !mode.isRecordStyle {
-            let sdk = !coordinator.zoomSDKReady
-            let host = !coordinator.zoomHostingReady
-            let missing = mode == .create ? (sdk || host) : sdk
-            items.append(ReadinessItem(id: "zoom", title: "Zoom", problem: missing ? (ZoomRouteWords.homeProblem(coordinator.zoomRoute) ?? "Zoom: sign in") : coordinator.zoomRouteAttention))
-        }
-        // Camera, microphone, Screen Recording and Accessibility are asked and proven in the setup guide: when any
-        // of them is not Allowed and working, one "Finish setup" opens the guide on the first of them.
-        let gaps = coordinator.setupGaps
-        let covered = Set(gaps)
-        if !coordinator.cameraIsOff, !covered.contains(.camera) {
-            let blocked = cameraAccess == .denied || cameraAccess == .restricted
-            items.append(ReadinessItem(id: "camera", title: "Camera", problem: blocked ? "Camera: not allowed" : nil))
-        }
-        // The honest verdict: never-asked is not Ready, and while the recorder's mic runs it must be sending sound.
-        if !covered.contains(.microphone) {
-            items.append(ReadinessItem(id: "mic", title: "Mic", problem: SoundCheckRules.pillProblem(coordinator.soundVerdict)))
-        }
-        if coordinator.shareTarget.kind.capturesScreen, !covered.contains(.screenRecording) {
-            items.append(ReadinessItem(id: "screen", title: "Screen", problem: screenAllowed ? nil : "Screen: permission needed"))
-        }
-        if !gaps.isEmpty {
-            items.append(ReadinessItem(id: "setup", title: "Setup", problem: "Finish setup"))
-        }
-        return items
-    }
+    /// R116: the coordinator's one list (the menu bar reads the same), fed Home's live permission state.
+    var readiness: [ReadinessItem] { coordinator.readinessItems(cameraAccess: cameraAccess, screenAllowed: screenAllowed) }
 
     /// "Ready" as one chip when everything is fine; its click shows what each
     /// step did (the status log, which is the details). When something is

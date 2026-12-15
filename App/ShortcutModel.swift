@@ -609,6 +609,18 @@ struct ShortcutBindings: Equatable, Codable {
         return out
     }
 
+    /// R116: the shortcuts that actually work, as a bindings value every hint reads (menu bar, bar, buttons, sentences):
+    /// a slot that lost a shared key to an earlier one (`resolved`), or whose key another app owns (`unavailable`, by
+    /// slot id), shows no key, because pressing it does nothing. Slots outside `slots` are left as they are.
+    func working(among slots: [ShortcutSlot], unavailable: Set<String>) -> ShortcutBindings {
+        let winners = Set(resolved(among: slots).map(\.slot.id))
+        var out = self
+        for slot in slots where combo(for: slot) != nil {
+            if !winners.contains(slot.id) || unavailable.contains(slot.id) { out.entries[slot.id] = .cleared }
+        }
+        return out
+    }
+
     // MARK: Editing
 
     mutating func set(_ combo: KeyCombo, for slot: ShortcutSlot) {

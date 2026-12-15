@@ -64,7 +64,20 @@ struct MenuBarState: Equatable {
 /// One thing a start needs that is missing, with where its fix is. The same
 /// four Home's readiness pills show.
 struct MenuBarProblem: Equatable {
-    enum Fix: Equatable { case zoomSettings, cameraPrivacy, micPrivacy, screenPrivacy }
+    enum Fix: Equatable {
+        case zoomSettings, cameraPrivacy, micPrivacy, screenPrivacy, finishSetup
+
+        /// R116: the fix for one of the coordinator's readiness items (the same ids Home maps).
+        static func forReadiness(_ id: String) -> Fix {
+            switch id {
+            case "zoom": return .zoomSettings
+            case "camera": return .cameraPrivacy
+            case "mic": return .micPrivacy
+            case "setup": return .finishSetup
+            default: return .screenPrivacy
+            }
+        }
+    }
     let fix: Fix
     /// In the pill's own words: "Camera: not allowed".
     let text: String

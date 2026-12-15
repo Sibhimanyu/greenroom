@@ -183,7 +183,7 @@ extension HomeView {
 
 
     var workspaceOn: Bool {
-        WorkspaceSwitchRules.isOn(coordinator.layoutChoiceLocked ? coordinator.sessionTemplate : coordinator.layoutLibrary.active)
+        WorkspaceSwitchRules.isOn(coordinator.workspaceInUse)
     }
 
     /// Workspace: the Arrange my windows switch and tiles with diagrams in a panel (HomeLayoutPanel). The tile

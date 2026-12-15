@@ -81,6 +81,7 @@ final class ShortcutRuntime {
             }
         }
         let failed = Set(HotkeyManager.shared.replaceAll(hotkeys))
+        store.setRegisteredSlots(slots)
         store.setUnavailable(failed)
 
         // Another running app already owning a combination is the one way these

@@ -1,5 +1,8 @@
 # One answer per question: audit (2026-12-15)
 
+Done: sections 1 (R113), 2-4 (R114), 5-8 (R115), 9 (R116). Left: the Meeting window's "Your screen" tile with In my
+video (R114 notes), "Meeting up" start phase vs Zoom joined (section 4), the Swift language mode.
+
 Owner: "why are there so many architectural issues like this" → "A" (list first, then fix).
 
 The bug shape: one question about the app's state is answered in two or more places with different logic, so one

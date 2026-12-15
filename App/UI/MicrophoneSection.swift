@@ -8,7 +8,7 @@
 //  A device menu. "System default" follows whatever macOS has as its
 //  input, which is what Greenroom always did; any other selection pins one
 //  device, for the built-in meeting client (live, mid-class too) and for
-//  the recording (from the next Start).
+//  the recording (applied at once, mid-meeting too, R116).
 //
 import SwiftUI
 
@@ -53,7 +53,7 @@ struct MicrophoneContent: View {
             .frame(maxWidth: .infinity)
             .help(selection.isEmpty
                   ? "Follows the input in System Settings → Sound."
-                  : "Used by the meeting and by recordings, from the next Start. If disconnected, recording uses the system input until it returns.")
+                  : "Used by the meeting and by recordings, straight away, mid-meeting too. If disconnected, recording uses the system input until it returns.")
             Button(action: refresh) { Image(systemName: "arrow.clockwise") }
                 .buttonStyle(.borderless)
                 .help("Look for microphones again")

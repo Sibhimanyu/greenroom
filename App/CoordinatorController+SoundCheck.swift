@@ -156,7 +156,7 @@ extension CoordinatorController {
     /// The browser Greenroom's active layout arranges, when there is one (the guide's Browser step exists
     /// only then). The built-in browser needs no permission.
     var browserBundleInUse: String? {
-        guard let id = layoutLibrary.active?.firstAppBundleID,
+        guard let id = workspaceInUse?.firstAppBundleID,
               AppCatalog.isBrowser(id), !AppCatalog.isBuiltInBrowser(id) else { return nil }
         return id
     }
@@ -209,7 +209,7 @@ extension CoordinatorController {
         var failed = SetupStepRules.standingFailures(savedSetupFailures, flags: flags, working: setupWorking)
         if soundVerdict == .notSendingSound { failed.insert(.microphone) }
         let used = SetupStepRules.usedSteps(cameraOff: cameraIsOff, capturesScreen: shareTarget.kind.capturesScreen,
-                                            layoutMovesWindows: layoutLibrary.active?.movesWindows ?? false)
+                                            layoutMovesWindows: workspaceInUse?.movesWindows ?? false)
         return SetupStepRules.homeGaps(flags: flags, failedProof: failed, used: used)
     }
 

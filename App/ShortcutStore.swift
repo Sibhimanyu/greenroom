@@ -36,8 +36,14 @@ final class ShortcutStore: ObservableObject {
         didSet {
             guard bindings != oldValue else { return }
             save()
+            updateShown()
         }
     }
+
+    /// R116: what every hint shows: `bindings` less the keys that do nothing (a duplicate's loser, a key another app
+    /// owns). Settings' rows keep reading `bindings` and say why. Kept up to date by `ShortcutRuntime.refresh`.
+    @Published private(set) var shownBindings: ShortcutBindings
+    private var registeredSlots: [ShortcutSlot] = []
 
     /// The row whose recorder is listening. While it is non-nil the global
     /// hotkeys are released (ShortcutRuntime), so pressing the current combo
@@ -55,14 +61,22 @@ final class ShortcutStore: ObservableObject {
     /// `defaults` nil keeps everything in memory (the off-screen render, tests).
     init(bindings: ShortcutBindings? = nil, defaults: UserDefaults? = nil) {
         self.defaults = defaults
+        let start: ShortcutBindings
         if let bindings {
-            self.bindings = bindings
+            start = bindings
         } else if let defaults, let data = defaults.data(forKey: Self.defaultsKey),
                   let stored = ShortcutBindings.from(jsonData: data) {
-            self.bindings = stored
+            start = stored
         } else {
-            self.bindings = ShortcutBindings()
+            start = ShortcutBindings()
         }
+        self.bindings = start
+        self.shownBindings = start
+    }
+
+    private func updateShown() {
+        let next = bindings.working(among: registeredSlots, unavailable: unavailable)
+        if next != shownBindings { shownBindings = next }
     }
 
     private func save() {
@@ -77,12 +91,12 @@ final class ShortcutStore: ObservableObject {
     // MARK: Reading
 
     /// The combination written for a hint beside a button, or "" when unbound.
-    static func glyphs(_ action: ShortcutAction) -> String { shared.combo(for: action)?.glyphs ?? "" }
+    static func glyphs(_ action: ShortcutAction) -> String { shared.shownBindings.combo(for: .action(action))?.glyphs ?? "" }
 
     /// The combination written into a sentence ("... shows it"), or a stand-in
     /// when the action has no shortcut.
     static func phrase(_ action: ShortcutAction) -> String {
-        shared.combo(for: action)?.glyphs ?? "its shortcut"
+        shared.shownBindings.combo(for: .action(action))?.glyphs ?? "its shortcut"
     }
 
     func combo(for slot: ShortcutSlot) -> KeyCombo? { bindings.combo(for: slot) }
@@ -148,5 +162,12 @@ final class ShortcutStore: ObservableObject {
 
     func setUnavailable(_ ids: Set<String>) {
         if ids != unavailable { unavailable = ids }
+        updateShown()
+    }
+
+    /// R116: the slots registration considered (the runtime's catalog), so the shown keys follow the same winner rule.
+    func setRegisteredSlots(_ slots: [ShortcutSlot]) {
+        registeredSlots = slots
+        updateShown()
     }
 }

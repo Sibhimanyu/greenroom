@@ -2294,3 +2294,13 @@ Owner: "why are there so many architectural issues like this". Sections 2, 3 and
 - R114.4. **What does the meeting's video carry?** `meetingVideo` is the one formula; `channelPicture`, `wantsProgram`, `meetingSeesProgram`, `showsRow`, the Share chip, the Camera pop-out caption and the Recording panel's "On air to everyone" derive from it (no on-air line while the meeting gets no video or Zoom's video is stopped). With nothing shared but In my video on, the "How everyone sees it" row now shows (in Home's pop-out and the Present menu), so it can be switched back.
 - Decisions: Only me stops Zoom's video (a mirror is not seen by the meeting); Home may stop sharing with no camera; with In my video there is no "Your screen" tile (it is fed from the share plate, which In my video does not run), the Meeting window's small card shows instead.
 - Status (2026-12-15): unit tests pass; untested live.
+
+### R116. One answer: the small ones (one-answer audit section 9, owner 2026-12-15)
+
+Owner: "why are there so many architectural issues like this", then "A" (list, then fix).
+
+- R116.1. **Shortcuts that work.** `ShortcutBindings.working(among:unavailable:)` clears a key that lost a duplicate to an earlier slot or that another app owns; `ShortcutStore.shownBindings` (kept by `ShortcutRuntime.refresh` with the registered slots and the failed ones) is what every hint reads: the menu bar, the Bar and its menus, the record-only bar, the Stage console, the Meeting window's shrink hint and key, `ShortcutStore.glyphs`/`phrase`. Settings' rows keep the raw bindings and say why a key does nothing.
+- R116.2. **What is wrong before a start.** `CoordinatorController.readinessItems()` (new `CoordinatorController+Readiness.swift`) is Home's pills and the menu bar's problems; the menu bar gains "Finish setup" (it opens the setup guide on the first gap). One id-to-fix map (`MenuBarProblem.Fix.forReadiness`).
+- R116.3. **The workspace in use.** `CoordinatorController.workspaceInUse`: while a session is up the one it started with (nil when it arranges nothing), else the captured or the chosen one. Home's chip, the menu bar, `layoutChoiceName`, Cues' browser, opening apps, Snap Back and the setup guide's Accessibility check read it.
+- R116.4. The microphone's help says a change applies at once (it does, R98.1).
+- Status (2026-12-15): built, unit tests pass; untested live.

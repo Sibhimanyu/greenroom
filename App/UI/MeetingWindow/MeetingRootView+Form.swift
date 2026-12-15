@@ -244,7 +244,7 @@ extension MeetingRootView {
         state.mode = viewMode
         state.isFullscreen = isFilling
         state.canShrink = !form.isSlot
-        state.shrinkShortcut = ShortcutStore.shared.bindings.combo(for: .action(.shrinkToBar))?.glyphs ?? ""
+        state.shrinkShortcut = ShortcutStore.shared.shownBindings.combo(for: .action(.shrinkToBar))?.glyphs ?? ""
         meetingTopBar.apply(state)
     }
 

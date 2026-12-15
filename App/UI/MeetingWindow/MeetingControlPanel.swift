@@ -35,7 +35,7 @@ final class MeetingControlPanel: NSPanel {
     /// default), answered only while this window is key.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if event.type == .keyDown,
-           let combo = ShortcutStore.shared.bindings.combo(for: .action(.shrinkToBar)),
+           let combo = ShortcutStore.shared.shownBindings.combo(for: .action(.shrinkToBar)),
            combo.keyCode == UInt32(event.keyCode),
            combo.modifiers == KeyCombo.carbonModifiers(cocoaFlags: event.modifierFlags.rawValue),
            ParticipantGridWindowController.shrinkInsteadOfMinimize?() == true {

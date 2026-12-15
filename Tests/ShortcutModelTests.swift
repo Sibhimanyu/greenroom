@@ -169,6 +169,20 @@ final class ShortcutModelTests: XCTestCase {
         XCTAssertEqual(resolved.first { $0.combo == .controlOptionCommand(kVK_ANSI_G) }?.slot, g, "first in list order keeps it")
     }
 
+    // Spec: studio-recording R116 (one-answer audit section 9): a hint shows a key only when pressing it works.
+    func testWorkingBindingsHideALosingDuplicateAndAKeyAnotherAppOwns() {
+        var b = ShortcutBindings()
+        b.set(.controlOptionCommand(kVK_ANSI_G), for: mic)     // same as Start: Start keeps it
+        let slots = ShortcutCatalog.slots(layouts: [])
+        let shown = b.working(among: slots, unavailable: [hide.id])
+        XCTAssertEqual(shown.combo(for: g), .controlOptionCommand(kVK_ANSI_G), "the winner shows its key")
+        XCTAssertNil(shown.combo(for: mic), "the loser of a shared key shows none")
+        XCTAssertNil(shown.combo(for: hide), "a key another app owns shows none")
+        // Every key shown is one registration would claim.
+        let registered = Set(b.resolved(among: slots).filter { $0.slot.id != hide.id }.map(\.slot.id))
+        for slot in slots where shown.combo(for: slot) != nil { XCTAssertTrue(registered.contains(slot.id), slot.id) }
+    }
+
     // MARK: Dynamic layout actions
 
     func testLayoutSlotsFollowTheLibraryAndDropDeletedTemplates() {

@@ -49,7 +49,7 @@ struct StageConsoleLive: View {
 
     private var model: StageConsoleModel {
         var m = StageConsoleModel()
-        let bindings = shortcuts.bindings
+        let bindings = shortcuts.shownBindings   // R116: only keys that work
         let coordinator = self.coordinator
         m.paused = coordinator.isRecordingPaused
         m.elapsed = { coordinator.recordingElapsed(at: $0) }

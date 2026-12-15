@@ -1049,7 +1049,7 @@ private struct MeetingControlBarView: View {
     @ObservedObject private var shortcuts = ShortcutStore.shared
 
     var body: some View {
-        MeetingBarContent(s: snapshot, bindings: shortcuts.bindings, a: actions, grip: AnyView(MeetingBarGrip()))
+        MeetingBarContent(s: snapshot, bindings: shortcuts.shownBindings, a: actions, grip: AnyView(MeetingBarGrip()))
     }
 
     private var snapshot: MeetingBarSnapshot {
@@ -1103,7 +1103,7 @@ private struct MeetingControlBarView: View {
         // Asks first, exactly as the close and quit prompts do.
         a.end = { coordinator.confirmAndStop() }
         a.keepGoing = { coordinator.disarmExit() }
-        a.recordMenu = { [bindings = shortcuts.bindings] in
+        a.recordMenu = { [bindings = shortcuts.shownBindings] in
             var r = MeetingBarModel.RecordActions()
             r.start = { coordinator.toggleRecording() }
             r.stop = { coordinator.toggleRecording() }
@@ -1112,7 +1112,7 @@ private struct MeetingControlBarView: View {
             return MeetingBarModel.recordMenu(coordinator.recordingPhase, bindings, r)
         }
         // The Bar is the live surface, so the recording panel is the floating one (R14.6).
-        a.presentMenu = { [bindings = shortcuts.bindings] in
+        a.presentMenu = { [bindings = shortcuts.shownBindings] in
             coordinator.presentMenuEntries() + [
                 .separator,
                 .item("Recording", checked: RecordingPanelController.shared.isOpen,

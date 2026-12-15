@@ -63,6 +63,9 @@ struct ProgramDirector {
         /// R110: the owner picked the starting scene by hand while sharing: it is what the recording starts on, not Share +
         /// camera in its place. Kept across programs (it is about the setting); the next share change clears it (R80.3).
         var startPickedWhileSharing = false
+        /// R120: the meeting's video is this scene (In my video) and a screen is chosen. The screen is then only seen by the
+        /// meeting through the scene, so a starting scene picked by hand never keeps it out (R110's pick gives way).
+        var screenInMyVideo = false
     }
 
     private(set) var state = State()
@@ -105,6 +108,8 @@ struct ProgramDirector {
         /// R80: my own screen went on or off (the share chosen is something / nothing). Zoom reports neither before a
         /// meeting nor with "In my video".
         case ownerShareChanged(on: Bool)
+        /// R120: In my video with a screen chosen (the meeting sees the screen only inside the scene), or not.
+        case screenInMyVideoChanged(Bool)
         case cutRequested(CutRequest, now: TimeInterval)
         /// The clock: the room as it is now; the switcher's automatic parts (a new share lines up, a lost source
         /// clears Next, notices fade). Needs no panel.
@@ -197,6 +202,21 @@ struct ProgramDirector {
             state.startPickedWhileSharing = false   // R110: a pick by hand holds until the share changes (R80.3)
             return followOwnerShare()
 
+        case .screenInMyVideoChanged(let on):
+            guard on != state.screenInMyVideo else { return nil }
+            state.screenInMyVideo = on
+            // R120: In my video came on while a pick held a scene with no screen on air: the screen goes in now (as R80's
+            // follow, so stopping the share goes back to the scene that was there).
+            guard on, state.programUp, state.startPickedWhileSharing, followsOwnerShare else { return nil }
+            state.startPickedWhileSharing = false
+            let next = OwnerShareFollowRules.shot(state.shot, ownerSharing: true, shareScene: scenesOffShot())
+            guard next != state.shot else { return nil }
+            let before = state.shot
+            let decision = put(next, reason: "your screen is in your video")
+            state.followingOwnerShare = true
+            state.returnShot = before
+            return decision
+
         case .shareEnded(let others, let now):
             state.room.share = nil
             guard state.mode == .meeting, state.programUp, state.shot.isShareScene else { return nil }
@@ -247,7 +267,8 @@ struct ProgramDirector {
     /// surface (the Recording panel's tiles and line, the preview's words) shows it, so they cannot disagree.
     var startsOn: Shot {
         let start = startShot()
-        guard followsOwnerShare, !state.startPickedWhileSharing else { return start }
+        // R120: with In my video the pick gives way, or the meeting would not see the screen at all.
+        guard followsOwnerShare, !state.startPickedWhileSharing || state.screenInMyVideo else { return start }
         return OwnerShareFollowRules.shot(start, ownerSharing: true, shareScene: scenesOffShot())
     }
 

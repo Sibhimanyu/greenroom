@@ -2328,3 +2328,11 @@ Owner: "strip out the follow me feature. center stage should always be off for g
 - R118.3. Guard: `SourceScanTests.testGreenroomNeverSetsCenterStage` fails if any file under App/ contains `isCenterStageEnabled =` or `centerStageControlMode =` (a read or `==` is fine).
 - R118.4. Saved settings: the `followMeCameras` key is no longer declared (catalog and fixtures updated deliberately). An old UserDefaults store or settings file that still holds it loads without error; the value is never read and an import ignores it (`SettingsFixtureTests.testTheRetiredFollowMeKeyIsIgnored`, `settings-file-old.json`).
 - Status: unit tests pass; untested live.
+
+### R120. In my video: the screen is always in the meeting's picture (owner via Neel, 2026-12-15)
+
+Owner's test app: Whole screen + In my video, Home's Meeting tab showed only the camera. With In my video the meeting sees the screen only inside the scene, but a starting scene picked by hand while sharing (R110, e.g. Me) won over following my screen (R80) and is kept across new programs, so the picture could stay on a scene with no screen.
+
+- R120.1. The director is told `screenInMyVideoChanged` (a screen is chosen and `ShareDeliveryRules.meetingSeesProgram`), with the share on the 0.5 s tick and when a program is made. While it is on, a pick by hand does not keep the screen out: `startsOn` is Share + camera in place of a scene with no screen; turning it on while a pick holds puts the screen in at once (stopping the share goes back). A live cut by hand in the Recording panel still wins (R80.3).
+- R120.2. Every director decision is logged ("The recording picture shows <scene> (<reason>) [sharing, in my video, picked while sharing]") so a missing screen can be read from the session log.
+- Status (2026-12-15): built, unit tests pass (`OwnerShareFollowTests`, 3 new). Not tried live; the cause in the owner's run is inferred from the code (no director log existed then).

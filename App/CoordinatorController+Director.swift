@@ -116,6 +116,10 @@ extension CoordinatorController {
         let decision = director.handle(event)
         if directorState != director.state { directorState = director.state }
         guard let decision else { return nil }
+        // R120: what the recording picture shows and why, so a report of a missing screen can be read from the log.
+        log("The recording picture shows \(decision.shot.label)\(decision.reason.map { " (\($0))" } ?? "")"
+            + " [sharing: \(director.state.ownerSharing), in my video: \(director.state.screenInMyVideo),"
+            + " picked while sharing: \(director.state.startPickedWhileSharing)].")
         pendingShotReason = decision.reason.map { (decision.shot, $0) }
         applyProgramConfiguration(transition: decision.transition)
         syncDirectorFeed()
@@ -131,6 +135,7 @@ extension CoordinatorController {
         direct(.arrangementChanged(recordArrangement))
         direct(.comboChanged(recordCombo))
         direct(.ownerShareChanged(on: ownShareStatus.screenIsChosen))
+        direct(.screenInMyVideoChanged(screenInMyVideo))
         direct(.sessionChanged(meetingLive: phase.isInMeeting))
     }
 
@@ -139,6 +144,12 @@ extension CoordinatorController {
     func syncOwnerShareToDirector() {
         guard program != nil else { return }
         direct(.ownerShareChanged(on: myScreenIsOn))
+        direct(.screenInMyVideoChanged(screenInMyVideo))
+    }
+
+    /// R120: the meeting's video is the scene (In my video) and a screen is chosen, so the scene must carry the screen.
+    var screenInMyVideo: Bool {
+        ownShareStatus.screenIsChosen && ShareDeliveryRules.meetingSeesProgram(shareDeliveryState)
     }
 
     func sendStartingScene() { direct(.startingSceneChanged(startingSceneID)) }

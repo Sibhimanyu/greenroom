@@ -152,4 +152,33 @@ final class OwnerShareFollowTests: XCTestCase {
         XCTAssertEqual(s.director.handle(.startingScenePicked(ShotBuiltIns.activeSpeakerID))?.shot, .activeSpeaker)
         XCTAssertEqual(s.director.handle(.ownerShareChanged(on: true))?.shot, shareScene(), "sharing later still follows")
     }
+
+    // Spec: studio-recording R120. Owner (via Neel): Whole screen + In my video, the Meeting preview showed only the camera.
+    func testInMyVideoAPickedSceneWithNoScreenGivesWay() {
+        var s = started(sharing: true)
+        _ = s.director.handle(.startingScenePicked(ShotBuiltIns.myStageID))
+        XCTAssertEqual(s.director.state.shot, .myStage, "as a Zoom share the pick wins (R110)")
+        let d = s.director.handle(.screenInMyVideoChanged(true))
+        XCTAssertEqual(d?.shot, shareScene(), "In my video: the meeting sees the screen only in the scene")
+        XCTAssertEqual(s.director.startsOn, shareScene())
+        XCTAssertEqual(s.director.handle(.ownerShareChanged(on: false))?.shot, .myStage, "stopping the share goes back")
+    }
+
+    // Spec: studio-recording R120
+    func testInMyVideoANewProgramStartsWithTheScreenEvenAfterAPick() {
+        var s = started(sharing: true)
+        _ = s.director.handle(.startingScenePicked(ShotBuiltIns.myStageID))
+        _ = s.director.handle(.programStopped)
+        _ = s.director.handle(.screenInMyVideoChanged(true))
+        XCTAssertEqual(s.director.handle(.programStarted)?.shot, shareScene())
+    }
+
+    // Spec: studio-recording R120
+    func testInMyVideoPickingMeWhileSharingKeepsTheScreen() {
+        var s = started(sharing: true)
+        _ = s.director.handle(.screenInMyVideoChanged(true))
+        _ = s.director.handle(.startingScenePicked(ShotBuiltIns.myStageID))
+        XCTAssertEqual(s.director.state.shot, shareScene(), "the pick does not take the screen out of the meeting's video")
+        XCTAssertNil(s.director.handle(.screenInMyVideoChanged(false)), "turning it off changes nothing on air")
+    }
 }

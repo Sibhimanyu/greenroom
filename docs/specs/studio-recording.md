@@ -2214,3 +2214,11 @@ Audit of the sound from the screen capture and the microphone to the files on di
 - R104.5. Objective-C exceptions are prevented by state: an audio buffer with an invalid stamp or no samples is not appended; `markAsFinished` runs only on a writer that is still writing (voice discard and finish); a non-numeric pause offset drops the buffer.
 - R104.6. Soak (`RecordingSoundSoakTests`): three minutes of synthetic sound by default (an hour with `SOAK_STEPS=36000`; ten minutes passed in 25 s with nothing dropped and at most 37 pieces waiting) through the mixer, the lane and the backlog from three threads on 512 KB stacks; no crash, bounded counts.
 - Status (2026-12-15): built, unit tests pass; not tried in the running app. Untested live: a real disk stall, a real capture clock jump.
+
+### R107. One Meeting tab: New and My Meetings merge (owner, 2026-12-15)
+
+"you need to find a nice cohesive way of merging the new and meeting labels into one on the top. i dont think they need their separate places"
+
+- R107.1. The toolbar switch is Meeting | Record (`HomeTab`). `MeetingMode` (create / join / record) stays the one truth for what Start does; the tab is read from it (`MeetingMode.tab`), and clicking Meeting returns to the kind of meeting last picked (a new one when none was).
+- R107.2. Inside Meeting, one picker says which meeting: "New meeting" first (sets `.create`), then "Your meetings": the personal room and scheduled ones (picking one sets `.join`). A new meeting keeps its folder-name field beside the picker; a chosen meeting shows the Edit pencil. The schedule button is now a calendar-plus so it is not read as "new meeting".
+- Status (2026-12-15): built, unit tests pass; not looked at in the running app yet.

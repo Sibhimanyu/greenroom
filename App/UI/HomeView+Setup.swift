@@ -51,9 +51,9 @@ extension HomeView {
     // MARK: Name / meeting
 
     @ViewBuilder var nameSection: some View {
-        if mode == .join {
-            // One row, so Scheduled is as tall as New and Record and the two
-            // columns stay level: one picker styled like the other fields.
+        if mode != .record {
+            // R107: one Meeting row: the picker says which meeting (new first),
+            // and a new one keeps its name field beside it.
             scheduledRow
             .labelStyle(.iconOnly)
             .frame(height: Self.fieldHeight)
@@ -65,17 +65,22 @@ extension HomeView {
                 }
             }
         } else {
-            // The auto-name is the placeholder: it says what you will GET.
-            // Left empty, the folder is named by date and time.
-            TextField(folderPreview, text: $coordinator.className)
-                .textFieldStyle(.greenroom)
-                .controlSize(.large)
-                .frame(height: Self.fieldHeight)
-                .disabled(isLive)
-                .onSubmit(submit)
-                .accessibilityLabel("Name")
-                .help("Names this session's folder in Documents/Greenroom. Leave it empty and the folder is named Green or Recording, with the date and time.")
+            nameField
         }
+    }
+
+    /// The session folder's name: Record's row, and beside the picker for a new meeting.
+    var nameField: some View {
+        // The auto-name is the placeholder: it says what you will GET.
+        // Left empty, the folder is named by date and time.
+        TextField(folderPreview, text: $coordinator.className)
+            .textFieldStyle(.greenroom)
+            .controlSize(.large)
+            .frame(height: Self.fieldHeight)
+            .disabled(isLive)
+            .onSubmit(submit)
+            .accessibilityLabel("Name")
+            .help("Names this session's folder in Documents/Greenroom. Leave it empty and the folder is named Green or Recording, with the date and time.")
     }
 
     // MARK: Setup: the dock

@@ -378,9 +378,9 @@ struct ContentView: View {
     }
 
     private var modeSwitcher: some View {
-        GreenroomSegmented("Mode", selection: $coordinator.meetingMode,
-                           options: Array(MeetingMode.allCases), toolbar: true) { Text($0.shortLabel) }
-            .segmentHelp { $0 == .join ? MeetingMode.scheduledHelp : nil }
+        // R107: two tabs. Which meeting (new, personal room, scheduled) is Home's picker.
+        GreenroomSegmented("Mode", selection: $coordinator.homeTab,
+                           options: HomeTab.allCases, toolbar: true) { Text($0.label) }
     }
 
     /// Home and the pages, one over the other. Mounted by state (not by

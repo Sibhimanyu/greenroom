@@ -29,14 +29,34 @@ enum MeetingMode: String, CaseIterable, Identifiable {
         case .record: return "Record"
         }
     }
+}
 
-    /// The toolbar switcher's words: short, so the switcher, Sessions, Help and
-    /// Settings all fit a 560pt window without an overflow chevron.
-    var shortLabel: String {
+/// R107: the top switch. New and My Meetings were two tabs for one thing, a
+/// meeting; now one Meeting tab whose picker says which meeting (a new one
+/// first, then the personal room and the scheduled ones). `MeetingMode`
+/// stays the one truth for what Start does; the tab is read from it.
+enum HomeTab: String, CaseIterable, Identifiable {
+    case meeting, record
+
+    var id: String { rawValue }
+
+    var label: String {
         switch self {
-        case .create: return "New"
-        case .join: return "My Meetings"
+        case .meeting: return "Meeting"
         case .record: return "Record"
         }
     }
+
+    /// The mode a click on this tab gives: Meeting returns to the kind of
+    /// meeting last picked (a new one when none was).
+    func mode(lastMeeting: MeetingMode) -> MeetingMode {
+        switch self {
+        case .meeting: return lastMeeting == .record ? .create : lastMeeting
+        case .record: return .record
+        }
+    }
+}
+
+extension MeetingMode {
+    var tab: HomeTab { self == .record ? .record : .meeting }
 }

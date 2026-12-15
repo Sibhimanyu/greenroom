@@ -2,7 +2,7 @@
 //  HomeView+Meetings.swift
 //  Greenroom
 //
-//  The status log and the My Meetings picker.
+//  The status log and the Meeting picker (new, personal room, scheduled).
 //
 //  Part of HomeView (split out of HomeView.swift; behaviour unchanged). The state lives in
 //  HomeView itself; this file only holds the members, so they are not `private`.
@@ -52,7 +52,7 @@ extension HomeView {
         DispatchQueue.main.async { proxy.scrollTo(newest, anchor: .bottom) }
     }
 
-    // MARK: My Meetings picker
+    // MARK: Meeting picker
 
     /// The entry the meeting number in the field is (the personal room by its PMI).
     var chosenScheduledEntry: ScheduledEntry? {
@@ -66,9 +66,18 @@ extension HomeView {
     /// One full-width picker in the field's own look (`ScheduledPickerField`).
     /// The personal room is pinned first, with its note as a grey line under it.
     var scheduledPicker: some View {
-        let chosen = chosenScheduledEntry
+        let isNew = mode == .create
+        let chosen = isNew ? nil : chosenScheduledEntry
         let entries = coordinator.scheduledEntries
         return Menu {
+            // R107: a new meeting is the first choice, not a tab of its own.
+            Button {
+                coordinator.selectNewMeeting()
+            } label: {
+                if isNew { Label(Self.newMeetingLabel, systemImage: "checkmark") } else { Text(Self.newMeetingLabel) }
+            }
+            .help("A fresh meeting under your Zoom account, with you as host.")
+            Section("Your meetings") {
             if entries.isEmpty {
                 if coordinator.isLoadingScheduled {
                     Text("Loading\u{2026}")
@@ -88,19 +97,21 @@ extension HomeView {
                     }
                 }
             }
+            }
             Divider()
             Button("Refresh") { coordinator.refreshScheduledMeetings() }
             // No long note here: a menu never wraps, so one long line made the whole menu that
             // wide (owner, 2026-11-29). The note is the picker's hover help instead.
         } label: {
-            ScheduledPickerField(chosen: chosen, placeholder: scheduledPlaceholder, height: Self.fieldHeight)
+            ScheduledPickerField(chosen: chosen, placeholder: isNew ? Self.newMeetingLabel : scheduledPlaceholder,
+                                 isNew: isNew, height: Self.fieldHeight)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .disabled(isLive)
         .opacity(isLive ? 0.6 : 1)
-        .help(chosen?.canEdit == false ? ZoomPersonalRoom.help : MeetingMode.scheduledHelp)
+        .help(isNew ? "Start makes a fresh meeting. Pick your personal room or a scheduled meeting here instead." : chosen?.canEdit == false ? ZoomPersonalRoom.help : MeetingMode.scheduledHelp)
         .accessibilityLabel("Meeting")
     }
 
@@ -126,23 +137,33 @@ extension HomeView {
         noScheduledYet && coordinator.personalRoom == nil ? "No scheduled meetings yet" : "Choose a meeting"
     }
 
-    /// The row: the picker, then Edit and New as square buttons in the same
-    /// field look. Both vanish without Zoom credentials.
+    static let newMeetingLabel = "New meeting"
+
+    /// The row: the picker (and a new meeting's name), then Edit and Schedule
+    /// as square buttons in the same field look. Both vanish without Zoom credentials.
     var scheduledRow: some View {
         HStack(spacing: 8) {
-            scheduledPicker
+            if mode == .create {
+                // R107: a new meeting has a name for its folder; the picker hugs its words.
+                scheduledPicker.fixedSize(horizontal: true, vertical: false)
+                nameField
+            } else {
+                scheduledPicker
+            }
             if hasS2SCredentials {
                 // The personal room opens its one-setting sheet (waiting room); it is
                 // never renamed, rescheduled or deleted here.
                 let pencil = PersonalRoomSettingsRules.pencil(chosen: chosenScheduledEntry, isLive: isLive)
-                scheduledSquare("pencil", help: pencil.help, highlight: false, disabled: !pencil.enabled) {
-                    switch chosenScheduledEntry {
-                    case .personalRoom(let room)?: openPersonalRoom(room)
-                    case .meeting(let m)?: openScheduled(.edit(m.id))
-                    case nil: break
+                if mode == .join {
+                    scheduledSquare("pencil", help: pencil.help, highlight: false, disabled: !pencil.enabled) {
+                        switch chosenScheduledEntry {
+                        case .personalRoom(let room)?: openPersonalRoom(room)
+                        case .meeting(let m)?: openScheduled(.edit(m.id))
+                        case nil: break
+                        }
                     }
                 }
-                scheduledSquare("plus", help: "New scheduled meeting", highlight: noScheduledYet,
+                scheduledSquare("calendar.badge.plus", help: "New scheduled meeting", highlight: noScheduledYet,
                                 disabled: isLive) { openScheduled(.new) }
             }
         }

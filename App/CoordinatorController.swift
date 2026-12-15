@@ -499,8 +499,23 @@ final class CoordinatorController: ObservableObject {
     var meetingNumberDigits: String { ZoomMeetingLinkParser.digits(meetingNumber) }
     @Published var meetingMode: MeetingMode = SavedSettings.meetingMode.load(from: .standard) {
         didSet {
+            if meetingMode != .record { lastMeetingMode = meetingMode }
             syncSessionMode()   // R65.1: Home's switch is the session mode while nothing runs
         }
+    }
+
+    /// R107: the meeting kind the Meeting tab returns to after Record.
+    private var lastMeetingMode: MeetingMode = HomeTab.meeting.mode(lastMeeting: SavedSettings.meetingMode.load(from: .standard))
+
+    /// R107: Home's top switch, Meeting or Record, read from `meetingMode`.
+    var homeTab: HomeTab {
+        get { meetingMode.tab }
+        set { if newValue != meetingMode.tab { meetingMode = newValue.mode(lastMeeting: lastMeetingMode) } }
+    }
+
+    /// R107: the Meeting picker's first row: Start makes a fresh meeting.
+    func selectNewMeeting() {
+        meetingMode = .create
     }
 
     /// Saved Join Existing shortcuts (name + number + passcode) - one
@@ -4529,6 +4544,7 @@ final class CoordinatorController: ObservableObject {
 
     /// Fills the meeting number from a picked scheduled meeting.
     func selectScheduledMeeting(_ meeting: ZoomServerToServerClient.ScheduledMeeting) {
+        meetingMode = .join   // R107: picking it in the Meeting picker
         let choice = MeetingChoice.scheduled(meeting)
         meetingNumber = choice.number
         meetingPassword = choice.password
@@ -4538,6 +4554,7 @@ final class CoordinatorController: ObservableObject {
 
     /// Fills the meeting number from the personal room.
     func selectPersonalRoom(_ room: ZoomPersonalRoom) {
+        meetingMode = .join   // R107: picking it in the Meeting picker
         let choice = MeetingChoice.personalRoom(room)
         meetingNumber = choice.number
         meetingPassword = choice.password

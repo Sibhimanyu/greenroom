@@ -14,6 +14,8 @@ struct ScheduledPickerField: View {
     /// The chosen entry, or nil for the placeholder.
     let chosen: ScheduledEntry?
     let placeholder: String
+    /// R107: "New meeting" is chosen, so the placeholder is a choice, not a prompt.
+    var isNew = false
     var height: CGFloat = 32
 
     private var isPersonalRoom: Bool {
@@ -24,7 +26,7 @@ struct ScheduledPickerField: View {
     private var label: some View {
         Text(chosen.map(ScheduledListRules.label) ?? placeholder)
             .font(.system(size: 14))
-            .foregroundStyle(chosen == nil ? .secondary : .primary)
+            .foregroundStyle(chosen == nil && !isNew ? .secondary : .primary)
             .lineLimit(1)
             .truncationMode(.tail)
     }
@@ -32,7 +34,7 @@ struct ScheduledPickerField: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         HStack(spacing: 8) {
-            Image(systemName: isPersonalRoom ? "person.crop.square" : "calendar")
+            Image(systemName: isNew ? "plus.circle" : isPersonalRoom ? "person.crop.square" : "calendar")
                 .font(.system(size: 13))
                 .foregroundStyle(.secondary)
                 .frame(width: 16)

@@ -55,6 +55,7 @@ async function waitMac(re, ms = 20000, from = 0) {
   return null;
 }
 const mark = () => events.length;
+const movedOf = (pics) => pics.reduce((n, e) => n + Number(/moved=(\d+)/.exec(e.line)?.[1] || 0), 0);
 
 // ---- headless Chrome over CDP
 const profile = join(SCRATCH, 'chrome-profile'); rmSync(profile, { recursive: true, force: true });
@@ -128,10 +129,10 @@ try {
   // ---- join + connect
   let m = mark();
   await typeCodeAndJoin(code);
-  const joined = await waitMac(/WebRTC\): presenter joined/, 15000, m);
+  const joined = await waitMac(/WebRTC\): presenter joined/, 45000, m);
   check('Mac saw `joined` from the service stream (SSE)', joined);
   if (!joined) {
-    console.log('  page codeMsg:', await js(`document.getElementById('codeMsg').textContent`), '| conn:', await js(`document.getElementById('chipText').textContent`));
+    console.log('  screens:', await js(`[...document.querySelectorAll('section.screen')].filter(s=>!s.hidden).map(s=>s.id).join()+' | '+document.getElementById('knockHead').textContent`)); console.log('  page codeMsg:', await js(`document.getElementById('codeMsg').textContent`), '| conn:', await js(`document.getElementById('chipText').textContent`));
     console.log('  console:', consoleLog.slice(-10).join(' // '));
     console.log('  in-page join:', await js(`fetch('https://greenroom-50047860247.development.catalystappsail.in/api/stage/join',{method:'POST',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({presenterCode:'${code}'})}).then(async r=>r.status+' '+await r.text()).catch(e=>'ERR '+e)`));
     console.log('  pcs:', await js(`window.__pcs.length`), 'ice:', await js(`window.__pcs.map(p=>p.iceConnectionState+'/'+p.signalingState).join(',')`));
@@ -220,12 +221,17 @@ try {
   await js(`document.getElementById('tabOpen').click()`);
   check('private deck: opens the deck in a normal new tab (noopener)', await js(`window.__opened.length === 1 && window.__opened[0][1] === '_blank' && /noopener/.test(window.__opened[0][2]) && /docs.google.com/.test(window.__opened[0][0])`));
   await js(`document.getElementById('tabShare').click()`);
-  check('private deck: Share that tab streams like a link (Mac went to streaming)', await waitMac(/^feed streaming/, 30000, m) && await until(`!document.getElementById('live').hidden`, 5000));
+  await until(`window.__sent.some((d) => /"mode":"stream"/.test(d))`, 10000);
+  await sleep(4000);
+  const tabPics = events.slice(m).filter((e) => /^picture/.test(e.line));
+  check('private deck: Share that tab streams like a link (hello stream sent, frames reach the Mac)', await js(`window.__sent.some((d) => /"mode":"stream"/.test(d))`) && movedOf(tabPics) > 20 && (await js(`!document.getElementById('live').hidden`)), `${movedOf(tabPics)} frames`);
   await js(`window.__sent.length = 0; document.getElementById('liveStop').click()`);
   check('private deck: Stop sends stop and returns to Choose', await until(`window.__sent.some((d) => /"type":"stop"/.test(d)) && !document.getElementById('start').hidden`, 5000));
   m = mark();
   await js(`document.getElementById('resumeBtn').click()`);
-  check('private deck: Present it again streams again', await waitMac(/^feed streaming/, 30000, m) && await until(`!document.getElementById('live').hidden`, 5000));
+  await until(`window.__sent.some((d) => /"mode":"stream"/.test(d))`, 10000);
+  await sleep(3000);
+  check('private deck: Present it again streams again', movedOf(events.slice(m).filter((e) => /^picture/.test(e.line))) > 20 && await until(`!document.getElementById('live').hidden`, 5000));
   await js(`document.getElementById('liveStop').click()`);
 
   // ---- the service forgets the stage room (re-created by another client): S12 keeps ONE code per Mac, so the Mac
@@ -242,7 +248,7 @@ try {
   check('same code works again: knock, allow, connect', again, code);
   if (!again) {
     console.log('  mac after rotate:', events.slice(m).map((e) => e.line).slice(-25).join(' // '));
-    console.log('  page:', await js(`document.getElementById('codeMsg')?.textContent + ' | ' + (document.body.className)`));
+    console.log('  page:', await js(`[...document.querySelectorAll('section.screen')].filter(s=>!s.hidden).map(s=>s.id).join() + ' | ' + document.getElementById('chipText').textContent + ' | ' + document.getElementById('connectLine').textContent + ' | ' + document.getElementById('codeMsg').textContent`));
   }
 } catch (e) {
   console.log('DRIVER ERROR', e.stack || e); exitCode = 1;

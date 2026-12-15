@@ -112,3 +112,26 @@ IDs are S-numbers so they never collide with the studio spec's R-numbers.
 ## Not in this round
 Slide audio/video sound from the link stream; Keynote/PPTX conversion; presenter notes or
 a timer on the presenter's side; more than one presenter at a time.
+
+## S13 Presenter page polish, private decks, real Stop (owner, 2026-12-15)
+
+- S13.1 States on the presenter page, each with its own clear look and one line of words: Enter code → Asking the
+  host (waiting, with a quiet animated indicator and Cancel) → Connecting to the Mac (indicator) → Connected (a
+  steady green mark, "Connected to <Mac name or 'Greenroom'>") → Choose what to present → Presenting → Stopped.
+  Every button that starts work shows it is working (disabled, inline spinner) until it succeeds or fails, and a
+  failure says what to do next. No state is ever blank or stuck: each waiting state has a timeout with Try again.
+- S13.2 The page must look designed, not generated: DESIGN.md type, colours, spacing and radii; the Greenroom mark;
+  no gradient blobs, emoji, glow cards, or centred-everything hero layout. Laptop first (presenters use laptops),
+  still usable on a tablet.
+- S13.3 Private decks (sign-in needed): a framed page cannot use the presenter's Google/Microsoft/Zoho sign-in
+  (third-party cookies are blocked and only the deck's own site could ask for storage access). So when the probe or
+  the help strip says the deck is private, the page offers **Present it from its own tab**: Open the deck (a normal
+  new tab, where they are already signed in, or sign in there), then **Share that tab** (screen capture of a browser
+  tab), and it streams like a link (S3.2). The frame route stays for public decks.
+- S13.4 **Stop** really stops: screen capture tracks end, full screen exits, the Mac is told `{"type":"stop"}` on the
+  `control` channel first, then the page returns to Choose what to present with the deck remembered (PDF) so
+  **Start** resumes from the same slide. Ending the share from the browser's own "Stop sharing" bar counts as Stop.
+- S13.5 The Mac never keeps a frozen last frame on the screen slot after Stop, a lost presenter or a `bye`: it draws a
+  plain card ("The presentation has stopped" or "The presenter disconnected", small line "It comes back when they
+  start again"), DESIGN.md colours, so the recording and the projector show that instead. The console and the
+  Presenter button say Stopped / Disconnected. A new `hello` or slide brings the picture back.

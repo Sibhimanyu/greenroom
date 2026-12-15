@@ -25,7 +25,14 @@ final class RecordingPanel: NSPanel {
     /// R35.2: the same keys as the side panel; the controller decides whether one does anything.
     var onKey: ((RecordingPanelRules.PanelKey) -> Bool)?
     var onEscape: (() -> Void)?
+    /// R112: the title bar's close button (or Cmd-W) closed it: the controller lets the feeds go as its own close does.
+    var onClose: (() -> Void)?
     override var canBecomeKey: Bool { true }
+
+    override func close() {
+        super.close()
+        onClose?()
+    }
 
     override func keyDown(with event: NSEvent) {
         // A text field in the panel keeps its keys (the field editor is an NSText).
@@ -228,7 +235,8 @@ final class RecordingPanelController {
         refresh()
         if panel.frame.origin == .zero { place(panel) }
         applyHeightCap()
-        if takeKey { panel.makeKeyAndOrderFront(nil) } else { panel.orderFrontRegardless() }
+        panel.comeToThisDesktop(settledBehavior: [.managed, .fullScreenAuxiliary])
+        if takeKey { panel.makeKey() }
         startFeeding()
     }
 
@@ -301,51 +309,37 @@ final class RecordingPanelController {
         fullHeight = RecordingPanelRules.floatingPanelHeight
         let size = NSSize(width: RecordingPanelView.width, height: cappedHeight())
 
+        // R112: an ordinary window: titled, movable, resizable, closable, exactly like the Studio popped out of the Meeting
+        // window (PoppedPanels), with the same content (the side style, as wide as the window) and the same dark frost.
+        // It was a borderless overlay of its own, which could not be moved by its picture or resized at all. It stays a
+        // non-activating panel (opening it never pulls Greenroom in front, and it can sit over a full-screen app) and
+        // floats, so it is in reach over the slides.
         let panel = RecordingPanel(contentRect: NSRect(origin: .zero, size: size),
-                                   styleMask: [.nonactivatingPanel, .borderless],
+                                   styleMask: [.titled, .closable, .miniaturizable, .resizable, .nonactivatingPanel],
                                    backing: .buffered, defer: false)
+        panel.title = RecordLiteRules.tileLabel
         panel.isReleasedWhenClosed = false
         panel.level = .floating
-        panel.isOpaque = false
-        panel.backgroundColor = .clear
-        panel.hasShadow = false
-        panel.isMovableByWindowBackground = true
         panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.setFrameAutosaveName("RecordingPanel")
-        let host = FirstMouseHost(rootView: RecordingPanelView(model: model, feed: feed, previews: previews).tint(Brand.green))
-        // R87.3: the same dark frost as the meeting's other windows (Chat, Participants), not the clearer Liquid Glass,
-        // so the two read alike side by side and the dimmed rows stay readable over a bright desktop.
-        panel.appearance = NSAppearance(named: .darkAqua)
-        let frost = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
-        frost.material = WindowFrost.material
-        frost.blendingMode = .behindWindow
-        frost.state = .active
-        frost.maskImage = Self.roundedMask(radius: 14)
-        host.frame = frost.bounds
-        host.autoresizingMask = [.width, .height]
-        frost.addSubview(host)
-        panel.contentView = frost
+        panel.minSize = RecordingPanelRules.minimumSize
+        panel.collectionBehavior = [.managed, .fullScreenAuxiliary]
+        let host = MeetingSidePanelWindow.hosting(PoppedStudioView().tint(Brand.green))
+        host.sizingOptions = []
+        panel.contentView = host
+        _ = MeetingSidePanelWindow.install(in: panel)
         panel.setContentSize(size)
+        // A new name: the old borderless frame was a different size.
+        panel.setFrameAutosaveName("RecordingPanelWindow")
         panel.onKey = { [weak self] key in self?.perform(key) ?? false }
+        panel.onClose = { [weak self] in
+            guard let self else { return }
+            if !self.sideOpen && !self.poppedOpen { self.stopFeeding() }
+        }
         panel.onEscape = { [weak self] in
             guard let self else { return }
             if self.model.keyMapOpen { self.model.keyMapOpen = false } else { self.close() }
         }
         return panel
-    }
-
-    /// A stretchable rounded-rectangle mask for the frost's corners.
-    private static func roundedMask(radius: CGFloat) -> NSImage {
-        let edge = radius * 2 + 1
-        let image = NSImage(size: NSSize(width: edge, height: edge), flipped: false) { rect in
-            NSColor.black.setFill()
-            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
-            return true
-        }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
-        image.resizingMode = .stretch
-        return image
     }
 
     /// R30.17: never taller than the screen's visible height (less a margin each side); taller content scrolls.
@@ -357,8 +351,10 @@ final class RecordingPanelController {
     /// The same, when the panel opens (a saved frame may be on a smaller screen than the last time).
     private func applyHeightCap() {
         guard let panel else { return }
-        let height = cappedHeight()
-        guard abs(panel.frame.height - height) > 0.5 else { return }
+        // R112: only ever shrinks one that no longer fits; a height the owner dragged to stays.
+        let visible = (panel.screen ?? NSScreen.main)?.visibleFrame.height ?? 10_000
+        let height = RecordingPanelRules.floatingHeight(needed: panel.frame.height, visibleHeight: visible)
+        guard panel.frame.height - height > 0.5 else { keepOnScreen(panel); return }
         let top = panel.frame.maxY
         panel.setContentSize(NSSize(width: panel.frame.width, height: height))
         panel.setFrameTopLeftPoint(NSPoint(x: panel.frame.minX, y: top))

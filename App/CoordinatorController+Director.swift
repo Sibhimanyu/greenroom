@@ -121,7 +121,7 @@ extension CoordinatorController {
     /// a session phase changes and twice a second, so no path can miss it.
     func syncOwnerShareToDirector() {
         guard program != nil else { return }
-        direct(.ownerShareChanged(on: !shareTarget.sharesNothing))
+        direct(.ownerShareChanged(on: myScreenIsOn))
     }
 
     func sendStartingScene() { direct(.startingSceneChanged(startingSceneID)) }
@@ -181,7 +181,7 @@ extension CoordinatorController {
             share = shareTarget.sharesNothing ? nil : .init(sharerID: SpeakerDwell.owner)
         } else if let theirs = zoomChatClient.shareViewer.current {
             share = .init(sharerID: theirs.userID)
-        } else if !shareTarget.sharesNothing && program != nil && ownerShareIsOnAir {
+        } else if myScreenIsOn {
             share = .init(sharerID: SpeakerDwell.owner)
         }
         return DirectorRoom(others: others, owner: PanelPerson(id: SpeakerDwell.owner, name: ownerName, cameraOn: !cameraIsOff),
@@ -292,14 +292,16 @@ extension CoordinatorController {
             ownerName: roster.first(where: \.isMyself)?.name ?? "You",
             names: Dictionary(others.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }),
             onCamera: others.filter(\.videoOn).map(\.id),
-            sharer: theirShare ?? (!shareTarget.sharesNothing && ownerShareIsOnAir ? SpeakerDwell.owner : nil))
+            sharer: theirShare ?? (myScreenIsOn ? SpeakerDwell.owner : nil))
         applyProgramConfiguration()
     }
 
-    /// The owner's screen is on air in the meeting: Zoom reports our own share, or (R69) it is inside the video picture.
-    var ownerShareIsOnAir: Bool {
-        zoomChatClient.shareViewer.selfSharing || ShareDeliveryRules.wantsProgram(shareDeliveryState)
-    }
+    /// R111: THE answer to "is my own screen on the recording": a share is chosen and the program draws it from this Mac's
+    /// capture, whatever Zoom reports (its own-share event can lag, fail or, with In my video, never come). The director's
+    /// follow (R80), the Recording panel's Share + camera row and the program's sharer all read this one value; before, the
+    /// follow read the share chosen while the row and the sharer waited for Zoom, so Share + camera went on air drawn as Me
+    /// and its row said "Needs a shared screen" while the owner shared.
+    var myScreenIsOn: Bool { program != nil && !shareTarget.sharesNothing }
 
     // MARK: Share Nothing (R11)
 

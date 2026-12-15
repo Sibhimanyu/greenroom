@@ -2245,3 +2245,17 @@ Owner (screenshot: Recording panel, Starting scene Me ticked, preview still Shar
 - R110.1. **One answer.** `ProgramDirector.startsOn` is what the recording starts on: the starting scene, or Share + camera in its place while my screen is on (R80). The program starts on it, and the Recording panel's selected tile, its "starts on" line and the preview's words read it (`CoordinatorController.recordingStartsOn`).
 - R110.2. **A pick by hand wins.** A tile tap is its own event, `startingScenePicked`, sent even when the scene is already the saved one. Picked while sharing, the scene goes on air and stays the start (across a new program) until the share changes; then R80 follows again, as with a cut by hand (R80.3). A change from settings or an import (`startingSceneChanged`) still follows the share.
 - Status (2026-12-15): built; `OwnerShareFollowTests` (3 new). Not tried live.
+
+### R111. One answer to "is my own screen on the recording" (owner, 2026-12-15)
+
+Owner (screenshot: sharing the screen in a meeting, the Recording panel's Share + camera row "Needs a shared screen"). Two truths: the director's follow (R80) read the share chosen, while the panel's tiles and the program's sharer read Zoom's own-share report (`selfSharing`) or In my video. When Zoom had not reported (or never does), Share + camera could not be picked, and the follow put a Share + camera on air drawn as Me.
+
+- R111.1. `CoordinatorController.myScreenIsOn` (a program exists and a share is chosen; the program draws it from this Mac's capture) is the one answer. The director's follow, the room the tiles come from and the program's sharer all read it. `ownerShareIsOnAir` is gone.
+- Status (2026-12-15): built, unit tests pass; not tried live.
+
+### R112. The Recording panel from the Bar is a normal window (owner, 2026-12-15)
+
+Owner: "it should act as a normal window but it is not. I am not able to move it around or resize it." The Bar's Recording panel was a borderless overlay of its own (dragging its picture or rows did nothing, no edges to resize), a third kind of window for a panel whose popped-out form (PoppedPanels, side-panels R4) is already an ordinary window.
+
+- R112.1. It is now that same kind of window: titled, movable, resizable (minimum 360 x 400), closable and minimisable, with the side style's content as wide as the window (`PoppedStudioView`) and the shared dark frost and eye (`MeetingSidePanelWindow.install`). It stays non-activating, floating, and keeps the scene keys (1-9, S, Esc). The title bar's close lets the feeds go like Esc does. A dragged height is kept; only a window that no longer fits the screen is shrunk. Its frame is saved under a new name.
+- Status (2026-12-15): built, unit tests pass; not looked at in the running app.

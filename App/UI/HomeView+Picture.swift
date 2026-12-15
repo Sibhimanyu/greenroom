@@ -48,7 +48,7 @@ extension HomeView {
     @ViewBuilder var eyebrow: some View {
         if liveFrameReady {
             PreviewEyebrow(mode: modeBinding, modes: PreviewModeRules.modes(session: coordinator.sessionMode),
-                           label: ShareDeliveryRules.previewLabel(coordinator.shareDeliveryState))
+                           meetingSeesProgram: ShareDeliveryRules.meetingSeesProgram(coordinator.shareDeliveryState))
             .transition(.opacity)
         } else {
             Color.clear
@@ -76,10 +76,16 @@ extension HomeView {
 
     /// R36.3: Record mode previews the Recording only.
     var shownMode: PreviewMode {
-        // R69.3: In my video, what the meeting gets is the program picture: the Recording tab's.
-        if ShareDeliveryRules.previewLabel(coordinator.shareDeliveryState) != nil { return .recording }
-        return PreviewModeRules.mode(session: coordinator.sessionMode, remembered: previewMode)
+        PreviewModeRules.mode(session: coordinator.sessionMode, remembered: previewMode)
     }
+
+    /// R106: what the shown tab draws (the separate pieces, or the program with or without chat and reactions).
+    var shownPicture: PreviewModeRules.Picture {
+        PreviewModeRules.picture(shownMode, meetingSeesProgram: ShareDeliveryRules.meetingSeesProgram(coordinator.shareDeliveryState))
+    }
+
+    /// The shown tab draws the program picture (the Recording tab, or the Meeting tab In my video).
+    var showsProgram: Bool { shownPicture != .board }
 
     /// R84: what the program draws right now (its shot, sources, camera shape), nil while no program is up.
     var onAir: ProgramCompositor.OnAir? { coordinator.program?.onAirNow() }
@@ -134,11 +140,11 @@ extension HomeView {
             if let c { coordinator?.previewWantsSecondCamera(target: c) } else { coordinator?.previewReleasedSecondCamera() }
         }
         let b = meetingBoard
-        let meetingTab = shownMode == .meeting
+        let picture = shownPicture
         let seen = showLive && windowSeen
-        let on = seen && liveFrameReady && meetingTab
+        let on = seen && liveFrameReady && picture == .board
         modeFeeds.sync(stage: on ? coordinator.stage : nil, needsCamera: b.needsCameraFeed, needsScreen: b.needsScreenFeed)
-        coordinator.setHomePreview(visible: seen, showsRecording: !meetingTab)
+        coordinator.setHomePreview(visible: seen, picture: picture)
     }
 
     /// Under the Start button, before Start only: is the microphone hearing me (R27).
@@ -252,7 +258,7 @@ extension HomeView {
 
     /// R61.10: "Reset Me" (or the scene's name) while the Recording preview arranges a built-in scene that was edited.
     @ViewBuilder var sceneResetLink: some View {
-        if shownMode == .recording, let scene = meetingArrangeScene,
+        if showsProgram, let scene = meetingArrangeScene,
            let title = MeetingArrangeRules.resetTitle(scene: scene, library: coordinator.shotLibrary) {
             Button(title) {
                 coordinator.editShotLibrary(title) { _ = $0.reset(scene.id) }
@@ -269,8 +275,8 @@ extension HomeView {
             // nothing else ever flashes between (owner, 2026-11-24).
             Color.black
             if liveFrameReady {
-                if shownMode == .recording {
-                    // R62.1: the Recording tab shows ONLY the program's own picture; every setting (camera shape, chat style,
+                if showsProgram {
+                    // R62.1: the Recording tab (and the Meeting tab In my video, R106) shows ONLY the program's own picture; every setting (camera shape, chat style,
                     // two cameras, the scene) is already in it. R62: the `overlay` slot is for whatever sits on the preview.
                     ProgramPreviewView(feed: coordinator.programPreview.feed) {
                         // R57.2: the first camera sends nothing (a phone that is open but silent): the calm card, never black.
@@ -458,7 +464,7 @@ extension HomeView {
         guard showLive else { return }
         showLive = false
         modeFeeds.stop()
-        coordinator.setHomePreview(visible: false, showsRecording: false)
+        coordinator.setHomePreview(visible: false, picture: .board)
         coordinator.stopShapePreview(for: .home(previewID))
     }
 

@@ -17,19 +17,22 @@ final class ProgramPreviewController {
     let feed = ProgramPreviewFeed()
     private let sink = StagePreviewSink(framesPerSecond: ProgramPreviewController.framesPerSecond, width: ProgramPreviewController.width)
     private weak var attached: ProgramCompositor?
+    private var attachedWithOverlays = true
 
     var isAttached: Bool { attached != nil }
 
     /// Attach while `wanted` and a program exists; let go otherwise. Cheap to call again.
-    func sync(program: ProgramCompositor?, wanted: Bool) {
+    /// `chatAndReactions` false: the clean picture the meeting gets In my video (R106.2).
+    func sync(program: ProgramCompositor?, wanted: Bool, chatAndReactions: Bool = true) {
         let target = wanted ? program : nil
-        if attached === target { return }
+        if attached === target, target == nil || attachedWithOverlays == chatAndReactions { return }
         if let old = attached { old.removePreviewSink(sink) }
         attached = nil
         if let target {
             sink.onPicture = { [weak self] image, _ in self?.feed.image = image }
-            target.addPreviewSink(sink)
+            target.addPreviewSink(sink, chatAndReactions: chatAndReactions)
             attached = target
+            attachedWithOverlays = chatAndReactions
         } else {
             feed.image = nil
         }

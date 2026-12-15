@@ -20,8 +20,8 @@ struct PreviewEyebrow: View {
     @Binding var mode: PreviewMode
     /// R36.3: Record mode offers the Recording only.
     var modes: [PreviewMode] = PreviewMode.allCases
-    /// R69.3: In my video: the meeting and the recording are one picture, so one line replaces the switch.
-    var label: String?
+    /// R106: In my video the Meeting tab is your scene without chat and reactions; the help says so.
+    var meetingSeesProgram = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -37,15 +37,13 @@ struct PreviewEyebrow: View {
             .accessibilityElement(children: .combine)
             // The switch sits at the frame's right edge (owner, 2026-12-14).
             Spacer(minLength: 0)
-            if let label {
-                Text(label).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .help("Your screen is in your video, so everyone in the meeting and the recording get this one picture.")
-            } else if modes.count > 1 {
+            if modes.count > 1 {
                 GreenroomSegmented("Preview shows", selection: $mode, options: modes) {
                     Text($0.title).font(.system(size: 11))
                 }
-                .help("Meeting: what everyone in the meeting gets. Recording: what the recording starts on.")
+                .help(meetingSeesProgram
+                      ? "Meeting: your video as everyone gets it, without chat and reactions. Recording: the same picture with chat and reactions, as the finished video shows them."
+                      : "Meeting: what everyone in the meeting gets. Recording: what the recording starts on.")
             } else {
                 Text(modes.first?.title ?? "Recording").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                     .help("What the recording starts on.")

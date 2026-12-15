@@ -134,4 +134,15 @@ final class PreviewModeRulesTests: XCTestCase {
         XCTAssertEqual(b.tiles.map(\.caption), ["Your screen share", "Your video"])
         XCTAssertEqual(b.tiles[1].face, .card("Video off", nil))
     }
+
+    // Spec: studio-recording R106.1, R106.2
+    func testEachTabShowsWhatItsAudienceGets() {
+        // The recording always shows the program with chat and reactions (as the finished video will have them).
+        XCTAssertEqual(PreviewModeRules.picture(.recording, meetingSeesProgram: false), .program(chatAndReactions: true))
+        XCTAssertEqual(PreviewModeRules.picture(.recording, meetingSeesProgram: true), .program(chatAndReactions: true))
+        // As a share: the meeting gets separate things (R79).
+        XCTAssertEqual(PreviewModeRules.picture(.meeting, meetingSeesProgram: false), .board)
+        // In my video: the meeting gets the program WITHOUT chat and reactions (Zoom shows its own chat).
+        XCTAssertEqual(PreviewModeRules.picture(.meeting, meetingSeesProgram: true), .program(chatAndReactions: false))
+    }
 }

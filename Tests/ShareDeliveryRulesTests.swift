@@ -70,7 +70,7 @@ final class ShareDeliveryRulesTests: XCTestCase {
         let s = state(.inMyVideo, sharing: false, cameraOff: true)
         XCTAssertEqual(Rules.channelPicture(s, programHasFrame: true), .plainCamera)
         XCTAssertFalse(Rules.wantsProgram(s))
-        XCTAssertNil(Rules.previewLabel(s))
+        XCTAssertFalse(Rules.meetingSeesProgram(s))
     }
 
     // Spec: studio-recording R69.2
@@ -79,7 +79,7 @@ final class ShareDeliveryRulesTests: XCTestCase {
         XCTAssertEqual(Rules.effective(s), .asShare)
         XCTAssertEqual(Rules.channelPicture(s, programHasFrame: true), .plainCamera)
         XCTAssertFalse(Rules.wantsProgram(s))
-        XCTAssertNil(Rules.previewLabel(s))
+        XCTAssertFalse(Rules.meetingSeesProgram(s))
     }
 
     // Spec: studio-recording R69.4
@@ -122,11 +122,11 @@ final class ShareDeliveryRulesTests: XCTestCase {
         XCTAssertEqual(ShareDelivery.inMyVideo.detail, "Your screen and you in one picture, as you lay it out. Softer text.")
     }
 
-    // Spec: studio-recording R69.3
-    func testThePreviewLabelReplacesTheSwitchOnlyInMyVideo() {
-        XCTAssertEqual(Rules.previewLabel(state(.inMyVideo)), "Everyone and the recording see this")
-        XCTAssertEqual(Rules.previewLabel(state(.inMyVideo, sharing: false)), "Everyone and the recording see this")
-        XCTAssertNil(Rules.previewLabel(state(.asShare)))
+    // Spec: studio-recording R106.1
+    func testTheMeetingSeesTheProgramOnlyInMyVideo() {
+        XCTAssertTrue(Rules.meetingSeesProgram(state(.inMyVideo)))
+        XCTAssertTrue(Rules.meetingSeesProgram(state(.inMyVideo, sharing: false)))
+        XCTAssertFalse(Rules.meetingSeesProgram(state(.asShare)))
     }
 
     // Spec: studio-recording R69.3

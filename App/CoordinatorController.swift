@@ -1974,6 +1974,8 @@ final class CoordinatorController: ObservableObject {
     var programViewers: Set<ProgramViewer> = []
     let programPreview = ProgramPreviewController()
     var programPreviewWanted = false
+    /// R106.2: Home's program preview draws chat and reactions (Recording tab) or not (Meeting tab, In my video).
+    var programPreviewChatAndReactions = true
     /// R65.2: the one module that decides the shot. Only `direct(_:)` (CoordinatorController+Director.swift) writes it.
     var director = ProgramDirector()
     /// R65.5: what the director decided and what the panel shows (tiles, Next, Back, notices), published when it changes.

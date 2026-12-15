@@ -71,6 +71,21 @@ enum PreviewModeRules {
     static let shareCaption = "Your screen share"
 
     /// R36.3: Record mode previews the Recording only (there is no meeting to preview); Meeting mode keeps the choice.
+    /// R106: what a tab draws. The Recording tab: the program with chat and reactions, as the finished video has them (R63.6).
+    /// The Meeting tab: the separate pieces (R79) when sharing as a Zoom share, or, In my video, the program WITHOUT chat
+    /// and reactions, which is exactly what the meeting's video carries (Zoom shows its own chat).
+    enum Picture: Equatable {
+        case board
+        case program(chatAndReactions: Bool)
+    }
+
+    static func picture(_ mode: PreviewMode, meetingSeesProgram: Bool) -> Picture {
+        switch mode {
+        case .recording: return .program(chatAndReactions: true)
+        case .meeting: return meetingSeesProgram ? .program(chatAndReactions: false) : .board
+        }
+    }
+
     static func mode(session: SessionMode, remembered: PreviewMode) -> PreviewMode { session == .record ? .recording : remembered }
 
     /// R36.3: the modes the preview's switch offers.
@@ -81,7 +96,7 @@ enum PreviewModeRules {
     /// R79 (revises R57.3): the board shows what people RECEIVE as separate things, never one composed picture.
     /// Not sharing: your video alone, filling the card edge to edge (R79.2). Sharing as a Zoom share: the screen in its own
     /// shape in the main area, and your video as a small separate 16:9 tile in its own strip beside it (Zoom's speaker
-    /// strip), each captioned under itself. In my video (R69) never reaches this board (Home shows the one program picture).
+    /// strip), each captioned under itself. In my video (R69) never reaches this board (`picture` gives the program, R106).
     /// Fractions of a 16:9 board, so a 16:9 tile has equal width and height fractions.
     static func meeting(_ i: Inputs) -> PreviewBoard {
         let captionH = 0.06, gap = 0.01

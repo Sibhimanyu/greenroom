@@ -108,7 +108,6 @@ enum ShareDeliveryRules {
     // MARK: Words (R69.2, R69.3, R69.4)
 
     static let rowTitle = "How everyone sees it"
-    static let previewLabel = "Everyone and the recording see this"
     static let chipValue = "In my video"
     static let onAirLabel = "On air to everyone"
     static let cameraCaption = "The meeting sees your scene, with your screen in it."
@@ -116,10 +115,9 @@ enum ShareDeliveryRules {
     /// The row shows only while something is chosen to share and only in Meeting mode (Share off: hidden, the setting kept).
     static func showsRow(sharesNothing: Bool, session: SessionMode) -> Bool { !sharesNothing && session == .meeting }
 
-    /// The label replacing Home's Meeting / Recording switch: the meeting and the recording are the same picture.
-    static func previewLabel(_ s: State) -> String? {
-        guard s.session == .meeting, effective(s) == .inMyVideo, !(s.cameraOff && s.sharesNothing) else { return nil }
-        return previewLabel
+    /// R106.1: the meeting's video is the program picture (without chat and reactions), so Home's Meeting tab shows that.
+    static func meetingSeesProgram(_ s: State) -> Bool {
+        s.session == .meeting && effective(s) == .inMyVideo && !(s.cameraOff && s.sharesNothing)
     }
 
     /// Home's Share chip: "In my video" when it is what everyone gets; otherwise the usual value.

@@ -23,11 +23,11 @@ struct SharePanel: View {
     }
 }
 
-/// Home's preview header: the switch (As a share) or the one label (In my video).
+/// Home's preview header: the Meeting / Recording switch, in both choices (R106: In my video keeps the switch).
 struct Header: View {
-    var label: String?
+    var meetingSeesProgram = false
     var body: some View {
-        PreviewEyebrow(mode: .constant(.meeting), label: label).frame(width: 420, height: 22).padding(12)
+        PreviewEyebrow(mode: .constant(.meeting), meetingSeesProgram: meetingSeesProgram).frame(width: 420, height: 22).padding(12)
     }
 }
 
@@ -59,6 +59,6 @@ for dark in [false, true] {
     shoot(SharePanel(sharing: false, delivery: .inMyVideo), "share-delivery-share-off", dark: dark)
     shoot(SharePanel(sharing: true, delivery: .inMyVideo, record: true), "share-delivery-record-mode", dark: dark)
     // Spec: studio-recording R69.3
-    shoot(Header(label: nil), "preview-header-switch", dark: dark)
-    shoot(Header(label: ShareDeliveryRules.previewLabel), "preview-header-in-my-video", dark: dark)
+    shoot(Header(), "preview-header-switch", dark: dark)
+    shoot(Header(meetingSeesProgram: true), "preview-header-in-my-video", dark: dark)
 }

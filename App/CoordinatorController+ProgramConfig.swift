@@ -90,12 +90,19 @@ extension CoordinatorController {
 
     /// Home's preview feed follows the program (it is made with the stage) and Home's preview being a viewer.
     func syncProgramPreview() {
-        programPreview.sync(program: program, wanted: programViewers.contains(.homePreview) && programPreviewWanted)
+        programPreview.sync(program: program, wanted: programViewers.contains(.homePreview) && programPreviewWanted,
+                            chatAndReactions: programPreviewChatAndReactions)
     }
 
-    /// Home's preview is up (a viewer), and whether it shows the Recording tab (the only tab the program feeds).
-    func setHomePreview(visible: Bool, showsRecording: Bool) {
-        programPreviewWanted = showsRecording
+    /// Home's preview is up (a viewer), and what its tab draws (R106): the program, with or without chat and reactions,
+    /// or the Meeting tab's separate pieces (no program feed).
+    func setHomePreview(visible: Bool, picture: PreviewModeRules.Picture) {
+        if case .program(let overlays) = picture {
+            programPreviewWanted = true
+            programPreviewChatAndReactions = overlays
+        } else {
+            programPreviewWanted = false
+        }
         setProgramViewer(.homePreview, present: visible)
         syncProgramPreview()
     }

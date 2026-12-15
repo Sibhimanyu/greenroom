@@ -73,6 +73,8 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     private let cleanSinks = StageSinkList()
     /// R62.1: Home's preview (a small, slow feed). Counted for attachment, but a program that only they watch draws slowly.
     private let previewSinks = StageSinkList()
+    /// R106.2: previews of what the meeting gets In my video: the picture without chat and reactions.
+    private let cleanPreviewSinks = StageSinkList()
     private let layerSinks = StageLayerSinkList()
     private let queue = DispatchQueue(label: "greenroom.stage.program", qos: .userInteractive)
     private let context: CIContext
@@ -153,8 +155,12 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
     func removeSink(_ sink: StageFrameSink) { sinks.remove(sink); cleanSinks.remove(sink); syncAttachment() }
 
     /// R62.1: a sink that only previews the picture (Home). Hands it the same frames; the Stage is wanted while it is there.
-    func addPreviewSink(_ sink: StageFrameSink) { previewSinks.add(sink); syncAttachment() }
-    func removePreviewSink(_ sink: StageFrameSink) { previewSinks.remove(sink); syncAttachment() }
+    /// `chatAndReactions` false: the clean picture, the one the recorder and the meeting's video get (R106.2).
+    func addPreviewSink(_ sink: StageFrameSink, chatAndReactions: Bool = true) {
+        if chatAndReactions { previewSinks.add(sink) } else { cleanPreviewSinks.add(sink) }
+        syncAttachment()
+    }
+    func removePreviewSink(_ sink: StageFrameSink) { previewSinks.remove(sink); cleanPreviewSinks.remove(sink); syncAttachment() }
 
     /// Draw rate while only previews watch (the preview sink takes about this many a second).
     static let previewOnlyFramesPerSecond = 15.0
@@ -334,7 +340,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
 
     private func syncAttachment() {
         lock.lock()
-        let wantsStage = !sinks.isEmpty || !cleanSinks.isEmpty || !previewSinks.isEmpty
+        let wantsStage = !sinks.isEmpty || !cleanSinks.isEmpty || !previewSinks.isEmpty || !cleanPreviewSinks.isEmpty
         // The Stage's layer feed is wanted whenever a drawn shot (or a fade out of one) may use the owner's
         // camera and screen, and whenever a layer sink of ours (the recorder) needs it relayed; My stage
         // with no such sink never asks the Stage for it.
@@ -486,6 +492,7 @@ final class ProgramCompositor: StageFrameSource, StageFrameSink, StageLayerSourc
         let cleanRect = CGRect(origin: .zero, size: outputSize)
         context.render(image, to: buffer, bounds: cleanRect, colorSpace: sRGB)
         cleanSinks.deliver(buffer, at: snap.stageTime)
+        cleanPreviewSinks.deliver(buffer, at: snap.stageTime)
         if overlaid, wantsViewers, let second = pool.make() {
             let drawn = drawing.applyOverlays(to: image, snap.inputs.overlay, shot: snap.shot, sources: snap.inputs.sources)
             context.render(drawn, to: second, bounds: cleanRect, colorSpace: sRGB)

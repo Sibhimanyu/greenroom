@@ -221,8 +221,8 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
     /// `.macSound` when the capture hears the Mac, `.ownShare` when it is the owner's shared sound (R11.7: one place only).
     private let soundHandler = LockedBox<((SoundRoutes.Source, CMSampleBuffer) -> Void)?>(nil)
     var onSound: ((SoundRoutes.Source, CMSampleBuffer) -> Void)? {
-        get { soundHandler.withLock { $0 } }
-        set { soundHandler.withLock { $0 = newValue } }
+        get { soundHandler.load() }   // R103: never `withLock { $0 }` for a function, it grows on every read
+        set { soundHandler.store(newValue) }
     }
 
     // MARK: Drawing and the whiteboard (phase 5)
@@ -233,7 +233,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
     private let marksOverlay = LockedBox<CIImage?>(nil)
     func setMarksOverlay(_ overlay: StageMarksOverlay?) {
         let image = overlay.map { CIImage(cgImage: $0.image) }
-        marksOverlay.withLock { $0 = image }
+        marksOverlay.store(image)
     }
 
     /// The whiteboard page, drawn by the whiteboard window. Used as the
@@ -627,7 +627,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         source.onAudio = { [weak self, weak source] buffer in
             guard let self, let source, self.board.activeScreenID == source.id else { return }
             // R11.7: one place only, so the same sound is never mixed twice.
-            self.soundHandler.withLock { $0 }?(sharesSound ? .ownShare : .macSound, buffer)
+            self.soundHandler.load()?(sharesSound ? .ownShare : .macSound, buffer)
         }
         source.onFrame = { [weak self, weak source] buffer in
             guard let self, let source else { return }
@@ -787,7 +787,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
             }
         }
         // Marks belong to the real screen; the whiteboard page has its own ink.
-        let marks = snap.plan.marksApply ? marksOverlay.withLock { $0 } : nil
+        let marks = snap.plan.marksApply ? marksOverlay.load() : nil
         let image = renderer.compose(scene: scene,
                                      screen: snap.screen?.image,
                                      marks: marks,
@@ -833,16 +833,5 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
 
     private func post(_ change: @escaping (StageStatus) -> Void) {
         DispatchQueue.main.async { [status] in change(status) }
-    }
-}
-
-/// One value behind a lock, for a callback that is set on one thread and read on another.
-final class LockedBox<T>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value: T
-    init(_ value: T) { self.value = value }
-    func withLock<R>(_ body: (inout T) -> R) -> R {
-        lock.lock(); defer { lock.unlock() }
-        return body(&value)
     }
 }

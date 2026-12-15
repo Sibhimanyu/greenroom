@@ -2178,3 +2178,7 @@ Method: followed muted, video, sharing, recording, hand, unread, people count, h
 
 - R102.1. The Share menu (bar, meeting window, menu bar: one list, `PresentMenu`) ends with a "How everyone sees it" header and two ticked rows, **As a share** and **In my video**. Picking one sets `shareDelivery`, which R69.4 already applies live (the Zoom share stops or starts, the video channel swaps source without dropping).
 - R102.2. Same rule as the pop-out (R69.2): shown only while something is shared, Meeting mode only.
+
+### R103. A stored handler never grows (owner, 2026-12-15, "greenroom crashed")
+
+- R103.1. `LockedBox` (`App/Stage/LockedBox.swift`) reads with `load()` and replaces with `store(_:)`; `withLock` is only for changing a value in place. Reading a function through `withLock { $0 }` wraps it once more on every read (the generic `inout` is re-wrapped and written back). The screen sound read its handler that way about 50 times a second, so in a meeting it grew thousands deep and the app crashed when it was called (2026-12-14 21:13, depth 6,661) or freed at the end of the meeting (22:09, depth 47,492; 2026-12-15 06:32, depth 3,045). R86's bigger stack only postponed it. Tests: a function read 50,000 times is called and freed on a 256 KB stack.

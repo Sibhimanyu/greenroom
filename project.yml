@@ -516,6 +516,7 @@ targets:
       - path: App/Recording/PauseClock.swift
       - path: App/Recording/FirstFrameRules.swift
       - path: App/Stage/SoundLane.swift
+      - path: App/Stage/LockedBox.swift
       - path: App/Recording/AudioMixer.swift
       - path: App/Recording/ScreenAnnotation.swift
       - path: App/Recording/CameraWhiteboard.swift

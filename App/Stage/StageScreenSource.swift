@@ -584,7 +584,7 @@ extension StageScreenSource {
         let current = capturedWindowID ?? original
         stateLock.unlock()
         let wanted = followsSlideShow()
-        let choosing = await MainActor.run { NSApp.isActive && Self.pickersOnScreen.withLock { $0 } > 0 }
+        let choosing = await MainActor.run { NSApp.isActive && Self.pickersOnScreen.load() > 0 }
         if choosing { return .stay }
 
         let onScreen = Self.windowList(.optionOnScreenOnly)

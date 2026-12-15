@@ -3,9 +3,9 @@
 //  Greenroom
 //
 //  The screen's sound, handed on one buffer at a time on its own thread with a large stack (studio-recording R86).
-//  Twice in one day the shared dispatch worker that carried this work ran out of its 512 KB stack on a short,
-//  ordinary path (Debug build, unspecialised generic code). A dedicated thread with room to spare takes that
-//  limit away; work still runs in order, one item at a time. Foundation only.
+//  Work runs in order, one item at a time. The stack overflows that led here were not the queue's fault: the sound
+//  handler grew one wrapper per read in `LockedBox` (R103, fixed there). The lane stays as plain ordered sound work.
+//  Foundation only.
 //
 
 import Foundation

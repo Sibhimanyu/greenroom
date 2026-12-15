@@ -225,3 +225,26 @@ the recording from inside the console."
 - Words are in `StageSessionRules` and `QuestionsRules`, tested in `StageSessionRulesTests`, `QuestionsRulesTests`, `StageConsoleRulesTests`,
   `RecordStartFlowTests`, `RecordSessionTests`. The menu bar has no start item when idle (its Stage item opens Home in Stage), so
   nothing there changed; the in-session menu's Record rows act on takes.
+
+### Built: calm presenter page (S13.6)
+
+The presenter page (`server/short-link/site/present/`) no longer looks like a configuration form. Every screen is one centered
+column, at most 420 px wide, in the audience page's rhythm: the Greenroom mark, a short bold heading, one quiet line, one lime
+button. Light only (off-white page, white cards, lime fill with dark text, lime never as text).
+- **Removed:** the Code / Host / Connect / Present timeline (`Rules.stepStates`, `STEPS`), the "01 · Join" eyebrows, the "What happens
+  next" column, the explanatory paragraphs, the Home link and the role label. The header is the logo, plus a small connection dot
+  (`#chip`, its words kept for screen readers) on Choose, own-tab and Presenting only. `Rules.knockHead` is gone: the knock heading
+  is `Rules.knockView(state).title`.
+- **Join:** mark, "Present on the big screen", "Enter the code from Greenroom.", six code boxes (the audience page's behaviour:
+  auto-advance, paste fills all, upper case), "Your name (optional)", "Ask to present". A hidden `#pcode` holds the joined value;
+  setting it and firing `input` fills the boxes (the harness does this). No auto-submit, so the name stays optional.
+- **Waiting:** pulsing mark, "Waiting for the host to let you in…", code and name in one small line, text Cancel. Declined or no
+  answer: same place, one line and Try again (the mark stops pulsing).
+- **Connecting:** the mark in a turning ring, "Connecting to the Mac…"; on success the ring becomes a lime circle with a dark check
+  and "Connected", then (after 1 s) the page moves on by itself. Problem: one line and Try again.
+- **Choose:** two equal cards, "Upload slides" and "Present a link"; the link card reveals the URL field and the share button in
+  place, with "Present it from its own tab" as a small link. After a Stop a single-line card sits on top: the deck and slide, the
+  Start button ("Start again from slide 5" / "Present it again") and a × to remove it.
+- **Kept exactly:** knock and its timeouts, `sessionStorage` rejoin, Stop/Start keeping the link, resume at the slide, the
+  private-deck own-tab flow, per-browser `Rules.sharePick` / `shareButton`, auto full screen, the stable bootstrap `index.html`.
+  The stage no longer has any dark-green tint (cards are neutral `rgba(20, 20, 20, .9)`).

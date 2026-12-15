@@ -5,112 +5,84 @@
       <img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29">
     </picture>
   </a>
-  <span class="role">Presenter</span>
   <span class="grow"></span>
-  <p id="chip" class="chip" data-state="connecting" role="status" hidden><span class="dot"></span><span id="chipText">Connecting</span></p>
-  <a class="back" href="/">Home</a>
+  <p id="chip" class="chip" data-state="connecting" role="status" hidden><span class="dot"></span><span id="chipText" class="sr">Connecting</span></p>
 </header>
-
-<ol id="steps" class="steps" aria-label="Progress"></ol>
 
 <main id="main">
   <section id="codeScreen" class="screen" aria-labelledby="codeTitle">
-    <div class="cols">
-      <div class="primary">
-        <p class="eyebrow">01 &middot; Join</p>
-        <h1 id="codeTitle">Present from this computer</h1>
-        <p class="lede">Type the code shown in Greenroom. It is the same code the audience uses.</p>
-        <form id="codeForm" class="form" autocomplete="off" novalidate>
-          <label class="label" for="pcode">Code <span class="faint">six characters</span></label>
-          <input id="pcode" class="code" inputmode="text" autocapitalize="characters" autocorrect="off" spellcheck="false" maxlength="9" placeholder="ABC234" enterkeyhint="go">
-          <label class="label" for="pname">Your name <span class="faint">optional</span></label>
-          <input id="pname" class="text" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows it is you">
-          <button id="codeBtn" class="btn primary" type="submit"><span class="spin" aria-hidden="true"></span><span class="t">Ask to present</span></button>
-          <p id="codeMsg" class="msg" role="status"></p>
-        </form>
-      </div>
-      <aside class="aside" aria-label="What happens next">
-        <p class="eyebrow">What happens next</p>
-        <ol class="next">
-          <li><b>The host lets you in.</b> They see your name, or your browser if you leave it empty, and press Allow.</li>
-          <li><b>Your computer links to the Mac.</b> Slides and video go straight over the Wi-Fi, not through a server.</li>
-          <li><b>You pick what to present.</b> A PDF, a live link or an HTML deck. Stop and start as often as you like.</li>
-        </ol>
-      </aside>
-    </div>
+    <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <h1 id="codeTitle">Present on the big screen</h1>
+    <p class="lede">Enter the code from Greenroom.</p>
+    <form id="codeForm" class="form" autocomplete="off" novalidate>
+      <div id="boxes" class="boxes" role="group" aria-label="Code, six characters"></div>
+      <input id="pcode" type="hidden">
+      <label class="namefield" for="pname"><span>Your name <em>optional</em></span>
+        <input id="pname" type="text" autocomplete="name" maxlength="40" placeholder="So the host knows it is you" enterkeyhint="go"></label>
+      <button id="codeBtn" class="btn primary wide" type="submit"><span class="spin" aria-hidden="true"></span><span class="t">Ask to present</span></button>
+    </form>
+    <p id="codeMsg" class="msg" role="status"></p>
   </section>
 
   <section id="knock" class="screen" hidden aria-labelledby="knockHead">
-    <div class="narrow">
-      <p class="eyebrow">02 &middot; Host</p>
-      <h1 id="knockHead" tabindex="-1">Asking the host</h1>
-      <p id="knockTitle" class="lede" role="status">Waiting for the host to let you in&hellip;</p>
-      <dl class="facts">
-        <div><dt>Code</dt><dd id="knockCode" class="mono"></dd></div>
-        <div><dt>Shown to the host as</dt><dd id="knockName"></dd></div>
-      </dl>
-      <div id="knockBar" class="waitbar" aria-hidden="true"><span></span></div>
-      <p id="knockHint" class="note">Keep this page open. It moves on by itself when the host answers.</p>
-      <div class="row">
-        <button id="knockAgain" class="btn primary" type="button" hidden>Try again</button>
-        <button id="knockCancel" class="btn" type="button">Cancel</button>
-      </div>
+    <picture><img id="knockMark" class="mark pulse" src="/mark.svg" alt="" width="56" height="58"></picture>
+    <h1 id="knockHead" tabindex="-1">Waiting for the host to let you in&hellip;</h1>
+    <p class="quiet"><span id="knockCode" class="mono"></span> &middot; <span id="knockName"></span></p>
+    <div class="row">
+      <button id="knockAgain" class="btn primary" type="button" hidden>Try again</button>
+      <button id="knockCancel" class="textbtn" type="button">Cancel</button>
     </div>
   </section>
 
   <section id="connect" class="screen" hidden aria-labelledby="connectTitle">
-    <div class="narrow">
-      <p class="eyebrow">03 &middot; Connect</p>
-      <h1 id="connectTitle" tabindex="-1">Connecting to the Mac</h1>
-      <p id="connectLine" class="lede" role="status">Opening a direct link over your Wi-Fi.</p>
-      <ul class="checks" id="checks">
-        <li data-s="done"><span class="ico"></span><span>The host let you in</span></li>
-        <li id="checkLink" data-s="busy"><span class="ico"></span><span>Direct link to the Mac</span></li>
-        <li id="checkReady" data-s="next"><span class="ico"></span><span>Ready to present</span></li>
-      </ul>
-      <div class="row">
-        <button id="connectAgain" class="btn primary" type="button" hidden>Try again</button>
-        <button id="connectLeave" class="btn" type="button">Use a different code</button>
-      </div>
+    <div id="orb" class="orb" data-s="busy" aria-hidden="true">
+      <img class="mark" src="/mark.svg" alt="" width="56" height="58">
+      <svg class="tick" viewBox="0 0 24 24" width="36" height="36"><path d="M6 12.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <h1 id="connectTitle" tabindex="-1">Connecting to the Mac&hellip;</h1>
+    <p id="connectLine" class="lede" role="status"></p>
+    <div class="row">
+      <button id="connectAgain" class="btn primary" type="button" hidden>Try again</button>
+      <button id="connectLeave" class="textbtn" type="button">Use a different code</button>
     </div>
   </section>
 
   <section id="start" class="screen" hidden aria-labelledby="startTitle">
-    <p class="eyebrow">04 &middot; Present</p>
-    <h1 id="startTitle" tabindex="-1">Choose what to present</h1>
-    <p id="startLine" class="lede">Connected. Nothing is shown to the meeting until you start.</p>
-
     <div id="resume" class="resume" hidden>
-      <div class="rtext">
-        <p id="resumeTitle" class="rtitle"></p>
-        <p id="resumeDetail" class="rdetail"></p>
-        <p id="resumeLine" class="rline"></p>
-      </div>
+      <p id="resumeDetail" class="rdetail"></p>
       <div class="rbtns">
-        <button id="resumeBtn" class="btn primary" type="button"><span class="spin" aria-hidden="true"></span><span class="t">Start</span></button>
-        <button id="resumeDrop" class="btn quiet" type="button">Remove</button>
+        <button id="resumeBtn" class="btn primary small" type="button"><span class="spin" aria-hidden="true"></span><span class="t">Start</span></button>
+        <button id="resumeDrop" class="textbtn" type="button" aria-label="Remove" title="Remove">&times;</button>
       </div>
     </div>
 
-    <div class="panels">
-      <div id="drop" class="panel dropzone" tabindex="0" role="button" aria-label="Upload a file">
-        <h2>Upload a file</h2>
-        <p>A PDF, or an HTML deck (.html or .zip). Drop it here, or choose one.</p>
-        <button id="pickBtn" class="btn primary" type="button"><span class="spin" aria-hidden="true"></span><span class="t">Choose a file</span></button>
+    <h1 id="startTitle" tabindex="-1">Choose what to present</h1>
+
+    <div class="choices">
+      <div id="drop" class="choicewrap">
+        <button id="pickBtn" class="choice" type="button">
+          <svg class="ico" viewBox="0 0 24 24" width="32" height="32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M7.5 8.5L12 4l4.5 4.5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg>
+          <span class="spin" aria-hidden="true"></span>
+          <span class="t">Upload slides</span>
+          <span class="sub">PDF, HTML or zip</span>
+        </button>
         <input id="file" type="file" accept="application/pdf,.pdf,.html,.htm,.zip,text/html,application/zip" hidden>
-        <p class="small">Keynote or PowerPoint? Export it as a PDF first.</p>
       </div>
-
-      <form id="linkForm" class="panel" autocomplete="off">
-        <h2>Paste a link</h2>
-        <p>Google Slides, Zoho Show, Canva, Pitch or any web page. It plays live, with its animations and videos. <span id="pickHint">When your browser asks what to share, pick This tab.</span></p>
-        <label class="sr" for="link">Link to your slides</label>
-        <input id="link" class="text" type="url" inputmode="url" placeholder="https://">
-        <button id="linkBtn" class="btn primary" type="submit"><span class="spin" aria-hidden="true"></span><span class="t">Share this tab</span></button>
-        <p id="linkNote" class="small" hidden></p>
-        <p class="small">Deck needs a sign-in? <button id="privateBtn" class="linkbtn" type="button">Present it from its own tab</button></p>
-      </form>
+      <button id="linkOpen" class="choice" type="button" aria-expanded="false" aria-controls="linkForm">
+        <svg class="ico" viewBox="0 0 24 24" width="32" height="32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/></svg>
+        <span class="t">Present a link</span>
+        <span class="sub">Slides, Canva, any page</span>
+      </button>
     </div>
+
+    <form id="linkForm" class="linkform" autocomplete="off" hidden>
+      <label class="sr" for="link">Link to your slides</label>
+      <input id="link" class="text" type="url" inputmode="url" placeholder="https://">
+      <button id="linkBtn" class="btn primary wide" type="submit"><span class="spin" aria-hidden="true"></span><span class="t">Share this tab</span></button>
+      <p class="quiet"><span id="pickHint">When your browser asks what to share, pick This tab.</span></p>
+      <p id="linkNote" class="quiet" hidden></p>
+      <p class="quiet">Needs a sign-in? <button id="privateBtn" class="linkbtn" type="button">Present it from its own tab</button></p>
+    </form>
 
     <div id="progress" class="progress" hidden>
       <div class="bar2"><span id="progressFill"></span></div>
@@ -118,51 +90,41 @@
       <button id="readyBtn" class="btn primary" type="button" hidden>Share this tab</button>
     </div>
     <p id="error" class="error" role="alert" hidden></p>
-    <p class="foot"><button id="leaveBtn" class="linkbtn" type="button">Use a different code</button></p>
+    <p class="foot"><button id="leaveBtn" class="textbtn" type="button">Use a different code</button></p>
   </section>
 
   <section id="tab" class="screen" hidden aria-labelledby="tabTitle">
-    <div class="narrow wide">
-      <p class="eyebrow">04 &middot; Present from its own tab</p>
-      <h1 id="tabTitle" tabindex="-1">Present it from its own tab</h1>
-      <p class="lede">Your browser keeps your sign-in in the deck&rsquo;s own tab, and Greenroom cannot use it from inside this page. So the deck plays in its own tab and Greenroom shares that tab.</p>
-      <ol class="steps2">
-        <li id="tabStep1" data-now="true">
-          <span class="n">1</span>
-          <div class="sbody">
-            <h2>Open the deck</h2>
-            <p>It opens in a normal tab, where you are already signed in, or can sign in now.</p>
-            <p id="tabUrl" class="mono urlline"></p>
-            <button id="tabOpen" class="btn primary" type="button">Open the deck in a new tab</button>
-          </div>
-        </li>
-        <li id="tabStep2">
-          <span class="n">2</span>
-          <div class="sbody">
-            <h2>Share that tab</h2>
-            <p>Come back here, press the button, and choose the deck&rsquo;s tab in the list your browser shows.</p>
-            <button id="tabShare" class="btn" type="button"><span class="spin" aria-hidden="true"></span><span class="t">Share that tab</span></button>
-          </div>
-        </li>
-      </ol>
-      <p id="tabError" class="error" role="alert" hidden></p>
-      <p class="foot"><button id="tabBack" class="linkbtn" type="button">Back</button></p>
-    </div>
+    <h1 id="tabTitle" tabindex="-1">Present from its own tab</h1>
+    <p class="lede">The deck plays in its own tab, where you are signed in. Greenroom shares that tab.</p>
+    <ol class="steps2">
+      <li id="tabStep1" data-now="true">
+        <span class="n">1</span>
+        <div class="sbody">
+          <p id="tabUrl" class="mono urlline"></p>
+          <button id="tabOpen" class="btn primary wide" type="button">Open the deck in a new tab</button>
+        </div>
+      </li>
+      <li id="tabStep2">
+        <span class="n">2</span>
+        <div class="sbody">
+          <p>Come back, press the button and choose the deck&rsquo;s tab.</p>
+          <button id="tabShare" class="btn wide" type="button"><span class="spin" aria-hidden="true"></span><span class="t">Share that tab</span></button>
+        </div>
+      </li>
+    </ol>
+    <p id="tabError" class="error" role="alert" hidden></p>
+    <p class="foot"><button id="tabBack" class="textbtn" type="button">Back</button></p>
   </section>
 
   <section id="live" class="screen" hidden aria-labelledby="liveTitle">
-    <div class="narrow">
-      <p class="eyebrow">04 &middot; Presenting</p>
-      <h1 id="liveTitle" tabindex="-1">Presenting from your tab</h1>
-      <p id="liveLine" class="lede" role="status">Sending the tab to the Mac.</p>
-      <dl class="facts">
-        <div><dt>Sharing</dt><dd id="liveTab"></dd></div>
-      </dl>
-      <p class="note">Go to the deck&rsquo;s tab and start its own slideshow so it fills the screen (Google Slides: <b>Slideshow</b>, or &#8984;&#8679;Enter; PowerPoint: <b>Slide Show</b>; Zoho Show: <b>Play</b>). Come back here to stop.</p>
-      <div class="row">
-        <button id="liveStop" class="btn danger" type="button">Stop presenting</button>
-        <button id="liveSwap" class="btn" type="button">Share a different tab</button>
-      </div>
+    <div class="orb" data-s="done" aria-hidden="true"><svg class="tick" viewBox="0 0 24 24" width="36" height="36"><path d="M6 12.5l4 4 8-9" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    <h1 id="liveTitle" tabindex="-1">Presenting your tab</h1>
+    <p id="liveLine" class="lede" role="status">Sending the tab to the Mac.</p>
+    <p class="quiet">Sharing <b id="liveTab"></b></p>
+    <p class="quiet">Start the deck&rsquo;s own slideshow in its tab, then come back here to stop.</p>
+    <div class="row">
+      <button id="liveStop" class="btn danger" type="button">Stop presenting</button>
+      <button id="liveSwap" class="textbtn" type="button">Share a different tab</button>
     </div>
   </section>
 </main>

@@ -67,23 +67,14 @@ test('rules: help cards, browsers, codes, bye, chunks, scale', () => {
   assert.strictEqual(Rules.scaleDown(3840, 2160), 2); assert.strictEqual(Rules.scaleDown(1280, 720), 1); assert.strictEqual(Rules.scaleDown(0, 0), 1);
 });
 
-test('rules S13: the four steps follow the screens', () => {
-  assert.deepStrictEqual(Rules.stepStates('code').map((x) => x.state), ['now', 'next', 'next', 'next']);
-  assert.deepStrictEqual(Rules.stepStates('knock').map((x) => x.state), ['done', 'now', 'next', 'next']);
-  assert.deepStrictEqual(Rules.stepStates('connect').map((x) => x.state), ['done', 'done', 'now', 'next']);
-  for (const k of ['choose', 'tab', 'live']) assert.deepStrictEqual(Rules.stepStates(k).map((x) => x.state), ['done', 'done', 'done', 'now']);
-  assert.ok(Rules.stepStates('deck').every((x) => x.state === 'next'));
-  assert.deepStrictEqual(Rules.STEPS, ['Code', 'Host', 'Connect', 'Present']);
-});
-
-test('rules S13: connecting views and knock headings', () => {
+test('rules S13: connecting views', () => {
   assert.strictEqual(Rules.connectView('connecting').busy, true);
   assert.strictEqual(Rules.connectView('reconnecting').busy, true);
   assert.deepStrictEqual([Rules.connectView('live').title, Rules.connectView('live').busy, Rules.connectView('live').again], ['Connected', false, false]);
   const p = Rules.connectView('problem'); assert.ok(p.again && !p.busy); assert.match(p.line, /same Wi-Fi/);
-  assert.strictEqual(Rules.knockHead('pending'), 'Asking the host');
-  assert.strictEqual(Rules.knockHead('declined'), 'The host said no');
-  assert.strictEqual(Rules.knockHead('expired'), 'No answer yet');
+  assert.strictEqual(Rules.connectView('connecting').title, 'Connecting to the Mac\u2026');
+  assert.strictEqual(Rules.connectView('connecting').line, '');
+  assert.strictEqual(Rules.stepStates, undefined);   // the step timeline is gone (S13.6)
 });
 
 test('rules S13: what Stop keeps, and what Start says', () => {

@@ -16,14 +16,14 @@
   const CHUNK = 16 * 1024;                  // upload and slide chunks on the data channels
   const CONNECT_TIMEOUT = 20000;
   const el = {
-    chrome: $("chrome"), stage: $("stage"), chip: $("chip"), chipText: $("chipText"), steps: $("steps"),
+    chrome: $("chrome"), stage: $("stage"), chip: $("chip"), chipText: $("chipText"), orb: $("orb"), knockMark: $("knockMark"), boxes: $("boxes"), linkOpen: $("linkOpen"),
     screens: { code: $("codeScreen"), knock: $("knock"), connect: $("connect"), start: $("start"), tab: $("tab"), live: $("live") },
     heads: { knock: $("knockHead"), connect: $("connectTitle"), start: $("startTitle"), tab: $("tabTitle"), live: $("liveTitle") },
     codeForm: $("codeForm"), pcode: $("pcode"), codeBtn: $("codeBtn"), codeMsg: $("codeMsg"), pname: $("pname"),
-    knockHead: $("knockHead"), knockTitle: $("knockTitle"), knockHint: $("knockHint"), knockAgain: $("knockAgain"), knockCancel: $("knockCancel"), knockCode: $("knockCode"), knockName: $("knockName"), knockBar: $("knockBar"),
-    connectTitle: $("connectTitle"), connectLine: $("connectLine"), checkLink: $("checkLink"), checkReady: $("checkReady"), connectAgain: $("connectAgain"), connectLeave: $("connectLeave"),
-    leave: $("leaveBtn"), startLine: $("startLine"),
-    resume: $("resume"), resumeTitle: $("resumeTitle"), resumeDetail: $("resumeDetail"), resumeLine: $("resumeLine"), resumeBtn: $("resumeBtn"), resumeDrop: $("resumeDrop"),
+    knockHead: $("knockHead"), knockAgain: $("knockAgain"), knockCancel: $("knockCancel"), knockCode: $("knockCode"), knockName: $("knockName"),
+    connectTitle: $("connectTitle"), connectLine: $("connectLine"), connectAgain: $("connectAgain"), connectLeave: $("connectLeave"),
+    leave: $("leaveBtn"),
+    resume: $("resume"), resumeDetail: $("resumeDetail"), resumeBtn: $("resumeBtn"), resumeDrop: $("resumeDrop"),
     deck: $("deck"), web: $("web"), slide: $("slide"), wait: $("wait"), frame: $("frame"), webNote: $("webNote"),
     controls: $("controls"), pill: $("pill"), pillText: $("pillText"), count: $("count"), stop: $("stopBtn"), fs: $("fsBtn"),
     ovCard: $("ovCard"), ovTitle: $("ovTitle"), ovBody: $("ovBody"), ovQuestion: $("ovQuestion"), qText: $("qText"), qName: $("qName"),
@@ -77,11 +77,11 @@
   function showConnect(state) {
     const v = Rules.connectView(state);
     el.connectTitle.textContent = v.title; el.connectLine.textContent = v.line; el.connectAgain.hidden = !v.again;
-    el.checkLink.dataset.s = state === "live" ? "done" : state === "problem" ? "bad" : "busy";
-    el.checkReady.dataset.s = state === "live" ? "done" : "next";
+    el.orb.dataset.s = state === "live" ? "done" : state === "problem" ? "bad" : "busy";
+    el.connectLeave.hidden = state === "live";
     clearTimeout(advanceTimer);
     // Connected stays on screen for a moment, steady, then the page moves on by itself.
-    if (state === "live") advanceTimer = setTimeout(() => { if (scr === "connect") toChoose("", false); }, 900);
+    if (state === "live") advanceTimer = setTimeout(() => { if (scr === "connect") toChoose("", false); }, 1000);
   }
   function enterFullscreen() {
     try { const r = document.documentElement.requestFullscreen ? document.documentElement.requestFullscreen() : document.documentElement.webkitRequestFullscreen(); if (r && r.catch) r.catch(() => {}); return r; } catch (_) { return null; }
@@ -102,25 +102,13 @@
     el.fs.hidden = !canFullscreen || inFullscreen() || !onStage || (mode === "link" && !presenting);
   }
   function leaveFullscreen() { try { if (inFullscreen()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (_) {} }
-  function renderSteps(which) {
-    const key = which === "start" ? "choose" : which;
-    el.steps.textContent = "";
-    Rules.stepStates(key).forEach((st, i) => {
-      const li = document.createElement("li"); li.dataset.s = st.state;
-      if (st.state === "now") li.setAttribute("aria-current", "step");
-      const n = document.createElement("span"); n.className = "n"; n.textContent = String(i + 1);
-      const l = document.createElement("span"); l.className = "l"; l.textContent = st.label;
-      li.appendChild(n); li.appendChild(l); el.steps.appendChild(li);
-    });
-  }
   function screen(which) {                                  // "code" | "knock" | "connect" | "start" | "tab" | "live" | "deck" | "web"
     scr = which;
     const onStage = which === "deck" || which === "web";
     el.chrome.hidden = onStage; el.stage.hidden = !onStage; document.body.classList.toggle("staging", onStage);
     Object.keys(el.screens).forEach((k) => { el.screens[k].hidden = k !== which; });
     el.deck.hidden = which !== "deck"; el.web.hidden = which !== "web"; el.controls.hidden = !onStage;
-    el.chip.hidden = which === "code" || which === "knock" || onStage;
-    el.steps.hidden = onStage; if (!onStage) renderSteps(which);
+    el.chip.hidden = !(which === "start" || which === "tab" || which === "live");   // a small dot, once connected
     const h = el.heads[which]; if (h && !onStage) { try { h.focus({ preventScroll: true }); } catch (_) {} }
     window.scrollTo(0, 0);
   }
@@ -138,15 +126,52 @@
     setTimeout(focusFrame, 100);
   });
 
-  // ---------- the code
-  el.pcode.value = Rules.cleanCode(store.get("gr.pcode") || "");
-  el.pcode.addEventListener("input", () => { const c = Rules.cleanCode(el.pcode.value); if (el.pcode.value !== c) el.pcode.value = c; codeMsg(""); });
-  function codeMsg(text, bad) { el.codeMsg.textContent = text; el.codeMsg.className = "msg" + (bad ? " err" : ""); }
+  // ---------- the code: six boxes (the audience page's behaviour: typing advances, paste fills all, letters go upper case).
+  // The hidden #pcode holds the joined value.
+  const boxes = [];
+  for (let i = 0; i < 6; i++) {
+    const b = document.createElement("input");
+    b.type = "text"; b.maxLength = 6; b.inputMode = "text"; b.autocomplete = "off"; b.spellcheck = false;
+    b.setAttribute("autocapitalize", "characters"); b.setAttribute("autocorrect", "off");
+    b.setAttribute("aria-label", "Character " + (i + 1) + " of 6");
+    el.boxes.appendChild(b); boxes.push(b);
+  }
+  function getCode() { return boxes.map((x) => x.value).join(""); }
+  function syncCode() { el.pcode.value = getCode(); boxes.forEach((x) => x.classList.toggle("has", !!x.value)); el.boxes.classList.remove("bad"); }
+  function setBox(i, ch) { boxes[i].value = ch; }
+  function fillBoxes(str, from) {
+    const c = Rules.cleanCode(str);
+    for (let k = 0; k < c.length && from + k < 6; k++) boxes[from + k].value = c[k];
+    syncCode(); boxes[Math.min(from + c.length, 5)].focus();
+  }
+  function setCodeValue(c) { const v = Rules.cleanCode(c); boxes.forEach((x, k) => { x.value = v[k] || ""; }); syncCode(); }
+  boxes.forEach((b, i) => {
+    b.addEventListener("input", () => {
+      const v = Rules.cleanCode(b.value); b.value = ""; codeMsg("");
+      if (!v) { setBox(i, ""); syncCode(); return; }
+      if (v.length === 1) setBox(i, "");
+      fillBoxes(v, i);
+    });
+    b.addEventListener("keydown", (e) => {
+      if (e.key === "Backspace" && !b.value && i > 0) { e.preventDefault(); setBox(i - 1, ""); syncCode(); boxes[i - 1].focus(); }
+      else if (e.key === "ArrowLeft" && i > 0) { e.preventDefault(); boxes[i - 1].focus(); }
+      else if (e.key === "ArrowRight" && i < 5) { e.preventDefault(); boxes[i + 1].focus(); }
+    });
+    b.addEventListener("focus", () => b.select());
+    b.addEventListener("paste", (e) => {
+      const t = (e.clipboardData || window.clipboardData).getData("text"); e.preventDefault();
+      if (Rules.cleanCode(t).length === 6) { setCodeValue(""); fillBoxes(t, 0); } else fillBoxes(t, i);
+    });
+  });
+  // Setting #pcode from outside (a script, autofill) fills the boxes.
+  el.pcode.addEventListener("input", () => { const c = Rules.cleanCode(el.pcode.value); setCodeValue(c); codeMsg(""); });
+  setCodeValue(store.get("gr.pcode") || "");
+  function codeMsg(text, bad) { el.codeMsg.textContent = text; el.codeMsg.className = "msg" + (bad ? " err" : ""); el.boxes.classList.toggle("bad", !!bad); }
   el.pname.value = store.get("gr.pname") || "";
   el.codeForm.addEventListener("submit", (e) => {
     e.preventDefault();
-    const c = Rules.cleanCode(el.pcode.value);
-    if (!Rules.isCode(c)) { codeMsg("The code has six characters.", true); el.pcode.focus(); return; }
+    const c = Rules.cleanCode(getCode());
+    if (!Rules.isCode(c)) { codeMsg("The code has six characters.", true); boxes[Math.min(c.length, 5)].focus(); return; }
     store.set("gr.pname", Rules.cleanName(el.pname.value));
     begin(c);
   });
@@ -167,9 +192,9 @@
   let knockGen = 0, knockTimer = 0;
   function showKnock(state) {
     const v = Rules.knockView(state);
-    el.knockHead.textContent = Rules.knockHead(state); el.knockTitle.textContent = v.title; el.knockAgain.hidden = !v.again;
+    el.knockHead.textContent = v.title; el.knockAgain.hidden = !v.again;
     el.knockCancel.textContent = v.again ? "Use a different code" : "Cancel";
-    el.knockHint.hidden = v.again; el.knockBar.classList.toggle("idle", v.again);
+    el.knockMark.classList.toggle("pulse", !v.again); el.knockMark.classList.toggle("still", v.again);
     if (v.again) { knockGen++; clearTimeout(knockTimer); busy(el.codeBtn, false); firstJoin = null; ended = true; connGen++; }
   }
   function waitForHost(gen, pendingToken) {
@@ -201,14 +226,14 @@
   el.knockAgain.addEventListener("click", () => { begin(code); });
   el.knockCancel.addEventListener("click", () => {
     knockGen++; clearTimeout(knockTimer); connGen++; ended = true; firstJoin = null;
-    busy(el.codeBtn, false); screen("code"); codeMsg(""); el.pcode.focus();
+    busy(el.codeBtn, false); screen("code"); codeMsg(""); boxes[0].focus();
   });
   // A reload keeps the allowed token for the visit (sessionStorage): rejoin without knocking while it is still valid.
   (function resume() {
     let kept = null;
     try { kept = JSON.parse(store.get("gr.ptoken") || "null"); } catch (_) {}
     if (!kept || !Rules.isCode(kept.code) || typeof kept.token !== "string" || !kept.token) { store.del("gr.ptoken"); return; }
-    el.pcode.value = kept.code; busy(el.codeBtn, true, "Reconnecting…");
+    setCodeValue(kept.code); busy(el.codeBtn, true, "Reconnecting…");
     fetch(STAGE + "/" + kept.code + "/knock?t=" + encodeURIComponent(kept.token), { cache: "no-store", signal: timeoutSignal(10000) })
       .then((r) => r.json().catch(() => ({})).then((j) => ({ status: r.status, body: j })))
       .then((r) => {
@@ -464,11 +489,9 @@
   }
   function updateResume(stopped) {
     const v = Rules.resumeView(saved, stopped);
-    el.resume.hidden = !v; el.screens.start.classList.toggle("resuming", !!v && !!saved);
-    el.startLine.textContent = stopped ? "Still connected. Pick something new, or start the last one again." : "Connected. Nothing is shown to the meeting until you start.";
+    el.resume.hidden = !v;
     if (!v) return;
-    el.resumeTitle.textContent = v.title; el.resumeDetail.textContent = v.detail || ""; el.resumeDetail.hidden = !v.detail;
-    el.resumeLine.textContent = v.line || ""; el.resumeBtn.hidden = !v.action; el.resumeDrop.hidden = !saved;
+    el.resumeDetail.textContent = v.detail || v.title; el.resumeBtn.hidden = !v.action; el.resumeDrop.hidden = !saved;
     if (v.action) { busy(el.resumeBtn, false); el.resumeBtn.querySelector(".t").textContent = v.action; }
   }
   el.stop.addEventListener("click", () => stopPresenting(""));
@@ -545,7 +568,7 @@
   // Start after Stop: the same PDF, the same slide. The Mac is told hello, then goto; if it lost the deck meanwhile the
   // probe in resyncDeck sends the file again.
   function startSavedPdf() {
-    if (!controlOpen) { showError("Still connecting to the Mac. Wait for “Connected” at the top, then press Start."); return; }
+    if (!controlOpen) { showError("Still connecting to the Mac. Wait a moment, then press Start."); return; }
     showError(""); mode = "pdf"; saved = null;
     screen("deck");
     setPill("live", "Connected");
@@ -760,13 +783,17 @@
 
   // ---------- link (and HTML deck) : the tab is shared and sent as video
   if (!canCapture) { el.linkNote.hidden = false; el.linkNote.textContent = "Links need a laptop browser. Upload a PDF instead."; el.linkBtn.disabled = true; el.link.disabled = true; }
+  el.linkOpen.addEventListener("click", () => {
+    const open = el.form.hidden; el.form.hidden = !open; el.linkOpen.setAttribute("aria-expanded", open ? "true" : "false");
+    if (open) el.link.focus();
+  });
   el.form.addEventListener("submit", (e) => {
     e.preventDefault(); showError("");
     if (mode) return;                                       // one share at a time: a second press does nothing
     const r = Rules.normalizeLink(el.link.value);
     if (!r) { showError("That does not look like a link. Paste the address of your slides, starting with https://."); return; }
     if (!canCapture) { showError("Links need a laptop browser. Upload a PDF instead."); return; }
-    if (!controlOpen) { showError("Still connecting to the Mac. Wait for “Connected” at the top, then try again."); return; }
+    if (!controlOpen) { showError("Still connecting to the Mac. Wait a moment, then try again."); return; }
     beginShare({ url: r.url, original: r.original, hint: r.hint, ask: r.probe || r.look ? r.original : null, site: r.site });
   });
   // "Deck needs a sign-in": skip the frame, go straight to presenting it from its own tab.
@@ -901,7 +928,7 @@
   function shareOwnTab(opt) {
     if (mode || (el.tabShare.disabled && scr === "tab")) return;
     tabProblem(""); showError("");
-    if (!controlOpen) { if (scr !== "tab") showTabScreen(opt); tabProblem("Still connecting to the Mac. Wait for “Connected” at the top, then press Share that tab."); return; }
+    if (!controlOpen) { if (scr !== "tab") showTabScreen(opt); tabProblem("Still connecting to the Mac. Wait a moment, then press Share that tab."); return; }
     if (scr !== "tab") showTabScreen(opt);
     tabOpt = opt;
     // From the click, nothing awaited first: a browser tab is offered first, this page is left out of the list.

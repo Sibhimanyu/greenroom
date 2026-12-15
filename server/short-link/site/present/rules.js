@@ -135,12 +135,6 @@
     if (state === "expired") return { title: "No answer from the host. Try again.", again: true };
     return { title: "Waiting for the host to let you in\u2026", again: false };
   };
-  // The heading over the knock screen, per answer.
-  Rules.knockHead = function (state) {
-    if (state === "declined") return "The host said no";
-    if (state === "expired") return "No answer yet";
-    return "Asking the host";
-  };
   Rules.isCode = function (c) { return /^[23456789A-HJKMNP-Z]{6}$/.test(String(c || "")); };
 
   // Reconnect delay for attempt n (0-based): 0.5 s doubling to 5 s.
@@ -172,24 +166,12 @@
 
   // ---------- S13: the states of the page, as plain decisions
 
-  // The four steps along the top of the start screens. `screen` is one of code, knock, connect, choose, tab, live.
-  Rules.STEPS = ["Code", "Host", "Connect", "Present"];
-  Rules.stepOf = function (screen) {
-    const at = { code: 0, knock: 1, connect: 2, choose: 3, tab: 3, live: 3 }[screen];
-    return at === undefined ? -1 : at;
-  };
-  // Each step is "done", "now" or "next".
-  Rules.stepStates = function (screen) {
-    const now = Rules.stepOf(screen);
-    return Rules.STEPS.map((label, i) => ({ label, state: now < 0 ? "next" : i < now ? "done" : i === now ? "now" : "next" }));
-  };
-
   // The connecting screen. state: "connecting" | "reconnecting" | "problem" | "live". `again` offers Try again.
   Rules.connectView = function (state) {
-    if (state === "live") return { title: "Connected", line: "Your computer and the Mac are linked.", busy: false, again: false };
-    if (state === "problem") return { title: "Could not reach the Mac", line: "Check that the Mac is on the same Wi-Fi and Greenroom is still in Stage, then try again.", busy: false, again: true };
-    if (state === "reconnecting") return { title: "Connecting to the Mac", line: "The link dropped. Trying again.", busy: true, again: false };
-    return { title: "Connecting to the Mac", line: "Opening a direct link over your Wi-Fi. This takes a few seconds.", busy: true, again: false };
+    if (state === "live") return { title: "Connected", line: "", busy: false, again: false };
+    if (state === "problem") return { title: "Could not reach the Mac", line: "Check that the Mac is on the same Wi-Fi and Greenroom is still in Stage.", busy: false, again: true };
+    if (state === "reconnecting") return { title: "Connecting to the Mac\u2026", line: "The link dropped. Trying again.", busy: true, again: false };
+    return { title: "Connecting to the Mac\u2026", line: "", busy: true, again: false };
   };
 
   // The strip at the top of Choose what to present when something was stopped or can be started again.

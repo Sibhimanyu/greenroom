@@ -102,15 +102,8 @@ enum SharePopoutRules {
         return out
     }
 
-    /// The switch cannot turn share off with no camera device (the picture would be an empty backdrop).
-    static func toggleEnabled(sharing: Bool, camera: CameraTileRules.State) -> Bool {
-        !sharing || CameraTileRules.shareOffEnabled(camera)
-    }
-
-    /// The one plain line saying why.
-    static func showsNoDeviceHint(sharing: Bool, camera: CameraTileRules.State) -> Bool {
-        sharing && camera == .noDevice
-    }
+    // Stop sharing is always allowed (R30.10, R114.3): the bar's Share menu, the Present menu and Home's tiles and switch all
+    // offer it. With no camera device the picture is a name card, like a camera that is off.
 
     /// The tiles (screen, window, whiteboard) and what hangs off them fold away while share is off.
     static func showsChoices(sharing: Bool) -> Bool { sharing }
@@ -136,13 +129,12 @@ enum SharePopoutRules {
         case nothing
     }
 
-    /// What tapping a tile does. On Home the selected tile turns share off, unless no camera device is there to
-    /// fill the picture (R18.3, then it does nothing). Any other tile is chosen as it is; "A window" opens the list.
-    static func tapped(_ tile: ScreenPanelRules.Tile, share: ShareTarget, camera: CameraTileRules.State,
-                       context: SharePopoutContext) -> TileTap {
+    /// What tapping a tile does. On Home the selected tile turns share off. Any other tile is chosen as it is; "A window"
+    /// opens the list.
+    static func tapped(_ tile: ScreenPanelRules.Tile, share: ShareTarget, context: SharePopoutContext) -> TileTap {
         let selected = isSharing(share) ? ScreenPanelRules.tile(for: shareKind(readBack(share).kind)) : nil
         if tile == selected, context == .thisMeeting {
-            return toggleEnabled(sharing: true, camera: camera) ? .stopSharing : .nothing
+            return .stopSharing
         }
         return tile == .window ? .browseWindows : .pick(tile)
     }
@@ -156,8 +148,8 @@ enum SharePopoutRules {
     }
 
     /// The selected tile says how to turn share off, when it can.
-    static func tileHelp(_ title: String, selected: Bool, deselects: Bool, camera: CameraTileRules.State) -> String {
-        selected && deselects && toggleEnabled(sharing: true, camera: camera) ? "\(title). Click again to stop sharing" : title
+    static func tileHelp(_ title: String, selected: Bool, deselects: Bool) -> String {
+        selected && deselects ? "\(title). Click again to stop sharing" : title
     }
 
     static let toggleTitle = "Share something"

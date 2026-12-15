@@ -180,7 +180,6 @@ final class MeetingControlsModel: ObservableObject {
             waitingPeople = waitingList.map { WaitingPerson(id: $0.id, name: $0.name) }
             WaitingAdmitModel.shared.sync(present: Set(waitingList.map(\.id)))
             waitingNotice?.sync(waiting: Set(waitingList.map(\.id)))
-            sharing = client.shareViewer.selfSharing
             if isHost {
                 security = client.securityState()
                 cannotShare = client.cannotShareReason()
@@ -192,6 +191,8 @@ final class MeetingControlsModel: ObservableObject {
             // Stale reactions clear themselves from the ledger.
             client.roomEvents.pruneReactions(present: Set(client.participantUserIDs(excludingSelf: false)))
         }
+        // R114.3: "am I sharing" is the one status (a share, In my video or Zoom's own display share), never Zoom's flag alone.
+        sharing = inMeeting && coordinator.ownShareStatus.meetingHasMyShare
         let windowWasOpen = meetingWindowOpen
         meetingWindowOpen = coordinator.meetingWindowOpen
         // The window closing hands the controls to the Bar: the side column goes, and comes back with the
@@ -260,7 +261,7 @@ final class MeetingControlsModel: ObservableObject {
     /// The camera button's arrow menu: `cameras` (the toolbar's), then a divider and Stop video (R49).
     func cameraMenu(cameras: [MenuEntry] = []) -> [MenuEntry] {
         MeetingBarModel.cameraMenu(
-            videoStopped: coordinator.videoStopped,
+            videoStopped: coordinator.videoIsStopped,
             cameras: cameras,
             toggleVideo: { [weak self] in self?.toggleStopVideo() })
     }
@@ -282,7 +283,7 @@ final class MeetingControlsModel: ObservableObject {
 
     /// Zoom's own share of a whole display, which is separate from the picture
     /// Greenroom sends as the camera. Whether it is running is the SDK's word
-    /// (`ShareViewer.selfSharing`), read at the next refresh.
+    /// (`ShareViewer.selfSharing`, read through `OwnShareStatus`), at the next refresh.
     func startShare(displayID: CGDirectDisplayID) {
         act("Sharing a display through Zoom", code: "share_start") { $0.startShare(displayID: displayID) }
     }
@@ -649,7 +650,7 @@ struct MeetingToolbarView: View {
         s.hasAudio = model.hasAudio
         s.cameraOn = model.cameraOn
         s.cameraState = coordinator.cameraState
-        s.videoStopped = coordinator.videoStopped
+        s.videoStopped = coordinator.videoIsStopped
         s.isHost = model.isHost
         s.participants = model.participantCount
         s.waiting = model.waitingCount
@@ -1059,7 +1060,7 @@ private struct MeetingControlBarView: View {
         s.hasAudio = model.hasAudio
         s.cameraOn = model.cameraOn
         s.cameraState = coordinator.cameraState
-        s.videoStopped = coordinator.videoStopped
+        s.videoStopped = coordinator.videoIsStopped
         s.overlay = coordinator.overlayIndicator
         s.videoButtons = model.videoButtons
         s.unread = model.unread

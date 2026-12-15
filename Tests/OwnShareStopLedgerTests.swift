@@ -87,12 +87,15 @@ final class OwnShareStopLedgerTests: XCTestCase {
 
     // MARK: R90.7 one truth for "am I sharing with the meeting"
 
-    // Spec: studio-recording R90.7
+    // Spec: studio-recording R90.7, R114.3
     func testSharingIsTheChosenTargetUnlessZoomRefusedOrEndedIt() {
-        XCTAssertTrue(ChannelRules.sharesWithMeeting(targetSharesNothing: false, shareChannel: .idle))
-        XCTAssertTrue(ChannelRules.sharesWithMeeting(targetSharesNothing: false, shareChannel: .running))
-        XCTAssertFalse(ChannelRules.sharesWithMeeting(targetSharesNothing: false, shareChannel: .refused("ended")))
-        XCTAssertFalse(ChannelRules.sharesWithMeeting(targetSharesNothing: true, shareChannel: .running))
+        func status(nothing: Bool, _ channel: ChannelRules.ShareChannelState) -> OwnShareStatus {
+            OwnShareStatus.make(targetSharesNothing: nothing, delivery: .asShare, channel: channel, zoomReportsOwnShare: false)
+        }
+        XCTAssertTrue(status(nothing: false, .idle).isGreenroomShare)
+        XCTAssertTrue(status(nothing: false, .running).isGreenroomShare)
+        XCTAssertFalse(status(nothing: false, .refused("ended")).isGreenroomShare)
+        XCTAssertFalse(status(nothing: true, .running).isGreenroomShare)
     }
 
     // Spec: studio-recording R90.7

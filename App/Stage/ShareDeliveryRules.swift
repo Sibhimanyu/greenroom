@@ -48,15 +48,38 @@ enum ShareDeliveryRules {
         /// Record mode has no meeting (R69.2): the choice does not apply.
         var session: SessionMode = .meeting
         var sharesNothing = true
+        /// The camera is not in everyone's picture (`CoordinatorController.cameraIsOff`: Off or Only me).
         var cameraOff = false
-        /// The meeting is up (joined).
+        /// The meeting phase is up (the Start sequence reached the meeting). Whether Zoom has joined is a separate fact.
         var inMeeting = false
     }
 
     /// What the choice means right now: Record mode is always as-a-share (nothing goes to a meeting).
     static func effective(_ s: State) -> ShareDelivery { s.session == .record ? .asShare : s.delivery }
 
-    // MARK: The video channel (R69.4, R69.6)
+    // MARK: What the meeting's video carries (R114.4, R69.4, R69.6)
+
+    /// The one answer to "what does the meeting's video carry". Every label, caption, the Home row, the video sender and the
+    /// Zoom video on/off request read this and nothing else.
+    enum MeetingVideo: Equatable {
+        /// The plain camera picture (`ChannelCompositor.cameraOnly`, R29.1).
+        case plainCamera
+        /// Your scene: the program's own picture (the one renderer, R62), with the screen in it when one is shared.
+        case yourScene
+        /// No video: Zoom's own video is stopped and everyone sees your name.
+        case off
+    }
+
+    static func meetingVideo(_ s: State) -> MeetingVideo {
+        // In my video sends the scene; with the camera off it still does while a screen is shared (R69.6): the screen is
+        // in the picture and the camera simply is not. With nothing shared either, video is off like any camera Off.
+        if effective(s) == .inMyVideo, !(s.cameraOff && s.sharesNothing) { return .yourScene }
+        return s.cameraOff ? .off : .plainCamera
+    }
+
+    /// Zoom's own video should be running (R114.2): anything but `.off`. The video sender, Stop video, the join and the
+    /// import read this, so camera Off cannot take down a screen that is on air in the video.
+    static func zoomVideoShouldBeOn(_ s: State) -> Bool { meetingVideo(s) != .off }
 
     enum ChannelPicture: Equatable {
         /// The plain camera picture (`ChannelCompositor.cameraOnly`, R29.1).
@@ -65,19 +88,14 @@ enum ShareDeliveryRules {
         case program
     }
 
-    /// What the video channel carries. In my video: the program; except with the camera off and nothing shared, where video
-    /// is off as today (the plain camera path, whose card says so). Until the program's first frame has arrived the plain
-    /// camera stays on, so no frame is ever black (R69.6).
+    /// What the video channel carries: the scene's program once its first frame has arrived; until then (and for the plain
+    /// camera or video off) the plain camera path, so no frame is ever black (R69.6).
     static func channelPicture(_ s: State, programHasFrame: Bool) -> ChannelPicture {
-        guard effective(s) == .inMyVideo else { return .plainCamera }
-        if s.cameraOff && s.sharesNothing { return .plainCamera }
-        return programHasFrame ? .program : .plainCamera
+        meetingVideo(s) == .yourScene && programHasFrame ? .program : .plainCamera
     }
 
-    /// The program is wanted by the meeting channel (a viewer, R62.2) while In my video would send it.
-    static func wantsProgram(_ s: State) -> Bool {
-        s.inMeeting && effective(s) == .inMyVideo && !(s.cameraOff && s.sharesNothing)
-    }
+    /// The program is wanted by the meeting channel (a viewer, R62.2) while the meeting gets your scene.
+    static func wantsProgram(_ s: State) -> Bool { s.inMeeting && meetingVideo(s) == .yourScene }
 
     // MARK: The Zoom share (R69.1, R69.4)
 
@@ -112,29 +130,32 @@ enum ShareDeliveryRules {
     static let onAirLabel = "On air to everyone"
     static let cameraCaption = "The meeting sees your scene, with your screen in it."
 
-    /// The row shows only while something is chosen to share and only in Meeting mode (Share off: hidden, the setting kept).
-    static func showsRow(sharesNothing: Bool, session: SessionMode) -> Bool { !sharesNothing && session == .meeting }
+    /// The row shows in Meeting mode while something is chosen to share, or while the meeting gets your scene anyway (so
+    /// it can be switched back: In my video with nothing shared still sends the scene). Share off with the plain camera:
+    /// hidden, the setting kept.
+    static func showsRow(_ s: State) -> Bool {
+        s.session == .meeting && (!s.sharesNothing || meetingVideo(s) == .yourScene)
+    }
 
     /// R106.1: the meeting's video is the program picture (without chat and reactions), so Home's Meeting tab shows that.
-    static func meetingSeesProgram(_ s: State) -> Bool {
-        s.session == .meeting && effective(s) == .inMyVideo && !(s.cameraOff && s.sharesNothing)
-    }
+    static func meetingSeesProgram(_ s: State) -> Bool { s.session == .meeting && meetingVideo(s) == .yourScene }
 
     /// Home's Share chip: "In my video" when it is what everyone gets; otherwise the usual value.
     static func shareChipValue(_ s: State, usual: String) -> String {
-        guard !s.sharesNothing, s.session == .meeting, effective(s) == .inMyVideo else { return usual }
+        guard !s.sharesNothing, meetingSeesProgram(s) else { return usual }
         return chipValue
     }
 
     /// The Camera pop-out's caption: with In my video and a share, the meeting sees the scene with the screen in it.
     static func cameraCaption(_ s: State, usual: String) -> String {
-        guard !s.sharesNothing, s.session == .meeting, effective(s) == .inMyVideo, !s.cameraOff else { return usual }
+        guard !s.sharesNothing, !s.cameraOff, meetingSeesProgram(s) else { return usual }
         return cameraCaption
     }
 
-    /// The Recording panel's line: its cuts are live for everyone while a meeting carries the program.
-    static func onAirLabel(_ s: State) -> String? {
-        guard s.inMeeting, s.session == .meeting, effective(s) == .inMyVideo else { return nil }
+    /// The Recording panel's line: its cuts are live for everyone while a meeting carries your scene and Zoom's video is
+    /// running (`videoStopped`: Zoom's own flag, which a stop by the owner, a co-host or Zoom sets).
+    static func onAirLabel(_ s: State, videoStopped: Bool = false) -> String? {
+        guard s.inMeeting, !videoStopped, meetingSeesProgram(s) else { return nil }
         return onAirLabel
     }
 

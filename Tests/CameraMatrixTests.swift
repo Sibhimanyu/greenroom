@@ -84,12 +84,11 @@ final class CameraMatrixTests: XCTestCase {
                 let s = r.state, what = "\(s.name), video stopped \(stopped)"
                 // The one camera button (bar, toolbar, You tile hover).
                 let cell = StopVideoRules.cell(state: s, videoStopped: stopped)
-                let red = stopped || s == .off   // R30.1: camera Off is Zoom's video off
+                let red = stopped   // R114.2: the caller passes `videoIsStopped`, which already counts camera Off with no video
                 XCTAssertEqual(cell.symbol, red ? "video.slash.fill" : r.symbol, "button icon, \(what)")
                 XCTAssertEqual(cell.symbolBadge, red ? nil : r.badge, "button badge, \(what)")
                 XCTAssertEqual(cell.tint == .stopped, red, "button red only while video is off, \(what)")
-                XCTAssertEqual(StopVideoRules.press(videoStopped: stopped || s == .off),
-                               stopped || s == .off ? .startVideo : .stopVideo, "click, \(what)")
+                XCTAssertEqual(StopVideoRules.press(videoStopped: stopped), stopped ? .startVideo : .stopVideo, "click, \(what)")
                 // The menu: Stop video, last (the four states are gone, R18.10).
                 let menu = M.cameraMenu(videoStopped: stopped, toggleVideo: {})
                 XCTAssertEqual(menu.map(\.kind), [.item], "just the row, \(what)")

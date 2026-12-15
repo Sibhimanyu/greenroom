@@ -107,10 +107,62 @@ final class ShareDeliveryRulesTests: XCTestCase {
     }
 
     // Spec: studio-recording R69.2
-    func testTheRowShowsOnlyWhileSharingInMeetingMode() {
-        XCTAssertTrue(Rules.showsRow(sharesNothing: false, session: .meeting))
-        XCTAssertFalse(Rules.showsRow(sharesNothing: true, session: .meeting))
-        XCTAssertFalse(Rules.showsRow(sharesNothing: false, session: .record))
+    func testTheRowShowsWhileSharingInMeetingMode() {
+        XCTAssertTrue(Rules.showsRow(state(.asShare)))
+        XCTAssertFalse(Rules.showsRow(state(.asShare, sharing: false)))
+        XCTAssertFalse(Rules.showsRow(state(.asShare, record: true)))
+    }
+
+    // Spec: studio-recording R114.4: with nothing shared but In my video on, the meeting still gets your scene, so the row
+    // stays and the owner can switch back.
+    func testTheRowStaysWhileTheMeetingGetsYourSceneEvenWithNothingShared() {
+        XCTAssertTrue(Rules.showsRow(state(.inMyVideo, sharing: false)))
+        XCTAssertFalse(Rules.showsRow(state(.inMyVideo, sharing: false, cameraOff: true)), "video is off: nothing to switch")
+        XCTAssertFalse(Rules.showsRow(state(.inMyVideo, sharing: false, record: true)))
+    }
+
+    // MARK: R114.4 one meeting video
+
+    // Spec: studio-recording R114.4
+    func testTheMeetingVideoIsOneAnswerForEveryDeliveryCameraAndShare() {
+        for delivery in ShareDelivery.allCases { for sharing in [true, false] { for cameraOff in [true, false] {
+            let s = state(delivery, sharing: sharing, cameraOff: cameraOff)
+            let expected: Rules.MeetingVideo
+            if delivery == .inMyVideo, sharing || !cameraOff { expected = .yourScene }
+            else { expected = cameraOff ? .off : .plainCamera }
+            XCTAssertEqual(Rules.meetingVideo(s), expected, "\(delivery) sharing=\(sharing) cameraOff=\(cameraOff)")
+        } } }
+    }
+
+    // Spec: studio-recording R114.4: every formula derives from it, so they cannot disagree.
+    func testEverySurfaceAgreesWithTheMeetingVideo() {
+        for delivery in ShareDelivery.allCases { for sharing in [true, false] { for cameraOff in [true, false] { for inMeeting in [true, false] {
+            let s = state(delivery, sharing: sharing, cameraOff: cameraOff, inMeeting: inMeeting)
+            let video = Rules.meetingVideo(s)
+            let name = "\(delivery) sharing=\(sharing) cameraOff=\(cameraOff) inMeeting=\(inMeeting)"
+            XCTAssertEqual(Rules.meetingSeesProgram(s), video == .yourScene, name)
+            XCTAssertEqual(Rules.wantsProgram(s), video == .yourScene && inMeeting, name)
+            XCTAssertEqual(Rules.channelPicture(s, programHasFrame: true) == .program, video == .yourScene, name)
+            XCTAssertEqual(Rules.zoomVideoShouldBeOn(s), video != .off, name)
+            XCTAssertEqual(Rules.onAirLabel(s) != nil, inMeeting && video == .yourScene, name)
+            XCTAssertEqual(Rules.shareChipValue(s, usual: "x") == Rules.chipValue, sharing && video == .yourScene, name)
+            XCTAssertEqual(Rules.cameraCaption(s, usual: "x") == Rules.cameraCaption, sharing && !cameraOff && video == .yourScene, name)
+        } } } }
+    }
+
+    // Spec: studio-recording R114.4: "On air to everyone" while the meeting gets no video was the old bug.
+    func testOnAirIsNeverSaidWhileTheMeetingGetsNoVideo() {
+        XCTAssertNil(Rules.onAirLabel(state(.inMyVideo, sharing: false, cameraOff: true)), "camera off, nothing shared")
+        XCTAssertNil(Rules.onAirLabel(state(.inMyVideo), videoStopped: true), "Zoom's video is stopped")
+        XCTAssertEqual(Rules.onAirLabel(state(.inMyVideo, cameraOff: true)), Rules.onAirLabel, "camera off but the screen is on air")
+    }
+
+    // Spec: studio-recording R114.2: the one rule for "Zoom's video should be on".
+    func testZoomVideoStaysOnWhenCameraOffButTheScreenIsOnAirInTheVideo() {
+        XCTAssertTrue(Rules.zoomVideoShouldBeOn(state(.inMyVideo, sharing: true, cameraOff: true)), "R69.6: the screen stays on air")
+        XCTAssertFalse(Rules.zoomVideoShouldBeOn(state(.inMyVideo, sharing: false, cameraOff: true)))
+        XCTAssertFalse(Rules.zoomVideoShouldBeOn(state(.asShare, sharing: true, cameraOff: true)), "as a share the screen is its own Zoom share")
+        XCTAssertTrue(Rules.zoomVideoShouldBeOn(state(.asShare, sharing: false, cameraOff: false)))
     }
 
     // Spec: studio-recording R69.2

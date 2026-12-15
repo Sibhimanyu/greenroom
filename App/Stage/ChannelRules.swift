@@ -56,13 +56,7 @@ enum ChannelRules {
         return false
     }
 
-    /// R90.7: the one answer to "am I sharing with the meeting right now": a share is chosen and Zoom has not refused
-    /// or ended it. The Share menu's ticks, Draw, the warning and the share tile all read this, never the chosen target alone.
-    static func sharesWithMeeting(targetSharesNothing: Bool, shareChannel: ShareChannelState) -> Bool {
-        if targetSharesNothing { return false }
-        if case .refused = shareChannel { return false }
-        return true
-    }
+    // "Am I sharing right now" is `OwnShareStatus` (R114.3); the target, the channel and Zoom's flag are its inputs only.
 
     /// R29.7: a refusal only counts while something is shared (a late "ended" after Stop sharing is not news).
     static func recordsRefusal(sharesNothing: Bool) -> Bool { !sharesNothing }

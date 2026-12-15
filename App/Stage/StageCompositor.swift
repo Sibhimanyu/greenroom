@@ -370,6 +370,7 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
         post {
             $0.isRunning = false; $0.screenLive = false; $0.camerasLive = []; $0.greenScreenFound = []
             $0.shareLabel = nil; $0.shareFallback = nil; $0.followingApp = nil
+            MainActor.assumeIsolated { ShareVisibleWindows.setCaptureFellBack(false) }
         }
     }
 
@@ -731,6 +732,8 @@ final class StageCompositor: StageFrameSource, StageLayerSource {
             $0.followingApp = nil
             $0.shareFallback = resolved.fallback
             $0.displayFellBack = display.fellBack
+            let fellBackToDisplay = resolved.fallback != nil
+            MainActor.assumeIsolated { ShareVisibleWindows.setCaptureFellBack(fellBackToDisplay) }   // R114.3: the eyes follow what is captured (`post` runs on main)
         }
         if !current() { // Superseded while starting.
             setScreenSource(source.id, nil)

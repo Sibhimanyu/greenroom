@@ -23,8 +23,6 @@ struct HomeScreenPanel: View {
     let gone: Bool
     let permissionMissing: Bool
     let value: String
-    /// Cameras present on this Mac (HomeView's list), for the Just me tile.
-    var cameraCount = 1
     let more: () -> Void
     let close: () -> Void
 
@@ -38,9 +36,8 @@ struct HomeScreenPanel: View {
                 SharePopoutWindow(id: "\($0.id)", bundleID: $0.bundleID, appName: $0.appName, title: $0.title,
                                   suffix: $0.placement.menuSuffix)
             },
-            displays: displays, captureDisplayID: coordinator.screenCaptureDisplayUUID,
+            displays: displays, captureDisplayID: coordinator.capturedDisplayChoice,
             gone: gone, goneName: share.displayName, permissionMissing: permissionMissing,
-            cameraState: CameraTileRules.state(cameraIsOff: coordinator.cameraIsOff, deviceCount: cameraCount),
             moreTitle: "More screen settings\u{2026}", more: more,
             setupLine: coordinator.homeSetupLine(.share),
             pickTile: pickTile,
@@ -55,7 +52,8 @@ struct HomeScreenPanel: View {
                 coordinator.requestShapeApply(rebuild: true)
             },
             setFollows: { coordinator.shareTarget.followsSlideShow = $0 },
-            delivery: coordinator.shareDelivery, setDelivery: { coordinator.shareDelivery = $0 })
+            delivery: coordinator.shareDelivery, showsDeliveryRow: ShareDeliveryRules.showsRow(coordinator.shareDeliveryState),
+            setDelivery: { coordinator.shareDelivery = $0 })
     }
 
     private func pickWindow(_ row: SharePopoutWindow) {

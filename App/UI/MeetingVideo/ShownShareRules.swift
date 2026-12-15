@@ -31,7 +31,7 @@ enum ShownShareRules {
     static func isOwn(_ sourceID: UInt32) -> Bool { sourceID == ownSourceID }
 
     /// The owner's picture is there while the share feed runs and the meeting really gets the share
-    /// (`ChannelRules.sharesWithMeeting`: not refused or ended by Zoom).
+    /// (`OwnShareStatus.share`: not refused or ended by Zoom, and not In my video, which has no share to look at).
     static func ownShown(feedRunning: Bool, sharesWithMeeting: Bool) -> Bool {
         feedRunning && sharesWithMeeting
     }

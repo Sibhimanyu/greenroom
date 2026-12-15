@@ -31,8 +31,6 @@ final class StopVideoRulesTests: XCTestCase {
              caption: "Stop video", press: .stopVideo, menuRow: "Stop video"),
         Cell(state: .onlyMe, stopped: false, symbol: "video.fill", badge: "eye.slash", tint: .primary, lit: true,
              caption: "Stop video", press: .stopVideo, menuRow: "Stop video"),
-        Cell(state: .off, stopped: false, symbol: "video.slash.fill", badge: nil, tint: .stopped, lit: false,
-             caption: "Start video", press: .startVideo, menuRow: "Stop video"),
         Cell(state: .everyoneAndMe, stopped: true, symbol: "video.slash.fill", badge: nil, tint: .stopped, lit: false,
              caption: "Start video", press: .startVideo, menuRow: "Start video"),
         Cell(state: .onlyEveryone, stopped: true, symbol: "video.slash.fill", badge: nil, tint: .stopped, lit: false,
@@ -44,7 +42,7 @@ final class StopVideoRulesTests: XCTestCase {
     ]
 
     func testEveryCellOfStateTimesVideoStopped() {
-        XCTAssertEqual(table.count, CameraState.allCases.count * 2, "every state, stopped and not")
+        XCTAssertEqual(table.count, CameraState.allCases.count * 2 - 1, "every state, stopped and not; Off with video on is its own test (R114.2)")
         for c in table {
             let what = "\(c.state.name), stopped \(c.stopped)"
             let cell = R.cell(state: c.state, videoStopped: c.stopped)
@@ -52,8 +50,8 @@ final class StopVideoRulesTests: XCTestCase {
             XCTAssertEqual(cell.symbolBadge, c.badge, "badge, \(what)")
             XCTAssertEqual(cell.tint, c.tint, "tint, \(what)")
             XCTAssertEqual(cell.on, c.lit, "lit, \(what)")
-            XCTAssertEqual(R.caption(state: c.state, videoStopped: c.stopped), c.caption, "toolbar caption, \(what)")
-            XCTAssertEqual(R.press(videoStopped: c.stopped || c.state == .off), c.press, "click, \(what)")
+            XCTAssertEqual(R.caption(videoStopped: c.stopped), c.caption, "toolbar caption, \(what)")
+            XCTAssertEqual(R.press(videoStopped: c.stopped), c.press, "click, \(what)")
             let row = R.menuRow(videoStopped: c.stopped) {}
             XCTAssertEqual(row.map(\.kind), [.separator, .item], "a divider, then the row, \(what)")
             XCTAssertEqual(row.last?.title, c.menuRow, "menu row, \(what)")
@@ -62,21 +60,48 @@ final class StopVideoRulesTests: XCTestCase {
             if c.stopped {
                 XCTAssertTrue(cell.help.contains("Video stopped") && cell.spoken.contains("Video stopped"), what)
                 XCTAssertTrue(cell.help.contains("start video"), "the help says what a click does, \(what)")
-            } else if c.state != .off {
+            } else {
                 XCTAssertEqual(cell, MeetingBarModel.cameraStateCell(c.state), "not stopped, the camera state's own cell")
             }
         }
     }
 
-    // Spec: studio-recording R30.1. Camera Off is Zoom's video off, so Off wears the same red mark as Stop video:
-    // there is nothing left that sends an "off card" and reads differently from a stopped video.
-    func testOffAndStoppedAreTheSameThing() {
-        let off = R.cell(state: .off, videoStopped: false), stopped = R.cell(state: .off, videoStopped: true)
-        XCTAssertEqual(off.symbol, stopped.symbol)
-        XCTAssertEqual(off.tint, stopped.tint)
-        XCTAssertEqual(stopped.tint, .stopped, "Zoom's red for video that is off")
-        XCTAssertEqual(R.caption(state: .off, videoStopped: false), "Start video")
+    // Spec: studio-recording R30.1, R114.2. Camera Off with no video on is "video stopped": the surfaces are handed
+    // `videoIsStopped`, which counts it, so the button, the caption, the menu row and the menu bar all say the same thing.
+    func testCameraOffWithNoVideoReadsAsStoppedEverywhere() {
+        let noScreen = ShareDeliveryRules.State(delivery: .asShare, session: .meeting, sharesNothing: false, cameraOff: true, inMeeting: true)
+        let stopped = R.videoIsStopped(zoomStopped: false, inMeeting: true, state: noScreen)
+        XCTAssertTrue(stopped, "as a share, camera Off is video off")
+        let cell = R.cell(state: .off, videoStopped: stopped)
+        XCTAssertEqual(cell.tint, .stopped, "Zoom's red for video that is off")
+        XCTAssertEqual(R.caption(videoStopped: stopped), "Start video")
+        XCTAssertEqual(R.menuRow(videoStopped: stopped) {}.last?.title, "Start video", "the menu says what the button says")
+        XCTAssertEqual(R.menuBarTitle(videoStopped: stopped), "Start Video")
         XCTAssertNotEqual(R.cell(state: .everyoneAndMe, videoStopped: false).tint, .stopped)
+    }
+
+    // Spec: studio-recording R114.2: In my video with a screen shared, camera Off keeps the video, and the screen, on air.
+    func testCameraOffWithTheScreenInTheVideoIsStillVideoOn() {
+        var s = ShareDeliveryRules.State(delivery: .inMyVideo, session: .meeting, sharesNothing: false, cameraOff: true, inMeeting: true)
+        XCTAssertFalse(R.videoIsStopped(zoomStopped: false, inMeeting: true, state: s))
+        XCTAssertNil(R.requestToMatch(videoWanted: ShareDeliveryRules.zoomVideoShouldBeOn(s), videoStopped: false), "Zoom's video stays on")
+        let on = R.cell(state: .off, videoStopped: false)
+        XCTAssertNotEqual(on.tint, .stopped, "the button does not claim the video is stopped")
+        XCTAssertEqual(R.caption(videoStopped: false), "Stop video")
+        XCTAssertEqual(R.menuRow(videoStopped: false) {}.last?.title, "Stop video")
+        // Stop sharing: nothing of yours is left in the video, so it stops.
+        s.sharesNothing = true
+        XCTAssertTrue(R.videoIsStopped(zoomStopped: false, inMeeting: true, state: s))
+        XCTAssertEqual(R.requestToMatch(videoWanted: ShareDeliveryRules.zoomVideoShouldBeOn(s), videoStopped: false), .stop)
+        // Before a meeting only Zoom's own flag counts (Home's chip keeps its camera wording).
+        XCTAssertFalse(R.videoIsStopped(zoomStopped: false, inMeeting: false, state: s))
+    }
+
+    // Spec: studio-recording R114.2: Only me (an old saved state) is out of the meeting's picture, so Zoom's video follows.
+    func testOnlyMeStopsZoomsVideoLikeOff() {
+        let only = CameraState.onlyMe
+        let s = ShareDeliveryRules.State(delivery: .asShare, session: .meeting, sharesNothing: true, cameraOff: only.noCamera, inMeeting: true)
+        XCTAssertEqual(R.requestToMatch(videoWanted: ShareDeliveryRules.zoomVideoShouldBeOn(s), videoStopped: false), .stop)
     }
 
     // The menu row's words: a one-line note, and never "class".
@@ -96,28 +121,49 @@ final class StopVideoRulesTests: XCTestCase {
         XCTAssertEqual(R.press(videoStopped: true), .startVideo)
     }
 
-    // Spec: studio-recording R30.1. Camera Off and Zoom's video are kept in step, one way or the other.
-    func testRequestToMatchKeepsZoomsVideoInStepWithTheCamera() {
-        XCTAssertEqual(R.requestToMatch(cameraOff: true, videoStopped: false), .stop, "Off stops Zoom's video")
-        XCTAssertEqual(R.requestToMatch(cameraOff: false, videoStopped: true), .start, "On starts it again")
-        XCTAssertNil(R.requestToMatch(cameraOff: true, videoStopped: true))
-        XCTAssertNil(R.requestToMatch(cameraOff: false, videoStopped: false))
-        XCTAssertEqual(R.cameraFollowing(videoStopped: true, cameraOff: false), .turnOff, "a co-host stop moves the camera")
-        XCTAssertEqual(R.cameraFollowing(videoStopped: false, cameraOff: true), .turnOn)
-        XCTAssertNil(R.cameraFollowing(videoStopped: true, cameraOff: true))
-        XCTAssertNil(R.cameraFollowing(videoStopped: false, cameraOff: false))
+    // Spec: studio-recording R30.1, R114.2. What Zoom's video should be and what it is are kept in step, one way or the other.
+    func testRequestToMatchKeepsZoomsVideoInStepWithTheRule() {
+        XCTAssertEqual(R.requestToMatch(videoWanted: false, videoStopped: false), .stop, "off stops Zoom's video")
+        XCTAssertEqual(R.requestToMatch(videoWanted: true, videoStopped: true), .start, "on starts it again")
+        XCTAssertNil(R.requestToMatch(videoWanted: false, videoStopped: true))
+        XCTAssertNil(R.requestToMatch(videoWanted: true, videoStopped: false))
     }
 
-    // Spec: studio-recording R30.1. A camera that is Off joins with video off; the old auto-start never undoes it.
-    func testAtJoinACameraThatIsOffStopsVideoAndNeverStartsIt() {
-        XCTAssertEqual(R.joinAction(status: .on, cameraOff: true, ownerStoppedThisMeeting: false, alreadyTried: false), .stop)
-        XCTAssertEqual(R.joinAction(status: .on, cameraOff: true, ownerStoppedThisMeeting: false, alreadyTried: true), .none)
+    private func delivery(_ d: ShareDelivery, sharing: Bool, cameraOff: Bool) -> ShareDeliveryRules.State {
+        ShareDeliveryRules.State(delivery: d, session: .meeting, sharesNothing: !sharing, cameraOff: cameraOff, inMeeting: true)
+    }
+
+    // Spec: studio-recording R30.1, R114.2. A co-host's stop or start moves the camera, unless the video carries the screen without it.
+    func testZoomsOwnWordMovesTheCameraOnlyWhereTheCameraDecidesTheVideo() {
+        let asShare = delivery(.asShare, sharing: true, cameraOff: false)
+        XCTAssertEqual(R.cameraFollowing(videoStopped: true, state: asShare), .turnOff, "a co-host stop moves the camera")
+        XCTAssertEqual(R.cameraFollowing(videoStopped: false, state: delivery(.asShare, sharing: true, cameraOff: true)), .turnOn)
+        XCTAssertNil(R.cameraFollowing(videoStopped: true, state: delivery(.asShare, sharing: true, cameraOff: true)))
+        XCTAssertNil(R.cameraFollowing(videoStopped: false, state: asShare))
+        // In my video with the screen: the camera is not what the video lives on.
+        XCTAssertNil(R.cameraFollowing(videoStopped: true, state: delivery(.inMyVideo, sharing: true, cameraOff: false)), "a host stop leaves the camera alone")
+        XCTAssertNil(R.cameraFollowing(videoStopped: false, state: delivery(.inMyVideo, sharing: true, cameraOff: true)),
+                     "starting the video for the screen must not turn the camera on")
+        XCTAssertEqual(R.cameraFollowing(videoStopped: false, state: delivery(.inMyVideo, sharing: false, cameraOff: true)), .turnOn)
+    }
+
+    // Spec: studio-recording R114.2: Start video turns the camera back on only where that is what makes the video.
+    func testStartVideoTurnsTheCameraOnOnlyWhereItsOffnessKeptTheVideoOff() {
+        XCTAssertTrue(R.startTurnsCameraOn(state: delivery(.asShare, sharing: true, cameraOff: true)))
+        XCTAssertFalse(R.startTurnsCameraOn(state: delivery(.inMyVideo, sharing: true, cameraOff: true)))
+        XCTAssertFalse(R.startTurnsCameraOn(state: delivery(.asShare, sharing: true, cameraOff: false)))
+    }
+
+    // Spec: studio-recording R30.1, R114.2. A video that should be off joins off; the old auto-start never undoes it.
+    func testAtJoinAVideoThatShouldBeOffStopsAndNeverStarts() {
+        XCTAssertEqual(R.joinAction(status: .on, videoWanted: false, ownerStoppedThisMeeting: false, alreadyTried: false), .stop)
+        XCTAssertEqual(R.joinAction(status: .on, videoWanted: false, ownerStoppedThisMeeting: false, alreadyTried: true), .none)
         for status in [OwnVideoStatus.off, .stoppedByHost, .unknown] {
-            XCTAssertEqual(R.joinAction(status: status, cameraOff: true, ownerStoppedThisMeeting: false, alreadyTried: false), .none, "\(status)")
+            XCTAssertEqual(R.joinAction(status: status, videoWanted: false, ownerStoppedThisMeeting: false, alreadyTried: false), .none, "\(status)")
         }
-        XCTAssertEqual(R.joinAction(status: .off, cameraOff: false, ownerStoppedThisMeeting: false, alreadyTried: false), .start)
-        XCTAssertEqual(R.joinAction(status: .off, cameraOff: false, ownerStoppedThisMeeting: true, alreadyTried: false), .none)
-        XCTAssertEqual(R.joinAction(status: .on, cameraOff: false, ownerStoppedThisMeeting: false, alreadyTried: false), .none)
+        XCTAssertEqual(R.joinAction(status: .off, videoWanted: true, ownerStoppedThisMeeting: false, alreadyTried: false), .start)
+        XCTAssertEqual(R.joinAction(status: .off, videoWanted: true, ownerStoppedThisMeeting: true, alreadyTried: false), .none)
+        XCTAssertEqual(R.joinAction(status: .on, videoWanted: true, ownerStoppedThisMeeting: false, alreadyTried: false), .none)
     }
 
     // Zoom's word is the truth: its callback, a co-host's stop included. An unknown status changes nothing.

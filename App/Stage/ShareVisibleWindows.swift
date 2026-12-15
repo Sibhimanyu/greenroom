@@ -17,7 +17,10 @@ enum ShareVisibleWindows {
     static let didChange = Notification.Name("ShareVisibleWindowsDidChange")
 
     private(set) static var windowNumbers: Set<Int> = []
-    private(set) static var kind: ShowOnShare.ShareKind = .other
+    /// The kind the eyes describe: what is captured (`ShowOnShare.capturedKind`), not just what was chosen.
+    static var kind: ShowOnShare.ShareKind { ShowOnShare.capturedKind(chosen: chosenKind, fellBackToDisplay: captureFellBack) }
+    private static var chosenKind: ShowOnShare.ShareKind = .other
+    private static var captureFellBack = false
 
     /// Other apps kept out of everyone's picture (their 📡 is off), set from the
     /// layout by `LayoutShareChoice`; `Visibility.hiddenAppIDs` is the only rule.
@@ -70,9 +73,16 @@ enum ShareVisibleWindows {
     }
 
     static func setKind(_ new: ShowOnShare.ShareKind) {
-        guard new != kind else { return }
-        kind = new
-        NotificationCenter.default.post(name: didChange, object: nil)
+        let before = kind
+        chosenKind = new
+        if kind != before { NotificationCenter.default.post(name: didChange, object: nil) }
+    }
+
+    /// The capture could not find the chosen app or window and took the whole display (`ShareTarget.resolve`'s fallback).
+    static func setCaptureFellBack(_ fellBack: Bool) {
+        let before = kind
+        captureFellBack = fellBack
+        if kind != before { NotificationCenter.default.post(name: didChange, object: nil) }
     }
 
     /// What the capture should except right now: the listed windows that are

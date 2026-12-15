@@ -55,8 +55,20 @@ final class LayoutCameraStateTests: XCTestCase {
     // Spec: meeting-setup R1.3: an old file's two keys read as one state; what it omits keeps this Mac's.
     func testAnOldFileOmittingTheValueUsesThisMacsState() {
         XCTAssertEqual(SettingsImportRules.oldCameraState(noCamera: true, shownOnMyScreen: false, fallback: .everyoneAndMe), .off)
-        XCTAssertEqual(SettingsImportRules.oldCameraState(noCamera: nil, shownOnMyScreen: nil, fallback: .onlyMe), .onlyMe)
-        XCTAssertEqual(SettingsImportRules.oldCameraState(noCamera: false, shownOnMyScreen: nil, fallback: .onlyMe), .everyoneAndMe)
+        XCTAssertNil(SettingsImportRules.oldCameraState(noCamera: nil, shownOnMyScreen: nil, fallback: .off))
+        XCTAssertEqual(SettingsImportRules.oldCameraState(noCamera: nil, shownOnMyScreen: true, fallback: .off), .everyoneAndMe,
+                       "a missing noCamera keeps this Mac's")
+    }
+
+    // Spec: studio-recording R114.2: a current file always carries `cameraDirector.noCamera` (a stale field), which alone
+    // must not change this Mac's camera state.
+    func testACurrentFilesStaleNoCameraFieldNeverTravels() {
+        for fallback in CameraState.allCases {
+            XCTAssertNil(SettingsImportRules.oldCameraState(noCamera: false, shownOnMyScreen: nil, fallback: fallback), "\(fallback)")
+            XCTAssertNil(SettingsImportRules.oldCameraState(noCamera: true, shownOnMyScreen: nil, fallback: fallback), "\(fallback)")
+        }
+        XCTAssertEqual(SettingsImportRules.oldCameraState(noCamera: true, shownOnMyScreen: true, fallback: .everyoneAndMe), .everyoneAndMe,
+                       "an old Only me reads as On (R18.10), never as a state that leaves Zoom's video running")
     }
 
     // Spec: studio-recording R54: an old file's camera shape, spot and size are ignored; the rest decodes.

@@ -44,9 +44,8 @@ final class PresentMenuTests: XCTestCase {
 
     // Spec: studio-recording R102.2
     func testHowEveryoneSeesItIsHiddenWhenItDoesNotApply() {
-        // No delivery given (Record mode) or nothing shared: no row.
+        // No delivery given (Record mode, or `ShareDeliveryRules.showsRow` false: R114.4): no row.
         XCTAssertNil(menu(state()).entry(titled: "How everyone sees it"))
-        XCTAssertNil(menu(state { $0.delivery = .asShare; $0.kind = .nothing }).entry(titled: "As a share"))
     }
 
     func testTheCurrentChoiceIsTickedAtEveryLevel() {

@@ -26,11 +26,28 @@ extension CoordinatorController {
                                  sharesNothing: shareTarget.sharesNothing, cameraOff: cameraIsOff, inMeeting: phase.isInMeeting)
     }
 
+    /// R114.3: the display choice as it is captured: a saved display that is not plugged in falls back to the main display
+    /// (`LocalDeviceResolver.resolveCaptureDisplay`), so the pop-out and the Present menu tick Automatic, not the absent one.
+    var capturedDisplayChoice: String {
+        LocalDeviceResolver.resolveCaptureDisplay(preferred: screenCaptureDisplayUUID).fellBack ? "" : screenCaptureDisplayUUID
+    }
+
+    /// R114.3: THE answer to "am I sharing right now" (`OwnShareStatus`): the chosen target, how the screen is delivered, the
+    /// share channel and Zoom's own report of a share from this Mac, read as one.
+    var ownShareStatus: OwnShareStatus {
+        OwnShareStatus.make(targetSharesNothing: shareTarget.sharesNothing,
+                            delivery: ShareDeliveryRules.effective(shareDeliveryState),
+                            channel: shareChannelState,
+                            zoomReportsOwnShare: zoomChatClient.shareViewer.selfSharing)
+    }
+
     /// The pipeline's hook (every coordinator change, one hop later): the meeting feed is redone only when a delivery input changed.
     func shareDeliveryMayHaveChanged() {
         let now = shareDeliveryState
         guard now != lastShareDeliveryState else { return }
         lastShareDeliveryState = now
+        // R114.2: whether Zoom's video should be on moves with the share and the delivery too, not only with the camera.
+        syncVideoIfWantedChanged()
         guard meetingVideoSwitch != nil else { return }   // no meeting feed yet; `applyMeetingFeed` configures it when there is
         applyMeetingFeed()
     }
@@ -90,6 +107,7 @@ extension CoordinatorController {
     func syncMeetingVideo(_ source: MeetingVideoSwitch) {
         let state = shareDeliveryState
         lastShareDeliveryState = state
+        syncVideoIfWantedChanged()   // R114.2: this path records the state too, so it asks for the video as well
         source.configure(state: state, program: program)
         if !state.inMeeting || ShareDeliveryRules.effective(state) != .inMyVideo { loggedInMyVideoSize = false }
         syncSharedSound(state)
@@ -163,27 +181,25 @@ extension CoordinatorController {
         if client.shareChannelActive { shareChannelState = .running }
     }
 
-    /// R90.7: the owner's share as everyone gets it: chosen, and not refused or ended by Zoom.
-    var sharesWithMeeting: Bool {
-        ChannelRules.sharesWithMeeting(targetSharesNothing: shareTarget.sharesNothing, shareChannel: shareChannelState)
-    }
-
     /// R90.7: "Share again" after Zoom ended the share: the chosen target stands, the channel is asked again.
     func shareAgainAfterZoomEnded() {
         shareChannelState = .idle
         applyMeetingFeed()
     }
 
-    /// R90: the one entry for "stop my share" from any Greenroom control (toolbar, pill, Meeting window card, bar). While the
-    /// person shares through Greenroom it is share off, and the channel stop that follows is recorded as the owner's
-    /// (`OwnShareStopLedger`), so no warning; only a display shared through Zoom's own sharing stops the SDK's way,
-    /// through the same recording door.
+    /// R90: the one entry for "stop my share" from any Greenroom control (toolbar, pill, Meeting window card, bar). What it
+    /// does is `OwnShareStatus.stopAction`: while the screen really reaches the meeting (a share, or In my video) it is share
+    /// off, and the channel stop that follows is recorded as the owner's (`OwnShareStopLedger`), so no warning; only a display
+    /// shared through Zoom's own sharing stops the SDK's way, through the same recording door.
     func stopOwnShare() {
-        if ShareStopRules.stopsGreenroomShare(sharesWithMeeting: sharesWithMeeting) {
+        switch ownShareStatus.stopAction {
+        case .turnTargetOff:
             shareTarget = SharePopoutRules.settingShared(false, in: shareTarget)
             log("Stopped sharing")
-        } else {
+        case .stopZoomShare:
             log(zoomChatClient.stopShare() ? "Stopped sharing" : "Zoom refused that \u{2014} nothing changed. (Stopped sharing)")
+        case .nothingToStop:
+            break
         }
     }
 

@@ -130,7 +130,7 @@ extension CoordinatorController {
         direct(.libraryChanged(shotLibrary))
         direct(.arrangementChanged(recordArrangement))
         direct(.comboChanged(recordCombo))
-        direct(.ownerShareChanged(on: !shareTarget.sharesNothing))
+        direct(.ownerShareChanged(on: ownShareStatus.screenIsChosen))
         direct(.sessionChanged(meetingLive: phase.isInMeeting))
     }
 
@@ -197,7 +197,7 @@ extension CoordinatorController {
         var share: ShotTileRules.Share?
         if sessionMode == .record {
             // R36.3: with no meeting, your own screen is the share while you share it (Screen + Camera 1).
-            share = shareTarget.sharesNothing ? nil : .init(sharerID: SpeakerDwell.owner)
+            share = ownShareStatus.screenIsChosen ? .init(sharerID: SpeakerDwell.owner) : nil
         } else if let theirs = zoomChatClient.shareViewer.current {
             share = .init(sharerID: theirs.userID)
         } else if myScreenIsOn {
@@ -319,8 +319,9 @@ extension CoordinatorController {
     /// capture, whatever Zoom reports (its own-share event can lag, fail or, with In my video, never come). The director's
     /// follow (R80), the Recording panel's Share + camera row and the program's sharer all read this one value; before, the
     /// follow read the share chosen while the row and the sharer waited for Zoom, so Share + camera went on air drawn as Me
-    /// and its row said "Needs a shared screen" while the owner shared.
-    var myScreenIsOn: Bool { program != nil && !shareTarget.sharesNothing }
+    /// and its row said "Needs a shared screen" while the owner shared. R114.3: it derives from `ownShareStatus` (a screen is
+    /// chosen, however the meeting gets it, even after Zoom ended or refused the share: the recording still has it).
+    var myScreenIsOn: Bool { program != nil && ownShareStatus.screenIsChosen }
 
     // MARK: Share Nothing (R11)
 

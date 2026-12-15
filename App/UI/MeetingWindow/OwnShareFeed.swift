@@ -44,7 +44,7 @@ final class OwnShareFeed {
     /// R93: the owner's share is there to look at: the feed runs and the meeting really gets the share (R90.7).
     /// The Meeting window's "Your screen" tile and the Shared screen window both ask this.
     var isShowing: Bool {
-        ShownShareRules.ownShown(feedRunning: isRunning, sharesWithMeeting: CoordinatorController.shared?.sharesWithMeeting ?? true)
+        ShownShareRules.ownShown(feedRunning: isRunning, sharesWithMeeting: CoordinatorController.shared.map { $0.ownShareStatus == .share } ?? true)
     }
 
     /// Another picture view fed by the same frames (no second renderer).

@@ -225,7 +225,7 @@ struct MeetingToolbarBar: View {
             // the icon is Zoom's red video.slash, the caption "Start video", and a click starts it (R49).
             let cam = StopVideoRules.cell(state: state.cameraState, videoStopped: state.videoStopped)
             withCaret(menus.video, label: "Camera menu") {
-                cell(symbol: cam.symbol, caption: StopVideoRules.caption(state: state.cameraState, videoStopped: state.videoStopped),
+                cell(symbol: cam.symbol, caption: StopVideoRules.caption(videoStopped: state.videoStopped),
                      tint: Self.tint(cam.tint), on: cam.on,
                      symbolBadge: cam.symbolBadge, help: cam.help, width: MeetingToolbarLayout.cameraCell,
                      action: actions.toggleVideo)

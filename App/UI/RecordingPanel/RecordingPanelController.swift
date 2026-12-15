@@ -405,7 +405,7 @@ final class RecordingPanelController {
         next.recordingPhase = c.recordingPhase   // R115.3
         next.elapsed = c.recordingElapsed()
         next.shareRefusal = c.channelPlan.refusalSentence
-        next.onAir = ShareDeliveryRules.onAirLabel(c.shareDeliveryState)
+        next.onAir = ShareDeliveryRules.onAirLabel(c.shareDeliveryState, videoStopped: c.videoIsStopped)
         next.fades = c.directorFades
         next.overlays = c.overlaySettings
         next.chat = c.chatStrip()

@@ -37,7 +37,6 @@ struct SharePopout: View {
     /// The saved app's name, for "isn't open".
     var goneName = "The app"
     var permissionMissing = false
-    var cameraState: CameraTileRules.State = .on
     /// Layouts, two displays: which display everyone sees (nil: not offered).
     var sharedDisplay: Binding<LayoutSlot>?
     var moreTitle: String?
@@ -53,6 +52,9 @@ struct SharePopout: View {
     let setFollows: (Bool) -> Void
     /// R69.2: how everyone sees the screen (Home, Meeting mode only; nil: the row is not offered, as in Layouts).
     var delivery: ShareDelivery?
+    /// `ShareDeliveryRules.showsRow` for the state in use (R114.4): the row also shows with nothing shared while the meeting
+    /// gets your scene anyway, so it can be switched back.
+    var showsDeliveryRow = false
     var setDelivery: (ShareDelivery) -> Void = { _ in }
 
     @State private var browsing = false
@@ -108,21 +110,16 @@ struct SharePopout: View {
                                 title: SharePopoutRules.toggleTitle,
                                 isOn: Binding(get: { sharing }, set: toggle),
                                 help: SharePopoutRules.toggleHelp)
-                                .disabled(!SharePopoutRules.toggleEnabled(sharing: sharing, camera: cameraState))
-                        }
-                        if SharePopoutRules.showsNoDeviceHint(sharing: sharing, camera: cameraState) {
-                            Text(CameraTileRules.shareOffNoDeviceHint)
-                                .font(.system(size: 11)).foregroundStyle(.secondary)
                         }
                         // Layouts' tiles fold away with its switch off; the last choice comes back with the switch.
                         HomeTileDependents(hidden: !SharePopoutRules.showsChoices(context, sharing: sharing)) {
                             HomeTileChoiceRow(
                                 choices: tiles.map { tile in
                                     let on = tile == selectedTile
-                                    let stops = on && SharePopoutRules.tapped(tile, share: share, camera: cameraState, context: context) == .stopSharing
+                                    let stops = on && SharePopoutRules.tapped(tile, share: share, context: context) == .stopSharing
                                     return HomeTileChoice(
                                         id: tile.rawValue, title: title(tile), symbol: symbol(tile), selected: on,
-                                        help: SharePopoutRules.tileHelp(title(tile), selected: on, deselects: context == .thisMeeting, camera: cameraState),
+                                        help: SharePopoutRules.tileHelp(title(tile), selected: on, deselects: context == .thisMeeting),
                                         hint: stops ? "Click again to stop sharing" : nil)
                                 },
                                 tileWidth: HomeTileMetrics.tileWidth(count: tiles.count),
@@ -138,7 +135,7 @@ struct SharePopout: View {
                     }
                     // R69.2: under the screen choice; hidden (the setting kept) while nothing is shared and in Record mode.
                     if let delivery {
-                        HomeTileDependents(hidden: !ShareDeliveryRules.showsRow(sharesNothing: !sharing, session: sessionMode)) {
+                        HomeTileDependents(hidden: !showsDeliveryRow) {
                             deliveryRow(delivery)
                         }
                     }
@@ -187,7 +184,6 @@ struct SharePopout: View {
     }
 
     private func toggle(_ on: Bool) {
-        guard SharePopoutRules.toggleEnabled(sharing: !on, camera: cameraState) else { return }
         Collapse.animate {
             browsing = false
             setShared(on)
@@ -196,7 +192,7 @@ struct SharePopout: View {
 
     private func tap(_ tile: ScreenPanelRules.Tile) {
         // The rows that depend on the pick (shared display, windows, slide shows) fold with the same animation.
-        switch SharePopoutRules.tapped(tile, share: share, camera: cameraState, context: context) {
+        switch SharePopoutRules.tapped(tile, share: share, context: context) {
         case .browseWindows: Collapse.animate { browsing.toggle() }
         case .stopSharing: toggle(false)
         case .pick: Collapse.animate { browsing = false; pickTile(tile) }

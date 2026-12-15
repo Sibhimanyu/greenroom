@@ -140,10 +140,6 @@ enum CameraTileRules {
 
     static func isEnabled(_ state: State) -> Bool { state != .noDevice }
 
-    /// Share off (R18) needs a camera device. R30.9: a camera that is off by setting stays off (no silent turn-on).
-    static func shareOffEnabled(_ state: State) -> Bool { isEnabled(state) }
-    static let shareOffNoDeviceHint = "Turning share off needs a camera. None is connected."
-
     static func value(_ state: State, onValue: String) -> String {
         switch state {
         case .on: return onValue

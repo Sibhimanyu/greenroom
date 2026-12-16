@@ -619,6 +619,7 @@ targets:
       - path: App/YouTube/YouTubeGuideFlowRules.swift
       - path: App/YouTube/YouTubeUploadRules.swift
       - path: App/YouTube/YouTubeErrorRules.swift
+      - path: App/YouTube/YouTubeChapterRules.swift
     settings:
       base:
         PRODUCT_NAME: GreenroomTests

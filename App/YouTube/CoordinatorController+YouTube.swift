@@ -20,6 +20,7 @@
 //  every upload from the sheet is the person's own click.
 //
 import AppKit
+import AVFoundation
 import Foundation
 
 /// The upload sheet's starting values.
@@ -140,8 +141,33 @@ extension CoordinatorController {
         let name = className.trimmingCharacters(in: .whitespaces)
         let title = saved.flatMap { $0.isEmpty ? nil : $0 }
             ?? "\(name.isEmpty ? "Meeting" : name) \u{00B7} \(recorded.formatted(date: .abbreviated, time: .omitted))"
+        let base = YouTubeUploadRules.defaultDescription(recordedOn: recorded)
+        let duration = chapterDuration(of: file)
         return YouTubeUploadDraft(file: file, title: title,
-                                  description: YouTubeUploadRules.defaultDescription(recordedOn: recorded))
+                                  description: YouTubeChapterRules.description(
+                                      base: base, markers: chapterMarkers(for: file, duration: duration), duration: duration))
+    }
+
+    /// The session's audience questions and clips as chapter candidates. Both are kept in seconds from the take's
+    /// first frame with pauses removed, which is how the MP4 itself is written (`PauseClock` shifts later frames back),
+    /// so they are positions in the uploaded file. An edited save (trimmed, joined, sped up) has no record of what was
+    /// kept, so its times would be wrong: it gets none.
+    private func chapterMarkers(for file: URL, duration: Double) -> [YouTubeChapterMarker] {
+        guard SessionMetadata.load(in: file.deletingLastPathComponent()).editedFrom == nil else { return [] }
+        let clips = SessionClipStore.load(for: file).map {
+            YouTubeChapterMarker(time: $0.startSeconds, kind: .clip, text: "", asker: "")
+        }
+        let questions = QuestionTrack.read(QuestionLogStore.load(for: file), takeEnd: duration).visible.compactMap { item -> YouTubeChapterMarker? in
+            guard let at = item.firstTime else { return nil }
+            return YouTubeChapterMarker(time: at, kind: .question, text: item.text, asker: QuestionWords.asker(item))
+        }
+        return questions + clips
+    }
+
+    /// The file's length in seconds, 0 when it cannot be read (then no chapters are written).
+    private func chapterDuration(of file: URL) -> Double {
+        let seconds = AVURLAsset(url: file).duration.seconds
+        return seconds.isFinite ? seconds : 0
     }
 
     /// The sheet's Upload. The Made for Kids answer is remembered for next time.

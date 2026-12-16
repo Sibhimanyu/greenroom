@@ -76,14 +76,14 @@ final class StageLayoutRulesTests: XCTestCase {
         close(try px(true, 2, "speakerLarge", .camera(0)), [38, 38, 820, 1004], "speaker cam0")
         close(try px(true, 2, "speakerLarge", .screen), [896, 38, 986, 555], "speaker screen")
         close(try px(true, 2, "speakerLarge", .camera(1)), [896, 631, 986, 411], "speaker cam1")
-        close(try px(true, 1, "screenTallCamera", .screen), [38, 178, 1286, 723], "tall screen")
-        close(try px(true, 1, "screenTallCamera", .camera(0)), [1362, 38, 520, 1004], "tall cam")
+        close(try px(true, 1, "screenTallCamera", .screen), [38, 241.65, 1060.8, 596.7], "tall screen")
+        close(try px(true, 1, "screenTallCamera", .camera(0)), [1138, 38, 744, 1004], "tall cam")
         close(try px(true, 1, "speakerLarge", .camera(0)), [38, 38, 902, 1004], "speaker1 cam")
         close(try px(true, 1, "speakerLarge", .screen), [978, 286, 904, 509], "speaker1 screen")
         close(try px(false, 2, "sideBySideTall", .camera(0)), [38, 38, 902, 1004], "tall pair 0")
         close(try px(false, 2, "sideBySideTall", .camera(1)), [978, 38, 902, 1004], "tall pair 1")
-        close(try px(false, 2, "mainStrip", .camera(0)), [38, 38, 1300, 1004], "main")
-        close(try px(false, 2, "mainStrip", .camera(1)), [1376, 38, 506, 1004], "strip")
+        close(try px(false, 2, "mainStrip", .camera(0)), [38, 38, 1060.8, 1004], "main")
+        close(try px(false, 2, "mainStrip", .camera(1)), [1138, 38, 744, 1004], "strip")
     }
 
     func testTheCardsCopeWithFiveLayouts() {
@@ -189,5 +189,21 @@ final class StageLayoutRulesTests: XCTestCase {
     func testDesignHasOneBoxPerSlot() throws {
         let layout = try XCTUnwrap(R.layout(set(true, 2), chosen: nil, overrides: R.Overrides()))
         XCTAssertEqual(R.design(layout).boxes.count, 3)
+    }
+
+    // Owner 2026-12-16: Stage layouts should fill the frame. A 1080p camera fills every camera box of every preset.
+    func testEveryCameraBoxFillsForA1080pCameraOnA1080pCanvas() {
+        for screen in [false, true] {
+            for n in 1...2 {
+                for layout in R.presets(set(screen, n)) {
+                    for box in layout.boxes {
+                        guard case .camera = box.slot else { continue }
+                        let size = CGSize(width: box.rect.w * 1920, height: box.rect.h * 1080)
+                        XCTAssertEqual(PictureFitRules.way(source: CGSize(width: 1920, height: 1080), box: size, wantsFill: true), .fill,
+                                       "\(layout.id) \(box.slot.key) \(size)")
+                    }
+                }
+            }
+        }
     }
 }

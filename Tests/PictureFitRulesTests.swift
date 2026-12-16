@@ -14,6 +14,16 @@ final class PictureFitRulesTests: XCTestCase {
         XCTAssertEqual(PictureFitRules.way(source: CGSize(width: 1920, height: 1080), box: CGSize(width: 540, height: 960), wantsFill: true), .fitOverBlur)
     }
 
+    // Spec: studio-recording R55.1 (owner 2026-12-16: Stage layouts should fill the frame)
+    func testWideCameraFillsTallAndSquarishBoxesByCroppingTheSides() {
+        let camera = CGSize(width: 1920, height: 1080)
+        XCTAssertEqual(PictureFitRules.sideCropTolerance, 2.4)
+        XCTAssertEqual(PictureFitRules.way(source: camera, box: CGSize(width: 486, height: 483), wantsFill: true), .fill)
+        XCTAssertEqual(PictureFitRules.way(source: camera, box: CGSize(width: 820, height: 1004), wantsFill: true), .fill)
+        XCTAssertEqual(PictureFitRules.way(source: camera, box: CGSize(width: 744, height: 1003), wantsFill: true), .fill)
+        XCTAssertEqual(PictureFitRules.way(source: camera, box: CGSize(width: 520, height: 1003), wantsFill: true), .fitOverBlur)
+    }
+
     // Spec: studio-recording R55.2
     func testScreensStayFit() {
         XCTAssertEqual(PictureFitRules.way(source: CGSize(width: 720, height: 1280), box: CGSize(width: 1920, height: 1080), wantsFill: false), .fit)

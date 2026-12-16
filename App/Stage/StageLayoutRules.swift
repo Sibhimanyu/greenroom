@@ -126,7 +126,7 @@ enum StageLayoutRules {
 
     /// Screen and one camera: the camera as a tall column beside the screen, or the camera large with the screen smaller.
     private static var oneCameraBesideScreen: [Layout] {
-        let tallW = 520.0 / 1920
+        let tallW = 744.0 / 1920
         let camX = 1 - m - tallW
         let screenW = camX - gap - m
         let tall = Layout(id: "screenTallCamera", name: "Tall camera", boxes: [
@@ -147,8 +147,9 @@ enum StageLayoutRules {
         let pair = Layout(id: "sideBySideTall", name: "Side by side, tall", boxes: [
             Box(slot: .camera(0), rect: UnitRect(x: m, y: mY, w: half, h: safeH)),
             Box(slot: .camera(1), rect: UnitRect(x: m + half + gap, y: mY, w: half, h: safeH))])
-        let mainW = 1300.0 / 1920
-        let stripX = m + mainW + gap
+        let stripW = 744.0 / 1920
+        let stripX = 1 - m - stripW
+        let mainW = stripX - gap - m
         let strip = Layout(id: "mainStrip", name: "Main + strip", boxes: [
             Box(slot: .camera(0), rect: UnitRect(x: m, y: mY, w: mainW, h: safeH)),
             Box(slot: .camera(1), rect: UnitRect(x: stripX, y: mY, w: 1 - m - stripX, h: safeH))])

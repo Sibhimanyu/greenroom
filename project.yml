@@ -322,6 +322,7 @@ targets:
       - path: App/Stage/StageFrames.swift
       - path: App/Stage/CameraPictureDrawing.swift
       - path: App/Stage/OwnShareStopLedger.swift
+      - path: App/MeetingOutput.swift
       - path: App/StateAuditRules.swift
       - path: App/Stage/OverlayRules.swift
       - path: App/Stage/OverlayDemoRules.swift

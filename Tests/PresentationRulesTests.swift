@@ -135,7 +135,17 @@ final class PresentationRulesTests: XCTestCase {
         XCTAssertTrue(R.keepsStateOnRejoin(card: nil, slideDrawn: true))
         XCTAssertFalse(R.keepsStateOnRejoin(card: nil, slideDrawn: false))
         XCTAssertFalse(R.keepsStateOnRejoin(card: .disconnected, slideDrawn: true))
+        XCTAssertTrue(R.keepsStateOnRejoin(card: .reconnecting, slideDrawn: true))
+        XCTAssertFalse(R.keepsStateOnRejoin(card: .reconnecting, slideDrawn: false))
         XCTAssertTrue(R.keepsStateOnRejoin(card: .stopped, slideDrawn: false))
         XCTAssertTrue(R.keepsStateOnRejoin(card: .waiting, slideDrawn: false))
+    }
+
+    // S18.5: a dropped link shows a card with its own words, never the last frame held still.
+    func testTheReconnectingCardHasItsOwnWords() {
+        typealias C = PresentationRules.StatusCard
+        XCTAssertEqual(C.reconnecting.title, "The presenter is reconnecting")
+        XCTAssertEqual(C.reconnecting.line, PresentationRules.reconnectingCardLine)
+        XCTAssertEqual(C.disconnected.line, PresentationRules.statusCardLine)
     }
 }

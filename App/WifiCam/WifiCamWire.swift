@@ -58,13 +58,41 @@ enum WifiCamWire {
     /// any other en* interface, then anything else that is a real network; never loopback, link-local, or a
     /// tunnel / peer-to-peer / virtual interface.
     static func chooseLANAddress(_ pairs: [(name: String, address: String)], preferred: [String] = ["en0"]) -> String? {
-        let skipPrefixes = ["lo", "utun", "awdl", "llw", "ap", "gif", "stf", "anpi", "ipsec", "bridge", "vmnet", "vboxnet", "docker", "veth"]
-        let usable = pairs.filter { pair in
-            isUsableIPv4(pair.address) && !skipPrefixes.contains { pair.name.hasPrefix($0) }
-        }
+        let usable = usableLANPairs(pairs)
         for name in preferred { if let hit = usable.first(where: { $0.name == name }) { return hit.address } }
         if let hit = usable.first(where: { $0.name.hasPrefix("en") }) { return hit.address }
         return usable.first?.address
+    }
+
+    /// Every address `chooseLANAddress` could pick (the same skip list): the set whose change means the network changed.
+    static func lanAddresses(_ pairs: [(name: String, address: String)]) -> Set<String> {
+        Set(usableLANPairs(pairs).map(\.address))
+    }
+
+    private static func usableLANPairs(_ pairs: [(name: String, address: String)]) -> [(name: String, address: String)] {
+        let skipPrefixes = ["lo", "utun", "awdl", "llw", "ap", "gif", "stf", "anpi", "ipsec", "bridge", "vmnet", "vboxnet", "docker", "veth"]
+        return pairs.filter { pair in
+            isUsableIPv4(pair.address) && !skipPrefixes.contains { pair.name.hasPrefix($0) }
+        }
+    }
+
+    // MARK: Certificate addresses
+
+    /// How many addresses the phone-camera certificate names at once (the newest).
+    static let keptCertificateAddresses = 4
+
+    /// A new certificate is needed: `now` is a usable address the kept certificate does not name. A Mac with no kept list (a
+    /// certificate from an older build) keeps its certificate until `load` notes it.
+    static func needsNewCertificate(kept: [String], now: String?) -> Bool {
+        guard let now, isUsableIPv4(now), !kept.isEmpty else { return false }
+        return !kept.contains(now)
+    }
+
+    /// The addresses a certificate made now names: the kept ones and `now`, oldest first, the newest `keptCertificateAddresses`.
+    static func certificateAddresses(kept: [String], now: String?) -> [String] {
+        var list = kept
+        if let now, isUsableIPv4(now), !list.contains(now) { list.append(now) }
+        return Array(list.suffix(keptCertificateAddresses))
     }
 
     static func isUsableIPv4(_ s: String) -> Bool {

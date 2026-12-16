@@ -499,6 +499,8 @@ targets:
       - path: App/Questions/CardMotionRules.swift
       - path: App/Questions/SessionCodeLedger.swift
       - path: App/Presentation/StageRTCRules.swift
+      - path: App/Network/NetworkChangeRules.swift
+      - path: App/Network/KickGate.swift
       - path: App/CoHost/CoHostRules.swift
       - path: App/Presentation/PresenterVideoRules.swift
       - path: App/Presentation/StillRules.swift

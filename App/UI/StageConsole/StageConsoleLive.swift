@@ -51,6 +51,7 @@ final class StageConsoleFeed: ObservableObject {
             shortcuts.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             slides.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             CoHostService.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
+            coordinator.wifiCamera.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             localChanges.eraseToAnyPublisher(),
         ])
         .receive(on: DispatchQueue.main)
@@ -132,6 +133,7 @@ final class StageConsoleFeed: ObservableObject {
             sources: sources,
             selected: RecordCameraRules.selected(coordinator.cameraModeState, off: coordinator.cameraIsOff))
         m.cameraNote = capNote
+        m.addressNote = coordinator.wifiCamera.state.addressChanged ? NetworkChangeRules.phoneAddressChangedLine : nil
         m.presenterConnected = StageConsoleRules.presenterConnected(phase, link: presenterLink.link)
         m.presenterStats = PresenterVideoMonitor.shared.quality.map { q in
             PresenterCardRules.line(PresenterCardRules.facts(q, verdict: PresenterVideoMonitor.shared.verdict,

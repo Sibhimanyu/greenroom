@@ -148,6 +148,8 @@ struct StageConsoleModel {
     var presentation = StageConsoleRules.presentationTile(.waiting, isSource: true)
     var cameras: [StageConsoleRules.CameraTile] = []
     var cameraNote: String?
+    /// The Mac's address changed after a phone had been connected (stage-mode S18.6): the line, with a "Show code" button.
+    var addressNote: String?
     /// A presenter is connected, in any phase (`StageConsoleRules.presenterConnected`).
     var presenterConnected = false
     /// "1920\u{00D7}1080 \u{00B7} 30 fps" while video flows (co-host snapshot only; the card observes the monitor itself).
@@ -585,6 +587,12 @@ struct StageConsoleSidebar: View {
                     }
                     if let note = model.cameraNote {
                         Text(note).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let note = model.addressNote {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(note).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
+                            ConsoleLinkButton(title: NetworkChangeRules.showCodeTitle, help: "Shows the code to scan on each phone.") { model.actions.addCamera() }
+                        }
                     }
                 }
             }

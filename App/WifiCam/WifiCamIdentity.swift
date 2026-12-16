@@ -17,6 +17,25 @@ import Security
 enum WifiCamIdentity {
     private static let passwordKey = "wifiCameraIdentityPassword"
     private static let lock = NSLock()
+    /// The addresses the kept certificate names (a short list, oldest first, comma-joined). A phone that has accepted the
+    /// warning at one of them keeps working when the Mac comes back to it, so a certificate is only made for an address it has
+    /// never named. (`ipKey` is the single address an older build noted.)
+    private static let ipsKey = "wifiCameraIdentityIPs"
+    private static let ipKey = "wifiCameraIdentityIP"
+
+    private static func keptAddresses() -> [String] {
+        let d = UserDefaults.standard
+        if let list = d.string(forKey: ipsKey) { return list.split(separator: ",").map(String.init) }
+        if let one = d.string(forKey: ipKey) { return [one] }
+        return []
+    }
+
+    private static func keep(_ list: [String]) { UserDefaults.standard.set(list.joined(separator: ","), forKey: ipsKey) }
+
+    /// The kept certificate does not name `lanIP` (so a new one is made on the next `load`).
+    static func isStale(for lanIP: String?) -> Bool {
+        WifiCamWire.needsNewCertificate(kept: keptAddresses(), now: lanIP)
+    }
 
     enum Failure: Error, CustomStringConvertible {
         case openssl(String), importFailed(OSStatus), noIdentity
@@ -35,20 +54,23 @@ enum WifiCamIdentity {
     private static var p12URL: URL { folder.appendingPathComponent("wifi-camera.p12") }
 
     /// The identity for the HTTPS listener. Blocking (the first call runs openssl): call it off the main thread.
-    /// `lanIP` goes into the certificate as a subject alternative name when a new one is made.
+    /// `lanIP` joins the addresses the certificate names when a new one is made.
     static func load(lanIP: String?) throws -> sec_identity_t {
         lock.lock(); defer { lock.unlock() }
-        if let password = SecretStore.get(passwordKey), let data = try? Data(contentsOf: p12URL),
+        if !isStale(for: lanIP), let password = SecretStore.get(passwordKey), let data = try? Data(contentsOf: p12URL),
            let identity = try? importIdentity(data, password: password) {
+            if keptAddresses().isEmpty, let lanIP, WifiCamWire.isUsableIPv4(lanIP) { keep([lanIP]) }
             return identity
         }
         let password = WifiCamWire.makeToken()
-        let data = try makeP12(password: password, lanIP: lanIP)
+        let addresses = WifiCamWire.certificateAddresses(kept: keptAddresses(), now: lanIP)
+        let data = try makeP12(password: password, addresses: addresses)
         let identity = try importIdentity(data, password: password)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try data.write(to: p12URL, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: p12URL.path)
         SecretStore.set(password, forKey: passwordKey)
+        keep(addresses)
         return identity
     }
 
@@ -83,12 +105,12 @@ enum WifiCamIdentity {
         return kc
     }
 
-    private static func makeP12(password: String, lanIP: String?) throws -> Data {
+    private static func makeP12(password: String, addresses: [String]) throws -> Data {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("greenroom-cert-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         var alt = "DNS.1 = localhost\nDNS.2 = greenroom.local\nIP.1 = 127.0.0.1\n"
-        if let lanIP, WifiCamWire.isUsableIPv4(lanIP) { alt += "IP.2 = \(lanIP)\n" }
+        for (i, address) in addresses.enumerated() { alt += "IP.\(i + 2) = \(address)\n" }
         let conf = """
         [req]
         distinguished_name = dn

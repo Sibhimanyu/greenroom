@@ -439,6 +439,13 @@ enum QuestionsRules {
         return min(pollInterval * pow(2, Double(failures)), 30)
     }
 
+    /// A quiet stream is dead after this long. The service sends a keep-alive every 20 s (server/questions/appsail/bus.js), so 60 s
+    /// is three missed beats; a stream that hung after a Wi-Fi change then costs a minute, not the hour it used to.
+    static let streamIdleTimeout: TimeInterval = 60
+
+    /// The Mac's network changed or came back: the next attempt is at once, from the shortest wait (stage-mode S18.2).
+    static func failuresAfterNetworkChange(_ failures: Int, reconnects: Bool) -> Int { reconnects ? 0 : failures }
+
     /// A reply that will never get better: the session is gone, expired, or the key is wrong.
     static func isFatal(status: Int) -> Bool { status == 403 || status == 404 }
 

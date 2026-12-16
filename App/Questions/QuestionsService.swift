@@ -78,6 +78,10 @@ final class QuestionsService: ObservableObject {
     /// Who is pressing: the host, or a co-host while their command runs (`acting(as:)`).
     private var actor = QuestionsRules.hostAuthor
 
+    /// Rides through a Wi-Fi change (stage-mode S18): cuts the waiting stream and the backoff when the network returns.
+    private lazy var kick = NetworkKick(onLost: { [weak self] in self?.networkLost() }, onBack: { [weak self] in self?.networkBack() })
+    private static let unreachableLine = "Can\u{2019}t reach the questions service. Trying again."
+
     private let base: URL
     private let session: URLSession
     private let streamSession: URLSession
@@ -89,7 +93,7 @@ final class QuestionsService: ObservableObject {
         normal.waitsForConnectivity = false
         session = URLSession(configuration: normal)
         let live = URLSessionConfiguration.ephemeral
-        live.timeoutIntervalForRequest = 3600      // a quiet stream is not a dead one; a drop falls back to polling
+        live.timeoutIntervalForRequest = QuestionsRules.streamIdleTimeout   // the service beats every 20 s; a hung stream is cut after a minute
         live.timeoutIntervalForResource = 24 * 3600
         streamSession = URLSession(configuration: live)
     }
@@ -146,6 +150,7 @@ final class QuestionsService: ObservableObject {
     func start(title name: String? = nil) {
         guard !running else { return }
         running = true
+        kick.attach()
         title = QuestionsRules.sessionTitle(name)
         begin(forceNew: false, replacing: nil)
     }
@@ -155,6 +160,7 @@ final class QuestionsService: ObservableObject {
         guard running else { return }
         running = false
         wanted = false
+        kick.detach()
         let closing = (code, hostKey)
         reset()
         if let code = closing.0, let key = closing.1 { Task { [base, session] in await Self.close(code: code, key: key, base: base, session: session, timeout: 15) } }
@@ -165,6 +171,7 @@ final class QuestionsService: ObservableObject {
         guard running else { return }
         running = false
         wanted = false
+        kick.detach()
         let closing = (code, hostKey)
         reset()
         guard let code = closing.0, let key = closing.1 else { return }
@@ -266,8 +273,8 @@ final class QuestionsService: ObservableObject {
             if mine != generation { return }   // Stage was left meanwhile: no stale problem line
             forceNew = false   // a room made but not yet checked is stored: the next try checks it
             failures += 1
-            problem = "Can\u{2019}t reach the questions service. Trying again."
-            try? await Task.sleep(nanoseconds: UInt64(QuestionsRules.retryDelay(failures: failures) * 1e9))
+            problem = NetworkChangeRules.line(own: Self.unreachableLine, offline: kick.isOffline)
+            if await kick.nap(QuestionsRules.retryDelay(failures: failures)) { failures = QuestionsRules.failuresAfterNetworkChange(failures, reconnects: true) }
         }
         guard !Task.isCancelled, mine == generation else { return }
         // No suspension between here and `openSession`'s read of `preparing`, so one of the two always sees the other.
@@ -288,24 +295,32 @@ final class QuestionsService: ObservableObject {
             case .retry:
                 if mine != generation { return }
                 failures += 1
-                problem = "Can\u{2019}t reach the questions service. Trying again."
-                try? await Task.sleep(nanoseconds: UInt64(QuestionsRules.retryDelay(failures: failures) * 1e9))
+                problem = NetworkChangeRules.line(own: Self.unreachableLine, offline: kick.isOffline)
+                if await kick.nap(QuestionsRules.retryDelay(failures: failures)) { failures = QuestionsRules.failuresAfterNetworkChange(failures, reconnects: true) }
             }
         }
         // 3. the live list
         failures = 0
         while !Task.isCancelled, mine == generation, let code, let key = hostKey {
-            switch await refresh(code: code, key: key, generation: mine) {
+            // A Wi-Fi switch cuts the read instead of letting it wait out its timeout.
+            let read = await kick.interruptible { [self] in await refresh(code: code, key: key, generation: mine) }
+            if Task.isCancelled || mine != generation { return }
+            if read.kicked { failures = QuestionsRules.failuresAfterNetworkChange(failures, reconnects: true); continue }
+            guard let result = read.value else { continue }
+            switch result {
             case .ok: failures = 0; problem = nil
-            case .failed: failures += 1; problem = "Can\u{2019}t reach the questions service. Trying again."
+            case .failed: failures += 1; problem = NetworkChangeRules.line(own: Self.unreachableLine, offline: kick.isOffline)
             case .gone:
                 roomLost(generation: mine)   // the code stopped working: a new room (opened again if the session started)
                 return
             }
             if Task.isCancelled || mine != generation { return }
-            if failures == 0 { await listen(code: code, key: key, generation: mine) }   // returns when the stream drops
+            var kicked = false
+            if failures == 0 { kicked = await kick.interruptible { [self] in await listen(code: code, key: key, generation: mine) }.kicked }   // returns when the stream drops
             if Task.isCancelled || mine != generation { return }
-            try? await Task.sleep(nanoseconds: UInt64(QuestionsRules.retryDelay(failures: failures) * 1e9))
+            // The network changed under the stream: read the list and open the stream again at once.
+            if kicked { failures = QuestionsRules.failuresAfterNetworkChange(failures, reconnects: true); continue }
+            if await kick.nap(QuestionsRules.retryDelay(failures: failures)) { failures = QuestionsRules.failuresAfterNetworkChange(failures, reconnects: true) }
         }
     }
 
@@ -367,7 +382,7 @@ final class QuestionsService: ObservableObject {
         var request = URLRequest(url: url)
         request.setValue(key, forHTTPHeaderField: "X-Host-Key")
         request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        request.timeoutInterval = 3600
+        request.timeoutInterval = QuestionsRules.streamIdleTimeout
         do {
             let (bytes, response) = try await streamSession.bytes(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return }
@@ -380,6 +395,18 @@ final class QuestionsService: ObservableObject {
         } catch {
             // Falls back to polling in `run`.
         }
+    }
+
+    // MARK: A change of network (stage-mode S18)
+
+    private func networkLost() {
+        guard running, code != nil else { return }
+        problem = NetworkChangeRules.noNetworkLine
+    }
+
+    private func networkBack() {
+        guard running else { return }
+        problem = NetworkChangeRules.clearing(problem, own: Self.unreachableLine)
     }
 
     // MARK: Buttons

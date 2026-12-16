@@ -190,6 +190,17 @@ enum StageSignalRules {
         return min(pow(2, Double(failures - 1)), 30)
     }
 
+    /// The Mac's network changed or came back (`NetworkChangeRules.Change.reconnects`): the next attempt is made at once, so the
+    /// wait starts from its shortest again. Without it the count carries on (stage-mode S18.2).
+    static func failuresAfterNetworkChange(_ failures: Int, reconnects: Bool) -> Int { reconnects ? 0 : failures }
+
+    /// A connection that has been failing this long gets a line for the host (S18.4); a blip shorter than this does not.
+    static let outageWarnAfter: TimeInterval = 5
+    static func outageIsLong(since started: TimeInterval?, now: TimeInterval) -> Bool {
+        guard let started else { return false }
+        return now - started >= outageWarnAfter
+    }
+
     /// Polling cadence while the live stream is down (a negotiation needs answers within about a second), and how long
     /// to poll before trying the stream again.
     static let pollInterval: TimeInterval = 1
@@ -441,6 +452,11 @@ struct StageUploadAssembler {
 }
 
 // MARK: - The host's connection
+
+enum StageRTCRules {
+    /// ICE has to stay `disconnected` this long before the "reconnecting" card shows on air (S18.5). Shorter blips hold the frame.
+    static let reconnectCardGrace: TimeInterval = 3
+}
 
 /// What the Mac knows of the presenter, in one value (spec S11: one presenter at a time).
 enum StageHostLink {

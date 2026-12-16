@@ -15,7 +15,7 @@ A Catalyst Slate app named `greenroom` in the "greenroom" project (Development).
 | `/cohost/` (`site/cohost/`) | The co-host page (docs/specs/stage-cohost.md C5): `index.html` is a never-edited bootstrap exactly like `/present/` (fetches `shell.html`, `cohost.css`, `rules.js`, `cohost.js` with `?t=<now>`). First screen: the session code (the same six digits as the audience and presenters; one numeric field, shown "483 920") and a name, then knock, then the console over the `/api/cohost` wire protocol (SSE, polling fallback). Two separate layouts: desktop (>= 900 px: sidebar, program still, layouts and slides, questions, notes, bottom Record bar) and phone (< 900 px: tabs Live / Questions / Sources / Notes, pinned Record bar). Pure rules in `rules.js`, tested in `server/questions/test/cohost-page.test.js`. Edit `shell.html`, `cohost.css` and the scripts, never `index.html`. |
 | other paths | Slate's own 404 (`site/404.html` is kept as the forwarder but Slate does not serve it; type the code on `/`). |
 
-The page talks to the AppSail app (`https://greenroom-50047860247.development.catalystappsail.in/api/stage`, see
+The page talks to the AppSail app (`https://greenroom-50047860247.catalystappsail.in/api/stage` (production; development has the same name plus `.development`), see
 `server/questions/README.md`) only to meet the Mac; slides, uploads, cards and video then go straight to the Mac
 over the local Wi-Fi by WebRTC (STUN only, no TURN).
 
@@ -46,3 +46,7 @@ every capture track, leaves full screen and keeps the WebRTC link (no bye, no ne
 `goto` at the same slide. A private deck (the probe says it needs a sign-in, or "Present it from its own tab" is pressed) opens in a
 normal new tab and "Share that tab" shares it with `displaySurface: 'browser'`, `selfBrowserSurface: 'exclude'`,
 `surfaceSwitching: 'include'`, then streams like a link.
+
+## Production and development (shared/api.js)
+
+One site serves both servers. `site/shared/api.js` (loaded by each page's own JS with a fresh `?t=`; the bootstraps are untouched) looks a code up on the PRODUCTION AppSail app first (`GET /api/questions/code/:code`); a 404, a server error or no answer goes on to DEVELOPMENT. The server that answers 200 is used for everything else in that page and remembered for the tab (sessionStorage `gr.api.<code>`), so the next page does not look again. An "ended" 404 or a 429 from production stays on production. Tests: `server/questions/test/api-rules.test.js`. The release Mac app uses production, Debug builds development (`QuestionsRules.serviceOrigin`).

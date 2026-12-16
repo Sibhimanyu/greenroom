@@ -3,9 +3,18 @@
 // Two separate layouts are built from the same section functions: desktop (>= 900 px) and phone (tabs, pinned Record bar).
 "use strict";
 (function () {
+  // The server a code lives on (production first, then development) comes from shared/api.js, loaded here with a fresh ?t=.
+  if (window.GreenroomApi) return main();
+  var s = document.createElement("script"); s.src = "/shared/api.js?t=" + Date.now(); s.onload = main;
+  s.onerror = function () { var a = document.getElementById("app"); if (a) a.innerHTML = '<p id="boot-msg">Couldn\u2019t load the page. Check your connection and reload.</p>'; };
+  document.body.appendChild(s);
+  function main() {
   const R = window.CohostRules;
-  const API = "https://greenroom-50047860247.development.catalystappsail.in";
-  const BASE = API + "/api/cohost";
+  const Api = window.GreenroomApi;
+  // Production unless the code is only known to development (shared/api.js); set before any call with a code.
+  let API = Api.PROD;
+  let BASE = API + "/api/cohost";
+  const useOrigin = (o) => { API = o; BASE = o + "/api/cohost"; };
   const $ = (id) => document.getElementById(id);
   const enc = encodeURIComponent;
   const store = { get(k) { try { return sessionStorage.getItem(k); } catch (_) { return null; } }, set(k, v) { try { sessionStorage.setItem(k, v); } catch (_) {} }, del(k) { try { sessionStorage.removeItem(k); } catch (_) {} } };
@@ -72,7 +81,7 @@
     const cc = $("ccode");
     { const fromLink = (location.hash || "").replace(/^#/, ""); if (R.isCode(fromLink)) cc.value = R.groupCode(fromLink); }   // /cohost/#CODE: from the home page or the team QR
     cc.addEventListener("input", () => { const g = R.groupCode(cc.value); if (cc.value !== g) cc.value = g; });
-    if (s && s.token && R.isCode(s.code)) { code = s.code; token = s.token; myId = s.id; screen("connectScreen"); watchKnock(true); }
+    if (s && s.token && R.isCode(s.code)) { code = s.code; token = s.token; myId = s.id; screen("connectScreen"); Api.originFor(s.code).then((o) => { useOrigin(o); watchKnock(true); }); }
     else { forget(); if (R.isCode(R.cleanCode(cc.value)) && R.isCode(fromHash())) checkLink(R.cleanCode(cc.value)); else showJoin(); }
   }
   function fromHash() { return (location.hash || "").replace(/^#/, "").replace(/[^0-9]/g, ""); }
@@ -80,7 +89,7 @@
   async function checkLink(c) {
     screen("connectScreen");
     let r = { status: 0, body: null };
-    try { const x = await fetch(API + "/api/questions/code/" + c, { cache: "no-store" }); r = { status: x.status, body: await x.json().catch(() => ({})) }; } catch (_) { return linkBad("Couldn\u2019t reach Greenroom. Check your connection."); }
+    try { r = await Api.find(c); if (r.status === 200) useOrigin(r.origin); if (!r.status) throw new Error("unreachable"); } catch (_) { return linkBad("Couldn\u2019t reach Greenroom. Check your connection."); }
     const bad = R.codeProblem("team", r.status, r.body);
     if (bad) return linkBad(bad);
     accepted = true; showJoin();
@@ -105,6 +114,7 @@
     if (!name) { $("joinMsg").textContent = "Type your name so the host knows it is you."; $("joinMsg").className = "msg err"; $("cname").focus(); return; }
     try { localStorage.setItem("gr.cohost.name", name); } catch (_) {}
     busy($("joinBtn"), true); $("joinMsg").textContent = "";
+    useOrigin(await Api.originFor(typed));
     const r = await call("POST", "/join", { code: typed, name, device: kind }, { noToken: true });
     if (r.status === 404) return showJoin("That code is not valid. Check it on the host’s screen in Greenroom.");
     if (!r.ok || !r.body || !r.body.cohostToken) return showJoin(r.status === 429 ? "Too many tries. Wait a minute, then try again." : (r.body && r.body.error) || "Couldn’t reach Greenroom. Check your connection and try again.");
@@ -565,4 +575,5 @@
   $("endAgain").addEventListener("click", () => { dead = false; forget(); showJoin(); });
 
   boot();
+  }
 })();

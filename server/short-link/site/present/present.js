@@ -7,10 +7,19 @@
 // dropping the WebRTC link; Start (or Present again) resumes. Pure decisions are in rules.js and unzip.js.
 "use strict";
 (function () {
+  // The server a code lives on (production first, then development) comes from shared/api.js, loaded here with a fresh ?t=.
+  if (window.GreenroomApi) return main();
+  var s = document.createElement("script"); s.src = "/shared/api.js?t=" + Date.now(); s.onload = main;
+  s.onerror = function () { var a = document.getElementById("app"); if (a) a.innerHTML = '<p id="boot-msg">Couldn\u2019t load the page. Check your connection and reload.</p>'; };
+  document.body.appendChild(s);
+  function main() {
   const Rules = window.GreenroomRules, Unzip = window.GreenroomUnzip;
   const $ = (id) => document.getElementById(id);
-  const API = "https://greenroom-50047860247.development.catalystappsail.in";
-  const STAGE = API + "/api/stage";
+  const Api = window.GreenroomApi;
+  // Production unless the code is only known to development (shared/api.js); set before any call with a code.
+  let API = Api.PROD;
+  let STAGE = API + "/api/stage";
+  const useOrigin = (o) => { API = o; STAGE = o + "/api/stage"; };
   const ICE_SERVERS = [{ urls: ["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302"] }];
   const MAX_UPLOAD = 200 * 1024 * 1024;     // the Mac refuses more
   const CHUNK = 16 * 1024;                  // upload and slide chunks on the data channels
@@ -211,7 +220,8 @@
     begin(c);
   });
   // Ask to join with this code: the host sees a knock and answers Allow or Decline (docs/specs/stage-webrtc.md, S12).
-  function begin(c) {
+  function begin(c) { Api.originFor(c).then((o) => { useOrigin(o); beginOn(c); }); }
+  function beginOn(c) {
     code = c; ended = false; retryN = 0; busy(el.codeBtn, true, "Contacting Greenroom…"); codeMsg("");
     T.t0 = performance.now(); T.marks = {}; T.sent = false; T.pair = ""; tMark("entered");
     el.knockCode.textContent = Rules.groupCode(c); el.knockName.textContent = Rules.cleanName(el.pname.value) || "Your browser";
@@ -272,7 +282,7 @@
     try { kept = JSON.parse(store.get("gr.ptoken") || "null"); } catch (_) {}
     if (!kept || !Rules.isCode(kept.code) || typeof kept.token !== "string" || !kept.token) { store.del("gr.ptoken"); return; }
     setCodeValue(kept.code); busy(el.codeBtn, true, "Reconnecting…");
-    fetch(STAGE + "/" + kept.code + "/knock?t=" + encodeURIComponent(kept.token), { cache: "no-store", signal: timeoutSignal(10000) })
+    Api.originFor(kept.code).then((o) => { useOrigin(o); return fetch(STAGE + "/" + kept.code + "/knock?t=" + encodeURIComponent(kept.token), { cache: "no-store", signal: timeoutSignal(10000) }); })
       .then((r) => r.json().catch(() => ({})).then((j) => ({ status: r.status, body: j })))
       .then((r) => {
         busy(el.codeBtn, false);
@@ -1702,9 +1712,9 @@
       store.del("gr.ptoken"); setCodeValue(given); screen("knock");
       el.knockHead.textContent = "Checking the code\u2026"; el.knockAgain.hidden = true; el.knockCancel.hidden = true;
       el.knockCode.textContent = Rules.groupCode(given); el.knockName.textContent = Rules.cleanName(el.pname.value) || "Your browser";
-      fetch(API + "/api/questions/code/" + given, { cache: "no-store" })
-        .then((r) => r.json().catch(() => ({})).then((j) => ({ status: r.status, body: j })))
+      Api.find(given)
         .then((r) => {
+          if (r.status === 200) useOrigin(r.origin);
           const bad = Rules.codeProblem("team", r.status, r.body);
           if (!bad) { el.knockCancel.hidden = false; showKnock("pending"); begin(given); return; }
           el.knockHead.textContent = bad; el.knockCancel.hidden = false; el.knockCancel.textContent = "Use a different code";
@@ -1712,4 +1722,5 @@
         }).catch(() => { el.knockHead.textContent = "Can\u2019t reach Greenroom. Check your connection."; el.knockCancel.hidden = false; el.knockCancel.textContent = "Use a different code"; el.knockCancel.dataset.home = "1"; });
     } }
   if (!window.RTCPeerConnection) { busy(el.codeBtn, true); codeMsg("This browser cannot present. Use a recent Chrome, Edge, Safari or Firefox.", true); }
+  }
 })();

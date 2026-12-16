@@ -2,6 +2,12 @@
 // Audience page. No frameworks. Everything from the server is put on the page
 // with textContent, never as HTML.
 (function () {
+  // The server a code lives on (production first, then development) comes from shared/api.js, loaded here with a fresh ?t=.
+  if (window.GreenroomApi) return main();
+  var s = document.createElement("script"); s.src = "/shared/api.js?t=" + Date.now(); s.onload = main;
+  s.onerror = function () { var a = document.getElementById("app"); if (a) a.innerHTML = '<p id="boot-msg">Couldn\u2019t load the page. Check your connection and reload.</p>'; };
+  document.body.appendChild(s);
+  function main() {
   var $ = function (id) { return document.getElementById(id); };
   var G = window.GRCode, body = document.body, root = document.documentElement;
   var store = {
@@ -24,8 +30,10 @@
   // The page lives on greenroom.onslate.in (static hosting); the questions service is the AppSail app, called cross-origin.
   // Its gateway answers CORS preflights without CORS headers, so every call is a "simple" request: a POST body is JSON sent as
   // text/plain, and there are no custom headers (the server reads the body as JSON whatever the type).
-  var API = 'https://greenroom-50047860247.development.catalystappsail.in';
-  var APP_HOST = API.replace(/^https:\/\//, '');
+  // Production unless the code is only known to development (shared/api.js); set by join() before any call with a code.
+  var Api = window.GreenroomApi;
+  var API = Api.PROD;
+  var APP_HOSTS = [Api.PROD, Api.DEV].map(function (o) { return o.replace(/^https:\/\//, ''); });
   var ASSET = '?t=' + Date.now();
 
   function api(method, path, data) {
@@ -109,7 +117,7 @@
     el.addEventListener('paste', function (e) {
       var t = (e.clipboardData || window.clipboardData).getData('text');
       e.preventDefault();
-      var c = G.parseQr(t, [location.host, APP_HOST]);
+      var c = G.parseQr(t, [location.host].concat(APP_HOSTS));
       if (c) { boxes.forEach(function (x, k) { setBox(k, ''); }); fill(c, 0); } else fill(t, i);
     });
   });
@@ -153,7 +161,12 @@
     joining = c;
     setCode(c);
     say('Looking for it...');
-    api('GET', '/questions/session/' + c).then(function (r) {
+    Api.find(c).then(function (f) {
+      if (joining !== c) return null;
+      API = f.origin;
+      return api('GET', '/questions/session/' + c);
+    }).then(function (r) {
+      if (!r) return;
       if (joining !== c) return;
       if (r.status === 429) return showEnter('Too many tries. Wait a minute.', true);
       if (r.status === 404 && r.body && r.body.ended) return showEnter('This session has ended.', true);
@@ -431,7 +444,7 @@
     decode().then(function (raw) {
       if (!scanning) return;
       if (raw) {
-        var c = G.parseQr(raw, [location.host, APP_HOST]);
+        var c = G.parseQr(raw, [location.host].concat(APP_HOSTS));
         if (c) { closeScanner(); join(c); return; }
         scanSay("That isn't a Greenroom code.", true);
         clearTimeout(errTimer); errTimer = setTimeout(function () { if (scanning) scanSay(IDLE); }, 2500);
@@ -457,4 +470,5 @@
   track();
   var start = codeFromUrl();
   if (start.length === 6) join(start); else showEnter();
+  }
 })();

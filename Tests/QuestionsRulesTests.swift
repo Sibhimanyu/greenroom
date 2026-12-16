@@ -88,9 +88,15 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(QuestionsRules.actions(for: .hidden), [])
     }
 
+    func testServerFollowsTheBuild() {
+        XCTAssertEqual(QuestionsRules.origin(isDebug: false), "https://greenroom-50047860247.catalystappsail.in")
+        XCTAssertEqual(QuestionsRules.origin(isDebug: true), "https://greenroom-50047860247.development.catalystappsail.in")
+        XCTAssertEqual(QuestionsRules.origin(isDebug: true).replacingOccurrences(of: ".development", with: ""), QuestionsRules.productionOrigin)
+    }
+
     func testURLs() {
         XCTAssertEqual(QuestionsRules.sessionURL("483920", "questions")?.absoluteString,
-                       "https://greenroom-50047860247.development.catalystappsail.in/api/questions/session/483920/questions")
+                       QuestionsRules.serviceOrigin + "/api/questions/session/483920/questions")
         XCTAssertEqual(QuestionsRules.statusURL("42")?.path, "/api/questions/question/42/status")
         XCTAssertTrue(QuestionsRules.url(path: ["a/b"])?.absoluteString.hasSuffix("/api/questions/a%2Fb") == true)
         XCTAssertTrue(QuestionsRules.isValidCode("483920"))

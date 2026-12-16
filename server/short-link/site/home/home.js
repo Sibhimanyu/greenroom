@@ -5,12 +5,16 @@
 // index.html is a bootstrap that never changes (Slate caches it for a year) and loads only this file, so this file loads rules.js itself, with a fresh ?t=.
 (function () {
   "use strict";
-  if (window.HomeRules) return start();
-  var s = document.createElement("script"); s.src = "/home/rules.js?t=" + Date.now(); s.onload = start;
-  s.onerror = function () { var m = document.getElementById("hmsg"); if (m) { m.textContent = "Couldn\u2019t load the page. Check your connection and reload."; m.className = "hmsg err"; } };
-  document.body.appendChild(s);
+  // The server a code lives on (production first, then development) is decided by shared/api.js, loaded here with a fresh ?t=.
+  if (window.HomeRules && window.GreenroomApi) return start();
+  var left = 2;
+  function loaded() { if (--left === 0) start(); }
+  function failed() { var m = document.getElementById("hmsg"); if (m) { m.textContent = "Couldn\u2019t load the page. Check your connection and reload."; m.className = "hmsg err"; } }
+  ["/home/rules.js", "/shared/api.js"].forEach(function (src) {
+    var s = document.createElement("script"); s.src = src + "?t=" + Date.now(); s.onload = loaded; s.onerror = failed;
+    document.body.appendChild(s);
+  });
   function start() {
-  var API = "https://greenroom-50047860247.development.catalystappsail.in";
   var R = window.HomeRules;
   var $ = function (id) { return document.getElementById(id); };
   var input = $("hcode"), form = $("hform"), msg = $("hmsg"), title = $("homeTitle"), lede = $("homeLede");
@@ -32,7 +36,7 @@
     var code = R.cleanCode(raw);
     if (!R.isCode(code)) { say("The code has six digits. It is on the host’s screen in Greenroom.", true); return; }
     say("Checking…"); busy(true);
-    fetch(API + "/api/questions/code/" + code).then(function (r) { return r.json().catch(function () { return {}; }).then(function (b) { return { s: r.status, b: b }; }); }).then(function (r) {
+    window.GreenroomApi.find(code).then(function (f) { return { s: f.status, b: f.body || {} }; }).then(function (r) {
       var n = r.s === 200 ? R.next(r.b.kind, code) : { step: "none" };
       if (n.step === "go") { say("Opening…"); leave(n.path); return; }
       busy(false);

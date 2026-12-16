@@ -18,13 +18,11 @@ body { margin: 0; }
 <body>
 <!-- STABLE BOOTSTRAP. Slate serves every file with "Cache-Control: public, max-age=31536000" and cannot change that, so browsers keep
      this file for a year. It must never need to change: it fetches shell.html (the markup) and loads the css and scripts, each
-     with a fresh ?t= so those are always the current ones. Change home/shell.html and home/home.css, not this file. The legacy redirect below is kept
-     from the old chooser: /?c=CODE and /#CODE go straight to the audience page. -->
+     with a fresh ?t= so those are always the current ones. Change home/shell.html and home/home.css, not this file. It never redirects: home.js
+     reads a code in the address (/?c=CODE, /#CODE, /?team=CODE) and opens what that code is for. -->
 <div id="app"></div>
 <script>
 (function () {
-  var q0 = location.search, h0 = location.hash;
-  if ((q0 && /[?&]c=/.test(q0)) || (h0 && h0.length > 1)) { location.replace("/ask/" + q0 + h0); return; }
   var app = document.getElementById("app"), t = "?t=" + Date.now();
   function fail() { app.innerHTML = '<p id="boot-msg">Couldn\u2019t load the page. Check your connection and reload.</p>'; }
   function css(href) {

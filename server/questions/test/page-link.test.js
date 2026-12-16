@@ -7,7 +7,7 @@ const { readBody } = require('../appsail/body.js');
 
 test('old audience paths go to the page on onslate', () => {
   assert.equal(PAGE, 'https://greenroom.onslate.in/ask/');
-  assert.equal(pageRedirect('/'), 'https://greenroom.onslate.in/ask/');
+  assert.equal(pageRedirect('/'), 'https://greenroom.onslate.in/?home=1', 'a saved first-morning home page comes here: back to the chooser, not Ask');
   assert.equal(pageRedirect('/483920'), 'https://greenroom.onslate.in/ask/#483920');
   assert.equal(pageRedirect('/483920/'), 'https://greenroom.onslate.in/ask/#483920');
 });

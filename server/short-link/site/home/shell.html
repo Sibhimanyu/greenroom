@@ -7,8 +7,8 @@
 <main id="main">
   <section class="screen" aria-labelledby="homeTitle">
     <picture><img class="mark" src="/mark.svg" alt="" width="56" height="58"></picture>
-    <h1 id="homeTitle">What brings you here?</h1>
-    <p class="lede">Type the code shown in Greenroom, or pick one below.</p>
+    <h1 id="homeTitle" tabindex="-1">What brings you here?</h1>
+    <p id="homeLede" class="lede">Type the code shown in Greenroom, or pick one below.</p>
     <form id="hform" class="hform" autocomplete="off" novalidate>
       <label class="sr" for="hcode">Code</label>
       <input id="hcode" class="hcode" name="team" type="text" inputmode="numeric" pattern="[0-9 ]*" autocomplete="one-time-code" maxlength="7" autocorrect="off" spellcheck="false" placeholder="483 920">
@@ -24,15 +24,16 @@
         <span class="pt">Co-host</span>
         <span class="pl">Help run the session: layouts, slides, questions and recording.</span>
       </a>
+      <button id="teamBack" class="back" type="button">Use a different code</button>
     </nav>
-    <nav class="picks" aria-label="Choose how to join">
+    <nav id="allPicks" class="picks" aria-label="Choose how to join">
       <a class="pick" href="/ask/">
         <span class="pt">Ask a question</span>
         <span class="pl">Send a question to the speaker from your phone or laptop.</span>
       </a>
       <a class="pick" href="/present/">
         <span class="pt">Present</span>
-        <span class="pl">Show slides, a link or a deck on the big screen from this computer.</span>
+        <span class="pl">Show a Zoho Show or Google Slides link, or your laptop on the room screen.</span>
       </a>
       <a class="pick" href="/cohost/">
         <span class="pt">Co-host</span>

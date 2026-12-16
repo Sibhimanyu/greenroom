@@ -32,5 +32,8 @@ h1 { text-wrap: balance; font-size: clamp(28px, 7vw, 36px); line-height: 1.1; le
 .hgo { font: inherit; font-weight: 700; padding: 0 18px; color: var(--ink); background: var(--green); border: 0; border-radius: 12px; cursor: pointer; }
 .hmsg { min-height: 1.5em; margin: 0 0 16px; color: var(--body); font-size: 15px; }
 .hmsg.err { color: #B42318; }
+/* The team view replaces the code box and the full list: only what a team code opens. */
+.back { font: inherit; font-size: 15px; font-weight: 600; color: var(--ink); background: none; border: 0; min-height: 44px; padding: 8px 12px; margin: 4px auto 0; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+h1:focus { outline: none; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 [hidden] { display: none !important; }

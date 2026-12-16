@@ -8,6 +8,8 @@ const CODE_LENGTH = 6;
 // A session lasts 12 hours past the last time the Mac was heard from (S9.15): End session, leaving Stage and quitting end it at
 // once; a crash or a closed lid is covered by this. The Mac's list reads push it forward (core.js `touch`).
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+// An older app (no team code) keeps the lifetime it always had.
+const LEGACY_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const TOUCH_EVERY_MS = 30 * 60 * 1000;
 const MAX_QUESTION = 280;
 const MAX_NAME = 40;
@@ -120,7 +122,7 @@ function publicView(questions, deviceId, everyoneSees) {
 
 module.exports = {
   MAX_REPLY, cleanReply, publicView,
-  CODE_LENGTH, SESSION_TTL_MS, TOUCH_EVERY_MS, MAX_QUESTION, MAX_NAME, STATUSES, LIMITS,
+  CODE_LENGTH, SESSION_TTL_MS, LEGACY_TTL_MS, TOUCH_EVERY_MS, MAX_QUESTION, MAX_NAME, STATUSES, LIMITS,
   makeCode, normalizeCode, isValidCode, validateQuestion, isValidDeviceId, cleanTitle,
   isValidRowId, parseSince, isExpired, openedAt, inVisit, cleanText, rateAllowed, isValidStatus, nextStatusAllowed, publicOrder,
 };

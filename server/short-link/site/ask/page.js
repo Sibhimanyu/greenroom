@@ -155,6 +155,8 @@
     say('Looking for it...');
     api('GET', '/questions/session/' + c).then(function (r) {
       if (joining !== c) return;
+      if (r.status === 429) return showEnter('Too many tries. Wait a minute.', true);
+      if (r.status === 404 && r.body && r.body.ended) return showEnter('This session has ended.', true);
       if (r.status !== 200) return showEnter("We can't find that code. Check it and try again.", true);
       code = c;
       history.replaceState(null, '', '/ask/#' + c);
@@ -221,7 +223,7 @@
         document.title = 'Ask a question';
         return;
       }
-      if (r.status !== 200) return setOffline(true);
+      if (r.status !== 200) return setOffline(true);   // includes 429: the page keeps what it has and tries again on its next poll
       setOffline(false);
       setClosed(!r.body.open);
       everyone = r.body.everyoneSees === true;

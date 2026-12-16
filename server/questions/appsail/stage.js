@@ -70,8 +70,15 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
     for (const c of state.codes) sessions.delete(c);
     sessions.delete(state.sessionCode);
   }
+  // The room lives as long as the stored session does, and the stored session lives while the host is heard from: a host call or
+  // a host stream still open pushes the room's expiry forward (it was copied once, at registration, and would end mid-session).
+  function extend(st, now) { st.expiresAt = Math.max(st.expiresAt, now + R.SESSION_TTL_MS); }
+  function hostConnected(st) { for (const e of st.streams) if (e.role === 'host') return true; return false; }
   function sweep(now) {
-    for (const st of [...sessions.values()]) { if (st.expiresAt <= now) destroy(st, now); else sweepKnocks(st, now); }
+    for (const st of [...sessions.values()]) {
+      if (hostConnected(st)) extend(st, now);
+      if (st.expiresAt <= now) destroy(st, now); else sweepKnocks(st, now);
+    }
   }
 
   // Pending knocks the host has not answered in 2 minutes expire (the host hears knock-gone); old answers are forgotten.
@@ -108,17 +115,21 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
     return it;
   }
 
-  function live(code, now) {
+  function live(code, now, hostKey) {
     const c = R.normalizeCode(code);
     const st = c && sessions.get(c);
     if (!st) return null;
+    if (hostConnected(st) || (hostKey !== undefined && hostOk(st, hostKey))) extend(st, now);
     if (st.expiresAt <= now) { destroy(st, now); return null; }
     sweepKnocks(st, now);
     return st;
   }
   // A code lookup that guards against guessing (6 digits): an IP with too many misses is refused before the lookup.
-  function guessed(limits, ip, now) { return !!(limits && limits.blocked(ip, now)); }
+  // Never for the host: a request with the room's host key is not a guess, whatever others behind the same address did.
+  function guessed(limits, ip, now, st, hostKey) { return !!(limits && limits.blocked(ip, now)) && !(st && hostKey !== undefined && hostOk(st, hostKey)); }
   function missed(limits, ip, now) { if (limits) limits.miss(ip, now); }
+  // A code that belongs to a session in the store (live or over) is a code someone really had: a page still holding it is not guessing.
+  async function known(store, code) { const c = R.normalizeCode(code); return !!(c && store && await findTeamSession(store, c)); }
   function presenterOk(state, token) {
     return typeof token === 'string' && token.length > 0 && !!state.tokenHash && sameHash(hashKey(token), state.tokenHash);
   }
@@ -162,7 +173,7 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
       if (limits && !limits.allow('join', ip, now)) return err(429, 'Slow down a little, then try again.');
       if (guessed(limits, ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
       const st = live(body && body.presenterCode, now);
-      if (!st) { missed(limits, ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage, Presentation).'); }
+      if (!st) { if (!(await known(store, body && body.presenterCode))) missed(limits, ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage, Presentation).'); }
       // A reload with the allowed token resumes without knocking (S12.14), even under a code that has since been replaced.
       const had = body && body.presenterToken;
       const resumes = typeof had === 'string' && had && presenterOk(st, had);
@@ -198,9 +209,10 @@ function makeStage({ randomBytes = crypto.randomBytes, probe = null, setInterval
     }
 
     if (a && b && parts.length === 2) {
-      if (guessed(limits, ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
-      const st = live(a, now);
-      if (!st) { missed(limits, ip, now); return err(404, 'not found'); }
+      const hk = headers['x-host-key'];
+      const st = live(a, now, hk);
+      if (guessed(limits, ip, now, st, hk)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
+      if (!st) { if (!(await known(store, a))) missed(limits, ip, now); return err(404, 'not found'); }
 
       if (b === 'knock' && method === 'GET') {
         if (limits && !limits.allow('signal', ip, now)) return err(429, 'Slow down a little, then try again.');

@@ -1,0 +1,36 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const Module = require('node:module');
+
+// store.js needs the Catalyst SDK, which is not installed for tests: a stand-in whose insertRow fails as told.
+function load(failWith) {
+  const rows = [];
+  const fake = { initialize: () => ({ zcql: () => ({}), datastore: () => ({ table: () => ({
+    insertRow: async (r) => { if (failWith && 'everyone_sees' in r) throw failWith; rows.push(r); return { ROWID: '1' }; },
+  }) }) }) };
+  const orig = Module._load;
+  Module._load = function (request, ...rest) { return request === 'zcatalyst-sdk-node' ? fake : orig.call(this, request, ...rest); };
+  delete require.cache[require.resolve('../appsail/store')];
+  const { storeFor } = require('../appsail/store');
+  Module._load = orig;
+  return { store: storeFor({}), rows };
+}
+const session = { code: '111111', team_code: '222222', everyone_sees: false, host_key_hash: 'h', title: '', is_open: false, expires_at: 1, opened_ms: 1 };
+
+test('createSession falls back to the no-columns shape only for an unknown-column error', async () => {
+  for (const e of [new Error('Invalid column name team_code'), Object.assign(new Error('x'), { code: 'INVALID_COLUMN_NAME' }), { message: 'column everyone_sees does not exist' }]) {
+    const { store, rows } = load(e);
+    assert.equal(await store.createSession(session), false);
+    assert.equal(rows.length, 1);
+    assert.ok(!('team_code' in rows[0]) && !('everyone_sees' in rows[0]));
+  }
+});
+
+test('createSession rethrows every other failure, so a session is never silently made public', async () => {
+  for (const e of [new Error('network down'), new Error('Quota exceeded'), Object.assign(new Error('Invalid value for title'), { code: 'INVALID_INPUT' }), 'boom']) {
+    const { store, rows } = load(e);
+    await assert.rejects(() => store.createSession(session));
+    assert.equal(rows.length, 0);
+  }
+});

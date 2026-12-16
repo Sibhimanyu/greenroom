@@ -8,7 +8,7 @@ const { makeLimits } = require('../appsail/limits');
 
 function fakeStore() {
   const s = { sessions: {} };
-  return Object.assign(s, { async getSession(c) { return s.sessions[c] || null; }, async getSessionByTeamCode(c) { return Object.values(s.sessions).find((x) => x.team_code === c) || null; }, async endSession(c, now) { s.sessions[c].expires_at = now; }, async createSession(x) { s.sessions[x.code] = x; } });
+  return Object.assign(s, { async getSession(c) { return s.sessions[c] || null; }, async getSessionByTeamCode(c) { return Object.values(s.sessions).find((x) => x.team_code === c) || null; }, async endSession(c, now) { s.sessions[c].expires_at = now; }, async closeSession(c) { s.sessions[c].is_open = false; }, async createSession(x) { s.sessions[x.code] = x; } });
 }
 function fakeRes() {
   const r = new EventEmitter();
@@ -25,7 +25,7 @@ const rnd = (len) => Buffer.alloc(len, 0).map((_, i) => (++n * 31 + i * 7) % 251
 async function setup(opts = {}) {
   const store = fakeStore();
   const stage = makeStage({ randomBytes: rnd, setInterval: noTimers, probe: opts.probe });
-  const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't' }, store, now: 1000, randomBytes: rnd });
+  const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
   const { code: audienceCode, teamCode: code, hostKey } = created.body;   // the stage and co-host rooms are the TEAM code's
   void audienceCode;
   const call = (method, path, o = {}) => stage.handle({ method, path: '/api/stage' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, store, now: o.now || 2000, ip: o.ip || '1.1.1.1', limits: o.limits || null });
@@ -206,7 +206,7 @@ test('SSE caps: two per role per session (oldest dropped), per IP, and cleanup o
   const one = await setup(); let ok = 0;
   const sessions = [];
   for (let i = 0; i < 10; i++) {
-    const created = await handle({ method: 'POST', path: '/api/questions/session', body: {}, store: one.store, now: 1000, randomBytes: rnd });
+    const created = await handle({ method: 'POST', path: '/api/questions/session', body: { teamCode: true }, store: one.store, now: 1000, randomBytes: rnd });
     const reg = await one.call('POST', '/session', { headers: { 'x-host-key': created.body.hostKey }, body: { code: created.body.teamCode } });
     sessions.push({ reg, key: created.body.hostKey });
   }
@@ -452,7 +452,7 @@ test('S12.5 leaving Stage (the room closes) ends the allowed presenter and every
 
 test('S12.10 two rooms never share knocks or presenters', async () => {
   const c = await setup();
-  const created = await handle({ method: 'POST', path: '/api/questions/session', body: {}, store: c.store, now: 1000, randomBytes: rnd });
+  const created = await handle({ method: 'POST', path: '/api/questions/session', body: { teamCode: true }, store: c.store, now: 1000, randomBytes: rnd });
   const other = await c.call('POST', '/session', { headers: { 'x-host-key': created.body.hostKey }, body: { code: created.body.teamCode } });
   const k = await knocked(c);
   assert.strictEqual((await c.call('GET', `/${other.body.presenterCode}/knock`, { query: { t: k.token } })).status, 403);
@@ -475,7 +475,7 @@ test('stream: a keep-alive comment goes down every open stream on the heartbeat,
   const ticks = [];
   const store = fakeStore();
   const stage = makeStage({ randomBytes: rnd, setInterval: (fn, ms) => { ticks.push({ fn, ms }); return { unref() {} }; } });
-  const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't' }, store, now: 1000, randomBytes: rnd });
+  const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
   const host = { 'x-host-key': created.body.hostKey };
   const call = (method, path, o = {}) => stage.handle({ method, path: '/api/stage' + path, headers: o.headers || {}, query: o.query || {}, body: o.body, store, now: 2000, ip: '1.1.1.1', limits: null });
   const reg = await call('POST', '/session', { headers: host, body: { code: created.body.teamCode } });
@@ -509,4 +509,41 @@ test('S9.14 New code: an allowed presenter stays connected, the old code takes n
   assert.strictEqual((await c.call('POST', `/555555/admit`, { headers: c.host, body: { id: k.body.knockId, allow: true } })).status, 200, 'the host reaches the room by the new code');
   c.stage.closeRoom('555555', 9000);
   assert.strictEqual((await c.call('POST', '/join', { body: { presenterCode: c.code, presenterToken: p.token } })).status, 404, 'End session ends every code');
+});
+
+test('ending the session does not lock the venue: presenter pages holding the ended code are not guessing; the host is never blocked', async () => {
+  const c = await setup();
+  const limits = makeLimits();
+  const lim = { limits, ip: '7.7.7.7' };
+  await handle({ method: 'POST', path: `/api/questions/session/${c.audienceCode}/close`, headers: c.host, body: { end: true }, store: c.store, now: 3000 });
+  c.stage.closeRoom(c.code, 3000);
+  for (let i = 0; i < 40; i++) {
+    assert.equal((await c.call('POST', '/join', { body: { presenterCode: c.code }, now: 4000 + i * 7000, ...lim })).status, 404);
+    assert.equal((await c.call('GET', `/${c.code}/knock`, { query: { t: 'x' }, now: 4000 + i * 7000, ...lim })).status, 404);
+  }
+  assert.equal(limits.blocked("7.7.7.7", 4000 + 40 * 7000), false);
+  // A code that was never a session still counts.
+  for (let i = 0; i < 14; i++) limits.miss('7.7.7.7', 400000 + i);
+  await c.call('POST', '/join', { body: { presenterCode: '999991' }, now: 400100, ...lim });   // the 15th: an unknown code does count
+  assert.equal((await c.call('POST', '/join', { body: { presenterCode: '999990' }, now: 400200, ...lim })).status, 429);
+});
+
+test('the host key is never blocked by the wrong-code limit, and a host call keeps the room alive past 12 hours', async () => {
+  const c = await setup();
+  const limits = makeLimits();
+  for (let i = 0; i < 20; i++) limits.miss('8.8.4.4', 2000 + i);
+  const path = `/${c.code}/signals`;
+  assert.equal((await c.call('GET', path, { query: { role: 'host' }, limits, ip: '8.8.4.4', now: 2500 })).status, 429);
+  assert.equal((await c.call('GET', path, { headers: c.host, query: { role: 'host' }, limits, ip: '8.8.4.4', now: 2500 })).status, 200);
+  // The room was made at 1000 with the session ending at 12 h: host calls every few hours carry it on.
+  for (let h = 5; h <= 40; h += 5) assert.equal((await c.call('GET', path, { headers: c.host, query: { role: 'host' }, now: h * HOUR })).status, 200, `at ${h} h`);
+});
+
+test('an open host stream keeps the room alive past 12 hours (the sweep does not drop it)', async () => {
+  const c = await setup();
+  const res = fakeRes();
+  const r = await c.call('GET', `/${c.code}/stream`, { headers: c.host, query: { role: 'host' } });
+  assert.ok(c.stage.subscribe(res, r.stream, { now: 2000 }));
+  c.stage.sweep(11 * HOUR); c.stage.sweep(20 * HOUR); c.stage.sweep(30 * HOUR);
+  assert.equal((await c.call('GET', `/${c.code}/signals`, { headers: c.host, query: { role: 'host' }, now: 30 * HOUR + 1 })).status, 200);
 });

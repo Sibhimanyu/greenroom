@@ -62,6 +62,18 @@ async function liveSession(store, code, now) {
   return R.isExpired(s, now) ? null : s;
 }
 
+// A session found by its audience code, live or not: `ended` is a session that exists but is over (ended or expired). Its
+// code is a code someone really had, so a page that still holds it is not guessing (it never counts as a wrong code).
+async function findSession(store, code, now) {
+  const c = R.normalizeCode(code);
+  if (!c) return { session: null, ended: false };
+  const s = await store.getSession(c);
+  if (!s) return { session: null, ended: false };
+  return R.isExpired(s, now) ? { session: null, ended: true } : { session: s, ended: false };
+}
+const gone = (ended) => ended ? out(404, { error: 'This session has ended.', ended: true }) : err(404, 'not found');
+const TOO_MANY = 'Too many wrong codes. Wait a minute, then try again.';
+
 function hostOk(session, headers) {
   const key = headers['x-host-key'];
   return typeof key === 'string' && key.length > 0 && sameHash(hashKey(key), session.host_key_hash);
@@ -73,39 +85,50 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
 
   // POST /session
   if (a === 'session' && parts.length === 1 && method === 'POST') {
-    // Two different codes (S9.14): the audience's, for questions only, and the team's, for presenters and co-hosts only. Neither
-    // is ever the other's, and neither is any live session's code of either kind, so a code opens exactly one thing.
+    // With `teamCode: true` (the current app): two different codes (S9.14), the audience's for questions only and the team's for
+    // presenters and co-hosts only, private by default, closed until Start Session opens it. Without it (an older app, which
+    // ignores teamCode and opens every room with the one code it has): one code for everything, everyone sees, open at once,
+    // and the old 90-day lifetime.
     const taken = async (x) => !!(await store.getSession(x)) || !!(await findTeamSession(store, x));
+    const two = !!(body && body.teamCode === true);
     let code = null, teamCode = null;
     for (let i = 0; i < 8 && !code; i++) { const t = R.makeCode(randomBytes); if (!(await taken(t))) code = t; }
-    for (let i = 0; i < 8 && !teamCode; i++) { const t = R.makeCode(randomBytes); if (t !== code && !(await taken(t))) teamCode = t; }
-    if (!code || !teamCode) return err(503, 'try again');
+    if (two) for (let i = 0; i < 8 && !teamCode; i++) { const t = R.makeCode(randomBytes); if (t !== code && !(await taken(t))) teamCode = t; }
+    if (!code || (two && !teamCode)) return err(503, 'try again');
     const hostKey = randomBytes(32).toString('hex');
-    const stored = await store.createSession({
-      code, team_code: teamCode, everyone_sees: false, host_key_hash: hashKey(hostKey), title: R.cleanTitle(body && body.title),
-      is_open: true, expires_at: now + R.SESSION_TTL_MS, opened_ms: now,
-    });
+    const row = { code, host_key_hash: hashKey(hostKey), title: R.cleanTitle(body && body.title), opened_ms: now };
+    const stored = await store.createSession(two
+      ? { ...row, team_code: teamCode, everyone_sees: false, is_open: false, expires_at: now + R.SESSION_TTL_MS }
+      : { ...row, everyone_sees: true, is_open: true, expires_at: now + R.LEGACY_TTL_MS });
     // The store could not keep the new columns yet (they are added by hand): the one code does both jobs, as before.
-    if (stored === false) teamCode = code;
+    if (!two || stored === false) teamCode = code;
     return out(201, { code, hostKey, teamCode });
   }
 
   // What a typed code is for (the home page routes by it): the audience's opens Ask, the team's opens Present or Co-host.
   if (a === 'code' && b && parts.length === 2 && method === 'GET') {
-    if (limits && limits.blocked(ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
+    if (limits && limits.blocked(ip, now)) return err(429, TOO_MANY);
     const typed = R.normalizeCode(b);
-    const asked = typed && await liveSession(store, typed, now);
-    if (asked) return out(200, { kind: 'audience' });
+    const asked = typed ? await findSession(store, typed, now) : { session: null, ended: false };
+    if (asked.session) return out(200, { kind: 'audience' });
     const team = typed && await findTeamSession(store, typed);
     if (team && !R.isExpired(team, now)) return out(200, { kind: 'team' });
+    if (asked.ended || team) return gone(true);
     if (limits) limits.miss(ip, now);
     return err(404, 'not found');
   }
 
   if (a === 'session' && b) {
-    if (limits && limits.blocked(ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
-    const session = await liveSession(store, b, now);
-    if (!session) { if (limits) limits.miss(ip, now); return err(404, 'not found'); }
+    // Too many wrong codes refuses the IP before any lookup, except a request that carries a host key: that one is looked up,
+    // and goes on only if the key is right (the host's own Mac is never locked out by someone else's guesses).
+    const blocked = !!(limits && limits.blocked(ip, now));
+    if (blocked && typeof headers['x-host-key'] !== 'string') return err(429, TOO_MANY);
+    const { session, ended } = await findSession(store, b, now);
+    if (blocked && !(session && hostOk(session, headers))) return err(429, TOO_MANY);
+    if (!session) {
+      if (!ended && limits) limits.miss(ip, now);   // an unknown code is a guess; a session that has ended is not
+      return gone(ended);
+    }
 
     if (parts.length === 2 && method === 'GET') {
       return out(200, { title: session.title || '', open: !!session.is_open });
@@ -168,7 +191,8 @@ async function handle({ method, path, headers = {}, query = {}, body, store, now
     }
     if (c === 'open' && method === 'POST') {
       if (!hostOk(session, headers)) return err(403, 'forbidden');
-      await store.openSession(session.code, now, now + R.SESSION_TTL_MS);
+      // Never shortens: an older app's session keeps its 90 days.
+      await store.openSession(session.code, now, Math.max(Number(session.expires_at), now + R.SESSION_TTL_MS));
       notify(session.code);
       return out(200, { open: true, openedAt: now });
     }

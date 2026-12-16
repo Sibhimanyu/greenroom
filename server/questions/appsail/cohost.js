@@ -116,8 +116,14 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       if (now >= t) room.uploads.delete(id);
     }
   }
+  // The room lives as long as the stored session does, and the stored session lives while the host is heard from: a host call or
+  // a host stream still open pushes the room's expiry forward (it was copied once, at open, and would end mid-session).
+  function extend(r, now) { r.expiresAt = Math.max(r.expiresAt, now + R.SESSION_TTL_MS); }
   function sweep(now) {
-    for (const r of [...rooms.values()]) { if (r.expiresAt <= now) destroy(r, now, 'closed'); else sweepRoom(r, now); }
+    for (const r of [...rooms.values()]) {
+      if (r.hostStreams.size > 0) extend(r, now);
+      if (r.expiresAt <= now) destroy(r, now, 'closed'); else sweepRoom(r, now);
+    }
   }
   // reason 'rotated' when the host made a new code, else 'closed' (Stage left). Every co-host hears `bye` with it.
   function closeRoom(code, now = Date.now(), reason = 'closed') {
@@ -133,18 +139,21 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
     r.codes.add(newCode); r.code = newCode; rooms.set(newCode, r);
   }
 
-  function live(code, now) {
+  function live(code, now, headers) {
     const c = R.normalizeCode(code);
     const r = c && rooms.get(c);
     if (!r) return null;
+    if (r.hostStreams.size > 0 || (headers && hostOk(r, headers))) extend(r, now);
     if (r.expiresAt <= now) { destroy(r, now, 'closed'); return null; }
     sweepRoom(r, now);
     return r;
   }
-  const hostOk = (room, headers) => {
+  function hostOk(room, headers) {
     const k = headers['x-host-key'];
     return typeof k === 'string' && k.length > 0 && sameHash(hashKey(k), room.hostHash);
-  };
+  }
+  // A code that belongs to a session in the store (live or over) is a code someone really had: a page still holding it is not guessing.
+  async function known(store, code) { const c = R.normalizeCode(code); return !!(c && store && await findTeamSession(store, c)); }
   const cohostByToken = (room, token) => {
     if (typeof token !== 'string' || !token) return null;
     const h = hashKey(token);
@@ -167,7 +176,7 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
       if (limits && !limits.allow('join', ip, now)) return err(429, 'Slow down a little, then try again.');
       if (limits && limits.blocked(ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
       const room = live(body && body.code, now);
-      if (!room) { if (limits) limits.miss(ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage).'); }
+      if (!room) { if (limits && !(await known(store, body && body.code))) limits.miss(ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage).'); }
       const had = cohostByToken(room, body.cohostToken);
       // A replaced code (New code) still lets back in whoever was already let in, but takes no new knock.
       if (!(had && had.state === 'allowed') && room.code !== R.normalizeCode(body.code)) { if (limits) limits.miss(ip, now); return err(404, 'That code is not valid. Check it in Greenroom (Stage).'); }
@@ -202,14 +211,15 @@ function makeCohost({ randomBytes = crypto.randomBytes, setInterval: setIv = set
           hostStreams: new Set(), streams: new Set(), cohosts: new Map(), state: null, stateAt: 0, preview: null, previewAt: 0,
           thumbs: new Map(), uploads: new Map(), owners: new Map(), acks: [], ackSeq: 0, levelsAt: 0, lastWatching: 0,
         });
-      }
+      } else extend(rooms.get(code), now);
       return out(200, { ok: true });
     }
 
     if (a && b) {
-      if (limits && limits.blocked(ip, now)) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
-      const room = live(a, now);
-      if (!room) { if (limits) limits.miss(ip, now); return err(404, 'not found'); }
+      const room = live(a, now, headers);
+      // Never for the host: a request with the room's host key is not a guess, whatever others behind the same address did.
+      if (limits && limits.blocked(ip, now) && !(room && hostOk(room, headers))) return err(429, 'Too many wrong codes. Wait a minute, then try again.');
+      if (!room) { if (limits && !(await known(store, a))) limits.miss(ip, now); return err(404, 'not found'); }
       const rest = parts.slice(2);
 
       // ================= host calls

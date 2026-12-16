@@ -34,7 +34,7 @@ test('S9.14 a session that has a team code is found only by it, never by its aud
 
 test('S9.14 publishing before the columns exist: a new session still works, with one code for both jobs', async () => {
   const store = oldStore();
-  const made = await handle({ method: 'POST', path: '/api/questions/session', body: {}, store, now: 1000, randomBytes: rnd });
+  const made = await handle({ method: 'POST', path: '/api/questions/session', body: { teamCode: true }, store, now: 1000, randomBytes: rnd });
   assert.strictEqual(made.status, 201);
   assert.strictEqual(made.body.teamCode, made.body.code);
   assert.strictEqual((await handle({ method: 'GET', path: `/api/questions/code/${made.body.code}`, store, now: 1001 })).body.kind, 'audience');
@@ -47,7 +47,7 @@ test('S9.14 publishing before the columns exist: a new session still works, with
 test('S9.15 the session expires 12 hours after the Mac was last heard from, and the Mac keeps it alive', async () => {
   const store = oldStore();
   store.extendSession = async (c, at) => { store.sessions[c].expires_at = at; };
-  const made = await handle({ method: 'POST', path: '/api/questions/session', body: {}, store, now: 0, randomBytes: rnd });
+  const made = await handle({ method: 'POST', path: '/api/questions/session', body: { teamCode: true }, store, now: 0, randomBytes: rnd });
   const H = { 'x-host-key': made.body.hostKey };
   const HOUR = 3600 * 1000;
   assert.strictEqual(store.sessions[made.body.code].expires_at, 12 * HOUR);
@@ -62,7 +62,7 @@ test('S9.14 New code: a fresh team code on the same session, host only; the old 
   const store = { sessions: {}, async getSession(c) { return this.sessions[c] || null; },
     async getSessionByTeamCode(c) { return Object.values(this.sessions).find((x) => x.team_code === c) || null; },
     async createSession(x) { this.sessions[x.code] = x; }, async setTeamCode(c, t) { this.sessions[c].team_code = t; } };
-  const made = await handle({ method: 'POST', path: '/api/questions/session', body: {}, store, now: 1000, randomBytes: rnd });
+  const made = await handle({ method: 'POST', path: '/api/questions/session', body: { teamCode: true }, store, now: 1000, randomBytes: rnd });
   const path = `/api/questions/session/${made.body.code}/team-code`;
   assert.strictEqual((await handle({ method: 'POST', path, store, now: 1001, randomBytes: rnd })).status, 403);
   const r = await handle({ method: 'POST', path, headers: { 'x-host-key': made.body.hostKey }, store, now: 1002, randomBytes: rnd });

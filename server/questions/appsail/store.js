@@ -7,6 +7,17 @@
 
 const catalyst = require('zcatalyst-sdk-node');
 
+// The Data Store refusing a column the table does not have yet (the columns are added by hand). The exact error shape is not
+// documented in this repo, so this is conservative: only an error whose code or message talks about a column that is
+// invalid, unknown or missing. Anything else (a network error, a quota, a bad value) is NOT this, and must not be swallowed.
+function isUnknownColumn(e) {
+  if (!e) return false;
+  let text = '';
+  try { text = [e.code, e.errorCode, e.error_code, e.message, typeof e === 'string' ? e : '', e.response && e.response.data && JSON.stringify(e.response.data)].filter(Boolean).join(' '); } catch (_) { return false; }
+  return /INVALID_COLUMN|COLUMN_NOT_FOUND|UNKNOWN_COLUMN/i.test(text) ||
+    (/column/i.test(text) && /(invalid|unknown|not\s+(found|exist|present|available)|no such|does\s*n[o']t\s+exist)/i.test(text));
+}
+
 function storeFor(req) {
   const app = catalyst.initialize(req, { scope: 'admin' });
   const zcql = app.zcql();
@@ -43,6 +54,9 @@ function storeFor(req) {
     // False when the new columns are not there yet: the session is made without them (the one code does both jobs).
     async createSession(s) {
       try { await ds.table('QSession').insertRow(s); return true; } catch (e) {
+        // Only a missing column falls back (to the shape without the new ones). Any other failure is a failure: a session
+        // quietly made without `everyone_sees` would be public.
+        if (!isUnknownColumn(e)) throw e;
         const { team_code, everyone_sees, ...legacy } = s;
         await ds.table('QSession').insertRow(legacy);
         return false;
@@ -133,4 +147,4 @@ function storeFor(req) {
   };
 }
 
-module.exports = { storeFor };
+module.exports = { storeFor, isUnknownColumn };

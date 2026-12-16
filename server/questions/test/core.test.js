@@ -37,9 +37,11 @@ async function setup(now = 1000, opts = {}) {
   const store = fakeStore();
   const events = [];
   const call = (method, path, o = {}) => handle({ method, path, store, now: o.now ?? now, notify: (c) => events.push(c), ...o });
-  const made = await call('POST', '/api/questions/session', { body: { title: 'Q&A' } });
+  const made = await call('POST', '/api/questions/session', { body: { title: 'Q&A', teamCode: true } });
   // Most tests are about the lists themselves: they run with "Everyone sees all questions" ON (the S9.11 tests turn it off).
   store.sessions[made.body.code].everyone_sees = !opts.private;
+  // A new session is closed until the Mac starts it; most tests are about an open room.
+  store.sessions[made.body.code].is_open = !opts.closed;
   return { store, call, events, ...made.body };
 }
 
@@ -294,10 +296,10 @@ test('a new session makes two different six-digit codes, neither one already in 
   const seq = [[1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0], [1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0], digits(7), [1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 0, 0], digits(9), digits(9), digits(8)];
   let calls = 0;
   const rb = (n) => (n === 32 ? Buffer.alloc(32, 5) : Buffer.from(seq[calls++]).subarray(0, n));   // 32 bytes is the host key
-  const first = await h({ method: 'POST', path: '/api/questions/session', body: {}, store, now: 1000, randomBytes: rb });
+  const first = await h({ method: 'POST', path: '/api/questions/session', body: { teamCode: true }, store, now: 1000, randomBytes: rb });
   assert.equal(first.body.code, '123456');
   assert.equal(first.body.teamCode, '777777');
-  const second = await h({ method: 'POST', path: '/api/questions/session', body: {}, store, now: 1000, randomBytes: rb });
+  const second = await h({ method: 'POST', path: '/api/questions/session', body: { teamCode: true }, store, now: 1000, randomBytes: rb });
   assert.equal(second.body.code, '999999');
   assert.equal(second.body.teamCode, '888888');
 });
@@ -391,4 +393,67 @@ test('S9.11 un-vote: takes the one vote back, counts follow, a repeat does nothi
   assert.deepEqual((await call('POST', `/api/questions/question/${id}/unvote`, { body: { deviceId: V } })).body, { votes: 1, voted: false });
   assert.equal((await call('GET', `/api/questions/session/${code}/public`, { query: { deviceId: V } })).body.questions[0].votes, 1);
   assert.equal((await call('POST', `/api/questions/question/${id}/vote`, { body: { deviceId: V } })).body.votes, 2, 'can vote again');
+});
+
+test('ending a session never locks a venue out: an ended code is not a wrong code, a real wrong code still is', async () => {
+  const { call, code, teamCode, hostKey } = await setup();
+  const limits = makeLimits();
+  const lim = { limits, ip: '5.5.5.5' };
+  assert.equal((await call('POST', `/api/questions/session/${code}/close`, { body: { end: true }, headers: { 'x-host-key': hostKey }, now: 2000, ...lim })).status, 200);
+  // Every page of the room reloads at once: 40 lookups of the ended code, all answered "ended", none counted.
+  for (let i = 0; i < 40; i++) {
+    const paths = [`/api/questions/session/${code}`, `/api/questions/session/${code}/public`, `/api/questions/code/${code}`, `/api/questions/code/${teamCode}`];
+    const r = await call('GET', paths[i % 4], { now: 3000 + i, ...lim });
+    assert.equal(r.status, 404);
+    assert.equal(r.body.ended, true);
+  }
+  assert.equal(limits.blocked('5.5.5.5', 3100), false);
+  // Real unknown codes still count.
+  for (let i = 0; i < 15; i++) assert.equal((await call('GET', `/api/questions/session/9999${10 + i}`, { now: 4000 + i, ...lim })).status, 404);
+  assert.equal((await call('GET', `/api/questions/session/${code}`, { now: 4100, ...lim })).status, 429);
+});
+
+test('a request with the right host key is never blocked by the wrong-code limit', async () => {
+  const { call, code, hostKey } = await setup();
+  const limits = makeLimits();
+  for (let i = 0; i < 20; i++) limits.miss('6.6.6.6', 2000 + i);
+  const path = `/api/questions/session/${code}/questions`;
+  assert.equal((await call('GET', path, { now: 2500, limits, ip: '6.6.6.6' })).status, 429);
+  assert.equal((await call('GET', path, { headers: { 'x-host-key': 'wrong' }, now: 2500, limits, ip: '6.6.6.6' })).status, 429);
+  assert.equal((await call('GET', path, { headers: { 'x-host-key': hostKey }, now: 2500, limits, ip: '6.6.6.6' })).status, 200);
+});
+
+test('a new session starts closed: asking waits for Start Session, which opens it', async () => {
+  const store = fakeStore();
+  const call = (method, path, o = {}) => handle({ method, path, store, now: 1000, ...o });
+  const made = (await call('POST', '/api/questions/session', { body: { title: 'x', teamCode: true } })).body;
+  assert.equal(store.sessions[made.code].is_open, false);
+  assert.equal((await call('GET', `/api/questions/session/${made.code}`)).body.open, false);
+  const ask = { body: { text: 'Early?', deviceId: DEV } };
+  assert.equal((await call('POST', `/api/questions/session/${made.code}/question`, ask)).status, 409);
+  assert.equal((await call('POST', `/api/questions/session/${made.code}/open`, { headers: { 'x-host-key': made.hostKey }, now: 2000 })).status, 200);
+  assert.equal((await call('GET', `/api/questions/session/${made.code}`, { now: 2001 })).body.open, true);
+  assert.equal((await call('POST', `/api/questions/session/${made.code}/question`, { ...ask, now: 2001 })).status, 201);
+});
+
+test('an older app (no teamCode flag): one code for everything, everyone sees, open at once, 90 days', async () => {
+  const store = fakeStore();
+  const made = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 'old' }, store, now: 1000 });
+  assert.equal(made.status, 201);
+  assert.equal(made.body.teamCode, made.body.code);
+  const row = store.sessions[made.body.code];
+  assert.equal(row.team_code, undefined);
+  assert.equal(row.everyone_sees, true);
+  assert.equal(row.is_open, true);
+  assert.equal(row.expires_at, 1000 + 90 * 24 * 3600 * 1000);
+  const { findTeamSession } = require('../appsail/team');
+  assert.equal((await findTeamSession(store, made.body.code)).code, made.body.code);
+  // Start Session on the old app still never shortens its lifetime.
+  await handle({ method: 'POST', path: `/api/questions/session/${made.body.code}/open`, headers: { 'x-host-key': made.body.hostKey }, store, now: 5000 });
+  assert.equal(store.sessions[made.body.code].expires_at, 1000 + 90 * 24 * 3600 * 1000);
+  // The flag makes two codes, private, short.
+  const fresh = await handle({ method: 'POST', path: '/api/questions/session', body: { teamCode: true }, store, now: 1000 });
+  assert.notEqual(fresh.body.teamCode, fresh.body.code);
+  assert.equal(store.sessions[fresh.body.code].everyone_sees, false);
+  assert.equal(store.sessions[fresh.body.code].expires_at, 1000 + 12 * 3600 * 1000);
 });

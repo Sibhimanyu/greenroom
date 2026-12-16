@@ -5,11 +5,12 @@ const { EventEmitter } = require('node:events');
 const { handle } = require('../appsail/core');
 const { makeCohost, limitsFor } = require('../appsail/cohost');
 const C = require('../appsail/cohost-rules');
+const { makeLimits } = require('../appsail/limits');
 const { hashKey } = require('../appsail/core');
 
 function fakeStore() {
   const s = { sessions: {} };
-  return Object.assign(s, { async getSession(c) { return s.sessions[c] || null; }, async getSessionByTeamCode(c) { return Object.values(s.sessions).find((x) => x.team_code === c) || null; }, async endSession(c, now) { s.sessions[c].expires_at = now; }, async createSession(x) { s.sessions[x.code] = x; } });
+  return Object.assign(s, { async getSession(c) { return s.sessions[c] || null; }, async getSessionByTeamCode(c) { return Object.values(s.sessions).find((x) => x.team_code === c) || null; }, async endSession(c, now) { s.sessions[c].expires_at = now; }, async closeSession(c) { s.sessions[c].is_open = false; }, async createSession(x) { s.sessions[x.code] = x; } });
 }
 function fakeRes() {
   const r = new EventEmitter();
@@ -27,7 +28,7 @@ const JPEG = (len = 100) => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0])
 async function setup() {
   const store = fakeStore();
   const cohost = makeCohost({ randomBytes: rnd, setInterval: noTimers });
-  const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't' }, store, now: 1000, randomBytes: rnd });
+  const created = await handle({ method: 'POST', path: '/api/questions/session', body: { title: 't', teamCode: true }, store, now: 1000, randomBytes: rnd });
   const { code: audienceCode, teamCode: code, hostKey } = created.body;   // the stage and co-host rooms are the TEAM code's
   void audienceCode;
   let clock = 2000;
@@ -80,7 +81,6 @@ test('join takes the session code, typed with or without spaces; a wrong or lett
 
 test('guessing codes: an IP with 15 misses a minute is refused before any lookup', async () => {
   const c = await setup();
-  const { makeLimits } = require('../appsail/limits');
   const limits = makeLimits();
   for (let i = 0; i < 5; i++) assert.strictEqual((await c.call('POST', '/join', { body: { code: '1234' + (10 + i), name: 'x' }, limits, now: 50000 + i, ip: '9.9.9.9' })).status, 404);
   for (let i = 0; i < 10; i++) limits.miss('9.9.9.9', 50100 + i);
@@ -461,4 +461,40 @@ test('S9.14 the audience code opens no co-host room and cannot be joined with', 
   assert.strictEqual((await c.call('POST', `/${c.audienceCode}/open`, { headers: c.host, body: {} })).status, 404);
   assert.strictEqual((await c.call('POST', '/join', { body: { code: c.audienceCode, name: 'Ravi' } })).status, 404);
   assert.strictEqual((await c.call('POST', '/join', { body: { code: c.code, name: 'Ravi' } })).status, 200);
+});
+
+test('ending the session does not lock the venue: co-host pages holding the ended code are not guessing; the host is never blocked', async () => {
+  const c = await setup();
+  const limits = makeLimits();
+  const lim = { limits, ip: '7.7.7.7' };
+  await handle({ method: 'POST', path: `/api/questions/session/${c.audienceCode}/close`, headers: c.host, body: { end: true }, store: c.store, now: 3000 });
+  c.cohost.closeRoom(c.code, 3000);
+  for (let i = 0; i < 40; i++) {
+    assert.equal((await c.call('POST', '/join', { body: { code: c.code, name: 'x' }, now: 4000 + i * 7000, ...lim })).status, 404);
+    assert.equal((await c.call('GET', `/${c.code}/poll`, { query: { t: 'x' }, now: 4000 + i * 7000, ...lim })).status, 404);
+  }
+  assert.equal(limits.blocked("7.7.7.7", 4000 + 40 * 7000), false);
+  for (let i = 0; i < 14; i++) limits.miss('7.7.7.7', 400000 + i);
+  await c.call('POST', '/join', { body: { code: '999991', name: 'x' }, now: 400100, ...lim });   // the 15th: an unknown code does count
+  assert.equal((await c.call('POST', '/join', { body: { code: '999990', name: 'x' }, now: 400200, ...lim })).status, 429);
+});
+
+test('the host key is never blocked by the wrong-code limit, and host calls keep the room alive past 12 hours', async () => {
+  const c = await setup();
+  const limits = makeLimits();
+  for (let i = 0; i < 20; i++) limits.miss('8.8.4.4', 2000 + i);
+  assert.equal((await c.call('GET', `/${c.code}/cohosts`, { limits, ip: '8.8.4.4', now: 2500 })).status, 429);
+  assert.equal((await c.call('GET', `/${c.code}/cohosts`, { headers: c.host, limits, ip: '8.8.4.4', now: 2500 })).status, 200);
+  const H = 3600 * 1000;
+  for (let h = 5; h <= 40; h += 5) assert.equal((await c.call('GET', `/${c.code}/cohosts`, { headers: c.host, now: h * H })).status, 200, `at ${h} h`);
+});
+
+test('an open host stream keeps the room alive past 12 hours (the sweep does not drop it)', async () => {
+  const c = await setup();
+  const res = fakeRes();
+  const r = await c.call('GET', `/${c.code}/host/stream`, { headers: c.host });
+  assert.ok(c.cohost.subscribe(res, r.stream, { now: 2000 }));
+  const H = 3600 * 1000;
+  c.cohost.sweep(11 * H); c.cohost.sweep(20 * H); c.cohost.sweep(30 * H);
+  assert.equal((await c.call('GET', `/${c.code}/cohosts`, { headers: c.host, now: 30 * H + 1 })).status, 200);
 });

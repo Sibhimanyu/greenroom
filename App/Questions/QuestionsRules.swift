@@ -37,9 +37,13 @@ enum QuestionOrder: String, CaseIterable, Equatable {
 
 enum QuestionAction: Equatable {
     case show, hide, answered, remove
+    /// Answered back to Open (Q1), and a deleted question back to Open (the Undo of Delete).
+    case reopen, restore
 
     var title: String {
         switch self {
+        case .reopen: return "Reopen"
+        case .restore: return "Restore"
         case .show: return "Show"
         case .hide: return "Hide"
         case .answered: return "Answered"
@@ -350,6 +354,8 @@ enum QuestionsRules {
         case .hide: return q.status == .shown ? [QuestionStatusChange(id: id, status: .new)] : []
         case .answered: return q.status == .answered ? [] : [QuestionStatusChange(id: id, status: .answered)]
         case .remove: return q.status == .hidden ? [] : [QuestionStatusChange(id: id, status: .hidden)]
+        case .reopen: return QuestionLogRules.reopenChanges(id: id, in: all)
+        case .restore: return QuestionLogRules.restoreChanges(id: id, in: all)
         }
     }
 

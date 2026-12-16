@@ -1117,6 +1117,13 @@ final class SessionRecorder: StageFrameSink, StageLayerSink, StageOverlayFreeSin
         }
     }
 
+    /// Seconds into the take now, the question log's own clock; nil when no take is rolling. Any queue.
+    func questionClock() -> Double? {
+        lock.lock(); defer { lock.unlock() }
+        guard recordingActive else { return nil }
+        return firstFrameTime != nil ? fileSeconds(first: firstFrameTime!) : 0
+    }
+
     /// What happened to questions (Q2): stamped with the take's position now and the wall time, kept in the log. True when a
     /// take is rolling and kept them; false when none is (nothing is logged without a timeline, Q2.4). Any queue.
     @discardableResult

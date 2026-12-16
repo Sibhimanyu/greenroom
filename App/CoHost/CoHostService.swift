@@ -740,7 +740,7 @@ extension StageConsoleModel {
         i.phase = phase; i.code = code; i.knock = knock; i.presentation = presentation
         i.layoutCards = layoutCards; i.cameraShape = cameraShape.rawValue; i.slideCards = slideCards
         i.showJoinCard = showJoinCard; i.everyoneSees = everyoneSees; i.shownQuestion = shownQuestion
-        i.questions = questions; i.questionsNote = questionsNote; i.questionsProblem = questionsProblem; i.questionsLink = questionsLink
+        i.questions = questions; i.moments = moments; i.questionsNote = questionsNote; i.questionsProblem = questionsProblem; i.questionsLink = questionsLink
         i.cameras = cameras; i.cameraNote = cameraNote; i.presenterConnected = presenterConnected
         i.presenterStats = presenterStats
         i.microphones = microphones; i.micSelection = micSelection; i.micName = micName

@@ -46,7 +46,7 @@ console."
 | Layouts row, own slides (pick, camera on/off, remove) | yes |
 | Add slide | yes: upload an image or PDF from the phone or laptop (size cap) |
 | Presenter: allow/decline knock, next/previous slide, stop, put slides in the recording, **Remove presenter** (asks "Remove the presenter?") | yes |
-| Questions: show, hide, answered, remove, start fresh; join card on/off; clear | yes |
+| Questions (the same piles and flow as the console, stage-questions Q1/Q4): show, hide, answered, remove, reopen, restore (Undo), reply, add, start fresh; join card on/off; clear | yes |
 | Projector on/off | yes (it opens on the Mac's second screen) |
 | Cameras on/off, microphone pick, Mac sound | yes |
 | Notes: write a note, Add marker | yes (saved with the co-host's name) |
@@ -69,6 +69,7 @@ parts tested in `server/questions/test/cohost-page.test.js`). Not deployed.
   console. `bye` (rotated, removed, closed), 404 and 403 stop all retries and say why. Stream reopens with backoff 1 s to 15 s; while
   it is down the page polls every 1 s.
 - Layout is chosen by width: 900 px and up is desktop, below is phone; resizing across it rebuilds the other layout.
+- Questions card (both layouts, stage-questions Q4): header with Add (opens a box, Return adds and keeps it open, Esc closes) and a menu (Everyone sees all questions, Copy link, Start fresh); an Open / Answered switch with counts; the On screen row pinned on top of Open (Answered, Hide); Open rows Show, Reply (inline field), and a menu with Mark answered, Delete; Answered rows quiet with "Answered 12:48" and a menu with Reopen, Show again, Delete. Delete has no confirm: an Undo shows for 5 s (`restore`). The snapshot's question carries `answeredAt` (ms), `answeredTake` (seconds into the take) and, for the one on screen, `shownAt` (ms). The server's action list must include `reopen` and `restore` (`cohost-rules.js`), so the AppSail app needs deploying with the site.
 - Desktop: sidebar (Presenter, Cameras, Sound with meters, On the screen), centre (program still with "Updated Ns ago", a Layout card, then a Screen card: the presenter's screen, own slides, Add slide; two rows, two separate choices, stage-mode S15.8), right (Questions Top/New, Notes), bottom bar (Record group, Projector, End session).
 - Phone: tabs Live / Questions / Sources / Notes, Record bar and tab bar pinned at the bottom, End session and Projector in Sources.
 - Every press is an action with an id; the control shows busy until the Mac's `ack`, an `ack` with an error shows its text, no ack in
@@ -167,7 +168,7 @@ never collide with those three. The server checks the type and arguments, adds `
 | `goToSlide` | `to` (integer, the `presenter.prevTarget` / `nextTarget` of the snapshot) | `goToSlide` |
 | `setJoinCard` | `on` bool | `setJoinCard` |
 | `clearQuestion`, `startFresh` | none | same names |
-| `question` | `action` = `show`\|`hide`\|`answered`\|`remove`, `questionId` | `perform(action, id)` |
+| `question` | `action` = `show`\|`hide`\|`answered`\|`remove`\|`reopen`\|`restore`, `questionId` | `perform(action, id)` |
 | `allowKnock`, `declineKnock` | `knockId` (the **presenter** knock in the snapshot) | same names |
 | `pickMic` | `micId` (`""` = system default) | `pickMic` |
 | `setMacSound` | `on` | `setMacSound` |

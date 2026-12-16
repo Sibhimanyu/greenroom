@@ -116,6 +116,10 @@ struct StageConsoleModel {
 
     // Questions
     var questions: [AudienceQuestion] = []
+    /// When answered questions were answered and since when the one on screen is up (`QuestionMoments`).
+    var moments = QuestionMoments()
+    /// Where the Questions card begins (the render's way to show a pile, an open box or an Undo; the app leaves it alone).
+    var questionsStart = QuestionsCardView.Start()
     /// "Everyone sees all questions" (S9.11), the service's one value.
     var everyoneSees = false
     var questionsProblem: String?
@@ -189,7 +193,7 @@ private struct ConsoleCard<Content: View>: View {
 }
 
 /// The mono eyebrow over a section ("PRESENTER"), with an optional trailing control.
-private struct ConsoleEyebrow<Trailing: View>: View {
+struct ConsoleEyebrow<Trailing: View>: View {
     let title: String
     /// A header whose trailing control comes and goes keeps one height, so nothing below it jumps.
     var minHeight: CGFloat = 0
@@ -243,7 +247,7 @@ private struct ConsoleGlyph: View {
     }
 }
 
-private struct ConsoleSwitch: View {
+struct ConsoleSwitch: View {
     let title: String
     let isOn: Bool
     let set: (Bool) -> Void
@@ -653,26 +657,6 @@ struct StageConsoleSidebar: View {
     }
 }
 
-// MARK: - Add a question (S9.10)
-
-/// One line; Return puts the question in the same list as the audience's. Empty text is ignored.
-private struct AddQuestionField: View {
-    let add: (String) -> Void
-    @State private var text = ""
-
-    var body: some View {
-        // The notes box's own look (`ConsoleLineField`), one line.
-        ConsoleLineField(placeholder: QuestionsRules.addPlaceholder, text: $text) {
-            guard case .ok(let clean) = QuestionsRules.cleanQuestion(text) else { text = ""; return }
-            add(clean)
-            text = ""
-        }
-        .onChange(of: text) { _, new in
-            if new.count > QuestionsRules.maxQuestionLength { text = String(new.prefix(QuestionsRules.maxQuestionLength)) }
-        }
-    }
-}
-
 // MARK: - A knock that gets noticed
 
 /// Someone asks to present or to co-host. The whole sentence on as many lines as it needs, then Allow and Decline. It slides and
@@ -762,9 +746,6 @@ struct StageConsoleContent: View {
     let program: ProgramPreviewFeed
     @Binding var draft: String
 
-    /// The person's last Top / New choice; it only counts while everyone sees all questions (`QuestionsRules.listView`).
-    @State private var order: QuestionOrder = .top
-
     private static let gap: CGFloat = 16
     private static let cardsHeight: CGFloat = 214   // two rows: layouts, then the screen (S15.8)
 
@@ -775,8 +756,11 @@ struct StageConsoleContent: View {
                 centre
                 VStack(spacing: Self.gap) {
                     questionsCard.frame(maxHeight: .infinity)
-                    notesCard.frame(height: max(220, geo.size.height * 0.44))
+                    // Notes fold to their title while nothing records: then the card is only as tall as that (no gap under
+                    // Questions, which takes the room), and it opens to its height when a take starts.
+                    notesCard.frame(height: model.notesBlock == nil ? max(220, geo.size.height * 0.44) : nil)
                 }
+                .animation(Collapse.animation, value: model.notesBlock == nil)
                 .frame(width: right)
             }
             .padding(Self.gap)
@@ -914,65 +898,7 @@ struct StageConsoleContent: View {
     // MARK: Questions
 
     private var questionsCard: some View {
-        let view = QuestionsRules.listView(everyoneSees: model.everyoneSees, choice: order)
-        let rows = QuestionsRules.ordered(model.questions, by: view.order)
-        let shown = QuestionsRules.showsList(sessionStarted: model.sessionStarted)
-        return ConsoleCard {
-            VStack(alignment: .leading, spacing: 8) {
-                ConsoleEyebrow(title: shown ? "Questions \u{00B7} \(rows.count)" : "Questions", minHeight: 22) {
-                    HStack(spacing: 6) {
-                        // DESIGN.md: anything sent to a hosted service reads amber.
-                        Image(systemName: "arrow.up.right.circle.fill").foregroundStyle(Brand.net).imageScale(.small)
-                            .help("Questions and the session code go through a hosted service, so phones on any network can reach them.")
-                            .accessibilityLabel("Goes through a hosted service")
-                        if shown, view.showsSwitch {
-                            GreenroomSegmented("Order", selection: $order, options: QuestionOrder.allCases) { Text($0.rawValue) }
-                                .transition(.opacity)
-                        }
-                    }
-                }
-                if model.hasQuestionsLink || QuestionsRules.showsStartFresh(sessionStarted: model.sessionStarted) {
-                    HStack(spacing: 8) {
-                        if model.hasQuestionsLink { CopyButton("Copy link") { model.actions.copyQuestionsLink() } }
-                        Spacer(minLength: 0)
-                        if QuestionsRules.showsStartFresh(sessionStarted: model.sessionStarted) {
-                            Button(QuestionsRules.startFreshTitle) { model.actions.startFresh() }.controlSize(.small)
-                                .help(QuestionsRules.startFreshHelp)
-                        }
-                    }
-                }
-                if let note = model.questionsNote {
-                    Text(note).font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                if let problem = model.questionsProblem {
-                    Text(problem).font(.system(size: 11)).foregroundStyle(Brand.netText).fixedSize(horizontal: false, vertical: true)
-                }
-                if shown {
-                    HStack(spacing: 8) {
-                        Text(QuestionsRules.everyoneSeesTitle).font(.system(size: 12))
-                        Spacer(minLength: 0)
-                        ConsoleSwitch(title: QuestionsRules.everyoneSeesTitle, isOn: model.everyoneSees) { model.actions.setEveryoneSees($0) }
-                    }.help(QuestionsRules.everyoneSeesHelp)
-                    AddQuestionField { model.actions.addQuestion($0) }
-                }
-                if !shown {
-                    // S14.7: the code is on screen; the list exists once the session starts.
-                    Text(QuestionsRules.waitingText).font(.system(size: 12)).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                } else if rows.isEmpty {
-                    Text(QuestionsRules.emptyListText).font(.system(size: 12)).foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                } else {
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 6) {
-                            ForEach(rows) { q in QuestionRow(question: q, perform: { model.actions.perform($0, q.id) }, reply: { model.actions.replyToQuestion(q.id, $0) }, showsVotes: view.showsVotes) }
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .animation(Collapse.animation, value: view.showsSwitch)
-        }
+        ConsoleCard { QuestionsCardView(model: model) }
     }
 
     // MARK: Notes

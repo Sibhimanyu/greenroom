@@ -32,6 +32,9 @@ final class QuestionsService: ObservableObject {
     /// The TEAM code: presenters and co-hosts only. Never drawn on the room screen, the join card or the recording (S9.14).
     @Published private(set) var teamCode: String?
     @Published private(set) var questions: [AudienceQuestion] = []
+    /// What this Mac has seen change: when each answered question was answered, and since when the one on screen has been up
+    /// (Q4.4, Q4.6). Updated in `setQuestions` with the list.
+    @Published private(set) var moments = QuestionMoments()
     /// One short line for the panel when the service cannot be reached or the session ended; nil when all is well.
     @Published private(set) var problem: String?
     @Published private(set) var isOpen = true
@@ -68,6 +71,8 @@ final class QuestionsService: ObservableObject {
     /// The recorder's door for the question log: takes a batch of events, true when a take kept them (false: no take is
     /// recording, so nothing is logged, Q2.4). Set once by the coordinator.
     var logEvents: (([QuestionLogEvent]) -> Bool)?
+    /// Seconds into the take now (the log's own clock), nil when nothing records. Set once by the coordinator.
+    var takeClock: (() -> Double?)?
     /// The questions this take's log has introduced, so an event about one it has not seen gets its `asked` first.
     private var loggedIDs: Set<String> = []
     /// Who is pressing: the host, or a co-host while their command runs (`acting(as:)`).
@@ -128,6 +133,9 @@ final class QuestionsService: ObservableObject {
     /// came back from the service (a co-host's, or a roll-back) and is not known.
     private func setQuestions(_ new: [AudienceQuestion], by: String?) {
         emit(QuestionLogRules.events(from: questions, to: new, by: by), lookup: questions + new)
+        var seen = moments
+        seen.observe(from: questions, to: new, take: takeClock?(), now: Date())
+        if seen != moments { moments = seen }
         questions = new
     }
 

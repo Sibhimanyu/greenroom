@@ -1,8 +1,10 @@
 # Questions: the flow, and questions on the recording's timeline
 
-Owner, 2026-12-16. Extends stage-mode.md S9. Status: being built.
+Owner, 2026-12-16. Extends stage-mode.md S9. Status: Q1, Q2 and Q4 built (Q3 is being built in another stream).
 
 ## Q1. The flow
+
+Built: `QuestionsCardRules` (pure, `QuestionsCardRulesTests`) and, for the co-host page, `Rules.questionCard` in `server/short-link/site/cohost/rules.js` (tested in `server/questions/test/cohost-page.test.js`). Reopen and Undo are the actions `reopen` and `restore` (`QuestionsRules.changes`, `QuestionLogRules`).
 
 A question is in one of two piles, **Open** or **Answered**. Being on screen is a state of an open question, not a third pile.
 
@@ -47,6 +49,8 @@ list of states, so nothing is lost when a question is shown twice, reopened, or 
 - Q3.3 The report and its exports list questions with their times, where they already list notes. Deleted questions are left out everywhere.
 
 ## Q4. The console (and the co-host page, the same flow)
+
+Built: `App/UI/StageConsole/QuestionsCardView.swift` draws `QuestionsCardRules.Card`; the page `server/short-link/site/cohost/cohost.js` draws `Rules.questionCard`. Q4.8 uses `Collapse.animation` (nothing under Reduce Motion). The answered moment is kept by `QuestionMoments` (the take's clock from `SessionRecorder.questionClock`, else the time the Mac saw it). The Questions card takes the column's height; folded Notes (no take) are only as tall as their title, right under it.
 
 - Q4.1 Header: "Questions", an **Add** button, and a menu for the rest (Everyone sees all questions, Copy link, Start fresh).
 - Q4.2 **Add** opens a text box in place, focused; Return adds it and keeps the box open for another; Esc closes it. Added questions say "You".

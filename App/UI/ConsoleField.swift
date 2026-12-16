@@ -39,6 +39,10 @@ struct ConsoleLineField: View {
     let placeholder: String
     @Binding var text: String
     var onSubmit: () -> Void
+    /// Focus the field as it appears and keep it after Return (a box opened in place, such as "Add" and "Reply").
+    var autofocus = false
+    /// Esc: the box closes.
+    var onCancel: (() -> Void)?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -46,7 +50,9 @@ struct ConsoleLineField: View {
             .textFieldStyle(.plain)
             .font(.system(size: ConsoleFieldStyle.textSize))
             .focused($focused)
-            .onSubmit(onSubmit)
+            .onSubmit { onSubmit(); if autofocus { focused = true } }
+            .onExitCommand { onCancel?() }
+            .onAppear { if autofocus { DispatchQueue.main.async { focused = true } } }
             .consoleFieldBox(focused: focused)
             .accessibilityLabel(placeholder)
     }

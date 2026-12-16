@@ -146,10 +146,10 @@
       pauseHelp: st.pauseHelp || "",
       pauseEnabled: !!st.recording && !st.takeBusy && !st.saving,
       stopEnabled: !!st.recording && !st.saving,
-      endEnabled: true,
       endHelp: st.endHelp || "",
       ask,
-      askConfirmType: ask ? (ask.kind === "endSession" ? "end" : "stopRecording") : null,
+      // Only the host ends the session (owner, 2026-12-16): a co-host sees the host's end ask, with no button to confirm it.
+      askConfirmType: ask && ask.kind !== "endSession" ? "stopRecording" : null,
       prevEnabled: !!slide && p.prevTarget != null,
       nextEnabled: !!slide && p.nextTarget != null,
       stopPresentingEnabled: p.phase === "slides" || p.phase === "streaming",

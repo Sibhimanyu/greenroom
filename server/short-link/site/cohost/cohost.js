@@ -333,7 +333,7 @@
       if (c.ask) {
         const left = R.askLeft(c.ask, offset, Date.now());
         return '<div class="ask"><div class="grow" style="min-width:0"><div class="at">' + esc(c.ask.title || "Are you sure?") + '</div><div class="ad">' + esc(c.ask.detail || "") + (left != null ? ' <span data-askleft>' + left + "s</span>" : "") + "</div></div>" +
-          B(c.ask.keep || "Keep going", { act: "keepRecording" }) + B(c.ask.confirm || "Yes", { cls: "dng", act: c.askConfirmType, drain: R.askDrain(c.ask, offset, Date.now()) }) + "</div>";
+          (c.askConfirmType ? B(c.ask.keep || "Keep going", { act: "keepRecording" }) + B(c.ask.confirm || "Yes", { cls: "dng", act: c.askConfirmType, drain: R.askDrain(c.ask, offset, Date.now()) }) : '<span class="small">The host is ending the session.</span>') + "</div>";
       }
       let rec;
       if (c.mode === "recording") rec = '<span class="rec' + (st.paused ? " paused" : "") + '"><i></i><span class="clock" data-clock>' + R.formatClock(R.recordMs(st, offset, Date.now())) + "</span></span>" +
@@ -345,7 +345,6 @@
         const pj = c.projector;
         h += '<span class="sep"></span>' + (pj ? B(pj.title || "Projector", { act: "toggleProjector", cls: pj.lit ? "on" : "", pressed: pj.lit, disabled: !c.projectorEnabled, title: pj.help }) : "");
         if (pj && !c.projectorEnabled && pj.help) h += '<span class="small" style="margin:0">' + esc(pj.help) + "</span>";
-        h += '<span class="grow"></span>' + B("End session", { cls: "dng", act: "end", title: c.endHelp });
       }
       return h + "</div>";
     },
@@ -355,7 +354,6 @@
       if (!pj) return "";
       return card("Projector", '<div class="stack">' + B(pj.lit ? (pj.compactTitle || pj.title) : pj.title || "Projector", { act: "toggleProjector", cls: (pj.lit ? "on " : "") + "wide", pressed: pj.lit, disabled: !c.projectorEnabled }) + (pj.help ? '<p class="small">' + esc(pj.help) + "</p>" : "") + "</div>");
     },
-    endsession(st) { return B("End session", { cls: "dng wide", act: "end", title: st.endHelp }) + (st.endHelp ? '<p class="small">' + esc(st.endHelp) + "</p>" : ""); },
   };
 
   const QADD = '<div class="card"><div class="stack"><input id="qAddBox" class="note" type="text" maxlength="280" autocomplete="off" enterkeyhint="send" placeholder="Add a question" aria-label="Add a question"></div></div>';
@@ -381,7 +379,7 @@
       $("phone").innerHTML =
         '<div class="pane" data-pane="live">' + PREVIEW + sec("layouts", "card") + sec("slides", "card") + "</div>" +
         '<div class="pane" data-pane="questions" hidden>' + sec("questions", "card") + QADD + "</div>" +
-        '<div class="pane" data-pane="sources" hidden>' + sec("presenter", "card") + sec("cameras", "card") + sec("sound", "card") + sec("screen", "card") + sec("projector", "card") + '<div class="card">' + sec("endsession") + "</div></div>" +
+        '<div class="pane" data-pane="sources" hidden>' + sec("presenter", "card") + sec("cameras", "card") + sec("sound", "card") + sec("screen", "card") + sec("projector", "card") + "</div>" +
         '<div class="pane" data-pane="notes" hidden>' + NOTES + "</div>" +
         '<div class="pbottom"><div class="rbarwrap" data-sec="bar"></div><nav class="tabbar" role="tablist">' + tabs.map((t) => '<button role="tab" data-local="tab" data-val="' + t[0] + '" aria-selected="false">' + t[1] + '<span class="n" data-n="' + t[0] + '" hidden></span></button>').join("") + "</nav></div>";
       showTab(tab);

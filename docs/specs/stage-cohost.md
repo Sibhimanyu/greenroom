@@ -41,7 +41,8 @@ console."
 
 | Console area | Co-host |
 |---|---|
-| Record, Pause/Resume, Stop, End session (with the same keep/confirm asks) | yes |
+| Record, Pause/Resume, Stop (with the same keep/confirm asks) | yes |
+| End session | no (owner, 2026-12-16): only the host ends it. The page has no button; the Mac refuses `end` ("Only the host can end the session."); while the host is ending, co-hosts see "The host is ending the session." |
 | Layouts row, own slides (pick, camera on/off, remove) | yes |
 | Add slide | yes: upload an image or PDF from the phone or laptop (size cap) |
 | Presenter: allow/decline knock, next/previous slide, stop, put slides in the recording, **Remove presenter** (asks "Remove the presenter?") | yes |

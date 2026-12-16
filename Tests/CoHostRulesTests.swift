@@ -229,4 +229,9 @@ final class CoHostRulesTests: XCTestCase {
         XCTAssertNil(CoHostRules.presenterStats("Slide 3 of 12"))
         XCTAssertNil(CoHostRules.presenterStats(nil))
     }
+
+    func testOnlyTheHostEndsTheSession() {
+        XCTAssertEqual(CoHostRules.decode(type: "end", args: [:]), .refused("Only the host can end the session."))
+        XCTAssertEqual(CoHostRules.decode(type: "stopRecording", args: [:]), .command(.stopRecording), "a co-host still stops a recording")
+    }
 }

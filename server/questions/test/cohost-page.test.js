@@ -180,7 +180,7 @@ test('the "Are you sure?" mirrors the Mac ask and confirms the right action', ()
   let c = R.controls(snap({ recording: true, endAsk: { kind: 'stopRecording', title: 'Stop?', keep: 'Keep', confirm: 'Stop', startedAt: 5, timeoutSec: 8 } }));
   assert.strictEqual(c.askConfirmType, 'stopRecording');
   c = R.controls(snap({ endAsk: { kind: 'endSession', title: 'End?' } }));
-  assert.strictEqual(c.askConfirmType, 'end');
+  assert.strictEqual(c.askConfirmType, null, 'only the host ends the session');
   assert.strictEqual(R.controls(snap()).askConfirmType, null);
 });
 
@@ -231,4 +231,12 @@ test('notes and markers need an open take (rolling or paused)', () => {
   assert.strictEqual(R.notesBlock({ recording: false }), 'Start recording to add notes.');
   assert.strictEqual(R.notesBlock({ recording: false, saving: true }), 'Start recording to add notes.');
   assert.strictEqual(R.notesBlock(null), 'Start recording to add notes.');
+});
+
+test('only the host ends the session: a co-host sees the host ending, with no button to confirm it', () => {
+  const ending = R.controls(snap({ endAsk: { kind: 'endSession', title: 'End the session?', keep: 'Keep', confirm: 'End', startedAt: 5, timeoutSec: 8 } }));
+  assert.ok(ending.ask, 'the ask is shown');
+  assert.strictEqual(ending.askConfirmType, null);
+  assert.strictEqual(R.controls(snap({ recording: true, endAsk: { kind: 'stopRecording', title: 'Stop?', startedAt: 5, timeoutSec: 8 } })).askConfirmType, 'stopRecording');
+  assert.strictEqual('endEnabled' in R.controls(snap()), false);
 });

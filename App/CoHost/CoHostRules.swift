@@ -239,7 +239,7 @@ enum CoHostRules {
 
     /// What a co-host can ask for: one case per console action it may reach (`StageConsoleActions`).
     enum Command: Equatable {
-        case record, togglePause, stopRecording, keepRecording, end
+        case record, togglePause, stopRecording, keepRecording
         case pickLayout(String)
         case toggleCamera(String)
         case usePresentation, stopPresenting, removePresenter
@@ -265,7 +265,6 @@ enum CoHostRules {
             case .togglePause: return "pause or resume"
             case .stopRecording: return "stop recording"
             case .keepRecording: return "keep recording"
-            case .end: return "end session"
             case .pickLayout(let id): return "pick layout \(id)"
             case .toggleCamera(let id): return "camera on or off (\(id))"
             case .usePresentation: return "put the slides in the recording"
@@ -301,6 +300,7 @@ enum CoHostRules {
 
     static let tooOld = "Too old"
     static let macOnlyError = "That needs the Mac."
+    static let hostOnlyError = "Only the host can end the session."
     static let unknownActionError = "The Mac does not know that action."
     static let badArgumentsError = "The Mac could not read that."
 
@@ -321,7 +321,7 @@ enum CoHostRules {
         case "togglePause": return .command(.togglePause)
         case "stopRecording": return .command(.stopRecording)
         case "keepRecording": return .command(.keepRecording)
-        case "end": return .command(.end)
+        case "end": return .refused(hostOnlyError)   // owner, 2026-12-16: only the host ends the session
         case "pickLayout": return some(word(args, "preset").map { .pickLayout($0) })
         case "toggleCamera": return some(word(args, "cameraId").map { .toggleCamera($0) })
         case "usePresentation": return .command(.usePresentation)

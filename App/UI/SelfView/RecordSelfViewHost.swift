@@ -104,7 +104,9 @@ final class RecordSelfViewHost: NSObject, NSWindowDelegate {
     private var bubble: SelfBubblePanel?
     private var window: MeetingViewPanel?
     private var closingByCode = false
-    private var settingFrame = false
+    /// The last frame this host set itself (a placement, a restore): a move notification that reports it is not the person's.
+    private var programmaticFrame: CGRect?
+    private var defaultWindowFrame: CGRect?
     private var lastPlacementSerial = 0
     private var bubbleObservers: [NSObjectProtocol] = []
 
@@ -185,12 +187,31 @@ final class RecordSelfViewHost: NSObject, NSWindowDelegate {
         // Each placing pass (Get ready, Snap Back) has its own serial, so it puts the window back even at the same frame.
         if let placed, serial != lastPlacementSerial {
             lastPlacementSerial = serial
-            settingFrame = true
-            window.setFrame(placed, display: true)
-            settingFrame = false
+            setProgrammatically(placed, on: window)
+        } else if placed == nil, lastPlacementSerial != 0 {
+            // The placement cleared: the person's own saved frame comes back.
+            lastPlacementSerial = 0
+            if let saved = savedWindowFrame() { setProgrammatically(saved, on: window) }
+            else if let home = defaultWindowFrame { setProgrammatically(home, on: window) }
         }
         guard !window.isVisible else { return }
+        // Shown fresh: hidden from the recording again, each time.
+        WindowShareController.existing(for: window)?.set(ShareableWindow.selfView.startsShown)
         window.comeToThisDesktop(settledBehavior: [.canJoinAllSpaces, .fullScreenAuxiliary])
+    }
+
+    private func setProgrammatically(_ frame: CGRect, on window: NSWindow) {
+        window.setFrame(frame, display: true)
+        programmaticFrame = window.frame
+    }
+
+    /// The frame the person gave the window (saved by hand), without applying it.
+    private func savedWindowFrame() -> CGRect? {
+        guard let s = UserDefaults.standard.string(forKey: "NSWindow Frame \(Self.windowFrameName)") else { return nil }
+        // "x y w h screenX screenY screenW screenH": the window's rectangle is the first four numbers.
+        let n = s.split(separator: " ").compactMap { Double($0) }
+        guard n.count >= 4 else { return nil }
+        return CGRect(x: n[0], y: n[1], width: n[2], height: n[3])
     }
 
     private func makeWindow() -> MeetingViewPanel {
@@ -218,12 +239,16 @@ final class RecordSelfViewHost: NSObject, NSWindowDelegate {
         WindowShareController.attach(to: panel, dark: true, accessory: true).set(ShareableWindow.selfView.startsShown)
         WindowFrost.install(in: panel, solid: MeetingTheme.windowNS)
         // The person's own frame is saved by hand (not by autosave), so a placed frame is never written over it.
+        defaultWindowFrame = frame
         if !panel.setFrameUsingName(Self.windowFrameName) { panel.setFrame(frame, display: false) }
+        programmaticFrame = panel.frame
         let center = NotificationCenter.default
         for name in [NSWindow.didMoveNotification, NSWindow.didEndLiveResizeNotification] {
             bubbleObservers.append(center.addObserver(forName: name, object: panel, queue: .main) { [weak self, weak panel] _ in
                 MainActor.assumeIsolated {
-                    guard let self, let panel, panel.isVisible, !self.settingFrame else { return }
+                    guard let self, let panel, panel.isVisible else { return }
+                    if let mine = self.programmaticFrame, panel.frame.equalTo(mine) { return }
+                    self.programmaticFrame = nil
                     panel.saveFrame(usingName: Self.windowFrameName)
                 }
             })

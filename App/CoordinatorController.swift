@@ -2397,13 +2397,25 @@ final class CoordinatorController: ObservableObject {
     func arrangeRecordWorkspace() {
         guard sessionArranges, let template = sessionTemplate else { return }
         log("Arranging the workspace \u{201C}\(template.name)\u{201D} for this recording.")
+        // Only what this session opens is this session's to close (a Browser the person already had up stays).
+        recordOpenedApps = Set(template.allPieces.compactMap { piece -> String? in
+            guard let app = piece.kind.app, app.opensAtStart else { return nil }
+            if AppCatalog.isBuiltInBrowser(app.bundleID), BrowserWindowController.isOpen { return nil }
+            return app.bundleID
+        })
         layoutEngine.openApps(template)
         layoutEngine.placeRecordWindows(template, trigger: .start)
     }
 
     /// End of a Record session: the same close a meeting End does (apps that say "close when I stop").
     func closeRecordWorkspace() async {
-        if sessionArranges, let template = sessionTemplate { await layoutEngine.closeApps(template) }
+        let opened = recordOpenedApps
+        recordOpenedApps = []
+        if sessionArranges, let template = sessionTemplate, !opened.isEmpty { await layoutEngine.closeApps(template, only: opened) }
+        // The session is over: nothing that waits for a window may move one, and what the owner closed is forgotten.
+        layoutEngine.cancelPlacementRuns()
+        OwnerClosed.ledger.reset()
+        LayoutShareChoice.reset()
         clearSelfViewPlacement()
     }
     func setReadinessStep(_ index: Int, _ state: ParticipantGridWindowController.Readiness.State) {
@@ -2604,8 +2616,10 @@ final class CoordinatorController: ObservableObject {
     }
     /// A workspace's Self view piece, for this session only: the window form at the piece's frame; nil otherwise.
     /// Cleared when the Record workspace closes. Never saved.
-    var selfViewSession: RecordSelfViewRules.Choice?
+    @Published var selfViewSession: RecordSelfViewRules.Choice?
     var selfViewPlacedFrame: CGRect?
+    /// The apps this Record session's Get ready opened (bundle IDs); its end closes only these.
+    var recordOpenedApps = Set<String>()
     var selfViewPlacementSerial = 0
     let selfViewHost = RecordSelfViewHost()
     var selfViewPillUp = false
@@ -4003,9 +4017,9 @@ final class CoordinatorController: ObservableObject {
     @Published private(set) var sessionArranges = true
 
     /// Whether the layout tools (Snap Windows Back, the speaker tile toggle)
-    /// mean anything right now. Off only inside a session (meeting or Record) that arranged nothing.
+    /// mean anything right now. Off only inside a meeting that arranged nothing (Record has its own Snap Back).
     var layoutToolsAvailable: Bool {
-        LayoutPieceModeRules.toolsAvailable(inSession: phase.isSessionUp, sessionArranges: sessionArranges)
+        LayoutPieceModeRules.toolsAvailable(inSession: phase.isInMeeting, sessionArranges: sessionArranges)
     }
     private var customUIGridTask: Task<Void, Never>?
     // MARK: Meeting window (custom UI)

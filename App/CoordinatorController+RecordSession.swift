@@ -68,7 +68,7 @@ extension CoordinatorController: RecordSessionHost {
 
     func buildPicture() async throws { try await buildScene() }
 
-    func pictureIsUp() { bringInExtraCameras() }
+    func pictureIsUp() { bringInExtraCameras(); syncSelfView() }
 
     func askForMicrophone() async { await askForMicrophoneIfNeeded() }
 

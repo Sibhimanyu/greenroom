@@ -1066,7 +1066,7 @@ struct LayoutPieceTile: View {
             // Zoom-only pieces never open in a recording (layouts-builder R55): said quietly, only where it fits.
             if LayoutPieceModeRules.isMeetingsOnly(piece.kind), size.width >= 110, size.height >= 56 {
                 Text(LayoutPieceModeRules.meetingsOnlyCaption)
-                    .font(.system(size: 9, weight: .medium))
+                    .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary)
                     .padding(5)
                     .allowsHitTesting(false)

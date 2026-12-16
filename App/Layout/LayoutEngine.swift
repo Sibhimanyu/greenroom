@@ -289,10 +289,12 @@ final class LayoutEngine {
     /// End Session: closes the App pieces that say so. Only windows Greenroom
     /// opened itself - the browser is ours, and a Chromium browser's session
     /// window is remembered by id. Other apps are never closed.
-    func closeApps(_ template: LayoutTemplate) async {
+    /// `only`: close just these apps (Record closes what its own Get ready opened); nil closes every one that says so.
+    func closeApps(_ template: LayoutTemplate, only: Set<String>? = nil) async {
         var seen = Set<String>()
         for piece in template.allPieces {
-            guard let app = piece.kind.app, app.closesOnStop, seen.insert(app.bundleID).inserted else { continue }
+            guard let app = piece.kind.app, app.closesOnStop, only?.contains(app.bundleID) ?? true,
+                  seen.insert(app.bundleID).inserted else { continue }
             if AppCatalog.isBuiltInBrowser(app.bundleID) {
                 if BrowserWindowController.isOpen {
                     BrowserWindowController.close()
@@ -367,6 +369,8 @@ final class LayoutEngine {
     func placeRecordWindows(_ template: LayoutTemplate, trigger: PlacementTrigger) {
         let r = resolve(template, logNotes: LayoutPlacementRules.isExplicit(trigger))
         if LayoutPlacementRules.isExplicit(trigger) { OwnerClosed.ledger.explicitPass() }
+        // How each window opens (and which apps leave the recording), as the meeting's pass does.
+        LayoutShareChoice.record(r, pushing: ShareOpening.pushesToOpenWindows(trigger))
         let frames = tileFrames(r)
         defer { landOwnWindows(r, frames: frames, trigger: trigger, hidden: false) }
         if let panel = r.recordingPanel,

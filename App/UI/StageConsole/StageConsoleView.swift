@@ -371,7 +371,7 @@ struct StageConsoleSidebar: View {
         GeometryReader { geo in
             sidebarScroll(safeTop: geo.safeAreaInsets.top)
         }
-        .onAppear { fullScreen = MainWindow.current?.styleMask.contains(.fullScreen) ?? false }
+        .onAppear { fullScreen = (NSApp.mainWindow ?? NSApp.keyWindow)?.styleMask.contains(.fullScreen) ?? false }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { _ in fullScreen = true }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in fullScreen = false }
     }

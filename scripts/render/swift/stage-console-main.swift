@@ -132,9 +132,13 @@ MainActor.assumeIsolated {
         var live = baseModel()
         live.knock = Knock(id: "k1", label: "Priya")
         render(page(live), size: size, dark: dark, "console-\(tag)-1512x945")
+        var votes = baseModel()
+        votes.everyoneSees = true
+        render(page(votes), size: size, dark: dark, "console-everyone-sees-\(tag)-1512x945")
         // The session up and nothing recording: Record button, questions waiting for the session to start.
         var idle = baseModel()
         idle.recording = false
+        idle.notesBlock = NotesRules.startRecordingReason
         idle.sessionStarted = false
         idle.questions = []
         idle.shownQuestion = nil

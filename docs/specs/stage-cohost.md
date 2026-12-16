@@ -34,7 +34,7 @@ console."
   actions back. Small JSON messages, so it works on mobile data and across any network.
 - C3.2 State is sent on change, not on a clock. The record timer is computed on the page from the take's
   start time. Sound levels go at 4 per second at most, only while a co-host is watching.
-- C3.3 Preview: a still of the program picture about once a second (small JPEG, through the server), plus the
+- C3.3 Preview: a still of the program picture about three times a second (small JPEG up to 80 KB, through the server; 2026-12-16, was once a second), plus the
   slide and layout thumbnails. Smooth live video is a later step (C6), needed only if stills feel too slow.
 
 ## C4 What a co-host can do (everything in the console)
@@ -220,7 +220,7 @@ since 1970 on the Mac's clock. The Mac sends only fields that changed what the p
   (A data URL in every snapshot would be re-sent with each change.)
 - The list of co-hosts is **not** in `state`: the server owns it and sends the `cohosts` event (and `poll.cohosts`).
 - Levels are separate (C7.2 `levels`): `{microphone: 0..1, macSound: 0..1}`, at most 4/s, only while `watching` > 0. The preview still
-  likewise: about 1/s, <= 150 KB, only while `watching` > 0 (and recording or the console is open).
+  likewise: about 3/s, <= 80 KB, only while `watching` > 0 (and recording or the console is open).
 - A page that sees `rev` go backwards or sees a gap just takes the newest snapshot: each one is complete.
 
 ### C7.6 Limits and lifetimes
@@ -246,7 +246,7 @@ since 1970 on the Mac's clock. The Mac sends only fields that changed what the p
   the session code, C2.1). It calls `POST /<code>/open` (the only call that depends on how co-hosts get in), reads the host stream
   (polling when down), publishes a snapshot 150 ms after the console's inputs change (`StageConsoleFeed.changes`), uploads
   thumbnails first (layout cards drawn with `SceneSchematic`, slides from the own-slide thumbnails; a card names a thumb only once it
-  is up), and while `watching` > 0 sends levels (4/s, only when changed) and a JPEG still (about 1/s, program viewer `.cohost`,
+  is up), and while `watching` > 0 sends levels (4/s, only when changed) and a JPEG still (about 3/s, program viewer `.cohost`,
   640 px). Every action goes through `StageConsoleFeed.actions`, the closures the console's buttons call, is logged
   ("Co-host Ravi: record") and acked ok or with words. `stopRecording`/`end` arm `endAsk` like the console (first press asks, second confirms).
 - Mac-only (refused "That needs the Mac."): `addCamera`, `copyQuestionsLink`, `commitNote`, `dropSlides`.

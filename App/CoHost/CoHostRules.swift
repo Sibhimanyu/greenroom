@@ -19,7 +19,7 @@ enum CoHostRules {
     static let maxCoHosts = 3
     /// An action whose server time is older than this was queued while the Mac was away: refused, never applied late.
     static let staleMs: Int64 = 30_000
-    static let previewMaxBytes = 150 * 1024
+    static let previewMaxBytes = 80 * 1024
     static let previewWidth: CGFloat = 640
     static let thumbMaxBytes = 20 * 1024
     static let thumbWidth: CGFloat = 320
@@ -30,7 +30,7 @@ enum CoHostRules {
     /// A change is published this long after it settles (the server accepts one a 50 ms).
     static let publishDelay: TimeInterval = 0.15
     static let levelsInterval: TimeInterval = 0.25
-    static let previewInterval: TimeInterval = 1.0
+    static let previewInterval: TimeInterval = 0.3
     static let pollInterval: TimeInterval = 1.0
     static let endAskTimeoutSec = 8
     /// JPEG qualities tried in turn until a picture fits its size.

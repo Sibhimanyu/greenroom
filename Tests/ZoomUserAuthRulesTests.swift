@@ -167,4 +167,11 @@ final class ZoomUserAuthRulesTests: XCTestCase {
         XCTAssertEqual(ZoomCredentialCheck.check(storedClientID: "", currentClientID: ZoomOAuth.developmentClientID), .ok)
         XCTAssertEqual(ZoomCredentialCheck.check(storedClientID: nil, currentClientID: "production"), .needsSignIn)
     }
+
+    /// Release signs with the Production function, Debug with Development (Catalyst review 2026-12-16).
+    func testSignatureEndpointFollowsTheBuild() {
+        XCTAssertFalse(ZoomOAuth.sdkSignature(isDebug: false).contains(".development."))
+        XCTAssertTrue(ZoomOAuth.sdkSignature(isDebug: true).contains(".development."))
+        XCTAssertTrue(ZoomOAuth.sdkSignature(isDebug: false).hasSuffix("/server/sdk_signature/execute/signature"))
+    }
 }

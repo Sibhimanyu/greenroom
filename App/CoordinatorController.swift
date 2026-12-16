@@ -1028,6 +1028,10 @@ final class CoordinatorController: ObservableObject {
     var syncingCameraFromVideo = false
     var ownerStoppedVideoThisMeeting = false
     var autoStartedVideoThisMeeting = false
+    #if DEBUG
+    /// Meeting output R8: the silent comparison (CoordinatorController+MeetingOutputShadow.swift).
+    var shadowMeetingOutput = MeetingOutputShadow()
+    #endif
 
     /// A change from Home, the bar, the toolbar, the present menu or a shortcut: saved before a meeting,
     /// for this meeting during one (R3.1, R4.1). The Stage hears of it (R2.5).
@@ -1063,6 +1067,11 @@ final class CoordinatorController: ObservableObject {
     /// What goes with the setup at these moments: Stop video is not part of the camera state, so only
     /// Start and the end clear it (R49); the bubble's hidden flag follows the camera state in use (R6.3).
     private func noteSetupMoment(_ moment: CameraStateSession.Moment) {
+        #if DEBUG
+        let shadowing = moment == .start || moment == .end
+        if shadowing { shadowBegin(moment == .start ? .meetingStarted : .meetingEnded) }
+        defer { if shadowing { shadowEnd() } }
+        #endif
         let stopped = StopVideoRules.videoStopped(after: moment, was: videoStopped)
         if stopped != videoStopped { videoStopped = stopped }
         if moment == .start || moment == .end {
@@ -1086,6 +1095,11 @@ final class CoordinatorController: ObservableObject {
     /// Writes what the module says was saved to the app-wide store (`MeetingSetupStore`), then tells the
     /// Stage what is in use now (R2.5). Nobody calls `requestShapeApply()` for these three settings.
     private func applySetupEffect(_ effect: MeetingSetup.Effect, before: MeetingSetup) {
+        #if DEBUG
+        let shadowing = !effect.inUse.isEmpty
+        if shadowing { shadowBegin(.setupChanged(shareDeliveryState, cameraChanged: effect.inUse.contains(.cameraState))) }
+        defer { if shadowing { shadowEnd() } }
+        #endif
         if !effect.saved.isEmpty { writeSavedSetup(effect.saved) }
         guard !effect.inUse.isEmpty else { return }
         defer { noteLayerSetup(effect.inUse) }

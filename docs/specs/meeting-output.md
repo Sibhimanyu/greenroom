@@ -31,7 +31,7 @@ Owner decisions (2026-12-16, architecture review candidate 01): one answer for v
 
 ## Phases
 
-- **P1** R1 (reducer and status), R2, R5, R7, R8. Old path still in charge. Status: in progress.
+- **P1** R1 (reducer and status), R2, R5, R7, R8. Old path still in charge. Status: built, awaiting check (reducer and replay tests written; shadow wired in DEBUG; not yet built or run in a meeting).
 - **P2** Owner holds one real meeting on the P1 Debug build; the shadow lines are read. Disagreements are fixed in the reducer (each gets a replay test).
 - **P3** R1 surfaces, R6, R9: the driver takes over, old fields deleted.
 - **P4** R3, R4: "Stopped by host" and the host request prompt. Owner tries P3+P4 in a meeting before release.

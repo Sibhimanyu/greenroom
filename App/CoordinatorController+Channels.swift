@@ -46,6 +46,9 @@ extension CoordinatorController {
         let now = shareDeliveryState
         guard now != lastShareDeliveryState else { return }
         lastShareDeliveryState = now
+        #if DEBUG
+        shadowBegin(.setupChanged(now, cameraChanged: false)); defer { shadowEnd() }
+        #endif
         // R114.2: whether Zoom's video should be on moves with the share and the delivery too, not only with the camera.
         syncVideoIfWantedChanged()
         guard meetingVideoSwitch != nil else { return }   // no meeting feed yet; `applyMeetingFeed` configures it when there is
@@ -57,6 +60,11 @@ extension CoordinatorController {
     /// What is shared changed (a screen, a window, the whiteboard, or nothing). A refusal is tried again:
     /// the other sharer may be gone (R29.7).
     func shareChangedForChannels(old: ShareTarget, new: ShareTarget) {
+        #if DEBUG
+        let shadowing = old.kind != new.kind
+        if shadowing { shadowBegin(.shareKindChanged) }
+        defer { if shadowing { shadowEnd() } }
+        #endif
         shareChannelState = ChannelRules.stateAfterShareChange(shareChannelState, old: old.kind, new: new.kind)
         applyMeetingFeed()
     }
@@ -183,11 +191,19 @@ extension CoordinatorController {
         client.startShareChannel(source: plate) { [weak self] key in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.shareChannelRefused(key) } }
         }
-        if client.shareChannelActive { shareChannelState = .running }
+        if client.shareChannelActive {
+            shareChannelState = .running
+            #if DEBUG
+            shadowBegin(.shareChannelStarted); shadowEnd()
+            #endif
+        }
     }
 
     /// R90.7: "Share again" after Zoom ended the share: the chosen target stands, the channel is asked again.
     func shareAgainAfterZoomEnded() {
+        #if DEBUG
+        shadowBegin(.shareAgain); defer { shadowEnd() }
+        #endif
         shareChannelState = .idle
         applyMeetingFeed()
     }
@@ -197,11 +213,20 @@ extension CoordinatorController {
     /// off, and the channel stop that follows is recorded as the owner's (`OwnShareStopLedger`), so no warning; only a display
     /// shared through Zoom's own sharing stops the SDK's way, through the same recording door.
     func stopOwnShare() {
+        #if DEBUG
+        shadowBegin(.ownerStoppedOwnShare); defer { shadowEnd() }
+        #endif
         switch ownShareStatus.stopAction {
         case .turnTargetOff:
+            #if DEBUG
+            shadowOldDid("stopSharingForThisMeeting")
+            #endif
             shareTarget = SharePopoutRules.settingShared(false, in: shareTarget)
             log("Stopped sharing")
         case .stopZoomShare:
+            #if DEBUG
+            shadowOldDid("stopZoomShare")
+            #endif
             log(zoomChatClient.stopShare() ? "Stopped sharing" : "Zoom refused that \u{2014} nothing changed. (Stopped sharing)")
         case .nothingToStop:
             break
@@ -212,6 +237,9 @@ extension CoordinatorController {
     /// recording still has the screen) and one plain sentence says why.
     func shareChannelRefused(_ key: String) {
         guard ChannelRules.recordsRefusal(sharesNothing: shareTarget.sharesNothing) else { return }
+        #if DEBUG
+        shadowBegin(.shareRefused(key: key)); defer { shadowEnd() }
+        #endif
         shareChannelState = .refused(key)
         if let sentence = channelPlan.refusalSentence {
             log(sentence)

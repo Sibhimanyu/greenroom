@@ -33,6 +33,9 @@ extension CoordinatorController {
     /// then, if Zoom started the meeting with video off and the owner has not stopped it, asks Zoom to
     /// start it, once. A refusal leaves "Video stopped" with the usual Start video path.
     func noteOwnVideoAtJoin(_ status: OwnVideoStatus) {
+        #if DEBUG
+        shadowBegin(.joinVideoRead(status)); defer { shadowEnd() }
+        #endif
         // The join read only shows Zoom's truth; it never moves the camera (a camera that is Off asks for the stop below).
         noteOwnVideoStatus(status, followsWithCamera: false)
         switch StopVideoRules.joinAction(status: status, videoWanted: zoomVideoWanted,
@@ -57,6 +60,10 @@ extension CoordinatorController {
     /// Zoom or a co-host made (not one Greenroom just asked for) moves the camera state with it (R30.1), so the
     /// recording agrees with what the meeting sees.
     func noteOwnVideoStatus(_ status: OwnVideoStatus, followsWithCamera: Bool) {
+        #if DEBUG
+        if followsWithCamera { shadowBegin(.myVideoStatus(status)) }
+        defer { if followsWithCamera { shadowEnd() } }
+        #endif
         let next = StopVideoRules.videoStopped(after: status, was: videoStopped)
         guard next != videoStopped else { return }
         videoStopped = next
@@ -73,6 +80,9 @@ extension CoordinatorController {
 
     /// The camera state moves because Zoom's video did: it must not ask Zoom again.
     private func setCameraStateWithoutVideoRequest(_ state: CameraState) {
+        #if DEBUG
+        shadowOldDid(state == .off ? "camera:turnOff" : "camera:turnOn")
+        #endif
         syncingCameraFromVideo = true
         defer { syncingCameraFromVideo = false }
         setLiveCameraState(state)
@@ -110,6 +120,9 @@ extension CoordinatorController {
     /// (meeting-video-size R3: Zoom sends none when the meeting began with video off).
     private func sendMyVideoRequest(on: Bool) -> Bool {
         let accepted = zoomChatClient.setMyVideo(on: on)
+        #if DEBUG
+        shadowVideoRequestAnswered(on: on, accepted: accepted)
+        #endif
         if on, accepted { zoomChatClient.noteVideoTurnedOnByGreenroom() }
         return accepted
     }
@@ -120,6 +133,9 @@ extension CoordinatorController {
     @discardableResult
     func toggleStopVideo() -> StopVideoRules.ShortcutOutcome {
         guard zoomChatClient.myUserID != nil else { return .notInMeeting }
+        #if DEBUG
+        shadowBegin(.ownerPressedVideoButton); defer { shadowEnd() }
+        #endif
         let request = StopVideoRules.request(videoStopped: videoIsStopped)
         let turnsCameraOn = StopVideoRules.startTurnsCameraOn(state: shareDeliveryState)
         let accepted = sendMyVideoRequest(on: request == .start)

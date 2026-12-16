@@ -157,7 +157,7 @@ extension HomeView {
         // still named by date and time (the help says so).
         if coordinator.className.isEmpty { return PreviewModeRules.namePlaceholder(recordStyle: coordinator.meetingMode.isRecordStyle) }
         return SessionFolders.sessionFolderName(className: coordinator.className, started: Date(),
-                                                fallback: coordinator.sessionMode.takesTheRecordPath ? "Recording" : "Green")
+                                                fallback: coordinator.sessionMode == .stage ? "Stage" : coordinator.sessionMode.takesTheRecordPath ? "Recording" : "Green")
     }
 
     /// Return in a field starts, as the button does.

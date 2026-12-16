@@ -27,7 +27,7 @@ final class SessionsQueryTests: XCTestCase {
         [
             card("a", "Monday class", .classSession, daysAgo: 3, uploaded: true),
             card("b", "Demo", .recording, daysAgo: 1, analysed: true),
-            card("c", "Talk review", .review, daysAgo: 10),
+            card("c", "Talk review", .presentation, daysAgo: 10),
             card("d", "Tuesday class", .classSession, daysAgo: 2, uploaded: true, analysed: true),
         ]
     }
@@ -48,7 +48,7 @@ final class SessionsQueryTests: XCTestCase {
 
     func testShowNarrowsByKind() {
         XCTAssertEqual(query(show: .classes).visible.map(\.id), ["d", "a"])
-        XCTAssertEqual(query(show: .reviews).visible.map(\.id), ["c"])
+        XCTAssertEqual(query(show: .presentations).visible.map(\.id), ["c"])
     }
 
     func testStatusFilters() {
@@ -67,7 +67,7 @@ final class SessionsQueryTests: XCTestCase {
         let q = query(show: .recordings, status: .analysed, search: "demo")
         XCTAssertEqual(q.count(for: .everything), 4)
         XCTAssertEqual(q.count(for: .classes), 2)
-        XCTAssertEqual(q.count(for: .reviews), 1)
+        XCTAssertEqual(q.count(for: .presentations), 1)
     }
 
     func testStatusCountsFollowKindAndSearchButNotStatus() {
@@ -127,5 +127,27 @@ final class SessionsTimelineTests: XCTestCase {
         let q = SessionsQuery(cards: [c], search: "jonas", transcriptHits: ["a": [hit]])
         XCTAssertEqual(q.visible.count, 1)
         XCTAssertEqual(SessionsQuery(cards: [c], search: "jonas").visible.count, 0)
+    }
+
+    // MARK: Which kind a folder is
+
+    func testStageSessionsAreFiledAsPresentations() {
+        // Stage wrote kind "recording" with mode "stage" until now: the mode decides.
+        XCTAssertEqual(SessionKind.of(kind: "recording", mode: "stage", hasLegacyPresentationFile: false), .presentation)
+        XCTAssertEqual(SessionKind.of(kind: "stage", mode: "stage", hasLegacyPresentationFile: false), .presentation)
+        XCTAssertEqual(SessionKind.of(kind: "stage", mode: nil, hasLegacyPresentationFile: false), .presentation)
+    }
+
+    func testOldPresentationWindowFoldersStayPresentations() {
+        XCTAssertEqual(SessionKind.of(kind: "screen", mode: nil, hasLegacyPresentationFile: false), .presentation)
+        XCTAssertEqual(SessionKind.of(kind: nil, mode: nil, hasLegacyPresentationFile: true), .presentation)
+    }
+
+    func testRecordAndMeetingStayWhatTheyWere() {
+        XCTAssertEqual(SessionKind.of(kind: "recording", mode: "record", hasLegacyPresentationFile: false), .recording)
+        XCTAssertEqual(SessionKind.of(kind: "recording", mode: nil, hasLegacyPresentationFile: false), .recording)
+        XCTAssertEqual(SessionKind.of(kind: nil, mode: "meeting", hasLegacyPresentationFile: false), .classSession)
+        XCTAssertEqual(SessionKind.of(kind: nil, mode: nil, hasLegacyPresentationFile: false), .classSession)
+        XCTAssertEqual(SessionKind.of(kind: "green", mode: nil, hasLegacyPresentationFile: true), .classSession)
     }
 }

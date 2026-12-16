@@ -93,6 +93,9 @@ struct SessionMetadata: Codable {
         /// meeting. Written when the recording starts, since unlike a class
         /// this folder exists only because something is being recorded.
         case recording
+        /// Home -> Stage: the same pipeline as a recording, filed as a Presentation in Sessions.
+        /// Stage folders made before this existed say kind "recording" and mode "stage" (SessionKind.of reads both).
+        case stage
     }
 
     static let fileName = "session.json"

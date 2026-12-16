@@ -10,18 +10,35 @@ import Foundation
 
 // MARK: - Values
 
-/// What made a session. Read from session.json's `kind` by RecordingsView.
-/// `.review` is the case name for folders the old presentation window made
-/// (kind "screen" on disk): they still list, play and analyse, and are
-/// labelled Presentation. Nothing writes that kind any more.
+/// What made a session. Decided by `SessionKind.of` from session.json's
+/// `kind` and `mode`.
+/// `.presentation` is where Stage sessions live (kind "stage", or mode "stage"
+/// on the folders Stage wrote as kind "recording" before it had its own kind)
+/// and the folders the old presentation window made (kind "screen" on disk;
+/// nothing writes that any more). Stage shares the recording pipeline, but a
+/// person files it under Presentations, never under Recordings.
 enum SessionKind: String, CaseIterable, Hashable {
-    case classSession, recording, review
+    case classSession, recording, presentation
+
+    /// The one decision. What the folder SAYS wins (mode "stage" beats kind
+    /// "recording", which Stage wrote before it had a kind of its own); a
+    /// folder that says nothing is told by its files: the old window's
+    /// presentation.mov means a presentation, anything else a meeting.
+    static func of(kind: String?, mode: String?, hasLegacyPresentationFile: Bool) -> SessionKind {
+        if mode == "stage" { return .presentation }
+        switch kind {
+        case "stage", "screen": return .presentation
+        case "recording": return .recording
+        case "green": return .classSession
+        default: return hasLegacyPresentationFile ? .presentation : .classSession
+        }
+    }
 
     var label: String {
         switch self {
         case .classSession: return "Meeting"
         case .recording: return "Recording"
-        case .review: return "Presentation"
+        case .presentation: return "Presentation"
         }
     }
 
@@ -29,7 +46,7 @@ enum SessionKind: String, CaseIterable, Hashable {
         switch self {
         case .classSession: return "person.2"
         case .recording: return "record.circle"
-        case .review: return "list.bullet.rectangle"
+        case .presentation: return "list.bullet.rectangle"
         }
     }
 }
@@ -175,7 +192,7 @@ enum SessionsShow: String, CaseIterable, Identifiable {
     case everything = "Everything"
     case classes = "Meetings"
     case recordings = "Recordings"
-    case reviews = "Presentations"
+    case presentations = "Presentations"
     var id: String { rawValue }
 
     var kind: SessionKind? {
@@ -183,7 +200,7 @@ enum SessionsShow: String, CaseIterable, Identifiable {
         case .everything: return nil
         case .classes: return .classSession
         case .recordings: return .recording
-        case .reviews: return .review
+        case .presentations: return .presentation
         }
     }
 
@@ -192,7 +209,7 @@ enum SessionsShow: String, CaseIterable, Identifiable {
         case .everything: return "square.grid.2x2"
         case .classes: return SessionKind.classSession.symbol
         case .recordings: return SessionKind.recording.symbol
-        case .reviews: return SessionKind.review.symbol
+        case .presentations: return SessionKind.presentation.symbol
         }
     }
 
@@ -201,7 +218,7 @@ enum SessionsShow: String, CaseIterable, Identifiable {
         case .everything: return "Nothing recorded yet"
         case .classes: return "No meetings yet"
         case .recordings: return "No recordings yet"
-        case .reviews: return "No presentations yet"
+        case .presentations: return "No presentations yet"
         }
     }
 }

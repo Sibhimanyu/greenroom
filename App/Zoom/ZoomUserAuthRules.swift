@@ -79,13 +79,9 @@ enum ZoomOAuth {
     static let sdkSignatureProduction = "https://greenroom-60083782173.catalystserverless.in/server/sdk_signature/execute/signature"
     static let sdkSignatureDevelopment = "https://greenroom-60083782173.development.catalystserverless.in/server/sdk_signature/execute/signature"
     static func sdkSignature(isDebug: Bool) -> String { isDebug ? sdkSignatureDevelopment : sdkSignatureProduction }
-    static let sdkSignatureEndpoint: String = {
-        #if DEBUG
-        return sdkSignature(isDebug: true)
-        #else
-        return sdkSignature(isDebug: false)
-        #endif
-    }()
+    /// Every build signs with Development until the Production function has its Zoom keys (owner, console);
+    /// then this becomes `sdkSignature(isDebug:)` per build. 1.14.0 ships with today's behaviour.
+    static let sdkSignatureEndpoint: String = sdkSignature(isDebug: true)
 
     /// The Zoom account ID that owns Greenroom's Zoom app. Empty: not known to
     /// the app (the JWT carries only the client ID), so the sign-in check says

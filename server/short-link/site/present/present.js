@@ -492,7 +492,9 @@
       node._hideTimer = setTimeout(() => { node.hidden = true; }, wait);
     }
   }
+  const cardsUp = { question: false, join: false };
   function setOverlay(kind, card) {
+    if (kind in cardsUp) { cardsUp[kind] = !!card; setShown(el.ovScrim, Rules.dims(cardsUp)); }
     if (kind === "question") {
       if (card) { el.qText.textContent = String(card.text || ""); el.qName.textContent = String(card.name || ""); }
       setShown(el.ovQuestion, !!card);
@@ -502,7 +504,7 @@
         const qr = String(card.qr || "");
         if (qr.indexOf("data:image/png;base64,") === 0) el.jQr.src = qr; else el.jQr.removeAttribute("src");
       }
-      setShown(el.ovJoin, !!card); setShown(el.ovScrim, !!card);
+      setShown(el.ovJoin, !!card);
     } else {
       if (card) { el.ovTitle.textContent = String(card.title || ""); el.ovTitle.hidden = !card.title; el.ovBody.textContent = String(card.body || ""); }
       setShown(el.ovCard, !!card);

@@ -277,4 +277,13 @@ final class QuestionsRulesTests: XCTestCase {
         XCTAssertEqual(QuestionsRules.teamCodeChange(heldKey: "k", heldCode: "111111", nowKey: "other", nowCode: "222222"), .restart, "a different session")
         XCTAssertEqual(QuestionsRules.teamCodeChange(heldKey: nil, heldCode: nil, nowKey: "k", nowCode: "222222"), .restart)
     }
+
+    func testAQuestionDimsThePictureLikeTheJoinCardOnceAndWithNoBlinkBetweenQuestions() {
+        let full = StageCardLayout.scrimAlpha
+        XCTAssertEqual(StageCardLayout.scrim(cardAlphas: []), 0)
+        XCTAssertEqual(StageCardLayout.scrim(cardAlphas: [1]), full)
+        XCTAssertEqual(StageCardLayout.scrim(cardAlphas: [1, 1]), full, "a question and the join card together: not darker")
+        XCTAssertEqual(StageCardLayout.scrim(cardAlphas: [0.5, 0.5]), full, accuracy: 0.0001, "one question crossing into the next")
+        XCTAssertEqual(StageCardLayout.scrim(cardAlphas: [0.4]), full * 0.4, accuracy: 0.0001, "it comes in with the card")
+    }
 }

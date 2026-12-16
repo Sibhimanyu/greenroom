@@ -302,6 +302,8 @@
   Rules.SILENT_MS = 1500;
   Rules.ENCODER_TRIES = 3;
   Rules.silentEncoder = function (tries) { return tries >= Rules.ENCODER_TRIES ? "track" : "next"; };
+  // The picture behind a question or the join card is dimmed, once, while either is up (owner, 2026-12-16).
+  Rules.dims = function (up) { return !!(up && (up.question || up.join)); };
   // A shared window this small is shown small to the room (owner, 2026-12-15: a 640x413 capture). Under 1280x720 worth of pixels.
   Rules.captureSmall = function (w, h) { return w > 0 && h > 0 && w * h < 1280 * 720; };
   Rules.SMALL_CAPTURE_LINE = "Your shared window is small, so the room sees it small. Make it bigger, or share the tab or whole screen.";

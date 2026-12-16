@@ -130,10 +130,11 @@ final class ProjectorRenderer {
         let black = CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: canvas)
         let image: CIImage
         // S15.8: an own slide on air in the recording is the room screen's picture too, read from the same feed.
-        let ownSlide = PresentationFeed.shared.onAirOwnSlide()
+        // The cards are on top of it, and they show even when the layout has no screen (owner, 2026-12-16).
         let layoutScreen = drawing.screenPicture(raw)
-        let choice = RoomScreenRules.picture(ownSlideOnAir: ownSlide != nil, layoutShowsScreen: layoutScreen != nil)
-        let picked = choice == .ownSlide ? ownSlide : (choice == .screen ? layoutScreen : nil)
+        let fromFeed = PresentationFeed.shared.projectorPicture(layoutShowsScreen: layoutScreen != nil)
+        let choice = RoomScreenRules.picture(feedPictureFirst: fromFeed != nil, layoutShowsScreen: layoutScreen != nil)
+        let picked = choice == .feed ? fromFeed : (choice == .screen ? layoutScreen : nil)
         if let screen = picked, screen.extent.width > 0, screen.extent.height > 0 {
             let fit = RoomScreenRules.fitRect(content: screen.extent.size, in: size)
             let k = fit.width / screen.extent.width

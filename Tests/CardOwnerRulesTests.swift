@@ -9,11 +9,11 @@ final class CardOwnerRulesTests: XCTestCase {
         return [true, false].flatMap { open in pictures.map { (open, $0) } }
     }
 
-    func testNoPictureNoOwnerAndANoteWhenACardIsWaiting() {
+    func testCardsAreOnTopEvenWithNoPictureOrAStoppedPresentation() {
         for open in [true, false] {
             for p in [R.Picture.none, .statusCard] {
                 let d = R.decide(projectorOpen: open, picture: p)
-                XCTAssertFalse(d.macDraws); XCTAssertFalse(d.pageDraws); XCTAssertEqual(d.note, .afterSlidesReturn)
+                XCTAssertTrue(d.macDraws); XCTAssertFalse(d.pageDraws); XCTAssertEqual(d.note, open ? nil : .roomWaitsForPresenter)
                 XCTAssertNil(R.decide(projectorOpen: open, picture: p, cardsShown: false).note)
             }
         }
@@ -78,7 +78,9 @@ final class CardOwnerRulesTests: XCTestCase {
                 // The page never draws while the Mac does, over a picture the page can end up in.
                 if d.pageDraws, case .presenterVideo(let kind) = picture { XCTAssertTrue(kind == .greenroomTab || kind == .roomScreen) }
                 if case .macSlide = picture { XCTAssertTrue(d.macDraws) }
-                if case .none = picture { XCTAssertFalse(d.macDraws || d.pageDraws) }
+                if case .none = picture { XCTAssertFalse(d.pageDraws) }
+                // "Those are master" (owner, 2026-12-16): the recording has the card over every picture.
+                if case .presenterVideo = picture {} else { XCTAssertTrue(d.macDraws, "\(open) \(picture)") }
             }
         }
     }

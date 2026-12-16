@@ -41,7 +41,7 @@ enum CardOwnerRules {
     enum Picture: Equatable {
         /// Nothing yet.
         case none
-        /// "Presentation stopped" and its like: never carries a card.
+        /// "Presentation stopped" and its like.
         case statusCard
         /// A PDF slide the Mac drew.
         case macSlide
@@ -53,7 +53,7 @@ enum CardOwnerRules {
 
     /// Why a card may not reach someone; the console shows `text`.
     enum Note: Equatable {
-        case afterSlidesReturn
+        case roomWaitsForPresenter
         case ownSlideRoomShowsLaptop
         case roomMissesOtherTab
         case roomMissesScreen
@@ -62,7 +62,7 @@ enum CardOwnerRules {
 
         var text: String {
             switch self {
-            case .afterSlidesReturn: return "The card shows when the slides come back."
+            case .roomWaitsForPresenter: return "The card is in the recording. The room sees it when the presenter shares again."
             case .ownSlideRoomShowsLaptop: return "Your slide and its cards are in the recording; the room screen shows the presenter\u{2019}s laptop."
             case .roomMissesOtherTab: return "Questions go into the recording, but the room won\u{2019}t see them: the presenter is sharing another tab."
             case .roomMissesScreen: return "Questions go into the recording, but the room won\u{2019}t see them: the presenter is sharing their whole screen."
@@ -93,7 +93,9 @@ enum CardOwnerRules {
         var d: Decision
         switch picture {
         case .none, .statusCard:
-            d = Decision(macDraws: false, pageDraws: false, note: cardsShown ? .afterSlidesReturn : nil)
+            // Cards are on top of everything (owner, 2026-12-16): over "the presentation has stopped" and over nothing at all. The
+            // presenter's page is back at its own choices then, so it draws none: the room sees it on the Projector.
+            d = Decision(macDraws: true, pageDraws: false, note: cardsShown && !projectorOpen ? .roomWaitsForPresenter : nil)
         case .macSlide:
             d = Decision(macDraws: true, pageDraws: !projectorOpen, note: nil)
         case .ownSlide:

@@ -11,6 +11,13 @@ import Foundation
 
 enum OwnSlideRules {
 
+    /// A tall picture (a phone screenshot) is put on a 16:9 black canvas, so a question or join card over it is drawn at the
+    /// screen's size and not at the narrow picture's. Nil: wide enough as it is (4:3 and wider).
+    static func canvas(for size: CGSize) -> CGSize? {
+        guard size.width > 0, size.height > 0, size.width / size.height < 4.0 / 3 - 0.01 else { return nil }
+        return CGSize(width: (size.height * 16 / 9).rounded(), height: size.height)
+    }
+
     /// One saved slide: its card's name and the file (inside the store's folder) holding its picture.
     struct Item: Codable, Equatable, Identifiable {
         var id: String

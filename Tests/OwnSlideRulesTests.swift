@@ -74,4 +74,12 @@ final class OwnSlideRulesTests: XCTestCase {
     func testAMissingFileDropsItsSlide() {
         XCTAssertEqual(R.keeping([a, b], existing: ["b.png"]), [b])
     }
+
+    func testATallSlideGetsAWideCanvasSoCardsOnItStayReadable() {
+        XCTAssertEqual(OwnSlideRules.canvas(for: CGSize(width: 886, height: 1920)), CGSize(width: 3413, height: 1920))
+        XCTAssertEqual(OwnSlideRules.canvas(for: CGSize(width: 1000, height: 1000)), CGSize(width: 1778, height: 1000))
+        XCTAssertNil(OwnSlideRules.canvas(for: CGSize(width: 1440, height: 1080)), "4:3 stays as it is")
+        XCTAssertNil(OwnSlideRules.canvas(for: CGSize(width: 1920, height: 1080)))
+        XCTAssertNil(OwnSlideRules.canvas(for: .zero))
+    }
 }

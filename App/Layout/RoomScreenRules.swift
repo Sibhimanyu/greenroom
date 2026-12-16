@@ -12,11 +12,12 @@ import Foundation
 enum RoomScreenRules {
 
     /// What the room screen draws (stage-mode S15.8). The host's own slide, while it is on air in the recording, is the
-    /// picture whatever the recording's layout shows; otherwise the layout's screen picture, or the waiting card.
-    enum Choice: Equatable { case ownSlide, screen, waiting }
+    /// picture whatever the recording's layout shows, and so is a question or join card when the layout has no screen
+    /// (`PresentationFeed.projectorPicture`, cards on top); otherwise the layout's screen picture, or the waiting card.
+    enum Choice: Equatable { case feed, screen, waiting }
 
-    static func picture(ownSlideOnAir: Bool, layoutShowsScreen: Bool) -> Choice {
-        if ownSlideOnAir { return .ownSlide }
+    static func picture(feedPictureFirst: Bool, layoutShowsScreen: Bool) -> Choice {
+        if feedPictureFirst { return .feed }
         return layoutShowsScreen ? .screen : .waiting
     }
 

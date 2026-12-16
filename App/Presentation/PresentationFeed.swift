@@ -94,18 +94,29 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     /// before anything arrived; after Stop or a lost presenter it is a card saying so (S13.5), with a new sequence number.
     func latestPicture() -> (image: CIImage?, seq: UInt64) {
         lock.lock(); defer { lock.unlock() }
-        if let ownSlide { return (ownSlide, seq) }
-        if let statusCard { return (statusCard, seq) }
-        guard let base = still ?? image else { return (nil, seq) }
-        let sprites = motionSprites(at: Self.now())
-        guard macOn, !sprites.isEmpty, let layer else { return (base, seq) }
-        return (StageCardDrawing.compose(base, layer: layer, sprites: sprites), seq)
+        return (pictureWithCardsLocked(), seq)
     }
 
-    /// S15.8: the host's own slide while it is on air (the same value `latestPicture` hands the recording), else nil.
-    func onAirOwnSlide() -> CIImage? {
+    /// Under the lock. The question and join cards are on top of WHATEVER the slot holds (owner, 2026-12-16: "those are
+    /// master"): a slide of the host's, the presenter's picture, a status card, or nothing yet (then a plain backdrop).
+    private func pictureWithCardsLocked() -> CIImage? {
+        let sprites = macOn ? motionSprites(at: Self.now()) : []
+        guard !sprites.isEmpty, let layer else { return slotPicture }
+        return StageCardDrawing.compose(slotPicture ?? Self.backdrop, layer: layer, sprites: sprites)
+    }
+
+    /// Under the lock: the one picture in the slot, without cards.
+    private var slotPicture: CIImage? { ownSlide ?? statusCard ?? still ?? image }
+
+    private static let backdrop = CIImage(color: CIColor(red: StageFrame.ink.red, green: StageFrame.ink.green, blue: StageFrame.ink.blue))
+        .cropped(to: CGRect(origin: .zero, size: StageFrame.output))
+
+    /// What the Projector must show whatever the recording's layout does: the host's slide on air, or the slot
+    /// with the cards up when the layout has no screen of its own. Nil when neither.
+    func projectorPicture(layoutShowsScreen: Bool) -> CIImage? {
         lock.lock(); defer { lock.unlock() }
-        return ownSlide
+        guard ownSlide != nil || (!layoutShowsScreen && macDrawsCards()) else { return nil }
+        return pictureWithCardsLocked()
     }
 
     /// The console's Presenter line while the presenter's laptop plays the picture on the room screen.
@@ -140,13 +151,20 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
     }
 
     /// Under the lock: the picture the cards would sit on.
-    private var cardBase: CIImage? { ownSlide ?? (statusCard == nil ? (still ?? image) : nil) }
+    private var cardBase: CIImage { slotPicture ?? Self.backdrop }
+
+    private static func onCanvas(_ slide: CIImage) -> CIImage {
+        let e = slide.extent
+        guard let size = OwnSlideRules.canvas(for: e.size) else { return slide }
+        return slide.transformed(by: CGAffineTransform(translationX: (size.width - e.width) / 2 - e.minX, y: -e.minY))
+            .composited(over: CIImage(color: CIColor(red: 0, green: 0, blue: 0)).cropped(to: CGRect(origin: .zero, size: size)))
+    }
 
     /// S15: puts the host's own slide (already decoded, never per frame) in the screen slot, or takes it off (nil).
     func setOwnSlide(_ slide: CIImage?) {
         lock.lock()
         if slide == nil, ownSlide != nil { ownSlideOffAirAt = Self.now() } else if slide != nil { ownSlideOffAirAt = nil }
-        ownSlide = slide; seq &+= 1
+        ownSlide = slide.map(Self.onCanvas); seq &+= 1
         lock.unlock()
         recompute()
     }
@@ -231,7 +249,7 @@ final class PresentationFeed: ObservableObject, @unchecked Sendable {
         lock.lock()
         let now = Self.now()
         let items = motionSprites(at: now).map(\.card)
-        guard macOn, !items.isEmpty, let base = cardBase, let size = StageCardDrawing.drawSize(of: base) else { lock.unlock(); return }
+        guard macOn, !items.isEmpty, let size = StageCardDrawing.drawSize(of: cardBase) else { lock.unlock(); return }
         if let layer, layer.size == size, items.allSatisfy({ layer.piece(for: $0) != nil }) { lock.unlock(); return }
         layerGeneration += 1
         let generation = layerGeneration, previous = layer

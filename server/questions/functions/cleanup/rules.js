@@ -1,0 +1,36 @@
+'use strict';
+// The deciding parts of the nightly cleanup, pure so node:test covers them (server/questions/test/cleanup.test.js).
+// A session is garbage once it expired more than a week ago; its Question and QVote rows go with it.
+
+const KEEP_AFTER_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
+const BATCH = 300;           // ZCQL returns at most 300 rows per query
+const DELETE_CHUNK = 100;    // ids per deleteRows call, well under the Data Store's bulk limit
+const STOP_WHEN_LEFT_MS = 60 * 1000;   // leave a minute to close the job; tomorrow's run carries on
+
+const cutoffMs = (now) => now - KEEP_AFTER_EXPIRY_MS;
+const isCode = (c) => typeof c === 'string' && /^[0-9]{6}$/.test(c);
+const isRowId = (x) => typeof x === 'string' && /^[0-9]{1,24}$/.test(String(x));
+
+// Sessions whose expires_at is older than the cutoff (a row with no expires_at is never touched: its age is unknown).
+function expiredSessionsQuery(now, limit = BATCH) {
+  return `SELECT ROWID, code FROM QSession WHERE expires_at > 0 AND expires_at < ${Math.floor(cutoffMs(now))} LIMIT 0, ${limit}`;
+}
+function questionsQuery(code, limit = BATCH) {
+  if (!isCode(code)) throw new Error('bad code');
+  return `SELECT ROWID FROM Question WHERE session_code = '${code}' LIMIT 0, ${limit}`;
+}
+function votesQuery(questionIds, limit = BATCH) {
+  const ids = questionIds.map(String);
+  if (!ids.length || !ids.every(isRowId)) throw new Error('bad ids');
+  return `SELECT ROWID FROM QVote WHERE question_id IN (${ids.map((i) => `'${i}'`).join(', ')}) LIMIT 0, ${limit}`;
+}
+
+function chunk(list, size = DELETE_CHUNK) {
+  const out = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
+const shouldContinue = (remainingMs) => remainingMs > STOP_WHEN_LEFT_MS;
+
+module.exports = { KEEP_AFTER_EXPIRY_MS, BATCH, DELETE_CHUNK, cutoffMs, expiredSessionsQuery, questionsQuery, votesQuery, chunk, shouldContinue, isCode, isRowId };

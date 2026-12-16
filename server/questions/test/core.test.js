@@ -457,3 +457,70 @@ test('an older app (no teamCode flag): one code for everything, everyone sees, o
   assert.equal(store.sessions[fresh.body.code].everyone_sees, false);
   assert.equal(store.sessions[fresh.body.code].expires_at, 1000 + 12 * 3600 * 1000);
 });
+
+// ---- the in-memory public view (viewcache.js) ----
+const { makeViewCache } = require('../appsail/viewcache');
+
+function counting(store) {
+  const n = { select: 0 };
+  return { n, store: new Proxy(store, { get(t, k) { const v = t[k]; return typeof v === 'function' && /^(get|list|count|has)/.test(String(k)) ? (...a) => { n.select++; return v.apply(t, a); } : v; } }) };
+}
+
+test('cache: /public is read from the Data Store once per change, not once per reader', async () => {
+  const { store, code, hostKey } = await setup();
+  const cache = makeViewCache();
+  const { n, store: counted } = counting(store);
+  const call = (method, path, o = {}) => handle({ method, path, store: counted, now: 1000, cache, ...o });
+  const asked = await call('POST', `/api/questions/session/${code}/question`, { body: { text: 'Why?', deviceId: DEV } });
+  const pub = () => call('GET', `/api/questions/session/${code}/public`, { query: { deviceId: DEV } });
+  await pub(); const first = n.select;
+  for (let i = 0; i < 20; i++) assert.equal((await pub()).body.questions.length, 1);
+  assert.equal(n.select, first, 'twenty more readers cost no reads');
+  // a vote and a status change are applied in place: still no reads for readers
+  const before = n.select;
+  await call('POST', `/api/questions/question/${asked.body.id}/vote`, { body: { deviceId: 'device-bbbb2222' } });
+  const afterVote = n.select;
+  const r = await pub();
+  assert.equal(r.body.questions[0].votes, 1);
+  await call('POST', `/api/questions/question/${asked.body.id}/status`, { headers: { 'x-host-key': hostKey }, body: { status: 'hidden' } });
+  assert.equal((await pub()).body.questions.length, 0);
+  assert.ok(afterVote - before <= 3, 'a vote costs at most 3 reads here: ' + (afterVote - before));
+  assert.ok(r.body.v > 0);
+});
+
+test('cache: new question appears without rebuild; open/close/settings drop the cache', async () => {
+  const { store, code, hostKey } = await setup({}, { private: true });
+  const cache = makeViewCache();
+  const call = (method, path, o = {}) => handle({ method, path, store, now: 1000, cache, ...o });
+  const pub = (d) => call('GET', `/api/questions/session/${code}/public`, { query: { deviceId: d } });
+  assert.equal((await pub(DEV)).body.questions.length, 0);
+  await call('POST', `/api/questions/session/${code}/question`, { body: { text: 'Hi there', deviceId: DEV } });
+  assert.equal((await pub(DEV)).body.questions.length, 1);
+  assert.equal((await pub('device-bbbb2222')).body.questions.length, 0, 'private: another device sees nothing');
+  await call('POST', `/api/questions/session/${code}/settings`, { headers: { 'x-host-key': hostKey }, body: { everyoneSees: true } });
+  assert.equal((await pub('device-bbbb2222')).body.questions.length, 1);
+  await call('POST', `/api/questions/session/${code}/close`, { headers: { 'x-host-key': hostKey }, body: {} });
+  assert.equal((await pub(DEV)).body.open, false);
+});
+
+test('bus: the change event carries the payload (the view version)', () => {
+  const timers = []; const writes = [];
+  const bus = makeBus({ setTimer: (fn) => timers.push(fn), heartbeatMs: 1e9, payload: (c) => ({ v: 7, c }) });
+  bus.subscribe('482015', { write: (s) => writes.push(s), on: () => {} });
+  bus.notify('482015'); timers[0]();
+  assert.equal(writes[0], 'event: change\ndata: {"v":7,"c":"482015"}\n\n');
+});
+
+test('cache: changing "Everyone sees all questions" changes the view version, and the public view says which it is', async () => {
+  const { store, code, hostKey } = await setup({}, { private: true });
+  const cache = makeViewCache();
+  const call = (method, path, o = {}) => handle({ method, path, store, now: 1000, cache, ...o });
+  const pub = () => call('GET', `/api/questions/session/${code}/public`, { query: { deviceId: DEV } });
+  const a = (await pub()).body;
+  assert.equal(a.everyoneSees, false);
+  await call('POST', `/api/questions/session/${code}/settings`, { headers: { 'x-host-key': hostKey }, body: { everyoneSees: true } });
+  const b = (await pub()).body;
+  assert.equal(b.everyoneSees, true);
+  assert.notEqual(b.v, a.v);
+  assert.equal(cache.version(code), b.v);
+});

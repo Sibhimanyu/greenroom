@@ -4,5 +4,9 @@
       "source": "appsail",
       "name": "greenroom"
     }
-  ]
+  ],
+  "functions": {
+    "folder_path": "functions",
+    "targets": ["cleanup"]
+  }
 }

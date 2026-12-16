@@ -17,6 +17,7 @@ const THUMB_KEY_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const CHUNK_BYTES = 256 * 1024;        // upload chunk; every chunk but the last is exactly this long
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 const MAX_UPLOAD_TOTAL = 80 * 1024 * 1024;   // memory guard across a room
+const MAX_UPLOAD_ALL_ROOMS = 160 * 1024 * 1024;   // and across every room together (AppSail has 512 MB)
 const UPLOAD_OPEN_TTL_MS = 10 * 60 * 1000;
 const UPLOAD_READY_TTL_MS = 10 * 60 * 1000;
 const MAX_NOTE = 2000;
@@ -165,9 +166,14 @@ function parseAfter(query, headers) {
   return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
+// Room for a new upload of `size` bytes? `roomBytes` is what this room already holds, `allBytes` what every room holds.
+function uploadRoomFor(size, roomBytes, allBytes) {
+  return roomBytes + size <= MAX_UPLOAD_TOTAL && allBytes + size <= MAX_UPLOAD_ALL_ROOMS;
+}
+
 module.exports = {
   MAX_COHOSTS, MAX_PENDING_KNOCKS, KNOCK_TTL_MS, KNOCK_KEEP_MS, MAX_NAME, MAX_STATE_JSON, MAX_PREVIEW_BYTES, MAX_THUMB_BYTES, MAX_THUMBS,
-  CHUNK_BYTES, MAX_UPLOAD_BYTES, MAX_UPLOAD_TOTAL, UPLOAD_OPEN_TTL_MS, UPLOAD_READY_TTL_MS, MAX_NOTE, RATE, MAX_STREAMS_PER_COHOST,
+  CHUNK_BYTES, MAX_UPLOAD_BYTES, MAX_UPLOAD_TOTAL, MAX_UPLOAD_ALL_ROOMS, uploadRoomFor, UPLOAD_OPEN_TTL_MS, UPLOAD_READY_TTL_MS, MAX_NOTE, RATE, MAX_STREAMS_PER_COHOST,
   MAX_HOST_STREAMS, MAX_STREAMS_TOTAL, MAX_STREAMS_PER_IP, MAX_ROOMS, ACK_KEEP, ACTION_STALE_MS, ACTION_TYPES, SERVER_ACTIONS,
   THUMB_KEY_RE, ID_RE, validateAction, cleanName, deviceKind, label, validateState, validateLevels, isJpeg,
   validateUploadStart, chunkLength, sniff, sameFamily, rateOk, frame, parseAfter,

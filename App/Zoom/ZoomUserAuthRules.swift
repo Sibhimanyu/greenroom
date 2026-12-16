@@ -73,7 +73,19 @@ enum ZoomOAuth {
     /// Zoom: the Catalyst function in server/sdk-signature. Empty until the
     /// owner deploys it, then
     /// https://<project>.catalystserverless.com/server/sdk_signature/execute/signature
-    static let sdkSignatureEndpoint = "https://greenroom-60083782173.development.catalystserverless.in/server/sdk_signature/execute/signature"
+    /// Release builds use the PRODUCTION function, Debug builds the DEVELOPMENT one (like `QuestionsRules.origin`),
+    /// so a test deploy never reaches people on the released app. Production needs ZOOM_CLIENT_ID and
+    /// ZOOM_CLIENT_SECRET set on the function before a release ships with this.
+    static let sdkSignatureProduction = "https://greenroom-60083782173.catalystserverless.in/server/sdk_signature/execute/signature"
+    static let sdkSignatureDevelopment = "https://greenroom-60083782173.development.catalystserverless.in/server/sdk_signature/execute/signature"
+    static func sdkSignature(isDebug: Bool) -> String { isDebug ? sdkSignatureDevelopment : sdkSignatureProduction }
+    static let sdkSignatureEndpoint: String = {
+        #if DEBUG
+        return sdkSignature(isDebug: true)
+        #else
+        return sdkSignature(isDebug: false)
+        #endif
+    }()
 
     /// The Zoom account ID that owns Greenroom's Zoom app. Empty: not known to
     /// the app (the JWT carries only the client ID), so the sign-in check says

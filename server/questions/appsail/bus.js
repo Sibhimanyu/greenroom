@@ -13,7 +13,8 @@ const MAX_PER_IP = 4;
 const MAX_PER_SESSION = 400;
 const MAX_TOTAL = 2000;
 
-function makeBus({ coalesceMs = 150, heartbeatMs = 20000, setTimer = setTimeout } = {}) {
+// `payload(code)` is what each change event carries (core's view version); it defaults to nothing.
+function makeBus({ coalesceMs = 150, heartbeatMs = 20000, setTimer = setTimeout, payload = () => ({}) } = {}) {
   const listeners = new Map(); // code -> Set<entry>, in connection order
   const perIp = new Map();     // ip -> audience count
   const pending = new Set();
@@ -21,7 +22,8 @@ function makeBus({ coalesceMs = 150, heartbeatMs = 20000, setTimer = setTimeout 
 
   function send(code) {
     pending.delete(code);
-    for (const e of listeners.get(code) || []) e.res.write('event: change\ndata: {}\n\n');
+    const frame = 'event: change\ndata: ' + JSON.stringify(payload(code) || {}) + '\n\n';
+    for (const e of listeners.get(code) || []) e.res.write(frame);
   }
   function notify(code) {
     if (pending.has(code)) return;

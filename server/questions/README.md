@@ -10,8 +10,8 @@ serves the JSON API (and redirects the old audience links), and keeps everything
 - Cross-origin: the page calls this API from greenroom.onslate.in. The gateway answers CORS preflights without CORS headers, so
   the page sends POSTs as `text/plain;charset=UTF-8` with a JSON body and no custom headers; `appsail/body.js` reads the body as
   JSON whatever its type.
-- API base: `https://greenroom.catalystappsail.in/api/questions` (Production, used by the release app; Development is the same with `.development` before `.catalystappsail.in`, used by Debug builds). Production needs the three tables below and no env vars (only the platform's `X_ZOHO_CATALYST_LISTEN_PORT`); CORS is `*`, nothing in the app names an environment.
-- Health: `/health`. Layout: `catalyst.json`, `appsail/{app.js, core.js, cohost.js, cohost-rules.js, rules.js, store.js, bus.js, body.js, page-link.js}` (no `public/`: the page moved to Slate).
+- API base: `https://greenroom.catalystappsail.in/api/questions` (Production, used by the release app; Development is the same with `.development` before `.catalystappsail.in`, used by Debug builds). Production needs the three tables below and no env vars (only the platform's `X_ZOHO_CATALYST_LISTEN_PORT`); CORS is `*` (set in `app.js`; do not also turn on Catalyst Authorized Domains for this app, the header would be sent twice and browsers refuse it), nothing in the app names an environment.
+- Health: `/health`. Layout: `catalyst.json`, `appsail/{app.js, core.js, cohost.js, cohost-rules.js, rules.js, store.js, bus.js, viewcache.js, body.js, page-link.js}`, `functions/cleanup/` (the nightly Job function) (no `public/`: the page moved to Slate).
   Other Greenroom web features can live under other paths of the same app.
 
 ## Endpoints (JSON; host = header `X-Host-Key: <hostKey>`)
@@ -21,7 +21,7 @@ serves the JSON API (and redirects the old audience links), and keeps everything
 | anyone | `POST /session {title?}` | `{code, hostKey}` (code: 6 digits `0-9` as a string, owner 2026-12-15, no letters; unique among existing sessions (8 tries, else 503); typed with or without spaces/dashes, shown "483 920"; the host key is 32 random bytes, only its SHA-256 is stored; 90 day expiry, extended by every `open`). The code and key are the Mac's room: kept by the Mac and reused every Stage visit (S12.6) |
 | audience | `GET /session/:code` | `{title, open}`; 404 if unknown or expired |
 | audience | `POST /session/:code/question {text, name?, deviceId}` | `201 {id}`; text 1-280, name 0-40 |
-| audience | `GET /session/:code/public` | `{open, questions}`: this visit's questions not hidden, with votes (answered last, then votes, then newest). While the room is closed the list is empty and the page waits (checks every 15 s) |
+| audience | `GET /session/:code/public` | `{open, everyoneSees, v, questions}` (`v` = the session's view version, see "One instance and the view cache"): this visit's questions not hidden, with votes (answered last, then votes, then newest). While the room is closed the list is empty and the page waits (checks every 15 s) |
 | audience | `POST /question/:id/vote {deviceId}` | `{votes, voted}`; one per device |
 | any | `GET /code/:code` | `{kind: 'audience'\|'team'}` or 404: what a typed code is for (home page). Misses count against the IP like every code lookup |
 | audience | `POST /question/:id/unvote {deviceId}` | takes the device's vote back: `{votes, voted:false}` |
@@ -33,9 +33,9 @@ serves the JSON API (and redirects the old audience links), and keeps everything
 | host | `POST /question/:id/status {status}` | `new`, `shown`, `answered` or `hidden` |
 | host | `POST /session/:code/open` | `{open: true, openedAt}`: opens the room for a new, empty visit (`opened_ms = now`), extends expiry. 403 bad key, 404 unknown or expired (the Mac then makes a new room) |
 | host | `POST /session/:code/close` | stops new questions and votes; also ends the stage presenter and every knock for that code |
-| both | `GET /session/:code/stream` | Server-Sent Events: `event: change` whenever the session changed; re-read the list. Needs fetch streaming for the host (EventSource cannot send the key header) |
+| both | `GET /session/:code/stream` | Server-Sent Events: `event: change` with `data: {"v": <version>}` whenever the session changed; re-read the list unless you already hold that version. Needs fetch streaming for the host (EventSource cannot send the key header) |
 
-Pages and the host app keep polling as the fallback (4 s) when the stream drops.
+Pages and the host app keep polling as the fallback (4 s) when the stream drops. While its stream is up the audience page polls only every 120 s (a safety net) and skips the read when an event carries the version it already has.
 The stream is only a cache of who is listening; the Data Store is the truth, so a
 restart loses nothing.
 
@@ -44,6 +44,50 @@ Visit filter (S12.8): every question list, count and vote uses only questions wi
 Tables (Development): `QSession` (code, team_code text: added for S9.14, create the column in the console; presenters and co-hosts use it, `getSessionByTeamCode`, host_key_hash, title, is_open, expires_at, opened_ms, everyone_sees boolean: added for S9.11, create the column in the console),
 `Question` (session_code, qbody, qname, votes, status, device_id, created_ms, reply text: added for S9.11),
 `QVote` (question_id, device_id, created_ms). Created in the console/API, not by deploy.
+
+## One instance and the view cache
+
+**Assumption: AppSail runs ONE instance (set max instances to 1 in the console).** The SSE bus, the Stage and co-host rooms, the
+rate limits and the view cache all live in that process's memory; with two instances each would have its own copy and miss the other's
+changes. (The Stage and co-host rooms already needed this.)
+
+`appsail/viewcache.js` keeps each open session's row and its in-visit questions in memory. A cache, never the truth: the Data Store
+stays the record, and dropping the cache loses nothing (a restart, a change to the session row, or a list past 600 questions rebuilds
+it on the next read).
+
+- `GET /public` reads the Data Store only to build the entry: once on the first request after a start or a drop, and shared by
+  readers that arrive meanwhile. After that every reader is answered from memory, each device's own view (its questions, replies,
+  private mode) made from the cached list.
+- New questions, votes, unvotes, status changes and replies update the entry in place. Open, close, end, settings, New code and the
+  30-minute expiry touch change the session row, so they drop the entry.
+- Every change bumps the session's version `v` (starts at the process start time, so a restart never repeats a number). The SSE
+  event carries it, `/public` returns it, and the audience page skips the read when it already has it.
+- The per-device vote limit (60/min) is counted in memory with the cache on (the question limit still uses the Data Store).
+- Reads per audience change, before and after (estimates from the code): `/public` used to cost 4 ZCQL SELECTs (session, newest 300,
+  shown, top voted) for EVERY listening page on EVERY change; now 0 for a new question, vote, status or reply, and 4 once (not per page)
+  after a session-row change. A vote used to cost 5 SELECTs + INSERT + UPDATE (question, session, has-voted, recent votes, count);
+  now 2 SELECTs (has-voted, count) + INSERT + UPDATE.
+
+## Cleanup job (`functions/cleanup`)
+
+A Catalyst **Job function** (node20) that deletes every `QSession` whose `expires_at` is more than 7 days in the past, together with
+its `Question` and `QVote` rows. It selects 300 rows at a time (the ZCQL limit), deletes votes, then questions, then the session
+(100 ids per delete call), and stops with a minute left so the job can close; the next day's run carries on. Sessions with no
+`expires_at` are never touched. The deciding parts are `functions/cleanup/rules.js` and `sweep.js`, tested in `test/cleanup.test.js`.
+
+Deploy and schedule (a person does this in the console; nothing here deploys it):
+
+```sh
+cd server/questions
+(cd functions/cleanup && npm install --omit=dev)
+catalyst deploy --only functions:cleanup -ni
+```
+
+1. Console, Job Scheduling, Job Pools: make a pool of type Function, memory 512 MB (the job function's memory must not be higher
+   than the pool's), if there is none.
+2. Job Scheduling, Cron, Create: type **Calendar**, repeat **Daily**, an off-hours time (e.g. 03:00, your timezone), target = Function
+   `cleanup`, the pool above, 1 retry with a 60 s interval.
+3. Run it once by hand and read the log line `cleanup {"sessions":...}`.
 
 ## Stage presenter path (`/api/stage`, `/m/`)
 
@@ -93,7 +137,7 @@ token as `?t=` and POST `text/plain` (no preflight); the Mac uses headers.
 | browser | `POST /<code>/action {id, rev, type, ...args}` | `{ok, seq}`; 120/min per token |
 | browser | `POST /<code>/upload {name, size, type}`, `POST /<code>/upload/<id>/chunk?n=` (raw 256 KB chunks), `POST /<code>/upload/<id>/finish` | image or PDF up to 25 MB; finish queues an `addSlide` action for the Mac |
 
-Limits: 5 pending knocks, a knock expires after 2 minutes, 3 co-hosts, 2 streams per co-host, 8 per IP, 400 in all, 80 MB of uploads in memory per room.
+Limits: 5 pending knocks, a knock expires after 2 minutes, 3 co-hosts, 2 streams per co-host, 8 per IP, 400 in all, 80 MB of uploads in memory per room and 160 MB across all rooms (a new upload over either cap gets 503 "The server is busy with other uploads. Try again in a minute."; AppSail memory is 512 MB, `app-config.json`).
 
 ## Deploy
 
@@ -128,6 +172,5 @@ npm test    # node --test, no dependencies
 - Text is trimmed, control characters removed, lengths capped, and stored as plain
   text. The page renders with `textContent` only and a strict Content-Security-Policy.
   Values reaching a ZCQL string are validated first (codes, digit ids, device ids).
-- No personal data beyond an optional typed name. Rooms stop answering 90 days after their last `open`;
-  rows are not purged automatically yet (delete old `QSession`/`Question`/`QVote` rows
-  from the console, or add a cron).
+- No personal data beyond an optional typed name. Rooms stop answering when they expire; the cleanup job
+  (above) deletes sessions a week after that, with their questions and votes. Until it is scheduled, nothing is purged.

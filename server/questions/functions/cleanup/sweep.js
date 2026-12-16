@@ -1,0 +1,38 @@
+'use strict';
+// The sweep itself, with the Data Store behind two small functions so a test can run it against a fake.
+//   run(zcqlText) -> rows [{Table: {...}}]      del(table, [rowIds]) -> void
+const R = require('./rules');
+
+const rowsOf = (rows, table) => (rows || []).map((r) => r[table]).filter(Boolean);
+
+async function deleteAll(del, table, ids) {
+  for (const part of R.chunk(ids)) await del(table, part);
+}
+
+// Returns { sessions, questions, votes, stopped }. `stopped` is true when time ran short (the rest is for the next run).
+async function sweep({ run, del, now, remainingMs = () => Infinity }) {
+  const done = { sessions: 0, questions: 0, votes: 0, stopped: false };
+  for (;;) {
+    if (!R.shouldContinue(remainingMs())) { done.stopped = true; return done; }
+    const sessions = rowsOf(await run(R.expiredSessionsQuery(now)), 'QSession').filter((s) => R.isCode(String(s.code)));
+    if (!sessions.length) return done;
+    let removedAny = false;
+    for (const s of sessions) {
+      for (;;) {
+        if (!R.shouldContinue(remainingMs())) { done.stopped = true; return done; }
+        const qs = rowsOf(await run(R.questionsQuery(String(s.code))), 'Question').map((q) => String(q.ROWID));
+        if (!qs.length) break;
+        for (;;) {
+          const votes = rowsOf(await run(R.votesQuery(qs)), 'QVote').map((v) => String(v.ROWID));
+          if (!votes.length) break;
+          await deleteAll(del, 'QVote', votes); done.votes += votes.length;
+        }
+        await deleteAll(del, 'Question', qs); done.questions += qs.length;
+      }
+      await del('QSession', [String(s.ROWID)]); done.sessions++; removedAny = true;
+    }
+    if (!removedAny) return done;   // never loop on rows that could not go
+  }
+}
+
+module.exports = { sweep };

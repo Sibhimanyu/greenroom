@@ -2,6 +2,9 @@
   <picture>
     <img class="logo" src="/logo.svg" alt="Greenroom" width="120" height="29">
   </picture>
+  <button type="button" class="iconbtn" id="invite" aria-label="Invite someone: show this session's code and QR code">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h3M20 17v4"/></svg>
+  </button>
 </header>
 
 <main>
@@ -54,17 +57,27 @@
       <p id="ask-msg" class="msg" role="status"></p>
     </form>
     <div class="listhead">
-      <h2>Questions</h2>
-      <div class="seg" role="group" aria-label="Order">
+      <h2 id="listtitle">Questions</h2>
+      <div class="seg" id="seg" role="group" aria-label="Order">
         <button type="button" id="o-top" aria-pressed="true">Top</button>
         <button type="button" id="o-new" aria-pressed="false">New</button>
       </div>
     </div>
     <ul id="list"></ul>
-    <p id="empty" class="empty" hidden>No questions yet.<br>Be the first to ask.</p>
+    <p id="empty" class="empty" hidden></p>
   </section>
 </main>
 
+
+<div id="invite-card" class="invite" role="dialog" aria-modal="true" aria-label="Invite someone to ask" hidden>
+  <div class="invite-card">
+    <p class="invite-lead">Join with this code</p>
+    <p class="invite-code" id="invite-code"></p>
+    <svg id="invite-qr" class="invite-qr" role="img" aria-label="QR code for this session" shape-rendering="crispEdges"><path fill="#101828"/></svg>
+    <p class="invite-hint">Scan it, or go to greenroom.onslate.in and type the code.</p>
+    <button type="button" class="btn" id="invite-close">Close</button>
+  </div>
+</div>
 
 <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-label="Scan a QR code" hidden>
   <video id="cam" playsinline muted></video>

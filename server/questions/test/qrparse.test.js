@@ -44,3 +44,14 @@ test('clean keeps digits only, caps at six; group shows 483 920', () => {
   assert.equal(require('../../short-link/site/ask/qrparse.js').group('483920'), '483 920');
   assert.equal(clean(null), '');
 });
+
+test('layoutFor: everyone sees -> Top/New and votes; private -> "Your questions", no order switch', () => {
+  const { layoutFor, group } = require('../../short-link/site/ask/qrparse.js');
+  assert.deepEqual([layoutFor(true).heading, layoutFor(true).showOrder, layoutFor(true).showVotes], ['Questions', true, true]);
+  for (const off of [false, undefined, null]) {
+    const l = layoutFor(off);
+    assert.deepEqual([l.heading, l.showOrder, l.showVotes], ['Your questions', false, false]);
+    assert.ok(!/class/i.test(JSON.stringify(l)));
+  }
+  assert.equal(group('483920'), '483 920');
+});

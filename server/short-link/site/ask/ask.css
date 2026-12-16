@@ -20,6 +20,11 @@ body { margin: 0; min-height: 100vh; min-height: 100dvh; background: var(--bg); 
   padding: calc(10px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left));
   display: flex; align-items: center; min-height: 52px; }
 .top picture, .logo { display: block; }
+.iconbtn { margin-left: auto; width: 44px; height: 44px; display: grid; place-items: center; color: var(--ink); background: var(--bg);
+  border: 1.5px solid var(--line-strong); border-radius: 10px; cursor: pointer; touch-action: manipulation; padding: 0; }
+.iconbtn { display: none; }
+body.in-room .iconbtn { display: grid; }
+.iconbtn:active { transform: translateY(1px); }
 .logo { height: 28px; width: auto; }
 
 main { max-width: 640px; margin: 0 auto;
@@ -146,3 +151,16 @@ body.closed .askbox { display: none; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
 
 .reply { margin: 6px 0 0; padding: 6px 10px; border-radius: 8px; background: var(--wash, rgba(0,0,0,.05)); font-size: 14px; }
+
+/* invite a neighbour: full screen on a phone, a centred card on a desktop; tap anywhere or Esc closes */
+.invite { position: fixed; inset: 0; z-index: 15; background: var(--soft); display: grid; place-items: center; cursor: pointer;
+  padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+.invite-card { display: grid; gap: 14px; justify-items: center; text-align: center; max-width: 360px; width: 100%; }
+.invite-lead { margin: 0; font: 600 12px/1.4 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--faint); }
+.invite-code { margin: 0; font: 800 clamp(40px, 13vw, 56px)/1 var(--mono); letter-spacing: .04em; color: var(--ink); }
+.invite-qr { width: min(72vw, 280px); height: auto; aspect-ratio: 1; background: #fff; border-radius: 14px; border: 1px solid var(--line); }
+.invite-hint { margin: 0; font-size: 14.5px; color: var(--body); }
+@media (min-width: 720px) {
+  .invite { background: rgba(16, 24, 40, .45); }
+  .invite-card { background: var(--soft); border: 1px solid var(--line); border-radius: 14px; padding: 28px; box-shadow: 0 8px 32px rgba(16, 24, 40, .18); }
+}
